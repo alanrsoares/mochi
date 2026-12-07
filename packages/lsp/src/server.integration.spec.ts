@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
+
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
+setDefaultTimeout(60_000);
 
 type LspServer = {
   readonly process: Bun.Subprocess<"pipe", "pipe", "pipe">;
@@ -24,25 +27,29 @@ const readStream = async (stream: ReadableStream<Uint8Array>, onChunk: OnChunk):
   }
 };
 
+// One deadline per wait, not per chunk: a cold LSP spawn under parallel load
+// can stay silent for over a second.
+const WAIT_MS = 15_000;
+
 const waitFor = async (
   read: () => string,
   text: string,
   wake: () => Promise<void>,
 ): Promise<string> => {
-  for (let attempts = 0; attempts < 20; attempts += 1) {
+  const deadline = Date.now() + WAIT_MS;
+  for (;;) {
     const output = read();
     if (output.includes(text)) return output;
+    const left = deadline - Date.now();
+    if (left <= 0)
+      throw new Error(`Timed out waiting for LSP output containing ${text}: ${output}`);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
       wake(),
-      new Promise<void>((_, reject) =>
-        setTimeout(
-          () => reject(new Error(`Timed out waiting for LSP output containing ${text}: ${read()}`)),
-          1_000,
-        ),
-      ),
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, left))),
     ]);
+    clearTimeout(timer);
   }
-  throw new Error(`Timed out waiting for LSP output containing ${text}`);
 };
 
 const startLsp = (): LspServer => {
