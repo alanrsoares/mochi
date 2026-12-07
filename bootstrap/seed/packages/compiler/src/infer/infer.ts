@@ -1631,33 +1631,25 @@ const isBuiltinCall = (
   },
   name: string,
 ): boolean => and(_Map_has(name, ctx.letOwner) === false, _Set_has(name, ctx.localNames) === false);
-const reachesList = (sorted: boolean, t: Ty): boolean =>
+const reachesList: (t: Ty) => boolean = (t: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "List"
       ? true
-      : _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2
-        ? (({ args: [k, v] }) => or(and(sorted, reachesList(sorted, k)), reachesList(sorted, v)))(
-            _v as Extract<Ty, { _tag: "TyCon" }>,
-          )
-        : _v._tag === "TyCon" && _v.name === "Set"
-          ? (({ args: targs }) =>
-              and(sorted, length(filter((a: Ty) => reachesList(sorted, a), targs)) > 0))(_v)
-          : _v._tag === "TyCon" && _v.name === "Task"
-            ? false
-            : _v._tag === "TyCon" && _v.name === "Promise"
-              ? false
-              : _v._tag === "TyCon"
-                ? (({ args: targs }) =>
-                    length(filter((a: Ty) => reachesList(sorted, a), targs)) > 0)(_v)
-                : _v._tag === "TyRecord"
-                  ? (({ row }) => rowReachesList(sorted, row))(_v)
-                  : false)(t);
-const rowReachesList = (sorted: boolean, row: Row): boolean => {
+      : _v._tag === "TyCon" && _v.name === "Task"
+        ? false
+        : _v._tag === "TyCon" && _v.name === "Promise"
+          ? false
+          : _v._tag === "TyCon"
+            ? (({ args: targs }) => length(filter(reachesList, targs)) > 0)(_v)
+            : _v._tag === "TyRecord"
+              ? (({ row }) => rowReachesList(row))(_v)
+              : false)(t);
+const rowReachesList: (row: Row) => boolean = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType: ft, rest } = $match;
-      return or(reachesList(sorted, ft), rowReachesList(sorted, rest));
+      return or(reachesList(ft), rowReachesList(rest));
     }
     default: {
       return false;
@@ -1688,7 +1680,7 @@ const checkEqEligible = (
         ? ((_v) =>
             _v._tag === "TyFn"
               ? (({ from: operandT }) =>
-                  reachesList(name === "compare", zonk(operandT, st))
+                  reachesList(zonk(operandT, st))
                     ? (Err(
                         typeErrHelp(
                           lazyListMsg,

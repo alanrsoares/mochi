@@ -286,10 +286,11 @@ enclosing loop. For iteration purely for effect, use
   opaque host values `show` enumerable fields; a hot loop pays O(n) with no call-site
   warning. `eq`/`compare` reject a lazy List the walk can reach, including through a
   generic, an open row, or a variant payload (`List.toArray` first); `show` prints
-  `<List>` without pulling. Map/Set **keys** use host identity, not deep `eq`.
+  `<List>` without pulling. Map/Set lookup compares object **keys** with `eq`.
   `Task` is a thunk and `Promise` is a host object, so neither walk enters
   their type arguments.
-  `eq` can reach Lists nested in records, variants, arrays and Map values.
+  `eq` can reach Lists nested in records, variants, arrays, Map keys and values,
+  and Set elements.
   `compare` recursively visits record and variant fields, arrays, Map keys and
   values, and Set elements. Records use sorted own enumerable string keys;
   variants compare constructor tags before payloads (positional fields in index

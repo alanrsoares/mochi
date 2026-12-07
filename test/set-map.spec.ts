@@ -190,13 +190,14 @@ test("a local binder named eq/compare is not the prelude gate (ADR 0138)", () =>
   ).toBe(true);
 });
 
-test("compare also walks Map keys and Set elements (ADR 0138)", () => {
-  expect(() =>
-    compileJs("let a = compare(#{ @{1}: 1 }, #{ @{1}: 1 })", { stripImports: true, runtime: true }),
-  ).toThrow();
-  expect(() =>
-    compileJs("let a = #{ @{1}: 1 } == #{ @{1}: 1 }", { stripImports: true, runtime: true }),
-  ).not.toThrow();
+test("eq and compare walk Map keys and Set elements (ADR 0138)", () => {
+  for (const src of [
+    "let a = compare(#{ @{1}: 1 }, #{ @{1}: 1 })",
+    "let a = #{ @{1}: 1 } == #{ @{1}: 1 }",
+    "let a = #{ @{1} } == #{ @{1} }",
+  ]) {
+    expect(() => compileJs(src, { stripImports: true, runtime: true })).toThrow();
+  }
 });
 
 test("eq/compare on a lazy List behind a generic wrapper is a compile-time error (ADR 0138)", () => {
@@ -219,17 +220,29 @@ test("Task and Promise compare without entering a List payload (ADR 0138)", () =
   expect(run("let t = Task.of(@{1})\nlet p = Task.run(t)\nlet a = compare(p, p)", "a")).toBe(0);
 });
 
+test("a module's own Promise variant is walked, not opaque (ADR 0138)", () => {
+  expect(() =>
+    compileJs("type Promise = Wrap(List<number>)\nlet a = Wrap(@{1}) == Wrap(@{1})", {
+      stripImports: true,
+      runtime: true,
+    }),
+  ).toThrow();
+});
+
 test("a generic eq still accepts types the walk can compare (ADR 0138)", () => {
   expect(run("let same = (x, y) => eq(x, y)\nlet a = same(1, 1)", "a")).toBe(true);
   expect(run("let same = (x, y) => x == y\nlet a = same(#{ 1: 1 }, #{ 1: 1 })", "a")).toBe(true);
-  // List keys stay eligible for `==` (host identity). Runtime key lookup still
-  // walks them, so this only asserts that the comparison typechecks.
+  // A local `eq` is not the prelude operator.
+  expect(run("let eq = (x, y) => true\nlet a = eq(@{1}, @{1})", "a")).toBe(true);
+});
+
+test("generic eq rejects a List used as a Map key (ADR 0138)", () => {
   expect(() =>
     compileJs("let same = (x, y) => x == y\nlet a = same(#{ @{1}: 1 }, #{ @{1}: 1 })", {
       stripImports: true,
       runtime: true,
     }),
-  ).not.toThrow();
+  ).toThrow();
 });
 
 test("generic compare still rejects a List used as a Map key (ADR 0138)", () => {

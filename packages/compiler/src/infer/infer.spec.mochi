@@ -126,9 +126,15 @@ testEach("equality rejects a List the walk can reach (ADR 0138)", [
   | Ok(_) => false |> ok
 })
 
-test("a generic eq accepts a number and a List-keyed Map (ADR 0138)", () => switch inferSrc("let same = (x, y) => x == y\nlet n = same(1, 1)\nlet m = same(#{ @{1}: 1 }, #{ @{1}: 1 })") {
-  | Ok(_) => true |> ok
-  | Err(_) => false |> ok
+test("a generic eq accepts a number, rejects a List-keyed Map (ADR 0138)", () => {
+  inferSrc("let same = (x, y) => x == y\nlet n = same(1, 1)")
+    |> Result.isOk
+    |> ok;
+  inferSrc(
+    "let same = (x, y) => x == y\nlet m = same(#{ @{1}: 1 }, #{ @{1}: 1 })"
+  )
+    |> Result.isErr
+    |> ok
 })
 
 test("Task and Promise stop the equality walk (ADR 0138)", () => switch inferSrc("let t = Task.of(@{1})\nlet same = t == t\nlet ord = compare(t, t)\nlet p = Task.run(t)\nlet psame = p == p\nlet pord = compare(p, p)\nlet wrap = (x, y) => x == y\nlet wrapped = wrap(t, t)") {

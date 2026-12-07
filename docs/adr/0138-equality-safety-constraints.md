@@ -23,8 +23,9 @@ unification and module exports. A resolved List anywhere the runtime walks is
 ineligible. An unresolved variable or open row retains an obligation; it must not
 be silently assumed safe. Equality remains structural and dictionary-free.
 
-Functions retain reference equality. Map/Set keys retain host identity; Map
-values and Array/tuple/record/variant contents are traversed. Ordering needs its
+Functions retain reference equality. Map keys and values, Set elements and
+Array/tuple/record/variant contents are traversed (runtime key lookup compares
+object keys with `eq`). Ordering needs its
 own eligibility rules matching `compare`, rather than borrowing equality's rules.
 Recursive variants require a visited-type traversal. Opaque FFI types need an
 explicit trust policy: the compiler cannot inspect hidden iterable contents.
@@ -54,7 +55,7 @@ does not promise totality for cyclic or host-supplied values.
 ## Gate 1 — constraint specification
 
 - **Representation.** An obligation is a flag on a quantified variable in a scheme (`Eq`, later `Ord`), not a dictionary: runtime stays structural and dictionary-free. Instantiation copies the flag onto the fresh variable; unifying a flagged variable with a type re-runs the eligibility walk on that type; unifying two variables merges flags. Rows carry the flag on their tail variable.
-- **Walk.** Mirrors the runtime: arrays, tuples, record fields, variant payloads and `Map` values are walked; `Map` keys and `Set` elements keep host identity and are not; functions compare by reference. A `List` reached by the walk is ineligible. Recursive variants use a visited set keyed by type name.
+- **Walk.** Mirrors the runtime: arrays, tuples, record fields, variant payloads, `Map` keys and values, and `Set` elements are walked (runtime key lookup compares object keys with `eq`); functions compare by reference. A `List` reached by the walk is ineligible. Recursive variants use a visited set keyed by type name.
 - **`.d.ts`.** TypeScript generics cannot express the obligation, so emitted declarations stay unconstrained and the check is Mochi-side only. A doc line `@requires Eq <T>` is emitted on affected exports so TS consumers see the contract.
 - **FFI.** Opaque `extern` types are trusted eligible by default (the compiler cannot see hidden iterables); declaring an `extern type` as an iterable host collection is the explicit opt-out.
 
@@ -62,7 +63,7 @@ does not promise totality for cyclic or host-supplied values.
 
 `==` and `compare` reject a type that reaches a `List` by the walk above. The prelude schemes carry the obligation (`Eq` on `eq`, `Ord` on `compare`): instantiation copies it onto the fresh variable, unification re-runs the walk, and generalizing a binding keeps the flag on the quantified variable or row tail. The diagnostic is raised at the comparison, or at the application that resolves the obligation to `List`.
 
-Variant payloads are part of the walk, including a `List` that is not a type argument (`type Box = B(List<number>)`). A module publishes those payloads with its inference result, and every importer — including one that only imported a value, and one that received the value through a re-export — merges them in, so the constructor does not have to be in scope. A name bound locally anywhere in the module is not the prelude operator. `compare` walks `Map` keys and `Set` elements; `==` keeps them on host identity. `Task` is a thunk and `Promise` is a host object, so both walks stop at those constructors and a `List` in their type arguments stays eligible.
+Variant payloads are part of the walk, including a `List` that is not a type argument (`type Box = B(List<number>)`). A module publishes those payloads with its inference result, and every importer — including one that only imported a value, and one that received the value through a re-export — merges them in, so the constructor does not have to be in scope. A name bound locally anywhere in the module is not the prelude operator. Both operators walk `Map` keys and `Set` elements, because runtime key lookup compares object keys with `eq`. `Task` is a thunk and `Promise` is a host object, so both walks stop at those constructors and a `List` in their type arguments stays eligible; a module's own variant named `Promise` is walked like any other.
 
 Emitted `.d.ts` stays unconstrained and adds `@requires Eq <A>` / `@requires Ord <A>` on an export whose scheme carries the flag. Opaque `extern` types stay trusted eligible. The spec's iterable opt-out has no surface syntax, so there is nothing to declare one with.
 

@@ -705,37 +705,24 @@ let inferCallArgs = (ctx: Ctx<a>, fnT, args, st: Types.St, callSpan) => switch a
 // rejects a `List` the walk can reach — including one found later, through a
 // generic, an open row, or a variant payload. This name check is the direct
 // call's backup for a `List` already visible in the operand. Functions
-// compare by reference. `compare` walks `Map` keys and `Set` elements;
-// `==` keeps them on host identity.
+// compare by reference. Both walk `Map` keys and `Set` elements: runtime key
+// lookup compares object keys with `eq`.
 let isBuiltinCall = (ctx: Ctx<a>, name) =>
   Map.has(name, ctx.letOwner) == false && Set.has(name, ctx.localNames) == false
 
-// `compare` sorts `Map` keys and `Set` elements structurally, so it walks them;
-// `==` keeps them on host identity. `Task` and `Promise` are a thunk and a
-// host object, so their type arguments are not payloads.
-let reachesList = (sorted, t) => switch t {
+// `Task` and `Promise` are a thunk and a host object, so their type arguments
+// are not payloads (the scheme walk handles a user variant of that name).
+let reachesList = t => switch t {
   | TyCon("List", _) => true
-  | TyCon("Map", [k, v]) => sorted && reachesList(
-      sorted,
-      k
-    ) || reachesList(sorted, v)
-  | TyCon("Set", targs) => sorted && Array.length(
-      Array.filter(a => reachesList(sorted, a), targs)
-    ) > 0
   | TyCon("Task", _) => false
   | TyCon("Promise", _) => false
-  | TyCon(_, targs) => Array.length(
-      Array.filter(a => reachesList(sorted, a), targs)
-    ) > 0
-  | TyRecord(row) => rowReachesList(sorted, row)
+  | TyCon(_, targs) => Array.length(Array.filter(reachesList, targs)) > 0
+  | TyRecord(row) => rowReachesList(row)
   | _ => false
 }
 
-let rowReachesList = (sorted, row) => switch row {
-  | RowExtend(_, ft, _, rest) => reachesList(
-      sorted,
-      ft
-    ) || rowReachesList(sorted, rest)
+let rowReachesList = row => switch row {
+  | RowExtend(_, ft, _, rest) => reachesList(ft) || rowReachesList(rest)
   | _ => false
 }
 
@@ -745,10 +732,7 @@ let checkEqEligible = (ctx: Ctx<a>, fn, fnT, st: Types.St) => switch fn {
       name
     )
       ? switch resolve(fnT, st) {
-        | TyFn(operandT, _) => reachesList(
-            name == "compare",
-            zonk(operandT, st)
-          )
+        | TyFn(operandT, _) => reachesList(zonk(operandT, st))
             ? Err(
               typeErrHelp(
                 lazyListMsg,

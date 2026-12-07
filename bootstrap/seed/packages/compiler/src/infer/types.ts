@@ -97,6 +97,7 @@ import {
   _Array_tail,
   _Map_get,
   _Map_getOr,
+  _Map_has,
   _Map_keys,
   _Map_set,
   _Map_values,
@@ -1422,6 +1423,8 @@ const imposeVariant = (
         () => Ok(st) as Result<St, TypeErr>,
         (info) => imposeArmsFrom(wantEq, wantOrd, info.arms, args, 0, _Set_add(name, seen), st),
       );
+const isHostOpaque = (name: string, st: St): boolean =>
+  and(or(name === "Task", name === "Promise"), _Map_has(name, st.variants) === false);
 const imposeTy = (
   wantEq: boolean,
   wantOrd: boolean,
@@ -1434,47 +1437,26 @@ const imposeTy = (
       ? (({ id }) => Ok(obligateVar$(id, wantEq, wantOrd, st)) as Result<St, TypeErr>)(_v)
       : _v._tag === "TyCon" && _v.name === "List"
         ? fail(lazyListMsg)
-        : _v._tag === "TyCon" && _v.name === "Map"
-          ? (({ args }) =>
-              ((_v) =>
-                _v.length === 2
-                  ? (([k, v]) =>
-                      wantOrd
-                        ? _Result_match(
-                            impose(wantEq, wantOrd, k, seen, st),
-                            (e) => Err(e) as Result<St, TypeErr>,
-                            (st1) => impose(wantEq, wantOrd, v, seen, st1),
-                          )
-                        : impose(wantEq, wantOrd, v, seen, st))(_v)
-                  : (Ok(st) as Result<St, TypeErr>))(args))(_v)
-          : _v._tag === "TyCon" && _v.name === "Set"
-            ? (({ args }) =>
-                wantOrd
-                  ? imposeArgsFrom(wantEq, wantOrd, args, 0, seen, st)
-                  : (Ok(st) as Result<St, TypeErr>))(_v)
-            : _v._tag === "TyCon" && _v.name === "Task"
-              ? (Ok(st) as Result<St, TypeErr>)
-              : _v._tag === "TyCon" && _v.name === "Promise"
+        : _v._tag === "TyCon"
+          ? (({ name, args }) =>
+              isHostOpaque(name, st)
                 ? (Ok(st) as Result<St, TypeErr>)
-                : _v._tag === "TyCon"
-                  ? (({ name, args }) =>
-                      _Result_match(
-                        imposeArgsFrom(wantEq, wantOrd, args, 0, seen, st),
-                        (e) => Err(e) as Result<St, TypeErr>,
-                        (st1) => imposeVariant(wantEq, wantOrd, name, args, seen, st1),
-                      ))(_v)
-                  : _v._tag === "TyFn"
-                    ? (Ok(st) as Result<St, TypeErr>)
-                    : _v._tag === "TyRecord"
-                      ? (({ row }) => imposeRow(wantEq, wantOrd, row, seen, st))(_v)
-                      : _v._tag === "TySingleton"
-                        ? (Ok(st) as Result<St, TypeErr>)
-                        : _v._tag === "TyOneOf"
-                          ? (({ members }) =>
-                              imposeArgsFrom(wantEq, wantOrd, members, 0, seen, st))(_v)
-                          : (() => {
-                              throw new Error("non-exhaustive match");
-                            })())(t);
+                : _Result_match(
+                    imposeArgsFrom(wantEq, wantOrd, args, 0, seen, st),
+                    (e) => Err(e) as Result<St, TypeErr>,
+                    (st1) => imposeVariant(wantEq, wantOrd, name, args, seen, st1),
+                  ))(_v)
+          : _v._tag === "TyFn"
+            ? (Ok(st) as Result<St, TypeErr>)
+            : _v._tag === "TyRecord"
+              ? (({ row }) => imposeRow(wantEq, wantOrd, row, seen, st))(_v)
+              : _v._tag === "TySingleton"
+                ? (Ok(st) as Result<St, TypeErr>)
+                : _v._tag === "TyOneOf"
+                  ? (({ members }) => imposeArgsFrom(wantEq, wantOrd, members, 0, seen, st))(_v)
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(t);
 const imposeRow = (
   wantEq: boolean,
   wantOrd: boolean,
