@@ -1,7 +1,7 @@
 // String literals.
 import { expect, test } from "bun:test";
 import { compile } from "@mochi/compiler";
-import { compileJs, typeOf } from "@mochi/test-support";
+import { compileAndEval, compileJs, typeOf } from "@mochi/test-support";
 import { isErr, unwrapErr } from "@onrails/result";
 
 const js = (src: string) => compileJs(src, { runtime: true });
@@ -16,6 +16,11 @@ test("a string literal has type string", () => {
 
 test("escapes are decoded then safely re-encoded", () => {
   expect(js(`let m = "a\\nb"`)).toBe(`const m = "a\\nb";\n`);
+});
+
+test("\\r decodes to a carriage return and re-encodes", () => {
+  expect(js(`let m = "a\\rb"`)).toBe(`const m = "a\\rb";\n`);
+  expect(compileAndEval(`let m = "a\\rb"`, "m")).toBe("a\rb");
 });
 
 test("an unterminated string is a lex error", () => {
