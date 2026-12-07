@@ -287,7 +287,7 @@ const scanWhile = (pred: (a: string) => boolean, src: string, j: number): number
       ? (({ value: c }) => scanWhile(pred, src, j + 1))(_v)
       : j)(_Str_get(j, src));
 const escChar: (n: string) => string = (n: string) =>
-  ((_v) => (_v === "n" ? "\n" : _v === "t" ? "\t" : ((c) => c)(_v)))(n);
+  ((_v) => (_v === "n" ? "\n" : _v === "t" ? "\t" : _v === "r" ? cr : ((c) => c)(_v)))(n);
 const PLit = (value: string): TPart => ({ _tag: "PLit", value });
 const PHole = _curry(2, (start, end) => ({ _tag: "PHole", start, end })) as (
   start: number,

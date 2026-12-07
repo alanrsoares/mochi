@@ -38,11 +38,14 @@ import {
 /// `JSON.stringify` escaping, plus `${` — which would otherwise reopen an
 /// interpolation hole on re-lex (ADR 0023), so a hole-free string round-trips
 /// even when its decoded value happens to contain that sequence.
+// Built from its code: the seed lexer predates the `\r` escape.
+let cr = Str.fromCode(13)
 let escChar = c => switch c {
   | "\\" => "\\\\"
   | "\"" => "\\\""
   | "\n" => "\\n"
   | "\t" => "\\t"
+  | _ when c == cr => "\\r"
   | _ => c
 }
 
@@ -304,10 +307,8 @@ let lineEndFrom = (src, i) => switch Str.get(i, src) {
   | Some(_) => lineEndFrom(src, i + 1)
 }
 
-/// Trailing horizontal whitespace, by CHAR CODE: mochi string literals have no
-/// `\r` escape (the lexer's `escChar` knows `\n` and `\t` only), so a literal
-/// "\r" would be the letter `r` and this would eat the last letter of every
-/// comment ending in one. Space 32, tab 9, carriage return 13.
+/// Trailing horizontal whitespace, by CHAR CODE: the seed lexer predates the
+/// `\r` escape. Space 32, tab 9, carriage return 13.
 let trimEndFrom = (s, n) =>
   n == 0
     ? ""

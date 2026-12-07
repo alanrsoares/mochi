@@ -130,7 +130,7 @@ var digraphTok = (two) => ((_v) => _v === "|>" ? Some2(TPipe) : _v === "++" ? So
 var punctTok = (c) => ((_v) => _v === "|" ? Some2(TBar) : _v === "=" ? Some2(TEq) : _v === "(" ? Some2(TLparen) : _v === ")" ? Some2(TRparen) : _v === "{" ? Some2(TLbrace) : _v === "}" ? Some2(TRbrace) : _v === "[" ? Some2(TLbracket) : _v === "]" ? Some2(TRbracket) : _v === "," ? Some2(TComma) : _v === ";" ? Some2(TSemi) : _v === "." ? Some2(TDot) : _v === ":" ? Some2(TColon) : _v === "?" ? Some2(TQuestion) : _v === "@" ? Some2(TAt) : _v === "#" ? Some2(THash) : _v === "~" ? Some2(TTilde) : _v === "+" ? Some2(TPlus) : _v === "-" ? Some2(TMinus) : _v === "*" ? Some2(TStar) : _v === "/" ? Some2(TSlash) : _v === "%" ? Some2(TPercent) : _v === "!" ? Some2(TBang) : _v === "`" ? Some2(TBacktick) : _v === "<" ? Some2(TLt) : _v === ">" ? Some2(TGt) : None2)(c);
 var scanWhile = (pred, src, j) => ((_v) => _v._tag === "Some" && (({ value: c }) => pred(c))(_v) ? (({ value: c }) => scanWhile(pred, src, j + 1))(_v) : j)(_Str_get2(j, src));
 var escChar = (n) => ((_v) => _v === "n" ? `
-` : _v === "t" ? "\t" : ((c) => c)(_v))(n);
+` : _v === "t" ? "\t" : _v === "r" ? cr : ((c) => c)(_v))(n);
 var PLit = (value) => ({ _tag: "PLit", value });
 var PHole = _curry2(2, (start, end) => ({ _tag: "PHole", start, end }));
 var literalTok = (idx, total, value) => total === 1 ? TStr(value) : idx === 0 ? TTmplStart(value) : eq(idx, total - 1) ? TTmplEnd(value) : TTmplMid(value);
@@ -9935,11 +9935,12 @@ var parseWith = _curry12(2, (toks, pluginsOpt) => {
   const r = parseRecovering(toks, pluginsOpt);
   return _Option_match11(_Array_get10(0, r.diagnostics), () => Ok7(r.stmts), (d) => Err7(d));
 });
-import { None as None12, Some as Some12, _Array_append as _Array_append10, _Array_concat as _Array_concat6, _Array_find as _Array_find4, _Array_flatMap as _Array_flatMap3, _Array_get as _Array_get11, _Array_prepend as _Array_prepend5, _Array_sortBy, _Array_take as _Array_take2, _Map_delete as _Map_delete2, _Map_get as _Map_get5, _Map_keys as _Map_keys4, _Map_set as _Map_set4, _Option_contains as _Option_contains3, _Option_isNone, _Option_isSome as _Option_isSome3, _Option_match as _Option_match12, _Option_unwrapOr as _Option_unwrapOr7, _Set_fromArray as _Set_fromArray4, _Set_has as _Set_has4, _Set_union, _Str_chars as _Str_chars2, _Str_codeAt as _Str_codeAt5, _Str_fromCode as _Str_fromCode3, _Str_get as _Str_get4, _Str_join as _Str_join5, _Str_length as _Str_length5, _Str_slice as _Str_slice4, _Str_split as _Str_split6, _Str_startsWith as _Str_startsWith3, _Str_toNumber as _Str_toNumber2, _Str_trim as _Str_trim2, _curry as _curry14, _tuple as _tuple8, and as and10, concat, eq as eq10, filter as filter4, floor as floor3, length as length11, map as map8, or as or8, reduce as reduce3, show as show5 } from "@mochi/compiler/runtime";
+import { None as None12, Some as Some12, _Array_append as _Array_append10, _Array_concat as _Array_concat6, _Array_find as _Array_find4, _Array_flatMap as _Array_flatMap3, _Array_get as _Array_get11, _Array_prepend as _Array_prepend5, _Array_sortBy, _Array_take as _Array_take2, _Map_delete as _Map_delete2, _Map_get as _Map_get5, _Map_keys as _Map_keys4, _Map_set as _Map_set4, _Option_contains as _Option_contains3, _Option_isNone, _Option_isSome as _Option_isSome3, _Option_match as _Option_match12, _Option_unwrapOr as _Option_unwrapOr7, _Set_fromArray as _Set_fromArray4, _Set_has as _Set_has4, _Set_union, _Str_chars as _Str_chars2, _Str_codeAt as _Str_codeAt5, _Str_fromCode as _Str_fromCode4, _Str_get as _Str_get4, _Str_join as _Str_join5, _Str_length as _Str_length5, _Str_slice as _Str_slice4, _Str_split as _Str_split6, _Str_startsWith as _Str_startsWith3, _Str_toNumber as _Str_toNumber2, _Str_trim as _Str_trim2, _curry as _curry14, _tuple as _tuple8, and as and10, concat, eq as eq11, filter as filter4, floor as floor3, length as length11, map as map8, or as or8, reduce as reduce3, show as show5 } from "@mochi/compiler/runtime";
 
-import { _Str_chars, _Str_join as _Str_join4, _curry as _curry13, length as length10, map as map7 } from "@mochi/compiler/runtime";
+import { _Str_chars, _Str_fromCode as _Str_fromCode3, _Str_join as _Str_join4, _curry as _curry13, eq as eq10, length as length10, map as map7 } from "@mochi/compiler/runtime";
+var cr2 = _Str_fromCode3(13);
 var escChar2 = (c) => ((_v) => _v === "\\" ? "\\\\" : _v === '"' ? "\\\"" : _v === `
-` ? "\\n" : _v === "\t" ? "\\t" : c)(c);
+` ? "\\n" : _v === "\t" ? "\\t" : eq10(c, cr2) ? "\\r" : c)(c);
 var strLit = (s) => `"${_Str_join4("", map7(escChar2, _Str_chars(s)))}"`;
 var joinWith = _curry13(3, (f, sep, tes) => _Str_join4(sep, map7(f, tes)));
 var showTypeExpr = (te) => {
@@ -15509,8 +15510,9 @@ var namespaceRuntime = _mapmap(_namespaceRuntime);
 var preludeJsDefs = _map(_preludeJsDefs);
 var runtimeDeps = _map(_runtimeDeps);
 
+var cr3 = _Str_fromCode4(13);
 var escChar3 = (c) => ((_v) => _v === "\\" ? "\\\\" : _v === '"' ? "\\\"" : _v === `
-` ? "\\n" : _v === "\t" ? "\\t" : c)(c);
+` ? "\\n" : _v === "\t" ? "\\t" : eq11(c, cr3) ? "\\r" : c)(c);
 var escFrom = (chars, i, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value === "$" && _Option_contains3("{", _Array_get11(i + 1, chars)) ? escFrom(chars, i + 2, `${acc}\\\${`) : _v._tag === "Some" ? (({ value: c }) => escFrom(chars, i + 1, `${acc}${escChar3(c)}`))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(_Array_get11(i, chars));
@@ -15518,7 +15520,7 @@ var escStrBody = (s) => escFrom(_Str_chars2(s), 0, "");
 var strLit2 = (s) => `"${escStrBody(s)}"`;
 var WIDTH = 80;
 var commaJoin = _curry14(2, (f, xs) => _Str_join5(", ", map8(f, xs)));
-var patField = (f) => ((_v) => _v._tag === "PBind" && (({ name }) => eq10(name, f.label))(_v) ? (({ name }) => f.label)(_v) : `${f.label}: ${pattern(f.pat)}`)(f.pat);
+var patField = (f) => ((_v) => _v._tag === "PBind" && (({ name }) => eq11(name, f.label))(_v) ? (({ name }) => f.label)(_v) : `${f.label}: ${pattern(f.pat)}`)(f.pat);
 var restOf = (rest) => _Option_match12(rest, () => [], (p) => [`...${pattern(p)}`]);
 var pattern = (p) => {
   const $match = p;
@@ -15581,7 +15583,7 @@ var pattern = (p) => {
 };
 var ctorField = (f) => _Option_match12(f.name, () => showTypeExpr(f.fieldType), (name) => `${name}: ${showTypeExpr(f.fieldType)}`);
 var ctorText = (c) => {
-  const attr = eq10(c.tagLit, c.name) ? "" : `@as(${strLit2(c.tagLit)}) `;
+  const attr = eq11(c.tagLit, c.name) ? "" : `@as(${strLit2(c.tagLit)}) `;
   return length11(c.fields) === 0 ? `${attr}${c.name}` : `${attr}${c.name}(${commaJoin(ctorField, c.fields)})`;
 };
 var tagLine = (ctors) => _Option_match12(_Array_get11(0, ctors), () => [], (c) => c.tagKey === "_tag" ? [] : [txt(`@tag("${c.tagKey}")`), hardline]);
@@ -15746,7 +15748,7 @@ var commentAt = (src, i, end) => {
   return { start: i, end, text: trimEnd(_Str_slice4(i, end, src)), blankAfter: _Str_trim2(_Str_slice4(end + 1, lineEnd, src)) === "", trailing: false };
 };
 var scanComments = (src, i, lineHasToken, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value === `
-` ? scanComments(src, i + 1, false, acc) : _v._tag === "Some" && _v.value === " " ? scanComments(src, i + 1, lineHasToken, acc) : _v._tag === "Some" && _v.value === "\t" ? scanComments(src, i + 1, lineHasToken, acc) : _v._tag === "Some" && eq10(_Str_codeAt5(i, src), Some12(13)) ? scanComments(src, i + 1, lineHasToken, acc) : _v._tag === "Some" && _v.value === '"' ? _Option_match12(skipStringLiteral(src, i), () => scanComments(src, i + 1, true, acc), (end) => scanComments(src, end, true, acc)) : _v._tag === "Some" && _v.value === "/" ? eq10(_Str_get4(i + 1, src), Some12("/")) ? ((end) => ((c) => scanComments(src, end, lineHasToken, _Array_append10({ ...c, trailing: lineHasToken }, acc)))(commentAt(src, i, end)))(lineEndFrom(src, i)) : scanComments(src, i + 1, true, acc) : _v._tag === "Some" ? scanComments(src, i + 1, true, acc) : (() => {
+` ? scanComments(src, i + 1, false, acc) : _v._tag === "Some" && _v.value === " " ? scanComments(src, i + 1, lineHasToken, acc) : _v._tag === "Some" && _v.value === "\t" ? scanComments(src, i + 1, lineHasToken, acc) : _v._tag === "Some" && eq11(_Str_codeAt5(i, src), Some12(13)) ? scanComments(src, i + 1, lineHasToken, acc) : _v._tag === "Some" && _v.value === '"' ? _Option_match12(skipStringLiteral(src, i), () => scanComments(src, i + 1, true, acc), (end) => scanComments(src, end, true, acc)) : _v._tag === "Some" && _v.value === "/" ? eq11(_Str_get4(i + 1, src), Some12("/")) ? ((end) => ((c) => scanComments(src, end, lineHasToken, _Array_append10({ ...c, trailing: lineHasToken }, acc)))(commentAt(src, i, end)))(lineEndFrom(src, i)) : scanComments(src, i + 1, true, acc) : _v._tag === "Some" ? scanComments(src, i + 1, true, acc) : (() => {
   throw new Error("non-exhaustive match");
 })())(_Str_get4(i, src));
 var collectComments = (src) => scanComments(src, 0, false, []);
@@ -15811,11 +15813,11 @@ var withComments = (cts, kind, sp, doc) => {
   const trail = trailingDocs(cts, kind, sp);
   return and10(length11(lead) === 0, length11(trail) === 0) ? doc : cat([...lead, doc, ...trail]);
 };
-var curryArityFrom = (def, i, acc) => _Option_match12(_Str_codeAt5(i, def), () => acc, (code) => and10(code >= 48, code <= 57) ? curryArityFrom(def, i + 1, `${acc}${_Str_fromCode3(code)}`) : acc);
+var curryArityFrom = (def, i, acc) => _Option_match12(_Str_codeAt5(i, def), () => acc, (code) => and10(code >= 48, code <= 57) ? curryArityFrom(def, i + 1, `${acc}${_Str_fromCode4(code)}`) : acc);
 var commaCountFrom = (s, i, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value === "," ? commaCountFrom(s, i + 1, acc + 1) : _v._tag === "Some" ? commaCountFrom(s, i + 1, acc) : (() => {
   throw new Error("non-exhaustive match");
 })())(_Str_get4(i, s));
-var indexOfFrom = (needle, s, i) => i + _Str_length5(needle) > _Str_length5(s) ? -1 : eq10(_Str_slice4(i, i + _Str_length5(needle), s), needle) ? i : indexOfFrom(needle, s, i + 1);
+var indexOfFrom = (needle, s, i) => i + _Str_length5(needle) > _Str_length5(s) ? -1 : eq11(_Str_slice4(i, i + _Str_length5(needle), s), needle) ? i : indexOfFrom(needle, s, i + 1);
 var arityOfDef = (def) => {
   const curried = indexOfFrom("_curry(", def, 0);
   return curried >= 0 ? ((digits) => _Str_length5(digits) === 0 ? 0 : _Option_unwrapOr7(0, _Str_toNumber2(digits)))(curryArityFrom(def, curried + 7, "")) : ((open) => open < 0 ? 0 : ((close) => close < 0 ? 0 : ((params) => _Str_length5(params) === 0 ? 0 : commaCountFrom(params, 0, 1))(_Str_trim2(_Str_slice4(open + 3, close, def))))(indexOfFrom(") =>", def, open)))(indexOfFrom("= (", def, 0));
@@ -16111,7 +16113,7 @@ var mentionsRef = (e, name) => {
   switch ($match._tag) {
     case "ERef": {
       const { name: n } = $match;
-      return eq10(n, name);
+      return eq11(n, name);
     }
     case "EField": {
       const { target } = $match;
@@ -16246,7 +16248,7 @@ var unaryD = (cts, fn, args) => ((_v) => _v[0]._tag === "ERef" && _v[1].length =
   const forced = or8(or8(loosePrefix(cts, operand), _Option_isSome3(binOpOf(operand))), _Option_isSome3(neqOperands(operand)));
   return Some12(cat([txt(symbol), parenIf(forced, exprD$(cts, operand))]));
 }))(_v) : None12)(_tuple8(fn, args));
-var etaPartial = (ctx, params, body) => ((_v) => _v.length === 1 ? (([only]) => ((_v) => _v._tag === "LPName" && _v.annot._tag === "None" ? (({ name }) => _Str_startsWith3("$", name) ? None12 : ((_v) => _v._tag === "ECall" ? ((flat) => ((_v) => _v._tag === "ECall" && _v.origin._tag === "None" ? (({ fn, args, span: sp }) => ((n) => n === 0 ? None12 : ((_v) => _v._tag === "Some" && _v.value._tag === "ERef" ? (({ value: { name: lastName } }) => !eq10(lastName, name) ? None12 : ((prefix) => and10(and10(and10(isInert(fn), allInert(prefix)), !mentionsRef(fn, name)), !anyMentions(prefix, name)) ? _Option_match12(etaCalleeArity(ctx, fn), () => None12, (arity) => eq10(n, arity) ? Some12(ECall(fn, prefix, None12, sp)) : None12) : None12)(_Array_take2(n - 1, args)))(_v) : None12)(_Array_get11(n - 1, args)))(length11(args)))(_v) : None12)(flat))(_Option_match12(flattenCallSpine(ctx, body), () => body, (f) => f)) : None12)(body))(_v) : None12)(unspan(only)))(_v) : None12)(params);
+var etaPartial = (ctx, params, body) => ((_v) => _v.length === 1 ? (([only]) => ((_v) => _v._tag === "LPName" && _v.annot._tag === "None" ? (({ name }) => _Str_startsWith3("$", name) ? None12 : ((_v) => _v._tag === "ECall" ? ((flat) => ((_v) => _v._tag === "ECall" && _v.origin._tag === "None" ? (({ fn, args, span: sp }) => ((n) => n === 0 ? None12 : ((_v) => _v._tag === "Some" && _v.value._tag === "ERef" ? (({ value: { name: lastName } }) => !eq11(lastName, name) ? None12 : ((prefix) => and10(and10(and10(isInert(fn), allInert(prefix)), !mentionsRef(fn, name)), !anyMentions(prefix, name)) ? _Option_match12(etaCalleeArity(ctx, fn), () => None12, (arity) => eq11(n, arity) ? Some12(ECall(fn, prefix, None12, sp)) : None12) : None12)(_Array_take2(n - 1, args)))(_v) : None12)(_Array_get11(n - 1, args)))(length11(args)))(_v) : None12)(flat))(_Option_match12(flattenCallSpine(ctx, body), () => body, (f) => f)) : None12)(body))(_v) : None12)(unspan(only)))(_v) : None12)(params);
 var allInert = (args) => length11(filter4((a) => !isInert(a), args)) === 0;
 var anyMentions = (args, name) => length11(filter4((a) => mentionsRef(a, name), args)) > 0;
 var spineGroups = (e, acc) => ((_v) => _v._tag === "ECall" && _v.origin._tag === "Some" ? None12 : _v._tag === "ECall" && _v.origin._tag === "None" ? (({ fn, args }) => spineGroups(fn, _Array_prepend5(args, acc)))(_v) : Some12(_tuple8(e, acc)))(e);
@@ -16274,7 +16276,7 @@ var isRef2 = (e, name) => {
   switch ($match._tag) {
     case "ERef": {
       const { name: n } = $match;
-      return eq10(n, name);
+      return eq11(n, name);
     }
     default: {
       return false;
@@ -16284,7 +16286,7 @@ var isRef2 = (e, name) => {
 var sectionParts = (body) => ((_v) => _v._tag === "Some" ? (({ value: [l, r] }) => Some12(_tuple8({ symbol: "!=", prec: NEQ_PREC }, l, r)))(_v) : _v._tag === "None" ? _Option_match12(binOpOf(body), () => None12, (info) => ((_v) => _v._tag === "ECall" && _v.args.length === 2 ? (({ args: [l, r] }) => Some12(_tuple8(info, l, r)))(_v) : None12)(body)) : (() => {
   throw new Error("non-exhaustive match");
 })())(neqOperands(body));
-var sectionOf = (cts, params, body) => ((_v) => _v.length === 1 ? (([only]) => isSectionParam(only) ? ((_v) => _v._tag === "None" ? None12 : _v._tag === "Some" ? (({ value: [info, l, r] }) => ((lIsParam) => ((rIsParam) => eq10(lIsParam, rIsParam) ? None12 : lIsParam ? Some12(cat([txt(`(${info.symbol} `), binOperandD(cts, r, info.prec, true), txt(")")])) : Some12(cat([txt("("), binOperandD(cts, l, info.prec, false), txt(` ${info.symbol})`)])))(isRef2(r, "$s")))(isRef2(l, "$s")))(_v) : (() => {
+var sectionOf = (cts, params, body) => ((_v) => _v.length === 1 ? (([only]) => isSectionParam(only) ? ((_v) => _v._tag === "None" ? None12 : _v._tag === "Some" ? (({ value: [info, l, r] }) => ((lIsParam) => ((rIsParam) => eq11(lIsParam, rIsParam) ? None12 : lIsParam ? Some12(cat([txt(`(${info.symbol} `), binOperandD(cts, r, info.prec, true), txt(")")])) : Some12(cat([txt("("), binOperandD(cts, l, info.prec, false), txt(` ${info.symbol})`)])))(isRef2(r, "$s")))(isRef2(l, "$s")))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(sectionParts(body)) : None12)(_v) : None12)(params);
 var composeParts = (params, body) => ((_v) => _v[0].length === 1 && _v[1]._tag === "ECall" && _v[1].args.length === 1 && _v[1].args[0]._tag === "ECall" && _v[1].args[0].args.length === 1 ? (([[p], { fn: right, args: [{ fn: left, args: [inner] }] }]) => ((_v) => _v._tag === "LPName" && _v.name === "$x" ? isRef2(inner, "$x") ? Some12(_tuple8(left, right)) : None12 : None12)(unspan(p)))(_v) : None12)(_tuple8(params, body));
@@ -16304,7 +16306,7 @@ var composeSegmentsFrom = (e, acc) => {
 };
 var destructureLetD = (cts, fn, args) => ((_v) => _v[0]._tag === "ELambda" && _v[0].params.length === 1 && _v[1].length === 1 ? (([{ params: [p], body: lbody }, [value]]) => ((_v) => _v._tag === "LPName" ? None12 : Some12(letLikeD(cts, `let ${paramText(cts, p)}`, value, lbody)))(unspan(p)))(_v) : None12)(_tuple8(fn, args));
 var refoldCall = (cts, fn, args) => _Option_match12(destructureLetD(cts, fn, args), () => _Option_match12(binaryD(cts, fn, args), () => unaryD(cts, fn, args), (d) => Some12(d)), (d) => Some12(d));
-var labeledFieldD = (cts, f) => ((_v) => _v._tag === "ERef" && (({ name }) => eq10(name, f.name))(_v) ? (({ name }) => txt(`~${f.name}`))(_v) : cat([txt(`~${f.name}=`), exprD$(cts, f.value)]))(f.value);
+var labeledFieldD = (cts, f) => ((_v) => _v._tag === "ERef" && (({ name }) => eq11(name, f.name))(_v) ? (({ name }) => txt(`~${f.name}`))(_v) : cat([txt(`~${f.name}=`), exprD$(cts, f.value)]))(f.value);
 var callArgDocs = (cts, args, origin) => ((_v) => _v._tag === "Some" && _v.value === "labeled" ? ((_v) => _v._tag === "Some" && _v.value._tag === "ERecord" && _v.value.spread._tag === "None" ? (({ value: { fields } }) => _Array_concat6(map8((x) => exprD$(cts, x), _Array_take2(length11(args) - 1, args)), map8((f) => labeledFieldD(cts, f), fields)))(_v) : map8((x) => exprD$(cts, x), args))(_Array_get11(length11(args) - 1, args)) : map8((x) => exprD$(cts, x), args))(origin);
 var labeledParamText = (cts, name, annot, optional, defaultValue) => {
   const ann = _Option_match12(annot, () => "", (te) => `: ${showTypeExpr(te)}`);
@@ -16410,7 +16412,7 @@ var letLikeD = (cts, head, value, body) => {
   const cont = printsAsLet(body) ? cat([line, exprD$(cts, body)]) : indent(cat([line, exprD$(cts, body)]));
   return group(cat([txt(`${head} = `), ...leadingDocs(cts, EXPR, exprSpan2(value)), exprRaw(cts, value), txt(" in"), ...trailingDocs(cts, EXPR, exprSpan2(value)), cont]));
 };
-var recordFieldD = (cts, f) => ((_v) => _v._tag === "ERef" && (({ name }) => eq10(name, f.name))(_v) ? (({ name }) => exprD$(cts, f.value))(_v) : cat([txt(`${f.name}: `), exprD$(cts, f.value)]))(f.value);
+var recordFieldD = (cts, f) => ((_v) => _v._tag === "ERef" && (({ name }) => eq11(name, f.name))(_v) ? (({ name }) => exprD$(cts, f.value))(_v) : cat([txt(`${f.name}: `), exprD$(cts, f.value)]))(f.value);
 var recordD = (cts, fields, spread) => {
   const fieldDocs = map8((f) => recordFieldD(cts, f), fields);
   return braced$("{", "}", _Option_match12(spread, () => fieldDocs, (s) => _Array_prepend5(cat([txt("..."), exprD$(cts, s)]), fieldDocs)));
@@ -16609,8 +16611,8 @@ var importNsStmtD = _curry14(2, importNsStmtD$);
 var exprD$ = (cts, e) => withComments(cts, EXPR, exprSpan2(e), exprRaw(cts, e));
 var exprD = _curry14(2, exprD$);
 var expPrefix = (exported) => exported ? "export " : "";
-var fieldOf = (e, tmp) => ((_v) => _v._tag === "EField" && _v.target._tag === "ERef" ? (({ target: { name: target }, name }) => eq10(target, tmp) ? Some12(name) : None12)(_v) : None12)(e);
-var destructureFieldsFrom = (stmts, j, tmp, acc) => ((_v) => _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { name, value } }) => _Option_match12(fieldOf(value, tmp), () => acc, (f) => eq10(f, name) ? destructureFieldsFrom(stmts, j + 1, tmp, _Array_append10(f, acc)) : acc))(_v) : acc)(_Array_get11(j, stmts));
+var fieldOf = (e, tmp) => ((_v) => _v._tag === "EField" && _v.target._tag === "ERef" ? (({ target: { name: target }, name }) => eq11(target, tmp) ? Some12(name) : None12)(_v) : None12)(e);
+var destructureFieldsFrom = (stmts, j, tmp, acc) => ((_v) => _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { name, value } }) => _Option_match12(fieldOf(value, tmp), () => acc, (f) => eq11(f, name) ? destructureFieldsFrom(stmts, j + 1, tmp, _Array_append10(f, acc)) : acc))(_v) : acc)(_Array_get11(j, stmts));
 var stmtDoc = (cts, stmts, i, src) => _Option_match12(_Array_get11(i, stmts), () => ({ doc: txt(""), consumed: 1 }), (s) => {
   const $match = s;
   switch ($match._tag) {

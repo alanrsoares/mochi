@@ -86,7 +86,7 @@ type Comment =
   | Trailing(stop: number)
 
 // --- char classes ---
-// `\r` has no escape in mochi string literals; build it from its code.
+// Built from its code: the seed lexer predates the `\r` escape.
 let cr = Str.fromCode(13)
 let isSpace = c => c == " " || (c == "\t" || (c == "\n" || c == cr))
 // Membership in a char set allocates no `Option` per scanned character.
@@ -168,7 +168,7 @@ let scanWhile = (pred, src, j) => switch Str.get(j, src) {
   | _ => j
 }
 
-let escChar = n => switch n { | "n" => "\n" | "t" => "\t" | c => c }
+let escChar = n => switch n { | "n" => "\n" | "t" => "\t" | "r" => cr | c => c }
 
 // One chunk of a scanned "..." literal: a decoded literal run, or the raw
 // source range of a `${expr}` hole (tokenized later by `lexParts`, via a

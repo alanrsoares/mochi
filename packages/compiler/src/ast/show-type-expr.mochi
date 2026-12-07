@@ -7,11 +7,14 @@ import * as Ast from "./ast.mochi"
 // A `"lit"` type prints as its source literal. The alphabet is the same
 // restricted one codegen escapes, so this must byte-match `JSON.stringify`;
 // kept local so the printer depends on nothing but the AST.
+// Built from its code: the seed lexer predates the `\r` escape.
+let cr = Str.fromCode(13)
 let escChar = c => switch c {
   | "\\" => "\\\\"
   | "\"" => "\\\""
   | "\n" => "\\n"
   | "\t" => "\\t"
+  | _ when c == cr => "\\r"
   | _ => c
 }
 

@@ -148,14 +148,20 @@ import { showTypeExpr } from "../ast/show-type-expr";
 import * as Layout from "../doc/doc";
 import * as Fmt from "./format-api";
 import { formatHooksFor, runFormatDocHooks, runFormatHooks } from "../extensions/extensions";
-/**
- * `JSON.stringify` escaping, plus `${` — which would otherwise reopen an
- * interpolation hole on re-lex (ADR 0023), so a hole-free string round-trips
- * even when its decoded value happens to contain that sequence.
- */
+const cr: string = _Str_fromCode(13);
 const escChar: (c: string) => string = (c: string) =>
   ((_v) =>
-    _v === "\\" ? "\\\\" : _v === '"' ? '\\"' : _v === "\n" ? "\\n" : _v === "\t" ? "\\t" : c)(c);
+    _v === "\\"
+      ? "\\\\"
+      : _v === '"'
+        ? '\\"'
+        : _v === "\n"
+          ? "\\n"
+          : _v === "\t"
+            ? "\\t"
+            : eq(c, cr)
+              ? "\\r"
+              : c)(c);
 const escFrom = (chars: string[], i: number, acc: string): string =>
   ((_v) =>
     _v._tag === "None"
@@ -534,10 +540,8 @@ const lineEndFrom = (src: string, i: number): number =>
               throw new Error("non-exhaustive match");
             })())(_Str_get(i, src));
 /**
- * Trailing horizontal whitespace, by CHAR CODE: mochi string literals have no
- * `\r` escape (the lexer's `escChar` knows `\n` and `\t` only), so a literal
- * "\r" would be the letter `r` and this would eat the last letter of every
- * comment ending in one. Space 32, tab 9, carriage return 13.
+ * Trailing horizontal whitespace, by CHAR CODE: the seed lexer predates the
+ * `\r` escape. Space 32, tab 9, carriage return 13.
  */
 const trimEndFrom = (s: string, n: number): string =>
   n === 0
