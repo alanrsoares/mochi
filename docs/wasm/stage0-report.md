@@ -2,7 +2,7 @@
 
 Refs #214. Stage 0 only. Stage 1 has not started.
 
-- Spike worktree: `/Users/alanrsoares/dev/mochi-wasm-spike`, branch `spike/wasm-stage0`. Nothing is committed or pushed. The main checkout is unchanged.
+- Spike code is not merged. It is kept at the git tag `wasm-stage0-spike` (`packages/wasm-spike/`). Paths below refer to that tag. To run it: `git checkout wasm-stage0-spike && bun install && bun run --filter @mochi/wasm-spike test:spike`.
 - Runtimes: Bun 1.4.5 (JSC), Node v24.22.3 (V8 13.6.233.17-node.63). Assembler: binaryen 132.0.0 (npm).
 
 ## Summary
@@ -37,7 +37,7 @@ The issue gives the Stage 0 checklist and the "Verified state" table, but no num
 | Bench against JS output on Bun and Node | Pass (wasm is faster on 14/16 workloads on Node, 12/16 on Bun) | See [Bench](#bench). |
 | Write up representation findings | Pass | This report. |
 | Verified state: no flags for GC, tail calls, String Builtins | Confirmed | P1, P2. Spike runs on Node 24 with no V8 flags. |
-| Spec in the repo gate | Pass; excluded from the default `bun run test` | 68 tests, 0 fail. The 68 are 30 differential tests (15 programs at -O0 and -O2; 4 of them are `test.failing` for the two known gaps), 5 deep tail-call tests, 20 fast-check properties and 13 capability-error tests. Only the differential tests run at both levels; the deep tail-call tests and the properties run at -O2 only. Biome, `tsc`, `fmt:check` clean. With the final spike, `bun run test` has 2314 tests (2246 without the spike). `bun run check` failed 3 of 7 runs, each time on LSP integration timeouts (see Surprise 16). The branch now excludes `packages/wasm-spike/**` from `bun run test`; run it with `test:spike`. |
+| Spec in the repo gate | Pass; excluded from the default `bun run test` | 68 tests, 0 fail. The 68 are 30 differential tests (15 programs at -O0 and -O2; 4 of them are `test.failing` for the two known gaps), 5 deep tail-call tests, 20 fast-check properties and 13 capability-error tests. Only the differential tests run at both levels; the deep tail-call tests and the properties run at -O2 only. Biome, `tsc`, `fmt:check` clean. With the final spike, `bun run test` has 2314 tests (2246 without the spike). `bun run check` failed 3 of 7 runs, each time on LSP integration timeouts (see Surprise 16). The spike was not merged, so it is not in the gate. |
 
 Known failing cases (both marked `test.failing`):
 
@@ -73,7 +73,7 @@ Also:
 - Deep tail calls run only in wasm. `isEven(1e6)`, `sumTo(1e6, 0)` and `factAcc(1e6, 1)` each take about 1 ms. list-fold `sumTo(1e6)` and `lenOf(1e6)` take about 7–50 ms; the time varies from run to run (re-check: 7.2–52.4 ms over five runs). The JS backend throws `RangeError: Maximum call stack size exceeded` on all of them.
 - Unsupported features return `Err(unsupported …)` and do not miscompile. Examples: tuples, record patterns and record parameter destructuring, optional fields, `==` on records/variants/eq-constrained polymorphic values, `Str.*` outside the subset, nullary `() =>`, closure arity above 6, string literals with lone surrogates, `show` on a function type.
 
-Run: `cd /Users/alanrsoares/dev/mochi-wasm-spike && bun run --filter @mochi/wasm-spike test:spike`.
+Run (at tag `wasm-stage0-spike`): `bun run --filter @mochi/wasm-spike test:spike`.
 
 ### Representation choices
 
@@ -113,11 +113,11 @@ Tooling:
 13. **Imported string constant names are UTF-8.** A literal that contains a lone surrogate cannot be expressed this way. Build such literals with `fromCharCodeArray`.
 14. **The builtins trap where JS does not** (`charCodeAt` out of range, `substring` with u32 indexes). Small wasm helpers (`$__relIdx`, `$__toU16`, `$__codeAt`) implement the JS edge semantics.
 15. **The seed's `.d.mts` does not declare `typedProgram`.** `emit.ts` casts it once.
-16. **Gate cost.** binaryen adds about 108 MB to `bun install` in CI. To remove the spike from the test gate, add `--path-ignore-patterns 'packages/wasm-spike/**'` to the root `test` script. `bun run check` sometimes fails on LSP integration timeouts (`packages/lsp/src/server.integration.spec.ts`). The spike makes this more likely. In a re-check, `bun run test` ran 12 times with lint, `tsc` and `fmt:check` running at the same time, as in `bun run check`. It had 1 LSP timeout failure in 5 of the 12 runs with the spike and in 0 of the 12 runs without it (`--path-ignore-patterns 'packages/wasm-spike/**'`). The likely cause is the spike's binaryen-heavy specs, which use CPU while the LSP specs run. Keep the spike out of the default gate. Done on this branch. These runs used the old 1 s LSP wait, which #215 replaced with a 15 s deadline.
+16. **Gate cost.** binaryen adds about 108 MB to `bun install` in CI. To remove the spike from the test gate, add `--path-ignore-patterns 'packages/wasm-spike/**'` to the root `test` script. `bun run check` sometimes fails on LSP integration timeouts (`packages/lsp/src/server.integration.spec.ts`). The spike makes this more likely. In a re-check, `bun run test` ran 12 times with lint, `tsc` and `fmt:check` running at the same time, as in `bun run check`. It had 1 LSP timeout failure in 5 of the 12 runs with the spike and in 0 of the 12 runs without it (`--path-ignore-patterns 'packages/wasm-spike/**'`). The likely cause is the spike's binaryen-heavy specs, which use CPU while the LSP specs run. The spike was not merged, so this no longer applies. These runs used the old 1 s LSP wait, which #215 replaced with a 15 s deadline.
 
 ## Probes
 
-Probe files are in `/private/tmp/claude-501/s/459841722829/scratchpad/wasm-probes/p{1..4}`. That is a session scratchpad, and it can be cleared.
+The probe scripts were not committed. This section keeps their results.
 
 | Probe | Verdict | Main result |
 |---|---|---|
@@ -177,7 +177,7 @@ How to read it:
 - **The fair comparison is closures, partial-application and curry-shapes,** where both sides pay for closures. Wasm is at 0.80x–0.97x (re-run: 0.85x–1.02x), which is about the same as JS. #214 expects this: "output may not beat JITted JS; value wasm is reach".
 - **Records are slow because of allocation, not lookup.** Open and closed reads differ by 5% on Bun and 18% on Node (re-run: 4% and 3%). Each record allocates one struct, one array and 8 `$BoxF64`. `total` updates only two fields and is faster in wasm.
 - **Strings on Bun.** `benchNames` is 1.97x slower on Bun but 0.86x on Node. The Bun figure is noise: Bun's JS runs vary from 61 to 366 ms, and a re-run gave 0.93x on Bun (0.90x on Node). Each wasm step crosses into the host twice (`env.numStr` and the builtin concat).
-- **Limits.** One machine, no CPU pinning, `performance.now()` around one call. Whole-program -O3 can inline everything. The bench does not measure heap size, GC pauses, startup or size. The `bench*` drivers are micro-loops, not applications. Per-run data: `/private/tmp/claude-501/s/459841722829/scratchpad/wb100/results.json` (scratchpad, can be cleared). A re-run (`scratchpad/skeptic/bench/results.json`) gave the same win counts (Node 14/16, Bun 12/16). On Node, every ratio stayed on the same side of 1. On Bun, the losing workloads changed: `benchGcd` 1.47x and `benchPap` 1.02x lost, and `benchNames` 0.93x and `benchShow` 0.91x won. Several Bun JS medians moved up to 2x (closures 155.7 → 301.9 ms). Treat a Bun ratio within about ±0.5 of 1 as noise.
+- **Limits.** One machine, no CPU pinning, `performance.now()` around one call. Whole-program -O3 can inline everything. The bench does not measure heap size, GC pauses, startup or size. The `bench*` drivers are micro-loops, not applications. Per-run data: a local scratch directory (not committed) (scratchpad, can be cleared). A re-run (`scratchpad/skeptic/bench/results.json`) gave the same win counts (Node 14/16, Bun 12/16). On Node, every ratio stayed on the same side of 1. On Bun, the losing workloads changed: `benchGcd` 1.47x and `benchPap` 1.02x lost, and `benchNames` 0.93x and `benchShow` 0.91x won. Several Bun JS medians moved up to 2x (closures 155.7 → 301.9 ms). Treat a Bun ratio within about ±0.5 of 1 as noise.
 
 ## Decisions to revisit
 
