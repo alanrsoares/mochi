@@ -861,7 +861,7 @@ const resolveImportsFrom: <F, G, H, I>(
                 })())(_Array_get(i, stmts)),
 );
 const openFor = (loaded: Loaded, isEntry: boolean, opts: Opts): boolean =>
-  and(isEntry, opts.strictEntry) ? opts.open : openMode(loaded.src, opts.open);
+  and(isEntry, opts.strictEntry) ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
 const compileOne: <A>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
@@ -954,7 +954,10 @@ const compileOne: <A>(
                     qualScopeOf(loaded.stmts, res.quals),
                     ctx.qualsByPath,
                   ),
-                  outputs: [...ctx.outputs, { path: loaded.path, js: js }],
+                  outputs: [
+                    ...ctx.outputs,
+                    { path: loaded.path, js: Compile.withDirectives(js, loaded.src, loaded.stmts) },
+                  ],
                 }) as Result<RecoveryCtx, MErr[]>;
               },
             ),
@@ -1387,7 +1390,7 @@ const inferOne: <A, B>(
                 loaded.stmts,
                 builtins,
                 namespaces,
-                openMode(loaded.src, opts.open),
+                openMode(loaded.src, loaded.stmts, opts.open),
                 res.imports,
                 res.nsImports,
                 res.quals,
@@ -2316,7 +2319,7 @@ const compileOneTs: <A, B>(
                 loaded.stmts,
                 builtins,
                 namespaces,
-                openMode(loaded.src, opts.open),
+                openMode(loaded.src, loaded.stmts, opts.open),
                 res.imports,
                 res.nsImports,
                 res.quals,
@@ -2366,12 +2369,15 @@ const compileOneTs: <A, B>(
                   localTypeNames(loaded.stmts),
                   ctx.typeOwner,
                 );
-                const ts: string =
+                const ts: string = Compile.withDirectives(
                   length(lines) === 0
                     ? body
                     : `${_Str_join("\n", lines)}
 
-${body}`;
+${body}`,
+                  loaded.src,
+                  loaded.stmts,
+                );
                 return Ok({
                   exportsByPath: _Map_set(
                     loaded.path,
@@ -2635,7 +2641,7 @@ const dtsOne: <A, B>(
                 loaded.stmts,
                 builtins,
                 namespaces,
-                openMode(loaded.src, opts.open),
+                openMode(loaded.src, loaded.stmts, opts.open),
                 res.imports,
                 res.nsImports,
                 res.quals,

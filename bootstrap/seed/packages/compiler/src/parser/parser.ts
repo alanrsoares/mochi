@@ -50,6 +50,8 @@ import {
   _Result_flatMap,
   _Result_map,
   _Str_codeAt,
+  _Str_contains,
+  _Str_fromCode,
   _curry,
   _done,
   _keyOf,
@@ -4298,6 +4300,94 @@ const stmtsLoop = (
     }
   }
 };
+const opensStmt: (tok: Tok) => boolean = (tok: Tok) => {
+  const $match = tok;
+  switch ($match._tag) {
+    case "TStr": {
+      return true;
+    }
+    case "TTmplStart": {
+      return true;
+    }
+    case "TId": {
+      return true;
+    }
+    case "TNum": {
+      return true;
+    }
+    case "TBool": {
+      return true;
+    }
+    case "TLbracket": {
+      return true;
+    }
+    case "TLbrace": {
+      return true;
+    }
+    case "TAt": {
+      return true;
+    }
+    case "THash": {
+      return true;
+    }
+    case "TBang": {
+      return true;
+    }
+    case "TLet": {
+      return true;
+    }
+    case "TType": {
+      return true;
+    }
+    case "TExtern": {
+      return true;
+    }
+    case "TImport": {
+      return true;
+    }
+    case "TExport": {
+      return true;
+    }
+    case "TSwitch": {
+      return true;
+    }
+    case "TLoop": {
+      return true;
+    }
+    case "TDo": {
+      return true;
+    }
+    case "TEof": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isOneLine: (v: string) => boolean = (v: string) =>
+  and(!_Str_contains("\n", v), !_Str_contains(_Str_fromCode(13), v));
+/**
+ * The directive prologue (ADR 0160): how many leading string literals stand
+ * alone as statements. A bare string statement can never type as `()`, so
+ * reading it as a directive changes no valid program. `"use open"` is one.
+ * A directive is one line: a string with a line break stays a statement, so
+ * its raw text never has to survive emit or formatting.
+ */
+export const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
+  let i: number = 0;
+  while (true) {
+    const _step = ((_v) =>
+      _v._tag === "TStr" && (({ value: v }) => isOneLine(v))(_v)
+        ? (({ value: v }) => (opensStmt(tokAt(toks, i + 1).tok) ? _recur(i + 1) : _done(i)))(_v)
+        : _done(i))(tokAt(toks, i).tok);
+    if (_step._tag === "recur") {
+      i = _step.args[0];
+      continue;
+    }
+    return _step.value;
+  }
+};
 /**
  * The recovering parse (ADR 0045). `parse` is the hard-fail wrapper over this;
  * tooling that wants the partial tree calls this and says so.
@@ -4382,16 +4472,7 @@ export const parseRecovering: <A, B, C, D, E>(
       b: number,
       c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
     ) => Result<Option<[Expr, number]>, PErr>)[] = parseHooksOf(resolvePluginsDefault(pluginsOpt));
-    return stmtsLoop(
-      toks,
-      ((_v) => (_v._tag === "TStr" ? (({ value }) => (value === "use open" ? 1 : 0))(_v) : 0))(
-        tokAt(toks, 0).tok,
-      ),
-      0,
-      [] as Stmt[],
-      [] as PErr[],
-      hooks,
-    );
+    return stmtsLoop(toks, directiveCount(toks), 0, [] as Stmt[], [] as PErr[], hooks);
   },
 );
 export const parse: (toks: LocTok[]) => Result<Stmt[], PErr> = (toks: LocTok[]) =>

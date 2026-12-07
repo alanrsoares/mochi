@@ -496,7 +496,9 @@ let resolveImportsFrom = (ctx, stmts, i, path, res, recovering) => switch Array.
 // opted into host globals — `dx/diagnostics.ts` passes `open: false` there for
 // exactly this reason, while `mochi build` leaves the directive in charge.
 let openFor = (loaded: Loaded, isEntry, opts: Compile.Opts) =>
-  isEntry && opts.strictEntry ? opts.open : openMode(loaded.src, opts.open)
+  isEntry && opts.strictEntry
+    ? opts.open
+    : openMode(loaded.src, loaded.stmts, opts.open)
 
 let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) => switch ctx->resolveImportsFrom(loaded.stmts, 0, loaded.path, { imports: #{}, nsImports: #{}, reg: emptyReg, keys: #{}, quals: #{}, importedVariants: #{} }, recovering) {
   | Err(e) => Err([atPath("check", loaded.path, e)])
@@ -540,7 +542,13 @@ let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) 
                     qualScopeOf(loaded.stmts, res.quals),
                     ctx.qualsByPath
                   ),
-                  outputs: [...ctx.outputs, { path: loaded.path, js }]
+                  outputs: [
+                    ...ctx.outputs,
+                    {
+                      path: loaded.path,
+                      js: js->Compile.withDirectives(loaded.src, loaded.stmts)
+                    }
+                  ]
                 }
               )
         }
@@ -790,7 +798,7 @@ let inferOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFr
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => Ok(
               {
@@ -1138,7 +1146,7 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => let body = emitTsModuleWith(
               loaded.stmts,
@@ -1171,9 +1179,13 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
               localTypeNames(loaded.stmts),
               ctx.typeOwner
             ) in
-            let ts = Array.length(lines) == 0
-              ? body
-              : "${Str.join("\n", lines)}\n\n${body}" in
+            let ts = Compile.withDirectives(
+              Array.length(lines) == 0
+                ? body
+                : "${Str.join("\n", lines)}\n\n${body}",
+              loaded.src,
+              loaded.stmts
+            ) in
               Ok(
                 {
                   exportsByPath: Map.set(
@@ -1274,7 +1286,7 @@ let dtsOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => Ok(
               {
