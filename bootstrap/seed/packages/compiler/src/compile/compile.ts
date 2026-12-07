@@ -135,19 +135,6 @@ export const defaultOpts: Opts = {
   plugins: None as Option<HostPlugin[]>,
   dtsTypeNames: new Map<string, string>(),
 };
-/**
- * The `"use open"` file-local directive (ADR 0072). A file that
- * intentionally reaches for host globals opts itself in, so a graph can mix
- * strict modules with one adapter without an all-or-nothing caller flag. It
- * may sit anywhere in the directive prologue (ADR 0160).
- */
-export const openDirective: (src: string) => boolean = (src: string) =>
-  _Array_contains('"use open"', scanPrologue(src, _Str_length(src)).directives);
-const openMode$ = (src: string, requested: boolean): boolean => or(requested, openDirective(src));
-/**
- * The directive wins over the caller's default; it never turns open off.
- */
-export const openMode: _Curry<[src: string, requested: boolean], boolean> = _curry(2, openMode$);
 const directivesOf$ = (src: string, stmts: Stmt[]): string[] =>
   scanPrologue(
     src,
@@ -164,6 +151,27 @@ const directivesOf$ = (src: string, stmts: Stmt[]): string[] =>
 export const directivesOf: _Curry<[src: string, stmts: Stmt[]], string[]> = _curry(
   2,
   directivesOf$,
+);
+const openDirective$ = (src: string, stmts: Stmt[]): boolean =>
+  _Array_contains('"use open"', directivesOf$(src, stmts));
+/**
+ * The `"use open"` file-local directive (ADR 0072). A file that
+ * intentionally reaches for host globals opts itself in, so a graph can mix
+ * strict modules with one adapter without an all-or-nothing caller flag. It
+ * may sit anywhere in the parsed directive prologue (ADR 0160), never past it.
+ */
+export const openDirective: _Curry<[src: string, stmts: Stmt[]], boolean> = _curry(
+  2,
+  openDirective$,
+);
+const openMode$ = (src: string, stmts: Stmt[], requested: boolean): boolean =>
+  or(requested, openDirective$(src, stmts));
+/**
+ * The directive wins over the caller's default; it never turns open off.
+ */
+export const openMode: _Curry<[src: string, stmts: Stmt[], requested: boolean], boolean> = _curry(
+  3,
+  openMode$,
 );
 const withDirectives$ = (out: string, src: string, stmts: Stmt[]): string =>
   ((_v) =>
@@ -248,10 +256,13 @@ const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], St
   );
 const pipelineWith = (
   src: string,
-  open: boolean,
+  requested: boolean,
   plugins: Option<HostPlugin[]>,
 ): Result<Stmt[], Stamped[]> =>
-  _Result_flatMap((stmts) => typecheckWith(stmts, open, plugins), frontend(src, plugins));
+  _Result_flatMap(
+    (stmts) => typecheckWith(stmts, openMode$(src, stmts, requested), plugins),
+    frontend(src, plugins),
+  );
 const typedProgramWith$ = (
   src: string,
   opts: Opts,
@@ -282,7 +293,7 @@ const typedProgramWith$ = (
             stmts,
             builtins,
             namespaces,
-            openMode$(src, opts.open),
+            openMode$(src, stmts, opts.open),
             opts.plugins,
           ),
         ),
@@ -356,7 +367,13 @@ const typedQuery = (
         aliases: r.aliases,
         letParams: r.letParams,
       }),
-      inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, opts.open), opts.plugins),
+      inferProgramTypesWith(
+        stmts,
+        builtins,
+        namespaces,
+        openMode$(src, stmts, opts.open),
+        opts.plugins,
+      ),
     ),
   );
 const inferTypesWith$ = (
@@ -494,7 +511,7 @@ export const emitJsWith: _Curry<[stmts: Stmt[], opts: Opts], string> = _curry(2,
 const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
   _Result_map(
     (prog: Stmt[]) => withDirectives$(emitJsWith$(prog, opts), src, prog),
-    pipelineWith(src, openMode$(src, opts.open), opts.plugins),
+    pipelineWith(src, opts.open, opts.plugins),
   );
 /**
  * compileWith : string -> Opts -> Result string Err
@@ -572,7 +589,7 @@ const compileTsWith$ = (
             stmts,
             builtins,
             namespaces,
-            openMode$(src, opts.open),
+            openMode$(src, stmts, opts.open),
             opts.plugins,
           ),
         ),

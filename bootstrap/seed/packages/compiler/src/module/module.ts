@@ -801,7 +801,7 @@ const resolveImportsFrom: <B, C>(
                 })())(_Array_get(i, stmts)),
 );
 const openFor = (loaded: Loaded, isEntry: boolean, opts: Opts): boolean =>
-  and(isEntry, opts.strictEntry) ? opts.open : openMode(loaded.src, opts.open);
+  and(isEntry, opts.strictEntry) ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
 const compileOne: <A>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
@@ -1311,7 +1311,7 @@ const inferOne: <A, B>(
                 loaded.stmts,
                 builtins,
                 namespaces,
-                openMode(loaded.src, opts.open),
+                openMode(loaded.src, loaded.stmts, opts.open),
                 res.imports,
                 res.nsImports,
                 res.quals,
@@ -2207,7 +2207,7 @@ const compileOneTs: <A, B>(
                 loaded.stmts,
                 builtins,
                 namespaces,
-                openMode(loaded.src, opts.open),
+                openMode(loaded.src, loaded.stmts, opts.open),
                 res.imports,
                 res.nsImports,
                 res.quals,
@@ -2516,7 +2516,7 @@ const dtsOne: <A, B>(
                 loaded.stmts,
                 builtins,
                 namespaces,
-                openMode(loaded.src, opts.open),
+                openMode(loaded.src, loaded.stmts, opts.open),
                 res.imports,
                 res.nsImports,
                 res.quals,

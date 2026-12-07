@@ -51,6 +51,33 @@ test("a leading string that continues an expression is not a directive", () => {
   expect(isErr(compile('"use open"\n(browserGlobal)'))).toBe(true);
 });
 
+test("a directive may precede any statement opener", () => {
+  const bodies = [
+    "[1]->ignore()",
+    "{ a: 1 }->ignore()",
+    "#{}->ignore()",
+    "!true->ignore()",
+    '@tag("kind")\ntype Choice = Yes | No',
+  ];
+  for (const body of bodies) {
+    expect(js(`"use client"\n${body}`).startsWith('"use client";\n')).toBe(true);
+  }
+});
+
+test("use open past the prologue does not open the file", () => {
+  const msgs = unwrapErr(
+    compile('"use client"\n"use open"->log()\nexport let v = browserGlobal'),
+  ).map((e) => e.message);
+  expect(msgs).toContain("unbound variable 'browserGlobal'");
+});
+
+test("a string with a line break is never a directive", () => {
+  for (const lit of ['"custom  \nvalue"', '"a\\nb"']) {
+    const msgs = unwrapErr(compile(`${lit}\nlet x = 1`)).map((e) => e.message);
+    expect(msgs[0]).toContain("with ()");
+  }
+});
+
 test("pipeline desugars to nested calls", () => {
   expect(js("let result = 5 |> double |> inc")).toBe("const result = inc(double(5));\n");
 });

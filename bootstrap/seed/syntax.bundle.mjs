@@ -203,7 +203,7 @@ var go = (src, i, doc, nlRun, lineTok, toks) => ((_v) => _v._tag === "None" ? Ok
   throw new Error("non-exhaustive match");
 })())(_Str_get2(i, src));
 var lex = (src) => go(src, 0, [], 0, false, []);
-import { Err as Err7, None as None11, Ok as Ok7, Some as Some11, _Array_append as _Array_append9, _Array_concat as _Array_concat5, _Array_get as _Array_get10, _Array_prepend as _Array_prepend4, _Option_exists as _Option_exists3, _Option_isSome as _Option_isSome2, _Option_match as _Option_match11, _Option_unwrapOr as _Option_unwrapOr6, _Result_flatMap as _Result_flatMap5, _Result_map as _Result_map5, _Str_codeAt as _Str_codeAt4, _curry as _curry12, _done as _done5, _recur as _recur5, _tuple as _tuple7, and as and9, eq as eq9, length as length9, lt as lt5, map as map6, or as or7, show as show4 } from "@mochi/compiler/runtime";
+import { Err as Err7, None as None11, Ok as Ok7, Some as Some11, _Array_append as _Array_append9, _Array_concat as _Array_concat5, _Array_get as _Array_get10, _Array_prepend as _Array_prepend4, _Option_exists as _Option_exists3, _Option_isSome as _Option_isSome2, _Option_match as _Option_match11, _Option_unwrapOr as _Option_unwrapOr6, _Result_flatMap as _Result_flatMap5, _Result_map as _Result_map5, _Str_codeAt as _Str_codeAt4, _Str_contains as _Str_contains2, _curry as _curry12, _done as _done5, _recur as _recur5, _tuple as _tuple7, and as and9, eq as eq9, length as length9, lt as lt5, map as map6, or as or7, show as show4 } from "@mochi/compiler/runtime";
 
 import { _curry as _curry3 } from "@mochi/compiler/runtime";
 var LPName = _curry3(2, (name, annot) => ({ _tag: "LPName", name, annot }));
@@ -9733,6 +9733,21 @@ var opensStmt = (tok) => {
     case "TBool": {
       return true;
     }
+    case "TLbracket": {
+      return true;
+    }
+    case "TLbrace": {
+      return true;
+    }
+    case "TAt": {
+      return true;
+    }
+    case "THash": {
+      return true;
+    }
+    case "TBang": {
+      return true;
+    }
     case "TLet": {
       return true;
     }
@@ -9768,20 +9783,13 @@ var opensStmt = (tok) => {
 var directiveCount = (toks) => {
   let i = 0;
   while (true) {
-    {
-      const $loopMatch = tokAt(toks, i).tok;
-      if ($loopMatch._tag === "TStr") {
-        if (opensStmt(tokAt(toks, i + 1).tok)) {
-          i = i + 1;
-          continue;
-        } else {
-          return i;
-        }
-      }
-      {
-        return i;
-      }
+    const _step = ((_v) => _v._tag === "TStr" && (({ value: v }) => !_Str_contains2(`
+`, v))(_v) ? (({ value: v }) => opensStmt(tokAt(toks, i + 1).tok) ? _recur5(i + 1) : _done5(i))(_v) : _done5(i))(tokAt(toks, i).tok);
+    if (_step._tag === "recur") {
+      i = _step.args[0];
+      continue;
     }
+    return _step.value;
   }
 };
 var parseRecovering = _curry12(2, (toks, pluginsOpt) => {

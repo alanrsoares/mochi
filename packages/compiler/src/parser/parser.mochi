@@ -2187,6 +2187,11 @@ let opensStmt = tok => switch tok {
   | TId(_) => true
   | TNum(_, _) => true
   | TBool(_) => true
+  | TLbracket => true
+  | TLbrace => true
+  | TAt => true
+  | THash => true
+  | TBang => true
   | TLet => true
   | TType => true
   | TExtern => true
@@ -2202,10 +2207,14 @@ let opensStmt = tok => switch tok {
 /// The directive prologue (ADR 0160): how many leading string literals stand
 /// alone as statements. A bare string statement can never type as `()`, so
 /// reading it as a directive changes no valid program. `"use open"` is one.
+/// A directive is one line: a string with a line break stays a statement, so
+/// its raw text never has to survive emit or formatting.
 export let directiveCount = toks =>
   loop (i = 0) {
     switch tokAt(toks, i).tok {
-      | TStr(_) => opensStmt(tokAt(toks, i + 1).tok) ? recur(i + 1) : i
+      | TStr(v) when !Str.contains("\n", v) => opensStmt(tokAt(toks, i + 1).tok)
+          ? recur(i + 1)
+          : i
       | _ => i
     }
   }

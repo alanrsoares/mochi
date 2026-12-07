@@ -50,6 +50,7 @@ import {
   _Result_flatMap,
   _Result_map,
   _Str_codeAt,
+  _Str_contains,
   _curry,
   _done,
   _keyOf,
@@ -4316,6 +4317,21 @@ const opensStmt: (tok: Tok) => boolean = (tok: Tok) => {
     case "TBool": {
       return true;
     }
+    case "TLbracket": {
+      return true;
+    }
+    case "TLbrace": {
+      return true;
+    }
+    case "TAt": {
+      return true;
+    }
+    case "THash": {
+      return true;
+    }
+    case "TBang": {
+      return true;
+    }
     case "TLet": {
       return true;
     }
@@ -4352,24 +4368,21 @@ const opensStmt: (tok: Tok) => boolean = (tok: Tok) => {
  * The directive prologue (ADR 0160): how many leading string literals stand
  * alone as statements. A bare string statement can never type as `()`, so
  * reading it as a directive changes no valid program. `"use open"` is one.
+ * A directive is one line: a string with a line break stays a statement, so
+ * its raw text never has to survive emit or formatting.
  */
 export const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
   let i: number = 0;
   while (true) {
-    {
-      const $loopMatch = tokAt(toks, i).tok;
-      if ($loopMatch._tag === "TStr") {
-        if (opensStmt(tokAt(toks, i + 1).tok)) {
-          i = i + 1;
-          continue;
-        } else {
-          return i;
-        }
-      }
-      {
-        return i;
-      }
+    const _step = ((_v) =>
+      _v._tag === "TStr" && (({ value: v }) => !_Str_contains("\n", v))(_v)
+        ? (({ value: v }) => (opensStmt(tokAt(toks, i + 1).tok) ? _recur(i + 1) : _done(i)))(_v)
+        : _done(i))(tokAt(toks, i).tok);
+    if (_step._tag === "recur") {
+      i = _step.args[0];
+      continue;
     }
+    return _step.value;
   }
 };
 /**

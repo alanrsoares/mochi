@@ -31,6 +31,12 @@ test("keeps the whole directive prologue, comments in place, above the body", ()
   expect(fmt(expected)).toBe(expected);
 });
 
+test("a multiline leading string is a statement, its spaces kept", () => {
+  const out = fmt('"custom  \nvalue"\nlet x = 1');
+  expect(out).toBe('"custom  \\nvalue"\nlet x = 1\n');
+  expect(fmt(out)).toBe(out);
+});
+
 test("a single-param lambda drops its parentheses", () => {
   expect(fmt("let f=(x)=>x")).toBe("let f = x => x\n");
 });
