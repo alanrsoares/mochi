@@ -51,6 +51,7 @@ import {
   _Result_map,
   _Str_codeAt,
   _Str_contains,
+  _Str_fromCode,
   _curry,
   _done,
   _keyOf,
@@ -4364,6 +4365,8 @@ const opensStmt: (tok: Tok) => boolean = (tok: Tok) => {
     }
   }
 };
+const isOneLine: (v: string) => boolean = (v: string) =>
+  and(!_Str_contains("\n", v), !_Str_contains(_Str_fromCode(13), v));
 /**
  * The directive prologue (ADR 0160): how many leading string literals stand
  * alone as statements. A bare string statement can never type as `()`, so
@@ -4375,7 +4378,7 @@ export const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
   let i: number = 0;
   while (true) {
     const _step = ((_v) =>
-      _v._tag === "TStr" && (({ value: v }) => !_Str_contains("\n", v))(_v)
+      _v._tag === "TStr" && (({ value: v }) => isOneLine(v))(_v)
         ? (({ value: v }) => (opensStmt(tokAt(toks, i + 1).tok) ? _recur(i + 1) : _done(i)))(_v)
         : _done(i))(tokAt(toks, i).tok);
     if (_step._tag === "recur") {

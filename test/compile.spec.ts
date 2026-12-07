@@ -72,7 +72,7 @@ test("use open past the prologue does not open the file", () => {
 });
 
 test("a string with a line break is never a directive", () => {
-  for (const lit of ['"custom  \nvalue"', '"a\\nb"']) {
+  for (const lit of ['"custom  \nvalue"', '"a\\nb"', '"custom\rvalue"']) {
     const msgs = unwrapErr(compile(`${lit}\nlet x = 1`)).map((e) => e.message);
     expect(msgs[0]).toContain("with ()");
   }
