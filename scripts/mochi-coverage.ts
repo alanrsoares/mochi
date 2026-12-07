@@ -1,4 +1,6 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { compileMochiGraph } from "@mochi/bun/plugin";
+import { preludeJsDefs } from "@mochi/compiler/prelude";
 import { REPO_ROOT } from "./lib";
 
 type Coverage = {
@@ -11,9 +13,46 @@ type Coverage = {
 const ROOT = REPO_ROOT;
 const COVERAGE_DIR = "coverage/mochi";
 const MINIMUM_PERCENT = 65;
+const MATCH_HEADER = 'import { match } from "@onrails/pattern";\n\n';
+const PRELUDE_DEFS: readonly string[] = Object.values(preludeJsDefs);
 
-export const bootstrapMochiCoverage = (lcov: string): Coverage => {
+/**
+ * Count the leading lines of inlined runtime boilerplate emitted by the Mochi
+ * JS backend (`header` + `preludePreamble` in `codegen.mochi`). Counting those
+ * duplicated lines per file dilutes module line coverage whenever runtime
+ * helpers grow.
+ */
+export const preambleLineCount = (js: string): number => {
+  let rest = js;
+  let offset = 0;
+  if (rest.startsWith(MATCH_HEADER)) {
+    rest = rest.slice(MATCH_HEADER.length);
+    offset += 2;
+  }
+  let matched = false;
+  while (true) {
+    let found = false;
+    for (const def of PRELUDE_DEFS) {
+      if (rest.startsWith(`${def}\n`)) {
+        offset += def.split("\n").length;
+        rest = rest.slice(def.length + 1);
+        matched = true;
+        found = true;
+        break;
+      }
+    }
+    if (!found) break;
+  }
+  if (matched && rest.startsWith("\n")) offset += 1;
+  return offset;
+};
+
+export const bootstrapMochiCoverage = (
+  lcov: string,
+  preambleLines?: ReadonlyMap<string, number>,
+): Coverage => {
   let inMochi = false;
+  let skip = 0;
   let functionsFound = 0;
   let functionsHit = 0;
   let linesFound = 0;
@@ -25,16 +64,40 @@ export const bootstrapMochiCoverage = (lcov: string): Coverage => {
       inMochi =
         (path.startsWith("packages/compiler/src/") || path.startsWith("packages/cli/src/")) &&
         path.endsWith(".mochi");
+      skip = inMochi ? (preambleLines?.get(path) ?? 0) : 0;
       continue;
     }
     if (!inMochi) continue;
     if (line.startsWith("FNF:")) functionsFound += Number(line.slice(4));
     if (line.startsWith("FNH:")) functionsHit += Number(line.slice(4));
-    if (line.startsWith("LF:")) linesFound += Number(line.slice(3));
-    if (line.startsWith("LH:")) linesHit += Number(line.slice(3));
+    if (skip > 0) {
+      if (line.startsWith("DA:")) {
+        const comma = line.indexOf(",", 3);
+        const lineNo = Number(line.slice(3, comma));
+        if (lineNo > skip) {
+          linesFound += 1;
+          if (Number(line.slice(comma + 1)) > 0) linesHit += 1;
+        }
+      }
+    } else {
+      if (line.startsWith("LF:")) linesFound += Number(line.slice(3));
+      if (line.startsWith("LH:")) linesHit += Number(line.slice(3));
+    }
   }
 
   return { functionsFound, functionsHit, linesFound, linesHit };
+};
+
+const collectPreambleLines = async (specs: readonly string[]): Promise<Map<string, number>> => {
+  const counts = new Map<string, number>();
+  for (const spec of specs) {
+    const graph = await compileMochiGraph(spec);
+    for (const [abs, js] of graph) {
+      const rel = relative(ROOT, abs);
+      if (!counts.has(rel)) counts.set(rel, preambleLineCount(js));
+    }
+  }
+  return counts;
 };
 
 const percent = (hit: number, found: number): number => (found === 0 ? 0 : (hit / found) * 100);
@@ -67,7 +130,8 @@ const main = async (): Promise<void> => {
   if (exitCode !== 0) process.exit(exitCode);
 
   const lcov = await Bun.file(join(ROOT, COVERAGE_DIR, "lcov.info")).text();
-  const coverage = bootstrapMochiCoverage(lcov);
+  const preambleLines = await collectPreambleLines(specs);
+  const coverage = bootstrapMochiCoverage(lcov, preambleLines);
   const functions = percent(coverage.functionsHit, coverage.functionsFound);
   const lines = percent(coverage.linesHit, coverage.linesFound);
   console.log(
@@ -80,4 +144,4 @@ const main = async (): Promise<void> => {
   }
 };
 
-await main();
+if (import.meta.main) await main();
