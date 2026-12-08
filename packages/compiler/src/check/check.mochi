@@ -223,6 +223,11 @@ let binderPaths = (p, at, acc) => switch p {
   | Ast.PCtor(_, args, _, _) => binderPathsArgs(args, 0, at, acc)
   | Ast.PRecord(fields, _) => binderPathsFields(fields, 0, at, acc)
   | Ast.PTuple(elems, _) => binderPathsElems(elems, 0, at, acc)
+  | Ast.PArr(elems, rest, _) => binderPathsElems(elems, 0, at, acc)
+      |> Result.flatMap(acc1 => switch rest {
+        | Some(r) => r->binderPaths("${at}.rest", acc1)
+        | None => Ok(acc1)
+      })
   | _ => Ok(acc)
 }
 

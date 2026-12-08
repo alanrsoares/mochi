@@ -10,6 +10,7 @@ import type { StageErr, Stamped } from "../compile/compile";
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
+  Err,
   None,
   Ok,
   Some,
@@ -26,6 +27,7 @@ import {
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
+  _Result_flatMap,
   _Result_map,
   _Set_add,
   _Set_fromArray,
@@ -40,14 +42,13 @@ import {
   _curry,
   _keyOf,
   _setAdd,
+  _tuple,
   add,
-  and,
   eq,
   gt,
   length,
   map,
   not,
-  or,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -86,6 +87,7 @@ import { foldAliasesAt } from "../infer/schemes";
 import { genericNames } from "./ts-types";
 import * as Schemes from "../infer/schemes";
 import {
+  callerOpErrors,
   defaultOpts,
   emitJsWith,
   emitTsWith,
@@ -133,9 +135,10 @@ const writtenQualsIn = (
     }
     case "TyQual": {
       const { alias, name, args } = $match;
-      const acc1: Map<string, string> = or(_Set_has(name, local), _Map_has(name, acc))
-        ? acc
-        : _Map_set(name, `${alias}.${name}`, acc);
+      const acc1: Map<string, string> =
+        _Set_has(name, local) || _Map_has(name, acc)
+          ? acc
+          : _Map_set(name, `${alias}.${name}`, acc);
       return writtenQualsInAll(args, local, acc1, 0);
     }
     default: {
@@ -461,7 +464,7 @@ const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] =>
             localAliasKeys(
               stmts,
               i + 1,
-              or(_Option_isSome(alias), _Option_isSome(aliasType)) ? _Array_append(name, acc) : acc,
+              _Option_isSome(alias) || _Option_isSome(aliasType) ? _Array_append(name, acc) : acc,
             ))(
             _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
               value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
@@ -677,7 +680,7 @@ const mochiDtsSpec: (from: string) => string = (from: string) => {
   const bare: string = _Str_endsWith(".mochi", from)
     ? _Str_slice(0, _Str_length(from) - 6, from)
     : from;
-  return or(_Str_startsWith("./", bare), _Str_startsWith("../", bare)) ? `${bare}.mochi` : from;
+  return _Str_startsWith("./", bare) || _Str_startsWith("../", bare) ? `${bare}.mochi` : from;
 };
 /**
  * `import type * as D from "./shapes.mochi"` for each namespace alias the body names.
@@ -688,7 +691,7 @@ const nsTypeImportsFrom = (stmts: Stmt[], body: string, seen: Set<string>, i: nu
       ? ([] as string[])
       : _v._tag === "Some" && _v.value._tag === "SImportNs"
         ? (({ value: { alias, from } }) =>
-            or(_Set_has(alias.name, seen), !_Str_contains(`${alias.name}.`, body))
+            _Set_has(alias.name, seen) || !_Str_contains(`${alias.name}.`, body)
               ? nsTypeImportsFrom(stmts, body, seen, i + 1)
               : _Array_prepend(
                   `import type * as ${alias.name} from "${mochiDtsSpec(from)}";`,
@@ -731,7 +734,7 @@ const blankNonLocal: <A>(
           (name) =>
             blankNonLocal(
               keys,
-              and(name !== "", !_Set_has(name, locals)) ? _Map_set(k, "", recs) : recs,
+              name !== "" && !_Set_has(name, locals) ? _Map_set(k, "", recs) : recs,
               locals,
               i + 1,
             ),
@@ -793,7 +796,7 @@ const qualConRecs: <A, B, C, D, E>(
                   _Option_match(
                     info.expr,
                     () =>
-                      and(length(info.fields) > 0, !_Map_has(name, recs))
+                      length(info.fields) > 0 && !_Map_has(name, recs)
                         ? _Map_set(name, qual, recs)
                         : recs,
                     () => recs,
@@ -815,7 +818,7 @@ const hostTypeRecs: <A>(
 ) => Map<A, string> = _curry(3, <A>(names: Map<A, string>, local: Set<A>, recs: Map<A, string>) =>
   reduce(
     _curry(2, (acc: Map<A, string>, name: A) =>
-      or(_Set_has(name, local), _Map_has(name, acc))
+      _Set_has(name, local) || _Map_has(name, acc)
         ? acc
         : _Map_set(name, _Map_getOr("", name, names), acc),
     ),
@@ -930,7 +933,7 @@ const addQuals = (
         alias,
         names,
         local,
-        or(_Set_has(name, local), _Map_has(name, acc))
+        _Set_has(name, local) || _Map_has(name, acc)
           ? acc
           : _Map_set(name, `${alias}.${name}`, acc),
         i + 1,
@@ -1206,7 +1209,48 @@ const compileTargetsWith$ = (
         opts.dtsTypeNames,
       ),
     }),
-    typedProgramWith(src, opts),
+    _Result_flatMap(
+      ([stmts, r]: [
+        Stmt[],
+        {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+        },
+      ]) =>
+        ((_v) =>
+          _v.length === 0
+            ? (Ok(_tuple(stmts, r)) as Result<
+                [
+                  Stmt[],
+                  {
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                    aliases: Map<string, AliasInfo>;
+                    letParams: TypeAt[];
+                    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                  },
+                ],
+                Stamped[]
+              >)
+            : ((es) =>
+                Err(es) as Result<
+                  [
+                    Stmt[],
+                    {
+                      env: Map<string, Scheme>;
+                      types: TypeAt[];
+                      aliases: Map<string, AliasInfo>;
+                      letParams: TypeAt[];
+                      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                    },
+                  ],
+                  Stamped[]
+                >)(_v))(callerOpErrors(stmts, opts)),
+      typedProgramWith(src, opts),
+    ),
   );
 /**
  * Source -> JS, typed TS and `.d.ts` from one inference, so the three stay in

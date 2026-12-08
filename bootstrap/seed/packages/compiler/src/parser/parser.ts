@@ -58,7 +58,6 @@ import {
   _recur,
   _tuple,
   add,
-  and,
   eq,
   gt,
   gte,
@@ -67,7 +66,6 @@ import {
   lte,
   map,
   not,
-  or,
   show,
   sub,
 } from "@mochi/compiler/runtime";
@@ -457,7 +455,7 @@ const expectIn = (toks: LocTok[], pos: number): Result<number, PErr> =>
     expectId$(toks, pos),
   );
 const isUpper: (s: string) => boolean = (s: string) =>
-  _Option_exists((n: number) => and(n >= 65, n <= 90), _Str_codeAt(0, s));
+  _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(0, s));
 /**
  * `item (, item)*` — at least one item; the caller peeks the closer for empty.
  */
@@ -910,7 +908,7 @@ const labeledTrailing = (params: LamParam[], seen: boolean): boolean =>
         ? (([p, ...rest]) =>
             isLabeledParam(p)
               ? labeledTrailing(rest, true)
-              : and(!seen, labeledTrailing(rest, false)))(_v)
+              : !seen && labeledTrailing(rest, false))(_v)
         : (() => {
             throw new Error("non-exhaustive match");
           })())(params);
@@ -989,7 +987,7 @@ const parseLambdaBody = (
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Expr, number], PErr> =>
-  and(tokAt(toks, pos).tok._tag === "TLbrace", arrowBodyIsDoBlock(toks, pos, 0))
+  tokAt(toks, pos).tok._tag === "TLbrace" && arrowBodyIsDoBlock(toks, pos, 0)
     ? parseDoBlock(toks, pos, hooks)
     : parseExpr$(toks, pos, hooks);
 const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean => {
@@ -1002,7 +1000,7 @@ const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean
       return depth === 1 ? false : arrowBodyIsDoBlock(toks, pos + 1, depth - 1);
     }
     case "TSemi": {
-      return or(depth === 1, arrowBodyIsDoBlock(toks, pos + 1, depth));
+      return depth === 1 || arrowBodyIsDoBlock(toks, pos + 1, depth);
     }
     case "TEof": {
       return false;
@@ -1024,7 +1022,7 @@ const parseLetIn = (
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
     (p) =>
-      or(tokAt(toks, p).tok._tag === "TQuestion", tokAt(toks, p).tok._tag === "TBang")
+      tokAt(toks, p).tok._tag === "TQuestion" || tokAt(toks, p).tok._tag === "TBang"
         ? ((monad: string) =>
             ((paramSpan: SpanAt) =>
               _Result_flatMap(
@@ -1154,7 +1152,7 @@ const parseLetIn = (
 const composeAt = (toks: LocTok[], pos: number): boolean => {
   const a = tokAt(toks, pos);
   const b = tokAt(toks, pos + 1);
-  return and(and(a.tok._tag === "TGt", b.tok._tag === "TGt"), eq(a.end, b.start));
+  return a.tok._tag === "TGt" && b.tok._tag === "TGt" && eq(a.end, b.start);
 };
 const PIPE_BP: number = 5;
 const COMPOSE_BP: number = 6;
@@ -1170,7 +1168,7 @@ const mkBinCall = (fnName: string, opSpan: SpanAt, left: Expr, right: Expr): Exp
   Ast.ECall(
     Ast.ERef(fnName, opSpan),
     [left, right],
-    None as Option<string>,
+    Some("op") as Option<string>,
     spanning(exprSpan(left), exprSpan(right)),
   );
 const opFnName: (t: Tok) => string = (t: Tok) => {
@@ -1276,7 +1274,7 @@ const sectionBody = (opTok: Tok, x: Expr, y: Expr, opSpan: SpanAt): Expr => {
     ? Ast.ECall(
         Ast.ERef("not", opSpan),
         [mkBinCall("eq", opSpan, x, y)],
-        None as Option<string>,
+        Some("op") as Option<string>,
         full,
       )
     : mkBinCall(opFnName(opTok), opSpan, x, y);
@@ -1406,7 +1404,7 @@ const parseInfix = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<{ left: Expr; p: number; matched: boolean }, PErr> => {
   const lt = tokAt(toks, pos);
-  return and(lt.tok._tag === "TPipe", PIPE_BP >= minBp)
+  return lt.tok._tag === "TPipe" && PIPE_BP >= minBp
     ? _Result_flatMap(
         ([right, p]) =>
           Ok({
@@ -1416,7 +1414,7 @@ const parseInfix = (
           }) as Result<{ left: Expr; p: number; matched: boolean }, PErr>,
         parseAtomOrCall(toks, pos + 1, hooks),
       )
-    : and(lt.tok._tag === "TTarrow", FAST_PIPE_BP >= minBp)
+    : lt.tok._tag === "TTarrow" && FAST_PIPE_BP >= minBp
       ? _Result_flatMap(
           ([right, p]) =>
             ((_v) =>
@@ -1433,7 +1431,7 @@ const parseInfix = (
                   ))(right),
           parseAtomOrCall(toks, pos + 1, hooks),
         )
-      : and(composeAt(toks, pos), COMPOSE_BP >= minBp)
+      : composeAt(toks, pos) && COMPOSE_BP >= minBp
         ? _Result_flatMap(
             ([right, p]) =>
               ((opSpan: SpanAt) =>
@@ -1462,7 +1460,7 @@ const parseInfix = (
                 ))({ start: lt.start, end: lt.start + 2 }),
             parseExprBp(toks, COMPOSE_BP + 1, pos + 2, hooks),
           )
-        : and(and(isCmpTok(lt.tok), !composeAt(toks, pos)), CMP_BP >= minBp)
+        : isCmpTok(lt.tok) && !composeAt(toks, pos) && CMP_BP >= minBp
           ? tokAt(toks, pos + 1).tok._tag === "TRparen"
             ? (Ok({ left: sectionLeft(left, lt), p: pos + 1, matched: true }) as Result<
                 { left: Expr; p: number; matched: boolean },
@@ -1481,24 +1479,22 @@ const parseInfix = (
                           ? Ast.ECall(
                               Ast.ERef("not", opSpan),
                               [inner],
-                              None as Option<string>,
+                              Some("op") as Option<string>,
                               spanning(exprSpan(left), exprSpan(right)),
                             )
                           : inner,
                       ))(mkBinCall(cmpFnName(lt.tok), opSpan, left, right)))(spanOf(lt)),
                 parseExprBp(toks, CMP_BP + 1, pos + 1, hooks),
               )
-          : and(
-                or(lt.tok._tag === "TAndand", lt.tok._tag === "TOror"),
-                (lt.tok._tag === "TAndand" ? AND_BP : OR_BP) >= minBp,
-              )
+          : (lt.tok._tag === "TAndand" || lt.tok._tag === "TOror") &&
+              (lt.tok._tag === "TAndand" ? AND_BP : OR_BP) >= minBp
             ? ((bp: number) =>
                 ((fnName: string) => binCallOrLeftSection(toks, left, lt, pos, bp, fnName, hooks))(
                   lt.tok._tag === "TAndand" ? "and" : "or",
                 ))(lt.tok._tag === "TAndand" ? AND_BP : OR_BP)
-            : and(lt.tok._tag === "TConcat", CONCAT_BP >= minBp)
+            : lt.tok._tag === "TConcat" && CONCAT_BP >= minBp
               ? binCallOrLeftSection(toks, left, lt, pos, CONCAT_BP, "concat", hooks)
-              : and(lt.tok._tag === "TBacktick", BACKTICK_BP >= minBp)
+              : lt.tok._tag === "TBacktick" && BACKTICK_BP >= minBp
                 ? _Result_flatMap(
                     ([fnExpr, p1]) =>
                       _Result_flatMap(
@@ -1521,18 +1517,15 @@ const parseInfix = (
                       ),
                     parseAtomOrCall(toks, pos + 1, hooks),
                   )
-                : and(or(lt.tok._tag === "TPlus", lt.tok._tag === "TMinus"), ADD_BP >= minBp)
+                : (lt.tok._tag === "TPlus" || lt.tok._tag === "TMinus") && ADD_BP >= minBp
                   ? ((fnName: string) =>
                       binCallOrLeftSection(toks, left, lt, pos, ADD_BP, fnName, hooks))(
                       lt.tok._tag === "TPlus" ? "add" : "sub",
                     )
-                  : and(
-                        or(
-                          lt.tok._tag === "TStar",
-                          or(lt.tok._tag === "TSlash", lt.tok._tag === "TPercent"),
-                        ),
-                        MUL_BP >= minBp,
-                      )
+                  : (lt.tok._tag === "TStar" ||
+                        lt.tok._tag === "TSlash" ||
+                        lt.tok._tag === "TPercent") &&
+                      MUL_BP >= minBp
                     ? ((fnName: string) =>
                         binCallOrLeftSection(toks, left, lt, pos, MUL_BP, fnName, hooks))(
                         lt.tok._tag === "TStar" ? "mul" : lt.tok._tag === "TSlash" ? "div" : "mod",
@@ -1606,7 +1599,7 @@ const parseExprBp = (
       return parseLetIn(toks, pos, hooks);
     }
     default: {
-      return and(minBp === 0, looksLikeLambda(toks, pos))
+      return minBp === 0 && looksLikeLambda(toks, pos)
         ? parseLambda(toks, pos, hooks)
         : _Result_flatMap(
             ([left, p]) =>
@@ -1850,7 +1843,7 @@ const parseAtomOrCall = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Expr, number], PErr> => {
   const lt = tokAt(toks, pos);
-  return or(lt.tok._tag === "TMinus", lt.tok._tag === "TBang")
+  return lt.tok._tag === "TMinus" || lt.tok._tag === "TBang"
     ? _Result_flatMap(
         ([operand, p]) =>
           ((fnName: string) =>
@@ -1859,7 +1852,7 @@ const parseAtomOrCall = (
                 Ast.ECall(
                   Ast.ERef(fnName, spanOf(lt)),
                   [operand],
-                  None as Option<string>,
+                  Some("op") as Option<string>,
                   spanning(spanOf(lt), exprSpan(operand)),
                 ),
                 p,
@@ -1949,7 +1942,7 @@ const parseAtom = (
                                     ? (Ok(
                                         _tuple(Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2),
                                       ) as Result<[Expr, number], PErr>)
-                                    : and(isSectionOp(nxt.tok), nxt.tok._tag !== "TMinus")
+                                    : isSectionOp(nxt.tok) && nxt.tok._tag !== "TMinus"
                                       ? parseRightSection(toks, sp, pos + 1, hooks)
                                       : _Result_flatMap(
                                           ([first, p]) =>
@@ -3010,7 +3003,7 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
     default: {
       return _Result_flatMap(
         ([nm, p]) =>
-          and(isUpper(nm.name), tokAt(toks, p).tok._tag === "TDot")
+          isUpper(nm.name) && tokAt(toks, p).tok._tag === "TDot"
             ? _Result_flatMap(
                 ([q, p2]) =>
                   isUpper(q.name)
@@ -3504,44 +3497,30 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                               ((isCurried: boolean) =>
                                 ((pConv: number) =>
                                   ((nextTok: Tok) =>
-                                    or(
-                                      or(
-                                        or(
-                                          or(
-                                            or(
-                                              or(
-                                                or(
-                                                  eq(nextTok, TId("global")),
-                                                  eq(nextTok, TId("send")),
-                                                ),
-                                                eq(nextTok, TId("get")),
-                                              ),
-                                              eq(nextTok, TId("set")),
-                                            ),
-                                            eq(nextTok, TId("new")),
-                                          ),
-                                          eq(nextTok, TId("variadic")),
-                                        ),
-                                        eq(nextTok, TId("get_index")),
-                                      ),
-                                      eq(nextTok, TId("set_index")),
-                                    )
+                                    eq(nextTok, TId("global")) ||
+                                    eq(nextTok, TId("send")) ||
+                                    eq(nextTok, TId("get")) ||
+                                    eq(nextTok, TId("set")) ||
+                                    eq(nextTok, TId("new")) ||
+                                    eq(nextTok, TId("variadic")) ||
+                                    eq(nextTok, TId("get_index")) ||
+                                    eq(nextTok, TId("set_index"))
                                       ? isCurried
                                         ? errAt(
                                             "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
                                             tokAt(toks, pConv),
                                           )
-                                        : and(eq(nextTok, TId("get_index")), arrowArity(t) !== 2)
+                                        : eq(nextTok, TId("get_index")) && arrowArity(t) !== 2
                                           ? errAt(
                                               "'get_index' needs a signature of two parameters, like Obj -> string -> number",
                                               tokAt(toks, pConv),
                                             )
-                                          : and(eq(nextTok, TId("set_index")), arrowArity(t) !== 3)
+                                          : eq(nextTok, TId("set_index")) && arrowArity(t) !== 3
                                             ? errAt(
                                                 "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
                                                 tokAt(toks, pConv),
                                               )
-                                            : and(eq(nextTok, TId("variadic")), !isSpreadSig(t))
+                                            : eq(nextTok, TId("variadic")) && !isSpreadSig(t)
                                               ? errAt(
                                                   "'variadic' needs a signature of one list parameter, like [number] -> number",
                                                   tokAt(toks, pConv),
@@ -3580,13 +3559,9 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                                                             ))(
                                                             ((_v) =>
                                                               _v._tag === "TStr"
-                                                                ? or(
-                                                                    or(
-                                                                      convention.name === "global",
-                                                                      convention.name === "new",
-                                                                    ),
-                                                                    convention.name === "variadic",
-                                                                  )
+                                                                ? convention.name === "global" ||
+                                                                  convention.name === "new" ||
+                                                                  convention.name === "variadic"
                                                                 : false)(tokAt(toks, p7).tok),
                                                           ),
                                                         isIndex
@@ -3596,10 +3571,8 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                                                             >)
                                                           : expectStr(toks, p6),
                                                       ))(
-                                                      or(
-                                                        convention.name === "get_index",
+                                                      convention.name === "get_index" ||
                                                         convention.name === "set_index",
-                                                      ),
                                                     ),
                                                   expectId$(toks, pConv),
                                                 )
@@ -4161,9 +4134,9 @@ const isSyncTok: (t: Tok) => boolean = (t: Tok) => {
   }
 };
 const isOpener: (t: Tok) => boolean = (t: Tok) =>
-  or(or(t._tag === "TLparen", t._tag === "TLbrace"), t._tag === "TLbracket");
+  t._tag === "TLparen" || t._tag === "TLbrace" || t._tag === "TLbracket";
 const isCloser: (t: Tok) => boolean = (t: Tok) =>
-  or(or(t._tag === "TRparen", t._tag === "TRbrace"), t._tag === "TRbracket");
+  t._tag === "TRparen" || t._tag === "TRbrace" || t._tag === "TRbracket";
 /**
  * Hard stop on pathological input, so one keystroke cannot publish a novel of
  * diagnostics (ADR 0045 decision 5).
@@ -4176,9 +4149,7 @@ const maxParseErrors: number = 100;
  * token's offsets, so TS and bootstrap resume on the same token.
  */
 const resumeAt = (toks: LocTok[], pos: number, at: number): number =>
-  and(lt(pos + 1, length(toks)), lt(tokAt(toks, pos).start, at))
-    ? resumeAt(toks, pos + 1, at)
-    : pos;
+  pos + 1 < length(toks) && tokAt(toks, pos).start < at ? resumeAt(toks, pos + 1, at) : pos;
 /**
  * Panic-mode skip: stop at the first sync token whose bracket depth relative to
  * the resume point is 0 — never inside a half-open record, argument list or
@@ -4186,12 +4157,12 @@ const resumeAt = (toks: LocTok[], pos: number, at: number): number =>
  */
 const skipToSync = (toks: LocTok[], pos: number, depth: number): number => {
   const t: Tok = tokAt(toks, pos).tok;
-  return or(t._tag === "TEof", and(depth === 0, isSyncTok(t)))
+  return t._tag === "TEof" || (depth === 0 && isSyncTok(t))
     ? pos
     : skipToSync(
         toks,
         pos + 1,
-        isOpener(t) ? depth + 1 : and(isCloser(t), depth > 0) ? depth - 1 : depth,
+        isOpener(t) ? depth + 1 : isCloser(t) && depth > 0 ? depth - 1 : depth,
       );
 };
 /**
@@ -4366,7 +4337,7 @@ const opensStmt: (tok: Tok) => boolean = (tok: Tok) => {
   }
 };
 const isOneLine: (v: string) => boolean = (v: string) =>
-  and(!_Str_contains("\n", v), !_Str_contains(_Str_fromCode(13), v));
+  !_Str_contains("\n", v) && !_Str_contains(_Str_fromCode(13), v);
 /**
  * The directive prologue (ADR 0160): how many leading string literals stand
  * alone as statements. A bare string statement can never type as `()`, so

@@ -1266,12 +1266,16 @@ export let emitTsModuleWith = (stmts, env, types, letParams, aliases: Map<string
   let deps = Str.contains("_tuple(", body)
     ? Array.append("_tuple", deps0)
     : deps0 in
+  // An aliased operator arrives as `helper as alias` (ADR 0161), and stays only
+  // if the emitted text calls the alias.
   let deps = deps
-    |> filter(d =>
-      d != "add" && d != "sub" && d != "mul" && d != "div" && d != "lt" && d != "lte" && d != "gt" && d != "gte" && d != "eq" && d != "not" || Str.contains(
-        d,
-        body
-      )) in
+    |> filter(d => switch Str.split(" as ", d) {
+      | [_, alias] => Str.contains("${alias}(", body)
+      | _ => d != "add" && d != "sub" && d != "mul" && d != "div" && d != "lt" && d != "lte" && d != "gt" && d != "gte" && d != "eq" && d != "not" || Str.contains(
+          d,
+          body
+        )
+    }) in
   let runtimeLine = Array.length(deps) == 0
     ? ""
     : "import { ${Str.join(", ", Array.sort(deps))} } from \"${runtimeImport}\";" in

@@ -76,6 +76,46 @@ test("an or-pattern missing a constructor is still non-exhaustive", () => {
   expect(errMsg(src)).toContain("non-exhaustive");
 });
 
+// --- guards and per-alternative binders (#219) ------------------------------
+
+const EV = "type Ev = | Click(x: number, y: number) | Key(code: number)\n";
+
+test("a guard applies to every alternative, not only the last", () => {
+  const src =
+    EV +
+    "let f = e => switch e { | Click(x, _) | Key(x) when x > 100 => 2 | _ => 0 }\n" +
+    "let a = f(Click(1, 0))\nlet b = f(Click(500, 0))\nlet c = f(Key(5))\nlet d = f(Key(500))";
+  const out = (n: string) =>
+    new Function("match", `${compileJs(src, { stripImports: true, runtime: true })}\nreturn ${n};`)(
+      match,
+    );
+  expect([out("a"), out("b"), out("c"), out("d")]).toEqual([0, 2, 0, 2]);
+});
+
+test("each alternative binds from its own constructor's field", () => {
+  const src =
+    EV +
+    "let code = e => switch e { | Click(x, _) | Key(x) => x }\n" +
+    "let r = [code(Click(7, 0)), code(Key(9))]";
+  expect(run(src)).toEqual([7, 9]);
+});
+
+test("an alternative whose guard fails falls through to the next alternative's arm", () => {
+  const src =
+    EV +
+    "let f = e => switch e { | Click(x, _) | Key(x) when x > 100 => 1 | Key(x) => 2 | _ => 3 }\n" +
+    "let r = [f(Key(500)), f(Key(5)), f(Click(1, 0))]";
+  expect(run(src)).toEqual([1, 2, 3]);
+});
+
+test("a guarded or-pattern arm with matching field names still guards both", () => {
+  const src =
+    "type S = | A(n: number) | B(n: number)\n" +
+    "let f = s => switch s { | A(n) | B(n) when n > 1 => true | _ => false }\n" +
+    "let r = [f(A(1)), f(A(2)), f(B(1)), f(B(2))]";
+  expect(run(src)).toEqual([false, true, false, true]);
+});
+
 // --- binder + type rules ----------------------------------------------------
 
 test("alternatives binding different names is rejected", () => {
@@ -113,4 +153,16 @@ test("formatter round-trips an or-pattern arm", () => {
   const once = unwrapOk(format(src));
   expect(once).toContain("| Red | Green =>");
   expect(unwrapOk(format(once))).toBe(once);
+});
+
+test("alternatives that bind through nested arrays are checked position by position", () => {
+  const src =
+    "type W = | Wrap([number])\n" +
+    "let f = w => switch w { | Wrap([0, a]) | Wrap([b, 0]) => a | _ => 0 }";
+  expect(isErr(compile(src))).toBe(true);
+  const ok =
+    "type W = | Wrap([number])\n" +
+    "let f = w => switch w { | Wrap([a, 0]) | Wrap([a, 1]) => a | _ => 0 }\n" +
+    "let r = f(Wrap([7, 1]))";
+  expect(run(ok)).toBe(7);
 });

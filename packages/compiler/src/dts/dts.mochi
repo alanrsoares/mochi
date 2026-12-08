@@ -39,6 +39,7 @@ import { foldAliasesAt } from "../infer/schemes.mochi"
 import { genericNames } from "./ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import {
+  callerOpErrors,
   defaultOpts,
   emitJsWith,
   emitTsWith,
@@ -587,6 +588,10 @@ export let emitDtsText = (src, runtimeImport) =>
 /// Ports src/compile/compile-targets.ts.
 export let compileTargetsWith = (src, runtimeImport, opts) =>
   typedProgramWith(src, opts)
+    |> Result.flatMap(((stmts, r)) => switch callerOpErrors(stmts, opts) {
+      | [] => Ok((stmts, r))
+      | es => Err(es)
+    })
     |> Result.map(((stmts, r)) =>
       {
         js: stmts->emitJsWith(opts)->withDirectives(src, stmts),

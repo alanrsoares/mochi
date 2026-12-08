@@ -19,6 +19,28 @@ test("a let declaration preserves its name, doc, and lambda shape", () => switch
   | _ => false |> ok
 })
 
+// ADR 0161: an operator's callee is the prelude function, marked `Some("op")`;
+// a written call to the same name is not.
+test("an operator desugars to an op-origin call, a written call does not", () => switch (parseSrc("let a = 1 + 2"), parseSrc("let a = add(1, 2)")) {
+  | (Ok([Ast.SLet("a", _, None, Ast.ECall(Ast.ERef("add", _), _, Some("op"), _), _, _, _)]), Ok([Ast.SLet("a", _, None, Ast.ECall(Ast.ERef("add", _), _, None, _), _, _, _)])) => true
+      |> ok
+  | _ => false |> ok
+})
+
+testEach("every operator form is an op-origin call", [
+  "let a = x && y",
+  "let a = x || y",
+  "let a = !x",
+  "let a = x != y",
+  "let a = (x +)"
+], src => switch parseSrc(src) {
+  | Ok([Ast.SLet("a", _, None, Ast.ECall(_, _, Some("op"), _), _, _, _)]) => true
+      |> ok
+  | Ok([Ast.SLet("a", _, None, Ast.ELambda(_, Ast.ECall(_, _, Some("op"), _), _), _, _, _)]) => true
+      |> ok
+  | _ => false |> ok
+})
+
 // The parser KEEPS the fast pipe (`fast: true`); the arg-prepending lowering to
 // `add(1, 2)` happens in infer/codegen, so the formatter can print `->` back.
 test("fast pipe is retained as a node, not desugared", () => switch parseSrc("let value = 1->add(2)") {

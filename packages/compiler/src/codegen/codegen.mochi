@@ -4,7 +4,7 @@
 // conformance snapshots, and fixpoint pin its output (ADR 0131 / 0135).
 
 import * as Ast from "../ast/ast.mochi"
-import { patSlot, patConds, patTarget } from "./pattern.mochi"
+import { patSlot, patConds, patTarget, splitOrArms } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
 
@@ -112,6 +112,7 @@ type GCtx = {
   valueRefs: Set<string>,
   publicRefs: Set<string>,
   userNames: Set<string>,
+  opAliases: Map<string, string>,
   docs: bool
 }
 
@@ -375,14 +376,17 @@ let isUserCall = (ctx: GCtx, fn) => switch fn {
 /// The calls whose saturated runtime behavior is exactly JavaScript's infix
 /// behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
 /// `eqTest`. General `eq` is structural and `mod` is true modulo, so neither
-/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`.
-let tsInfix = (ctx: GCtx, fn, args) =>
-  !ctx.preserveInfix || isUserCall(ctx, fn)
+/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`; the
+/// operators `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
+/// `Some("op")`, ADR 0161) is the prelude function even where the module
+/// binds the name, so a user binding does not stop the re-fold.
+let tsInfix = (ctx: GCtx, fn, args, origin) =>
+  !ctx.preserveInfix || (origin != Some("op") && isUserCall(ctx, fn))
     ? None
     : switch (fn, args) {
       | (Ast.ERef("eq", _), [left, right]) => ctx->eqTest(left, right, "===")
       | (Ast.ERef("not", _), [operand]) => switch operand {
-          | Ast.ECall(Ast.ERef("eq", _), [left, right], _, _) when !Set.has("eq", ctx.userNames) => switch ctx->eqTest(left, right, "!==") {
+          | Ast.ECall(Ast.ERef("eq", _), [left, right], eqOrigin, _) when eqOrigin == Some("op") || !Set.has("eq", ctx.userNames) => switch ctx->eqTest(left, right, "!==") {
               | Some(test) => Some(test)
               | None => Some("!(${ctx->genExpr(operand)})")
             }
@@ -401,6 +405,64 @@ let tsInfix = (ctx: GCtx, fn, args) =>
         }
       | _ => None
     }
+
+/// The `&&` / `||` operators, lowered to JavaScript's own so the right operand
+/// runs only when the left does not decide (ADR 0161). Only the operator form:
+/// a written `and(a, b)` and a bare `and` / `or` value stay the eager curried
+/// helpers.
+let shortCircuit = (ctx: GCtx, fn, args, origin) => switch (origin, fn, args) {
+  | (Some("op"), Ast.ERef("and", _), [left, right]) => Some(
+      "(${ctx->genExpr(left)} && ${ctx->genExpr(right)})"
+    )
+  | (Some("op"), Ast.ERef("or", _), [left, right]) => Some(
+      "(${ctx->genExpr(left)} || ${ctx->genExpr(right)})"
+    )
+  | _ => None
+}
+
+/// Is this call an operator whose JS lowering never names its prelude helper?
+let isShortCircuit = (fn, args, origin) => switch (origin, fn, args) {
+  | (Some("op"), Ast.ERef("and", _), [_, _]) => true
+  | (Some("op"), Ast.ERef("or", _), [_, _]) => true
+  | _ => false
+}
+
+/// The prelude helper an operator call names. When the module binds the same
+/// name at any scope, the helper goes by a generated alias instead (ADR 0161):
+/// the JS preamble defines it self-contained, the TS import line renames it.
+let opCallee = (ctx: GCtx, fn) => switch fn {
+  | Ast.ERef(name, _) => Option.unwrapOr(name, Map.get(name, ctx.opAliases))
+  | _ => ctx->genCallee(fn)
+}
+
+/// `base`, or `base_2`, `base_3`, ... : the first no source binding and no
+/// prelude helper uses. A `$` suffix would meet the raw twins (`f$`, ADR 0149).
+let freshName = (taken: Set<string>, jsDefs, base, k) =>
+  let n = k == 1 ? base : "${base}_${show(k)}" in
+    Set.has(n, taken) || Map.has(n, jsDefs)
+      ? freshName(taken, jsDefs, base, k + 1)
+      : n
+
+/// Each prelude helper the module also binds, with the alias an operator call
+/// uses for it. `taken` is every name the source binds or reads: an open
+/// module may read a free host global spelled like an alias. `caller` is the JS backend with `runtime: false`, where the
+/// alias reads the caller's helper at the top of the module: a top-level
+/// binding of the same name would shadow it there, so that name gets no alias.
+let noOpAliases : Map<string, string> = #{}
+
+let opAliasMap = (userNames: Set<string>, taken: Set<string>, topNames: Set<string>, jsDefs, caller) =>
+  Array.reduce(
+    (m, n) =>
+      Map.has(n, jsDefs) && !(caller && Set.has(n, topNames))
+        ? Map.set(n, freshName(taken, jsDefs, "_op_${n}", 1), m)
+        : m,
+    noOpAliases,
+    Set.toArray(userNames)
+  )
+
+/// Marks a use of an aliased operator in the reference set. Not an identifier,
+/// so it cannot be mistaken for a source name.
+let opMarker = "@op:"
 
 let jsxHasSpread = children => switch children {
   | [] => false
@@ -542,10 +604,19 @@ let genExpr = (ctx: GCtx, e) => switch e {
     // its resolved type (ADR 0043). Gated on an uppercase callee — a ctor.
     switch ctx->tsxCall(fn, args, origin) {
       | Some(jsx) => jsx
-      | None => switch ctx->tsInfix(fn, args) {
-          | Some(infix) => infix
-          | None => let inner = "${ctx->genCalleeFor(fn, Array.length(args))}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
-              castOr(inner, isCtorRef(fn) ? hook1(ctx.annotateCall, e) : None)
+      | None => switch ctx->shortCircuit(fn, args, origin) {
+          | Some(logic) => logic
+          | None => switch ctx->tsInfix(fn, args, origin) {
+              | Some(infix) => infix
+              | None => let callee = origin == Some("op")
+                  ? ctx->opCallee(fn)
+                  : ctx->genCalleeFor(fn, Array.length(args)) in
+                let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
+                  castOr(
+                    inner,
+                    isCtorRef(fn) ? hook1(ctx.annotateCall, e) : None
+                  )
+            }
         }
     }
   | Ast.ELambda(params, body, sp) => let (arrow, arity) = ctx->genArrow(
@@ -1522,10 +1593,12 @@ let genOptionalBranches = (ctx: GCtx, target, name, plan: OptionalMatch) =>
   let bind = plan.binding == "" ? "" : "const ${plan.binding} = ${value}; " in
     "((${value}) => { if (${value} != null) { ${bind}return ${ctx->genExpr(plan.present)}; } return ${ctx->genExpr(plan.absent)}; })(${ctx->genMember(target)}.${name})"
 
-let genMatch = (ctx: GCtx, scrutinee, arms) => switch ctx->genOptionalMatch(scrutinee, arms) {
-  | Some(fused) => fused
-  | None => ctx->genOrdinaryMatch(scrutinee, arms)
-}
+let genMatch = (ctx: GCtx, scrutinee, arms0) =>
+  let arms = splitOrArms(ctx.keys, arms0) in
+    switch ctx->genOptionalMatch(scrutinee, arms) {
+      | Some(fused) => fused
+      | None => ctx->genOrdinaryMatch(scrutinee, arms)
+    }
 
 let genOrdinaryMatch = (ctx: GCtx, scrutinee, arms) => switch ctx->builtinMatchPlan(scrutinee, arms) {
   | Some(plan) => ctx->genBuiltinMatch(scrutinee, plan)
@@ -2099,14 +2172,18 @@ let usesMatchLib = (ctx: GCtx, e) => switch e {
   | Ast.ETernary(cond, thenE, elseE, _) => ctx->usesMatchLib(
       cond
     ) || (ctx->usesMatchLib(thenE) || ctx->usesMatchLib(elseE))
-  | Ast.EMatch(scrutinee, arms, _) => !isListMatch(
-      arms
-    ) && !(ctx->ternaryTypes(
-      arms,
-      hook1(ctx.guardBaseType, scrutinee)
-    )) || (ctx->usesMatchLib(
-      scrutinee
-    ) || someOf(a => ctx->usesMatchLibArm(a), arms))
+  | Ast.EMatch(scrutinee, arms0, _) => let arms = splitOrArms(
+      ctx.keys,
+      arms0
+    ) in
+      !isListMatch(
+        arms
+      ) && !(ctx->ternaryTypes(
+        arms,
+        hook1(ctx.guardBaseType, scrutinee)
+      )) || (ctx->usesMatchLib(
+        scrutinee
+      ) || someOf(a => ctx->usesMatchLibArm(a), arms))
   | Ast.ELoop(params, body, _) => someOf(
       p => ctx->usesMatchLib(p.init),
       params
@@ -2219,6 +2296,16 @@ let exprRefs = (ctx: GCtx, e, acc) => switch e {
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.add(name, acc)
+  | Ast.ECall(fn, args, origin, _) when isShortCircuit(fn, args, origin) => ctx->exprRefsListFrom(
+      args,
+      0,
+      acc
+    )
+  | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) when Map.has(name, ctx.opAliases) => ctx->exprRefsListFrom(
+      args,
+      0,
+      Set.add("${opMarker}${name}", acc)
+    )
   | Ast.ECall(fn, args, origin, _) => ctx->isTwinCall(
       fn,
       Array.length(args),
@@ -2473,6 +2560,60 @@ let preludePreamble = (ctx: GCtx, stmts, jsDefs, runtimeDeps) =>
   let defs = names |> map(n => Map.getOr("", n, jsDefs)) in
     Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
 
+/// The helpers an aliased operator call names, by their prelude name.
+let opUses = (ctx: GCtx, stmts) =>
+  Array.sort(
+    Set.toArray(ctx->collectRefsFrom(stmts, 0, Set.fromArray([])))
+      |> filter(Str.startsWith(opMarker))
+      |> map(n => Str.slice(Str.length(opMarker), Str.length(n), n))
+  )
+
+/// An alias's definition for the JS backend. Self-contained: the helper and
+/// everything it reaches are defined inside the closure, so neither a user
+/// binding nor a name the preamble leaves out (a user `_curry`, `eq`) can
+/// change what the alias does (ADR 0161). With `runtime: false` the helper is
+/// the caller's, read once from the enclosing scope.
+let opAliasDef = (ctx: GCtx, useRuntime, jsDefs, runtimeDeps, base) =>
+  let alias = Map.getOr(base, base, ctx.opAliases) in
+    useRuntime
+      ? let refs = closeRefsFrom(
+        [base],
+        0,
+        Set.fromArray([base]),
+        runtimeDeps
+      ) in
+      let defs = Map.keys(jsDefs)
+        |> filter(n => Set.has(n, refs))
+        |> map(n => Map.getOr("", n, jsDefs)) in
+        "const ${alias} = (() => {\n${Str.join("\n", defs)}\nreturn ${base};\n})();"
+      : "const ${alias} = ${base};"
+
+/// `ctx` with its operator aliases. The alias names avoid every source binder
+/// and every source reference, so a free host global keeps its meaning.
+let withOpAliases = (ctx: GCtx, stmts, jsDefs, caller) =>
+  let refs = {
+    ...ctx,
+    opAliases: noOpAliases
+  }->collectValueRefs(stmts, 0, Set.fromArray([])) in
+    {
+      ...ctx,
+      opAliases: opAliasMap(
+        ctx.userNames,
+        Set.union(ctx.userNames, refs),
+        boundNames(Set.fromArray([]), stmts),
+        jsDefs,
+        caller
+      )
+    }
+
+let opAliasPreamble = (ctx: GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
+  // The TS backend imports its aliases instead (`runtimeDepNames`).
+  let defs = ctx.preserveInfix
+    ? []
+    : ctx->opUses(stmts)
+      |> map(b => ctx->opAliasDef(useRuntime, jsDefs, runtimeDeps, b)) in
+    Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
+
 // ---- top-level entry --------------------------------------------------------
 
 let genStmtAllFrom = (ctx: GCtx, stmts, i) => switch Array.get(i, stmts) {
@@ -2490,6 +2631,10 @@ let genStmtAllFrom = (ctx: GCtx, stmts, i) => switch Array.get(i, stmts) {
 export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = seedBuiltinCtorKeys(stmts, keys0) in
+  let userNames0 = Set.union(
+    boundNames(Set.fromArray([]), stmts),
+    localBinderNames(stmts)
+  ) in
   let ctx0 = {
     keys,
     customCtorKeys: keys0,
@@ -2511,12 +2656,10 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
     rawArity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
-    userNames: Set.union(
-      boundNames(Set.fromArray([]), stmts),
-      localBinderNames(stmts)
-    ),
+    userNames: userNames0,
+    opAliases: noOpAliases,
     docs: opts.docs
-  } in
+  }->withOpAliases(stmts, jsDefs, !useRuntime && !opts.preserveInfix) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
   // Names the module binds at any scope. An operator call on one of them is
   // the user's function, so `tsInfix` leaves it a call.
@@ -2563,19 +2706,23 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
   let header = needsMatch
     ? "import { match } from \"@onrails/pattern\";\n\n"
     : "" in
-  let preamble = useRuntime
+  let preamble = (useRuntime
     ? ctx->preludePreamble(stmts, jsDefs, runtimeDeps)
-    : "" in
+    : "")
+    ++ ctx->opAliasPreamble(stmts, useRuntime, jsDefs, runtimeDeps) in
   let body = Str.join("\n", ctx->genStmtAllFrom(stmts, 0)) in
     "${header}${preamble}${body}\n"
 
-/// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
-/// does, so the two agree on ctor keys and namespace ids.
-export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
+/// The ctx `runtimeDepNames` and `callerOpCollisions` read: the one
+/// `codegenWith` builds, with every module-bound helper aliased.
+let opDepCtx = (stmts, imported, ns, jsDefs) =>
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = stmts->seedBuiltinCtorKeys(keys0) in
-  let ctx0 = {
+  let userNames0 = Set.union(
+    boundNames(Set.fromArray([]), stmts),
+    localBinderNames(stmts)
+  ) in
+  let ctx0 : GCtx = {
     keys,
     customCtorKeys: keys0,
     ns,
@@ -2596,14 +2743,44 @@ export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
     rawArity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
-    userNames: Set.union(
-      boundNames(Set.fromArray([]), stmts),
-      localBinderNames(stmts)
-    ),
+    userNames: userNames0,
+    opAliases: noOpAliases,
     docs: false
-  } in
+  }->withOpAliases(stmts, jsDefs, false) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
-    runtimeRefNames({ ...ctx0, valueRefs }, stmts, jsDefs, runtimeDeps)
+    { ...ctx0, valueRefs }
+
+/// The runtime helpers a program references, for the TS backend's
+/// `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
+/// does, so the two agree on ctor keys and namespace ids.
+export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
+  let ctx = opDepCtx(stmts, imported, ns, jsDefs) in
+    // `helper as alias` for each aliased operator call: the import renames the
+    // runtime's own helper, so no module name can reach it.
+    Array.concat(
+      ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps),
+      ctx->opUses(stmts)
+        |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
+    )
+
+/// The JS backend with `runtime: false` reads each prelude helper by name from
+/// the caller's scope. A top-level binding of that name hides it, so an
+/// operator on that helper could only call the binding (ADR 0161). One error
+/// per such binding, at its statement; the compile drivers reject the program.
+export let callerOpCollisions = (stmts, ns, jsDefs) =>
+  let used = Set.fromArray(opDepCtx(stmts, #{}, ns, jsDefs)->opUses(stmts)) in
+    Array.flatMap(
+      s =>
+        Set.toArray(boundNames(Set.fromArray([]), [s]))
+          |> filter(n => Set.has(n, used))
+          |> map(n =>
+            {
+              message: "`${n}` hides the prelude helper an operator calls: with `runtime: false` the module cannot reach the caller's `${n}`. Rename the binding, or compile with the runtime",
+              start: Ast.stmtSpan(s).start,
+              end: Ast.stmtSpan(s).end
+            }),
+      stmts
+    )
 
 /// The JS backend: no annotations, `.js` siblings — byte-identical to the
 /// output before `codegenWith` existed.

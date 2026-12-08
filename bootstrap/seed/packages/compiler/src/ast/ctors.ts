@@ -27,7 +27,6 @@ import {
   _keyOf,
   _recur,
   _tuple,
-  and,
   eq,
   filter,
   length,
@@ -295,7 +294,7 @@ const withTag = (
   tagKey: string,
   tagLit: string,
 ): Map<string, string[]> =>
-  and(tagKey === "_tag", eq(tagLit, name))
+  tagKey === "_tag" && eq(tagLit, name)
     ? _Map_delete(tagEntryOf(name), m)
     : _Map_set(tagEntryOf(name), [tagKey, tagLit], m);
 const ctorKeysInto: <A, B>(

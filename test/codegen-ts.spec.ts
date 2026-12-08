@@ -161,12 +161,21 @@ test.each([
   expect(emitted).not.toMatch(/import \{[^}]*\b(eq|not)\b[^}]*\} from "@mochi\/runtime"/);
 });
 
-// An operator whose prelude name the module rebinds calls the user's function.
+// An operator is the prelude's, even where the module rebinds its name
+// (ADR 0161); a written call to the rebound name is still the user's.
 test.each([
-  ['let eq = (a, b) => false\nlet f = s => s == "a"', 'eq(s, "a")'],
-  ["let not = b => b\nlet f = b => !b", "not(b)"],
-  ["let f = (add, x) => x + 1", "add(x, 1)"],
-])("shadowed operator %p stays a call", (src, out) => {
+  ['let eq = (a, b) => false\nlet f = s => s == "a"', '(s === "a")'],
+  ["let not = b => b\nlet f = b => !b", "!(b)"],
+  ["let f = (add, x) => x + 1", "(x + 1)"],
+])("shadowed operator %p still emits as an operator", (src, out) => {
+  expect(ts(src)).toContain(out);
+});
+
+test.each([
+  ['let eq = (a, b) => false\nlet f = s => eq(s, "a")', 'eq(s, "a")'],
+  ["let not = b => b\nlet f = b => not(b)", "not(b)"],
+  ["let f = (add, x) => add(x, 1)", "add(x, 1)"],
+])("a written call to a shadowed name %p stays a call", (src, out) => {
   expect(ts(src)).toContain(out);
 });
 

@@ -84,7 +84,6 @@ import {
   _keyOf,
   _setAdd,
   add,
-  and,
   compare,
   eq,
   filter,
@@ -93,7 +92,6 @@ import {
   lte,
   map,
   not,
-  or,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -861,7 +859,7 @@ const resolveImportsFrom: <F, G, H, I>(
                 })())(_Array_get(i, stmts)),
 );
 const openFor = (loaded: Loaded, isEntry: boolean, opts: Opts): boolean =>
-  and(isEntry, opts.strictEntry) ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
+  isEntry && opts.strictEntry ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
 const compileOne: <A>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
@@ -913,7 +911,66 @@ const compileOne: <A>(
           checkWith(loaded.stmts, res.reg, res.quals),
           (e) => Err([atPath("check", loaded.path, e)]) as Result<RecoveryCtx, MErr[]>,
           () =>
-            _Result_match(
+            ((_v) =>
+              _v._tag === "Err"
+                ? (({ error: es }) =>
+                    Err(map((e: IErr) => atPath("type", loaded.path, e), es)) as Result<
+                      RecoveryCtx,
+                      MErr[]
+                    >)(_v)
+                : _v._tag === "Ok" && length(Compile.callerOpErrors(loaded.stmts, opts)) > 0
+                  ? (Err(
+                      map(
+                        (e: Stamped) => atPath("type", loaded.path, e),
+                        Compile.callerOpErrors(loaded.stmts, opts),
+                      ),
+                    ) as Result<RecoveryCtx, MErr[]>)
+                  : _v._tag === "Ok"
+                    ? (({ value: r }) =>
+                        ((js: string) =>
+                          Ok({
+                            exportsByPath: _Map_set(
+                              loaded.path,
+                              exportedSchemes(loaded.stmts, r.env),
+                              ctx.exportsByPath,
+                            ),
+                            regByPath: _Map_set(
+                              loaded.path,
+                              exportedRegistry(loaded.stmts),
+                              ctx.regByPath,
+                            ),
+                            variantsByPath: _Map_set(loaded.path, r.variants, ctx.variantsByPath),
+                            keysByPath: _Map_set(
+                              loaded.path,
+                              exportedCtorKeys(loaded.stmts),
+                              ctx.keysByPath,
+                            ),
+                            qualsByPath: _Map_set(
+                              loaded.path,
+                              qualScopeOf(loaded.stmts, res.quals),
+                              ctx.qualsByPath,
+                            ),
+                            outputs: [
+                              ...ctx.outputs,
+                              {
+                                path: loaded.path,
+                                js: Compile.withDirectives(js, loaded.src, loaded.stmts),
+                              },
+                            ],
+                          }) as Result<RecoveryCtx, MErr[]>)(
+                          codegenWith(
+                            loaded.stmts,
+                            res.keys,
+                            opts.runtime,
+                            namespaceRuntime,
+                            preludeJsDefs,
+                            runtimeDeps,
+                            { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt },
+                          ),
+                        ))(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(
               inferProgramImportsTypes(
                 loaded.stmts,
                 builtins,
@@ -925,41 +982,6 @@ const compileOne: <A>(
                 opts.plugins,
                 res.importedVariants,
               ),
-              (es) =>
-                Err(map((e: IErr) => atPath("type", loaded.path, e), es)) as Result<
-                  RecoveryCtx,
-                  MErr[]
-                >,
-              (r) => {
-                const js: string = codegenWith(
-                  loaded.stmts,
-                  res.keys,
-                  opts.runtime,
-                  namespaceRuntime,
-                  preludeJsDefs,
-                  runtimeDeps,
-                  { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt },
-                );
-                return Ok({
-                  exportsByPath: _Map_set(
-                    loaded.path,
-                    exportedSchemes(loaded.stmts, r.env),
-                    ctx.exportsByPath,
-                  ),
-                  regByPath: _Map_set(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath),
-                  variantsByPath: _Map_set(loaded.path, r.variants, ctx.variantsByPath),
-                  keysByPath: _Map_set(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath),
-                  qualsByPath: _Map_set(
-                    loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
-                    ctx.qualsByPath,
-                  ),
-                  outputs: [
-                    ...ctx.outputs,
-                    { path: loaded.path, js: Compile.withDirectives(js, loaded.src, loaded.stmts) },
-                  ],
-                }) as Result<RecoveryCtx, MErr[]>;
-              },
             ),
         ),
     ),
@@ -1021,10 +1043,8 @@ const depsPublished: <A, B>(
         ? true
         : _v._tag === "Some" && _v.value._tag === "SImport"
           ? (({ value: { from } }) =>
-              and(
-                _Map_has(resolveImport(path, from), ctx.exportsByPath),
-                depsPublished(ctx, stmts, i + 1, path),
-              ))(
+              _Map_has(resolveImport(path, from), ctx.exportsByPath) &&
+              depsPublished(ctx, stmts, i + 1, path))(
               _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
                 value: Extract<
                   Extract<Option<Stmt>, { _tag: "Some" }>["value"],
@@ -1111,10 +1131,7 @@ const checkErrorsRecovering: <F, G, H, I>(
   },
 );
 const sameErr = (a: MErr, b: MErr): boolean =>
-  and(
-    and(and(eq(a.kind, b.kind), eq(a.message, b.message)), eq(a.start, b.start)),
-    eq(a.end, b.end),
-  );
+  eq(a.kind, b.kind) && eq(a.message, b.message) && eq(a.start, b.start) && eq(a.end, b.end);
 const mergeRecovered = (es: MErr[], checks: MErr[]): MErr[] =>
   _Array_concat(
     checks,
@@ -1908,10 +1925,7 @@ const isIdentChar: (c: string) => boolean = (c: string) =>
     _Str_codeAt(0, c),
     () => false,
     (n) =>
-      or(
-        or(or(or(and(n >= 48, n <= 57), and(n >= 65, n <= 90)), and(n >= 97, n <= 122)), n === 95),
-        n === 36,
-      ),
+      (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n === 95 || n === 36,
   );
 const endsAtBoundary: (part: string) => boolean = (part: string) =>
   _Str_length(part) === 0
@@ -1924,7 +1938,7 @@ const occursAsWordFrom = (parts: string[], i: number): boolean =>
     _Array_get(i, parts),
     () => false,
     (after) =>
-      and(_Option_mapOr(false, endsAtBoundary, _Array_get(i - 1, parts)), startsAtBoundary(after))
+      _Option_mapOr(false, endsAtBoundary, _Array_get(i - 1, parts)) && startsAtBoundary(after)
         ? true
         : occursAsWordFrom(parts, i + 1),
   );
@@ -2019,7 +2033,7 @@ const nullaryDeclared: <A, B, C, D>(
   _Option_match(
     _Map_get(name, local),
     () => false,
-    (info) => and(length(info.params) === 0, length(info.fields) > 0),
+    (info) => length(info.params) === 0 && length(info.fields) > 0,
   ),
 );
 /**
@@ -2119,13 +2133,10 @@ const groupByOwner: <A>(
     reduce(
       _curry(2, (acc: Map<string, string[]>, name: string) => {
         const owner: string = _Map_getOr("", name, ctx.typeOwner);
-        return or(
-          or(
-            or(eq(owner, ctx.importer), _Set_has(name, ctx.localTypes)),
-            _Set_has(name, ctx.bound),
-          ),
-          !occursAsWord(name, ctx.ts),
-        )
+        return eq(owner, ctx.importer) ||
+          _Set_has(name, ctx.localTypes) ||
+          _Set_has(name, ctx.bound) ||
+          !occursAsWord(name, ctx.ts)
           ? acc
           : ((spec: string) =>
               _Map_set(spec, _Array_append(name, _Map_getOr([] as string[], spec, acc)), acc))(

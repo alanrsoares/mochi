@@ -44,8 +44,10 @@ export type Expr =
   | EStr(value: string, span: Span)
   | ERef(name: string, span: Span)
   // `origin` is sugar provenance (ADR 0011 §5): Some("jsx") when the parser
-  // desugared JSX; None for ordinary calls — so a hand-written `h(...)` is
-  // never mistaken for sugar.
+  // desugared JSX; Some("op") when it desugared an operator (`a + b` is
+  // `add(a, b)`, ADR 0161), whose callee is the prelude function even if the
+  // module binds the same name; None for ordinary calls — so a hand-written
+  // `h(...)` or `add(...)` is never mistaken for sugar.
   | ECall(fn: Expr, args: [Expr], origin: Option<string>, span: Span)
   | ELambda(params: [LamParam], body: Expr, span: Span)
   // `annot` is the optional `let x : T = v in b` binding annotation (ADR 0044),

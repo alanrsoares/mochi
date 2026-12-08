@@ -641,6 +641,14 @@ let walkExpr = (env: SymEnv, expr: Ast.Expr, fields: Map<string, Loc>) => switch
       ? walked(use(env, "ctor", name, span), fields)
       : walked(use(env, "value", name, span), fields)
   | Ast.EInterp(parts, _) => walkInterp(env, parts, 0, fields)
+  | Ast.ECall(Ast.ERef(name, opSpan), args, Some("op"), _) =>
+    // An operator's callee is the prelude's, not a binding in scope (ADR 0161):
+    // the operator token links straight to the prelude definition.
+    let callee = switch Map.get(name, env.prelude.origins.values) {
+      | Some(def) => walked([occ(name, "value", def, opSpan, "use")], fields)
+      | None => none(fields)
+    } in
+      andThen(callee, fs => walkExprs(env, args, 0, fs))
   | Ast.ECall(fn, args, _, _) => andThen(walkExpr(
       env,
       fn,

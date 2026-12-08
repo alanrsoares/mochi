@@ -33,10 +33,8 @@ import {
   _done,
   _keyOf,
   _recur,
-  and,
   length,
   lt,
-  or,
   sub,
 } from "@mochi/compiler/runtime";
 
@@ -150,7 +148,7 @@ const fits = (width: number, start: Work): boolean => {
                                 _recur(rem, WCons({ i: i, m: "flat", d: inner }, tail)))(_v)
                             : _v._tag === "DLine"
                               ? (({ hard, soft }) =>
-                                  or(hard, m === "break")
+                                  hard || m === "break"
                                     ? _done(true)
                                     : _recur(rem - (soft ? 0 : 1), tail))(_v)
                               : _v._tag === "DLineSuffix"
@@ -176,7 +174,7 @@ const anyForcesBreak = (parts: Doc[], i: number): boolean =>
   _Option_match(
     _Array_get(i, parts),
     () => false,
-    (p) => or(forcesBreak(p), anyForcesBreak(parts, i + 1)),
+    (p) => forcesBreak(p) || anyForcesBreak(parts, i + 1),
   );
 /**
  * Does this document contain a hardline anywhere in its subtree? If so every
@@ -303,7 +301,7 @@ const render$ = (root: Doc, width: number): string => {
                           )
                         : _v._tag === "DLine"
                           ? (({ hard, soft }) =>
-                              and(m === "flat", !hard)
+                              m === "flat" && !hard
                                 ? ((s: string) =>
                                     _recur(`${out}${s}`, pos + _Str_length(s), tail, sfx))(
                                     soft ? "" : " ",

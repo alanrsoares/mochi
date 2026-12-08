@@ -124,13 +124,11 @@ import {
   _keyOf,
   _tuple,
   add,
-  and,
   eq,
   filter,
   lte,
   map,
   not,
-  or,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -163,7 +161,7 @@ const upperStart: (s: string) => boolean = (s: string) =>
   _Option_match(
     _Str_codeAt(0, s),
     () => false,
-    (c) => and(c >= 65, c <= 90),
+    (c) => c >= 65 && c <= 90,
   );
 const parked: (a: string) => boolean = _Str_startsWith("$");
 const orElse = (first: Option<Loc>, second: () => Option<Loc>): Option<Loc> =>
@@ -216,7 +214,7 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean =>
   ((_v) =>
     _v[0]._tag === "Some" && _v[1]._tag === "Some"
       ? (([{ value: x }, { value: y }]) =>
-          and(and(eq(x.start, y.start), eq(x.end, y.end)), eq(x.path, y.path)))(
+          eq(x.start, y.start) && eq(x.end, y.end) && eq(x.path, y.path))(
           _v as [
             Extract<[Option<Loc>, Option<Loc>][0], { _tag: "Some" }>,
             Extract<[Option<Loc>, Option<Loc>][1], { _tag: "Some" }>,
@@ -231,7 +229,7 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean =>
 const newBinds = (outer: SymEnv, inner: SymEnv): Map<string, Loc> =>
   reduce(
     _curry(2, (acc: Map<string, Loc>, name: string) =>
-      or(sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)), parked(name))
+      sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)) || parked(name)
         ? acc
         : _Option_match(
             _Map_get(name, inner.locals),
@@ -913,164 +911,169 @@ const walkFieldAccess = (
     ),
   );
 };
-const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked => {
-  const $match = expr;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name, span } = $match;
-      return parked(name)
-        ? none(fields)
-        : and(upperStart(name), lookup(env, "ctor", name)._tag !== "None")
-          ? walked(use(env, "ctor", name, span), fields)
-          : walked(use(env, "value", name, span), fields);
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return walkInterp(env, parts, 0, fields);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return andThen(walkExpr(env, fn, fields), (fs: Map<string, Loc>) =>
-        walkExprs(env, args, 0, fs),
-      );
-    }
-    case "ELambda": {
-      const { params, body, span: sp } = $match;
-      const scope: BoundScope = bindParams(env, params, 0, fields);
-      const inner: Walked = walkExpr(scope.env, body, scope.fields);
-      return framed(env, scope.env, sp, {
-        occs: _Array_concat(scope.occs, inner.occs),
-        fields: inner.fields,
-        frames: _Array_concat(scope.frames, inner.frames),
-      });
-    }
-    case "ELetIn": {
-      const { name, nameSpan, annot, value, body } = $match;
-      const $match$ = value;
-      switch ($match$._tag) {
-        case "ELambda": {
-          return walkLetRun(
-            env,
-            letRun(expr, [] as [string, SpanAt, Option<TypeExpr>, Expr][]),
-            fields,
-          );
-        }
-        default: {
-          const v: Walked = walkExpr(env, value, fields);
-          const scope: BoundScope = bindName(env, name, nameSpan, v.fields);
-          const inner: Walked = framed(
-            env,
-            scope.env,
-            exprSpan(body),
-            walkExpr(scope.env, body, scope.fields),
-          );
-          return {
-            occs: _Array_concat(
-              _Array_concat(v.occs, _Array_concat(walkAnnot(env, annot), scope.occs)),
-              inner.occs,
-            ),
-            fields: inner.fields,
-            frames: _Array_concat(v.frames, inner.frames),
-          };
-        }
-      }
-    }
-    case "ELetBind": {
-      const { param, value, body } = $match;
-      const v: Walked = walkExpr(env, value, fields);
-      const scope: BoundScope = bindParam(env, param, v.fields);
-      const inner: Walked = framed(
-        env,
-        scope.env,
-        exprSpan(body),
-        walkExpr(scope.env, body, scope.fields),
-      );
-      return {
-        occs: _Array_concat(_Array_concat(v.occs, scope.occs), inner.occs),
-        fields: inner.fields,
-        frames: _Array_concat(_Array_concat(v.frames, scope.frames), inner.frames),
-      };
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      const inits: Walked = walkLoopInits(env, params, 0, fields);
-      const scope: BoundScope = bindLoopParams(env, params, 0, inits.fields);
-      const inner: Walked = framed(
-        env,
-        scope.env,
-        exprSpan(body),
-        walkExpr(scope.env, body, scope.fields),
-      );
-      return {
-        occs: _Array_concat(_Array_concat(inits.occs, scope.occs), inner.occs),
-        fields: inner.fields,
-        frames: _Array_concat(inits.frames, inner.frames),
-      };
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return walkExprs(env, args, 0, fields);
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return andThen(walkExpr(env, left, fields), (fs: Map<string, Loc>) =>
-        walkExpr(env, right, fs),
-      );
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return walkExprs(env, exprs, 0, fields);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return walkExprs(env, [cond, thenE, elseE], 0, fields);
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return andThen(walkExpr(env, scrutinee, fields), (fs: Map<string, Loc>) =>
-        walkArms(env, arms, 0, fs),
-      );
-    }
-    case "ERecord": {
-      const { fields: rfs, spread } = $match;
-      return _Option_match(
-        spread,
-        () => walkRecordFields(env, rfs, 0, fields),
-        (base) =>
-          andThen(walkExpr(env, base, fields), (fs: Map<string, Loc>) =>
-            walkRecordFields(env, rfs, 0, fs),
-          ),
-      );
-    }
-    case "EField": {
-      const { target, name, span } = $match;
-      return walkFieldAccess(env, target, name, span, fields);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return walkExprs(env, elements, 0, fields);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return walkSeqs(env, elements, 0, fields);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return walkSeqs(env, elements, 0, fields);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return walkSeqs(env, elements, 0, fields);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return walkEntries(env, entries, 0, fields);
-    }
-    default: {
-      return none(fields);
-    }
-  }
-};
+const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name, span }) =>
+          parked(name)
+            ? none(fields)
+            : upperStart(name) && lookup(env, "ctor", name)._tag !== "None"
+              ? walked(use(env, "ctor", name, span), fields)
+              : walked(use(env, "value", name, span), fields))(_v)
+      : _v._tag === "EInterp"
+        ? (({ parts }) => walkInterp(env, parts, 0, fields))(_v)
+        : _v._tag === "ECall" &&
+            _v.fn._tag === "ERef" &&
+            _v.origin._tag === "Some" &&
+            _v.origin.value === "op"
+          ? (({ fn: { name, span: opSpan }, args }) =>
+              ((callee: Walked) =>
+                andThen(callee, (fs: Map<string, Loc>) => walkExprs(env, args, 0, fs)))(
+                _Option_match(
+                  _Map_get(name, env.prelude.origins.values),
+                  () => none(fields),
+                  (def) => walked([occ(name, "value", def, opSpan, "use")], fields),
+                ),
+              ))(
+              _v as Extract<Expr, { _tag: "ECall" }> & {
+                fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+              },
+            )
+          : _v._tag === "ECall"
+            ? (({ fn, args }) =>
+                andThen(walkExpr(env, fn, fields), (fs: Map<string, Loc>) =>
+                  walkExprs(env, args, 0, fs),
+                ))(_v)
+            : _v._tag === "ELambda"
+              ? (({ params, body, span: sp }) =>
+                  ((scope: BoundScope) =>
+                    ((inner: Walked) =>
+                      framed(env, scope.env, sp, {
+                        occs: _Array_concat(scope.occs, inner.occs),
+                        fields: inner.fields,
+                        frames: _Array_concat(scope.frames, inner.frames),
+                      }))(walkExpr(scope.env, body, scope.fields)))(
+                    bindParams(env, params, 0, fields),
+                  ))(_v)
+              : _v._tag === "ELetIn"
+                ? (({ name, nameSpan, annot, value, body }) =>
+                    ((_v) =>
+                      _v._tag === "ELambda"
+                        ? walkLetRun(
+                            env,
+                            letRun(expr, [] as [string, SpanAt, Option<TypeExpr>, Expr][]),
+                            fields,
+                          )
+                        : ((v: Walked) =>
+                            ((scope: BoundScope) =>
+                              ((inner: Walked) => ({
+                                occs: _Array_concat(
+                                  _Array_concat(
+                                    v.occs,
+                                    _Array_concat(walkAnnot(env, annot), scope.occs),
+                                  ),
+                                  inner.occs,
+                                ),
+                                fields: inner.fields,
+                                frames: _Array_concat(v.frames, inner.frames),
+                              }))(
+                                framed(
+                                  env,
+                                  scope.env,
+                                  exprSpan(body),
+                                  walkExpr(scope.env, body, scope.fields),
+                                ),
+                              ))(bindName(env, name, nameSpan, v.fields)))(
+                            walkExpr(env, value, fields),
+                          ))(value))(_v)
+                : _v._tag === "ELetBind"
+                  ? (({ param, value, body }) =>
+                      ((v: Walked) =>
+                        ((scope: BoundScope) =>
+                          ((inner: Walked) => ({
+                            occs: _Array_concat(_Array_concat(v.occs, scope.occs), inner.occs),
+                            fields: inner.fields,
+                            frames: _Array_concat(
+                              _Array_concat(v.frames, scope.frames),
+                              inner.frames,
+                            ),
+                          }))(
+                            framed(
+                              env,
+                              scope.env,
+                              exprSpan(body),
+                              walkExpr(scope.env, body, scope.fields),
+                            ),
+                          ))(bindParam(env, param, v.fields)))(walkExpr(env, value, fields)))(_v)
+                  : _v._tag === "ELoop"
+                    ? (({ params, body }) =>
+                        ((inits: Walked) =>
+                          ((scope: BoundScope) =>
+                            ((inner: Walked) => ({
+                              occs: _Array_concat(
+                                _Array_concat(inits.occs, scope.occs),
+                                inner.occs,
+                              ),
+                              fields: inner.fields,
+                              frames: _Array_concat(inits.frames, inner.frames),
+                            }))(
+                              framed(
+                                env,
+                                scope.env,
+                                exprSpan(body),
+                                walkExpr(scope.env, body, scope.fields),
+                              ),
+                            ))(bindLoopParams(env, params, 0, inits.fields)))(
+                          walkLoopInits(env, params, 0, fields),
+                        ))(_v)
+                    : _v._tag === "ERecur"
+                      ? (({ args }) => walkExprs(env, args, 0, fields))(_v)
+                      : _v._tag === "EPipe"
+                        ? (({ left, right }) =>
+                            andThen(walkExpr(env, left, fields), (fs: Map<string, Loc>) =>
+                              walkExpr(env, right, fs),
+                            ))(_v)
+                        : _v._tag === "EDo"
+                          ? (({ exprs }) => walkExprs(env, exprs, 0, fields))(_v)
+                          : _v._tag === "ETernary"
+                            ? (({ cond, thenE, elseE }) =>
+                                walkExprs(env, [cond, thenE, elseE], 0, fields))(_v)
+                            : _v._tag === "EMatch"
+                              ? (({ scrutinee, arms }) =>
+                                  andThen(
+                                    walkExpr(env, scrutinee, fields),
+                                    (fs: Map<string, Loc>) => walkArms(env, arms, 0, fs),
+                                  ))(_v)
+                              : _v._tag === "ERecord"
+                                ? (({ fields: rfs, spread }) =>
+                                    _Option_match(
+                                      spread,
+                                      () => walkRecordFields(env, rfs, 0, fields),
+                                      (base) =>
+                                        andThen(
+                                          walkExpr(env, base, fields),
+                                          (fs: Map<string, Loc>) =>
+                                            walkRecordFields(env, rfs, 0, fs),
+                                        ),
+                                    ))(_v)
+                                : _v._tag === "EField"
+                                  ? (({ target, name, span }) =>
+                                      walkFieldAccess(env, target, name, span, fields))(_v)
+                                  : _v._tag === "ETuple"
+                                    ? (({ elements }) => walkExprs(env, elements, 0, fields))(_v)
+                                    : _v._tag === "EArr"
+                                      ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v)
+                                      : _v._tag === "EList"
+                                        ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v)
+                                        : _v._tag === "ESet"
+                                          ? (({ elements }) => walkSeqs(env, elements, 0, fields))(
+                                              _v,
+                                            )
+                                          : _v._tag === "EMap"
+                                            ? (({ entries }) =>
+                                                walkEntries(env, entries, 0, fields))(_v)
+                                            : none(fields))(expr);
 
 const withValue = (o: Origins, name: string, def: Loc): Origins => ({
   values: _Map_set(name, def, o.values),
@@ -1448,7 +1451,7 @@ export const index: (stmts: Stmt[]) => Occurrence[] = (stmts: Stmt[]) => {
       role: o.role,
     }),
     filter(
-      (o: SymOccurrence) => and(o.space === "value", !_Array_contains(o.defStart, imports)),
+      (o: SymOccurrence) => o.space === "value" && !_Array_contains(o.defStart, imports),
       indexWith$("", emptyOrigins, noPrelude, stmts).occurrences,
     ),
   );

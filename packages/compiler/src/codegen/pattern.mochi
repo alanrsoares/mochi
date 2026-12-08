@@ -145,13 +145,56 @@ export let patConds = (ctorKeys: Map<string, [string]>, p, path) => switch p {
     )
   | Ast.POr(alts, _) =>
     // Each alt's own conds &&-join into one guard; the alts ||-join into one.
+    // The whole is parenthesized: a caller `&&`-joins it with further tests
+    // (a `when` guard, sibling fields), and `a || b && g` would bind `g` to `b`
+    // alone.
     let altCond = alt =>
       let conds = ctorKeys->patConds(alt, path) in
         Array.length(conds) == 0
           ? "true"
           : Str.join(" && ", conds |> map(c => "(${c})")) in
-      [Str.join(" || ", alts |> map(alt => "(${altCond(alt)})"))]
+      ["(${Str.join(" || ", alts |> map(alt => "(${altCond(alt)})"))})"]
 }
+
+// ---- or-patterns whose alternatives bind through different keys ------------
+//
+// `Click(x, _) | Key(x)` binds `x` from `_v.x` in one alternative and from
+// `_v.code` in the other, so no single destructuring slot serves the arm. Such
+// an arm splits into one arm per alternative, each keeping the guard and body;
+// the alternatives still try in order, and a failed guard falls on to the next.
+// An or-pattern only parses at the top of an arm (or under `as`), so those are
+// the only places to look.
+
+let orNeedsSplit = (ctorKeys: Map<string, [string]>, p) => switch p {
+  | Ast.POr(alts, _) => switch Array.head(alts) {
+      | Some(first) => someOf(
+          alt => ctorKeys->patSlot(alt) != ctorKeys->patSlot(first),
+          alts
+        )
+      | None => false
+    }
+  | Ast.PAs(pat, _, _, _) => ctorKeys->orNeedsSplit(pat)
+  | _ => false
+}
+
+let orAlts = p => switch p {
+  | Ast.POr(alts, _) => alts
+  | Ast.PAs(pat, name, nameSpan, sp) => switch pat {
+      | Ast.POr(alts, _) => alts |> map(q => Ast.PAs(q, name, nameSpan, sp))
+      | _ => [p]
+    }
+  | _ => [p]
+}
+
+export let splitOrArms = (ctorKeys: Map<string, [string]>, arms) =>
+  Array.reduce(
+    (acc, a) =>
+      ctorKeys->orNeedsSplit(a.pattern)
+        ? Array.concat(acc, orAlts(a.pattern) |> map(q => { ...a, pattern: q }))
+        : Array.append(a, acc),
+    [],
+    arms
+  )
 
 // ---- type-predicate targets (ADR 0031) -------------------------------------
 //

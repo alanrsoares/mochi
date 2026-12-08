@@ -4,6 +4,7 @@
 - **Date:** 2026-09-29
 - **Source:** [ADR 0114](0114-bootstrap-formatter-ships.md) (the formatter's cost)
 - **Amends:** [ADR 0100](0100-readable-ts-and-tsx-emit.md) (which calls the typed backend re-folds)
+- **Amended by:** [ADR 0161](0161-short-circuit-and-operator-resolution.md): `&&` / `||` now short-circuit, and an operator is the prelude function even where the module rebinds its name
 
 ## Context
 

@@ -506,6 +506,10 @@ let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) 
       | Err(e) => Err([atPath("check", loaded.path, e)])
       | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openFor(loaded, isEntry, opts), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
           | Err(es) => Err(es |> map(e => atPath("type", loaded.path, e)))
+          | Ok(_) when Array.length(Compile.callerOpErrors(loaded.stmts, opts)) > 0 => Err(
+              Compile.callerOpErrors(loaded.stmts, opts)
+                |> map(e => atPath("type", loaded.path, e))
+            )
           | Ok(r) => let js = codegenWith(
               loaded.stmts,
               res.keys,

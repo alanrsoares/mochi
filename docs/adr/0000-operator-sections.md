@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Source:** `src/parser.ts` (`sectionLeft` / `tryParseRightSection`), `bootstrap/parser.mochi`
+- **Amended by:** [ADR 0161](0161-short-circuit-and-operator-resolution.md): shadowing an operator's prelude name no longer breaks the operator
 
 ## Context
 
