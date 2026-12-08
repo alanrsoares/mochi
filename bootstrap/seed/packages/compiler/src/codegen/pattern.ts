@@ -21,6 +21,7 @@ import {
   length,
   map,
   or,
+  reduce,
   show,
   sub,
 } from "@mochi/compiler/runtime";
@@ -278,10 +279,10 @@ const patConds$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): s
             );
       };
       return [
-        _Str_join(
+        `(${_Str_join(
           " || ",
           map((alt: Pattern) => `(${altCond(alt)})`, alts),
-        ),
+        )})`,
       ];
     }
     default: {
@@ -293,6 +294,71 @@ export const patConds: _Curry<
   [ctorKeys: Map<string, string[]>, p: Pattern, path: string],
   string[]
 > = _curry(3, patConds$);
+const orNeedsSplit = (ctorKeys: Map<string, string[]>, p: Pattern): boolean => {
+  const $match = p;
+  switch ($match._tag) {
+    case "POr": {
+      const { alts } = $match;
+      return _Option_match(
+        _Array_head(alts),
+        () => false,
+        (first) =>
+          someOf((alt: Pattern) => !eq(patSlot$(ctorKeys, alt), patSlot$(ctorKeys, first)), alts),
+      );
+    }
+    case "PAs": {
+      const { pat } = $match;
+      return orNeedsSplit(ctorKeys, pat);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const orAlts: (p: Pattern) => Pattern[] = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "POr": {
+      const { alts } = $match;
+      return alts;
+    }
+    case "PAs": {
+      const { pat, name, nameSpan, span: sp } = $match;
+      const $match$ = pat;
+      switch ($match$._tag) {
+        case "POr": {
+          const { alts } = $match$;
+          return map((q: Pattern) => Ast.PAs(q, name, nameSpan, sp), alts);
+        }
+        default: {
+          return [p];
+        }
+      }
+    }
+    default: {
+      return [p];
+    }
+  }
+};
+export const splitOrArms: <A>(
+  ctorKeys: Map<string, string[]>,
+  arms: ({ pattern: Pattern } & A)[],
+) => ({ pattern: Pattern } & A)[] = _curry(
+  2,
+  <A>(ctorKeys: Map<string, string[]>, arms: ({ pattern: Pattern } & A)[]) =>
+    reduce(
+      _curry(2, (acc: ({ pattern: Pattern } & A)[], a: { pattern: Pattern } & A) =>
+        orNeedsSplit(ctorKeys, a.pattern)
+          ? _Array_concat(
+              acc,
+              map((q: Pattern) => ({ ...a, pattern: q }), orAlts(a.pattern)),
+            )
+          : _Array_append(a, acc),
+      ),
+      [] as ({ pattern: Pattern } & A)[],
+      arms,
+    ),
+);
 /**
  * A field's refined type when its sub-pattern narrows it, else `None` — a
  * bind/wildcard/literal needs no narrowing and keeps its declared type.

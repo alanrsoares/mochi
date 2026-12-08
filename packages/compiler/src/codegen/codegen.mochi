@@ -4,7 +4,7 @@
 // conformance snapshots, and fixpoint pin its output (ADR 0131 / 0135).
 
 import * as Ast from "../ast/ast.mochi"
-import { patSlot, patConds, patTarget } from "./pattern.mochi"
+import { patSlot, patConds, patTarget, splitOrArms } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
 
@@ -1522,10 +1522,12 @@ let genOptionalBranches = (ctx: GCtx, target, name, plan: OptionalMatch) =>
   let bind = plan.binding == "" ? "" : "const ${plan.binding} = ${value}; " in
     "((${value}) => { if (${value} != null) { ${bind}return ${ctx->genExpr(plan.present)}; } return ${ctx->genExpr(plan.absent)}; })(${ctx->genMember(target)}.${name})"
 
-let genMatch = (ctx: GCtx, scrutinee, arms) => switch ctx->genOptionalMatch(scrutinee, arms) {
-  | Some(fused) => fused
-  | None => ctx->genOrdinaryMatch(scrutinee, arms)
-}
+let genMatch = (ctx: GCtx, scrutinee, arms0) =>
+  let arms = splitOrArms(ctx.keys, arms0) in
+    switch ctx->genOptionalMatch(scrutinee, arms) {
+      | Some(fused) => fused
+      | None => ctx->genOrdinaryMatch(scrutinee, arms)
+    }
 
 let genOrdinaryMatch = (ctx: GCtx, scrutinee, arms) => switch ctx->builtinMatchPlan(scrutinee, arms) {
   | Some(plan) => ctx->genBuiltinMatch(scrutinee, plan)
@@ -2099,14 +2101,18 @@ let usesMatchLib = (ctx: GCtx, e) => switch e {
   | Ast.ETernary(cond, thenE, elseE, _) => ctx->usesMatchLib(
       cond
     ) || (ctx->usesMatchLib(thenE) || ctx->usesMatchLib(elseE))
-  | Ast.EMatch(scrutinee, arms, _) => !isListMatch(
-      arms
-    ) && !(ctx->ternaryTypes(
-      arms,
-      hook1(ctx.guardBaseType, scrutinee)
-    )) || (ctx->usesMatchLib(
-      scrutinee
-    ) || someOf(a => ctx->usesMatchLibArm(a), arms))
+  | Ast.EMatch(scrutinee, arms0, _) => let arms = splitOrArms(
+      ctx.keys,
+      arms0
+    ) in
+      !isListMatch(
+        arms
+      ) && !(ctx->ternaryTypes(
+        arms,
+        hook1(ctx.guardBaseType, scrutinee)
+      )) || (ctx->usesMatchLib(
+        scrutinee
+      ) || someOf(a => ctx->usesMatchLibArm(a), arms))
   | Ast.ELoop(params, body, _) => someOf(
       p => ctx->usesMatchLib(p.init),
       params

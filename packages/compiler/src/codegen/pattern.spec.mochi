@@ -56,7 +56,7 @@ testEach("structural pattern plans", [
       [some(bind("n")), Ast.PCtor("Other", [bind("n")], None, span)],
       span
     ),
-    conds: ["((root._tag === \"Some\")) || ((root._tag === \"Other\"))"],
+    conds: ["(((root._tag === \"Some\")) || ((root._tag === \"Other\")))"],
     slot: "{ value: n }"
   },
   {

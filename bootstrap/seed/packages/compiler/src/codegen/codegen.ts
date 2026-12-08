@@ -170,7 +170,7 @@ import {
 import { match } from "@onrails/pattern";
 
 import * as Ast from "../ast/ast";
-import { patSlot, patConds, patTarget } from "./pattern";
+import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
 import { keysOf, ctorKeysFromStmts, tagOf, ctorKeyOf, seedBuiltinCtorKeys } from "../ast/ctors";
@@ -2524,12 +2524,14 @@ const genOptionalBranches = (
   const bind: string = plan.binding === "" ? "" : `const ${plan.binding} = ${value}; `;
   return `((${value}) => { if (${value} != null) { ${bind}return ${genExpr(ctx, plan.present)}; } return ${genExpr(ctx, plan.absent)}; })(${genMember(ctx, target)}.${name})`;
 };
-const genMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string =>
-  _Option_match(
+const genMatch = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): string => {
+  const arms: MatchArm[] = splitOrArms(ctx.keys, arms0);
+  return _Option_match(
     genOptionalMatch(ctx, scrutinee, arms),
     () => genOrdinaryMatch(ctx, scrutinee, arms),
     (fused) => fused,
   );
+};
 const genOrdinaryMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string =>
   _Option_match(
     builtinMatchPlan(ctx, scrutinee, arms),
@@ -3438,7 +3440,8 @@ const usesMatchLib = (ctx: GCtx, e: Expr): boolean => {
       return or(usesMatchLib(ctx, cond), or(usesMatchLib(ctx, thenE), usesMatchLib(ctx, elseE)));
     }
     case "EMatch": {
-      const { scrutinee, arms } = $match;
+      const { scrutinee, arms: arms0 } = $match;
+      const arms: MatchArm[] = splitOrArms(ctx.keys, arms0);
       return or(
         and(!isListMatch(arms), !ternaryTypes(ctx, arms, hook1(ctx.guardBaseType, scrutinee))),
         or(
