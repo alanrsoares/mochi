@@ -922,9 +922,21 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked =>
               : walked(use(env, "value", name, span), fields))(_v)
       : _v._tag === "EInterp"
         ? (({ parts }) => walkInterp(env, parts, 0, fields))(_v)
-        : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "op"
-          ? (({ args }) => walkExprs(env, args, 0, fields))(
+        : _v._tag === "ECall" &&
+            _v.fn._tag === "ERef" &&
+            _v.origin._tag === "Some" &&
+            _v.origin.value === "op"
+          ? (({ fn: { name, span: opSpan }, args }) =>
+              ((callee: Walked) =>
+                andThen(callee, (fs: Map<string, Loc>) => walkExprs(env, args, 0, fs)))(
+                _Option_match(
+                  _Map_get(name, env.prelude.origins.values),
+                  () => none(fields),
+                  (def) => walked([occ(name, "value", def, opSpan, "use")], fields),
+                ),
+              ))(
               _v as Extract<Expr, { _tag: "ECall" }> & {
+                fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                 origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
               },
             )

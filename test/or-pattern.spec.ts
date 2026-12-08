@@ -154,3 +154,15 @@ test("formatter round-trips an or-pattern arm", () => {
   expect(once).toContain("| Red | Green =>");
   expect(unwrapOk(format(once))).toBe(once);
 });
+
+test("alternatives that bind through nested arrays are checked position by position", () => {
+  const src =
+    "type W = | Wrap([number])\n" +
+    "let f = w => switch w { | Wrap([0, a]) | Wrap([b, 0]) => a | _ => 0 }";
+  expect(isErr(compile(src))).toBe(true);
+  const ok =
+    "type W = | Wrap([number])\n" +
+    "let f = w => switch w { | Wrap([a, 0]) | Wrap([a, 1]) => a | _ => 0 }\n" +
+    "let r = f(Wrap([7, 1]))";
+  expect(run(ok)).toBe(7);
+});

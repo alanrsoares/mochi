@@ -37,14 +37,7 @@ import {
 } from "../infer/schemes.mochi"
 import { builtinTypeDecls, keysOf } from "../ast/ctors.mochi"
 import { jsStringLit } from "./literals.mochi"
-import {
-  codegenWith,
-  isOpAlias,
-  jsDoc,
-  jsGenOpts,
-  opAliasBase,
-  runtimeDepNames
-} from "./codegen.mochi"
+import { codegenWith, jsDoc, jsGenOpts, runtimeDepNames } from "./codegen.mochi"
 import { inferProgramTypes, exprSpan } from "../infer/infer.mochi"
 import {
   bindingHooksFor,
@@ -1273,16 +1266,19 @@ export let emitTsModuleWith = (stmts, env, types, letParams, aliases: Map<string
   let deps = Str.contains("_tuple(", body)
     ? Array.append("_tuple", deps0)
     : deps0 in
+  // An aliased operator arrives as `helper as alias` (ADR 0161), and stays only
+  // if the emitted text calls the alias.
   let deps = deps
-    |> filter(d =>
-      d != "add" && d != "sub" && d != "mul" && d != "div" && d != "lt" && d != "lte" && d != "gt" && d != "gte" && d != "eq" && d != "not" && !isOpAlias(
-        d
-      ) || Str.contains(d, body)) in
-  // An operator alias (`_op_add`) imports the helper under that name (ADR 0161).
-  let importSpec = d => isOpAlias(d) ? "${opAliasBase(d)} as ${d}" : d in
+    |> filter(d => switch Str.split(" as ", d) {
+      | [_, alias] => Str.contains("${alias}(", body)
+      | _ => d != "add" && d != "sub" && d != "mul" && d != "div" && d != "lt" && d != "lte" && d != "gt" && d != "gte" && d != "eq" && d != "not" || Str.contains(
+          d,
+          body
+        )
+    }) in
   let runtimeLine = Array.length(deps) == 0
     ? ""
-    : "import { ${Str.join(", ", Array.sort(deps) |> map(importSpec))} } from \"${runtimeImport}\";" in
+    : "import { ${Str.join(", ", Array.sort(deps))} } from \"${runtimeImport}\";" in
   let header = typeHeader in
   // `_Curry` and the builtin variants live in the runtime, not inline: a decl
   // per module cost ~13 lines x every file in a graph. They are TYPES, so they

@@ -93,6 +93,7 @@ export type GCtx = {
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;
+  opAliases: Map<string, string>;
   docs: boolean;
 };
 export type OptionalMatch = { binding: string; present: Expr; absent: Expr };
@@ -713,24 +714,68 @@ const isShortCircuit: <A>(fn: Expr, args: A[], origin: Option<string>) => boolea
           : false)(_tuple(origin, fn, args)),
 );
 /**
- * The prelude helper an operator call names. The module may bind the same
- * name at any scope, so then it goes by the `_op_` alias, which the runtime
- * preamble (JS) or import line (TS) defines (ADR 0161).
+ * The prelude helper an operator call names. When the module binds the same
+ * name at any scope, the helper goes by a generated alias instead (ADR 0161):
+ * the JS preamble defines it self-contained, the TS import line renames it.
  */
-const opAlias = (ctx: GCtx, name: string): string =>
-  _Set_has(name, ctx.userNames) ? `_op_${name}` : name;
 const opCallee = (ctx: GCtx, fn: Expr): string => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
       const { name } = $match;
-      return opAlias(ctx, name);
+      return _Option_unwrapOr(name, _Map_get(name, ctx.opAliases));
     }
     default: {
       return genCallee(ctx, fn);
     }
   }
 };
+/**
+ * `base`, or `base_2`, `base_3`, ... : the first no source binding and no
+ * prelude helper uses. A `$` suffix would meet the raw twins (`f$`, ADR 0149).
+ */
+const freshName: <A>(
+  taken: Set<string>,
+  jsDefs: Map<string, A>,
+  base: string,
+  k: number,
+) => string = _curry(
+  4,
+  <A>(taken: Set<string>, jsDefs: Map<string, A>, base: string, k: number) => {
+    const n: string = k === 1 ? base : `${base}_${show(k)}`;
+    return _Set_has(n, taken) || _Map_has(n, jsDefs) ? freshName(taken, jsDefs, base, k + 1) : n;
+  },
+);
+/**
+ * Each prelude helper the module also binds, with the alias an operator call
+ * uses for it. `caller` is the JS backend with `runtime: false`, where the
+ * alias reads the caller's helper at the top of the module: a top-level
+ * binding of the same name would shadow it there, so that name gets no alias.
+ */
+const noOpAliases: Map<string, string> = new Map<string, string>();
+const opAliasMap: <A>(
+  userNames: Set<string>,
+  topNames: Set<string>,
+  jsDefs: Map<string, A>,
+  caller: boolean,
+) => Map<string, string> = _curry(
+  4,
+  <A>(userNames: Set<string>, topNames: Set<string>, jsDefs: Map<string, A>, caller: boolean) =>
+    reduce(
+      _curry(2, (m: Map<string, string>, n: string) =>
+        _Map_has(n, jsDefs) && !(caller && _Set_has(n, topNames))
+          ? _Map_set(n, freshName(userNames, jsDefs, `_op_${n}`, 1), m)
+          : m,
+      ),
+      noOpAliases,
+      _Set_toArray(userNames),
+    ),
+);
+/**
+ * Marks a use of an aliased operator in the reference set. Not an identifier,
+ * so it cannot be mistaken for a source name.
+ */
+const opMarker: string = "@op:";
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>
     _v.length === 0
@@ -3732,9 +3777,18 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                 : _v._tag === "ECall" &&
                     _v.fn._tag === "ERef" &&
                     _v.origin._tag === "Some" &&
-                    _v.origin.value === "op"
+                    _v.origin.value === "op" &&
+                    (({ fn: { name }, args }) => _Map_has(name, ctx.opAliases))(
+                      _v as Extract<Expr, { _tag: "ECall" }> & {
+                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                        origin: Extract<
+                          Extract<Expr, { _tag: "ECall" }>["origin"],
+                          { _tag: "Some" }
+                        >;
+                      },
+                    )
                   ? (({ fn: { name }, args }) =>
-                      exprRefsListFrom(ctx, args, 0, _Set_add(opAlias(ctx, name), acc)))(
+                      exprRefsListFrom(ctx, args, 0, _Set_add(`${opMarker}${name}`, acc)))(
                       _v as Extract<Expr, { _tag: "ECall" }> & {
                         fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                         origin: Extract<
@@ -4122,23 +4176,6 @@ const collectRefsFrom = (ctx: GCtx, stmts: Stmt[], i: number, acc: Set<string>):
     () => acc,
     (s) => collectRefsFrom(ctx, stmts, i + 1, _Set_union(acc, refsForStmt(ctx, s))),
   );
-/**
- * `_op_add` names the prelude's `add` for an operator call in a module that
- * binds `add` itself (ADR 0161).
- */
-export const isOpAlias: (a: string) => boolean = _Str_startsWith("_op_");
-export const opAliasBase: (n: string) => string = (n: string) => _Str_slice(4, _Str_length(n), n);
-/**
- * The alias's definition: the helper's own def, scoped so its name does not
- * meet the module's binding of it.
- */
-const opAliasDef = (n: string, jsDefs: Map<string, string>): string => {
-  const base: string = opAliasBase(n);
-  return `const ${n} = (() => {
-${_Map_getOr("", base, jsDefs)}
-return ${base};
-})();`;
-};
 const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A>, A[]] = _curry(
   4,
   <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) =>
@@ -4151,23 +4188,17 @@ const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A
           : addDepsFrom(deps, j + 1, _Set_add(d, refs), _Array_append(d, queue)),
     ),
 );
-const closeRefsFrom = (
-  queue: string[],
-  i: number,
-  refs: Set<string>,
-  runtimeDeps: Map<string, string[]>,
-): Set<string> =>
-  _Option_match(
-    _Array_get(i, queue),
-    () => refs,
-    (r) => {
-      const deps: string[] = _Option_unwrapOr(
-        [] as string[],
-        _Map_get(isOpAlias(r) ? opAliasBase(r) : r, runtimeDeps),
-      );
-      return (([refs2, queue2]: [Set<string>, string[]]) =>
-        closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
-    },
+const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) => Set<A> =
+  _curry(4, <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) =>
+    _Option_match(
+      _Array_get(i, queue),
+      () => refs,
+      (r) => {
+        const deps = _Option_unwrapOr([] as A[], _Map_get(r, runtimeDeps));
+        return (([refs2, queue2]: [Set<A>, A[]]) =>
+          closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
+      },
+    ),
   );
 /**
  * The runtime helper names a program actually references, transitively closed
@@ -4186,14 +4217,7 @@ const runtimeRefNames: <A>(
     const refs0: Set<string> = collectRefsFrom(ctx, stmts, 0, _Set_fromArray([] as string[]));
     const refs: Set<string> = closeRefsFrom(_Set_toArray(refs0), 0, refs0, runtimeDeps);
     const bound: Set<string> = boundNames(ctx.valueRefs, stmts);
-    const defs: string[] = filter(
-      (n: string) => _Set_has(n, refs) && !_Set_has(n, bound),
-      _Map_keys(jsDefs),
-    );
-    const aliases: string[] = _Array_sort(
-      filter((n: string) => isOpAlias(n) && _Map_has(opAliasBase(n), jsDefs), _Set_toArray(refs)),
-    );
-    return _Array_concat(defs, aliases);
+    return filter((n: string) => _Set_has(n, refs) && !_Set_has(n, bound), _Map_keys(jsDefs));
   },
 );
 const preludePreamble = (
@@ -4203,10 +4227,64 @@ const preludePreamble = (
   runtimeDeps: Map<string, string[]>,
 ): string => {
   const names: string[] = runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps);
-  const defs: string[] = map(
-    (n: string) => (isOpAlias(n) ? opAliasDef(n, jsDefs) : _Map_getOr("", n, jsDefs)),
-    names,
+  const defs: string[] = map((n: string) => _Map_getOr("", n, jsDefs), names);
+  return length(defs) === 0
+    ? ""
+    : `${_Str_join("\n", defs)}
+
+`;
+};
+/**
+ * The helpers an aliased operator call names, by their prelude name.
+ */
+const opUses = (ctx: GCtx, stmts: Stmt[]): string[] =>
+  _Array_sort(
+    map(
+      (n: string) => _Str_slice(_Str_length(opMarker), _Str_length(n), n),
+      filter(
+        _Str_startsWith(opMarker),
+        _Set_toArray(collectRefsFrom(ctx, stmts, 0, _Set_fromArray([] as string[]))),
+      ),
+    ),
   );
+/**
+ * An alias's definition for the JS backend. Self-contained: the helper and
+ * everything it reaches are defined inside the closure, so neither a user
+ * binding nor a name the preamble leaves out (a user `_curry`, `eq`) can
+ * change what the alias does (ADR 0161). With `runtime: false` the helper is
+ * the caller's, read once from the enclosing scope.
+ */
+const opAliasDef = (
+  ctx: GCtx,
+  useRuntime: boolean,
+  jsDefs: Map<string, string>,
+  runtimeDeps: Map<string, string[]>,
+  base: string,
+): string => {
+  const alias: string = _Map_getOr(base, base, ctx.opAliases);
+  return useRuntime
+    ? ((refs: Set<string>) =>
+        ((defs: string[]) => `const ${alias} = (() => {
+${_Str_join("\n", defs)}
+return ${base};
+})();`)(
+          map(
+            (n: string) => _Map_getOr("", n, jsDefs),
+            filter((n: string) => _Set_has(n, refs), _Map_keys(jsDefs)),
+          ),
+        ))(closeRefsFrom([base], 0, _Set_fromArray([base]), runtimeDeps))
+    : `const ${alias} = ${base};`;
+};
+const opAliasPreamble = (
+  ctx: GCtx,
+  stmts: Stmt[],
+  useRuntime: boolean,
+  jsDefs: Map<string, string>,
+  runtimeDeps: Map<string, string[]>,
+): string => {
+  const defs: string[] = ctx.preserveInfix
+    ? ([] as string[])
+    : map((b: string) => opAliasDef(ctx, useRuntime, jsDefs, runtimeDeps, b), opUses(ctx, stmts));
   return length(defs) === 0
     ? ""
     : `${_Str_join("\n", defs)}
@@ -4237,9 +4315,9 @@ export const codegenWith: <A>(
   runtimeDeps: Map<string, string[]>,
   opts: {
     docs: boolean;
+    preserveInfix: boolean;
     moduleExt: string;
     preserveJsx: boolean;
-    preserveInfix: boolean;
     tupleHelper: boolean;
     flattenPipe: boolean;
     guardBaseType: Option<(a: Expr) => Option<string>>;
@@ -4262,9 +4340,9 @@ export const codegenWith: <A>(
     runtimeDeps: Map<string, string[]>,
     opts: {
       docs: boolean;
+      preserveInfix: boolean;
       moduleExt: string;
       preserveJsx: boolean;
-      preserveInfix: boolean;
       tupleHelper: boolean;
       flattenPipe: boolean;
       guardBaseType: Option<(a: Expr) => Option<string>>;
@@ -4279,6 +4357,10 @@ export const codegenWith: <A>(
   ) => {
     const keys0: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
     const keys: Map<string, string[]> = seedBuiltinCtorKeys(stmts, keys0);
+    const userNames0: Set<string> = _Set_union(
+      boundNames(_Set_fromArray([] as string[]), stmts),
+      localBinderNames(stmts),
+    );
     const ctx0: GCtx = {
       keys: keys,
       customCtorKeys: keys0,
@@ -4300,9 +4382,12 @@ export const codegenWith: <A>(
       rawArity: new Map([]),
       valueRefs: _Set_fromArray([]),
       publicRefs: _Set_fromArray([]),
-      userNames: _Set_union(
+      userNames: userNames0,
+      opAliases: opAliasMap(
+        userNames0,
         boundNames(_Set_fromArray([] as string[]), stmts),
-        localBinderNames(stmts),
+        jsDefs,
+        !useRuntime && !opts.preserveInfix,
       ),
       docs: opts.docs,
     };
@@ -4361,7 +4446,10 @@ export const codegenWith: <A>(
       }
     }, stmts);
     const header: string = needsMatch ? 'import { match } from "@onrails/pattern";\n\n' : "";
-    const preamble: string = useRuntime ? preludePreamble(ctx, stmts, jsDefs, runtimeDeps) : "";
+    const preamble: string = concat(
+      useRuntime ? preludePreamble(ctx, stmts, jsDefs, runtimeDeps) : "",
+      opAliasPreamble(ctx, stmts, useRuntime, jsDefs, runtimeDeps),
+    );
     const body: string = _Str_join("\n", genStmtAllFrom(ctx, stmts, 0));
     return `${header}${preamble}${body}
 `;
@@ -4389,35 +4477,46 @@ export const runtimeDepNames: <A>(
   ) => {
     const keys0: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
     const keys: Map<string, string[]> = seedBuiltinCtorKeys(stmts, keys0);
+    const userNames0: Set<string> = _Set_union(
+      boundNames(_Set_fromArray([] as string[]), stmts),
+      localBinderNames(stmts),
+    );
     const ctx0: GCtx = {
       keys: keys,
       customCtorKeys: keys0,
       ns: ns,
-      annotateLet: None,
-      annotateRaw: None,
-      annotateCtor: None,
-      annotateParams: None,
-      annotateEmpty: None,
-      annotateLetin: None,
-      annotateCall: None,
-      guardBaseType: None,
+      annotateLet: None as Option<(a: string, b: Expr) => Option<string>>,
+      annotateRaw: None as Option<(a: string, b: Expr) => Option<string>>,
+      annotateCtor: None as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
+      annotateParams: None as Option<(a: SpanAt, b: number) => ParamAnnots>,
+      annotateEmpty: None as Option<(a: Expr) => Option<string>>,
+      annotateLetin: None as Option<(a: Expr) => Option<string>>,
+      annotateCall: None as Option<(a: Expr) => Option<string>>,
+      guardBaseType: None as Option<(a: Expr) => Option<string>>,
       flattenPipe: false,
       tupleHelper: false,
       preserveInfix: false,
       preserveJsx: false,
       moduleExt: ".js",
-      rawNames: new Map([]),
-      rawArity: new Map([]),
-      valueRefs: _Set_fromArray([]),
-      publicRefs: _Set_fromArray([]),
-      userNames: _Set_union(
+      rawNames: new Map<string, string>(),
+      rawArity: new Map<string, number>(),
+      valueRefs: _Set_fromArray([] as string[]),
+      publicRefs: _Set_fromArray([] as string[]),
+      userNames: userNames0,
+      opAliases: opAliasMap(
+        userNames0,
         boundNames(_Set_fromArray([] as string[]), stmts),
-        localBinderNames(stmts),
+        jsDefs,
+        false,
       ),
       docs: false,
     };
     const valueRefs: Set<string> = collectValueRefs(ctx0, stmts, 0, _Set_fromArray([] as string[]));
-    return runtimeRefNames({ ...ctx0, valueRefs: valueRefs }, stmts, jsDefs, runtimeDeps);
+    const ctx: GCtx = { ...ctx0, valueRefs: valueRefs };
+    return _Array_concat(
+      runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
+      map((b: string) => `${b} as ${_Map_getOr(b, b, ctx.opAliases)}`, opUses(ctx, stmts)),
+    );
   },
 );
 const codegen$ = (

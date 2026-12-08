@@ -601,6 +601,18 @@ const binderPaths = (
       const { elems } = $match;
       return binderPathsElems(elems, 0, at, acc);
     }
+    case "PArr": {
+      const { elems, rest } = $match;
+      return _Result_flatMap(
+        (acc1: Map<string, string>) =>
+          _Option_match(
+            rest,
+            () => Ok(acc1) as Result<Map<string, string>, PErr>,
+            (r) => binderPaths(r, `${at}.rest`, acc1),
+          ),
+        binderPathsElems(elems, 0, at, acc),
+      );
+    }
     default: {
       return Ok(acc) as Result<Map<string, string>, PErr>;
     }

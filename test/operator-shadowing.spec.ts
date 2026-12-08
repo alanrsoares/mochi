@@ -102,3 +102,72 @@ test("TS backend imports the runtime helper under the alias when shadowed", () =
   expect(out).toContain("mod as _op_mod");
   expect(out).toContain("_op_mod(");
 });
+
+// --- operator aliases are immune to user names and runtime internals ----------
+
+type EvalOpts = { runtime: boolean };
+
+const evalWith = (src: string, ret: string, opts: EvalOpts, globals: object = {}) => {
+  const js = compileJs(src, { stripImports: true, runtime: opts.runtime });
+  return new Function(...Object.keys(globals), `${js}\nreturn ${ret};`)(...Object.values(globals));
+};
+
+test("a parameter named like the alias does not capture it", () => {
+  const src = "let mod = 0\nlet f = (_op_mod: number) => 5 % 3\nlet r = f(1)";
+  expect(compileAndEval(src, "r")).toBe(2);
+});
+
+test("an alias keeps working when the user binds every name around it", () => {
+  const src =
+    "let mod = 0\nlet _op_mod = 1\nlet _op_mod_2 = 2\nlet r = 9 % 4 + _op_mod + _op_mod_2";
+  expect(compileAndEval(src, "r")).toBe(4);
+});
+
+test("structural == of Map keys survives a user `eq`", () => {
+  const src = "let eq = 0\nlet r = #{ { id: 1 }: 1 } == #{ { id: 1 }: 1 }";
+  expect(compileAndEval(src, "r")).toBe(true);
+});
+
+test("a source binding named `_op_add` is a source binding", () => {
+  const src = "let add = 1\nlet _op_add = 7\nlet r = _op_add + 2\nlet s = add";
+  expect(compileAndEval(src, "r")).toBe(9);
+  expect(compileAndEval(src, "s")).toBe(1);
+  const js = compileJs(src, { runtime: true });
+  expect(js.match(/const _op_add\b/g)?.length).toBe(1);
+  expect(ts(src)).not.toContain("add as _op_add");
+});
+
+test("an alias does not depend on runtime names the user binds", () => {
+  const src = "let _curry = 0\nlet mod = 0\nlet r = 9 % 4";
+  expect(compileAndEval(src, "r")).toBe(1);
+});
+
+test("with `runtime: false` an unrelated param named `mod` keeps the caller's helper", () => {
+  const src = "let identity = mod => mod\nlet r = 9 % 4";
+  const mod = (a: number, b: number) => ((a % b) + b) % b;
+  expect(evalWith(src, "r", { runtime: false }, { mod })).toBe(1);
+});
+
+test("go-to-definition on an operator reaches the prelude, not a user binding", async () => {
+  const { definitionAt } = await import("@mochi/dx/nav");
+  const plain = "let n = 1 + 2";
+  const def = definitionAt(plain, plain.indexOf("+"));
+  expect(def).not.toBeNull();
+  const shadowed = "let add = (x: number) => x\nlet n = 1 + 2";
+  const def2 = definitionAt(shadowed, shadowed.indexOf("+"));
+  expect(def2).not.toBeNull();
+  expect(def2?.span.start).toBe(def?.span.start);
+});
+
+test("TS backend imports an alias that no source name can capture", () => {
+  const out = ts("let mod = 0\nlet f = (_op_mod: number) => 5 % 3");
+  expect(out).toContain("mod as _op_mod_2");
+  expect(out).toContain("_op_mod_2(5, 3)");
+});
+
+test("JS alias defines its helper's dependencies itself, even for structural eq", () => {
+  const js = compileJs("let eq = 0\nlet r = #{ { id: 1 }: 1 } == #{ { id: 1 }: 1 }", {
+    runtime: true,
+  });
+  expect(js).toMatch(/const _op_eq = \(\(\) => \{[\s\S]*const _keyOf[\s\S]*return eq;/);
+});

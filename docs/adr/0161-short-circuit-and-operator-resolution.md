@@ -41,11 +41,23 @@ inherited from that desugaring.
      SCC pass does not count it as a reference to a same-named binding;
    - the IDE symbol walk does not link it to a user binding;
    - codegen names the prelude helper. When the module binds that name anywhere,
-     the call uses an `_op_`-prefixed alias: the JS backend defines it from the
-     helper's own definition in a closing scope, and the TS backend imports the
-     runtime helper under that name (`import { mod as _op_mod }`). With the TS
-     backend's exact re-folds (`+`, `===`, `!`, ADR 0100 / 0115) the operator is
-     emitted directly and no alias is needed.
+     the call uses a generated alias, `_op_<name>` (`_op_<name>_2`, ... if a
+     source binding or a prelude helper already has that name; never a `$`
+     suffix, which belongs to raw twins). The alias map is computed once per
+     module, so every use agrees, and a source binding spelled like an alias is
+     simply a source binding. The JS backend defines each alias as a closure
+     that contains the helper and every runtime helper it reaches, so neither
+     a user binding nor a runtime name the preamble leaves out (`_curry`, a
+     `_keyOf` that calls `eq`) can change what it does. The TS backend imports
+     the runtime helper under the alias (`import { mod as _op_mod }`). With
+     `runtime: false` the helper is the caller's, and the alias reads it once at
+     the top of the module; a top-level binding of the same name would shadow
+     it there, so that one case gets no alias and the operator calls the
+     module's binding (the pre-ADR behaviour). With the TS backend's exact
+     re-folds (`+`, `===`, `!`, ADR 0100 / 0115) the operator is emitted
+     directly and no alias is needed.
+   - the IDE links the operator token to the prelude definition, never to a
+     user binding.
    A written `add(1, 2)` is not an operator call; it still resolves to the
    binding in scope, user or prelude.
 

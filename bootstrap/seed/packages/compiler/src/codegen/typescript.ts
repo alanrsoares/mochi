@@ -113,7 +113,7 @@ import {
 } from "../infer/schemes";
 import { builtinTypeDecls, keysOf } from "../ast/ctors";
 import { jsStringLit } from "./literals";
-import { codegenWith, isOpAlias, jsDoc, jsGenOpts, opAliasBase, runtimeDepNames } from "./codegen";
+import { codegenWith, jsDoc, jsGenOpts, runtimeDepNames } from "./codegen";
 import { inferProgramTypes, exprSpan } from "../infer/infer";
 import { bindingHooksFor, runBindingHooks } from "../extensions/extensions";
 import {
@@ -2201,60 +2201,61 @@ export const emitTsModuleWith: <A, B, C, D, E, F, G, H, I>(
     const deps0: string[] = runtimeDepNames(stmts, imported, ns, jsDefs, runtimeDeps);
     const deps: string[] = _Str_contains("_tuple(", body) ? _Array_append("_tuple", deps0) : deps0;
     return ((deps: string[]) =>
-      ((importSpec: (a: string) => string) =>
-        ((runtimeLine: string) =>
-          ((header: string[]) =>
-            ((typeDeps: string[]) =>
-              ((typeImportLine: string) =>
-                concat(
-                  `${hasJsxStmts(stmts) ? "/** @jsx h */\n\n" : ""}${_Str_join(
-                    "\n\n",
-                    filter(
-                      (part: string) => part !== "",
-                      [
-                        _Str_join("\n", header),
-                        _Str_join("\n", importLines),
-                        typeImportLine,
-                        runtimeLine,
-                        body,
-                      ],
-                    ),
-                  )}`,
-                  "\n",
-                ))(
-                length(typeDeps) === 0
-                  ? ""
-                  : `import type { ${_Str_join(", ", _Array_sort(typeDeps))} } from "${runtimeImport}";`,
+      ((runtimeLine: string) =>
+        ((header: string[]) =>
+          ((typeDeps: string[]) =>
+            ((typeImportLine: string) =>
+              concat(
+                `${hasJsxStmts(stmts) ? "/** @jsx h */\n\n" : ""}${_Str_join(
+                  "\n\n",
+                  filter(
+                    (part: string) => part !== "",
+                    [
+                      _Str_join("\n", header),
+                      _Str_join("\n", importLines),
+                      typeImportLine,
+                      runtimeLine,
+                      body,
+                    ],
+                  ),
+                )}`,
+                "\n",
               ))(
-              _Array_concat(
-                _Str_contains(
-                  "_Curry<",
-                  `${_Str_join("\n", header)}
+              length(typeDeps) === 0
+                ? ""
+                : `import type { ${_Str_join(", ", _Array_sort(typeDeps))} } from "${runtimeImport}";`,
+            ))(
+            _Array_concat(
+              _Str_contains(
+                "_Curry<",
+                `${_Str_join("\n", header)}
 ${body}`,
-                )
-                  ? ["_Curry"]
-                  : ([] as string[]),
-                builtinTypeNamesFor$(declared, wanted, body, 0),
-              ),
-            ))(typeHeader))(
-          length(deps) === 0
-            ? ""
-            : `import { ${_Str_join(", ", map(importSpec, _Array_sort(deps)))} } from "${runtimeImport}";`,
-        ))((d: string) => (isOpAlias(d) ? `${opAliasBase(d)} as ${d}` : d)))(
+              )
+                ? ["_Curry"]
+                : ([] as string[]),
+              builtinTypeNamesFor$(declared, wanted, body, 0),
+            ),
+          ))(typeHeader))(
+        length(deps) === 0
+          ? ""
+          : `import { ${_Str_join(", ", _Array_sort(deps))} } from "${runtimeImport}";`,
+      ))(
       filter(
         (d: string) =>
-          (d !== "add" &&
-            d !== "sub" &&
-            d !== "mul" &&
-            d !== "div" &&
-            d !== "lt" &&
-            d !== "lte" &&
-            d !== "gt" &&
-            d !== "gte" &&
-            d !== "eq" &&
-            d !== "not" &&
-            !isOpAlias(d)) ||
-          _Str_contains(d, body),
+          ((_v) =>
+            _v.length === 2
+              ? (([, alias]) => _Str_contains(`${alias}(`, body))(_v)
+              : (d !== "add" &&
+                  d !== "sub" &&
+                  d !== "mul" &&
+                  d !== "div" &&
+                  d !== "lt" &&
+                  d !== "lte" &&
+                  d !== "gt" &&
+                  d !== "gte" &&
+                  d !== "eq" &&
+                  d !== "not") ||
+                _Str_contains(d, body))(_Str_split(" as ", d)),
         deps,
       ),
     );

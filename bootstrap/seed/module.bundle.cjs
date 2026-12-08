@@ -10920,6 +10920,10 @@ var binderPaths = (p, at, acc) => {
       const { elems } = $match;
       return binderPathsElems(elems, 0, at, acc);
     }
+    case "PArr": {
+      const { elems, rest } = $match;
+      return _Result_flatMap6((acc1) => _Option_match13(rest, () => Ok8(acc1), (r) => binderPaths(r, `${at}.rest`, acc1)), binderPathsElems(elems, 0, at, acc));
+    }
     default: {
       return Ok8(acc);
     }
@@ -14286,19 +14290,25 @@ var isUserCall = (ctx, fn) => {
 var tsInfix = (ctx, fn, args, origin) => !ctx.preserveInfix || !eq17(origin, Some18("op")) && isUserCall(ctx, fn) ? None18 : ((_v) => _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2 ? (([, [left, right]]) => eqTest(ctx, left, right, "==="))(_v) : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1 ? (([, [operand]]) => ((_v) => _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.fn.name === "eq" && _v.args.length === 2 && (({ args: [left, right], origin: eqOrigin }) => eq17(eqOrigin, Some18("op")) || !_Set_has7("eq", ctx.userNames))(_v) ? (({ args: [left, right], origin: eqOrigin }) => _Option_match18(eqTest(ctx, left, right, "!=="), () => Some18(`!(${genExpr(ctx, operand)})`), (test) => Some18(test)))(_v) : Some18(`!(${genExpr(ctx, operand)})`))(operand))(_v) : _v[0]._tag === "ERef" && _v[1].length === 2 ? (([{ name }, [left, right]]) => ((_v) => _v === "add" ? Some18(`(${genExpr(ctx, left)} + ${genExpr(ctx, right)})`) : _v === "sub" ? Some18(`(${genExpr(ctx, left)} - ${genExpr(ctx, right)})`) : _v === "mul" ? Some18(`(${genExpr(ctx, left)} * ${genExpr(ctx, right)})`) : _v === "div" ? Some18(`(${genExpr(ctx, left)} / ${genExpr(ctx, right)})`) : _v === "lt" ? Some18(`(${genExpr(ctx, left)} < ${genExpr(ctx, right)})`) : _v === "lte" ? Some18(`(${genExpr(ctx, left)} <= ${genExpr(ctx, right)})`) : _v === "gt" ? Some18(`(${genExpr(ctx, left)} > ${genExpr(ctx, right)})`) : _v === "gte" ? Some18(`(${genExpr(ctx, left)} >= ${genExpr(ctx, right)})`) : None18)(name))(_v) : None18)(_tuple10(fn, args));
 var shortCircuit = (ctx, fn, args, origin) => ((_v) => _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef" && _v[1].name === "and" && _v[2].length === 2 ? (([, , [left, right]]) => Some18(`(${genExpr(ctx, left)} && ${genExpr(ctx, right)})`))(_v) : _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef" && _v[1].name === "or" && _v[2].length === 2 ? (([, , [left, right]]) => Some18(`(${genExpr(ctx, left)} || ${genExpr(ctx, right)})`))(_v) : None18)(_tuple10(origin, fn, args));
 var isShortCircuit = _curry20(3, (fn, args, origin) => ((_v) => _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef" && _v[1].name === "and" && _v[2].length === 2 ? true : _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef" && _v[1].name === "or" && _v[2].length === 2 ? true : false)(_tuple10(origin, fn, args)));
-var opAlias = (ctx, name) => _Set_has7(name, ctx.userNames) ? `_op_${name}` : name;
 var opCallee = (ctx, fn) => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
       const { name } = $match;
-      return opAlias(ctx, name);
+      return _Option_unwrapOr11(name, _Map_get9(name, ctx.opAliases));
     }
     default: {
       return genCallee(ctx, fn);
     }
   }
 };
+var freshName = _curry20(4, (taken, jsDefs, base, k) => {
+  const n = k === 1 ? base : `${base}_${show8(k)}`;
+  return _Set_has7(n, taken) || _Map_has7(n, jsDefs) ? freshName(taken, jsDefs, base, k + 1) : n;
+});
+var noOpAliases = new Map;
+var opAliasMap = _curry20(4, (userNames, topNames, jsDefs, caller) => reduce6(_curry20(2, (m, n) => _Map_has7(n, jsDefs) && !(caller && _Set_has7(n, topNames)) ? _Map_set7(n, freshName(userNames, jsDefs, `_op_${n}`, 1), m) : m), noOpAliases, _Set_toArray3(userNames)));
+var opMarker = "@op:";
 var jsxHasSpread = (children) => ((_v) => _v.length === 0 ? false : _v.length >= 1 && _v[0]._tag === "SESpread" ? true : _v.length >= 1 ? (([, ...rest]) => jsxHasSpread(rest))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(children);
@@ -15718,7 +15728,7 @@ var isTwinCall = _curry20(4, (ctx, fn, argc, origin) => {
     }
   }
 });
-var exprRefs = (ctx, e, acc) => ((_v) => _v._tag === "ENum" ? acc : _v._tag === "EUnit" ? acc : _v._tag === "EBool" ? acc : _v._tag === "EStr" ? acc : _v._tag === "ERef" ? (({ name }) => _Set_add7(name, acc))(_v) : _v._tag === "ECall" && (({ fn, args, origin }) => isShortCircuit(fn, args, origin))(_v) ? (({ fn, args, origin }) => exprRefsListFrom(ctx, args, 0, acc))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "Some" && _v.origin.value === "op" ? (({ fn: { name }, args }) => exprRefsListFrom(ctx, args, 0, _Set_add7(opAlias(ctx, name), acc)))(_v) : _v._tag === "ECall" ? (({ fn, args, origin }) => isTwinCall(ctx, fn, length15(args), origin) ? exprRefsListFrom(ctx, args, 0, acc) : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v) : _v._tag === "ELambda" ? (({ params, body }) => (([cparams, cbody, fills]) => {
+var exprRefs = (ctx, e, acc) => ((_v) => _v._tag === "ENum" ? acc : _v._tag === "EUnit" ? acc : _v._tag === "EBool" ? acc : _v._tag === "EStr" ? acc : _v._tag === "ERef" ? (({ name }) => _Set_add7(name, acc))(_v) : _v._tag === "ECall" && (({ fn, args, origin }) => isShortCircuit(fn, args, origin))(_v) ? (({ fn, args, origin }) => exprRefsListFrom(ctx, args, 0, acc))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "Some" && _v.origin.value === "op" && (({ fn: { name }, args }) => _Map_has7(name, ctx.opAliases))(_v) ? (({ fn: { name }, args }) => exprRefsListFrom(ctx, args, 0, _Set_add7(`${opMarker}${name}`, acc)))(_v) : _v._tag === "ECall" ? (({ fn, args, origin }) => isTwinCall(ctx, fn, length15(args), origin) ? exprRefsListFrom(ctx, args, 0, acc) : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v) : _v._tag === "ELambda" ? (({ params, body }) => (([cparams, cbody, fills]) => {
   const acc2 = length15(cparams) >= 2 ? _Set_add7("_curry", acc) : acc;
   const acc3 = reduce6(_curry20(2, (a, g) => reduce6(_curry20(2, (b, lab) => ((_v) => _v._tag === "LPSpanned" && _v.param._tag === "LPLabeled" && _v.param.defaultValue._tag === "Some" ? (({ param: { defaultValue: { value: d } } }) => exprRefs(ctx, d, b))(_v) : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some" ? (({ defaultValue: { value: d } }) => exprRefs(ctx, d, b))(_v) : b)(lab)), a, g.labs)), acc2, fills);
   return exprRefs(ctx, cbody, acc3);
@@ -15777,31 +15787,36 @@ var boundNames = (valueRefs, stmts) => boundNamesFrom(valueRefs, stmts, 0, _Set_
 var collectValueRefs = (ctx, stmts, i, acc) => _Option_match18(_Array_get17(i, stmts), () => acc, (s) => collectValueRefs(ctx, stmts, i + 1, ((_v) => _v._tag === "SLet" ? (({ value }) => exprRefs(ctx, value, acc))(_v) : _v._tag === "SExpr" ? (({ value }) => exprRefs(ctx, value, acc))(_v) : acc)(s)));
 var refsForStmt = (ctx, s) => ((_v) => _v._tag === "SLet" && _v.value._tag === "ELambda" && (({ name, value: { params, body } }) => eq17(_Map_get9(name, ctx.rawNames), Some18(name)))(_v) ? (({ name, value: { params, body } }) => (([, cbody, ,]) => exprRefs(ctx, cbody, _Set_fromArray8([])))(collapseLambda(params, body)))(_v) : _v._tag === "SLet" ? (({ value }) => exprRefs(ctx, value, _Set_fromArray8([])))(_v) : _v._tag === "SExpr" ? (({ value }) => exprRefs(ctx, value, _Set_fromArray8([])))(_v) : _v._tag === "SType" ? (({ ctors, exported }) => someOf4((c) => length15(c.fields) >= 2 && (exported || _Set_has7(c.name, ctx.valueRefs)), ctors) ? _Set_add7("_curry", _Set_fromArray8([])) : _Set_fromArray8([]))(_v) : _v._tag === "SExtern" ? (({ typeExpr }) => typeExprArity(typeExpr) >= 2 ? _Set_add7("_curry", _Set_fromArray8([])) : _Set_fromArray8([]))(_v) : _Set_fromArray8([]))(s);
 var collectRefsFrom = (ctx, stmts, i, acc) => _Option_match18(_Array_get17(i, stmts), () => acc, (s) => collectRefsFrom(ctx, stmts, i + 1, _Set_union(acc, refsForStmt(ctx, s))));
-var isOpAlias = _Str_startsWith4("_op_");
-var opAliasBase = (n) => _Str_slice4(4, _Str_length7(n), n);
-var opAliasDef = (n, jsDefs) => {
-  const base = opAliasBase(n);
-  return `const ${n} = (() => {
-${_Map_getOr7("", base, jsDefs)}
-return ${base};
-})();`;
-};
 var addDepsFrom = _curry20(4, (deps, j, refs, queue) => _Option_match18(_Array_get17(j, deps), () => _tuple10(refs, queue), (d) => _Set_has7(d, refs) ? addDepsFrom(deps, j + 1, refs, queue) : addDepsFrom(deps, j + 1, _Set_add7(d, refs), _Array_append15(d, queue))));
-var closeRefsFrom = (queue, i, refs, runtimeDeps) => _Option_match18(_Array_get17(i, queue), () => refs, (r) => {
-  const deps = _Option_unwrapOr11([], _Map_get9(isOpAlias(r) ? opAliasBase(r) : r, runtimeDeps));
+var closeRefsFrom = _curry20(4, (queue, i, refs, runtimeDeps) => _Option_match18(_Array_get17(i, queue), () => refs, (r) => {
+  const deps = _Option_unwrapOr11([], _Map_get9(r, runtimeDeps));
   return (([refs2, queue2]) => closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
-});
+}));
 var runtimeRefNames = _curry20(4, (ctx, stmts, jsDefs, runtimeDeps) => {
   const refs0 = collectRefsFrom(ctx, stmts, 0, _Set_fromArray8([]));
   const refs = closeRefsFrom(_Set_toArray3(refs0), 0, refs0, runtimeDeps);
   const bound = boundNames(ctx.valueRefs, stmts);
-  const defs = filter7((n) => _Set_has7(n, refs) && !_Set_has7(n, bound), _Map_keys7(jsDefs));
-  const aliases = _Array_sort(filter7((n) => isOpAlias(n) && _Map_has7(opAliasBase(n), jsDefs), _Set_toArray3(refs)));
-  return _Array_concat9(defs, aliases);
+  return filter7((n) => _Set_has7(n, refs) && !_Set_has7(n, bound), _Map_keys7(jsDefs));
 });
 var preludePreamble = (ctx, stmts, jsDefs, runtimeDeps) => {
   const names = runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps);
-  const defs = map12((n) => isOpAlias(n) ? opAliasDef(n, jsDefs) : _Map_getOr7("", n, jsDefs), names);
+  const defs = map12((n) => _Map_getOr7("", n, jsDefs), names);
+  return length15(defs) === 0 ? "" : `${_Str_join8(`
+`, defs)}
+
+`;
+};
+var opUses = (ctx, stmts) => _Array_sort(map12((n) => _Str_slice4(_Str_length7(opMarker), _Str_length7(n), n), filter7(_Str_startsWith4(opMarker), _Set_toArray3(collectRefsFrom(ctx, stmts, 0, _Set_fromArray8([]))))));
+var opAliasDef = (ctx, useRuntime, jsDefs, runtimeDeps, base) => {
+  const alias = _Map_getOr7(base, base, ctx.opAliases);
+  return useRuntime ? ((refs) => ((defs) => `const ${alias} = (() => {
+${_Str_join8(`
+`, defs)}
+return ${base};
+})();`)(map12((n) => _Map_getOr7("", n, jsDefs), filter7((n) => _Set_has7(n, refs), _Map_keys7(jsDefs)))))(closeRefsFrom([base], 0, _Set_fromArray8([base]), runtimeDeps)) : `const ${alias} = ${base};`;
+};
+var opAliasPreamble = (ctx, stmts, useRuntime, jsDefs, runtimeDeps) => {
+  const defs = ctx.preserveInfix ? [] : map12((b) => opAliasDef(ctx, useRuntime, jsDefs, runtimeDeps, b), opUses(ctx, stmts));
   return length15(defs) === 0 ? "" : `${_Str_join8(`
 `, defs)}
 
@@ -15811,7 +15826,8 @@ var genStmtAllFrom = (ctx, stmts, i) => _Option_match18(_Array_get17(i, stmts), 
 var codegenWith = _curry20(7, (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) => {
   const keys0 = ctorKeysFromStmts(stmts, imported);
   const keys = seedBuiltinCtorKeys(stmts, keys0);
-  const ctx0 = { keys, customCtorKeys: keys0, ns, annotateLet: opts.annotateLet, annotateRaw: opts.annotateRaw, annotateCtor: opts.annotateCtor, annotateParams: opts.annotateParams, annotateEmpty: opts.annotateEmpty, annotateLetin: opts.annotateLetin, annotateCall: opts.annotateCall, guardBaseType: opts.guardBaseType, flattenPipe: opts.flattenPipe, tupleHelper: opts.tupleHelper, preserveInfix: opts.preserveInfix, preserveJsx: opts.preserveJsx, moduleExt: opts.moduleExt, rawNames: new Map([]), rawArity: new Map([]), valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: _Set_union(boundNames(_Set_fromArray8([]), stmts), localBinderNames(stmts)), docs: opts.docs };
+  const userNames0 = _Set_union(boundNames(_Set_fromArray8([]), stmts), localBinderNames(stmts));
+  const ctx0 = { keys, customCtorKeys: keys0, ns, annotateLet: opts.annotateLet, annotateRaw: opts.annotateRaw, annotateCtor: opts.annotateCtor, annotateParams: opts.annotateParams, annotateEmpty: opts.annotateEmpty, annotateLetin: opts.annotateLetin, annotateCall: opts.annotateCall, guardBaseType: opts.guardBaseType, flattenPipe: opts.flattenPipe, tupleHelper: opts.tupleHelper, preserveInfix: opts.preserveInfix, preserveJsx: opts.preserveJsx, moduleExt: opts.moduleExt, rawNames: new Map([]), rawArity: new Map([]), valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: userNames0, opAliases: opAliasMap(userNames0, boundNames(_Set_fromArray8([]), stmts), jsDefs, !useRuntime && !opts.preserveInfix), docs: opts.docs };
   const valueRefs = collectValueRefs(ctx0, stmts, 0, _Set_fromArray8([]));
   const userNames = _Set_union(boundNames(valueRefs, stmts), localBinderNames(stmts));
   const ctx1 = withRawTwins({ ...ctx0, valueRefs, userNames }, localBinderNames(stmts), stmts, 0);
@@ -15837,7 +15853,7 @@ var codegenWith = _curry20(7, (stmts, imported, useRuntime, ns, jsDefs, runtimeD
   const header = needsMatch ? `import { match } from "@onrails/pattern";
 
 ` : "";
-  const preamble = useRuntime ? preludePreamble(ctx, stmts, jsDefs, runtimeDeps) : "";
+  const preamble = concat(useRuntime ? preludePreamble(ctx, stmts, jsDefs, runtimeDeps) : "", opAliasPreamble(ctx, stmts, useRuntime, jsDefs, runtimeDeps));
   const body = _Str_join8(`
 `, genStmtAllFrom(ctx, stmts, 0));
   return `${header}${preamble}${body}
@@ -15846,9 +15862,11 @@ var codegenWith = _curry20(7, (stmts, imported, useRuntime, ns, jsDefs, runtimeD
 var runtimeDepNames = _curry20(5, (stmts, imported, ns, jsDefs, runtimeDeps) => {
   const keys0 = ctorKeysFromStmts(stmts, imported);
   const keys = seedBuiltinCtorKeys(stmts, keys0);
-  const ctx0 = { keys, customCtorKeys: keys0, ns, annotateLet: None18, annotateRaw: None18, annotateCtor: None18, annotateParams: None18, annotateEmpty: None18, annotateLetin: None18, annotateCall: None18, guardBaseType: None18, flattenPipe: false, tupleHelper: false, preserveInfix: false, preserveJsx: false, moduleExt: ".js", rawNames: new Map([]), rawArity: new Map([]), valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: _Set_union(boundNames(_Set_fromArray8([]), stmts), localBinderNames(stmts)), docs: false };
+  const userNames0 = _Set_union(boundNames(_Set_fromArray8([]), stmts), localBinderNames(stmts));
+  const ctx0 = { keys, customCtorKeys: keys0, ns, annotateLet: None18, annotateRaw: None18, annotateCtor: None18, annotateParams: None18, annotateEmpty: None18, annotateLetin: None18, annotateCall: None18, guardBaseType: None18, flattenPipe: false, tupleHelper: false, preserveInfix: false, preserveJsx: false, moduleExt: ".js", rawNames: new Map, rawArity: new Map, valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: userNames0, opAliases: opAliasMap(userNames0, boundNames(_Set_fromArray8([]), stmts), jsDefs, false), docs: false };
   const valueRefs = collectValueRefs(ctx0, stmts, 0, _Set_fromArray8([]));
-  return runtimeRefNames({ ...ctx0, valueRefs }, stmts, jsDefs, runtimeDeps);
+  const ctx = { ...ctx0, valueRefs };
+  return _Array_concat9(runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps), map12((b) => `${b} as ${_Map_getOr7(b, b, ctx.opAliases)}`, opUses(ctx, stmts)));
 });
 var codegen$ = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps) => codegenWith(stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, jsGenOpts);
 var codegen = _curry20(6, codegen$);
@@ -16554,7 +16572,7 @@ var emitTsModuleWith = _curry22(13, (stmts, env, types, letParams, aliases, impo
   const body = codegenWith(stmts, imported, false, ns, jsDefs, runtimeDeps, { ...tsGenOpts(stmts, env, types, letParams, aliases, bindingHooks), docs });
   const deps0 = runtimeDepNames(stmts, imported, ns, jsDefs, runtimeDeps);
   const deps = _Str_contains4("_tuple(", body) ? _Array_append17("_tuple", deps0) : deps0;
-  return ((deps) => ((importSpec) => ((runtimeLine) => ((header) => ((typeDeps) => ((typeImportLine) => concat2(`${hasJsxStmts(stmts) ? `/** @jsx h */
+  return ((deps) => ((runtimeLine) => ((header) => ((typeDeps) => ((typeImportLine) => concat2(`${hasJsxStmts(stmts) ? `/** @jsx h */
 
 ` : ""}${_Str_join10(`
 
@@ -16563,7 +16581,7 @@ var emitTsModuleWith = _curry22(13, (stmts, env, types, letParams, aliases, impo
 `, importLines), typeImportLine, runtimeLine, body]))}`, `
 `))(length17(typeDeps) === 0 ? "" : `import type { ${_Str_join10(", ", _Array_sort3(typeDeps))} } from "${runtimeImport}";`))(_Array_concat11(_Str_contains4("_Curry<", `${_Str_join10(`
 `, header)}
-${body}`) ? ["_Curry"] : [], builtinTypeNamesFor$(declared, wanted, body, 0))))(typeHeader))(length17(deps) === 0 ? "" : `import { ${_Str_join10(", ", map14(importSpec, _Array_sort3(deps)))} } from "${runtimeImport}";`))((d) => isOpAlias(d) ? `${opAliasBase(d)} as ${d}` : d))(filter9((d) => d !== "add" && d !== "sub" && d !== "mul" && d !== "div" && d !== "lt" && d !== "lte" && d !== "gt" && d !== "gte" && d !== "eq" && d !== "not" && !isOpAlias(d) || _Str_contains4(d, body), deps));
+${body}`) ? ["_Curry"] : [], builtinTypeNamesFor$(declared, wanted, body, 0))))(typeHeader))(length17(deps) === 0 ? "" : `import { ${_Str_join10(", ", _Array_sort3(deps))} } from "${runtimeImport}";`))(filter9((d) => ((_v) => _v.length === 2 ? (([, alias]) => _Str_contains4(`${alias}(`, body))(_v) : d !== "add" && d !== "sub" && d !== "mul" && d !== "div" && d !== "lt" && d !== "lte" && d !== "gt" && d !== "gte" && d !== "eq" && d !== "not" || _Str_contains4(d, body))(_Str_split9(" as ", d)), deps));
 });
 var emitTsModule = _curry22(11, (stmts, env, types, letParams, aliases, imported, importLines, ns, jsDefs, runtimeDeps, runtimeImport) => emitTsModuleWith(stmts, env, types, letParams, aliases, imported, importLines, ns, jsDefs, runtimeDeps, runtimeImport, true, bindingHooksFor(None20)));
 var freeIdsIn = (t, acc) => {
@@ -16878,7 +16896,7 @@ var walkFieldAccess = (env, target, name, span, fields) => {
   const member = ((_v) => _v._tag === "ERef" ? (({ name: ns }) => _Map_get12(`${ns}.${name}`, env.prelude.members))(_v) : None21)(target);
   return andThen(walkExpr(env, target, fields), (fs) => _Option_match21(member, () => touchField(env, name, nameSpan, fs), (def) => walked([occ(name, "value", def, nameSpan, "use")], fs)));
 };
-var walkExpr = (env, expr, fields) => ((_v) => _v._tag === "ERef" ? (({ name, span }) => parked(name) ? none(fields) : upperStart2(name) && lookup(env, "ctor", name)._tag !== "None" ? walked(use(env, "ctor", name, span), fields) : walked(use(env, "value", name, span), fields))(_v) : _v._tag === "EInterp" ? (({ parts }) => walkInterp(env, parts, 0, fields))(_v) : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "op" ? (({ args }) => walkExprs(env, args, 0, fields))(_v) : _v._tag === "ECall" ? (({ fn, args }) => andThen(walkExpr(env, fn, fields), (fs) => walkExprs(env, args, 0, fs)))(_v) : _v._tag === "ELambda" ? (({ params, body, span: sp }) => ((scope) => ((inner) => framed(env, scope.env, sp, { occs: _Array_concat12(scope.occs, inner.occs), fields: inner.fields, frames: _Array_concat12(scope.frames, inner.frames) }))(walkExpr(scope.env, body, scope.fields)))(bindParams(env, params, 0, fields)))(_v) : _v._tag === "ELetIn" ? (({ name, nameSpan, annot, value, body }) => ((_v) => _v._tag === "ELambda" ? walkLetRun(env, letRun(expr, []), fields) : ((v) => ((scope) => ((inner) => ({ occs: _Array_concat12(_Array_concat12(v.occs, _Array_concat12(walkAnnot(env, annot), scope.occs)), inner.occs), fields: inner.fields, frames: _Array_concat12(v.frames, inner.frames) }))(framed(env, scope.env, exprSpan3(body), walkExpr(scope.env, body, scope.fields))))(bindName(env, name, nameSpan, v.fields)))(walkExpr(env, value, fields)))(value))(_v) : _v._tag === "ELetBind" ? (({ param, value, body }) => ((v) => ((scope) => ((inner) => ({ occs: _Array_concat12(_Array_concat12(v.occs, scope.occs), inner.occs), fields: inner.fields, frames: _Array_concat12(_Array_concat12(v.frames, scope.frames), inner.frames) }))(framed(env, scope.env, exprSpan3(body), walkExpr(scope.env, body, scope.fields))))(bindParam2(env, param, v.fields)))(walkExpr(env, value, fields)))(_v) : _v._tag === "ELoop" ? (({ params, body }) => ((inits) => ((scope) => ((inner) => ({ occs: _Array_concat12(_Array_concat12(inits.occs, scope.occs), inner.occs), fields: inner.fields, frames: _Array_concat12(inits.frames, inner.frames) }))(framed(env, scope.env, exprSpan3(body), walkExpr(scope.env, body, scope.fields))))(bindLoopParams(env, params, 0, inits.fields)))(walkLoopInits(env, params, 0, fields)))(_v) : _v._tag === "ERecur" ? (({ args }) => walkExprs(env, args, 0, fields))(_v) : _v._tag === "EPipe" ? (({ left, right }) => andThen(walkExpr(env, left, fields), (fs) => walkExpr(env, right, fs)))(_v) : _v._tag === "EDo" ? (({ exprs }) => walkExprs(env, exprs, 0, fields))(_v) : _v._tag === "ETernary" ? (({ cond, thenE, elseE }) => walkExprs(env, [cond, thenE, elseE], 0, fields))(_v) : _v._tag === "EMatch" ? (({ scrutinee, arms }) => andThen(walkExpr(env, scrutinee, fields), (fs) => walkArms(env, arms, 0, fs)))(_v) : _v._tag === "ERecord" ? (({ fields: rfs, spread }) => _Option_match21(spread, () => walkRecordFields(env, rfs, 0, fields), (base) => andThen(walkExpr(env, base, fields), (fs) => walkRecordFields(env, rfs, 0, fs))))(_v) : _v._tag === "EField" ? (({ target, name, span }) => walkFieldAccess(env, target, name, span, fields))(_v) : _v._tag === "ETuple" ? (({ elements }) => walkExprs(env, elements, 0, fields))(_v) : _v._tag === "EArr" ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v) : _v._tag === "EList" ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v) : _v._tag === "ESet" ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v) : _v._tag === "EMap" ? (({ entries }) => walkEntries(env, entries, 0, fields))(_v) : none(fields))(expr);
+var walkExpr = (env, expr, fields) => ((_v) => _v._tag === "ERef" ? (({ name, span }) => parked(name) ? none(fields) : upperStart2(name) && lookup(env, "ctor", name)._tag !== "None" ? walked(use(env, "ctor", name, span), fields) : walked(use(env, "value", name, span), fields))(_v) : _v._tag === "EInterp" ? (({ parts }) => walkInterp(env, parts, 0, fields))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "Some" && _v.origin.value === "op" ? (({ fn: { name, span: opSpan }, args }) => ((callee) => andThen(callee, (fs) => walkExprs(env, args, 0, fs)))(_Option_match21(_Map_get12(name, env.prelude.origins.values), () => none(fields), (def) => walked([occ(name, "value", def, opSpan, "use")], fields))))(_v) : _v._tag === "ECall" ? (({ fn, args }) => andThen(walkExpr(env, fn, fields), (fs) => walkExprs(env, args, 0, fs)))(_v) : _v._tag === "ELambda" ? (({ params, body, span: sp }) => ((scope) => ((inner) => framed(env, scope.env, sp, { occs: _Array_concat12(scope.occs, inner.occs), fields: inner.fields, frames: _Array_concat12(scope.frames, inner.frames) }))(walkExpr(scope.env, body, scope.fields)))(bindParams(env, params, 0, fields)))(_v) : _v._tag === "ELetIn" ? (({ name, nameSpan, annot, value, body }) => ((_v) => _v._tag === "ELambda" ? walkLetRun(env, letRun(expr, []), fields) : ((v) => ((scope) => ((inner) => ({ occs: _Array_concat12(_Array_concat12(v.occs, _Array_concat12(walkAnnot(env, annot), scope.occs)), inner.occs), fields: inner.fields, frames: _Array_concat12(v.frames, inner.frames) }))(framed(env, scope.env, exprSpan3(body), walkExpr(scope.env, body, scope.fields))))(bindName(env, name, nameSpan, v.fields)))(walkExpr(env, value, fields)))(value))(_v) : _v._tag === "ELetBind" ? (({ param, value, body }) => ((v) => ((scope) => ((inner) => ({ occs: _Array_concat12(_Array_concat12(v.occs, scope.occs), inner.occs), fields: inner.fields, frames: _Array_concat12(_Array_concat12(v.frames, scope.frames), inner.frames) }))(framed(env, scope.env, exprSpan3(body), walkExpr(scope.env, body, scope.fields))))(bindParam2(env, param, v.fields)))(walkExpr(env, value, fields)))(_v) : _v._tag === "ELoop" ? (({ params, body }) => ((inits) => ((scope) => ((inner) => ({ occs: _Array_concat12(_Array_concat12(inits.occs, scope.occs), inner.occs), fields: inner.fields, frames: _Array_concat12(inits.frames, inner.frames) }))(framed(env, scope.env, exprSpan3(body), walkExpr(scope.env, body, scope.fields))))(bindLoopParams(env, params, 0, inits.fields)))(walkLoopInits(env, params, 0, fields)))(_v) : _v._tag === "ERecur" ? (({ args }) => walkExprs(env, args, 0, fields))(_v) : _v._tag === "EPipe" ? (({ left, right }) => andThen(walkExpr(env, left, fields), (fs) => walkExpr(env, right, fs)))(_v) : _v._tag === "EDo" ? (({ exprs }) => walkExprs(env, exprs, 0, fields))(_v) : _v._tag === "ETernary" ? (({ cond, thenE, elseE }) => walkExprs(env, [cond, thenE, elseE], 0, fields))(_v) : _v._tag === "EMatch" ? (({ scrutinee, arms }) => andThen(walkExpr(env, scrutinee, fields), (fs) => walkArms(env, arms, 0, fs)))(_v) : _v._tag === "ERecord" ? (({ fields: rfs, spread }) => _Option_match21(spread, () => walkRecordFields(env, rfs, 0, fields), (base) => andThen(walkExpr(env, base, fields), (fs) => walkRecordFields(env, rfs, 0, fs))))(_v) : _v._tag === "EField" ? (({ target, name, span }) => walkFieldAccess(env, target, name, span, fields))(_v) : _v._tag === "ETuple" ? (({ elements }) => walkExprs(env, elements, 0, fields))(_v) : _v._tag === "EArr" ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v) : _v._tag === "EList" ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v) : _v._tag === "ESet" ? (({ elements }) => walkSeqs(env, elements, 0, fields))(_v) : _v._tag === "EMap" ? (({ entries }) => walkEntries(env, entries, 0, fields))(_v) : none(fields))(expr);
 var withValue = (o, name, def) => ({ values: _Map_set10(name, def, o.values), types: o.types, ctors: o.ctors });
 var withType = (o, name, def) => ({ values: o.values, types: _Map_set10(name, def, o.types), ctors: o.ctors });
 var withCtor = (o, name, def) => ({ values: o.values, types: o.types, ctors: _Map_set10(name, def, o.ctors) });

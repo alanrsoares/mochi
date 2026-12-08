@@ -112,6 +112,7 @@ type GCtx = {
   valueRefs: Set<string>,
   publicRefs: Set<string>,
   userNames: Set<string>,
+  opAliases: Map<string, string>,
   docs: bool
 }
 
@@ -426,16 +427,41 @@ let isShortCircuit = (fn, args, origin) => switch (origin, fn, args) {
   | _ => false
 }
 
-/// The prelude helper an operator call names. The module may bind the same
-/// name at any scope, so then it goes by the `_op_` alias, which the runtime
-/// preamble (JS) or import line (TS) defines (ADR 0161).
-let opAlias = (ctx: GCtx, name) =>
-  Set.has(name, ctx.userNames) ? "_op_${name}" : name
-
+/// The prelude helper an operator call names. When the module binds the same
+/// name at any scope, the helper goes by a generated alias instead (ADR 0161):
+/// the JS preamble defines it self-contained, the TS import line renames it.
 let opCallee = (ctx: GCtx, fn) => switch fn {
-  | Ast.ERef(name, _) => ctx->opAlias(name)
+  | Ast.ERef(name, _) => Option.unwrapOr(name, Map.get(name, ctx.opAliases))
   | _ => ctx->genCallee(fn)
 }
+
+/// `base`, or `base_2`, `base_3`, ... : the first no source binding and no
+/// prelude helper uses. A `$` suffix would meet the raw twins (`f$`, ADR 0149).
+let freshName = (taken: Set<string>, jsDefs, base, k) =>
+  let n = k == 1 ? base : "${base}_${show(k)}" in
+    Set.has(n, taken) || Map.has(n, jsDefs)
+      ? freshName(taken, jsDefs, base, k + 1)
+      : n
+
+/// Each prelude helper the module also binds, with the alias an operator call
+/// uses for it. `caller` is the JS backend with `runtime: false`, where the
+/// alias reads the caller's helper at the top of the module: a top-level
+/// binding of the same name would shadow it there, so that name gets no alias.
+let noOpAliases : Map<string, string> = #{}
+
+let opAliasMap = (userNames: Set<string>, topNames: Set<string>, jsDefs, caller) =>
+  Array.reduce(
+    (m, n) =>
+      Map.has(n, jsDefs) && !(caller && Set.has(n, topNames))
+        ? Map.set(n, freshName(userNames, jsDefs, "_op_${n}", 1), m)
+        : m,
+    noOpAliases,
+    Set.toArray(userNames)
+  )
+
+/// Marks a use of an aliased operator in the reference set. Not an identifier,
+/// so it cannot be mistaken for a source name.
+let opMarker = "@op:"
 
 let jsxHasSpread = children => switch children {
   | [] => false
@@ -2274,10 +2300,10 @@ let exprRefs = (ctx: GCtx, e, acc) => switch e {
       0,
       acc
     )
-  | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) => ctx->exprRefsListFrom(
+  | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) when Map.has(name, ctx.opAliases) => ctx->exprRefsListFrom(
       args,
       0,
-      Set.add(ctx->opAlias(name), acc)
+      Set.add("${opMarker}${name}", acc)
     )
   | Ast.ECall(fn, args, origin, _) => ctx->isTwinCall(
       fn,
@@ -2500,17 +2526,6 @@ let collectRefsFrom = (ctx: GCtx, stmts, i, acc) => switch Array.get(i, stmts) {
     )
 }
 
-/// `_op_add` names the prelude's `add` for an operator call in a module that
-/// binds `add` itself (ADR 0161).
-export let isOpAlias = Str.startsWith("_op_")
-export let opAliasBase = n => Str.slice(4, Str.length(n), n)
-
-/// The alias's definition: the helper's own def, scoped so its name does not
-/// meet the module's binding of it.
-let opAliasDef = (n, jsDefs) =>
-  let base = opAliasBase(n) in
-    "const ${n} = (() => {\n${Map.getOr("", base, jsDefs)}\nreturn ${base};\n})();"
-
 // Transitively pull in each referenced def's runtime deps (`range` -> `_list`,
 // `_Map_get` -> Some/None, …). A forward cursor over a push-only worklist
 // drains the growing frontier without an in-place `.pop()`.
@@ -2522,10 +2537,7 @@ let addDepsFrom = (deps, j, refs, queue) => switch Array.get(j, deps) {
 }
 let closeRefsFrom = (queue, i, refs, runtimeDeps) => switch Array.get(i, queue) {
   | None => refs
-  | Some(r) => let deps = Option.unwrapOr(
-      [],
-      Map.get(isOpAlias(r) ? opAliasBase(r) : r, runtimeDeps)
-    ) in
+  | Some(r) => let deps = Option.unwrapOr([], Map.get(r, runtimeDeps)) in
     let (refs2, queue2) = addDepsFrom(deps, 0, refs, queue) in
       closeRefsFrom(queue2, i + 1, refs2, runtimeDeps)
 }
@@ -2540,20 +2552,47 @@ let runtimeRefNames = (ctx: GCtx, stmts, jsDefs, runtimeDeps) =>
   let refs0 = ctx->collectRefsFrom(stmts, 0, Set.fromArray([])) in
   let refs = closeRefsFrom(Set.toArray(refs0), 0, refs0, runtimeDeps) in
   let bound = boundNames(ctx.valueRefs, stmts) in
-  let defs = Map.keys(jsDefs)
-    |> filter(n => Set.has(n, refs) && !Set.has(n, bound)) in
-  // Operator aliases come last: they close over helpers defined above them.
-  let aliases = Array.sort(
-    Set.toArray(refs)
-      |> filter(n => isOpAlias(n) && Map.has(opAliasBase(n), jsDefs))
-  ) in
-    Array.concat(defs, aliases)
+    Map.keys(jsDefs) |> filter(n => Set.has(n, refs) && !Set.has(n, bound))
 
 let preludePreamble = (ctx: GCtx, stmts, jsDefs, runtimeDeps) =>
   let names = ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps) in
-  let defs = names
-    |> map(n =>
-      isOpAlias(n) ? opAliasDef(n, jsDefs) : Map.getOr("", n, jsDefs)) in
+  let defs = names |> map(n => Map.getOr("", n, jsDefs)) in
+    Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
+
+/// The helpers an aliased operator call names, by their prelude name.
+let opUses = (ctx: GCtx, stmts) =>
+  Array.sort(
+    Set.toArray(ctx->collectRefsFrom(stmts, 0, Set.fromArray([])))
+      |> filter(Str.startsWith(opMarker))
+      |> map(n => Str.slice(Str.length(opMarker), Str.length(n), n))
+  )
+
+/// An alias's definition for the JS backend. Self-contained: the helper and
+/// everything it reaches are defined inside the closure, so neither a user
+/// binding nor a name the preamble leaves out (a user `_curry`, `eq`) can
+/// change what the alias does (ADR 0161). With `runtime: false` the helper is
+/// the caller's, read once from the enclosing scope.
+let opAliasDef = (ctx: GCtx, useRuntime, jsDefs, runtimeDeps, base) =>
+  let alias = Map.getOr(base, base, ctx.opAliases) in
+    useRuntime
+      ? let refs = closeRefsFrom(
+        [base],
+        0,
+        Set.fromArray([base]),
+        runtimeDeps
+      ) in
+      let defs = Map.keys(jsDefs)
+        |> filter(n => Set.has(n, refs))
+        |> map(n => Map.getOr("", n, jsDefs)) in
+        "const ${alias} = (() => {\n${Str.join("\n", defs)}\nreturn ${base};\n})();"
+      : "const ${alias} = ${base};"
+
+let opAliasPreamble = (ctx: GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
+  // The TS backend imports its aliases instead (`runtimeDepNames`).
+  let defs = ctx.preserveInfix
+    ? []
+    : ctx->opUses(stmts)
+      |> map(b => ctx->opAliasDef(useRuntime, jsDefs, runtimeDeps, b)) in
     Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
 
 // ---- top-level entry --------------------------------------------------------
@@ -2573,6 +2612,10 @@ let genStmtAllFrom = (ctx: GCtx, stmts, i) => switch Array.get(i, stmts) {
 export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = seedBuiltinCtorKeys(stmts, keys0) in
+  let userNames0 = Set.union(
+    boundNames(Set.fromArray([]), stmts),
+    localBinderNames(stmts)
+  ) in
   let ctx0 = {
     keys,
     customCtorKeys: keys0,
@@ -2594,9 +2637,12 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
     rawArity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
-    userNames: Set.union(
+    userNames: userNames0,
+    opAliases: opAliasMap(
+      userNames0,
       boundNames(Set.fromArray([]), stmts),
-      localBinderNames(stmts)
+      jsDefs,
+      !useRuntime && !opts.preserveInfix
     ),
     docs: opts.docs
   } in
@@ -2646,9 +2692,10 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
   let header = needsMatch
     ? "import { match } from \"@onrails/pattern\";\n\n"
     : "" in
-  let preamble = useRuntime
+  let preamble = (useRuntime
     ? ctx->preludePreamble(stmts, jsDefs, runtimeDeps)
-    : "" in
+    : "")
+    ++ ctx->opAliasPreamble(stmts, useRuntime, jsDefs, runtimeDeps) in
   let body = Str.join("\n", ctx->genStmtAllFrom(stmts, 0)) in
     "${header}${preamble}${body}\n"
 
@@ -2658,7 +2705,11 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
 export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = stmts->seedBuiltinCtorKeys(keys0) in
-  let ctx0 = {
+  let userNames0 = Set.union(
+    boundNames(Set.fromArray([]), stmts),
+    localBinderNames(stmts)
+  ) in
+  let ctx0 : GCtx = {
     keys,
     customCtorKeys: keys0,
     ns,
@@ -2679,14 +2730,24 @@ export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
     rawArity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
-    userNames: Set.union(
+    userNames: userNames0,
+    opAliases: opAliasMap(
+      userNames0,
       boundNames(Set.fromArray([]), stmts),
-      localBinderNames(stmts)
+      jsDefs,
+      false
     ),
     docs: false
   } in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
-    runtimeRefNames({ ...ctx0, valueRefs }, stmts, jsDefs, runtimeDeps)
+  let ctx : GCtx = { ...ctx0, valueRefs } in
+    // `helper as alias` for each aliased operator call: the import renames the
+    // runtime's own helper, so no module name can reach it.
+    Array.concat(
+      ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps),
+      ctx->opUses(stmts)
+        |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
+    )
 
 /// The JS backend: no annotations, `.js` siblings — byte-identical to the
 /// output before `codegenWith` existed.
