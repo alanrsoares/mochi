@@ -641,6 +641,9 @@ let walkExpr = (env: SymEnv, expr: Ast.Expr, fields: Map<string, Loc>) => switch
       ? walked(use(env, "ctor", name, span), fields)
       : walked(use(env, "value", name, span), fields)
   | Ast.EInterp(parts, _) => walkInterp(env, parts, 0, fields)
+  | Ast.ECall(_, args, Some("op"), _) =>
+    // An operator's callee is the prelude's, not a binding in scope (ADR 0161).
+    walkExprs(env, args, 0, fields)
   | Ast.ECall(fn, args, _, _) => andThen(walkExpr(
       env,
       fn,

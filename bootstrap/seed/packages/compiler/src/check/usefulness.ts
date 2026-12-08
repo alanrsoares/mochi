@@ -107,7 +107,7 @@ export const ExOk: ExhaustVerdict = { _tag: "ExOk" };
 export const ExWitness = (witness: MP): ExhaustVerdict => ({ _tag: "ExWitness", witness });
 export const ExFuel: ExhaustVerdict = { _tag: "ExFuel" };
 const mWilds: (n: number) => MP[] = (n: number) =>
-  n <= 0 ? ([] as MP[]) : _Array_prepend(MWild as MP, mWilds(sub(n, 1)));
+  n <= 0 ? ([] as MP[]) : _Array_prepend(MWild as MP, mWilds(n - 1));
 const isWildMP: (mp: MP) => boolean = (mp: MP) => {
   const $match = mp;
   switch ($match._tag) {
@@ -287,7 +287,7 @@ const indexOfLabel: <A>(l: A, labels: A[], i: number) => number = _curry(
   <A>(l: A, labels: A[], i: number) =>
     _Option_match(
       _Array_get(i, labels),
-      () => sub(0, 1),
+      () => 0 - 1,
       (x) => (eq(x, l) ? i : indexOfLabel(l, labels, i + 1)),
     ),
 );
@@ -455,7 +455,7 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
           const k: number = length(elems);
           return rest
             ? k <= len
-              ? (Some(_Array_concat(elems, mWilds(sub(len, k)))) as Option<MP[]>)
+              ? (Some(_Array_concat(elems, mWilds(len - k))) as Option<MP[]>)
               : (None as Option<MP[]>)
             : eq(k, len)
               ? (Some(elems) as Option<MP[]>)
@@ -560,7 +560,7 @@ const takenStrs: (heads: MHead[]) => string[] = (heads: MHead[]) =>
     }
   }, heads);
 const starsOf: (n: number) => string = (n: number) =>
-  n <= 0 ? "" : _Str_concat("*", starsOf(sub(n, 1)));
+  n <= 0 ? "" : _Str_concat("*", starsOf(n - 1));
 const freshStr = (taken: string[], i: number): string => {
   const s: string = starsOf(i);
   return _Array_contains(s, taken) ? freshStr(taken, i + 1) : s;
@@ -651,11 +651,11 @@ const useful = (
     ? (UFuel as URes)
     : width === 0
       ? length(m) === 0
-        ? USome([] as MP[], sub(fuel, 1))
-        : UNone(sub(fuel, 1))
+        ? USome([] as MP[], fuel - 1)
+        : UNone(fuel - 1)
       : length(m) === 0
-        ? USome(mWilds(width), sub(fuel, 1))
-        : usefulSplit(m, width, reg, sub(fuel, 1));
+        ? USome(mWilds(width), fuel - 1)
+        : usefulSplit(m, width, reg, fuel - 1);
 const usefulSplit = (
   m: MP[][],
   width: number,
@@ -666,7 +666,7 @@ const usefulSplit = (
   const heads: MHead[] = headsOf(col);
   return _Option_match(
     _Array_head(heads),
-    () => prependWitness(MWild as MP, useful(defaultM(m), sub(width, 1), reg, fuel)),
+    () => prependWitness(MWild as MP, useful(defaultM(m), width - 1, reg, fuel)),
     (h0) => usefulHead(m, col, heads, h0, width, reg, fuel),
   );
 };
@@ -704,7 +704,7 @@ const tryHeads = (
     () => UNone(fuel),
     (h) => {
       const arity: number = _Option_unwrapOr(0, _Array_get(i, arities));
-      const $match = useful(specializeM(m, h, arity, labels), sub(arity + width, 1), reg, fuel);
+      const $match = useful(specializeM(m, h, arity, labels), arity + width - 1, reg, fuel);
       switch ($match._tag) {
         case "UFuel": {
           return UFuel as URes;
@@ -757,13 +757,13 @@ const usefulHead = (
     case "HNum": {
       return prependWitness(
         MNum(freshNum(takenNums(heads), 0)),
-        useful(defaultM(m), sub(width, 1), reg, fuel),
+        useful(defaultM(m), width - 1, reg, fuel),
       );
     }
     case "HStr": {
       return prependWitness(
         MStr(freshStr(takenStrs(heads), 0)),
-        useful(defaultM(m), sub(width, 1), reg, fuel),
+        useful(defaultM(m), width - 1, reg, fuel),
       );
     }
     default: {
@@ -811,7 +811,7 @@ const usefulCtor = (
           () => MWild as MP,
           (n) => MCtor(n, mWilds(arityOfCtor(reg, n))),
         ),
-        useful(defaultM(m), sub(width, 1), reg, fuel),
+        useful(defaultM(m), width - 1, reg, fuel),
       );
 };
 const usefulBool = (
@@ -825,7 +825,7 @@ const usefulBool = (
   const hasTrue: boolean = _Array_contains(true, vs);
   return and(hasTrue, _Array_contains(false, vs))
     ? tryHeads(m, [HBool(true), HBool(false)], [0, 0], [] as string[], width, reg, fuel, 0)
-    : prependWitness(MBool(!hasTrue), useful(defaultM(m), sub(width, 1), reg, fuel));
+    : prependWitness(MBool(!hasTrue), useful(defaultM(m), width - 1, reg, fuel));
 };
 const usefulArr = (
   m: MP[][],
@@ -849,7 +849,7 @@ const usefulArr = (
         ))(arrLengths(shape))
     : prependWitness(
         MArr(mWilds(arrMissingLen(shape, 0)), false),
-        useful(defaultM(m), sub(width, 1), reg, fuel),
+        useful(defaultM(m), width - 1, reg, fuel),
       );
 };
 const showFields = (labels: string[], pats: MP[], i: number): string[] =>

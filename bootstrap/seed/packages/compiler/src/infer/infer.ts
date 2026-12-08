@@ -144,6 +144,7 @@ export type Ctx<A> = {
     dtsBinding: Option<(a: string, b: Expr, c: Ty, d: TsApi) => Option<string>>;
     bindingType: Option<(a: Expr, b: Ty, c: TsApi) => Option<string>>;
   }[];
+  ops: Map<string, Scheme>;
   loopStack: Ty[][];
   letOwner: Map<string, SpanAt>;
   localNames: Set<string>;
@@ -640,6 +641,7 @@ const u = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -671,6 +673,7 @@ const checkFits = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -846,6 +849,7 @@ const constrainParamAnnotsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -929,6 +933,7 @@ const ctxWithEnv: <B>(
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -941,6 +946,7 @@ const ctxWithEnv: <B>(
   ns: Map<string, Map<string, Scheme>>;
   aliasMap: Map<string, AliasInfo>;
   plugins: HostPlugin[];
+  ops: Map<string, Scheme>;
   loopStack: Ty[][];
   letOwner: Map<string, SpanAt>;
   localNames: Set<string>;
@@ -954,6 +960,7 @@ const ctxWithEnv: <B>(
       ns: Map<string, Map<string, Scheme>>;
       aliasMap: Map<string, AliasInfo>;
       plugins: HostPlugin[];
+      ops: Map<string, Scheme>;
       loopStack: Ty[][];
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
@@ -966,6 +973,7 @@ const ctxWithEnv: <B>(
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: ctx.loopStack,
     letOwner: ctx.letOwner,
     localNames: ctx.localNames,
@@ -979,6 +987,7 @@ const ctxWithGroup: <B>(
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -992,6 +1001,7 @@ const ctxWithGroup: <B>(
   ns: Map<string, Map<string, Scheme>>;
   aliasMap: Map<string, AliasInfo>;
   plugins: HostPlugin[];
+  ops: Map<string, Scheme>;
   loopStack: Ty[][];
   letOwner: Map<string, SpanAt>;
   localNames: Set<string>;
@@ -1005,6 +1015,7 @@ const ctxWithGroup: <B>(
       ns: Map<string, Map<string, Scheme>>;
       aliasMap: Map<string, AliasInfo>;
       plugins: HostPlugin[];
+      ops: Map<string, Scheme>;
       loopStack: Ty[][];
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
@@ -1018,6 +1029,7 @@ const ctxWithGroup: <B>(
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: ctx.loopStack,
     letOwner: ctx.letOwner,
     localNames: ctx.localNames,
@@ -1031,6 +1043,7 @@ const ctxWithLets: <B, C>(
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1044,6 +1057,7 @@ const ctxWithLets: <B, C>(
   ns: Map<string, Map<string, Scheme>>;
   aliasMap: Map<string, AliasInfo>;
   plugins: HostPlugin[];
+  ops: Map<string, Scheme>;
   loopStack: Ty[][];
   letOwner: C;
   localNames: Set<string>;
@@ -1057,6 +1071,7 @@ const ctxWithLets: <B, C>(
       ns: Map<string, Map<string, Scheme>>;
       aliasMap: Map<string, AliasInfo>;
       plugins: HostPlugin[];
+      ops: Map<string, Scheme>;
       loopStack: Ty[][];
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
@@ -1070,6 +1085,7 @@ const ctxWithLets: <B, C>(
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: ctx.loopStack,
     letOwner: letOwner,
     localNames: ctx.localNames,
@@ -1083,6 +1099,7 @@ const ctxWithLoop: <B, C>(
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1097,6 +1114,7 @@ const ctxWithLoop: <B, C>(
   ns: Map<string, Map<string, Scheme>>;
   aliasMap: Map<string, AliasInfo>;
   plugins: HostPlugin[];
+  ops: Map<string, Scheme>;
   loopStack: Ty[][];
   letOwner: C;
   localNames: Set<string>;
@@ -1110,6 +1128,7 @@ const ctxWithLoop: <B, C>(
       ns: Map<string, Map<string, Scheme>>;
       aliasMap: Map<string, AliasInfo>;
       plugins: HostPlugin[];
+      ops: Map<string, Scheme>;
       loopStack: Ty[][];
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
@@ -1124,6 +1143,7 @@ const ctxWithLoop: <B, C>(
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: _Array_prepend(frame, ctx.loopStack),
     letOwner: letOwner,
     localNames: ctx.localNames,
@@ -1137,6 +1157,7 @@ const inferLoopParamsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1179,6 +1200,7 @@ const unifyRecurArgsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1214,6 +1236,7 @@ const inferRecur = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1332,6 +1355,7 @@ const labFieldsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1577,6 +1601,7 @@ const inferCallArgs = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1624,6 +1649,7 @@ const isBuiltinCall = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1663,6 +1689,7 @@ const checkEqEligible = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1671,12 +1698,13 @@ const checkEqEligible = (
   fn: Expr,
   fnT: Ty,
   st: St,
+  builtin: boolean,
 ): Result<undefined, IErr> => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
       const { name } = $match;
-      return and(or(name === "eq", name === "compare"), isBuiltinCall(ctx, name))
+      return and(or(name === "eq", name === "compare"), or(builtin, isBuiltinCall(ctx, name)))
         ? ((_v) =>
             _v._tag === "TyFn"
               ? (({ from: operandT }) =>
@@ -1719,6 +1747,7 @@ const inferTupleLet = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1747,6 +1776,53 @@ const inferTupleLet = (
         ))(bindParam(param, ctx.env, st1)),
     inferExpr(ctx, value, st),
   );
+const inferAppliedAt = (
+  ctx: {
+    env: Map<string, Scheme>;
+    open: boolean;
+    ns: Map<string, Map<string, Scheme>>;
+    aliasMap: Map<string, AliasInfo>;
+    plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
+    loopStack: Ty[][];
+    letOwner: Map<string, SpanAt>;
+    localNames: Set<string>;
+    scopeNames: string[];
+  },
+  fn: Expr,
+  fnT: Ty,
+  args: Expr[],
+  builtin: boolean,
+  st1: St,
+): Result<[Ty, St], IErr> =>
+  ((_v) =>
+    _v.length === 0
+      ? ((_v) =>
+          _v._tag === "TyFn"
+            ? (({ from: fromT, to: toT }) =>
+                domainIsOmittableRecord(fromT, st1)
+                  ? _Result_flatMap(
+                      (st2) => Ok(_tuple(toT, st2)) as Result<[Ty, St], IErr>,
+                      checkFits(ctx, tRecord(RowEmpty as Row), fromT, st1, exprSpan(fn)),
+                    )
+                  : (([resultT, st2]: [Ty, St]) =>
+                      _Result_flatMap(
+                        (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+                        u(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
+                      ))(freshVar(st1)))(_v)
+            : (([resultT, st2]: [Ty, St]) =>
+                _Result_flatMap(
+                  (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
+                  u(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
+                ))(freshVar(st1)))(resolve(fnT, st1))
+      : _Result_flatMap(
+          ([resultT, st2]) =>
+            _Result_map(
+              (_: undefined) => _tuple(resultT, st2),
+              checkEqEligible(ctx, fn, fnT, st2, builtin),
+            ),
+          inferCallArgs(ctx, fnT, args, st1, exprSpan(fn)),
+        ))(args);
 const inferApplied = (
   ctx: {
     env: Map<string, Scheme>;
@@ -1754,6 +1830,7 @@ const inferApplied = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1764,37 +1841,45 @@ const inferApplied = (
   st: St,
 ): Result<[Ty, St], IErr> =>
   _Result_flatMap(
-    ([fnT, st1]) =>
-      ((_v) =>
-        _v.length === 0
-          ? ((_v) =>
-              _v._tag === "TyFn"
-                ? (({ from: fromT, to: toT }) =>
-                    domainIsOmittableRecord(fromT, st1)
-                      ? _Result_flatMap(
-                          (st2) => Ok(_tuple(toT, st2)) as Result<[Ty, St], IErr>,
-                          checkFits(ctx, tRecord(RowEmpty as Row), fromT, st1, exprSpan(fn)),
-                        )
-                      : (([resultT, st2]: [Ty, St]) =>
-                          _Result_flatMap(
-                            (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
-                            u(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
-                          ))(freshVar(st1)))(_v)
-                : (([resultT, st2]: [Ty, St]) =>
-                    _Result_flatMap(
-                      (st3) => Ok(_tuple(resultT, st3)) as Result<[Ty, St], IErr>,
-                      u(ctx, fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)),
-                    ))(freshVar(st1)))(resolve(fnT, st1))
-          : _Result_flatMap(
-              ([resultT, st2]) =>
-                _Result_map(
-                  (_: undefined) => _tuple(resultT, st2),
-                  checkEqEligible(ctx, fn, fnT, st2),
-                ),
-              inferCallArgs(ctx, fnT, args, st1, exprSpan(fn)),
-            ))(args),
+    ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
     inferExpr(ctx, fn, st),
   );
+const inferOpCall = (
+  ctx: {
+    env: Map<string, Scheme>;
+    open: boolean;
+    ns: Map<string, Map<string, Scheme>>;
+    aliasMap: Map<string, AliasInfo>;
+    plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
+    loopStack: Ty[][];
+    letOwner: Map<string, SpanAt>;
+    localNames: Set<string>;
+    scopeNames: string[];
+  },
+  fn: Expr,
+  args: Expr[],
+  st: St,
+): Result<[Ty, St], IErr> => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return _Option_match(
+        _Map_get(name, ctx.ops),
+        () => inferApplied(ctx, fn, args, st),
+        (sc) =>
+          (([t, st1]: [Ty, St]) =>
+            inferAppliedAt(ctx, fn, t, args, true, recordAt(exprSpan(fn), t, st1)))(
+            instantiate(sc, st),
+          ),
+      );
+    }
+    default: {
+      return inferApplied(ctx, fn, args, st);
+    }
+  }
+};
 const inferNormalCall = (
   ctx: {
     env: Map<string, Scheme>;
@@ -1802,6 +1887,7 @@ const inferNormalCall = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1834,6 +1920,7 @@ const inferTernary = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1887,6 +1974,7 @@ const inferBindBody = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1929,6 +2017,7 @@ const inferTwoSlotBind = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -1964,6 +2053,7 @@ const inferQuestionBind = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2027,6 +2117,7 @@ const inferLetBind = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2054,6 +2145,7 @@ const inferRecordRow = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2137,6 +2229,7 @@ const inferFieldAccess = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2185,6 +2278,7 @@ const inferDuckField = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2208,6 +2302,7 @@ const inferNsField = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2231,6 +2326,7 @@ const inferInterpParts = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2266,6 +2362,7 @@ const inferTupleElems = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2314,6 +2411,7 @@ const inferSeqSlotsElems = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2358,6 +2456,7 @@ const inferSeqSlots = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2379,6 +2478,7 @@ const inferMapEntries = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2420,6 +2520,7 @@ const inferMapExpr = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2493,6 +2594,7 @@ const inferArms = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2602,6 +2704,7 @@ const inferMatch = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2632,6 +2735,7 @@ const inferExpr = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2661,6 +2765,7 @@ const inferExprRaw = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -2784,6 +2889,7 @@ const inferExprRaw = (
               ns: Map<string, Map<string, Scheme>>;
               aliasMap: Map<string, AliasInfo>;
               plugins: HostPlugin[];
+              ops: Map<string, Scheme>;
               loopStack: Ty[][];
               letOwner: Map<string, SpanAt>;
               localNames: Set<string>;
@@ -2876,7 +2982,10 @@ const inferExprRaw = (
         (claimed) =>
           _Option_match(
             claimed,
-            () => inferNormalCall(ctx, fn, args, st),
+            () =>
+              eq(origin, Some("op") as Option<string>)
+                ? inferOpCall(ctx, fn, args, st)
+                : inferNormalCall(ctx, fn, args, st),
             (r) => Ok(r) as Result<[Ty, St], IErr>,
           ),
         runInferCallHooks(inferCallHooksOf(ctx.plugins), fn, args, origin, st, api),
@@ -3004,6 +3113,7 @@ const inferDo = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3030,6 +3140,7 @@ const inferPatRecordFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3066,6 +3177,7 @@ const inferPatRecord = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3087,6 +3199,7 @@ const inferPatCtorArgs = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3137,6 +3250,7 @@ const inferPatTupleFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3178,6 +3292,7 @@ const inferPatTuple = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3198,6 +3313,7 @@ const inferSeqPatElems = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3238,6 +3354,7 @@ const inferSeqPat = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3283,6 +3400,7 @@ const inferPat = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3313,6 +3431,7 @@ const inferPatRaw = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3442,6 +3561,7 @@ const unifyOrPatBinding: <B>(
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3461,6 +3581,7 @@ const unifyOrPatBinding: <B>(
       ns: Map<string, Map<string, Scheme>>;
       aliasMap: Map<string, AliasInfo>;
       plugins: HostPlugin[];
+      ops: Map<string, Scheme>;
       loopStack: Ty[][];
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
@@ -3490,6 +3611,7 @@ const unifyOrPatBindings: <B>(
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3509,6 +3631,7 @@ const unifyOrPatBindings: <B>(
       ns: Map<string, Map<string, Scheme>>;
       aliasMap: Map<string, AliasInfo>;
       plugins: HostPlugin[];
+      ops: Map<string, Scheme>;
       loopStack: Ty[][];
       letOwner: Map<string, SpanAt>;
       localNames: Set<string>;
@@ -3544,6 +3667,7 @@ const inferOrPatAlts = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3586,6 +3710,7 @@ const inferOrPat = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -3836,114 +3961,119 @@ const freeRefsArms = (arms: MatchArm[], bound: Set<string>, acc: Set<string>): S
         : (() => {
             throw new Error("non-exhaustive match");
           })())(arms);
-const freeRefs = (e: Expr, bound: Set<string>, acc: Set<string>): Set<string> => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return acc;
-    }
-    case "EUnit": {
-      return acc;
-    }
-    case "EBool": {
-      return acc;
-    }
-    case "EStr": {
-      return acc;
-    }
-    case "ERef": {
-      const { name } = $match;
-      return _Set_has(name, bound) ? acc : _Set_add(name, acc);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return freeRefsList(args, bound, freeRefs(fn, bound, acc));
-    }
-    case "ELambda": {
-      const { params, body } = $match;
-      return freeRefs(body, lambdaBound(params, bound), labeledDefaultRefs(params, bound, acc));
-    }
-    case "ELetIn": {
-      const { name, value, body } = $match;
-      const valueBound: Set<string> = ((_v) =>
-        _v._tag === "ELambda" ? _Set_add(name, bound) : bound)(value);
-      const acc1: Set<string> = freeRefs(value, valueBound, acc);
-      return freeRefs(body, _Set_add(name, bound), acc1);
-    }
-    case "ELetBind": {
-      const { param, value, body } = $match;
-      const acc1: Set<string> = freeRefs(value, bound, acc);
-      return freeRefs(body, paramBound(param, bound), acc1);
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return freeRefs(right, bound, freeRefs(left, bound, acc));
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return freeRefsList(exprs, bound, acc);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return freeRefs(elseE, bound, freeRefs(thenE, bound, freeRefs(cond, bound, acc)));
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return freeRefsArms(arms, bound, freeRefs(scrutinee, bound, acc));
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return freeRefs(body, loopBound(params, bound), loopInitRefsFrom(params, 0, bound, acc));
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return freeRefsList(args, bound, acc);
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return freeRefsFields(
-        fields,
-        bound,
-        _Option_match(
-          spread,
-          () => acc,
-          (s) => freeRefs(s, bound, acc),
-        ),
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return freeRefs(target, bound, acc);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return freeRefsList(elements, bound, acc);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return freeRefsList(map(seqElemExpr, elements), bound, acc);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return freeRefsList(map(seqElemExpr, elements), bound, acc);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return freeRefsList(map(seqElemExpr, elements), bound, acc);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return freeRefsEntries(entries, bound, acc);
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return freeRefsInterpParts(parts, bound, acc);
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+const freeRefs = (e: Expr, bound: Set<string>, acc: Set<string>): Set<string> =>
+  ((_v) =>
+    _v._tag === "ENum"
+      ? acc
+      : _v._tag === "EUnit"
+        ? acc
+        : _v._tag === "EBool"
+          ? acc
+          : _v._tag === "EStr"
+            ? acc
+            : _v._tag === "ERef"
+              ? (({ name }) => (_Set_has(name, bound) ? acc : _Set_add(name, acc)))(_v)
+              : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "op"
+                ? (({ args }) => freeRefsList(args, bound, acc))(
+                    _v as Extract<Expr, { _tag: "ECall" }> & {
+                      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+                    },
+                  )
+                : _v._tag === "ECall"
+                  ? (({ fn, args }) => freeRefsList(args, bound, freeRefs(fn, bound, acc)))(_v)
+                  : _v._tag === "ELambda"
+                    ? (({ params, body }) =>
+                        freeRefs(
+                          body,
+                          lambdaBound(params, bound),
+                          labeledDefaultRefs(params, bound, acc),
+                        ))(_v)
+                    : _v._tag === "ELetIn"
+                      ? (({ name, value, body }) =>
+                          ((valueBound: Set<string>) =>
+                            ((acc1: Set<string>) => freeRefs(body, _Set_add(name, bound), acc1))(
+                              freeRefs(value, valueBound, acc),
+                            ))(
+                            ((_v) => (_v._tag === "ELambda" ? _Set_add(name, bound) : bound))(
+                              value,
+                            ),
+                          ))(_v)
+                      : _v._tag === "ELetBind"
+                        ? (({ param, value, body }) =>
+                            ((acc1: Set<string>) => freeRefs(body, paramBound(param, bound), acc1))(
+                              freeRefs(value, bound, acc),
+                            ))(_v)
+                        : _v._tag === "EPipe"
+                          ? (({ left, right }) =>
+                              freeRefs(right, bound, freeRefs(left, bound, acc)))(_v)
+                          : _v._tag === "EDo"
+                            ? (({ exprs }) => freeRefsList(exprs, bound, acc))(_v)
+                            : _v._tag === "ETernary"
+                              ? (({ cond, thenE, elseE }) =>
+                                  freeRefs(
+                                    elseE,
+                                    bound,
+                                    freeRefs(thenE, bound, freeRefs(cond, bound, acc)),
+                                  ))(_v)
+                              : _v._tag === "EMatch"
+                                ? (({ scrutinee, arms }) =>
+                                    freeRefsArms(arms, bound, freeRefs(scrutinee, bound, acc)))(_v)
+                                : _v._tag === "ELoop"
+                                  ? (({ params, body }) =>
+                                      freeRefs(
+                                        body,
+                                        loopBound(params, bound),
+                                        loopInitRefsFrom(params, 0, bound, acc),
+                                      ))(_v)
+                                  : _v._tag === "ERecur"
+                                    ? (({ args }) => freeRefsList(args, bound, acc))(_v)
+                                    : _v._tag === "ERecord"
+                                      ? (({ fields, spread }) =>
+                                          freeRefsFields(
+                                            fields,
+                                            bound,
+                                            _Option_match(
+                                              spread,
+                                              () => acc,
+                                              (s) => freeRefs(s, bound, acc),
+                                            ),
+                                          ))(_v)
+                                      : _v._tag === "EField"
+                                        ? (({ target }) => freeRefs(target, bound, acc))(_v)
+                                        : _v._tag === "ETuple"
+                                          ? (({ elements }) => freeRefsList(elements, bound, acc))(
+                                              _v,
+                                            )
+                                          : _v._tag === "EArr"
+                                            ? (({ elements }) =>
+                                                freeRefsList(
+                                                  map(seqElemExpr, elements),
+                                                  bound,
+                                                  acc,
+                                                ))(_v)
+                                            : _v._tag === "EList"
+                                              ? (({ elements }) =>
+                                                  freeRefsList(
+                                                    map(seqElemExpr, elements),
+                                                    bound,
+                                                    acc,
+                                                  ))(_v)
+                                              : _v._tag === "ESet"
+                                                ? (({ elements }) =>
+                                                    freeRefsList(
+                                                      map(seqElemExpr, elements),
+                                                      bound,
+                                                      acc,
+                                                    ))(_v)
+                                                : _v._tag === "EMap"
+                                                  ? (({ entries }) =>
+                                                      freeRefsEntries(entries, bound, acc))(_v)
+                                                  : _v._tag === "EInterp"
+                                                    ? (({ parts }) =>
+                                                        freeRefsInterpParts(parts, bound, acc))(_v)
+                                                    : (() => {
+                                                        throw new Error("non-exhaustive match");
+                                                      })())(e);
 /**
  * `eq` / `compare` are born obligated: every quantified variable is the
  * operand the runtime walks (ADR 0138). The flag lives on the scheme, not on
@@ -4541,6 +4671,7 @@ const inferMember = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -4600,6 +4731,7 @@ const inferGroupFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -4747,6 +4879,7 @@ const processGroupsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -4763,6 +4896,7 @@ const processGroupsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -4808,6 +4942,7 @@ const inferExprStmtsFrom = (
     ns: Map<string, Map<string, Scheme>>;
     aliasMap: Map<string, AliasInfo>;
     plugins: HostPlugin[];
+    ops: Map<string, Scheme>;
     loopStack: Ty[][];
     letOwner: Map<string, SpanAt>;
     localNames: Set<string>;
@@ -5215,6 +5350,7 @@ const runInferImports: <A, B>(
               ns: Map<string, Map<string, Scheme>>;
               aliasMap: Map<string, AliasInfo>;
               plugins: HostPlugin[];
+              ops: Map<string, Scheme>;
               loopStack: Ty[][];
               letOwner: Map<string, SpanAt>;
               localNames: Set<string>;
@@ -5259,6 +5395,7 @@ const runInferImports: <A, B>(
                 ns: ns0,
                 aliasMap: aliasMap,
                 plugins: plugins,
+                ops: env0,
                 loopStack: [] as Ty[][],
                 letOwner: new Map<string, SpanAt>(),
                 localNames: localNames,

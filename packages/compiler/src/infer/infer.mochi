@@ -445,6 +445,7 @@ let ctxWithEnv = (ctx: Ctx<a>, env) =>
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: ctx.loopStack,
     letOwner: ctx.letOwner,
     localNames: ctx.localNames,
@@ -461,6 +462,7 @@ let ctxWithGroup = (ctx: Ctx<a>, env, names) =>
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: ctx.loopStack,
     letOwner: ctx.letOwner,
     localNames: ctx.localNames,
@@ -478,6 +480,7 @@ let ctxWithLets = (ctx: Ctx<a>, env, letOwner) =>
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: ctx.loopStack,
     letOwner,
     localNames: ctx.localNames,
@@ -493,6 +496,7 @@ let ctxWithLoop = (ctx: Ctx<a>, env, frame, letOwner) =>
     ns: ctx.ns,
     aliasMap: ctx.aliasMap,
     plugins: ctx.plugins,
+    ops: ctx.ops,
     loopStack: Array.prepend(frame, ctx.loopStack),
     letOwner,
     localNames: ctx.localNames,
@@ -726,11 +730,11 @@ let rowReachesList = row => switch row {
   | _ => false
 }
 
-let checkEqEligible = (ctx: Ctx<a>, fn, fnT, st: Types.St) => switch fn {
-  | Ast.ERef(name, _) => name == "eq" || name == "compare" && isBuiltinCall(
+let checkEqEligible = (ctx: Ctx<a>, fn, fnT, st: Types.St, builtin) => switch fn {
+  | Ast.ERef(name, _) => name == "eq" || name == "compare" && (builtin || isBuiltinCall(
       ctx,
       name
-    )
+    ))
       ? switch resolve(fnT, st) {
         | TyFn(operandT, _) => reachesList(zonk(operandT, st))
             ? Err(
@@ -765,41 +769,52 @@ let inferTupleLet = (ctx: Ctx<a>, param, body, lamSpan, value, st: Types.St) =>
   let? (bodyT, st4) = ctx->ctxWithEnv(bodyEnv)->inferExpr(body, st3) in
     Ok((bodyT, recordAt(lamSpan, tArrow(paramT, bodyT), st4)))
 
+// `builtin`: the callee is known to be the prelude's, whatever the module
+// binds (an operator call, ADR 0161).
+let inferAppliedAt = (ctx: Ctx<a>, fn, fnT, args, builtin, st1: Types.St) => switch args {
+  | [] =>
+    // `f()` peels one `unit -> T` (ADR 0014), or applies `{}` when the
+    // domain is an all-optional record — every label omitted (ADR 0098 §2).
+    switch resolve(fnT, st1) {
+      | TyFn(fromT, toT) => domainIsOmittableRecord(fromT, st1)
+          ? let? st2 = ctx->checkFits(
+            tRecord(RowEmpty),
+            fromT,
+            st1,
+            exprSpan(fn)
+          ) in
+            Ok((toT, st2))
+          : let (resultT, st2) = freshVar(st1) in
+          let? st3 = ctx->u(fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)) in
+            Ok((resultT, st3))
+      | _ => let (resultT, st2) = freshVar(st1) in
+        let? st3 = ctx->u(fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)) in
+          Ok((resultT, st3))
+    }
+  | _ => let? (resultT, st2) = ctx->inferCallArgs(
+      fnT,
+      args,
+      st1,
+      exprSpan(fn)
+    ) in
+      ctx->checkEqEligible(fn, fnT, st2, builtin)
+        |> Result.map(_ => (resultT, st2))
+}
+
 let inferApplied = (ctx: Ctx<a>, fn, args, st: Types.St) =>
   let? (fnT, st1) = ctx->inferExpr(fn, st) in
-    switch args {
-      | [] =>
-        // `f()` peels one `unit -> T` (ADR 0014), or applies `{}` when the
-        // domain is an all-optional record — every label omitted (ADR 0098 §2).
-        switch resolve(fnT, st1) {
-          | TyFn(fromT, toT) => domainIsOmittableRecord(fromT, st1)
-              ? let? st2 = ctx->checkFits(
-                tRecord(RowEmpty),
-                fromT,
-                st1,
-                exprSpan(fn)
-              ) in
-                Ok((toT, st2))
-              : let (resultT, st2) = freshVar(st1) in
-              let? st3 = ctx->u(
-                fnT,
-                tArrow(tUnit, resultT),
-                st2,
-                exprSpan(fn)
-              ) in
-                Ok((resultT, st3))
-          | _ => let (resultT, st2) = freshVar(st1) in
-            let? st3 = ctx->u(fnT, tArrow(tUnit, resultT), st2, exprSpan(fn)) in
-              Ok((resultT, st3))
-        }
-      | _ => let? (resultT, st2) = ctx->inferCallArgs(
-          fnT,
-          args,
-          st1,
-          exprSpan(fn)
-        ) in
-          ctx->checkEqEligible(fn, fnT, st2) |> Result.map(_ => (resultT, st2))
+    ctx->inferAppliedAt(fn, fnT, args, false, st1)
+
+// An operator call resolves its callee in the prelude, not in `env`: a module
+// that rebinds `add` must not capture `a + b` (ADR 0161).
+let inferOpCall = (ctx: Ctx<a>, fn, args, st: Types.St) => switch fn {
+  | Ast.ERef(name, _) => switch Map.get(name, ctx.ops) {
+      | Some(sc) => let (t, st1) = instantiate(sc, st) in
+          ctx->inferAppliedAt(fn, t, args, true, recordAt(exprSpan(fn), t, st1))
+      | None => ctx->inferApplied(fn, args, st)
     }
+  | _ => ctx->inferApplied(fn, args, st)
+}
 
 let inferNormalCall = (ctx: Ctx<a>, fn, args, st: Types.St) => switch (fn, args) {
   | (Ast.ELambda([param], body, lamSpan), [value]) => isTupleParam(param)
@@ -1269,7 +1284,9 @@ let inferExprRaw = (ctx: Ctx<a>, e, st: Types.St) => switch e {
     ) in
       switch claimed {
         | Some(r) => Ok(r)
-        | None => ctx->inferNormalCall(fn, args, st)
+        | None => origin == Some("op")
+            ? ctx->inferOpCall(fn, args, st)
+            : ctx->inferNormalCall(fn, args, st)
       }
   | Ast.EPipe(left, right, fast, sp) =>
     // `a |> f` is `f(a)`; the fast pipe PREPENDS into the call on its right, so
@@ -1666,6 +1683,7 @@ let freeRefs = (e, bound, acc) => switch e {
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.has(name, bound) ? acc : Set.add(name, acc)
+  | Ast.ECall(_, args, Some("op"), _) => freeRefsList(args, bound, acc)
   | Ast.ECall(fn, args, _, _) => freeRefsList(
       args,
       bound,
@@ -2437,6 +2455,7 @@ let runInferImports = (stmts, builtins, namespaces, openMode, imports, nsImports
       ns: ns0,
       aliasMap,
       plugins,
+      ops: env0,
       loopStack: [],
       letOwner: #{},
       localNames,
@@ -2556,11 +2575,15 @@ type Ctx<p> = {
   ns: Map<string, Map<string, Schemes.Scheme>>,
   aliasMap: Map<string, Schemes.AliasInfo>,
   plugins: [Plugin<p>],
+  ops: Map<string, Schemes.Scheme>,
   loopStack: [[Types.Ty]],
   letOwner: Map<string, Ast.Span>,
   localNames: Set<string>,
   scopeNames: [string]
 }
+// The prelude's schemes, kept apart from `env` so an operator call
+// (`origin: Some("op")`, ADR 0161) resolves its callee here even when the
+// module rebinds the name.
 // Names whose env entry may hold free type variables: every local binder
 // in the module, plus the top-level group being inferred. Every other entry
 // is closed, so `generalizeOver` reads only these (the env holds the whole

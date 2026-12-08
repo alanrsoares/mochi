@@ -517,11 +517,18 @@ testEach("typed emit writes exact comparisons as operators", [
   ("let f = b => !b", "!(b)")
 ], ((src, out)) => assertEq(true, tsOf(src) |> Str.contains(out)))
 
-// An operator whose prelude name the module rebinds calls the user's function.
-testEach("typed emit keeps a shadowed operator a call", [
-  ("let eq = (a, b) => false\nlet f = s => s == \"a\"", "eq(s, \"a\")"),
-  ("let not = b => b\nlet f = b => !b", "not(b)"),
-  ("let f = (add, x) => x + 1", "add(x, 1)")
+// An operator is the prelude's, even where the module rebinds its name
+// (ADR 0161); a written call to the rebound name is still the user's.
+testEach("typed emit keeps a shadowed operator an operator", [
+  ("let eq = (a, b) => false\nlet f = s => s == \"a\"", "(s === \"a\")"),
+  ("let not = b => b\nlet f = b => !b", "!(b)"),
+  ("let f = (add, x) => x + 1", "(x + 1)")
+], ((src, out)) => assertEq(true, tsOf(src) |> Str.contains(out)))
+
+testEach("typed emit keeps a written call to a shadowed name a call", [
+  ("let eq = (a, b) => false\nlet f = s => eq(s, \"a\")", "eq(s, \"a\")"),
+  ("let not = b => b\nlet f = b => not(b)", "not(b)"),
+  ("let f = (add, x) => add(x, 1)", "add(x, 1)")
 ], ((src, out)) => assertEq(true, tsOf(src) |> Str.contains(out)))
 
 test("typed emit keeps structural eq between two non-literals", () =>

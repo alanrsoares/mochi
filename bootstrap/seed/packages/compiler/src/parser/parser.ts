@@ -1170,7 +1170,7 @@ const mkBinCall = (fnName: string, opSpan: SpanAt, left: Expr, right: Expr): Exp
   Ast.ECall(
     Ast.ERef(fnName, opSpan),
     [left, right],
-    None as Option<string>,
+    Some("op") as Option<string>,
     spanning(exprSpan(left), exprSpan(right)),
   );
 const opFnName: (t: Tok) => string = (t: Tok) => {
@@ -1276,7 +1276,7 @@ const sectionBody = (opTok: Tok, x: Expr, y: Expr, opSpan: SpanAt): Expr => {
     ? Ast.ECall(
         Ast.ERef("not", opSpan),
         [mkBinCall("eq", opSpan, x, y)],
-        None as Option<string>,
+        Some("op") as Option<string>,
         full,
       )
     : mkBinCall(opFnName(opTok), opSpan, x, y);
@@ -1481,7 +1481,7 @@ const parseInfix = (
                           ? Ast.ECall(
                               Ast.ERef("not", opSpan),
                               [inner],
-                              None as Option<string>,
+                              Some("op") as Option<string>,
                               spanning(exprSpan(left), exprSpan(right)),
                             )
                           : inner,
@@ -1859,7 +1859,7 @@ const parseAtomOrCall = (
                 Ast.ECall(
                   Ast.ERef(fnName, spanOf(lt)),
                   [operand],
-                  None as Option<string>,
+                  Some("op") as Option<string>,
                   spanning(spanOf(lt), exprSpan(operand)),
                 ),
                 p,
@@ -4176,9 +4176,7 @@ const maxParseErrors: number = 100;
  * token's offsets, so TS and bootstrap resume on the same token.
  */
 const resumeAt = (toks: LocTok[], pos: number, at: number): number =>
-  and(lt(pos + 1, length(toks)), lt(tokAt(toks, pos).start, at))
-    ? resumeAt(toks, pos + 1, at)
-    : pos;
+  and(pos + 1 < length(toks), tokAt(toks, pos).start < at) ? resumeAt(toks, pos + 1, at) : pos;
 /**
  * Panic-mode skip: stop at the first sync token whose bracket depth relative to
  * the resume point is 0 — never inside a half-open record, argument list or

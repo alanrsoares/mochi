@@ -375,14 +375,16 @@ let isUserCall = (ctx: GCtx, fn) => switch fn {
 /// The calls whose saturated runtime behavior is exactly JavaScript's infix
 /// behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
 /// `eqTest`. General `eq` is structural and `mod` is true modulo, so neither
-/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`.
-let tsInfix = (ctx: GCtx, fn, args) =>
-  !ctx.preserveInfix || isUserCall(ctx, fn)
+/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`. An operator call (`origin` is
+/// `Some("op")`, ADR 0161) is the prelude function even where the module
+/// binds the name, so a user binding does not stop the re-fold.
+let tsInfix = (ctx: GCtx, fn, args, origin) =>
+  !ctx.preserveInfix || (origin != Some("op") && isUserCall(ctx, fn))
     ? None
     : switch (fn, args) {
       | (Ast.ERef("eq", _), [left, right]) => ctx->eqTest(left, right, "===")
       | (Ast.ERef("not", _), [operand]) => switch operand {
-          | Ast.ECall(Ast.ERef("eq", _), [left, right], _, _) when !Set.has("eq", ctx.userNames) => switch ctx->eqTest(left, right, "!==") {
+          | Ast.ECall(Ast.ERef("eq", _), [left, right], eqOrigin, _) when eqOrigin == Some("op") || !Set.has("eq", ctx.userNames) => switch ctx->eqTest(left, right, "!==") {
               | Some(test) => Some(test)
               | None => Some("!(${ctx->genExpr(operand)})")
             }
@@ -401,6 +403,17 @@ let tsInfix = (ctx: GCtx, fn, args) =>
         }
       | _ => None
     }
+
+/// The prelude helper an operator call names. The module may bind the same
+/// name at any scope, so then it goes by the `_op_` alias, which the runtime
+/// preamble (JS) or import line (TS) defines (ADR 0161).
+let opAlias = (ctx: GCtx, name) =>
+  Set.has(name, ctx.userNames) ? "_op_${name}" : name
+
+let opCallee = (ctx: GCtx, fn) => switch fn {
+  | Ast.ERef(name, _) => ctx->opAlias(name)
+  | _ => ctx->genCallee(fn)
+}
 
 let jsxHasSpread = children => switch children {
   | [] => false
@@ -542,9 +555,12 @@ let genExpr = (ctx: GCtx, e) => switch e {
     // its resolved type (ADR 0043). Gated on an uppercase callee — a ctor.
     switch ctx->tsxCall(fn, args, origin) {
       | Some(jsx) => jsx
-      | None => switch ctx->tsInfix(fn, args) {
+      | None => switch ctx->tsInfix(fn, args, origin) {
           | Some(infix) => infix
-          | None => let inner = "${ctx->genCalleeFor(fn, Array.length(args))}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
+          | None => let callee = origin == Some("op")
+              ? ctx->opCallee(fn)
+              : ctx->genCalleeFor(fn, Array.length(args)) in
+            let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
               castOr(inner, isCtorRef(fn) ? hook1(ctx.annotateCall, e) : None)
         }
     }
@@ -2225,6 +2241,11 @@ let exprRefs = (ctx: GCtx, e, acc) => switch e {
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.add(name, acc)
+  | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) => ctx->exprRefsListFrom(
+      args,
+      0,
+      Set.add(ctx->opAlias(name), acc)
+    )
   | Ast.ECall(fn, args, origin, _) => ctx->isTwinCall(
       fn,
       Array.length(args),
@@ -2446,6 +2467,17 @@ let collectRefsFrom = (ctx: GCtx, stmts, i, acc) => switch Array.get(i, stmts) {
     )
 }
 
+/// `_op_add` names the prelude's `add` for an operator call in a module that
+/// binds `add` itself (ADR 0161).
+export let isOpAlias = Str.startsWith("_op_")
+export let opAliasBase = n => Str.slice(4, Str.length(n), n)
+
+/// The alias's definition: the helper's own def, scoped so its name does not
+/// meet the module's binding of it.
+let opAliasDef = (n, jsDefs) =>
+  let base = opAliasBase(n) in
+    "const ${n} = (() => {\n${Map.getOr("", base, jsDefs)}\nreturn ${base};\n})();"
+
 // Transitively pull in each referenced def's runtime deps (`range` -> `_list`,
 // `_Map_get` -> Some/None, …). A forward cursor over a push-only worklist
 // drains the growing frontier without an in-place `.pop()`.
@@ -2457,7 +2489,10 @@ let addDepsFrom = (deps, j, refs, queue) => switch Array.get(j, deps) {
 }
 let closeRefsFrom = (queue, i, refs, runtimeDeps) => switch Array.get(i, queue) {
   | None => refs
-  | Some(r) => let deps = Option.unwrapOr([], Map.get(r, runtimeDeps)) in
+  | Some(r) => let deps = Option.unwrapOr(
+      [],
+      Map.get(isOpAlias(r) ? opAliasBase(r) : r, runtimeDeps)
+    ) in
     let (refs2, queue2) = addDepsFrom(deps, 0, refs, queue) in
       closeRefsFrom(queue2, i + 1, refs2, runtimeDeps)
 }
@@ -2472,11 +2507,20 @@ let runtimeRefNames = (ctx: GCtx, stmts, jsDefs, runtimeDeps) =>
   let refs0 = ctx->collectRefsFrom(stmts, 0, Set.fromArray([])) in
   let refs = closeRefsFrom(Set.toArray(refs0), 0, refs0, runtimeDeps) in
   let bound = boundNames(ctx.valueRefs, stmts) in
-    Map.keys(jsDefs) |> filter(n => Set.has(n, refs) && !Set.has(n, bound))
+  let defs = Map.keys(jsDefs)
+    |> filter(n => Set.has(n, refs) && !Set.has(n, bound)) in
+  // Operator aliases come last: they close over helpers defined above them.
+  let aliases = Array.sort(
+    Set.toArray(refs)
+      |> filter(n => isOpAlias(n) && Map.has(opAliasBase(n), jsDefs))
+  ) in
+    Array.concat(defs, aliases)
 
 let preludePreamble = (ctx: GCtx, stmts, jsDefs, runtimeDeps) =>
   let names = ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps) in
-  let defs = names |> map(n => Map.getOr("", n, jsDefs)) in
+  let defs = names
+    |> map(n =>
+      isOpAlias(n) ? opAliasDef(n, jsDefs) : Map.getOr("", n, jsDefs)) in
     Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
 
 // ---- top-level entry --------------------------------------------------------

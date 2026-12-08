@@ -114,6 +114,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
+  _Array_sort,
   _List_concat,
   _Map_get,
   _Map_getOr,
@@ -142,6 +143,11 @@ import {
   _Str_slice,
   _Str_split,
   _Str_startsWith,
+  _compare,
+  _compareFieldNames,
+  _compareFirstKey,
+  _compareRecords,
+  _compareSortedKeys,
   _curry,
   _done,
   _keyOf,
@@ -151,6 +157,7 @@ import {
   _tuple,
   add,
   and,
+  compare,
   concat,
   eq,
   filter,
@@ -576,10 +583,12 @@ const isUserCall = (ctx: GCtx, fn: Expr): boolean => {
  * The calls whose saturated runtime behavior is exactly JavaScript's infix
  * behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
  * `eqTest`. General `eq` is structural and `mod` is true modulo, so neither
- * belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`.
+ * belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`. An operator call (`origin` is
+ * `Some("op")`, ADR 0161) is the prelude function even where the module
+ * binds the name, so a user binding does not stop the re-fold.
  */
-const tsInfix = (ctx: GCtx, fn: Expr, args: Expr[]): Option<string> =>
-  or(!ctx.preserveInfix, isUserCall(ctx, fn))
+const tsInfix = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
+  or(!ctx.preserveInfix, and(!eq(origin, Some("op") as Option<string>), isUserCall(ctx, fn)))
     ? (None as Option<string>)
     : ((_v) =>
         _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
@@ -593,12 +602,13 @@ const tsInfix = (ctx: GCtx, fn: Expr, args: Expr[]): Option<string> =>
                   _v.fn._tag === "ERef" &&
                   _v.fn.name === "eq" &&
                   _v.args.length === 2 &&
-                  (({ args: [left, right] }) => !_Set_has("eq", ctx.userNames))(
+                  (({ args: [left, right], origin: eqOrigin }) =>
+                    or(eq(eqOrigin, Some("op") as Option<string>), !_Set_has("eq", ctx.userNames)))(
                     _v as Extract<Expr, { _tag: "ECall" }> & {
                       fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                     },
                   )
-                    ? (({ args: [left, right] }) =>
+                    ? (({ args: [left, right], origin: eqOrigin }) =>
                         _Option_match(
                           eqTest(ctx, left, right, "!=="),
                           () => Some(`!(${genExpr(ctx, operand)})`) as Option<string>,
@@ -648,6 +658,25 @@ const tsInfix = (ctx: GCtx, fn: Expr, args: Expr[]): Option<string> =>
                   _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                 )
               : (None as Option<string>))(_tuple(fn, args));
+/**
+ * The prelude helper an operator call names. The module may bind the same
+ * name at any scope, so then it goes by the `_op_` alias, which the runtime
+ * preamble (JS) or import line (TS) defines (ADR 0161).
+ */
+const opAlias = (ctx: GCtx, name: string): string =>
+  _Set_has(name, ctx.userNames) ? `_op_${name}` : name;
+const opCallee = (ctx: GCtx, fn: Expr): string => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return opAlias(ctx, name);
+    }
+    default: {
+      return genCallee(ctx, fn);
+    }
+  }
+};
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>
     _v.length === 0
@@ -879,9 +908,12 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
         tsxCall(ctx, fn, args, origin),
         () =>
           _Option_match(
-            tsInfix(ctx, fn, args),
+            tsInfix(ctx, fn, args, origin),
             () => {
-              const inner: string = `${genCalleeFor(ctx, fn, length(args))}(${_Str_join(
+              const callee: string = eq(origin, Some("op") as Option<string>)
+                ? opCallee(ctx, fn)
+                : genCalleeFor(ctx, fn, length(args));
+              const inner: string = `${callee}(${_Str_join(
                 ", ",
                 map((a: Expr) => genExpr(ctx, a), args),
               )})`;
@@ -3664,276 +3696,292 @@ const isTwinCall: <A>(ctx: GCtx, fn: Expr, argc: number, origin: Option<A>) => b
     }
   },
 );
-const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return acc;
-    }
-    case "EUnit": {
-      return acc;
-    }
-    case "EBool": {
-      return acc;
-    }
-    case "EStr": {
-      return acc;
-    }
-    case "ERef": {
-      const { name } = $match;
-      return _Set_add(name, acc);
-    }
-    case "ECall": {
-      const { fn, args, origin } = $match;
-      return isTwinCall(ctx, fn, length(args), origin)
-        ? exprRefsListFrom(ctx, args, 0, acc)
-        : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc));
-    }
-    case "ELambda": {
-      const { params, body } = $match;
-      return (([cparams, cbody, fills]: [
-        LamParam[],
-        Expr,
-        { labVar: string; labs: LamParam[] }[],
-      ]) => {
-        const acc2: Set<string> = length(cparams) >= 2 ? _Set_add("_curry", acc) : acc;
-        const acc3: Set<string> = reduce(
-          _curry(2, (a: Set<string>, g: { labs: LamParam[]; labVar: string }) =>
-            reduce(
-              _curry(2, (b: Set<string>, lab: LamParam) =>
-                ((_v) =>
-                  _v._tag === "LPSpanned" &&
-                  _v.param._tag === "LPLabeled" &&
-                  _v.param.defaultValue._tag === "Some"
-                    ? (({
-                        param: {
-                          defaultValue: { value: d },
-                        },
-                      }) => exprRefs(ctx, d, b))(
-                        _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
-                          param: Extract<
-                            Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                            { _tag: "LPLabeled" }
-                          > & {
-                            defaultValue: Extract<
-                              Extract<
-                                Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                                { _tag: "LPLabeled" }
-                              >["defaultValue"],
-                              { _tag: "Some" }
-                            >;
-                          };
-                        },
-                      )
-                    : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-                      ? (({ defaultValue: { value: d } }) => exprRefs(ctx, d, b))(
-                          _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-                            defaultValue: Extract<
-                              Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-                              { _tag: "Some" }
-                            >;
-                          },
-                        )
-                      : b)(lab),
-              ),
-              a,
-              g.labs,
-            ),
-          ),
-          acc2,
-          fills,
-        );
-        return exprRefs(ctx, cbody, acc3);
-      })(collapseLambda(params, body));
-    }
-    case "ELetIn": {
-      const { value, body } = $match;
-      return exprRefs(ctx, body, exprRefs(ctx, value, acc));
-    }
-    case "ELetBind": {
-      const { monad, value, body } = $match;
-      return exprRefs(ctx, body, exprRefs(ctx, value, _Set_add(bindRuntime(monad), acc)));
-    }
-    case "EPipe": {
-      const { left, right, fast } = $match;
-      const acc1: Set<string> = exprRefs(ctx, left, acc);
-      return ((_v) =>
-        _v._tag === "ECall" &&
-        (({ fn: rfn, args: rargs, origin }) =>
-          and(
-            and(!hasPipeHole(right), or(fast, ctx.flattenPipe)),
-            isTwinCall(ctx, rfn, length(rargs) + 1, origin),
-          ))(_v)
-          ? (({ fn: rfn, args: rargs, origin }) => exprRefsListFrom(ctx, rargs, 0, acc1))(_v)
-          : exprRefs(ctx, right, acc1))(right);
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return exprRefsListFrom(ctx, exprs, 0, acc);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return exprRefs(ctx, elseE, exprRefs(ctx, thenE, exprRefs(ctx, cond, acc)));
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      const acc1: Set<string> = ((_v) =>
-        _v._tag === "EField" &&
-        _v.optional === true &&
-        (({ target }) => fusesOptionalMatch(ctx, arms))(_v)
-          ? (({ target }) => exprRefs(ctx, target, acc))(_v)
-          : exprRefs(ctx, scrutinee, acc))(scrutinee);
-      const acc2: Set<string> = someOf(
-        (a: MatchArm) =>
-          ((_v) =>
-            _v._tag === "PList" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
-              ? true
-              : false)(a.pattern),
-        arms,
-      )
-        ? _Set_add("_list", acc1)
-        : acc1;
-      return exprRefsArmsFrom(
-        ctx,
-        arms,
-        0,
-        _Option_match(
-          builtinMatchPlan(ctx, scrutinee, arms),
-          () => acc2,
-          (plan) => _Set_add(plan.helper, acc2),
-        ),
-      );
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return exprRefsFieldsFrom(
-        ctx,
-        fields,
-        0,
-        _Option_match(
-          spread,
-          () => acc,
-          (s) => exprRefs(ctx, s, acc),
-        ),
-      );
-    }
-    case "EField": {
-      const { target, name, optional } = $match;
-      return _Option_match(
-        emptyNsEmit(target, name, None as Option<string>),
-        () =>
-          _Option_match(
-            nsRuntimeId(ctx, target, name),
-            () => exprRefs(ctx, target, optional ? _Set_add("_opt", acc) : acc),
-            (rt) => _Set_add(rt, acc),
-          ),
-        () =>
-          ((_v) => (_v._tag === "ERef" && _v.name === "List" ? _Set_add("_list", acc) : acc))(
-            target,
-          ),
-      );
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      const acc1: Set<string> = loopNeedsStep(ctx, body, params)
-        ? _Set_add("_recur", _Set_add("_done", acc))
-        : acc;
-      const acc2: Set<string> = loopInitRefsFrom(ctx, params, 0, acc1);
-      return exprRefs(ctx, body, acc2);
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return exprRefsListFrom(ctx, args, 0, acc);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return exprRefsListFrom(ctx, elements, 0, acc);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return exprRefsListFrom(
-        ctx,
-        map((el: SeqElem) => {
-          const $match$ = el;
-          switch ($match$._tag) {
-            case "SEExpr": {
-              const { expr: e } = $match$;
-              return e;
-            }
-            case "SESpread": {
-              const { expr: e } = $match$;
-              return e;
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        }, elements),
-        0,
-        acc,
-      );
-    }
-    case "EList": {
-      const { elements } = $match;
-      return exprRefsListFrom(
-        ctx,
-        map((el: SeqElem) => {
-          const $match$ = el;
-          switch ($match$._tag) {
-            case "SEExpr": {
-              const { expr: e } = $match$;
-              return e;
-            }
-            case "SESpread": {
-              const { expr: e } = $match$;
-              return e;
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        }, elements),
-        0,
-        _Set_add("_list", acc),
-      );
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return exprRefsListFrom(
-        ctx,
-        map((el: SeqElem) => {
-          const $match$ = el;
-          switch ($match$._tag) {
-            case "SEExpr": {
-              const { expr: e } = $match$;
-              return e;
-            }
-            case "SESpread": {
-              const { expr: e } = $match$;
-              return e;
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        }, elements),
-        0,
-        acc,
-      );
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return exprRefsEntriesFrom(ctx, entries, 0, acc);
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return exprRefsInterpPartsFrom(ctx, parts, 0, acc);
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
+  ((_v) =>
+    _v._tag === "ENum"
+      ? acc
+      : _v._tag === "EUnit"
+        ? acc
+        : _v._tag === "EBool"
+          ? acc
+          : _v._tag === "EStr"
+            ? acc
+            : _v._tag === "ERef"
+              ? (({ name }) => _Set_add(name, acc))(_v)
+              : _v._tag === "ECall" &&
+                  _v.fn._tag === "ERef" &&
+                  _v.origin._tag === "Some" &&
+                  _v.origin.value === "op"
+                ? (({ fn: { name }, args }) =>
+                    exprRefsListFrom(ctx, args, 0, _Set_add(opAlias(ctx, name), acc)))(
+                    _v as Extract<Expr, { _tag: "ECall" }> & {
+                      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+                    },
+                  )
+                : _v._tag === "ECall"
+                  ? (({ fn, args, origin }) =>
+                      isTwinCall(ctx, fn, length(args), origin)
+                        ? exprRefsListFrom(ctx, args, 0, acc)
+                        : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v)
+                  : _v._tag === "ELambda"
+                    ? (({ params, body }) =>
+                        (([cparams, cbody, fills]: [
+                          LamParam[],
+                          Expr,
+                          { labVar: string; labs: LamParam[] }[],
+                        ]) => {
+                          const acc2: Set<string> =
+                            length(cparams) >= 2 ? _Set_add("_curry", acc) : acc;
+                          const acc3: Set<string> = reduce(
+                            _curry(2, (a: Set<string>, g: { labs: LamParam[]; labVar: string }) =>
+                              reduce(
+                                _curry(2, (b: Set<string>, lab: LamParam) =>
+                                  ((_v) =>
+                                    _v._tag === "LPSpanned" &&
+                                    _v.param._tag === "LPLabeled" &&
+                                    _v.param.defaultValue._tag === "Some"
+                                      ? (({
+                                          param: {
+                                            defaultValue: { value: d },
+                                          },
+                                        }) => exprRefs(ctx, d, b))(
+                                          _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
+                                            param: Extract<
+                                              Extract<LamParam, { _tag: "LPSpanned" }>["param"],
+                                              { _tag: "LPLabeled" }
+                                            > & {
+                                              defaultValue: Extract<
+                                                Extract<
+                                                  Extract<LamParam, { _tag: "LPSpanned" }>["param"],
+                                                  { _tag: "LPLabeled" }
+                                                >["defaultValue"],
+                                                { _tag: "Some" }
+                                              >;
+                                            };
+                                          },
+                                        )
+                                      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+                                        ? (({ defaultValue: { value: d } }) => exprRefs(ctx, d, b))(
+                                            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+                                              defaultValue: Extract<
+                                                Extract<
+                                                  LamParam,
+                                                  { _tag: "LPLabeled" }
+                                                >["defaultValue"],
+                                                { _tag: "Some" }
+                                              >;
+                                            },
+                                          )
+                                        : b)(lab),
+                                ),
+                                a,
+                                g.labs,
+                              ),
+                            ),
+                            acc2,
+                            fills,
+                          );
+                          return exprRefs(ctx, cbody, acc3);
+                        })(collapseLambda(params, body)))(_v)
+                    : _v._tag === "ELetIn"
+                      ? (({ value, body }) => exprRefs(ctx, body, exprRefs(ctx, value, acc)))(_v)
+                      : _v._tag === "ELetBind"
+                        ? (({ monad, value, body }) =>
+                            exprRefs(
+                              ctx,
+                              body,
+                              exprRefs(ctx, value, _Set_add(bindRuntime(monad), acc)),
+                            ))(_v)
+                        : _v._tag === "EPipe"
+                          ? (({ left, right, fast }) =>
+                              ((acc1: Set<string>) =>
+                                ((_v) =>
+                                  _v._tag === "ECall" &&
+                                  (({ fn: rfn, args: rargs, origin }) =>
+                                    and(
+                                      and(!hasPipeHole(right), or(fast, ctx.flattenPipe)),
+                                      isTwinCall(ctx, rfn, length(rargs) + 1, origin),
+                                    ))(_v)
+                                    ? (({ fn: rfn, args: rargs, origin }) =>
+                                        exprRefsListFrom(ctx, rargs, 0, acc1))(_v)
+                                    : exprRefs(ctx, right, acc1))(right))(
+                                exprRefs(ctx, left, acc),
+                              ))(_v)
+                          : _v._tag === "EDo"
+                            ? (({ exprs }) => exprRefsListFrom(ctx, exprs, 0, acc))(_v)
+                            : _v._tag === "ETernary"
+                              ? (({ cond, thenE, elseE }) =>
+                                  exprRefs(
+                                    ctx,
+                                    elseE,
+                                    exprRefs(ctx, thenE, exprRefs(ctx, cond, acc)),
+                                  ))(_v)
+                              : _v._tag === "EMatch"
+                                ? (({ scrutinee, arms }) =>
+                                    ((acc1: Set<string>) =>
+                                      ((acc2: Set<string>) =>
+                                        exprRefsArmsFrom(
+                                          ctx,
+                                          arms,
+                                          0,
+                                          _Option_match(
+                                            builtinMatchPlan(ctx, scrutinee, arms),
+                                            () => acc2,
+                                            (plan) => _Set_add(plan.helper, acc2),
+                                          ),
+                                        ))(
+                                        someOf(
+                                          (a: MatchArm) =>
+                                            ((_v) =>
+                                              _v._tag === "PList" &&
+                                              _v.rest._tag === "Some" &&
+                                              _v.rest.value._tag === "PBind"
+                                                ? true
+                                                : false)(a.pattern),
+                                          arms,
+                                        )
+                                          ? _Set_add("_list", acc1)
+                                          : acc1,
+                                      ))(
+                                      ((_v) =>
+                                        _v._tag === "EField" &&
+                                        _v.optional === true &&
+                                        (({ target }) => fusesOptionalMatch(ctx, arms))(_v)
+                                          ? (({ target }) => exprRefs(ctx, target, acc))(_v)
+                                          : exprRefs(ctx, scrutinee, acc))(scrutinee),
+                                    ))(_v)
+                                : _v._tag === "ERecord"
+                                  ? (({ fields, spread }) =>
+                                      exprRefsFieldsFrom(
+                                        ctx,
+                                        fields,
+                                        0,
+                                        _Option_match(
+                                          spread,
+                                          () => acc,
+                                          (s) => exprRefs(ctx, s, acc),
+                                        ),
+                                      ))(_v)
+                                  : _v._tag === "EField"
+                                    ? (({ target, name, optional }) =>
+                                        _Option_match(
+                                          emptyNsEmit(target, name, None as Option<string>),
+                                          () =>
+                                            _Option_match(
+                                              nsRuntimeId(ctx, target, name),
+                                              () =>
+                                                exprRefs(
+                                                  ctx,
+                                                  target,
+                                                  optional ? _Set_add("_opt", acc) : acc,
+                                                ),
+                                              (rt) => _Set_add(rt, acc),
+                                            ),
+                                          () =>
+                                            ((_v) =>
+                                              _v._tag === "ERef" && _v.name === "List"
+                                                ? _Set_add("_list", acc)
+                                                : acc)(target),
+                                        ))(_v)
+                                    : _v._tag === "ELoop"
+                                      ? (({ params, body }) =>
+                                          ((acc1: Set<string>) =>
+                                            ((acc2: Set<string>) => exprRefs(ctx, body, acc2))(
+                                              loopInitRefsFrom(ctx, params, 0, acc1),
+                                            ))(
+                                            loopNeedsStep(ctx, body, params)
+                                              ? _Set_add("_recur", _Set_add("_done", acc))
+                                              : acc,
+                                          ))(_v)
+                                      : _v._tag === "ERecur"
+                                        ? (({ args }) => exprRefsListFrom(ctx, args, 0, acc))(_v)
+                                        : _v._tag === "ETuple"
+                                          ? (({ elements }) =>
+                                              exprRefsListFrom(ctx, elements, 0, acc))(_v)
+                                          : _v._tag === "EArr"
+                                            ? (({ elements }) =>
+                                                exprRefsListFrom(
+                                                  ctx,
+                                                  map((el: SeqElem) => {
+                                                    const $match = el;
+                                                    switch ($match._tag) {
+                                                      case "SEExpr": {
+                                                        const { expr: e } = $match;
+                                                        return e;
+                                                      }
+                                                      case "SESpread": {
+                                                        const { expr: e } = $match;
+                                                        return e;
+                                                      }
+                                                      default: {
+                                                        throw new Error("non-exhaustive match");
+                                                      }
+                                                    }
+                                                  }, elements),
+                                                  0,
+                                                  acc,
+                                                ))(_v)
+                                            : _v._tag === "EList"
+                                              ? (({ elements }) =>
+                                                  exprRefsListFrom(
+                                                    ctx,
+                                                    map((el: SeqElem) => {
+                                                      const $match = el;
+                                                      switch ($match._tag) {
+                                                        case "SEExpr": {
+                                                          const { expr: e } = $match;
+                                                          return e;
+                                                        }
+                                                        case "SESpread": {
+                                                          const { expr: e } = $match;
+                                                          return e;
+                                                        }
+                                                        default: {
+                                                          throw new Error("non-exhaustive match");
+                                                        }
+                                                      }
+                                                    }, elements),
+                                                    0,
+                                                    _Set_add("_list", acc),
+                                                  ))(_v)
+                                              : _v._tag === "ESet"
+                                                ? (({ elements }) =>
+                                                    exprRefsListFrom(
+                                                      ctx,
+                                                      map((el: SeqElem) => {
+                                                        const $match = el;
+                                                        switch ($match._tag) {
+                                                          case "SEExpr": {
+                                                            const { expr: e } = $match;
+                                                            return e;
+                                                          }
+                                                          case "SESpread": {
+                                                            const { expr: e } = $match;
+                                                            return e;
+                                                          }
+                                                          default: {
+                                                            throw new Error("non-exhaustive match");
+                                                          }
+                                                        }
+                                                      }, elements),
+                                                      0,
+                                                      acc,
+                                                    ))(_v)
+                                                : _v._tag === "EMap"
+                                                  ? (({ entries }) =>
+                                                      exprRefsEntriesFrom(ctx, entries, 0, acc))(_v)
+                                                  : _v._tag === "EInterp"
+                                                    ? (({ parts }) =>
+                                                        exprRefsInterpPartsFrom(
+                                                          ctx,
+                                                          parts,
+                                                          0,
+                                                          acc,
+                                                        ))(_v)
+                                                    : (() => {
+                                                        throw new Error("non-exhaustive match");
+                                                      })())(e);
 const boundNamesFrom = (
   valueRefs: Set<string>,
   stmts: Stmt[],
@@ -4043,6 +4091,23 @@ const collectRefsFrom = (ctx: GCtx, stmts: Stmt[], i: number, acc: Set<string>):
     () => acc,
     (s) => collectRefsFrom(ctx, stmts, i + 1, _Set_union(acc, refsForStmt(ctx, s))),
   );
+/**
+ * `_op_add` names the prelude's `add` for an operator call in a module that
+ * binds `add` itself (ADR 0161).
+ */
+export const isOpAlias: (a: string) => boolean = _Str_startsWith("_op_");
+export const opAliasBase: (n: string) => string = (n: string) => _Str_slice(4, _Str_length(n), n);
+/**
+ * The alias's definition: the helper's own def, scoped so its name does not
+ * meet the module's binding of it.
+ */
+const opAliasDef = (n: string, jsDefs: Map<string, string>): string => {
+  const base: string = opAliasBase(n);
+  return `const ${n} = (() => {
+${_Map_getOr("", base, jsDefs)}
+return ${base};
+})();`;
+};
 const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A>, A[]] = _curry(
   4,
   <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) =>
@@ -4055,17 +4120,23 @@ const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A
           : addDepsFrom(deps, j + 1, _Set_add(d, refs), _Array_append(d, queue)),
     ),
 );
-const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) => Set<A> =
-  _curry(4, <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) =>
-    _Option_match(
-      _Array_get(i, queue),
-      () => refs,
-      (r) => {
-        const deps = _Option_unwrapOr([] as A[], _Map_get(r, runtimeDeps));
-        return (([refs2, queue2]: [Set<A>, A[]]) =>
-          closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
-      },
-    ),
+const closeRefsFrom = (
+  queue: string[],
+  i: number,
+  refs: Set<string>,
+  runtimeDeps: Map<string, string[]>,
+): Set<string> =>
+  _Option_match(
+    _Array_get(i, queue),
+    () => refs,
+    (r) => {
+      const deps: string[] = _Option_unwrapOr(
+        [] as string[],
+        _Map_get(isOpAlias(r) ? opAliasBase(r) : r, runtimeDeps),
+      );
+      return (([refs2, queue2]: [Set<string>, string[]]) =>
+        closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
+    },
   );
 /**
  * The runtime helper names a program actually references, transitively closed
@@ -4084,7 +4155,17 @@ const runtimeRefNames: <A>(
     const refs0: Set<string> = collectRefsFrom(ctx, stmts, 0, _Set_fromArray([] as string[]));
     const refs: Set<string> = closeRefsFrom(_Set_toArray(refs0), 0, refs0, runtimeDeps);
     const bound: Set<string> = boundNames(ctx.valueRefs, stmts);
-    return filter((n: string) => and(_Set_has(n, refs), !_Set_has(n, bound)), _Map_keys(jsDefs));
+    const defs: string[] = filter(
+      (n: string) => and(_Set_has(n, refs), !_Set_has(n, bound)),
+      _Map_keys(jsDefs),
+    );
+    const aliases: string[] = _Array_sort(
+      filter(
+        (n: string) => and(isOpAlias(n), _Map_has(opAliasBase(n), jsDefs)),
+        _Set_toArray(refs),
+      ),
+    );
+    return _Array_concat(defs, aliases);
   },
 );
 const preludePreamble = (
@@ -4094,7 +4175,10 @@ const preludePreamble = (
   runtimeDeps: Map<string, string[]>,
 ): string => {
   const names: string[] = runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps);
-  const defs: string[] = map((n: string) => _Map_getOr("", n, jsDefs), names);
+  const defs: string[] = map(
+    (n: string) => (isOpAlias(n) ? opAliasDef(n, jsDefs) : _Map_getOr("", n, jsDefs)),
+    names,
+  );
   return length(defs) === 0
     ? ""
     : `${_Str_join("\n", defs)}
