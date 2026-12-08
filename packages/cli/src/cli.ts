@@ -21,12 +21,18 @@ import { buildModulesTsWith, buildModulesWith, emitDtsForFileWith } from "@mochi
 import { format } from "@mochi/dx/format";
 import { match } from "@onrails/pattern";
 import { isErr } from "@onrails/result";
+import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 
 const USAGE =
-  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts] [--open] [--no-docs] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>";
+  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts] [--open] [--no-docs] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>  |  mochi --version";
 
 const [cmd, ...rest] = process.argv.slice(2);
+
+if (cmd === "--version" || cmd === "-V") {
+  process.stdout.write(`mochi ${pkg.version}\n`);
+  process.exit(0);
+}
 
 function formatted(source: string, language: OutputLanguage): string {
   const result = formatOutput(source, { language });

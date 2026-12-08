@@ -51,6 +51,7 @@ import {
   type WorkspaceSymbol,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import pkg from "../package.json";
 import {
   clearPluginsCache,
   PLUGIN_FILENAMES,
@@ -594,4 +595,10 @@ export function startServer(opts: ServerOptions = {}): void {
   connection.listen();
 }
 
-if (import.meta.main) startServer();
+if (import.meta.main) {
+  if (process.argv.includes("--version") || process.argv.includes("-V")) {
+    process.stdout.write(`mochi-lsp ${pkg.version}\n`);
+    process.exit(0);
+  }
+  startServer();
+}

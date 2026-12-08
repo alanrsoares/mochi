@@ -1,0 +1,89 @@
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { BunPlugin } from "bun";
+import { REPO_ROOT } from "./lib";
+
+type BinarySpec = {
+  readonly name: string;
+  readonly entry: string;
+};
+
+const BINARIES: readonly BinarySpec[] = [
+  { name: "mochi", entry: join(REPO_ROOT, "packages/cli/src/cli.ts") },
+  { name: "mochi-lsp", entry: join(REPO_ROOT, "packages/lsp/src/server.ts") },
+];
+
+const SEED_LOADER_PATH = resolve(REPO_ROOT, "packages/compiler/src/seed/loader.ts");
+const MODULE_SEED_PATH = resolve(REPO_ROOT, "bootstrap/seed/module.bundle.cjs");
+const MANIFEST_PATH = resolve(REPO_ROOT, "bootstrap/seed/manifest.json");
+
+/**
+ * Replaces the filesystem-walking seed loader with static imports so
+ * `bun build --compile` embeds the frozen compiler seed into the binary.
+ */
+const embedSeedPlugin: BunPlugin = {
+  name: "embed-mochi-seed",
+  setup(build) {
+    build.onLoad({ filter: /seed\/loader\.ts$/ }, (args) => {
+      if (resolve(args.path) !== SEED_LOADER_PATH) return;
+      return {
+        loader: "ts",
+        contents: `
+import * as moduleSeed from ${JSON.stringify(MODULE_SEED_PATH)};
+import manifestPath from ${JSON.stringify(MANIFEST_PATH)} with { type: "file" };
+
+export const seedPath = (name: string): string => {
+  if (name === "manifest.json") return manifestPath;
+  throw new Error(\`embedded mochi seed path not bundled: \${name}\`);
+};
+
+export const loadSeed = <T>(name: string): T => {
+  if (name === "module.bundle.cjs") return ((moduleSeed as { default?: unknown }).default ?? moduleSeed) as T;
+  throw new Error(\`embedded mochi seed not bundled: \${name}\`);
+};
+`,
+      };
+    });
+  },
+};
+
+const parseFlag = (args: readonly string[], flag: string): string | undefined => {
+  const prefix = `${flag}=`;
+  const hit = args.find((a) => a.startsWith(prefix));
+  return hit ? hit.slice(prefix.length) : undefined;
+};
+
+const main = async (): Promise<void> => {
+  const args = process.argv.slice(2);
+  const outDir = resolve(parseFlag(args, "--outdir") ?? join(REPO_ROOT, "dist"));
+  const only = parseFlag(args, "--bin");
+  const target = parseFlag(args, "--target") as Bun.Build.CompileTarget | undefined;
+  const ext =
+    target?.includes("windows") || (!target && process.platform === "win32") ? ".exe" : "";
+
+  mkdirSync(outDir, { recursive: true });
+
+  const selected = only ? BINARIES.filter((b) => b.name === only) : BINARIES;
+  if (selected.length === 0) {
+    console.error(`unknown binary: ${only}`);
+    process.exit(1);
+  }
+
+  for (const bin of selected) {
+    const outfile = join(outDir, `${bin.name}${ext}`);
+    const result = await Bun.build({
+      entrypoints: [bin.entry],
+      compile: target ? { outfile, target } : { outfile },
+      plugins: [embedSeedPlugin],
+      minify: false,
+      sourcemap: "none",
+    });
+    if (!result.success) {
+      for (const log of result.logs) console.error(log);
+      process.exit(1);
+    }
+    process.stdout.write(`built ${outfile}\n`);
+  }
+};
+
+if (import.meta.main) await main();
