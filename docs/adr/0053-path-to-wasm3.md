@@ -5,7 +5,9 @@
 - **Source:** conversation (owner direction); formerly `docs/PATH_TO_WASM3.md`;
   [`compiler.md`](../compiler.md); [ADR 0026](0026-codegen-ts-strict-clean-backend.md);
   [ADR 0052](0052-js-bundles-via-host-not-compiler.md)
-- **Note:** No implementation work is scheduled. This pins the decision space so later
+- **Note:** Phase 2 spike done ([Stage 0 report](../wasm/stage0-report.md)); the Stage 1
+  design and the gate amendments are in [ADR 0162](0162-wasmgc-stage-1-design.md). No
+  implementation work is scheduled. This pins the decision space so later
   ADRs (semantics, core IR, emit) start from shared ground.
 
 ## Context
