@@ -43,17 +43,21 @@ inherited from that desugaring.
    - codegen names the prelude helper. When the module binds that name anywhere,
      the call uses a generated alias, `_op_<name>` (`_op_<name>_2`, ... if a
      source binding or a prelude helper already has that name; never a `$`
-     suffix, which belongs to raw twins). The alias map is computed once per
-     module, so every use agrees, and a source binding spelled like an alias is
-     simply a source binding. The JS backend defines each alias as a closure
+     suffix, which belongs to raw twins, and never a name the source reads, so
+     a free host global in an open module keeps its meaning). The alias map is
+     computed once per module, so every use agrees, and a source binding
+     spelled like an alias is simply a source binding. The JS backend defines each alias as a closure
      that contains the helper and every runtime helper it reaches, so neither
      a user binding nor a runtime name the preamble leaves out (`_curry`, a
      `_keyOf` that calls `eq`) can change what it does. The TS backend imports
      the runtime helper under the alias (`import { mod as _op_mod }`). With
      `runtime: false` the helper is the caller's, and the alias reads it once at
-     the top of the module; a top-level binding of the same name would shadow
-     it there, so that one case gets no alias and the operator calls the
-     module's binding (the pre-ADR behaviour). With the TS backend's exact
+     the top of the module. A top-level binding of the same name hides the
+     caller's helper from the whole module, so no alias can reach it: when an
+     operator calls that helper, the JS drivers reject the program with a type
+     diagnostic at the binding (before this ADR, inference rejected the call
+     against the binding's type). A binding the operators never use, or one
+     below the top level, is accepted. With the TS backend's exact
      re-folds (`+`, `===`, `!`, ADR 0100 / 0115) the operator is emitted
      directly and no alias is needed.
    - the IDE links the operator token to the prelude definition, never to a

@@ -73,7 +73,7 @@ import { stmtSpan } from "../ast/ast";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
 import { inferProgramWith, inferProgramTypesWith } from "../infer/infer";
-import { codegenWith, jsGenOpts } from "../codegen/codegen";
+import { callerOpCollisions, codegenWith, jsGenOpts } from "../codegen/codegen";
 import * as Infer from "../infer/infer";
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
@@ -512,9 +512,28 @@ const emitJsWith$ = (stmts: Stmt[], opts: Opts): string =>
  * `compileTargetsWith`, which prints every target from one inference.
  */
 export const emitJsWith: _Curry<[stmts: Stmt[], opts: Opts], string> = _curry(2, emitJsWith$);
+const callerOpErrors$ = (stmts: Stmt[], opts: Opts): Stamped[] =>
+  opts.runtime
+    ? ([] as Stamped[])
+    : map(
+        (e: StageErr) => stampStage("type", e),
+        callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs),
+      );
+/**
+ * The JS backend's gate before emission: with `runtime: false`, a top-level
+ * binding that hides a helper an operator calls is an error (ADR 0161).
+ */
+export const callerOpErrors: _Curry<[stmts: Stmt[], opts: Opts], Stamped[]> = _curry(
+  2,
+  callerOpErrors$,
+);
 const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
-  _Result_map(
-    (prog: Stmt[]) => withDirectives$(emitJsWith$(prog, opts), src, prog),
+  _Result_flatMap(
+    (prog) =>
+      ((_v) =>
+        _v.length === 0
+          ? (Ok(withDirectives$(emitJsWith$(prog, opts), src, prog)) as Result<string, Stamped[]>)
+          : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(callerOpErrors$(prog, opts)),
     pipelineWith(src, opts.open, opts.plugins),
   );
 /**

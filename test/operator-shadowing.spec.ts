@@ -3,8 +3,9 @@
 // module binds (ADR 0161). A written `add(a, b)` is still the user's.
 import { expect, test } from "bun:test";
 import { codegenTs } from "@mochi/compiler";
+import { compileSyncWith } from "@mochi/compiler/compile/sync";
 import { compileAndEval, compileJs, typeOf } from "@mochi/test-support";
-import { unwrapOk } from "@onrails/result";
+import { unwrapErr, unwrapOk } from "@onrails/result";
 
 const ts = (src: string): string => unwrapOk(codegenTs(src));
 
@@ -170,4 +171,31 @@ test("JS alias defines its helper's dependencies itself, even for structural eq"
     runtime: true,
   });
   expect(js).toMatch(/const _op_eq = \(\(\) => \{[\s\S]*const _keyOf[\s\S]*return eq;/);
+});
+
+test("an alias never takes the name of a free host global the module reads", () => {
+  const src = "let mod = 0\nlet n = 9 % 4\nlet x = _op_mod";
+  expect(evalWith(src, "[n, x]", { runtime: true }, { _op_mod: 42 })).toEqual([1, 42]);
+});
+
+test("with `runtime: false` a top-level binding that hides an operator's helper is an error", () => {
+  const src = "let mod = 0\nlet n = 9 % 4";
+  const r = compileSyncWith(src, {
+    open: true,
+    runtime: false,
+    docs: true,
+    moduleExt: ".js",
+    strictEntry: false,
+  });
+  expect(unwrapErr(r)[0]?.message).toContain("`mod` hides the prelude helper");
+  // No operator on the helper, or the runtime inlined: nothing to reject.
+  expect(
+    evalWith(
+      "let mod = 0\nlet n = 9 + 4",
+      "n",
+      { runtime: false },
+      { add: (a: number, b: number) => a + b },
+    ),
+  ).toBe(13);
+  expect(compileAndEval(src, "n")).toBe(1);
 });

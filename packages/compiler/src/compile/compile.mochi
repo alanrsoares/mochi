@@ -11,7 +11,11 @@ import { stmtSpan } from "../ast/ast.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
 import { inferProgramWith, inferProgramTypesWith } from "../infer/infer.mochi"
-import { codegenWith, jsGenOpts } from "../codegen/codegen.mochi"
+import {
+  callerOpCollisions,
+  codegenWith,
+  jsGenOpts
+} from "../codegen/codegen.mochi"
 import * as Infer from "../infer/infer.mochi"
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
@@ -252,10 +256,21 @@ export let emitJsWith = (stmts, opts: Opts) =>
     { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt }
   )
 
+/// The JS backend's gate before emission: with `runtime: false`, a top-level
+/// binding that hides a helper an operator calls is an error (ADR 0161).
+export let callerOpErrors = (stmts, opts: Opts) =>
+  opts.runtime
+    ? []
+    : callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs)
+      |> map(e => stampStage("type", e))
+
 /// compileWith : string -> Opts -> Result string Err
 export let compileWith = (src, opts: Opts) =>
-  src->pipelineWith(opts.open, opts.plugins)
-    |> Result.map(prog => prog->emitJsWith(opts)->withDirectives(src, prog))
+  let? prog = src->pipelineWith(opts.open, opts.plugins) in
+    switch callerOpErrors(prog, opts) {
+      | [] => Ok(prog->emitJsWith(opts)->withDirectives(src, prog))
+      | es => Err(es)
+    }
 
 /// compile : string -> Result string Err
 export let compile = src => src->compileWith(defaultOpts)

@@ -1,5 +1,5 @@
 // @bun
-import { Err as Err10, None as None22, Some as Some22, _Array_contains as _Array_contains6, _Array_get as _Array_get21, _Map_get as _Map_get13, _Map_keys as _Map_keys11, _Option_flatMap as _Option_flatMap4, _Option_map as _Option_map4, _Option_match as _Option_match22, _Option_unwrapOr as _Option_unwrapOr14, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_mapErr, _Result_match as _Result_match6, _Str_join as _Str_join11, _Str_length as _Str_length10, _curry as _curry24, _tuple as _tuple14, eq as eq21, filter as filter11, map as map16, reduce as reduce9 } from "@mochi/compiler/runtime";
+import { Err as Err10, None as None22, Ok as Ok10, Some as Some22, _Array_contains as _Array_contains6, _Array_get as _Array_get21, _Map_get as _Map_get13, _Map_keys as _Map_keys11, _Option_flatMap as _Option_flatMap4, _Option_map as _Option_map4, _Option_match as _Option_match22, _Option_unwrapOr as _Option_unwrapOr14, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_mapErr, _Result_match as _Result_match6, _Str_join as _Str_join11, _Str_length as _Str_length10, _curry as _curry24, _tuple as _tuple14, eq as eq21, filter as filter11, map as map16, reduce as reduce9 } from "@mochi/compiler/runtime";
 
 import { Err, None as None2, Ok, Some as Some2, _Array_append as _Array_append2, _Array_concat, _Array_flatMap, _Array_get, _Array_head, _Array_tail, _Array_take, _Option_contains as _Option_contains2, _Option_exists, _Option_match as _Option_match2, _Option_unwrapOr, _Result_match, _Set_fromArray, _Set_has, _Str_fromCode, _Str_get as _Str_get2, _Str_join, _Str_length, _Str_slice as _Str_slice2, _Str_split, _Str_toNumber, _curry as _curry2, _done as _done2, _recur as _recur2, eq, length } from "@mochi/compiler/runtime";
 
@@ -14287,7 +14287,7 @@ var freshName = _curry20(4, (taken, jsDefs, base, k) => {
   return _Set_has7(n, taken) || _Map_has7(n, jsDefs) ? freshName(taken, jsDefs, base, k + 1) : n;
 });
 var noOpAliases = new Map;
-var opAliasMap = _curry20(4, (userNames, topNames, jsDefs, caller) => reduce6(_curry20(2, (m, n) => _Map_has7(n, jsDefs) && !(caller && _Set_has7(n, topNames)) ? _Map_set7(n, freshName(userNames, jsDefs, `_op_${n}`, 1), m) : m), noOpAliases, _Set_toArray3(userNames)));
+var opAliasMap = _curry20(5, (userNames, taken, topNames, jsDefs, caller) => reduce6(_curry20(2, (m, n) => _Map_has7(n, jsDefs) && !(caller && _Set_has7(n, topNames)) ? _Map_set7(n, freshName(taken, jsDefs, `_op_${n}`, 1), m) : m), noOpAliases, _Set_toArray3(userNames)));
 var opMarker = "@op:";
 var jsxHasSpread = (children) => ((_v) => _v.length === 0 ? false : _v.length >= 1 && _v[0]._tag === "SESpread" ? true : _v.length >= 1 ? (([, ...rest]) => jsxHasSpread(rest))(_v) : (() => {
   throw new Error("non-exhaustive match");
@@ -15795,6 +15795,10 @@ ${_Str_join8(`
 return ${base};
 })();`)(map12((n) => _Map_getOr7("", n, jsDefs), filter7((n) => _Set_has7(n, refs), _Map_keys7(jsDefs)))))(closeRefsFrom([base], 0, _Set_fromArray8([base]), runtimeDeps)) : `const ${alias} = ${base};`;
 };
+var withOpAliases = _curry20(4, (ctx, stmts, jsDefs, caller) => {
+  const refs = collectValueRefs({ ...ctx, opAliases: noOpAliases }, stmts, 0, _Set_fromArray8([]));
+  return { ...ctx, opAliases: opAliasMap(ctx.userNames, _Set_union(ctx.userNames, refs), boundNames(_Set_fromArray8([]), stmts), jsDefs, caller) };
+});
 var opAliasPreamble = (ctx, stmts, useRuntime, jsDefs, runtimeDeps) => {
   const defs = ctx.preserveInfix ? [] : map12((b) => opAliasDef(ctx, useRuntime, jsDefs, runtimeDeps, b), opUses(ctx, stmts));
   return length15(defs) === 0 ? "" : `${_Str_join8(`
@@ -15807,7 +15811,7 @@ var codegenWith = _curry20(7, (stmts, imported, useRuntime, ns, jsDefs, runtimeD
   const keys0 = ctorKeysFromStmts(stmts, imported);
   const keys = seedBuiltinCtorKeys(stmts, keys0);
   const userNames0 = _Set_union(boundNames(_Set_fromArray8([]), stmts), localBinderNames(stmts));
-  const ctx0 = { keys, customCtorKeys: keys0, ns, annotateLet: opts.annotateLet, annotateRaw: opts.annotateRaw, annotateCtor: opts.annotateCtor, annotateParams: opts.annotateParams, annotateEmpty: opts.annotateEmpty, annotateLetin: opts.annotateLetin, annotateCall: opts.annotateCall, guardBaseType: opts.guardBaseType, flattenPipe: opts.flattenPipe, tupleHelper: opts.tupleHelper, preserveInfix: opts.preserveInfix, preserveJsx: opts.preserveJsx, moduleExt: opts.moduleExt, rawNames: new Map([]), rawArity: new Map([]), valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: userNames0, opAliases: opAliasMap(userNames0, boundNames(_Set_fromArray8([]), stmts), jsDefs, !useRuntime && !opts.preserveInfix), docs: opts.docs };
+  const ctx0 = withOpAliases({ keys, customCtorKeys: keys0, ns, annotateLet: opts.annotateLet, annotateRaw: opts.annotateRaw, annotateCtor: opts.annotateCtor, annotateParams: opts.annotateParams, annotateEmpty: opts.annotateEmpty, annotateLetin: opts.annotateLetin, annotateCall: opts.annotateCall, guardBaseType: opts.guardBaseType, flattenPipe: opts.flattenPipe, tupleHelper: opts.tupleHelper, preserveInfix: opts.preserveInfix, preserveJsx: opts.preserveJsx, moduleExt: opts.moduleExt, rawNames: new Map, rawArity: new Map, valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: userNames0, opAliases: noOpAliases, docs: opts.docs }, stmts, jsDefs, !useRuntime && !opts.preserveInfix);
   const valueRefs = collectValueRefs(ctx0, stmts, 0, _Set_fromArray8([]));
   const userNames = _Set_union(boundNames(valueRefs, stmts), localBinderNames(stmts));
   const ctx1 = withRawTwins({ ...ctx0, valueRefs, userNames }, localBinderNames(stmts), stmts, 0);
@@ -15839,14 +15843,21 @@ var codegenWith = _curry20(7, (stmts, imported, useRuntime, ns, jsDefs, runtimeD
   return `${header}${preamble}${body}
 `;
 });
-var runtimeDepNames = _curry20(5, (stmts, imported, ns, jsDefs, runtimeDeps) => {
+var opDepCtx = _curry20(4, (stmts, imported, ns, jsDefs) => {
   const keys0 = ctorKeysFromStmts(stmts, imported);
   const keys = seedBuiltinCtorKeys(stmts, keys0);
   const userNames0 = _Set_union(boundNames(_Set_fromArray8([]), stmts), localBinderNames(stmts));
-  const ctx0 = { keys, customCtorKeys: keys0, ns, annotateLet: None18, annotateRaw: None18, annotateCtor: None18, annotateParams: None18, annotateEmpty: None18, annotateLetin: None18, annotateCall: None18, guardBaseType: None18, flattenPipe: false, tupleHelper: false, preserveInfix: false, preserveJsx: false, moduleExt: ".js", rawNames: new Map, rawArity: new Map, valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: userNames0, opAliases: opAliasMap(userNames0, boundNames(_Set_fromArray8([]), stmts), jsDefs, false), docs: false };
+  const ctx0 = withOpAliases({ keys, customCtorKeys: keys0, ns, annotateLet: None18, annotateRaw: None18, annotateCtor: None18, annotateParams: None18, annotateEmpty: None18, annotateLetin: None18, annotateCall: None18, guardBaseType: None18, flattenPipe: false, tupleHelper: false, preserveInfix: false, preserveJsx: false, moduleExt: ".js", rawNames: new Map, rawArity: new Map, valueRefs: _Set_fromArray8([]), publicRefs: _Set_fromArray8([]), userNames: userNames0, opAliases: noOpAliases, docs: false }, stmts, jsDefs, false);
   const valueRefs = collectValueRefs(ctx0, stmts, 0, _Set_fromArray8([]));
-  const ctx = { ...ctx0, valueRefs };
+  return { ...ctx0, valueRefs };
+});
+var runtimeDepNames = _curry20(5, (stmts, imported, ns, jsDefs, runtimeDeps) => {
+  const ctx = opDepCtx(stmts, imported, ns, jsDefs);
   return _Array_concat9(runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps), map12((b) => `${b} as ${_Map_getOr7(b, b, ctx.opAliases)}`, opUses(ctx, stmts)));
+});
+var callerOpCollisions = _curry20(3, (stmts, ns, jsDefs) => {
+  const used = _Set_fromArray8(opUses(opDepCtx(stmts, new Map, ns, jsDefs), stmts));
+  return _Array_flatMap6((s) => map12((n) => ({ message: `\`${n}\` hides the prelude helper an operator calls: with \`runtime: false\` the module cannot reach the caller's \`${n}\`. Rename the binding, or compile with the runtime`, start: stmtSpan(s).start, end: stmtSpan(s).end }), filter7((n) => _Set_has7(n, used), _Set_toArray3(boundNames(_Set_fromArray8([]), [s])))), stmts);
 });
 var codegen$ = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps) => codegenWith(stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, jsGenOpts);
 var codegen = _curry20(6, codegen$);
@@ -22497,7 +22508,9 @@ var symbolIndexSync$ = (path, origins, prelude, stmts) => indexWith(path, origin
 var symbolIndexSync = _curry24(4, symbolIndexSync$);
 var emitJsWith$ = (stmts, opts) => codegenWith(stmts, new Map, opts.runtime, namespaceRuntime, preludeJsDefs, runtimeDeps, { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt });
 var emitJsWith = _curry24(2, emitJsWith$);
-var compileWith$ = (src, opts) => _Result_map7((prog) => withDirectives$(emitJsWith$(prog, opts), src, prog), pipelineWith(src, opts.open, opts.plugins));
+var callerOpErrors$ = (stmts, opts) => opts.runtime ? [] : map16((e) => stampStage("type", e), callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs));
+var callerOpErrors = _curry24(2, callerOpErrors$);
+var compileWith$ = (src, opts) => _Result_flatMap8((prog) => ((_v) => _v.length === 0 ? Ok10(withDirectives$(emitJsWith$(prog, opts), src, prog)) : ((es) => Err10(es))(_v))(callerOpErrors$(prog, opts)), pipelineWith(src, opts.open, opts.plugins));
 var compileWith = _curry24(2, compileWith$);
 var compile = (src) => compileWith$(src, defaultOpts);
 var noImportedKeys = new Map;
@@ -22506,7 +22519,7 @@ var compileTsWith$ = (src, runtimeImport, opts) => _Result_flatMap8((stmts) => _
 var compileTsWith = _curry24(3, compileTsWith$);
 var compileTs$ = (src, runtimeImport) => compileTsWith$(src, runtimeImport, defaultOpts);
 var compileTs = _curry24(2, compileTs$);
-import { None as None23, _Array_append as _Array_append19, _Array_concat as _Array_concat13, _Array_contains as _Array_contains7, _Array_get as _Array_get22, _Array_prepend as _Array_prepend11, _Map_get as _Map_get14, _Map_getOr as _Map_getOr8, _Map_has as _Map_has9, _Map_keys as _Map_keys12, _Map_set as _Map_set11, _Option_isSome as _Option_isSome8, _Option_match as _Option_match23, _Option_unwrapOr as _Option_unwrapOr15, _Result_map as _Result_map8, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _Set_toArray as _Set_toArray4, _Str_contains as _Str_contains5, _Str_endsWith as _Str_endsWith3, _Str_join as _Str_join12, _Str_length as _Str_length11, _Str_slice as _Str_slice6, _Str_startsWith as _Str_startsWith8, _curry as _curry25, length as length18, map as map17, reduce as reduce10 } from "@mochi/compiler/runtime";
+import { Err as Err11, None as None23, Ok as Ok11, _Array_append as _Array_append19, _Array_concat as _Array_concat13, _Array_contains as _Array_contains7, _Array_get as _Array_get22, _Array_prepend as _Array_prepend11, _Map_get as _Map_get14, _Map_getOr as _Map_getOr8, _Map_has as _Map_has9, _Map_keys as _Map_keys12, _Map_set as _Map_set11, _Option_isSome as _Option_isSome8, _Option_match as _Option_match23, _Option_unwrapOr as _Option_unwrapOr15, _Result_flatMap as _Result_flatMap9, _Result_map as _Result_map8, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _Set_toArray as _Set_toArray4, _Str_contains as _Str_contains5, _Str_endsWith as _Str_endsWith3, _Str_join as _Str_join12, _Str_length as _Str_length11, _Str_slice as _Str_slice6, _Str_startsWith as _Str_startsWith8, _curry as _curry25, _tuple as _tuple15, length as length18, map as map17, reduce as reduce10 } from "@mochi/compiler/runtime";
 import { match as match11 } from "@onrails/pattern";
 var writtenQualsIn = (te, local, acc) => {
   const $match = te;
@@ -22715,9 +22728,10 @@ var emitDtsTextWith$ = (src, runtimeImport, opts) => _Result_map8(([stmts, r]) =
 var emitDtsTextWith = _curry25(3, emitDtsTextWith$);
 var emitDtsText$ = (src, runtimeImport) => emitDtsTextWith$(src, runtimeImport, defaultOpts);
 var emitDtsText = _curry25(2, emitDtsText$);
-var compileTargetsWith$ = (src, runtimeImport, opts) => _Result_map8(([stmts, r]) => ({ js: withDirectives(emitJsWith(stmts, opts), src, stmts), ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), dts: emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) }), typedProgramWith(src, opts));
+var compileTargetsWith$ = (src, runtimeImport, opts) => _Result_map8(([stmts, r]) => ({ js: withDirectives(emitJsWith(stmts, opts), src, stmts), ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), dts: emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) }), _Result_flatMap9(([stmts, r]) => ((_v) => _v.length === 0 ? Ok11(_tuple15(stmts, r)) : ((es) => Err11(es))(_v))(callerOpErrors(stmts, opts)), typedProgramWith(src, opts)));
 var compileTargetsWith = _curry25(3, compileTargetsWith$);
 export {
+  callerOpErrors,
   compile,
   compileTargetsWith,
   compileTs,

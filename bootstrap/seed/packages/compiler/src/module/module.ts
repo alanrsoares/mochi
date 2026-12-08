@@ -911,7 +911,66 @@ const compileOne: <A>(
           checkWith(loaded.stmts, res.reg, res.quals),
           (e) => Err([atPath("check", loaded.path, e)]) as Result<RecoveryCtx, MErr[]>,
           () =>
-            _Result_match(
+            ((_v) =>
+              _v._tag === "Err"
+                ? (({ error: es }) =>
+                    Err(map((e: IErr) => atPath("type", loaded.path, e), es)) as Result<
+                      RecoveryCtx,
+                      MErr[]
+                    >)(_v)
+                : _v._tag === "Ok" && length(Compile.callerOpErrors(loaded.stmts, opts)) > 0
+                  ? (Err(
+                      map(
+                        (e: Stamped) => atPath("type", loaded.path, e),
+                        Compile.callerOpErrors(loaded.stmts, opts),
+                      ),
+                    ) as Result<RecoveryCtx, MErr[]>)
+                  : _v._tag === "Ok"
+                    ? (({ value: r }) =>
+                        ((js: string) =>
+                          Ok({
+                            exportsByPath: _Map_set(
+                              loaded.path,
+                              exportedSchemes(loaded.stmts, r.env),
+                              ctx.exportsByPath,
+                            ),
+                            regByPath: _Map_set(
+                              loaded.path,
+                              exportedRegistry(loaded.stmts),
+                              ctx.regByPath,
+                            ),
+                            variantsByPath: _Map_set(loaded.path, r.variants, ctx.variantsByPath),
+                            keysByPath: _Map_set(
+                              loaded.path,
+                              exportedCtorKeys(loaded.stmts),
+                              ctx.keysByPath,
+                            ),
+                            qualsByPath: _Map_set(
+                              loaded.path,
+                              qualScopeOf(loaded.stmts, res.quals),
+                              ctx.qualsByPath,
+                            ),
+                            outputs: [
+                              ...ctx.outputs,
+                              {
+                                path: loaded.path,
+                                js: Compile.withDirectives(js, loaded.src, loaded.stmts),
+                              },
+                            ],
+                          }) as Result<RecoveryCtx, MErr[]>)(
+                          codegenWith(
+                            loaded.stmts,
+                            res.keys,
+                            opts.runtime,
+                            namespaceRuntime,
+                            preludeJsDefs,
+                            runtimeDeps,
+                            { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt },
+                          ),
+                        ))(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(
               inferProgramImportsTypes(
                 loaded.stmts,
                 builtins,
@@ -923,41 +982,6 @@ const compileOne: <A>(
                 opts.plugins,
                 res.importedVariants,
               ),
-              (es) =>
-                Err(map((e: IErr) => atPath("type", loaded.path, e), es)) as Result<
-                  RecoveryCtx,
-                  MErr[]
-                >,
-              (r) => {
-                const js: string = codegenWith(
-                  loaded.stmts,
-                  res.keys,
-                  opts.runtime,
-                  namespaceRuntime,
-                  preludeJsDefs,
-                  runtimeDeps,
-                  { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt },
-                );
-                return Ok({
-                  exportsByPath: _Map_set(
-                    loaded.path,
-                    exportedSchemes(loaded.stmts, r.env),
-                    ctx.exportsByPath,
-                  ),
-                  regByPath: _Map_set(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath),
-                  variantsByPath: _Map_set(loaded.path, r.variants, ctx.variantsByPath),
-                  keysByPath: _Map_set(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath),
-                  qualsByPath: _Map_set(
-                    loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
-                    ctx.qualsByPath,
-                  ),
-                  outputs: [
-                    ...ctx.outputs,
-                    { path: loaded.path, js: Compile.withDirectives(js, loaded.src, loaded.stmts) },
-                  ],
-                }) as Result<RecoveryCtx, MErr[]>;
-              },
             ),
         ),
     ),

@@ -10,6 +10,7 @@ import type { StageErr, Stamped } from "../compile/compile";
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
+  Err,
   None,
   Ok,
   Some,
@@ -26,6 +27,7 @@ import {
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
+  _Result_flatMap,
   _Result_map,
   _Set_add,
   _Set_fromArray,
@@ -40,6 +42,7 @@ import {
   _curry,
   _keyOf,
   _setAdd,
+  _tuple,
   add,
   eq,
   gt,
@@ -84,6 +87,7 @@ import { foldAliasesAt } from "../infer/schemes";
 import { genericNames } from "./ts-types";
 import * as Schemes from "../infer/schemes";
 import {
+  callerOpErrors,
   defaultOpts,
   emitJsWith,
   emitTsWith,
@@ -1205,7 +1209,48 @@ const compileTargetsWith$ = (
         opts.dtsTypeNames,
       ),
     }),
-    typedProgramWith(src, opts),
+    _Result_flatMap(
+      ([stmts, r]: [
+        Stmt[],
+        {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+        },
+      ]) =>
+        ((_v) =>
+          _v.length === 0
+            ? (Ok(_tuple(stmts, r)) as Result<
+                [
+                  Stmt[],
+                  {
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                    aliases: Map<string, AliasInfo>;
+                    letParams: TypeAt[];
+                    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                  },
+                ],
+                Stamped[]
+              >)
+            : ((es) =>
+                Err(es) as Result<
+                  [
+                    Stmt[],
+                    {
+                      env: Map<string, Scheme>;
+                      types: TypeAt[];
+                      aliases: Map<string, AliasInfo>;
+                      letParams: TypeAt[];
+                      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                    },
+                  ],
+                  Stamped[]
+                >)(_v))(callerOpErrors(stmts, opts)),
+      typedProgramWith(src, opts),
+    ),
   );
 /**
  * Source -> JS, typed TS and `.d.ts` from one inference, so the three stay in

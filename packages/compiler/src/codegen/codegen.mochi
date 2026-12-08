@@ -444,16 +444,17 @@ let freshName = (taken: Set<string>, jsDefs, base, k) =>
       : n
 
 /// Each prelude helper the module also binds, with the alias an operator call
-/// uses for it. `caller` is the JS backend with `runtime: false`, where the
+/// uses for it. `taken` is every name the source binds or reads: an open
+/// module may read a free host global spelled like an alias. `caller` is the JS backend with `runtime: false`, where the
 /// alias reads the caller's helper at the top of the module: a top-level
 /// binding of the same name would shadow it there, so that name gets no alias.
 let noOpAliases : Map<string, string> = #{}
 
-let opAliasMap = (userNames: Set<string>, topNames: Set<string>, jsDefs, caller) =>
+let opAliasMap = (userNames: Set<string>, taken: Set<string>, topNames: Set<string>, jsDefs, caller) =>
   Array.reduce(
     (m, n) =>
       Map.has(n, jsDefs) && !(caller && Set.has(n, topNames))
-        ? Map.set(n, freshName(userNames, jsDefs, "_op_${n}", 1), m)
+        ? Map.set(n, freshName(taken, jsDefs, "_op_${n}", 1), m)
         : m,
     noOpAliases,
     Set.toArray(userNames)
@@ -2587,6 +2588,24 @@ let opAliasDef = (ctx: GCtx, useRuntime, jsDefs, runtimeDeps, base) =>
         "const ${alias} = (() => {\n${Str.join("\n", defs)}\nreturn ${base};\n})();"
       : "const ${alias} = ${base};"
 
+/// `ctx` with its operator aliases. The alias names avoid every source binder
+/// and every source reference, so a free host global keeps its meaning.
+let withOpAliases = (ctx: GCtx, stmts, jsDefs, caller) =>
+  let refs = {
+    ...ctx,
+    opAliases: noOpAliases
+  }->collectValueRefs(stmts, 0, Set.fromArray([])) in
+    {
+      ...ctx,
+      opAliases: opAliasMap(
+        ctx.userNames,
+        Set.union(ctx.userNames, refs),
+        boundNames(Set.fromArray([]), stmts),
+        jsDefs,
+        caller
+      )
+    }
+
 let opAliasPreamble = (ctx: GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
   // The TS backend imports its aliases instead (`runtimeDepNames`).
   let defs = ctx.preserveInfix
@@ -2638,14 +2657,9 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
-    opAliases: opAliasMap(
-      userNames0,
-      boundNames(Set.fromArray([]), stmts),
-      jsDefs,
-      !useRuntime && !opts.preserveInfix
-    ),
+    opAliases: noOpAliases,
     docs: opts.docs
-  } in
+  }->withOpAliases(stmts, jsDefs, !useRuntime && !opts.preserveInfix) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
   // Names the module binds at any scope. An operator call on one of them is
   // the user's function, so `tsInfix` leaves it a call.
@@ -2699,10 +2713,9 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
   let body = Str.join("\n", ctx->genStmtAllFrom(stmts, 0)) in
     "${header}${preamble}${body}\n"
 
-/// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
-/// does, so the two agree on ctor keys and namespace ids.
-export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
+/// The ctx `runtimeDepNames` and `callerOpCollisions` read: the one
+/// `codegenWith` builds, with every module-bound helper aliased.
+let opDepCtx = (stmts, imported, ns, jsDefs) =>
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = stmts->seedBuiltinCtorKeys(keys0) in
   let userNames0 = Set.union(
@@ -2731,22 +2744,42 @@ export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
-    opAliases: opAliasMap(
-      userNames0,
-      boundNames(Set.fromArray([]), stmts),
-      jsDefs,
-      false
-    ),
+    opAliases: noOpAliases,
     docs: false
-  } in
+  }->withOpAliases(stmts, jsDefs, false) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
-  let ctx : GCtx = { ...ctx0, valueRefs } in
+    { ...ctx0, valueRefs }
+
+/// The runtime helpers a program references, for the TS backend's
+/// `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
+/// does, so the two agree on ctor keys and namespace ids.
+export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
+  let ctx = opDepCtx(stmts, imported, ns, jsDefs) in
     // `helper as alias` for each aliased operator call: the import renames the
     // runtime's own helper, so no module name can reach it.
     Array.concat(
       ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps),
       ctx->opUses(stmts)
         |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
+    )
+
+/// The JS backend with `runtime: false` reads each prelude helper by name from
+/// the caller's scope. A top-level binding of that name hides it, so an
+/// operator on that helper could only call the binding (ADR 0161). One error
+/// per such binding, at its statement; the compile drivers reject the program.
+export let callerOpCollisions = (stmts, ns, jsDefs) =>
+  let used = Set.fromArray(opDepCtx(stmts, #{}, ns, jsDefs)->opUses(stmts)) in
+    Array.flatMap(
+      s =>
+        Set.toArray(boundNames(Set.fromArray([]), [s]))
+          |> filter(n => Set.has(n, used))
+          |> map(n =>
+            {
+              message: "`${n}` hides the prelude helper an operator calls: with `runtime: false` the module cannot reach the caller's `${n}`. Rename the binding, or compile with the runtime",
+              start: Ast.stmtSpan(s).start,
+              end: Ast.stmtSpan(s).end
+            }),
+      stmts
     )
 
 /// The JS backend: no annotations, `.js` siblings — byte-identical to the

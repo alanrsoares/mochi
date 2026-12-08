@@ -16,6 +16,7 @@ import type {
   TypeExpr,
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
+import type { PErr } from "../parser/parser";
 import type { TSt } from "../infer/scc";
 
 /**
@@ -748,23 +749,31 @@ const freshName: <A>(
 );
 /**
  * Each prelude helper the module also binds, with the alias an operator call
- * uses for it. `caller` is the JS backend with `runtime: false`, where the
+ * uses for it. `taken` is every name the source binds or reads: an open
+ * module may read a free host global spelled like an alias. `caller` is the JS backend with `runtime: false`, where the
  * alias reads the caller's helper at the top of the module: a top-level
  * binding of the same name would shadow it there, so that name gets no alias.
  */
 const noOpAliases: Map<string, string> = new Map<string, string>();
 const opAliasMap: <A>(
   userNames: Set<string>,
+  taken: Set<string>,
   topNames: Set<string>,
   jsDefs: Map<string, A>,
   caller: boolean,
 ) => Map<string, string> = _curry(
-  4,
-  <A>(userNames: Set<string>, topNames: Set<string>, jsDefs: Map<string, A>, caller: boolean) =>
+  5,
+  <A>(
+    userNames: Set<string>,
+    taken: Set<string>,
+    topNames: Set<string>,
+    jsDefs: Map<string, A>,
+    caller: boolean,
+  ) =>
     reduce(
       _curry(2, (m: Map<string, string>, n: string) =>
         _Map_has(n, jsDefs) && !(caller && _Set_has(n, topNames))
-          ? _Map_set(n, freshName(userNames, jsDefs, `_op_${n}`, 1), m)
+          ? _Map_set(n, freshName(taken, jsDefs, `_op_${n}`, 1), m)
           : m,
       ),
       noOpAliases,
@@ -4275,6 +4284,33 @@ return ${base};
         ))(closeRefsFrom([base], 0, _Set_fromArray([base]), runtimeDeps))
     : `const ${alias} = ${base};`;
 };
+/**
+ * `ctx` with its operator aliases. The alias names avoid every source binder
+ * and every source reference, so a free host global keeps its meaning.
+ */
+const withOpAliases: <A>(
+  ctx: GCtx,
+  stmts: Stmt[],
+  jsDefs: Map<string, A>,
+  caller: boolean,
+) => GCtx = _curry(4, <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, caller: boolean) => {
+  const refs: Set<string> = collectValueRefs(
+    { ...ctx, opAliases: noOpAliases },
+    stmts,
+    0,
+    _Set_fromArray([] as string[]),
+  );
+  return {
+    ...ctx,
+    opAliases: opAliasMap(
+      ctx.userNames,
+      _Set_union(ctx.userNames, refs),
+      boundNames(_Set_fromArray([] as string[]), stmts),
+      jsDefs,
+      caller,
+    ),
+  };
+});
 const opAliasPreamble = (
   ctx: GCtx,
   stmts: Stmt[],
@@ -4315,9 +4351,9 @@ export const codegenWith: <A>(
   runtimeDeps: Map<string, string[]>,
   opts: {
     docs: boolean;
-    preserveInfix: boolean;
     moduleExt: string;
     preserveJsx: boolean;
+    preserveInfix: boolean;
     tupleHelper: boolean;
     flattenPipe: boolean;
     guardBaseType: Option<(a: Expr) => Option<string>>;
@@ -4340,9 +4376,9 @@ export const codegenWith: <A>(
     runtimeDeps: Map<string, string[]>,
     opts: {
       docs: boolean;
-      preserveInfix: boolean;
       moduleExt: string;
       preserveJsx: boolean;
+      preserveInfix: boolean;
       tupleHelper: boolean;
       flattenPipe: boolean;
       guardBaseType: Option<(a: Expr) => Option<string>>;
@@ -4361,36 +4397,36 @@ export const codegenWith: <A>(
       boundNames(_Set_fromArray([] as string[]), stmts),
       localBinderNames(stmts),
     );
-    const ctx0: GCtx = {
-      keys: keys,
-      customCtorKeys: keys0,
-      ns: ns,
-      annotateLet: opts.annotateLet,
-      annotateRaw: opts.annotateRaw,
-      annotateCtor: opts.annotateCtor,
-      annotateParams: opts.annotateParams,
-      annotateEmpty: opts.annotateEmpty,
-      annotateLetin: opts.annotateLetin,
-      annotateCall: opts.annotateCall,
-      guardBaseType: opts.guardBaseType,
-      flattenPipe: opts.flattenPipe,
-      tupleHelper: opts.tupleHelper,
-      preserveInfix: opts.preserveInfix,
-      preserveJsx: opts.preserveJsx,
-      moduleExt: opts.moduleExt,
-      rawNames: new Map([]),
-      rawArity: new Map([]),
-      valueRefs: _Set_fromArray([]),
-      publicRefs: _Set_fromArray([]),
-      userNames: userNames0,
-      opAliases: opAliasMap(
-        userNames0,
-        boundNames(_Set_fromArray([] as string[]), stmts),
-        jsDefs,
-        !useRuntime && !opts.preserveInfix,
-      ),
-      docs: opts.docs,
-    };
+    const ctx0: GCtx = withOpAliases(
+      {
+        keys: keys,
+        customCtorKeys: keys0,
+        ns: ns,
+        annotateLet: opts.annotateLet,
+        annotateRaw: opts.annotateRaw,
+        annotateCtor: opts.annotateCtor,
+        annotateParams: opts.annotateParams,
+        annotateEmpty: opts.annotateEmpty,
+        annotateLetin: opts.annotateLetin,
+        annotateCall: opts.annotateCall,
+        guardBaseType: opts.guardBaseType,
+        flattenPipe: opts.flattenPipe,
+        tupleHelper: opts.tupleHelper,
+        preserveInfix: opts.preserveInfix,
+        preserveJsx: opts.preserveJsx,
+        moduleExt: opts.moduleExt,
+        rawNames: new Map<string, string>(),
+        rawArity: new Map<string, number>(),
+        valueRefs: _Set_fromArray([] as string[]),
+        publicRefs: _Set_fromArray([] as string[]),
+        userNames: userNames0,
+        opAliases: noOpAliases,
+        docs: opts.docs,
+      },
+      stmts,
+      jsDefs,
+      !useRuntime && !opts.preserveInfix,
+    );
     const valueRefs: Set<string> = collectValueRefs(ctx0, stmts, 0, _Set_fromArray([] as string[]));
     const userNames: Set<string> = _Set_union(
       boundNames(valueRefs, stmts),
@@ -4456,6 +4492,63 @@ export const codegenWith: <A>(
   },
 );
 /**
+ * The ctx `runtimeDepNames` and `callerOpCollisions` read: the one
+ * `codegenWith` builds, with every module-bound helper aliased.
+ */
+const opDepCtx: <A>(
+  stmts: Stmt[],
+  imported: Map<string, string[]>,
+  ns: Map<string, Map<string, string>>,
+  jsDefs: Map<string, A>,
+) => GCtx = _curry(
+  4,
+  <A>(
+    stmts: Stmt[],
+    imported: Map<string, string[]>,
+    ns: Map<string, Map<string, string>>,
+    jsDefs: Map<string, A>,
+  ) => {
+    const keys0: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
+    const keys: Map<string, string[]> = seedBuiltinCtorKeys(stmts, keys0);
+    const userNames0: Set<string> = _Set_union(
+      boundNames(_Set_fromArray([] as string[]), stmts),
+      localBinderNames(stmts),
+    );
+    const ctx0: GCtx = withOpAliases(
+      {
+        keys: keys,
+        customCtorKeys: keys0,
+        ns: ns,
+        annotateLet: None as Option<(a: string, b: Expr) => Option<string>>,
+        annotateRaw: None as Option<(a: string, b: Expr) => Option<string>>,
+        annotateCtor: None as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
+        annotateParams: None as Option<(a: SpanAt, b: number) => ParamAnnots>,
+        annotateEmpty: None as Option<(a: Expr) => Option<string>>,
+        annotateLetin: None as Option<(a: Expr) => Option<string>>,
+        annotateCall: None as Option<(a: Expr) => Option<string>>,
+        guardBaseType: None as Option<(a: Expr) => Option<string>>,
+        flattenPipe: false,
+        tupleHelper: false,
+        preserveInfix: false,
+        preserveJsx: false,
+        moduleExt: ".js",
+        rawNames: new Map<string, string>(),
+        rawArity: new Map<string, number>(),
+        valueRefs: _Set_fromArray([] as string[]),
+        publicRefs: _Set_fromArray([] as string[]),
+        userNames: userNames0,
+        opAliases: noOpAliases,
+        docs: false,
+      },
+      stmts,
+      jsDefs,
+      false,
+    );
+    const valueRefs: Set<string> = collectValueRefs(ctx0, stmts, 0, _Set_fromArray([] as string[]));
+    return { ...ctx0, valueRefs: valueRefs };
+  },
+);
+/**
  * The runtime helpers a program references, for the TS backend's
  * `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
  * does, so the two agree on ctor keys and namespace ids.
@@ -4475,47 +4568,43 @@ export const runtimeDepNames: <A>(
     jsDefs: Map<string, A>,
     runtimeDeps: Map<string, string[]>,
   ) => {
-    const keys0: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
-    const keys: Map<string, string[]> = seedBuiltinCtorKeys(stmts, keys0);
-    const userNames0: Set<string> = _Set_union(
-      boundNames(_Set_fromArray([] as string[]), stmts),
-      localBinderNames(stmts),
-    );
-    const ctx0: GCtx = {
-      keys: keys,
-      customCtorKeys: keys0,
-      ns: ns,
-      annotateLet: None as Option<(a: string, b: Expr) => Option<string>>,
-      annotateRaw: None as Option<(a: string, b: Expr) => Option<string>>,
-      annotateCtor: None as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
-      annotateParams: None as Option<(a: SpanAt, b: number) => ParamAnnots>,
-      annotateEmpty: None as Option<(a: Expr) => Option<string>>,
-      annotateLetin: None as Option<(a: Expr) => Option<string>>,
-      annotateCall: None as Option<(a: Expr) => Option<string>>,
-      guardBaseType: None as Option<(a: Expr) => Option<string>>,
-      flattenPipe: false,
-      tupleHelper: false,
-      preserveInfix: false,
-      preserveJsx: false,
-      moduleExt: ".js",
-      rawNames: new Map<string, string>(),
-      rawArity: new Map<string, number>(),
-      valueRefs: _Set_fromArray([] as string[]),
-      publicRefs: _Set_fromArray([] as string[]),
-      userNames: userNames0,
-      opAliases: opAliasMap(
-        userNames0,
-        boundNames(_Set_fromArray([] as string[]), stmts),
-        jsDefs,
-        false,
-      ),
-      docs: false,
-    };
-    const valueRefs: Set<string> = collectValueRefs(ctx0, stmts, 0, _Set_fromArray([] as string[]));
-    const ctx: GCtx = { ...ctx0, valueRefs: valueRefs };
+    const ctx: GCtx = opDepCtx(stmts, imported, ns, jsDefs);
     return _Array_concat(
       runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
       map((b: string) => `${b} as ${_Map_getOr(b, b, ctx.opAliases)}`, opUses(ctx, stmts)),
+    );
+  },
+);
+/**
+ * The JS backend with `runtime: false` reads each prelude helper by name from
+ * the caller's scope. A top-level binding of that name hides it, so an
+ * operator on that helper could only call the binding (ADR 0161). One error
+ * per such binding, at its statement; the compile drivers reject the program.
+ */
+export const callerOpCollisions: <A>(
+  stmts: Stmt[],
+  ns: Map<string, Map<string, string>>,
+  jsDefs: Map<string, A>,
+) => PErr[] = _curry(
+  3,
+  <A>(stmts: Stmt[], ns: Map<string, Map<string, string>>, jsDefs: Map<string, A>) => {
+    const used: Set<string> = _Set_fromArray(
+      opUses(opDepCtx(stmts, new Map<string, string[]>(), ns, jsDefs), stmts),
+    );
+    return _Array_flatMap(
+      (s: Stmt) =>
+        map(
+          (n: string) => ({
+            message: `\`${n}\` hides the prelude helper an operator calls: with \`runtime: false\` the module cannot reach the caller's \`${n}\`. Rename the binding, or compile with the runtime`,
+            start: Ast.stmtSpan(s).start,
+            end: Ast.stmtSpan(s).end,
+          }),
+          filter(
+            (n: string) => _Set_has(n, used),
+            _Set_toArray(boundNames(_Set_fromArray([] as string[]), [s])),
+          ),
+        ),
+      stmts,
     );
   },
 );
