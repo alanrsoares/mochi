@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { err, isErr, ok, type Result, trySync } from "@onrails/result";
 
@@ -14,36 +16,32 @@ type BiomeInvocation = {
   readonly args: readonly string[];
 };
 
+// Written to disk once: a standalone binary cannot hand an embedded file to an external Biome.
+let configDir: string | undefined;
+const isolatedConfigDir = (): string => {
+  if (!configDir) {
+    configDir = mkdtempSync(join(tmpdir(), "mochi-biome-"));
+    writeFileSync(
+      join(configDir, "biome.json"),
+      JSON.stringify({ formatter: { indentStyle: "space", indentWidth: 2, lineWidth: 88 } }),
+    );
+  }
+  return configDir;
+};
+
 const resolveBiome = (options: OutputFormatOptions): BiomeInvocation | null => {
-  const width = options.lineWidth ?? 88;
+  const flags = [
+    "format",
+    `--config-path=${isolatedConfigDir()}`,
+    `--stdin-file-path=emit.${options.language}`,
+    `--line-width=${options.lineWidth ?? 88}`,
+  ];
   try {
     const bin = fileURLToPath(import.meta.resolve("@biomejs/biome/bin/biome"));
-    const config = fileURLToPath(new URL("./output-format.json", import.meta.url));
-    if (existsSync(bin) && existsSync(config)) {
-      return {
-        cmd: process.execPath,
-        args: [
-          bin,
-          "format",
-          `--config-path=${config}`,
-          `--stdin-file-path=emit.${options.language}`,
-          `--line-width=${width}`,
-        ],
-      };
-    }
+    if (existsSync(bin)) return { cmd: process.execPath, args: [bin, ...flags] };
   } catch {}
   const onPath = Bun.which("biome");
-  if (!onPath) return null;
-  return {
-    cmd: onPath,
-    args: [
-      "format",
-      `--stdin-file-path=emit.${options.language}`,
-      "--indent-style=space",
-      "--indent-width=2",
-      `--line-width=${width}`,
-    ],
-  };
+  return onPath ? { cmd: onPath, args: flags } : null;
 };
 
 /** Format at the host output boundary, independently of the caller's project config. */

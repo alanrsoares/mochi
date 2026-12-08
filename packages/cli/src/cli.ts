@@ -30,7 +30,8 @@ const USAGE =
 const [cmd, ...rest] = process.argv.slice(2);
 
 if (cmd === "--version" || cmd === "-V") {
-  process.stdout.write(`mochi ${pkg.version}\n`);
+  // Exit only after the flush: process.exit can drop output queued on a full pipe.
+  await new Promise<void>((done) => process.stdout.write(`mochi ${pkg.version}\n`, () => done()));
   process.exit(0);
 }
 

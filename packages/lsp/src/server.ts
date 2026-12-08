@@ -597,8 +597,9 @@ export function startServer(opts: ServerOptions = {}): void {
 
 if (import.meta.main) {
   if (process.argv.includes("--version") || process.argv.includes("-V")) {
-    process.stdout.write(`mochi-lsp ${pkg.version}\n`);
-    process.exit(0);
+    // Exit only after the flush: process.exit can drop output queued on a full pipe.
+    process.stdout.write(`mochi-lsp ${pkg.version}\n`, () => process.exit(0));
+  } else {
+    startServer();
   }
-  startServer();
 }
