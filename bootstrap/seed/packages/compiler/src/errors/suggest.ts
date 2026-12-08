@@ -13,13 +13,11 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  and,
   eq,
   floor,
   gt,
   max,
   min,
-  or,
 } from "@mochi/compiler/runtime";
 
 const at: <A>(xs: A[], i: number, fallback: A) => A = _curry(
@@ -115,14 +113,15 @@ const upperStart: (s: string) => boolean = (s: string) =>
   _Option_match(
     _Str_codeAt(0, s),
     () => false,
-    (n) => and(n >= 65, n <= 90),
+    (n) => n >= 65 && n <= 90,
   );
 const sameCaseClass = (a: string, b: string): boolean => eq(upperStart(a), upperStart(b));
 const skipName = (want: string, n: string): boolean =>
-  or(
-    or(or(or(n === "", eq(n, want)), _Str_startsWith("$", n)), _Str_startsWith("_", n)),
-    !sameCaseClass(want, n),
-  );
+  n === "" ||
+  eq(n, want) ||
+  _Str_startsWith("$", n) ||
+  _Str_startsWith("_", n) ||
+  !sameCaseClass(want, n);
 const consider = (
   want: string,
   budget: number,
@@ -133,7 +132,7 @@ const consider = (
   skipName(want, n)
     ? _tuple(best, bestDist)
     : ((d: number) =>
-        and(d <= budget, d < bestDist)
+        d <= budget && d < bestDist
           ? _tuple(Some(n) as Option<string>, d)
           : _tuple(best, bestDist))(lev(want, n));
 const closestFrom = (

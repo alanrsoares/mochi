@@ -20,7 +20,6 @@ import {
   eq,
   length,
   map,
-  or,
   reduce,
   show,
   sub,
@@ -465,10 +464,8 @@ const tupleRefines = (
     _Array_get(i, elems),
     () => false,
     (el) =>
-      or(
-        _Option_isSome(fieldRefine(ctorKeys, el, tupleSlotBase(base, i))),
-        tupleRefines(ctorKeys, elems, base, i + 1),
-      ),
+      _Option_isSome(fieldRefine(ctorKeys, el, tupleSlotBase(base, i))) ||
+      tupleRefines(ctorKeys, elems, base, i + 1),
   );
 /**
  * Array elements all share one element base (`T[number]`).
@@ -498,10 +495,8 @@ const arrRefines = (
     _Array_get(i, elems),
     () => false,
     (el) =>
-      or(
-        _Option_isSome(fieldRefine(ctorKeys, el, elemBase)),
-        arrRefines(ctorKeys, elems, elemBase, i + 1),
-      ),
+      _Option_isSome(fieldRefine(ctorKeys, el, elemBase)) ||
+      arrRefines(ctorKeys, elems, elemBase, i + 1),
   );
 const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
   const $match = p;

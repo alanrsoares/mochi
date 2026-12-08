@@ -64,7 +64,6 @@ import {
   _setAdd,
   _tuple,
   add,
-  and,
   eq,
   filter,
   gt,
@@ -72,7 +71,6 @@ import {
   lte,
   map,
   not,
-  or,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -373,11 +371,11 @@ const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
     }
     case "PArr": {
       const { elems, rest } = $match;
-      return and(length(elems) === 0, _Option_isSome(rest));
+      return length(elems) === 0 && _Option_isSome(rest);
     }
     case "PList": {
       const { elems, rest } = $match;
-      return and(length(elems) === 0, _Option_isSome(rest));
+      return length(elems) === 0 && _Option_isSome(rest);
     }
     default: {
       return false;
@@ -723,7 +721,7 @@ const armUnguardedCatchAll: <A, B>(a: { pattern: Pattern; guard: Option<A> } & B
   B,
 >(
   a: { pattern: Pattern; guard: Option<A> } & B,
-) => and(isCatchAll(a.pattern), _Option_isNone(a.guard));
+) => isCatchAll(a.pattern) && _Option_isNone(a.guard);
 const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
   firstSome(
     (a: MatchArm) =>
@@ -731,7 +729,7 @@ const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
         a.guard,
         () => None as Option<PErr>,
         (g) =>
-          or(isPList(a.pattern), listSwitch)
+          isPList(a.pattern) || listSwitch
             ? (Some(
                 checkErr(
                   "`when` guards are unsupported in a lazy-List switch (matching pulls from the sequence)",
@@ -787,7 +785,7 @@ const checkSeqExhaustive: <A>(
   const seqs: Pattern[] = map(
     (a: MatchArm) => a.pattern,
     filter(
-      (a: MatchArm) => and(_Option_isNone(a.guard), _Option_isSome(seqElemsRest(a.pattern))),
+      (a: MatchArm) => _Option_isNone(a.guard) && _Option_isSome(seqElemsRest(a.pattern)),
       arms,
     ),
   );
@@ -795,7 +793,7 @@ const checkSeqExhaustive: <A>(
     ? (SeqNotSeq as SeqCheck)
     : ((hasEmpty: boolean) =>
         ((hasCons: boolean) =>
-          and(hasEmpty, hasCons)
+          hasEmpty && hasCons
             ? (SeqTotal as SeqCheck)
             : SeqFail(
                 checkErr(
@@ -807,7 +805,7 @@ const checkSeqExhaustive: <A>(
             (p: Pattern) =>
               ((_v) =>
                 _v._tag === "Some"
-                  ? (({ value: [elems, rest] }) => and(length(elems) === 1, _Option_isSome(rest)))(
+                  ? (({ value: [elems, rest] }) => length(elems) === 1 && _Option_isSome(rest))(
                       _v as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>,
                     )
                   : _v._tag === "None"
@@ -822,7 +820,7 @@ const checkSeqExhaustive: <A>(
           (p: Pattern) =>
             ((_v) =>
               _v._tag === "Some"
-                ? (({ value: [elems, rest] }) => and(length(elems) === 0, _Option_isNone(rest)))(
+                ? (({ value: [elems, rest] }) => length(elems) === 0 && _Option_isNone(rest))(
                     _v as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>,
                   )
                 : _v._tag === "None"
@@ -887,7 +885,7 @@ const ctorLoop: <A, B, C, D>(
                               Some(info.owner) as Option<string>,
                               covered2,
                             ))(
-                            and(allOf(isCatchAll, args), _Option_isNone(a.guard))
+                            allOf(isCatchAll, args) && _Option_isNone(a.guard)
                               ? _Set_add(ctor, covered)
                               : covered,
                           ))(owner),
@@ -937,9 +935,7 @@ const namedUnguarded: <A, B>(
   _Set_fromArray(
     _Array_flatMap(
       (a: { pattern: Pattern; guard: Option<A> } & B) =>
-        and(isPCtor(a.pattern), _Option_isNone(a.guard))
-          ? [ctorNameOf(a.pattern)]
-          : ([] as string[]),
+        isPCtor(a.pattern) && _Option_isNone(a.guard) ? [ctorNameOf(a.pattern)] : ([] as string[]),
       leaves,
     ),
   );
@@ -976,7 +972,7 @@ const matrixVerdict: <A, D, E>(
           (c: string) => !_Set_has(c, named),
           _Map_getOr([] as string[], own, reg.types),
         );
-        return and(and(isWideWitnessM(w), own !== ""), length(absent) > 0)
+        return isWideWitnessM(w) && own !== "" && length(absent) > 0
           ? Some(
               checkErr(
                 `non-exhaustive switch on '${own}': missing ${_Str_join(", ", absent)}`,
@@ -1020,7 +1016,7 @@ const checkMatch: <A>(
       firstSome((a: MatchArm) => checkPattern(a.pattern, reg, true), arms),
       () => {
         const listSwitch: boolean = someOf(
-          (a: MatchArm) => and(isPList(a.pattern), !isCatchAll(a.pattern)),
+          (a: MatchArm) => isPList(a.pattern) && !isCatchAll(a.pattern),
           arms,
         );
         return _Option_match(
@@ -1961,17 +1957,16 @@ const isUpperStart: (s: string) => boolean = (s: string) =>
   _Option_match(
     _Str_codeAt(0, s),
     () => false,
-    (c) => and(c >= 65, c <= 90),
+    (c) => c >= 65 && c <= 90,
   );
 const strayTypeVar$ = (params: string[], te: TypeExpr): Option<[string, SpanAt]> => {
   const $match = te;
   switch ($match._tag) {
     case "TyName": {
       const { name, span: sp } = $match;
-      return or(
-        isUpperStart(name),
-        or(_Array_contains(name, primTypeNames), _Array_contains(name, params)),
-      )
+      return isUpperStart(name) ||
+        _Array_contains(name, primTypeNames) ||
+        _Array_contains(name, params)
         ? (None as Option<[string, SpanAt]>)
         : (Some(_tuple(name, sp)) as Option<[string, SpanAt]>);
     }
@@ -2081,14 +2076,14 @@ const checkCtorFieldVarsAll: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) =>
     }
   }, stmts);
 const identChar = (c: string, first: boolean): boolean =>
-  or(
-    or(or(c === "_", c === "$"), !eq(_Str_toLower(c), _Str_toUpper(c))),
-    and(!first, _Str_contains(c, "0123456789")),
-  );
+  c === "_" ||
+  c === "$" ||
+  !eq(_Str_toLower(c), _Str_toUpper(c)) ||
+  (!first && _Str_contains(c, "0123456789"));
 const identFrom = (s: string, i: number): boolean =>
   i >= _Str_length(s)
     ? true
-    : and(identChar(_Option_unwrapOr("", _Str_get(i, s)), i === 0), identFrom(s, i + 1));
+    : identChar(_Option_unwrapOr("", _Str_get(i, s)), i === 0) && identFrom(s, i + 1);
 const dupTags: <C, D>(
   ctors: ({ tagLit: string; name: string; span: { end: number; start: number } & C } & D)[],
   seen: Set<string>,
@@ -2147,7 +2142,7 @@ const ctorTagErrs: <C, D, E, F>(
       _Array_get(0, ctors),
       () => [] as PErr[],
       (first) => [
-        ...(or(first.tagKey === "_tag", identFrom(first.tagKey, 0))
+        ...(first.tagKey === "_tag" || identFrom(first.tagKey, 0)
           ? ([] as PErr[])
           : [
               checkErr(

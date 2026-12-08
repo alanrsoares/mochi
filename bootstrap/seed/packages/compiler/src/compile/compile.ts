@@ -64,7 +64,6 @@ import {
   filter,
   map,
   not,
-  or,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -165,7 +164,7 @@ export const openDirective: _Curry<[src: string, stmts: Stmt[]], boolean> = _cur
   openDirective$,
 );
 const openMode$ = (src: string, stmts: Stmt[], requested: boolean): boolean =>
-  or(requested, openDirective$(src, stmts));
+  requested || openDirective$(src, stmts);
 /**
  * The directive wins over the caller's default; it never turns open off.
  */

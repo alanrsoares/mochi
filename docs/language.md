@@ -8,6 +8,10 @@ to uncurried JS.
 
 Prose examples use infix (`+`, `*`, `|>`) where the operator exists; named prelude
 functions (`square`, `hypot`, `map`) elsewhere. `(+ 1)` is a section ([ADR 0000](adr/0000-operator-sections.md)).
+`&&` and `||` short-circuit: the right operand runs only when the left does not decide the
+result. The named `and` / `or` are eager functions and work as values. An operator always
+means the prelude function, so a binding named `add` or `eq` does not change what `+` or
+`==` does ([ADR 0161](adr/0161-short-circuit-and-operator-resolution.md)).
 
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.

@@ -44,14 +44,12 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  and,
   eq,
   gt,
   length,
   lt,
   map,
   not,
-  or,
   reduce,
   show,
   sub,
@@ -268,10 +266,9 @@ const jxExpectLabel = (
 const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] => {
   const minusTok = jxTokAt(toks, pos);
   const partTok = jxTokAt(toks, pos + 1);
-  return and(
-    and(minusTok.tok._tag === "TMinus", eq(minusTok.start, acc.span.end)),
-    eq(partTok.start, minusTok.end),
-  )
+  return minusTok.tok._tag === "TMinus" &&
+    eq(minusTok.start, acc.span.end) &&
+    eq(partTok.start, minusTok.end)
     ? ((_v) =>
         _v._tag === "Ok"
           ? (({ value: [part, p1] }) =>
@@ -303,7 +300,7 @@ const jxExpectAttrName = (
     jxExpectLabel(toks, pos),
   );
 const jxIsUpper: (s: string) => boolean = (s: string) =>
-  _Option_exists((n: number) => and(n >= 65, n <= 90), _Str_codeAt(0, s));
+  _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(0, s));
 const jxExprSpan: (e: Expr) => SpanAt = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -447,7 +444,7 @@ const parseJsxAttributes = (
 ): Result<[Field[], Option<Expr>, number], { message: string; start: number; end: number }> => {
   const tk: Tok = jxTokAt(toks, pos).tok;
   const nxt: Tok = jxTokAt(toks, pos + 1).tok;
-  return or(tk._tag === "TGt", and(tk._tag === "TSlash", nxt._tag === "TGt"))
+  return tk._tag === "TGt" || (tk._tag === "TSlash" && nxt._tag === "TGt")
     ? (Ok(_tuple(fieldsAcc, spreadAcc, pos)) as Result<
         [Field[], Option<Expr>, number],
         { message: string; start: number; end: number }
@@ -529,7 +526,7 @@ const parseJsxChildren = (
   const nxt = jxTokAt(toks, pos + 1);
   return lt.tok._tag === "TEof"
     ? jxErrAt(expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag", lt)
-    : and(lt.tok._tag === "TLt", nxt.tok._tag === "TSlash")
+    : lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash"
       ? expectedTag === ""
         ? _Result_flatMap(
             (p1) =>
@@ -851,7 +848,7 @@ const fieldNamed: <A, B>(label: A, fields: ({ name: A } & B)[]) => boolean = _cu
       )
       .with(
         (_v) => _v.length >= 1,
-        ([f, ...rest]) => or(eq(f.name, label), fieldNamed(label, rest)),
+        ([f, ...rest]) => eq(f.name, label) || fieldNamed(label, rest),
       )
       .otherwise(() => {
         throw new Error("non-exhaustive match");
@@ -895,7 +892,7 @@ const jsxPropsWithSynthesizedChildren = (
       switch ($match._tag) {
         case "TyRecord": {
           const { row: prow } = $match;
-          return or(recordHasAttr(propsExpr, "children"), jsxChildCount(restArgs) === 0)
+          return recordHasAttr(propsExpr, "children") || jsxChildCount(restArgs) === 0
             ? propsT
             : tRecord(rExtend("children", expectedChildren, prow));
         }
@@ -1013,7 +1010,7 @@ const jxTypeErr: <A>(message: string, sp: SpanAt) => Result<A, BoundErr> = _curr
     }),
 );
 const isHandlerName: (name: string) => boolean = (name: string) =>
-  and(and(_Str_startsWith("on", name), _Str_length(name) > 2), jxIsUpper(_Str_slice(2, 3, name)));
+  _Str_startsWith("on", name) && _Str_length(name) > 2 && jxIsUpper(_Str_slice(2, 3, name));
 const isFnOrOpen: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {
@@ -1108,7 +1105,7 @@ const inferIntrinsicFields: <A>(
                 _Option_match(
                   mismatchHint(f.name),
                   () =>
-                    or(_Str_startsWith("data-", f.name), _Str_startsWith("aria-", f.name))
+                    _Str_startsWith("data-", f.name) || _Str_startsWith("aria-", f.name)
                       ? _Result_flatMap(
                           ([valT, st1]) => cont(noteProp(f, valT, st1)),
                           api.inferExpr(f.value, st),
@@ -1462,11 +1459,8 @@ const isJsxComponentLambda: (value: Expr) => boolean = (value: Expr) => {
   }
 };
 const isHandlerLabel: (label: string) => boolean = (label: string) => {
-  const third: boolean = _Option_exists(
-    (n: number) => and(n >= 65, n <= 90),
-    _Str_codeAt(2, label),
-  );
-  return and(_Str_startsWith("on", label), third);
+  const third: boolean = _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(2, label));
+  return _Str_startsWith("on", label) && third;
 };
 const componentPropFieldTs: <A>(
   label: string,
@@ -1518,12 +1512,12 @@ const componentPropsTs: <A>(row: Row, api: { tsType: (a: Ty) => string } & A) =>
   2,
   <A>(row: Row, api: { tsType: (a: Ty) => string } & A) =>
     (([fields0, open]: [string[], boolean]) => {
-      const fields1: string[] = and(open, !hasField(fields0, "children"))
-        ? _Array_append("children?: any", fields0)
-        : fields0;
-      const fields: string[] = and(open, !hasField(fields1, "className"))
-        ? _Array_append("className?: string", fields1)
-        : fields1;
+      const fields1: string[] =
+        open && !hasField(fields0, "children") ? _Array_append("children?: any", fields0) : fields0;
+      const fields: string[] =
+        open && !hasField(fields1, "className")
+          ? _Array_append("className?: string", fields1)
+          : fields1;
       return length(fields) === 0 ? "{}" : `{ ${_Str_join("; ", fields)} }`;
     })(propFieldsFrom(row, api, [] as string[])),
 );
@@ -1630,7 +1624,7 @@ export const componentBindingTs: <A>(
     ((_v) =>
       _v._tag === "TyCon" && _v.name === "VNode" && _v.args.length === 0
         ? (Some(vnodeTs(api)) as Option<string>)
-        : or(isComponentType(t), isJsxComponentLambda(value))
+        : isComponentType(t) || isJsxComponentLambda(value)
           ? (Some(componentSig(t, api)) as Option<string>)
           : (None as Option<string>))(t),
 );
@@ -1742,7 +1736,7 @@ const formatJsx$ = (e: Expr, api: FormatApi): Option<Doc> =>
       const fragment: boolean = isFragment(shape.tag);
       const tag: string = fragment ? "" : jsxTag(shape.tag, api);
       const attrs: Doc[] = jsxAttrsD(shape, api);
-      return and(length(shape.children) === 0, !fragment)
+      return length(shape.children) === 0 && !fragment
         ? (Some(jsxOpenD(tag, attrs, true)) as Option<Doc>)
         : (Some(
             group(

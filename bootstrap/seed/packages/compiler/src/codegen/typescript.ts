@@ -71,7 +71,6 @@ import {
   _setAdd,
   _tuple,
   add,
-  and,
   compare,
   concat,
   eq,
@@ -83,7 +82,6 @@ import {
   lte,
   map,
   not,
-  or,
   reduce,
   show,
   sub,
@@ -268,7 +266,7 @@ const aliasFieldsFrom = (
     _Array_get(i, fields),
     () => [] as string[],
     (f) =>
-      or(f.spread, _Array_contains(f.name, laterSpreadLabelsFrom(fields, params, aliases, i + 1)))
+      f.spread || _Array_contains(f.name, laterSpreadLabelsFrom(fields, params, aliases, i + 1))
         ? aliasFieldsFrom(fields, params, aliases, recs, i + 1)
         : _Array_prepend(
             `${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, params, aliases, recs)}`,
@@ -514,7 +512,7 @@ const allVarsIn: <A>(t: Ty, names: Map<number, A>) => boolean = _curry(
       }
       case "TyFn": {
         const { from: fromT, to: toT } = $match;
-        return and(allVarsIn(fromT, names), allVarsIn(toT, names));
+        return allVarsIn(fromT, names) && allVarsIn(toT, names);
       }
       case "TyRecord": {
         const { row } = $match;
@@ -539,7 +537,7 @@ const allVarsInAll: <A>(ts: Ty[], names: Map<number, A>, i: number) => boolean =
     _Option_match(
       _Array_get(i, ts),
       () => true,
-      (t) => and(allVarsIn(t, names), allVarsInAll(ts, names, i + 1)),
+      (t) => allVarsIn(t, names) && allVarsInAll(ts, names, i + 1),
     ),
 );
 const allVarsInRow: <A>(row: Row, names: Map<number, A>) => boolean = _curry(
@@ -556,7 +554,7 @@ const allVarsInRow: <A>(row: Row, names: Map<number, A>) => boolean = _curry(
       }
       case "RowExtend": {
         const { fieldType, rest } = $match;
-        return and(allVarsIn(fieldType, names), allVarsInRow(rest, names));
+        return allVarsIn(fieldType, names) && allVarsInRow(rest, names);
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -585,7 +583,7 @@ const ctorCallTs$ = (t: Ty, recs: Map<string, string>): Option<string> => {
   switch ($match._tag) {
     case "TyCon": {
       const { args } = $match;
-      return or(length(args) === 0, !isConcrete(t))
+      return length(args) === 0 || !isConcrete(t)
         ? (None as Option<string>)
         : (Some(tsOf(t, recsEnv(recs))) as Option<string>);
     }
@@ -1119,7 +1117,7 @@ const nullaryLocalNames$ = (stmts: Stmt[], i: number, acc: Set<string>): Set<str
             nullaryLocalNames$(
               stmts,
               i + 1,
-              and(length(params) === 0, length(fields) > 0) ? _Set_add(name, acc) : acc,
+              length(params) === 0 && length(fields) > 0 ? _Set_add(name, acc) : acc,
             ))(
             _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
               value: Extract<
@@ -1197,10 +1195,8 @@ const builtinTypeNamesFor$ = (
     () => [] as string[],
     (bt) => {
       const rest: string[] = builtinTypeNamesFor$(declared, wanted, body, i + 1);
-      return and(
-        !_Set_has(bt.name, declared),
-        or(_Set_has(bt.name, wanted), _Str_contains(bt.name, body)),
-      )
+      return !_Set_has(bt.name, declared) &&
+        (_Set_has(bt.name, wanted) || _Str_contains(bt.name, body))
         ? _Array_prepend(bt.name, rest)
         : rest;
     },
@@ -1283,7 +1279,7 @@ const indexAlias: <A>(
         _Option_match(
           info.expr,
           () =>
-            or(length(info.params) !== 0, length(info.fields) === 0)
+            length(info.params) !== 0 || length(info.fields) === 0
               ? acc
               : _Option_match(
                   aliasShapeKey(info.fields, aliases),
@@ -1365,7 +1361,7 @@ const printableName = (
             _Option_match(
               info.expr,
               () =>
-                or(or(_Set_has(bare, bad), length(info.params) !== 0), length(info.fields) === 0)
+                _Set_has(bare, bad) || length(info.params) !== 0 || length(info.fields) === 0
                   ? acc
                   : _Option_match(
                       aliasShapeKey(info.fields, aliases),
@@ -1398,7 +1394,7 @@ const dropAmbiguous = (
         (name) =>
           dropAmbiguous(
             keys,
-            and(_Set_has(name, bad), !_Set_has(name, localNames))
+            _Set_has(name, bad) && !_Set_has(name, localNames)
               ? _Map_set(k, printableName(aliasKeys, k, aliases, bad, "", 0), recs)
               : recs,
             aliases,
@@ -1552,7 +1548,7 @@ const genericLambdasFrom: <A, B, C>(
                           _Map_get(name, env),
                           () => acc,
                           (sc) =>
-                            or(length(sc.vars) > 0, length(sc.rvars) > 0)
+                            length(sc.vars) > 0 || length(sc.rvars) > 0
                               ? _Map_set(spanKey(sp), sc, acc)
                               : acc,
                         ))(_v)
@@ -1630,7 +1626,7 @@ const scopedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
     case "EField": {
       const { target, name, span: sp } = $match;
       const rest: SpanAt[] = scopedSpans(target);
-      return and(name === "empty", isRefExpr(target)) ? _Array_prepend(sp, rest) : rest;
+      return name === "empty" && isRefExpr(target) ? _Array_prepend(sp, rest) : rest;
     }
     case "ETuple": {
       const { elements } = $match;
@@ -1831,7 +1827,7 @@ const scopedNamesFrom: <A>(
                         _Map_get(name, env),
                         () => acc,
                         (sc) =>
-                          or(length(sc.vars) > 0, length(sc.rvars) > 0)
+                          length(sc.vars) > 0 || length(sc.rvars) > 0
                             ? scopedNamesAt(
                                 scopedSpans(value),
                                 0,
@@ -1999,7 +1995,7 @@ const anyOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
   <A>(f: (a: A) => boolean, xs: A[]) =>
     reduce(
-      _curry(2, (acc: boolean, x: A) => or(acc, f(x))),
+      _curry(2, (acc: boolean, x: A) => acc || f(x)),
       false,
       xs,
     ),
@@ -2009,46 +2005,39 @@ const hasJsxExpr: (e: Expr) => boolean = (e: Expr) =>
     _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "jsx"
       ? true
       : _v._tag === "ECall"
-        ? (({ fn, args }) => or(hasJsxExpr(fn), anyOf(hasJsxExpr, args)))(_v)
+        ? (({ fn, args }) => hasJsxExpr(fn) || anyOf(hasJsxExpr, args))(_v)
         : _v._tag === "ELambda"
           ? (({ body }) => hasJsxExpr(body))(_v)
           : _v._tag === "ELetIn"
-            ? (({ value, body }) => or(hasJsxExpr(value), hasJsxExpr(body)))(_v)
+            ? (({ value, body }) => hasJsxExpr(value) || hasJsxExpr(body))(_v)
             : _v._tag === "ELetBind"
-              ? (({ value, body }) => or(hasJsxExpr(value), hasJsxExpr(body)))(_v)
+              ? (({ value, body }) => hasJsxExpr(value) || hasJsxExpr(body))(_v)
               : _v._tag === "EPipe"
-                ? (({ left, right }) => or(hasJsxExpr(left), hasJsxExpr(right)))(_v)
+                ? (({ left, right }) => hasJsxExpr(left) || hasJsxExpr(right))(_v)
                 : _v._tag === "EDo"
                   ? (({ exprs }) => anyOf(hasJsxExpr, exprs))(_v)
                   : _v._tag === "ETernary"
                     ? (({ cond, thenE, elseE }) =>
-                        or(or(hasJsxExpr(cond), hasJsxExpr(thenE)), hasJsxExpr(elseE)))(_v)
+                        hasJsxExpr(cond) || hasJsxExpr(thenE) || hasJsxExpr(elseE))(_v)
                     : _v._tag === "EMatch"
                       ? (({ scrutinee, arms }) =>
-                          or(
-                            hasJsxExpr(scrutinee),
-                            anyOf(
-                              (a: MatchArm) =>
-                                or(
-                                  _Option_match(
-                                    a.guard,
-                                    () => false,
-                                    (g) => hasJsxExpr(g),
-                                  ),
-                                  hasJsxExpr(a.body),
-                                ),
-                              arms,
-                            ),
+                          hasJsxExpr(scrutinee) ||
+                          anyOf(
+                            (a: MatchArm) =>
+                              _Option_match(
+                                a.guard,
+                                () => false,
+                                (g) => hasJsxExpr(g),
+                              ) || hasJsxExpr(a.body),
+                            arms,
                           ))(_v)
                       : _v._tag === "ERecord"
                         ? (({ fields, spread }) =>
-                            or(
-                              anyOf((f: Field) => hasJsxExpr(f.value), fields),
-                              _Option_match(
-                                spread,
-                                () => false,
-                                (value) => hasJsxExpr(value),
-                              ),
+                            anyOf((f: Field) => hasJsxExpr(f.value), fields) ||
+                            _Option_match(
+                              spread,
+                              () => false,
+                              (value) => hasJsxExpr(value),
                             ))(_v)
                         : _v._tag === "EField"
                           ? (({ target }) => hasJsxExpr(target))(_v)
@@ -2112,15 +2101,13 @@ const hasJsxExpr: (e: Expr) => boolean = (e: Expr) =>
                                     ? (({ entries }) =>
                                         anyOf(
                                           (entry: MapEntry) =>
-                                            or(hasJsxExpr(entry.key), hasJsxExpr(entry.value)),
+                                            hasJsxExpr(entry.key) || hasJsxExpr(entry.value),
                                           entries,
                                         ))(_v)
                                     : _v._tag === "ELoop"
                                       ? (({ params, body }) =>
-                                          or(
-                                            anyOf((p: LoopParam) => hasJsxExpr(p.init), params),
-                                            hasJsxExpr(body),
-                                          ))(_v)
+                                          anyOf((p: LoopParam) => hasJsxExpr(p.init), params) ||
+                                          hasJsxExpr(body))(_v)
                                       : _v._tag === "ERecur"
                                         ? (({ args }) => anyOf(hasJsxExpr, args))(_v)
                                         : _v._tag === "EInterp"
@@ -2256,31 +2243,18 @@ ${body}`,
         ))((d: string) => (isOpAlias(d) ? `${opAliasBase(d)} as ${d}` : d)))(
       filter(
         (d: string) =>
-          or(
-            and(
-              and(
-                and(
-                  and(
-                    and(
-                      and(
-                        and(
-                          and(and(and(d !== "add", d !== "sub"), d !== "mul"), d !== "div"),
-                          d !== "lt",
-                        ),
-                        d !== "lte",
-                      ),
-                      d !== "gt",
-                    ),
-                    d !== "gte",
-                  ),
-                  d !== "eq",
-                ),
-                d !== "not",
-              ),
-              !isOpAlias(d),
-            ),
-            _Str_contains(d, body),
-          ),
+          (d !== "add" &&
+            d !== "sub" &&
+            d !== "mul" &&
+            d !== "div" &&
+            d !== "lt" &&
+            d !== "lte" &&
+            d !== "gt" &&
+            d !== "gte" &&
+            d !== "eq" &&
+            d !== "not" &&
+            !isOpAlias(d)) ||
+          _Str_contains(d, body),
         deps,
       ),
     );
@@ -2492,7 +2466,7 @@ const externDecl: <A, B>(
 ) => string = <A, B>(e: { scheme: { ty: Ty } & A; curried: boolean; imported: string } & B) => {
   const t: Ty = e.scheme.ty;
   const n: number = arrowCount(t);
-  return and(n >= 1, e.curried)
+  return n >= 1 && e.curried
     ? `export declare const ${e.imported}: ${curriedHostType(t, n)};`
     : n === 0
       ? `export declare const ${e.imported}: ${tsOf(t, plainEnv(anyFor(freeIdsIn(t, [] as number[]))))};`

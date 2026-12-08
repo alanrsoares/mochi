@@ -375,7 +375,8 @@ let isUserCall = (ctx: GCtx, fn) => switch fn {
 /// The calls whose saturated runtime behavior is exactly JavaScript's infix
 /// behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
 /// `eqTest`. General `eq` is structural and `mod` is true modulo, so neither
-/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`. An operator call (`origin` is
+/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`; the
+/// operators `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
 /// `Some("op")`, ADR 0161) is the prelude function even where the module
 /// binds the name, so a user binding does not stop the re-fold.
 let tsInfix = (ctx: GCtx, fn, args, origin) =>
@@ -403,6 +404,27 @@ let tsInfix = (ctx: GCtx, fn, args, origin) =>
         }
       | _ => None
     }
+
+/// The `&&` / `||` operators, lowered to JavaScript's own so the right operand
+/// runs only when the left does not decide (ADR 0161). Only the operator form:
+/// a written `and(a, b)` and a bare `and` / `or` value stay the eager curried
+/// helpers.
+let shortCircuit = (ctx: GCtx, fn, args, origin) => switch (origin, fn, args) {
+  | (Some("op"), Ast.ERef("and", _), [left, right]) => Some(
+      "(${ctx->genExpr(left)} && ${ctx->genExpr(right)})"
+    )
+  | (Some("op"), Ast.ERef("or", _), [left, right]) => Some(
+      "(${ctx->genExpr(left)} || ${ctx->genExpr(right)})"
+    )
+  | _ => None
+}
+
+/// Is this call an operator whose JS lowering never names its prelude helper?
+let isShortCircuit = (fn, args, origin) => switch (origin, fn, args) {
+  | (Some("op"), Ast.ERef("and", _), [_, _]) => true
+  | (Some("op"), Ast.ERef("or", _), [_, _]) => true
+  | _ => false
+}
 
 /// The prelude helper an operator call names. The module may bind the same
 /// name at any scope, so then it goes by the `_op_` alias, which the runtime
@@ -555,13 +577,19 @@ let genExpr = (ctx: GCtx, e) => switch e {
     // its resolved type (ADR 0043). Gated on an uppercase callee — a ctor.
     switch ctx->tsxCall(fn, args, origin) {
       | Some(jsx) => jsx
-      | None => switch ctx->tsInfix(fn, args, origin) {
-          | Some(infix) => infix
-          | None => let callee = origin == Some("op")
-              ? ctx->opCallee(fn)
-              : ctx->genCalleeFor(fn, Array.length(args)) in
-            let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
-              castOr(inner, isCtorRef(fn) ? hook1(ctx.annotateCall, e) : None)
+      | None => switch ctx->shortCircuit(fn, args, origin) {
+          | Some(logic) => logic
+          | None => switch ctx->tsInfix(fn, args, origin) {
+              | Some(infix) => infix
+              | None => let callee = origin == Some("op")
+                  ? ctx->opCallee(fn)
+                  : ctx->genCalleeFor(fn, Array.length(args)) in
+                let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
+                  castOr(
+                    inner,
+                    isCtorRef(fn) ? hook1(ctx.annotateCall, e) : None
+                  )
+            }
         }
     }
   | Ast.ELambda(params, body, sp) => let (arrow, arity) = ctx->genArrow(
@@ -2241,6 +2269,11 @@ let exprRefs = (ctx: GCtx, e, acc) => switch e {
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.add(name, acc)
+  | Ast.ECall(fn, args, origin, _) when isShortCircuit(fn, args, origin) => ctx->exprRefsListFrom(
+      args,
+      0,
+      acc
+    )
   | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) => ctx->exprRefsListFrom(
       args,
       0,

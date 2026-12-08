@@ -52,7 +52,6 @@ import {
   _setAdd,
   _tuple,
   add,
-  and,
   compare,
   eq,
   filter,
@@ -61,7 +60,6 @@ import {
   lte,
   map,
   not,
-  or,
   show,
   sub,
 } from "@mochi/compiler/runtime";
@@ -429,34 +427,34 @@ const isDigitChar: (ch: string) => boolean = (ch: string) =>
   _Option_match(
     _Str_codeAt(0, ch),
     () => false,
-    (n) => and(n >= 48, n <= 57),
+    (n) => n >= 48 && n <= 57,
   );
 const isUpperChar: (ch: string) => boolean = (ch: string) =>
   _Option_match(
     _Str_codeAt(0, ch),
     () => false,
-    (n) => and(n >= 65, n <= 90),
+    (n) => n >= 65 && n <= 90,
   );
 const allDigitsFrom = (s: string, i: number): boolean =>
-  i >= _Str_length(s) ? i > 1 : and(isDigitChar(_Str_slice(i, i + 1, s)), allDigitsFrom(s, i + 1));
+  i >= _Str_length(s) ? i > 1 : isDigitChar(_Str_slice(i, i + 1, s)) && allDigitsFrom(s, i + 1);
 const isTypeLetter: (s: string) => boolean = (s: string) =>
   _Str_length(s) === 1
     ? isUpperChar(s)
-    : and(and(_Str_length(s) > 1, _Str_slice(0, 1, s) === "T"), allDigitsFrom(s, 1));
+    : _Str_length(s) > 1 && _Str_slice(0, 1, s) === "T" && allDigitsFrom(s, 1);
 const depthStep = (s: string, i: number, depth: number): number => {
   const ch: string = _Str_slice(i, i + 1, s);
-  return or(or(or(ch === "<", ch === "{"), ch === "("), ch === "[")
+  return ch === "<" || ch === "{" || ch === "(" || ch === "["
     ? depth + 1
-    : or(or(ch === "}", ch === ")"), ch === "]")
+    : ch === "}" || ch === ")" || ch === "]"
       ? depth - 1
-      : and(ch === ">", or(i === 0, _Str_slice(i - 1, i, s) !== "="))
+      : ch === ">" && (i === 0 || _Str_slice(i - 1, i, s) !== "=")
         ? depth - 1
         : depth;
 };
 const hasSuffix = (suf: string, s: string): boolean => {
   const n: number = _Str_length(suf);
   const m: number = _Str_length(s);
-  return and(m >= n, eq(_Str_slice(m - n, m, s), suf));
+  return m >= n && eq(_Str_slice(m - n, m, s), suf);
 };
 /**
  * Split on `sep` only at bracket depth 0, so a nested `{ end: number; start: number }`
@@ -474,13 +472,13 @@ const splitTopAt = (
   i >= _Str_length(s)
     ? _Array_append(_Str_slice(start, _Str_length(s), s), acc)
     : ((n: number) =>
-        and(and(depth === 0, i + n <= _Str_length(s)), eq(_Str_slice(i, i + n, s), sep))
+        depth === 0 && i + n <= _Str_length(s) && eq(_Str_slice(i, i + n, s), sep)
           ? splitTopAt(sep, s, i + n, 0, i + n, _Array_append(_Str_slice(start, i, s), acc))
           : splitTopAt(sep, s, i + 1, depthStep(s, i, depth), start, acc))(_Str_length(sep));
 const findTop = (ch: string, s: string, i: number, depth: number): Option<number> =>
   i >= _Str_length(s)
     ? (None as Option<number>)
-    : and(depth === 0, eq(_Str_slice(i, i + 1, s), ch))
+    : depth === 0 && eq(_Str_slice(i, i + 1, s), ch)
       ? (Some(i) as Option<number>)
       : findTop(ch, s, i + 1, depthStep(s, i, depth));
 const bindLetter: <A, B>(letter: A, concrete: B, subst: Map<A, B>) => Option<Map<A, B>> = _curry(
@@ -522,7 +520,7 @@ const peelApp: (s: string) => Option<{ name: string; args: string }> = (s: strin
     findTop("<", s, 0, 0),
     () => None as Option<{ name: string; args: string }>,
     (i) =>
-      and(hasSuffix(">", s), i > 0)
+      hasSuffix(">", s) && i > 0
         ? (Some({
             name: _Str_slice(0, i, s),
             args: _Str_slice(i + 1, _Str_length(s) - 1, s),
@@ -530,7 +528,7 @@ const peelApp: (s: string) => Option<{ name: string; args: string }> = (s: strin
         : (None as Option<{ name: string; args: string }>),
   );
 const wrapped = (open: string, close: string, s: string): boolean =>
-  and(and(_Str_startsWith(open, s), hasSuffix(close, s)), _Str_length(s) >= 2);
+  _Str_startsWith(open, s) && hasSuffix(close, s) && _Str_length(s) >= 2;
 const innerOf: (s: string) => string = (s: string) => _Str_slice(1, _Str_length(s) - 1, s);
 const stripParens: (s: string) => string = (s: string) =>
   wrapped("(", ")", s) ? _Str_slice(1, _Str_length(s) - 1, s) : s;
@@ -539,7 +537,7 @@ const agreeArray = (
   aliasT: string,
   subst: Map<string, string>,
 ): Option<Map<string, string>> =>
-  and(hasSuffix("[]", useT), hasSuffix("[]", aliasT))
+  hasSuffix("[]", useT) && hasSuffix("[]", aliasT)
     ? typesAgree(
         stripParens(_Str_slice(0, _Str_length(useT) - 2, useT)),
         stripParens(_Str_slice(0, _Str_length(aliasT) - 2, aliasT)),
@@ -627,7 +625,7 @@ const agreeBrace = (
   aliasT: string,
   subst: Map<string, string>,
 ): Option<Map<string, string>> =>
-  and(wrapped("{", "}", useT), wrapped("{", "}", aliasT))
+  wrapped("{", "}", useT) && wrapped("{", "}", aliasT)
     ? fieldsAgree(splitTop("; ", innerOf(useT)), splitTop("; ", innerOf(aliasT)), subst)
     : (None as Option<Map<string, string>>);
 const agreeTuple = (
@@ -635,7 +633,7 @@ const agreeTuple = (
   aliasT: string,
   subst: Map<string, string>,
 ): Option<Map<string, string>> =>
-  and(wrapped("[", "]", useT), wrapped("[", "]", aliasT))
+  wrapped("[", "]", useT) && wrapped("[", "]", aliasT)
     ? agreeList(splitTop(", ", innerOf(useT)), splitTop(", ", innerOf(aliasT)), subst, 0)
     : (None as Option<Map<string, string>>);
 const agreeUnion = (
@@ -645,7 +643,7 @@ const agreeUnion = (
 ): Option<Map<string, string>> => {
   const us: string[] = splitTop(" | ", useT);
   const als: string[] = splitTop(" | ", aliasT);
-  return and(length(us) > 1, eq(length(us), length(als)))
+  return length(us) > 1 && eq(length(us), length(als))
     ? agreeList(us, als, subst, 0)
     : (None as Option<Map<string, string>>);
 };

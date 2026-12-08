@@ -16,7 +16,6 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  and,
   eq,
   length,
 } from "@mochi/compiler/runtime";
@@ -185,7 +184,7 @@ const inferUseState: <A, B, C, D>(
     st: B,
     api: { inferExpr: (a: A, b: B) => Result<[Ty, St], C> } & D,
   ) =>
-    and(isRef(fn, "useState"), length(args) === 1)
+    isRef(fn, "useState") && length(args) === 1
       ? _Option_match(
           _Array_get(0, args),
           () => Ok(None as Option<[Ty, St]>),
@@ -221,7 +220,7 @@ const inferUseLazyState: <A, B, C, D, E>(
       inferExpr: (a: Expr, b: { next: number } & D) => Result<[A, B], C>;
     } & E,
   ) =>
-    and(isRef(fn, "useLazyState"), length(args) === 1)
+    isRef(fn, "useLazyState") && length(args) === 1
       ? _Option_match(
           _Array_get(0, args),
           () => Ok(None as Option<[Ty, St]>),
@@ -256,7 +255,7 @@ const inferUseRef: <A, B, C, D>(
     st: B,
     api: { inferExpr: (a: A, b: B) => Result<[Ty, St], C> } & D,
   ) =>
-    and(isRef(fn, "useRef"), length(args) === 1)
+    isRef(fn, "useRef") && length(args) === 1
       ? _Option_match(
           _Array_get(0, args),
           () => Ok(None as Option<[Ty, St]>),
@@ -347,7 +346,7 @@ const inferEffectLike: <A, D, E, F>(
     } & F,
     name: string,
   ) =>
-    and(isRef(fn, name), length(args) >= 1)
+    isRef(fn, name) && length(args) >= 1
       ? _Option_match(
           _Array_get(0, args),
           () => Ok(None),
@@ -390,7 +389,7 @@ const inferUseCallback: <C>(
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
     } & C,
   ) =>
-    and(isRef(fn, "useCallback"), length(args) >= 1)
+    isRef(fn, "useCallback") && length(args) >= 1
       ? _Option_match(
           _Array_get(0, args),
           () => Ok(None as Option<[Ty, St]>),
@@ -432,7 +431,7 @@ const inferUseMemo: <A, D, E>(
       inferExpr: (a: Expr, b: St) => Result<[A, { next: number } & D], BoundErr>;
     } & E,
   ) =>
-    and(isRef(fn, "useMemo"), length(args) >= 1)
+    isRef(fn, "useMemo") && length(args) >= 1
       ? _Option_match(
           _Array_get(0, args),
           () => Ok(None as Option<[Ty, St]>),

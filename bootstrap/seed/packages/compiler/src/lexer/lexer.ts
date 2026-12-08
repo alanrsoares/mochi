@@ -96,12 +96,10 @@ import {
   _keyOf,
   _recur,
   _setAdd,
-  and,
   eq,
   length,
   lt,
   not,
-  or,
 } from "@mochi/compiler/runtime";
 
 import { findHoleEnd, skipLineCommentTo, skipStringLiteral } from "./str-scan";
@@ -169,15 +167,15 @@ const PlainOwn = (stop: number): Comment => ({ _tag: "PlainOwn", stop });
 const Trailing = (stop: number): Comment => ({ _tag: "Trailing", stop });
 const cr: string = _Str_fromCode(13);
 const isSpace: (c: string) => boolean = (c: string) =>
-  or(c === " ", or(c === "\t", or(c === "\n", eq(c, cr))));
+  c === " " || c === "\t" || c === "\n" || eq(c, cr);
 const digitChars: Set<string> = _Set_fromArray(_Str_split("", "0123456789"));
 const idStartChars: Set<string> = _Set_fromArray(
   _Str_split("", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"),
 );
 const isDigit: (c: string) => boolean = (c: string) => _Set_has(c, digitChars);
 const isIdStart: (c: string) => boolean = (c: string) => _Set_has(c, idStartChars);
-const isIdChar: (c: string) => boolean = (c: string) => or(isIdStart(c), isDigit(c));
-const isNumChar: (c: string) => boolean = (c: string) => or(isDigit(c), c === ".");
+const isIdChar: (c: string) => boolean = (c: string) => isIdStart(c) || isDigit(c);
+const isNumChar: (c: string) => boolean = (c: string) => isDigit(c) || c === ".";
 const keywordTok: (word: string) => Option<Tok> = (word: string) =>
   ((_v) =>
     _v === "let"
@@ -394,7 +392,7 @@ const lexError: <A, B, C, D>(
 const numValue: (raw: string) => number = (raw: string) =>
   _Option_unwrapOr(0 / 0, _Str_toNumber(raw));
 const numStart = (src: string, i: number, c: string): boolean =>
-  or(isDigit(c), and(c === "-", _Option_exists(isDigit, _Str_get(i + 1, src))));
+  isDigit(c) || (c === "-" && _Option_exists(isDigit, _Str_get(i + 1, src)));
 const offsetLocTok: <C>(
   lt: { doc: Option<string>; end: number; start: number; tok: Tok } & C,
   by: number,

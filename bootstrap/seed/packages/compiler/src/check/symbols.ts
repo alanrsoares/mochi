@@ -124,13 +124,11 @@ import {
   _keyOf,
   _tuple,
   add,
-  and,
   eq,
   filter,
   lte,
   map,
   not,
-  or,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -163,7 +161,7 @@ const upperStart: (s: string) => boolean = (s: string) =>
   _Option_match(
     _Str_codeAt(0, s),
     () => false,
-    (c) => and(c >= 65, c <= 90),
+    (c) => c >= 65 && c <= 90,
   );
 const parked: (a: string) => boolean = _Str_startsWith("$");
 const orElse = (first: Option<Loc>, second: () => Option<Loc>): Option<Loc> =>
@@ -216,7 +214,7 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean =>
   ((_v) =>
     _v[0]._tag === "Some" && _v[1]._tag === "Some"
       ? (([{ value: x }, { value: y }]) =>
-          and(and(eq(x.start, y.start), eq(x.end, y.end)), eq(x.path, y.path)))(
+          eq(x.start, y.start) && eq(x.end, y.end) && eq(x.path, y.path))(
           _v as [
             Extract<[Option<Loc>, Option<Loc>][0], { _tag: "Some" }>,
             Extract<[Option<Loc>, Option<Loc>][1], { _tag: "Some" }>,
@@ -231,7 +229,7 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean =>
 const newBinds = (outer: SymEnv, inner: SymEnv): Map<string, Loc> =>
   reduce(
     _curry(2, (acc: Map<string, Loc>, name: string) =>
-      or(sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)), parked(name))
+      sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)) || parked(name)
         ? acc
         : _Option_match(
             _Map_get(name, inner.locals),
@@ -919,7 +917,7 @@ const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked =>
       ? (({ name, span }) =>
           parked(name)
             ? none(fields)
-            : and(upperStart(name), lookup(env, "ctor", name)._tag !== "None")
+            : upperStart(name) && lookup(env, "ctor", name)._tag !== "None"
               ? walked(use(env, "ctor", name, span), fields)
               : walked(use(env, "value", name, span), fields))(_v)
       : _v._tag === "EInterp"
@@ -1441,7 +1439,7 @@ export const index: (stmts: Stmt[]) => Occurrence[] = (stmts: Stmt[]) => {
       role: o.role,
     }),
     filter(
-      (o: SymOccurrence) => and(o.space === "value", !_Array_contains(o.defStart, imports)),
+      (o: SymOccurrence) => o.space === "value" && !_Array_contains(o.defStart, imports),
       indexWith$("", emptyOrigins, noPrelude, stmts).occurrences,
     ),
   );

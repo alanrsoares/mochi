@@ -106,7 +106,6 @@ import {
   _setAdd,
   _tuple,
   add,
-  and,
   compare,
   concat,
   div,
@@ -121,7 +120,6 @@ import {
   map,
   mul,
   not,
-  or,
   reduce,
   show,
   sub,
@@ -314,7 +312,7 @@ const externStmt$ = (
         module,
       );
       const second: string = imported === "" ? "" : ` ${strLit(imported)}`;
-      return or(convention === "get_index", convention === "set_index")
+      return convention === "get_index" || convention === "set_index"
         ? `${head}${convention}`
         : `${head}${convention} ${strLit(first)}${second}`;
     },
@@ -896,7 +894,7 @@ const hasLead = (cts: Ctx, kind: string, sp: SpanAt): boolean =>
 const withComments = (cts: Ctx, kind: string, sp: SpanAt, doc: Doc): Doc => {
   const lead: Doc[] = leadingDocs(cts, kind, sp);
   const trail: Doc[] = trailingDocs(cts, kind, sp);
-  return and(length(lead) === 0, length(trail) === 0) ? doc : cat([...lead, doc, ...trail]);
+  return length(lead) === 0 && length(trail) === 0 ? doc : cat([...lead, doc, ...trail]);
 };
 import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
 import { preludeJsDefs } from "../prelude/prelude.gen.mjs";
@@ -908,9 +906,7 @@ const curryArityFrom = (def: string, i: number, acc: string): string =>
     _Str_codeAt(i, def),
     () => acc,
     (code) =>
-      and(code >= 48, code <= 57)
-        ? curryArityFrom(def, i + 1, `${acc}${_Str_fromCode(code)}`)
-        : acc,
+      code >= 48 && code <= 57 ? curryArityFrom(def, i + 1, `${acc}${_Str_fromCode(code)}`) : acc,
   );
 /**
  * Count the parameters of a bare `const name = (a, b) => …` definition.
@@ -1509,7 +1505,7 @@ const printsAsLambda = (cts: Ctx, e: Expr): boolean => {
   switch ($match._tag) {
     case "ELambda": {
       const { params, body } = $match;
-      return or(cts.etaSkip, _Option_isNone(etaPartial(cts, params, body)));
+      return cts.etaSkip || _Option_isNone(etaPartial(cts, params, body));
     }
     default: {
       return false;
@@ -1742,10 +1738,10 @@ const unaryD = (cts: Ctx, fn: Expr, args: Expr[]): Option<Doc> =>
             unaryOpOf(name),
             () => None as Option<Doc>,
             (symbol) => {
-              const forced: boolean = or(
-                or(loosePrefix(cts, operand), _Option_isSome(binOpOf(operand))),
-                _Option_isSome(neqOperands(operand)),
-              );
+              const forced: boolean =
+                loosePrefix(cts, operand) ||
+                _Option_isSome(binOpOf(operand)) ||
+                _Option_isSome(neqOperands(operand));
               return Some(cat([txt(symbol), parenIf(forced, exprD$(cts, operand))])) as Option<Doc>;
             },
           ))(_v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]])
@@ -1781,13 +1777,10 @@ const etaPartial = (ctx: Ctx, params: LamParam[], body: Expr): Option<Expr> =>
                                                     !eq(lastName, name)
                                                       ? (None as Option<Expr>)
                                                       : ((prefix: Expr[]) =>
-                                                          and(
-                                                            and(
-                                                              and(isInert(fn), allInert(prefix)),
-                                                              !mentionsRef(fn, name),
-                                                            ),
-                                                            !anyMentions(prefix, name),
-                                                          )
+                                                          isInert(fn) &&
+                                                          allInert(prefix) &&
+                                                          !mentionsRef(fn, name) &&
+                                                          !anyMentions(prefix, name)
                                                             ? _Option_match(
                                                                 etaCalleeArity(ctx, fn),
                                                                 () => None as Option<Expr>,
@@ -1877,14 +1870,14 @@ const flattenCallSpine = (ctx: Ctx, e: Expr): Option<Expr> =>
       : _v._tag === "Some"
         ? (({ value: [head, groups] }) =>
             (([callee, allGroups]: [Expr, Expr[][]]) =>
-              or(length(allGroups) < 2, anyEmptyGroup(allGroups))
+              length(allGroups) < 2 || anyEmptyGroup(allGroups)
                 ? (None as Option<Expr>)
                 : _Option_match(
                     calleeArity(ctx, callee),
                     () => None as Option<Expr>,
                     (arity) => {
                       const args: Expr[] = _Array_flatMap((g: Expr[]) => g, allGroups);
-                      return or(length(args) > arity, anyUnit(args))
+                      return length(args) > arity || anyUnit(args)
                         ? (None as Option<Expr>)
                         : (Some(
                             Ast.ECall(callee, args, None as Option<string>, exprSpan(e)),
@@ -2609,7 +2602,7 @@ const plainCallD = (
                         fnD,
                         txt("("),
                         join(txt(", "), argDocs),
-                        or(lastArgHugs(lbody), !asCallee) ? txt(")") : cat([softline, txt(")")]),
+                        lastArgHugs(lbody) || !asCallee ? txt(")") : cat([softline, txt(")")]),
                       ]),
                     ))(
                     _v as Extract<Option<Expr>, { _tag: "Some" }> & {
@@ -2700,7 +2693,7 @@ const hooked = (cts: Ctx, e: Expr): Expr =>
   length(cts.formatHooks) === 0
     ? e
     : ((sp: SpanAt) =>
-        _Option_isSome(_Array_find((s: number) => and(s > sp.start, s < sp.end), cts.commentStarts))
+        _Option_isSome(_Array_find((s: number) => s > sp.start && s < sp.end, cts.commentStarts))
           ? e
           : _Option_unwrapOr(e, runFormatHooks(cts.formatHooks, e)))(exprSpan(e));
 /**
@@ -3071,7 +3064,7 @@ const blankBetweenFrom = (s: string, i: number, seenNl: boolean): boolean =>
     _v._tag === "None"
       ? false
       : _v._tag === "Some" && _v.value === "\n"
-        ? or(seenNl, blankBetweenFrom(s, i + 1, true))
+        ? seenNl || blankBetweenFrom(s, i + 1, true)
         : _v._tag === "Some" && _v.value === " "
           ? blankBetweenFrom(s, i + 1, seenNl)
           : _v._tag === "Some" && _v.value === "\t"
@@ -3192,7 +3185,7 @@ const inErrorSpanFrom = (stmts: Stmt[], i: number, c: Comment): boolean =>
       ? false
       : _v._tag === "Some" && _v.value._tag === "SError"
         ? (({ value: { span: sp } }) =>
-            or(and(c.start >= sp.start, c.start < sp.end), inErrorSpanFrom(stmts, i + 1, c)))(
+            (c.start >= sp.start && c.start < sp.end) || inErrorSpanFrom(stmts, i + 1, c))(
             _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
               value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SError" }>;
             },
@@ -3238,7 +3231,7 @@ const formatProgramWith$ = (stmts: Stmt[], src: string, hooks: FormatHooks): str
   const shadowed: Set<string> = _Set_union(innerBound, _Set_fromArray(topLevelNames(stmts)));
   const prologue: Prologue = prologueOf(stmts, src);
   const comments: Comment[] = filter(
-    (c: Comment) => and(c.start >= prologue.end, !inErrorSpan(stmts, c)),
+    (c: Comment) => c.start >= prologue.end && !inErrorSpan(stmts, c),
     collectComments(src),
   );
   const base: Ctx = {

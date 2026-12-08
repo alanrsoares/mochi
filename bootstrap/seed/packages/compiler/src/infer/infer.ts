@@ -193,14 +193,12 @@ import {
   _setAdd,
   _tuple,
   add,
-  and,
   eq,
   filter,
   gt,
   length,
   map,
   not,
-  or,
   reduce,
   sub,
 } from "@mochi/compiler/runtime";
@@ -1266,7 +1264,7 @@ const rowHasOptional: (row: Row) => boolean = (row: Row) => {
   switch ($match._tag) {
     case "RowExtend": {
       const { optional, rest } = $match;
-      return or(optional, rowHasOptional(rest));
+      return optional || rowHasOptional(rest);
     }
     default: {
       return false;
@@ -1294,7 +1292,7 @@ const rowAllOptional: (row: Row) => boolean = (row: Row) => {
   switch ($match._tag) {
     case "RowExtend": {
       const { optional, rest } = $match;
-      return and(optional, rowAllOptional(rest));
+      return optional && rowAllOptional(rest);
     }
     default: {
       return true;
@@ -1415,14 +1413,12 @@ const labFieldsFrom = (
                                     >,
                                   labFieldsFrom(ctx, rest, env, vars1, st2),
                                 ))(
-                                or(
-                                  optional,
+                                optional ||
                                   _Option_match(
                                     defaultValue,
                                     () => false,
                                     () => true,
                                   ),
-                                ),
                               ))(
                               _Option_match(
                                 defaultValue,
@@ -1656,7 +1652,7 @@ const isBuiltinCall = (
     scopeNames: string[];
   },
   name: string,
-): boolean => and(_Map_has(name, ctx.letOwner) === false, _Set_has(name, ctx.localNames) === false);
+): boolean => _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "List"
@@ -1675,7 +1671,7 @@ const rowReachesList: (row: Row) => boolean = (row: Row) => {
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType: ft, rest } = $match;
-      return or(reachesList(ft), rowReachesList(rest));
+      return reachesList(ft) || rowReachesList(rest);
     }
     default: {
       return false;
@@ -1704,7 +1700,7 @@ const checkEqEligible = (
   switch ($match._tag) {
     case "ERef": {
       const { name } = $match;
-      return and(or(name === "eq", name === "compare"), or(builtin, isBuiltinCall(ctx, name)))
+      return (name === "eq" || name === "compare") && (builtin || isBuiltinCall(ctx, name))
         ? ((_v) =>
             _v._tag === "TyFn"
               ? (({ from: operandT }) =>
@@ -3046,7 +3042,7 @@ const inferExprRaw = (
       switch ($match$._tag) {
         case "ERef": {
           const { name: tname } = $match$;
-          return and(_Map_has(tname, ctx.ns), !_Map_has(tname, ctx.env))
+          return _Map_has(tname, ctx.ns) && !_Map_has(tname, ctx.env)
             ? inferNsField(ctx, tname, name, sp, st)
             : inferFieldAccess(ctx, e, target, name, sp, st);
         }
@@ -5206,14 +5202,14 @@ const zonkRecorded: (st: St) => TypeAt[] = (st: St) =>
  */
 const isConcrete: (t: Ty) => boolean = (t: Ty) => {
   const f: VarSets = freeInType(t);
-  return and(_Set_size(f.tv) === 0, _Set_size(f.rv) === 0);
+  return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
 };
 const allSameConcreteFrom = (shown: string, uses: Ty[], i: number): boolean =>
   _Option_match(
     _Array_get(i, uses),
     () => true,
     (t) =>
-      and(isConcrete(t), eq(showType(t), shown)) ? allSameConcreteFrom(shown, uses, i + 1) : false,
+      isConcrete(t) && eq(showType(t), shown) ? allSameConcreteFrom(shown, uses, i + 1) : false,
   );
 const allSameConcrete = (shown: string, uses: Ty[]): boolean => allSameConcreteFrom(shown, uses, 0);
 /**

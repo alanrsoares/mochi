@@ -56,7 +56,6 @@ import {
   _curry,
   _keyOf,
   add,
-  and,
   eq,
   filter,
   gt,
@@ -330,7 +329,7 @@ const arrShapeOf: (col: MP[]) => ArrShape = (col: MP[]) =>
 const rangeCovered: <A>(shape: { fixed: number[] } & A, i: number, n: number) => boolean = _curry(
   3,
   <A>(shape: { fixed: number[] } & A, i: number, n: number) =>
-    i >= n ? true : and(_Array_contains(i, shape.fixed), rangeCovered(shape, i + 1, n)),
+    i >= n ? true : _Array_contains(i, shape.fixed) && rangeCovered(shape, i + 1, n),
 );
 const arrComplete: <A>(shape: { restFrom: Option<number>; fixed: number[] } & A) => boolean = <A>(
   shape: { restFrom: Option<number>; fixed: number[] } & A,
@@ -344,13 +343,11 @@ const arrMissingLen: <A>(
   shape: { fixed: number[]; restFrom: Option<number> } & A,
   n: number,
 ) => number = _curry(2, <A>(shape: { fixed: number[]; restFrom: Option<number> } & A, n: number) =>
-  and(
-    !_Array_contains(n, shape.fixed),
-    _Option_match(
-      shape.restFrom,
-      () => true,
-      (r) => n < r,
-    ),
+  !_Array_contains(n, shape.fixed) &&
+  _Option_match(
+    shape.restFrom,
+    () => true,
+    (r) => n < r,
   )
     ? n
     : arrMissingLen(shape, n + 1),
@@ -636,7 +633,7 @@ const ownerOfCtor = (
   );
 const allNamesIn: <A>(all: A[], names: A[]) => boolean = _curry(2, <A>(all: A[], names: A[]) =>
   reduce(
-    _curry(2, (acc: boolean, n: A) => and(acc, _Array_contains(n, names))),
+    _curry(2, (acc: boolean, n: A) => acc && _Array_contains(n, names)),
     true,
     all,
   ),
@@ -794,7 +791,7 @@ const usefulCtor = (
     () => [] as string[],
     (o) => map((n: string) => `${q}${n}`, _Map_getOr([] as string[], o, reg.types)),
   );
-  return and(length(all) > 0, allNamesIn(all, names))
+  return length(all) > 0 && allNamesIn(all, names)
     ? tryHeads(
         m,
         map((n: string) => HCtor(n), all),
@@ -823,7 +820,7 @@ const usefulBool = (
 ): URes => {
   const vs: boolean[] = boolVals(heads);
   const hasTrue: boolean = _Array_contains(true, vs);
-  return and(hasTrue, _Array_contains(false, vs))
+  return hasTrue && _Array_contains(false, vs)
     ? tryHeads(m, [HBool(true), HBool(false)], [0, 0], [] as string[], width, reg, fuel, 0)
     : prependWitness(MBool(!hasTrue), useful(defaultM(m), width - 1, reg, fuel));
 };
@@ -924,7 +921,7 @@ export const isWideWitnessM: (mp: MP) => boolean = (mp: MP) => {
     case "MCtor": {
       const { args } = $match;
       return reduce(
-        _curry(2, (acc: boolean, a: MP) => and(acc, isWildMP(a))),
+        _curry(2, (acc: boolean, a: MP) => acc && isWildMP(a)),
         true,
         args,
       );

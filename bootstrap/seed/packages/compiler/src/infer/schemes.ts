@@ -61,14 +61,12 @@ import {
   _setAdd,
   _tuple,
   add,
-  and,
   eq,
   filter,
   length,
   lte,
   map,
   not,
-  or,
   reduce,
   sub,
 } from "@mochi/compiler/runtime";
@@ -373,9 +371,8 @@ const generalizeAgainst: <A>(
   <A>(envFree: () => { rv: Set<number>; tv: Set<number> } & A, t: Ty, st: St, widen: boolean) => {
     const zt: Ty = widen ? widenLits(zonk(t, st)) : zonk(t, st);
     const own: VarSets = freeInType(zt);
-    const free: VarSets = and(_Set_size(own.tv) === 0, _Set_size(own.rv) === 0)
-      ? own
-      : diffVarSets(own, envFree());
+    const free: VarSets =
+      _Set_size(own.tv) === 0 && _Set_size(own.rv) === 0 ? own : diffVarSets(own, envFree());
     const vars: number[] = _Set_toArray(free.tv);
     const rvars: number[] = _Set_toArray(free.rv);
     return {
@@ -646,7 +643,7 @@ export const isUpperStart: (s: string) => boolean = (s: string) =>
   _Option_match(
     _Str_codeAt(0, s),
     () => false,
-    (c) => and(c >= 65, c <= 90),
+    (c) => c >= 65 && c <= 90,
   );
 
 const typeExprListToType$ = (
@@ -842,7 +839,7 @@ const rowHasLabel$ = (label: string, row: Row): boolean => {
   switch ($match._tag) {
     case "RowExtend": {
       const { label: l, rest } = $match;
-      return or(eq(l, label), rowHasLabel$(label, rest));
+      return eq(l, label) || rowHasLabel$(label, rest);
     }
     default: {
       return false;
@@ -1217,7 +1214,7 @@ const matchTy = (
           )
         : _v[0]._tag === "TyCon" && _v[1]._tag === "TyCon"
           ? (([{ name: n, args: targs }, { name: m, args: aargs }]) =>
-              and(eq(n, m), eq(length(targs), length(aargs)))
+              eq(n, m) && eq(length(targs), length(aargs))
                 ? matchTysFrom(targs, aargs, params, binds, 0)
                 : (None as Option<Map<number, Ty>>))(
               _v as [
@@ -1280,7 +1277,7 @@ const matchTy = (
                 )
               : _v[0]._tag === "TySingleton" && _v[1]._tag === "TySingleton"
                 ? (([{ base: tb, value: tv }, { base: ab, value: av }]) =>
-                    and(eq(tb, ab), eq(tv, av))
+                    eq(tb, ab) && eq(tv, av)
                       ? (Some(binds) as Option<Map<number, Ty>>)
                       : (None as Option<Map<number, Ty>>))(
                     _v as [
