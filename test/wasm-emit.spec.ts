@@ -170,6 +170,123 @@ describe("tail calls", () => {
   });
 });
 
+// Variants and `switch` (ADR 0166): values never cross the host boundary, so
+// each export builds its variants, matches them, and returns a number.
+const variantSrc = `type Shape =
+  | Circle(number)
+  | Rect(number, number)
+  | Tri(number, number, number)
+  | Dot
+type Tree =
+  | Leaf
+  | Node(Tree, number, Tree)
+type Ints =
+  | Nil
+  | Cons(number, Ints)
+type Flag =
+  | On(bool)
+  | Off
+let shapeOf = (k, a, b) => k == 0 ? Circle(a) : k == 1 ? Rect(a, b) : k == 2 ? Tri(a, b, a + b) : Dot
+let area = s => switch s {
+  | Circle(r) => r * r * 3
+  | Rect(w, h) when w > h => w * h
+  | Tri(a, b, c) => a * b / 2 + c
+  | Dot | Rect(_, _) => -1
+}
+export let areaOf = (k, a, b) => area(shapeOf(k, a, b))
+export let nested = (k, a) => switch shapeOf(k, a, a) {
+  | Circle(r) => switch shapeOf(k + 1, r, r) { | Rect(w, _) => w | _ => 0 }
+  | _ => -2
+}
+let insert = (t, x) => switch t {
+  | Leaf => Node(Leaf, x, Leaf)
+  | Node(l, v, r) => x < v ? Node(insert(l, x), v, r) : Node(l, v, insert(r, x))
+}
+let size = t => switch t { | Leaf => 0 | Node(l, _, r) => size(l) + 1 + size(r) }
+let leaves = t => switch t {
+  | Node(Leaf, _, Leaf) => 1
+  | Node(l, _, r) as whole => leaves(l) + leaves(r) + size(whole) * 0
+  | Leaf => 0
+}
+let build = n => loop (i = 0, t = Leaf) { i == n ? t : recur(i + 1, insert(t, i * 7919 % 101)) }
+export let treeSize = n => size(build(n))
+export let treeLeaves = n => leaves(build(n))
+let upTo = n => loop (i = n, acc = Nil) { i == 0 ? acc : recur(i - 1, Cons(i, acc)) }
+let sumList = (l, acc) => switch l { | Nil => acc | Cons(x, rest) => sumList(rest, acc + x) }
+export let sumUpTo = n => sumList(upTo(n), 0)
+export let countUpTo = n => loop (xs = upTo(n), k = 0) {
+  switch xs { | Nil => k | Cons(_, rest) => recur(rest, k + 1) }
+}
+export let secondOf = n => switch upTo(n) { | Cons(_, Cons(y, _)) => y | Cons(x, Nil) => -x | Nil => 0 }
+let flip = f => switch f { | On(true) => On(false) | On(false) => Off | Off => On(true) }
+export let flips = n => switch loop (i = n, f = On(true)) { i == 0 ? f : recur(i - 1, flip(f)) } {
+  | On(b) => b ? 1 : 2
+  | Off => 0
+}
+export let classify = n => switch n { | 0 => 10 | 1 | 2 => 20 | _ => 40 }
+export let boolSw = (b: bool) => switch b { | true => 1 | false => 0 }`;
+
+const VARIANT_NAMES = [
+  "areaOf",
+  "nested",
+  "treeSize",
+  "treeLeaves",
+  "sumUpTo",
+  "countUpTo",
+  "secondOf",
+  "flips",
+  "classify",
+  "boolSw",
+];
+
+const wv = instantiate(bytesOf(variantSrc));
+
+describe("variants and switch agree with the JS backend", () => {
+  const jv = compileAndEval(
+    variantSrc.replaceAll("export let", "let"),
+    `{ ${VARIANT_NAMES.join(", ")} }`,
+  ) as Record<string, NumFn>;
+  const agree = (name: string, ...args: number[]): void => {
+    const a = wv[name]?.(...args);
+    const b = jv[name]?.(...args);
+    expect(Object.is(a, typeof b === "boolean" ? Number(b) : b), `${name}(${args})`).toBe(true);
+  };
+
+  test("exports exactly the exported functions", () => {
+    expect(Object.keys(wv).sort()).toEqual([...VARIANT_NAMES].sort());
+  });
+
+  test("constructors, guards, or-patterns and nested switches over any doubles", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -1, max: 4 }), fc.double(), fc.double(), (k, a, b) => {
+        agree("areaOf", k, a, b);
+        agree("nested", k, a);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  test.each([0, 1, 2, 3, 10, 50, 200])("recursive variants, nested patterns, as: n = %p", (n) => {
+    for (const name of ["treeSize", "treeLeaves", "sumUpTo", "countUpTo", "secondOf", "flips"]) {
+      agree(name, n);
+    }
+  });
+
+  test("literal and bool scrutinees", () => {
+    for (const n of [0, -0, 1, 2, 3, -1, 0.5, Number.NaN, Infinity]) agree("classify", n);
+    // A bool crosses into wasm as 0/1 and into JS as itself.
+    for (const b of [true, false]) {
+      expect(wv.boolSw?.(Number(b))).toBe((jv.boolSw as unknown as (b: boolean) => number)(b));
+    }
+  });
+
+  // The JS backend overflows here; return_call from a switch arm does not.
+  test("a million tail calls through a switch arm", () => {
+    expect(wv.sumUpTo?.(1e6)).toBe(500000500000);
+    expect(wv.countUpTo?.(1e6)).toBe(1e6);
+  });
+});
+
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
     ['export let f = (x: number) => Str.length("hi") + x', "expression", 30],
@@ -179,6 +296,20 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = ((a, b)) => a + b", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     ["let k = 1\nexport let f = (n: number) => n", "top-level value", 0],
+    ["type P = { x: number }", "type declaration (only variants)", 0],
+    ["type Box<a> = | Box(a)", "generic type 'Box'", 0],
+    ["type T = | S(string)", "payload of 'S'", 11],
+    [
+      "type T = | A | B\nexport let f = (t: T) => 1",
+      "variant in the signature of exported 'f'",
+      17,
+    ],
+    [
+      "type T = | A(number) | B(number)\nexport let f = (n: number) => switch A(n) { | A(x) | B(x) => x }",
+      "or-pattern with variables",
+      79,
+    ],
+    ["type T = | A | B\nexport let f = (n: number) => A == B ? 1 : n", "operator 'eq'", 47],
   ] as const)("%p", (code, message, start) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
@@ -244,9 +375,11 @@ describe("hosts", () => {
     const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-node-"));
     try {
       writeFileSync(join(dir, "m.wasm"), bytesOf(src));
+      writeFileSync(join(dir, "v.wasm"), bytesOf(variantSrc));
       const script = `const m = new WebAssembly.Module(require("fs").readFileSync(${JSON.stringify(join(dir, "m.wasm"))}));
 const e = new WebAssembly.Instance(m).exports;
-console.log(JSON.stringify([e.fact(10), e.rem(5.5, 0.1), e.collatz(27), e.sumTo(1e6, 0), e.isEven(7)]));`;
+const v = new WebAssembly.Instance(new WebAssembly.Module(require("fs").readFileSync(${JSON.stringify(join(dir, "v.wasm"))}))).exports;
+console.log(JSON.stringify([e.fact(10), e.rem(5.5, 0.1), e.collatz(27), e.sumTo(1e6, 0), e.isEven(7), v.areaOf(1, 3, 2), v.treeLeaves(50), v.sumUpTo(1e6), v.flips(7)]));`;
       const run = Bun.spawnSync(["node", "-e", script]);
       expect(run.exitCode, run.stderr.toString()).toBe(0);
       expect(JSON.parse(run.stdout.toString())).toEqual([
@@ -255,6 +388,10 @@ console.log(JSON.stringify([e.fact(10), e.rem(5.5, 0.1), e.collatz(27), e.sumTo(
         w.collatz?.(27),
         w.sumTo?.(1e6, 0),
         w.isEven?.(7),
+        wv.areaOf?.(1, 3, 2),
+        wv.treeLeaves?.(50),
+        wv.sumUpTo?.(1e6),
+        wv.flips?.(7),
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
