@@ -646,7 +646,13 @@ const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> 
         ([rtStmts, rt]) =>
           _Result_mapErr(
             (es: StageErr[]) => map(stampStage("check"), es),
-            emitWasm(stmts, r.env, rtStmts, rt.env),
+            emitWasm(
+              stmts,
+              r.env,
+              map((t: TypeAt) => t.ty, r.types),
+              rtStmts,
+              rt.env,
+            ),
           ),
         typedProgramWith$(runtimeSrc, defaultOpts),
       ),

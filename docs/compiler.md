@@ -107,8 +107,9 @@ dispatch in both expression and function-tail positions ([ADR 0146](adr/0146-bui
 
 A third backend is starting: `wasm/emit.mochi` writes WebAssembly module bytes
 for monomorphic `number`/`bool` functions, with tail calls and an exact `%` (`compileWasmWith`,
-`mochi build --emit=wasm`), and for the module's own variants as WasmGC structs,
-matched by `switch` ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md)).
+`mochi build --emit=wasm`), for the module's own variants as WasmGC structs,
+matched by `switch` ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md)), and for
+closed records, one final struct per record type ([ADR 0167](adr/0167-wasm-records-slice.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in

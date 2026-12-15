@@ -3,10 +3,11 @@
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
-// `bool` (i32) and the module's own non-generic variants (WasmGC structs):
-// literals, parameters, `let … in`, ternaries, `loop`/`recur`, pipes,
-// arithmetic (with an exact `%`) and comparison operators, short-circuit
-// `&&`/`||`, constructors, `switch`, and saturated direct calls, as
+// `bool` (i32), the module's own non-generic variants and closed records
+// (WasmGC structs): literals, parameters, `let … in`, ternaries,
+// `loop`/`recur`, pipes, arithmetic (with an exact `%`) and comparison
+// operators, short-circuit `&&`/`||`, constructors, `switch`, record literals,
+// spreads, field access and record patterns, and saturated direct calls, as
 // `return_call` in tail position. Every other construct is an `unsupported`
 // diagnostic at its span, never a miscompile; every such construct in the
 // module is reported. ADR 0162 stays the design the full backend grows into.
@@ -17,7 +18,7 @@ import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
-/// `(ref $base)` for a variant, by its base struct's type index. `RNever` is a
+/// `(ref $t)` for a variant (by its base struct's type index) or a record. `RNever` is a
 /// `recur`, which branches away and leaves no value.
 export type WasmRep =
   | RF64
@@ -45,6 +46,9 @@ type WasmCtor = {
   siblings: number,
   fields: [WasmRep]
 }
+/// A closed record's struct type: its index, and its fields in sorted label
+/// order with their value types.
+type WasmRec = { idx: number, labels: [string], fields: [WasmRep] }
 /// A pattern variable: the code that loads its value from the scrutinee.
 type WasmBind = { name: string, path: [number], rep: WasmRep }
 /// A pattern's tests, each an i32 to run in order, and its variables.
@@ -52,13 +56,16 @@ type WasmPlan = { checks: [[number]], binds: [WasmBind] }
 /// The innermost `loop`: its label depth and its parameters' local slots.
 type WasmLoop = { label: number, slots: [number] }
 /// `fns` resolves calls, `rt` the runtime helpers operators call, `ctors`
-/// constructors and their patterns. `failed`
+/// constructors and their patterns, `recs` record struct types by key and
+/// `names` each struct type's variant name or record key by index. `failed`
 /// names functions whose own diagnostic is already reported. `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
   rt: Map<string, WasmFn>,
   ctors: Map<string, WasmCtor>,
+  recs: Map<string, WasmRec>,
+  names: Map<number, string>,
   failed: Set<string>,
   scope: Map<string, WasmLocal>,
   base: number,
@@ -165,11 +172,77 @@ let vec = items => uleb(Array.length(items)) ++ flat(items)
 
 let section = (id, content) => [id] ++ uleb(Array.length(content)) ++ content
 
+// A closed row's fields, or None for an open row or an optional field.
+let rowFields = row => switch row {
+  | Types.RowEmpty => Some([])
+  | Types.RowExtend(label, ty, false, rest) => rowFields(rest)
+      |> Option.map(fs => [(label, ty)] ++ fs)
+  | _ => None
+}
+
+let allSome = os =>
+  Array.length(Array.filter(Option.isNone, os)) == 0
+    ? Some(os |> Array.flatMap(o => Option.mapOr([], x => [x], o)))
+    : None
+
+// A record's key: its fields sorted by label, each with its type's key. Every
+// spelling of one record type shares the key, so it shares one struct type.
+let recKey = fields =>
+  allSome(
+    Array.sort(fields |> map(lk => let (l, _) = lk in l))
+      |> map(l =>
+        Array.find(lk => let (m, _) = lk in m == l, fields)
+          |> Option.flatMap(lk => let (_, k) = lk in k)
+          |> Option.map(k => "${l}:${k}"))
+  )
+    |> Option.map(ks => "{${Str.join(",", ks)}}")
+
+// The key of a type in the slice: `number`, `bool`, a variant named in
+// `bases`, or a closed record of these.
+let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyCon("number", []) => Some("number")
+  | Types.TyCon("bool", []) => Some("bool")
+  | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
+  | Types.TyRecord(row) => rowFields(row)
+      |> Option.flatMap(fs =>
+        recKey(fs |> map(lt => let (l, t) = lt in (l, tyKey(t, bases)))))
+  | _ => None
+}
+
+// A value's key, from its value type: the inverse of `tyKey` through `names`.
+let repKey = (rep, names: Map<number, string>) => switch rep {
+  | RF64 => Some("number")
+  | RI32 => Some("bool")
+  | RRef(i) => Map.get(i, names)
+  | RNever => None
+}
+
+// `bases` maps variant names and record keys to struct type indices.
 let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
+  | Types.TyRecord(_) => tyKey(ty, bases)
+      |> Option.flatMap(k => Map.get(k, bases))
+      |> Option.map(b => RRef(b))
   | _ => None
+}
+
+// Every closed record in the slice that a type mentions, at any depth, with
+// its key and fields.
+let recsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyFn(a, b) => recsIn(a, bases) ++ recsIn(b, bases)
+  | Types.TyCon(_, args) => Array.flatMap(a => recsIn(a, bases), args)
+  | Types.TyRecord(row) => let here = switch (tyKey(ty, bases), rowFields(row)) {
+      | (Some(k), Some(fs)) => [(k, fs)]
+      | _ => []
+    } in
+      here ++ rowTys(row, bases)
+  | _ => []
+}
+let rowTys = (row, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, ty, _, rest) => recsIn(ty, bases) ++ rowTys(rest, bases)
+  | _ => []
 }
 
 // A curried arrow of `arity` parameters to a result, each a number, a bool or
@@ -194,27 +267,33 @@ let indexed = xs =>
     }
   }
 
-// A constructor field's type in the slice, from its declared type. `int` and
-// `float` are aliases of `number` (ADR 0085).
-let fieldRep = (te, bases: Map<string, number>) => switch te {
-  | Ast.TyName("number", _) => Some(RF64)
-  | Ast.TyName("int", _) => Some(RF64)
-  | Ast.TyName("float", _) => Some(RF64)
-  | Ast.TyName("bool", _) => Some(RI32)
-  | Ast.TyName(name, _) => Map.get(name, bases) |> Option.map(b => RRef(b))
-  | _ => None
-}
+// The first `n` parameter types of a curried arrow.
+let paramTys = (ty, n) =>
+  n == 0
+    ? Some([])
+    : switch ty {
+      | Types.TyFn(a, b) => paramTys(b, n - 1) |> Option.map(ps => [a] ++ ps)
+      | _ => None
+    }
 
-let ctorOf = (c: Ast.Ctor, tag, base, siblings, bases: Map<string, number>) =>
-  let reps = c.fields
-    |> Array.flatMap(f =>
-      fieldRep(f.fieldType, bases) |> Option.mapOr([], r => [r])) in
+// A constructor's payload types come from its inferred scheme, where aliases
+// such as `int` (ADR 0085) and record type names are already expanded.
+let ctorOf = (c: Ast.Ctor, tag, base, siblings, env: Map<string, Schemes.Scheme>, bases: Map<string, number>) =>
+  let reps = Map.get(c.name, env)
+    |> Option.flatMap(sc => paramTys(sc.ty, Array.length(c.fields)))
+    |> Option.mapOr([], ts =>
+      ts
+        |> Array.flatMap(t => repOf(t, bases) |> Option.mapOr([], r => [r]))) in
     Array.length(reps) == Array.length(c.fields)
       ? Ok({ tag, idx: base + 1 + tag, base, siblings, fields: reps })
       : unsupported(
-        "payload of '${c.name}' (only number, bool and this module's variants)",
+        "payload of '${c.name}' (only number, bool, closed records and this module's variants)",
         c.span
       )
+
+// 0x5F struct: a record's fields, all immutable.
+let recType = (r: WasmRec) =>
+  [95] ++ vec(r.fields |> map(f => valType(f) ++ [0]))
 
 // 0x50 sub (open, no supertype) 0x5F struct, one immutable i32 field: the tag.
 let baseType = [80, 0, 95, 1, 127, 0]
@@ -226,13 +305,16 @@ let ctorType = (c: WasmCtor) =>
     ++ [95]
     ++ vec([[127, 0]] ++ (c.fields |> map(r => valType(r) ++ [0])))
 
-/// The module's non-generic variants (ADR 0166). Each has a base struct that
-/// holds the tag and one final subtype per constructor that adds the
-/// payload; all of them form one rec group (ADR 0162 item 3), so variants may
-/// refer to each other in any order. Other type declarations are reported.
-/// Returns constructors by name, base type indices by type name, the encoded
-/// struct types in index order, and the diagnostics.
-export let collectTypes = stmts =>
+/// The module's non-generic variants (ADR 0166) and closed records (ADR 0167).
+/// Each variant has a base struct that holds the tag and one final subtype
+/// per constructor that adds the payload. Each closed record that a node's
+/// inferred type in `types` mentions gets one struct type, after the
+/// variants'. All of them form one rec group (ADR 0162 item 3), so they may
+/// refer to each other in any order. Generic variants are reported; aliases
+/// emit nothing, since inference expands them. Returns constructors by name,
+/// records by key, struct type indices by variant name or record key and the
+/// reverse, the encoded struct types in index order, and the diagnostics.
+export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
   let decls = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [(name, ctors)]
@@ -245,22 +327,57 @@ export let collectTypes = stmts =>
         ) == 0
           ? []
           : unsupportedAt("generic type '${name}'", sp)
-      | Ast.SType(_, _, _, _, _, _, _, _, sp) => unsupportedAt(
-          "type declaration (only variants)",
-          sp
-        )
       | _ => []
     }) in
-  let bases = loop (i = 0, next = 0, acc = #{}) {
+  let (vbases, count) = loop (i = 0, next = 0, acc = #{}) {
     switch Array.get(i, decls) {
       | Some((name, ctors)) => recur(
           i + 1,
           next + 1 + Array.length(ctors),
           Map.set(name, next, acc)
         )
-      | None => acc
+      | None => (acc, next)
     }
   } in
+  let ctorTys = decls
+    |> Array.flatMap(d =>
+      let (_, cs) = d in
+        cs
+          |> Array.flatMap(c =>
+            Map.get(c.name, env) |> Option.mapOr([], sc => [sc.ty]))) in
+  let shapes = types ++ ctorTys
+    |> Array.flatMap(t => recsIn(t, vbases))
+    |> Array.reduce(
+      (acc, kf) =>
+        let (k, _) = kf in
+          Array.find(x => let (j, _) = x in j == k, acc) |> Option.isSome
+            ? acc
+            : acc ++ [kf],
+      []
+    ) in
+  let bases = indexed(shapes)
+    |> Array.reduce(
+      (m, ik) =>
+        let (i, kf) = ik in let (k, _) = kf in Map.set(k, count + i, m),
+      vbases
+    ) in
+  let recList = indexed(shapes)
+    |> map(ik =>
+      let (i, kf) = ik in
+      let (k, fs) = kf in
+      let labels = Array.sort(fs |> map(lt => let (l, _) = lt in l)) in
+        (
+          k,
+          {
+            idx: count + i,
+            labels,
+            fields: labels
+              |> Array.flatMap(l =>
+                Array.find(lt => let (m, _) = lt in m == l, fs)
+                  |> Option.flatMap(lt => let (_, t) = lt in repOf(t, bases))
+                  |> Option.mapOr([], r => [r]))
+          }
+        )) in
   let made = decls
     |> Array.flatMap(d =>
       let (name, ctors) = d in
@@ -268,7 +385,10 @@ export let collectTypes = stmts =>
         indexed(ctors)
           |> map(tc =>
             let (tag, c) = tc in
-              (c.name, ctorOf(c, tag, base, Array.length(ctors), bases)))) in
+              (
+                c.name,
+                ctorOf(c, tag, base, Array.length(ctors), env, bases)
+              ))) in
   let ctors = Map.fromEntries(
     made
       |> Array.flatMap(nc =>
@@ -277,15 +397,22 @@ export let collectTypes = stmts =>
   ) in
     {
       ctors,
+      recs: Map.fromEntries(recList),
       bases,
-      types: decls
+      names: Map.fromEntries(
+        Map.keys(bases)
+          |> Array.flatMap(k =>
+            Map.get(k, bases) |> Option.mapOr([], i => [(i, k)]))
+      ),
+      types: (decls
         |> Array.flatMap(d =>
           let (_, cs) = d in
             [baseType]
               ++ (cs
                 |> Array.flatMap(c =>
                   Map.get(c.name, ctors)
-                    |> Option.mapOr([], x => [ctorType(x)])))),
+                    |> Option.mapOr([], x => [ctorType(x)])))))
+        ++ (recList |> map(kr => let (_, r) = kr in recType(r))),
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r)))
     }
 
@@ -309,7 +436,7 @@ let exprKind = e => switch e {
   | Ast.EStr(_, _) => "string"
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda (only top-level functions)"
-  | Ast.ERecord(_, _, _) => "record"
+  | Ast.EField(_, _, true, _) => "optional field access"
   | Ast.ETuple(_, _) => "tuple"
   | Ast.EDo(_, _) => "do block"
   | Ast.EInterp(_, _) => "string interpolation"
@@ -325,12 +452,12 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
         | Some(sig) when exported && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
-            "variant in the signature of exported '${name}' (exports take number and bool)",
+            "variant or record in the signature of exported '${name}' (exports take number and bool)",
             sp
           )
         | Some(sig) => Ok({ name, index, sig, params: names, body, exported })
         | None => unsupported(
-            "type of '${name}' (only number, bool and this module's variants, monomorphic)",
+            "type of '${name}' (only number, bool, closed records and this module's variants, monomorphic)",
             sp
           )
       }
@@ -558,6 +685,91 @@ let genLoop = (ctx: WasmCtx, params, body, extra: [WasmRep]) =>
         extra: b.extra
       })
 
+// The record struct type of a value, by its value type.
+let recOf = (ctx: WasmCtx, rep) => switch rep {
+  | RRef(i) => Map.get(i, ctx.names)
+      |> Option.flatMap(k => Map.get(k, ctx.recs))
+  | _ => None
+}
+
+// A field's index in its record's struct and its value type.
+let fieldOf = (r: WasmRec, label) =>
+  indexed(r.labels)
+    |> Array.find(il => let (_, l) = il in l == label)
+    |> Option.flatMap(il =>
+      let (j, _) = il in Array.get(j, r.fields) |> Option.map(rep => (j, rep)))
+
+// A record literal, or `{ ...base, f: e }` (ADR 0167). The base, then the
+// fields, evaluate in source order; the struct takes the fields in sorted
+// label order, so values out of that order go through fresh locals first.
+// A field the literal leaves out comes from the base with struct.get.
+let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp) =>
+  let inner = { ...ctx, tail: false } in
+  let gb = switch spread {
+    | Some(b) => gen(inner, b, extra) |> Result.map(g => Some(g))
+    | None => Ok(None)
+  } in
+  let be = switch gb { | Ok(Some(g)) => g.extra | _ => extra } in
+  let labels = fields |> map(f => f.name) in
+  let vals = genSeq(ctx, fields |> map(f => f.value), be) in
+    switch (gb, vals) {
+      | (Ok(b), Ok(s)) => let found = switch b {
+          | Some(g) => recOf(ctx, g.rep)
+          | None => recKey(
+              indexed(labels)
+                |> map(il =>
+                  let (i, l) = il in
+                    (
+                      l,
+                      Array.get(i, s.reps)
+                        |> Option.flatMap(r => repKey(r, ctx.names))
+                    ))
+            )
+              |> Option.flatMap(k => Map.get(k, ctx.recs))
+        } in
+          switch found {
+            | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
+                {
+                  code: flat(s.codes) ++ structNew(r.idx),
+                  rep: RRef(r.idx),
+                  extra: s.extra
+                }
+              )
+            | Some(r) => let first = ctx.base + Array.length(s.extra) in
+              let bslot = first + Array.length(labels) in
+              let slots = indexed(labels)
+                |> map(il => let (i, _) = il in first + i) in
+              let load = r.labels
+                |> Array.flatMap(l => switch indexed(labels) |> Array.find(il => let (_, m) = il in m == l) {
+                  | Some((i, _)) => [32] ++ uleb(first + i)
+                  | None => [32]
+                      ++ uleb(bslot)
+                      ++ (fieldOf(r, l)
+                        |> Option.mapOr([], jr =>
+                          let (j, _) = jr in structGet(r.idx, j)))
+                }) in
+                Ok(
+                  {
+                    code: (b |> Option.mapOr([], g => g.code))
+                      ++ flat(s.codes)
+                      ++ setAll(slots)
+                      ++ (b |> Option.mapOr([], _ => [33] ++ uleb(bslot)))
+                      ++ load
+                      ++ structNew(r.idx),
+                    rep: RRef(r.idx),
+                    extra: s.extra
+                      ++ s.reps
+                      ++ (b |> Option.mapOr([], g => [g.rep]))
+                  }
+                )
+            | None => unsupported(
+                "record (only closed records of number, bool, records and this module's variants)",
+                sp
+              )
+          }
+      | _ => Err(switch gb { | Err(es) => es | Ok(_) => [] } ++ errsOf(vals))
+    }
+
 let patKind = p => switch p {
   | Ast.PUnit(_) => "unit pattern"
   | Ast.PStr(_, _) => "string pattern"
@@ -646,6 +858,29 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
           )
       | None => unsupported(patKind(p), sp)
     }
+  | Ast.PRecord(pfs, sp) => let sub = pf => switch (rep, recOf(ctx, rep)) {
+      | (RNever, _) => patPlan(ctx, pf.pat, path, RNever)
+      | (_, Some(r)) => switch fieldOf(r, pf.label) {
+          | Some((j, frep)) => patPlan(
+              ctx,
+              pf.pat,
+              path ++ structGet(r.idx, j),
+              frep
+            )
+          | None => unsupported(
+              "record pattern field '${pf.label}'",
+              pf.labelSpan
+            )
+        }
+      | _ => unsupported(patKind(p), sp)
+    } in
+    let? subs = pfs |> map(sub) |> allOk in
+      Ok(
+        {
+          checks: Array.flatMap(pl => pl.checks, subs),
+          binds: Array.flatMap(pl => pl.binds, subs)
+        }
+      )
   | Ast.POr(alts, sp) => let? plans = alts
       |> map(a => patPlan(ctx, a, path, rep))
       |> allOk in
@@ -869,6 +1104,18 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
           extra: b.extra
         })
   | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
+  | Ast.ERecord(fields, spread, sp) => genRecord(ctx, fields, spread, extra, sp)
+  | Ast.EField(target, name, false, sp) => let? g = gen(
+      { ...ctx, tail: false },
+      target,
+      extra
+    ) in
+      switch recOf(ctx, g.rep) |> Option.flatMap(r => fieldOf(r, name) |> Option.map(jr => (r, jr))) {
+        | Some((r, (j, rep))) => Ok(
+            { code: g.code ++ structGet(r.idx, j), rep, extra: g.extra }
+          )
+        | None => unsupported("field access '.${name}'", sp)
+      }
   | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.
@@ -889,7 +1136,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
 }
 
 // One code-section entry: locals as (1, type) runs, the body, 0x0B end.
-let fnBody = (fns, rt, ctors, failed, f: WasmFn) =>
+let fnBody = (fns, rt, ctors, recs, names, failed, f: WasmFn) =>
   let scope = loop (i = 0, acc = #{}) {
     switch (Array.get(i, f.params), Array.get(i, f.sig.params)) {
       | (Some(n), Some(rep)) => recur(i + 1, Map.set(n, { slot: i, rep }, acc))
@@ -900,6 +1147,8 @@ let fnBody = (fns, rt, ctors, failed, f: WasmFn) =>
     fns,
     rt,
     ctors,
+    recs,
+    names,
     failed,
     scope,
     base: Array.length(f.params),
@@ -921,13 +1170,14 @@ let nameSection = fns =>
   let names = vec(fns |> map(f => uleb(f.index) ++ nameBytes(f.name))) in
     section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)
 
-/// The wasm module for a checked program and its inferred env: the variants'
-/// struct types in one rec group (0x4E), every top-level function in
+/// The wasm module for a checked program, its inferred env and the inferred
+/// type of every node: the variants' and records' struct types in one rec
+/// group (0x4E), every top-level function in
 /// declaration order, `export`ed ones exported by name, then the runtime
 /// helpers (`runtime.mochi`), checked the same way. A function's type index
 /// follows the struct types.
-export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, rtStmts, rtEnv: Map<string, Schemes.Scheme>) =>
-  let tys = collectTypes(stmts) in
+export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, types: [Types.Ty], rtStmts, rtEnv: Map<string, Schemes.Scheme>) =>
+  let tys = collectTypes(stmts, env, types) in
   let user = collectFns(stmts, env, tys.bases, 0, true) in
   let helpers = collectFns(
     rtStmts,
@@ -939,8 +1189,9 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, rtStmts, rtEnv: 
   let rt = tableOf(helpers.fns) in
   let failed = Set.fromArray(user.failed) in
   let bodies = (user.fns
-    |> map(f => fnBody(tableOf(user.fns), rt, tys.ctors, failed, f)))
-    ++ (helpers.fns |> map(f => fnBody(rt, rt, #{}, Set.empty, f))) in
+    |> map(f =>
+      fnBody(tableOf(user.fns), rt, tys.ctors, tys.recs, tys.names, failed, f)))
+    ++ (helpers.fns |> map(f => fnBody(rt, rt, #{}, #{}, #{}, Set.empty, f))) in
   let all = user.fns ++ helpers.fns in
   let structs = Array.length(tys.types) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(tys.types)] in

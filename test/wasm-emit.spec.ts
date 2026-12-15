@@ -318,19 +318,22 @@ describe("variants and switch agree with the JS backend", () => {
   });
 });
 
-// `bun run bench wasm` times this kernel; keep it inside the slice and agreeing.
-test("the bench/wasm/ast.mochi kernels agree with the JS backend", () => {
-  const kernel = readFileSync(repoPath(import.meta.url, "bench/wasm/ast.mochi"), "utf8");
-  const kw = instantiate(bytesOf(kernel));
-  const kj = compileAndEval(
-    kernel.replaceAll("export let", "let"),
-    "{ buildN, foldN, evalN }",
-  ) as Record<string, NumFn>;
-  for (const name of ["buildN", "foldN", "evalN"]) {
-    for (const d of [0, 1, 5, 9])
-      expect(kw[name]?.(5, d), `${name}(5, ${d})`).toBe(kj[name]?.(5, d));
-  }
-});
+// `bun run bench wasm` times these kernels; keep them inside the slice and agreeing.
+test.each([["ast", ["buildN", "foldN", "evalN"]]] as const)(
+  "the bench/wasm/%s.mochi kernels agree with the JS backend",
+  (file, names) => {
+    const kernel = readFileSync(repoPath(import.meta.url, `bench/wasm/${file}.mochi`), "utf8");
+    const kw = instantiate(bytesOf(kernel));
+    const kj = compileAndEval(
+      kernel.replaceAll("export let", "let"),
+      `{ ${names.join(", ")} }`,
+    ) as Record<string, NumFn>;
+    for (const name of names) {
+      for (const d of [0, 1, 5, 9])
+        expect(kw[name]?.(5, d), `${name}(5, ${d})`).toBe(kj[name]?.(5, d));
+    }
+  },
+);
 
 // A top-level function shadows a constructor of the same name in inference, so
 // the call is the function's. The JS backend emits both as `const C`.
@@ -343,6 +346,66 @@ test("a function named like a constructor wins the call", () => {
   expect(m.f?.(2)).toBe(3);
 });
 
+// Closed records (ADR 0167): one struct type per record type, fields in sorted
+// label order, evaluated in source order.
+const recordSrc = `type Span = { start: number, end: number }
+type Expr =
+  | Num(Span, number)
+  | Add(Span, Expr, Expr)
+let spanOf = e => switch e { | Num(s, _) => s | Add(s, _, _) => s }
+let width = (s: Span) => s.end - s.start
+let join = (a: Span, b: Span) => { start: a.start, end: b.end }
+let mk = (n: number, at: number) =>
+  n == 0
+    ? Num({ end: at + 1, start: at }, at)
+    : let l = mk(n - 1, at) in
+      let r = mk(n - 1, spanOf(l).end) in
+        Add(join(spanOf(l), spanOf(r)), l, r)
+let total = e => switch e { | Num(_, v) => v | Add(_, a, b) => total(a) + total(b) }
+export let widthOf = n => width(spanOf(mk(n, 0)))
+export let totalOf = n => total(mk(n, 0))
+let moved = (s: Span, d: number) => { ...s, end: s.end + d }
+export let spread = (a, d) => width(moved({ start: a, end: a * 2 }, d))
+let pt = (x: number, y: number) => { y, x, ok: x < y }
+export let pat = (x, y) => switch pt(x, y) { | { ok: true, x, y } => y - x | { x } => x }
+export let local = (a: number) => let p = { b: a, a: a + 1 } in p.a * 10 + p.b
+let nest = (a: number) => { inner: { v: a, w: a > 0 }, n: a }
+export let nested = a => let r = nest(a) in r.inner.v + r.n + (r.inner.w ? 1 : 0)
+export let counter = n => loop (c = { i: 0, sum: 0 }) {
+  c.i == n ? c.sum : recur({ ...c, i: c.i + 1, sum: c.sum + c.i })
+}`;
+
+const RECORD_NAMES = ["widthOf", "totalOf", "spread", "pat", "local", "nested", "counter"];
+
+describe("records agree with the JS backend", () => {
+  const wr = instantiate(bytesOf(recordSrc));
+  const jr = compileAndEval(
+    recordSrc.replaceAll("export let", "let"),
+    `{ ${RECORD_NAMES.join(", ")} }`,
+  ) as Record<string, NumFn>;
+  const agree = (name: string, ...args: number[]): void => {
+    expect(Object.is(wr[name]?.(...args), jr[name]?.(...args)), `${name}(${args})`).toBe(true);
+  };
+
+  test.each([0, 1, 4, 8])("records in variant payloads: n = %p", (n) => {
+    agree("widthOf", n);
+    agree("totalOf", n);
+    agree("counter", n * 10);
+  });
+
+  test("literals, spreads, field access and record patterns over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        agree("spread", a, b);
+        agree("pat", a, b);
+        agree("local", a);
+        agree("nested", a);
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
     ['export let f = (x: number) => Str.length("hi") + x', "expression", 30],
@@ -352,12 +415,19 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = ((a, b)) => a + b", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     ["let k = 1\nexport let f = (n: number) => n", "top-level value", 0],
-    ["type P = { x: number }", "type declaration (only variants)", 0],
+    ["export let f = (n: number) => getX({ x: n })\nlet getX = r => r.x", "type of 'getX'", 45],
+    ['export let f = (n: number) => { s: "a", n }.n', "string", 35],
+    [
+      "type P = { x: number }\nexport let f = (p: P) => p.x",
+      "variant or record in the signature of exported 'f'",
+      23,
+    ],
+    ["export let f = (n: number) => { x: n } == { x: n } ? 1 : 0", "operator 'eq'", 30],
     ["type Box<a> = | Box(a)", "generic type 'Box'", 0],
     ["type T = | S(string)", "payload of 'S'", 11],
     [
       "type T = | A | B\nexport let f = (t: T) => 1",
-      "variant in the signature of exported 'f'",
+      "variant or record in the signature of exported 'f'",
       17,
     ],
     [

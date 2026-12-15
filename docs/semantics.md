@@ -61,3 +61,19 @@ backend") and `test/wasm-workerd.spec.ts`.
   through. A guarded arm never counts toward exhaustiveness.
 - A call in an arm's tail position is a tail call. A `recur` in an arm
   continues the enclosing `loop`.
+
+## Records
+
+Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
+
+- A record literal `{ a: e1, b: e2 }` evaluates its fields left to right, in
+  source order, and makes a record with exactly those fields. Field order is
+  not part of the value: `{ a: 1, b: 2 }` and `{ b: 2, a: 1 }` are the same
+  record. `{ a }` is `{ a: a }`.
+- `r.a` is the value of field `a`.
+- `{ ...r, a: e }` evaluates `r`, then the fields left to right. The result has
+  `r`'s fields, with each listed field replaced.
+- A record's fields never change. A spread makes a new record.
+- A record pattern `{ a: p, b }` matches when each listed field's value
+  matches its sub-pattern, in source order. `{ b }` binds field `b` to `b`.
+  Fields that the pattern does not list are not tested.
