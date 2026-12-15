@@ -28,8 +28,8 @@ Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
 
 ## Booleans and evaluation order
 
-Backed by `test/wasm-emit.spec.ts` ("number and bool operators") and
-[ADR 0161](adr/0161-short-circuit-and-operator-resolution.md).
+Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "&& and ||
+skip the right operand") and [ADR 0161](adr/0161-short-circuit-and-operator-resolution.md).
 
 - Operands evaluate left to right.
 - `a && b` evaluates `b` only when `a` is `true`. `a || b` evaluates `b` only
