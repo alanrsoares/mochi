@@ -1,24 +1,28 @@
-// packages/compiler/src/wasm/emit.mochi — the minimum wasm emit slice (ADR 0163).
+// packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
+// (ADR 0163, 0165, 0166).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
-// The slice covers monomorphic top-level functions over `number` (f64) and
-// `bool` (i32): literals, parameters, `let … in`, ternaries, `loop`/`recur`,
-// pipes, arithmetic (with an exact `%`) and comparison operators,
-// short-circuit `&&`/`||`, and saturated direct calls, as `return_call` in
-// tail position. Every other construct is an `unsupported` diagnostic at its
-// span, never a miscompile; every such construct in the module is reported.
-// ADR 0162 stays the design the full backend grows into.
+// The slices cover monomorphic top-level functions over `number` (f64),
+// `bool` (i32) and the module's own non-generic variants (WasmGC structs):
+// literals, parameters, `let … in`, ternaries, `loop`/`recur`, pipes,
+// arithmetic (with an exact `%`) and comparison operators, short-circuit
+// `&&`/`||`, constructors, `switch`, and saturated direct calls, as
+// `return_call` in tail position. Every other construct is an `unsupported`
+// diagnostic at its span, never a miscompile; every such construct in the
+// module is reported. ADR 0162 stays the design the full backend grows into.
 import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 
-/// A wasm value type in the slice: f64 for `number`, i32 for `bool`. `RNever`
-/// is a `recur`, which branches away and leaves no value.
+/// A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
+/// `(ref $base)` for a variant, by its base struct's type index. `RNever` is a
+/// `recur`, which branches away and leaves no value.
 export type WasmRep =
   | RF64
   | RI32
+  | RRef(base: number)
   | RNever
 
 type WasmSig = { params: [WasmRep], result: WasmRep }
@@ -31,14 +35,30 @@ type WasmFn = {
   exported: bool
 }
 type WasmLocal = { slot: number, rep: WasmRep }
+/// A constructor's struct subtype: its tag (its index in the variant), its
+/// type index, its variant's base type index and constructor count, and its
+/// payload's value types.
+type WasmCtor = {
+  tag: number,
+  idx: number,
+  base: number,
+  siblings: number,
+  fields: [WasmRep]
+}
+/// A pattern variable: the code that loads its value from the scrutinee.
+type WasmBind = { name: string, path: [number], rep: WasmRep }
+/// A pattern's tests, each an i32 to run in order, and its variables.
+type WasmPlan = { checks: [[number]], binds: [WasmBind] }
 /// The innermost `loop`: its label depth and its parameters' local slots.
 type WasmLoop = { label: number, slots: [number] }
-/// `fns` resolves calls, `rt` the runtime helpers operators call. `failed`
+/// `fns` resolves calls, `rt` the runtime helpers operators call, `ctors`
+/// constructors and their patterns. `failed`
 /// names functions whose own diagnostic is already reported. `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
   rt: Map<string, WasmFn>,
+  ctors: Map<string, WasmCtor>,
   failed: Set<string>,
   scope: Map<string, WasmLocal>,
   base: number,
@@ -55,9 +75,26 @@ let unsupportedAt = (what, sp: Ast.Span) =>
   [{ message: "wasm: unsupported ${what}", start: sp.start, end: sp.end }]
 let unsupported = (what, sp: Ast.Span) => Err(unsupportedAt(what, sp))
 
-// Value-type bytes: 0x7C f64, 0x7F i32. `RNever` reaches here only as an
-// unreachable local, which may have any type.
-let valType = r => switch r { | RF64 => 124 | RI32 => 127 | RNever => 127 }
+/// Signed LEB128 of a non-negative integer, for `i32.const` and heap types.
+export let sleb = n =>
+  loop (rest = n, acc = []) {
+    rest < 64
+      ? acc ++ [rest]
+      : recur(floor(rest / 128), acc ++ [rest % 128 + 128])
+  }
+
+// Value-type bytes: 0x7C f64, 0x7F i32, 0x64 a non-null `(ref $t)`. `RNever`
+// reaches here only as an unreachable local, which may have any type.
+let valType = r => switch r {
+  | RF64 => [124]
+  | RI32 => [127]
+  | RRef(base) => [100] ++ sleb(base)
+  | RNever => [127]
+}
+
+let orF64 = r => r == RNever ? RF64 : r
+
+let isRef = r => switch r { | RRef(_) => true | _ => false }
 
 // The type of a two-armed value: a `recur` arm takes the other arm's type.
 let join = (a, b) => a == RNever ? b : a
@@ -68,7 +105,7 @@ let join = (a, b) => a == RNever ? b : a
 let block = (op, rep, body) =>
   rep == RNever
     ? [op, 64] ++ body ++ [11, 0]
-    : [op, valType(rep)] ++ body ++ [11]
+    : [op] ++ valType(rep) ++ body ++ [11]
 
 /// Unsigned LEB128, for sizes, counts and indices.
 export let uleb = n =>
@@ -128,22 +165,128 @@ let vec = items => uleb(Array.length(items)) ++ flat(items)
 
 let section = (id, content) => [id] ++ uleb(Array.length(content)) ++ content
 
-let repOf = ty => switch widenLits(ty) {
+let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
+  | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
   | _ => None
 }
 
-// A curried arrow of `arity` number/bool parameters to a number/bool result.
-let sigOf = (ty, arity) =>
+// A curried arrow of `arity` parameters to a result, each a number, a bool or
+// one of the module's variants.
+let sigOf = (ty, arity, bases: Map<string, number>) =>
   arity == 0
-    ? repOf(ty) |> Option.map(result => { params: [], result })
+    ? repOf(ty, bases) |> Option.map(result => { params: [], result })
     : switch ty {
-      | Types.TyFn(from, to) => repOf(from)
+      | Types.TyFn(from, to) => repOf(from, bases)
           |> Option.flatMap(r =>
-            sigOf(to, arity - 1)
+            sigOf(to, arity - 1, bases)
               |> Option.map(s => { ...s, params: [r] ++ s.params }))
       | _ => None
+    }
+
+// Each element with its index.
+let indexed = xs =>
+  loop (i = 0, acc = []) {
+    switch Array.get(i, xs) {
+      | Some(x) => recur(i + 1, acc ++ [(i, x)])
+      | None => acc
+    }
+  }
+
+// A constructor field's type in the slice, from its declared type. `int` and
+// `float` are aliases of `number` (ADR 0085).
+let fieldRep = (te, bases: Map<string, number>) => switch te {
+  | Ast.TyName("number", _) => Some(RF64)
+  | Ast.TyName("int", _) => Some(RF64)
+  | Ast.TyName("float", _) => Some(RF64)
+  | Ast.TyName("bool", _) => Some(RI32)
+  | Ast.TyName(name, _) => Map.get(name, bases) |> Option.map(b => RRef(b))
+  | _ => None
+}
+
+let ctorOf = (c: Ast.Ctor, tag, base, siblings, bases: Map<string, number>) =>
+  let reps = c.fields
+    |> Array.flatMap(f =>
+      fieldRep(f.fieldType, bases) |> Option.mapOr([], r => [r])) in
+    Array.length(reps) == Array.length(c.fields)
+      ? Ok({ tag, idx: base + 1 + tag, base, siblings, fields: reps })
+      : unsupported(
+        "payload of '${c.name}' (only number, bool and this module's variants)",
+        c.span
+      )
+
+// 0x50 sub (open, no supertype) 0x5F struct, one immutable i32 field: the tag.
+let baseType = [80, 0, 95, 1, 127, 0]
+
+// 0x4F sub final of the base: the tag, then the payload, all immutable.
+let ctorType = (c: WasmCtor) =>
+  [79, 1]
+    ++ uleb(c.base)
+    ++ [95]
+    ++ vec([[127, 0]] ++ (c.fields |> map(r => valType(r) ++ [0])))
+
+/// The module's non-generic variants (ADR 0166). Each has a base struct that
+/// holds the tag and one final subtype per constructor that adds the
+/// payload; all of them form one rec group (ADR 0162 item 3), so variants may
+/// refer to each other in any order. Other type declarations are reported.
+/// Returns constructors by name, base type indices by type name, the encoded
+/// struct types in index order, and the diagnostics.
+export let collectTypes = stmts =>
+  let decls = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [(name, ctors)]
+      | _ => []
+    }) in
+  let errs = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, params, _, None, None, _, _, sp) => Array.length(
+          params
+        ) == 0
+          ? []
+          : unsupportedAt("generic type '${name}'", sp)
+      | Ast.SType(_, _, _, _, _, _, _, _, sp) => unsupportedAt(
+          "type declaration (only variants)",
+          sp
+        )
+      | _ => []
+    }) in
+  let bases = loop (i = 0, next = 0, acc = #{}) {
+    switch Array.get(i, decls) {
+      | Some((name, ctors)) => recur(
+          i + 1,
+          next + 1 + Array.length(ctors),
+          Map.set(name, next, acc)
+        )
+      | None => acc
+    }
+  } in
+  let made = decls
+    |> Array.flatMap(d =>
+      let (name, ctors) = d in
+      let base = Map.get(name, bases) |> Option.unwrapOr(0) in
+        indexed(ctors)
+          |> map(tc =>
+            let (tag, c) = tc in
+              (c.name, ctorOf(c, tag, base, Array.length(ctors), bases)))) in
+  let ctors = Map.fromEntries(
+    made
+      |> Array.flatMap(nc =>
+        let (name, r) = nc in
+          switch r { | Ok(c) => [(name, c)] | Err(_) => [] })
+  ) in
+    {
+      ctors,
+      bases,
+      types: decls
+        |> Array.flatMap(d =>
+          let (_, cs) = d in
+            [baseType]
+              ++ (cs
+                |> Array.flatMap(c =>
+                  Map.get(c.name, ctors)
+                    |> Option.mapOr([], x => [ctorType(x)])))),
+      errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r)))
     }
 
 let paramName = p => switch p {
@@ -166,7 +309,6 @@ let exprKind = e => switch e {
   | Ast.EStr(_, _) => "string"
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda (only top-level functions)"
-  | Ast.EMatch(_, _, _) => "switch"
   | Ast.ERecord(_, _, _) => "record"
   | Ast.ETuple(_, _) => "tuple"
   | Ast.EDo(_, _) => "do block"
@@ -174,28 +316,32 @@ let exprKind = e => switch e {
   | _ => "expression"
 }
 
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
       ? unsupported("nullary function '${name}'", sp)
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
-      : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names))) {
+      : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
+        | Some(sig) when exported && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
+            "variant in the signature of exported '${name}' (exports take number and bool)",
+            sp
+          )
         | Some(sig) => Ok({ name, index, sig, params: names, body, exported })
         | None => unsupported(
-            "type of '${name}' (only number and bool, monomorphic)",
+            "type of '${name}' (only number, bool and this module's variants, monomorphic)",
             sp
           )
       }
 
 // Every function a module declares, indexed from `first`, plus a diagnostic per
 // statement outside the slice and the names of functions that failed.
-let collectFns = (stmts, env: Map<string, Schemes.Scheme>, first, exportable) =>
+let collectFns = (stmts, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable) =>
   stmts
     |> Array.reduce(
       (acc, s) => switch s {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, sp) {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -203,6 +349,7 @@ let collectFns = (stmts, env: Map<string, Schemes.Scheme>, first, exportable) =>
                 failed: acc.failed ++ [name]
               }
           }
+        | Ast.SType(_, _, _, _, _, _, _, _, _) => acc
         | other => {
             ...acc,
             errs: acc.errs
@@ -252,20 +399,36 @@ let genSeq = (ctx: WasmCtx, es, extra0: [WasmRep]) =>
     ) in
     switch errs { | [] => Ok(seq) | _ => Err(errs) }
 
-// Binary operator -> (opcode, result type), given the left operand's type.
-// f64.add/sub/mul/div 0xA0-0xA3; f64.lt/gt/le/ge 0x63-0x66; f64.eq 0x61; i32.eq 0x46.
-let binOp = (name, rep) => switch name {
-  | "add" => Some((160, RF64))
-  | "sub" => Some((161, RF64))
-  | "mul" => Some((162, RF64))
-  | "div" => Some((163, RF64))
-  | "lt" => Some((99, RI32))
-  | "gt" => Some((100, RI32))
-  | "lte" => Some((101, RI32))
-  | "gte" => Some((102, RI32))
-  | "eq" => Some((rep == RF64 ? 97 : 70, RI32))
+// Binary operator -> (opcode, result type), given the operands' type.
+// f64.add/sub/mul/div 0xA0-0xA3; f64.lt/gt/le/ge 0x63-0x66; f64.eq 0x61;
+// i32.eq 0x46. Structural `==` and ordering of variants are not in the slice.
+let binOp = (name, rep) => switch (name, rep) {
+  | ("add", RF64) => Some((160, RF64))
+  | ("sub", RF64) => Some((161, RF64))
+  | ("mul", RF64) => Some((162, RF64))
+  | ("div", RF64) => Some((163, RF64))
+  | ("lt", RF64) => Some((99, RI32))
+  | ("gt", RF64) => Some((100, RI32))
+  | ("lte", RF64) => Some((101, RI32))
+  | ("gte", RF64) => Some((102, RI32))
+  | ("eq", RF64) => Some((97, RI32))
+  | ("eq", RI32) => Some((70, RI32))
   | _ => None
 }
+
+// GC instructions (0xFB prefix): struct.new, struct.get, and ref.cast to a
+// non-null `(ref $t)`, whose heap type is signed.
+let structNew = idx => [251, 0] ++ uleb(idx)
+let structGet = (idx, field) => [251, 2] ++ uleb(idx) ++ uleb(field)
+let refCast = idx => [251, 22] ++ sleb(idx)
+
+// A constructor's value: 0x41 i32.const tag, the payload, struct.new.
+let newCtor = (c: WasmCtor, payload, extra: [WasmRep]) =>
+  {
+    code: [65] ++ sleb(c.tag) ++ payload ++ structNew(c.idx),
+    rep: RRef(c.base),
+    extra
+  }
 
 // 0x10 call, or 0x12 return_call when the call's value is the function's.
 let callOp = (ctx: WasmCtx, f: WasmFn) => [ctx.tail ? 18 : 16] ++ uleb(f.index)
@@ -311,7 +474,8 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
         | None => unsupported("operator 'mod' (runtime helper missing)", sp)
       }
   | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
-      switch binOp(op, Array.head(s.reps) |> Option.unwrapOr(RF64)) {
+      // An operand that never returns takes the other one's type.
+      switch binOp(op, s.reps |> Array.reduce(join, RNever) |> orF64) {
         | Some((code, rep)) => Ok(
             { code: flat(s.codes) ++ [code], rep, extra: s.extra }
           )
@@ -320,32 +484,47 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
   | _ => unsupported("operator '${op}'", sp)
 }
 
-// A saturated call to a top-level function the module defines. A call to a
-// function that already failed adds no second diagnostic.
+// A saturated call to a top-level function the module defines, or a
+// saturated constructor. A binding shadows a constructor of the same name, as
+// in inference. A call to a function that already failed adds no second
+// diagnostic.
 let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
   let s = genSeq(ctx, args, extra) in
-    switch Map.has(name, ctx.scope) ? None : Map.get(name, ctx.fns) {
-      | Some(f) when Array.length(args) == Array.length(f.sig.params) => s
-          |> Result.map(ok =>
-            {
-              code: flat(ok.codes) ++ callOp(ctx, f),
-              rep: f.sig.result,
-              extra: ok.extra
-            })
+  let bound = Map.has(
+    name,
+    ctx.scope
+  ) || Map.has(name, ctx.fns) || Set.has(name, ctx.failed) in
+    switch bound ? None : Map.get(name, ctx.ctors) {
+      | Some(c) when Array.length(args) == Array.length(c.fields) => s
+          |> Result.map(ok => newCtor(c, flat(ok.codes), ok.extra))
       | Some(_) => Err(
-          unsupportedAt("partial or over-application of '${name}'", sp)
+          unsupportedAt("partial application of constructor '${name}'", sp)
             ++ errsOf(s)
         )
-      | None => Err(
-          (Set.has(name, ctx.failed)
-            ? []
-            : unsupportedAt(
-              "call to '${name}' (only top-level functions of this module)",
-              sp
-            ))
-            ++ errsOf(s)
-        )
+      | None => genFnCall(ctx, name, args, s, sp)
     }
+
+let genFnCall = (ctx: WasmCtx, name, args, s, sp) => switch Map.has(name, ctx.scope) ? None : Map.get(name, ctx.fns) {
+  | Some(f) when Array.length(args) == Array.length(f.sig.params) => s
+      |> Result.map(ok =>
+        {
+          code: flat(ok.codes) ++ callOp(ctx, f),
+          rep: f.sig.result,
+          extra: ok.extra
+        })
+  | Some(_) => Err(
+      unsupportedAt("partial or over-application of '${name}'", sp) ++ errsOf(s)
+    )
+  | None => Err(
+      (Set.has(name, ctx.failed)
+        ? []
+        : unsupportedAt(
+          "call to '${name}' (only top-level functions of this module)",
+          sp
+        ))
+        ++ errsOf(s)
+    )
+}
 
 // `loop (p = init, …) { body }`: inits in the outer scope, stored to fresh
 // locals, then a wasm `loop` (0x03) that `recur` branches back to.
@@ -379,6 +558,242 @@ let genLoop = (ctx: WasmCtx, params, body, extra: [WasmRep]) =>
         extra: b.extra
       })
 
+let patKind = p => switch p {
+  | Ast.PUnit(_) => "unit pattern"
+  | Ast.PStr(_, _) => "string pattern"
+  | Ast.PTuple(_, _) => "tuple pattern"
+  | Ast.PRecord(_, _) => "record pattern"
+  | Ast.PArr(_, _, _) => "array pattern"
+  | Ast.PList(_, _, _) => "list pattern"
+  | Ast.PCtor(_, _, Some(_), _) => "qualified constructor pattern"
+  | Ast.PCtor(name, _, None, _) => "constructor pattern '${name}' (only this module's variants)"
+  | _ => "pattern"
+}
+
+// The parser keeps the same helper private: the bootstrap test sandbox
+// rebuilds `Ast` from its constructors only.
+let patSpan = p => switch p {
+  | Ast.PWild(sp) => sp
+  | Ast.PUnit(sp) => sp
+  | Ast.PBind(_, sp) => sp
+  | Ast.PAs(_, _, _, sp) => sp
+  | Ast.PLit(_, _, sp) => sp
+  | Ast.PBool(_, sp) => sp
+  | Ast.PStr(_, sp) => sp
+  | Ast.PTuple(_, sp) => sp
+  | Ast.PRecord(_, sp) => sp
+  | Ast.PCtor(_, _, _, sp) => sp
+  | Ast.PArr(_, _, sp) => sp
+  | Ast.PList(_, _, sp) => sp
+  | Ast.POr(_, sp) => sp
+}
+
+// Every result, or every diagnostic any of them carries.
+let allOk = rs => switch Array.flatMap(errsOf, rs) {
+  | [] => Ok(
+      rs |> Array.flatMap(r => switch r { | Ok(x) => [x] | Err(_) => [] })
+    )
+  | errs => Err(errs)
+}
+
+// Tests as one i32, for an or-pattern: 0x04 if (result i32) … 0x05 else … 0x0B.
+let andAll = cs => switch cs {
+  | [] => [65, 1]
+  | [c] => c
+  | [c, ...rest] => c ++ [4, 127] ++ andAll(rest) ++ [5, 65, 0, 11]
+}
+let orAll = cs => switch cs {
+  | [] => [65, 0]
+  | [c] => c
+  | [c, ...rest] => c ++ [4, 127, 65, 1, 5] ++ orAll(rest) ++ [11]
+}
+
+// A pattern against the value `path` loads. A constructor tests its tag first,
+// so the casts in its payload's tests run only on a value of that constructor.
+// Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
+// A scrutinee that never returns (`RNever`) admits any literal: its arms are dead.
+let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
+  | Ast.PWild(_) => Ok({ checks: [], binds: [] })
+  | Ast.PBind(name, _) => Ok({ checks: [], binds: [{ name, path, rep }] })
+  | Ast.PAs(inner, name, _, _) => patPlan(ctx, inner, path, rep)
+      |> Result.map(pl => { ...pl, binds: pl.binds ++ [{ name, path, rep }] })
+  | Ast.PLit(v, _, _) when rep == RF64 || rep == RNever => Ok(
+      { checks: [path ++ [68] ++ f64Bytes(v) ++ [97]], binds: [] }
+    )
+  | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
+      { checks: [v ? path : path ++ [69]], binds: [] }
+    )
+  | Ast.PCtor(name, args, None, sp) => switch Map.get(name, ctx.ctors) {
+      | Some(c) => let field = path ++ refCast(c.idx) in
+        let? subs = indexed(args)
+          |> map(ja =>
+            let (j, a) = ja in
+              patPlan(
+                ctx,
+                a,
+                field ++ structGet(c.idx, j + 1),
+                Array.get(j, c.fields) |> Option.unwrapOr(RF64)
+              ))
+          |> allOk in
+          Ok(
+            {
+              checks: [
+                path ++ structGet(c.base, 0) ++ [65] ++ sleb(c.tag) ++ [70]
+              ]
+                ++ Array.flatMap(pl => pl.checks, subs),
+              binds: Array.flatMap(pl => pl.binds, subs)
+            }
+          )
+      | None => unsupported(patKind(p), sp)
+    }
+  | Ast.POr(alts, sp) => let? plans = alts
+      |> map(a => patPlan(ctx, a, path, rep))
+      |> allOk in
+      Array.length(Array.flatMap(pl => pl.binds, plans)) > 0
+        ? unsupported("or-pattern with variables", sp)
+        : Array.length(
+          Array.filter(pl => Array.length(pl.checks) == 0, plans)
+        ) > 0
+        ? Ok({ checks: [], binds: [] })
+        : Ok(
+          { checks: [orAll(plans |> map(pl => andAll(pl.checks)))], binds: [] }
+        )
+  | other => unsupported(patKind(other), patSpan(other))
+}
+
+// Whether a pattern's head can match constructor tag `t`, and the
+// constructor count of the variant a head names.
+let canMatch = (ctx: WasmCtx, p, t) => switch p {
+  | Ast.PCtor(name, _, _, _) => Map.get(name, ctx.ctors)
+      |> Option.mapOr(false, c => c.tag == t)
+  | Ast.PWild(_) => true
+  | Ast.PBind(_, _) => true
+  | Ast.PAs(inner, _, _, _) => canMatch(ctx, inner, t)
+  | Ast.POr(alts, _) => Array.length(
+      Array.filter(a => canMatch(ctx, a, t), alts)
+    ) > 0
+  | _ => false
+}
+let headCount = (ctx: WasmCtx, p) => switch p {
+  | Ast.PCtor(name, _, _, _) => Map.get(name, ctx.ctors)
+      |> Option.mapOr([], c => [c.siblings])
+  | Ast.PAs(inner, _, _, _) => headCount(ctx, inner)
+  | Ast.POr(alts, _) => Array.flatMap(a => headCount(ctx, a), alts)
+  | _ => []
+}
+
+// 0x0E br_table on a variant's tag: tag t goes to label k, the start of the
+// first arm that can match it, or to label n, past every arm. A scrutinee
+// that no arm names by constructor starts at the first arm.
+let dispatch = (ctx: WasmCtx, arms, slot, srep, n) => switch (srep, Array.flatMap(a => headCount(ctx, a.pattern), arms) |> Array.head) {
+  | (RRef(base), Some(count)) => let firstArm = t =>
+      loop (k = 0) {
+        switch Array.get(k, arms) {
+          | Some(a) => canMatch(ctx, a.pattern, t) ? k : recur(k + 1)
+          | None => n
+        }
+      } in
+    let targets = loop (t = 0, acc = []) {
+      t == count ? acc : recur(t + 1, acc ++ [uleb(firstArm(t))])
+    } in
+      [32]
+        ++ uleb(slot)
+        ++ structGet(base, 0)
+        ++ [14]
+        ++ vec(targets)
+        ++ uleb(n)
+  | _ => []
+}
+
+// One arm, `out` labels inside the switch's block: each test falls to the
+// next arm (0x45 i32.eqz, 0x0D br_if 0); variables go to fresh locals; then
+// the guard; then the body, whose value 0x0C br carries out of the switch.
+let genArm = (ctx: WasmCtx, arm, slot, srep, out, extra: [WasmRep]) =>
+  let? plan = patPlan(ctx, arm.pattern, [32] ++ uleb(slot), srep) in
+  let first = ctx.base + Array.length(extra) in
+  let binds = indexed(plan.binds) in
+  let scope = binds
+    |> Array.reduce(
+      (m, jb) =>
+        let (j, b) = jb in Map.set(b.name, { slot: first + j, rep: b.rep }, m),
+      ctx.scope
+    ) in
+  let inner = { ...ctx, scope, depth: ctx.depth + 1 + out } in
+  let ex = extra ++ (plan.binds |> map(b => b.rep)) in
+  let gg = switch arm.guard {
+    | Some(g) => gen({ ...inner, tail: false }, g, ex)
+        |> Result.map(x => { ...x, code: x.code ++ [69, 13, 0] })
+    | None => Ok({ code: [], rep: RI32, extra: ex })
+  } in
+  let gb = gen(inner, arm.body, extraOr(gg, ex)) in
+    both(gg, gb, (g, b) =>
+      {
+        code: flat(plan.checks |> map(c => c ++ [69, 13, 0]))
+          ++ flat(
+            binds
+              |> map(jb =>
+                let (j, bd) = jb in bd.path ++ [33] ++ uleb(first + j))
+          )
+          ++ g.code
+          ++ b.code
+          ++ [12]
+          ++ uleb(out),
+        rep: b.rep,
+        extra: b.extra
+      })
+
+// `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
+// blocks so arm k starts where block k ends. A dispatch on the tag enters the
+// first arm that can match; a failed test or guard falls to the next arm. This
+// is a backtracking automaton, so no arm's code is copied. Past the last arm
+// is 0x00 unreachable, which the exhaustiveness check makes dead.
+let genMatch = (ctx: WasmCtx, scrut, arms, extra: [WasmRep]) =>
+  let gs = gen({ ...ctx, tail: false }, scrut, extra) in
+  let se = extraOr(gs, extra) in
+  let srep = switch gs { | Ok(g) => g.rep | Err(_) => RF64 } in
+  let slot = ctx.base + Array.length(se) in
+  let n = Array.length(arms) in
+  let (gens, errs, ex) = indexed(arms)
+    |> Array.reduce(
+      (acc, ka) =>
+        let (gens, errs, ex) = acc in
+        let (k, arm) = ka in
+          switch genArm(ctx, arm, slot, srep, n - k, ex) {
+            | Ok(g) => (gens ++ [g], errs, g.extra)
+            | Err(more) => (gens, errs ++ more, ex)
+          },
+      ([], [], se ++ [srep])
+    ) in
+    switch (gs, errs) {
+      | (Ok(s), []) when // A scrutinee that never returns leaves the arms dead: they are checked,
+// not emitted, since their tests would not validate on its local.
+srep == RNever => Ok(
+          s
+        )
+      | (Ok(s), []) => let rep = gens
+          |> Array.reduce((r, g) => join(r, g.rep), RNever) in
+          Ok(
+            {
+              code: s.code
+                ++ [33]
+                ++ uleb(slot)
+                ++ block(
+                  2,
+                  rep,
+                  flat(arms |> map(_ => [2, 64]))
+                    ++ [2, 64]
+                    ++ dispatch(ctx, arms, slot, srep, n)
+                    ++ [11]
+                    ++ flat(gens |> map(g => g.code ++ [11]))
+                    ++ [0]
+                ),
+              rep,
+              extra: ex
+            }
+          )
+      | _ => Err(errsOf(gs) ++ errs)
+    }
+
 let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.ENum(v, _, _) =>
     // 0x44 f64.const
@@ -386,10 +801,13 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
   | Ast.ERef(name, sp) =>
     // 0x20 local.get
-    switch Map.get(name, ctx.scope) {
-      | Some(l) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
-      | None => unsupported(
-          "reference to '${name}' (only parameters and let locals)",
+    switch (Map.get(name, ctx.scope), Map.get(name, ctx.ctors)) {
+      | (Some(l), _) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
+      | (None, Some(c)) when Array.length(c.fields) == 0 => Ok(
+          newCtor(c, [], extra)
+        )
+      | _ => unsupported(
+          "reference to '${name}' (only parameters, let locals and nullary constructors)",
           sp
         )
     }
@@ -451,6 +869,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
           extra: b.extra
         })
   | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
+  | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.
     switch ctx.loopAt {
@@ -470,7 +889,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
 }
 
 // One code-section entry: locals as (1, type) runs, the body, 0x0B end.
-let fnBody = (fns, rt, failed, f: WasmFn) =>
+let fnBody = (fns, rt, ctors, failed, f: WasmFn) =>
   let scope = loop (i = 0, acc = #{}) {
     switch (Array.get(i, f.params), Array.get(i, f.sig.params)) {
       | (Some(n), Some(rep)) => recur(i + 1, Map.set(n, { slot: i, rep }, acc))
@@ -480,6 +899,7 @@ let fnBody = (fns, rt, failed, f: WasmFn) =>
   let ctx = {
     fns,
     rt,
+    ctors,
     failed,
     scope,
     base: Array.length(f.params),
@@ -489,7 +909,7 @@ let fnBody = (fns, rt, failed, f: WasmFn) =>
   } in
     gen(ctx, f.body, [])
       |> Result.map(g =>
-        let body = vec(g.extra |> map(r => [1, valType(r)]))
+        let body = vec(g.extra |> map(r => [1] ++ valType(r)))
           ++ g.code
           ++ [11] in
           uleb(Array.length(body)) ++ body)
@@ -501,31 +921,45 @@ let nameSection = fns =>
   let names = vec(fns |> map(f => uleb(f.index) ++ nameBytes(f.name))) in
     section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)
 
-/// The wasm module for a checked program and its inferred env: every
-/// top-level function in declaration order, `export`ed ones exported by name,
-/// then the runtime helpers (`runtime.mochi`), checked the same way.
+/// The wasm module for a checked program and its inferred env: the variants'
+/// struct types in one rec group (0x4E), every top-level function in
+/// declaration order, `export`ed ones exported by name, then the runtime
+/// helpers (`runtime.mochi`), checked the same way. A function's type index
+/// follows the struct types.
 export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, rtStmts, rtEnv: Map<string, Schemes.Scheme>) =>
-  let user = collectFns(stmts, env, 0, true) in
-  let helpers = collectFns(rtStmts, rtEnv, Array.length(user.fns), false) in
+  let tys = collectTypes(stmts) in
+  let user = collectFns(stmts, env, tys.bases, 0, true) in
+  let helpers = collectFns(
+    rtStmts,
+    rtEnv,
+    #{},
+    Array.length(user.fns),
+    false
+  ) in
   let rt = tableOf(helpers.fns) in
   let failed = Set.fromArray(user.failed) in
-  let bodies = (user.fns |> map(f => fnBody(tableOf(user.fns), rt, failed, f)))
-    ++ (helpers.fns |> map(f => fnBody(rt, rt, Set.empty, f))) in
+  let bodies = (user.fns
+    |> map(f => fnBody(tableOf(user.fns), rt, tys.ctors, failed, f)))
+    ++ (helpers.fns |> map(f => fnBody(rt, rt, #{}, Set.empty, f))) in
   let all = user.fns ++ helpers.fns in
-    switch user.errs ++ helpers.errs ++ Array.flatMap(errsOf, bodies) {
+  let structs = Array.length(tys.types) in
+  let recGroup = structs == 0 ? [] : [[78] ++ vec(tys.types)] in
+    switch tys.errs ++ user.errs ++ helpers.errs ++ Array.flatMap(errsOf, bodies) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(
               1,
               vec(
-                all
-                  |> map(f =>
-                    [96]
-                      ++ vec(f.sig.params |> map(r => [valType(r)]))
-                      ++ [1, valType(f.sig.result)])
+                recGroup
+                  ++ (all
+                    |> map(f =>
+                      [96]
+                        ++ vec(f.sig.params |> map(valType))
+                        ++ [1]
+                        ++ valType(f.sig.result)))
               )
             )
-            ++ section(3, vec(all |> map(f => uleb(f.index))))
+            ++ section(3, vec(all |> map(f => uleb(structs + f.index))))
             ++ section(
               7,
               vec(

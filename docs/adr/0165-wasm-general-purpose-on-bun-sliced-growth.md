@@ -33,7 +33,8 @@ every slice to the end of one large document.
 4. **Slice order.** Variants and `switch`; records; closures, `$__applyN` and
    arrays; strings and host imports; modules and imports; then the rest (open
    rows, optional fields, `do`). Core (ADR 0162 item 1) arrives in parts, with
-   the first slice that needs each part. Decision trees come with variants.
+   the first slice that needs each part. Pattern compilation comes with
+   variants (as a backtracking automaton, [ADR 0166](0166-wasm-variants-and-switch-slice.md)).
 5. **No binaryen for now.** The emitter keeps writing bytes directly, GC types
    included. binaryen may come back later as an optional optimizing pass. ADR
    0162 item 10 applies only then.

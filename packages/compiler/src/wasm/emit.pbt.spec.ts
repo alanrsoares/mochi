@@ -3,9 +3,13 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-type EmitApi = { f64Bytes: (x: number) => number[]; uleb: (n: number) => number[] };
+type EmitApi = {
+  f64Bytes: (x: number) => number[];
+  uleb: (n: number) => number[];
+  sleb: (n: number) => number[];
+};
 // tsc has no declarations for `.mochi`; Bun's test preload compiles it.
-const { f64Bytes, uleb } = (await import("./emit.mochi" as string)) as EmitApi;
+const { f64Bytes, uleb, sleb } = (await import("./emit.mochi" as string)) as EmitApi;
 
 const viaDataView = (x: number): number[] => {
   const view = new DataView(new ArrayBuffer(8));
@@ -34,4 +38,29 @@ test("uleb is unsigned LEB128", () => {
   expect(uleb(127)).toEqual([127]);
   expect(uleb(128)).toEqual([128, 1]);
   expect(uleb(624485)).toEqual([0xe5, 0x8e, 0x26]);
+});
+
+// Decodes signed LEB128: the last byte's bit 6 is the sign. Every byte but the
+// last has the continuation bit 7 set; the last has it clear.
+const unsleb = (bytes: number[]): number => {
+  expect(bytes.length).toBeGreaterThan(0);
+  expect(bytes.slice(0, -1).every((b) => b & 0x80)).toBe(true);
+  expect((bytes.at(-1) ?? 0) & 0x80).toBe(0);
+  let n = 0;
+  let scale = 1;
+  for (const b of bytes) {
+    n += (b & 0x7f) * scale;
+    scale *= 128;
+  }
+  return (bytes.at(-1) ?? 0) & 0x40 ? n - scale : n;
+};
+
+test("sleb is signed LEB128 of a non-negative integer", () => {
+  expect(sleb(63)).toEqual([63]);
+  expect(sleb(64)).toEqual([0xc0, 0]);
+  fc.assert(
+    fc.property(fc.integer({ min: 0, max: 2 ** 31 - 1 }), (n) => {
+      expect(unsleb(sleb(n))).toBe(n);
+    }),
+  );
 });

@@ -50,7 +50,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/module/module.mochi` | DFS load, cycle detection, compile graph; host façade returns `ResultAsync` |
 | `prelude/` | builtin HM signatures + namespace tables; `runtime.ts` is the runtime source of truth, `js-defs.gen.ts` its stripped JS view (ADR 0075) |
 | `packages/compiler/src/dts/dts.mochi` | `.d.ts` emit (TS backend shares printers) |
-| `packages/compiler/src/wasm/emit.mochi` | minimum wasm backend: number/bool functions → module bytes; `runtime.mochi` helpers (ADR 0163) |
+| `packages/compiler/src/wasm/emit.mochi` | wasm backend: number/bool functions and module variants → module bytes; `runtime.mochi` helpers (ADR 0163, 0166; `docs/semantics.md`) |
 | `packages/compiler/src/compile/compile.mochi` · `packages/compiler/src/compile/` | single-file railway and host compile/emit façades |
 | `@mochi/cli` | host CLI — composes compiler + `@mochi/dx` (`fmt`) + `@mochi/codemod` |
 | `@mochi/codemod` · `@mochi/dx` · `@mochi/lsp` · `@mochi/vite-plugin` | codemods; format + IDE queries; LSP adapter; Vite (ADR 0048) |

@@ -1,6 +1,6 @@
-// ADR 0165 item 6: the numeric wasm slice runs on Cloudflare's `workerd`, the
-// way a Worker loads it — a precompiled module from a module import, no
-// run-time compile — and computes what the JS backend computes.
+// ADR 0165 item 6: the numeric and variants wasm slices run on Cloudflare's
+// `workerd`, the way a Worker loads them — a precompiled module from a module
+// import, no run-time compile — and compute what the JS backend computes.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { compileAndEval } from "@mochi/test-support";
@@ -17,7 +17,19 @@ export let rem = (a, b) => a % b
 export let isEven = n => n == 0 ? true : isOdd(n - 1)
 export let isOdd = n => n == 0 ? false : isEven(n - 1)
 export let sumTo = (n, acc) => n == 0 ? acc : sumTo(n - 1, acc + n)
-export let tri = n => loop (i = n, acc = 0) { i <= 0 ? acc : recur(i - 1, acc + i) }`;
+export let tri = n => loop (i = n, acc = 0) { i <= 0 ? acc : recur(i - 1, acc + i) }
+type Shape =
+  | Circle(number)
+  | Rect(number, number)
+  | Dot
+type Ints =
+  | Nil
+  | Cons(number, Ints)
+let area = s => switch s { | Circle(r) => r * r * 3 | Rect(w, h) when w > h => w * h | _ => -1 }
+export let areaOf = (k, a, b) => area(k == 0 ? Circle(a) : k == 1 ? Rect(a, b) : Dot)
+let upTo = n => loop (i = n, acc = Nil) { i == 0 ? acc : recur(i - 1, Cons(i, acc)) }
+let sumList = (l, acc) => switch l { | Nil => acc | Cons(x, rest) => sumList(rest, acc + x) }
+export let sumUpTo = n => sumList(upTo(n), 0)`;
 
 const CALLS: readonly Call[] = [
   ["fact", [10]],
@@ -32,6 +44,12 @@ const CALLS: readonly Call[] = [
   // A million tail calls: return_call must hold in workerd's V8 as well.
   ["sumTo", [1_000_000, 0]],
   ["tri", [97]],
+  // Variants and switch (ADR 0166): WasmGC structs, br_table, ref.cast.
+  ["areaOf", [0, 2, 0]],
+  ["areaOf", [1, 3, 2]],
+  ["areaOf", [1, 2, 3]],
+  ["areaOf", [2, 1, 1]],
+  ["sumUpTo", [1000]],
 ];
 
 // Values cross as strings so -0 and NaN survive (ADR 0162 item 11).
