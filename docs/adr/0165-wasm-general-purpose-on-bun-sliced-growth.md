@@ -22,6 +22,7 @@ every slice to the end of one large document.
 
 1. **Goal.** Wasm is a general-purpose backend for the JS hosts in ADR 0162:
    Bun first, Node second. Portable mode (WASI, wasmtime) stays out of scope.
+   Cloudflare Workers is a third target if it proves feasible (item 6).
 2. **Measure.** Progress is the share of the ADR 0105 conformance corpus and
    `test/examples` that compiles to wasm and matches the JS backend. The north
    star is the compiler itself compiled to wasm and passing `fixpoint`.
@@ -36,7 +37,18 @@ every slice to the end of one large document.
 5. **No binaryen for now.** The emitter keeps writing bytes directly, GC types
    included. binaryen may come back later as an optional optimizing pass. ADR
    0162 item 10 applies only then.
-6. **JS and TS stay on the surface AST.** Moving them to Core waits until the
+6. **Keep Cloudflare Workers possible.** Workers claim feature parity with
+   Chrome, but instantiate only modules compiled ahead of time, from a module
+   import. Two rules follow:
+   - The backend never compiles wasm at run time. It already emits ahead of
+     time.
+   - No slice may depend on compile options that a Worker's module import
+     may not pass, such as JS String Builtins and `importedStringConstants`
+     (ADR 0162 item 8). Strings keep a working plain-import path.
+
+   A smoke test runs the numeric slice on `workerd` before the strings slice
+   starts. If it fails, Workers stays out of scope and this item is removed.
+7. **JS and TS stay on the surface AST.** Moving them to Core waits until the
    wasm Core is complete, because of the `fixpoint` byte-identity cost.
 
 ## Consequences
@@ -46,6 +58,8 @@ every slice to the end of one large document.
 - Wasm competes with the JS backend on the same hosts. ADR 0162 measured
   records 2.2x to 5.6x slower than JS, so the gain comes from numeric code
   and deep tail calls until unboxed layouts (Stage 2) land.
+- Strings on Workers may be slower than on Bun if they go through plain JS
+  imports instead of builtins.
 - The hand-written GC type encoding must be checked by `WebAssembly.validate`
   and by running on Bun and Node, as the numeric slice already is.
 
