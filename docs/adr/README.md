@@ -196,6 +196,7 @@ What else was on the table and why not.
 | [0162](0162-wasmgc-stage-1-design.md) | WasmGC Stage 1 design, from the Stage 0 findings | Proposed |
 | [0163](0163-minimum-wasm-emit-slice.md) | Minimum wasm emit slice ahead of the Stage 1 gate | Accepted |
 | [0164](0164-ts-emit-casts-for-generic-calls-and-guards.md) | TS emit casts generic calls and guard bases it can name | Accepted |
+| [0165](0165-wasm-general-purpose-on-bun-sliced-growth.md) | Wasm is a general-purpose target on Bun, grown slice by slice | Proposed |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
