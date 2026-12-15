@@ -1,0 +1,61 @@
+import { assertEq, ok, test } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { liftProgram, spanKey, uses } from "./lift.mochi"
+
+let liftedOf = src => switch typedProgram(src) {
+  | Ok((stmts, r)) => liftProgram(
+      stmts,
+      Map.fromEntries(r.types |> map(t => (spanKey(t.span), t.ty)))
+    ).lifted
+  | Err(_) => []
+}
+
+// A lifted lambda's parameters and body.
+let lambdaOf = l => switch l.stmt {
+  | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => Some((
+      params,
+      body
+    ))
+  | _ => None
+}
+
+let usesOf = l =>
+  lambdaOf(l) |> Option.mapOr([], pb => let (_, b) = pb in uses(b))
+
+test("a lifted name has a `#`, which no source name has", () =>
+  liftedOf("export let f = (n: number) => let g = (x: number) => x + n in g(1)")
+    |> map(l => l.name)
+    |> assertEq(["f#lam0"]))
+
+test("a recursive local lambda calls its lifted function, not a top-level namesake", () =>
+  liftedOf(
+    "let f = (k: number) => 99\nexport let run = (n: number) => let f = (k: number) => k < 1 ? 0 : f(k - 1) in f(n)"
+  )
+    |> Array.flatMap(usesOf)
+    |> Array.filter(u => let (n, _) = u in n == "run#lam0" || n == "f")
+    |> assertEq([("run#lam0", 1)]))
+
+test("adjacent local lambdas share their captures and call each other directly", () =>
+  let lifted = liftedOf(
+    "export let run = (n: number) =>\n  let even = (k: number) => k == 0 ? n : odd(k - 1) in let odd = (k: number) => k == 0 ? 0 : even(k - 1) in even(n)"
+  ) in
+    (lifted
+      |> map(l =>
+        lambdaOf(l)
+          |> Option.mapOr(0, pb =>
+            let (ps, _) = pb in
+              Array.length(
+                ps
+              )))) == [
+      2,
+      2
+    ] && (lifted
+      |> Array.flatMap(usesOf)
+      |> Array.filter(u =>
+        let (n, _) = u in
+          n == "run#lam0" || n == "run#lam1")) == [
+      ("run#lam1", 2),
+      ("run#lam0", 2)
+    ]
+      |> ok)

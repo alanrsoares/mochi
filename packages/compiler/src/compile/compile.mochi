@@ -326,7 +326,7 @@ export let compileTs = (src, runtimeImport) =>
 export let compileWasmWith = (src, opts: Opts) =>
   let? (stmts, r) = src->typedProgramWith(opts) in
   let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
-    emitWasm(stmts, r.env, r.types |> map(t => t.ty), rtStmts, rt.env)
+    emitWasm(stmts, r.env, r.types, rtStmts, rt.env)
       |> Result.mapErr(es => es |> map(stampStage("check")))
 
 export let compileWasm = src => src->compileWasmWith(defaultOpts)

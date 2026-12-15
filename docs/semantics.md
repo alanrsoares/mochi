@@ -77,3 +77,16 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
 - A record pattern `{ a: p, b }` matches when each listed field's value
   matches its sub-pattern, in source order. `{ b }` binds field `b` to `b`.
   Fields that the pattern does not list are not tested.
+
+## Functions and closures
+
+Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
+
+- A function of `n` parameters applied to `n` arguments runs its body. Applied
+  to fewer, it is a function of the rest: `f(a, b)`, `f(a)(b)` and
+  `let g = f(a) in g(b)` are the same. Applied to more, its result is applied
+  to the rest.
+- A lambda captures the locals it uses by value, when it is evaluated. Since
+  bindings never change, a capture always equals the local.
+- Arguments evaluate left to right, after the callee.
+- A call in tail position does not grow the stack, also through a closure.
