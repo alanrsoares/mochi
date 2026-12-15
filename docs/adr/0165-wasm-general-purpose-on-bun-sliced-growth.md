@@ -46,8 +46,11 @@ every slice to the end of one large document.
      may not pass, such as JS String Builtins and `importedStringConstants`
      (ADR 0162 item 8). Strings keep a working plain-import path.
 
-   A smoke test runs the numeric slice on `workerd` before the strings slice
-   starts. If it fails, Workers stays out of scope and this item is removed.
+   `test/wasm-workerd.spec.ts` runs the numeric slice on `workerd` (through
+   Miniflare), loaded as a Worker loads it: a `CompiledWasm` module import.
+   It agrees with the JS backend, including exact `%` and a million
+   `return_call`s. Whether a module import can use JS String Builtins is
+   still open. The strings slice checks it there before it relies on them.
 7. **JS and TS stay on the surface AST.** Moving them to Core waits until the
    wasm Core is complete, because of the `fixpoint` byte-identity cost.
 
