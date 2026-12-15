@@ -23,6 +23,8 @@ import { showType } from "../infer/types.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { indexWith } from "../check/symbols.mochi"
+import { emitWasm } from "../wasm/emit.mochi"
+import { runtimeSrc } from "../wasm/runtime.mochi"
 
 // Prelude tables from the standalone shim. builtins/namespaces carry the
 // inferrer's Ty; compile never inspects them, so a polymorphic `a` lets them
@@ -317,3 +319,14 @@ export let compileTsWith = (src, runtimeImport, opts: Opts) =>
 
 export let compileTs = (src, runtimeImport) =>
   src->compileTsWith(runtimeImport, defaultOpts)
+
+/// compileWasm : string -> Result [number] Err — the minimum wasm slice
+/// (ADR 0163): the same front end and inference, then module bytes. A
+/// construct outside the slice is a `check` diagnostic at its span.
+export let compileWasmWith = (src, opts: Opts) =>
+  let? (stmts, r) = src->typedProgramWith(opts) in
+  let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
+    emitWasm(stmts, r.env, rtStmts, rt.env)
+      |> Result.mapErr(es => es |> map(stampStage("check")))
+
+export let compileWasm = src => src->compileWasmWith(defaultOpts)

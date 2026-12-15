@@ -14,7 +14,11 @@ import {
   printProjectErrors,
   transformProject,
 } from "@mochi/codemod";
-import { compileSyncWith, compileTsSyncWith } from "@mochi/compiler/compile/sync";
+import {
+  compileSyncWith,
+  compileTsSyncWith,
+  compileWasmSyncWith,
+} from "@mochi/compiler/compile/sync";
 import { type Diagnostic, formatError } from "@mochi/compiler/errors";
 import type { CompilerDiagnostic } from "@mochi/compiler/graph";
 import { buildModulesTsWith, buildModulesWith, emitDtsForFileWith } from "@mochi/compiler/module";
@@ -25,7 +29,7 @@ import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 
 const USAGE =
-  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts] [--open] [--no-docs] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>  |  mochi --version";
+  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>  |  mochi --version";
 
 const [cmd, ...rest] = process.argv.slice(2);
 
@@ -186,8 +190,24 @@ await match(cmd)
     const docs = !rest.includes("--no-docs");
     const entry = requireArg(
       rest.find((a) => !a.startsWith("-")),
-      `usage: mochi build [--emit=ts] [--open] [--no-docs] <entry.mochi>\n${USAGE}`,
+      `usage: mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>\n${USAGE}`,
     );
+    // shortcut: wasm compiles the entry file alone (imports are unsupported); add graph emit with whole-program wasm.
+    if (rest.includes("--emit=wasm")) {
+      const src = await Bun.file(entry).text();
+      const wasm = compileWasmSyncWith(src, {
+        open,
+        runtime: true,
+        docs,
+        moduleExt: ".js",
+        strictEntry: false,
+      });
+      if (wasm._tag === "Err") dieCompiler(entry, src, wasm.error);
+      const out = entry.replace(/\.mochi$/, ".wasm");
+      await Bun.write(out, wasm.value);
+      console.error(`  ${out}`);
+      return;
+    }
     const result = emitTs
       ? buildModulesTsWith(entry, "@mochi/runtime", {
           open,

@@ -81,6 +81,8 @@ import { showType } from "../infer/types";
 import { widenLits } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
 import { indexWith } from "../check/symbols";
+import { emitWasm } from "../wasm/emit";
+import { runtimeSrc } from "../wasm/runtime";
 import { builtins } from "../prelude/prelude.gen.mjs";
 import { namespaces } from "../prelude/prelude.gen.mjs";
 import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
@@ -191,7 +193,7 @@ export const withDirectives: _Curry<[out: string, src: string, stmts: Stmt[]], s
 );
 const noSuggestions: Suggestion[] = [] as Suggestion[];
 
-const stampStage = (kind: string, e: StageErr): Stamped => ({
+const stampStage$ = (kind: string, e: StageErr): Stamped => ({
   kind: kind,
   message: e.message,
   start: e.start,
@@ -199,6 +201,7 @@ const stampStage = (kind: string, e: StageErr): Stamped => ({
   help: None as Option<string>,
   suggestions: noSuggestions,
 });
+const stampStage: _Curry<[kind: string, e: StageErr], Stamped> = _curry(2, stampStage$);
 const stampType: <F>(
   e: {
     suggestions: { end: number; replaceWith: string; start: number; title: string }[];
@@ -238,17 +241,17 @@ const typecheckWith = (
 const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], Stamped[]> =>
   _Result_match(
     lex(src),
-    (e) => Err([stampStage("lex", e)]) as Result<Stmt[], Stamped[]>,
+    (e) => Err([stampStage$("lex", e)]) as Result<Stmt[], Stamped[]>,
     (tokens) => {
       const parsed: { stmts: Stmt[]; diagnostics: StageErr[] } = parseRecovering(tokens, plugins);
       return ((_v) =>
         _v.length === 0
           ? _Result_mapErr(
-              (es: StageErr[]) => map((e: StageErr) => stampStage("check", e), es),
+              (es: StageErr[]) => map((e: StageErr) => stampStage$("check", e), es),
               checkAll(parsed.stmts),
             )
           : ((ds) =>
-              Err(map((e: StageErr) => stampStage("parse", e), ds)) as Result<Stmt[], Stamped[]>)(
+              Err(map((e: StageErr) => stampStage$("parse", e), ds)) as Result<Stmt[], Stamped[]>)(
               _v,
             ))(parsed.diagnostics);
     },
@@ -423,7 +426,7 @@ const inferTypesRecoveringWith$ = (
   _Result_match(
     lex(src),
     (e) =>
-      Err([stampStage("lex", e)]) as Result<
+      Err([stampStage$("lex", e)]) as Result<
         {
           env: Map<string, Scheme>;
           types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
@@ -440,7 +443,7 @@ const inferTypesRecoveringWith$ = (
       return _Result_flatMap(
         (stmts: Stmt[]) => typedQuery(src, stmts, opts),
         _Result_mapErr(
-          (es: StageErr[]) => map((e: StageErr) => stampStage("check", e), es),
+          (es: StageErr[]) => map((e: StageErr) => stampStage$("check", e), es),
           checkAll(parsed.stmts),
         ),
       );
@@ -516,7 +519,7 @@ const callerOpErrors$ = (stmts: Stmt[], opts: Opts): Stamped[] =>
   opts.runtime
     ? ([] as Stamped[])
     : map(
-        (e: StageErr) => stampStage("type", e),
+        (e: StageErr) => stampStage$("type", e),
         callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs),
       );
 /**
@@ -636,3 +639,27 @@ export const compileTs: _Curry<
   [src: string, runtimeImport: string],
   Result<string, Stamped[]>
 > = _curry(2, compileTs$);
+const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> =>
+  _Result_flatMap(
+    ([stmts, r]) =>
+      _Result_flatMap(
+        ([rtStmts, rt]) =>
+          _Result_mapErr(
+            (es: StageErr[]) => map(stampStage("check"), es),
+            emitWasm(stmts, r.env, rtStmts, rt.env),
+          ),
+        typedProgramWith$(runtimeSrc, defaultOpts),
+      ),
+    typedProgramWith$(src, opts),
+  );
+/**
+ * compileWasm : string -> Result [number] Err — the minimum wasm slice
+ * (ADR 0163): the same front end and inference, then module bytes. A
+ * construct outside the slice is a `check` diagnostic at its span.
+ */
+export const compileWasmWith: _Curry<
+  [src: string, opts: Opts],
+  Result<number[], Stamped[]>
+> = _curry(2, compileWasmWith$);
+export const compileWasm: (src: string) => Result<number[], Stamped[]> = (src: string) =>
+  compileWasmWith$(src, defaultOpts);

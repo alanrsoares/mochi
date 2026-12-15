@@ -34,6 +34,8 @@ browsers are not a supported target until one is tested. Portable mode (wasmtime
 - Stage 1 code does not start until all hold: `docs/semantics.md` exists and is test-backed,
   the language surface has stopped moving month to month, and there is real demand
   (ADR 0053 gate 1 and the demand gate stay).
+  [ADR 0163](0163-minimum-wasm-emit-slice.md) waives this gate for one numeric
+  slice only (f64/bool functions, no GC types).
 
 **Design:**
 

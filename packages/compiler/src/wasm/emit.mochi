@@ -1,0 +1,552 @@
+// packages/compiler/src/wasm/emit.mochi — the minimum wasm emit slice (ADR 0163).
+//
+// Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
+// The slice covers monomorphic top-level functions over `number` (f64) and
+// `bool` (i32): literals, parameters, `let … in`, ternaries, `loop`/`recur`,
+// pipes, arithmetic (with an exact `%`) and comparison operators,
+// short-circuit `&&`/`||`, and saturated direct calls, as `return_call` in
+// tail position. Every other construct is an `unsupported` diagnostic at its
+// span, never a miscompile; every such construct in the module is reported.
+// ADR 0162 stays the design the full backend grows into.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { widenLits } from "../infer/schemes.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+
+/// A wasm value type in the slice: f64 for `number`, i32 for `bool`. `RNever`
+/// is a `recur`, which branches away and leaves no value.
+export type WasmRep =
+  | RF64
+  | RI32
+  | RNever
+
+type WasmSig = { params: [WasmRep], result: WasmRep }
+type WasmFn = {
+  name: string,
+  index: number,
+  sig: WasmSig,
+  params: [string],
+  body: Ast.Expr,
+  exported: bool
+}
+type WasmLocal = { slot: number, rep: WasmRep }
+/// The innermost `loop`: its label depth and its parameters' local slots.
+type WasmLoop = { label: number, slots: [number] }
+/// `fns` resolves calls, `rt` the runtime helpers operators call. `failed`
+/// names functions whose own diagnostic is already reported. `depth` counts
+/// enclosing labels for `br`; `tail` marks a value the function returns.
+type WasmCtx = {
+  fns: Map<string, WasmFn>,
+  rt: Map<string, WasmFn>,
+  failed: Set<string>,
+  scope: Map<string, WasmLocal>,
+  base: number,
+  depth: number,
+  loopAt: Option<WasmLoop>,
+  tail: bool
+}
+/// One expression's code, its value type, and every `let` local allocated so far.
+type WasmGen = { code: [number], rep: WasmRep, extra: [WasmRep] }
+type WasmSeq = { codes: [[number]], reps: [WasmRep], extra: [WasmRep] }
+
+// An emit failure, anchored at the source span that needs the missing feature.
+let unsupportedAt = (what, sp: Ast.Span) =>
+  [{ message: "wasm: unsupported ${what}", start: sp.start, end: sp.end }]
+let unsupported = (what, sp: Ast.Span) => Err(unsupportedAt(what, sp))
+
+// Value-type bytes: 0x7C f64, 0x7F i32. `RNever` reaches here only as an
+// unreachable local, which may have any type.
+let valType = r => switch r { | RF64 => 124 | RI32 => 127 | RNever => 127 }
+
+// The type of a two-armed value: a `recur` arm takes the other arm's type.
+let join = (a, b) => a == RNever ? b : a
+
+// An `if` (0x04) or `loop` (0x03) block typed by its value. A block that only
+// branches away is empty (0x40) and followed by 0x00 unreachable, so any
+// enclosing block type accepts it.
+let block = (op, rep, body) =>
+  rep == RNever
+    ? [op, 64] ++ body ++ [11, 0]
+    : [op, valType(rep)] ++ body ++ [11]
+
+/// Unsigned LEB128, for sizes, counts and indices.
+export let uleb = n =>
+  loop (rest = n, acc = []) {
+    rest < 128
+      ? acc ++ [rest]
+      : recur(floor(rest / 128), acc ++ [rest % 128 + 128])
+  }
+
+// Exact powers of two for slicing the 52-bit fraction into bytes.
+let byteScales = [1, 256, 65536, 16777216, 4294967296, 1099511627776]
+let two48 = 281474976710656
+let two52 = 4503599627370496
+// No exponent literals in the lexer; division yields +Infinity.
+let infinity = 1 / 0
+
+// (biased exponent, fraction) of a finite nonzero magnitude. Scaling by two is
+// exact, so normalizing into [1, 2) loses no bits; a magnitude still below 1
+// at exponent -1022 is subnormal.
+let expFrac = a =>
+  let (m, e) = loop (m = a, e = 0) {
+    m >= 2
+      ? recur(m / 2, e + 1)
+      : m < 1 && e > -1022
+      ? recur(m * 2, e - 1)
+      : (m, e)
+  } in
+    m < 1 ? (0, m * two52) : (e + 1023, (m - 1) * two52)
+
+/// IEEE 754 binary64, little-endian, as `f64.const` stores it. NaN encodes as
+/// the canonical quiet NaN; `-0` keeps its sign.
+export let f64Bytes = x =>
+  let neg = x < 0 || (x == 0 && 1 / x < 0) in
+  let a = abs(x) in
+  let (biased, frac) = x != x
+    ? (2047, 2251799813685248)
+    : a == infinity
+    ? (2047, 0)
+    : a == 0
+    ? (0, 0)
+    : expFrac(a) in
+    (byteScales |> map(s => floor(frac / s) % 256))
+      ++ [
+        floor(frac / two48) % 16 + biased % 16 * 16,
+        floor(biased / 16) + (neg ? 128 : 0)
+      ]
+
+// Identifiers are ASCII (lexer `idStartChars`), so code units are UTF-8 bytes.
+let nameBytes = s =>
+  let units = Str.chars(s)
+    |> map(c => Str.codeAt(0, c) |> Option.unwrapOr(0)) in
+    uleb(Array.length(units)) ++ units
+
+let flat = chunks => Array.flatMap(c => c, chunks)
+
+let vec = items => uleb(Array.length(items)) ++ flat(items)
+
+let section = (id, content) => [id] ++ uleb(Array.length(content)) ++ content
+
+let repOf = ty => switch widenLits(ty) {
+  | Types.TyCon("number", []) => Some(RF64)
+  | Types.TyCon("bool", []) => Some(RI32)
+  | _ => None
+}
+
+// A curried arrow of `arity` number/bool parameters to a number/bool result.
+let sigOf = (ty, arity) =>
+  arity == 0
+    ? repOf(ty) |> Option.map(result => { params: [], result })
+    : switch ty {
+      | Types.TyFn(from, to) => repOf(from)
+          |> Option.flatMap(r =>
+            sigOf(to, arity - 1)
+              |> Option.map(s => { ...s, params: [r] ++ s.params }))
+      | _ => None
+    }
+
+let paramName = p => switch p {
+  | Ast.LPName(name, _) => Some(name)
+  | Ast.LPSpanned(inner, _) => paramName(inner)
+  | _ => None
+}
+
+let stmtKind = s => switch s {
+  | Ast.SLet(_, _, _, _, _, _, _) => "top-level value (only functions)"
+  | Ast.SType(_, _, _, _, _, _, _, _, _) => "type declaration"
+  | Ast.SExtern(_, _, _, _, _, _, _, _, _, _) => "extern"
+  | Ast.SImport(_, _, _) => "import"
+  | Ast.SImportNs(_, _, _) => "import"
+  | Ast.SExpr(_, _) => "top-level expression"
+  | Ast.SError(_) => "syntax error"
+}
+
+let exprKind = e => switch e {
+  | Ast.EStr(_, _) => "string"
+  | Ast.EUnit(_) => "unit"
+  | Ast.ELambda(_, _, _) => "lambda (only top-level functions)"
+  | Ast.EMatch(_, _, _) => "switch"
+  | Ast.ERecord(_, _, _) => "record"
+  | Ast.ETuple(_, _) => "tuple"
+  | Ast.EDo(_, _) => "do block"
+  | Ast.EInterp(_, _) => "string interpolation"
+  | _ => "expression"
+}
+
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sp) =>
+  let names = params
+    |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
+    Array.length(params) == 0
+      ? unsupported("nullary function '${name}'", sp)
+      : Array.length(names) != Array.length(params)
+      ? unsupported("parameter pattern in '${name}'", sp)
+      : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names))) {
+        | Some(sig) => Ok({ name, index, sig, params: names, body, exported })
+        | None => unsupported(
+            "type of '${name}' (only number and bool, monomorphic)",
+            sp
+          )
+      }
+
+// Every function a module declares, indexed from `first`, plus a diagnostic per
+// statement outside the slice and the names of functions that failed.
+let collectFns = (stmts, env: Map<string, Schemes.Scheme>, first, exportable) =>
+  stmts
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, sp) {
+            | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
+            | Err(es) => {
+                ...acc,
+                errs: acc.errs ++ es,
+                failed: acc.failed ++ [name]
+              }
+          }
+        | other => {
+            ...acc,
+            errs: acc.errs
+              ++ unsupportedAt(stmtKind(other), Ast.stmtSpan(other))
+          }
+      },
+      { fns: [], errs: [], failed: [] }
+    )
+
+let errsOf = r => switch r { | Ok(_) => [] | Err(es) => es }
+
+let extraOr = (r, fallback: [WasmRep]) => switch r {
+  | Ok(g) => g.extra
+  | Err(_) => fallback
+}
+
+// Both results, or every diagnostic either one carries.
+// Nested, not a tuple match: the TS emit loses `Ok` narrowing on a tuple of
+// generic Results.
+let both = (ra, rb, build) => switch ra {
+  | Ok(a) => switch rb { | Ok(b) => Ok(build(a, b)) | Err(es) => Err(es) }
+  | Err(es) => Err(es ++ errsOf(rb))
+}
+
+// 0x21 local.set, last slot first: the values sit on the stack in slot order.
+let setAll = slots =>
+  Array.reverse(slots) |> Array.flatMap(s => [33] ++ uleb(s))
+
+// Operands in order, none in tail position. A failed operand keeps the locals
+// allocated so far, so the rest still report their own diagnostics.
+let genSeq = (ctx: WasmCtx, es, extra0: [WasmRep]) =>
+  let inner = { ...ctx, tail: false } in
+  let (seq, errs) = es
+    |> Array.reduce(
+      (acc, e) =>
+        let (s, errs) = acc in
+          switch gen(inner, e, s.extra) {
+            | Ok(g) => (
+                {
+                  codes: s.codes ++ [g.code],
+                  reps: s.reps ++ [g.rep],
+                  extra: g.extra
+                },
+                errs
+              )
+            | Err(more) => (s, errs ++ more)
+          },
+      ({ codes: [], reps: [], extra: extra0 }, [])
+    ) in
+    switch errs { | [] => Ok(seq) | _ => Err(errs) }
+
+// Binary operator -> (opcode, result type), given the left operand's type.
+// f64.add/sub/mul/div 0xA0-0xA3; f64.lt/gt/le/ge 0x63-0x66; f64.eq 0x61; i32.eq 0x46.
+let binOp = (name, rep) => switch name {
+  | "add" => Some((160, RF64))
+  | "sub" => Some((161, RF64))
+  | "mul" => Some((162, RF64))
+  | "div" => Some((163, RF64))
+  | "lt" => Some((99, RI32))
+  | "gt" => Some((100, RI32))
+  | "lte" => Some((101, RI32))
+  | "gte" => Some((102, RI32))
+  | "eq" => Some((rep == RF64 ? 97 : 70, RI32))
+  | _ => None
+}
+
+// 0x10 call, or 0x12 return_call when the call's value is the function's.
+let callOp = (ctx: WasmCtx, f: WasmFn) => [ctx.tail ? 18 : 16] ++ uleb(f.index)
+
+// `a && b` is `if a then b else false`; `a || b` is `if a then true else b`.
+// 0x04 if, 0x05 else, 0x0B end; 0x41 i32.const.
+let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) {
+  | ("and", [a, b]) => let ga = gen({ ...ctx, tail: false }, a, extra) in
+    let gb = gen(
+      { ...ctx, tail: false, depth: ctx.depth + 1 },
+      b,
+      extraOr(ga, extra)
+    ) in
+      both(ga, gb, (x, y) =>
+        {
+          code: x.code ++ [4, 127] ++ y.code ++ [5, 65, 0, 11],
+          rep: RI32,
+          extra: y.extra
+        })
+  | ("or", [a, b]) => let ga = gen({ ...ctx, tail: false }, a, extra) in
+    let gb = gen(
+      { ...ctx, tail: false, depth: ctx.depth + 1 },
+      b,
+      extraOr(ga, extra)
+    ) in
+      both(ga, gb, (x, y) =>
+        {
+          code: x.code ++ [4, 127, 65, 1, 5] ++ y.code ++ [11],
+          rep: RI32,
+          extra: y.extra
+        })
+  | ("negate", [a]) =>
+    // f64.neg 0x9A; i32.eqz 0x45.
+    let? ga = gen({ ...ctx, tail: false }, a, extra) in
+      Ok({ code: ga.code ++ [154], rep: RF64, extra: ga.extra })
+  | ("not", [a]) => let? ga = gen({ ...ctx, tail: false }, a, extra) in
+      Ok({ code: ga.code ++ [69], rep: RI32, extra: ga.extra })
+  | ("mod", [_, _]) => let? s = genSeq(ctx, args, extra) in
+      switch Map.get("floorMod", ctx.rt) {
+        | Some(f) => Ok(
+            { code: flat(s.codes) ++ callOp(ctx, f), rep: RF64, extra: s.extra }
+          )
+        | None => unsupported("operator 'mod' (runtime helper missing)", sp)
+      }
+  | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
+      switch binOp(op, Array.head(s.reps) |> Option.unwrapOr(RF64)) {
+        | Some((code, rep)) => Ok(
+            { code: flat(s.codes) ++ [code], rep, extra: s.extra }
+          )
+        | None => unsupported("operator '${op}'", sp)
+      }
+  | _ => unsupported("operator '${op}'", sp)
+}
+
+// A saturated call to a top-level function the module defines. A call to a
+// function that already failed adds no second diagnostic.
+let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
+  let s = genSeq(ctx, args, extra) in
+    switch Map.has(name, ctx.scope) ? None : Map.get(name, ctx.fns) {
+      | Some(f) when Array.length(args) == Array.length(f.sig.params) => s
+          |> Result.map(ok =>
+            {
+              code: flat(ok.codes) ++ callOp(ctx, f),
+              rep: f.sig.result,
+              extra: ok.extra
+            })
+      | Some(_) => Err(
+          unsupportedAt("partial or over-application of '${name}'", sp)
+            ++ errsOf(s)
+        )
+      | None => Err(
+          (Set.has(name, ctx.failed)
+            ? []
+            : unsupportedAt(
+              "call to '${name}' (only top-level functions of this module)",
+              sp
+            ))
+            ++ errsOf(s)
+        )
+    }
+
+// `loop (p = init, …) { body }`: inits in the outer scope, stored to fresh
+// locals, then a wasm `loop` (0x03) that `recur` branches back to.
+let genLoop = (ctx: WasmCtx, params, body, extra: [WasmRep]) =>
+  let inits = genSeq(ctx, params |> map(p => p.init), extra) in
+  let (ie, reps) = switch inits {
+    | Ok(s) => (s.extra, s.reps)
+    | Err(_) => (extra, params |> map(_ => RF64))
+  } in
+  let first = ctx.base + Array.length(ie) in
+  let (scope, slots) = loop (i = 0, scope = ctx.scope, slots = []) {
+    switch (Array.get(i, params), Array.get(i, reps)) {
+      | (Some(p), Some(rep)) => recur(
+          i + 1,
+          Map.set(p.name, { slot: first + i, rep }, scope),
+          slots ++ [first + i]
+        )
+      | _ => (scope, slots)
+    }
+  } in
+  let label = ctx.depth + 1 in
+  let gb = gen(
+    { ...ctx, scope, depth: label, loopAt: Some({ label, slots }) },
+    body,
+    ie ++ reps
+  ) in
+    both(inits, gb, (s, b) =>
+      {
+        code: flat(s.codes) ++ setAll(slots) ++ block(3, b.rep, b.code),
+        rep: b.rep,
+        extra: b.extra
+      })
+
+let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
+  | Ast.ENum(v, _, _) =>
+    // 0x44 f64.const
+    Ok({ code: [68] ++ f64Bytes(v), rep: RF64, extra })
+  | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
+  | Ast.ERef(name, sp) =>
+    // 0x20 local.get
+    switch Map.get(name, ctx.scope) {
+      | Some(l) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
+      | None => unsupported(
+          "reference to '${name}' (only parameters and let locals)",
+          sp
+        )
+    }
+  | Ast.ECall(Ast.ERef(op, _), args, Some("op"), sp) => genOp(
+      ctx,
+      op,
+      args,
+      extra,
+      sp
+    )
+  | Ast.ECall(Ast.ERef(name, _), args, None, sp) => genCall(
+      ctx,
+      name,
+      args,
+      extra,
+      sp
+    )
+  | Ast.EPipe(left, right, fast, sp) =>
+    // `a |> f(b)` is `f(b, a)`; `a -> f(b)` is `f(a, b)`; `a |> f` is `f(a)`.
+    switch right {
+      | Ast.ERef(_, _) => gen(ctx, Ast.ECall(right, [left], None, sp), extra)
+      | Ast.ECall(fn, args, origin, _) => gen(
+          ctx,
+          Ast.ECall(fn, fast ? [left] ++ args : args ++ [left], origin, sp),
+          extra
+        )
+      | _ => unsupported("pipe into an expression (only named functions)", sp)
+    }
+  | Ast.ETernary(c, t, f, _) => let branch = { ...ctx, depth: ctx.depth + 1 } in
+    let gc = gen({ ...ctx, tail: false }, c, extra) in
+    let gt = gen(branch, t, extraOr(gc, extra)) in
+    let gf = gen(branch, f, extraOr(gt, extraOr(gc, extra))) in
+      switch (gc, gt, gf) {
+        | (Ok(a), Ok(b), Ok(d)) => let rep = join(b.rep, d.rep) in
+            Ok(
+              {
+                code: a.code ++ block(4, rep, b.code ++ [5] ++ d.code),
+                rep,
+                extra: d.extra
+              }
+            )
+        | _ => Err(errsOf(gc) ++ errsOf(gt) ++ errsOf(gf))
+      }
+  | Ast.ELetIn(name, _, _, value, body, _) =>
+    // A new local per binder, so shadowing needs no restore.
+    let gv = gen({ ...ctx, tail: false }, value, extra) in
+    let ve = extraOr(gv, extra) in
+    let rep = switch gv { | Ok(g) => g.rep | Err(_) => RF64 } in
+    let slot = ctx.base + Array.length(ve) in
+    let gb = gen(
+      { ...ctx, scope: Map.set(name, { slot, rep }, ctx.scope) },
+      body,
+      ve ++ [rep]
+    ) in
+      both(gv, gb, (v, b) =>
+        {
+          code: v.code ++ [33] ++ uleb(slot) ++ b.code,
+          rep: b.rep,
+          extra: b.extra
+        })
+  | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
+  | Ast.ERecur(args, sp) =>
+    // Store the new values, then 0x0C br back to the loop's label.
+    switch ctx.loopAt {
+      | Some(l) => genSeq(ctx, args, extra)
+          |> Result.map(s =>
+            {
+              code: flat(s.codes)
+                ++ setAll(l.slots)
+                ++ [12]
+                ++ uleb(ctx.depth - l.label),
+              rep: RNever,
+              extra: s.extra
+            })
+      | None => unsupported("recur outside a loop", sp)
+    }
+  | other => unsupported(exprKind(other), exprSpan(other))
+}
+
+// One code-section entry: locals as (1, type) runs, the body, 0x0B end.
+let fnBody = (fns, rt, failed, f: WasmFn) =>
+  let scope = loop (i = 0, acc = #{}) {
+    switch (Array.get(i, f.params), Array.get(i, f.sig.params)) {
+      | (Some(n), Some(rep)) => recur(i + 1, Map.set(n, { slot: i, rep }, acc))
+      | _ => acc
+    }
+  } in
+  let ctx = {
+    fns,
+    rt,
+    failed,
+    scope,
+    base: Array.length(f.params),
+    depth: 0,
+    loopAt: None,
+    tail: true
+  } in
+    gen(ctx, f.body, [])
+      |> Result.map(g =>
+        let body = vec(g.extra |> map(r => [1, valType(r)]))
+          ++ g.code
+          ++ [11] in
+          uleb(Array.length(body)) ++ body)
+
+let tableOf = fns => Map.fromEntries(fns |> map(f => (f.name, f)))
+
+// The custom `name` section (subsection 1, function names), for stack traces.
+let nameSection = fns =>
+  let names = vec(fns |> map(f => uleb(f.index) ++ nameBytes(f.name))) in
+    section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)
+
+/// The wasm module for a checked program and its inferred env: every
+/// top-level function in declaration order, `export`ed ones exported by name,
+/// then the runtime helpers (`runtime.mochi`), checked the same way.
+export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, rtStmts, rtEnv: Map<string, Schemes.Scheme>) =>
+  let user = collectFns(stmts, env, 0, true) in
+  let helpers = collectFns(rtStmts, rtEnv, Array.length(user.fns), false) in
+  let rt = tableOf(helpers.fns) in
+  let failed = Set.fromArray(user.failed) in
+  let bodies = (user.fns |> map(f => fnBody(tableOf(user.fns), rt, failed, f)))
+    ++ (helpers.fns |> map(f => fnBody(rt, rt, Set.empty, f))) in
+  let all = user.fns ++ helpers.fns in
+    switch user.errs ++ helpers.errs ++ Array.flatMap(errsOf, bodies) {
+      | [] => Ok(
+          [0, 97, 115, 109, 1, 0, 0, 0]
+            ++ section(
+              1,
+              vec(
+                all
+                  |> map(f =>
+                    [96]
+                      ++ vec(f.sig.params |> map(r => [valType(r)]))
+                      ++ [1, valType(f.sig.result)])
+              )
+            )
+            ++ section(3, vec(all |> map(f => uleb(f.index))))
+            ++ section(
+              7,
+              vec(
+                all
+                  |> Array.filter(f => f.exported)
+                  |> map(f => nameBytes(f.name) ++ [0] ++ uleb(f.index))
+              )
+            )
+            ++ section(
+              10,
+              vec(
+                bodies
+                  |> Array.flatMap(b => switch b {
+                    | Ok(x) => [x]
+                    | Err(_) => []
+                  })
+              )
+            )
+            ++ nameSection(all)
+        )
+      | errs => Err(errs)
+    }

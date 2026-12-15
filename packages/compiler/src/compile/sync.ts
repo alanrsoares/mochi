@@ -1,4 +1,4 @@
-import type { Result } from "@onrails/result";
+import { err, ok, type Result } from "@onrails/result";
 import * as seed from "../../../../bootstrap/seed/compile.bundle.mjs";
 import {
   type CompilerOptions,
@@ -47,6 +47,30 @@ export const compileTsSync = (
   src: string,
   runtimeImport: string,
 ): Result<string, CompilerDiagnostic[]> => compileTsSyncWith(src, runtimeImport, defaultOptions);
+
+/** The one WebAssembly global the façade needs; some consumers build without the DOM lib. */
+type WasmHost = { WebAssembly: { validate: (bytes: Uint8Array<ArrayBuffer>) => boolean } };
+
+/** Single-file WebAssembly module bytes (ADR 0163 minimum slice). */
+export const compileWasmSyncWith = (
+  src: string,
+  opts: CompilerOptions,
+): Result<Uint8Array<ArrayBuffer>, CompilerDiagnostic[]> => {
+  const result = seedCompile.compileWasmWith(src, toSeedOptions(opts));
+  if (result._tag === "Err") return result;
+  const bytes = Uint8Array.from(result.value);
+  // An invalid module is an emitter bug; report it here, not when the host loads the file.
+  return (globalThis as unknown as WasmHost).WebAssembly.validate(bytes)
+    ? ok(bytes)
+    : err([
+        {
+          kind: "check",
+          message: "wasm: emitted module failed validation (compiler bug)",
+          start: 0,
+          end: 0,
+        },
+      ]);
+};
 
 /** Single-file `.d.ts`; imports bind nothing (graphs use `emitDtsForFileWith`). */
 export const emitDtsSyncWith = (

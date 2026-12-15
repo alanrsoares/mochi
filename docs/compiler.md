@@ -105,6 +105,12 @@ dispatch in both expression and function-tail positions ([ADR 0146](adr/0146-bui
 `match()` chain for a nested arm on a scrutinee type it cannot name
 ([ADR 0113](adr/0113-switch-lowers-to-ternaries.md)).
 
+A third backend is starting: `wasm/emit.mochi` writes WebAssembly module bytes
+for monomorphic `number`/`bool` functions, with tail calls and an exact `%` (`compileWasmWith`,
+`mochi build --emit=wasm`). Every other construct is an `unsupported` diagnostic
+([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)); the full WasmGC design is
+[ADR 0162](adr/0162-wasmgc-stage-1-design.md).
+
 ## Self-hosting
 
 The compiler is authored in mochi under `packages/compiler/src/` (`lexer/lexer.mochi`,

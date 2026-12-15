@@ -1,5 +1,5 @@
 // @bun
-import { Err as Err13, None as None24, Ok as Ok13, Some as Some24, _Array_append as _Array_append20, _Array_concat as _Array_concat14, _Array_flatMap as _Array_flatMap8, _Array_get as _Array_get23, _Array_sort as _Array_sort4, _Map_delete as _Map_delete5, _Map_get as _Map_get15, _Map_getOr as _Map_getOr9, _Map_has as _Map_has10, _Map_keys as _Map_keys13, _Map_set as _Map_set12, _Option_mapOr, _Option_match as _Option_match24, _Option_unwrapOr as _Option_unwrapOr16, _Result_flatMap as _Result_flatMap10, _Result_mapErr as _Result_mapErr2, _Result_match as _Result_match7, _Set_add as _Set_add11, _Set_fromArray as _Set_fromArray12, _Set_has as _Set_has11, _Str_codeAt as _Str_codeAt9, _Str_get as _Str_get6, _Str_join as _Str_join13, _Str_length as _Str_length12, _Str_split as _Str_split10, _Str_startsWith as _Str_startsWith9, _Str_trim as _Str_trim3, _curry as _curry26, eq as eq23, filter as filter12, length as length19, map as map18, reduce as reduce11 } from "@mochi/compiler/runtime";
+import { Err as Err14, None as None25, Ok as Ok14, Some as Some25, _Array_append as _Array_append20, _Array_concat as _Array_concat14, _Array_flatMap as _Array_flatMap9, _Array_get as _Array_get24, _Array_sort as _Array_sort4, _Map_delete as _Map_delete5, _Map_get as _Map_get16, _Map_getOr as _Map_getOr9, _Map_has as _Map_has11, _Map_keys as _Map_keys13, _Map_set as _Map_set13, _Option_mapOr as _Option_mapOr2, _Option_match as _Option_match25, _Option_unwrapOr as _Option_unwrapOr17, _Result_flatMap as _Result_flatMap11, _Result_mapErr as _Result_mapErr2, _Result_match as _Result_match8, _Set_add as _Set_add11, _Set_fromArray as _Set_fromArray13, _Set_has as _Set_has12, _Str_codeAt as _Str_codeAt10, _Str_get as _Str_get6, _Str_join as _Str_join14, _Str_length as _Str_length12, _Str_split as _Str_split10, _Str_startsWith as _Str_startsWith9, _Str_trim as _Str_trim3, _curry as _curry28, eq as eq24, filter as filter13, length as length20, map as map19, reduce as reduce12 } from "@mochi/compiler/runtime";
 import { match as match12 } from "@onrails/pattern";
 
 import { Err, None as None2, Ok, Some as Some2, _Array_append as _Array_append2, _Array_concat, _Array_flatMap, _Array_get, _Array_head, _Array_tail, _Array_take, _Option_contains as _Option_contains2, _Option_exists, _Option_match as _Option_match2, _Option_unwrapOr, _Result_match, _Set_fromArray, _Set_has, _Str_fromCode, _Str_get as _Str_get2, _Str_join, _Str_length, _Str_slice as _Str_slice2, _Str_split, _Str_toNumber, _curry as _curry2, _done as _done2, _recur as _recur2, eq, length } from "@mochi/compiler/runtime";
@@ -15882,7 +15882,7 @@ var callerOpCollisions = _curry20(3, (stmts, ns, jsDefs) => {
 var codegen$ = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps) => codegenWith(stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, jsGenOpts);
 var codegen = _curry20(6, codegen$);
 
-import { Err as Err10, None as None22, Ok as Ok10, Some as Some22, _Array_contains as _Array_contains6, _Array_get as _Array_get21, _Map_get as _Map_get13, _Map_keys as _Map_keys11, _Option_flatMap as _Option_flatMap4, _Option_map as _Option_map4, _Option_match as _Option_match22, _Option_unwrapOr as _Option_unwrapOr14, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_mapErr, _Result_match as _Result_match6, _Str_join as _Str_join11, _Str_length as _Str_length10, _curry as _curry24, _tuple as _tuple14, eq as eq21, filter as filter11, map as map16, reduce as reduce9 } from "@mochi/compiler/runtime";
+import { Err as Err11, None as None23, Ok as Ok11, Some as Some23, _Array_contains as _Array_contains6, _Array_get as _Array_get22, _Map_get as _Map_get14, _Map_keys as _Map_keys11, _Option_flatMap as _Option_flatMap5, _Option_map as _Option_map5, _Option_match as _Option_match23, _Option_unwrapOr as _Option_unwrapOr15, _Result_flatMap as _Result_flatMap9, _Result_map as _Result_map8, _Result_mapErr, _Result_match as _Result_match7, _Str_join as _Str_join12, _Str_length as _Str_length10, _curry as _curry26, _tuple as _tuple15, eq as eq22, filter as filter12, map as map17, reduce as reduce10 } from "@mochi/compiler/runtime";
 
 import { None as None20, Some as Some20, _Array_append as _Array_append17, _Array_concat as _Array_concat11, _Array_contains as _Array_contains4, _Array_dedupeBy, _Array_drop as _Array_drop3, _Array_get as _Array_get19, _Array_prepend as _Array_prepend10, _Array_reverse, _Array_sort as _Array_sort3, _Array_sortBy, _Array_take as _Array_take4, _Map_delete as _Map_delete4, _Map_fromEntries, _Map_get as _Map_get11, _Map_keys as _Map_keys9, _Map_set as _Map_set9, _Map_size as _Map_size2, _Map_values as _Map_values3, _Option_flatMap as _Option_flatMap3, _Option_isSome as _Option_isSome7, _Option_map as _Option_map3, _Option_match as _Option_match20, _Option_unwrapOr as _Option_unwrapOr13, _Set_add as _Set_add9, _Set_fromArray as _Set_fromArray10, _Set_has as _Set_has9, _Str_contains as _Str_contains4, _Str_fromCode as _Str_fromCode5, _Str_join as _Str_join10, _Str_split as _Str_split9, _Str_startsWith as _Str_startsWith6, _curry as _curry22, _tuple as _tuple12, concat as concat2, eq as eq19, filter as filter9, length as length17, map as map14, reduce as reduce7, show as show10 } from "@mochi/compiler/runtime";
 
@@ -16990,6 +16990,257 @@ var index = (stmts) => {
   const noPrelude = { origins: emptyOrigins, members: new Map([]) };
   return map15((o) => ({ name: o.name, defStart: o.defStart, defEnd: o.defEnd, start: o.start, end: o.end, role: o.role }), filter10((o) => o.space === "value" && !_Array_contains5(o.defStart, imports), indexWith$("", emptyOrigins, noPrelude, stmts).occurrences));
 };
+
+import { Err as Err10, None as None22, Ok as Ok10, Some as Some22, _Array_flatMap as _Array_flatMap8, _Array_get as _Array_get21, _Array_head as _Array_head6, _Array_reverse as _Array_reverse2, _Map_fromEntries as _Map_fromEntries2, _Map_get as _Map_get13, _Map_has as _Map_has9, _Map_set as _Map_set11, _Option_flatMap as _Option_flatMap4, _Option_map as _Option_map4, _Option_mapOr, _Option_match as _Option_match22, _Option_unwrapOr as _Option_unwrapOr14, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_match as _Result_match6, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _Str_chars as _Str_chars3, _Str_codeAt as _Str_codeAt9, _curry as _curry24, _done as _done9, _recur as _recur9, _tuple as _tuple14, abs, concat as concat3, eq as eq21, filter as filter11, floor as floor3, length as length18, map as map16, mod, reduce as reduce9 } from "@mochi/compiler/runtime";
+var RF64 = { _tag: "RF64" };
+var RI32 = { _tag: "RI32" };
+var RNever = { _tag: "RNever" };
+var unsupportedAt = (what, sp) => [{ message: `wasm: unsupported ${what}`, start: sp.start, end: sp.end }];
+var unsupported = _curry24(2, (what, sp) => Err10(unsupportedAt(what, sp)));
+var valType = (r) => {
+  const $match = r;
+  switch ($match._tag) {
+    case "RF64": {
+      return 124;
+    }
+    case "RI32": {
+      return 127;
+    }
+    case "RNever": {
+      return 127;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+var join2 = (a, b) => a._tag === "RNever" ? b : a;
+var block = (op, rep, body) => rep._tag === "RNever" ? concat3(concat3([op, 64], body), [11, 0]) : concat3(concat3([op, valType(rep)], body), [11]);
+var uleb = (n) => {
+  let rest = n;
+  let acc = [];
+  while (true) {
+    if (rest < 128) {
+      return concat3(acc, [rest]);
+    } else {
+      {
+        const $recur0 = floor3(rest / 128);
+        const $recur1 = concat3(acc, [mod(rest, 128) + 128]);
+        rest = $recur0;
+        acc = $recur1;
+        continue;
+      }
+    }
+  }
+};
+var byteScales = [1, 256, 65536, 16777216, 4294967296, 1099511627776];
+var two48 = 281474976710656;
+var two52 = 4503599627370496;
+var infinity = 1 / 0;
+var expFrac = (a) => (([m, e]) => m < 1 ? _tuple14(0, m * two52) : _tuple14(e + 1023, (m - 1) * two52))((() => {
+  let m = a;
+  let e = 0;
+  while (true) {
+    if (m >= 2) {
+      {
+        const $recur0 = m / 2;
+        const $recur1 = e + 1;
+        m = $recur0;
+        e = $recur1;
+        continue;
+      }
+    } else {
+      if (m < 1 && e > -1022) {
+        {
+          const $recur0 = m * 2;
+          const $recur1 = e - 1;
+          m = $recur0;
+          e = $recur1;
+          continue;
+        }
+      } else {
+        return _tuple14(m, e);
+      }
+    }
+  }
+})());
+var f64Bytes = (x) => {
+  const neg = x < 0 || x === 0 && 1 / x < 0;
+  const a = abs(x);
+  return (([biased, frac]) => concat3(map16((s) => mod(floor3(frac / s), 256), byteScales), [mod(floor3(frac / two48), 16) + mod(biased, 16) * 16, floor3(biased / 16) + (neg ? 128 : 0)]))(!eq21(x, x) ? _tuple14(2047, 2251799813685248) : eq21(a, infinity) ? _tuple14(2047, 0) : a === 0 ? _tuple14(0, 0) : expFrac(a));
+};
+var nameBytes = (s) => {
+  const units = map16((c) => _Option_unwrapOr14(0, _Str_codeAt9(0, c)), _Str_chars3(s));
+  return concat3(uleb(length18(units)), units);
+};
+var flat = (chunks) => _Array_flatMap8((c) => c, chunks);
+var vec = (items) => concat3(uleb(length18(items)), flat(items));
+var section = (id, content) => concat3(concat3([id], uleb(length18(content))), content);
+var repOf = (ty) => ((_v) => _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0 ? Some22(RF64) : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? Some22(RI32) : None22)(widenLits(ty));
+var sigOf = (ty, arity) => arity === 0 ? _Option_map4((result) => ({ params: [], result }), repOf(ty)) : ((_v) => _v._tag === "TyFn" ? (({ from, to }) => _Option_flatMap4((r) => _Option_map4((s) => ({ ...s, params: concat3([r], s.params) }), sigOf(to, arity - 1)), repOf(from)))(_v) : None22)(ty);
+var paramName = (p) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPName": {
+      const { name } = $match;
+      return Some22(name);
+    }
+    case "LPSpanned": {
+      const { param: inner } = $match;
+      return paramName(inner);
+    }
+    default: {
+      return None22;
+    }
+  }
+};
+var stmtKind = (s) => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SLet": {
+      return "top-level value (only functions)";
+    }
+    case "SType": {
+      return "type declaration";
+    }
+    case "SExtern": {
+      return "extern";
+    }
+    case "SImport": {
+      return "import";
+    }
+    case "SImportNs": {
+      return "import";
+    }
+    case "SExpr": {
+      return "top-level expression";
+    }
+    case "SError": {
+      return "syntax error";
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+var exprKind = (e) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EStr": {
+      return "string";
+    }
+    case "EUnit": {
+      return "unit";
+    }
+    case "ELambda": {
+      return "lambda (only top-level functions)";
+    }
+    case "EMatch": {
+      return "switch";
+    }
+    case "ERecord": {
+      return "record";
+    }
+    case "ETuple": {
+      return "tuple";
+    }
+    case "EDo": {
+      return "do block";
+    }
+    case "EInterp": {
+      return "string interpolation";
+    }
+    default: {
+      return "expression";
+    }
+  }
+};
+var fnOf = (name, params, body, exported, index, env, sp) => {
+  const names = _Array_flatMap8((p) => _Option_mapOr([], (n) => [n], paramName(p)), params);
+  return length18(params) === 0 ? unsupported(`nullary function '${name}'`, sp) : !eq21(length18(names), length18(params)) ? unsupported(`parameter pattern in '${name}'`, sp) : _Option_match22(_Option_flatMap4((s) => sigOf(s.ty, length18(names)), _Map_get13(name, env)), () => unsupported(`type of '${name}' (only number and bool, monomorphic)`, sp), (sig) => Ok10({ name, index, sig, params: names, body, exported }));
+};
+var collectFns = (stmts, env, first, exportable) => reduce9(_curry24(2, (acc, s) => ((_v) => _v._tag === "SLet" && _v.value._tag === "ELambda" ? (({ name, value: { params, body }, exported, span: sp }) => _Result_match6(fnOf(name, params, body, exported && exportable, first + length18(acc.fns), env, sp), (es) => ({ ...acc, errs: concat3(acc.errs, es), failed: concat3(acc.failed, [name]) }), (f) => ({ ...acc, fns: concat3(acc.fns, [f]) })))(_v) : ((other) => ({ ...acc, errs: concat3(acc.errs, unsupportedAt(stmtKind(other), stmtSpan(other))) }))(_v))(s)), { fns: [], errs: [], failed: [] }, stmts);
+var errsOf = (r) => _Result_match6(r, (es) => es, () => []);
+var extraOr = _curry24(2, (r, fallback) => _Result_match6(r, () => fallback, (g) => g.extra));
+var both = _curry24(3, (ra, rb, build) => _Result_match6(ra, (es) => Err10(concat3(es, errsOf(rb))), (a) => _Result_match6(rb, (es) => Err10(es), (b) => Ok10(build(a, b)))));
+var setAll = (slots) => _Array_flatMap8((s) => concat3([33], uleb(s)), _Array_reverse2(slots));
+var genSeq = (ctx, es, extra0) => {
+  const inner = { ...ctx, tail: false };
+  return (([seq, errs]) => ((_v) => _v.length === 0 ? Ok10(seq) : Err10(errs))(errs))(reduce9(_curry24(2, (acc, e) => (([s, errs]) => _Result_match6(gen(inner, e, s.extra), (more) => _tuple14(s, concat3(errs, more)), (g) => _tuple14({ codes: concat3(s.codes, [g.code]), reps: concat3(s.reps, [g.rep]), extra: g.extra }, errs)))(acc)), _tuple14({ codes: [], reps: [], extra: extra0 }, []), es));
+};
+var binOp = (name, rep) => ((_v) => _v === "add" ? Some22(_tuple14(160, RF64)) : _v === "sub" ? Some22(_tuple14(161, RF64)) : _v === "mul" ? Some22(_tuple14(162, RF64)) : _v === "div" ? Some22(_tuple14(163, RF64)) : _v === "lt" ? Some22(_tuple14(99, RI32)) : _v === "gt" ? Some22(_tuple14(100, RI32)) : _v === "lte" ? Some22(_tuple14(101, RI32)) : _v === "gte" ? Some22(_tuple14(102, RI32)) : _v === "eq" ? Some22(_tuple14(rep._tag === "RF64" ? 97 : 70, RI32)) : None22)(name);
+var callOp = (ctx, f) => concat3([ctx.tail ? 18 : 16], uleb(f.index));
+var genOp = (ctx, op, args, extra, sp) => ((_v) => _v[0] === "and" && _v[1].length === 2 ? (([, [a, b]]) => ((ga) => ((gb) => both(ga, gb, _curry24(2, (x, y) => ({ code: concat3(concat3(concat3(x.code, [4, 127]), y.code), [5, 65, 0, 11]), rep: RI32, extra: y.extra }))))(gen({ ...ctx, tail: false, depth: ctx.depth + 1 }, b, extraOr(ga, extra))))(gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "or" && _v[1].length === 2 ? (([, [a, b]]) => ((ga) => ((gb) => both(ga, gb, _curry24(2, (x, y) => ({ code: concat3(concat3(concat3(x.code, [4, 127, 65, 1, 5]), y.code), [11]), rep: RI32, extra: y.extra }))))(gen({ ...ctx, tail: false, depth: ctx.depth + 1 }, b, extraOr(ga, extra))))(gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "negate" && _v[1].length === 1 ? (([, [a]]) => _Result_flatMap8((ga) => Ok10({ code: concat3(ga.code, [154]), rep: RF64, extra: ga.extra }), gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "not" && _v[1].length === 1 ? (([, [a]]) => _Result_flatMap8((ga) => Ok10({ code: concat3(ga.code, [69]), rep: RI32, extra: ga.extra }), gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "mod" && _v[1].length === 2 ? _Result_flatMap8((s) => _Option_match22(_Map_get13("floorMod", ctx.rt), () => unsupported("operator 'mod' (runtime helper missing)", sp), (f) => Ok10({ code: concat3(flat(s.codes), callOp(ctx, f)), rep: RF64, extra: s.extra })), genSeq(ctx, args, extra)) : _v[1].length === 2 ? _Result_flatMap8((s) => ((_v) => _v._tag === "Some" ? (({ value: [code, rep] }) => Ok10({ code: concat3(flat(s.codes), [code]), rep, extra: s.extra }))(_v) : _v._tag === "None" ? unsupported(`operator '${op}'`, sp) : (() => {
+  throw new Error("non-exhaustive match");
+})())(binOp(op, _Option_unwrapOr14(RF64, _Array_head6(s.reps)))), genSeq(ctx, args, extra)) : unsupported(`operator '${op}'`, sp))(_tuple14(op, args));
+var genCall = (ctx, name, args, extra, sp) => {
+  const s = genSeq(ctx, args, extra);
+  return ((_v) => _v._tag === "Some" && (({ value: f }) => eq21(length18(args), length18(f.sig.params)))(_v) ? (({ value: f }) => _Result_map7((ok) => ({ code: concat3(flat(ok.codes), callOp(ctx, f)), rep: f.sig.result, extra: ok.extra }), s))(_v) : _v._tag === "Some" ? Err10(concat3(unsupportedAt(`partial or over-application of '${name}'`, sp), errsOf(s))) : _v._tag === "None" ? Err10(concat3(_Set_has10(name, ctx.failed) ? [] : unsupportedAt(`call to '${name}' (only top-level functions of this module)`, sp), errsOf(s))) : (() => {
+    throw new Error("non-exhaustive match");
+  })())(_Map_has9(name, ctx.scope) ? None22 : _Map_get13(name, ctx.fns));
+};
+var genLoop = (ctx, params, body, extra) => {
+  const inits = genSeq(ctx, map16((p) => p.init, params), extra);
+  return (([ie, reps]) => {
+    const first = ctx.base + length18(ie);
+    return (([scope, slots]) => {
+      const label = ctx.depth + 1;
+      const gb = gen({ ...ctx, scope, depth: label, loopAt: Some22({ label, slots }) }, body, concat3(ie, reps));
+      return both(inits, gb, _curry24(2, (s, b) => ({ code: concat3(concat3(flat(s.codes), setAll(slots)), block(3, b.rep, b.code)), rep: b.rep, extra: b.extra })));
+    })((() => {
+      let i = 0;
+      let scope = ctx.scope;
+      let slots = [];
+      while (true) {
+        const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: p }, { value: rep }]) => _recur9(i + 1, _Map_set11(p.name, { slot: first + i, rep }, scope), concat3(slots, [first + i])))(_v) : _done9(_tuple14(scope, slots)))(_tuple14(_Array_get21(i, params), _Array_get21(i, reps)));
+        if (_step._tag === "recur") {
+          [i, scope, slots] = _step.args;
+          continue;
+        }
+        return _step.value;
+      }
+    })());
+  })(_Result_match6(inits, () => _tuple14(extra, map16((_) => RF64, params)), (s) => _tuple14(s.extra, s.reps)));
+};
+var gen = (ctx, e, extra) => ((_v) => _v._tag === "ENum" ? (({ value: v }) => Ok10({ code: concat3([68], f64Bytes(v)), rep: RF64, extra }))(_v) : _v._tag === "EBool" ? (({ value: v }) => Ok10({ code: [65, v ? 1 : 0], rep: RI32, extra }))(_v) : _v._tag === "ERef" ? (({ name, span: sp }) => _Option_match22(_Map_get13(name, ctx.scope), () => unsupported(`reference to '${name}' (only parameters and let locals)`, sp), (l) => Ok10({ code: concat3([32], uleb(l.slot)), rep: l.rep, extra })))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "Some" && _v.origin.value === "op" ? (({ fn: { name: op }, args, span: sp }) => genOp(ctx, op, args, extra, sp))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None" ? (({ fn: { name }, args, span: sp }) => genCall(ctx, name, args, extra, sp))(_v) : _v._tag === "EPipe" ? (({ left, right, fast, span: sp }) => ((_v) => _v._tag === "ERef" ? gen(ctx, ECall(right, [left], None22, sp), extra) : _v._tag === "ECall" ? (({ fn, args, origin }) => gen(ctx, ECall(fn, fast ? concat3([left], args) : concat3(args, [left]), origin, sp), extra))(_v) : unsupported("pipe into an expression (only named functions)", sp))(right))(_v) : _v._tag === "ETernary" ? (({ cond: c, thenE: t, elseE: f }) => ((branch) => ((gc) => ((gt) => ((gf) => ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" && _v[2]._tag === "Ok" ? (([{ value: a }, { value: b }, { value: d }]) => ((rep) => Ok10({ code: concat3(a.code, block(4, rep, concat3(concat3(b.code, [5]), d.code))), rep, extra: d.extra }))(join2(b.rep, d.rep)))(_v) : Err10(concat3(concat3(errsOf(gc), errsOf(gt)), errsOf(gf))))(_tuple14(gc, gt, gf)))(gen(branch, f, extraOr(gt, extraOr(gc, extra)))))(gen(branch, t, extraOr(gc, extra))))(gen({ ...ctx, tail: false }, c, extra)))({ ...ctx, depth: ctx.depth + 1 }))(_v) : _v._tag === "ELetIn" ? (({ name, value, body }) => ((gv) => ((ve) => ((rep) => ((slot) => ((gb) => both(gv, gb, _curry24(2, (v, b) => ({ code: concat3(concat3(concat3(v.code, [33]), uleb(slot)), b.code), rep: b.rep, extra: b.extra }))))(gen({ ...ctx, scope: _Map_set11(name, { slot, rep }, ctx.scope) }, body, concat3(ve, [rep]))))(ctx.base + length18(ve)))(_Result_match6(gv, () => RF64, (g) => g.rep)))(extraOr(gv, extra)))(gen({ ...ctx, tail: false }, value, extra)))(_v) : _v._tag === "ELoop" ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v) : _v._tag === "ERecur" ? (({ args, span: sp }) => _Option_match22(ctx.loopAt, () => unsupported("recur outside a loop", sp), (l) => _Result_map7((s) => ({ code: concat3(concat3(concat3(flat(s.codes), setAll(l.slots)), [12]), uleb(ctx.depth - l.label)), rep: RNever, extra: s.extra }), genSeq(ctx, args, extra))))(_v) : ((other) => unsupported(exprKind(other), exprSpan3(other)))(_v))(e);
+var fnBody = (fns, rt, failed, f) => {
+  const scope = (() => {
+    let i = 0;
+    let acc = new Map;
+    while (true) {
+      const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: n }, { value: rep }]) => _recur9(i + 1, _Map_set11(n, { slot: i, rep }, acc)))(_v) : _done9(acc))(_tuple14(_Array_get21(i, f.params), _Array_get21(i, f.sig.params)));
+      if (_step._tag === "recur") {
+        [i, acc] = _step.args;
+        continue;
+      }
+      return _step.value;
+    }
+  })();
+  const ctx = { fns, rt, failed, scope, base: length18(f.params), depth: 0, loopAt: None22, tail: true };
+  return _Result_map7((g) => {
+    const body = concat3(concat3(vec(map16((r) => [1, valType(r)], g.extra)), g.code), [11]);
+    return concat3(uleb(length18(body)), body);
+  }, gen(ctx, f.body, []));
+};
+var tableOf = (fns) => _Map_fromEntries2(map16((f) => _tuple14(f.name, f), fns));
+var nameSection = (fns) => {
+  const names = vec(map16((f) => concat3(uleb(f.index), nameBytes(f.name)), fns));
+  return section(0, concat3(concat3(concat3(nameBytes("name"), [1]), uleb(length18(names))), names));
+};
+var emitWasm$ = (stmts, env, rtStmts, rtEnv) => {
+  const user = collectFns(stmts, env, 0, true);
+  const helpers = collectFns(rtStmts, rtEnv, length18(user.fns), false);
+  const rt = tableOf(helpers.fns);
+  const failed = _Set_fromArray11(user.failed);
+  const bodies = concat3(map16((f) => fnBody(tableOf(user.fns), rt, failed, f), user.fns), map16((f) => fnBody(rt, rt, new Set, f), helpers.fns));
+  const all = concat3(user.fns, helpers.fns);
+  return ((_v) => _v.length === 0 ? Ok10(concat3(concat3(concat3(concat3(concat3([0, 97, 115, 109, 1, 0, 0, 0], section(1, vec(map16((f) => concat3(concat3([96], vec(map16((r) => [valType(r)], f.sig.params))), [1, valType(f.sig.result)]), all)))), section(3, vec(map16((f) => uleb(f.index), all)))), section(7, vec(map16((f) => concat3(concat3(nameBytes(f.name), [0]), uleb(f.index)), filter11((f) => f.exported, all))))), section(10, vec(_Array_flatMap8((b) => _Result_match6(b, () => [], (x) => [x]), bodies)))), nameSection(all))) : ((errs) => Err10(errs))(_v))(concat3(concat3(user.errs, helpers.errs), _Array_flatMap8(errsOf, bodies)));
+};
+var emitWasm = _curry24(4, emitWasm$);
+
+import { _Str_join as _Str_join11 } from "@mochi/compiler/runtime";
+var runtimeSrc = _Str_join11(`
+`, ["let scaleTo = (y, r) => loop (t = y) { t * 2 <= r ? recur(t * 2) : t }", "let fmodSteps = (r0, t0, y) => loop (r = r0, t = t0) { t < y ? r : recur(r >= t ? r - t : r, t / 2) }", "let fmod = (x, y) =>", "  let ax = x < 0 ? -x : x in", "  let ay = y < 0 ? -y : y in", "    x != x || y != y || ay == 0 || ax - ax != 0", "      ? 0 / 0", "      : ay - ay != 0 || ax < ay", "      ? x", "      : let r = fmodSteps(ax, scaleTo(ay, ax), ay) in x < 0 ? -r : r", "let floorMod = (a, b) => fmod(fmod(a, b) + b, b)"]);
 
 var _builtins = {
   add: {
@@ -22506,61 +22757,64 @@ var preludeJsDefs = _map(_preludeJsDefs);
 var runtimeDeps = _map(_runtimeDeps);
 
 var runtimeAnnotation$ = (name, arity) => {
-  const ty = _Option_match22(_Map_get13(name, builtins), () => reduce9(_curry24(2, (found, ns) => {
-    const members = _Option_unwrapOr14(new Map, _Map_get13(ns, namespaceRuntime));
-    return reduce9(_curry24(2, (acc, key) => eq21(_Map_get13(key, members), Some22(name)) ? _Option_flatMap4(_Map_get13(key), _Map_get13(ns, namespaces)) : acc), found, _Map_keys11(members));
-  }), None22, _Map_keys11(namespaceRuntime)), (t) => Some22(t));
-  return _Option_map4((t) => flatHostType(t, arity), ty);
+  const ty = _Option_match23(_Map_get14(name, builtins), () => reduce10(_curry26(2, (found, ns) => {
+    const members = _Option_unwrapOr15(new Map, _Map_get14(ns, namespaceRuntime));
+    return reduce10(_curry26(2, (acc, key) => eq22(_Map_get14(key, members), Some23(name)) ? _Option_flatMap5(_Map_get14(key), _Map_get14(ns, namespaces)) : acc), found, _Map_keys11(members));
+  }), None23, _Map_keys11(namespaceRuntime)), (t) => Some23(t));
+  return _Option_map5((t) => flatHostType(t, arity), ty);
 };
-var runtimeAnnotation = _curry24(2, runtimeAnnotation$);
-var defaultOpts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false, plugins: None22, dtsTypeNames: new Map };
-var directivesOf$ = (src, stmts) => scanPrologue(src, _Option_match22(_Array_get21(0, stmts), () => _Str_length10(src), (s) => stmtSpan(s).start)).directives;
-var directivesOf = _curry24(2, directivesOf$);
+var runtimeAnnotation = _curry26(2, runtimeAnnotation$);
+var defaultOpts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false, plugins: None23, dtsTypeNames: new Map };
+var directivesOf$ = (src, stmts) => scanPrologue(src, _Option_match23(_Array_get22(0, stmts), () => _Str_length10(src), (s) => stmtSpan(s).start)).directives;
+var directivesOf = _curry26(2, directivesOf$);
 var openDirective$ = (src, stmts) => _Array_contains6('"use open"', directivesOf$(src, stmts));
-var openDirective = _curry24(2, openDirective$);
+var openDirective = _curry26(2, openDirective$);
 var openMode$ = (src, stmts, requested) => requested || openDirective$(src, stmts);
-var openMode = _curry24(3, openMode$);
-var withDirectives$ = (out, src, stmts) => ((_v) => _v.length === 0 ? out : ((ds) => `${_Str_join11(`
-`, map16((d) => `${d};`, ds))}
-${out}`)(_v))(filter11((d) => d !== '"use open"', directivesOf$(src, stmts)));
-var withDirectives = _curry24(3, withDirectives$);
+var openMode = _curry26(3, openMode$);
+var withDirectives$ = (out, src, stmts) => ((_v) => _v.length === 0 ? out : ((ds) => `${_Str_join12(`
+`, map17((d) => `${d};`, ds))}
+${out}`)(_v))(filter12((d) => d !== '"use open"', directivesOf$(src, stmts)));
+var withDirectives = _curry26(3, withDirectives$);
 var noSuggestions2 = [];
-var stampStage = (kind, e) => ({ kind, message: e.message, start: e.start, end: e.end, help: None22, suggestions: noSuggestions2 });
+var stampStage$ = (kind, e) => ({ kind, message: e.message, start: e.start, end: e.end, help: None23, suggestions: noSuggestions2 });
+var stampStage = _curry26(2, stampStage$);
 var stampType = (e) => ({ kind: "type", message: e.message, start: e.start, end: e.end, help: e.help, suggestions: e.suggestions });
-var typecheckWith = (prog, open, plugins) => _Result_mapErr((es) => map16(stampType, es), _Result_map7((_) => prog, inferProgramWith(prog, builtins, namespaces, open, plugins)));
-var frontend = (src, plugins) => _Result_match6(lex(src), (e) => Err10([stampStage("lex", e)]), (tokens) => {
+var typecheckWith = (prog, open, plugins) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((_) => prog, inferProgramWith(prog, builtins, namespaces, open, plugins)));
+var frontend = (src, plugins) => _Result_match7(lex(src), (e) => Err11([stampStage$("lex", e)]), (tokens) => {
   const parsed = parseRecovering(tokens, plugins);
-  return ((_v) => _v.length === 0 ? _Result_mapErr((es) => map16((e) => stampStage("check", e), es), checkAll(parsed.stmts)) : ((ds) => Err10(map16((e) => stampStage("parse", e), ds)))(_v))(parsed.diagnostics);
+  return ((_v) => _v.length === 0 ? _Result_mapErr((es) => map17((e) => stampStage$("check", e), es), checkAll(parsed.stmts)) : ((ds) => Err11(map17((e) => stampStage$("parse", e), ds)))(_v))(parsed.diagnostics);
 });
-var pipelineWith = (src, requested, plugins) => _Result_flatMap8((stmts) => typecheckWith(stmts, openMode$(src, stmts, requested), plugins), frontend(src, plugins));
-var typedProgramWith$ = (src, opts) => _Result_flatMap8((stmts) => _Result_mapErr((es) => map16(stampType, es), _Result_map7((r) => _tuple14(stmts, r), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
-var typedProgramWith = _curry24(2, typedProgramWith$);
-var typedQuery = (src, stmts, opts) => _Result_mapErr((es) => map16(stampType, es), _Result_map7((r) => ({ env: r.env, types: map16((hit) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }), r.types), aliases: r.aliases, letParams: r.letParams }), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins)));
-var inferTypesWith$ = (src, opts) => _Result_flatMap8((stmts) => typedQuery(src, stmts, opts), frontend(src, opts.plugins));
-var inferTypesWith = _curry24(2, inferTypesWith$);
-var inferTypesRecoveringWith$ = (src, opts) => _Result_match6(lex(src), (e) => Err10([stampStage("lex", e)]), (tokens) => {
+var pipelineWith = (src, requested, plugins) => _Result_flatMap9((stmts) => typecheckWith(stmts, openMode$(src, stmts, requested), plugins), frontend(src, plugins));
+var typedProgramWith$ = (src, opts) => _Result_flatMap9((stmts) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((r) => _tuple15(stmts, r), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
+var typedProgramWith = _curry26(2, typedProgramWith$);
+var typedQuery = (src, stmts, opts) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((r) => ({ env: r.env, types: map17((hit) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }), r.types), aliases: r.aliases, letParams: r.letParams }), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins)));
+var inferTypesWith$ = (src, opts) => _Result_flatMap9((stmts) => typedQuery(src, stmts, opts), frontend(src, opts.plugins));
+var inferTypesWith = _curry26(2, inferTypesWith$);
+var inferTypesRecoveringWith$ = (src, opts) => _Result_match7(lex(src), (e) => Err11([stampStage$("lex", e)]), (tokens) => {
   const parsed = parseRecovering(tokens, opts.plugins);
-  return _Result_flatMap8((stmts) => typedQuery(src, stmts, opts), _Result_mapErr((es) => map16((e) => stampStage("check", e), es), checkAll(parsed.stmts)));
+  return _Result_flatMap9((stmts) => typedQuery(src, stmts, opts), _Result_mapErr((es) => map17((e) => stampStage$("check", e), es), checkAll(parsed.stmts)));
 });
-var inferTypesRecoveringWith = _curry24(2, inferTypesRecoveringWith$);
+var inferTypesRecoveringWith = _curry26(2, inferTypesRecoveringWith$);
 var nominalTypeName$2 = (ty, aliases) => nominalTypeName(ty, aliases);
-var nominalTypeName2 = _curry24(2, nominalTypeName$2);
+var nominalTypeName2 = _curry26(2, nominalTypeName$2);
 var symbolIndexSync$ = (path, origins, prelude, stmts) => indexWith(path, origins, prelude, stmts);
-var symbolIndexSync = _curry24(4, symbolIndexSync$);
+var symbolIndexSync = _curry26(4, symbolIndexSync$);
 var emitJsWith$ = (stmts, opts) => codegenWith(stmts, new Map, opts.runtime, namespaceRuntime, preludeJsDefs, runtimeDeps, { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt });
-var emitJsWith = _curry24(2, emitJsWith$);
-var callerOpErrors$ = (stmts, opts) => opts.runtime ? [] : map16((e) => stampStage("type", e), callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs));
-var callerOpErrors = _curry24(2, callerOpErrors$);
-var compileWith$ = (src, opts) => _Result_flatMap8((prog) => ((_v) => _v.length === 0 ? Ok10(withDirectives$(emitJsWith$(prog, opts), src, prog)) : ((es) => Err10(es))(_v))(callerOpErrors$(prog, opts)), pipelineWith(src, opts.open, opts.plugins));
-var compileWith = _curry24(2, compileWith$);
+var emitJsWith = _curry26(2, emitJsWith$);
+var callerOpErrors$ = (stmts, opts) => opts.runtime ? [] : map17((e) => stampStage$("type", e), callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs));
+var callerOpErrors = _curry26(2, callerOpErrors$);
+var compileWith$ = (src, opts) => _Result_flatMap9((prog) => ((_v) => _v.length === 0 ? Ok11(withDirectives$(emitJsWith$(prog, opts), src, prog)) : ((es) => Err11(es))(_v))(callerOpErrors$(prog, opts)), pipelineWith(src, opts.open, opts.plugins));
+var compileWith = _curry26(2, compileWith$);
 var noImportedKeys = new Map;
-var emitTsWith = _curry24(4, (stmts, r, runtimeImport, opts) => emitTsModuleWith(stmts, r.env, r.types, r.letParams, r.aliases, noImportedKeys, [], namespaceRuntime, preludeJsDefs, runtimeDeps, runtimeImport, opts.docs, bindingHooksFor(opts.plugins)));
-var compileTsWith$ = (src, runtimeImport, opts) => _Result_flatMap8((stmts) => _Result_mapErr((es) => map16(stampType, es), _Result_map7((r) => withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
-var compileTsWith = _curry24(3, compileTsWith$);
+var emitTsWith = _curry26(4, (stmts, r, runtimeImport, opts) => emitTsModuleWith(stmts, r.env, r.types, r.letParams, r.aliases, noImportedKeys, [], namespaceRuntime, preludeJsDefs, runtimeDeps, runtimeImport, opts.docs, bindingHooksFor(opts.plugins)));
+var compileTsWith$ = (src, runtimeImport, opts) => _Result_flatMap9((stmts) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((r) => withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
+var compileTsWith = _curry26(3, compileTsWith$);
 var compileTs$ = (src, runtimeImport) => compileTsWith$(src, runtimeImport, defaultOpts);
-var compileTs = _curry24(2, compileTs$);
+var compileTs = _curry26(2, compileTs$);
+var compileWasmWith$ = (src, opts) => _Result_flatMap9(([stmts, r]) => _Result_flatMap9(([rtStmts, rt]) => _Result_mapErr((es) => map17(stampStage("check"), es), emitWasm(stmts, r.env, rtStmts, rt.env)), typedProgramWith$(runtimeSrc, defaultOpts)), typedProgramWith$(src, opts));
+var compileWasmWith = _curry26(2, compileWasmWith$);
 
-import { Err as Err11, None as None23, Ok as Ok11, _Array_append as _Array_append19, _Array_concat as _Array_concat13, _Array_contains as _Array_contains7, _Array_get as _Array_get22, _Array_prepend as _Array_prepend11, _Map_get as _Map_get14, _Map_getOr as _Map_getOr8, _Map_has as _Map_has9, _Map_keys as _Map_keys12, _Map_set as _Map_set11, _Option_isSome as _Option_isSome8, _Option_match as _Option_match23, _Option_unwrapOr as _Option_unwrapOr15, _Result_flatMap as _Result_flatMap9, _Result_map as _Result_map8, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _Set_toArray as _Set_toArray4, _Str_contains as _Str_contains5, _Str_endsWith as _Str_endsWith3, _Str_join as _Str_join12, _Str_length as _Str_length11, _Str_slice as _Str_slice6, _Str_startsWith as _Str_startsWith8, _curry as _curry25, _tuple as _tuple15, length as length18, map as map17, reduce as reduce10 } from "@mochi/compiler/runtime";
+import { Err as Err12, None as None24, Ok as Ok12, _Array_append as _Array_append19, _Array_concat as _Array_concat13, _Array_contains as _Array_contains7, _Array_get as _Array_get23, _Array_prepend as _Array_prepend11, _Map_get as _Map_get15, _Map_getOr as _Map_getOr8, _Map_has as _Map_has10, _Map_keys as _Map_keys12, _Map_set as _Map_set12, _Option_isSome as _Option_isSome8, _Option_match as _Option_match24, _Option_unwrapOr as _Option_unwrapOr16, _Result_flatMap as _Result_flatMap10, _Result_map as _Result_map9, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray12, _Set_has as _Set_has11, _Set_toArray as _Set_toArray4, _Str_contains as _Str_contains5, _Str_endsWith as _Str_endsWith3, _Str_join as _Str_join13, _Str_length as _Str_length11, _Str_slice as _Str_slice6, _Str_startsWith as _Str_startsWith8, _curry as _curry27, _tuple as _tuple16, length as length19, map as map18, reduce as reduce11 } from "@mochi/compiler/runtime";
 import { match as match11 } from "@onrails/pattern";
 var writtenQualsIn = (te, local, acc) => {
   const $match = te;
@@ -22593,7 +22847,7 @@ var writtenQualsIn = (te, local, acc) => {
     }
     case "TyQual": {
       const { alias, name, args } = $match;
-      const acc1 = _Set_has10(name, local) || _Map_has9(name, acc) ? acc : _Map_set11(name, `${alias}.${name}`, acc);
+      const acc1 = _Set_has11(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, `${alias}.${name}`, acc);
       return writtenQualsInAll(args, local, acc1, 0);
     }
     default: {
@@ -22601,11 +22855,11 @@ var writtenQualsIn = (te, local, acc) => {
     }
   }
 };
-var writtenQualsInAll = (tes, local, acc, i) => _Option_match23(_Array_get22(i, tes), () => acc, (te) => writtenQualsInAll(tes, local, writtenQualsIn(te, local, acc), i + 1));
-var ctorQualsFrom = (ctors, local, acc, i) => _Option_match23(_Array_get22(i, ctors), () => acc, (c) => ctorQualsFrom(ctors, local, writtenQualsInAll(map17((f) => f.fieldType, c.fields), local, acc, 0), i + 1));
-var writtenQualsFrom = (stmts, local, acc, i) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SExtern" ? (({ value: { typeExpr: te } }) => writtenQualsFrom(stmts, local, writtenQualsIn(te, local, acc), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { annot } }) => writtenQualsFrom(stmts, local, _Option_match23(annot, () => acc, (te) => writtenQualsIn(te, local, acc)), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { ctors, alias, aliasType } }) => ((acc1) => ((acc2) => ((acc3) => writtenQualsFrom(stmts, local, acc3, i + 1))(_Option_match23(aliasType, () => acc2, (te) => writtenQualsIn(te, local, acc2))))(_Option_match23(alias, () => acc1, (fields) => writtenQualsInAll(map17((f) => f.fieldType, fields), local, acc1, 0))))(ctorQualsFrom(ctors, local, acc, 0)))(_v) : _v._tag === "Some" ? writtenQualsFrom(stmts, local, acc, i + 1) : (() => {
+var writtenQualsInAll = (tes, local, acc, i) => _Option_match24(_Array_get23(i, tes), () => acc, (te) => writtenQualsInAll(tes, local, writtenQualsIn(te, local, acc), i + 1));
+var ctorQualsFrom = (ctors, local, acc, i) => _Option_match24(_Array_get23(i, ctors), () => acc, (c) => ctorQualsFrom(ctors, local, writtenQualsInAll(map18((f) => f.fieldType, c.fields), local, acc, 0), i + 1));
+var writtenQualsFrom = (stmts, local, acc, i) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SExtern" ? (({ value: { typeExpr: te } }) => writtenQualsFrom(stmts, local, writtenQualsIn(te, local, acc), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { annot } }) => writtenQualsFrom(stmts, local, _Option_match24(annot, () => acc, (te) => writtenQualsIn(te, local, acc)), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { ctors, alias, aliasType } }) => ((acc1) => ((acc2) => ((acc3) => writtenQualsFrom(stmts, local, acc3, i + 1))(_Option_match24(aliasType, () => acc2, (te) => writtenQualsIn(te, local, acc2))))(_Option_match24(alias, () => acc1, (fields) => writtenQualsInAll(map18((f) => f.fieldType, fields), local, acc1, 0))))(ctorQualsFrom(ctors, local, acc, 0)))(_v) : _v._tag === "Some" ? writtenQualsFrom(stmts, local, acc, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get22(i, stmts));
+})())(_Array_get23(i, stmts));
 var qualifyRow = (row, qualify) => {
   const $match = row;
   switch ($match._tag) {
@@ -22634,7 +22888,7 @@ var qualifyTy = (t, qualify) => {
     }
     case "TyCon": {
       const { name, args } = $match;
-      return TyCon(_Map_getOr8(name, name, qualify), map17((a) => qualifyTy(a, qualify), args));
+      return TyCon(_Map_getOr8(name, name, qualify), map18((a) => qualifyTy(a, qualify), args));
     }
     case "TyFn": {
       const { from, to } = $match;
@@ -22650,7 +22904,7 @@ var qualifyTy = (t, qualify) => {
     }
     case "TyOneOf": {
       const { members } = $match;
-      return TyOneOf(map17((m) => qualifyTy(m, qualify), members));
+      return TyOneOf(map18((m) => qualifyTy(m, qualify), members));
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -22670,11 +22924,11 @@ var qualifyTe2 = (te, qualify) => {
     }
     case "TyApp": {
       const { ctor, args, span } = $match;
-      return TyApp(_Map_getOr8(ctor, ctor, qualify), map17((a) => qualifyTe2(a, qualify), args), span);
+      return TyApp(_Map_getOr8(ctor, ctor, qualify), map18((a) => qualifyTe2(a, qualify), args), span);
     }
     case "TyTuple": {
       const { elems, span } = $match;
-      return TyTuple(map17((e) => qualifyTe2(e, qualify), elems), span);
+      return TyTuple(map18((e) => qualifyTe2(e, qualify), elems), span);
     }
     case "TyList": {
       const { elem, span } = $match;
@@ -22682,7 +22936,7 @@ var qualifyTe2 = (te, qualify) => {
     }
     case "TyQual": {
       const { alias, name, nameSpan, args, span } = $match;
-      return TyQual(alias, name, nameSpan, map17((a) => qualifyTe2(a, qualify), args), span);
+      return TyQual(alias, name, nameSpan, map18((a) => qualifyTe2(a, qualify), args), span);
     }
     case "TyLit": {
       const { value, span } = $match;
@@ -22690,7 +22944,7 @@ var qualifyTe2 = (te, qualify) => {
     }
     case "TyUnion": {
       const { members, span } = $match;
-      return TyUnion(map17((m) => qualifyTe2(m, qualify), members), span);
+      return TyUnion(map18((m) => qualifyTe2(m, qualify), members), span);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -22698,30 +22952,30 @@ var qualifyTe2 = (te, qualify) => {
   }
 };
 var qualifyField2 = (f, qualify) => ({ name: f.name, fieldType: qualifyTe2(f.fieldType, qualify) });
-var qualifyCtor = (c, qualify) => ({ name: c.name, fields: map17((f) => qualifyField2(f, qualify), c.fields), tagKey: c.tagKey, tagLit: c.tagLit, span: c.span });
+var qualifyCtor = (c, qualify) => ({ name: c.name, fields: map18((f) => qualifyField2(f, qualify), c.fields), tagKey: c.tagKey, tagLit: c.tagLit, span: c.span });
 var qualifyAliasField = (f, qualify) => ({ name: f.name, nameSpan: f.nameSpan, fieldType: qualifyTe2(f.fieldType, qualify), optional: f.optional, spread: f.spread });
-var typeDeclsFrom = (stmts, aliases, recs, qualify, docs, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, params, ctors, alias, aliasType, doc } }) => ((rest) => ((docComment) => _Option_match23(alias, () => _Option_match23(aliasType, () => length18(ctors) === 0 ? _Array_prepend11(`${docComment}${opaqueTypeDecl(name)}`, rest) : _Array_prepend11(`${docComment}${typeDecl(name, params, map17((c) => qualifyCtor(c, qualify), ctors), aliases, recs)}`, rest), (te) => _Array_prepend11(`${docComment}${aliasTsDecl(name, params, qualifyTe2(te, qualify), aliases, recs)}`, rest)), (fields) => _Array_prepend11(`${docComment}${recordAliasDecl(name, params, map17((f) => qualifyAliasField(f, qualify), fields), aliases, withoutOwnShape(fields, params, aliases, recs))}`, rest)))(docs ? jsDoc(doc) : ""))(typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1)))(_v) : _v._tag === "Some" ? typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1) : (() => {
+var typeDeclsFrom = (stmts, aliases, recs, qualify, docs, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, params, ctors, alias, aliasType, doc } }) => ((rest) => ((docComment) => _Option_match24(alias, () => _Option_match24(aliasType, () => length19(ctors) === 0 ? _Array_prepend11(`${docComment}${opaqueTypeDecl(name)}`, rest) : _Array_prepend11(`${docComment}${typeDecl(name, params, map18((c) => qualifyCtor(c, qualify), ctors), aliases, recs)}`, rest), (te) => _Array_prepend11(`${docComment}${aliasTsDecl(name, params, qualifyTe2(te, qualify), aliases, recs)}`, rest)), (fields) => _Array_prepend11(`${docComment}${recordAliasDecl(name, params, map18((f) => qualifyAliasField(f, qualify), fields), aliases, withoutOwnShape(fields, params, aliases, recs))}`, rest)))(docs ? jsDoc(doc) : ""))(typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1)))(_v) : _v._tag === "Some" ? typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get22(i, stmts));
+})())(_Array_get23(i, stmts));
 var localAliasKeys = (stmts, i, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, alias, aliasType } }) => localAliasKeys(stmts, i + 1, _Option_isSome8(alias) || _Option_isSome8(aliasType) ? _Array_append19(name, acc) : acc))(_v) : _v._tag === "Some" ? localAliasKeys(stmts, i + 1, acc) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get22(i, stmts));
-var obligParts = _curry25(4, (ids, word, names, acc) => match11(ids).with((_v) => _v.length === 0, () => acc).with((_v) => _v.length >= 1, ([id, ...rest]) => _Option_match23(_Map_get14(id, names), () => obligParts(rest, word, names, acc), (letter) => obligParts(rest, word, names, _Array_append19(`${word} <${letter}>`, acc)))).otherwise(() => {
+})())(_Array_get23(i, stmts));
+var obligParts = _curry27(4, (ids, word, names, acc) => match11(ids).with((_v) => _v.length === 0, () => acc).with((_v) => _v.length >= 1, ([id, ...rest]) => _Option_match24(_Map_get15(id, names), () => obligParts(rest, word, names, acc), (letter) => obligParts(rest, word, names, _Array_append19(`${word} <${letter}>`, acc)))).otherwise(() => {
   throw new Error("non-exhaustive match");
 }));
 var requiresComment = (sc) => {
   const names = genericNames(sc);
   const parts = obligParts(sc.eqRows, "Eq", names, obligParts(sc.ordRows, "Ord", names, obligParts(sc.ord, "Ord", names, obligParts(sc.eq, "Eq", names, []))));
-  return length18(parts) === 0 ? "" : `/** @requires ${_Str_join12(", ", parts)} */
+  return length19(parts) === 0 ? "" : `/** @requires ${_Str_join13(", ", parts)} */
 `;
 };
-var bindingDeclsFrom = _curry25(10, (stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { name, value, doc } }) => ((rest) => ((decl) => _Str_startsWith8("$", name) ? rest : _Option_match23(_Map_get14(name, env), () => rest, (sc) => {
+var bindingDeclsFrom = _curry27(10, (stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { name, value, doc } }) => ((rest) => ((decl) => _Str_startsWith8("$", name) ? rest : _Option_match24(_Map_get15(name, env), () => rest, (sc) => {
   const ty = qualifyTy(sc.ty, qualify);
-  return _Array_prepend11(decl(_Option_unwrapOr15(bindingTsType({ vars: sc.vars, rvars: sc.rvars, ty: foldAliasesAt(ty, keys, aliases) }, value, recs, bindingHooks), runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs))), sc), rest);
-}))(_curry25(2, (ts, sc) => `${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};`)))(bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1)))(_v) : _v._tag === "Some" ? bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1) : (() => {
+  return _Array_prepend11(decl(_Option_unwrapOr16(bindingTsType({ vars: sc.vars, rvars: sc.rvars, ty: foldAliasesAt(ty, keys, aliases) }, value, recs, bindingHooks), runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs))), sc), rest);
+}))(_curry27(2, (ts, sc) => `${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};`)))(bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1)))(_v) : _v._tag === "Some" ? bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get22(i, stmts)));
-var builtinDeclsFor2 = (names, aliases, recs, i) => _Option_match23(_Array_get22(i, builtinTypeDecls), () => [], (bt) => {
+})())(_Array_get23(i, stmts)));
+var builtinDeclsFor2 = (names, aliases, recs, i) => _Option_match24(_Array_get23(i, builtinTypeDecls), () => [], (bt) => {
   const rest = builtinDeclsFor2(names, aliases, recs, i + 1);
   return _Array_contains7(bt.name, names) ? _Array_prepend11(typeDecl(bt.name, bt.params, bt.ctors, aliases, recs), rest) : rest;
 });
@@ -22729,60 +22983,60 @@ var mochiDtsSpec = (from) => {
   const bare = _Str_endsWith3(".mochi", from) ? _Str_slice6(0, _Str_length11(from) - 6, from) : from;
   return _Str_startsWith8("./", bare) || _Str_startsWith8("../", bare) ? `${bare}.mochi` : from;
 };
-var nsTypeImportsFrom = (stmts, body, seen, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SImportNs" ? (({ value: { alias, from } }) => _Set_has10(alias.name, seen) || !_Str_contains5(`${alias.name}.`, body) ? nsTypeImportsFrom(stmts, body, seen, i + 1) : _Array_prepend11(`import type * as ${alias.name} from "${mochiDtsSpec(from)}";`, nsTypeImportsFrom(stmts, body, _Set_add10(alias.name, seen), i + 1)))(_v) : _v._tag === "Some" ? nsTypeImportsFrom(stmts, body, seen, i + 1) : (() => {
+var nsTypeImportsFrom = (stmts, body, seen, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SImportNs" ? (({ value: { alias, from } }) => _Set_has11(alias.name, seen) || !_Str_contains5(`${alias.name}.`, body) ? nsTypeImportsFrom(stmts, body, seen, i + 1) : _Array_prepend11(`import type * as ${alias.name} from "${mochiDtsSpec(from)}";`, nsTypeImportsFrom(stmts, body, _Set_add10(alias.name, seen), i + 1)))(_v) : _v._tag === "Some" ? nsTypeImportsFrom(stmts, body, seen, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get22(i, stmts));
-var blankNonLocal = _curry25(4, (keys, recs, locals, i) => _Option_match23(_Array_get22(i, keys), () => recs, (k) => _Option_match23(_Map_get14(k, recs), () => blankNonLocal(keys, recs, locals, i + 1), (name) => blankNonLocal(keys, name !== "" && !_Set_has10(name, locals) ? _Map_set11(k, "", recs) : recs, locals, i + 1))));
+})())(_Array_get23(i, stmts));
+var blankNonLocal = _curry27(4, (keys, recs, locals, i) => _Option_match24(_Array_get23(i, keys), () => recs, (k) => _Option_match24(_Map_get15(k, recs), () => blankNonLocal(keys, recs, locals, i + 1), (name) => blankNonLocal(keys, name !== "" && !_Set_has11(name, locals) ? _Map_set12(k, "", recs) : recs, locals, i + 1))));
 var declarationRecs$ = (stmts, aliases) => {
-  const locals = nullaryLocalNames(stmts, 0, _Set_fromArray11([]));
+  const locals = nullaryLocalNames(stmts, 0, _Set_fromArray12([]));
   const indexed = recordAliasIndex(aliases);
   return blankNonLocal(_Map_keys12(indexed), withoutAmbiguousAlias(indexed, aliases, locals), locals, 0);
 };
-var declarationRecs = _curry25(2, declarationRecs$);
-var qualConRecs = _curry25(5, (keys, qualify, aliases, recs, i) => _Option_match23(_Array_get22(i, keys), () => recs, (name) => qualConRecs(keys, qualify, aliases, _Option_match23(_Map_get14(name, qualify), () => recs, (qual) => _Option_match23(_Map_get14(qual, aliases), () => recs, (info) => _Option_match23(info.expr, () => length18(info.fields) > 0 && !_Map_has9(name, recs) ? _Map_set11(name, qual, recs) : recs, () => recs))), i + 1)));
-var hostTypeRecs = _curry25(3, (names, local, recs) => reduce10(_curry25(2, (acc, name) => _Set_has10(name, local) || _Map_has9(name, acc) ? acc : _Map_set11(name, _Map_getOr8("", name, names), acc)), recs, _Map_keys12(names)));
-var emitDtsFromTypedWith = _curry25(9, (stmts, env, aliases, qualify, runtimeImport, docs, dtsHooks, bindingHooks, dtsTypeNames) => {
-  const local = declaredTypeNames(stmts, 0, _Set_fromArray11([]));
+var declarationRecs = _curry27(2, declarationRecs$);
+var qualConRecs = _curry27(5, (keys, qualify, aliases, recs, i) => _Option_match24(_Array_get23(i, keys), () => recs, (name) => qualConRecs(keys, qualify, aliases, _Option_match24(_Map_get15(name, qualify), () => recs, (qual) => _Option_match24(_Map_get15(qual, aliases), () => recs, (info) => _Option_match24(info.expr, () => length19(info.fields) > 0 && !_Map_has10(name, recs) ? _Map_set12(name, qual, recs) : recs, () => recs))), i + 1)));
+var hostTypeRecs = _curry27(3, (names, local, recs) => reduce11(_curry27(2, (acc, name) => _Set_has11(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, _Map_getOr8("", name, names), acc)), recs, _Map_keys12(names)));
+var emitDtsFromTypedWith = _curry27(9, (stmts, env, aliases, qualify, runtimeImport, docs, dtsHooks, bindingHooks, dtsTypeNames) => {
+  const local = declaredTypeNames(stmts, 0, _Set_fromArray12([]));
   const quals = writtenQualsFrom(stmts, local, qualify, 0);
   const recs = hostTypeRecs(dtsTypeNames, local, qualConRecs(_Map_keys12(quals), quals, aliases, declarationRecs$(stmts, aliases), 0));
   const types = typeDeclsFrom(stmts, aliases, recs, quals, docs, 0);
   const bindings = bindingDeclsFrom(stmts, env, aliases, localAliasKeys(stmts, 0, []), recs, quals, docs, dtsHooks, bindingHooks, 0);
-  const declared = declaredTypeNames(stmts, 0, _Set_fromArray11([]));
-  const wanted = referencedCons(stmts, env, 0, _Set_fromArray11([]));
-  const core = _Str_join12(`
+  const declared = declaredTypeNames(stmts, 0, _Set_fromArray12([]));
+  const wanted = referencedCons(stmts, env, 0, _Set_fromArray12([]));
+  const core = _Str_join13(`
 `, _Array_concat13(types, bindings));
   const builtinNames = builtinTypeNamesFor(declared, wanted, core, 0);
-  const body = `${_Str_join12(`
+  const body = `${_Str_join13(`
 `, _Array_concat13(builtinDeclsFor2(builtinNames, aliases, recs, 0), _Array_concat13(types, bindings)))}
 `;
   const curry = _Str_contains5("_Curry<", body) ? [`import type { _Curry } from "${runtimeImport}";`] : [];
-  const imports = _Array_concat13(curry, nsTypeImportsFrom(stmts, body, _Set_fromArray11([]), 0));
-  return length18(imports) === 0 ? body : `${_Str_join12(`
+  const imports = _Array_concat13(curry, nsTypeImportsFrom(stmts, body, _Set_fromArray12([]), 0));
+  return length19(imports) === 0 ? body : `${_Str_join13(`
 `, imports)}
 ${body}`;
 });
-var addQuals = (alias, names, local, acc, i) => _Option_match23(_Array_get22(i, names), () => acc, (name) => addQuals(alias, names, local, _Set_has10(name, local) || _Map_has9(name, acc) ? acc : _Map_set11(name, `${alias}.${name}`, acc), i + 1));
-var qualsFromAliases = _curry25(5, (aliases, quals, local, acc, i) => _Option_match23(_Array_get22(i, aliases), () => acc, (alias) => _Option_match23(_Map_get14(alias, quals), () => qualsFromAliases(aliases, quals, local, acc, i + 1), (scope) => qualsFromAliases(aliases, quals, local, addQuals(alias, _Set_toArray4(scope.types), local, acc, 0), i + 1))));
-var qualifierMapOf = _curry25(2, (quals, local) => qualsFromAliases(_Map_keys12(quals), quals, local, new Map, 0));
-var emitDtsFromTyped = _curry25(5, (stmts, env, aliases, qualify, runtimeImport) => emitDtsFromTypedWith(stmts, env, aliases, qualify, runtimeImport, true, [], bindingHooksFor(None23), new Map));
-var emitDtsTextWith$ = (src, runtimeImport, opts) => _Result_map8(([stmts, r]) => emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames), typedProgramWith(src, opts));
-var emitDtsTextWith = _curry25(3, emitDtsTextWith$);
+var addQuals = (alias, names, local, acc, i) => _Option_match24(_Array_get23(i, names), () => acc, (name) => addQuals(alias, names, local, _Set_has11(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, `${alias}.${name}`, acc), i + 1));
+var qualsFromAliases = _curry27(5, (aliases, quals, local, acc, i) => _Option_match24(_Array_get23(i, aliases), () => acc, (alias) => _Option_match24(_Map_get15(alias, quals), () => qualsFromAliases(aliases, quals, local, acc, i + 1), (scope) => qualsFromAliases(aliases, quals, local, addQuals(alias, _Set_toArray4(scope.types), local, acc, 0), i + 1))));
+var qualifierMapOf = _curry27(2, (quals, local) => qualsFromAliases(_Map_keys12(quals), quals, local, new Map, 0));
+var emitDtsFromTyped = _curry27(5, (stmts, env, aliases, qualify, runtimeImport) => emitDtsFromTypedWith(stmts, env, aliases, qualify, runtimeImport, true, [], bindingHooksFor(None24), new Map));
+var emitDtsTextWith$ = (src, runtimeImport, opts) => _Result_map9(([stmts, r]) => emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames), typedProgramWith(src, opts));
+var emitDtsTextWith = _curry27(3, emitDtsTextWith$);
 var emitDtsText$ = (src, runtimeImport) => emitDtsTextWith$(src, runtimeImport, defaultOpts);
-var emitDtsText = _curry25(2, emitDtsText$);
-var compileTargetsWith$ = (src, runtimeImport, opts) => _Result_map8(([stmts, r]) => ({ js: withDirectives(emitJsWith(stmts, opts), src, stmts), ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), dts: emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) }), _Result_flatMap9(([stmts, r]) => ((_v) => _v.length === 0 ? Ok11(_tuple15(stmts, r)) : ((es) => Err11(es))(_v))(callerOpErrors(stmts, opts)), typedProgramWith(src, opts)));
-var compileTargetsWith = _curry25(3, compileTargetsWith$);
+var emitDtsText = _curry27(2, emitDtsText$);
+var compileTargetsWith$ = (src, runtimeImport, opts) => _Result_map9(([stmts, r]) => ({ js: withDirectives(emitJsWith(stmts, opts), src, stmts), ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), dts: emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) }), _Result_flatMap10(([stmts, r]) => ((_v) => _v.length === 0 ? Ok12(_tuple16(stmts, r)) : ((es) => Err12(es))(_v))(callerOpErrors(stmts, opts)), typedProgramWith(src, opts)));
+var compileTargetsWith = _curry27(3, compileTargetsWith$);
 
 import { readFileSync, writeFileSync } from "fs";
 import { createRequire } from "module";
 import { dirname, relative, resolve as resolve2 } from "path";
-var Ok12 = (value) => ({ _tag: "Ok", value });
-var Err12 = (error) => ({ _tag: "Err", error });
+var Ok13 = (value) => ({ _tag: "Ok", value });
+var Err13 = (error) => ({ _tag: "Err", error });
 var msg = (e) => String(e && e.message || e);
 var readFile = (path) => {
   try {
-    return Ok12(readFileSync(path, "utf8"));
+    return Ok13(readFileSync(path, "utf8"));
   } catch (e) {
-    return Err12(msg(e));
+    return Err13(msg(e));
   }
 };
 var resolveImport = (importer, spec) => {
@@ -22808,21 +23062,21 @@ var absPath = (p) => resolve2(p);
 var argv = process.argv.slice(2);
 
 var emitDts$ = (src, runtimeImport) => emitDtsText(src, runtimeImport);
-var emitDts = _curry26(2, emitDts$);
+var emitDts = _curry28(2, emitDts$);
 var symbolOccurrences = (stmts) => index(stmts);
 var symbolIndex$ = (path, origins, prelude, stmts) => indexWith(path, origins, prelude, stmts);
-var symbolIndex = _curry26(4, symbolIndex$);
+var symbolIndex = _curry28(4, symbolIndex$);
 var exportedOrigins$ = (path, stmts) => originsOf(path, stmts);
-var exportedOrigins = _curry26(2, exportedOrigins$);
-var defaultOpts2 = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false, plugins: None24, dtsTypeNames: new Map };
-var resolveImport2 = _curry26(2, resolveImport);
+var exportedOrigins = _curry28(2, exportedOrigins$);
+var defaultOpts2 = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false, plugins: None25, dtsTypeNames: new Map };
+var resolveImport2 = _curry28(2, resolveImport);
 var mErr = (message) => ({ kind: "check", message, start: 0, end: 0 });
-var stamp = _curry26(2, (kind, e) => ({ kind, message: e.message, start: e.start, end: e.end }));
+var stamp = _curry28(2, (kind, e) => ({ kind, message: e.message, start: e.start, end: e.end }));
 var recoveryScheme = { vars: [0], rvars: [], ty: tVar(0), eq: [], ord: [], eqRows: [], ordRows: [] };
-var atPath = _curry26(3, (kind, path, e) => ({ kind, message: `module '${path}': ${e.message}`, start: e.start, end: e.end }));
-var firstAtPath = _curry26(2, (path, es) => _Option_match24(_Array_get23(0, es), () => ({ kind: "type", message: `module '${path}': type error`, start: 0, end: 0 }), (e) => atPath("type", path, e)));
-var parseModule = (src, plugins) => _Result_match7(lex(src), (e) => Err13(stamp("lex", e)), (toks) => _Result_match7(parseWith(toks, plugins), (e) => Err13(stamp("parse", e)), (stmts) => Ok13(stmts)));
-var importFromsFrom = (stmts, i, acc) => _Option_match24(_Array_get23(i, stmts), () => acc, (s) => {
+var atPath = _curry28(3, (kind, path, e) => ({ kind, message: `module '${path}': ${e.message}`, start: e.start, end: e.end }));
+var firstAtPath = _curry28(2, (path, es) => _Option_match25(_Array_get24(0, es), () => ({ kind: "type", message: `module '${path}': type error`, start: 0, end: 0 }), (e) => atPath("type", path, e)));
+var parseModule = (src, plugins) => _Result_match8(lex(src), (e) => Err14(stamp("lex", e)), (toks) => _Result_match8(parseWith(toks, plugins), (e) => Err14(stamp("parse", e)), (stmts) => Ok14(stmts)));
+var importFromsFrom = (stmts, i, acc) => _Option_match25(_Array_get24(i, stmts), () => acc, (s) => {
   const $match = s;
   switch ($match._tag) {
     case "SImport": {
@@ -22839,128 +23093,128 @@ var importFromsFrom = (stmts, i, acc) => _Option_match24(_Array_get23(i, stmts),
   }
 });
 var importFroms = (stmts) => importFromsFrom(stmts, 0, []);
-var visit = (path, acc, plugins) => ((_v) => _v._tag === "Some" && _v.value === "done" ? Ok13(acc) : _v._tag === "Some" && _v.value === "loading" ? Err13(mErr(`import cycle through '${path}'`)) : ((acc1) => _Result_match7(readFile(path), () => Err13(mErr(`cannot read module '${path}'`)), (src) => _Result_match7(parseModule(src, plugins), (e) => Err13(e), (stmts) => _Result_match7(visitAll(importFroms(stmts), path, acc1, plugins), (e) => Err13(e), (acc2) => Ok13({ state: _Map_set12(path, "done", acc2.state), order: _Array_append20({ path, src, stmts }, acc2.order) })))))({ state: _Map_set12(path, "loading", acc.state), order: acc.order }))(_Map_get15(path, acc.state));
-var visitAll = (froms, importer, acc, plugins) => ((_v) => _v.length === 0 ? Ok13(acc) : _v.length >= 1 ? (([from, ...rest]) => _Result_match7(visit(resolveImport2(importer, from), acc, plugins), (e) => Err13(e), (acc1) => visitAll(rest, importer, acc1, plugins)))(_v) : (() => {
+var visit = (path, acc, plugins) => ((_v) => _v._tag === "Some" && _v.value === "done" ? Ok14(acc) : _v._tag === "Some" && _v.value === "loading" ? Err14(mErr(`import cycle through '${path}'`)) : ((acc1) => _Result_match8(readFile(path), () => Err14(mErr(`cannot read module '${path}'`)), (src) => _Result_match8(parseModule(src, plugins), (e) => Err14(e), (stmts) => _Result_match8(visitAll(importFroms(stmts), path, acc1, plugins), (e) => Err14(e), (acc2) => Ok14({ state: _Map_set13(path, "done", acc2.state), order: _Array_append20({ path, src, stmts }, acc2.order) })))))({ state: _Map_set13(path, "loading", acc.state), order: acc.order }))(_Map_get16(path, acc.state));
+var visitAll = (froms, importer, acc, plugins) => ((_v) => _v.length === 0 ? Ok14(acc) : _v.length >= 1 ? (([from, ...rest]) => _Result_match8(visit(resolveImport2(importer, from), acc, plugins), (e) => Err14(e), (acc1) => visitAll(rest, importer, acc1, plugins)))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(froms);
-var loadGraphWith$ = (entry, plugins) => _Result_flatMap10((acc) => Ok13(acc.order), visit(absPath(entry), { state: new Map, order: [] }, plugins));
-var loadGraphWith = _curry26(2, loadGraphWith$);
-var loadGraph = (entry) => loadGraphWith$(entry, None24);
+var loadGraphWith$ = (entry, plugins) => _Result_flatMap11((acc) => Ok14(acc.order), visit(absPath(entry), { state: new Map, order: [] }, plugins));
+var loadGraphWith = _curry28(2, loadGraphWith$);
+var loadGraph = (entry) => loadGraphWith$(entry, None25);
 var emptyReg = { ctors: new Map, types: new Map };
-var mergeInto2 = _curry26(3, (keys, from, into) => match12(keys).with((_v) => _v.length === 0, () => into).with((_v) => _v.length >= 1, ([k, ...rest]) => mergeInto2(rest, from, _Option_match24(_Map_get15(k, from), () => into, (v) => _Map_set12(k, v, into)))).otherwise(() => {
+var mergeInto2 = _curry28(3, (keys, from, into) => match12(keys).with((_v) => _v.length === 0, () => into).with((_v) => _v.length >= 1, ([k, ...rest]) => mergeInto2(rest, from, _Option_match25(_Map_get16(k, from), () => into, (v) => _Map_set13(k, v, into)))).otherwise(() => {
   throw new Error("non-exhaustive match");
 }));
-var mergeMap = _curry26(2, (from, into) => mergeInto2(_Map_keys13(from), from, into));
-var withDepVariants = _curry26(2, (depVariants, res) => ({ imports: res.imports, nsImports: res.nsImports, reg: res.reg, keys: res.keys, quals: res.quals, importedVariants: mergeMap(depVariants, res.importedVariants) }));
-var exportedTypeNames = (stmts) => _Set_fromArray12(_Array_flatMap8((s) => ((_v) => _v._tag === "SType" && _v.exported === true ? (({ name }) => [name])(_v) : [])(s), stmts));
-var aliasesOf = (stmts) => reduce11(_curry26(2, (acc, s) => ((_v) => _v._tag === "SType" && _v.alias._tag === "Some" ? (({ name, params, alias: { value: fields } }) => _Map_set12(name, { params, fields, expr: None24 }, acc))(_v) : _v._tag === "SType" && _v.aliasType._tag === "Some" ? (({ name, params, aliasType: { value: te } }) => _Map_set12(name, { params, fields: [], expr: Some24(te) }, acc))(_v) : acc)(s)), new Map, stmts);
-var qualScopeOf = _curry26(2, (stmts, quals) => ({ types: exportedTypeNames(stmts), aliases: scopeAliases(stmts, quals) }));
-var withTagEntry = (name, depKeys, keys) => _Option_match24(_Map_get15(tagEntryOf(name), depKeys), () => keys, (t) => _Map_set12(tagEntryOf(name), t, keys));
-var withNamedCtor = _curry26(5, (name, info, depReg, depKeys, res) => ({ imports: res.imports, nsImports: res.nsImports, reg: { ctors: _Map_set12(name, info, res.reg.ctors), types: _Option_match24(_Map_get15(info.owner, depReg.types), () => res.reg.types, (cs) => _Map_set12(info.owner, cs, res.reg.types)) }, keys: _Option_match24(_Map_get15(name, depKeys), () => res.keys, (ks) => withTagEntry(name, depKeys, _Map_set12(name, ks, res.keys))), quals: res.quals, importedVariants: res.importedVariants }));
-var takeNamedCtor = _curry26(5, (name, span, depReg, depKeys, res) => _Option_match24(_Map_get15(name, depReg.ctors), () => Ok13(res), (info) => _Option_match24(_Map_get15(name, res.reg.ctors), () => Ok13(withNamedCtor(name, info, depReg, depKeys, res)), (prior) => !eq23(prior.owner, info.owner) ? Err13({ kind: "check", message: `duplicate constructor '${name}'`, start: span.start, end: span.end }) : Ok13(withNamedCtor(name, info, depReg, depKeys, res)))));
-var prefixCtorsInto = _curry26(4, (keys, alias, from, into) => ((_v) => _v.length === 0 ? into : _v.length >= 1 ? (([k, ...rest]) => prefixCtorsInto(rest, alias, from, _Option_match24(_Map_get15(k, from), () => into, (v) => _Map_set12(`${alias}.${k}`, v, into))))(_v) : (() => {
+var mergeMap = _curry28(2, (from, into) => mergeInto2(_Map_keys13(from), from, into));
+var withDepVariants = _curry28(2, (depVariants, res) => ({ imports: res.imports, nsImports: res.nsImports, reg: res.reg, keys: res.keys, quals: res.quals, importedVariants: mergeMap(depVariants, res.importedVariants) }));
+var exportedTypeNames = (stmts) => _Set_fromArray13(_Array_flatMap9((s) => ((_v) => _v._tag === "SType" && _v.exported === true ? (({ name }) => [name])(_v) : [])(s), stmts));
+var aliasesOf = (stmts) => reduce12(_curry28(2, (acc, s) => ((_v) => _v._tag === "SType" && _v.alias._tag === "Some" ? (({ name, params, alias: { value: fields } }) => _Map_set13(name, { params, fields, expr: None25 }, acc))(_v) : _v._tag === "SType" && _v.aliasType._tag === "Some" ? (({ name, params, aliasType: { value: te } }) => _Map_set13(name, { params, fields: [], expr: Some25(te) }, acc))(_v) : acc)(s)), new Map, stmts);
+var qualScopeOf = _curry28(2, (stmts, quals) => ({ types: exportedTypeNames(stmts), aliases: scopeAliases(stmts, quals) }));
+var withTagEntry = (name, depKeys, keys) => _Option_match25(_Map_get16(tagEntryOf(name), depKeys), () => keys, (t) => _Map_set13(tagEntryOf(name), t, keys));
+var withNamedCtor = _curry28(5, (name, info, depReg, depKeys, res) => ({ imports: res.imports, nsImports: res.nsImports, reg: { ctors: _Map_set13(name, info, res.reg.ctors), types: _Option_match25(_Map_get16(info.owner, depReg.types), () => res.reg.types, (cs) => _Map_set13(info.owner, cs, res.reg.types)) }, keys: _Option_match25(_Map_get16(name, depKeys), () => res.keys, (ks) => withTagEntry(name, depKeys, _Map_set13(name, ks, res.keys))), quals: res.quals, importedVariants: res.importedVariants }));
+var takeNamedCtor = _curry28(5, (name, span, depReg, depKeys, res) => _Option_match25(_Map_get16(name, depReg.ctors), () => Ok14(res), (info) => _Option_match25(_Map_get16(name, res.reg.ctors), () => Ok14(withNamedCtor(name, info, depReg, depKeys, res)), (prior) => !eq24(prior.owner, info.owner) ? Err14({ kind: "check", message: `duplicate constructor '${name}'`, start: span.start, end: span.end }) : Ok14(withNamedCtor(name, info, depReg, depKeys, res)))));
+var prefixCtorsInto = _curry28(4, (keys, alias, from, into) => ((_v) => _v.length === 0 ? into : _v.length >= 1 ? (([k, ...rest]) => prefixCtorsInto(rest, alias, from, _Option_match25(_Map_get16(k, from), () => into, (v) => _Map_set13(`${alias}.${k}`, v, into))))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(keys));
-var prefixKeysInto = (names, alias, from, into) => ((_v) => _v.length === 0 ? into : _v.length >= 1 ? (([k, ...rest]) => ((q) => ((withKeys) => prefixKeysInto(rest, alias, from, _Option_match24(_Map_get15(tagEntryOf(k), from), () => withKeys, (t) => _Map_set12(tagEntryOf(q), t, withKeys))))(_Map_set12(q, _Map_getOr9([], k, from), into)))(`${alias}.${k}`))(_v) : (() => {
+var prefixKeysInto = (names, alias, from, into) => ((_v) => _v.length === 0 ? into : _v.length >= 1 ? (([k, ...rest]) => ((q) => ((withKeys) => prefixKeysInto(rest, alias, from, _Option_match25(_Map_get16(tagEntryOf(k), from), () => withKeys, (t) => _Map_set13(tagEntryOf(q), t, withKeys))))(_Map_set13(q, _Map_getOr9([], k, from), into)))(`${alias}.${k}`))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(names);
-var resolveNames = _curry26(7, (names, from, depExports, depReg, depKeys, res, recovering) => match12(names).with((_v) => _v.length === 0, () => Ok13(res)).with((_v) => _v.length >= 1, ([n, ...rest]) => _Option_match24(_Map_get15(n.name, depExports), () => recovering ? resolveNames(rest, from, depExports, depReg, depKeys, { imports: _Map_set12(n.name, recoveryScheme, res.imports), nsImports: res.nsImports, reg: res.reg, keys: res.keys, quals: res.quals, importedVariants: res.importedVariants }, recovering) : Err13({ kind: "check", message: `'${from}' has no export '${n.name}'`, start: n.span.start, end: n.span.end }), (sc) => _Result_match7(takeNamedCtor(n.name, n.span, depReg, depKeys, { imports: _Map_set12(n.name, sc, res.imports), nsImports: res.nsImports, reg: res.reg, keys: res.keys, quals: res.quals, importedVariants: res.importedVariants }), (e) => Err13(e), (res1) => resolveNames(rest, from, depExports, depReg, depKeys, res1, recovering)))).otherwise(() => {
+var resolveNames = _curry28(7, (names, from, depExports, depReg, depKeys, res, recovering) => match12(names).with((_v) => _v.length === 0, () => Ok14(res)).with((_v) => _v.length >= 1, ([n, ...rest]) => _Option_match25(_Map_get16(n.name, depExports), () => recovering ? resolveNames(rest, from, depExports, depReg, depKeys, { imports: _Map_set13(n.name, recoveryScheme, res.imports), nsImports: res.nsImports, reg: res.reg, keys: res.keys, quals: res.quals, importedVariants: res.importedVariants }, recovering) : Err14({ kind: "check", message: `'${from}' has no export '${n.name}'`, start: n.span.start, end: n.span.end }), (sc) => _Result_match8(takeNamedCtor(n.name, n.span, depReg, depKeys, { imports: _Map_set13(n.name, sc, res.imports), nsImports: res.nsImports, reg: res.reg, keys: res.keys, quals: res.quals, importedVariants: res.importedVariants }), (e) => Err14(e), (res1) => resolveNames(rest, from, depExports, depReg, depKeys, res1, recovering)))).otherwise(() => {
   throw new Error("non-exhaustive match");
 }));
-var resolveImportsFrom = _curry26(6, (ctx, stmts, i, path, res, recovering) => ((_v) => _v._tag === "None" ? Ok13(res) : _v._tag === "Some" && _v.value._tag === "SImport" ? (({ value: { names, from } }) => ((dp) => ((depExports) => ((depReg) => ((depKeys) => ((resV) => _Result_match7(resolveNames(names, from, depExports, depReg, depKeys, resV, recovering), (e) => Err13(e), (res1) => resolveImportsFrom(ctx, stmts, i + 1, path, res1, recovering)))(withDepVariants(_Map_getOr9(new Map, dp, ctx.variantsByPath), res)))(_Map_getOr9(new Map, dp, ctx.keysByPath)))(_Map_getOr9(emptyReg, dp, ctx.regByPath)))(_Map_getOr9(new Map, dp, ctx.exportsByPath)))(resolveImport2(path, from)))(_v) : _v._tag === "Some" && _v.value._tag === "SImportNs" ? (({ value: { alias, from } }) => ((dp) => ((depExports) => ((depReg) => ((depKeys) => ((resV) => resolveImportsFrom(ctx, stmts, i + 1, path, { imports: resV.imports, nsImports: _Map_set12(alias.name, depExports, resV.nsImports), reg: { ctors: prefixCtorsInto(_Map_keys13(depReg.ctors), alias.name, depReg.ctors, resV.reg.ctors), types: mergeMap(depReg.types, resV.reg.types) }, keys: prefixKeysInto(filter12((k) => !_Str_startsWith9("@", k), _Map_keys13(depKeys)), alias.name, depKeys, resV.keys), quals: _Option_match24(_Map_get15(dp, ctx.qualsByPath), () => resV.quals, (q) => _Map_set12(alias.name, q, resV.quals)), importedVariants: resV.importedVariants }, recovering))(withDepVariants(_Map_getOr9(new Map, dp, ctx.variantsByPath), res)))(_Map_getOr9(new Map, dp, ctx.keysByPath)))(_Map_getOr9(emptyReg, dp, ctx.regByPath)))(_Map_getOr9(new Map, dp, ctx.exportsByPath)))(resolveImport2(path, from)))(_v) : _v._tag === "Some" ? resolveImportsFrom(ctx, stmts, i + 1, path, res, recovering) : (() => {
+var resolveImportsFrom = _curry28(6, (ctx, stmts, i, path, res, recovering) => ((_v) => _v._tag === "None" ? Ok14(res) : _v._tag === "Some" && _v.value._tag === "SImport" ? (({ value: { names, from } }) => ((dp) => ((depExports) => ((depReg) => ((depKeys) => ((resV) => _Result_match8(resolveNames(names, from, depExports, depReg, depKeys, resV, recovering), (e) => Err14(e), (res1) => resolveImportsFrom(ctx, stmts, i + 1, path, res1, recovering)))(withDepVariants(_Map_getOr9(new Map, dp, ctx.variantsByPath), res)))(_Map_getOr9(new Map, dp, ctx.keysByPath)))(_Map_getOr9(emptyReg, dp, ctx.regByPath)))(_Map_getOr9(new Map, dp, ctx.exportsByPath)))(resolveImport2(path, from)))(_v) : _v._tag === "Some" && _v.value._tag === "SImportNs" ? (({ value: { alias, from } }) => ((dp) => ((depExports) => ((depReg) => ((depKeys) => ((resV) => resolveImportsFrom(ctx, stmts, i + 1, path, { imports: resV.imports, nsImports: _Map_set13(alias.name, depExports, resV.nsImports), reg: { ctors: prefixCtorsInto(_Map_keys13(depReg.ctors), alias.name, depReg.ctors, resV.reg.ctors), types: mergeMap(depReg.types, resV.reg.types) }, keys: prefixKeysInto(filter13((k) => !_Str_startsWith9("@", k), _Map_keys13(depKeys)), alias.name, depKeys, resV.keys), quals: _Option_match25(_Map_get16(dp, ctx.qualsByPath), () => resV.quals, (q) => _Map_set13(alias.name, q, resV.quals)), importedVariants: resV.importedVariants }, recovering))(withDepVariants(_Map_getOr9(new Map, dp, ctx.variantsByPath), res)))(_Map_getOr9(new Map, dp, ctx.keysByPath)))(_Map_getOr9(emptyReg, dp, ctx.regByPath)))(_Map_getOr9(new Map, dp, ctx.exportsByPath)))(resolveImport2(path, from)))(_v) : _v._tag === "Some" ? resolveImportsFrom(ctx, stmts, i + 1, path, res, recovering) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts)));
+})())(_Array_get24(i, stmts)));
 var openFor = (loaded, isEntry, opts) => isEntry && opts.strictEntry ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
-var compileOne = _curry26(5, (ctx, loaded, recovering, isEntry, opts) => _Result_match7(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, recovering), (e) => Err13([atPath("check", loaded.path, e)]), (res) => _Result_match7(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err13([atPath("check", loaded.path, e)]), () => ((_v) => _v._tag === "Err" ? (({ error: es }) => Err13(map18((e) => atPath("type", loaded.path, e), es)))(_v) : _v._tag === "Ok" && length19(callerOpErrors(loaded.stmts, opts)) > 0 ? Err13(map18((e) => atPath("type", loaded.path, e), callerOpErrors(loaded.stmts, opts))) : _v._tag === "Ok" ? (({ value: r }) => ((js) => Ok13({ exportsByPath: _Map_set12(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set12(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set12(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set12(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set12(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), outputs: [...ctx.outputs, { path: loaded.path, js: withDirectives(js, loaded.src, loaded.stmts) }] }))(codegenWith(loaded.stmts, res.keys, opts.runtime, namespaceRuntime, preludeJsDefs, runtimeDeps, { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt })))(_v) : (() => {
+var compileOne = _curry28(5, (ctx, loaded, recovering, isEntry, opts) => _Result_match8(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, recovering), (e) => Err14([atPath("check", loaded.path, e)]), (res) => _Result_match8(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err14([atPath("check", loaded.path, e)]), () => ((_v) => _v._tag === "Err" ? (({ error: es }) => Err14(map19((e) => atPath("type", loaded.path, e), es)))(_v) : _v._tag === "Ok" && length20(callerOpErrors(loaded.stmts, opts)) > 0 ? Err14(map19((e) => atPath("type", loaded.path, e), callerOpErrors(loaded.stmts, opts))) : _v._tag === "Ok" ? (({ value: r }) => ((js) => Ok14({ exportsByPath: _Map_set13(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set13(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set13(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set13(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set13(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), outputs: [...ctx.outputs, { path: loaded.path, js: withDirectives(js, loaded.src, loaded.stmts) }] }))(codegenWith(loaded.stmts, res.keys, opts.runtime, namespaceRuntime, preludeJsDefs, runtimeDeps, { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt })))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openFor(loaded, isEntry, opts), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants)))));
-var compileAll = (ctx, graph, opts) => ((_v) => _v.length === 0 ? Ok13(ctx.outputs) : _v.length >= 1 ? (([m, ...rest]) => _Result_match7(compileOne(ctx, m, false, length19(rest) === 0, opts), (e) => Err13(e), (ctx1) => compileAll(ctx1, rest, opts)))(_v) : (() => {
+var compileAll = (ctx, graph, opts) => ((_v) => _v.length === 0 ? Ok14(ctx.outputs) : _v.length >= 1 ? (([m, ...rest]) => _Result_match8(compileOne(ctx, m, false, length20(rest) === 0, opts), (e) => Err14(e), (ctx1) => compileAll(ctx1, rest, opts)))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(graph);
 var compileGraphWith$ = (graph, opts) => compileAll({ exportsByPath: new Map, regByPath: new Map, variantsByPath: new Map, keysByPath: new Map, qualsByPath: new Map, outputs: [] }, graph, opts);
-var compileGraphWith = _curry26(2, compileGraphWith$);
+var compileGraphWith = _curry28(2, compileGraphWith$);
 var compileGraph = (graph) => compileGraphWith$(graph, defaultOpts2);
-var depsPublished = _curry26(4, (ctx, stmts, i, path) => ((_v) => _v._tag === "None" ? true : _v._tag === "Some" && _v.value._tag === "SImport" ? (({ value: { from } }) => _Map_has10(resolveImport2(path, from), ctx.exportsByPath) && depsPublished(ctx, stmts, i + 1, path))(_v) : _v._tag === "Some" ? depsPublished(ctx, stmts, i + 1, path) : (() => {
+var depsPublished = _curry28(4, (ctx, stmts, i, path) => ((_v) => _v._tag === "None" ? true : _v._tag === "Some" && _v.value._tag === "SImport" ? (({ value: { from } }) => _Map_has11(resolveImport2(path, from), ctx.exportsByPath) && depsPublished(ctx, stmts, i + 1, path))(_v) : _v._tag === "Some" ? depsPublished(ctx, stmts, i + 1, path) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts)));
-var checkErrorsRecovering = _curry26(2, (ctx, loaded) => {
-  const importErrors = depsPublished(ctx, loaded.stmts, 0, loaded.path) ? _Result_match7(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => [atPath("check", loaded.path, e)], () => []) : [];
-  return _Result_match7(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, true), (e) => [atPath("check", loaded.path, e)], (res) => _Result_match7(checkAllWith(loaded.stmts, res.reg, res.quals), (es) => _Array_concat14(importErrors, map18((e) => atPath("check", loaded.path, e), es)), () => importErrors));
+})())(_Array_get24(i, stmts)));
+var checkErrorsRecovering = _curry28(2, (ctx, loaded) => {
+  const importErrors = depsPublished(ctx, loaded.stmts, 0, loaded.path) ? _Result_match8(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => [atPath("check", loaded.path, e)], () => []) : [];
+  return _Result_match8(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, true), (e) => [atPath("check", loaded.path, e)], (res) => _Result_match8(checkAllWith(loaded.stmts, res.reg, res.quals), (es) => _Array_concat14(importErrors, map19((e) => atPath("check", loaded.path, e), es)), () => importErrors));
 });
-var sameErr = (a, b) => eq23(a.kind, b.kind) && eq23(a.message, b.message) && eq23(a.start, b.start) && eq23(a.end, b.end);
-var mergeRecovered = (es, checks) => _Array_concat14(checks, filter12((e) => length19(filter12((c) => sameErr(c, e), checks)) === 0, es));
-var recoverOne = (ctx, m, isEntry, errors, opts) => _Result_match7(compileOne(ctx, m, true, isEntry, opts), (es) => {
+var sameErr = (a, b) => eq24(a.kind, b.kind) && eq24(a.message, b.message) && eq24(a.start, b.start) && eq24(a.end, b.end);
+var mergeRecovered = (es, checks) => _Array_concat14(checks, filter13((e) => length20(filter13((c) => sameErr(c, e), checks)) === 0, es));
+var recoverOne = (ctx, m, isEntry, errors, opts) => _Result_match8(compileOne(ctx, m, true, isEntry, opts), (es) => {
   const checks = checkErrorsRecovering(ctx, m);
   return { ctx, errors: _Array_concat14(errors, mergeRecovered(es, checks)) };
 }, (ctx1) => ({ ctx: ctx1, errors }));
-var compileAllRecovering = (ctx, graph, errors, opts) => ((_v) => _v.length === 0 ? { ctx, errors } : _v.length >= 1 ? (([m, ...rest]) => ((next) => compileAllRecovering(next.ctx, rest, next.errors, opts))(recoverOne(ctx, m, length19(rest) === 0, errors, opts)))(_v) : (() => {
+var compileAllRecovering = (ctx, graph, errors, opts) => ((_v) => _v.length === 0 ? { ctx, errors } : _v.length >= 1 ? (([m, ...rest]) => ((next) => compileAllRecovering(next.ctx, rest, next.errors, opts))(recoverOne(ctx, m, length20(rest) === 0, errors, opts)))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(graph);
 var freshRecoveryGraphState = () => ({ ctx: { exportsByPath: new Map, regByPath: new Map, variantsByPath: new Map, keysByPath: new Map, qualsByPath: new Map, outputs: [] }, errors: [] });
-var recoverGraphFromWith = _curry26(3, (state, graph, opts) => compileAllRecovering(state.ctx, graph, state.errors, opts));
-var recoverGraphFrom = _curry26(2, (state, graph) => recoverGraphFromWith(state, graph, defaultOpts2));
+var recoverGraphFromWith = _curry28(3, (state, graph, opts) => compileAllRecovering(state.ctx, graph, state.errors, opts));
+var recoverGraphFrom = _curry28(2, (state, graph) => recoverGraphFromWith(state, graph, defaultOpts2));
 var recoverModuleWith$ = (state, loaded, isEntry, opts) => recoverOne(state.ctx, loaded, isEntry, state.errors, opts);
-var recoverModuleWith = _curry26(4, recoverModuleWith$);
-var keepOnly = _curry26(4, (key, keys, i, m) => _Option_match24(_Array_get23(i, keys), () => m, (k) => keepOnly(key, keys, i + 1, eq23(k, key) ? m : _Map_delete5(k, m))));
-var onlyAt = _curry26(2, (key, m) => keepOnly(key, _Map_keys13(m), 0, m));
-var recoverySliceOf$ = (state, path) => ({ ctx: { exportsByPath: onlyAt(path, state.ctx.exportsByPath), regByPath: onlyAt(path, state.ctx.regByPath), variantsByPath: onlyAt(path, state.ctx.variantsByPath), keysByPath: onlyAt(path, state.ctx.keysByPath), qualsByPath: onlyAt(path, state.ctx.qualsByPath), outputs: filter12((o) => eq23(o.path, path), state.ctx.outputs) }, errors: [] });
-var recoverySliceOf = _curry26(2, recoverySliceOf$);
+var recoverModuleWith = _curry28(4, recoverModuleWith$);
+var keepOnly = _curry28(4, (key, keys, i, m) => _Option_match25(_Array_get24(i, keys), () => m, (k) => keepOnly(key, keys, i + 1, eq24(k, key) ? m : _Map_delete5(k, m))));
+var onlyAt = _curry28(2, (key, m) => keepOnly(key, _Map_keys13(m), 0, m));
+var recoverySliceOf$ = (state, path) => ({ ctx: { exportsByPath: onlyAt(path, state.ctx.exportsByPath), regByPath: onlyAt(path, state.ctx.regByPath), variantsByPath: onlyAt(path, state.ctx.variantsByPath), keysByPath: onlyAt(path, state.ctx.keysByPath), qualsByPath: onlyAt(path, state.ctx.qualsByPath), outputs: filter13((o) => eq24(o.path, path), state.ctx.outputs) }, errors: [] });
+var recoverySliceOf = _curry28(2, recoverySliceOf$);
 var mergeRecoveryStates$ = (a, b) => ({ ctx: { exportsByPath: mergeMap(b.ctx.exportsByPath, a.ctx.exportsByPath), regByPath: mergeMap(b.ctx.regByPath, a.ctx.regByPath), variantsByPath: mergeMap(b.ctx.variantsByPath, a.ctx.variantsByPath), keysByPath: mergeMap(b.ctx.keysByPath, a.ctx.keysByPath), qualsByPath: mergeMap(b.ctx.qualsByPath, a.ctx.qualsByPath), outputs: _Array_concat14(a.ctx.outputs, b.ctx.outputs) }, errors: _Array_concat14(a.errors, b.errors) });
-var mergeRecoveryStates = _curry26(2, mergeRecoveryStates$);
+var mergeRecoveryStates = _curry28(2, mergeRecoveryStates$);
 var compileGraphRecoveringWith$ = (graph, opts) => {
   const state = recoverGraphFromWith(freshRecoveryGraphState(), graph, opts);
   return { outputs: state.ctx.outputs, errors: state.errors };
 };
-var compileGraphRecoveringWith = _curry26(2, compileGraphRecoveringWith$);
+var compileGraphRecoveringWith = _curry28(2, compileGraphRecoveringWith$);
 var compileGraphRecovering = (graph) => compileGraphRecoveringWith$(graph, defaultOpts2);
-var inferOne = _curry26(3, (ctx, loaded, opts) => _Result_match7(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => Err13(atPath("check", loaded.path, e)), (res) => _Result_match7(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err13(atPath("check", loaded.path, e)), () => _Result_match7(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants), (es) => Err13(firstAtPath(loaded.path, es)), (r) => Ok13({ exportsByPath: _Map_set12(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set12(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set12(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set12(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set12(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), aliases: mergeMap(r.aliases, ctx.aliases), outputs: [...ctx.outputs, { path: loaded.path, types: map18((hit) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }), r.types), aliases: mergeMap(r.aliases, ctx.aliases), imports: res.imports, quals: res.quals }] })))));
-var inferAll = _curry26(3, (ctx, graph, opts) => match12(graph).with((_v) => _v.length === 0, () => Ok13(ctx)).with((_v) => _v.length >= 1, ([m, ...rest]) => _Result_match7(inferOne(ctx, m, opts), (e) => Err13(e), (ctx1) => inferAll(ctx1, rest, opts))).otherwise(() => {
+var inferOne = _curry28(3, (ctx, loaded, opts) => _Result_match8(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => Err14(atPath("check", loaded.path, e)), (res) => _Result_match8(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err14(atPath("check", loaded.path, e)), () => _Result_match8(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants), (es) => Err14(firstAtPath(loaded.path, es)), (r) => Ok14({ exportsByPath: _Map_set13(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set13(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set13(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set13(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set13(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), aliases: mergeMap(r.aliases, ctx.aliases), outputs: [...ctx.outputs, { path: loaded.path, types: map19((hit) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }), r.types), aliases: mergeMap(r.aliases, ctx.aliases), imports: res.imports, quals: res.quals }] })))));
+var inferAll = _curry28(3, (ctx, graph, opts) => match12(graph).with((_v) => _v.length === 0, () => Ok14(ctx)).with((_v) => _v.length >= 1, ([m, ...rest]) => _Result_match8(inferOne(ctx, m, opts), (e) => Err14(e), (ctx1) => inferAll(ctx1, rest, opts))).otherwise(() => {
   throw new Error("non-exhaustive match");
 }));
 var freshInferGraphState = () => ({ exportsByPath: new Map, regByPath: new Map, variantsByPath: new Map, keysByPath: new Map, qualsByPath: new Map, aliases: new Map, outputs: [] });
-var inferGraphTypesFromWith = _curry26(3, (state, graph, opts) => inferAll(state, graph, opts));
-var inferGraphTypesFrom = _curry26(2, (state, graph) => inferGraphTypesFromWith(state, graph, defaultOpts2));
-var inferSliceOf = _curry26(2, (state, path) => ({ exportsByPath: onlyAt(path, state.exportsByPath), regByPath: onlyAt(path, state.regByPath), variantsByPath: onlyAt(path, state.variantsByPath), keysByPath: onlyAt(path, state.keysByPath), qualsByPath: onlyAt(path, state.qualsByPath), aliases: state.aliases, outputs: filter12((o) => eq23(o.path, path), state.outputs) }));
-var mergeInferStates = _curry26(2, (a, b) => ({ exportsByPath: mergeMap(b.exportsByPath, a.exportsByPath), regByPath: mergeMap(b.regByPath, a.regByPath), variantsByPath: mergeMap(b.variantsByPath, a.variantsByPath), keysByPath: mergeMap(b.keysByPath, a.keysByPath), qualsByPath: mergeMap(b.qualsByPath, a.qualsByPath), aliases: mergeMap(b.aliases, a.aliases), outputs: _Array_concat14(a.outputs, b.outputs) }));
-var inferGraphTypesWith = _curry26(2, (graph, opts) => _Result_flatMap10((state) => Ok13(state.outputs), inferGraphTypesFromWith(freshInferGraphState(), graph, opts)));
+var inferGraphTypesFromWith = _curry28(3, (state, graph, opts) => inferAll(state, graph, opts));
+var inferGraphTypesFrom = _curry28(2, (state, graph) => inferGraphTypesFromWith(state, graph, defaultOpts2));
+var inferSliceOf = _curry28(2, (state, path) => ({ exportsByPath: onlyAt(path, state.exportsByPath), regByPath: onlyAt(path, state.regByPath), variantsByPath: onlyAt(path, state.variantsByPath), keysByPath: onlyAt(path, state.keysByPath), qualsByPath: onlyAt(path, state.qualsByPath), aliases: state.aliases, outputs: filter13((o) => eq24(o.path, path), state.outputs) }));
+var mergeInferStates = _curry28(2, (a, b) => ({ exportsByPath: mergeMap(b.exportsByPath, a.exportsByPath), regByPath: mergeMap(b.regByPath, a.regByPath), variantsByPath: mergeMap(b.variantsByPath, a.variantsByPath), keysByPath: mergeMap(b.keysByPath, a.keysByPath), qualsByPath: mergeMap(b.qualsByPath, a.qualsByPath), aliases: mergeMap(b.aliases, a.aliases), outputs: _Array_concat14(a.outputs, b.outputs) }));
+var inferGraphTypesWith = _curry28(2, (graph, opts) => _Result_flatMap11((state) => Ok14(state.outputs), inferGraphTypesFromWith(freshInferGraphState(), graph, opts)));
 var inferGraphTypes = (graph) => inferGraphTypesWith(graph, defaultOpts2);
-var buildModulesWith$ = (entry, opts) => _Result_match7(loadGraphWith$(entry, opts.plugins), (e) => Err13([e]), (graph) => {
+var buildModulesWith$ = (entry, opts) => _Result_match8(loadGraphWith$(entry, opts.plugins), (e) => Err14([e]), (graph) => {
   const recovered = compileGraphRecoveringWith$(graph, opts);
-  return length19(recovered.errors) === 0 ? compileGraphWith$(graph, opts) : Err13(recovered.errors);
+  return length20(recovered.errors) === 0 ? compileGraphWith$(graph, opts) : Err14(recovered.errors);
 });
-var buildModulesWith = _curry26(2, buildModulesWith$);
+var buildModulesWith = _curry28(2, buildModulesWith$);
 var buildModules = (entry) => buildModulesWith$(entry, defaultOpts2);
-var relSpec2 = _curry26(2, relSpec);
-var externDtsPath2 = _curry26(2, externDtsPath);
-var isIdentChar = (c) => _Option_match24(_Str_codeAt9(0, c), () => false, (n) => n >= 48 && n <= 57 || n >= 65 && n <= 90 || n >= 97 && n <= 122 || n === 95 || n === 36);
-var endsAtBoundary = (part) => _Str_length12(part) === 0 ? true : !isIdentChar(_Option_unwrapOr16("", _Str_get6(_Str_length12(part) - 1, part)));
-var startsAtBoundary = (part) => _Str_length12(part) === 0 ? true : !isIdentChar(_Option_unwrapOr16("", _Str_get6(0, part)));
-var occursAsWordFrom = (parts, i) => _Option_match24(_Array_get23(i, parts), () => false, (after) => _Option_mapOr(false, endsAtBoundary, _Array_get23(i - 1, parts)) && startsAtBoundary(after) ? true : occursAsWordFrom(parts, i + 1));
+var relSpec2 = _curry28(2, relSpec);
+var externDtsPath2 = _curry28(2, externDtsPath);
+var isIdentChar = (c) => _Option_match25(_Str_codeAt10(0, c), () => false, (n) => n >= 48 && n <= 57 || n >= 65 && n <= 90 || n >= 97 && n <= 122 || n === 95 || n === 36);
+var endsAtBoundary = (part) => _Str_length12(part) === 0 ? true : !isIdentChar(_Option_unwrapOr17("", _Str_get6(_Str_length12(part) - 1, part)));
+var startsAtBoundary = (part) => _Str_length12(part) === 0 ? true : !isIdentChar(_Option_unwrapOr17("", _Str_get6(0, part)));
+var occursAsWordFrom = (parts, i) => _Option_match25(_Array_get24(i, parts), () => false, (after) => _Option_mapOr2(false, endsAtBoundary, _Array_get24(i - 1, parts)) && startsAtBoundary(after) ? true : occursAsWordFrom(parts, i + 1));
 var occursAsWord = (name, text) => occursAsWordFrom(_Str_split10(name, text), 1);
 var importedBinding = (spec) => {
   const parts = _Str_split10(" as ", spec);
-  return _Str_trim3(_Option_unwrapOr16(spec, _Array_get23(length19(parts) - 1, parts)));
+  return _Str_trim3(_Option_unwrapOr17(spec, _Array_get24(length20(parts) - 1, parts)));
 };
-var bindingsInLine = (line, acc) => _Option_match24(_Array_get23(1, _Str_split10("{", line)), () => acc, (rest) => _Option_match24(_Array_get23(0, _Str_split10("}", rest)), () => acc, (names) => reduce11(_curry26(2, (a, n) => _Set_add11(importedBinding(n), a)), acc, _Str_split10(",", names))));
-var valueImported = (ts) => reduce11(_curry26(2, (acc, line) => bindingsInLine(line, acc)), _Set_fromArray12([]), filter12(_Str_startsWith9("import {"), _Str_split10(`
+var bindingsInLine = (line, acc) => _Option_match25(_Array_get24(1, _Str_split10("{", line)), () => acc, (rest) => _Option_match25(_Array_get24(0, _Str_split10("}", rest)), () => acc, (names) => reduce12(_curry28(2, (a, n) => _Set_add11(importedBinding(n), a)), acc, _Str_split10(",", names))));
+var valueImported = (ts) => reduce12(_curry28(2, (acc, line) => bindingsInLine(line, acc)), _Set_fromArray13([]), filter13(_Str_startsWith9("import {"), _Str_split10(`
 `, ts)));
-var ownTypesInto = _curry26(3, (stmts, path, acc) => reduce11(_curry26(2, (a, s) => {
+var ownTypesInto = _curry28(3, (stmts, path, acc) => reduce12(_curry28(2, (a, s) => {
   const $match = s;
   switch ($match._tag) {
     case "SType": {
       const { name } = $match;
-      return _Map_has10(name, a.owner) ? { owner: _Map_set12(name, path, a.owner), dups: _Set_add11(name, a.dups), dupNames: _Set_has11(name, a.dups) ? a.dupNames : _Array_append20(name, a.dupNames) } : { owner: _Map_set12(name, path, a.owner), dups: a.dups, dupNames: a.dupNames };
+      return _Map_has11(name, a.owner) ? { owner: _Map_set13(name, path, a.owner), dups: _Set_add11(name, a.dups), dupNames: _Set_has12(name, a.dups) ? a.dupNames : _Array_append20(name, a.dupNames) } : { owner: _Map_set13(name, path, a.owner), dups: a.dups, dupNames: a.dupNames };
     }
     default: {
       return a;
     }
   }
 }), acc, stmts));
-var typeOwnerOf = (graph) => reduce11(_curry26(2, (acc, m) => ownTypesInto(m.stmts, m.path, acc)), { owner: new Map, dups: _Set_fromArray12([]), dupNames: [] }, graph);
-var nullaryDeclared = _curry26(2, (name, local) => _Option_match24(_Map_get15(name, local), () => false, (info) => length19(info.params) === 0 && length19(info.fields) > 0));
-var addDupMarkers = _curry26(4, (names, local, acc, i) => _Option_match24(_Array_get23(i, names), () => acc, (name) => addDupMarkers(names, local, nullaryDeclared(name, local) ? acc : _Map_set12(`dup.${name}`, { params: ["_"], fields: [], expr: None24 }, acc), i + 1)));
-var aliasesForTs = _curry26(3, (merged, local, dupNames) => addDupMarkers(dupNames, local, merged, 0));
-var localTypeNames = (stmts) => _Set_fromArray12(_Array_flatMap8((s) => {
+var typeOwnerOf = (graph) => reduce12(_curry28(2, (acc, m) => ownTypesInto(m.stmts, m.path, acc)), { owner: new Map, dups: _Set_fromArray13([]), dupNames: [] }, graph);
+var nullaryDeclared = _curry28(2, (name, local) => _Option_match25(_Map_get16(name, local), () => false, (info) => length20(info.params) === 0 && length20(info.fields) > 0));
+var addDupMarkers = _curry28(4, (names, local, acc, i) => _Option_match25(_Array_get24(i, names), () => acc, (name) => addDupMarkers(names, local, nullaryDeclared(name, local) ? acc : _Map_set13(`dup.${name}`, { params: ["_"], fields: [], expr: None25 }, acc), i + 1)));
+var aliasesForTs = _curry28(3, (merged, local, dupNames) => addDupMarkers(dupNames, local, merged, 0));
+var localTypeNames = (stmts) => _Set_fromArray13(_Array_flatMap9((s) => {
   const $match = s;
   switch ($match._tag) {
     case "SType": {
@@ -22972,22 +23226,22 @@ var localTypeNames = (stmts) => _Set_fromArray12(_Array_flatMap8((s) => {
     }
   }
 }, stmts));
-var groupByOwner = _curry26(2, (names, ctx) => reduce11(_curry26(2, (acc, name) => {
+var groupByOwner = _curry28(2, (names, ctx) => reduce12(_curry28(2, (acc, name) => {
   const owner = _Map_getOr9("", name, ctx.typeOwner);
-  return eq23(owner, ctx.importer) || _Set_has11(name, ctx.localTypes) || _Set_has11(name, ctx.bound) || !occursAsWord(name, ctx.ts) ? acc : ((spec) => _Map_set12(spec, _Array_append20(name, _Map_getOr9([], spec, acc)), acc))(relSpec2(ctx.importer, owner));
+  return eq24(owner, ctx.importer) || _Set_has12(name, ctx.localTypes) || _Set_has12(name, ctx.bound) || !occursAsWord(name, ctx.ts) ? acc : ((spec) => _Map_set13(spec, _Array_append20(name, _Map_getOr9([], spec, acc)), acc))(relSpec2(ctx.importer, owner));
 }), new Map, names));
 var crossModuleTypeImports = (ts, importer, localTypes, typeOwner) => {
   const byOwner = groupByOwner(_Map_keys13(typeOwner), { ts, importer, localTypes, typeOwner, bound: valueImported(ts) });
-  return map18((spec) => `import type { ${_Str_join13(", ", _Array_sort4(_Map_getOr9([], spec, byOwner)))} } from "${spec}";`, _Map_keys13(byOwner));
+  return map19((spec) => `import type { ${_Str_join14(", ", _Array_sort4(_Map_getOr9([], spec, byOwner)))} } from "${spec}";`, _Map_keys13(byOwner));
 };
-var externBindingsInto = _curry26(4, (stmts, path, env, acc) => reduce11(_curry26(2, (a, s) => {
+var externBindingsInto = _curry28(4, (stmts, path, env, acc) => reduce12(_curry28(2, (a, s) => {
   const $match = s;
   switch ($match._tag) {
     case "SExtern": {
       const { name, module: hostModule, imported, curried } = $match;
-      return _Str_startsWith9("mochi:", hostModule) ? a : _Option_match24(_Map_get15(name, env), () => a, (sc) => {
+      return _Str_startsWith9("mochi:", hostModule) ? a : _Option_match25(_Map_get16(name, env), () => a, (sc) => {
         const dp = externDtsPath2(path, hostModule);
-        return _Map_set12(dp, _Array_append20({ imported, scheme: sc, curried }, _Map_getOr9([], dp, a)), a);
+        return _Map_set13(dp, _Array_append20({ imported, scheme: sc, curried }, _Map_getOr9([], dp, a)), a);
       });
     }
     default: {
@@ -22995,40 +23249,40 @@ var externBindingsInto = _curry26(4, (stmts, path, env, acc) => reduce11(_curry2
     }
   }
 }), acc, stmts));
-var compileOneTs = _curry26(3, (ctx, loaded, opts) => _Result_match7(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => Err13(atPath("check", loaded.path, e)), (res) => _Result_match7(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err13(atPath("check", loaded.path, e)), () => _Result_match7(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants), (es) => Err13(firstAtPath(loaded.path, es)), (r) => {
+var compileOneTs = _curry28(3, (ctx, loaded, opts) => _Result_match8(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => Err14(atPath("check", loaded.path, e)), (res) => _Result_match8(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err14(atPath("check", loaded.path, e)), () => _Result_match8(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants), (es) => Err14(firstAtPath(loaded.path, es)), (r) => {
   const body = emitTsModuleWith(loaded.stmts, r.env, r.types, r.letParams, aliasesForTs(mergeMap(r.aliases, ctx.aliases), aliasesOf(loaded.stmts), ctx.dupNames), res.keys, [], namespaceRuntime, preludeJsDefs, runtimeDeps, ctx.runtimeImport, opts.docs, bindingHooksFor(opts.plugins));
   const lines = crossModuleTypeImports(body, loaded.path, localTypeNames(loaded.stmts), ctx.typeOwner);
-  const ts = withDirectives(length19(lines) === 0 ? body : `${_Str_join13(`
+  const ts = withDirectives(length20(lines) === 0 ? body : `${_Str_join14(`
 `, lines)}
 
 ${body}`, loaded.src, loaded.stmts);
-  return Ok13({ exportsByPath: _Map_set12(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set12(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set12(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set12(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set12(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), aliases: mergeMap(r.aliases, ctx.aliases), typeOwner: ctx.typeOwner, dupNames: ctx.dupNames, runtimeImport: ctx.runtimeImport, externs: externBindingsInto(loaded.stmts, loaded.path, r.env, ctx.externs), outputs: [...ctx.outputs, { path: loaded.path, js: ts }] });
+  return Ok14({ exportsByPath: _Map_set13(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set13(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set13(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set13(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set13(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), aliases: mergeMap(r.aliases, ctx.aliases), typeOwner: ctx.typeOwner, dupNames: ctx.dupNames, runtimeImport: ctx.runtimeImport, externs: externBindingsInto(loaded.stmts, loaded.path, r.env, ctx.externs), outputs: [...ctx.outputs, { path: loaded.path, js: ts }] });
 }))));
 var noAliases = aliasesOf([]);
-var externOutputs = (externs) => map18((dp) => ({ path: dp, js: externModuleDts(_Map_getOr9([], dp, externs), noAliases) }), _Map_keys13(externs));
-var compileAllTs = _curry26(3, (ctx, graph, opts) => match12(graph).with((_v) => _v.length === 0, () => Ok13(_Array_concat14(ctx.outputs, externOutputs(ctx.externs)))).with((_v) => _v.length >= 1, ([m, ...rest]) => _Result_match7(compileOneTs(ctx, m, opts), (e) => Err13(e), (ctx1) => compileAllTs(ctx1, rest, opts))).otherwise(() => {
+var externOutputs = (externs) => map19((dp) => ({ path: dp, js: externModuleDts(_Map_getOr9([], dp, externs), noAliases) }), _Map_keys13(externs));
+var compileAllTs = _curry28(3, (ctx, graph, opts) => match12(graph).with((_v) => _v.length === 0, () => Ok14(_Array_concat14(ctx.outputs, externOutputs(ctx.externs)))).with((_v) => _v.length >= 1, ([m, ...rest]) => _Result_match8(compileOneTs(ctx, m, opts), (e) => Err14(e), (ctx1) => compileAllTs(ctx1, rest, opts))).otherwise(() => {
   throw new Error("non-exhaustive match");
 }));
-var compileGraphTsWith = _curry26(3, (graph, runtimeImport, opts) => {
+var compileGraphTsWith = _curry28(3, (graph, runtimeImport, opts) => {
   const noted = typeOwnerOf(graph);
   return compileAllTs({ exportsByPath: new Map, regByPath: new Map, variantsByPath: new Map, keysByPath: new Map, qualsByPath: new Map, aliases: new Map, typeOwner: noted.owner, dupNames: noted.dupNames, runtimeImport, externs: new Map, outputs: [] }, graph, opts);
 });
-var compileGraphTs = _curry26(2, (graph, runtimeImport) => compileGraphTsWith(graph, runtimeImport, defaultOpts2));
-var dtsOne = _curry26(3, (ctx, loaded, opts) => _Result_match7(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => Err13(atPath("check", loaded.path, e)), (res) => _Result_match7(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err13(atPath("check", loaded.path, e)), () => _Result_match7(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants), (es) => Err13(firstAtPath(loaded.path, es)), (r) => Ok13({ exportsByPath: _Map_set12(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set12(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set12(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set12(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set12(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), aliases: mergeMap(r.aliases, ctx.aliases), runtimeImport: ctx.runtimeImport, target: ctx.target, dts: eq23(loaded.path, ctx.target) ? emitDtsFromTypedWith(loaded.stmts, r.env, mergeMap(r.aliases, ctx.aliases), qualifierMapOf(res.quals, localTypeNames(loaded.stmts)), ctx.runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) : ctx.dts })))));
-var dtsAll = _curry26(3, (ctx, graph, opts) => match12(graph).with((_v) => _v.length === 0, () => Ok13(ctx.dts)).with((_v) => _v.length >= 1, ([m, ...rest]) => _Result_match7(dtsOne(ctx, m, opts), (e) => Err13(e), (ctx1) => dtsAll(ctx1, rest, opts))).otherwise(() => {
+var compileGraphTs = _curry28(2, (graph, runtimeImport) => compileGraphTsWith(graph, runtimeImport, defaultOpts2));
+var dtsOne = _curry28(3, (ctx, loaded, opts) => _Result_match8(resolveImportsFrom(ctx, loaded.stmts, 0, loaded.path, { imports: new Map, nsImports: new Map, reg: emptyReg, keys: new Map, quals: new Map, importedVariants: new Map }, false), (e) => Err14(atPath("check", loaded.path, e)), (res) => _Result_match8(checkWith(loaded.stmts, res.reg, res.quals), (e) => Err14(atPath("check", loaded.path, e)), () => _Result_match8(inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants), (es) => Err14(firstAtPath(loaded.path, es)), (r) => Ok14({ exportsByPath: _Map_set13(loaded.path, exportedSchemes(loaded.stmts, r.env), ctx.exportsByPath), regByPath: _Map_set13(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath), variantsByPath: _Map_set13(loaded.path, r.variants, ctx.variantsByPath), keysByPath: _Map_set13(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath), qualsByPath: _Map_set13(loaded.path, qualScopeOf(loaded.stmts, res.quals), ctx.qualsByPath), aliases: mergeMap(r.aliases, ctx.aliases), runtimeImport: ctx.runtimeImport, target: ctx.target, dts: eq24(loaded.path, ctx.target) ? emitDtsFromTypedWith(loaded.stmts, r.env, mergeMap(r.aliases, ctx.aliases), qualifierMapOf(res.quals, localTypeNames(loaded.stmts)), ctx.runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) : ctx.dts })))));
+var dtsAll = _curry28(3, (ctx, graph, opts) => match12(graph).with((_v) => _v.length === 0, () => Ok14(ctx.dts)).with((_v) => _v.length >= 1, ([m, ...rest]) => _Result_match8(dtsOne(ctx, m, opts), (e) => Err14(e), (ctx1) => dtsAll(ctx1, rest, opts))).otherwise(() => {
   throw new Error("non-exhaustive match");
 }));
-var emitDtsForFileWith$ = (entry, runtimeImport, opts) => _Result_flatMap10((graph) => dtsAll({ exportsByPath: new Map, regByPath: new Map, variantsByPath: new Map, keysByPath: new Map, qualsByPath: new Map, aliases: new Map, runtimeImport, target: absPath(entry), dts: "" }, graph, opts), loadGraphWith$(entry, opts.plugins));
-var emitDtsForFileWith = _curry26(3, emitDtsForFileWith$);
+var emitDtsForFileWith$ = (entry, runtimeImport, opts) => _Result_flatMap11((graph) => dtsAll({ exportsByPath: new Map, regByPath: new Map, variantsByPath: new Map, keysByPath: new Map, qualsByPath: new Map, aliases: new Map, runtimeImport, target: absPath(entry), dts: "" }, graph, opts), loadGraphWith$(entry, opts.plugins));
+var emitDtsForFileWith = _curry28(3, emitDtsForFileWith$);
 var emitDtsForFile$ = (entry, runtimeImport) => emitDtsForFileWith$(entry, runtimeImport, defaultOpts2);
-var emitDtsForFile = _curry26(2, emitDtsForFile$);
-var buildModulesTsWith$ = (entry, runtimeImport, opts) => _Result_match7(loadGraphWith$(entry, opts.plugins), (e) => Err13([e]), (graph) => {
+var emitDtsForFile = _curry28(2, emitDtsForFile$);
+var buildModulesTsWith$ = (entry, runtimeImport, opts) => _Result_match8(loadGraphWith$(entry, opts.plugins), (e) => Err14([e]), (graph) => {
   const recovered = compileGraphRecoveringWith$(graph, { ...opts, strictEntry: false });
-  return length19(recovered.errors) === 0 ? _Result_mapErr2((e) => [e], compileGraphTsWith(graph, runtimeImport, opts)) : Err13(recovered.errors);
+  return length20(recovered.errors) === 0 ? _Result_mapErr2((e) => [e], compileGraphTsWith(graph, runtimeImport, opts)) : Err14(recovered.errors);
 });
-var buildModulesTsWith = _curry26(3, buildModulesTsWith$);
+var buildModulesTsWith = _curry28(3, buildModulesTsWith$);
 var buildModulesTs$ = (entry, runtimeImport) => buildModulesTsWith$(entry, runtimeImport, defaultOpts2);
-var buildModulesTs = _curry26(2, buildModulesTs$);
+var buildModulesTs = _curry28(2, buildModulesTs$);
 export {
   buildModules,
   buildModulesTs,

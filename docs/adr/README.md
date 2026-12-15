@@ -194,6 +194,7 @@ What else was on the table and why not.
 | [0160](0160-directive-prologue.md) | Directive prologue passes host directives through | Accepted |
 | [0161](0161-short-circuit-and-operator-resolution.md) | `&&` / `\|\|` short-circuit; operators resolve to the prelude | Accepted |
 | [0162](0162-wasmgc-stage-1-design.md) | WasmGC Stage 1 design, from the Stage 0 findings | Proposed |
+| [0163](0163-minimum-wasm-emit-slice.md) | Minimum wasm emit slice ahead of the Stage 1 gate | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

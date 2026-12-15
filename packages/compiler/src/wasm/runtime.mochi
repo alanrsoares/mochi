@@ -1,0 +1,25 @@
+// packages/compiler/src/wasm/runtime.mochi — wasm runtime helpers, as Mochi source.
+//
+// The wasm emitter compiles this source with itself and links the functions
+// into every module, unexported. `floorMod` is the backend's `%`: the JS
+// runtime's `((a % b) + b) % b` over an exact IEEE fmod (ADR 0162 item 9).
+// `fmod` is exact because each step subtracts `t = y * 2^k` from `r` with
+// `t <= r < 2t`, which the Sterbenz lemma makes exact, and scaling by two is exact.
+
+/// The runtime helpers' source. A function here may use only the wasm slice.
+export let runtimeSrc = Str.join(
+  "\n",
+  [
+    "let scaleTo = (y, r) => loop (t = y) { t * 2 <= r ? recur(t * 2) : t }",
+    "let fmodSteps = (r0, t0, y) => loop (r = r0, t = t0) { t < y ? r : recur(r >= t ? r - t : r, t / 2) }",
+    "let fmod = (x, y) =>",
+    "  let ax = x < 0 ? -x : x in",
+    "  let ay = y < 0 ? -y : y in",
+    "    x != x || y != y || ay == 0 || ax - ax != 0",
+    "      ? 0 / 0",
+    "      : ay - ay != 0 || ax < ay",
+    "      ? x",
+    "      : let r = fmodSteps(ax, scaleTo(ay, ax), ay) in x < 0 ? -r : r",
+    "let floorMod = (a, b) => fmod(fmod(a, b) + b, b)"
+  ]
+)

@@ -341,6 +341,7 @@ export type SeedCompile = {
     [src: string, runtimeImport: string, opts: Opts],
     Result<string, Stamped[]>
   >;
+  compileWasmWith: HostFn<[src: string, opts: Opts], Result<number[], Stamped[]>>;
   inferTypesWith: HostFn<
     [src: string, opts: Opts],
     Result<
