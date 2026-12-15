@@ -214,19 +214,35 @@ test("emptyCollTs needs the row tail in scope too", () => {
   )
 })
 
-test("ctorCallTs casts only a concrete APPLIED con", () => {
+test("ctorCallTs casts only a nameable APPLIED con", () => {
   assertEq(
     Some("Result<number, string>"),
-    ctorCallTs(tCon("Result", [tPrim("number"), tPrim("string")]), #{})
+    ctorCallTs(tCon("Result", [tPrim("number"), tPrim("string")]), recsEnv(#{}))
   );
-  assertEq(None, ctorCallTs(tCon("Result", [tPrim("number"), tVar(3)]), #{}));
-  assertEq(None, ctorCallTs(tPrim("number"), #{}))
+  // phantom param free and unnamed -> tsc's `unknown` is no worse than ours
+  assertEq(
+    None,
+    ctorCallTs(tCon("Result", [tPrim("number"), tVar(3)]), recsEnv(#{}))
+  );
+  // an enclosing binding's letter names it (ADR 0164)
+  assertEq(
+    Some("Result<number, A>"),
+    ctorCallTs(
+      tCon("Result", [tPrim("number"), tVar(3)]),
+      tsEnv(#{ 3: "A" }, #{})
+    )
+  );
+  // nullary con carries no type args to pin
+  assertEq(None, ctorCallTs(tPrim("number"), recsEnv(#{})))
 })
-// phantom param still free -> tsc's `unknown` is no worse than ours
-// nullary con carries no type args to pin
-test("guardParamTs supplies a concrete scrutinee base only", () => {
-  assertEq(Some("Shape"), guardParamTs(tCon("Shape", []), #{}));
-  assertEq(None, guardParamTs(tCon("Box", [tVar(1)]), #{}))
+
+test("guardParamTs supplies a nameable scrutinee base only", () => {
+  assertEq(Some("Shape"), guardParamTs(tCon("Shape", []), recsEnv(#{})));
+  assertEq(None, guardParamTs(tCon("Box", [tVar(1)]), recsEnv(#{})));
+  assertEq(
+    Some("Box<A>"),
+    guardParamTs(tCon("Box", [tVar(1)]), tsEnv(#{ 1: "A" }, #{}))
+  )
 })
 
 test("lambdaParamTypesTs peels one arrow per param", () =>
@@ -487,6 +503,26 @@ test("a generic binding keeps no raw twin in typed emit (ADR 0149)", () =>
     false,
     tsOf("let pair = (a, b) => (a, b)\nlet r = pair(1, 2)")
       |> Str.contains("pair$")
+  ))
+
+test("a phantom-result helper call casts to its solved type (ADR 0164)", () =>
+  assertEq(
+    true,
+    tsOf(
+      "let fail = msg => Err(msg)\nlet go = n => loop (i = n) { i > 3 ? fail(\"big\") : i == 0 ? Ok(i) : recur(i - 1) }"
+    )
+      |> Str.contains("(fail(\"big\") as Result<number, string>)")
+  ))
+
+test("a tuple match in a generic binding names its guard base (ADR 0164)", () =>
+  assertEq(
+    true,
+    tsOf(
+      "let both = (ra, rb) => switch (ra, rb) { | (Ok(a), Ok(b)) => Ok((a, b)) | _ => Err(\"no\") }"
+    )
+      |> Str.contains(
+        "(_v as [Extract<([Result<A, B>, Result<C, D>])[0], { _tag: \"Ok\" }>"
+      )
   ))
 
 test("a tuple emits through the _tuple helper (ADR 0036)", () =>

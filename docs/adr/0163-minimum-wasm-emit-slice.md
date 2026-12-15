@@ -58,10 +58,8 @@ stays unmerged at its tag.
 - `emit.pbt.spec.ts` checks `f64.const` bytes against `DataView` for every double.
 - Operators follow the parser: `&&` and `||` share one precedence, so
   `a || b && c` is `(a || b) && c` in both backends.
-- A generic helper that returns `Err` inside a `loop` arm emits TS that widens to
-  `Result<unknown, …>`, because ADR 0043 casts only constructor calls.
-  `emit.mochi` writes a literal `Err(…)` there. [ADR 0164](0164-ts-emit-casts-for-generic-calls-and-guards.md) proposes the general fix.
-  A `switch` over a tuple of generic Results also loses `Ok` narrowing in TS
-  emit, so `both` nests its switches.
+- Two TS-emit gaps forced source workarounds in `emit.mochi`: a generic helper
+  returning `Err` in a `loop` arm, and a tuple match over generic Results.
+  [ADR 0164](0164-ts-emit-casts-for-generic-calls-and-guards.md) closes both.
 - The wasm modules are now part of the seed graph, so a change to it needs
   `bun run seed:freeze`.

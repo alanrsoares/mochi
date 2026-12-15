@@ -111,7 +111,7 @@ const unsupportedAt = (what: string, sp: SpanAt): PErr[] => [
 ];
 const unsupported: <A>(what: string, sp: SpanAt) => Result<A, PErr[]> = _curry(
   2,
-  <A>(what: string, sp: SpanAt) => Err(unsupportedAt(what, sp)),
+  <A>(what: string, sp: SpanAt) => Err(unsupportedAt(what, sp)) as Result<A, PErr[]>,
 );
 const valType: (r: WasmRep) => number = (r: WasmRep) => {
   const $match = r;
@@ -333,12 +333,16 @@ const fnOf = (
     params,
   );
   return length(params) === 0
-    ? unsupported(`nullary function '${name}'`, sp)
+    ? (unsupported(`nullary function '${name}'`, sp) as Result<WasmFn, PErr[]>)
     : !eq(length(names), length(params))
-      ? unsupported(`parameter pattern in '${name}'`, sp)
+      ? (unsupported(`parameter pattern in '${name}'`, sp) as Result<WasmFn, PErr[]>)
       : _Option_match(
           _Option_flatMap((s: Scheme) => sigOf(s.ty, length(names)), _Map_get(name, env)),
-          () => unsupported(`type of '${name}' (only number and bool, monomorphic)`, sp),
+          () =>
+            unsupported(`type of '${name}' (only number and bool, monomorphic)`, sp) as Result<
+              WasmFn,
+              PErr[]
+            >,
           (sig) =>
             Ok({
               name: name,
@@ -347,7 +351,7 @@ const fnOf = (
               params: names,
               body: body,
               exported: exported,
-            }),
+            }) as Result<WasmFn, PErr[]>,
         );
 };
 const collectFns = (
@@ -403,16 +407,15 @@ const both: <A, B, C, D>(
 ) => Result<D, B[]> = _curry(
   3,
   <A, B, C, D>(ra: Result<A, B[]>, rb: Result<C, B[]>, build: (a: A, b: C) => D) =>
-    _Result_match(
-      ra,
-      (es) => Err(concat(es, errsOf(rb))),
-      (a) =>
-        _Result_match(
-          rb,
-          (es) => Err(es),
-          (b) => Ok(build(a, b)),
-        ),
-    ),
+    ((_v) =>
+      _v[0]._tag === "Ok" && _v[1]._tag === "Ok"
+        ? (([{ value: a }, { value: b }]) => Ok(build(a, b)) as Result<D, B[]>)(
+            _v as [
+              Extract<[Result<A, B[]>, Result<C, B[]>][0], { _tag: "Ok" }>,
+              Extract<[Result<A, B[]>, Result<C, B[]>][1], { _tag: "Ok" }>,
+            ],
+          )
+        : (Err(concat(errsOf(ra), errsOf(rb))) as Result<D, B[]>))(_tuple(ra, rb)),
 );
 const setAll: (slots: number[]) => number[] = (slots: number[]) =>
   _Array_flatMap((s: number) => concat([33], uleb(s)), _Array_reverse(slots));
@@ -530,7 +533,11 @@ const genOp = (
                   (s) =>
                     _Option_match(
                       _Map_get("floorMod", ctx.rt),
-                      () => unsupported("operator 'mod' (runtime helper missing)", sp),
+                      () =>
+                        unsupported("operator 'mod' (runtime helper missing)", sp) as Result<
+                          WasmGen,
+                          PErr[]
+                        >,
                       (f) =>
                         Ok({
                           code: concat(flat(s.codes), callOp(ctx, f)),
@@ -554,7 +561,7 @@ const genOp = (
                               _v as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>,
                             )
                           : _v._tag === "None"
-                            ? unsupported(`operator '${op}'`, sp)
+                            ? (unsupported(`operator '${op}'`, sp) as Result<WasmGen, PErr[]>)
                             : (() => {
                                 throw new Error("non-exhaustive match");
                               })())(
@@ -562,7 +569,9 @@ const genOp = (
                       ),
                     genSeq(ctx, args, extra),
                   )
-                : unsupported(`operator '${op}'`, sp))(_tuple(op, args));
+                : (unsupported(`operator '${op}'`, sp) as Result<WasmGen, PErr[]>))(
+    _tuple(op, args),
+  );
 const genCall = (
   ctx: WasmCtx,
   name: string,
@@ -694,7 +703,11 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
           ? (({ name, span: sp }) =>
               _Option_match(
                 _Map_get(name, ctx.scope),
-                () => unsupported(`reference to '${name}' (only parameters and let locals)`, sp),
+                () =>
+                  unsupported(
+                    `reference to '${name}' (only parameters and let locals)`,
+                    sp,
+                  ) as Result<WasmGen, PErr[]>,
                 (l) =>
                   Ok({ code: concat([32], uleb(l.slot)), rep: l.rep, extra: extra }) as Result<
                     WasmGen,
@@ -735,9 +748,10 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                 ),
                                 extra,
                               ))(_v)
-                          : unsupported("pipe into an expression (only named functions)", sp))(
-                      right,
-                    ))(_v)
+                          : (unsupported(
+                              "pipe into an expression (only named functions)",
+                              sp,
+                            ) as Result<WasmGen, PErr[]>))(right))(_v)
                 : _v._tag === "ETernary"
                   ? (({ cond: c, thenE: t, elseE: f }) =>
                       ((branch: WasmCtx) =>
@@ -830,7 +844,8 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                         ? (({ args, span: sp }) =>
                             _Option_match(
                               ctx.loopAt,
-                              () => unsupported("recur outside a loop", sp),
+                              () =>
+                                unsupported("recur outside a loop", sp) as Result<WasmGen, PErr[]>,
                               (l) =>
                                 _Result_map(
                                   (s: WasmSeq) => ({
@@ -844,7 +859,11 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                   genSeq(ctx, args, extra),
                                 ),
                             ))(_v)
-                        : ((other) => unsupported(exprKind(other), exprSpan(other)))(_v))(e);
+                        : ((other) =>
+                            unsupported(exprKind(other), exprSpan(other)) as Result<
+                              WasmGen,
+                              PErr[]
+                            >)(_v))(e);
 const fnBody = (
   fns: Map<string, WasmFn>,
   rt: Map<string, WasmFn>,

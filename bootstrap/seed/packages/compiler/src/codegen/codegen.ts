@@ -174,8 +174,6 @@ import {
   sub,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../ast/ast";
 import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
@@ -258,7 +256,7 @@ const isJsIdent: (s: string) => boolean = (s: string) =>
     () => false,
     (c) => isIdentStart(c) && identPartsFrom(s, 1),
   );
-const isUpperStart: (s: string) => boolean = (s: string) =>
+export const isUpperStart: (s: string) => boolean = (s: string) =>
   _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(0, s));
 /**
  * A 0-field ctor reference (`None`), per this program's ctor-key table.
@@ -269,14 +267,13 @@ const isNullaryCtor: <A, B>(name: A, keys: Map<A, B[]>) => boolean = _curry(
     _Option_exists((ks: B[]) => length(ks) === 0, _Map_get(name, keys)),
 );
 /**
- * Callee that is a bare uppercase ref — gates the applied-ctor cast.
+ * Callee that is a bare ref — gates the call cast; the hook picks which refs.
  */
-const isCtorRef: (fn: Expr) => boolean = (fn: Expr) => {
+const isRefCallee: (fn: Expr) => boolean = (fn: Expr) => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
-      const { name } = $match;
-      return isUpperStart(name);
+      return true;
     }
     default: {
       return false;
@@ -1030,7 +1027,7 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
                   )})`;
                   return castOr(
                     inner,
-                    isCtorRef(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
+                    isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
                   );
                 },
                 (infix) => infix,
@@ -1886,50 +1883,46 @@ const genFillDecls = (ctx: GCtx, fills: { labVar: string; labs: LamParam[] }[]):
 const fillNames: <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) => Set<string> = _curry(
   2,
   <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) =>
-    match(fills)
-      .with(
-        (_v) => _v.length === 0,
-        () => acc,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([g, ...rest]) =>
-          fillNames(
-            rest,
-            reduce(
-              _curry(2, (s: Set<string>, lab: LamParam) => {
-                const $match = lab;
-                switch ($match._tag) {
-                  case "LPSpanned": {
-                    const { param: inner } = $match;
-                    const $match$ = inner;
-                    switch ($match$._tag) {
+    ((_v) =>
+      _v.length === 0
+        ? acc
+        : _v.length >= 1
+          ? (([g, ...rest]) =>
+              fillNames(
+                rest,
+                reduce(
+                  _curry(2, (s: Set<string>, lab: LamParam) => {
+                    const $match = lab;
+                    switch ($match._tag) {
+                      case "LPSpanned": {
+                        const { param: inner } = $match;
+                        const $match$ = inner;
+                        switch ($match$._tag) {
+                          case "LPLabeled": {
+                            const { name } = $match$;
+                            return _Set_add(name, s);
+                          }
+                          default: {
+                            return s;
+                          }
+                        }
+                      }
                       case "LPLabeled": {
-                        const { name } = $match$;
+                        const { name } = $match;
                         return _Set_add(name, s);
                       }
                       default: {
                         return s;
                       }
                     }
-                  }
-                  case "LPLabeled": {
-                    const { name } = $match;
-                    return _Set_add(name, s);
-                  }
-                  default: {
-                    return s;
-                  }
-                }
-              }),
-              acc,
-              g.labs,
-            ),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+                  }),
+                  acc,
+                  g.labs,
+                ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(fills),
 );
 const addNames: <A>(names: A[], i: number, acc: Set<A>) => Set<A> = _curry(
   3,
@@ -2019,43 +2012,39 @@ const functionMatchArms: <A, B>(
 ) => boolean = _curry(
   2,
   <A, B>(arms: ({ guard: Option<A>; pattern: Pattern } & B)[], tags: Set<string>) =>
-    match(arms)
-      .with(
-        (_v) => _v.length === 0,
-        () => _Set_size(tags) > 0,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([a, ...rest]) =>
-          _Option_isNone(a.guard) &&
-          ((_v) =>
-            _v._tag === "PCtor"
-              ? (({ ctor: name, args }) =>
-                  !_Set_has(name, tags) &&
-                  allOf((p: Pattern) => {
-                    const $match = p;
-                    switch ($match._tag) {
-                      case "PBind": {
-                        return true;
-                      }
-                      case "PWild": {
-                        return true;
-                      }
-                      default: {
-                        return false;
-                      }
-                    }
-                  }, args) &&
-                  functionMatchArms(rest, _Set_add(name, tags)))(_v)
-              : _v._tag === "PBind"
-                ? length(rest) === 0 && _Set_size(tags) > 0
-                : _v._tag === "PWild"
-                  ? length(rest) === 0 && _Set_size(tags) > 0
-                  : false)(a.pattern),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _Set_size(tags) > 0
+        : _v.length >= 1
+          ? (([a, ...rest]) =>
+              _Option_isNone(a.guard) &&
+              ((_v) =>
+                _v._tag === "PCtor"
+                  ? (({ ctor: name, args }) =>
+                      !_Set_has(name, tags) &&
+                      allOf((p: Pattern) => {
+                        const $match = p;
+                        switch ($match._tag) {
+                          case "PBind": {
+                            return true;
+                          }
+                          case "PWild": {
+                            return true;
+                          }
+                          default: {
+                            return false;
+                          }
+                        }
+                      }, args) &&
+                      functionMatchArms(rest, _Set_add(name, tags)))(_v)
+                  : _v._tag === "PBind"
+                    ? length(rest) === 0 && _Set_size(tags) > 0
+                    : _v._tag === "PWild"
+                      ? length(rest) === 0 && _Set_size(tags) > 0
+                      : false)(a.pattern))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(arms),
 );
 const canFunctionMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): boolean =>
   _Option_isNone(builtinMatchPlan(ctx, scrutinee, arms)) &&
@@ -2136,23 +2125,21 @@ const genFunctionCases = (ctx: GCtx, arms: MatchArm[], root: string): string =>
 const switchKey: <A>(ctx: GCtx, arms: ({ pattern: Pattern } & A)[]) => string = _curry(
   2,
   <A>(ctx: GCtx, arms: ({ pattern: Pattern } & A)[]) =>
-    match(arms)
-      .with(
-        (_v) => _v.length === 0,
-        () => "_tag",
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([a, ...rest]) =>
-          ((_v) =>
-            _v._tag === "PCtor"
-              ? (({ ctor: name, ns }) =>
-                  (([key, ,]: [string, string]) => key)(tagOf(ctx.keys, ctorKeyOf(name, ns))))(_v)
-              : switchKey(ctx, rest))(a.pattern),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? "_tag"
+        : _v.length >= 1
+          ? (([a, ...rest]) =>
+              ((_v) =>
+                _v._tag === "PCtor"
+                  ? (({ ctor: name, ns }) =>
+                      (([key, ,]: [string, string]) => key)(tagOf(ctx.keys, ctorKeyOf(name, ns))))(
+                      _v,
+                    )
+                  : switchKey(ctx, rest))(a.pattern))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(arms),
 );
 const genFunctionMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
   const root: string = tempName(ctx, "$match");
@@ -2574,7 +2561,11 @@ const optionalMatchPair: <A, C, E, F>(
                   ? ((_v) =>
                       _v._tag === "Some" && _v.value._tag === "PBind"
                         ? (({ value: { name } }) =>
-                            Some({ binding: name, present: present.body, absent: absent.body }))(
+                            Some({
+                              binding: name,
+                              present: present.body,
+                              absent: absent.body,
+                            }) as Option<OptionalMatch>)(
                             _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
                               value: Extract<
                                 Extract<Option<Pattern>, { _tag: "Some" }>["value"],
@@ -2583,7 +2574,11 @@ const optionalMatchPair: <A, C, E, F>(
                             },
                           )
                         : _v._tag === "Some" && _v.value._tag === "PWild"
-                          ? Some({ binding: "", present: present.body, absent: absent.body })
+                          ? (Some({
+                              binding: "",
+                              present: present.body,
+                              absent: absent.body,
+                            }) as Option<OptionalMatch>)
                           : None)(_Array_get(0, args))
                   : None)(_v)
             : None)(present.pattern),
@@ -2593,17 +2588,15 @@ const optionalMatch: <A, C>(
 ) => Option<OptionalMatch> = <A, C>(
   arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
 ) =>
-  match(arms)
-    .with(
-      (_v) => _v.length === 2,
-      ([a, b]) =>
-        _Option_match(
-          optionalMatchPair(a, b),
-          () => optionalMatchPair(b, a),
-          (plan) => Some(plan),
-        ),
-    )
-    .otherwise(() => None);
+  ((_v) =>
+    _v.length === 2
+      ? (([a, b]) =>
+          _Option_match(
+            optionalMatchPair(a, b),
+            () => optionalMatchPair(b, a),
+            (plan) => Some(plan) as Option<OptionalMatch>,
+          ))(_v)
+      : None)(arms);
 /**
  * Whether an optional-field scrutinee lowers through the fused Some/None path
  * (builtin Option layout, two plain arms), so it never builds an Option.
@@ -2729,7 +2722,7 @@ const builtinPair: <A, C, E, F>(
                   left: left.body,
                   rightBinding: rightBinding,
                   right: right.body,
-                }))(
+                }) as Option<BuiltinMatchPlan>)(
                 _v as [
                   Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
                   Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
@@ -2763,7 +2756,7 @@ const builtinMatchPair: <A, C, E, F>(
         ? _Option_match(
             builtinPair(ctx, left, right, "_Result_match", "Err", "Ok", 1),
             () => builtinOptionPair(ctx, left, right),
-            (plan) => Some(plan),
+            (plan) => Some(plan) as Option<BuiltinMatchPlan>,
           )
         : builtinOptionPair(ctx, left, right))(
       _tuple(_Map_get("Err", ctx.keys), _Map_get("Ok", ctx.keys)),
@@ -2803,17 +2796,15 @@ const builtinMatchPlan: <A, C>(
     ((_v) =>
       _v._tag === "EField" && _v.optional === true && _Option_isSome(optionalMatch(arms))
         ? None
-        : match(arms)
-            .with(
-              (_v) => _v.length === 2,
-              ([left, right]) =>
-                _Option_match(
-                  builtinMatchPair(ctx, left, right),
-                  () => builtinMatchPair(ctx, right, left),
-                  (plan) => Some(plan),
-                ),
-            )
-            .otherwise(() => None))(scrutinee),
+        : ((_v) =>
+            _v.length === 2
+              ? (([left, right]) =>
+                  _Option_match(
+                    builtinMatchPair(ctx, left, right),
+                    () => builtinMatchPair(ctx, right, left),
+                    (plan) => Some(plan) as Option<BuiltinMatchPlan>,
+                  ))(_v)
+              : None)(arms))(scrutinee),
 );
 const genBuiltinHandler = (ctx: GCtx, binding: string, body: Expr): string => {
   const bound: Set<string> =

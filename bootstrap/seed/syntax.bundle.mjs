@@ -304,10 +304,8 @@ var stmtSpan = (s) => {
 };
 
 import { Err as Err6, None as None10, Ok as Ok6, Some as Some10, _Array_append as _Array_append8, _Array_concat as _Array_concat4, _Array_find as _Array_find3, _Array_get as _Array_get9, _Option_match as _Option_match10, _Result_match as _Result_match3, _curry as _curry11, eq as eq8, filter as filter3, length as length8, map as map5 } from "@mochi/compiler/runtime";
-import { match as match5 } from "@onrails/pattern";
 
 import { Err as Err3, None as None6, Ok as Ok3, Some as Some6, _Array_append as _Array_append6, _Array_concat as _Array_concat3, _Array_find, _Array_get as _Array_get5, _Map_get as _Map_get2, _Map_keys as _Map_keys2, _Option_exists as _Option_exists2, _Option_isSome, _Option_match as _Option_match6, _Option_unwrapOr as _Option_unwrapOr3, _Result_flatMap as _Result_flatMap2, _Result_map as _Result_map2, _Str_codeAt as _Str_codeAt2, _Str_contains, _Str_join as _Str_join3, _Str_length as _Str_length4, _Str_slice as _Str_slice3, _Str_split as _Str_split3, _Str_startsWith as _Str_startsWith2, _curry as _curry7, _tuple as _tuple3, eq as eq4, length as length4, map as map2, reduce, show as show2 } from "@mochi/compiler/runtime";
-import { match } from "@onrails/pattern";
 
 import { Err as Err2, None as None3, Ok as Ok2, Some as Some3, _Array_append as _Array_append3, _Array_concat as _Array_concat2, _Array_flatMap as _Array_flatMap2, _Array_get as _Array_get2, _Array_prepend, _Array_tail as _Array_tail2, _Map_get, _Map_getOr, _Map_has, _Map_keys, _Map_set, _Map_values, _Option_match as _Option_match3, _Result_flatMap, _Result_map, _Result_match as _Result_match2, _Set_add, _Set_fromArray as _Set_fromArray2, _Set_has as _Set_has2, _Str_join as _Str_join2, _curry as _curry4, _tuple, eq as eq2, floor, length as length2, map, show } from "@mochi/compiler/runtime";
 var TyVar = (id) => ({ _tag: "TyVar", id });
@@ -7683,9 +7681,9 @@ var rowField = (row, label) => {
     }
   }
 };
-var fieldNamed = _curry7(2, (label, fields) => match(fields).with((_v) => _v.length === 0, () => false).with((_v) => _v.length >= 1, ([f, ...rest]) => eq4(f.name, label) || fieldNamed(label, rest)).otherwise(() => {
+var fieldNamed = _curry7(2, (label, fields) => ((_v) => _v.length === 0 ? false : _v.length >= 1 ? (([f, ...rest]) => eq4(f.name, label) || fieldNamed(label, rest))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(fields));
 var recordHasAttr = (expr, label) => {
   const $match = expr;
   switch ($match._tag) {
@@ -7748,9 +7746,9 @@ var inferIntrinsicFields = _curry7(5, (tag, fields, st, api, schema) => ((_v) =>
 }), (msg) => jxTypeErr(msg, jxExprSpan(f.value))))((st1) => inferIntrinsicFields(tag, rest, st1, api, schema)))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(fields));
-var inferFragmentFields = _curry7(3, (fields, st, api) => match(fields).with((_v) => _v.length === 0, () => Ok3(st)).with((_v) => _v.length >= 1, ([f, ...rest]) => f.name === "key" ? _Result_flatMap2(([, st1]) => inferFragmentFields(rest, st1, api), api.inferExpr(f.value, st)) : jxTypeErr(`JSX fragments only accept the 'key' prop, got '${f.name}'`, jxExprSpan(f.value))).otherwise(() => {
+var inferFragmentFields = _curry7(3, (fields, st, api) => ((_v) => _v.length === 0 ? Ok3(st) : _v.length >= 1 ? (([f, ...rest]) => f.name === "key" ? _Result_flatMap2(([, st1]) => inferFragmentFields(rest, st1, api), api.inferExpr(f.value, st)) : jxTypeErr(`JSX fragments only accept the 'key' prop, got '${f.name}'`, jxExprSpan(f.value)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(fields));
 var unknownTagErr = _curry7(2, (tagName, sp) => {
   const hint = closestName(tagName, _Map_keys2(intrinsicElements));
   const did = _Option_match6(hint, () => "", (s) => ` Did you mean '<${s}>'?`);
@@ -7957,13 +7955,10 @@ var formatJsx = _curry7(2, formatJsx$);
 var jsxPlugin = { name: "jsx", parse: Some6(parseJsxAtom), inferCall: Some6(inferJsxCallHook), format: None6, formatDoc: Some6(formatJsx), dtsBinding: None6, bindingType: Some6(componentBindingTs) };
 
 import { Err as Err5, None as None9, Ok as Ok5, Some as Some9, _Array_get as _Array_get8, _Option_match as _Option_match9, _Result_flatMap as _Result_flatMap4, _Result_map as _Result_map4, _curry as _curry10, _tuple as _tuple6, eq as eq7, length as length7 } from "@mochi/compiler/runtime";
-import { match as match4 } from "@onrails/pattern";
 
 import { None as None8, Some as Some8, _Array_append as _Array_append7, _Array_contains, _Array_find as _Array_find2, _Array_get as _Array_get7, _Array_prepend as _Array_prepend3, _Map_get as _Map_get4, _Map_getOr as _Map_getOr2, _Map_has as _Map_has3, _Map_keys as _Map_keys3, _Map_set as _Map_set3, _Map_values as _Map_values2, _Option_flatMap, _Option_match as _Option_match8, _Option_unwrapOr as _Option_unwrapOr5, _Set_add as _Set_add2, _Set_diff, _Set_fromArray as _Set_fromArray3, _Set_has as _Set_has3, _Set_size, _Set_toArray, _Str_codeAt as _Str_codeAt3, _Str_split as _Str_split5, _curry as _curry9, _tuple as _tuple5, eq as eq6, filter as filter2, length as length6, map as map4, reduce as reduce2 } from "@mochi/compiler/runtime";
-import { match as match3 } from "@onrails/pattern";
 
 import { Err as Err4, Ok as Ok4, Some as Some7, _Array_get as _Array_get6, _Array_prepend as _Array_prepend2, _Map_delete, _Map_get as _Map_get3, _Map_has as _Map_has2, _Map_set as _Map_set2, _Option_match as _Option_match7, _Option_unwrapOr as _Option_unwrapOr4, _Result_flatMap as _Result_flatMap3, _Result_map as _Result_map3, _Str_split as _Str_split4, _curry as _curry8, _done as _done4, _recur as _recur4, _tuple as _tuple4, eq as eq5, filter, length as length5, map as map3, show as show3 } from "@mochi/compiler/runtime";
-import { match as match2 } from "@onrails/pattern";
 var emptyRegistry = { ctors: new Map, types: new Map };
 var primTypeNames = ["number", "int", "float", "string", "bool", "unit"];
 var keysOfFrom = _curry8(2, (fields, i) => _Option_match7(_Array_get6(i, fields), () => [], (f) => _Array_prepend2(_Option_unwrapOr4(`_${show3(i)}`, f.name), keysOfFrom(fields, i + 1))));
@@ -7982,7 +7977,9 @@ var ctorErr = _curry8(2, (message, sp) => ({ message, start: sp.start, end: sp.e
 var ctorsInto = _curry8(5, (ctors, i, owner, sp, acc) => _Option_match7(_Array_get6(i, ctors), () => Ok4(acc), (c) => _Map_has2(c.name, acc) ? Err4(ctorErr(`duplicate constructor '${c.name}'`, sp)) : ctorsInto(ctors, i + 1, owner, sp, _Map_set2(c.name, { owner, arity: length5(c.fields) }, acc))));
 var tagEntryOf = (name) => `@tag:${name}`;
 var withTag = (m, name, tagKey, tagLit) => tagKey === "_tag" && eq5(tagLit, name) ? _Map_delete(tagEntryOf(name), m) : _Map_set2(tagEntryOf(name), [tagKey, tagLit], m);
-var ctorKeysInto = _curry8(3, (ctors, i, m) => match2(_Array_get6(i, ctors)).with({ _tag: "None" }, () => m).with((_v) => _v._tag === "Some", ({ value: { name, fields, tagKey, tagLit } }) => ctorKeysInto(ctors, i + 1, withTag(_Map_set2(name, keysOf(fields), m), name, tagKey, tagLit))).exhaustive());
+var ctorKeysInto = _curry8(3, (ctors, i, m) => ((_v) => _v._tag === "None" ? m : _v._tag === "Some" ? (({ value: { name, fields, tagKey, tagLit } }) => ctorKeysInto(ctors, i + 1, withTag(_Map_set2(name, keysOf(fields), m), name, tagKey, tagLit)))(_v) : (() => {
+  throw new Error("non-exhaustive match");
+})())(_Array_get6(i, ctors)));
 var ctorKeyOf$ = (ctor, ns) => _Option_match7(ns, () => ctor, (alias) => `${alias}.${ctor}`);
 var ctorKeyOf = _curry8(2, ctorKeyOf$);
 var bareCtor = (ctor) => ((_v) => _v.length === 2 ? (([, name]) => name)(_v) : ctor)(_Str_split4(".", ctor));
@@ -7993,8 +7990,12 @@ var ctorKeysFrom = (stmts, i, m) => ((_v) => _v._tag === "None" ? m : _v._tag ==
 })())(_Array_get6(i, stmts));
 var ctorKeysFromStmts$ = (stmts, m) => ctorKeysFrom(stmts, 0, m);
 var ctorKeysFromStmts = _curry8(2, ctorKeysFromStmts$);
-var seedKeyCtorsFrom = _curry8(3, (ctors, i, m) => match2(_Array_get6(i, ctors)).with({ _tag: "None" }, () => m).with((_v) => _v._tag === "Some", ({ value: { name, fields } }) => seedKeyCtorsFrom(ctors, i + 1, _Map_has2(name, m) ? m : _Map_set2(name, keysOf(fields), m))).exhaustive());
-var seedKeyDeclsFrom = _curry8(3, (decls, i, m) => match2(_Array_get6(i, decls)).with({ _tag: "None" }, () => m).with((_v) => _v._tag === "Some", ({ value: { ctors } }) => seedKeyDeclsFrom(decls, i + 1, seedKeyCtorsFrom(ctors, 0, m))).exhaustive());
+var seedKeyCtorsFrom = _curry8(3, (ctors, i, m) => ((_v) => _v._tag === "None" ? m : _v._tag === "Some" ? (({ value: { name, fields } }) => seedKeyCtorsFrom(ctors, i + 1, _Map_has2(name, m) ? m : _Map_set2(name, keysOf(fields), m)))(_v) : (() => {
+  throw new Error("non-exhaustive match");
+})())(_Array_get6(i, ctors)));
+var seedKeyDeclsFrom = _curry8(3, (decls, i, m) => ((_v) => _v._tag === "None" ? m : _v._tag === "Some" ? (({ value: { ctors } }) => seedKeyDeclsFrom(decls, i + 1, seedKeyCtorsFrom(ctors, 0, m)))(_v) : (() => {
+  throw new Error("non-exhaustive match");
+})())(_Array_get6(i, decls)));
 var seedBuiltinCtorKeys$ = (stmts, m) => seedKeyDeclsFrom(builtinDeclsFor(stmts), 0, m);
 var seedBuiltinCtorKeys = _curry8(2, seedBuiltinCtorKeys$);
 
@@ -8157,18 +8158,18 @@ var widenRow = (row) => {
     }
   }
 };
-var instMapFrom = _curry9(5, (vars, eqIds, ordIds, acc, st) => match3(vars).with((_v) => _v.length === 0, () => _tuple5(acc, st)).with((_v) => _v.length >= 1, ([v, ...rest]) => (([fv, st1]) => {
+var instMapFrom = _curry9(5, (vars, eqIds, ordIds, acc, st) => ((_v) => _v.length === 0 ? _tuple5(acc, st) : _v.length >= 1 ? (([v, ...rest]) => (([fv, st1]) => {
   const st2 = ((_v) => _v._tag === "TyVar" ? (({ id }) => obligateVar(id, _Set_has3(v, eqIds), _Set_has3(v, ordIds), st1))(_v) : st1)(fv);
   return instMapFrom(rest, eqIds, ordIds, _Map_set3(v, fv, acc), st2);
-})(freshVar(st))).otherwise(() => {
+})(freshVar(st)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
-var instRowMapFrom = _curry9(5, (vars, eqIds, ordIds, acc, st) => match3(vars).with((_v) => _v.length === 0, () => _tuple5(acc, st)).with((_v) => _v.length >= 1, ([v, ...rest]) => (([fr, st1]) => {
+})())(vars));
+var instRowMapFrom = _curry9(5, (vars, eqIds, ordIds, acc, st) => ((_v) => _v.length === 0 ? _tuple5(acc, st) : _v.length >= 1 ? (([v, ...rest]) => (([fr, st1]) => {
   const st2 = ((_v) => _v._tag === "RowVar" ? (({ id }) => obligateRow(id, _Set_has3(v, eqIds), _Set_has3(v, ordIds), st1))(_v) : st1)(fr);
   return instRowMapFrom(rest, eqIds, ordIds, _Map_set3(v, fr, acc), st2);
-})(freshRowVar(st))).otherwise(() => {
+})(freshRowVar(st)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(vars));
 var instSub = (t, tmap, rmap) => {
   const $match = t;
   switch ($match._tag) {
@@ -8269,11 +8270,11 @@ var typeExprToType$ = (te, vars, st, aliases, expanding) => {
   }
 };
 var typeExprToType = _curry9(5, typeExprToType$);
-var aliasLocalVarsFrom = _curry9(3, (params, args, st) => match3(params).with((_v) => _v.length === 0, () => _tuple5(new Map, st)).with((_v) => _v.length >= 1, ([p, ...restParams]) => ((_v) => _v.length >= 1 ? (([a, ...restArgs]) => (([restMap, st1]) => _tuple5(_Map_set3(p, a, restMap), st1))(aliasLocalVarsFrom(restParams, restArgs, st)))(_v) : _v.length === 0 ? (([v, st1]) => (([restMap, st2]) => _tuple5(_Map_set3(p, v, restMap), st2))(aliasLocalVarsFrom(restParams, [], st1)))(freshVar(st)) : (() => {
+var aliasLocalVarsFrom = _curry9(3, (params, args, st) => ((_v) => _v.length === 0 ? _tuple5(new Map, st) : _v.length >= 1 ? (([p, ...restParams]) => ((_v) => _v.length >= 1 ? (([a, ...restArgs]) => (([restMap, st1]) => _tuple5(_Map_set3(p, a, restMap), st1))(aliasLocalVarsFrom(restParams, restArgs, st)))(_v) : _v.length === 0 ? (([v, st1]) => (([restMap, st2]) => _tuple5(_Map_set3(p, v, restMap), st2))(aliasLocalVarsFrom(restParams, [], st1)))(freshVar(st)) : (() => {
   throw new Error("non-exhaustive match");
-})())(args)).otherwise(() => {
+})())(args))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(params));
 var rowHasLabel$ = (label, row) => {
   const $match = row;
   switch ($match._tag) {
@@ -8320,9 +8321,9 @@ var aliasRow$ = (name, info, args, st, aliases, expanding) => _Set_has3(name, ex
   return (([row, st2]) => _tuple5(tRecord(row), st2))(aliasFieldsFrom(info.fields, local, st1, aliases, next));
 })(aliasLocalVarsFrom(info.params, args, st)), (te) => (([local, st1]) => (([t, , st2]) => _tuple5(t, st2))(typeExprToType$(te, local, st1, aliases, _Set_add2(name, expanding))))(aliasLocalVarsFrom(info.params, args, st)));
 var aliasRow = _curry9(6, aliasRow$);
-var pvarsFrom = _curry9(2, (params, st) => match3(params).with((_v) => _v.length === 0, () => _tuple5(new Map, [], st)).with((_v) => _v.length >= 1, ([p, ...rest]) => (([v, st1]) => (([restMap, restVars, st2]) => _tuple5(_Map_set3(p, v, restMap), _Array_prepend3(v, restVars), st2))(pvarsFrom(rest, st1)))(freshVar(st))).otherwise(() => {
+var pvarsFrom = _curry9(2, (params, st) => ((_v) => _v.length === 0 ? _tuple5(new Map, [], st) : _v.length >= 1 ? (([p, ...rest]) => (([v, st1]) => (([restMap, restVars, st2]) => _tuple5(_Map_set3(p, v, restMap), _Array_prepend3(v, restVars), st2))(pvarsFrom(rest, st1)))(freshVar(st)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(params));
 var ctorFieldsArrowFrom = (fields, pvars, st, aliases, result) => ((_v) => _v.length === 0 ? _tuple5(result, st) : _v.length >= 1 ? (([fld, ...rest]) => (([ft, , st1]) => (([restT, st2]) => _tuple5(tArrow(ft, restT), st2))(ctorFieldsArrowFrom(rest, pvars, st1, aliases, result)))(typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray3([]))))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(fields);
@@ -8334,12 +8335,12 @@ var ctorScheme = _curry9(5, (typeName, params, c, st, aliases) => (([pvars, pvar
   })(ctorFieldsArrowFrom(c.fields, pvars, st1, aliases, result));
 })(pvarsFrom(params, st)));
 var variantArm = _curry9(4, (params, ctors, st, aliases) => (([pvars, pvarTypes, st1]) => (([fields, st2]) => _tuple5({ params: pvarTypes, fields }, st2))(armFieldsFrom(ctors, pvars, st1, aliases, [])))(pvarsFrom(params, st)));
-var armFieldsFrom = _curry9(5, (ctors, pvars, st, aliases, acc) => match3(ctors).with((_v) => _v.length === 0, () => _tuple5(acc, st)).with((_v) => _v.length >= 1, ([c, ...rest]) => (([acc1, st1]) => armFieldsFrom(rest, pvars, st1, aliases, acc1))(armFieldTypes(c.fields, pvars, st, aliases, acc))).otherwise(() => {
+var armFieldsFrom = _curry9(5, (ctors, pvars, st, aliases, acc) => ((_v) => _v.length === 0 ? _tuple5(acc, st) : _v.length >= 1 ? (([c, ...rest]) => (([acc1, st1]) => armFieldsFrom(rest, pvars, st1, aliases, acc1))(armFieldTypes(c.fields, pvars, st, aliases, acc)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
-var armFieldTypes = _curry9(5, (fields, pvars, st, aliases, acc) => match3(fields).with((_v) => _v.length === 0, () => _tuple5(acc, st)).with((_v) => _v.length >= 1, ([fld, ...rest]) => (([ft, , st1]) => armFieldTypes(rest, pvars, st1, aliases, _Array_append7(ft, acc)))(typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray3([])))).otherwise(() => {
+})())(ctors));
+var armFieldTypes = _curry9(5, (fields, pvars, st, aliases, acc) => ((_v) => _v.length === 0 ? _tuple5(acc, st) : _v.length >= 1 ? (([fld, ...rest]) => (([ft, , st1]) => armFieldTypes(rest, pvars, st1, aliases, _Array_append7(ft, acc)))(typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray3([]))))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(fields));
 var matchTysFrom = (tpls, actuals, params, binds, i) => ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: tpl }, { value: actual }]) => _Option_flatMap((b) => matchTysFrom(tpls, actuals, params, b, i + 1), matchTy(tpl, actual, params, binds)))(_v) : Some8(binds))(_tuple5(_Array_get7(i, tpls), _Array_get7(i, actuals)));
 var closedFieldsOf = (row, acc) => {
   const $match = row;
@@ -8537,9 +8538,9 @@ var preactSpan = (e) => {
     }
   }
 };
-var inferArgs = _curry10(3, (args, st, inferExpr) => match4(args).with((_v) => _v.length === 0, () => Ok5(st)).with((_v) => _v.length >= 1, ([arg, ...rest]) => _Result_flatMap4(([, st1]) => inferArgs(rest, st1, inferExpr), inferExpr(arg, st))).otherwise(() => {
+var inferArgs = _curry10(3, (args, st, inferExpr) => ((_v) => _v.length === 0 ? Ok5(st) : _v.length >= 1 ? (([arg, ...rest]) => _Result_flatMap4(([, st1]) => inferArgs(rest, st1, inferExpr), inferExpr(arg, st)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(args));
 var inferUseState = _curry10(4, (fn, args, st, api) => isRef(fn, "useState") && length7(args) === 1 ? _Option_match9(_Array_get8(0, args), () => Ok5(None9), (init) => _Result_map4(([state, st1]) => {
   const value = widenLits(zonk(state, st1));
   return Some9(_tuple6(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st1));
@@ -8567,33 +8568,35 @@ var DEFAULT_PLUGINS = [jsxPlugin];
 var shadowing = _curry11(2, (ps, b) => _Option_match10(_Array_find3((p) => eq8(p.name, b.name), ps), () => b, (p) => p));
 var resolvePlugins = _curry11(2, (pluginsOpt, builtins) => _Option_match10(pluginsOpt, () => builtins, (ps) => length8(ps) === 0 ? [] : _Array_concat4(map5((b) => shadowing(ps, b), builtins), filter3((p) => length8(filter3((b) => eq8(b.name, p.name), builtins)) === 0, ps))));
 var resolvePluginsDefault = (pluginsOpt) => resolvePlugins(pluginsOpt, DEFAULT_PLUGINS);
-var parseHooksFrom = _curry11(3, (plugins, i, acc) => match5(_Array_get9(i, plugins)).with({ _tag: "None" }, () => acc).with((_v) => _v._tag === "Some", ({ value: { parse } }) => _Option_match10(parse, () => parseHooksFrom(plugins, i + 1, acc), (hook) => parseHooksFrom(plugins, i + 1, _Array_append8(hook, acc)))).exhaustive());
+var parseHooksFrom = _curry11(3, (plugins, i, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" ? (({ value: { parse } }) => _Option_match10(parse, () => parseHooksFrom(plugins, i + 1, acc), (hook) => parseHooksFrom(plugins, i + 1, _Array_append8(hook, acc))))(_v) : (() => {
+  throw new Error("non-exhaustive match");
+})())(_Array_get9(i, plugins)));
 var parseHooksOf = (plugins) => parseHooksFrom(plugins, 0, []);
 var inferHooksFrom = _curry11(3, (plugins, i, acc) => _Option_match10(_Array_get9(i, plugins), () => acc, (p) => _Option_match10(p.inferCall, () => inferHooksFrom(plugins, i + 1, acc), (hook) => inferHooksFrom(plugins, i + 1, _Array_append8(hook, acc)))));
-var runParseHooks = _curry11(4, (hooks, toks, pos, parseExpr) => match5(hooks).with((_v) => _v.length === 0, () => Ok6(None10)).with((_v) => _v.length >= 1, ([hook, ...rest]) => _Result_match3(hook(toks, pos, parseExpr), (e) => Err6(e), (v) => _Option_match10(v, () => runParseHooks(rest, toks, pos, parseExpr), (claim) => Ok6(Some10(claim))))).otherwise(() => {
+var runParseHooks = _curry11(4, (hooks, toks, pos, parseExpr) => ((_v) => _v.length === 0 ? Ok6(None10) : _v.length >= 1 ? (([hook, ...rest]) => _Result_match3(hook(toks, pos, parseExpr), (e) => Err6(e), (v) => _Option_match10(v, () => runParseHooks(rest, toks, pos, parseExpr), (claim) => Ok6(Some10(claim)))))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
-var runInferCallHooks = _curry11(6, (hooks, fn, args, origin, st, api) => match5(hooks).with((_v) => _v.length === 0, () => Ok6(None10)).with((_v) => _v.length >= 1, ([hook, ...rest]) => _Result_match3(hook(fn, args, origin, st, api), (e) => Err6(e), (v) => _Option_match10(v, () => runInferCallHooks(rest, fn, args, origin, st, api), (claim) => Ok6(Some10(claim))))).otherwise(() => {
+})())(hooks));
+var runInferCallHooks = _curry11(6, (hooks, fn, args, origin, st, api) => ((_v) => _v.length === 0 ? Ok6(None10) : _v.length >= 1 ? (([hook, ...rest]) => _Result_match3(hook(fn, args, origin, st, api), (e) => Err6(e), (v) => _Option_match10(v, () => runInferCallHooks(rest, fn, args, origin, st, api), (claim) => Ok6(Some10(claim)))))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(hooks));
 var formatHooksFrom = _curry11(3, (plugins, i, acc) => _Option_match10(_Array_get9(i, plugins), () => acc, (p) => _Option_match10(p.format, () => formatHooksFrom(plugins, i + 1, acc), (hook) => formatHooksFrom(plugins, i + 1, _Array_append8(hook, acc)))));
 var formatDocHooksFrom = _curry11(3, (plugins, i, acc) => _Option_match10(_Array_get9(i, plugins), () => acc, (p) => _Option_match10(p.formatDoc, () => formatDocHooksFrom(plugins, i + 1, acc), (hook) => formatDocHooksFrom(plugins, i + 1, _Array_append8(hook, acc)))));
 var formatHooksOf = (plugins) => ({ rewrite: formatHooksFrom(plugins, 0, []), layout: formatDocHooksFrom(plugins, 0, []) });
 var formatHooksFor = (pluginsOpt) => formatHooksOf(resolvePluginsDefault(pluginsOpt));
 var dtsHooksFrom = _curry11(3, (plugins, i, acc) => _Option_match10(_Array_get9(i, plugins), () => acc, (p) => _Option_match10(p.dtsBinding, () => dtsHooksFrom(plugins, i + 1, acc), (hook) => dtsHooksFrom(plugins, i + 1, _Array_append8(hook, acc)))));
-var runFormatHooks = _curry11(2, (hooks, e) => match5(hooks).with((_v) => _v.length === 0, () => None10).with((_v) => _v.length >= 1, ([hook, ...rest]) => _Option_match10(hook(e), () => runFormatHooks(rest, e), (out) => Some10(out))).otherwise(() => {
+var runFormatHooks = _curry11(2, (hooks, e) => ((_v) => _v.length === 0 ? None10 : _v.length >= 1 ? (([hook, ...rest]) => _Option_match10(hook(e), () => runFormatHooks(rest, e), (out) => Some10(out)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
-var runFormatDocHooks = _curry11(3, (hooks, e, api) => match5(hooks).with((_v) => _v.length === 0, () => None10).with((_v) => _v.length >= 1, ([hook, ...rest]) => _Option_match10(hook(e, api), () => runFormatDocHooks(rest, e, api), (doc) => Some10(doc))).otherwise(() => {
+})())(hooks));
+var runFormatDocHooks = _curry11(3, (hooks, e, api) => ((_v) => _v.length === 0 ? None10 : _v.length >= 1 ? (([hook, ...rest]) => _Option_match10(hook(e, api), () => runFormatDocHooks(rest, e, api), (doc) => Some10(doc)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
-var runDtsHooks = _curry11(5, (hooks, name, value, ty, api) => match5(hooks).with((_v) => _v.length === 0, () => None10).with((_v) => _v.length >= 1, ([hook, ...rest]) => _Option_match10(hook(name, value, ty, api), () => runDtsHooks(rest, name, value, ty, api), (ts) => Some10(ts))).otherwise(() => {
+})())(hooks));
+var runDtsHooks = _curry11(5, (hooks, name, value, ty, api) => ((_v) => _v.length === 0 ? None10 : _v.length >= 1 ? (([hook, ...rest]) => _Option_match10(hook(name, value, ty, api), () => runDtsHooks(rest, name, value, ty, api), (ts) => Some10(ts)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(hooks));
 var bindingHooksFrom = _curry11(3, (plugins, i, acc) => _Option_match10(_Array_get9(i, plugins), () => acc, (p) => _Option_match10(p.bindingType, () => bindingHooksFrom(plugins, i + 1, acc), (hook) => bindingHooksFrom(plugins, i + 1, _Array_append8(hook, acc)))));
-var runBindingHooks = _curry11(4, (hooks, value, ty, api) => match5(hooks).with((_v) => _v.length === 0, () => None10).with((_v) => _v.length >= 1, ([hook, ...rest]) => _Option_match10(hook(value, ty, api), () => runBindingHooks(rest, value, ty, api), (ts) => Some10(ts))).otherwise(() => {
+var runBindingHooks = _curry11(4, (hooks, value, ty, api) => ((_v) => _v.length === 0 ? None10 : _v.length >= 1 ? (([hook, ...rest]) => _Option_match10(hook(value, ty, api), () => runBindingHooks(rest, value, ty, api), (ts) => Some10(ts)))(_v) : (() => {
   throw new Error("non-exhaustive match");
-}));
+})())(hooks));
 
 var tokName = (t) => {
   const $match = t;

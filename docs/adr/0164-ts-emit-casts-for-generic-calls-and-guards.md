@@ -1,6 +1,6 @@
 # 0164 — TS emit casts generic calls and guard bases it can name
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Source:** wasm emitter work ([ADR 0163](0163-minimum-wasm-emit-slice.md)); `bootstrap:self-tsc` errors TS2322 and TS2339 in `packages/compiler/src/wasm/emit.ts`
 - **Amends:** [ADR 0043](0043-applied-ctor-phantom-param-widening.md) (the cast applies to more than constructor calls)
@@ -92,9 +92,27 @@ only `check:full` enforces.
    generic function then narrows each element the same way it does in a
    monomorphic one.
 
-3. **Remove the workarounds.** When this is implemented, `emit.mochi` returns
-   to `unsupported(…)` in the `loop` arm and to a tuple match in `both`. Those
-   two sites become the regression guards, through `bootstrap:self-tsc`.
+3. **Remove the workarounds.** `both` in `emit.mochi` returns to a tuple match
+   and is the regression guard for item 2, through `bootstrap:self-tsc`. The
+   `loop`-arm workaround left `emit.mochi` before this ADR was implemented
+   (`collectFns` became a `reduce`), so a `typescript.spec.mochi` case guards
+   item 1 instead.
+
+## Implementation notes
+
+- Codegen calls `annotateCall` for every call whose callee is a bare ref. The
+  TS hook decides: an uppercase callee (a constructor) as before, or a callee
+  whose module-env scheme has a phantom result var after the call's arg count.
+  A result that is still a function is not saturated and gets no cast.
+- Both hooks render through the ADR 0042 letter map at the node. Call and
+  scrutinee spans now join that map.
+- Constructor calls inside generic bindings also get a cast now, to the
+  binding's letters (`Ok(x) as Result<A, B>`). Matches in generic bindings
+  whose scrutinee is nameable now lower to the narrowing ternary (ADR 0113)
+  instead of the `match()` chain. That is why the seed diff is wider than the
+  Consequences below predicted: 19 emitted files change.
+- Imported callees are not checked for phantom results unless their scheme is
+  in the module env. No failure needs that yet.
 
 ## Consequences
 

@@ -26,8 +26,6 @@ import {
   map,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import { compile, compileTs } from "../../compiler/src/compile/compile";
 import { formatProgram } from "../../compiler/src/format/format";
 import { lex } from "../../compiler/src/lexer/lexer";
@@ -144,26 +142,22 @@ export const writeAll: <A>(outs: ({ path: string; js: string } & A)[]) => Result
 ) => {
   let remaining = outs;
   while (true) {
-    const _step = match(remaining)
-      .with(
-        (_v) => _v.length === 0,
-        () => _done(Ok("") as Result<string, string>),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([o, ...rest]) =>
-          _Result_match(
-            writeFile(outPath(o.path), o.js),
-            (e) => _done(Err(e) as Result<string, string>),
-            (w) => {
-              const _printed = print(`  wrote ${w}`);
-              return _recur(rest);
-            },
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      });
+    const _step = ((_v) =>
+      _v.length === 0
+        ? _done(Ok("") as Result<string, string>)
+        : _v.length >= 1
+          ? (([o, ...rest]) =>
+              _Result_match(
+                writeFile(outPath(o.path), o.js),
+                (e) => _done(Err(e) as Result<string, string>),
+                (w) => {
+                  const _printed = print(`  wrote ${w}`);
+                  return _recur(rest);
+                },
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(remaining);
     if (_step._tag === "recur") {
       remaining = _step.args[0];
       continue;
@@ -181,26 +175,22 @@ export const writeAllTs: <A>(outs: ({ path: string; js: string } & A)[]) => Resu
   <A>(outs: ({ path: string; js: string } & A)[]) => {
     let remaining = outs;
     while (true) {
-      const _step = match(remaining)
-        .with(
-          (_v) => _v.length === 0,
-          () => _done(Ok("") as Result<string, string>),
-        )
-        .with(
-          (_v) => _v.length >= 1,
-          ([o, ...rest]) =>
-            _Result_match(
-              writeFile(tsWritePath(o.path, o.js), o.js),
-              (e) => _done(Err(e) as Result<string, string>),
-              (w) => {
-                const _printed = print(`  wrote ${w}`);
-                return _recur(rest);
-              },
-            ),
-        )
-        .otherwise(() => {
-          throw new Error("non-exhaustive match");
-        });
+      const _step = ((_v) =>
+        _v.length === 0
+          ? _done(Ok("") as Result<string, string>)
+          : _v.length >= 1
+            ? (([o, ...rest]) =>
+                _Result_match(
+                  writeFile(tsWritePath(o.path, o.js), o.js),
+                  (e) => _done(Err(e) as Result<string, string>),
+                  (w) => {
+                    const _printed = print(`  wrote ${w}`);
+                    return _recur(rest);
+                  },
+                ))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(remaining);
       if (_step._tag === "recur") {
         remaining = _step.args[0];
         continue;

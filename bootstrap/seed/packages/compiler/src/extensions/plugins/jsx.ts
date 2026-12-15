@@ -55,8 +55,6 @@ import {
   sub,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../../ast/ast";
 import {
   recordBinder,
@@ -165,7 +163,10 @@ const jxErrAt: <A, B, C, D, E>(
 ) => Result<D, { message: A; start: C; end: B }> = _curry(
   2,
   <A, B, C, D, E>(message: A, lt: { end: B; start: C } & E) =>
-    Err({ message: message, start: lt.start, end: lt.end }),
+    Err({ message: message, start: lt.start, end: lt.end }) as Result<
+      D,
+      { message: A; start: C; end: B }
+    >,
 );
 const jxExpectTok = (
   t: Tok,
@@ -175,7 +176,10 @@ const jxExpectTok = (
   const lt = jxTokAt(toks, pos);
   return eq(lt.tok, t)
     ? (Ok(pos + 1) as Result<number, { message: string; start: number; end: number }>)
-    : jxErrAt(`expected ${jxTokName(t)}, got ${jxTokName(lt.tok)}`, lt);
+    : (jxErrAt(`expected ${jxTokName(t)}, got ${jxTokName(lt.tok)}`, lt) as Result<
+        number,
+        { message: string; start: number; end: number }
+      >);
 };
 const jxExpectId = (
   toks: LocTok[],
@@ -193,7 +197,10 @@ const jxExpectId = (
     }
     default: {
       const t = $match;
-      return jxErrAt(`expected id, got ${jxTokName(t)}`, lt);
+      return jxErrAt(`expected id, got ${jxTokName(t)}`, lt) as Result<
+        [Name, number],
+        { message: string; start: number; end: number }
+      >;
     }
   }
 };
@@ -525,7 +532,10 @@ const parseJsxChildren = (
   const lt = jxTokAt(toks, pos);
   const nxt = jxTokAt(toks, pos + 1);
   return lt.tok._tag === "TEof"
-    ? jxErrAt(expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag", lt)
+    ? (jxErrAt(expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag", lt) as Result<
+        [SeqElem[], number],
+        { message: string; start: number; end: number }
+      >)
     : lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash"
       ? expectedTag === ""
         ? _Result_flatMap(
@@ -545,7 +555,10 @@ const parseJsxChildren = (
                         [SeqElem[], number],
                         { message: string; start: number; end: number }
                       >)
-                    : jxErrAt("mismatched JSX closing tag", lt),
+                    : (jxErrAt("mismatched JSX closing tag", lt) as Result<
+                        [SeqElem[], number],
+                        { message: string; start: number; end: number }
+                      >),
                 jxExpectTok(TGt as Tok, toks, p1),
               ),
             jxExpectId(toks, pos + 2),
@@ -631,7 +644,10 @@ const parseJsxChildren = (
                             _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc),
                             parseExpr,
                           ))(_v)
-                      : jxErrAt("unexpected token in JSX children", lt))(lt.tok);
+                      : (jxErrAt("unexpected token in JSX children", lt) as Result<
+                          [SeqElem[], number],
+                          { message: string; start: number; end: number }
+                        >))(lt.tok);
 };
 const parseJsx = (
   toks: LocTok[],
@@ -780,7 +796,7 @@ const inferJsxArrElems: <A, B, C>(
   <A, B, C>(elements: SeqElem[], st: A, inferExpr: (a: Expr, b: A) => Result<[B, A], C>) =>
     ((_v) =>
       _v.length === 0
-        ? Ok(st)
+        ? (Ok(st) as Result<A, C>)
         : _v.length >= 1
           ? (([el, ...rest]) =>
               _Result_flatMap(
@@ -800,7 +816,7 @@ const inferJsxChildren: <A, B, C>(
   <A, B, C>(children: Expr[], st: A, inferExpr: (a: Expr, b: A) => Result<[B, A], C>) =>
     ((_v) =>
       _v.length === 0
-        ? Ok(st)
+        ? (Ok(st) as Result<A, C>)
         : _v.length >= 1 && _v[0]._tag === "EArr"
           ? (([{ elements }, ...rest]) =>
               _Result_flatMap(
@@ -841,18 +857,14 @@ const rowField = (row: Row, label: string): Option<Ty> => {
 const fieldNamed: <A, B>(label: A, fields: ({ name: A } & B)[]) => boolean = _curry(
   2,
   <A, B>(label: A, fields: ({ name: A } & B)[]) =>
-    match(fields)
-      .with(
-        (_v) => _v.length === 0,
-        () => false,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([f, ...rest]) => eq(f.name, label) || fieldNamed(label, rest),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? false
+        : _v.length >= 1
+          ? (([f, ...rest]) => eq(f.name, label) || fieldNamed(label, rest))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(fields),
 );
 const recordHasAttr = (expr: Expr, label: string): boolean => {
   const $match = expr;
@@ -1007,7 +1019,7 @@ const jxTypeErr: <A>(message: string, sp: SpanAt) => Result<A, BoundErr> = _curr
       end: sp.end,
       help: None as Option<string>,
       suggestions: noJxSuggestions,
-    }),
+    }) as Result<A, BoundErr>,
 );
 const isHandlerName: (name: string) => boolean = (name: string) =>
   _Str_startsWith("on", name) && _Str_length(name) > 2 && jxIsUpper(_Str_slice(2, 3, name));
@@ -1048,7 +1060,10 @@ const checkHandler: <A, B, C>(
       ([valT, st1]) =>
         isFnOrOpen(zonk(valT, st1))
           ? cont(st1)
-          : jxTypeErr(`Expected function for event handler '${name}'`, jxExprSpan(value)),
+          : (jxTypeErr(
+              `Expected function for event handler '${name}'`,
+              jxExprSpan(value),
+            ) as Result<B, BoundErr>),
       api.inferExpr(value, st),
     ),
 );
@@ -1066,7 +1081,10 @@ const unknownProp: <A, B>(
       () => "",
       (s) => ` Did you mean '${s}'?`,
     );
-    return jxTypeErr(`Property '${name}' does not exist on '<${tag}>'.${did}`, jxExprSpan(value));
+    return jxTypeErr(
+      `Property '${name}' does not exist on '<${tag}>'.${did}`,
+      jxExprSpan(value),
+    ) as Result<B, BoundErr>;
   },
 );
 /**
@@ -1128,7 +1146,7 @@ const inferIntrinsicFields: <A>(
                             );
                             return _Option_match(
                               expected,
-                              () => unknownProp(tag, f.name, f.value, m),
+                              () => unknownProp(tag, f.name, f.value, m) as Result<St, BoundErr>,
                               (kind) =>
                                 kind === "event"
                                   ? checkHandler(f.name, f.value, st, api, (st1: St) =>
@@ -1164,7 +1182,7 @@ const inferIntrinsicFields: <A>(
                             );
                           },
                         ),
-                  (msg) => jxTypeErr(msg, jxExprSpan(f.value)),
+                  (msg) => jxTypeErr(msg, jxExprSpan(f.value)) as Result<St, BoundErr>,
                 ))((st1: St) => inferIntrinsicFields(tag, rest, st1, api, schema)))(_v)
           : (() => {
               throw new Error("non-exhaustive match");
@@ -1181,27 +1199,23 @@ const inferFragmentFields: <A, B, C, D>(
     st: A,
     api: { inferExpr: (a: Expr, b: A) => Result<[B, A], BoundErr> } & D,
   ) =>
-    match(fields)
-      .with(
-        (_v) => _v.length === 0,
-        () => Ok(st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([f, ...rest]) =>
-          f.name === "key"
-            ? _Result_flatMap(
-                ([, st1]) => inferFragmentFields(rest, st1, api),
-                api.inferExpr(f.value, st),
-              )
-            : jxTypeErr(
-                `JSX fragments only accept the 'key' prop, got '${f.name}'`,
-                jxExprSpan(f.value),
-              ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(st) as Result<A, BoundErr>)
+        : _v.length >= 1
+          ? (([f, ...rest]) =>
+              f.name === "key"
+                ? _Result_flatMap(
+                    ([, st1]) => inferFragmentFields(rest, st1, api),
+                    api.inferExpr(f.value, st),
+                  )
+                : (jxTypeErr(
+                    `JSX fragments only accept the 'key' prop, got '${f.name}'`,
+                    jxExprSpan(f.value),
+                  ) as Result<A, BoundErr>))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(fields),
 );
 const unknownTagErr: <A>(tagName: string, sp: SpanAt) => Result<A, BoundErr> = _curry(
   2,
@@ -1212,7 +1226,7 @@ const unknownTagErr: <A>(tagName: string, sp: SpanAt) => Result<A, BoundErr> = _
       () => "",
       (s) => ` Did you mean '<${s}>'?`,
     );
-    return jxTypeErr(`Unknown JSX element '<${tagName}>'.${did}`, sp);
+    return jxTypeErr(`Unknown JSX element '<${tagName}>'.${did}`, sp) as Result<A, BoundErr>;
   },
 );
 const inferStringTag: <A>(
@@ -1243,7 +1257,7 @@ const inferStringTag: <A>(
           () =>
             _Str_contains("-", tagName)
               ? inferIntrinsicFields(tagName, fields, st, api, None as Option<Map<string, string>>)
-              : unknownTagErr(tagName, jxExprSpan(tagExpr)),
+              : (unknownTagErr(tagName, jxExprSpan(tagExpr)) as Result<St, BoundErr>),
           (schema) =>
             inferIntrinsicFields(
               tagName,

@@ -220,11 +220,9 @@ let extraOr = (r, fallback: [WasmRep]) => switch r {
 }
 
 // Both results, or every diagnostic either one carries.
-// Nested, not a tuple match: the TS emit loses `Ok` narrowing on a tuple of
-// generic Results.
-let both = (ra, rb, build) => switch ra {
-  | Ok(a) => switch rb { | Ok(b) => Ok(build(a, b)) | Err(es) => Err(es) }
-  | Err(es) => Err(es ++ errsOf(rb))
+let both = (ra, rb, build) => switch (ra, rb) {
+  | (Ok(a), Ok(b)) => Ok(build(a, b))
+  | _ => Err(errsOf(ra) ++ errsOf(rb))
 }
 
 // 0x21 local.set, last slot first: the values sit on the stack in slot order.

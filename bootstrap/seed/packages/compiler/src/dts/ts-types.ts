@@ -486,8 +486,8 @@ const bindLetter: <A, B>(letter: A, concrete: B, subst: Map<A, B>) => Option<Map
   <A, B>(letter: A, concrete: B, subst: Map<A, B>) =>
     _Option_match(
       _Map_get(letter, subst),
-      () => Some(_Map_set(letter, concrete, subst)),
-      (prev) => (eq(prev, concrete) ? Some(subst) : None),
+      () => Some(_Map_set(letter, concrete, subst)) as Option<Map<A, B>>,
+      (prev) => (eq(prev, concrete) ? (Some(subst) as Option<Map<A, B>>) : None),
     ),
 );
 const agreeList = (
@@ -737,7 +737,8 @@ const idForLetter: <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => Op
         _Option_match(
           _Map_get(id, vars),
           () => idForLetter(letter, ids, vars, i + 1),
-          (name) => (eq(name, letter) ? Some(id) : idForLetter(letter, ids, vars, i + 1)),
+          (name) =>
+            eq(name, letter) ? (Some(id) as Option<B>) : idForLetter(letter, ids, vars, i + 1),
         ),
     ),
 );

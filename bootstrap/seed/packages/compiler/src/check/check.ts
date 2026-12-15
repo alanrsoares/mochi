@@ -74,8 +74,6 @@ import {
   show,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../ast/ast";
 import { buildRegistry, primTypeNames, keysOf } from "../ast/ctors";
 import {
@@ -111,7 +109,7 @@ const firstSomeFrom: <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => Opti
             const $loopMatch = f(x);
             if ($loopMatch._tag === "Some") {
               const { value: e } = $loopMatch;
-              return Some(e);
+              return Some(e) as Option<B>;
             }
             if ($loopMatch._tag === "None") {
               i = i + 1;
@@ -693,17 +691,18 @@ const consistentBindsFrom: <C>(
                 _Map_has(name, ref)
                   ? eq(_Map_getOr("", name, ref), _Map_getOr("", name, m))
                     ? None
-                    : Some(
+                    : (Some(
                         checkErr(
                           `or-pattern binds '${name}' at a differing position across alternatives`,
                           sp,
                         ),
-                      )
-                  : Some(missingNameErr(name, sp)),
+                      ) as Option<PErr>)
+                  : (Some(missingNameErr(name, sp)) as Option<PErr>),
               _Map_keys(m),
             ),
             firstSome(
-              (name: string) => (_Map_has(name, m) ? None : Some(missingNameErr(name, sp))),
+              (name: string) =>
+                _Map_has(name, m) ? None : (Some(missingNameErr(name, sp)) as Option<PErr>),
               _Map_keys(ref),
             ),
           ),
@@ -974,7 +973,7 @@ const matrixVerdict: <A, D, E>(
       case "ExFuel": {
         return Some(
           checkErr("switch too complex to prove exhaustive — add a `_` catch-all arm", mSpan),
-        );
+        ) as Option<PErr>;
       }
       case "ExWitness": {
         const { witness: w } = $match;
@@ -985,13 +984,15 @@ const matrixVerdict: <A, D, E>(
           _Map_getOr([] as string[], own, reg.types),
         );
         return isWideWitnessM(w) && own !== "" && length(absent) > 0
-          ? Some(
+          ? (Some(
               checkErr(
                 `non-exhaustive switch on '${own}': missing ${_Str_join(", ", absent)}`,
                 mSpan,
               ),
-            )
-          : Some(checkErr(`non-exhaustive switch: '${showWitness(w)}' is not matched`, mSpan));
+            ) as Option<PErr>)
+          : (Some(
+              checkErr(`non-exhaustive switch: '${showWitness(w)}' is not matched`, mSpan),
+            ) as Option<PErr>);
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -2105,27 +2106,23 @@ const dupTags: <C, D>(
     ctors: ({ tagLit: string; name: string; span: { end: number; start: number } & C } & D)[],
     seen: Set<string>,
   ) =>
-    match(ctors)
-      .with(
-        (_v) => _v.length === 0,
-        () => [] as PErr[],
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([c, ...rest]) =>
-          _Set_has(c.tagLit, seen)
-            ? [
-                checkErr(
-                  `duplicate discriminant "${c.tagLit}" — constructor '${c.name}' reuses it`,
-                  c.span,
-                ),
-                ...dupTags(rest, seen),
-              ]
-            : dupTags(rest, _Set_add(c.tagLit, seen)),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? ([] as PErr[])
+        : _v.length >= 1
+          ? (([c, ...rest]) =>
+              _Set_has(c.tagLit, seen)
+                ? [
+                    checkErr(
+                      `duplicate discriminant "${c.tagLit}" — constructor '${c.name}' reuses it`,
+                      c.span,
+                    ),
+                    ...dupTags(rest, seen),
+                  ]
+                : dupTags(rest, _Set_add(c.tagLit, seen)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(ctors),
 );
 const ctorTagErrs: <C, D, E, F>(
   name: string,
@@ -2595,7 +2592,7 @@ const duplicateLoopParam: <C, D>(
       if ($loopMatch._tag === "Some") {
         const { value: p } = $loopMatch;
         if (_Set_has(p.name, seen)) {
-          return Some(checkErr(`duplicate loop param '${p.name}'`, p.nameSpan));
+          return Some(checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)) as Option<PErr>;
         } else {
           {
             const $recur0: number = i + 1;
@@ -3172,23 +3169,19 @@ const checkLoopsAll: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) =>
 const mergeMissing: <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _curry(
   3,
   <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) =>
-    match(keys)
-      .with(
-        (_v) => _v.length === 0,
-        () => into,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([k, ...rest]) =>
-          _Option_match(
-            _Map_get(k, from),
-            () => mergeMissing(rest, from, into),
-            (v) => mergeMissing(rest, from, _Map_has(k, into) ? into : _Map_set(k, v, into)),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? into
+        : _v.length >= 1
+          ? (([k, ...rest]) =>
+              _Option_match(
+                _Map_get(k, from),
+                () => mergeMissing(rest, from, into),
+                (v) => mergeMissing(rest, from, _Map_has(k, into) ? into : _Map_set(k, v, into)),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(keys),
 );
 /**
  * check threaded with an imported registry (dep modules' exported variant

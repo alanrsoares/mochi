@@ -347,14 +347,16 @@ const arrowArity: (te: TypeExpr) => number = (te: TypeExpr) => {
   }
 };
 const errAt: <D, E>(message: string, lt: { end: number; start: number } & E) => Result<D, PErr> =
-  _curry(2, <D, E>(message: string, lt: { end: number; start: number } & E) =>
-    Err({ message: message, start: lt.start, end: lt.end }),
+  _curry(
+    2,
+    <D, E>(message: string, lt: { end: number; start: number } & E) =>
+      Err({ message: message, start: lt.start, end: lt.end }) as Result<D, PErr>,
   );
 const expectTok = (t: Tok, toks: LocTok[], pos: number): Result<number, PErr> => {
   const lt = tokAt(toks, pos);
   return eq(lt.tok, t)
     ? (Ok(pos + 1) as Result<number, PErr>)
-    : errAt(`expected ${tokName(t)}, got ${tokName(lt.tok)}`, lt);
+    : (errAt(`expected ${tokName(t)}, got ${tokName(lt.tok)}`, lt) as Result<number, PErr>);
 };
 const expectId$ = (toks: LocTok[], pos: number): Result<[Name, number], PErr> => {
   const lt = tokAt(toks, pos);
@@ -366,7 +368,7 @@ const expectId$ = (toks: LocTok[], pos: number): Result<[Name, number], PErr> =>
     }
     default: {
       const t = $match;
-      return errAt(`expected id, got ${tokName(t)}`, lt);
+      return errAt(`expected id, got ${tokName(t)}`, lt) as Result<[Name, number], PErr>;
     }
   }
 };
@@ -439,7 +441,7 @@ const expectStr = (toks: LocTok[], pos: number): Result<[string, number], PErr> 
     }
     default: {
       const t = $match;
-      return errAt(`expected str, got ${tokName(t)}`, lt);
+      return errAt(`expected str, got ${tokName(t)}`, lt) as Result<[string, number], PErr>;
     }
   }
 };
@@ -451,7 +453,10 @@ const expectIn = (toks: LocTok[], pos: number): Result<number, PErr> =>
     ([kw, p]) =>
       kw.name === "in"
         ? (Ok(p) as Result<number, PErr>)
-        : errAt(`expected 'in' after let binding, got '${kw.name}'`, tokAt(toks, p)),
+        : (errAt(`expected 'in' after let binding, got '${kw.name}'`, tokAt(toks, p)) as Result<
+            number,
+            PErr
+          >),
     expectId$(toks, pos),
   );
 const isUpper: (s: string) => boolean = (s: string) =>
@@ -477,7 +482,7 @@ const sepBy: <B, C>(
         const items = _Array_append(item, acc);
         return tokAt(toks, p).tok._tag === "TComma"
           ? sepBy(parseItem, toks, p + 1, items)
-          : Ok(_tuple(items, p));
+          : (Ok(_tuple(items, p)) as Result<[B[], number], C>);
       },
       parseItem(toks, pos),
     ),
@@ -507,7 +512,7 @@ const sepByH: <B, C, D>(
         const items = _Array_append(item, acc);
         return tokAt(toks, p).tok._tag === "TComma"
           ? sepByH(parseItem, toks, p + 1, items, hooks)
-          : Ok(_tuple(items, p));
+          : (Ok(_tuple(items, p)) as Result<[C[], number], D>);
       },
       parseItem(toks, pos, hooks),
     ),
@@ -529,7 +534,7 @@ const listUntil: <B, C>(
     pos: number,
   ) =>
     eq(tokAt(toks, pos).tok, close)
-      ? Ok(_tuple([] as B[], pos))
+      ? (Ok(_tuple([] as B[], pos)) as Result<[B[], number], C>)
       : sepBy(parseItem, toks, pos, [] as B[]),
 );
 const listUntilH: <B, C, D>(
@@ -548,7 +553,7 @@ const listUntilH: <B, C, D>(
     hooks: B,
   ) =>
     eq(tokAt(toks, pos).tok, close)
-      ? Ok(_tuple([] as C[], pos))
+      ? (Ok(_tuple([] as C[], pos)) as Result<[C[], number], D>)
       : sepByH(parseItem, toks, pos, [] as C[], hooks),
 );
 /**
@@ -968,7 +973,10 @@ const parseLambda = (
                           ),
                         expectTok(TArrow as Tok, toks, p3),
                       )
-                    : errAt("labeled parameters must be a trailing group", tokAt(toks, p)),
+                    : (errAt(
+                        "labeled parameters must be a trailing group",
+                        tokAt(toks, p),
+                      ) as Result<[Expr, number], PErr>),
                 expectTok(TRparen as Tok, toks, p2),
               ),
             listUntilH(TRparen as Tok, parseLamParam, toks, p, hooks),
@@ -1425,10 +1433,10 @@ const parseInfix = (
                       p: p,
                       matched: true,
                     }) as Result<{ left: Expr; p: number; matched: boolean }, PErr>)(_v)
-                : errAt(
+                : (errAt(
                     "fast pipe needs a call on the right, like `a -> f(b)`; use `|>` for a bare function or operator section, like `a |> f` or `a |> (+ 3)`",
                     lt,
-                  ))(right),
+                  ) as Result<{ left: Expr; p: number; matched: boolean }, PErr>))(right),
           parseAtomOrCall(toks, pos + 1, hooks),
         )
       : composeAt(toks, pos) && COMPOSE_BP >= minBp
@@ -1720,9 +1728,10 @@ const splitCallParts = (
                       ((_v) =>
                         _v.length === 0
                           ? splitCallParts(rest, _Array_append(value, positional), labeled)
-                          : errAt("labeled arguments must be a trailing group", callPartSpan(p)))(
-                        labeled,
-                      ))(_v)
+                          : (errAt(
+                              "labeled arguments must be a trailing group",
+                              callPartSpan(p),
+                            ) as Result<[Expr[], CallPart[]], PErr>))(labeled))(_v)
                   : (() => {
                       throw new Error("non-exhaustive match");
                     })())(p))(_v)
@@ -1970,7 +1979,11 @@ const parseAtom = (
                                                 ),
                                           parseExpr$(toks, pos + 1, hooks),
                                         ))(tokAt(toks, pos + 1))
-                              : ((t) => errAt(`unexpected token ${tokName(t)}`, lt))(_v))(lt.tok)
+                              : ((t) =>
+                                  errAt(`unexpected token ${tokName(t)}`, lt) as Result<
+                                    [Expr, number],
+                                    PErr
+                                  >)(_v))(lt.tok)
                 : (() => {
                     throw new Error("non-exhaustive match");
                   })())(claimed),
@@ -2020,9 +2033,11 @@ const parseInterpLoop = (
                         p + 1,
                       ),
                     ) as Result<[Expr, number], PErr>)(_v)
-                : ((t) => errAt(`expected \${...} to close, got ${tokName(t)}`, lt))(_v))(lt.tok))(
-          tokAt(toks, p),
-        ))(_Array_append(Ast.IPExpr(holeExpr), acc)),
+                : ((t) =>
+                    errAt(`expected \${...} to close, got ${tokName(t)}`, lt) as Result<
+                      [Expr, number],
+                      PErr
+                    >)(_v))(lt.tok))(tokAt(toks, p)))(_Array_append(Ast.IPExpr(holeExpr), acc)),
     parseExpr$(toks, pos, hooks),
   );
 const parseInterp = (
@@ -2043,7 +2058,7 @@ const parseInterp = (
     }
     default: {
       const t = $match;
-      return errAt(`expected tmplstart, got ${tokName(t)}`, lt);
+      return errAt(`expected tmplstart, got ${tokName(t)}`, lt) as Result<[Expr, number], PErr>;
     }
   }
 };
@@ -2069,7 +2084,10 @@ const parseField$ = (
             parseExpr$(toks, p + 1, hooks),
           )
         : keywordText(lt.tok)._tag !== "None"
-          ? errAt(`'${nm.name}' is a keyword — write '${nm.name}: <expr>'`, lt)
+          ? (errAt(`'${nm.name}' is a keyword — write '${nm.name}: <expr>'`, lt) as Result<
+              [Field, number],
+              PErr
+            >)
           : (Ok(
               _tuple({ name: nm.name, nameSpan: nm.span, value: Ast.ERef(nm.name, nm.span) }, p),
             ) as Result<[Field, number], PErr>),
@@ -2529,11 +2547,17 @@ const parseDoBlockFrom = (
   _Result_flatMap(
     (p1) =>
       tokAt(toks, p1).tok._tag === "TRbrace"
-        ? errAt("do block needs a final expression", tokAt(toks, p1))
+        ? (errAt("do block needs a final expression", tokAt(toks, p1)) as Result<
+            [Expr, number],
+            PErr
+          >)
         : _Result_flatMap(
             ([exprs, p2]) =>
               tokAt(toks, p2).tok._tag === "TSemi"
-                ? errAt("do block cannot end with a semicolon", tokAt(toks, p2))
+                ? (errAt("do block cannot end with a semicolon", tokAt(toks, p2)) as Result<
+                    [Expr, number],
+                    PErr
+                  >)
                 : _Result_flatMap(
                     (p3) =>
                       Ok(_tuple(Ast.EDo(exprs, toEnd(start, toks, p3)), p3)) as Result<
@@ -2686,7 +2710,10 @@ const parseMatch = (
                 ([arms, p3]) =>
                   ((_v) =>
                     _v === 0
-                      ? errAt("switch needs at least one | arm", tokAt(toks, p3))
+                      ? (errAt("switch needs at least one | arm", tokAt(toks, p3)) as Result<
+                          [Expr, number],
+                          PErr
+                        >)
                       : _Result_map(
                           (p4: number) =>
                             _tuple(Ast.EMatch(scrutinee, arms, toEnd(start, toks, p4)), p4),
@@ -2792,10 +2819,10 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
                                         sp,
                                         p1,
                                       )
-                                    : errAt(
+                                    : (errAt(
                                         `expected constructor after '${name}.', got '${c.name}'`,
                                         tokAt(toks, p1),
-                                      ),
+                                      ) as Result<[Pattern, number], PErr>),
                                 expectId$(toks, pos + 2),
                               )
                             : isUpper(name)
@@ -2804,9 +2831,11 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
                                   [Pattern, number],
                                   PErr
                                 >))(_v)
-                      : ((t) => errAt(`unexpected token in pattern: ${tokName(t)}`, lt))(_v))(
-    lt.tok,
-  );
+                      : ((t) =>
+                          errAt(`unexpected token in pattern: ${tokName(t)}`, lt) as Result<
+                            [Pattern, number],
+                            PErr
+                          >)(_v))(lt.tok);
 };
 const parsePattern$ = (toks: LocTok[], pos: number): Result<[Pattern, number], PErr> =>
   _Result_flatMap(
@@ -2890,7 +2919,10 @@ const parseArrPattern = (toks: LocTok[], pos: number): Result<[Pattern, number],
                     (p3: number) => _tuple(Ast.PArr(elems, rest, toEnd(start, toks, p3)), p3),
                     expectTok(TRbracket as Tok, toks, p2),
                   )
-                : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2)),
+                : (errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2)) as Result<
+                    [Pattern, number],
+                    PErr
+                  >),
             patElemsLoop(toks, p, [] as Pattern[]),
           ),
     expectTok(TLbracket as Tok, toks, pos),
@@ -2916,7 +2948,10 @@ const parseListPattern = (toks: LocTok[], pos: number): Result<[Pattern, number]
                         (p3: number) => _tuple(Ast.PList(elems, rest, toEnd(start, toks, p3)), p3),
                         expectTok(TRbrace as Tok, toks, p2),
                       )
-                    : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2)),
+                    : (errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2)) as Result<
+                        [Pattern, number],
+                        PErr
+                      >),
                 patElemsLoop(toks, p1, [] as Pattern[]),
               ),
         expectTok(TLbrace as Tok, toks, p),
@@ -2938,7 +2973,10 @@ const parsePatField$ = (toks: LocTok[], pos: number): Result<[PatField, number],
             parsePattern$(toks, p + 1),
           )
         : keywordText(lt.tok)._tag !== "None"
-          ? errAt(`'${nm.name}' is a keyword — write '${nm.name}: <pattern>'`, lt)
+          ? (errAt(`'${nm.name}' is a keyword — write '${nm.name}: <pattern>'`, lt) as Result<
+              [PatField, number],
+              PErr
+            >)
           : (Ok(
               _tuple({ label: nm.name, labelSpan: nm.span, pat: Ast.PBind(nm.name, nm.span) }, p),
             ) as Result<[PatField, number], PErr>),
@@ -3019,10 +3057,10 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
                           p2,
                         ),
                       ) as Result<[TypeExpr, number], PErr>)
-                    : errAt(
+                    : (errAt(
                         `a type variable cannot be qualified; expected a constructor after '${nm.name}.', got '${q.name}'`,
                         tokAt(toks, p2),
-                      ),
+                      ) as Result<[TypeExpr, number], PErr>),
                 expectId$(toks, p + 1),
               )
             : (Ok(_tuple(Ast.TyName(nm.name, nm.span), p)) as Result<[TypeExpr, number], PErr>),
@@ -3203,7 +3241,10 @@ const parseAttr = (name: string, toks: LocTok[], pos: number): Result<[string, n
       _Result_flatMap(
         ([id, p1]) =>
           !eq(id.name, name)
-            ? errAt(`expected \`@${name}\`, found \`@${id.name}\``, tokAt(toks, p))
+            ? (errAt(`expected \`@${name}\`, found \`@${id.name}\``, tokAt(toks, p)) as Result<
+                [string, number],
+                PErr
+              >)
             : _Result_flatMap(
                 (p2) =>
                   _Result_flatMap(
@@ -3338,10 +3379,13 @@ const typeParamsLoop: <B>(
   switch ($match._tag) {
     case "TId": {
       const { value: name } = $match;
-      return typeParamsLoop(toks, pos + 1, _Array_append(name, acc));
+      return typeParamsLoop(toks, pos + 1, _Array_append(name, acc)) as Result<
+        [string[], number],
+        B
+      >;
     }
     default: {
-      return Ok(_tuple(acc, pos));
+      return Ok(_tuple(acc, pos)) as Result<[string[], number], B>;
     }
   }
 });
@@ -3359,7 +3403,7 @@ const parseTypeParams = (toks: LocTok[], pos: number): Result<[string[], number]
           ),
         listUntil(TGt as Tok, expectId, toks, pos + 1),
       )
-    : typeParamsLoop(toks, pos, [] as string[]);
+    : (typeParamsLoop(toks, pos, [] as string[]) as Result<[string[], number], PErr>);
 const startsTypeSynonym: (t: Tok) => boolean = (t: Tok) => {
   const $match = t;
   switch ($match._tag) {
@@ -3506,25 +3550,25 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                                     eq(nextTok, TId("get_index")) ||
                                     eq(nextTok, TId("set_index"))
                                       ? isCurried
-                                        ? errAt(
+                                        ? (errAt(
                                             "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
                                             tokAt(toks, pConv),
-                                          )
+                                          ) as Result<[Stmt, number], PErr>)
                                         : eq(nextTok, TId("get_index")) && arrowArity(t) !== 2
-                                          ? errAt(
+                                          ? (errAt(
                                               "'get_index' needs a signature of two parameters, like Obj -> string -> number",
                                               tokAt(toks, pConv),
-                                            )
+                                            ) as Result<[Stmt, number], PErr>)
                                           : eq(nextTok, TId("set_index")) && arrowArity(t) !== 3
-                                            ? errAt(
+                                            ? (errAt(
                                                 "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
                                                 tokAt(toks, pConv),
-                                              )
+                                              ) as Result<[Stmt, number], PErr>)
                                             : eq(nextTok, TId("variadic")) && !isSpreadSig(t)
-                                              ? errAt(
+                                              ? (errAt(
                                                   "'variadic' needs a signature of one list parameter, like [number] -> number",
                                                   tokAt(toks, pConv),
-                                                )
+                                                ) as Result<[Stmt, number], PErr>)
                                               : _Result_flatMap(
                                                   ([convention, p6]) =>
                                                     ((isIndex: boolean) =>
@@ -3651,12 +3695,18 @@ const parseImportNs: <B>(
                             _tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p4)), p4),
                           expectStr(toks, p3),
                         )
-                      : errAt(`expected 'from' in import, got '${kw.name}'`, tokAt(toks, p3)),
+                      : (errAt(
+                          `expected 'from' in import, got '${kw.name}'`,
+                          tokAt(toks, p3),
+                        ) as Result<[Stmt, number], PErr>),
                   expectId$(toks, p2),
                 ),
               expectId$(toks, p1),
             )
-          : errAt(`expected 'as' in namespace import, got '${asKw.name}'`, tokAt(toks, p1)),
+          : (errAt(
+              `expected 'as' in namespace import, got '${asKw.name}'`,
+              tokAt(toks, p1),
+            ) as Result<[Stmt, number], PErr>),
       expectId$(toks, pos),
     ),
 );
@@ -3680,7 +3730,10 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                                   _tuple(Ast.SImport(names, path, toEnd(start, toks, p5)), p5),
                                 expectStr(toks, p4),
                               )
-                            : errAt(`expected 'from' in import, got '${kw.name}'`, tokAt(toks, p4)),
+                            : (errAt(
+                                `expected 'from' in import, got '${kw.name}'`,
+                                tokAt(toks, p4),
+                              ) as Result<[Stmt, number], PErr>),
                         expectId$(toks, p3),
                       ),
                     expectTok(TRbrace as Tok, toks, p2),
@@ -3903,9 +3956,11 @@ const parseExprStmt: <B>(
     const start = tokAt(toks, pos);
     return _Result_flatMap(
       ([value, p]) =>
-        ((p2: number) => Ok(_tuple([Ast.SExpr(value, toEnd(spanOf(start), toks, p))], p2, tmp)))(
-          tokAt(toks, p).tok._tag === "TSemi" ? p + 1 : p,
-        ),
+        ((p2: number) =>
+          Ok(_tuple([Ast.SExpr(value, toEnd(spanOf(start), toks, p))], p2, tmp)) as Result<
+            [Stmt[], number, B],
+            PErr
+          >)(tokAt(toks, p).tok._tag === "TSemi" ? p + 1 : p),
       parseExpr$(toks, pos, hooks),
     );
   },
@@ -3929,8 +3984,8 @@ const applyTag: <B>(
             ...rest
           ]) =>
             length(ctors) === 0
-              ? errAt("`@tag` applies to a variant type", lt)
-              : Ok(
+              ? (errAt("`@tag` applies to a variant type", lt) as Result<Stmt[], PErr>)
+              : (Ok(
                   _Array_prepend(
                     Ast.SType(
                       name,
@@ -3954,8 +4009,10 @@ const applyTag: <B>(
                     ),
                     rest,
                   ),
-                ))(_v as [Extract<Stmt[][number], { _tag: "SType" }>, ...Stmt[]])
-        : errAt("`@tag` must precede a variant type", lt))(stmts),
+                ) as Result<Stmt[], PErr>))(
+            _v as [Extract<Stmt[][number], { _tag: "SType" }>, ...Stmt[]],
+          )
+        : (errAt("`@tag` must precede a variant type", lt) as Result<Stmt[], PErr>))(stmts),
 );
 const parseStmt = (
   toks: LocTok[],
@@ -4017,7 +4074,10 @@ const parseStmt = (
           );
         }
         default: {
-          return errAt("`export` must precede let, type, or extern", tokAt(toks, pos + 1));
+          return errAt(
+            "`export` must precede let, type, or extern",
+            tokAt(toks, pos + 1),
+          ) as Result<[Stmt[], number, number], PErr>;
         }
       }
     }

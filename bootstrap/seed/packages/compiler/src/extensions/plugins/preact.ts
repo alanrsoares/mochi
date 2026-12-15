@@ -20,8 +20,6 @@ import {
   length,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../../ast/ast";
 import {
   tCon,
@@ -157,19 +155,18 @@ const inferArgs: <A, B, C, D>(
 ) => Result<B, D> = _curry(
   3,
   <A, B, C, D>(args: A[], st: B, inferExpr: (a: A, b: B) => Result<[C, B], D>) =>
-    match(args)
-      .with(
-        (_v) => _v.length === 0,
-        () => Ok(st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([arg, ...rest]) =>
-          _Result_flatMap(([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr), inferExpr(arg, st)),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(st) as Result<B, D>)
+        : _v.length >= 1
+          ? (([arg, ...rest]) =>
+              _Result_flatMap(
+                ([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr),
+                inferExpr(arg, st),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(args),
 );
 const inferUseState: <A, B, C, D>(
   fn: Expr,
@@ -187,7 +184,7 @@ const inferUseState: <A, B, C, D>(
     isRef(fn, "useState") && length(args) === 1
       ? _Option_match(
           _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>),
+          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>,
           (init) =>
             _Result_map(
               ([state, st1]: [Ty, St]) => {
@@ -199,7 +196,7 @@ const inferUseState: <A, B, C, D>(
               api.inferExpr(init, st),
             ),
         )
-      : Ok(None as Option<[Ty, St]>),
+      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>),
 );
 const inferUseLazyState: <A, B, C, D, E>(
   fn: Expr,
@@ -223,7 +220,7 @@ const inferUseLazyState: <A, B, C, D, E>(
     isRef(fn, "useLazyState") && length(args) === 1
       ? _Option_match(
           _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>),
+          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>,
           (thunk) =>
             (([state, st1]: [Ty, { next: number } & D]) =>
               _Result_flatMap(
@@ -240,7 +237,7 @@ const inferUseLazyState: <A, B, C, D, E>(
                 api.inferExpr(thunk, st1),
               ))(freshVar(st)),
         )
-      : Ok(None as Option<[Ty, St]>),
+      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>),
 );
 const inferUseRef: <A, B, C, D>(
   fn: Expr,
@@ -258,7 +255,7 @@ const inferUseRef: <A, B, C, D>(
     isRef(fn, "useRef") && length(args) === 1
       ? _Option_match(
           _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>),
+          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>,
           (init) =>
             _Result_map(
               ([state, st1]: [Ty, St]) =>
@@ -268,7 +265,7 @@ const inferUseRef: <A, B, C, D>(
               api.inferExpr(init, st),
             ),
         )
-      : Ok(None as Option<[Ty, St]>),
+      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, C>),
 );
 const inferDeps: <A, B, E, F>(
   args: Expr[],
@@ -294,7 +291,7 @@ const inferDeps: <A, B, E, F>(
       () =>
         _Option_match(
           _Array_get(1, args),
-          () => Ok(st),
+          () => Ok(st) as Result<A, BoundErr>,
           (deps) =>
             _Result_flatMap(
               ([depsT, st1]: [B, { next: number } & E]) =>
@@ -311,7 +308,7 @@ const inferDeps: <A, B, E, F>(
           end: sp.end,
           help: None,
           suggestions: [] as { end: number; replaceWith: string; start: number; title: string }[],
-        });
+        }) as Result<A, BoundErr>;
       },
     ),
 );
@@ -349,7 +346,7 @@ const inferEffectLike: <A, D, E, F>(
     isRef(fn, name) && length(args) >= 1
       ? _Option_match(
           _Array_get(0, args),
-          () => Ok(None),
+          () => Ok(None) as Result<Option<[Ty, { next: number } & D]>, BoundErr>,
           (effect) =>
             (([cleanup, st1]: [Ty, { next: number } & D]) =>
               _Result_flatMap(
@@ -358,9 +355,16 @@ const inferEffectLike: <A, D, E, F>(
                     (st3: { next: number } & D) =>
                       length(args) === 1
                         ? (([dep, st4]: [Ty, { next: number } & D]) =>
-                            Ok(Some(_tuple(tArrow(arrOf(dep), tUnit), st4))))(freshVar(st3))
+                            Ok(
+                              Some(_tuple(tArrow(arrOf(dep), tUnit), st4)) as Option<
+                                [Ty, { next: number } & D]
+                              >,
+                            ) as Result<Option<[Ty, { next: number } & D]>, BoundErr>)(
+                            freshVar(st3),
+                          )
                         : _Result_map(
-                            (st4: { next: number } & D) => Some(_tuple(tUnit, st4)),
+                            (st4: { next: number } & D) =>
+                              Some(_tuple(tUnit, st4)) as Option<[Ty, { next: number } & D]>,
                             inferDeps(args, st3, api, name),
                           ),
                     api.unify(effectT, tArrow(tUnit, cleanup), st2, preactSpan(effect)),
@@ -368,7 +372,7 @@ const inferEffectLike: <A, D, E, F>(
                 api.inferExpr(effect, st1),
               ))(freshVar(st)),
         )
-      : Ok(None),
+      : (Ok(None) as Result<Option<[Ty, { next: number } & D]>, BoundErr>),
 );
 const inferUseCallback: <C>(
   fn: Expr,
@@ -392,7 +396,7 @@ const inferUseCallback: <C>(
     isRef(fn, "useCallback") && length(args) >= 1
       ? _Option_match(
           _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>),
+          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>,
           (callback) =>
             _Result_flatMap(
               ([callbackT, st1]: [Ty, St]) =>
@@ -402,7 +406,7 @@ const inferUseCallback: <C>(
                         Some(_tuple(tArrow(arrOf(dep), zonk(callbackT, st2)), st2)) as Option<
                           [Ty, St]
                         >,
-                      ))(freshVar(st1))
+                      ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st1))
                   : _Result_map(
                       (st2: St) => Some(_tuple(zonk(callbackT, st2), st2)) as Option<[Ty, St]>,
                       inferDeps(args, st1, api, "useCallback"),
@@ -410,7 +414,7 @@ const inferUseCallback: <C>(
               api.inferExpr(callback, st),
             ),
         )
-      : Ok(None as Option<[Ty, St]>),
+      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>),
 );
 const inferUseMemo: <A, D, E>(
   fn: Expr,
@@ -434,7 +438,7 @@ const inferUseMemo: <A, D, E>(
     isRef(fn, "useMemo") && length(args) >= 1
       ? _Option_match(
           _Array_get(0, args),
-          () => Ok(None as Option<[Ty, St]>),
+          () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>,
           (thunk) =>
             (([value, st1]: [Ty, St]) =>
               _Result_flatMap(
@@ -447,7 +451,7 @@ const inferUseMemo: <A, D, E>(
                               Some(_tuple(tArrow(arrOf(dep), zonk(value, st4)), st4)) as Option<
                                 [Ty, St]
                               >,
-                            ))(freshVar(st3))
+                            ) as Result<Option<[Ty, St]>, BoundErr>)(freshVar(st3))
                         : _Result_map(
                             (st4: St) => Some(_tuple(zonk(value, st4), st4)) as Option<[Ty, St]>,
                             inferDeps(args, st3, api, "useMemo"),
@@ -457,7 +461,7 @@ const inferUseMemo: <A, D, E>(
                 api.inferExpr(thunk, st1),
               ))(freshVar(st)),
         )
-      : Ok(None as Option<[Ty, St]>),
+      : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>),
 );
 const inferHookDeps: <A, B, C, D, E>(
   fn: Expr,
@@ -483,17 +487,18 @@ const inferHookDeps: <A, B, C, D, E>(
             : (None as Option<number>);
     return _Option_match(
       expected,
-      () => Ok(None),
+      () => Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>,
       (n) =>
         eq(length(args), n)
           ? _Result_map(
               (st1: { next: number } & D) =>
-                (([elem, st2]: [Ty, { next: number } & D]) => Some(_tuple(arrOf(elem), st2)))(
+                (([elem, st2]: [Ty, { next: number } & D]) =>
+                  Some(_tuple(arrOf(elem), st2)) as Option<[Ty, { next: number } & D]>)(
                   freshVar(st1),
                 ),
               inferArgs(args, st, api.inferExpr),
             )
-          : Ok(None),
+          : (Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>),
     );
   },
 );
@@ -553,31 +558,39 @@ export const inferPreactCall: <A, D>(
                                                         _Option_match(
                                                           memo,
                                                           () => inferHookDeps(fn, args, st, api),
-                                                          () => Ok(memo),
+                                                          () =>
+                                                            Ok(memo) as Result<
+                                                              Option<[Ty, St]>,
+                                                              BoundErr
+                                                            >,
                                                         ),
                                                       inferUseMemo(fn, args, st, api),
                                                     ),
-                                                  () => Ok(callback),
+                                                  () =>
+                                                    Ok(callback) as Result<
+                                                      Option<[Ty, St]>,
+                                                      BoundErr
+                                                    >,
                                                 ),
                                               inferUseCallback(fn, args, st, api),
                                             ),
-                                          () => Ok(layout),
+                                          () => Ok(layout) as Result<Option<[Ty, St]>, BoundErr>,
                                         ),
                                       inferEffectLike(fn, args, st, api, "useLayoutEffect"),
                                     ),
-                                  () => Ok(effect),
+                                  () => Ok(effect) as Result<Option<[Ty, St]>, BoundErr>,
                                 ),
                               inferEffectLike(fn, args, st, api, "useEffect"),
                             ),
-                          () => Ok(ref),
+                          () => Ok(ref) as Result<Option<[Ty, St]>, BoundErr>,
                         ),
                       inferUseRef(fn, args, st, api),
                     ),
-                  () => Ok(lazy),
+                  () => Ok(lazy) as Result<Option<[Ty, St]>, BoundErr>,
                 ),
               inferUseLazyState(fn, args, st, api),
             ),
-          () => Ok(first),
+          () => Ok(first) as Result<Option<[Ty, St]>, BoundErr>,
         ),
       inferUseState(fn, args, st, api),
     ),

@@ -52,8 +52,6 @@ import {
   reduce,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";
 import {
@@ -477,23 +475,20 @@ const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] =>
             })())(_Array_get(i, stmts));
 const obligParts: <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) => string[] =
   _curry(4, <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) =>
-    match(ids)
-      .with(
-        (_v) => _v.length === 0,
-        () => acc,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([id, ...rest]) =>
-          _Option_match(
-            _Map_get(id, names),
-            () => obligParts(rest, word, names, acc),
-            (letter) => obligParts(rest, word, names, _Array_append(`${word} <${letter}>`, acc)),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? acc
+        : _v.length >= 1
+          ? (([id, ...rest]) =>
+              _Option_match(
+                _Map_get(id, names),
+                () => obligParts(rest, word, names, acc),
+                (letter) =>
+                  obligParts(rest, word, names, _Array_append(`${word} <${letter}>`, acc)),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(ids),
   );
 /**
  * `@requires Eq <A>` on an export whose scheme carries an eligibility

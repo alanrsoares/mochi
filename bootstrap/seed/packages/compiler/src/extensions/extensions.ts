@@ -26,8 +26,6 @@ import {
   map,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import { jsxPlugin } from "./plugins/jsx";
 import { preactPlugin } from "./plugins/preact";
 export const DEFAULT_PLUGINS = [jsxPlugin];
@@ -192,18 +190,19 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
  */
 const parseHooksFrom: <A, B>(plugins: ({ parse: Option<A> } & B)[], i: number, acc: A[]) => A[] =
   _curry(3, <A, B>(plugins: ({ parse: Option<A> } & B)[], i: number, acc: A[]) =>
-    match(_Array_get(i, plugins))
-      .with({ _tag: "None" }, () => acc)
-      .with(
-        (_v) => _v._tag === "Some",
-        ({ value: { parse } }) =>
-          _Option_match(
-            parse,
-            () => parseHooksFrom(plugins, i + 1, acc),
-            (hook) => parseHooksFrom(plugins, i + 1, _Array_append(hook, acc)),
-          ),
-      )
-      .exhaustive(),
+    ((_v) =>
+      _v._tag === "None"
+        ? acc
+        : _v._tag === "Some"
+          ? (({ value: { parse } }) =>
+              _Option_match(
+                parse,
+                () => parseHooksFrom(plugins, i + 1, acc),
+                (hook) => parseHooksFrom(plugins, i + 1, _Array_append(hook, acc)),
+              ))(_v as Extract<Option<{ parse: Option<A> } & B>, { _tag: "Some" }>)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_Array_get(i, plugins)),
   );
 export const parseHooksOf: <A, B>(plugins: ({ parse: Option<A> } & B)[]) => A[] = <A, B>(
   plugins: ({ parse: Option<A> } & B)[],
@@ -244,28 +243,24 @@ export const runParseHooks: <A, B, C, D, E>(
     pos: B,
     parseExpr: C,
   ) =>
-    match(hooks)
-      .with(
-        (_v) => _v.length === 0,
-        () => Ok(None),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([hook, ...rest]) =>
-          _Result_match(
-            hook(toks, pos, parseExpr),
-            (e) => Err(e),
-            (v) =>
-              _Option_match(
-                v,
-                () => runParseHooks(rest, toks, pos, parseExpr),
-                (claim) => Ok(Some(claim)),
-              ),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(None) as Result<Option<D>, E>)
+        : _v.length >= 1
+          ? (([hook, ...rest]) =>
+              _Result_match(
+                hook(toks, pos, parseExpr),
+                (e) => Err(e) as Result<Option<D>, E>,
+                (v) =>
+                  _Option_match(
+                    v,
+                    () => runParseHooks(rest, toks, pos, parseExpr),
+                    (claim) => Ok(Some(claim) as Option<D>) as Result<Option<D>, E>,
+                  ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(hooks),
 );
 /**
  * First hook to claim wins. Ok(None) = fall through to core call inference.
@@ -287,28 +282,24 @@ export const runInferCallHooks: <A, B, C, D, E, F, G>(
     st: D,
     api: E,
   ) =>
-    match(hooks)
-      .with(
-        (_v) => _v.length === 0,
-        () => Ok(None),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([hook, ...rest]) =>
-          _Result_match(
-            hook(fn, args, origin, st, api),
-            (e) => Err(e),
-            (v) =>
-              _Option_match(
-                v,
-                () => runInferCallHooks(rest, fn, args, origin, st, api),
-                (claim) => Ok(Some(claim)),
-              ),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(None) as Result<Option<F>, G>)
+        : _v.length >= 1
+          ? (([hook, ...rest]) =>
+              _Result_match(
+                hook(fn, args, origin, st, api),
+                (e) => Err(e) as Result<Option<F>, G>,
+                (v) =>
+                  _Option_match(
+                    v,
+                    () => runInferCallHooks(rest, fn, args, origin, st, api),
+                    (claim) => Ok(Some(claim) as Option<F>) as Result<Option<F>, G>,
+                  ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(hooks),
 );
 const formatHooksFrom: <A, B>(plugins: ({ format: Option<A> } & B)[], i: number, acc: A[]) => A[] =
   _curry(3, <A, B>(plugins: ({ format: Option<A> } & B)[], i: number, acc: A[]) =>
@@ -527,23 +518,19 @@ export const dtsHooksFor: <B, C, D, E, F>(
 export const runFormatHooks: <A, B>(hooks: ((a: A) => Option<B>)[], e: A) => Option<B> = _curry(
   2,
   <A, B>(hooks: ((a: A) => Option<B>)[], e: A) =>
-    match(hooks)
-      .with(
-        (_v) => _v.length === 0,
-        () => None,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([hook, ...rest]) =>
-          _Option_match(
-            hook(e),
-            () => runFormatHooks(rest, e),
-            (out) => Some(out),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? None
+        : _v.length >= 1
+          ? (([hook, ...rest]) =>
+              _Option_match(
+                hook(e),
+                () => runFormatHooks(rest, e),
+                (out) => Some(out) as Option<B>,
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(hooks),
 );
 /**
  * First hook to claim wins: `Some(doc)` is the node's layout.
@@ -553,23 +540,19 @@ export const runFormatDocHooks: <A, B, C>(
   e: A,
   api: B,
 ) => Option<C> = _curry(3, <A, B, C>(hooks: ((a: A, b: B) => Option<C>)[], e: A, api: B) =>
-  match(hooks)
-    .with(
-      (_v) => _v.length === 0,
-      () => None,
-    )
-    .with(
-      (_v) => _v.length >= 1,
-      ([hook, ...rest]) =>
-        _Option_match(
-          hook(e, api),
-          () => runFormatDocHooks(rest, e, api),
-          (doc) => Some(doc),
-        ),
-    )
-    .otherwise(() => {
-      throw new Error("non-exhaustive match");
-    }),
+  ((_v) =>
+    _v.length === 0
+      ? None
+      : _v.length >= 1
+        ? (([hook, ...rest]) =>
+            _Option_match(
+              hook(e, api),
+              () => runFormatDocHooks(rest, e, api),
+              (doc) => Some(doc) as Option<C>,
+            ))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(hooks),
 );
 /**
  * First hook to claim wins: `Some(ts)` is the binding's declared type text.
@@ -589,23 +572,19 @@ export const runDtsHooks: <A, B, C, D, E>(
     ty: C,
     api: D,
   ) =>
-    match(hooks)
-      .with(
-        (_v) => _v.length === 0,
-        () => None,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([hook, ...rest]) =>
-          _Option_match(
-            hook(name, value, ty, api),
-            () => runDtsHooks(rest, name, value, ty, api),
-            (ts) => Some(ts),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? None
+        : _v.length >= 1
+          ? (([hook, ...rest]) =>
+              _Option_match(
+                hook(name, value, ty, api),
+                () => runDtsHooks(rest, name, value, ty, api),
+                (ts) => Some(ts) as Option<E>,
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(hooks),
 );
 const bindingHooksFrom: <A, B>(
   plugins: ({ bindingType: Option<A> } & B)[],
@@ -724,21 +703,17 @@ export const runBindingHooks: <A, B, C, D>(
 ) => Option<D> = _curry(
   4,
   <A, B, C, D>(hooks: ((a: A, b: B, c: C) => Option<D>)[], value: A, ty: B, api: C) =>
-    match(hooks)
-      .with(
-        (_v) => _v.length === 0,
-        () => None,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([hook, ...rest]) =>
-          _Option_match(
-            hook(value, ty, api),
-            () => runBindingHooks(rest, value, ty, api),
-            (ts) => Some(ts),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? None
+        : _v.length >= 1
+          ? (([hook, ...rest]) =>
+              _Option_match(
+                hook(value, ty, api),
+                () => runBindingHooks(rest, value, ty, api),
+                (ts) => Some(ts) as Option<D>,
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(hooks),
 );

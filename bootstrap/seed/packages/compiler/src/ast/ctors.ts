@@ -34,8 +34,6 @@ import {
   show,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "./ast";
 
 const emptyRegistry: Registry = {
@@ -66,7 +64,7 @@ const builtinCtor = (
   fields: { fieldType: TypeExpr; name: Option<string> }[],
 ): Ctor => ({ name: name, fields: fields, tagKey: "_tag", tagLit: name, span: builtinSpan });
 const valueField = (label: string, ty: string): CtorField[] => [
-  { name: Some(label), fieldType: Ast.TyName(ty, builtinSpan) },
+  { name: Some(label) as Option<string>, fieldType: Ast.TyName(ty, builtinSpan) },
 ];
 export const builtinTypeDecls: { name: string; params: string[]; ctors: Ctor[] }[] = [
   {
@@ -191,10 +189,13 @@ const ctorsInto: <A, C, D, E, F>(
   ) =>
     _Option_match(
       _Array_get(i, ctors),
-      () => Ok(acc),
+      () => Ok(acc) as Result<Map<string, CtorInfo>, { message: string; start: D; end: C }>,
       (c) =>
         _Map_has(c.name, acc)
-          ? Err(ctorErr(`duplicate constructor '${c.name}'`, sp))
+          ? (Err(ctorErr(`duplicate constructor '${c.name}'`, sp)) as Result<
+              Map<string, CtorInfo>,
+              { message: string; start: D; end: C }
+            >)
           : ctorsInto(
               ctors,
               i + 1,
@@ -318,18 +319,31 @@ const ctorKeysInto: <A, B>(
     i: number,
     m: Map<string, string[]>,
   ) =>
-    match(_Array_get(i, ctors))
-      .with({ _tag: "None" }, () => m)
-      .with(
-        (_v) => _v._tag === "Some",
-        ({ value: { name, fields, tagKey, tagLit } }) =>
-          ctorKeysInto(
-            ctors,
-            i + 1,
-            withTag(_Map_set(name, keysOf(fields), m), name, tagKey, tagLit),
-          ),
-      )
-      .exhaustive(),
+    ((_v) =>
+      _v._tag === "None"
+        ? m
+        : _v._tag === "Some"
+          ? (({ value: { name, fields, tagKey, tagLit } }) =>
+              ctorKeysInto(
+                ctors,
+                i + 1,
+                withTag(_Map_set(name, keysOf(fields), m), name, tagKey, tagLit),
+              ))(
+              _v as Extract<
+                Option<
+                  {
+                    tagLit: string;
+                    tagKey: string;
+                    fields: ({ name: Option<string> } & A)[];
+                    name: string;
+                  } & B
+                >,
+                { _tag: "Some" }
+              >,
+            )
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_Array_get(i, ctors)),
 );
 const ctorKeyOf$ = (ctor: string, ns: Option<string>): string =>
   _Option_match(
@@ -391,14 +405,24 @@ const seedKeyCtorsFrom: <A, B, C>(
     i: number,
     m: Map<A, string[]>,
   ) =>
-    match(_Array_get(i, ctors))
-      .with({ _tag: "None" }, () => m)
-      .with(
-        (_v) => _v._tag === "Some",
-        ({ value: { name, fields } }) =>
-          seedKeyCtorsFrom(ctors, i + 1, _Map_has(name, m) ? m : _Map_set(name, keysOf(fields), m)),
-      )
-      .exhaustive(),
+    ((_v) =>
+      _v._tag === "None"
+        ? m
+        : _v._tag === "Some"
+          ? (({ value: { name, fields } }) =>
+              seedKeyCtorsFrom(
+                ctors,
+                i + 1,
+                _Map_has(name, m) ? m : _Map_set(name, keysOf(fields), m),
+              ))(
+              _v as Extract<
+                Option<{ fields: ({ name: Option<string> } & B)[]; name: A } & C>,
+                { _tag: "Some" }
+              >,
+            )
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_Array_get(i, ctors)),
 );
 const seedKeyDeclsFrom: <A, B, C, D>(
   decls: ({ ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[] } & D)[],
@@ -411,13 +435,22 @@ const seedKeyDeclsFrom: <A, B, C, D>(
     i: number,
     m: Map<A, string[]>,
   ) =>
-    match(_Array_get(i, decls))
-      .with({ _tag: "None" }, () => m)
-      .with(
-        (_v) => _v._tag === "Some",
-        ({ value: { ctors } }) => seedKeyDeclsFrom(decls, i + 1, seedKeyCtorsFrom(ctors, 0, m)),
-      )
-      .exhaustive(),
+    ((_v) =>
+      _v._tag === "None"
+        ? m
+        : _v._tag === "Some"
+          ? (({ value: { ctors } }) =>
+              seedKeyDeclsFrom(decls, i + 1, seedKeyCtorsFrom(ctors, 0, m)))(
+              _v as Extract<
+                Option<
+                  { ctors: ({ fields: ({ name: Option<string> } & B)[]; name: A } & C)[] } & D
+                >,
+                { _tag: "Some" }
+              >,
+            )
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_Array_get(i, decls)),
 );
 const seedBuiltinCtorKeys$ = (stmts: Stmt[], m: Map<string, string[]>): Map<string, string[]> =>
   seedKeyDeclsFrom(builtinDeclsFor(stmts), 0, m);

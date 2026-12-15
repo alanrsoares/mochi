@@ -45,6 +45,7 @@ import {
   _Map_set,
   _Map_size,
   _Map_values,
+  _Option_exists,
   _Option_flatMap,
   _Option_isSome,
   _Option_map,
@@ -53,6 +54,8 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_toArray,
+  _Set_union,
   _Str_contains,
   _Str_fromCode,
   _Str_join,
@@ -113,7 +116,7 @@ import {
 } from "../infer/schemes";
 import { builtinTypeDecls, keysOf } from "../ast/ctors";
 import { jsStringLit } from "./literals";
-import { codegenWith, jsDoc, jsGenOpts, runtimeDepNames } from "./codegen";
+import { codegenWith, isUpperStart, jsDoc, jsGenOpts, runtimeDepNames } from "./codegen";
 import { inferProgramTypes, exprSpan } from "../infer/infer";
 import { bindingHooksFor, runBindingHooks } from "../extensions/extensions";
 import {
@@ -578,14 +581,14 @@ const emptyCollTs$ = (t: Ty, env: TsEnv): Option<string> =>
  * `unknown` — no better than tsc's own guess.
  */
 export const emptyCollTs: _Curry<[t: Ty, env: TsEnv], Option<string>> = _curry(2, emptyCollTs$);
-const ctorCallTs$ = (t: Ty, recs: Map<string, string>): Option<string> => {
+const ctorCallTs$ = (t: Ty, env: TsEnv): Option<string> => {
   const $match = t;
   switch ($match._tag) {
     case "TyCon": {
       const { args } = $match;
-      return length(args) === 0 || !isConcrete(t)
+      return length(args) === 0 || !allVarsIn(t, env.vars)
         ? (None as Option<string>)
-        : (Some(tsOf(t, recsEnv(recs))) as Option<string>);
+        : (Some(tsOf(t, env)) as Option<string>);
     }
     default: {
       return None as Option<string>;
@@ -593,28 +596,52 @@ const ctorCallTs$ = (t: Ty, recs: Map<string, string>): Option<string> => {
   }
 };
 /**
- * TS type for an APPLIED parametric ctor call (`Ok(x)`), else `None`. A ctor's
- * argument pins only the params it mentions; a phantom one (`Ok`'s error type)
- * stays free and widens to `unknown`, which then fails to unify with a sibling
- * match arm (ADR 0043). Fully-concrete applied cons only — a nullary con or a
- * free var would render no better than tsc manages alone.
+ * TS type to cast an APPLIED con call to (`Ok(x)`, or a helper returning
+ * one), else `None`. Args pin only the params they mention; a phantom one
+ * (`Ok`'s error type) stays free and widens to `unknown`, which then fails to
+ * unify with a sibling arm (ADR 0043 / 0164). The type must be nameable here:
+ * concrete, or every var a letter of the enclosing generic binding (ADR
+ * 0042). A nullary con or an unnamed var renders no better than tsc alone.
  */
-export const ctorCallTs: _Curry<[t: Ty, recs: Map<string, string>], Option<string>> = _curry(
-  2,
-  ctorCallTs$,
-);
-const guardParamTs$ = (t: Ty, recs: Map<string, string>): Option<string> =>
-  isConcrete(t) ? (Some(tsOf(t, recsEnv(recs))) as Option<string>) : (None as Option<string>);
+export const ctorCallTs: _Curry<[t: Ty, env: TsEnv], Option<string>> = _curry(2, ctorCallTs$);
+const guardParamTs$ = (t: Ty, env: TsEnv): Option<string> =>
+  allVarsIn(t, env.vars) ? (Some(tsOf(t, env)) as Option<string>) : (None as Option<string>);
 /**
- * A match scrutinee's concrete TS type — the base a guard-form arm's predicate
- * narrows FROM (ADR 0031). Concrete only: a scrutinee with free vars cannot
- * name its generics in value position (TS2304), so those keep the bare boolean
- * guard and their handlers keep the polymorphic tail.
+ * A match scrutinee's TS type — the base a guard-form arm's predicate narrows
+ * FROM (ADR 0031). Only when nameable here (ADR 0164): a var outside the
+ * enclosing binding's letters would be an out-of-scope TS2304, so such a
+ * scrutinee keeps the bare boolean guard and the polymorphic tail.
  */
-export const guardParamTs: _Curry<[t: Ty, recs: Map<string, string>], Option<string>> = _curry(
-  2,
-  guardParamTs$,
-);
+export const guardParamTs: _Curry<[t: Ty, env: TsEnv], Option<string>> = _curry(2, guardParamTs$);
+/**
+ * The callee's scheme leaves a quantified var in its result after `n` args
+ * that none of those args mention, so tsc has nothing to infer it from and
+ * widens it to `unknown` (ADR 0164). A result that is still a function is a
+ * partial application and is left to tsc.
+ */
+export const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => boolean =
+  _curry(2, <A>(sc: { ty: Ty; vars: number[] } & A, n: number) =>
+    phantomFrom(sc.ty, n, _Set_fromArray(sc.vars), _Set_fromArray([] as number[])),
+  );
+const phantomFrom = (t: Ty, n: number, quantified: Set<number>, seen: Set<number>): boolean =>
+  n > 0
+    ? ((_v) =>
+        _v._tag === "TyFn"
+          ? (({ from: fromT, to: toT }) =>
+              phantomFrom(
+                toT,
+                n - 1,
+                quantified,
+                _Set_union(seen, collect(fromT, emptyVarSets).tv),
+              ))(_v)
+          : false)(t)
+    : ((_v) =>
+        _v._tag === "TyFn"
+          ? false
+          : anyOf(
+              (v: number) => _Set_has(v, quantified) && !_Set_has(v, seen),
+              _Set_toArray(collect(t, emptyVarSets).tv),
+            ))(t);
 /**
  * Peel one arrow per collapsed lambda param, annotating each (ADR 0028).
  * A param whose vars are ALL in scope renders with those letters (ADR 0042);
@@ -1582,8 +1609,8 @@ const scopedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
       return _Array_prepend(sp, scopedSpans(body));
     }
     case "ECall": {
-      const { fn, args } = $match;
-      return _Array_concat(scopedSpans(fn), scopedSpansAt(args, 0));
+      const { fn, args, span: sp } = $match;
+      return _Array_prepend(sp, _Array_concat(scopedSpans(fn), scopedSpansAt(args, 0)));
     }
     case "ELetIn": {
       const { value, body } = $match;
@@ -1610,7 +1637,10 @@ const scopedSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
     }
     case "EMatch": {
       const { scrutinee, arms } = $match;
-      return _Array_concat(scopedSpans(scrutinee), scopedSpansInArms(arms, 0));
+      return _Array_concat(
+        _Array_prepend(exprSpan(scrutinee), scopedSpans(scrutinee)),
+        scopedSpansInArms(arms, 0),
+      );
     }
     case "ERecord": {
       const { fields, spread } = $match;
@@ -1889,7 +1919,6 @@ export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
       0,
       new Map<string, Map<number, string>>(),
     );
-    const typeOf: (a: Expr) => Option<Ty> = (e: Expr) => _Map_get(spanKey(exprSpan(e)), typeAt);
     const envAt: (a: string) => TsEnv = (key: string) =>
       _Option_match(
         _Map_get(key, scopedNames),
@@ -1978,11 +2007,31 @@ export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
         ),
       ) as Option<(a: Expr) => Option<string>>,
       annotateCall: Some((e: Expr) =>
-        _Option_flatMap((t: Ty) => ctorCallTs$(t, recs), typeOf(e)),
+        ((_v) =>
+          _v._tag === "ECall" && _v.fn._tag === "ERef"
+            ? (({ fn: { name }, args }) =>
+                isUpperStart(name) ||
+                _Option_exists(
+                  (sc: { ty: Ty; vars: number[]; rvars: number[] } & E) =>
+                    hasPhantomResult(sc, length(args)),
+                  _Map_get(name, env),
+                )
+                  ? ((key: string) =>
+                      _Option_flatMap(
+                        (t: Ty) => ctorCallTs$(t, envAt(key)),
+                        _Map_get(key, typeAt),
+                      ))(spanKey(exprSpan(e)))
+                  : (None as Option<string>))(
+                _v as Extract<Expr, { _tag: "ECall" }> & {
+                  fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                },
+              )
+            : (None as Option<string>))(e),
       ) as Option<(a: Expr) => Option<string>>,
-      guardBaseType: Some((e: Expr) =>
-        _Option_flatMap((t: Ty) => guardParamTs$(t, recs), typeOf(e)),
-      ) as Option<(a: Expr) => Option<string>>,
+      guardBaseType: Some((e: Expr) => {
+        const key: string = spanKey(exprSpan(e));
+        return _Option_flatMap((t: Ty) => guardParamTs$(t, envAt(key)), _Map_get(key, typeAt));
+      }) as Option<(a: Expr) => Option<string>>,
       flattenPipe: true,
       tupleHelper: true,
       preserveInfix: true,
