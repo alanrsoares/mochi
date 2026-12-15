@@ -594,7 +594,7 @@ export const noteUse: <A, B, C>(span: { start: A; end: B } & C, t: Ty, st: St) =
   },
 );
 export const fail: <B>(message: string) => Result<B, TypeErr> = <B>(message: string) =>
-  Err({ message: message });
+  Err({ message: message }) as Result<B, TypeErr>;
 export const freshVar: <A>(st: { next: number } & A) => [Ty, { next: number } & A] = <A>(
   st: { next: number } & A,
 ) => _tuple(tVar(st.next), { ...st, next: st.next + 1 });
@@ -834,8 +834,11 @@ const unifyMismatch: <A>(ra: Ty, rb: Ty) => Result<A, TypeErr> = _curry(2, <A>(r
             rb,
             `cannot unify ${showType(ra)} with ${showType(rb)} — a function (${showType(fn)}) was used where a ${showType(val)} was expected; a call may be missing an argument`,
           ),
-        ))(isArrowT(ra) ? _tuple(ra, rb) : _tuple(rb, ra))
-    : fail(tupleParenMsg(ra, rb, `cannot unify ${showType(ra)} with ${showType(rb)}`)),
+        ) as Result<A, TypeErr>)(isArrowT(ra) ? _tuple(ra, rb) : _tuple(rb, ra))
+    : (fail(tupleParenMsg(ra, rb, `cannot unify ${showType(ra)} with ${showType(rb)}`)) as Result<
+        A,
+        TypeErr
+      >),
 );
 const unifyArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> =>
   _Option_match(
@@ -913,7 +916,11 @@ const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(idKeys(st
 const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, TypeErr> =>
   _Option_match(
     _Array_get(i, members),
-    () => fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`),
+    () =>
+      fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`) as Result<
+        St,
+        TypeErr
+      >,
     (m) => {
       const $match = m;
       switch ($match._tag) {
@@ -969,7 +976,11 @@ const unifyConcreteAgainstUnionFrom = (
 ): Result<St, TypeErr> =>
   _Option_match(
     _Array_get(i, members),
-    () => fail(`cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`),
+    () =>
+      fail(`cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`) as Result<
+        St,
+        TypeErr
+      >,
     (m) =>
       _Result_match(
         unify$(member, m, st),
@@ -1010,7 +1021,7 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
             ? (Ok(st) as Result<St, TypeErr>)
             : eq(abase, bbase)
               ? (Ok(widenLitBindings(b, widenLitBindings(a, st))) as Result<St, TypeErr>)
-              : fail(`cannot unify ${showType(a)} with ${showType(b)}`);
+              : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
         }
         case "TyOneOf": {
           const { members } = $match$;
@@ -1019,7 +1030,7 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
         default: {
           return isPrimT(b, abase)
             ? (Ok(st) as Result<St, TypeErr>)
-            : fail(`cannot unify ${showType(a)} with ${showType(b)}`);
+            : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
         }
       }
     }
@@ -1039,7 +1050,7 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
         }
         default: {
           return isLitOnlyUnion(amembers)
-            ? fail(`cannot unify ${showType(a)} with ${showType(b)}`)
+            ? (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>)
             : unifyMemberAgainstUnionFrom(b, amembers, 0, st);
         }
       }
@@ -1051,16 +1062,16 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           const { base: bbase } = $match$;
           return isPrimT(a, bbase)
             ? (Ok(st) as Result<St, TypeErr>)
-            : fail(`cannot unify ${showType(a)} with ${showType(b)}`);
+            : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
         }
         case "TyOneOf": {
           const { members: bmembers } = $match$;
           return isLitOnlyUnion(bmembers)
-            ? fail(`cannot unify ${showType(a)} with ${showType(b)}`)
+            ? (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>)
             : unifyMemberAgainstUnionFrom(a, bmembers, 0, st);
         }
         default: {
-          return fail(`cannot unify ${showType(a)} with ${showType(b)}`);
+          return fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>;
         }
       }
     }
@@ -1096,7 +1107,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           const { name: bname, args: bargs } = $match$;
           return eq(aname, bname) && eq(length(aargs), length(bargs))
             ? unifyArgs(aargs, bargs, 0, st)
-            : fail(
+            : (fail(
                 tupleParenMsg(
                   ra,
                   rb,
@@ -1106,7 +1117,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
                     `cannot unify ${showType(ra)} with ${showType(rb)}`,
                   ),
                 ),
-              );
+              ) as Result<St, TypeErr>);
         }
         case "TySingleton": {
           return unifyLitUnion(ra, rb, st);
@@ -1115,7 +1126,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           return unifyLitUnion(ra, rb, st);
         }
         default: {
-          return unifyMismatch(ra, rb);
+          return unifyMismatch(ra, rb) as Result<St, TypeErr>;
         }
       }
     }
@@ -1138,7 +1149,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           return unifyLitUnion(ra, rb, st);
         }
         default: {
-          return unifyMismatch(ra, rb);
+          return unifyMismatch(ra, rb) as Result<St, TypeErr>;
         }
       }
     }
@@ -1161,7 +1172,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
           return unifyLitUnion(ra, rb, st);
         }
         default: {
-          return unifyMismatch(ra, rb);
+          return unifyMismatch(ra, rb) as Result<St, TypeErr>;
         }
       }
     }
@@ -1430,7 +1441,7 @@ const imposeTy = (
     _v._tag === "TyVar"
       ? (({ id }) => Ok(obligateVar$(id, wantEq, wantOrd, st)) as Result<St, TypeErr>)(_v)
       : _v._tag === "TyCon" && _v.name === "List"
-        ? fail(lazyListMsg)
+        ? (fail(lazyListMsg) as Result<St, TypeErr>)
         : _v._tag === "TyCon"
           ? (({ name, args }) =>
               isHostOpaque(name, st)
@@ -1482,7 +1493,10 @@ const imposeRow = (
 };
 const bindVar = (id: number, t: Ty, st: St): Result<St, TypeErr> =>
   occurs$(id, t, st)
-    ? fail(`infinite type: 't${show(id)} occurs in ${showType(zonk$(t, st))}`)
+    ? (fail(`infinite type: 't${show(id)} occurs in ${showType(zonk$(t, st))}`) as Result<
+        St,
+        TypeErr
+      >)
     : ((wantEq: boolean) =>
         ((wantOrd: boolean) =>
           ((st1: St) =>
@@ -1506,7 +1520,7 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
   const $match = resolveRow(row, st);
   switch ($match._tag) {
     case "RowEmpty": {
-      return fail(`record missing field '${label}'`);
+      return fail(`record missing field '${label}'`) as Result<[Ty, boolean, Row, St], TypeErr>;
     }
     case "RowExtend": {
       const { label: rlabel, fieldType: rtype, optional: ropt, rest: rrest } = $match;
@@ -1553,7 +1567,7 @@ const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
         }
         case "RowExtend": {
           const { label } = $match$;
-          return fail(`record missing field '${label}'`);
+          return fail(`record missing field '${label}'`) as Result<St, TypeErr>;
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -1569,7 +1583,7 @@ const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
       const $match$ = b;
       switch ($match$._tag) {
         case "RowEmpty": {
-          return fail(`record has extra field '${alabel}'`);
+          return fail(`record has extra field '${alabel}'`) as Result<St, TypeErr>;
         }
         case "RowVar": {
           const { id: bid } = $match$;
@@ -1583,11 +1597,11 @@ const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
                     (s2: St) => unifyRows$(arest, brest, s2),
                     unify$(atype, btype, s1),
                   )
-                : fail(
+                : (fail(
                     aopt
                       ? `record field '${alabel}' is optional but required on the other side`
                       : `record field '${alabel}' is required but optional on the other side`,
-                  ),
+                  ) as Result<St, TypeErr>),
             rewriteRow(b, alabel, st),
           );
         }
@@ -1614,7 +1628,7 @@ const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> =>
       ? (({ id: rid }) => Ok(st) as Result<St, TypeErr>)(_v)
       : ((r) =>
           rowVarOccurs$(id, r, st)
-            ? fail("infinite record type")
+            ? (fail("infinite record type") as Result<St, TypeErr>)
             : ((wantEq: boolean) =>
                 ((wantOrd: boolean) =>
                   ((st1: St) =>
@@ -1695,7 +1709,7 @@ const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
         }
         case "RowExtend": {
           const { label } = $match$;
-          return fail(`record has extra field '${label}'`);
+          return fail(`record has extra field '${label}'`) as Result<St, TypeErr>;
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -1707,11 +1721,17 @@ const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
       const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(act, elabel, st);
       return _Result_match(
         rw,
-        () => (eopt ? fitsRows(act, erest, st) : fail(`record missing field '${elabel}'`)),
+        () =>
+          eopt
+            ? fitsRows(act, erest, st)
+            : (fail(`record missing field '${elabel}'`) as Result<St, TypeErr>),
         (hit) =>
           (([htype, hopt, hrest, s1]: [Ty, boolean, Row, St]) =>
             hopt && !eopt
-              ? fail(`record field '${elabel}' is required but missing or optional`)
+              ? (fail(`record field '${elabel}' is required but missing or optional`) as Result<
+                  St,
+                  TypeErr
+                >)
               : _Result_flatMap((s2: St) => fitsRows(hrest, erest, s2), unify$(htype, etype, s1)))(
             hit,
           ),

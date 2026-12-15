@@ -71,8 +71,6 @@ import {
   sub,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../ast/ast";
 import {
   TyVar,
@@ -492,25 +490,23 @@ const instMapFrom: <A>(
 ) => [Map<A, Ty>, St] = _curry(
   5,
   <A>(vars: A[], eqIds: Set<A>, ordIds: Set<A>, acc: Map<A, Ty>, st: St) =>
-    match(vars)
-      .with(
-        (_v) => _v.length === 0,
-        () => _tuple(acc, st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([v, ...rest]) =>
-          (([fv, st1]: [Ty, St]) => {
-            const st2: St = ((_v) =>
-              _v._tag === "TyVar"
-                ? (({ id }) => obligateVar(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(_v)
-                : st1)(fv);
-            return instMapFrom(rest, eqIds, ordIds, _Map_set(v, fv, acc), st2);
-          })(freshVar(st)),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _tuple(acc, st)
+        : _v.length >= 1
+          ? (([v, ...rest]) =>
+              (([fv, st1]: [Ty, St]) => {
+                const st2: St = ((_v) =>
+                  _v._tag === "TyVar"
+                    ? (({ id }) => obligateVar(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(
+                        _v,
+                      )
+                    : st1)(fv);
+                return instMapFrom(rest, eqIds, ordIds, _Map_set(v, fv, acc), st2);
+              })(freshVar(st)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(vars),
 );
 const instRowMapFrom: <A>(
   vars: A[],
@@ -521,25 +517,23 @@ const instRowMapFrom: <A>(
 ) => [Map<A, Row>, St] = _curry(
   5,
   <A>(vars: A[], eqIds: Set<A>, ordIds: Set<A>, acc: Map<A, Row>, st: St) =>
-    match(vars)
-      .with(
-        (_v) => _v.length === 0,
-        () => _tuple(acc, st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([v, ...rest]) =>
-          (([fr, st1]: [Row, St]) => {
-            const st2: St = ((_v) =>
-              _v._tag === "RowVar"
-                ? (({ id }) => obligateRow(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(_v)
-                : st1)(fr);
-            return instRowMapFrom(rest, eqIds, ordIds, _Map_set(v, fr, acc), st2);
-          })(freshRowVar(st)),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _tuple(acc, st)
+        : _v.length >= 1
+          ? (([v, ...rest]) =>
+              (([fr, st1]: [Row, St]) => {
+                const st2: St = ((_v) =>
+                  _v._tag === "RowVar"
+                    ? (({ id }) => obligateRow(id, _Set_has(v, eqIds), _Set_has(v, ordIds), st1))(
+                        _v,
+                      )
+                    : st1)(fr);
+                return instRowMapFrom(rest, eqIds, ordIds, _Map_set(v, fr, acc), st2);
+              })(freshRowVar(st)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(vars),
 );
 const instSub = (t: Ty, tmap: Map<number, Ty>, rmap: Map<number, Row>): Ty => {
   const $match = t;
@@ -807,32 +801,29 @@ export const typeExprToType: _Curry<
 const aliasLocalVarsFrom: <A>(params: A[], args: Ty[], st: St) => [Map<A, Ty>, St] = _curry(
   3,
   <A>(params: A[], args: Ty[], st: St) =>
-    match(params)
-      .with(
-        (_v) => _v.length === 0,
-        () => _tuple(new Map<A, Ty>(), st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([p, ...restParams]) =>
-          ((_v) =>
-            _v.length >= 1
-              ? (([a, ...restArgs]) =>
-                  (([restMap, st1]: [Map<A, Ty>, St]) => _tuple(_Map_set(p, a, restMap), st1))(
-                    aliasLocalVarsFrom(restParams, restArgs, st),
-                  ))(_v)
-              : _v.length === 0
-                ? (([v, st1]: [Ty, St]) =>
-                    (([restMap, st2]: [Map<A, Ty>, St]) => _tuple(_Map_set(p, v, restMap), st2))(
-                      aliasLocalVarsFrom(restParams, [] as Ty[], st1),
-                    ))(freshVar(st))
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(args),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _tuple(new Map<A, Ty>(), st)
+        : _v.length >= 1
+          ? (([p, ...restParams]) =>
+              ((_v) =>
+                _v.length >= 1
+                  ? (([a, ...restArgs]) =>
+                      (([restMap, st1]: [Map<A, Ty>, St]) => _tuple(_Map_set(p, a, restMap), st1))(
+                        aliasLocalVarsFrom(restParams, restArgs, st),
+                      ))(_v)
+                  : _v.length === 0
+                    ? (([v, st1]: [Ty, St]) =>
+                        (([restMap, st2]: [Map<A, Ty>, St]) =>
+                          _tuple(_Map_set(p, v, restMap), st2))(
+                          aliasLocalVarsFrom(restParams, [] as Ty[], st1),
+                        ))(freshVar(st))
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(args))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(params),
 );
 const rowHasLabel$ = (label: string, row: Row): boolean => {
   const $match = row;
@@ -949,23 +940,19 @@ export const aliasRow: _Curry<
 const pvarsFrom: <A>(params: A[], st: St) => [Map<A, Ty>, Ty[], St] = _curry(
   2,
   <A>(params: A[], st: St) =>
-    match(params)
-      .with(
-        (_v) => _v.length === 0,
-        () => _tuple(new Map<A, Ty>(), [] as Ty[], st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([p, ...rest]) =>
-          (([v, st1]: [Ty, St]) =>
-            (([restMap, restVars, st2]: [Map<A, Ty>, Ty[], St]) =>
-              _tuple(_Map_set(p, v, restMap), _Array_prepend(v, restVars), st2))(
-              pvarsFrom(rest, st1),
-            ))(freshVar(st)),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _tuple(new Map<A, Ty>(), [] as Ty[], st)
+        : _v.length >= 1
+          ? (([p, ...rest]) =>
+              (([v, st1]: [Ty, St]) =>
+                (([restMap, restVars, st2]: [Map<A, Ty>, Ty[], St]) =>
+                  _tuple(_Map_set(p, v, restMap), _Array_prepend(v, restVars), st2))(
+                  pvarsFrom(rest, st1),
+                ))(freshVar(st)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(params),
 );
 const ctorFieldsArrowFrom = (
   fields: CtorField[],
@@ -1055,21 +1042,17 @@ const armFieldsFrom: <A, B>(
     aliases: Map<string, AliasInfo>,
     acc: Ty[],
   ) =>
-    match(ctors)
-      .with(
-        (_v) => _v.length === 0,
-        () => _tuple(acc, st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([c, ...rest]) =>
-          (([acc1, st1]: [Ty[], St]) => armFieldsFrom(rest, pvars, st1, aliases, acc1))(
-            armFieldTypes(c.fields, pvars, st, aliases, acc),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _tuple(acc, st)
+        : _v.length >= 1
+          ? (([c, ...rest]) =>
+              (([acc1, st1]: [Ty[], St]) => armFieldsFrom(rest, pvars, st1, aliases, acc1))(
+                armFieldTypes(c.fields, pvars, st, aliases, acc),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(ctors),
 );
 const armFieldTypes: <A>(
   fields: ({ fieldType: TypeExpr } & A)[],
@@ -1086,22 +1069,18 @@ const armFieldTypes: <A>(
     aliases: Map<string, AliasInfo>,
     acc: Ty[],
   ) =>
-    match(fields)
-      .with(
-        (_v) => _v.length === 0,
-        () => _tuple(acc, st),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([fld, ...rest]) =>
-          (([ft, , st1]: [Ty, Map<string, Ty>, St]) =>
-            armFieldTypes(rest, pvars, st1, aliases, _Array_append(ft, acc)))(
-            typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray([] as string[])),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? _tuple(acc, st)
+        : _v.length >= 1
+          ? (([fld, ...rest]) =>
+              (([ft, , st1]: [Ty, Map<string, Ty>, St]) =>
+                armFieldTypes(rest, pvars, st1, aliases, _Array_append(ft, acc)))(
+                typeExprToType$(fld.fieldType, pvars, st, aliases, _Set_fromArray([] as string[])),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(fields),
 );
 const matchTysFrom = (
   tpls: Ty[],

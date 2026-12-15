@@ -37,7 +37,13 @@ import {
 } from "../infer/schemes.mochi"
 import { builtinTypeDecls, keysOf } from "../ast/ctors.mochi"
 import { jsStringLit } from "./literals.mochi"
-import { codegenWith, jsDoc, jsGenOpts, runtimeDepNames } from "./codegen.mochi"
+import {
+  codegenWith,
+  isUpperStart,
+  jsDoc,
+  jsGenOpts,
+  runtimeDepNames
+} from "./codegen.mochi"
 import { inferProgramTypes, exprSpan } from "../infer/infer.mochi"
 import {
   bindingHooksFor,
@@ -288,24 +294,51 @@ let isConcrete = t => allVarsIn(t, #{})
 export let emptyCollTs = (t, env) =>
   allVarsIn(t, env.vars) ? Some(tsOf(t, env)) : None
 
-/// TS type for an APPLIED parametric ctor call (`Ok(x)`), else `None`. A ctor's
-/// argument pins only the params it mentions; a phantom one (`Ok`'s error type)
-/// stays free and widens to `unknown`, which then fails to unify with a sibling
-/// match arm (ADR 0043). Fully-concrete applied cons only — a nullary con or a
-/// free var would render no better than tsc manages alone.
-export let ctorCallTs = (t, recs) => switch t {
-  | TyCon(_, args) => Array.length(args) == 0 || !isConcrete(t)
+/// TS type to cast an APPLIED con call to (`Ok(x)`, or a helper returning
+/// one), else `None`. Args pin only the params they mention; a phantom one
+/// (`Ok`'s error type) stays free and widens to `unknown`, which then fails to
+/// unify with a sibling arm (ADR 0043 / 0164). The type must be nameable here:
+/// concrete, or every var a letter of the enclosing generic binding (ADR
+/// 0042). A nullary con or an unnamed var renders no better than tsc alone.
+export let ctorCallTs = (t, env) => switch t {
+  | TyCon(_, args) => Array.length(args) == 0 || !allVarsIn(t, env.vars)
       ? None
-      : Some(tsOf(t, recsEnv(recs)))
+      : Some(tsOf(t, env))
   | _ => None
 }
 
-/// A match scrutinee's concrete TS type — the base a guard-form arm's predicate
-/// narrows FROM (ADR 0031). Concrete only: a scrutinee with free vars cannot
-/// name its generics in value position (TS2304), so those keep the bare boolean
-/// guard and their handlers keep the polymorphic tail.
-export let guardParamTs = (t, recs) =>
-  isConcrete(t) ? Some(tsOf(t, recsEnv(recs))) : None
+/// A match scrutinee's TS type — the base a guard-form arm's predicate narrows
+/// FROM (ADR 0031). Only when nameable here (ADR 0164): a var outside the
+/// enclosing binding's letters would be an out-of-scope TS2304, so such a
+/// scrutinee keeps the bare boolean guard and the polymorphic tail.
+export let guardParamTs = (t, env) =>
+  allVarsIn(t, env.vars) ? Some(tsOf(t, env)) : None
+
+/// The callee's scheme leaves a quantified var in its result after `n` args
+/// that none of those args mention, so tsc has nothing to infer it from and
+/// widens it to `unknown` (ADR 0164). A result that is still a function is a
+/// partial application and is left to tsc.
+export let hasPhantomResult = (sc, n) =>
+  phantomFrom(sc.ty, n, Set.fromArray(sc.vars), Set.fromArray([]))
+
+let phantomFrom = (t, n, quantified, seen) =>
+  n > 0
+    ? switch t {
+      | TyFn(fromT, toT) => phantomFrom(
+          toT,
+          n - 1,
+          quantified,
+          Set.union(seen, collect(fromT, emptyVarSets).tv)
+        )
+      | _ => false
+    }
+    : switch t {
+      | TyFn(_, _) => false
+      | _ => anyOf(
+          v => Set.has(v, quantified) && !Set.has(v, seen),
+          Set.toArray(collect(t, emptyVarSets).tv)
+        )
+    }
 
 /// Peel one arrow per collapsed lambda param, annotating each (ADR 0028).
 /// A param whose vars are ALL in scope renders with those letters (ADR 0042);
@@ -901,10 +934,9 @@ let genericLambdasFrom = (stmts, env, i, acc) => switch Array.get(i, stmts) {
 /// `genericLams` first, so the extra entry is harmless.
 let scopedSpans = e => switch e {
   | Ast.ELambda(_, body, sp) => Array.prepend(sp, scopedSpans(body))
-  | Ast.ECall(fn, args, _, _) => Array.concat(
-      scopedSpans(fn),
-      scopedSpansAt(args, 0)
-    )
+  | Ast.ECall(fn, args, _, sp) =>
+    // A call and a scrutinee are cast sites too (ADR 0164).
+    Array.prepend(sp, Array.concat(scopedSpans(fn), scopedSpansAt(args, 0)))
   | Ast.ELetIn(_, _, _, value, body, _) => Array.concat(
       scopedSpans(value),
       scopedSpans(body)
@@ -923,7 +955,7 @@ let scopedSpans = e => switch e {
       Array.concat(scopedSpans(thenE), scopedSpans(elseE))
     )
   | Ast.EMatch(scrutinee, arms, _) => Array.concat(
-      scopedSpans(scrutinee),
+      Array.prepend(exprSpan(scrutinee), scopedSpans(scrutinee)),
       scopedSpansInArms(arms, 0)
     )
   | Ast.ERecord(fields, spread, _) => Array.concat(
@@ -1073,7 +1105,6 @@ export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schem
     nullaryLocalNames(stmts, 0, Set.fromArray([]))
   ) in
   let scopedNames = scopedNamesFrom(stmts, env, recs, 0, #{}) in
-  let typeOf = e => Map.get(spanKey(exprSpan(e)), typeAt) in
   // ADR 0042: a node inside a generic binding renders under that binding's
   // letters; elsewhere only concrete types render (a free var would be `unknown`).
   let envAt = key => switch Map.get(key, scopedNames) {
@@ -1142,10 +1173,21 @@ export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schem
       Some(value =>
         Map.get(spanKey(exprSpan(value)), letParamAt)
           |> Option.flatMap(t => emptyCollTs(t, recsEnv(recs)))),
-      annotateCall: Some(e =>
-        typeOf(e) |> Option.flatMap(t => ctorCallTs(t, recs))),
+      annotateCall: Some(e => switch e {
+        | Ast.ECall(Ast.ERef(name, _), args, _, _) => isUpperStart(
+            name
+          ) || (Map.get(name, env)
+            |> Option.exists(sc => hasPhantomResult(sc, Array.length(args))))
+            ? let key = spanKey(exprSpan(e)) in
+              Map.get(key, typeAt)
+                |> Option.flatMap(t => ctorCallTs(t, envAt(key)))
+            : None
+        | _ => None
+      }),
       guardBaseType: Some(e =>
-        typeOf(e) |> Option.flatMap(t => guardParamTs(t, recs))),
+        let key = spanKey(exprSpan(e)) in
+          Map.get(key, typeAt)
+            |> Option.flatMap(t => guardParamTs(t, envAt(key)))),
       flattenPipe: true,
       tupleHelper: true,
       preserveInfix: true,

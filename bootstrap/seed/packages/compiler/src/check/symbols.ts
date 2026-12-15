@@ -132,8 +132,6 @@ import {
   reduce,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../ast/ast";
 import { exprSpan, patSpan } from "../infer/infer";
 
@@ -843,17 +841,18 @@ const bindRun: <A, B>(
 ) => BoundScope = _curry(
   4,
   <A, B>(env: SymEnv, binders: [string, SpanAt, A, B][], i: number, fields: Map<string, Loc>) =>
-    match(_Array_get(i, binders))
-      .with({ _tag: "None" }, () => bound(env, [] as SymOccurrence[], fields))
-      .with(
-        (_v) => _v._tag === "Some",
-        ({ value: [name, nameSpan, ,] }) =>
-          boundThen(
-            bindName(env, name, nameSpan, fields),
-            _curry(2, (e: SymEnv, fs: Map<string, Loc>) => bindRun(e, binders, i + 1, fs)),
-          ),
-      )
-      .exhaustive(),
+    ((_v) =>
+      _v._tag === "None"
+        ? bound(env, [] as SymOccurrence[], fields)
+        : _v._tag === "Some"
+          ? (({ value: [name, nameSpan, ,] }) =>
+              boundThen(
+                bindName(env, name, nameSpan, fields),
+                _curry(2, (e: SymEnv, fs: Map<string, Loc>) => bindRun(e, binders, i + 1, fs)),
+              ))(_v as Extract<Option<[string, SpanAt, A, B]>, { _tag: "Some" }>)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_Array_get(i, binders)),
 );
 const walkRunValues = (
   env: SymEnv,

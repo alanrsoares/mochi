@@ -46,7 +46,8 @@ type ParamAnnots = { generics: string, params: [Option<string>] }
 // - `annotateEmpty` — concrete type for an EMPTY collection literal or a
 //   nullary ctor (ADR 0035 / 0039).
 // - `annotateLetin` — monomorphic type for a `let x = v in …` IIFE param.
-// - `annotateCall` — type to cast an applied parametric ctor call to (ADR 0043).
+// - `annotateCall` — type to cast a ref call to: an applied ctor or a
+//   phantom-result helper (ADR 0043 / 0164).
 // - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
 // - `flattenPipe` — lower `a |> f(x)` to `f(x, a)`, so tsc infers from all args
 //   at once.
@@ -168,18 +169,15 @@ let isJsIdent = s => switch Str.codeAt(0, s) {
   | Some(c) => isIdentStart(c) && identPartsFrom(s, 1)
 }
 
-let isUpperStart = s =>
+export let isUpperStart = s =>
   Str.codeAt(0, s) |> Option.exists(n => n >= 65 && n <= 90)
 
 /// A 0-field ctor reference (`None`), per this program's ctor-key table.
 let isNullaryCtor = (name, keys) =>
   Map.get(name, keys) |> Option.exists(ks => Array.length(ks) == 0)
 
-/// Callee that is a bare uppercase ref — gates the applied-ctor cast.
-let isCtorRef = fn => switch fn {
-  | Ast.ERef(name, _) => isUpperStart(name)
-  | _ => false
-}
+/// Callee that is a bare ref — gates the call cast; the hook picks which refs.
+let isRefCallee = fn => switch fn { | Ast.ERef(_, _) => true | _ => false }
 
 /// `name: T` when annotated, bare name otherwise.
 let suffixOr = (name, ann) => switch ann {
@@ -599,9 +597,10 @@ let genExpr = (ctx: GCtx, e) => switch e {
       isNullaryCtor(name, ctx.keys) ? hook1(ctx.annotateEmpty, e) : None
     )
   | Ast.ECall(fn, args, origin, _) =>
-    // An applied parametric ctor (`Ok("")`) leaves the type param its argument
-    // does not determine free, so tsc widens it to `unknown`. Cast the call to
-    // its resolved type (ADR 0043). Gated on an uppercase callee — a ctor.
+    // An applied parametric ctor (`Ok("")`), or a helper returning one, leaves
+    // a type param its arguments do not determine free, so tsc widens it to
+    // `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
+    // on a bare-ref callee; the hook decides which callees need it.
     switch ctx->tsxCall(fn, args, origin) {
       | Some(jsx) => jsx
       | None => switch ctx->shortCircuit(fn, args, origin) {
@@ -614,7 +613,7 @@ let genExpr = (ctx: GCtx, e) => switch e {
                 let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
                   castOr(
                     inner,
-                    isCtorRef(fn) ? hook1(ctx.annotateCall, e) : None
+                    isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
                   )
             }
         }

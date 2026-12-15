@@ -33,7 +33,9 @@ test("let? flattens to the all-at-once flatMap grouping so tsc infers the bind p
   // two calls (`unknown`); the flat `_Result_flatMap(f, v)` infers it from `v`.
   // The value's head must be concrete at the bind site (ADR 0079).
   const out = ts("let chain = n => let? v = Ok(n) in Ok(add(v, 1))");
-  expect(out).toContain("_Result_flatMap((v) => Ok((v + 1)), Ok(n))");
+  expect(out).toContain(
+    "_Result_flatMap((v) => (Ok((v + 1)) as Result<number, A>), (Ok(n) as Result<number, A>))",
+  );
 });
 
 test("Option let? flattens to the all-at-once Option flatMap grouping (ADR 0079)", () => {
@@ -97,11 +99,11 @@ test("an applied ctor call is cast to its concrete type (ADR 0043)", () => {
   expect(out).toContain('(Err("bad") as Result<number, string>)');
 });
 
-test("a ctor call with a free type param stays bare (ADR 0043)", () => {
-  // `id`'s result Result is generic (`Result<A, B>`), so annotating would render
-  // `unknown` — no better than tsc's own inference. Leave it uncast.
+test("a ctor call casts to its binding's letters (ADR 0043 / 0164)", () => {
+  // The phantom `B` is a letter of the enclosing generic binding, so the cast
+  // can name it instead of leaving tsc to widen it to `unknown`.
   const out = ts("let wrap = x => Ok(x)");
-  expect(out).not.toContain(" as Result");
+  expect(out).toContain("(Ok(x) as Result<A, B>)");
 });
 
 test("a variant decl emits an export type union alongside its typed ctor factories", () => {

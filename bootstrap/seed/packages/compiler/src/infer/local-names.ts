@@ -28,24 +28,18 @@ import {
   eq,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import * as Ast from "../ast/ast";
 const addBinderNames: <A>(names: A[], out: Set<A>) => Set<A> = _curry(
   2,
   <A>(names: A[], out: Set<A>) =>
-    match(names)
-      .with(
-        (_v) => _v.length === 0,
-        () => out,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([n, ...rest]) => addBinderNames(rest, _Set_add(n, out)),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? out
+        : _v.length >= 1
+          ? (([n, ...rest]) => addBinderNames(rest, _Set_add(n, out)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(names),
 );
 const patternNamesOpt = (p: Option<Pattern>, out: Set<string>): Set<string> =>
   _Option_match(

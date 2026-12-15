@@ -4,6 +4,7 @@ export declare const compileTs: SeedCompile["compileTs"];
 export declare const inferTypes: SeedCompile["inferTypes"];
 export declare const compileWith: SeedCompile["compileWith"];
 export declare const compileTsWith: SeedCompile["compileTsWith"];
+export declare const compileWasmWith: SeedCompile["compileWasmWith"];
 export declare const inferTypesWith: SeedCompile["inferTypesWith"];
 export declare const inferTypesRecoveringWith: SeedCompile["inferTypesRecoveringWith"];
 export declare const nominalTypeName: SeedCompile["nominalTypeName"];

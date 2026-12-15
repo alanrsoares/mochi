@@ -95,8 +95,6 @@ import {
   reduce,
 } from "@mochi/compiler/runtime";
 
-import { match } from "@onrails/pattern";
-
 import { lex } from "../lexer/lexer";
 import { parseWith } from "../parser/parser";
 import { checkAllWith, checkWith } from "../check/check";
@@ -332,27 +330,23 @@ const emptyReg: Registry = {
 const mergeInto: <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _curry(
   3,
   <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) =>
-    match(keys)
-      .with(
-        (_v) => _v.length === 0,
-        () => into,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([k, ...rest]) =>
-          mergeInto(
-            rest,
-            from,
-            _Option_match(
-              _Map_get(k, from),
-              () => into,
-              (v) => _Map_set(k, v, into),
-            ),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? into
+        : _v.length >= 1
+          ? (([k, ...rest]) =>
+              mergeInto(
+                rest,
+                from,
+                _Option_match(
+                  _Map_get(k, from),
+                  () => into,
+                  (v) => _Map_set(k, v, into),
+                ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(keys),
 );
 const mergeMap: <A, B>(from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _curry(
   2,
@@ -553,20 +547,62 @@ const takeNamedCtor: <C, D, E, F, G, H, I, J, K>(
   ) =>
     _Option_match(
       _Map_get(name, depReg.ctors),
-      () => Ok(res),
+      () =>
+        Ok(res) as Result<
+          {
+            reg: { ctors: Map<string, { owner: C } & J>; types: Map<C, D> };
+            importedVariants: E;
+            quals: F;
+            keys: Map<string, string[]>;
+            nsImports: G;
+            imports: H;
+          },
+          MErr
+        >,
       (info) =>
         _Option_match(
           _Map_get(name, res.reg.ctors),
-          () => Ok(withNamedCtor(name, info, depReg, depKeys, res)),
+          () =>
+            Ok(withNamedCtor(name, info, depReg, depKeys, res)) as Result<
+              {
+                imports: H;
+                nsImports: G;
+                reg: { ctors: Map<string, { owner: C } & J>; types: Map<C, D> };
+                keys: Map<string, string[]>;
+                quals: F;
+                importedVariants: E;
+              },
+              MErr
+            >,
           (prior) =>
             !eq(prior.owner, info.owner)
-              ? Err({
+              ? (Err({
                   kind: "check",
                   message: `duplicate constructor '${name}'`,
                   start: span.start,
                   end: span.end,
-                })
-              : Ok(withNamedCtor(name, info, depReg, depKeys, res)),
+                }) as Result<
+                  {
+                    imports: H;
+                    nsImports: G;
+                    reg: { ctors: Map<string, { owner: C } & J>; types: Map<C, D> };
+                    keys: Map<string, string[]>;
+                    quals: F;
+                    importedVariants: E;
+                  },
+                  MErr
+                >)
+              : (Ok(withNamedCtor(name, info, depReg, depKeys, res)) as Result<
+                  {
+                    imports: H;
+                    nsImports: G;
+                    reg: { ctors: Map<string, { owner: C } & J>; types: Map<C, D> };
+                    keys: Map<string, string[]>;
+                    quals: F;
+                    importedVariants: E;
+                  },
+                  MErr
+                >),
         ),
     ),
 );
@@ -666,58 +702,86 @@ const resolveNames: <H, I, J, K, L, M, N, O, P>(
     },
     recovering: boolean,
   ) =>
-    match(names)
-      .with(
-        (_v) => _v.length === 0,
-        () => Ok(res),
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([n, ...rest]) =>
-          _Option_match(
-            _Map_get(n.name, depExports),
-            () =>
-              recovering
-                ? resolveNames(
-                    rest,
-                    from,
-                    depExports,
-                    depReg,
-                    depKeys,
-                    {
-                      imports: _Map_set(n.name, recoveryScheme, res.imports),
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(res) as Result<
+            {
+              importedVariants: J;
+              quals: K;
+              keys: Map<string, string[]>;
+              reg: { ctors: Map<string, { owner: H } & O>; types: Map<H, I> };
+              nsImports: L;
+              imports: Map<string, Scheme>;
+            },
+            MErr
+          >)
+        : _v.length >= 1
+          ? (([n, ...rest]) =>
+              _Option_match(
+                _Map_get(n.name, depExports),
+                () =>
+                  recovering
+                    ? resolveNames(
+                        rest,
+                        from,
+                        depExports,
+                        depReg,
+                        depKeys,
+                        {
+                          imports: _Map_set(n.name, recoveryScheme, res.imports),
+                          nsImports: res.nsImports,
+                          reg: res.reg,
+                          keys: res.keys,
+                          quals: res.quals,
+                          importedVariants: res.importedVariants,
+                        },
+                        recovering,
+                      )
+                    : (Err({
+                        kind: "check",
+                        message: `'${from}' has no export '${n.name}'`,
+                        start: n.span.start,
+                        end: n.span.end,
+                      }) as Result<
+                        {
+                          importedVariants: J;
+                          quals: K;
+                          keys: Map<string, string[]>;
+                          reg: { ctors: Map<string, { owner: H } & O>; types: Map<H, I> };
+                          nsImports: L;
+                          imports: Map<string, Scheme>;
+                        },
+                        MErr
+                      >),
+                (sc) =>
+                  _Result_match(
+                    takeNamedCtor(n.name, n.span, depReg, depKeys, {
+                      imports: _Map_set(n.name, sc, res.imports),
                       nsImports: res.nsImports,
                       reg: res.reg,
                       keys: res.keys,
                       quals: res.quals,
                       importedVariants: res.importedVariants,
-                    },
-                    recovering,
-                  )
-                : Err({
-                    kind: "check",
-                    message: `'${from}' has no export '${n.name}'`,
-                    start: n.span.start,
-                    end: n.span.end,
-                  }),
-            (sc) =>
-              _Result_match(
-                takeNamedCtor(n.name, n.span, depReg, depKeys, {
-                  imports: _Map_set(n.name, sc, res.imports),
-                  nsImports: res.nsImports,
-                  reg: res.reg,
-                  keys: res.keys,
-                  quals: res.quals,
-                  importedVariants: res.importedVariants,
-                }),
-                (e) => Err(e),
-                (res1) => resolveNames(rest, from, depExports, depReg, depKeys, res1, recovering),
-              ),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+                    }),
+                    (e) =>
+                      Err(e) as Result<
+                        {
+                          importedVariants: J;
+                          quals: K;
+                          keys: Map<string, string[]>;
+                          reg: { ctors: Map<string, { owner: H } & O>; types: Map<H, I> };
+                          nsImports: L;
+                          imports: Map<string, Scheme>;
+                        },
+                        MErr
+                      >,
+                    (res1) =>
+                      resolveNames(rest, from, depExports, depReg, depKeys, res1, recovering),
+                  ),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(names),
 );
 const resolveImportsFrom: <F, G, H, I>(
   ctx: {
@@ -774,7 +838,17 @@ const resolveImportsFrom: <F, G, H, I>(
   ) =>
     ((_v) =>
       _v._tag === "None"
-        ? Ok(res)
+        ? (Ok(res) as Result<
+            {
+              importedVariants: Map<F, G>;
+              quals: Map<string, H>;
+              keys: Map<string, string[]>;
+              reg: Registry;
+              nsImports: Map<string, Map<string, Scheme>>;
+              imports: Map<string, Scheme>;
+            },
+            MErr
+          >)
         : _v._tag === "Some" && _v.value._tag === "SImport"
           ? (({ value: { names, from } }) =>
               ((dp: string) =>
@@ -784,7 +858,18 @@ const resolveImportsFrom: <F, G, H, I>(
                       ((resV) =>
                         _Result_match(
                           resolveNames(names, from, depExports, depReg, depKeys, resV, recovering),
-                          (e) => Err(e),
+                          (e) =>
+                            Err(e) as Result<
+                              {
+                                importedVariants: Map<F, G>;
+                                quals: Map<string, H>;
+                                keys: Map<string, string[]>;
+                                reg: Registry;
+                                nsImports: Map<string, Map<string, Scheme>>;
+                                imports: Map<string, Scheme>;
+                              },
+                              MErr
+                            >,
                           (res1) => resolveImportsFrom(ctx, stmts, i + 1, path, res1, recovering),
                         ))(
                         withDepVariants(_Map_getOr(new Map<F, G>(), dp, ctx.variantsByPath), res),
@@ -1545,11 +1630,9 @@ const inferAll: <A>(
     graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
     opts: Opts,
   ) =>
-    match(graph)
-      .with(
-        (_v) => _v.length === 0,
-        () =>
-          Ok(ctx) as Result<
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(ctx) as Result<
             {
               exportsByPath: Map<string, Map<string, Scheme>>;
               regByPath: Map<string, Registry>;
@@ -1566,38 +1649,35 @@ const inferAll: <A>(
               aliases: Map<string, AliasInfo>;
             },
             MErr
-          >,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([m, ...rest]) =>
-          _Result_match(
-            inferOne(ctx, m, opts),
-            (e) =>
-              Err(e) as Result<
-                {
-                  exportsByPath: Map<string, Map<string, Scheme>>;
-                  regByPath: Map<string, Registry>;
-                  keysByPath: Map<string, Map<string, string[]>>;
-                  variantsByPath: Map<string, Map<string, VariantInfo>>;
-                  qualsByPath: Map<string, RecoveryQualScope>;
-                  outputs: {
-                    path: string;
-                    types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
-                    aliases: Map<string, AliasInfo>;
-                    imports: Map<string, Scheme>;
-                    quals: Map<string, RecoveryQualScope>;
-                  }[];
-                  aliases: Map<string, AliasInfo>;
-                },
-                MErr
-              >,
-            (ctx1) => inferAll(ctx1, rest, opts),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+          >)
+        : _v.length >= 1
+          ? (([m, ...rest]) =>
+              _Result_match(
+                inferOne(ctx, m, opts),
+                (e) =>
+                  Err(e) as Result<
+                    {
+                      exportsByPath: Map<string, Map<string, Scheme>>;
+                      regByPath: Map<string, Registry>;
+                      keysByPath: Map<string, Map<string, string[]>>;
+                      variantsByPath: Map<string, Map<string, VariantInfo>>;
+                      qualsByPath: Map<string, RecoveryQualScope>;
+                      outputs: {
+                        path: string;
+                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        aliases: Map<string, AliasInfo>;
+                        imports: Map<string, Scheme>;
+                        quals: Map<string, RecoveryQualScope>;
+                      }[];
+                      aliases: Map<string, AliasInfo>;
+                    },
+                    MErr
+                  >,
+                (ctx1) => inferAll(ctx1, rest, opts),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(graph),
 );
 /**
  * freshInferGraphState : unit -> InferGraphState
@@ -2485,27 +2565,22 @@ const compileAllTs: <A>(
     graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
     opts: Opts,
   ) =>
-    match(graph)
-      .with(
-        (_v) => _v.length === 0,
-        () =>
-          Ok(_Array_concat(ctx.outputs, externOutputs(ctx.externs))) as Result<
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(_Array_concat(ctx.outputs, externOutputs(ctx.externs))) as Result<
             ModuleOutput[],
             MErr
-          >,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([m, ...rest]) =>
-          _Result_match(
-            compileOneTs(ctx, m, opts),
-            (e) => Err(e) as Result<ModuleOutput[], MErr>,
-            (ctx1) => compileAllTs(ctx1, rest, opts),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+          >)
+        : _v.length >= 1
+          ? (([m, ...rest]) =>
+              _Result_match(
+                compileOneTs(ctx, m, opts),
+                (e) => Err(e) as Result<ModuleOutput[], MErr>,
+                (ctx1) => compileAllTs(ctx1, rest, opts),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(graph),
 );
 /**
  * compileGraphTs : [Loaded] -> string -> Result [ModuleOutput] MErr
@@ -2754,23 +2829,19 @@ const dtsAll: <A>(
     graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
     opts: Opts,
   ) =>
-    match(graph)
-      .with(
-        (_v) => _v.length === 0,
-        () => Ok(ctx.dts) as Result<string, MErr>,
-      )
-      .with(
-        (_v) => _v.length >= 1,
-        ([m, ...rest]) =>
-          _Result_match(
-            dtsOne(ctx, m, opts),
-            (e) => Err(e) as Result<string, MErr>,
-            (ctx1) => dtsAll(ctx1, rest, opts),
-          ),
-      )
-      .otherwise(() => {
-        throw new Error("non-exhaustive match");
-      }),
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(ctx.dts) as Result<string, MErr>)
+        : _v.length >= 1
+          ? (([m, ...rest]) =>
+              _Result_match(
+                dtsOne(ctx, m, opts),
+                (e) => Err(e) as Result<string, MErr>,
+                (ctx1) => dtsAll(ctx1, rest, opts),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(graph),
 );
 const emitDtsForFileWith$ = (
   entry: string,

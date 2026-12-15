@@ -387,7 +387,11 @@ const lexError: <A, B, C, D>(
   stop: C,
 ) => Result<D, { message: A; start: B; end: C }> = _curry(
   3,
-  <A, B, C, D>(message: A, start: B, stop: C) => Err({ message: message, start: start, end: stop }),
+  <A, B, C, D>(message: A, start: B, stop: C) =>
+    Err({ message: message, start: start, end: stop }) as Result<
+      D,
+      { message: A; start: B; end: C }
+    >,
 );
 const numValue: (raw: string) => number = (raw: string) =>
   _Option_unwrapOr(0 / 0, _Str_toNumber(raw));
@@ -507,7 +511,11 @@ const lexString = (
 ): Result<LocTok[], { message: string; start: number; end: number }> =>
   _Option_match(
     scanTemplate(src, i),
-    () => lexError("unterminated string literal", i, _Str_length(src)),
+    () =>
+      lexError("unterminated string literal", i, _Str_length(src)) as Result<
+        LocTok[],
+        { message: string; start: number; end: number }
+      >,
     (scanned) =>
       _Result_match(
         lexParts(src, scanned.parts, 0, length(scanned.parts), i, scanned.end, doc, toks),
@@ -577,7 +585,10 @@ const go = (
                                           doc,
                                           toks,
                                         ))(scanWhile(isIdChar, src, i + 1))
-                                    : lexError(`unexpected char '${c}'`, i, i + 1),
+                                    : (lexError(`unexpected char '${c}'`, i, i + 1) as Result<
+                                        LocTok[],
+                                        { message: string; start: number; end: number }
+                                      >),
                                 (t) => emit(src, t, i, i + 1, doc, toks),
                               ),
                       (t) => emit(src, t, i, i + 2, doc, toks),
