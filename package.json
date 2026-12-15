@@ -71,11 +71,11 @@
     "@mochi/codemod": "workspace:*",
     "@mochi/compiler": "workspace:*",
     "@mochi/dx": "workspace:*",
+    "@mochi/json": "workspace:*",
     "@mochi/lsp": "workspace:*",
     "@mochi/plugin-preact": "workspace:*",
     "@mochi/plugin-re-reduced": "workspace:*",
     "@mochi/plugin-styled-cva": "workspace:*",
-    "@mochi/json": "workspace:*",
     "@mochi/test": "workspace:*",
     "@mochi/test-support": "workspace:*",
     "@mochi/vite-plugin": "workspace:*",
@@ -83,6 +83,7 @@
     "esbuild": "^0.28.2",
     "fast-check": "^4.10.2",
     "lefthook": "^2.1.16",
+    "miniflare": "^5.20261210.0",
     "tinybench": "^6"
   },
   "engines": {

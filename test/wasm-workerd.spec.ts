@@ -1,0 +1,97 @@
+// ADR 0165 item 6: the numeric wasm slice runs on Cloudflare's `workerd`, the
+// way a Worker loads it — a precompiled module from a module import, no
+// run-time compile — and computes what the JS backend computes.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { compileAndEval } from "@mochi/test-support";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+
+type NumFn = (...args: number[]) => number;
+type Call = readonly [name: string, args: readonly number[]];
+
+const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
+
+const src = `export let fact = n => n <= 1 ? 1 : n * fact(n - 1)
+export let gcd = (a, b) => b == 0 ? a : gcd(b, a % b)
+export let rem = (a, b) => a % b
+export let isEven = n => n == 0 ? true : isOdd(n - 1)
+export let isOdd = n => n == 0 ? false : isEven(n - 1)
+export let sumTo = (n, acc) => n == 0 ? acc : sumTo(n - 1, acc + n)
+export let tri = n => loop (i = n, acc = 0) { i <= 0 ? acc : recur(i - 1, acc + i) }`;
+
+const CALLS: readonly Call[] = [
+  ["fact", [10]],
+  ["gcd", [1071, 462]],
+  ["rem", [5.5, 0.1]],
+  ["rem", [1e17, 3]],
+  ["rem", [-7, 3]],
+  ["rem", [-0, 5]],
+  ["rem", [5, 0]],
+  ["isEven", [101]],
+  ["isOdd", [101]],
+  // A million tail calls: return_call must hold in workerd's V8 as well.
+  ["sumTo", [1_000_000, 0]],
+  ["tri", [97]],
+];
+
+// Values cross as strings so -0 and NaN survive (ADR 0162 item 11).
+const show = (v: number): string => (Object.is(v, -0) ? "-0" : String(v));
+
+const worker = `import mod from "./slice.wasm";
+const show = ${show.toString()};
+export default {
+  async fetch(request) {
+    const calls = await request.json();
+    const ex = new WebAssembly.Instance(mod).exports;
+    return Response.json(calls.map(([name, args]) => show(ex[name](...args))));
+  },
+};`;
+
+const bytes = (() => {
+  const result = compileWasmSyncWith(src, opts);
+  if (result._tag === "Err") throw new Error(JSON.stringify(result.error));
+  return result.value;
+})();
+
+const names = [...new Set(CALLS.map(([name]) => name))];
+const js = compileAndEval(src.replaceAll("export let", "let"), `{ ${names.join(", ")} }`) as Record<
+  string,
+  NumFn
+>;
+
+let mf: Miniflare;
+
+beforeAll(() => {
+  mf = new Miniflare(
+    convertV4MiniflareOptions({
+      compatibilityDate: "2026-12-01",
+      modules: [
+        { type: "ESModule", path: "worker.mjs", contents: worker },
+        { type: "CompiledWasm", path: "slice.wasm", contents: bytes },
+      ],
+    }),
+  );
+});
+
+afterAll(async () => {
+  await mf?.dispose();
+});
+
+describe("wasm slice on workerd (ADR 0165)", () => {
+  test("a precompiled module import agrees with the JS backend", async () => {
+    // Bun's own fetch: Miniflare's undici dispatcher does not run under Bun.
+    const res = await fetch(await mf.ready, {
+      method: "POST",
+      body: JSON.stringify(CALLS),
+    });
+    const got = (await res.json()) as string[];
+    // Exported bools cross as 0/1 (ADR 0162 item 7).
+    // The JS backend overflows on a million frames; use the closed form there.
+    const want = CALLS.map(([name, args]) => {
+      const [n = 0] = args;
+      const v = name === "sumTo" ? (n * (n + 1)) / 2 : js[name]?.(...args);
+      return show(typeof v === "boolean" ? Number(v) : (v as number));
+    });
+    expect(got).toEqual(want);
+  }, 30_000);
+});
