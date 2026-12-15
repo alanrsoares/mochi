@@ -36,7 +36,9 @@ export let swapSum = (a, b) => loop (x = a, y = b, k = 3) { k == 0 ? x - y : rec
 let sub2 = (a, b) => a - b
 export let piped = x => x |> sub2(1)
 export let arrowed = x => x->sub2(1)
-export let bare = x => x |> sq`;
+export let bare = x => x |> sq
+export let orRec = n => n == 0 || orRec(n - 1)
+export let andRec = n => n > 0 && andRec(n - 1)`;
 
 const NAMES = [
   "fact",
@@ -58,6 +60,8 @@ const NAMES = [
   "piped",
   "arrowed",
   "bare",
+  "orRec",
+  "andRec",
 ];
 
 const bytesOf = (code: string): Uint8Array<ArrayBuffer> => {
@@ -112,6 +116,14 @@ describe("wasm emit agrees with the JS backend", () => {
       same("piped", n);
       same("arrowed", n);
       same("bare", n);
+    }
+  });
+
+  // An eager `&&` / `||` recurses forever on 0: the skipped operand recurses.
+  test("&& and || skip the right operand", () => {
+    for (const n of [0, 1, 3]) {
+      same("orRec", n);
+      same("andRec", n);
     }
   });
 
@@ -224,7 +236,14 @@ export let flips = n => switch loop (i = n, f = On(true)) { i == 0 ? f : recur(i
   | Off => 0
 }
 export let classify = n => switch n { | 0 => 10 | 1 | 2 => 20 | _ => 40 }
-export let boolSw = (b: bool) => switch b { | true => 1 | false => 0 }`;
+export let boolSw = (b: bool) => switch b { | true => 1 | false => 0 }
+type Num =
+  | Whole(int)
+  | Real(float)
+let numOf = (m: Num) => switch m { | Whole(n) => n | Real(x) => x / 2 }
+export let aliases = n => numOf(Whole(n)) + numOf(Real(n))
+export let neverLeft = (n: number) => n > 0 ? n : (loop (x = n) { recur(x) }) + 1
+export let neverScrut = (b: bool) => b ? 1 : switch loop (x = 0) { recur(x) } { | 0 => 2 | _ => 3 }`;
 
 const VARIANT_NAMES = [
   "areaOf",
@@ -237,6 +256,9 @@ const VARIANT_NAMES = [
   "flips",
   "classify",
   "boolSw",
+  "aliases",
+  "neverLeft",
+  "neverScrut",
 ];
 
 const wv = instantiate(bytesOf(variantSrc));
@@ -280,11 +302,31 @@ describe("variants and switch agree with the JS backend", () => {
     }
   });
 
+  test("int and float payloads, never-returning operands and scrutinees", () => {
+    for (const n of [1, 2.5, 1e9]) {
+      agree("aliases", n);
+      agree("neverLeft", n);
+    }
+    // Only the returning branch runs: the other one loops forever.
+    expect(wv.neverScrut?.(1)).toBe((jv.neverScrut as unknown as (b: boolean) => number)(true));
+  });
+
   // The JS backend overflows here; return_call from a switch arm does not.
   test("a million tail calls through a switch arm", () => {
     expect(wv.sumUpTo?.(1e6)).toBe(500000500000);
     expect(wv.countUpTo?.(1e6)).toBe(1e6);
   });
+});
+
+// A top-level function shadows a constructor of the same name in inference, so
+// the call is the function's. The JS backend emits both as `const C`.
+test("a function named like a constructor wins the call", () => {
+  const m = instantiate(
+    bytesOf(
+      "type T = | C(number)\nlet C = (n: number) => n + 1\nexport let f = (n: number) => C(n)",
+    ),
+  );
+  expect(m.f?.(2)).toBe(3);
 });
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {

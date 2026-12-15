@@ -192,6 +192,8 @@ const valType: (r: WasmRep) => number[] = (r: WasmRep) => {
     }
   }
 };
+const orF64: (r: WasmRep) => WasmRep = (r: WasmRep) =>
+  r._tag === "RNever" ? (RF64 as WasmRep) : r;
 const isRef: (r: WasmRep) => boolean = (r: WasmRep) => {
   const $match = r;
   switch ($match._tag) {
@@ -203,7 +205,8 @@ const isRef: (r: WasmRep) => boolean = (r: WasmRep) => {
     }
   }
 };
-const join = (a: WasmRep, b: WasmRep): WasmRep => (a._tag === "RNever" ? b : a);
+const join$ = (a: WasmRep, b: WasmRep): WasmRep => (a._tag === "RNever" ? b : a);
+const join: _Curry<[a: WasmRep, b: WasmRep], WasmRep> = _curry(2, join$);
 const block = (op: number, rep: WasmRep, body: number[]): number[] =>
   rep._tag === "RNever"
     ? concat(concat([op, 64], body), [11, 0])
@@ -349,11 +352,15 @@ const fieldRep = (te: TypeExpr, bases: Map<string, number>): Option<WasmRep> =>
   ((_v) =>
     _v._tag === "TyName" && _v.name === "number"
       ? (Some(RF64 as WasmRep) as Option<WasmRep>)
-      : _v._tag === "TyName" && _v.name === "bool"
-        ? (Some(RI32 as WasmRep) as Option<WasmRep>)
-        : _v._tag === "TyName"
-          ? (({ name }) => _Option_map((b: number) => RRef(b), _Map_get(name, bases)))(_v)
-          : (None as Option<WasmRep>))(te);
+      : _v._tag === "TyName" && _v.name === "int"
+        ? (Some(RF64 as WasmRep) as Option<WasmRep>)
+        : _v._tag === "TyName" && _v.name === "float"
+          ? (Some(RF64 as WasmRep) as Option<WasmRep>)
+          : _v._tag === "TyName" && _v.name === "bool"
+            ? (Some(RI32 as WasmRep) as Option<WasmRep>)
+            : _v._tag === "TyName"
+              ? (({ name }) => _Option_map((b: number) => RRef(b), _Map_get(name, bases)))(_v)
+              : (None as Option<WasmRep>))(te);
 const ctorOf = (
   c: Ctor,
   tag: number,
@@ -867,9 +874,7 @@ const genOp = (
                             ? (unsupported(`operator '${op}'`, sp) as Result<WasmGen, PErr[]>)
                             : (() => {
                                 throw new Error("non-exhaustive match");
-                              })())(
-                        binOp(op, _Option_unwrapOr(RF64 as WasmRep, _Array_head(s.reps))),
-                      ),
+                              })())(binOp(op, orF64(reduce(join, RNever as WasmRep, s.reps)))),
                     genSeq(ctx, args, extra),
                   )
                 : (unsupported(`operator '${op}'`, sp) as Result<WasmGen, PErr[]>))(
@@ -883,6 +888,8 @@ const genCall = (
   sp: SpanAt,
 ): Result<WasmGen, PErr[]> => {
   const s: Result<WasmSeq, PErr[]> = genSeq(ctx, args, extra);
+  const bound: boolean =
+    _Map_has(name, ctx.scope) || _Map_has(name, ctx.fns) || _Set_has(name, ctx.failed);
   return ((_v) =>
     _v._tag === "Some" && (({ value: c }) => eq(length(args), length(c.fields)))(_v)
       ? (({ value: c }) => _Result_map((ok: WasmSeq) => newCtor(c, flat(ok.codes), ok.extra), s))(
@@ -896,7 +903,7 @@ const genCall = (
           ? genFnCall(ctx, name, args, s, sp)
           : (() => {
               throw new Error("non-exhaustive match");
-            })())(_Map_get(name, ctx.ctors));
+            })())(bound ? (None as Option<WasmCtor>) : _Map_get(name, ctx.ctors));
 };
 const genFnCall: <A, C>(
   ctx: WasmCtx,
@@ -1165,13 +1172,15 @@ const patPlan = (
                 }),
                 patPlan(ctx, inner, path, rep),
               ))(_v)
-          : _v._tag === "PLit" && (({ value: v }) => rep._tag === "RF64")(_v)
+          : _v._tag === "PLit" &&
+              (({ value: v }) => rep._tag === "RF64" || rep._tag === "RNever")(_v)
             ? (({ value: v }) =>
                 Ok({
                   checks: [concat(concat(concat(path, [68]), f64Bytes(v)), [97])],
                   binds: [] as WasmBind[],
                 }) as Result<WasmPlan, PErr[]>)(_v)
-            : _v._tag === "PBool" && (({ value: v }) => rep._tag === "RI32")(_v)
+            : _v._tag === "PBool" &&
+                (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v)
               ? (({ value: v }) =>
                   Ok({
                     checks: [v ? path : concat(path, [69])],
@@ -1463,45 +1472,59 @@ const genMatch = (
   const n: number = length(arms);
   return (([gens, errs, ex]: [WasmGen[], PErr[], WasmRep[]]) =>
     ((_v) =>
-      _v[0]._tag === "Ok" && _v[1].length === 0
-        ? (([{ value: s }]) =>
-            ((rep: WasmRep) =>
-              Ok({
-                code: concat(
-                  concat(concat(s.code, [33]), uleb(slot)),
-                  block(
-                    2,
-                    rep,
-                    concat(
-                      concat(
-                        concat(
-                          concat(
-                            concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
-                            dispatch(ctx, arms, slot, srep, n),
-                          ),
-                          [11],
-                        ),
-                        flat(map((g: WasmGen) => concat(g.code, [11]), gens)),
-                      ),
-                      [0],
-                    ),
-                  ),
-                ),
-                rep: rep,
-                extra: ex,
-              }) as Result<WasmGen, PErr[]>)(
-              reduce(
-                _curry(2, (r: WasmRep, g: WasmGen) => join(r, g.rep)),
-                RNever as WasmRep,
-                gens,
-              ),
-            ))(
+      _v[0]._tag === "Ok" &&
+      _v[1].length === 0 &&
+      (([{ value: s }]) => srep._tag === "RNever")(
+        _v as [
+          Extract<[Result<WasmGen, PErr[]>, PErr[]][0], { _tag: "Ok" }>,
+          [Result<WasmGen, PErr[]>, PErr[]][1],
+        ],
+      )
+        ? (([{ value: s }]) => Ok(s) as Result<WasmGen, PErr[]>)(
             _v as [
               Extract<[Result<WasmGen, PErr[]>, PErr[]][0], { _tag: "Ok" }>,
               [Result<WasmGen, PErr[]>, PErr[]][1],
             ],
           )
-        : (Err(concat(errsOf(gs), errs)) as Result<WasmGen, PErr[]>))(_tuple(gs, errs)))(
+        : _v[0]._tag === "Ok" && _v[1].length === 0
+          ? (([{ value: s }]) =>
+              ((rep: WasmRep) =>
+                Ok({
+                  code: concat(
+                    concat(concat(s.code, [33]), uleb(slot)),
+                    block(
+                      2,
+                      rep,
+                      concat(
+                        concat(
+                          concat(
+                            concat(
+                              concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
+                              dispatch(ctx, arms, slot, srep, n),
+                            ),
+                            [11],
+                          ),
+                          flat(map((g: WasmGen) => concat(g.code, [11]), gens)),
+                        ),
+                        [0],
+                      ),
+                    ),
+                  ),
+                  rep: rep,
+                  extra: ex,
+                }) as Result<WasmGen, PErr[]>)(
+                reduce(
+                  _curry(2, (r: WasmRep, g: WasmGen) => join$(r, g.rep)),
+                  RNever as WasmRep,
+                  gens,
+                ),
+              ))(
+              _v as [
+                Extract<[Result<WasmGen, PErr[]>, PErr[]][0], { _tag: "Ok" }>,
+                [Result<WasmGen, PErr[]>, PErr[]][1],
+              ],
+            )
+          : (Err(concat(errsOf(gs), errs)) as Result<WasmGen, PErr[]>))(_tuple(gs, errs)))(
     reduce(
       _curry(2, (acc: [WasmGen[], PErr[], WasmRep[]], ka: [number, MatchArm]) =>
         (([gens, errs, ex]: [WasmGen[], PErr[], WasmRep[]]) =>
@@ -1621,7 +1644,7 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                           ),
                                           rep: rep,
                                           extra: d.extra,
-                                        }) as Result<WasmGen, PErr[]>)(join(b.rep, d.rep)))(
+                                        }) as Result<WasmGen, PErr[]>)(join$(b.rep, d.rep)))(
                                       _v as [
                                         Extract<
                                           [

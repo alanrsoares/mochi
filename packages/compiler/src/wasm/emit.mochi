@@ -92,6 +92,8 @@ let valType = r => switch r {
   | RNever => [127]
 }
 
+let orF64 = r => r == RNever ? RF64 : r
+
 let isRef = r => switch r { | RRef(_) => true | _ => false }
 
 // The type of a two-armed value: a `recur` arm takes the other arm's type.
@@ -192,9 +194,12 @@ let indexed = xs =>
     }
   }
 
-// A constructor field's type in the slice, from its declared type.
+// A constructor field's type in the slice, from its declared type. `int` and
+// `float` are aliases of `number` (ADR 0085).
 let fieldRep = (te, bases: Map<string, number>) => switch te {
   | Ast.TyName("number", _) => Some(RF64)
+  | Ast.TyName("int", _) => Some(RF64)
+  | Ast.TyName("float", _) => Some(RF64)
   | Ast.TyName("bool", _) => Some(RI32)
   | Ast.TyName(name, _) => Map.get(name, bases) |> Option.map(b => RRef(b))
   | _ => None
@@ -394,7 +399,7 @@ let genSeq = (ctx: WasmCtx, es, extra0: [WasmRep]) =>
     ) in
     switch errs { | [] => Ok(seq) | _ => Err(errs) }
 
-// Binary operator -> (opcode, result type), given the left operand's type.
+// Binary operator -> (opcode, result type), given the operands' type.
 // f64.add/sub/mul/div 0xA0-0xA3; f64.lt/gt/le/ge 0x63-0x66; f64.eq 0x61;
 // i32.eq 0x46. Structural `==` and ordering of variants are not in the slice.
 let binOp = (name, rep) => switch (name, rep) {
@@ -469,7 +474,8 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
         | None => unsupported("operator 'mod' (runtime helper missing)", sp)
       }
   | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
-      switch binOp(op, Array.head(s.reps) |> Option.unwrapOr(RF64)) {
+      // An operand that never returns takes the other one's type.
+      switch binOp(op, s.reps |> Array.reduce(join, RNever) |> orF64) {
         | Some((code, rep)) => Ok(
             { code: flat(s.codes) ++ [code], rep, extra: s.extra }
           )
@@ -479,11 +485,16 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
 }
 
 // A saturated call to a top-level function the module defines, or a
-// saturated constructor. A call to a function that already failed adds no
-// second diagnostic.
+// saturated constructor. A binding shadows a constructor of the same name, as
+// in inference. A call to a function that already failed adds no second
+// diagnostic.
 let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
   let s = genSeq(ctx, args, extra) in
-    switch Map.get(name, ctx.ctors) {
+  let bound = Map.has(
+    name,
+    ctx.scope
+  ) || Map.has(name, ctx.fns) || Set.has(name, ctx.failed) in
+    switch bound ? None : Map.get(name, ctx.ctors) {
       | Some(c) when Array.length(args) == Array.length(c.fields) => s
           |> Result.map(ok => newCtor(c, flat(ok.codes), ok.extra))
       | Some(_) => Err(
@@ -600,15 +611,16 @@ let orAll = cs => switch cs {
 // A pattern against the value `path` loads. A constructor tests its tag first,
 // so the casts in its payload's tests run only on a value of that constructor.
 // Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
+// A scrutinee that never returns (`RNever`) admits any literal: its arms are dead.
 let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
   | Ast.PWild(_) => Ok({ checks: [], binds: [] })
   | Ast.PBind(name, _) => Ok({ checks: [], binds: [{ name, path, rep }] })
   | Ast.PAs(inner, name, _, _) => patPlan(ctx, inner, path, rep)
       |> Result.map(pl => { ...pl, binds: pl.binds ++ [{ name, path, rep }] })
-  | Ast.PLit(v, _, _) when rep == RF64 => Ok(
+  | Ast.PLit(v, _, _) when rep == RF64 || rep == RNever => Ok(
       { checks: [path ++ [68] ++ f64Bytes(v) ++ [97]], binds: [] }
     )
-  | Ast.PBool(v, _) when rep == RI32 => Ok(
+  | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
       { checks: [v ? path : path ++ [69]], binds: [] }
     )
   | Ast.PCtor(name, args, None, sp) => switch Map.get(name, ctx.ctors) {
@@ -753,6 +765,11 @@ let genMatch = (ctx: WasmCtx, scrut, arms, extra: [WasmRep]) =>
       ([], [], se ++ [srep])
     ) in
     switch (gs, errs) {
+      | (Ok(s), []) when // A scrutinee that never returns leaves the arms dead: they are checked,
+// not emitted, since their tests would not validate on its local.
+srep == RNever => Ok(
+          s
+        )
       | (Ok(s), []) => let rep = gens
           |> Array.reduce((r, g) => join(r, g.rep), RNever) in
           Ok(

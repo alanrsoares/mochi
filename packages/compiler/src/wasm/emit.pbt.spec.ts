@@ -40,8 +40,12 @@ test("uleb is unsigned LEB128", () => {
   expect(uleb(624485)).toEqual([0xe5, 0x8e, 0x26]);
 });
 
-// Decodes signed LEB128: the last byte's bit 6 is the sign.
+// Decodes signed LEB128: the last byte's bit 6 is the sign. Every byte but the
+// last has the continuation bit 7 set; the last has it clear.
 const unsleb = (bytes: number[]): number => {
+  expect(bytes.length).toBeGreaterThan(0);
+  expect(bytes.slice(0, -1).every((b) => b & 0x80)).toBe(true);
+  expect((bytes.at(-1) ?? 0) & 0x80).toBe(0);
   let n = 0;
   let scale = 1;
   for (const b of bytes) {
