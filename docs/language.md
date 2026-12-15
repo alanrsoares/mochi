@@ -82,6 +82,9 @@ let isEven = n => switch n { | 0 => true  | _ => isOdd(n - 1) }
 let isOdd  = n => switch n { | 0 => false | _ => isEven(n - 1) }
 ```
 
+Each top-level value name is declared once. A second `let`, `extern`, import or
+constructor with the same name is a check error.
+
 Local, non-recursive, let-polymorphic bindings scope to a body and chains flatten:
 
 ```mochi

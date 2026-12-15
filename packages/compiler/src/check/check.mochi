@@ -1186,6 +1186,55 @@ let checkCtorTagsAll = stmts =>
 
 let checkCtorTags = stmts => Array.get(0, checkCtorTagsAll(stmts))
 
+// --- duplicate top-level names ---
+
+// Every top-level value lowers to one module-scope JS binding, so a second
+// declaration of a name is a syntax error in the emitted module (#228).
+// Constructor-vs-constructor clashes keep buildRegistry's own diagnostic.
+let topName = (name, span, ctor) => { name, span, ctor }
+
+let topNames = stmts =>
+  Array.flatMap(
+    s => switch s {
+      | Ast.SLet(name, nameSpan, _, _, _, _, _) => [
+          topName(name, nameSpan, false)
+        ]
+      | Ast.SExtern(name, nameSpan, _, _, _, _, _, _, _, _) => [
+          topName(name, nameSpan, false)
+        ]
+      | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors
+          |> map(c => topName(c.name, c.span, true))
+      | Ast.SImport(names, _, _) => names
+          |> map(n => topName(n.name, n.span, false))
+      | Ast.SImportNs(alias, _, _) => [topName(alias.name, alias.span, false)]
+      | _ => []
+    },
+    stmts
+  )
+
+let checkDuplicateNamesAll = stmts =>
+  let names = topNames(stmts) in
+    loop (i = 0, seen = #{}, errors = []) {
+      switch Array.get(i, names) {
+        | None => errors
+        | Some(n) => switch Map.get(n.name, seen) {
+            | None => recur(i + 1, Map.set(n.name, n.ctor, seen), errors)
+            | Some(prevCtor) => recur(
+                i + 1,
+                seen,
+                prevCtor && n.ctor
+                  ? errors
+                  : [
+                    ...errors,
+                    checkErr("duplicate top-level name '${n.name}'", n.span)
+                  ]
+              )
+          }
+      }
+    }
+
+let checkDuplicateNames = stmts => Array.get(0, checkDuplicateNamesAll(stmts))
+
 // --- qualified type names (C5 slice d, ADR 0046) ---
 
 // Every `Alias.Name` written inside a type expression, applied args included.
@@ -1755,7 +1804,7 @@ export let checkWith = (stmts, imported, quals) => switch checkReservedNames(stm
   | Some(e) => Err(e)
   | None => switch checkReservedWords(stmts) {
       | Some(e) => Err(e)
-      | None => switch checkCtorFieldVars(stmts) |> Option.orElse(checkCtorTags(stmts)) {
+      | None => switch checkCtorFieldVars(stmts) |> Option.orElse(checkCtorTags(stmts)) |> Option.orElse(checkDuplicateNames(stmts)) {
           | Some(e) => Err(e)
           | None => switch checkQualifiedTypeNames(stmts, quals) {
               | Some(e) => Err(e)
@@ -1796,6 +1845,7 @@ export let checkAllWith = (stmts, imported, quals) => switch buildRegistry(stmts
       ...checkReservedWordsAll(stmts),
       ...checkCtorFieldVarsAll(stmts),
       ...checkCtorTagsAll(stmts),
+      ...checkDuplicateNamesAll(stmts),
       ...checkQualifiedTypeNamesAll(stmts, quals),
       ...checkLoopsAll(stmts),
       e
@@ -1810,6 +1860,7 @@ export let checkAllWith = (stmts, imported, quals) => switch buildRegistry(stmts
       ...checkReservedWordsAll(stmts),
       ...checkCtorFieldVarsAll(stmts),
       ...checkCtorTagsAll(stmts),
+      ...checkDuplicateNamesAll(stmts),
       ...checkQualifiedTypeNamesAll(stmts, quals),
       ...checkLoopsAll(stmts),
       ...Array.flatMap(

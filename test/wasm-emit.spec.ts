@@ -335,15 +335,14 @@ test.each([
   }
 });
 
-// A top-level function shadows a constructor of the same name in inference, so
-// the call is the function's. The JS backend emits both as `const C`.
-test("a function named like a constructor wins the call", () => {
-  const m = instantiate(
-    bytesOf(
-      "type T = | C(number)\nlet C = (n: number) => n + 1\nexport let f = (n: number) => C(n)",
-    ),
+// A top-level function cannot share a constructor's name: check rejects it
+// for every backend (#228), so the wasm emitter never sees the clash.
+test("a function named like a constructor is a check error", () => {
+  const result = compileWasmSyncWith(
+    "type T = | C(number)\nlet C = (n: number) => n + 1\nexport let f = (n: number) => C(n)",
+    opts,
   );
-  expect(m.f?.(2)).toBe(3);
+  expect(JSON.stringify(result)).toContain("duplicate top-level name 'C'");
 });
 
 // Closed records (ADR 0167): one struct type per record type, fields in sorted

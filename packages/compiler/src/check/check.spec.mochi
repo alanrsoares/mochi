@@ -65,6 +65,21 @@ testEach("checker rejects invalid declarations and switches", [
     want: "duplicate type 'Thing'"
   },
   {
+    label: "duplicate top-level let",
+    src: "let a = 1\nlet a = 2",
+    want: "duplicate top-level name 'a'"
+  },
+  {
+    label: "let clashes with a constructor",
+    src: "type T = | C(number)\nlet C = (n: number) => n + 1",
+    want: "duplicate top-level name 'C'"
+  },
+  {
+    label: "extern clashes with an import",
+    src: "import { f } from \"./m.mochi\"\nextern f : number = \"m\" \"f\"",
+    want: "duplicate top-level name 'f'"
+  },
+  {
     label: "unknown constructor",
     src: "let f = value => switch value { | Missing => 1 | _ => 0 }",
     want: "unknown constructor 'Missing'"

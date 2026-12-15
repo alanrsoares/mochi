@@ -11693,6 +11693,81 @@ var checkCtorTagsAll = (stmts) => _Array_flatMap4((s) => {
   }
 }, stmts);
 var checkCtorTags = (stmts) => _Array_get12(0, checkCtorTagsAll(stmts));
+var topName = _curry14(3, (name, span, ctor) => ({ name, span, ctor }));
+var topNames = (stmts) => _Array_flatMap4((s) => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SLet": {
+      const { name, nameSpan } = $match;
+      return [topName(name, nameSpan, false)];
+    }
+    case "SExtern": {
+      const { name, nameSpan } = $match;
+      return [topName(name, nameSpan, false)];
+    }
+    case "SType": {
+      const { ctors } = $match;
+      return map8((c) => topName(c.name, c.span, true), ctors);
+    }
+    case "SImport": {
+      const { names } = $match;
+      return map8((n) => topName(n.name, n.span, false), names);
+    }
+    case "SImportNs": {
+      const { alias } = $match;
+      return [topName(alias.name, alias.span, false)];
+    }
+    default: {
+      return [];
+    }
+  }
+}, stmts);
+var checkDuplicateNamesAll = (stmts) => {
+  const names = topNames(stmts);
+  let i = 0;
+  let seen = new Map;
+  let errors = [];
+  while (true) {
+    {
+      const $loopMatch = _Array_get12(i, names);
+      if ($loopMatch._tag === "None") {
+        return errors;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: n } = $loopMatch;
+        {
+          const $loopMatch = _Map_get6(n.name, seen);
+          if ($loopMatch._tag === "None") {
+            {
+              const $recur0 = i + 1;
+              const $recur1 = _Map_set4(n.name, n.ctor, seen);
+              const $recur2 = errors;
+              i = $recur0;
+              seen = $recur1;
+              errors = $recur2;
+              continue;
+            }
+          }
+          if ($loopMatch._tag === "Some") {
+            const { value: prevCtor } = $loopMatch;
+            {
+              const $recur0 = i + 1;
+              const $recur1 = seen;
+              const $recur2 = prevCtor && n.ctor ? errors : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
+              i = $recur0;
+              seen = $recur1;
+              errors = $recur2;
+              continue;
+            }
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+var checkDuplicateNames = (stmts) => _Array_get12(0, checkDuplicateNamesAll(stmts));
 var qualRefsFrom = (te) => {
   const $match = te;
   switch ($match._tag) {
@@ -12335,7 +12410,7 @@ var checkLoopsAll = (stmts) => _Array_flatMap4((stmt) => {
 var mergeMissing = _curry14(3, (keys, from, into) => ((_v) => _v.length === 0 ? into : _v.length >= 1 ? (([k, ...rest]) => _Option_match13(_Map_get6(k, from), () => mergeMissing(rest, from, into), (v) => mergeMissing(rest, from, _Map_has4(k, into) ? into : _Map_set4(k, v, into))))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(keys));
-var checkWith = _curry14(3, (stmts, imported, quals) => _Option_match13(checkReservedNames(stmts), () => _Option_match13(checkReservedWords(stmts), () => _Option_match13(_Option_orElse(checkCtorTags(stmts), checkCtorFieldVars(stmts)), () => _Option_match13(checkQualifiedTypeNames(stmts, quals), () => _Option_match13(checkLoops(stmts), () => _Result_flatMap6((reg0) => ((reg) => _Option_match13(firstSome((s) => {
+var checkWith = _curry14(3, (stmts, imported, quals) => _Option_match13(checkReservedNames(stmts), () => _Option_match13(checkReservedWords(stmts), () => _Option_match13(_Option_orElse(checkDuplicateNames(stmts), _Option_orElse(checkCtorTags(stmts), checkCtorFieldVars(stmts))), () => _Option_match13(checkQualifiedTypeNames(stmts, quals), () => _Option_match13(checkLoops(stmts), () => _Result_flatMap6((reg0) => ((reg) => _Option_match13(firstSome((s) => {
   const $match = s;
   switch ($match._tag) {
     case "SLet": {
@@ -12352,11 +12427,11 @@ var checkWith = _curry14(3, (stmts, imported, quals) => _Option_match13(checkRes
   }
 }, stmts), () => Ok8(stmts), (e) => Err8(e)))({ ctors: mergeMissing(_Map_keys5(imported.ctors), imported.ctors, reg0.ctors), types: mergeMissing(_Map_keys5(imported.types), imported.types, reg0.types) }), buildRegistry(stmts)), (e) => Err8(e)), (e) => Err8(e)), (e) => Err8(e)), (e) => Err8(e)), (e) => Err8(e)));
 var checkAllWith = _curry14(3, (stmts, imported, quals) => _Result_match4(buildRegistry(stmts), (e) => {
-  const errors = [...checkReservedNamesAll(stmts), ...checkReservedWordsAll(stmts), ...checkCtorFieldVarsAll(stmts), ...checkCtorTagsAll(stmts), ...checkQualifiedTypeNamesAll(stmts, quals), ...checkLoopsAll(stmts), e];
+  const errors = [...checkReservedNamesAll(stmts), ...checkReservedWordsAll(stmts), ...checkCtorFieldVarsAll(stmts), ...checkCtorTagsAll(stmts), ...checkDuplicateNamesAll(stmts), ...checkQualifiedTypeNamesAll(stmts, quals), ...checkLoopsAll(stmts), e];
   return length11(errors) === 0 ? Ok8(stmts) : Err8(errors);
 }, (reg0) => {
   const reg = { ctors: mergeMissing(_Map_keys5(imported.ctors), imported.ctors, reg0.ctors), types: mergeMissing(_Map_keys5(imported.types), imported.types, reg0.types) };
-  const errors = [...checkReservedNamesAll(stmts), ...checkReservedWordsAll(stmts), ...checkCtorFieldVarsAll(stmts), ...checkCtorTagsAll(stmts), ...checkQualifiedTypeNamesAll(stmts, quals), ...checkLoopsAll(stmts), ..._Array_flatMap4((stmt) => {
+  const errors = [...checkReservedNamesAll(stmts), ...checkReservedWordsAll(stmts), ...checkCtorFieldVarsAll(stmts), ...checkCtorTagsAll(stmts), ...checkDuplicateNamesAll(stmts), ...checkQualifiedTypeNamesAll(stmts, quals), ...checkLoopsAll(stmts), ..._Array_flatMap4((stmt) => {
     const $match = stmt;
     switch ($match._tag) {
       case "SLet": {
