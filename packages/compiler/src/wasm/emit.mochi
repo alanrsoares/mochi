@@ -10,14 +10,16 @@
 // spreads, field access and record patterns, direct calls, as `return_call`
 // in tail position, and closures: `lift.mochi` lifts inner lambdas first, and
 // every function value is a typed partial application, applied by
-// `call_ref`. Every other construct is an `unsupported` diagnostic at its
+// `call_ref`. `mono.mochi` first compiles each generic function once per type
+// instance. Every other construct is an `unsupported` diagnostic at its
 // span, never a miscompile; every such construct in the module is reported. ADR 0162 stays the design the full backend grows into.
 import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { liftProgram, spanKey, uses } from "./lift.mochi"
+import { liftProgram, uses } from "./lift.mochi"
+import { monomorphize } from "./mono.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
 /// `(ref $t)` for a variant (by its base struct's type index) or a record. `RNever` is a
@@ -1471,12 +1473,13 @@ let recOfArrowIn = (arrows: Map<number, WasmArrow>, rep) => switch rep {
 /// type of every node (the span table): the variants', records' and arrows'
 /// struct and function types in one rec group (0x4E), every top-level
 /// function and lifted lambda in declaration order, `export`ed ones exported
-/// by name, then the runtime helpers (`runtime.mochi`), checked the same way,
+/// by name, one copy of a generic function per type instance (`mono.mochi`),
+/// then the runtime helpers (`runtime.mochi`), checked the same way,
 /// then the closure stubs of functions used as values (ADR 0168). A
 /// function's type index follows the struct types; a stub's is its arrow's.
 export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>) =>
-  let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
-  let lifted = liftProgram(stmts, spanTys) in
+  let mono = monomorphize(stmts, env, typed) in
+  let lifted = liftProgram(mono.items) in
   let progStmts = lifted.stmts ++ (lifted.lifted |> map(l => l.stmt)) in
   let progEnv = lifted.lifted
     |> Array.reduce(
@@ -1494,12 +1497,14 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
           },
           m
         ),
-      env
+      mono.env
     ) in
   let tys = collectTypes(
     stmts,
     progEnv,
-    (typed |> map(t => t.ty)) ++ (lifted.lifted |> map(l => l.ty))
+    (typed |> map(t => t.ty))
+      ++ (mono.items |> Array.flatMap(i => Map.values(i.tys)))
+      ++ (lifted.lifted |> map(l => l.ty))
   ) in
   let user = collectFns(progStmts, progEnv, tys.bases, 0, true) in
   let helpers = collectFns(
@@ -1544,7 +1549,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     names: tys.names,
     arrows: tys.arrows,
     paps,
-    failed: Set.fromArray(user.failed)
+    failed: Set.fromArray(user.failed ++ mono.generic)
   } in
   let bodies = (user.fns |> map(f => fnBody(shared, f)))
     ++ (helpers.fns
@@ -1573,7 +1578,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch tys.errs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
+    switch mono.errs ++ tys.errs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(

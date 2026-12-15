@@ -488,6 +488,47 @@ export let depth = n => go(x => x, n)`),
   });
 });
 
+// Monomorphization (ADR 0168): each generic function compiles once per type
+// instance, including generic records, closures and recursion.
+const genericSrc = `type Shape = | Circle(number) | Sq(number)
+let id = x => x
+let twice = (f, x) => f(f(x))
+let getX = r => r.x
+let withX = (r, v) => { ...r, x: v }
+let iter = (f, n, x) => n <= 0 ? x : iter(f, n - 1, f(x))
+let compose = (f, g) => x => f(g(x))
+let konst = (a, b) => a
+let apply = (f, x) => f(x)
+let both = (f, a, b) => apply(f, a) + apply(f, b)
+let mapPair = (f, a, b) => f(a) + f(b)
+let area = s => switch s { | Circle(r) => r * r * 3 | Sq(w) => w * w }
+export let ids = (a, b) => twice(id, a) + (id(a < b) ? 1 : 0)
+export let fields = (a, b) => getX({ x: a, y: b > 0 }) + getX(withX({ x: 1, y: a }, b))
+export let iterated = (a, b) => iter(x => x * 2, 3, a) + (iter(t => !t, 3, a < b) ? b : 0)
+export let composed = (a, b) => compose(x => x + b, y => y * 3)(a) + konst(a, true) + konst(b)(a)
+export let nested = (a, b) => both(x => x * b, a, 2) + (apply(t => !t, a > b) ? 10 : 0)
+export let shapes = (a, b) => mapPair(area, Circle(a), Sq(b))`;
+
+const GENERIC_NAMES = ["ids", "fields", "iterated", "composed", "nested", "shapes"];
+
+describe("generic functions agree with the JS backend", () => {
+  const wg = instantiate(bytesOf(genericSrc));
+  const jg = compileAndEval(
+    genericSrc.replaceAll("export let", "let"),
+    `{ ${GENERIC_NAMES.join(", ")} }`,
+  ) as Record<string, NumFn>;
+
+  test("over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        for (const name of GENERIC_NAMES)
+          expect(Object.is(wg[name]?.(a, b), jg[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
     ['export let f = (x: number) => Str.length("hi") + x', "call to 'Str.length'", 30],
@@ -497,7 +538,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = ((a, b)) => a + b", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     ["let k = 1\nexport let f = (n: number) => n", "top-level value", 0],
-    ["export let f = (n: number) => getX({ x: n })\nlet getX = r => r.x", "type of 'getX'", 45],
+    [
+      "let id = x => x\nlet konst = (a, b) => a\nexport let f = (n: number) => konst(n, id)",
+      "type of 'konst' here",
+      70,
+    ],
     ['export let f = (n: number) => { s: "a", n }.n', "string", 35],
     [
       "type P = { x: number }\nexport let f = (p: P) => p.x",

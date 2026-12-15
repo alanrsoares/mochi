@@ -1,5 +1,6 @@
 import type { Expr, Pattern, Span } from "../ast/ast";
 import type { Scheme } from "./schemes";
+import type { Subst } from "../wasm/mono";
 
 export type Ty =
   | { _tag: "TyVar"; id: number }

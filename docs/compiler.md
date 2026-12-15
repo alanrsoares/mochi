@@ -111,7 +111,8 @@ for monomorphic `number`/`bool` functions, with tail calls and an exact `%` (`co
 matched by `switch` ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md)), and for
 closed records, one final struct per record type ([ADR 0167](adr/0167-wasm-records-slice.md)),
 and for closures: `wasm/lift.mochi` lifts inner lambdas to top-level functions, and every
-function value is a typed partial application called with `call_ref`
+function value is a typed partial application called with `call_ref`, and for
+generic functions: `wasm/mono.mochi` compiles one copy per type instance
 ([ADR 0168](adr/0168-wasm-closures-and-monomorphization.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by

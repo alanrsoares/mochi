@@ -1,0 +1,44 @@
+import { assertEq, ok, test } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { monomorphize } from "./mono.mochi"
+
+let monoOf = src => switch typedProgram(src) {
+  | Ok((stmts, r)) => Some(monomorphize(stmts, r.env, r.types))
+  | Err(_) => None
+}
+
+let namesOf = src =>
+  monoOf(src)
+    |> Option.mapOr([], m =>
+      m.items
+        |> Array.flatMap(i => switch i.stmt {
+          | Ast.SLet(name, _, _, _, _, _, _) => [name]
+          | _ => []
+        }))
+
+test("a generic function compiles once per type instance, after the other statements", () =>
+  namesOf(
+    "let id = x => x\nexport let f = (n: number) => id(n) + (id(n > 1) ? 1 : 0) + id(n)"
+  )
+    |> assertEq(["f", "id#0", "id#1"]))
+
+test("an instance's own generic calls make instances too", () =>
+  namesOf(
+    "let id = x => x\nlet twice = (f, x) => f(f(x))\nexport let f = (n: number) => twice(id, n)"
+  )
+    |> assertEq(["f", "twice#0", "id#1"]))
+
+test("an instance's scheme is its concrete type", () =>
+  monoOf("let id = x => x\nexport let f = (n: number) => id(n)")
+    |> Option.flatMap(m => Map.get("id#0", m.env))
+    |> Option.mapOr(false, sc =>
+      Array.length(sc.vars) == 0 && Array.length(sc.rvars) == 0)
+    |> ok)
+
+test("a use that leaves a type variable open is a diagnostic", () =>
+  monoOf(
+    "let id = x => x\nlet konst = (a, b) => a\nexport let f = (n: number) => konst(n, id)"
+  )
+    |> Option.mapOr([], m => m.errs |> map(e => e.start))
+    |> assertEq([70, 79]))
