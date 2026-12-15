@@ -60,7 +60,7 @@ stays unmerged at its tag.
   `a || b && c` is `(a || b) && c` in both backends.
 - A generic helper that returns `Err` inside a `loop` arm emits TS that widens to
   `Result<unknown, …>`, because ADR 0043 casts only constructor calls.
-  `emit.mochi` writes a literal `Err(…)` there. A general fix needs its own ADR.
+  `emit.mochi` writes a literal `Err(…)` there. [ADR 0164](0164-ts-emit-casts-for-generic-calls-and-guards.md) proposes the general fix.
   A `switch` over a tuple of generic Results also loses `Ok` narrowing in TS
   emit, so `both` nests its switches.
 - The wasm modules are now part of the seed graph, so a change to it needs
