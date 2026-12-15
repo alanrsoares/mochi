@@ -29,10 +29,14 @@ import {
   _Array_head,
   _Array_reverse,
   _List_concat,
+  _Map_delete,
+  _Map_fromEntries,
   _Map_get,
   _Option_isSome,
+  _Option_map,
   _Option_mapOr,
   _Option_match,
+  _Option_unwrapOr,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -49,6 +53,7 @@ import {
   filter,
   length,
   map,
+  not,
   reduce,
   show,
 } from "@mochi/compiler/runtime";
@@ -278,6 +283,379 @@ const liftOpt = (
         lift(e, locals, owner, tys, st),
       ),
   );
+const mapChildren = (e: Expr, f: (a: Expr) => Expr): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ECall": {
+      const { fn, args, origin, span: sp } = $match;
+      return Ast.ECall(_Option_isSome(origin) ? fn : f(fn), map(f, args), origin, sp);
+    }
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      return Ast.ELambda(params, f(body), sp);
+    }
+    case "ELetIn": {
+      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+      return Ast.ELetIn(name, ns, annot, f(value), f(body), sp);
+    }
+    case "EPipe": {
+      const { left, right, fast, span: sp } = $match;
+      return Ast.EPipe(f(left), f(right), fast, sp);
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: x, span: sp } = $match;
+      return Ast.ETernary(f(c), f(t), f(x), sp);
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms, span: sp } = $match;
+      return Ast.EMatch(
+        f(scrut),
+        map((a: MatchArm) => ({ ...a, guard: _Option_map(f, a.guard), body: f(a.body) }), arms),
+        sp,
+      );
+    }
+    case "ERecord": {
+      const { fields, spread, span: sp } = $match;
+      return Ast.ERecord(
+        map((x: Field) => ({ ...x, value: f(x.value) }), fields),
+        _Option_map(f, spread),
+        sp,
+      );
+    }
+    case "EField": {
+      const { target, name, optional, span: sp } = $match;
+      return Ast.EField(f(target), name, optional, sp);
+    }
+    case "ELoop": {
+      const { params, body, span: sp } = $match;
+      return Ast.ELoop(
+        map((p: LoopParam) => ({ ...p, init: f(p.init) }), params),
+        f(body),
+        sp,
+      );
+    }
+    case "ERecur": {
+      const { args, span: sp } = $match;
+      return Ast.ERecur(map(f, args), sp);
+    }
+    case "ETuple": {
+      const { elements: es, span: sp } = $match;
+      return Ast.ETuple(map(f, es), sp);
+    }
+    case "EDo": {
+      const { exprs: es, span: sp } = $match;
+      return Ast.EDo(map(f, es), sp);
+    }
+    default: {
+      return e;
+    }
+  }
+};
+const localGroup: (e: Expr) => [
+  {
+    name: string;
+    ns: SpanAt;
+    annot: Option<TypeExpr>;
+    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+    sp: SpanAt;
+  }[],
+  Expr,
+] = (e: Expr) => {
+  let cur: Expr = e;
+  let acc: {
+    name: string;
+    ns: SpanAt;
+    annot: Option<TypeExpr>;
+    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+    sp: SpanAt;
+  }[] = [] as {
+    name: string;
+    ns: SpanAt;
+    annot: Option<TypeExpr>;
+    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+    sp: SpanAt;
+  }[];
+  while (true) {
+    const _step = ((_v) =>
+      _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+        ? (({
+            name,
+            nameSpan: ns,
+            annot,
+            value: { params, body, span: lsp },
+            body: rest,
+            span: sp,
+          }) =>
+            _recur(
+              rest,
+              concat(acc, [
+                {
+                  name: name,
+                  ns: ns,
+                  annot: annot,
+                  fn: { params: params, body: body, sp: lsp },
+                  sp: sp,
+                },
+              ]),
+            ))(
+            _v as Extract<Expr, { _tag: "ELetIn" }> & {
+              value: Extract<Extract<Expr, { _tag: "ELetIn" }>["value"], { _tag: "ELambda" }>;
+            },
+          )
+        : _done(_tuple(acc, cur)))(cur);
+    if (_step._tag === "recur") {
+      [cur, acc] = _step.args;
+      continue;
+    }
+    return _step.value;
+  }
+};
+const letNames: (e: Expr) => string[] = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+      ? (([g, ,]: [
+          {
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            sp: SpanAt;
+          }[],
+          Expr,
+        ]) =>
+          map(
+            (x: {
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              sp: SpanAt;
+            }) => x.name,
+            g,
+          ))(localGroup(e))
+      : _v._tag === "ELetIn"
+        ? (({ name }) => [name])(_v)
+        : ([] as string[]))(e);
+const without = (names: string[], m: Map<string, string>): Map<string, string> =>
+  reduce(
+    _curry(2, (acc: Map<string, string>, n: string) => _Map_delete(n, acc)),
+    m,
+    names,
+  );
+const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name: n, span: sp }) =>
+          _Option_match(
+            _Map_get(n, renames),
+            () => e,
+            (l) =>
+              length(caps) === 0
+                ? Ast.ERef(l, sp)
+                : Ast.ECall(Ast.ERef(l, sp), caps, None as Option<string>, sp),
+          ))(_v)
+      : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
+        ? (({ fn: { name: n, span: nsp }, args, span: sp }) =>
+            ((args2: Expr[]) =>
+              _Option_match(
+                _Map_get(n, renames),
+                () => Ast.ECall(Ast.ERef(n, nsp), args2, None as Option<string>, sp),
+                (l) => Ast.ECall(Ast.ERef(l, nsp), concat(caps, args2), None as Option<string>, sp),
+              ))(map((a: Expr) => callLifted(a, renames, caps), args)))(
+            _v as Extract<Expr, { _tag: "ECall" }> & {
+              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+              origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+            },
+          )
+        : _v._tag === "ELambda"
+          ? (({ params, body, span: sp }) =>
+              Ast.ELambda(
+                params,
+                callLifted(body, without(paramNames(params), renames), caps),
+                sp,
+              ))(_v)
+          : _v._tag === "ELetIn"
+            ? (({ name, nameSpan: ns, annot, value, body, span: sp }) =>
+                ((inner: Map<string, string>) =>
+                  ((own: Map<string, string>) =>
+                    Ast.ELetIn(
+                      name,
+                      ns,
+                      annot,
+                      callLifted(value, own, caps),
+                      callLifted(body, inner, caps),
+                      sp,
+                    ))(((_v) => (_v._tag === "ELambda" ? inner : renames))(value)))(
+                  without(letNames(e), renames),
+                ))(_v)
+            : _v._tag === "ELoop"
+              ? (({ params, body, span: sp }) =>
+                  Ast.ELoop(
+                    map(
+                      (p: LoopParam) => ({ ...p, init: callLifted(p.init, renames, caps) }),
+                      params,
+                    ),
+                    callLifted(
+                      body,
+                      without(
+                        map((p: LoopParam) => p.name, params),
+                        renames,
+                      ),
+                      caps,
+                    ),
+                    sp,
+                  ))(_v)
+              : _v._tag === "EMatch"
+                ? (({ scrutinee: scrut, arms, span: sp }) =>
+                    Ast.EMatch(
+                      callLifted(scrut, renames, caps),
+                      map((a: MatchArm) => {
+                        const inner: Map<string, string> = without(patNames(a.pattern), renames);
+                        return {
+                          ...a,
+                          guard: _Option_map((g: Expr) => callLifted(g, inner, caps), a.guard),
+                          body: callLifted(a.body, inner, caps),
+                        };
+                      }, arms),
+                      sp,
+                    ))(_v)
+                : mapChildren(e, (x: Expr) => callLifted(x, renames, caps)))(e);
+const liftFns = (
+  fns: { body: Expr; params: LamParam[]; sp: SpanAt }[],
+  group: string[],
+  locals: Set<string>,
+  owner: string,
+  tys: Map<string, Ty>,
+  st: LiftSt,
+): Option<{ values: Expr[]; st: LiftSt }> => {
+  const caps: [string, SpanAt][] = filter(
+    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => _Set_has(n, locals))(r),
+    firstRefs(
+      _Array_flatMap(
+        (f: { body: Expr; params: LamParam[]; sp: SpanAt }) =>
+          freeRefs(f.body, _Set_fromArray(concat(group, paramNames(f.params)))),
+        fns,
+      ),
+    ),
+  );
+  const capNames: string[] = map(
+    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+    caps,
+  );
+  const capRefs: Expr[] = map(
+    (r: [string, SpanAt]) => (([n, s]: [string, SpanAt]) => Ast.ERef(n, s))(r),
+    caps,
+  );
+  const capTys: Ty[] = _Array_flatMap(
+    (r: [string, SpanAt]) =>
+      (([, s]: [string, SpanAt]) =>
+        _Option_mapOr([] as Ty[], (t: Ty) => [t], _Map_get(spanKey(s), tys)))(r),
+    caps,
+  );
+  const lamTys: Ty[] = _Array_flatMap(
+    (f: { sp: SpanAt; body: Expr; params: LamParam[] }) =>
+      _Option_mapOr([] as Ty[], (t: Ty) => [t], _Map_get(spanKey(f.sp), tys)),
+    fns,
+  );
+  const patterned: { params: LamParam[]; body: Expr; sp: SpanAt }[] = filter(
+    (f: { params: LamParam[]; body: Expr; sp: SpanAt }) =>
+      !eq(length(paramNames(f.params)), length(f.params)),
+    fns,
+  );
+  const names: string[] = reduce(
+    _curry(2, (acc: string[], _: { body: Expr; params: LamParam[]; sp: SpanAt }) =>
+      concat(acc, [`${owner}#lam${show(st.next + length(acc))}`]),
+    ),
+    [] as string[],
+    fns,
+  );
+  const renames: Map<string, string> = _Map_fromEntries(
+    zipWith(
+      _curry(2, (g: string, n: string) => _tuple(g, n)),
+      group,
+      names,
+    ),
+  );
+  const parts: { params: LamParam[]; body: Expr; sp: SpanAt; name: string; ty: Ty }[] = zipWith(
+    _curry(2, (f: { sp: SpanAt; body: Expr; params: LamParam[] }, l: { ty: Ty; name: string }) => ({
+      params: f.params,
+      body: f.body,
+      sp: f.sp,
+      name: l.name,
+      ty: l.ty,
+    })),
+    fns,
+    zipWith(
+      _curry(2, (n: string, t: Ty) => ({ name: n, ty: t })),
+      names,
+      lamTys,
+    ),
+  );
+  return eq(length(lamTys), length(fns)) &&
+    eq(length(capTys), length(caps)) &&
+    length(patterned) === 0
+    ? (Some({
+        values: map(
+          (p: { name: string; sp: SpanAt; params: LamParam[]; body: Expr; ty: Ty }) =>
+            length(caps) === 0
+              ? Ast.ERef(p.name, p.sp)
+              : Ast.ECall(
+                  Ast.ERef(p.name, p.sp),
+                  map((n: string) => Ast.ERef(n, p.sp), capNames),
+                  None as Option<string>,
+                  p.sp,
+                ),
+          parts,
+        ),
+        st: reduce(
+          _curry(
+            2,
+            (
+              s: LiftSt,
+              p: { body: Expr; params: LamParam[]; ty: Ty; name: string; sp: SpanAt },
+            ) => {
+              const body1: Expr = callLifted(
+                p.body,
+                without(paramNames(p.params), renames),
+                capRefs,
+              );
+              return (([body2, s2]: [Expr, LiftSt]) => {
+                const ty: Ty = reduce(
+                  _curry(2, (acc: Ty, t: Ty) => Types.TyFn(t, acc)),
+                  p.ty,
+                  _Array_reverse(capTys),
+                );
+                const stmt: Stmt = Ast.SLet(
+                  p.name,
+                  p.sp,
+                  None as Option<TypeExpr>,
+                  Ast.ELambda(
+                    concat(
+                      map((n: string) => Ast.LPName(n, None as Option<TypeExpr>), capNames),
+                      p.params,
+                    ),
+                    body2,
+                    p.sp,
+                  ),
+                  false,
+                  None as Option<string>,
+                  p.sp,
+                );
+                return {
+                  next: s2.next,
+                  out: concat(s2.out, [{ name: p.name, stmt: stmt, ty: ty }]),
+                };
+              })(
+                lift(body1, _Set_fromArray(concat(capNames, paramNames(p.params))), owner, tys, s),
+              );
+            },
+          ),
+          { next: st.next + length(fns), out: st.out },
+          parts,
+        ),
+      }) as Option<{ values: Expr[]; st: LiftSt }>)
+    : (None as Option<{ values: Expr[]; st: LiftSt }>);
+};
 const liftLambda = (
   e: Expr,
   params: LamParam[],
@@ -287,196 +665,237 @@ const liftLambda = (
   owner: string,
   tys: Map<string, Ty>,
   st: LiftSt,
-): [Expr, LiftSt] => {
-  const names: string[] = paramNames(params);
-  const caps: [string, SpanAt][] = filter(
-    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => _Set_has(n, locals))(r),
-    firstRefs(freeRefs(body, _Set_fromArray(names))),
+): [Expr, LiftSt] =>
+  _Option_match(
+    liftFns([{ params: params, body: body, sp: sp }], [] as string[], locals, owner, tys, st),
+    () => _tuple(e, st),
+    (r) => _tuple(_Option_unwrapOr(e, _Array_head(r.values)), r.st),
   );
-  const capNames: string[] = map(
-    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-    caps,
-  );
-  const capTys: Ty[] = _Array_flatMap(
-    (r: [string, SpanAt]) =>
-      (([, s]: [string, SpanAt]) =>
-        _Option_mapOr([] as Ty[], (t: Ty) => [t], _Map_get(spanKey(s), tys)))(r),
-    caps,
-  );
-  return ((_v) =>
-    _v._tag === "Some" &&
-    (({ value: lamTy }) => eq(length(names), length(params)) && eq(length(capTys), length(caps)))(
-      _v,
-    )
-      ? (({ value: lamTy }) =>
-          (([body2, st2]: [Expr, LiftSt]) => {
-            const name: string = `${owner}$lam${show(st2.next)}`;
-            const ty: Ty = reduce(
-              _curry(2, (acc: Ty, t: Ty) => Types.TyFn(t, acc)),
-              lamTy,
-              _Array_reverse(capTys),
-            );
-            const stmt: Stmt = Ast.SLet(
-              name,
-              sp,
-              None as Option<TypeExpr>,
-              Ast.ELambda(
-                concat(
-                  map((n: string) => Ast.LPName(n, None as Option<TypeExpr>), capNames),
-                  params,
-                ),
-                body2,
-                sp,
+const liftGroup = (
+  e: Expr,
+  locals: Set<string>,
+  owner: string,
+  tys: Map<string, Ty>,
+  st: LiftSt,
+): [Expr, LiftSt] =>
+  (([group, rest]: [
+    {
+      name: string;
+      ns: SpanAt;
+      annot: Option<TypeExpr>;
+      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+      sp: SpanAt;
+    }[],
+    Expr,
+  ]) => {
+    const names: string[] = map(
+      (g: {
+        name: string;
+        ns: SpanAt;
+        annot: Option<TypeExpr>;
+        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+        sp: SpanAt;
+      }) => g.name,
+      group,
+    );
+    return _Option_match(
+      liftFns(
+        map(
+          (g: {
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => g.fn,
+          group,
+        ),
+        names,
+        locals,
+        owner,
+        tys,
+        st,
+      ),
+      () => _tuple(e, st),
+      (r) =>
+        (([rest2, st2]: [Expr, LiftSt]) =>
+          _tuple(
+            reduce(
+              _curry(
+                2,
+                (
+                  acc: Expr,
+                  gv: [
+                    {
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      sp: SpanAt;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    },
+                    Expr,
+                  ],
+                ) =>
+                  (([g, v]: [
+                    {
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      sp: SpanAt;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    },
+                    Expr,
+                  ]) => Ast.ELetIn(g.name, g.ns, g.annot, v, acc, g.sp))(gv),
               ),
-              false,
-              None as Option<string>,
-              sp,
-            );
-            const replaced: Expr =
-              length(caps) === 0
-                ? Ast.ERef(name, sp)
-                : Ast.ECall(
-                    Ast.ERef(name, sp),
-                    map((n: string) => Ast.ERef(n, sp), capNames),
-                    None as Option<string>,
-                    sp,
-                  );
-            return _tuple(replaced, {
-              next: st2.next + 1,
-              out: concat(st2.out, [{ name: name, stmt: stmt, ty: ty }]),
-            });
-          })(lift(body, _Set_fromArray(concat(capNames, names)), owner, tys, st)))(_v)
-      : _tuple(e, st))(_Map_get(spanKey(sp), tys));
-};
+              rest2,
+              _Array_reverse(
+                zipWith(
+                  _curry(
+                    2,
+                    (
+                      g: {
+                        name: string;
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                        sp: SpanAt;
+                      },
+                      v: Expr,
+                    ) => _tuple(g, v),
+                  ),
+                  group,
+                  r.values,
+                ),
+              ),
+            ),
+            st2,
+          ))(lift(rest, addAll(names, locals), owner, tys, r.st)),
+    );
+  })(localGroup(e));
 const lift = (
   e: Expr,
   locals: Set<string>,
   owner: string,
   tys: Map<string, Ty>,
   st: LiftSt,
-): [Expr, LiftSt] => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELambda": {
-      const { params, body, span: sp } = $match;
-      return liftLambda(e, params, body, sp, locals, owner, tys, st);
-    }
-    case "ECall": {
-      const { fn, args, origin, span: sp } = $match;
-      return (([fn2, s1]: [Expr, LiftSt]) =>
-        (([args2, s2]: [Expr[], LiftSt]) => _tuple(Ast.ECall(fn2, args2, origin, sp), s2))(
-          liftAll(args, locals, owner, tys, s1),
-        ))(lift(fn, locals, owner, tys, st));
-    }
-    case "ELetIn": {
-      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
-      return (([v2, s1]: [Expr, LiftSt]) =>
-        (([b2, s2]: [Expr, LiftSt]) => _tuple(Ast.ELetIn(name, ns, annot, v2, b2, sp), s2))(
-          lift(body, _Set_add(name, locals), owner, tys, s1),
-        ))(lift(value, locals, owner, tys, st));
-    }
-    case "EPipe": {
-      const { left, right, fast, span: sp } = $match;
-      return (([l2, s1]: [Expr, LiftSt]) =>
-        (([r2, s2]: [Expr, LiftSt]) => _tuple(Ast.EPipe(l2, r2, fast, sp), s2))(
-          lift(right, locals, owner, tys, s1),
-        ))(lift(left, locals, owner, tys, st));
-    }
-    case "ETernary": {
-      const { cond: c, thenE: t, elseE: f, span: sp } = $match;
-      return (([xs, s]: [Expr[], LiftSt]) =>
-        ((_v) =>
-          _v.length === 3
-            ? (([c2, t2, f2]) => _tuple(Ast.ETernary(c2, t2, f2, sp), s))(_v)
-            : _tuple(e, st))(xs))(liftAll([c, t, f], locals, owner, tys, st));
-    }
-    case "EMatch": {
-      const { scrutinee: scrut, arms, span: sp } = $match;
-      return (([s2, st1]: [Expr, LiftSt]) =>
-        (([arms2, st2]: [MatchArm[], LiftSt]) => _tuple(Ast.EMatch(s2, arms2, sp), st2))(
-          reduce(
-            _curry(2, (acc: [MatchArm[], LiftSt], arm: MatchArm) =>
-              (([done, s]: [MatchArm[], LiftSt]) => {
-                const inner: Set<string> = addAll(patNames(arm.pattern), locals);
-                return (([g2, sg]: [Option<Expr>, LiftSt]) =>
-                  (([b2, sb]: [Expr, LiftSt]) =>
-                    _tuple(concat(done, [{ pattern: arm.pattern, guard: g2, body: b2 }]), sb))(
-                    lift(arm.body, inner, owner, tys, sg),
-                  ))(liftOpt(arm.guard, inner, owner, tys, s));
-              })(acc),
-            ),
-            _tuple([] as MatchArm[], st1),
-            arms,
-          ),
-        ))(lift(scrut, locals, owner, tys, st));
-    }
-    case "ERecord": {
-      const { fields, spread, span: sp } = $match;
-      return (([vs, s1]: [Expr[], LiftSt]) =>
-        (([sp2, s2]: [Option<Expr>, LiftSt]) => {
-          const fields2: Field[] = zipWith(
-            _curry(2, (f: Field, v: Expr) => ({ ...f, value: v })),
-            fields,
-            vs,
-          );
-          return _tuple(Ast.ERecord(fields2, sp2, sp), s2);
-        })(liftOpt(spread, locals, owner, tys, s1)))(
-        liftAll(
-          map((f: Field) => f.value, fields),
-          locals,
-          owner,
-          tys,
-          st,
-        ),
-      );
-    }
-    case "EField": {
-      const { target, name, optional, span: sp } = $match;
-      return (([t2, s]: [Expr, LiftSt]) => _tuple(Ast.EField(t2, name, optional, sp), s))(
-        lift(target, locals, owner, tys, st),
-      );
-    }
-    case "ELoop": {
-      const { params, body, span: sp } = $match;
-      return (([inits, s1]: [Expr[], LiftSt]) => {
-        const params2: LoopParam[] = zipWith(
-          _curry(2, (p: LoopParam, v: Expr) => ({ ...p, init: v })),
-          params,
-          inits,
-        );
-        return (([b2, s2]: [Expr, LiftSt]) => _tuple(Ast.ELoop(params2, b2, sp), s2))(
-          lift(
-            body,
-            addAll(
-              map((p: LoopParam) => p.name, params),
-              locals,
-            ),
-            owner,
-            tys,
-            s1,
-          ),
-        );
-      })(
-        liftAll(
-          map((p: LoopParam) => p.init, params),
-          locals,
-          owner,
-          tys,
-          st,
-        ),
-      );
-    }
-    case "ERecur": {
-      const { args, span: sp } = $match;
-      return (([args2, s]: [Expr[], LiftSt]) => _tuple(Ast.ERecur(args2, sp), s))(
-        liftAll(args, locals, owner, tys, st),
-      );
-    }
-    default: {
-      return _tuple(e, st);
-    }
-  }
-};
+): [Expr, LiftSt] =>
+  ((_v) =>
+    _v._tag === "ELambda"
+      ? (({ params, body, span: sp }) => liftLambda(e, params, body, sp, locals, owner, tys, st))(
+          _v,
+        )
+      : _v._tag === "ECall"
+        ? (({ fn, args, origin, span: sp }) =>
+            (([fn2, s1]: [Expr, LiftSt]) =>
+              (([args2, s2]: [Expr[], LiftSt]) => _tuple(Ast.ECall(fn2, args2, origin, sp), s2))(
+                liftAll(args, locals, owner, tys, s1),
+              ))(lift(fn, locals, owner, tys, st)))(_v)
+        : _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+          ? liftGroup(e, locals, owner, tys, st)
+          : _v._tag === "ELetIn"
+            ? (({ name, nameSpan: ns, annot, value, body, span: sp }) =>
+                (([v2, s1]: [Expr, LiftSt]) =>
+                  (([b2, s2]: [Expr, LiftSt]) =>
+                    _tuple(Ast.ELetIn(name, ns, annot, v2, b2, sp), s2))(
+                    lift(body, _Set_add(name, locals), owner, tys, s1),
+                  ))(lift(value, locals, owner, tys, st)))(_v)
+            : _v._tag === "EPipe"
+              ? (({ left, right, fast, span: sp }) =>
+                  (([l2, s1]: [Expr, LiftSt]) =>
+                    (([r2, s2]: [Expr, LiftSt]) => _tuple(Ast.EPipe(l2, r2, fast, sp), s2))(
+                      lift(right, locals, owner, tys, s1),
+                    ))(lift(left, locals, owner, tys, st)))(_v)
+              : _v._tag === "ETernary"
+                ? (({ cond: c, thenE: t, elseE: f, span: sp }) =>
+                    (([xs, s]: [Expr[], LiftSt]) =>
+                      ((_v) =>
+                        _v.length === 3
+                          ? (([c2, t2, f2]) => _tuple(Ast.ETernary(c2, t2, f2, sp), s))(_v)
+                          : _tuple(e, st))(xs))(liftAll([c, t, f], locals, owner, tys, st)))(_v)
+                : _v._tag === "EMatch"
+                  ? (({ scrutinee: scrut, arms, span: sp }) =>
+                      (([s2, st1]: [Expr, LiftSt]) =>
+                        (([arms2, st2]: [MatchArm[], LiftSt]) =>
+                          _tuple(Ast.EMatch(s2, arms2, sp), st2))(
+                          reduce(
+                            _curry(2, (acc: [MatchArm[], LiftSt], arm: MatchArm) =>
+                              (([done, s]: [MatchArm[], LiftSt]) => {
+                                const inner: Set<string> = addAll(patNames(arm.pattern), locals);
+                                return (([g2, sg]: [Option<Expr>, LiftSt]) =>
+                                  (([b2, sb]: [Expr, LiftSt]) =>
+                                    _tuple(
+                                      concat(done, [{ pattern: arm.pattern, guard: g2, body: b2 }]),
+                                      sb,
+                                    ))(lift(arm.body, inner, owner, tys, sg)))(
+                                  liftOpt(arm.guard, inner, owner, tys, s),
+                                );
+                              })(acc),
+                            ),
+                            _tuple([] as MatchArm[], st1),
+                            arms,
+                          ),
+                        ))(lift(scrut, locals, owner, tys, st)))(_v)
+                  : _v._tag === "ERecord"
+                    ? (({ fields, spread, span: sp }) =>
+                        (([vs, s1]: [Expr[], LiftSt]) =>
+                          (([sp2, s2]: [Option<Expr>, LiftSt]) => {
+                            const fields2: Field[] = zipWith(
+                              _curry(2, (f: Field, v: Expr) => ({ ...f, value: v })),
+                              fields,
+                              vs,
+                            );
+                            return _tuple(Ast.ERecord(fields2, sp2, sp), s2);
+                          })(liftOpt(spread, locals, owner, tys, s1)))(
+                          liftAll(
+                            map((f: Field) => f.value, fields),
+                            locals,
+                            owner,
+                            tys,
+                            st,
+                          ),
+                        ))(_v)
+                    : _v._tag === "EField"
+                      ? (({ target, name, optional, span: sp }) =>
+                          (([t2, s]: [Expr, LiftSt]) =>
+                            _tuple(Ast.EField(t2, name, optional, sp), s))(
+                            lift(target, locals, owner, tys, st),
+                          ))(_v)
+                      : _v._tag === "ELoop"
+                        ? (({ params, body, span: sp }) =>
+                            (([inits, s1]: [Expr[], LiftSt]) => {
+                              const params2: LoopParam[] = zipWith(
+                                _curry(2, (p: LoopParam, v: Expr) => ({ ...p, init: v })),
+                                params,
+                                inits,
+                              );
+                              return (([b2, s2]: [Expr, LiftSt]) =>
+                                _tuple(Ast.ELoop(params2, b2, sp), s2))(
+                                lift(
+                                  body,
+                                  addAll(
+                                    map((p: LoopParam) => p.name, params),
+                                    locals,
+                                  ),
+                                  owner,
+                                  tys,
+                                  s1,
+                                ),
+                              );
+                            })(
+                              liftAll(
+                                map((p: LoopParam) => p.init, params),
+                                locals,
+                                owner,
+                                tys,
+                                st,
+                              ),
+                            ))(_v)
+                        : _v._tag === "ERecur"
+                          ? (({ args, span: sp }) =>
+                              (([args2, s]: [Expr[], LiftSt]) => _tuple(Ast.ERecur(args2, sp), s))(
+                                liftAll(args, locals, owner, tys, st),
+                              ))(_v)
+                          : _tuple(e, st))(e);
 const liftProgram$ = (stmts: Stmt[], tys: Map<string, Ty>): { stmts: Stmt[]; lifted: Lifted[] } =>
   ((r: [Stmt[], LiftSt]) =>
     (([done, st]: [Stmt[], LiftSt]) => ({ stmts: done, lifted: st.out }))(r))(

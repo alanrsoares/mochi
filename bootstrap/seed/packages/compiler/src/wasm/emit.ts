@@ -1284,7 +1284,7 @@ const genFnCall: <A, B>(
   ctx: WasmCtx,
   name: string,
   args: A[],
-  s: Result<{ codes: number[][]; extra: WasmRep[] } & B, PErr[]>,
+  s: Result<{ codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B, PErr[]>,
   sp: SpanAt,
 ) => Result<WasmGen, PErr[]> = _curry(
   5,
@@ -1292,7 +1292,7 @@ const genFnCall: <A, B>(
     ctx: WasmCtx,
     name: string,
     args: A[],
-    s: Result<{ codes: number[][]; extra: WasmRep[] } & B, PErr[]>,
+    s: Result<{ codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B, PErr[]>,
     sp: SpanAt,
   ) =>
     _Option_match(
@@ -1326,13 +1326,19 @@ const genFnCall: <A, B>(
                       }) as Result<WasmGen, PErr[]>)(_v)
                   : _v._tag === "Ok"
                     ? (({ value: ok }) =>
-                        genApply(
-                          ctx,
-                          concat(concat(flat(_Array_take(n, ok.codes)), [16]), uleb(f.index)),
-                          f.sig.result,
-                          _Array_drop(n, ok.codes),
-                          ok.extra,
-                          sp,
+                        ((rest: { code: number[]; gets: number[][]; extra: WasmRep[] }) =>
+                          genApply(
+                            ctx,
+                            concat(
+                              concat(concat(flat(_Array_take(n, ok.codes)), rest.code), [16]),
+                              uleb(f.index),
+                            ),
+                            f.sig.result,
+                            rest.gets,
+                            rest.extra,
+                            sp,
+                          ))(
+                          stash(ctx, _Array_drop(n, ok.codes), _Array_drop(n, ok.reps), ok.extra),
                         ))(_v)
                     : _v._tag === "Err"
                       ? (({ error: es }) => Err(es) as Result<WasmGen, PErr[]>)(_v)
@@ -1343,8 +1349,8 @@ const genFnCall: <A, B>(
         ),
       (l) =>
         _Result_flatMap(
-          (ok: { codes: number[][]; extra: WasmRep[] } & B) =>
-            genApply(ctx, concat([32], uleb(l.slot)), l.rep, ok.codes, ok.extra, sp),
+          (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
+            applyAll(ctx, concat([32], uleb(l.slot)), l.rep, ok, sp),
           s,
         ),
     ),
@@ -1391,6 +1397,41 @@ const genPap: <B>(
       ),
     );
   },
+);
+const stash = (
+  ctx: WasmCtx,
+  codes: number[][],
+  reps: WasmRep[],
+  extra: WasmRep[],
+): { code: number[]; gets: number[][]; extra: WasmRep[] } => {
+  const slots: number[] = map((i: number) => ctx.base + length(extra) + i, upTo(length(codes)));
+  return {
+    code: concat(flat(codes), setAll(slots)),
+    gets: map((sl: number) => concat([32], uleb(sl)), slots),
+    extra: concat(extra, reps),
+  };
+};
+const applyAll: <A>(
+  ctx: WasmCtx,
+  code: number[],
+  rep: WasmRep,
+  s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
+  sp: SpanAt,
+) => Result<WasmGen, PErr[]> = _curry(
+  5,
+  <A>(
+    ctx: WasmCtx,
+    code: number[],
+    rep: WasmRep,
+    s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
+    sp: SpanAt,
+  ) =>
+    length(s.codes) < 2
+      ? genApply(ctx, code, rep, s.codes, s.extra, sp)
+      : ((st: { code: number[]; gets: number[][]; extra: WasmRep[] }) =>
+          genApply(ctx, concat(code, st.code), rep, st.gets, st.extra, sp))(
+          stash(ctx, s.codes, s.reps, s.extra),
+        ),
 );
 const genApply = (
   ctx: WasmCtx,
@@ -1442,7 +1483,13 @@ const genApply = (
                       extra: concat(acc.extra, [acc.rep]),
                     }))(eq(i, length(args) - 1)))(ctx.base + length(acc.extra)))(_v)
             : _v._tag === "None" && acc.rep._tag === "RNever"
-              ? _done(Err([] as PErr[]) as Result<WasmGen, PErr[]>)
+              ? _done(
+                  Ok({
+                    code: concat(acc.code, [0]),
+                    rep: RNever as WasmRep,
+                    extra: acc.extra,
+                  }) as Result<WasmGen, PErr[]>,
+                )
               : _v._tag === "None"
                 ? _done(
                     unsupported("call of a value that is not a function", sp) as Result<
@@ -2428,7 +2475,7 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                       _Result_flatMap(
                         (gf) =>
                           _Result_flatMap(
-                            (s) => genApply(ctx, gf.code, gf.rep, s.codes, s.extra, sp),
+                            (s) => applyAll(ctx, gf.code, gf.rep, s, sp),
                             genSeq(ctx, args, gf.extra),
                           ),
                         gen({ ...ctx, tail: false }, fn, extra),
@@ -2815,7 +2862,7 @@ const stubsOf: <A>(
                 map(
                   (ka: [number, WasmArrow]) =>
                     (([k, arrow]: [number, WasmArrow]) => ({
-                      name: `${f.name}$pap${show(k)}`,
+                      name: `${f.name}#pap${show(k)}`,
                       index: stubBase + at + k,
                       f: f,
                       k: k,

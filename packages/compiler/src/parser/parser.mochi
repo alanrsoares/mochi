@@ -692,7 +692,13 @@ let parseInfix = (toks, minBp, left, pos, hooks) =>
       ? let? (right, p) = toks->parseExprBp(COMPOSE_BP + 1, pos + 2, hooks) in
       let opSpan = { start: lt.start, end: lt.start + 2 } in
       let xRef = Ast.ERef("$x", opSpan) in
-      let innerCall = Ast.ECall(left, [xRef], None, exprSpan(left)) in
+      // Its own span: the span table keys types by span, and `left` has one.
+      let innerCall = Ast.ECall(
+        left,
+        [xRef],
+        None,
+        spanning(exprSpan(left), opSpan)
+      ) in
       let outerCall = Ast.ECall(
         right,
         [innerCall],

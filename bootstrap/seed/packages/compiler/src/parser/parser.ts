@@ -1463,9 +1463,14 @@ const parseInfix = (
                         None as Option<string>,
                         spanning(exprSpan(left), exprSpan(right)),
                       ),
-                    ))(Ast.ECall(left, [xRef], None as Option<string>, exprSpan(left))))(
-                  Ast.ERef("$x", opSpan),
-                ))({ start: lt.start, end: lt.start + 2 }),
+                    ))(
+                    Ast.ECall(
+                      left,
+                      [xRef],
+                      None as Option<string>,
+                      spanning(exprSpan(left), opSpan),
+                    ),
+                  ))(Ast.ERef("$x", opSpan)))({ start: lt.start, end: lt.start + 2 }),
             parseExprBp(toks, COMPOSE_BP + 1, pos + 2, hooks),
           )
         : isCmpTok(lt.tok) && !composeAt(toks, pos) && CMP_BP >= minBp

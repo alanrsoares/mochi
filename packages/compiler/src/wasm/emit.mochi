@@ -707,7 +707,7 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
 let genFnCall = (ctx: WasmCtx, name, args, s, sp) => switch Map.get(name, ctx.scope) {
   | Some(l) => s
       |> Result.flatMap(ok =>
-        genApply(ctx, [32] ++ uleb(l.slot), l.rep, ok.codes, ok.extra, sp))
+        applyAll(ctx, [32] ++ uleb(l.slot), l.rep, ok, sp))
   | None => switch Map.get(name, ctx.fns) {
       | Some(f) => let n = Array.length(f.sig.params) in
           switch s {
@@ -721,15 +721,24 @@ let genFnCall = (ctx: WasmCtx, name, args, s, sp) => switch Map.get(name, ctx.sc
               )
             | Ok(ok) =>
               // Over-application: the call's result is a closure that takes
-              // the rest.
-              genApply(
+              // the rest, which run before the call.
+              let rest = stash(
                 ctx,
-                flat(Array.take(n, ok.codes)) ++ [16] ++ uleb(f.index),
-                f.sig.result,
                 Array.drop(n, ok.codes),
-                ok.extra,
-                sp
-              )
+                Array.drop(n, ok.reps),
+                ok.extra
+              ) in
+                genApply(
+                  ctx,
+                  flat(Array.take(n, ok.codes))
+                    ++ rest.code
+                    ++ [16]
+                    ++ uleb(f.index),
+                  f.sig.result,
+                  rest.gets,
+                  rest.extra,
+                  sp
+                )
             | Err(es) => Err(es)
           }
       | None => Err(
@@ -760,9 +769,29 @@ let genPap = (ctx: WasmCtx, f: WasmFn, s, sp) =>
       | None => unsupported("'${f.name}' as a value", sp)
     }
 
+// Arguments run now, left to right, into fresh locals; `gets` loads them.
+let stash = (ctx: WasmCtx, codes, reps: [WasmRep], extra: [WasmRep]) =>
+  let slots = upTo(Array.length(codes))
+    |> map(i => ctx.base + Array.length(extra) + i) in
+    {
+      code: flat(codes) ++ setAll(slots),
+      gets: slots |> map(sl => [32] ++ uleb(sl)),
+      extra: extra ++ reps
+    }
+
+// Apply the closure `code` makes to the arguments of one source call. Every
+// argument runs before the first application runs a body.
+let applyAll = (ctx: WasmCtx, code, rep, s, sp) =>
+  Array.length(s.codes) < 2
+    ? genApply(ctx, code, rep, s.codes, s.extra, sp)
+    : let st = stash(ctx, s.codes, s.reps, s.extra) in
+      genApply(ctx, code ++ st.code, rep, st.gets, st.extra, sp)
+
 // Apply a closure to each argument in turn: keep the closure in a fresh
 // local, push it and the argument, load its code and 0x14 call_ref it, or
 // 0x15 return_call_ref for the last argument in tail position.
+// A callee that never returns leaves 0x00 unreachable, so what follows
+// validates.
 let genApply = (ctx: WasmCtx, code, rep, args, extra: [WasmRep], sp) =>
   loop (i = 0, acc = { code, rep, extra }) {
     switch Array.get(i, args) {
@@ -788,7 +817,9 @@ let genApply = (ctx: WasmCtx, code, rep, args, extra: [WasmRep], sp) =>
                   extra: acc.extra ++ [acc.rep]
                 }
               )
-          | None when acc.rep == RNever => Err([])
+          | None when acc.rep == RNever => Ok(
+              { code: acc.code ++ [0], rep: RNever, extra: acc.extra }
+            )
           | None => unsupported("call of a value that is not a function", sp)
         }
     }
@@ -1220,7 +1251,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       extra
     ) in
     let? s = genSeq(ctx, args, gf.extra) in
-      genApply(ctx, gf.code, gf.rep, s.codes, s.extra, sp)
+      applyAll(ctx, gf.code, gf.rep, s, sp)
   | Ast.EPipe(left, right, fast, sp) =>
     // `a |> f(b)` is `f(b, a)`; `a -> f(b)` is `f(a, b)`; `a |> f` is `f(a)`.
     switch right {
@@ -1414,7 +1445,7 @@ let stubsOf = (fns: [WasmFn], used, env: Map<string, Schemes.Scheme>, tys, envBa
                       |> map(ka =>
                         let (k, arrow) = ka in
                           {
-                            name: "${f.name}$pap${show(k)}",
+                            name: "${f.name}#pap${show(k)}",
                             index: stubBase + at + k,
                             f,
                             k,

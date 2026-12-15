@@ -426,7 +426,22 @@ export let nested = (a, b) =>
 export let inRecord = x => let r = { f: (n: number) => n * 2, k: x } in r.f(r.k)
 export let ops = x => run(Unary(n => n + 1), x) + run(Binary(add), x) + run(Binary((p, q) => p * q), x)
 export let summed = n => fold(add, 0, n) + fold((acc, i) => acc + i * i, 0, n)
-export let local = (a, b) => let g = (x: number, y: number) => x - y + a in g(b, 1) + g(1)(b)`;
+export let local = (a, b) => let g = (x: number, y: number) => x - y + a in g(b, 1) + g(1)(b)
+export let composed = (a, b) =>
+  let inc = (y: number) => y + a in let dbl = (y: number) => y * b in (inc >> dbl)(a)
+export let shadowed = (a, b) =>
+  let shadowed$lam1 = (y: number) => y + 100 in let g = (y: number) => y + b in g(a)
+export let stuck = (a, b) => a < a ? (loop (k = a) { recur(k) })(b) + 1 : a - b
+let odd = (k: number) => 7
+let selfRec = (k: number) => 99
+export let recLocal = n => let selfRec = (k: number) => k < 1 ? 0 : 1 + selfRec(k - 1) in selfRec(n)
+export let mutual = n =>
+  let even = (k: number) => k == 0 ? 1 : odd(k - 1) in
+  let odd = (k: number) => k == 0 ? 0 : even(k - 1) in even(n)
+export let capRec = n =>
+  let step = 2 in let go = (k: number, acc: number) => k <= 0 ? acc : go(k - step, acc + k) in go(n, 0)`;
+
+const RECURSIVE_NAMES = ["summed", "recLocal", "mutual", "capRec"];
 
 const CLOSURE_NAMES = [
   "capture",
@@ -438,13 +453,16 @@ const CLOSURE_NAMES = [
   "inRecord",
   "ops",
   "local",
+  "composed",
+  "shadowed",
+  "stuck",
 ];
 
 describe("closures agree with the JS backend", () => {
   const wc = instantiate(bytesOf(closureSrc));
   const jc = compileAndEval(
     closureSrc.replaceAll("export let", "let"),
-    `{ ${CLOSURE_NAMES.join(", ")}, summed }`,
+    `{ ${[...CLOSURE_NAMES, ...RECURSIVE_NAMES].join(", ")} }`,
   ) as Record<string, NumFn>;
 
   test("over any doubles", () => {
@@ -457,8 +475,8 @@ describe("closures agree with the JS backend", () => {
     );
   });
 
-  test.each([0, 1, 2, 10, 50])("a fold over closures: n = %p", (n) => {
-    expect(wc.summed?.(n)).toBe(jc.summed?.(n));
+  test.each([0, 1, 2, 10, 50])("recursion through closures: n = %p", (n) => {
+    for (const name of RECURSIVE_NAMES) expect(wc[name]?.(n), name).toBe(jc[name]?.(n));
   });
 
   test("a deep tail call through a closure", () => {
@@ -487,7 +505,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       23,
     ],
     ["export let f = (n: number) => { x: n } == { x: n } ? 1 : 0", "operator 'eq'", 30],
-    ["export let f = (n: number) => let id = x => x in id(n)", "type of 'f$lam0'", 39],
+    ["export let f = (n: number) => let id = x => x in id(n)", "type of 'f#lam0'", 39],
     [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
       "operator 'eq'",

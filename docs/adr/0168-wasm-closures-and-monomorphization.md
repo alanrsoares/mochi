@@ -36,6 +36,10 @@ program needs, and a uniform rep would box every value that crosses them.
    application of that function to the captures. Captures are by value, which
    is exact because Mochi bindings are immutable. The capture types and the
    lambda's own type come from the inferred span table (ADR 0167 item 2).
+   Adjacent local lambdas can call each other (ADR 0067), so they lift as
+   one group. Each member takes the captures of the whole group, and a
+   member's call to another member calls the lifted function directly.
+   Lifted names contain `#`, which no source name can contain.
 3. **Every function value is a partial application.** A top-level function
    used as a value is a partial application to no arguments. One rule covers
    function references, partial calls and lifted lambdas.
@@ -48,8 +52,8 @@ program needs, and a uniform rep would box every value that crosses them.
    argument is the last one, and otherwise returns the next partial
    application. Stubs are made only for functions used as values.
 5. **Calls.** A saturated call to a known function stays a direct `call` or
-   `return_call`. An over-application calls the function, then applies the
-   rest. A call through a closure applies one argument at a time with
+   `return_call`. An over-application runs every argument, calls the
+   function, then applies the rest. A call through a closure applies one argument at a time with
    `call_ref`, as `return_call_ref` in tail position. A direct multi-argument
    entry on the closure, to skip the intermediate partial applications, is
    deferred until a benchmark asks for it.
