@@ -855,7 +855,10 @@ let jsReserved = [
   "private",
   "protected",
   "public",
-  "await"
+  "await",
+  // Restricted identifiers in strict mode (ES modules are strict).
+  "eval",
+  "arguments"
 ]
 
 let reservedWord = (name, sp) =>

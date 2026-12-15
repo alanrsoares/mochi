@@ -1636,6 +1636,8 @@ const jsReserved: string[] = [
   "protected",
   "public",
   "await",
+  "eval",
+  "arguments",
 ];
 const reservedWord: <C>(name: string, sp: { end: number; start: number } & C) => PErr[] = _curry(
   2,

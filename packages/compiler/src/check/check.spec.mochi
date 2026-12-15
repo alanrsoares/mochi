@@ -70,6 +70,16 @@ testEach("checker rejects invalid declarations and switches", [
     want: "duplicate top-level name 'a'"
   },
   {
+    label: "eval is not a binding name",
+    src: "let eval = x => x + 1",
+    want: "'eval' is a JavaScript reserved word"
+  },
+  {
+    label: "arguments is not a parameter name",
+    src: "let f = arguments => arguments",
+    want: "'arguments' is a JavaScript reserved word"
+  },
+  {
     label: "let clashes with a constructor",
     src: "type T = | C(number)\nlet C = (n: number) => n + 1",
     want: "duplicate top-level name 'C'"
