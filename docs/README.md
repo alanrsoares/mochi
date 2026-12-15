@@ -23,6 +23,7 @@ share one codegen: readable JavaScript, and typed TypeScript that is clean under
 |---|---|
 | [`language.md`](language.md) | The surface language: types, variants, records, patterns, collections, `Task`, bindings — with examples. |
 | [`compiler.md`](compiler.md) | The pipeline, the two backends, and how self-hosting works. |
+| [`semantics.md`](semantics.md) | What a program computes, backend-independent; each rule backed by a differential test. |
 | [`tooling.md`](tooling.md) | The CLI, the LSP surfaces, the formatter, and `.d.ts` emission. |
 | [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Current Mochi versus handwritten JS: repeated runs, raw samples, fixtures and limits. |
 | [`structural-compare-benchmark.md`](structural-compare-benchmark.md) | Record and variant ordering versus the previous JSON fallback, with timing limits and raw samples. |

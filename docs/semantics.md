@@ -1,0 +1,63 @@
+# Mochi semantics
+
+What a Mochi program computes, independent of the backend. The JS backend is
+the reference. Each other backend must agree with it on every rule here, and a
+differential test backs each rule.
+
+This document grows one wasm slice at a time
+([ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md)). A rule
+that is not here yet is whatever the JS backend does.
+
+## Numbers
+
+Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
+`packages/compiler/src/wasm/emit.pbt.spec.ts`.
+
+- `number` is an IEEE 754 binary64 double. Literals keep their exact value,
+  and `-0` keeps its sign.
+- `+ - * /` and unary `-` are the IEEE operations: `1 / 0` is `Infinity`,
+  `0 / 0` is `NaN`.
+- `a % b` is floored: exactly `((a % b) + b) % b`, where the inner `%` is the
+  exact IEEE remainder (fmod) with the sign of the dividend. The result has
+  the sign of `b`. `5 % 0` is `NaN`, and `5 % Infinity` is `NaN` because the
+  formula adds `Infinity`.
+- `<`, `<=`, `>`, `>=` are the IEEE comparisons: any comparison with `NaN` is
+  `false`.
+- `==` on numbers is `===`: `0 == -0` is `true`, and `NaN == NaN` is `false`.
+  `!=` is its negation.
+
+## Booleans and evaluation order
+
+Backed by `test/wasm-emit.spec.ts` ("number and bool operators") and
+[ADR 0161](adr/0161-short-circuit-and-operator-resolution.md).
+
+- Operands evaluate left to right.
+- `a && b` evaluates `b` only when `a` is `true`. `a || b` evaluates `b` only
+  when `a` is `false`.
+- A wasm export takes and returns a `bool` as the `i32` 0 or 1
+  ([ADR 0162](adr/0162-wasmgc-stage-1-design.md) item 7).
+
+## Variants and `switch`
+
+Backed by `test/wasm-emit.spec.ts` ("variants and switch agree with the JS
+backend") and `test/wasm-workerd.spec.ts`.
+
+- A constructor applied to all its arguments makes a value of its variant.
+  Arguments evaluate left to right. A nullary constructor is a value.
+- A value's constructor and payload never change.
+- `switch` evaluates its scrutinee once. It then tries the arms in source
+  order. The first arm whose pattern matches and whose guard is `true` gives
+  the result.
+- A pattern binds its variables before its guard runs, so the guard can use
+  them. A guard runs only when its pattern matches.
+- A constructor pattern matches a value of that constructor whose payload
+  matches the sub-patterns, left to right. `_` matches anything, a variable
+  matches anything and binds it, and `p as x` matches what `p` matches and
+  binds the whole value to `x`.
+- An or-pattern `p | q` matches when any alternative matches.
+- A number literal pattern matches with `===`: `0` matches `-0`, and no
+  pattern matches `NaN`. `true` and `false` match only themselves.
+- The exhaustiveness check rejects a `switch` that some value can fall
+  through. A guarded arm never counts toward exhaustiveness.
+- A call in an arm's tail position is a tail call. A `recur` in an arm
+  continues the enclosing `loop`.
