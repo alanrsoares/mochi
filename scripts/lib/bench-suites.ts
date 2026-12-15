@@ -149,7 +149,7 @@ export const SUITES: Record<string, BenchSuite> = {
     cases: (root) => compileCases(root, "packages/cli/src/driver.mochi", "compile"),
   },
   wasm: {
-    describe: "wasm vs the JS and TS backends on an expression AST: build, fold, eval",
+    describe: "wasm vs the JS and TS backends on AST kernels: variants, then span records",
     cases: (root) => wasmAstCases(root),
   },
 };

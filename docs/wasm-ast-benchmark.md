@@ -6,11 +6,14 @@ item 2). Measured on 2026-12-16, Apple M5, macOS, Bun 1.4.5 and Node 24.22.3,
 on the variants slice ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md)).
 
 On variant-only AST work, wasm is **1.4x to 2.1x faster than the TS backend**,
-the backend the compiler itself runs as (the seed is TS output). This covers
-allocation, matching and rebuilding of variants only. Records, strings, Maps,
-arrays and closures make up most of a real compiler pass, and are not measured
-yet. ADR 0162's Stage 0 measured records 2.2x to 5.6x slower in wasm, so this
-result is an upper bound for a whole pass.
+the backend the compiler itself runs as (the seed is TS output). With span
+records on every node (step 2, the records slice,
+[ADR 0167](adr/0167-wasm-records-slice.md)), wasm is **1.7x to 2.7x faster** on
+Bun. ADR 0162's Stage 0 measured records 2.2x to 5.6x slower in wasm, with
+boxed fields. The records slice stores fields unboxed, and that result no
+longer holds. Strings, Maps, arrays and closures make up most of the rest of
+a compiler pass, and are not measured yet, so these results are an upper bound
+for a whole pass.
 
 Reproduce from the repository root:
 
@@ -28,6 +31,16 @@ same result before it times them.
 - `buildN`: build 20 trees and count their nodes (allocation and traversal).
 - `foldN`: build 20 trees and constant-fold them (rebuilding, nested matches).
 - `evalN`: build one tree and evaluate it 200 times (matching only).
+
+`bench/wasm/records.mochi`: the same kind of tree (`Num`, `Var`, `Add`, `Mul`,
+`Neg`), where every node carries a `Span` record that covers its children, as
+a parser builds it. Depth 16, 100 runs each.
+
+- `buildN`: build 100 trees, computing each node's span from its children's.
+- `infoN`: analyse one tree 100 times, allocating an `Info` record (a span, two
+  numbers and a bool) per node, with spreads.
+- `shiftN`: relocate one tree 100 times, rebuilding each node with a spread
+  span (`{ ...s, start: s.start + by, end: s.end + by }`).
 
 ## Results
 
@@ -48,6 +61,18 @@ A hand-written JS version of the same kernels, with a numeric tag, ran close
 to the TS backend: 2.5 / 3.9 / 12.1 ms on Bun. Wasm's lead is therefore not
 an artifact of the TS emit.
 
+Records, measured on 2026-12-16 on the same machine, Bun only. Best of 8 runs,
+in ms.
+
+| Kernel | JS backend | TS backend | wasm | wasm vs TS |
+|---|---:|---:|---:|---:|
+| `buildN` | 13.8 | 8.7 | 3.6 | 2.4x |
+| `infoN` | 7.0 | 5.7 | 3.4 | 1.7x |
+| `shiftN` | 10.8 | 10.4 | 3.9 | 2.7x |
+
+The 2673-byte module instantiates in under 0.1 ms. Node was not re-measured
+for this step.
+
 ## Pitfalls found while measuring
 
 - **`%` in wasm is slow.** The exact floored `%` (ADR 0163) is a runtime loop
@@ -67,7 +92,6 @@ an artifact of the TS emit.
 
 ## Next
 
-ADR 0165's slice order adds records, then closures and arrays, then strings.
-Each slice adds a kernel here that uses it: records on the AST nodes (spans,
-types), then HM-style unification with environments, then the real
-`lexer.mochi` on the repository's sources.
+ADR 0165's slice order adds closures and arrays, then strings. Each slice adds
+a kernel here that uses it: HM-style unification with environments, then the
+real `lexer.mochi` on the repository's sources.
