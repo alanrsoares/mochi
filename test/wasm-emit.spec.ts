@@ -405,9 +405,74 @@ describe("records agree with the JS backend", () => {
   });
 });
 
+// Closures (ADR 0168): lifted lambdas, functions as values, partial and
+// over-application, closures in records and variant payloads, all typed.
+const closureSrc = `let add = (a: number, b: number) => a + b
+let twice = (f: number -> number, x: number) => f(f(x))
+let compose = (f: number -> number, g: number -> number) => x => f(g(x))
+let adder = (n: number) => (m: number) => n + m
+let curried = (a: number, b: number, c: number) => a * 100 + b * 10 + c
+type Op = | Unary(number -> number) | Binary(number -> number -> number)
+let run = (op, x: number) => switch op { | Unary(f) => f(x) | Binary(f) => f(x, x) }
+let fold = (f: number -> number -> number, acc: number, n: number) =>
+  n == 0 ? acc : fold(f, f(acc, n), n - 1)
+export let capture = (k, x) => twice(y => y * k + 1, x)
+export let partial = (a, b) => twice(add(a), b)
+export let viaRef = x => twice(adder(1), x) + compose(adder(2), adder(3))(x)
+export let over = (a, b) => adder(a, b) + curried(a)(b, 1) + curried(a, b)(2)
+export let piped = (k, x) => x |> (y => y - k) |> adder(k)
+export let nested = (a, b) =>
+  let f = x => y => z => a * x + b * y + z in f(1)(2, 3) + f(4, 5)(6)
+export let inRecord = x => let r = { f: (n: number) => n * 2, k: x } in r.f(r.k)
+export let ops = x => run(Unary(n => n + 1), x) + run(Binary(add), x) + run(Binary((p, q) => p * q), x)
+export let summed = n => fold(add, 0, n) + fold((acc, i) => acc + i * i, 0, n)
+export let local = (a, b) => let g = (x: number, y: number) => x - y + a in g(b, 1) + g(1)(b)`;
+
+const CLOSURE_NAMES = [
+  "capture",
+  "partial",
+  "viaRef",
+  "over",
+  "piped",
+  "nested",
+  "inRecord",
+  "ops",
+  "local",
+];
+
+describe("closures agree with the JS backend", () => {
+  const wc = instantiate(bytesOf(closureSrc));
+  const jc = compileAndEval(
+    closureSrc.replaceAll("export let", "let"),
+    `{ ${CLOSURE_NAMES.join(", ")}, summed }`,
+  ) as Record<string, NumFn>;
+
+  test("over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        for (const name of CLOSURE_NAMES)
+          expect(Object.is(wc[name]?.(a, b), jc[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  test.each([0, 1, 2, 10, 50])("a fold over closures: n = %p", (n) => {
+    expect(wc.summed?.(n)).toBe(jc.summed?.(n));
+  });
+
+  test("a deep tail call through a closure", () => {
+    const deep = instantiate(
+      bytesOf(`let go = (k: number -> number, n: number) => n == 0 ? k(0) : go(x => k(x + 1), n - 1)
+export let depth = n => go(x => x, n)`),
+    );
+    expect(deep.depth?.(100000)).toBe(100000);
+  });
+});
+
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
-    ['export let f = (x: number) => Str.length("hi") + x', "expression", 30],
+    ['export let f = (x: number) => Str.length("hi") + x', "call to 'Str.length'", 30],
     ["export let k = 1", "top-level value", 0],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = () => 1", "nullary function 'f'", 0],
@@ -422,6 +487,12 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       23,
     ],
     ["export let f = (n: number) => { x: n } == { x: n } ? 1 : 0", "operator 'eq'", 30],
+    ["export let f = (n: number) => let id = x => x in id(n)", "type of 'f$lam0'", 39],
+    [
+      "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
+      "operator 'eq'",
+      58,
+    ],
     ["type Box<a> = | Box(a)", "generic type 'Box'", 0],
     ["type T = | S(string)", "payload of 'S'", 11],
     [
@@ -456,8 +527,8 @@ export let g = (n: number) => id(n) + 1`;
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
         "wasm: unsupported top-level value",
         "wasm: unsupported type of 'id'",
-        "wasm: unsupported expression",
-        "wasm: unsupported expression",
+        "wasm: unsupported call to 'Str.length'",
+        "wasm: unsupported call to 'Str.length'",
       ]);
     }
   });

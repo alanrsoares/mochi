@@ -1,4 +1,4 @@
-import { Err as Err11, None as None23, Ok as Ok11, Some as Some23, _Array_contains as _Array_contains6, _Array_get as _Array_get22, _Map_get as _Map_get14, _Map_keys as _Map_keys12, _Option_flatMap as _Option_flatMap5, _Option_map as _Option_map5, _Option_match as _Option_match23, _Option_unwrapOr as _Option_unwrapOr15, _Result_flatMap as _Result_flatMap9, _Result_map as _Result_map8, _Result_mapErr, _Result_match as _Result_match7, _Str_join as _Str_join13, _Str_length as _Str_length10, _curry as _curry26, _tuple as _tuple15, eq as eq22, filter as filter12, map as map17, reduce as reduce10 } from "@mochi/compiler/runtime";
+import { Err as Err11, None as None24, Ok as Ok11, Some as Some24, _Array_contains as _Array_contains6, _Array_get as _Array_get23, _Map_get as _Map_get15, _Map_keys as _Map_keys12, _Option_flatMap as _Option_flatMap5, _Option_map as _Option_map5, _Option_match as _Option_match24, _Option_unwrapOr as _Option_unwrapOr15, _Result_flatMap as _Result_flatMap9, _Result_map as _Result_map8, _Result_mapErr, _Result_match as _Result_match7, _Str_join as _Str_join13, _Str_length as _Str_length10, _curry as _curry27, _tuple as _tuple16, eq as eq23, filter as filter13, map as map18, reduce as reduce11 } from "@mochi/compiler/runtime";
 
 import { Err, None as None2, Ok, Some as Some2, _Array_append as _Array_append2, _Array_concat, _Array_flatMap, _Array_get, _Array_head, _Array_tail, _Array_take, _Option_contains as _Option_contains2, _Option_exists, _Option_match as _Option_match2, _Option_unwrapOr, _Result_match, _Set_fromArray, _Set_has, _Str_fromCode, _Str_get as _Str_get2, _Str_join, _Str_length, _Str_slice as _Str_slice2, _Str_split, _Str_toNumber, _curry as _curry2, _done as _done2, _recur as _recur2, eq, length } from "@mochi/compiler/runtime";
 
@@ -17025,23 +17025,292 @@ var originsFrom = (path, stmts, i, acc) => ((_v) => _v._tag === "None" ? acc : _
 var originsOf$ = (path, stmts) => originsFrom(path, stmts, 0, emptyOrigins);
 var originsOf = _curry23(2, originsOf$);
 
-import { Err as Err10, None as None22, Ok as Ok10, Some as Some22, _Array_find as _Array_find5, _Array_flatMap as _Array_flatMap8, _Array_get as _Array_get21, _Array_head as _Array_head6, _Array_reverse as _Array_reverse2, _Array_sort as _Array_sort4, _Map_fromEntries as _Map_fromEntries2, _Map_get as _Map_get13, _Map_has as _Map_has9, _Map_keys as _Map_keys11, _Map_set as _Map_set11, _Option_flatMap as _Option_flatMap4, _Option_isNone as _Option_isNone3, _Option_isSome as _Option_isSome8, _Option_map as _Option_map4, _Option_mapOr, _Option_match as _Option_match22, _Option_unwrapOr as _Option_unwrapOr14, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_match as _Result_match6, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _Str_chars as _Str_chars3, _Str_codeAt as _Str_codeAt9, _Str_join as _Str_join11, _curry as _curry24, _done as _done9, _recur as _recur9, _tuple as _tuple14, abs, concat as concat3, eq as eq21, filter as filter11, floor as floor3, length as length18, map as map16, mod, reduce as reduce9 } from "@mochi/compiler/runtime";
+import { Err as Err10, None as None23, Ok as Ok10, Some as Some23, _Array_drop as _Array_drop4, _Array_find as _Array_find6, _Array_flatMap as _Array_flatMap9, _Array_get as _Array_get22, _Array_head as _Array_head7, _Array_reverse as _Array_reverse3, _Array_sort as _Array_sort4, _Array_take as _Array_take5, _Map_fromEntries as _Map_fromEntries2, _Map_get as _Map_get14, _Map_has as _Map_has9, _Map_keys as _Map_keys11, _Map_set as _Map_set11, _Option_flatMap as _Option_flatMap4, _Option_isNone as _Option_isNone3, _Option_isSome as _Option_isSome9, _Option_map as _Option_map4, _Option_mapOr as _Option_mapOr2, _Option_match as _Option_match23, _Option_unwrapOr as _Option_unwrapOr14, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_match as _Result_match6, _Set_fromArray as _Set_fromArray12, _Set_has as _Set_has11, _Str_chars as _Str_chars3, _Str_codeAt as _Str_codeAt9, _Str_join as _Str_join11, _curry as _curry25, _done as _done10, _recur as _recur10, _tuple as _tuple15, abs, concat as concat4, eq as eq22, filter as filter12, floor as floor3, length as length19, map as map17, mod, reduce as reduce10, show as show12 } from "@mochi/compiler/runtime";
+
+import { None as None22, Some as Some22, _Array_find as _Array_find5, _Array_flatMap as _Array_flatMap8, _Array_get as _Array_get21, _Array_head as _Array_head6, _Array_reverse as _Array_reverse2, _Map_get as _Map_get13, _Option_isSome as _Option_isSome8, _Option_mapOr, _Option_match as _Option_match22, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _curry as _curry24, _done as _done9, _recur as _recur9, _tuple as _tuple14, concat as concat3, eq as eq21, filter as filter11, length as length18, map as map16, reduce as reduce9, show as show11 } from "@mochi/compiler/runtime";
+var spanKey2 = (sp) => `${show11(sp.start)}:${show11(sp.end)}`;
+var paramName = (p) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPName": {
+      const { name } = $match;
+      return Some22(name);
+    }
+    case "LPSpanned": {
+      const { param: inner } = $match;
+      return paramName(inner);
+    }
+    default: {
+      return None22;
+    }
+  }
+};
+var paramNames2 = (params) => _Array_flatMap8((p) => _Option_mapOr([], (n) => [n], paramName(p)), params);
+var addAll = _curry24(2, (names, set) => reduce9(_curry24(2, (acc, n) => _Set_add10(n, acc)), set, names));
+var patNames = (p) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PBind": {
+      const { name } = $match;
+      return [name];
+    }
+    case "PAs": {
+      const { pat: inner, name } = $match;
+      return concat3([name], patNames(inner));
+    }
+    case "PTuple": {
+      const { elems: ps } = $match;
+      return _Array_flatMap8(patNames, ps);
+    }
+    case "PRecord": {
+      const { fields: fs } = $match;
+      return _Array_flatMap8((f) => patNames(f.pat), fs);
+    }
+    case "PCtor": {
+      const { args: ps } = $match;
+      return _Array_flatMap8(patNames, ps);
+    }
+    case "PArr": {
+      const { elems: ps, rest } = $match;
+      return concat3(_Array_flatMap8(patNames, ps), _Option_mapOr([], patNames, rest));
+    }
+    case "PList": {
+      const { elems: ps, rest } = $match;
+      return concat3(_Array_flatMap8(patNames, ps), _Option_mapOr([], patNames, rest));
+    }
+    case "POr": {
+      const { alts } = $match;
+      return _Option_mapOr([], patNames, _Array_head6(alts));
+    }
+    default: {
+      return [];
+    }
+  }
+};
+var freeRefs2 = (e, bound) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name, span: sp } = $match;
+      return _Set_has10(name, bound) ? [] : [_tuple14(name, sp)];
+    }
+    case "ECall": {
+      const { fn, args, origin } = $match;
+      return concat3(_Option_isSome8(origin) ? [] : freeRefs2(fn, bound), _Array_flatMap8((a) => freeRefs2(a, bound), args));
+    }
+    case "ELambda": {
+      const { params, body } = $match;
+      return freeRefs2(body, addAll(paramNames2(params), bound));
+    }
+    case "ELetIn": {
+      const { name, value, body } = $match;
+      return concat3(freeRefs2(value, bound), freeRefs2(body, _Set_add10(name, bound)));
+    }
+    case "EPipe": {
+      const { left, right } = $match;
+      return concat3(freeRefs2(left, bound), freeRefs2(right, bound));
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: f } = $match;
+      return concat3(concat3(freeRefs2(c, bound), freeRefs2(t, bound)), freeRefs2(f, bound));
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms } = $match;
+      return concat3(freeRefs2(scrut, bound), _Array_flatMap8((arm) => {
+        const inner = addAll(patNames(arm.pattern), bound);
+        return concat3(_Option_mapOr([], (g) => freeRefs2(g, inner), arm.guard), freeRefs2(arm.body, inner));
+      }, arms));
+    }
+    case "ERecord": {
+      const { fields, spread } = $match;
+      return concat3(_Array_flatMap8((f) => freeRefs2(f.value, bound), fields), _Option_mapOr([], (s) => freeRefs2(s, bound), spread));
+    }
+    case "EField": {
+      const { target } = $match;
+      return freeRefs2(target, bound);
+    }
+    case "ELoop": {
+      const { params, body } = $match;
+      return concat3(_Array_flatMap8((p) => freeRefs2(p.init, bound), params), freeRefs2(body, addAll(map16((p) => p.name, params), bound)));
+    }
+    case "ERecur": {
+      const { args } = $match;
+      return _Array_flatMap8((a) => freeRefs2(a, bound), args);
+    }
+    case "ETuple": {
+      const { elements: es } = $match;
+      return _Array_flatMap8((a) => freeRefs2(a, bound), es);
+    }
+    case "EDo": {
+      const { exprs: es } = $match;
+      return _Array_flatMap8((a) => freeRefs2(a, bound), es);
+    }
+    default: {
+      return [];
+    }
+  }
+};
+var zipWith = _curry24(3, (f, xs, ys) => {
+  let i = 0;
+  let acc = [];
+  while (true) {
+    const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: x }, { value: y }]) => _recur9(i + 1, concat3(acc, [f(x, y)])))(_v) : _done9(acc))(_tuple14(_Array_get21(i, xs), _Array_get21(i, ys)));
+    if (_step._tag === "recur") {
+      [i, acc] = _step.args;
+      continue;
+    }
+    return _step.value;
+  }
+});
+var firstRefs = (refs) => reduce9(_curry24(2, (acc, r) => (([n, ,]) => _Option_isSome8(_Array_find5((x) => (([m, ,]) => eq21(m, n))(x), acc)) ? acc : concat3(acc, [r]))(r)), [], refs);
+var liftAll = (es, locals, owner, tys, st) => reduce9(_curry24(2, (acc, e) => (([done, s]) => (([e2, s2]) => _tuple14(concat3(done, [e2]), s2))(lift(e, locals, owner, tys, s)))(acc)), _tuple14([], st), es);
+var liftOpt = (o, locals, owner, tys, st) => _Option_match22(o, () => _tuple14(None22, st), (e) => (([e2, s2]) => _tuple14(Some22(e2), s2))(lift(e, locals, owner, tys, st)));
+var liftLambda = (e, params, body, sp, locals, owner, tys, st) => {
+  const names = paramNames2(params);
+  const caps = filter11((r) => (([n, ,]) => _Set_has10(n, locals))(r), firstRefs(freeRefs2(body, _Set_fromArray11(names))));
+  const capNames = map16((r) => (([n, ,]) => n)(r), caps);
+  const capTys = _Array_flatMap8((r) => (([, s]) => _Option_mapOr([], (t) => [t], _Map_get13(spanKey2(s), tys)))(r), caps);
+  return ((_v) => _v._tag === "Some" && (({ value: lamTy }) => eq21(length18(names), length18(params)) && eq21(length18(capTys), length18(caps)))(_v) ? (({ value: lamTy }) => (([body2, st2]) => {
+    const name = `${owner}$lam${show11(st2.next)}`;
+    const ty = reduce9(_curry24(2, (acc, t) => TyFn(t, acc)), lamTy, _Array_reverse2(capTys));
+    const stmt = SLet(name, sp, None22, ELambda(concat3(map16((n) => LPName(n, None22), capNames), params), body2, sp), false, None22, sp);
+    const replaced = length18(caps) === 0 ? ERef(name, sp) : ECall(ERef(name, sp), map16((n) => ERef(n, sp), capNames), None22, sp);
+    return _tuple14(replaced, { next: st2.next + 1, out: concat3(st2.out, [{ name, stmt, ty }]) });
+  })(lift(body, _Set_fromArray11(concat3(capNames, names)), owner, tys, st)))(_v) : _tuple14(e, st))(_Map_get13(spanKey2(sp), tys));
+};
+var lift = (e, locals, owner, tys, st) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      return liftLambda(e, params, body, sp, locals, owner, tys, st);
+    }
+    case "ECall": {
+      const { fn, args, origin, span: sp } = $match;
+      return (([fn2, s1]) => (([args2, s2]) => _tuple14(ECall(fn2, args2, origin, sp), s2))(liftAll(args, locals, owner, tys, s1)))(lift(fn, locals, owner, tys, st));
+    }
+    case "ELetIn": {
+      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+      return (([v2, s1]) => (([b2, s2]) => _tuple14(ELetIn(name, ns, annot, v2, b2, sp), s2))(lift(body, _Set_add10(name, locals), owner, tys, s1)))(lift(value, locals, owner, tys, st));
+    }
+    case "EPipe": {
+      const { left, right, fast, span: sp } = $match;
+      return (([l2, s1]) => (([r2, s2]) => _tuple14(EPipe(l2, r2, fast, sp), s2))(lift(right, locals, owner, tys, s1)))(lift(left, locals, owner, tys, st));
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: f, span: sp } = $match;
+      return (([xs, s]) => ((_v) => _v.length === 3 ? (([c2, t2, f2]) => _tuple14(ETernary(c2, t2, f2, sp), s))(_v) : _tuple14(e, st))(xs))(liftAll([c, t, f], locals, owner, tys, st));
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms, span: sp } = $match;
+      return (([s2, st1]) => (([arms2, st2]) => _tuple14(EMatch(s2, arms2, sp), st2))(reduce9(_curry24(2, (acc, arm) => (([done, s]) => {
+        const inner = addAll(patNames(arm.pattern), locals);
+        return (([g2, sg]) => (([b2, sb]) => _tuple14(concat3(done, [{ pattern: arm.pattern, guard: g2, body: b2 }]), sb))(lift(arm.body, inner, owner, tys, sg)))(liftOpt(arm.guard, inner, owner, tys, s));
+      })(acc)), _tuple14([], st1), arms)))(lift(scrut, locals, owner, tys, st));
+    }
+    case "ERecord": {
+      const { fields, spread, span: sp } = $match;
+      return (([vs, s1]) => (([sp2, s2]) => {
+        const fields2 = zipWith(_curry24(2, (f, v) => ({ ...f, value: v })), fields, vs);
+        return _tuple14(ERecord(fields2, sp2, sp), s2);
+      })(liftOpt(spread, locals, owner, tys, s1)))(liftAll(map16((f) => f.value, fields), locals, owner, tys, st));
+    }
+    case "EField": {
+      const { target, name, optional, span: sp } = $match;
+      return (([t2, s]) => _tuple14(EField(t2, name, optional, sp), s))(lift(target, locals, owner, tys, st));
+    }
+    case "ELoop": {
+      const { params, body, span: sp } = $match;
+      return (([inits, s1]) => {
+        const params2 = zipWith(_curry24(2, (p, v) => ({ ...p, init: v })), params, inits);
+        return (([b2, s2]) => _tuple14(ELoop(params2, b2, sp), s2))(lift(body, addAll(map16((p) => p.name, params), locals), owner, tys, s1));
+      })(liftAll(map16((p) => p.init, params), locals, owner, tys, st));
+    }
+    case "ERecur": {
+      const { args, span: sp } = $match;
+      return (([args2, s]) => _tuple14(ERecur(args2, sp), s))(liftAll(args, locals, owner, tys, st));
+    }
+    default: {
+      return _tuple14(e, st);
+    }
+  }
+};
+var liftProgram$ = (stmts, tys) => ((r) => (([done, st]) => ({ stmts: done, lifted: st.out }))(r))(reduce9(_curry24(2, (acc, s) => (([done, st]) => ((_v) => _v._tag === "SLet" && _v.value._tag === "ELambda" ? (({ name, nameSpan: ns, annot, value: { params, body, span: lsp }, exported, doc, span: sp }) => (([b2, st2]) => _tuple14(concat3(done, [SLet(name, ns, annot, ELambda(params, b2, lsp), exported, doc, sp)]), st2))(lift(body, _Set_fromArray11(paramNames2(params)), name, tys, st)))(_v) : ((other) => _tuple14(concat3(done, [other]), st))(_v))(s))(acc)), _tuple14([], { next: 0, out: [] }), stmts));
+var liftProgram = _curry24(2, liftProgram$);
+var children = (e) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ECall": {
+      const { fn, args, origin } = $match;
+      return concat3(_Option_isSome8(origin) ? [] : [fn], args);
+    }
+    case "ELambda": {
+      const { body } = $match;
+      return [body];
+    }
+    case "ELetIn": {
+      const { value, body } = $match;
+      return [value, body];
+    }
+    case "EPipe": {
+      const { left, right } = $match;
+      return [left, right];
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: f } = $match;
+      return [c, t, f];
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms } = $match;
+      return concat3([scrut], _Array_flatMap8((arm) => concat3(_Option_mapOr([], (g) => [g], arm.guard), [arm.body]), arms));
+    }
+    case "ERecord": {
+      const { fields, spread } = $match;
+      return concat3(map16((f) => f.value, fields), _Option_mapOr([], (s) => [s], spread));
+    }
+    case "EField": {
+      const { target } = $match;
+      return [target];
+    }
+    case "ELoop": {
+      const { params, body } = $match;
+      return concat3(map16((p) => p.init, params), [body]);
+    }
+    case "ERecur": {
+      const { args } = $match;
+      return args;
+    }
+    case "ETuple": {
+      const { elements: es } = $match;
+      return es;
+    }
+    case "EDo": {
+      const { exprs: es } = $match;
+      return es;
+    }
+    default: {
+      return [];
+    }
+  }
+};
+var uses = (e) => ((_v) => _v._tag === "ERef" ? (({ name }) => [_tuple14(name, -1)])(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None" ? (({ fn: { name }, args }) => concat3([_tuple14(name, length18(args))], _Array_flatMap8(uses, args)))(_v) : _v._tag === "EPipe" && _v.right._tag === "ERef" ? (({ left, right: { name } }) => concat3([_tuple14(name, 1)], uses(left)))(_v) : _v._tag === "EPipe" && _v.right._tag === "ECall" && _v.right.fn._tag === "ERef" && _v.right.origin._tag === "None" ? (({ left, right: { fn: { name }, args } }) => concat3(concat3([_tuple14(name, length18(args) + 1)], uses(left)), _Array_flatMap8(uses, args)))(_v) : _Array_flatMap8(uses, children(e)))(e);
+
 var RF64 = { _tag: "RF64" };
 var RI32 = { _tag: "RI32" };
 var RRef = (base) => ({ _tag: "RRef", base });
 var RNever = { _tag: "RNever" };
 var unsupportedAt = (what, sp) => [{ message: `wasm: unsupported ${what}`, start: sp.start, end: sp.end }];
-var unsupported = _curry24(2, (what, sp) => Err10(unsupportedAt(what, sp)));
+var unsupported = _curry25(2, (what, sp) => Err10(unsupportedAt(what, sp)));
 var sleb = (n) => {
   let rest = n;
   let acc = [];
   while (true) {
     if (rest < 64) {
-      return concat3(acc, [rest]);
+      return concat4(acc, [rest]);
     } else {
       {
         const $recur0 = floor3(rest / 128);
-        const $recur1 = concat3(acc, [mod(rest, 128) + 128]);
+        const $recur1 = concat4(acc, [mod(rest, 128) + 128]);
         rest = $recur0;
         acc = $recur1;
         continue;
@@ -17060,7 +17329,7 @@ var valType = (r) => {
     }
     case "RRef": {
       const { base } = $match;
-      return concat3([100], sleb(base));
+      return concat4([100], sleb(base));
     }
     case "RNever": {
       return [127];
@@ -17083,18 +17352,18 @@ var isRef2 = (r) => {
   }
 };
 var join$2 = (a, b) => a._tag === "RNever" ? b : a;
-var join2 = _curry24(2, join$2);
-var block = (op, rep, body) => rep._tag === "RNever" ? concat3(concat3([op, 64], body), [11, 0]) : concat3(concat3(concat3([op], valType(rep)), body), [11]);
+var join2 = _curry25(2, join$2);
+var block = (op, rep, body) => rep._tag === "RNever" ? concat4(concat4([op, 64], body), [11, 0]) : concat4(concat4(concat4([op], valType(rep)), body), [11]);
 var uleb = (n) => {
   let rest = n;
   let acc = [];
   while (true) {
     if (rest < 128) {
-      return concat3(acc, [rest]);
+      return concat4(acc, [rest]);
     } else {
       {
         const $recur0 = floor3(rest / 128);
-        const $recur1 = concat3(acc, [mod(rest, 128) + 128]);
+        const $recur1 = concat4(acc, [mod(rest, 128) + 128]);
         rest = $recur0;
         acc = $recur1;
         continue;
@@ -17106,7 +17375,7 @@ var byteScales = [1, 256, 65536, 16777216, 4294967296, 1099511627776];
 var two48 = 281474976710656;
 var two52 = 4503599627370496;
 var infinity = 1 / 0;
-var expFrac = (a) => (([m, e]) => m < 1 ? _tuple14(0, m * two52) : _tuple14(e + 1023, (m - 1) * two52))((() => {
+var expFrac = (a) => (([m, e]) => m < 1 ? _tuple15(0, m * two52) : _tuple15(e + 1023, (m - 1) * two52))((() => {
   let m = a;
   let e = 0;
   while (true) {
@@ -17128,7 +17397,7 @@ var expFrac = (a) => (([m, e]) => m < 1 ? _tuple14(0, m * two52) : _tuple14(e + 
           continue;
         }
       } else {
-        return _tuple14(m, e);
+        return _tuple15(m, e);
       }
     }
   }
@@ -17136,56 +17405,56 @@ var expFrac = (a) => (([m, e]) => m < 1 ? _tuple14(0, m * two52) : _tuple14(e + 
 var f64Bytes = (x) => {
   const neg = x < 0 || x === 0 && 1 / x < 0;
   const a = abs(x);
-  return (([biased, frac]) => concat3(map16((s) => mod(floor3(frac / s), 256), byteScales), [mod(floor3(frac / two48), 16) + mod(biased, 16) * 16, floor3(biased / 16) + (neg ? 128 : 0)]))(!eq21(x, x) ? _tuple14(2047, 2251799813685248) : eq21(a, infinity) ? _tuple14(2047, 0) : a === 0 ? _tuple14(0, 0) : expFrac(a));
+  return (([biased, frac]) => concat4(map17((s) => mod(floor3(frac / s), 256), byteScales), [mod(floor3(frac / two48), 16) + mod(biased, 16) * 16, floor3(biased / 16) + (neg ? 128 : 0)]))(!eq22(x, x) ? _tuple15(2047, 2251799813685248) : eq22(a, infinity) ? _tuple15(2047, 0) : a === 0 ? _tuple15(0, 0) : expFrac(a));
 };
 var nameBytes = (s) => {
-  const units = map16((c) => _Option_unwrapOr14(0, _Str_codeAt9(0, c)), _Str_chars3(s));
-  return concat3(uleb(length18(units)), units);
+  const units = map17((c) => _Option_unwrapOr14(0, _Str_codeAt9(0, c)), _Str_chars3(s));
+  return concat4(uleb(length19(units)), units);
 };
-var flat = (chunks) => _Array_flatMap8((c) => c, chunks);
-var vec = (items) => concat3(uleb(length18(items)), flat(items));
-var section = (id, content) => concat3(concat3([id], uleb(length18(content))), content);
-var rowFields = (row) => ((_v) => _v._tag === "RowEmpty" ? Some22([]) : _v._tag === "RowExtend" && _v.optional === false ? (({ label, fieldType: ty, rest }) => _Option_map4((fs) => concat3([_tuple14(label, ty)], fs), rowFields(rest)))(_v) : None22)(row);
-var allSome = (os) => length18(filter11(_Option_isNone3, os)) === 0 ? Some22(_Array_flatMap8((o) => _Option_mapOr([], (x) => [x], o), os)) : None22;
-var recKey = (fields) => _Option_map4((ks) => `{${_Str_join11(",", ks)}}`, allSome(map16((l) => _Option_map4((k) => `${l}:${k}`, _Option_flatMap4((lk) => (([, k]) => k)(lk), _Array_find5((lk) => (([m, ,]) => eq21(m, l))(lk), fields))), _Array_sort4(map16((lk) => (([l, ,]) => l)(lk), fields)))));
-var tyKey = (ty, bases) => ((_v) => _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0 ? Some22("number") : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? Some22("bool") : _v._tag === "TyCon" && _v.args.length === 0 && (({ name }) => _Map_has9(name, bases))(_v) ? (({ name }) => Some22(name))(_v) : _v._tag === "TyRecord" ? (({ row }) => _Option_flatMap4((fs) => recKey(map16((lt) => (([l, t]) => _tuple14(l, tyKey(t, bases)))(lt), fs)), rowFields(row)))(_v) : None22)(widenLits(ty));
+var flat = (chunks) => _Array_flatMap9((c) => c, chunks);
+var vec = (items) => concat4(uleb(length19(items)), flat(items));
+var section = (id, content) => concat4(concat4([id], uleb(length19(content))), content);
+var rowFields = (row) => ((_v) => _v._tag === "RowEmpty" ? Some23([]) : _v._tag === "RowExtend" && _v.optional === false ? (({ label, fieldType: ty, rest }) => _Option_map4((fs) => concat4([_tuple15(label, ty)], fs), rowFields(rest)))(_v) : None23)(row);
+var allSome = (os) => length19(filter12(_Option_isNone3, os)) === 0 ? Some23(_Array_flatMap9((o) => _Option_mapOr2([], (x) => [x], o), os)) : None23;
+var recKey = (fields) => _Option_map4((ks) => `{${_Str_join11(",", ks)}}`, allSome(map17((l) => _Option_map4((k) => `${l}:${k}`, _Option_flatMap4((lk) => (([, k]) => k)(lk), _Array_find6((lk) => (([m, ,]) => eq22(m, l))(lk), fields))), _Array_sort4(map17((lk) => (([l, ,]) => l)(lk), fields)))));
+var tyKey = (ty, bases) => ((_v) => _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0 ? Some23("number") : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? Some23("bool") : _v._tag === "TyCon" && _v.args.length === 0 && (({ name }) => _Map_has9(name, bases))(_v) ? (({ name }) => Some23(name))(_v) : _v._tag === "TyRecord" ? (({ row }) => _Option_flatMap4((fs) => recKey(map17((lt) => (([l, t]) => _tuple15(l, tyKey(t, bases)))(lt), fs)), rowFields(row)))(_v) : _v._tag === "TyFn" ? (({ from: a, to: b }) => ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: ka }, { value: kb }]) => Some23(`(${ka}->${kb})`))(_v) : None23)(_tuple15(tyKey(a, bases), tyKey(b, bases))))(_v) : None23)(widenLits(ty));
 var repKey = (rep, names) => {
   const $match = rep;
   switch ($match._tag) {
     case "RF64": {
-      return Some22("number");
+      return Some23("number");
     }
     case "RI32": {
-      return Some22("bool");
+      return Some23("bool");
     }
     case "RRef": {
       const { base: i } = $match;
-      return _Map_get13(i, names);
+      return _Map_get14(i, names);
     }
     case "RNever": {
-      return None22;
+      return None23;
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-var repOf = (ty, bases) => ((_v) => _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0 ? Some22(RF64) : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? Some22(RI32) : _v._tag === "TyCon" && _v.args.length === 0 ? (({ name }) => _Option_map4((b) => RRef(b), _Map_get13(name, bases)))(_v) : _v._tag === "TyRecord" ? _Option_map4((b) => RRef(b), _Option_flatMap4((k) => _Map_get13(k, bases), tyKey(ty, bases))) : None22)(widenLits(ty));
+var repOf = (ty, bases) => ((_v) => _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0 ? Some23(RF64) : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? Some23(RI32) : _v._tag === "TyCon" && _v.args.length === 0 ? (({ name }) => _Option_map4((b) => RRef(b), _Map_get14(name, bases)))(_v) : _v._tag === "TyRecord" ? _Option_map4((b) => RRef(b), _Option_flatMap4((k) => _Map_get14(k, bases), tyKey(ty, bases))) : _v._tag === "TyFn" ? _Option_map4((b) => RRef(b), _Option_flatMap4((k) => _Map_get14(k, bases), tyKey(ty, bases))) : None23)(widenLits(ty));
 var recsIn = (ty, bases) => {
   const $match = widenLits(ty);
   switch ($match._tag) {
     case "TyFn": {
       const { from: a, to: b } = $match;
-      return concat3(recsIn(a, bases), recsIn(b, bases));
+      return concat4(recsIn(a, bases), recsIn(b, bases));
     }
     case "TyCon": {
       const { args } = $match;
-      return _Array_flatMap8((a) => recsIn(a, bases), args);
+      return _Array_flatMap9((a) => recsIn(a, bases), args);
     }
     case "TyRecord": {
       const { row } = $match;
-      const here = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: k }, { value: fs }]) => [_tuple14(k, fs)])(_v) : [])(_tuple14(tyKey(ty, bases), rowFields(row)));
-      return concat3(here, rowTys(row, bases));
+      const here = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: k }, { value: fs }]) => [_tuple15(k, fs)])(_v) : [])(_tuple15(tyKey(ty, bases), rowFields(row)));
+      return concat4(here, rowTys(row, bases));
     }
     default: {
       return [];
@@ -17197,25 +17466,57 @@ var rowTys = (row, bases) => {
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType: ty, rest } = $match;
-      return concat3(recsIn(ty, bases), rowTys(rest, bases));
+      return concat4(recsIn(ty, bases), rowTys(rest, bases));
     }
     default: {
       return [];
     }
   }
 };
-var sigOf = (ty, arity, bases) => arity === 0 ? _Option_map4((result) => ({ params: [], result }), repOf(ty, bases)) : ((_v) => _v._tag === "TyFn" ? (({ from, to }) => _Option_flatMap4((r) => _Option_map4((s) => ({ ...s, params: concat3([r], s.params) }), sigOf(to, arity - 1, bases)), repOf(from, bases)))(_v) : None22)(ty);
+var arrowsIn = (ty, bases) => {
+  const $match = widenLits(ty);
+  switch ($match._tag) {
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return concat4(concat4(_Option_mapOr2([], (k) => [{ key: k, from: a, to: b }], tyKey(ty, bases)), arrowsIn(a, bases)), arrowsIn(b, bases));
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Array_flatMap9((a) => arrowsIn(a, bases), args);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowArrows(row, bases);
+    }
+    default: {
+      return [];
+    }
+  }
+};
+var rowArrows = (row, bases) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: ty, rest } = $match;
+      return concat4(arrowsIn(ty, bases), rowArrows(rest, bases));
+    }
+    default: {
+      return [];
+    }
+  }
+};
+var sigOf = (ty, arity, bases) => arity === 0 ? _Option_map4((result) => ({ params: [], result }), repOf(ty, bases)) : ((_v) => _v._tag === "TyFn" ? (({ from, to }) => _Option_flatMap4((r) => _Option_map4((s) => ({ ...s, params: concat4([r], s.params) }), sigOf(to, arity - 1, bases)), repOf(from, bases)))(_v) : None23)(ty);
 var indexed = (xs) => {
   let i = 0;
   let acc = [];
   while (true) {
     {
-      const $loopMatch = _Array_get21(i, xs);
+      const $loopMatch = _Array_get22(i, xs);
       if ($loopMatch._tag === "Some") {
         const { value: x } = $loopMatch;
         {
           const $recur0 = i + 1;
-          const $recur1 = concat3(acc, [_tuple14(i, x)]);
+          const $recur1 = concat4(acc, [_tuple15(i, x)]);
           i = $recur0;
           acc = $recur1;
           continue;
@@ -17228,39 +17529,45 @@ var indexed = (xs) => {
     }
   }
 };
-var paramTys = (ty, n) => n === 0 ? Some22([]) : ((_v) => _v._tag === "TyFn" ? (({ from: a, to: b }) => _Option_map4((ps) => concat3([a], ps), paramTys(b, n - 1)))(_v) : None22)(ty);
+var paramTys = (ty, n) => n === 0 ? Some23([]) : ((_v) => _v._tag === "TyFn" ? (({ from: a, to: b }) => _Option_map4((ps) => concat4([a], ps), paramTys(b, n - 1)))(_v) : None23)(ty);
 var ctorOf = (c, tag, base, siblings, env, bases) => {
-  const reps = _Option_mapOr([], (ts) => _Array_flatMap8((t) => _Option_mapOr([], (r) => [r], repOf(t, bases)), ts), _Option_flatMap4((sc) => paramTys(sc.ty, length18(c.fields)), _Map_get13(c.name, env)));
-  return eq21(length18(reps), length18(c.fields)) ? Ok10({ tag, idx: base + 1 + tag, base, siblings, fields: reps }) : unsupported(`payload of '${c.name}' (only number, bool, closed records and this module's variants)`, c.span);
+  const reps = _Option_mapOr2([], (ts) => _Array_flatMap9((t) => _Option_mapOr2([], (r) => [r], repOf(t, bases)), ts), _Option_flatMap4((sc) => paramTys(sc.ty, length19(c.fields)), _Map_get14(c.name, env)));
+  return eq22(length19(reps), length19(c.fields)) ? Ok10({ tag, idx: base + 1 + tag, base, siblings, fields: reps }) : unsupported(`payload of '${c.name}' (only number, bool, closed records and this module's variants)`, c.span);
 };
-var recType = (r) => concat3([95], vec(map16((f) => concat3(valType(f), [0]), r.fields)));
+var recType = (r) => concat4([95], vec(map17((f) => concat4(valType(f), [0]), r.fields)));
+var codeType = (a) => concat4(concat4(concat4([96], vec([valType(RRef(a.clo)), valType(a.param)])), [1]), valType(a.result));
+var cloType = (a) => concat4(concat4([80, 0, 95, 1], valType(RRef(a.code))), [0]);
 var baseType = [80, 0, 95, 1, 127, 0];
-var ctorType = (c) => concat3(concat3(concat3([79, 1], uleb(c.base)), [95]), vec(concat3([[127, 0]], map16((r) => concat3(valType(r), [0]), c.fields))));
+var ctorType = (c) => concat4(concat4(concat4([79, 1], uleb(c.base)), [95]), vec(concat4([[127, 0]], map17((r) => concat4(valType(r), [0]), c.fields))));
 var collectTypes$ = (stmts, env, types) => {
-  const decls = _Array_flatMap8((s) => ((_v) => _v._tag === "SType" && _v.params.length === 0 && _v.alias._tag === "None" && _v.aliasType._tag === "None" ? (({ name, ctors }) => [_tuple14(name, ctors)])(_v) : [])(s), stmts);
-  const errs = _Array_flatMap8((s) => ((_v) => _v._tag === "SType" && _v.alias._tag === "None" && _v.aliasType._tag === "None" ? (({ name, params, span: sp }) => length18(params) === 0 ? [] : unsupportedAt(`generic type '${name}'`, sp))(_v) : [])(s), stmts);
+  const decls = _Array_flatMap9((s) => ((_v) => _v._tag === "SType" && _v.params.length === 0 && _v.alias._tag === "None" && _v.aliasType._tag === "None" ? (({ name, ctors }) => [_tuple15(name, ctors)])(_v) : [])(s), stmts);
+  const errs = _Array_flatMap9((s) => ((_v) => _v._tag === "SType" && _v.alias._tag === "None" && _v.aliasType._tag === "None" ? (({ name, params, span: sp }) => length19(params) === 0 ? [] : unsupportedAt(`generic type '${name}'`, sp))(_v) : [])(s), stmts);
   return (([vbases, count]) => {
-    const ctorTys = _Array_flatMap8((d) => (([, cs]) => _Array_flatMap8((c) => _Option_mapOr([], (sc) => [sc.ty], _Map_get13(c.name, env)), cs))(d), decls);
-    const shapes = reduce9(_curry24(2, (acc, kf) => (([k, ,]) => _Option_isSome8(_Array_find5((x) => (([j, ,]) => eq21(j, k))(x), acc)) ? acc : concat3(acc, [kf]))(kf)), [], _Array_flatMap8((t) => recsIn(t, vbases), concat3(types, ctorTys)));
-    const bases = reduce9(_curry24(2, (m, ik) => (([i, kf]) => (([k, ,]) => _Map_set11(k, count + i, m))(kf))(ik)), vbases, indexed(shapes));
-    const recList = map16((ik) => (([i, kf]) => (([k, fs]) => {
-      const labels = _Array_sort4(map16((lt) => (([l, ,]) => l)(lt), fs));
-      return _tuple14(k, { idx: count + i, labels, fields: _Array_flatMap8((l) => _Option_mapOr([], (r) => [r], _Option_flatMap4((lt) => (([, t]) => repOf(t, bases))(lt), _Array_find5((lt) => (([m, ,]) => eq21(m, l))(lt), fs))), labels) });
+    const ctorTys = _Array_flatMap9((d) => (([, cs]) => _Array_flatMap9((c) => _Option_mapOr2([], (sc) => [sc.ty], _Map_get14(c.name, env)), cs))(d), decls);
+    const shapes = reduce10(_curry25(2, (acc, kf) => (([k, ,]) => _Option_isSome9(_Array_find6((x) => (([j, ,]) => eq22(j, k))(x), acc)) ? acc : concat4(acc, [kf]))(kf)), [], _Array_flatMap9((t) => recsIn(t, vbases), concat4(types, ctorTys)));
+    const fnShapes = reduce10(_curry25(2, (acc, a) => _Option_isSome9(_Array_find6((x) => eq22(x.key, a.key), acc)) ? acc : concat4(acc, [a])), [], _Array_flatMap9((t) => arrowsIn(t, vbases), concat4(types, ctorTys)));
+    const fnBase = count + length19(shapes);
+    const rbases = reduce10(_curry25(2, (m, ik) => (([i, kf]) => (([k, ,]) => _Map_set11(k, count + i, m))(kf))(ik)), vbases, indexed(shapes));
+    const bases = reduce10(_curry25(2, (m, ia) => (([i, a]) => _Map_set11(a.key, fnBase + 2 * i + 1, m))(ia)), rbases, indexed(fnShapes));
+    const arrowList = map17((ia) => (([i, a]) => ({ clo: fnBase + 2 * i + 1, code: fnBase + 2 * i, param: _Option_unwrapOr14(RNever, repOf(a.from, bases)), result: _Option_unwrapOr14(RNever, repOf(a.to, bases)) }))(ia), indexed(fnShapes));
+    const recList = map17((ik) => (([i, kf]) => (([k, fs]) => {
+      const labels = _Array_sort4(map17((lt) => (([l, ,]) => l)(lt), fs));
+      return _tuple15(k, { idx: count + i, labels, fields: _Array_flatMap9((l) => _Option_mapOr2([], (r) => [r], _Option_flatMap4((lt) => (([, t]) => repOf(t, bases))(lt), _Array_find6((lt) => (([m, ,]) => eq22(m, l))(lt), fs))), labels) });
     })(kf))(ik), indexed(shapes));
-    const made = _Array_flatMap8((d) => (([name, ctors]) => {
-      const base = _Option_unwrapOr14(0, _Map_get13(name, bases));
-      return map16((tc) => (([tag, c]) => _tuple14(c.name, ctorOf(c, tag, base, length18(ctors), env, bases)))(tc), indexed(ctors));
+    const made = _Array_flatMap9((d) => (([name, ctors]) => {
+      const base = _Option_unwrapOr14(0, _Map_get14(name, bases));
+      return map17((tc) => (([tag, c]) => _tuple15(c.name, ctorOf(c, tag, base, length19(ctors), env, bases)))(tc), indexed(ctors));
     })(d), decls);
-    const ctors = _Map_fromEntries2(_Array_flatMap8((nc) => (([name, r]) => _Result_match6(r, () => [], (c) => [_tuple14(name, c)]))(nc), made));
-    return { ctors, recs: _Map_fromEntries2(recList), bases, names: _Map_fromEntries2(_Array_flatMap8((k) => _Option_mapOr([], (i) => [_tuple14(i, k)], _Map_get13(k, bases)), _Map_keys11(bases))), types: concat3(_Array_flatMap8((d) => (([, cs]) => concat3([baseType], _Array_flatMap8((c) => _Option_mapOr([], (x) => [ctorType(x)], _Map_get13(c.name, ctors)), cs)))(d), decls), map16((kr) => (([, r]) => recType(r))(kr), recList)), errs: concat3(errs, _Array_flatMap8((nc) => (([, r]) => errsOf(r))(nc), made)) };
+    const ctors = _Map_fromEntries2(_Array_flatMap9((nc) => (([name, r]) => _Result_match6(r, () => [], (c) => [_tuple15(name, c)]))(nc), made));
+    return { ctors, recs: _Map_fromEntries2(recList), arrows: _Map_fromEntries2(map17((a) => _tuple15(a.clo, a), arrowList)), bases, names: _Map_fromEntries2(_Array_flatMap9((k) => _Option_mapOr2([], (i) => [_tuple15(i, k)], _Map_get14(k, bases)), _Map_keys11(bases))), types: concat4(concat4(_Array_flatMap9((d) => (([, cs]) => concat4([baseType], _Array_flatMap9((c) => _Option_mapOr2([], (x) => [ctorType(x)], _Map_get14(c.name, ctors)), cs)))(d), decls), map17((kr) => (([, r]) => recType(r))(kr), recList)), _Array_flatMap9((a) => [codeType(a), cloType(a)], arrowList)), errs: concat4(errs, _Array_flatMap9((nc) => (([, r]) => errsOf(r))(nc), made)) };
   })((() => {
     let i = 0;
     let next = 0;
     let acc = new Map;
     while (true) {
-      const _step = ((_v) => _v._tag === "Some" ? (({ value: [name, ctors] }) => _recur9(i + 1, next + 1 + length18(ctors), _Map_set11(name, next, acc)))(_v) : _v._tag === "None" ? _done9(_tuple14(acc, next)) : (() => {
+      const _step = ((_v) => _v._tag === "Some" ? (({ value: [name, ctors] }) => _recur10(i + 1, next + 1 + length19(ctors), _Map_set11(name, next, acc)))(_v) : _v._tag === "None" ? _done10(_tuple15(acc, next)) : (() => {
         throw new Error("non-exhaustive match");
-      })())(_Array_get21(i, decls));
+      })())(_Array_get22(i, decls));
       if (_step._tag === "recur") {
         [i, next, acc] = _step.args;
         continue;
@@ -17269,20 +17576,20 @@ var collectTypes$ = (stmts, env, types) => {
     }
   })());
 };
-var collectTypes = _curry24(3, collectTypes$);
-var paramName = (p) => {
+var collectTypes = _curry25(3, collectTypes$);
+var paramName2 = (p) => {
   const $match = p;
   switch ($match._tag) {
     case "LPName": {
       const { name } = $match;
-      return Some22(name);
+      return Some23(name);
     }
     case "LPSpanned": {
       const { param: inner } = $match;
-      return paramName(inner);
+      return paramName2(inner);
     }
     default: {
-      return None22;
+      return None23;
     }
   }
 };
@@ -17315,55 +17622,100 @@ var stmtKind = (s) => {
     }
   }
 };
-var exprKind = (e) => ((_v) => _v._tag === "EStr" ? "string" : _v._tag === "EUnit" ? "unit" : _v._tag === "ELambda" ? "lambda (only top-level functions)" : _v._tag === "EField" && _v.optional === true ? "optional field access" : _v._tag === "ETuple" ? "tuple" : _v._tag === "EDo" ? "do block" : _v._tag === "EInterp" ? "string interpolation" : "expression")(e);
+var exprKind = (e) => ((_v) => _v._tag === "EStr" ? "string" : _v._tag === "EUnit" ? "unit" : _v._tag === "ELambda" ? "lambda with a parameter pattern" : _v._tag === "EField" && _v.optional === true ? "optional field access" : _v._tag === "ETuple" ? "tuple" : _v._tag === "EDo" ? "do block" : _v._tag === "EInterp" ? "string interpolation" : "expression")(e);
 var fnOf = (name, params, body, exported, index, env, bases, sp) => {
-  const names = _Array_flatMap8((p) => _Option_mapOr([], (n) => [n], paramName(p)), params);
-  return length18(params) === 0 ? unsupported(`nullary function '${name}'`, sp) : !eq21(length18(names), length18(params)) ? unsupported(`parameter pattern in '${name}'`, sp) : ((_v) => _v._tag === "Some" && (({ value: sig }) => exported && length18(filter11(isRef2, concat3([sig.result], sig.params))) > 0)(_v) ? (({ value: sig }) => unsupported(`variant or record in the signature of exported '${name}' (exports take number and bool)`, sp))(_v) : _v._tag === "Some" ? (({ value: sig }) => Ok10({ name, index, sig, params: names, body, exported }))(_v) : _v._tag === "None" ? unsupported(`type of '${name}' (only number, bool, closed records and this module's variants, monomorphic)`, sp) : (() => {
+  const names = _Array_flatMap9((p) => _Option_mapOr2([], (n) => [n], paramName2(p)), params);
+  return length19(params) === 0 ? unsupported(`nullary function '${name}'`, sp) : !eq22(length19(names), length19(params)) ? unsupported(`parameter pattern in '${name}'`, sp) : ((_v) => _v._tag === "Some" && (({ value: sig }) => exported && length19(filter12(isRef2, concat4([sig.result], sig.params))) > 0)(_v) ? (({ value: sig }) => unsupported(`variant or record in the signature of exported '${name}' (exports take number and bool)`, sp))(_v) : _v._tag === "Some" ? (({ value: sig }) => Ok10({ name, index, sig, params: names, body, exported }))(_v) : _v._tag === "None" ? unsupported(`type of '${name}' (only number, bool, closed records and this module's variants, monomorphic)`, sp) : (() => {
     throw new Error("non-exhaustive match");
-  })())(_Option_flatMap4((s) => sigOf(s.ty, length18(names), bases), _Map_get13(name, env)));
+  })())(_Option_flatMap4((s) => sigOf(s.ty, length19(names), bases), _Map_get14(name, env)));
 };
-var collectFns = (stmts, env, bases, first, exportable) => reduce9(_curry24(2, (acc, s) => ((_v) => _v._tag === "SLet" && _v.value._tag === "ELambda" ? (({ name, value: { params, body }, exported, span: sp }) => _Result_match6(fnOf(name, params, body, exported && exportable, first + length18(acc.fns), env, bases, sp), (es) => ({ ...acc, errs: concat3(acc.errs, es), failed: concat3(acc.failed, [name]) }), (f) => ({ ...acc, fns: concat3(acc.fns, [f]) })))(_v) : _v._tag === "SType" ? acc : ((other) => ({ ...acc, errs: concat3(acc.errs, unsupportedAt(stmtKind(other), stmtSpan(other))) }))(_v))(s)), { fns: [], errs: [], failed: [] }, stmts);
+var collectFns = (stmts, env, bases, first, exportable) => reduce10(_curry25(2, (acc, s) => ((_v) => _v._tag === "SLet" && _v.value._tag === "ELambda" ? (({ name, value: { params, body }, exported, span: sp }) => _Result_match6(fnOf(name, params, body, exported && exportable, first + length19(acc.fns), env, bases, sp), (es) => ({ ...acc, errs: concat4(acc.errs, es), failed: concat4(acc.failed, [name]) }), (f) => ({ ...acc, fns: concat4(acc.fns, [f]) })))(_v) : _v._tag === "SType" ? acc : ((other) => ({ ...acc, errs: concat4(acc.errs, unsupportedAt(stmtKind(other), stmtSpan(other))) }))(_v))(s)), { fns: [], errs: [], failed: [] }, stmts);
 var errsOf = (r) => _Result_match6(r, (es) => es, () => []);
-var extraOr = _curry24(2, (r, fallback) => _Result_match6(r, () => fallback, (g) => g.extra));
-var both = _curry24(3, (ra, rb, build) => ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" ? (([{ value: a }, { value: b }]) => Ok10(build(a, b)))(_v) : Err10(concat3(errsOf(ra), errsOf(rb))))(_tuple14(ra, rb)));
-var setAll = (slots) => _Array_flatMap8((s) => concat3([33], uleb(s)), _Array_reverse2(slots));
+var extraOr = _curry25(2, (r, fallback) => _Result_match6(r, () => fallback, (g) => g.extra));
+var both = _curry25(3, (ra, rb, build) => ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" ? (([{ value: a }, { value: b }]) => Ok10(build(a, b)))(_v) : Err10(concat4(errsOf(ra), errsOf(rb))))(_tuple15(ra, rb)));
+var setAll = (slots) => _Array_flatMap9((s) => concat4([33], uleb(s)), _Array_reverse3(slots));
 var genSeq = (ctx, es, extra0) => {
   const inner = { ...ctx, tail: false };
-  return (([seq, errs]) => ((_v) => _v.length === 0 ? Ok10(seq) : Err10(errs))(errs))(reduce9(_curry24(2, (acc, e) => (([s, errs]) => _Result_match6(gen(inner, e, s.extra), (more) => _tuple14(s, concat3(errs, more)), (g) => _tuple14({ codes: concat3(s.codes, [g.code]), reps: concat3(s.reps, [g.rep]), extra: g.extra }, errs)))(acc)), _tuple14({ codes: [], reps: [], extra: extra0 }, []), es));
+  return (([seq, errs]) => ((_v) => _v.length === 0 ? Ok10(seq) : Err10(errs))(errs))(reduce10(_curry25(2, (acc, e) => (([s, errs]) => _Result_match6(gen(inner, e, s.extra), (more) => _tuple15(s, concat4(errs, more)), (g) => _tuple15({ codes: concat4(s.codes, [g.code]), reps: concat4(s.reps, [g.rep]), extra: g.extra }, errs)))(acc)), _tuple15({ codes: [], reps: [], extra: extra0 }, []), es));
 };
-var binOp = (name, rep) => ((_v) => _v[0] === "add" && _v[1]._tag === "RF64" ? Some22(_tuple14(160, RF64)) : _v[0] === "sub" && _v[1]._tag === "RF64" ? Some22(_tuple14(161, RF64)) : _v[0] === "mul" && _v[1]._tag === "RF64" ? Some22(_tuple14(162, RF64)) : _v[0] === "div" && _v[1]._tag === "RF64" ? Some22(_tuple14(163, RF64)) : _v[0] === "lt" && _v[1]._tag === "RF64" ? Some22(_tuple14(99, RI32)) : _v[0] === "gt" && _v[1]._tag === "RF64" ? Some22(_tuple14(100, RI32)) : _v[0] === "lte" && _v[1]._tag === "RF64" ? Some22(_tuple14(101, RI32)) : _v[0] === "gte" && _v[1]._tag === "RF64" ? Some22(_tuple14(102, RI32)) : _v[0] === "eq" && _v[1]._tag === "RF64" ? Some22(_tuple14(97, RI32)) : _v[0] === "eq" && _v[1]._tag === "RI32" ? Some22(_tuple14(70, RI32)) : None22)(_tuple14(name, rep));
-var structNew = (idx) => concat3([251, 0], uleb(idx));
-var structGet = (idx, field) => concat3(concat3([251, 2], uleb(idx)), uleb(field));
-var refCast = (idx) => concat3([251, 22], sleb(idx));
-var newCtor = (c, payload, extra) => ({ code: concat3(concat3(concat3([65], sleb(c.tag)), payload), structNew(c.idx)), rep: RRef(c.base), extra });
-var callOp = (ctx, f) => concat3([ctx.tail ? 18 : 16], uleb(f.index));
-var genOp = (ctx, op, args, extra, sp) => ((_v) => _v[0] === "and" && _v[1].length === 2 ? (([, [a, b]]) => ((ga) => ((gb) => both(ga, gb, _curry24(2, (x, y) => ({ code: concat3(concat3(concat3(x.code, [4, 127]), y.code), [5, 65, 0, 11]), rep: RI32, extra: y.extra }))))(gen({ ...ctx, tail: false, depth: ctx.depth + 1 }, b, extraOr(ga, extra))))(gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "or" && _v[1].length === 2 ? (([, [a, b]]) => ((ga) => ((gb) => both(ga, gb, _curry24(2, (x, y) => ({ code: concat3(concat3(concat3(x.code, [4, 127, 65, 1, 5]), y.code), [11]), rep: RI32, extra: y.extra }))))(gen({ ...ctx, tail: false, depth: ctx.depth + 1 }, b, extraOr(ga, extra))))(gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "negate" && _v[1].length === 1 ? (([, [a]]) => _Result_flatMap8((ga) => Ok10({ code: concat3(ga.code, [154]), rep: RF64, extra: ga.extra }), gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "not" && _v[1].length === 1 ? (([, [a]]) => _Result_flatMap8((ga) => Ok10({ code: concat3(ga.code, [69]), rep: RI32, extra: ga.extra }), gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "mod" && _v[1].length === 2 ? _Result_flatMap8((s) => _Option_match22(_Map_get13("floorMod", ctx.rt), () => unsupported("operator 'mod' (runtime helper missing)", sp), (f) => Ok10({ code: concat3(flat(s.codes), callOp(ctx, f)), rep: RF64, extra: s.extra })), genSeq(ctx, args, extra)) : _v[1].length === 2 ? _Result_flatMap8((s) => ((_v) => _v._tag === "Some" ? (({ value: [code, rep] }) => Ok10({ code: concat3(flat(s.codes), [code]), rep, extra: s.extra }))(_v) : _v._tag === "None" ? unsupported(`operator '${op}'`, sp) : (() => {
+var binOp = (name, rep) => ((_v) => _v[0] === "add" && _v[1]._tag === "RF64" ? Some23(_tuple15(160, RF64)) : _v[0] === "sub" && _v[1]._tag === "RF64" ? Some23(_tuple15(161, RF64)) : _v[0] === "mul" && _v[1]._tag === "RF64" ? Some23(_tuple15(162, RF64)) : _v[0] === "div" && _v[1]._tag === "RF64" ? Some23(_tuple15(163, RF64)) : _v[0] === "lt" && _v[1]._tag === "RF64" ? Some23(_tuple15(99, RI32)) : _v[0] === "gt" && _v[1]._tag === "RF64" ? Some23(_tuple15(100, RI32)) : _v[0] === "lte" && _v[1]._tag === "RF64" ? Some23(_tuple15(101, RI32)) : _v[0] === "gte" && _v[1]._tag === "RF64" ? Some23(_tuple15(102, RI32)) : _v[0] === "eq" && _v[1]._tag === "RF64" ? Some23(_tuple15(97, RI32)) : _v[0] === "eq" && _v[1]._tag === "RI32" ? Some23(_tuple15(70, RI32)) : None23)(_tuple15(name, rep));
+var structNew = (idx) => concat4([251, 0], uleb(idx));
+var structGet = (idx, field) => concat4(concat4([251, 2], uleb(idx)), uleb(field));
+var refCast = (idx) => concat4([251, 22], sleb(idx));
+var newCtor = (c, payload, extra) => ({ code: concat4(concat4(concat4([65], sleb(c.tag)), payload), structNew(c.idx)), rep: RRef(c.base), extra });
+var callOp = (ctx, f) => concat4([ctx.tail ? 18 : 16], uleb(f.index));
+var genOp = (ctx, op, args, extra, sp) => ((_v) => _v[0] === "and" && _v[1].length === 2 ? (([, [a, b]]) => ((ga) => ((gb) => both(ga, gb, _curry25(2, (x, y) => ({ code: concat4(concat4(concat4(x.code, [4, 127]), y.code), [5, 65, 0, 11]), rep: RI32, extra: y.extra }))))(gen({ ...ctx, tail: false, depth: ctx.depth + 1 }, b, extraOr(ga, extra))))(gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "or" && _v[1].length === 2 ? (([, [a, b]]) => ((ga) => ((gb) => both(ga, gb, _curry25(2, (x, y) => ({ code: concat4(concat4(concat4(x.code, [4, 127, 65, 1, 5]), y.code), [11]), rep: RI32, extra: y.extra }))))(gen({ ...ctx, tail: false, depth: ctx.depth + 1 }, b, extraOr(ga, extra))))(gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "negate" && _v[1].length === 1 ? (([, [a]]) => _Result_flatMap8((ga) => Ok10({ code: concat4(ga.code, [154]), rep: RF64, extra: ga.extra }), gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "not" && _v[1].length === 1 ? (([, [a]]) => _Result_flatMap8((ga) => Ok10({ code: concat4(ga.code, [69]), rep: RI32, extra: ga.extra }), gen({ ...ctx, tail: false }, a, extra)))(_v) : _v[0] === "mod" && _v[1].length === 2 ? _Result_flatMap8((s) => _Option_match23(_Map_get14("floorMod", ctx.rt), () => unsupported("operator 'mod' (runtime helper missing)", sp), (f) => Ok10({ code: concat4(flat(s.codes), callOp(ctx, f)), rep: RF64, extra: s.extra })), genSeq(ctx, args, extra)) : _v[1].length === 2 ? _Result_flatMap8((s) => ((_v) => _v._tag === "Some" ? (({ value: [code, rep] }) => Ok10({ code: concat4(flat(s.codes), [code]), rep, extra: s.extra }))(_v) : _v._tag === "None" ? unsupported(`operator '${op}'`, sp) : (() => {
   throw new Error("non-exhaustive match");
-})())(binOp(op, orF64(reduce9(join2, RNever, s.reps)))), genSeq(ctx, args, extra)) : unsupported(`operator '${op}'`, sp))(_tuple14(op, args));
+})())(binOp(op, orF64(reduce10(join2, RNever, s.reps)))), genSeq(ctx, args, extra)) : unsupported(`operator '${op}'`, sp))(_tuple15(op, args));
 var genCall = (ctx, name, args, extra, sp) => {
   const s = genSeq(ctx, args, extra);
-  const bound = _Map_has9(name, ctx.scope) || _Map_has9(name, ctx.fns) || _Set_has10(name, ctx.failed);
-  return ((_v) => _v._tag === "Some" && (({ value: c }) => eq21(length18(args), length18(c.fields)))(_v) ? (({ value: c }) => _Result_map7((ok) => newCtor(c, flat(ok.codes), ok.extra), s))(_v) : _v._tag === "Some" ? Err10(concat3(unsupportedAt(`partial application of constructor '${name}'`, sp), errsOf(s))) : _v._tag === "None" ? genFnCall(ctx, name, args, s, sp) : (() => {
+  const bound = _Map_has9(name, ctx.scope) || _Map_has9(name, ctx.fns) || _Set_has11(name, ctx.failed);
+  return ((_v) => _v._tag === "Some" && (({ value: c }) => eq22(length19(args), length19(c.fields)))(_v) ? (({ value: c }) => _Result_map7((ok) => newCtor(c, flat(ok.codes), ok.extra), s))(_v) : _v._tag === "Some" ? Err10(concat4(unsupportedAt(`partial application of constructor '${name}'`, sp), errsOf(s))) : _v._tag === "None" ? genFnCall(ctx, name, args, s, sp) : (() => {
     throw new Error("non-exhaustive match");
-  })())(bound ? None22 : _Map_get13(name, ctx.ctors));
+  })())(bound ? None23 : _Map_get14(name, ctx.ctors));
 };
-var genFnCall = _curry24(5, (ctx, name, args, s, sp) => ((_v) => _v._tag === "Some" && (({ value: f }) => eq21(length18(args), length18(f.sig.params)))(_v) ? (({ value: f }) => _Result_map7((ok) => ({ code: concat3(flat(ok.codes), callOp(ctx, f)), rep: f.sig.result, extra: ok.extra }), s))(_v) : _v._tag === "Some" ? Err10(concat3(unsupportedAt(`partial or over-application of '${name}'`, sp), errsOf(s))) : _v._tag === "None" ? Err10(concat3(_Set_has10(name, ctx.failed) ? [] : unsupportedAt(`call to '${name}' (only top-level functions of this module)`, sp), errsOf(s))) : (() => {
-  throw new Error("non-exhaustive match");
-})())(_Map_has9(name, ctx.scope) ? None22 : _Map_get13(name, ctx.fns)));
+var genFnCall = _curry25(5, (ctx, name, args, s, sp) => _Option_match23(_Map_get14(name, ctx.scope), () => _Option_match23(_Map_get14(name, ctx.fns), () => Err10(concat4(_Set_has11(name, ctx.failed) ? [] : unsupportedAt(`call to '${name}' (only functions of this module and closures)`, sp), errsOf(s))), (f) => {
+  const n = length19(f.sig.params);
+  return ((_v) => _v._tag === "Ok" && (({ value: ok }) => length19(args) < n)(_v) ? (({ value: ok }) => genPap(ctx, f, ok, sp))(_v) : _v._tag === "Ok" && (({ value: ok }) => eq22(length19(args), n))(_v) ? (({ value: ok }) => Ok10({ code: concat4(flat(ok.codes), callOp(ctx, f)), rep: f.sig.result, extra: ok.extra }))(_v) : _v._tag === "Ok" ? (({ value: ok }) => genApply(ctx, concat4(concat4(flat(_Array_take5(n, ok.codes)), [16]), uleb(f.index)), f.sig.result, _Array_drop4(n, ok.codes), ok.extra, sp))(_v) : _v._tag === "Err" ? (({ error: es }) => Err10(es))(_v) : (() => {
+    throw new Error("non-exhaustive match");
+  })())(s);
+}), (l) => _Result_flatMap8((ok) => genApply(ctx, concat4([32], uleb(l.slot)), l.rep, ok.codes, ok.extra, sp), s)));
+var genPap = _curry25(4, (ctx, f, s, sp) => {
+  const k = length19(s.codes);
+  return ((_v) => _v._tag === "Some" ? (({ value: [stub, env, clo] }) => Ok10({ code: concat4(concat4(concat4([210], uleb(stub)), flat(s.codes)), structNew(env)), rep: RRef(clo), extra: s.extra }))(_v) : _v._tag === "None" ? unsupported(`'${f.name}' as a value`, sp) : (() => {
+    throw new Error("non-exhaustive match");
+  })())(_Option_flatMap4((p) => ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: env }, { value: clo }]) => Some23(_tuple15(p.first + k, env, clo)))(_v) : None23)(_tuple15(_Array_get22(k, p.envs), _Array_get22(k, p.clos))), _Map_get14(f.name, ctx.paps)));
+});
+var genApply = (ctx, code, rep, args, extra, sp) => {
+  let i = 0;
+  let acc = { code, rep, extra };
+  while (true) {
+    {
+      const $loopMatch = _Array_get22(i, args);
+      if ($loopMatch._tag === "None") {
+        return Ok10(acc);
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: arg } = $loopMatch;
+        const _step = ((_v) => _v._tag === "Some" ? (({ value: a }) => ((slot) => ((last) => _recur10(i + 1, { code: concat4(concat4(concat4(concat4(concat4(concat4(concat4(concat4(concat4(concat4(acc.code, [33]), uleb(slot)), [32]), uleb(slot)), arg), [32]), uleb(slot)), structGet(a.clo, 0)), [last && ctx.tail ? 21 : 20]), uleb(a.code)), rep: a.result, extra: concat4(acc.extra, [acc.rep]) }))(eq22(i, length19(args) - 1)))(ctx.base + length19(acc.extra)))(_v) : _v._tag === "None" && acc.rep._tag === "RNever" ? _done10(Err10([])) : _v._tag === "None" ? _done10(unsupported("call of a value that is not a function", sp)) : (() => {
+          throw new Error("non-exhaustive match");
+        })())(recOfArrow(ctx, acc.rep));
+        if (_step._tag === "recur") {
+          [i, acc] = _step.args;
+          continue;
+        }
+        return _step.value;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+var recOfArrow = (ctx, rep) => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RRef": {
+      const { base: i } = $match;
+      return _Map_get14(i, ctx.arrows);
+    }
+    default: {
+      return None23;
+    }
+  }
+};
 var genLoop = (ctx, params, body, extra) => {
-  const inits = genSeq(ctx, map16((p) => p.init, params), extra);
+  const inits = genSeq(ctx, map17((p) => p.init, params), extra);
   return (([ie, reps]) => {
-    const first = ctx.base + length18(ie);
+    const first = ctx.base + length19(ie);
     return (([scope, slots]) => {
       const label = ctx.depth + 1;
-      const gb = gen({ ...ctx, scope, depth: label, loopAt: Some22({ label, slots }) }, body, concat3(ie, reps));
-      return both(inits, gb, _curry24(2, (s, b) => ({ code: concat3(concat3(flat(s.codes), setAll(slots)), block(3, b.rep, b.code)), rep: b.rep, extra: b.extra })));
+      const gb = gen({ ...ctx, scope, depth: label, loopAt: Some23({ label, slots }) }, body, concat4(ie, reps));
+      return both(inits, gb, _curry25(2, (s, b) => ({ code: concat4(concat4(flat(s.codes), setAll(slots)), block(3, b.rep, b.code)), rep: b.rep, extra: b.extra })));
     })((() => {
       let i = 0;
       let scope = ctx.scope;
       let slots = [];
       while (true) {
-        const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: p }, { value: rep }]) => _recur9(i + 1, _Map_set11(p.name, { slot: first + i, rep }, scope), concat3(slots, [first + i])))(_v) : _done9(_tuple14(scope, slots)))(_tuple14(_Array_get21(i, params), _Array_get21(i, reps)));
+        const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: p }, { value: rep }]) => _recur10(i + 1, _Map_set11(p.name, { slot: first + i, rep }, scope), concat4(slots, [first + i])))(_v) : _done10(_tuple15(scope, slots)))(_tuple15(_Array_get22(i, params), _Array_get22(i, reps)));
         if (_step._tag === "recur") {
           [i, scope, slots] = _step.args;
           continue;
@@ -17371,32 +17723,32 @@ var genLoop = (ctx, params, body, extra) => {
         return _step.value;
       }
     })());
-  })(_Result_match6(inits, () => _tuple14(extra, map16((_) => RF64, params)), (s) => _tuple14(s.extra, s.reps)));
+  })(_Result_match6(inits, () => _tuple15(extra, map17((_) => RF64, params)), (s) => _tuple15(s.extra, s.reps)));
 };
 var recOf = (ctx, rep) => {
   const $match = rep;
   switch ($match._tag) {
     case "RRef": {
       const { base: i } = $match;
-      return _Option_flatMap4((k) => _Map_get13(k, ctx.recs), _Map_get13(i, ctx.names));
+      return _Option_flatMap4((k) => _Map_get14(k, ctx.recs), _Map_get14(i, ctx.names));
     }
     default: {
-      return None22;
+      return None23;
     }
   }
 };
-var fieldOf2 = (r, label) => _Option_flatMap4((il) => (([j, ,]) => _Option_map4((rep) => _tuple14(j, rep), _Array_get21(j, r.fields)))(il), _Array_find5((il) => (([, l]) => eq21(l, label))(il), indexed(r.labels)));
+var fieldOf2 = (r, label) => _Option_flatMap4((il) => (([j, ,]) => _Option_map4((rep) => _tuple15(j, rep), _Array_get22(j, r.fields)))(il), _Array_find6((il) => (([, l]) => eq22(l, label))(il), indexed(r.labels)));
 var genRecord = (ctx, fields, spread, extra, sp) => {
   const inner = { ...ctx, tail: false };
-  const gb = _Option_match22(spread, () => Ok10(None22), (b) => _Result_map7((g) => Some22(g), gen(inner, b, extra)));
+  const gb = _Option_match23(spread, () => Ok10(None23), (b) => _Result_map7((g) => Some23(g), gen(inner, b, extra)));
   const be = ((_v) => _v._tag === "Ok" && _v.value._tag === "Some" ? (({ value: { value: g } }) => g.extra)(_v) : extra)(gb);
-  const labels = map16((f) => f.name, fields);
-  const vals = genSeq(ctx, map16((f) => f.value, fields), be);
-  return ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" ? (([{ value: b }, { value: s }]) => ((found) => ((_v) => _v._tag === "Some" && (({ value: r }) => _Option_isNone3(b) && eq21(labels, r.labels))(_v) ? (({ value: r }) => Ok10({ code: concat3(flat(s.codes), structNew(r.idx)), rep: RRef(r.idx), extra: s.extra }))(_v) : _v._tag === "Some" ? (({ value: r }) => ((first) => ((bslot) => ((slots) => ((load) => Ok10({ code: concat3(concat3(concat3(concat3(concat3(_Option_mapOr([], (g) => g.code, b), flat(s.codes)), setAll(slots)), _Option_mapOr([], (_) => concat3([33], uleb(bslot)), b)), load), structNew(r.idx)), rep: RRef(r.idx), extra: concat3(concat3(s.extra, s.reps), _Option_mapOr([], (g) => [g.rep], b)) }))(_Array_flatMap8((l) => ((_v) => _v._tag === "Some" ? (({ value: [i] }) => concat3([32], uleb(first + i)))(_v) : _v._tag === "None" ? concat3(concat3([32], uleb(bslot)), _Option_mapOr([], (jr) => (([j, ,]) => structGet(r.idx, j))(jr), fieldOf2(r, l))) : (() => {
+  const labels = map17((f) => f.name, fields);
+  const vals = genSeq(ctx, map17((f) => f.value, fields), be);
+  return ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" ? (([{ value: b }, { value: s }]) => ((found) => ((_v) => _v._tag === "Some" && (({ value: r }) => _Option_isNone3(b) && eq22(labels, r.labels))(_v) ? (({ value: r }) => Ok10({ code: concat4(flat(s.codes), structNew(r.idx)), rep: RRef(r.idx), extra: s.extra }))(_v) : _v._tag === "Some" ? (({ value: r }) => ((first) => ((bslot) => ((slots) => ((load) => Ok10({ code: concat4(concat4(concat4(concat4(concat4(_Option_mapOr2([], (g) => g.code, b), flat(s.codes)), setAll(slots)), _Option_mapOr2([], (_) => concat4([33], uleb(bslot)), b)), load), structNew(r.idx)), rep: RRef(r.idx), extra: concat4(concat4(s.extra, s.reps), _Option_mapOr2([], (g) => [g.rep], b)) }))(_Array_flatMap9((l) => ((_v) => _v._tag === "Some" ? (({ value: [i] }) => concat4([32], uleb(first + i)))(_v) : _v._tag === "None" ? concat4(concat4([32], uleb(bslot)), _Option_mapOr2([], (jr) => (([j, ,]) => structGet(r.idx, j))(jr), fieldOf2(r, l))) : (() => {
     throw new Error("non-exhaustive match");
-  })())(_Array_find5((il) => (([, m]) => eq21(m, l))(il), indexed(labels))), r.labels)))(map16((il) => (([i, ,]) => first + i)(il), indexed(labels))))(first + length18(labels)))(ctx.base + length18(s.extra)))(_v) : _v._tag === "None" ? unsupported("record (only closed records of number, bool, records and this module's variants)", sp) : (() => {
+  })())(_Array_find6((il) => (([, m]) => eq22(m, l))(il), indexed(labels))), r.labels)))(map17((il) => (([i, ,]) => first + i)(il), indexed(labels))))(first + length19(labels)))(ctx.base + length19(s.extra)))(_v) : _v._tag === "None" ? unsupported("record (only closed records of number, bool, records and this module's variants)", sp) : (() => {
     throw new Error("non-exhaustive match");
-  })())(found))(_Option_match22(b, () => _Option_flatMap4((k) => _Map_get13(k, ctx.recs), recKey(map16((il) => (([i, l]) => _tuple14(l, _Option_flatMap4((r) => repKey(r, ctx.names), _Array_get21(i, s.reps))))(il), indexed(labels)))), (g) => recOf(ctx, g.rep))))(_v) : Err10(concat3(_Result_match6(gb, (es) => es, () => []), errsOf(vals))))(_tuple14(gb, vals));
+  })())(found))(_Option_match23(b, () => _Option_flatMap4((k) => _Map_get14(k, ctx.recs), recKey(map17((il) => (([i, l]) => _tuple15(l, _Option_flatMap4((r) => repKey(r, ctx.names), _Array_get22(i, s.reps))))(il), indexed(labels)))), (g) => recOf(ctx, g.rep))))(_v) : Err10(concat4(_Result_match6(gb, (es) => es, () => []), errsOf(vals))))(_tuple15(gb, vals));
 };
 var patKind = (p) => ((_v) => _v._tag === "PUnit" ? "unit pattern" : _v._tag === "PStr" ? "string pattern" : _v._tag === "PTuple" ? "tuple pattern" : _v._tag === "PRecord" ? "record pattern" : _v._tag === "PArr" ? "array pattern" : _v._tag === "PList" ? "list pattern" : _v._tag === "PCtor" && _v.ns._tag === "Some" ? "qualified constructor pattern" : _v._tag === "PCtor" && _v.ns._tag === "None" ? (({ ctor: name }) => `constructor pattern '${name}' (only this module's variants)`)(_v) : "pattern")(p);
 var patSpan4 = (p) => {
@@ -17459,25 +17811,25 @@ var patSpan4 = (p) => {
     }
   }
 };
-var allOk = (rs) => ((_v) => _v.length === 0 ? Ok10(_Array_flatMap8((r) => _Result_match6(r, () => [], (x) => [x]), rs)) : ((errs) => Err10(errs))(_v))(_Array_flatMap8(errsOf, rs));
-var andAll = (cs) => ((_v) => _v.length === 0 ? [65, 1] : _v.length === 1 ? (([c]) => c)(_v) : _v.length >= 1 ? (([c, ...rest]) => concat3(concat3(concat3(c, [4, 127]), andAll(rest)), [5, 65, 0, 11]))(_v) : (() => {
+var allOk = (rs) => ((_v) => _v.length === 0 ? Ok10(_Array_flatMap9((r) => _Result_match6(r, () => [], (x) => [x]), rs)) : ((errs) => Err10(errs))(_v))(_Array_flatMap9(errsOf, rs));
+var andAll = (cs) => ((_v) => _v.length === 0 ? [65, 1] : _v.length === 1 ? (([c]) => c)(_v) : _v.length >= 1 ? (([c, ...rest]) => concat4(concat4(concat4(c, [4, 127]), andAll(rest)), [5, 65, 0, 11]))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(cs);
-var orAll = (cs) => ((_v) => _v.length === 0 ? [65, 0] : _v.length === 1 ? (([c]) => c)(_v) : _v.length >= 1 ? (([c, ...rest]) => concat3(concat3(concat3(c, [4, 127, 65, 1, 5]), orAll(rest)), [11]))(_v) : (() => {
+var orAll = (cs) => ((_v) => _v.length === 0 ? [65, 0] : _v.length === 1 ? (([c]) => c)(_v) : _v.length >= 1 ? (([c, ...rest]) => concat4(concat4(concat4(c, [4, 127, 65, 1, 5]), orAll(rest)), [11]))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(cs);
-var patPlan = (ctx, p, path, rep) => ((_v) => _v._tag === "PWild" ? Ok10({ checks: [], binds: [] }) : _v._tag === "PBind" ? (({ name }) => Ok10({ checks: [], binds: [{ name, path, rep }] }))(_v) : _v._tag === "PAs" ? (({ pat: inner, name }) => _Result_map7((pl) => ({ ...pl, binds: concat3(pl.binds, [{ name, path, rep }]) }), patPlan(ctx, inner, path, rep)))(_v) : _v._tag === "PLit" && (({ value: v }) => rep._tag === "RF64" || rep._tag === "RNever")(_v) ? (({ value: v }) => Ok10({ checks: [concat3(concat3(concat3(path, [68]), f64Bytes(v)), [97])], binds: [] }))(_v) : _v._tag === "PBool" && (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v) ? (({ value: v }) => Ok10({ checks: [v ? path : concat3(path, [69])], binds: [] }))(_v) : _v._tag === "PCtor" && _v.ns._tag === "None" ? (({ ctor: name, args, span: sp }) => _Option_match22(_Map_get13(name, ctx.ctors), () => unsupported(patKind(p), sp), (c) => {
-  const field = concat3(path, refCast(c.idx));
-  return _Result_flatMap8((subs) => Ok10({ checks: concat3([concat3(concat3(concat3(concat3(path, structGet(c.base, 0)), [65]), sleb(c.tag)), [70])], _Array_flatMap8((pl) => pl.checks, subs)), binds: _Array_flatMap8((pl) => pl.binds, subs) }), allOk(map16((ja) => (([j, a]) => patPlan(ctx, a, concat3(field, structGet(c.idx, j + 1)), _Option_unwrapOr14(RF64, _Array_get21(j, c.fields))))(ja), indexed(args))));
-}))(_v) : _v._tag === "PRecord" ? (({ fields: pfs, span: sp }) => ((sub) => _Result_flatMap8((subs) => Ok10({ checks: _Array_flatMap8((pl) => pl.checks, subs), binds: _Array_flatMap8((pl) => pl.binds, subs) }), allOk(map16(sub, pfs))))((pf) => ((_v) => _v[0]._tag === "RNever" ? patPlan(ctx, pf.pat, path, RNever) : _v[1]._tag === "Some" ? (([, { value: r }]) => ((_v) => _v._tag === "Some" ? (({ value: [j, frep] }) => patPlan(ctx, pf.pat, concat3(path, structGet(r.idx, j)), frep))(_v) : _v._tag === "None" ? unsupported(`record pattern field '${pf.label}'`, pf.labelSpan) : (() => {
+var patPlan = (ctx, p, path, rep) => ((_v) => _v._tag === "PWild" ? Ok10({ checks: [], binds: [] }) : _v._tag === "PBind" ? (({ name }) => Ok10({ checks: [], binds: [{ name, path, rep }] }))(_v) : _v._tag === "PAs" ? (({ pat: inner, name }) => _Result_map7((pl) => ({ ...pl, binds: concat4(pl.binds, [{ name, path, rep }]) }), patPlan(ctx, inner, path, rep)))(_v) : _v._tag === "PLit" && (({ value: v }) => rep._tag === "RF64" || rep._tag === "RNever")(_v) ? (({ value: v }) => Ok10({ checks: [concat4(concat4(concat4(path, [68]), f64Bytes(v)), [97])], binds: [] }))(_v) : _v._tag === "PBool" && (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v) ? (({ value: v }) => Ok10({ checks: [v ? path : concat4(path, [69])], binds: [] }))(_v) : _v._tag === "PCtor" && _v.ns._tag === "None" ? (({ ctor: name, args, span: sp }) => _Option_match23(_Map_get14(name, ctx.ctors), () => unsupported(patKind(p), sp), (c) => {
+  const field = concat4(path, refCast(c.idx));
+  return _Result_flatMap8((subs) => Ok10({ checks: concat4([concat4(concat4(concat4(concat4(path, structGet(c.base, 0)), [65]), sleb(c.tag)), [70])], _Array_flatMap9((pl) => pl.checks, subs)), binds: _Array_flatMap9((pl) => pl.binds, subs) }), allOk(map17((ja) => (([j, a]) => patPlan(ctx, a, concat4(field, structGet(c.idx, j + 1)), _Option_unwrapOr14(RF64, _Array_get22(j, c.fields))))(ja), indexed(args))));
+}))(_v) : _v._tag === "PRecord" ? (({ fields: pfs, span: sp }) => ((sub) => _Result_flatMap8((subs) => Ok10({ checks: _Array_flatMap9((pl) => pl.checks, subs), binds: _Array_flatMap9((pl) => pl.binds, subs) }), allOk(map17(sub, pfs))))((pf) => ((_v) => _v[0]._tag === "RNever" ? patPlan(ctx, pf.pat, path, RNever) : _v[1]._tag === "Some" ? (([, { value: r }]) => ((_v) => _v._tag === "Some" ? (({ value: [j, frep] }) => patPlan(ctx, pf.pat, concat4(path, structGet(r.idx, j)), frep))(_v) : _v._tag === "None" ? unsupported(`record pattern field '${pf.label}'`, pf.labelSpan) : (() => {
   throw new Error("non-exhaustive match");
-})())(fieldOf2(r, pf.label)))(_v) : unsupported(patKind(p), sp))(_tuple14(rep, recOf(ctx, rep)))))(_v) : _v._tag === "POr" ? (({ alts, span: sp }) => _Result_flatMap8((plans) => length18(_Array_flatMap8((pl) => pl.binds, plans)) > 0 ? unsupported("or-pattern with variables", sp) : length18(filter11((pl) => length18(pl.checks) === 0, plans)) > 0 ? Ok10({ checks: [], binds: [] }) : Ok10({ checks: [orAll(map16((pl) => andAll(pl.checks), plans))], binds: [] }), allOk(map16((a) => patPlan(ctx, a, path, rep), alts))))(_v) : ((other) => unsupported(patKind(other), patSpan4(other)))(_v))(p);
+})())(fieldOf2(r, pf.label)))(_v) : unsupported(patKind(p), sp))(_tuple15(rep, recOf(ctx, rep)))))(_v) : _v._tag === "POr" ? (({ alts, span: sp }) => _Result_flatMap8((plans) => length19(_Array_flatMap9((pl) => pl.binds, plans)) > 0 ? unsupported("or-pattern with variables", sp) : length19(filter12((pl) => length19(pl.checks) === 0, plans)) > 0 ? Ok10({ checks: [], binds: [] }) : Ok10({ checks: [orAll(map17((pl) => andAll(pl.checks), plans))], binds: [] }), allOk(map17((a) => patPlan(ctx, a, path, rep), alts))))(_v) : ((other) => unsupported(patKind(other), patSpan4(other)))(_v))(p);
 var canMatch = (ctx, p, t) => {
   const $match = p;
   switch ($match._tag) {
     case "PCtor": {
       const { ctor: name } = $match;
-      return _Option_mapOr(false, (c) => eq21(c.tag, t), _Map_get13(name, ctx.ctors));
+      return _Option_mapOr2(false, (c) => eq22(c.tag, t), _Map_get14(name, ctx.ctors));
     }
     case "PWild": {
       return true;
@@ -17491,7 +17843,7 @@ var canMatch = (ctx, p, t) => {
     }
     case "POr": {
       const { alts } = $match;
-      return length18(filter11((a) => canMatch(ctx, a, t), alts)) > 0;
+      return length19(filter12((a) => canMatch(ctx, a, t), alts)) > 0;
     }
     default: {
       return false;
@@ -17503,7 +17855,7 @@ var headCount = (ctx, p) => {
   switch ($match._tag) {
     case "PCtor": {
       const { ctor: name } = $match;
-      return _Option_mapOr([], (c) => [c.siblings], _Map_get13(name, ctx.ctors));
+      return _Option_mapOr2([], (c) => [c.siblings], _Map_get14(name, ctx.ctors));
     }
     case "PAs": {
       const { pat: inner } = $match;
@@ -17511,23 +17863,23 @@ var headCount = (ctx, p) => {
     }
     case "POr": {
       const { alts } = $match;
-      return _Array_flatMap8((a) => headCount(ctx, a), alts);
+      return _Array_flatMap9((a) => headCount(ctx, a), alts);
     }
     default: {
       return [];
     }
   }
 };
-var dispatch = _curry24(5, (ctx, arms, slot, srep, n) => ((_v) => _v[0]._tag === "RRef" && _v[1]._tag === "Some" ? (([{ base }, { value: count }]) => ((firstArm) => ((targets) => concat3(concat3(concat3(concat3(concat3([32], uleb(slot)), structGet(base, 0)), [14]), vec(targets)), uleb(n)))((() => {
+var dispatch = _curry25(5, (ctx, arms, slot, srep, n) => ((_v) => _v[0]._tag === "RRef" && _v[1]._tag === "Some" ? (([{ base }, { value: count }]) => ((firstArm) => ((targets) => concat4(concat4(concat4(concat4(concat4([32], uleb(slot)), structGet(base, 0)), [14]), vec(targets)), uleb(n)))((() => {
   let t = 0;
   let acc = [];
   while (true) {
-    if (eq21(t, count)) {
+    if (eq22(t, count)) {
       return acc;
     } else {
       {
         const $recur0 = t + 1;
-        const $recur1 = concat3(acc, [uleb(firstArm(t))]);
+        const $recur1 = concat4(acc, [uleb(firstArm(t))]);
         t = $recur0;
         acc = $recur1;
         continue;
@@ -17538,7 +17890,7 @@ var dispatch = _curry24(5, (ctx, arms, slot, srep, n) => ((_v) => _v[0]._tag ===
   let k = 0;
   while (true) {
     {
-      const $loopMatch = _Array_get21(k, arms);
+      const $loopMatch = _Array_get22(k, arms);
       if ($loopMatch._tag === "Some") {
         const { value: a } = $loopMatch;
         if (canMatch(ctx, a.pattern, t)) {
@@ -17554,25 +17906,31 @@ var dispatch = _curry24(5, (ctx, arms, slot, srep, n) => ((_v) => _v[0]._tag ===
       throw new Error("non-exhaustive match");
     }
   }
-}))(_v) : [])(_tuple14(srep, _Array_head6(_Array_flatMap8((a) => headCount(ctx, a.pattern), arms)))));
-var genArm = (ctx, arm, slot, srep, out, extra) => _Result_flatMap8((plan) => ((first) => ((binds) => ((scope) => ((inner) => ((ex) => ((gg) => ((gb) => both(gg, gb, _curry24(2, (g, b) => ({ code: concat3(concat3(concat3(concat3(concat3(flat(map16((c) => concat3(c, [69, 13, 0]), plan.checks)), flat(map16((jb) => (([j, bd]) => concat3(concat3(bd.path, [33]), uleb(first + j)))(jb), binds))), g.code), b.code), [12]), uleb(out)), rep: b.rep, extra: b.extra }))))(gen(inner, arm.body, extraOr(gg, ex))))(_Option_match22(arm.guard, () => Ok10({ code: [], rep: RI32, extra: ex }), (g) => _Result_map7((x) => ({ ...x, code: concat3(x.code, [69, 13, 0]) }), gen({ ...inner, tail: false }, g, ex)))))(concat3(extra, map16((b) => b.rep, plan.binds))))({ ...ctx, scope, depth: ctx.depth + 1 + out }))(reduce9(_curry24(2, (m, jb) => (([j, b]) => _Map_set11(b.name, { slot: first + j, rep: b.rep }, m))(jb)), ctx.scope, binds)))(indexed(plan.binds)))(ctx.base + length18(extra)), patPlan(ctx, arm.pattern, concat3([32], uleb(slot)), srep));
+}))(_v) : [])(_tuple15(srep, _Array_head7(_Array_flatMap9((a) => headCount(ctx, a.pattern), arms)))));
+var genArm = (ctx, arm, slot, srep, out, extra) => _Result_flatMap8((plan) => ((first) => ((binds) => ((scope) => ((inner) => ((ex) => ((gg) => ((gb) => both(gg, gb, _curry25(2, (g, b) => ({ code: concat4(concat4(concat4(concat4(concat4(flat(map17((c) => concat4(c, [69, 13, 0]), plan.checks)), flat(map17((jb) => (([j, bd]) => concat4(concat4(bd.path, [33]), uleb(first + j)))(jb), binds))), g.code), b.code), [12]), uleb(out)), rep: b.rep, extra: b.extra }))))(gen(inner, arm.body, extraOr(gg, ex))))(_Option_match23(arm.guard, () => Ok10({ code: [], rep: RI32, extra: ex }), (g) => _Result_map7((x) => ({ ...x, code: concat4(x.code, [69, 13, 0]) }), gen({ ...inner, tail: false }, g, ex)))))(concat4(extra, map17((b) => b.rep, plan.binds))))({ ...ctx, scope, depth: ctx.depth + 1 + out }))(reduce10(_curry25(2, (m, jb) => (([j, b]) => _Map_set11(b.name, { slot: first + j, rep: b.rep }, m))(jb)), ctx.scope, binds)))(indexed(plan.binds)))(ctx.base + length19(extra)), patPlan(ctx, arm.pattern, concat4([32], uleb(slot)), srep));
 var genMatch2 = (ctx, scrut, arms, extra) => {
   const gs = gen({ ...ctx, tail: false }, scrut, extra);
   const se = extraOr(gs, extra);
   const srep = _Result_match6(gs, () => RF64, (g) => g.rep);
-  const slot = ctx.base + length18(se);
-  const n = length18(arms);
-  return (([gens, errs, ex]) => ((_v) => _v[0]._tag === "Ok" && _v[1].length === 0 && (([{ value: s }]) => srep._tag === "RNever")(_v) ? (([{ value: s }]) => Ok10(s))(_v) : _v[0]._tag === "Ok" && _v[1].length === 0 ? (([{ value: s }]) => ((rep) => Ok10({ code: concat3(concat3(concat3(s.code, [33]), uleb(slot)), block(2, rep, concat3(concat3(concat3(concat3(concat3(flat(map16((_) => [2, 64], arms)), [2, 64]), dispatch(ctx, arms, slot, srep, n)), [11]), flat(map16((g) => concat3(g.code, [11]), gens))), [0]))), rep, extra: ex }))(reduce9(_curry24(2, (r, g) => join$2(r, g.rep)), RNever, gens)))(_v) : Err10(concat3(errsOf(gs), errs)))(_tuple14(gs, errs)))(reduce9(_curry24(2, (acc, ka) => (([gens, errs, ex]) => (([k, arm]) => _Result_match6(genArm(ctx, arm, slot, srep, n - k, ex), (more) => _tuple14(gens, concat3(errs, more), ex), (g) => _tuple14(concat3(gens, [g]), errs, g.extra)))(ka))(acc)), _tuple14([], [], concat3(se, [srep])), indexed(arms)));
+  const slot = ctx.base + length19(se);
+  const n = length19(arms);
+  return (([gens, errs, ex]) => ((_v) => _v[0]._tag === "Ok" && _v[1].length === 0 && (([{ value: s }]) => srep._tag === "RNever")(_v) ? (([{ value: s }]) => Ok10(s))(_v) : _v[0]._tag === "Ok" && _v[1].length === 0 ? (([{ value: s }]) => ((rep) => Ok10({ code: concat4(concat4(concat4(s.code, [33]), uleb(slot)), block(2, rep, concat4(concat4(concat4(concat4(concat4(flat(map17((_) => [2, 64], arms)), [2, 64]), dispatch(ctx, arms, slot, srep, n)), [11]), flat(map17((g) => concat4(g.code, [11]), gens))), [0]))), rep, extra: ex }))(reduce10(_curry25(2, (r, g) => join$2(r, g.rep)), RNever, gens)))(_v) : Err10(concat4(errsOf(gs), errs)))(_tuple15(gs, errs)))(reduce10(_curry25(2, (acc, ka) => (([gens, errs, ex]) => (([k, arm]) => _Result_match6(genArm(ctx, arm, slot, srep, n - k, ex), (more) => _tuple15(gens, concat4(errs, more), ex), (g) => _tuple15(concat4(gens, [g]), errs, g.extra)))(ka))(acc)), _tuple15([], [], concat4(se, [srep])), indexed(arms)));
 };
-var gen = (ctx, e, extra) => ((_v) => _v._tag === "ENum" ? (({ value: v }) => Ok10({ code: concat3([68], f64Bytes(v)), rep: RF64, extra }))(_v) : _v._tag === "EBool" ? (({ value: v }) => Ok10({ code: [65, v ? 1 : 0], rep: RI32, extra }))(_v) : _v._tag === "ERef" ? (({ name, span: sp }) => ((_v) => _v[0]._tag === "Some" ? (([{ value: l }]) => Ok10({ code: concat3([32], uleb(l.slot)), rep: l.rep, extra }))(_v) : _v[0]._tag === "None" && _v[1]._tag === "Some" && (([, { value: c }]) => length18(c.fields) === 0)(_v) ? (([, { value: c }]) => Ok10(newCtor(c, [], extra)))(_v) : unsupported(`reference to '${name}' (only parameters, let locals and nullary constructors)`, sp))(_tuple14(_Map_get13(name, ctx.scope), _Map_get13(name, ctx.ctors))))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "Some" && _v.origin.value === "op" ? (({ fn: { name: op }, args, span: sp }) => genOp(ctx, op, args, extra, sp))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None" ? (({ fn: { name }, args, span: sp }) => genCall(ctx, name, args, extra, sp))(_v) : _v._tag === "EPipe" ? (({ left, right, fast, span: sp }) => ((_v) => _v._tag === "ERef" ? gen(ctx, ECall(right, [left], None22, sp), extra) : _v._tag === "ECall" ? (({ fn, args, origin }) => gen(ctx, ECall(fn, fast ? concat3([left], args) : concat3(args, [left]), origin, sp), extra))(_v) : unsupported("pipe into an expression (only named functions)", sp))(right))(_v) : _v._tag === "ETernary" ? (({ cond: c, thenE: t, elseE: f }) => ((branch) => ((gc) => ((gt) => ((gf) => ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" && _v[2]._tag === "Ok" ? (([{ value: a }, { value: b }, { value: d }]) => ((rep) => Ok10({ code: concat3(a.code, block(4, rep, concat3(concat3(b.code, [5]), d.code))), rep, extra: d.extra }))(join$2(b.rep, d.rep)))(_v) : Err10(concat3(concat3(errsOf(gc), errsOf(gt)), errsOf(gf))))(_tuple14(gc, gt, gf)))(gen(branch, f, extraOr(gt, extraOr(gc, extra)))))(gen(branch, t, extraOr(gc, extra))))(gen({ ...ctx, tail: false }, c, extra)))({ ...ctx, depth: ctx.depth + 1 }))(_v) : _v._tag === "ELetIn" ? (({ name, value, body }) => ((gv) => ((ve) => ((rep) => ((slot) => ((gb) => both(gv, gb, _curry24(2, (v, b) => ({ code: concat3(concat3(concat3(v.code, [33]), uleb(slot)), b.code), rep: b.rep, extra: b.extra }))))(gen({ ...ctx, scope: _Map_set11(name, { slot, rep }, ctx.scope) }, body, concat3(ve, [rep]))))(ctx.base + length18(ve)))(_Result_match6(gv, () => RF64, (g) => g.rep)))(extraOr(gv, extra)))(gen({ ...ctx, tail: false }, value, extra)))(_v) : _v._tag === "ELoop" ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v) : _v._tag === "ERecord" ? (({ fields, spread, span: sp }) => genRecord(ctx, fields, spread, extra, sp))(_v) : _v._tag === "EField" && _v.optional === false ? (({ target, name, span: sp }) => _Result_flatMap8((g) => ((_v) => _v._tag === "Some" ? (({ value: [r, [j, rep]] }) => Ok10({ code: concat3(g.code, structGet(r.idx, j)), rep, extra: g.extra }))(_v) : _v._tag === "None" ? unsupported(`field access '.${name}'`, sp) : (() => {
+var gen = (ctx, e, extra) => ((_v) => _v._tag === "ENum" ? (({ value: v }) => Ok10({ code: concat4([68], f64Bytes(v)), rep: RF64, extra }))(_v) : _v._tag === "EBool" ? (({ value: v }) => Ok10({ code: [65, v ? 1 : 0], rep: RI32, extra }))(_v) : _v._tag === "ERef" ? (({ name, span: sp }) => ((_v) => _v[0]._tag === "Some" ? (([{ value: l }]) => Ok10({ code: concat4([32], uleb(l.slot)), rep: l.rep, extra }))(_v) : _v[0]._tag === "None" && _v[1]._tag === "Some" && (([, { value: c }]) => length19(c.fields) === 0)(_v) ? (([, { value: c }]) => Ok10(newCtor(c, [], extra)))(_v) : ((_v) => _v._tag === "Some" ? (({ value: f }) => genPap(ctx, f, { codes: [], reps: [], extra }, sp))(_v) : _v._tag === "None" && _Set_has11(name, ctx.failed) ? Err10([]) : _v._tag === "None" ? unsupported(`reference to '${name}' (only locals, functions of this module and nullary constructors)`, sp) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Option_flatMap4((r) => _Option_map4((jr) => _tuple14(r, jr), fieldOf2(r, name)), recOf(ctx, g.rep))), gen({ ...ctx, tail: false }, target, extra)))(_v) : _v._tag === "EMatch" ? (({ scrutinee: scrut, arms }) => genMatch2(ctx, scrut, arms, extra))(_v) : _v._tag === "ERecur" ? (({ args, span: sp }) => _Option_match22(ctx.loopAt, () => unsupported("recur outside a loop", sp), (l) => _Result_map7((s) => ({ code: concat3(concat3(concat3(flat(s.codes), setAll(l.slots)), [12]), uleb(ctx.depth - l.label)), rep: RNever, extra: s.extra }), genSeq(ctx, args, extra))))(_v) : ((other) => unsupported(exprKind(other), exprSpan3(other)))(_v))(e);
-var fnBody = (fns, rt, ctors, recs, names, failed, f) => {
+})())(_Map_get14(name, ctx.fns)))(_tuple15(_Map_get14(name, ctx.scope), _Map_get14(name, ctx.ctors))))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "Some" && _v.origin.value === "op" ? (({ fn: { name: op }, args, span: sp }) => genOp(ctx, op, args, extra, sp))(_v) : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None" ? (({ fn: { name }, args, span: sp }) => genCall(ctx, name, args, extra, sp))(_v) : _v._tag === "ECall" && _v.fn._tag === "EField" && _v.fn.target._tag === "ERef" && _v.origin._tag === "None" && (({ fn: { target: { name: ns }, name }, span: sp }) => !_Map_has9(ns, ctx.scope))(_v) ? (({ fn: { target: { name: ns }, name }, span: sp }) => unsupported(`call to '${ns}.${name}' (prelude namespaces)`, sp))(_v) : _v._tag === "ECall" && _v.origin._tag === "None" ? (({ fn, args, span: sp }) => _Result_flatMap8((gf) => _Result_flatMap8((s) => genApply(ctx, gf.code, gf.rep, s.codes, s.extra, sp), genSeq(ctx, args, gf.extra)), gen({ ...ctx, tail: false }, fn, extra)))(_v) : _v._tag === "EPipe" ? (({ left, right, fast, span: sp }) => ((_v) => _v._tag === "ERef" ? gen(ctx, ECall(right, [left], None23, sp), extra) : _v._tag === "ECall" ? (({ fn, args, origin }) => gen(ctx, ECall(fn, fast ? concat4([left], args) : concat4(args, [left]), origin, sp), extra))(_v) : gen(ctx, ECall(right, [left], None23, sp), extra))(right))(_v) : _v._tag === "ETernary" ? (({ cond: c, thenE: t, elseE: f }) => ((branch) => ((gc) => ((gt) => ((gf) => ((_v) => _v[0]._tag === "Ok" && _v[1]._tag === "Ok" && _v[2]._tag === "Ok" ? (([{ value: a }, { value: b }, { value: d }]) => ((rep) => Ok10({ code: concat4(a.code, block(4, rep, concat4(concat4(b.code, [5]), d.code))), rep, extra: d.extra }))(join$2(b.rep, d.rep)))(_v) : Err10(concat4(concat4(errsOf(gc), errsOf(gt)), errsOf(gf))))(_tuple15(gc, gt, gf)))(gen(branch, f, extraOr(gt, extraOr(gc, extra)))))(gen(branch, t, extraOr(gc, extra))))(gen({ ...ctx, tail: false }, c, extra)))({ ...ctx, depth: ctx.depth + 1 }))(_v) : _v._tag === "ELetIn" ? (({ name, value, body }) => ((gv) => ((ve) => ((rep) => ((slot) => ((gb) => both(gv, gb, _curry25(2, (v, b) => ({ code: concat4(concat4(concat4(v.code, [33]), uleb(slot)), b.code), rep: b.rep, extra: b.extra }))))(gen({ ...ctx, scope: _Map_set11(name, { slot, rep }, ctx.scope) }, body, concat4(ve, [rep]))))(ctx.base + length19(ve)))(_Result_match6(gv, () => RNever, (g) => g.rep)))(extraOr(gv, extra)))(gen({ ...ctx, tail: false }, value, extra)))(_v) : _v._tag === "ELoop" ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v) : _v._tag === "ERecord" ? (({ fields, spread, span: sp }) => genRecord(ctx, fields, spread, extra, sp))(_v) : _v._tag === "EField" && _v.optional === false ? (({ target, name, span: sp }) => _Result_flatMap8((g) => ((_v) => _v._tag === "Some" ? (({ value: [r, [j, rep]] }) => Ok10({ code: concat4(g.code, structGet(r.idx, j)), rep, extra: g.extra }))(_v) : _v._tag === "None" ? unsupported(`field access '.${name}'`, sp) : (() => {
+  throw new Error("non-exhaustive match");
+})())(_Option_flatMap4((r) => _Option_map4((jr) => _tuple15(r, jr), fieldOf2(r, name)), recOf(ctx, g.rep))), gen({ ...ctx, tail: false }, target, extra)))(_v) : _v._tag === "EMatch" ? (({ scrutinee: scrut, arms }) => genMatch2(ctx, scrut, arms, extra))(_v) : _v._tag === "ERecur" ? (({ args, span: sp }) => _Option_match23(ctx.loopAt, () => unsupported("recur outside a loop", sp), (l) => _Result_map7((s) => ({ code: concat4(concat4(concat4(flat(s.codes), setAll(l.slots)), [12]), uleb(ctx.depth - l.label)), rep: RNever, extra: s.extra }), genSeq(ctx, args, extra))))(_v) : ((other) => unsupported(exprKind(other), exprSpan3(other)))(_v))(e);
+var entry = (locals, code) => {
+  const body = concat4(concat4(vec(map17((r) => concat4([1], valType(r)), locals)), code), [11]);
+  return concat4(uleb(length19(body)), body);
+};
+var fnBody = _curry25(2, (shared, f) => {
   const scope = (() => {
     let i = 0;
     let acc = new Map;
     while (true) {
-      const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: n }, { value: rep }]) => _recur9(i + 1, _Map_set11(n, { slot: i, rep }, acc)))(_v) : _done9(acc))(_tuple14(_Array_get21(i, f.params), _Array_get21(i, f.sig.params)));
+      const _step = ((_v) => _v[0]._tag === "Some" && _v[1]._tag === "Some" ? (([{ value: n }, { value: rep }]) => _recur10(i + 1, _Map_set11(n, { slot: i, rep }, acc)))(_v) : _done10(acc))(_tuple15(_Array_get22(i, f.params), _Array_get22(i, f.sig.params)));
       if (_step._tag === "recur") {
         [i, acc] = _step.args;
         continue;
@@ -17580,30 +17938,79 @@ var fnBody = (fns, rt, ctors, recs, names, failed, f) => {
       return _step.value;
     }
   })();
-  const ctx = { fns, rt, ctors, recs, names, failed, scope, base: length18(f.params), depth: 0, loopAt: None22, tail: true };
-  return _Result_map7((g) => {
-    const body = concat3(concat3(vec(map16((r) => concat3([1], valType(r)), g.extra)), g.code), [11]);
-    return concat3(uleb(length18(body)), body);
-  }, gen(ctx, f.body, []));
+  const ctx = { fns: shared.fns, rt: shared.rt, ctors: shared.ctors, recs: shared.recs, names: shared.names, arrows: shared.arrows, paps: shared.paps, failed: shared.failed, scope, base: length19(f.params), depth: 0, loopAt: None23, tail: true };
+  return _Result_map7((g) => entry(g.extra, g.code), gen(ctx, f.body, []));
+});
+var tableOf = (fns) => _Map_fromEntries2(map17((f) => _tuple15(f.name, f), fns));
+var nameSection = (entries) => {
+  const names = vec(map17((e) => (([index, name]) => concat4(uleb(index), nameBytes(name)))(e), entries));
+  return section(0, concat4(concat4(concat4(nameBytes("name"), [1]), uleb(length19(names))), names));
 };
-var tableOf = (fns) => _Map_fromEntries2(map16((f) => _tuple14(f.name, f), fns));
-var nameSection = (fns) => {
-  const names = vec(map16((f) => concat3(uleb(f.index), nameBytes(f.name)), fns));
-  return section(0, concat3(concat3(concat3(nameBytes("name"), [1]), uleb(length18(names))), names));
+var upTo = (n) => {
+  let i = 0;
+  let acc = [];
+  while (true) {
+    if (i >= n) {
+      return acc;
+    } else {
+      {
+        const $recur0 = i + 1;
+        const $recur1 = concat4(acc, [i]);
+        i = $recur0;
+        acc = $recur1;
+        continue;
+      }
+    }
+  }
 };
-var emitWasm$ = (stmts, env, types, rtStmts, rtEnv) => {
-  const tys = collectTypes$(stmts, env, types);
-  const user = collectFns(stmts, env, tys.bases, 0, true);
-  const helpers = collectFns(rtStmts, rtEnv, new Map, length18(user.fns), false);
-  const rt = tableOf(helpers.fns);
-  const failed = _Set_fromArray11(user.failed);
-  const bodies = concat3(map16((f) => fnBody(tableOf(user.fns), rt, tys.ctors, tys.recs, tys.names, failed, f), user.fns), map16((f) => fnBody(rt, rt, new Map, new Map, new Map, new Set, f), helpers.fns));
-  const all = concat3(user.fns, helpers.fns);
-  const structs = length18(tys.types);
-  const recGroup = structs === 0 ? [] : [concat3([78], vec(tys.types))];
-  return ((_v) => _v.length === 0 ? Ok10(concat3(concat3(concat3(concat3(concat3([0, 97, 115, 109, 1, 0, 0, 0], section(1, vec(concat3(recGroup, map16((f) => concat3(concat3(concat3([96], vec(map16(valType, f.sig.params))), [1]), valType(f.sig.result)), all))))), section(3, vec(map16((f) => uleb(structs + f.index), all)))), section(7, vec(map16((f) => concat3(concat3(nameBytes(f.name), [0]), uleb(f.index)), filter11((f) => f.exported, all))))), section(10, vec(_Array_flatMap8((b) => _Result_match6(b, () => [], (x) => [x]), bodies)))), nameSection(all))) : ((errs) => Err10(errs))(_v))(concat3(concat3(concat3(tys.errs, user.errs), helpers.errs), _Array_flatMap8(errsOf, bodies)));
+var dropParams = (ty, k) => k === 0 ? Some23(ty) : ((_v) => _v._tag === "TyFn" ? (({ to: b }) => dropParams(b, k - 1))(_v) : None23)(ty);
+var envType = (s) => concat4(concat4(concat4([79, 1], uleb(s.arrow.clo)), [95]), vec(concat4([concat4(valType(RRef(s.arrow.code)), [0])], map17((r) => concat4(valType(r), [0]), _Array_take5(s.k, s.f.sig.params)))));
+var stubBody = (s, next) => {
+  const cast = s.k === 0 ? [] : concat4(concat4([32, 0], refCast(s.env)), [33, 2]);
+  const loads = _Array_flatMap9((i) => concat4([32, 2], structGet(s.env, i + 1)), upTo(s.k));
+  return entry(s.k === 0 ? [] : [RRef(s.env)], _Option_match23(next, () => concat4(concat4(concat4(cast, loads), [32, 1, 18]), uleb(s.f.index)), (n) => concat4(concat4(concat4(concat4(concat4(cast, [210]), uleb(n.index)), loads), [32, 1]), structNew(n.env))));
 };
-var emitWasm = _curry24(5, emitWasm$);
+var stubsOf = _curry25(6, (fns, used, env, tys, envBase, stubBase) => reduce10(_curry25(2, (acc, f) => {
+  const n = length19(f.sig.params);
+  const found = map17((k) => _Option_flatMap4((r) => recOfArrowIn(tys.arrows, r), _Option_flatMap4((t) => repOf(t, tys.bases), _Option_flatMap4((sc) => dropParams(sc.ty, k), _Map_get14(f.name, env)))), upTo(n));
+  return _Option_match23(allSome(found), () => ({ ...acc, errs: concat4(acc.errs, unsupportedAt(`'${f.name}' as a value`, exprSpan3(f.body))) }), (arrows) => {
+    const at = length19(acc.stubs);
+    return { ...acc, stubs: concat4(acc.stubs, map17((ka) => (([k, arrow]) => ({ name: `${f.name}$pap${show12(k)}`, index: stubBase + at + k, f, k, env: envBase + at + k, arrow }))(ka), indexed(arrows))) };
+  });
+}), { stubs: [], errs: [] }, filter12((f) => _Option_isSome9(_Array_find6((u) => (([n, k]) => eq22(n, f.name) && k < length19(f.sig.params))(u), used)), fns)));
+var recOfArrowIn = (arrows, rep) => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RRef": {
+      const { base: i } = $match;
+      return _Map_get14(i, arrows);
+    }
+    default: {
+      return None23;
+    }
+  }
+};
+var emitWasm$ = (stmts, env, typed, rtStmts, rtEnv) => {
+  const spanTys = _Map_fromEntries2(map17((t) => _tuple15(spanKey2(t.span), t.ty), typed));
+  const lifted = liftProgram(stmts, spanTys);
+  const progStmts = concat4(lifted.stmts, map17((l) => l.stmt, lifted.lifted));
+  const progEnv = reduce10(_curry25(2, (m, l) => _Map_set11(l.name, { vars: [], rvars: [], ty: l.ty, eq: [], ord: [], eqRows: [], ordRows: [] }, m)), env, lifted.lifted);
+  const tys = collectTypes$(stmts, progEnv, concat4(map17((t) => t.ty, typed), map17((l) => l.ty, lifted.lifted)));
+  const user = collectFns(progStmts, progEnv, tys.bases, 0, true);
+  const helpers = collectFns(rtStmts, rtEnv, new Map, length19(user.fns), false);
+  const all = concat4(user.fns, helpers.fns);
+  const made = stubsOf(user.fns, _Array_flatMap9((f) => uses(f.body), user.fns), progEnv, tys, length19(tys.types), length19(all));
+  const stubs = made.stubs;
+  const paps = _Map_fromEntries2(map17((st) => _tuple15(st.f.name, { first: st.index, envs: map17((x) => x.env, filter12((x) => eq22(x.f.name, st.f.name), stubs)), clos: map17((x) => x.arrow.clo, filter12((x) => eq22(x.f.name, st.f.name), stubs)) }), filter12((st) => st.k === 0, stubs)));
+  const shared = { fns: tableOf(user.fns), rt: tableOf(helpers.fns), ctors: tys.ctors, recs: tys.recs, names: tys.names, arrows: tys.arrows, paps, failed: _Set_fromArray12(user.failed) };
+  const bodies = concat4(map17((f) => fnBody(shared, f), user.fns), map17((f) => fnBody({ ...shared, fns: shared.rt, ctors: new Map, recs: new Map, names: new Map, arrows: new Map, paps: new Map, failed: new Set }, f), helpers.fns));
+  const stubBodies = map17((is) => (([i, st]) => stubBody(st, _Option_flatMap4((n) => eq22(n.f.name, st.f.name) ? Some23(n) : None23, _Array_get22(i + 1, stubs))))(is), indexed(stubs));
+  const structTys = concat4(tys.types, map17(envType, stubs));
+  const structs = length19(structTys);
+  const recGroup = structs === 0 ? [] : [concat4([78], vec(structTys))];
+  return ((_v) => _v.length === 0 ? Ok10(concat4(concat4(concat4(concat4(concat4(concat4([0, 97, 115, 109, 1, 0, 0, 0], section(1, vec(concat4(recGroup, map17((f) => concat4(concat4(concat4([96], vec(map17(valType, f.sig.params))), [1]), valType(f.sig.result)), all))))), section(3, vec(concat4(map17((f) => uleb(structs + f.index), all), map17((st) => uleb(st.arrow.code), stubs))))), section(7, vec(map17((f) => concat4(concat4(nameBytes(f.name), [0]), uleb(f.index)), filter12((f) => f.exported, all))))), length19(stubs) === 0 ? [] : section(9, vec([concat4([3, 0], vec(map17((st) => uleb(st.index), stubs)))]))), section(10, vec(concat4(_Array_flatMap9((b) => _Result_match6(b, () => [], (x) => [x]), bodies), stubBodies)))), nameSection(concat4(map17((f) => _tuple15(f.index, f.name), all), map17((st) => _tuple15(st.index, st.name), stubs))))) : ((errs) => Err10(errs))(_v))(concat4(concat4(concat4(concat4(tys.errs, user.errs), helpers.errs), made.errs), _Array_flatMap9(errsOf, bodies)));
+};
+var emitWasm = _curry25(5, emitWasm$);
 
 import { _Str_join as _Str_join12 } from "@mochi/compiler/runtime";
 var runtimeSrc = _Str_join12(`
@@ -23124,67 +23531,67 @@ var preludeJsDefs = _map(_preludeJsDefs);
 var runtimeDeps = _map(_runtimeDeps);
 
 var runtimeAnnotation$ = (name, arity) => {
-  const ty = _Option_match23(_Map_get14(name, builtins), () => reduce10(_curry26(2, (found, ns) => {
-    const members = _Option_unwrapOr15(new Map, _Map_get14(ns, namespaceRuntime));
-    return reduce10(_curry26(2, (acc, key) => eq22(_Map_get14(key, members), Some23(name)) ? _Option_flatMap5(_Map_get14(key), _Map_get14(ns, namespaces)) : acc), found, _Map_keys12(members));
-  }), None23, _Map_keys12(namespaceRuntime)), (t) => Some23(t));
+  const ty = _Option_match24(_Map_get15(name, builtins), () => reduce11(_curry27(2, (found, ns) => {
+    const members = _Option_unwrapOr15(new Map, _Map_get15(ns, namespaceRuntime));
+    return reduce11(_curry27(2, (acc, key) => eq23(_Map_get15(key, members), Some24(name)) ? _Option_flatMap5(_Map_get15(key), _Map_get15(ns, namespaces)) : acc), found, _Map_keys12(members));
+  }), None24, _Map_keys12(namespaceRuntime)), (t) => Some24(t));
   return _Option_map5((t) => flatHostType(t, arity), ty);
 };
-var runtimeAnnotation = _curry26(2, runtimeAnnotation$);
-var defaultOpts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false, plugins: None23, dtsTypeNames: new Map };
-var directivesOf$ = (src, stmts) => scanPrologue(src, _Option_match23(_Array_get22(0, stmts), () => _Str_length10(src), (s) => stmtSpan(s).start)).directives;
-var directivesOf = _curry26(2, directivesOf$);
+var runtimeAnnotation = _curry27(2, runtimeAnnotation$);
+var defaultOpts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false, plugins: None24, dtsTypeNames: new Map };
+var directivesOf$ = (src, stmts) => scanPrologue(src, _Option_match24(_Array_get23(0, stmts), () => _Str_length10(src), (s) => stmtSpan(s).start)).directives;
+var directivesOf = _curry27(2, directivesOf$);
 var openDirective$ = (src, stmts) => _Array_contains6('"use open"', directivesOf$(src, stmts));
-var openDirective = _curry26(2, openDirective$);
+var openDirective = _curry27(2, openDirective$);
 var openMode$ = (src, stmts, requested) => requested || openDirective$(src, stmts);
-var openMode = _curry26(3, openMode$);
+var openMode = _curry27(3, openMode$);
 var withDirectives$ = (out, src, stmts) => ((_v) => _v.length === 0 ? out : ((ds) => `${_Str_join13(`
-`, map17((d) => `${d};`, ds))}
-${out}`)(_v))(filter12((d) => d !== '"use open"', directivesOf$(src, stmts)));
-var withDirectives = _curry26(3, withDirectives$);
+`, map18((d) => `${d};`, ds))}
+${out}`)(_v))(filter13((d) => d !== '"use open"', directivesOf$(src, stmts)));
+var withDirectives = _curry27(3, withDirectives$);
 var noSuggestions2 = [];
-var stampStage$ = (kind, e) => ({ kind, message: e.message, start: e.start, end: e.end, help: None23, suggestions: noSuggestions2 });
-var stampStage = _curry26(2, stampStage$);
+var stampStage$ = (kind, e) => ({ kind, message: e.message, start: e.start, end: e.end, help: None24, suggestions: noSuggestions2 });
+var stampStage = _curry27(2, stampStage$);
 var stampType = (e) => ({ kind: "type", message: e.message, start: e.start, end: e.end, help: e.help, suggestions: e.suggestions });
-var typecheckWith = (prog, open, plugins) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((_) => prog, inferProgramWith(prog, builtins, namespaces, open, plugins)));
+var typecheckWith = (prog, open, plugins) => _Result_mapErr((es) => map18(stampType, es), _Result_map8((_) => prog, inferProgramWith(prog, builtins, namespaces, open, plugins)));
 var frontend = (src, plugins) => _Result_match7(lex(src), (e) => Err11([stampStage$("lex", e)]), (tokens) => {
   const parsed = parseRecovering(tokens, plugins);
-  return ((_v) => _v.length === 0 ? _Result_mapErr((es) => map17((e) => stampStage$("check", e), es), checkAll(parsed.stmts)) : ((ds) => Err11(map17((e) => stampStage$("parse", e), ds)))(_v))(parsed.diagnostics);
+  return ((_v) => _v.length === 0 ? _Result_mapErr((es) => map18((e) => stampStage$("check", e), es), checkAll(parsed.stmts)) : ((ds) => Err11(map18((e) => stampStage$("parse", e), ds)))(_v))(parsed.diagnostics);
 });
 var pipelineWith = (src, requested, plugins) => _Result_flatMap9((stmts) => typecheckWith(stmts, openMode$(src, stmts, requested), plugins), frontend(src, plugins));
-var typedProgramWith$ = (src, opts) => _Result_flatMap9((stmts) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((r) => _tuple15(stmts, r), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
-var typedProgramWith = _curry26(2, typedProgramWith$);
+var typedProgramWith$ = (src, opts) => _Result_flatMap9((stmts) => _Result_mapErr((es) => map18(stampType, es), _Result_map8((r) => _tuple16(stmts, r), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
+var typedProgramWith = _curry27(2, typedProgramWith$);
 var typedProgram = (src) => typedProgramWith$(src, defaultOpts);
-var typedQuery = (src, stmts, opts) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((r) => ({ env: r.env, types: map17((hit) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }), r.types), aliases: r.aliases, letParams: r.letParams }), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins)));
+var typedQuery = (src, stmts, opts) => _Result_mapErr((es) => map18(stampType, es), _Result_map8((r) => ({ env: r.env, types: map18((hit) => ({ span: hit.span, ty: hit.ty, display: showType(widenLits(hit.ty)), sym: hit.sym }), r.types), aliases: r.aliases, letParams: r.letParams }), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins)));
 var inferTypesWith$ = (src, opts) => _Result_flatMap9((stmts) => typedQuery(src, stmts, opts), frontend(src, opts.plugins));
-var inferTypesWith = _curry26(2, inferTypesWith$);
+var inferTypesWith = _curry27(2, inferTypesWith$);
 var inferTypesRecoveringWith$ = (src, opts) => _Result_match7(lex(src), (e) => Err11([stampStage$("lex", e)]), (tokens) => {
   const parsed = parseRecovering(tokens, opts.plugins);
-  return _Result_flatMap9((stmts) => typedQuery(src, stmts, opts), _Result_mapErr((es) => map17((e) => stampStage$("check", e), es), checkAll(parsed.stmts)));
+  return _Result_flatMap9((stmts) => typedQuery(src, stmts, opts), _Result_mapErr((es) => map18((e) => stampStage$("check", e), es), checkAll(parsed.stmts)));
 });
-var inferTypesRecoveringWith = _curry26(2, inferTypesRecoveringWith$);
+var inferTypesRecoveringWith = _curry27(2, inferTypesRecoveringWith$);
 var inferTypes = (src) => inferTypesWith$(src, defaultOpts);
 var nominalTypeName$2 = (ty, aliases) => nominalTypeName(ty, aliases);
-var nominalTypeName2 = _curry26(2, nominalTypeName$2);
+var nominalTypeName2 = _curry27(2, nominalTypeName$2);
 var symbolIndexSync$ = (path, origins, prelude, stmts) => indexWith(path, origins, prelude, stmts);
-var symbolIndexSync = _curry26(4, symbolIndexSync$);
+var symbolIndexSync = _curry27(4, symbolIndexSync$);
 var emitJsWith$ = (stmts, opts) => codegenWith(stmts, new Map, opts.runtime, namespaceRuntime, preludeJsDefs, runtimeDeps, { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt });
-var emitJsWith = _curry26(2, emitJsWith$);
-var callerOpErrors$ = (stmts, opts) => opts.runtime ? [] : map17((e) => stampStage$("type", e), callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs));
-var callerOpErrors = _curry26(2, callerOpErrors$);
+var emitJsWith = _curry27(2, emitJsWith$);
+var callerOpErrors$ = (stmts, opts) => opts.runtime ? [] : map18((e) => stampStage$("type", e), callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs));
+var callerOpErrors = _curry27(2, callerOpErrors$);
 var compileWith$ = (src, opts) => _Result_flatMap9((prog) => ((_v) => _v.length === 0 ? Ok11(withDirectives$(emitJsWith$(prog, opts), src, prog)) : ((es) => Err11(es))(_v))(callerOpErrors$(prog, opts)), pipelineWith(src, opts.open, opts.plugins));
-var compileWith = _curry26(2, compileWith$);
+var compileWith = _curry27(2, compileWith$);
 var compile = (src) => compileWith$(src, defaultOpts);
 var noImportedKeys = new Map;
-var emitTsWith = _curry26(4, (stmts, r, runtimeImport, opts) => emitTsModuleWith(stmts, r.env, r.types, r.letParams, r.aliases, noImportedKeys, [], namespaceRuntime, preludeJsDefs, runtimeDeps, runtimeImport, opts.docs, bindingHooksFor(opts.plugins)));
-var compileTsWith$ = (src, runtimeImport, opts) => _Result_flatMap9((stmts) => _Result_mapErr((es) => map17(stampType, es), _Result_map8((r) => withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
-var compileTsWith = _curry26(3, compileTsWith$);
+var emitTsWith = _curry27(4, (stmts, r, runtimeImport, opts) => emitTsModuleWith(stmts, r.env, r.types, r.letParams, r.aliases, noImportedKeys, [], namespaceRuntime, preludeJsDefs, runtimeDeps, runtimeImport, opts.docs, bindingHooksFor(opts.plugins)));
+var compileTsWith$ = (src, runtimeImport, opts) => _Result_flatMap9((stmts) => _Result_mapErr((es) => map18(stampType, es), _Result_map8((r) => withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), inferProgramTypesWith(stmts, builtins, namespaces, openMode$(src, stmts, opts.open), opts.plugins))), frontend(src, opts.plugins));
+var compileTsWith = _curry27(3, compileTsWith$);
 var compileTs$ = (src, runtimeImport) => compileTsWith$(src, runtimeImport, defaultOpts);
-var compileTs = _curry26(2, compileTs$);
-var compileWasmWith$ = (src, opts) => _Result_flatMap9(([stmts, r]) => _Result_flatMap9(([rtStmts, rt]) => _Result_mapErr((es) => map17(stampStage("check"), es), emitWasm(stmts, r.env, map17((t) => t.ty, r.types), rtStmts, rt.env)), typedProgramWith$(runtimeSrc, defaultOpts)), typedProgramWith$(src, opts));
-var compileWasmWith = _curry26(2, compileWasmWith$);
+var compileTs = _curry27(2, compileTs$);
+var compileWasmWith$ = (src, opts) => _Result_flatMap9(([stmts, r]) => _Result_flatMap9(([rtStmts, rt]) => _Result_mapErr((es) => map18(stampStage("check"), es), emitWasm(stmts, r.env, r.types, rtStmts, rt.env)), typedProgramWith$(runtimeSrc, defaultOpts)), typedProgramWith$(src, opts));
+var compileWasmWith = _curry27(2, compileWasmWith$);
 var compileWasm = (src) => compileWasmWith$(src, defaultOpts);
-import { Err as Err12, None as None24, Ok as Ok12, _Array_append as _Array_append19, _Array_concat as _Array_concat13, _Array_contains as _Array_contains7, _Array_get as _Array_get23, _Array_prepend as _Array_prepend11, _Map_get as _Map_get15, _Map_getOr as _Map_getOr8, _Map_has as _Map_has10, _Map_keys as _Map_keys13, _Map_set as _Map_set12, _Option_isSome as _Option_isSome9, _Option_match as _Option_match24, _Option_unwrapOr as _Option_unwrapOr16, _Result_flatMap as _Result_flatMap10, _Result_map as _Result_map9, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray12, _Set_has as _Set_has11, _Set_toArray as _Set_toArray5, _Str_contains as _Str_contains5, _Str_endsWith as _Str_endsWith3, _Str_join as _Str_join14, _Str_length as _Str_length11, _Str_slice as _Str_slice6, _Str_startsWith as _Str_startsWith8, _curry as _curry27, _tuple as _tuple16, length as length19, map as map18, reduce as reduce11 } from "@mochi/compiler/runtime";
+import { Err as Err12, None as None25, Ok as Ok12, _Array_append as _Array_append19, _Array_concat as _Array_concat13, _Array_contains as _Array_contains7, _Array_get as _Array_get24, _Array_prepend as _Array_prepend11, _Map_get as _Map_get16, _Map_getOr as _Map_getOr8, _Map_has as _Map_has10, _Map_keys as _Map_keys13, _Map_set as _Map_set12, _Option_isSome as _Option_isSome10, _Option_match as _Option_match25, _Option_unwrapOr as _Option_unwrapOr16, _Result_flatMap as _Result_flatMap10, _Result_map as _Result_map9, _Set_add as _Set_add11, _Set_fromArray as _Set_fromArray13, _Set_has as _Set_has12, _Set_toArray as _Set_toArray5, _Str_contains as _Str_contains5, _Str_endsWith as _Str_endsWith3, _Str_join as _Str_join14, _Str_length as _Str_length11, _Str_slice as _Str_slice6, _Str_startsWith as _Str_startsWith8, _curry as _curry28, _tuple as _tuple17, length as length20, map as map19, reduce as reduce12 } from "@mochi/compiler/runtime";
 var writtenQualsIn = (te, local, acc) => {
   const $match = te;
   switch ($match._tag) {
@@ -23216,7 +23623,7 @@ var writtenQualsIn = (te, local, acc) => {
     }
     case "TyQual": {
       const { alias, name, args } = $match;
-      const acc1 = _Set_has11(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, `${alias}.${name}`, acc);
+      const acc1 = _Set_has12(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, `${alias}.${name}`, acc);
       return writtenQualsInAll(args, local, acc1, 0);
     }
     default: {
@@ -23224,11 +23631,11 @@ var writtenQualsIn = (te, local, acc) => {
     }
   }
 };
-var writtenQualsInAll = (tes, local, acc, i) => _Option_match24(_Array_get23(i, tes), () => acc, (te) => writtenQualsInAll(tes, local, writtenQualsIn(te, local, acc), i + 1));
-var ctorQualsFrom = (ctors, local, acc, i) => _Option_match24(_Array_get23(i, ctors), () => acc, (c) => ctorQualsFrom(ctors, local, writtenQualsInAll(map18((f) => f.fieldType, c.fields), local, acc, 0), i + 1));
-var writtenQualsFrom = (stmts, local, acc, i) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SExtern" ? (({ value: { typeExpr: te } }) => writtenQualsFrom(stmts, local, writtenQualsIn(te, local, acc), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { annot } }) => writtenQualsFrom(stmts, local, _Option_match24(annot, () => acc, (te) => writtenQualsIn(te, local, acc)), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { ctors, alias, aliasType } }) => ((acc1) => ((acc2) => ((acc3) => writtenQualsFrom(stmts, local, acc3, i + 1))(_Option_match24(aliasType, () => acc2, (te) => writtenQualsIn(te, local, acc2))))(_Option_match24(alias, () => acc1, (fields) => writtenQualsInAll(map18((f) => f.fieldType, fields), local, acc1, 0))))(ctorQualsFrom(ctors, local, acc, 0)))(_v) : _v._tag === "Some" ? writtenQualsFrom(stmts, local, acc, i + 1) : (() => {
+var writtenQualsInAll = (tes, local, acc, i) => _Option_match25(_Array_get24(i, tes), () => acc, (te) => writtenQualsInAll(tes, local, writtenQualsIn(te, local, acc), i + 1));
+var ctorQualsFrom = (ctors, local, acc, i) => _Option_match25(_Array_get24(i, ctors), () => acc, (c) => ctorQualsFrom(ctors, local, writtenQualsInAll(map19((f) => f.fieldType, c.fields), local, acc, 0), i + 1));
+var writtenQualsFrom = (stmts, local, acc, i) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SExtern" ? (({ value: { typeExpr: te } }) => writtenQualsFrom(stmts, local, writtenQualsIn(te, local, acc), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { annot } }) => writtenQualsFrom(stmts, local, _Option_match25(annot, () => acc, (te) => writtenQualsIn(te, local, acc)), i + 1))(_v) : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { ctors, alias, aliasType } }) => ((acc1) => ((acc2) => ((acc3) => writtenQualsFrom(stmts, local, acc3, i + 1))(_Option_match25(aliasType, () => acc2, (te) => writtenQualsIn(te, local, acc2))))(_Option_match25(alias, () => acc1, (fields) => writtenQualsInAll(map19((f) => f.fieldType, fields), local, acc1, 0))))(ctorQualsFrom(ctors, local, acc, 0)))(_v) : _v._tag === "Some" ? writtenQualsFrom(stmts, local, acc, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts));
+})())(_Array_get24(i, stmts));
 var qualifyRow = (row, qualify) => {
   const $match = row;
   switch ($match._tag) {
@@ -23257,7 +23664,7 @@ var qualifyTy = (t, qualify) => {
     }
     case "TyCon": {
       const { name, args } = $match;
-      return TyCon(_Map_getOr8(name, name, qualify), map18((a) => qualifyTy(a, qualify), args));
+      return TyCon(_Map_getOr8(name, name, qualify), map19((a) => qualifyTy(a, qualify), args));
     }
     case "TyFn": {
       const { from, to } = $match;
@@ -23273,7 +23680,7 @@ var qualifyTy = (t, qualify) => {
     }
     case "TyOneOf": {
       const { members } = $match;
-      return TyOneOf(map18((m) => qualifyTy(m, qualify), members));
+      return TyOneOf(map19((m) => qualifyTy(m, qualify), members));
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -23293,11 +23700,11 @@ var qualifyTe2 = (te, qualify) => {
     }
     case "TyApp": {
       const { ctor, args, span } = $match;
-      return TyApp(_Map_getOr8(ctor, ctor, qualify), map18((a) => qualifyTe2(a, qualify), args), span);
+      return TyApp(_Map_getOr8(ctor, ctor, qualify), map19((a) => qualifyTe2(a, qualify), args), span);
     }
     case "TyTuple": {
       const { elems, span } = $match;
-      return TyTuple(map18((e) => qualifyTe2(e, qualify), elems), span);
+      return TyTuple(map19((e) => qualifyTe2(e, qualify), elems), span);
     }
     case "TyList": {
       const { elem, span } = $match;
@@ -23305,7 +23712,7 @@ var qualifyTe2 = (te, qualify) => {
     }
     case "TyQual": {
       const { alias, name, nameSpan, args, span } = $match;
-      return TyQual(alias, name, nameSpan, map18((a) => qualifyTe2(a, qualify), args), span);
+      return TyQual(alias, name, nameSpan, map19((a) => qualifyTe2(a, qualify), args), span);
     }
     case "TyLit": {
       const { value, span } = $match;
@@ -23313,7 +23720,7 @@ var qualifyTe2 = (te, qualify) => {
     }
     case "TyUnion": {
       const { members, span } = $match;
-      return TyUnion(map18((m) => qualifyTe2(m, qualify), members), span);
+      return TyUnion(map19((m) => qualifyTe2(m, qualify), members), span);
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -23321,30 +23728,30 @@ var qualifyTe2 = (te, qualify) => {
   }
 };
 var qualifyField2 = (f, qualify) => ({ name: f.name, fieldType: qualifyTe2(f.fieldType, qualify) });
-var qualifyCtor = (c, qualify) => ({ name: c.name, fields: map18((f) => qualifyField2(f, qualify), c.fields), tagKey: c.tagKey, tagLit: c.tagLit, span: c.span });
+var qualifyCtor = (c, qualify) => ({ name: c.name, fields: map19((f) => qualifyField2(f, qualify), c.fields), tagKey: c.tagKey, tagLit: c.tagLit, span: c.span });
 var qualifyAliasField = (f, qualify) => ({ name: f.name, nameSpan: f.nameSpan, fieldType: qualifyTe2(f.fieldType, qualify), optional: f.optional, spread: f.spread });
-var typeDeclsFrom = (stmts, aliases, recs, qualify, docs, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, params, ctors, alias, aliasType, doc } }) => ((rest) => ((docComment) => _Option_match24(alias, () => _Option_match24(aliasType, () => length19(ctors) === 0 ? _Array_prepend11(`${docComment}${opaqueTypeDecl(name)}`, rest) : _Array_prepend11(`${docComment}${typeDecl(name, params, map18((c) => qualifyCtor(c, qualify), ctors), aliases, recs)}`, rest), (te) => _Array_prepend11(`${docComment}${aliasTsDecl(name, params, qualifyTe2(te, qualify), aliases, recs)}`, rest)), (fields) => _Array_prepend11(`${docComment}${recordAliasDecl(name, params, map18((f) => qualifyAliasField(f, qualify), fields), aliases, withoutOwnShape(fields, params, aliases, recs))}`, rest)))(docs ? jsDoc(doc) : ""))(typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1)))(_v) : _v._tag === "Some" ? typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1) : (() => {
+var typeDeclsFrom = (stmts, aliases, recs, qualify, docs, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, params, ctors, alias, aliasType, doc } }) => ((rest) => ((docComment) => _Option_match25(alias, () => _Option_match25(aliasType, () => length20(ctors) === 0 ? _Array_prepend11(`${docComment}${opaqueTypeDecl(name)}`, rest) : _Array_prepend11(`${docComment}${typeDecl(name, params, map19((c) => qualifyCtor(c, qualify), ctors), aliases, recs)}`, rest), (te) => _Array_prepend11(`${docComment}${aliasTsDecl(name, params, qualifyTe2(te, qualify), aliases, recs)}`, rest)), (fields) => _Array_prepend11(`${docComment}${recordAliasDecl(name, params, map19((f) => qualifyAliasField(f, qualify), fields), aliases, withoutOwnShape(fields, params, aliases, recs))}`, rest)))(docs ? jsDoc(doc) : ""))(typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1)))(_v) : _v._tag === "Some" ? typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts));
-var localAliasKeys = (stmts, i, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, alias, aliasType } }) => localAliasKeys(stmts, i + 1, _Option_isSome9(alias) || _Option_isSome9(aliasType) ? _Array_append19(name, acc) : acc))(_v) : _v._tag === "Some" ? localAliasKeys(stmts, i + 1, acc) : (() => {
+})())(_Array_get24(i, stmts));
+var localAliasKeys = (stmts, i, acc) => ((_v) => _v._tag === "None" ? acc : _v._tag === "Some" && _v.value._tag === "SType" ? (({ value: { name, alias, aliasType } }) => localAliasKeys(stmts, i + 1, _Option_isSome10(alias) || _Option_isSome10(aliasType) ? _Array_append19(name, acc) : acc))(_v) : _v._tag === "Some" ? localAliasKeys(stmts, i + 1, acc) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts));
-var obligParts = _curry27(4, (ids, word, names, acc) => ((_v) => _v.length === 0 ? acc : _v.length >= 1 ? (([id, ...rest]) => _Option_match24(_Map_get15(id, names), () => obligParts(rest, word, names, acc), (letter) => obligParts(rest, word, names, _Array_append19(`${word} <${letter}>`, acc))))(_v) : (() => {
+})())(_Array_get24(i, stmts));
+var obligParts = _curry28(4, (ids, word, names, acc) => ((_v) => _v.length === 0 ? acc : _v.length >= 1 ? (([id, ...rest]) => _Option_match25(_Map_get16(id, names), () => obligParts(rest, word, names, acc), (letter) => obligParts(rest, word, names, _Array_append19(`${word} <${letter}>`, acc))))(_v) : (() => {
   throw new Error("non-exhaustive match");
 })())(ids));
 var requiresComment = (sc) => {
   const names = genericNames(sc);
   const parts = obligParts(sc.eqRows, "Eq", names, obligParts(sc.ordRows, "Ord", names, obligParts(sc.ord, "Ord", names, obligParts(sc.eq, "Eq", names, []))));
-  return length19(parts) === 0 ? "" : `/** @requires ${_Str_join14(", ", parts)} */
+  return length20(parts) === 0 ? "" : `/** @requires ${_Str_join14(", ", parts)} */
 `;
 };
-var bindingDeclsFrom = _curry27(10, (stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { name, value, doc } }) => ((rest) => ((decl) => _Str_startsWith8("$", name) ? rest : _Option_match24(_Map_get15(name, env), () => rest, (sc) => {
+var bindingDeclsFrom = _curry28(10, (stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SLet" ? (({ value: { name, value, doc } }) => ((rest) => ((decl) => _Str_startsWith8("$", name) ? rest : _Option_match25(_Map_get16(name, env), () => rest, (sc) => {
   const ty = qualifyTy(sc.ty, qualify);
   return _Array_prepend11(decl(_Option_unwrapOr16(bindingTsType({ vars: sc.vars, rvars: sc.rvars, ty: foldAliasesAt(ty, keys, aliases) }, value, recs, bindingHooks), runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs))), sc), rest);
-}))(_curry27(2, (ts, sc) => `${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};`)))(bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1)))(_v) : _v._tag === "Some" ? bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1) : (() => {
+}))(_curry28(2, (ts, sc) => `${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};`)))(bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1)))(_v) : _v._tag === "Some" ? bindingDeclsFrom(stmts, env, aliases, keys, recs, qualify, docs, dtsHooks, bindingHooks, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts)));
-var builtinDeclsFor2 = (names, aliases, recs, i) => _Option_match24(_Array_get23(i, builtinTypeDecls), () => [], (bt) => {
+})())(_Array_get24(i, stmts)));
+var builtinDeclsFor2 = (names, aliases, recs, i) => _Option_match25(_Array_get24(i, builtinTypeDecls), () => [], (bt) => {
   const rest = builtinDeclsFor2(names, aliases, recs, i + 1);
   return _Array_contains7(bt.name, names) ? _Array_prepend11(typeDecl(bt.name, bt.params, bt.ctors, aliases, recs), rest) : rest;
 });
@@ -23352,26 +23759,26 @@ var mochiDtsSpec = (from) => {
   const bare = _Str_endsWith3(".mochi", from) ? _Str_slice6(0, _Str_length11(from) - 6, from) : from;
   return _Str_startsWith8("./", bare) || _Str_startsWith8("../", bare) ? `${bare}.mochi` : from;
 };
-var nsTypeImportsFrom = (stmts, body, seen, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SImportNs" ? (({ value: { alias, from } }) => _Set_has11(alias.name, seen) || !_Str_contains5(`${alias.name}.`, body) ? nsTypeImportsFrom(stmts, body, seen, i + 1) : _Array_prepend11(`import type * as ${alias.name} from "${mochiDtsSpec(from)}";`, nsTypeImportsFrom(stmts, body, _Set_add10(alias.name, seen), i + 1)))(_v) : _v._tag === "Some" ? nsTypeImportsFrom(stmts, body, seen, i + 1) : (() => {
+var nsTypeImportsFrom = (stmts, body, seen, i) => ((_v) => _v._tag === "None" ? [] : _v._tag === "Some" && _v.value._tag === "SImportNs" ? (({ value: { alias, from } }) => _Set_has12(alias.name, seen) || !_Str_contains5(`${alias.name}.`, body) ? nsTypeImportsFrom(stmts, body, seen, i + 1) : _Array_prepend11(`import type * as ${alias.name} from "${mochiDtsSpec(from)}";`, nsTypeImportsFrom(stmts, body, _Set_add11(alias.name, seen), i + 1)))(_v) : _v._tag === "Some" ? nsTypeImportsFrom(stmts, body, seen, i + 1) : (() => {
   throw new Error("non-exhaustive match");
-})())(_Array_get23(i, stmts));
-var blankNonLocal = _curry27(4, (keys, recs, locals, i) => _Option_match24(_Array_get23(i, keys), () => recs, (k) => _Option_match24(_Map_get15(k, recs), () => blankNonLocal(keys, recs, locals, i + 1), (name) => blankNonLocal(keys, name !== "" && !_Set_has11(name, locals) ? _Map_set12(k, "", recs) : recs, locals, i + 1))));
+})())(_Array_get24(i, stmts));
+var blankNonLocal = _curry28(4, (keys, recs, locals, i) => _Option_match25(_Array_get24(i, keys), () => recs, (k) => _Option_match25(_Map_get16(k, recs), () => blankNonLocal(keys, recs, locals, i + 1), (name) => blankNonLocal(keys, name !== "" && !_Set_has12(name, locals) ? _Map_set12(k, "", recs) : recs, locals, i + 1))));
 var declarationRecs$ = (stmts, aliases) => {
-  const locals = nullaryLocalNames(stmts, 0, _Set_fromArray12([]));
+  const locals = nullaryLocalNames(stmts, 0, _Set_fromArray13([]));
   const indexed = recordAliasIndex(aliases);
   return blankNonLocal(_Map_keys13(indexed), withoutAmbiguousAlias(indexed, aliases, locals), locals, 0);
 };
-var declarationRecs = _curry27(2, declarationRecs$);
-var qualConRecs = _curry27(5, (keys, qualify, aliases, recs, i) => _Option_match24(_Array_get23(i, keys), () => recs, (name) => qualConRecs(keys, qualify, aliases, _Option_match24(_Map_get15(name, qualify), () => recs, (qual) => _Option_match24(_Map_get15(qual, aliases), () => recs, (info) => _Option_match24(info.expr, () => length19(info.fields) > 0 && !_Map_has10(name, recs) ? _Map_set12(name, qual, recs) : recs, () => recs))), i + 1)));
-var hostTypeRecs = _curry27(3, (names, local, recs) => reduce11(_curry27(2, (acc, name) => _Set_has11(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, _Map_getOr8("", name, names), acc)), recs, _Map_keys13(names)));
-var emitDtsFromTypedWith = _curry27(9, (stmts, env, aliases, qualify, runtimeImport, docs, dtsHooks, bindingHooks, dtsTypeNames) => {
-  const local = declaredTypeNames(stmts, 0, _Set_fromArray12([]));
+var declarationRecs = _curry28(2, declarationRecs$);
+var qualConRecs = _curry28(5, (keys, qualify, aliases, recs, i) => _Option_match25(_Array_get24(i, keys), () => recs, (name) => qualConRecs(keys, qualify, aliases, _Option_match25(_Map_get16(name, qualify), () => recs, (qual) => _Option_match25(_Map_get16(qual, aliases), () => recs, (info) => _Option_match25(info.expr, () => length20(info.fields) > 0 && !_Map_has10(name, recs) ? _Map_set12(name, qual, recs) : recs, () => recs))), i + 1)));
+var hostTypeRecs = _curry28(3, (names, local, recs) => reduce12(_curry28(2, (acc, name) => _Set_has12(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, _Map_getOr8("", name, names), acc)), recs, _Map_keys13(names)));
+var emitDtsFromTypedWith = _curry28(9, (stmts, env, aliases, qualify, runtimeImport, docs, dtsHooks, bindingHooks, dtsTypeNames) => {
+  const local = declaredTypeNames(stmts, 0, _Set_fromArray13([]));
   const quals = writtenQualsFrom(stmts, local, qualify, 0);
   const recs = hostTypeRecs(dtsTypeNames, local, qualConRecs(_Map_keys13(quals), quals, aliases, declarationRecs$(stmts, aliases), 0));
   const types = typeDeclsFrom(stmts, aliases, recs, quals, docs, 0);
   const bindings = bindingDeclsFrom(stmts, env, aliases, localAliasKeys(stmts, 0, []), recs, quals, docs, dtsHooks, bindingHooks, 0);
-  const declared = declaredTypeNames(stmts, 0, _Set_fromArray12([]));
-  const wanted = referencedCons(stmts, env, 0, _Set_fromArray12([]));
+  const declared = declaredTypeNames(stmts, 0, _Set_fromArray13([]));
+  const wanted = referencedCons(stmts, env, 0, _Set_fromArray13([]));
   const core = _Str_join14(`
 `, _Array_concat13(types, bindings));
   const builtinNames = builtinTypeNamesFor(declared, wanted, core, 0);
@@ -23379,21 +23786,21 @@ var emitDtsFromTypedWith = _curry27(9, (stmts, env, aliases, qualify, runtimeImp
 `, _Array_concat13(builtinDeclsFor2(builtinNames, aliases, recs, 0), _Array_concat13(types, bindings)))}
 `;
   const curry = _Str_contains5("_Curry<", body) ? [`import type { _Curry } from "${runtimeImport}";`] : [];
-  const imports = _Array_concat13(curry, nsTypeImportsFrom(stmts, body, _Set_fromArray12([]), 0));
-  return length19(imports) === 0 ? body : `${_Str_join14(`
+  const imports = _Array_concat13(curry, nsTypeImportsFrom(stmts, body, _Set_fromArray13([]), 0));
+  return length20(imports) === 0 ? body : `${_Str_join14(`
 `, imports)}
 ${body}`;
 });
-var addQuals = (alias, names, local, acc, i) => _Option_match24(_Array_get23(i, names), () => acc, (name) => addQuals(alias, names, local, _Set_has11(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, `${alias}.${name}`, acc), i + 1));
-var qualsFromAliases = _curry27(5, (aliases, quals, local, acc, i) => _Option_match24(_Array_get23(i, aliases), () => acc, (alias) => _Option_match24(_Map_get15(alias, quals), () => qualsFromAliases(aliases, quals, local, acc, i + 1), (scope) => qualsFromAliases(aliases, quals, local, addQuals(alias, _Set_toArray5(scope.types), local, acc, 0), i + 1))));
-var qualifierMapOf = _curry27(2, (quals, local) => qualsFromAliases(_Map_keys13(quals), quals, local, new Map, 0));
-var emitDtsFromTyped = _curry27(5, (stmts, env, aliases, qualify, runtimeImport) => emitDtsFromTypedWith(stmts, env, aliases, qualify, runtimeImport, true, [], bindingHooksFor(None24), new Map));
+var addQuals = (alias, names, local, acc, i) => _Option_match25(_Array_get24(i, names), () => acc, (name) => addQuals(alias, names, local, _Set_has12(name, local) || _Map_has10(name, acc) ? acc : _Map_set12(name, `${alias}.${name}`, acc), i + 1));
+var qualsFromAliases = _curry28(5, (aliases, quals, local, acc, i) => _Option_match25(_Array_get24(i, aliases), () => acc, (alias) => _Option_match25(_Map_get16(alias, quals), () => qualsFromAliases(aliases, quals, local, acc, i + 1), (scope) => qualsFromAliases(aliases, quals, local, addQuals(alias, _Set_toArray5(scope.types), local, acc, 0), i + 1))));
+var qualifierMapOf = _curry28(2, (quals, local) => qualsFromAliases(_Map_keys13(quals), quals, local, new Map, 0));
+var emitDtsFromTyped = _curry28(5, (stmts, env, aliases, qualify, runtimeImport) => emitDtsFromTypedWith(stmts, env, aliases, qualify, runtimeImport, true, [], bindingHooksFor(None25), new Map));
 var emitDtsTextWith$ = (src, runtimeImport, opts) => _Result_map9(([stmts, r]) => emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames), typedProgramWith(src, opts));
-var emitDtsTextWith = _curry27(3, emitDtsTextWith$);
+var emitDtsTextWith = _curry28(3, emitDtsTextWith$);
 var emitDtsText$ = (src, runtimeImport) => emitDtsTextWith$(src, runtimeImport, defaultOpts);
-var emitDtsText = _curry27(2, emitDtsText$);
-var compileTargetsWith$ = (src, runtimeImport, opts) => _Result_map9(([stmts, r]) => ({ js: withDirectives(emitJsWith(stmts, opts), src, stmts), ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), dts: emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) }), _Result_flatMap10(([stmts, r]) => ((_v) => _v.length === 0 ? Ok12(_tuple16(stmts, r)) : ((es) => Err12(es))(_v))(callerOpErrors(stmts, opts)), typedProgramWith(src, opts)));
-var compileTargetsWith = _curry27(3, compileTargetsWith$);
+var emitDtsText = _curry28(2, emitDtsText$);
+var compileTargetsWith$ = (src, runtimeImport, opts) => _Result_map9(([stmts, r]) => ({ js: withDirectives(emitJsWith(stmts, opts), src, stmts), ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts), dts: emitDtsFromTypedWith(stmts, r.env, r.aliases, new Map, runtimeImport, opts.docs, dtsHooksFor(opts.plugins), bindingHooksFor(opts.plugins), opts.dtsTypeNames) }), _Result_flatMap10(([stmts, r]) => ((_v) => _v.length === 0 ? Ok12(_tuple17(stmts, r)) : ((es) => Err12(es))(_v))(callerOpErrors(stmts, opts)), typedProgramWith(src, opts)));
+var compileTargetsWith = _curry28(3, compileTargetsWith$);
 export {
   callerOpErrors,
   compile,

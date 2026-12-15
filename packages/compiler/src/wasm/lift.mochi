@@ -1,0 +1,365 @@
+// packages/compiler/src/wasm/lift.mochi — closure conversion for the wasm
+// backend (ADR 0168).
+//
+// Every inner lambda becomes a new top-level function whose first parameters
+// are the locals it captures, in order of first use. The lambda itself becomes
+// a partial application of that function to those locals, so the emitter sees
+// only top-level functions, calls and partial applications. Captures are by
+// value, which is exact because Mochi bindings are immutable. Types come from
+// the inferred span table: the lambda's own node and each capture's first use.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+
+/// A lifted lambda: its name, its new top-level `let` and its curried type,
+/// captures first.
+export type Lifted = { name: string, stmt: Ast.Stmt, ty: Types.Ty }
+
+type LiftSt = { next: number, out: [Lifted] }
+
+/// The span table's key for a node.
+export let spanKey = (sp: Ast.Span) => "${show(sp.start)}:${show(sp.end)}"
+
+let paramName = p => switch p {
+  | Ast.LPName(name, _) => Some(name)
+  | Ast.LPSpanned(inner, _) => paramName(inner)
+  | _ => None
+}
+
+let paramNames = params =>
+  params |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n]))
+
+let addAll = (names, set) =>
+  names |> Array.reduce((acc, n) => Set.add(n, acc), set)
+
+// The names a pattern binds. An or-pattern's alternatives bind the same names.
+let patNames = p => switch p {
+  | Ast.PBind(name, _) => [name]
+  | Ast.PAs(inner, name, _, _) => [name] ++ patNames(inner)
+  | Ast.PTuple(ps, _) => Array.flatMap(patNames, ps)
+  | Ast.PRecord(fs, _) => Array.flatMap(f => patNames(f.pat), fs)
+  | Ast.PCtor(_, ps, _, _) => Array.flatMap(patNames, ps)
+  | Ast.PArr(ps, rest, _) => Array.flatMap(patNames, ps)
+      ++ Option.mapOr([], patNames, rest)
+  | Ast.PList(ps, rest, _) => Array.flatMap(patNames, ps)
+      ++ Option.mapOr([], patNames, rest)
+  | Ast.POr(alts, _) => Array.head(alts) |> Option.mapOr([], patNames)
+  | _ => []
+}
+
+// Every reference to a name outside `bound`, with its span, in source order.
+// An operator's callee is the prelude's, never a local.
+let freeRefs = (e, bound: Set<string>) => switch e {
+  | Ast.ERef(name, sp) => Set.has(name, bound) ? [] : [(name, sp)]
+  | Ast.ECall(fn, args, origin, _) => (Option.isSome(origin)
+      ? []
+      : freeRefs(fn, bound))
+      ++ Array.flatMap(a => freeRefs(a, bound), args)
+  | Ast.ELambda(params, body, _) => freeRefs(
+      body,
+      addAll(paramNames(params), bound)
+    )
+  | Ast.ELetIn(name, _, _, value, body, _) => freeRefs(value, bound)
+      ++ freeRefs(body, Set.add(name, bound))
+  | Ast.EPipe(left, right, _, _) => freeRefs(left, bound)
+      ++ freeRefs(right, bound)
+  | Ast.ETernary(c, t, f, _) => freeRefs(c, bound)
+      ++ freeRefs(t, bound)
+      ++ freeRefs(f, bound)
+  | Ast.EMatch(scrut, arms, _) => freeRefs(scrut, bound)
+      ++ Array.flatMap(
+        arm =>
+          let inner = addAll(patNames(arm.pattern), bound) in
+            Option.mapOr([], g => freeRefs(g, inner), arm.guard)
+              ++ freeRefs(arm.body, inner),
+        arms
+      )
+  | Ast.ERecord(fields, spread, _) => Array.flatMap(
+      f => freeRefs(f.value, bound),
+      fields
+    )
+      ++ Option.mapOr([], s => freeRefs(s, bound), spread)
+  | Ast.EField(target, _, _, _) => freeRefs(target, bound)
+  | Ast.ELoop(params, body, _) => Array.flatMap(
+      p => freeRefs(p.init, bound),
+      params
+    )
+      ++ freeRefs(body, addAll(params |> map(p => p.name), bound))
+  | Ast.ERecur(args, _) => Array.flatMap(a => freeRefs(a, bound), args)
+  | Ast.ETuple(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
+  | Ast.EDo(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
+  | _ => []
+}
+
+let zipWith = (f, xs, ys) =>
+  loop (i = 0, acc = []) {
+    switch (Array.get(i, xs), Array.get(i, ys)) {
+      | (Some(x), Some(y)) => recur(i + 1, acc ++ [f(x, y)])
+      | _ => acc
+    }
+  }
+
+// The first reference to each name, in source order.
+let firstRefs = refs =>
+  refs
+    |> Array.reduce(
+      (acc, r) =>
+        let (n, _) = r in
+          Array.find(x => let (m, _) = x in m == n, acc) |> Option.isSome
+            ? acc
+            : acc ++ [r],
+      []
+    )
+
+// Lift every lambda in a list of expressions, left to right.
+let liftAll = (es, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt) =>
+  es
+    |> Array.reduce(
+      (acc, e) =>
+        let (done, s) = acc in
+        let (e2, s2) = lift(e, locals, owner, tys, s) in (done ++ [e2], s2),
+      ([], st)
+    )
+
+let liftOpt = (o, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt) => switch o {
+  | Some(e) => let (e2, s2) = lift(e, locals, owner, tys, st) in (Some(e2), s2)
+  | None => (None, st)
+}
+
+// One lambda: lift its body first, then the lambda itself. A lambda with a
+// parameter pattern, or whose types the span table lacks, stays as it is and
+// the emitter reports it.
+let liftLambda = (e, params, body, sp, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt) =>
+  let names = paramNames(params) in
+  let caps = firstRefs(freeRefs(body, Set.fromArray(names)))
+    |> Array.filter(r => let (n, _) = r in Set.has(n, locals)) in
+  let capNames = caps |> map(r => let (n, _) = r in n) in
+  let capTys = caps
+    |> Array.flatMap(r =>
+      let (_, s) = r in
+        Map.get(spanKey(s), tys) |> Option.mapOr([], t => [t])) in
+    switch Map.get(spanKey(sp), tys) {
+      | Some(lamTy) when Array.length(names) == Array.length(params) && Array.length(capTys) == Array.length(caps) => let (body2, st2) = lift(
+          body,
+          Set.fromArray(capNames ++ names),
+          owner,
+          tys,
+          st
+        ) in
+        let name = "${owner}$lam${show(st2.next)}" in
+        let ty = Array.reverse(capTys)
+          |> Array.reduce((acc, t) => Types.TyFn(t, acc), lamTy) in
+        let stmt = Ast.SLet(
+          name,
+          sp,
+          None,
+          Ast.ELambda(
+            (capNames |> map(n => Ast.LPName(n, None))) ++ params,
+            body2,
+            sp
+          ),
+          false,
+          None,
+          sp
+        ) in
+        let replaced = Array.length(caps) == 0
+          ? Ast.ERef(name, sp)
+          : Ast.ECall(
+            Ast.ERef(name, sp),
+            capNames |> map(n => Ast.ERef(n, sp)),
+            None,
+            sp
+          ) in
+          (
+            replaced,
+            { next: st2.next + 1, out: st2.out ++ [{ name, stmt, ty }] }
+          )
+      | _ => (e, st)
+    }
+
+let lift = (e, locals: Set<string>, owner, tys: Map<string, Types.Ty>, st: LiftSt) => switch e {
+  | Ast.ELambda(params, body, sp) => liftLambda(
+      e,
+      params,
+      body,
+      sp,
+      locals,
+      owner,
+      tys,
+      st
+    )
+  | Ast.ECall(fn, args, origin, sp) => let (fn2, s1) = lift(
+      fn,
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+    let (args2, s2) = liftAll(args, locals, owner, tys, s1) in
+      (Ast.ECall(fn2, args2, origin, sp), s2)
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => let (v2, s1) = lift(
+      value,
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+    let (b2, s2) = lift(body, Set.add(name, locals), owner, tys, s1) in
+      (Ast.ELetIn(name, ns, annot, v2, b2, sp), s2)
+  | Ast.EPipe(left, right, fast, sp) => let (l2, s1) = lift(
+      left,
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+    let (r2, s2) = lift(right, locals, owner, tys, s1) in
+      (Ast.EPipe(l2, r2, fast, sp), s2)
+  | Ast.ETernary(c, t, f, sp) => let (xs, s) = liftAll(
+      [c, t, f],
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+      switch xs {
+        | [c2, t2, f2] => (Ast.ETernary(c2, t2, f2, sp), s)
+        | _ => (e, st)
+      }
+  | Ast.EMatch(scrut, arms, sp) => let (s2, st1) = lift(
+      scrut,
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+    let (arms2, st2) = arms
+      |> Array.reduce(
+        (acc, arm) =>
+          let (done, s) = acc in
+          let inner = addAll(patNames(arm.pattern), locals) in
+          let (g2, sg) = liftOpt(arm.guard, inner, owner, tys, s) in
+          let (b2, sb) = lift(arm.body, inner, owner, tys, sg) in
+            (done ++ [{ pattern: arm.pattern, guard: g2, body: b2 }], sb),
+        ([], st1)
+      ) in
+      (Ast.EMatch(s2, arms2, sp), st2)
+  | Ast.ERecord(fields, spread, sp) => let (vs, s1) = liftAll(
+      fields |> map(f => f.value),
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+    let (sp2, s2) = liftOpt(spread, locals, owner, tys, s1) in
+    let fields2 = zipWith((f, v) => { ...f, value: v }, fields, vs) in
+      (Ast.ERecord(fields2, sp2, sp), s2)
+  | Ast.EField(target, name, optional, sp) => let (t2, s) = lift(
+      target,
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+      (Ast.EField(t2, name, optional, sp), s)
+  | Ast.ELoop(params, body, sp) => let (inits, s1) = liftAll(
+      params |> map(p => p.init),
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+    let params2 = zipWith((p, v) => { ...p, init: v }, params, inits) in
+    let (b2, s2) = lift(
+      body,
+      addAll(params |> map(p => p.name), locals),
+      owner,
+      tys,
+      s1
+    ) in
+      (Ast.ELoop(params2, b2, sp), s2)
+  | Ast.ERecur(args, sp) => let (args2, s) = liftAll(
+      args,
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+      (Ast.ERecur(args2, sp), s)
+  | _ => (e, st)
+}
+
+/// The program with every inner lambda of a top-level function lifted, and
+/// the lifted functions, in order. `tys` maps `spanKey`s to inferred types.
+export let liftProgram = (stmts, tys: Map<string, Types.Ty>) =>
+  stmts
+    |> Array.reduce(
+      (acc, s) =>
+        let (done, st) = acc in
+          switch s {
+            | Ast.SLet(name, ns, annot, Ast.ELambda(params, body, lsp), exported, doc, sp) => let (b2, st2) = lift(
+                body,
+                Set.fromArray(paramNames(params)),
+                name,
+                tys,
+                st
+              ) in
+                (
+                  done
+                    ++ [
+                      Ast.SLet(
+                        name,
+                        ns,
+                        annot,
+                        Ast.ELambda(params, b2, lsp),
+                        exported,
+                        doc,
+                        sp
+                      )
+                    ],
+                  st2
+                )
+            | other => (done ++ [other], st)
+          },
+      ([], { next: 0, out: [] })
+    )
+    |> (r => let (done, st) = r in { stmts: done, lifted: st.out })
+
+// The direct subexpressions of an expression. An operator's callee is the
+// prelude's, so it is not one.
+let children = e => switch e {
+  | Ast.ECall(fn, args, origin, _) => (Option.isSome(origin) ? [] : [fn])
+      ++ args
+  | Ast.ELambda(_, body, _) => [body]
+  | Ast.ELetIn(_, _, _, value, body, _) => [value, body]
+  | Ast.EPipe(left, right, _, _) => [left, right]
+  | Ast.ETernary(c, t, f, _) => [c, t, f]
+  | Ast.EMatch(scrut, arms, _) => [scrut]
+      ++ Array.flatMap(
+        arm => Option.mapOr([], g => [g], arm.guard) ++ [arm.body],
+        arms
+      )
+  | Ast.ERecord(fields, spread, _) => (fields |> map(f => f.value))
+      ++ Option.mapOr([], s => [s], spread)
+  | Ast.EField(target, _, _, _) => [target]
+  | Ast.ELoop(params, body, _) => (params |> map(p => p.init)) ++ [body]
+  | Ast.ERecur(args, _) => args
+  | Ast.ETuple(es, _) => es
+  | Ast.EDo(es, _) => es
+  | _ => []
+}
+
+/// Every use of a name in an expression, with the number of arguments it is
+/// called with, or -1 where it is used as a value. Locals that shadow a
+/// top-level name count too, which only makes a closure stub that goes unused.
+export let uses = e => switch e {
+  | Ast.ERef(name, _) => [(name, -1)]
+  | Ast.ECall(Ast.ERef(name, _), args, None, _) => [(name, Array.length(args))]
+      ++ Array.flatMap(uses, args)
+  | Ast.EPipe(left, Ast.ERef(name, _), _, _) => [(name, 1)] ++ uses(left)
+  | Ast.EPipe(left, Ast.ECall(Ast.ERef(name, _), args, None, _), _, _) => [
+      (name, Array.length(args) + 1)
+    ]
+      ++ uses(left)
+      ++ Array.flatMap(uses, args)
+  | _ => Array.flatMap(uses, children(e))
+}
