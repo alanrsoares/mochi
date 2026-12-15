@@ -1,0 +1,94 @@
+// An expression AST as recursive variants: the shape of compiler passes, in
+// the wasm variants slice (ADR 0166). Each kernel takes a size and returns a
+// number, so only the work is timed, not the host boundary.
+// `scripts/lib/bench-wasm.ts` runs it on the JS backend and on wasm.
+type Expr =
+  | Num(number)
+  | Var
+  | Add(Expr, Expr)
+  | Sub(Expr, Expr)
+  | Mul(Expr, Expr)
+  | Neg(Expr)
+
+// The next node kind, 0 to 3. No `%` here: the wasm `%` is an exact floored
+// remainder computed by a runtime loop (ADR 0163), which would dominate the
+// allocation timings.
+let next = k => k == 3 ? 0 : k + 1
+
+// A full tree of depth `d` whose root has kind `k`: about 2^d nodes.
+let build = (d, k) =>
+  d == 0
+    ? k == 0 ? Var : Num(k)
+    : k == 0
+    ? Add(build(d - 1, next(k)), build(d - 1, next(next(k))))
+    : k == 1
+    ? Sub(build(d - 1, next(k)), build(d - 1, next(next(k))))
+    : k == 2
+    ? Mul(build(d - 1, next(k)), build(d - 1, next(next(k))))
+    : Neg(build(d - 1, next(k)))
+
+let size = e => switch e {
+  | Num(_) => 1
+  | Var => 1
+  | Add(a, b) => 1 + size(a) + size(b)
+  | Sub(a, b) => 1 + size(a) + size(b)
+  | Mul(a, b) => 1 + size(a) + size(b)
+  | Neg(a) => 1 + size(a)
+}
+
+// Constant folding: rebuilds the tree, matching on the folded children.
+// Nested switches, since tuples are not in the wasm slice yet.
+let fold = e => switch e {
+  | Add(a, b) => let x = fold(a) in
+    let y = fold(b) in
+      switch x {
+        | Num(p) => switch y {
+            | Num(q) => Num(p + q)
+            | _ => p == 0 ? y : Add(x, y)
+          }
+        | _ => switch y { | Num(0) => x | _ => Add(x, y) }
+      }
+  | Sub(a, b) => let x = fold(a) in
+    let y = fold(b) in
+      switch x {
+        | Num(p) => switch y { | Num(q) => Num(p - q) | _ => Sub(x, y) }
+        | _ => switch y { | Num(0) => x | _ => Sub(x, y) }
+      }
+  | Mul(a, b) => let x = fold(a) in
+    let y = fold(b) in
+      switch x {
+        | Num(p) => switch y {
+            | Num(q) => Num(p * q)
+            | _ => p == 1 ? y : Mul(x, y)
+          }
+        | _ => switch y { | Num(1) => x | _ => Mul(x, y) }
+      }
+  | Neg(a) => switch fold(a) { | Num(x) => Num(-x) | Neg(x) => x | x => Neg(x) }
+  | leaf => leaf
+}
+
+let evaluate = (e, x) => switch e {
+  | Num(n) => n
+  | Var => x
+  | Add(a, b) => evaluate(a, x) + evaluate(b, x)
+  | Sub(a, b) => evaluate(a, x) - evaluate(b, x)
+  | Mul(a, b) => evaluate(a, x) * evaluate(b, x)
+  | Neg(a) => -evaluate(a, x)
+}
+
+/// Allocation and traversal: build `n` trees of depth `d` and count their nodes.
+export let buildN = (n, d) =>
+  loop (i = 0, k = 0, acc = 0) {
+    i == n ? acc : recur(i + 1, next(k), acc + size(build(d, k)))
+  }
+
+/// Rebuilding: fold `n` trees, as a simplifier pass does.
+export let foldN = (n, d) =>
+  loop (i = 0, k = 0, acc = 0) {
+    i == n ? acc : recur(i + 1, next(k), acc + size(fold(build(d, k))))
+  }
+
+/// Matching only: build one tree, then evaluate it `n` times.
+export let evalN = (n, d) =>
+  let t = build(d, 0) in
+    loop (i = 0, acc = 0) { i == n ? acc : recur(i + 1, acc + evaluate(t, i)) }

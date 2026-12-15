@@ -17,6 +17,7 @@ import { loadGraph } from "@mochi/compiler/graph";
 import { compileGraph } from "@mochi/compiler/module";
 import { format } from "@mochi/dx/format";
 import { loopCases } from "./bench-loop";
+import { wasmAstCases } from "./bench-wasm";
 import { vendorPluginsFor } from "./plugins";
 
 /** One measured operation. `name` must stay stable across commits: history keys on it. */
@@ -146,6 +147,10 @@ export const SUITES: Record<string, BenchSuite> = {
   compile: {
     describe: "load and compile the packages/cli/src/driver.mochi module graph",
     cases: (root) => compileCases(root, "packages/cli/src/driver.mochi", "compile"),
+  },
+  wasm: {
+    describe: "wasm vs the JS and TS backends on an expression AST: build, fold, eval",
+    cases: (root) => wasmAstCases(root),
   },
 };
 
