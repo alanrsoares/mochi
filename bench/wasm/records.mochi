@@ -1,0 +1,93 @@
+// An expression AST whose nodes carry span records, as the compiler's do: the
+// records slice (ADR 0167) on top of the variants slice. Each kernel takes a
+// size and returns a number, so only the work is timed, not the host boundary.
+// `scripts/lib/bench-wasm.ts` runs it on the JS and TS backends and on wasm.
+type Span = { start: number, end: number }
+type Info = { span: Span, size: number, depth: number, pure: bool }
+type Expr =
+  | Num(Span, number)
+  | Var(Span)
+  | Add(Span, Expr, Expr)
+  | Mul(Span, Expr, Expr)
+  | Neg(Span, Expr)
+
+let next = k => k == 2 ? 0 : k + 1
+
+let spanOf = e => switch e {
+  | Num(s, _) => s
+  | Var(s) => s
+  | Add(s, _, _) => s
+  | Mul(s, _, _) => s
+  | Neg(s, _) => s
+}
+
+let cover = (a: Span, b: Span) => { start: a.start, end: b.end }
+
+// A full tree of depth `d` from offset `at`, each node spanning its children,
+// as a parser builds it: about 2^d nodes.
+let build = (d, k, at) =>
+  d == 0
+    ? k == 0
+      ? Var({ start: at, end: at + 1 })
+      : Num({ start: at, end: at + 2 }, k)
+    : k == 2
+    ? let a = build(d - 1, next(k), at) in
+      Neg({ start: at, end: spanOf(a).end + 1 }, a)
+    : let a = build(d - 1, next(k), at) in
+    let b = build(d - 1, next(next(k)), spanOf(a).end + 1) in
+      k == 0
+        ? Add(cover(spanOf(a), spanOf(b)), a, b)
+        : Mul(cover(spanOf(a), spanOf(b)), a, b)
+
+// A bottom-up analysis that allocates one record per node, as inference does.
+let info = (e, depth) => switch e {
+  | Num(s, _) => { span: s, size: 1, depth, pure: true }
+  | Var(s) => { span: s, size: 1, depth, pure: false }
+  | Add(s, a, b) => both(s, info(a, depth + 1), info(b, depth + 1))
+  | Mul(s, a, b) => both(s, info(a, depth + 1), info(b, depth + 1))
+  | Neg(s, a) => let i = info(a, depth + 1) in
+      { ...i, span: s, size: i.size + 1 }
+}
+let both = (s: Span, x: Info, y: Info) =>
+  {
+    span: s,
+    size: x.size + y.size + 1,
+    depth: x.depth > y.depth ? x.depth : y.depth,
+    pure: x.pure && y.pure
+  }
+
+let shiftSpan = (s: Span, by) => { ...s, start: s.start + by, end: s.end + by }
+
+// Rebuilds every node with an updated span, as an edit relocates a subtree.
+let shift = (e, by) => switch e {
+  | Num(s, n) => Num(shiftSpan(s, by), n)
+  | Var(s) => Var(shiftSpan(s, by))
+  | Add(s, a, b) => Add(shiftSpan(s, by), shift(a, by), shift(b, by))
+  | Mul(s, a, b) => Mul(shiftSpan(s, by), shift(a, by), shift(b, by))
+  | Neg(s, a) => Neg(shiftSpan(s, by), shift(a, by))
+}
+
+let width = (s: Span) => s.end - s.start
+
+/// Allocation: build `n` trees of depth `d` and sum their root widths.
+export let buildN = (n, d) =>
+  loop (i = 0, k = 0, acc = 0) {
+    i == n ? acc : recur(i + 1, next(k), acc + width(spanOf(build(d, k, i))))
+  }
+
+/// One record per node: analyse one tree `n` times.
+export let infoN = (n, d) =>
+  let t = build(d, 0, 0) in
+    loop (i = 0, acc = 0) {
+      i == n
+        ? acc
+        : let r = info(t, i) in
+          recur(i + 1, acc + r.size + r.depth + (r.pure ? 1 : 0))
+    }
+
+/// Spread updates: relocate one tree `n` times.
+export let shiftN = (n, d) =>
+  let t = build(d, 0, 0) in
+    loop (i = 0, acc = 0) {
+      i == n ? acc : recur(i + 1, acc + spanOf(shift(t, i)).start)
+    }

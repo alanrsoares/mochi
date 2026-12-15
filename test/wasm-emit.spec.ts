@@ -319,21 +319,21 @@ describe("variants and switch agree with the JS backend", () => {
 });
 
 // `bun run bench wasm` times these kernels; keep them inside the slice and agreeing.
-test.each([["ast", ["buildN", "foldN", "evalN"]]] as const)(
-  "the bench/wasm/%s.mochi kernels agree with the JS backend",
-  (file, names) => {
-    const kernel = readFileSync(repoPath(import.meta.url, `bench/wasm/${file}.mochi`), "utf8");
-    const kw = instantiate(bytesOf(kernel));
-    const kj = compileAndEval(
-      kernel.replaceAll("export let", "let"),
-      `{ ${names.join(", ")} }`,
-    ) as Record<string, NumFn>;
-    for (const name of names) {
-      for (const d of [0, 1, 5, 9])
-        expect(kw[name]?.(5, d), `${name}(5, ${d})`).toBe(kj[name]?.(5, d));
-    }
-  },
-);
+test.each([
+  ["ast", ["buildN", "foldN", "evalN"]],
+  ["records", ["buildN", "infoN", "shiftN"]],
+] as const)("the bench/wasm/%s.mochi kernels agree with the JS backend", (file, names) => {
+  const kernel = readFileSync(repoPath(import.meta.url, `bench/wasm/${file}.mochi`), "utf8");
+  const kw = instantiate(bytesOf(kernel));
+  const kj = compileAndEval(
+    kernel.replaceAll("export let", "let"),
+    `{ ${names.join(", ")} }`,
+  ) as Record<string, NumFn>;
+  for (const name of names) {
+    for (const d of [0, 1, 5, 9])
+      expect(kw[name]?.(5, d), `${name}(5, ${d})`).toBe(kj[name]?.(5, d));
+  }
+});
 
 // A top-level function shadows a constructor of the same name in inference, so
 // the call is the function's. The JS backend emits both as `const C`.
