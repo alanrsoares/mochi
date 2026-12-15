@@ -318,6 +318,20 @@ describe("variants and switch agree with the JS backend", () => {
   });
 });
 
+// `bun run bench wasm` times this kernel; keep it inside the slice and agreeing.
+test("the bench/wasm/ast.mochi kernels agree with the JS backend", () => {
+  const kernel = readFileSync(repoPath(import.meta.url, "bench/wasm/ast.mochi"), "utf8");
+  const kw = instantiate(bytesOf(kernel));
+  const kj = compileAndEval(
+    kernel.replaceAll("export let", "let"),
+    "{ buildN, foldN, evalN }",
+  ) as Record<string, NumFn>;
+  for (const name of ["buildN", "foldN", "evalN"]) {
+    for (const d of [0, 1, 5, 9])
+      expect(kw[name]?.(5, d), `${name}(5, ${d})`).toBe(kj[name]?.(5, d));
+  }
+});
+
 // A top-level function shadows a constructor of the same name in inference, so
 // the call is the function's. The JS backend emits both as `const C`.
 test("a function named like a constructor wins the call", () => {
