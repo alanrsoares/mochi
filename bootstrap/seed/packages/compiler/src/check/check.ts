@@ -2198,6 +2198,91 @@ const checkCtorTagsAll: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) =>
   }, stmts);
 const checkCtorTags: (stmts: Stmt[]) => Option<PErr> = (stmts: Stmt[]) =>
   _Array_get(0, checkCtorTagsAll(stmts));
+const topName: <A, B, C>(name: A, span: B, ctor: C) => { name: A; span: B; ctor: C } = _curry(
+  3,
+  <A, B, C>(name: A, span: B, ctor: C) => ({ name: name, span: span, ctor: ctor }),
+);
+const topNames: (stmts: Stmt[]) => { name: string; span: SpanAt; ctor: boolean }[] = (
+  stmts: Stmt[],
+) =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name, nameSpan } = $match;
+        return [topName(name, nameSpan, false)];
+      }
+      case "SExtern": {
+        const { name, nameSpan } = $match;
+        return [topName(name, nameSpan, false)];
+      }
+      case "SType": {
+        const { ctors } = $match;
+        return map((c: Ctor) => topName(c.name, c.span, true), ctors);
+      }
+      case "SImport": {
+        const { names } = $match;
+        return map((n: Name) => topName(n.name, n.span, false), names);
+      }
+      case "SImportNs": {
+        const { alias } = $match;
+        return [topName(alias.name, alias.span, false)];
+      }
+      default: {
+        return [] as { name: string; span: SpanAt; ctor: boolean }[];
+      }
+    }
+  }, stmts);
+const checkDuplicateNamesAll: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
+  const names: { name: string; span: SpanAt; ctor: boolean }[] = topNames(stmts);
+  let i: number = 0;
+  let seen: Map<string, boolean> = new Map<string, boolean>();
+  let errors: PErr[] = [] as PErr[];
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, names);
+      if ($loopMatch._tag === "None") {
+        return errors;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: n } = $loopMatch;
+        {
+          const $loopMatch = _Map_get(n.name, seen);
+          if ($loopMatch._tag === "None") {
+            {
+              const $recur0: number = i + 1;
+              const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
+              const $recur2: PErr[] = errors;
+              i = $recur0;
+              seen = $recur1;
+              errors = $recur2;
+              continue;
+            }
+          }
+          if ($loopMatch._tag === "Some") {
+            const { value: prevCtor } = $loopMatch;
+            {
+              const $recur0: number = i + 1;
+              const $recur1: Map<string, boolean> = seen;
+              const $recur2: PErr[] =
+                prevCtor && n.ctor
+                  ? errors
+                  : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
+              i = $recur0;
+              seen = $recur1;
+              errors = $recur2;
+              continue;
+            }
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const checkDuplicateNames: (stmts: Stmt[]) => Option<PErr> = (stmts: Stmt[]) =>
+  _Array_get(0, checkDuplicateNamesAll(stmts));
 const qualRefsFrom: (
   te: TypeExpr,
 ) => { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[] = (te: TypeExpr) => {
@@ -3213,7 +3298,10 @@ export const checkWith: <A, B>(
           checkReservedWords(stmts),
           () =>
             _Option_match(
-              _Option_orElse(checkCtorTags(stmts), checkCtorFieldVars(stmts)),
+              _Option_orElse(
+                checkDuplicateNames(stmts),
+                _Option_orElse(checkCtorTags(stmts), checkCtorFieldVars(stmts)),
+              ),
               () =>
                 _Option_match(
                   checkQualifiedTypeNames(stmts, quals),
@@ -3310,6 +3398,7 @@ export const checkAllWith: <A, B>(
           ...checkReservedWordsAll(stmts),
           ...checkCtorFieldVarsAll(stmts),
           ...checkCtorTagsAll(stmts),
+          ...checkDuplicateNamesAll(stmts),
           ...checkQualifiedTypeNamesAll(stmts, quals),
           ...checkLoopsAll(stmts),
           e,
@@ -3331,6 +3420,7 @@ export const checkAllWith: <A, B>(
           ...checkReservedWordsAll(stmts),
           ...checkCtorFieldVarsAll(stmts),
           ...checkCtorTagsAll(stmts),
+          ...checkDuplicateNamesAll(stmts),
           ...checkQualifiedTypeNamesAll(stmts, quals),
           ...checkLoopsAll(stmts),
           ..._Array_flatMap((stmt: Stmt) => {
