@@ -1,14 +1,16 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
-// `bool` (i32), variants (a generic one once per instance, ADR 0170) and closed records
+// `bool` (i32), `string` (externref, ADR 0173), variants (a generic one once per instance, ADR 0170) and closed records
 // (WasmGC structs): literals, parameters, `let … in`, ternaries,
 // `loop`/`recur`, pipes, arithmetic (with an exact `%`) and comparison
 // operators, short-circuit `&&`/`||`, constructors, `switch`, record literals,
 // spreads, field access and record patterns, arrays (literals, `++`, array
-// patterns and `arrays.mochi`'s helpers), direct calls, as `return_call`
+// patterns and `arrays.mochi`'s helpers), strings (literals, `==`, `++`,
+// interpolation, string patterns and `strings.mochi`'s `Str` helpers, through
+// imported JS String Builtins), direct calls, as `return_call`
 // in tail position, and closures: `lift.mochi` lifts inner lambdas first, and
 // every function value is a typed partial application, applied by
 // `call_ref`. `mono.mochi` first compiles each generic function once per type
@@ -19,16 +21,18 @@ import * as Types from "../infer/types.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { liftProgram, spanKey, uses } from "./lift.mochi"
+import { children, interpExprs, liftProgram, spanKey, uses } from "./lift.mochi"
 import { applyTy, matchTy, monomorphize, noSubst } from "./mono.mochi"
 import { builtinDeclsFor } from "../ast/ctors.mochi"
 
-/// A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
-/// `(ref $t)` for a variant (by its base struct's type index) or a record. `RNever` is a
+/// A wasm value type in the slice: f64 for `number`, i32 for `bool`,
+/// externref for `string` (a JS string, ADR 0173), and `(ref $t)` for a
+/// variant (by its base struct's type index) or a record. `RNever` is a
 /// `recur`, which branches away and leaves no value.
 export type WasmRep =
   | RF64
   | RI32
+  | RStr
   | RRef(base: number)
   | RNever
 
@@ -86,7 +90,9 @@ type WasmLoop = { label: number, slots: [number] }
 /// and `bases` the reverse, `arrows` arrow types by closure struct index,
 /// `arrs` array types by index, `paps` the closures of each function used as
 /// a value, and `tys` the function's span table. `failed`
-/// names functions whose own diagnostic is already reported. `depth` counts
+/// names functions whose own diagnostic is already reported. `strs` maps
+/// each string literal to its imported global and `imports` each imported
+/// function to its index (ADR 0173). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -100,6 +106,8 @@ type WasmCtx = {
   paps: Map<string, WasmPap>,
   tys: Map<string, Types.Ty>,
   failed: Set<string>,
+  strs: Map<string, number>,
+  imports: Map<string, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -123,11 +131,13 @@ export let sleb = n =>
       : recur(floor(rest / 128), acc ++ [rest % 128 + 128])
   }
 
-// Value-type bytes: 0x7C f64, 0x7F i32, 0x64 a non-null `(ref $t)`. `RNever`
-// reaches here only as an unreachable local, which may have any type.
+// Value-type bytes: 0x7C f64, 0x7F i32, 0x6F externref, 0x64 a non-null
+// `(ref $t)`. `RNever` reaches here only as an unreachable local, which may
+// have any type.
 let valType = r => switch r {
   | RF64 => [124]
   | RI32 => [127]
+  | RStr => [111]
   | RRef(base) => [100] ++ sleb(base)
   | RNever => [127]
 }
@@ -205,6 +215,76 @@ let vec = items => uleb(Array.length(items)) ++ flat(items)
 
 let section = (id, content) => [id] ++ uleb(Array.length(content)) ++ content
 
+/// A function a module that uses strings imports (ADR 0173): its name, its
+/// module and field, and its type. `(ref extern)` is 0x64 0x6F.
+type WasmImport = { name: string, module: string, ty: [number] }
+
+// The JS String Builtins, whose signatures a host checks exactly. An engine
+// with the builtins ignores the JS functions that `wasmImports`
+// (`wasm/host.ts`) supplies for them.
+let strImports = [
+  { name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  {
+    name: "charCodeAt",
+    module: "wasm:js-string",
+    ty: [96, 2, 111, 127, 1, 127]
+  },
+  {
+    name: "substring",
+    module: "wasm:js-string",
+    ty: [96, 3, 111, 127, 127, 1, 100, 111]
+  },
+  {
+    name: "concat",
+    module: "wasm:js-string",
+    ty: [96, 2, 111, 111, 1, 100, 111]
+  },
+  { name: "equals", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  {
+    name: "fromCharCode",
+    module: "wasm:js-string",
+    ty: [96, 1, 127, 1, 100, 111]
+  }
+]
+
+// A string's UTF-8 bytes, for an import's field name, or None when it holds
+// a lone surrogate, which UTF-8 cannot encode.
+let utf8 = s =>
+  let n = Str.length(s) in
+    loop (i = 0, acc = []) {
+      i >= n
+        ? Some(acc)
+        : let c = Str.codeAt(i, s) |> Option.unwrapOr(0) in
+        let d = Str.codeAt(i + 1, s) |> Option.unwrapOr(0) in
+          c < 128
+            ? recur(i + 1, acc ++ [c])
+            : c < 2048
+            ? recur(i + 1, acc ++ [192 + floor(c / 64), 128 + c % 64])
+            : c >= 55296 && c < 56320 && d >= 56320 && d < 57344
+            ? let p = (c - 55296) * 1024 + (d - 56320) + 65536 in
+              recur(
+                i + 2,
+                acc
+                  ++ [
+                    240 + floor(p / 262144),
+                    128 + floor(p / 4096) % 64,
+                    128 + floor(p / 64) % 64,
+                    128 + p % 64
+                  ]
+              )
+            : c >= 55296 && c < 57344
+            ? None
+            : recur(
+              i + 1,
+              acc
+                ++ [
+                  224 + floor(c / 4096),
+                  128 + floor(c / 64) % 64,
+                  128 + c % 64
+                ]
+            )
+    }
+
 // A closed row's fields, or None for an open row or an optional field.
 let rowFields = row => switch row {
   | Types.RowEmpty => Some([])
@@ -237,6 +317,7 @@ let recKey = fields =>
 let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some("number")
   | Types.TyCon("bool", []) => Some("bool")
+  | Types.TyCon("string", []) => Some("string")
   | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
   | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
   | Types.TyCon(name, [_, ..._]) => allSome(
@@ -259,6 +340,7 @@ let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
 let repKey = (rep, names: Map<number, string>) => switch rep {
   | RF64 => Some("number")
   | RI32 => Some("bool")
+  | RStr => Some("string")
   | RRef(i) => Map.get(i, names)
   | RNever => None
 }
@@ -271,6 +353,7 @@ let tyArgs = ty => switch ty { | Types.TyCon(_, xs) => xs | _ => [] }
 let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
+  | Types.TyCon("string", []) => Some(RStr)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
   | Types.TyCon(_, [_, ..._]) => tyKey(ty, bases)
       |> Option.flatMap(k => Map.get(k, bases))
@@ -389,7 +472,7 @@ let ctorOf = (c: Ast.Ctor, tag, base, siblings, payload: Option<[Types.Ty]>, bas
     Array.length(reps) == Array.length(c.fields)
       ? Ok({ tag, idx: base + 1 + tag, base, siblings, fields: reps })
       : unsupported(
-        "payload of '${c.name}' (only number, bool, closed records and variants of these)",
+        "payload of '${c.name}' (only number, bool, string, closed records and variants of these)",
         c.span
       )
 
@@ -738,13 +821,11 @@ let stmtKind = s => switch s {
 }
 
 let exprKind = e => switch e {
-  | Ast.EStr(_, _) => "string"
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
   | Ast.EField(_, _, true, _) => "optional field access"
   | Ast.ETuple(_, _) => "tuple"
   | Ast.EDo(_, _) => "do block"
-  | Ast.EInterp(_, _) => "string interpolation"
   | _ => "expression"
 }
 
@@ -757,14 +838,14 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
         | Some(sig) when exported && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
-            "variant, record, array or function in the signature of exported '${name}' (exports take number and bool)",
+            "variant, record, array or function in the signature of exported '${name}' (exports take number, bool and string)",
             sp
           )
         | Some(sig) => Ok(
             { name, index, sig, params: names, body, exported, tys }
           )
         | None => unsupported(
-            "type of '${name}' (only number, bool, closed records and variants of these, monomorphic)",
+            "type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)",
             sp
           )
       }
@@ -963,7 +1044,7 @@ let genArr = (ctx: WasmCtx, elems, extra: [WasmRep], sp) => switch arrAt(ctx, sp
               )
       }
   | None => unsupported(
-      "array (only arrays of number, bool, closed records, variants, functions and arrays)",
+      "array (only arrays of number, bool, string, closed records, variants, functions and arrays)",
       sp
     )
 }
@@ -1019,8 +1100,55 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
             extra: s.extra ++ [RRef(a.idx)]
           }
         )
+      | ("__wasm_strLen", [x], _) => strCall(
+          ctx,
+          "length",
+          x,
+          toF64,
+          RF64,
+          s.extra,
+          sp
+        )
+      | ("__wasm_strCode", [x, i], _) => strCall(
+          ctx,
+          "charCodeAt",
+          x ++ i ++ toI32,
+          toF64,
+          RF64,
+          s.extra,
+          sp
+        )
+      | ("__wasm_strSub", [x, a, b], _) => strCall(
+          ctx,
+          "substring",
+          x ++ a ++ toI32 ++ b ++ toI32,
+          [],
+          RStr,
+          s.extra,
+          sp
+        )
+      | ("__wasm_strFrom", [n], _) => strCall(
+          ctx,
+          "fromCharCode",
+          n ++ toI32,
+          [],
+          RStr,
+          s.extra,
+          sp
+        )
       | _ => unsupported("intrinsic '${name}'", sp)
     }
+
+// A call to the imported function `name` on the operands in `code`, then
+// `after`, as a value of type `rep`.
+let strCall = (ctx: WasmCtx, name, code, after, rep, extra: [WasmRep], sp) => switch Map.get(name, ctx.imports) {
+  | Some(i) => Ok({ code: code ++ [16] ++ uleb(i) ++ after, rep, extra })
+  | None => unsupported("string operation '${name}' (import missing)", sp)
+}
+
+// 0x23 global.get of a string literal's imported global.
+let strConst = (ctx: WasmCtx, v) =>
+  Map.get(v, ctx.strs) |> Option.map(g => [35] ++ uleb(g))
 
 // The prelude's `floor`, `ceil` and `abs` on a number: f64.floor 0x9C,
 // f64.ceil 0x9B, f64.abs 0x99.
@@ -1103,10 +1231,26 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
         | None => unsupported("operator 'mod' (runtime helper missing)", sp)
       }
   | ("concat", [_, _]) => let? s = genSeq(ctx, args, extra) in
-      switch (s.codes, s.reps |> Array.reduce(join, RNever) |> (r => arrOf(ctx, r))) {
+    let rep = s.reps |> Array.reduce(join, RNever) in
+      switch (s.codes, arrOf(ctx, rep)) {
         | ([ca, cb], Some(a)) => Ok(concatArrs(ctx, a, ca, cb, s.extra))
-        | _ => unsupported("operator 'concat' (only on arrays)", sp)
+        | _ when rep == RStr => strCall(
+            ctx,
+            "concat",
+            flat(s.codes),
+            [],
+            RStr,
+            s.extra,
+            sp
+          )
+        | _ => unsupported("operator 'concat' (only on arrays and strings)", sp)
       }
+  | ("eq", [_, _]) when argsRep(ctx, args) == RStr => let? s = genSeq(
+      ctx,
+      args,
+      extra
+    ) in
+      strCall(ctx, "equals", flat(s.codes), [], RI32, s.extra, sp)
   | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
       // An operand that never returns takes the other one's type.
       switch binOp(op, s.reps |> Array.reduce(join, RNever) |> orF64) {
@@ -1117,6 +1261,11 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
       }
   | _ => unsupported("operator '${op}'", sp)
 }
+
+// The operands' value type, from the span table: `==` on strings calls the
+// `equals` import instead of an opcode.
+let argsRep = (ctx: WasmCtx, args) =>
+  args |> map(a => repAt(ctx, exprSpan(a))) |> Array.reduce(join, RNever)
 
 // A saturated call to a top-level function the module defines, or a
 // saturated constructor. A binding shadows a constructor of the same name, as
@@ -1383,7 +1532,7 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
                   }
                 )
             | None => unsupported(
-                "record (only closed records of number, bool, records and variants)",
+                "record (only closed records of number, bool, string, records and variants)",
                 sp
               )
           }
@@ -1458,6 +1607,12 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
   | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
       { checks: [v ? path : path ++ [69]], binds: [] }
     )
+  | Ast.PStr(v, sp) when rep == RStr || rep == RNever => switch (strConst(ctx, v), Map.get("equals", ctx.imports)) {
+      | (Some(c), Some(i)) => Ok(
+          { checks: [path ++ c ++ [16] ++ uleb(i)], binds: [] }
+        )
+      | _ => unsupported("string pattern (import missing)", sp)
+    }
   | Ast.PCtor(name, args, None, sp) => switch ctorAt(ctx, name, rep) {
       | Some(c) => let field = path ++ refCast(c.idx) in
         let? subs = indexed(args)
@@ -1712,11 +1867,57 @@ srep == RNever => Ok(
       | _ => Err(errsOf(gs) ++ errs)
     }
 
+// An interpolation: its parts left to right, joined by the `concat` import.
+// Inference types every hole as a string (ADR 0023).
+let genInterp = (ctx: WasmCtx, parts, extra: [WasmRep], sp) =>
+  let? s = genSeq(ctx, interpExprs(parts), extra) in
+  let (pieces, _) = parts
+    |> Array.reduce(
+      (acc, p) =>
+        let (done, i) = acc in
+          switch p {
+            | Ast.IPLit("") => acc
+            | Ast.IPLit(v) => (
+                done
+                  ++ [
+                    strConst(ctx, v)
+                      |> Option.mapOr(unsupported(
+                        "interpolation (import missing)",
+                        sp
+                      ), c => Ok(c))
+                  ],
+                i
+              )
+            | Ast.IPExpr(_) => (
+                done ++ [Ok(Array.get(i, s.codes) |> Option.unwrapOr([]))],
+                i + 1
+              )
+          },
+      ([], 0)
+    ) in
+  let? codes = allOk(pieces) in
+    switch (codes, Map.get("concat", ctx.imports), strConst(ctx, "")) {
+      | ([], _, Some(c)) => Ok({ code: c, rep: RStr, extra: s.extra })
+      | ([first, ...rest], Some(i), _) => Ok(
+          {
+            code: first ++ flat(rest |> map(c => c ++ [16] ++ uleb(i))),
+            rep: RStr,
+            extra: s.extra
+          }
+        )
+      | _ => unsupported("interpolation (import missing)", sp)
+    }
+
 let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.ENum(v, _, _) =>
     // 0x44 f64.const
     Ok({ code: [68] ++ f64Bytes(v), rep: RF64, extra })
   | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
+  | Ast.EStr(v, sp) => switch strConst(ctx, v) {
+      | Some(c) => Ok({ code: c, rep: RStr, extra })
+      | None => unsupported("string literal (import missing)", sp)
+    }
+  | Ast.EInterp(parts, sp) => genInterp(ctx, parts, extra, sp)
   | Ast.ERef(name, sp) =>
     // 0x20 local.get
     switch (Map.get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))) {
@@ -1859,6 +2060,8 @@ let fnBody = (shared, f: WasmFn) =>
     paps: shared.paps,
     tys: f.tys,
     failed: shared.failed,
+    strs: shared.strs,
+    imports: shared.imports,
     scope,
     base: Array.length(f.params),
     depth: 0,
@@ -1987,6 +2190,50 @@ let recOfArrowIn = (arrows: Map<number, WasmArrow>, rep) => switch rep {
   | _ => None
 }
 
+// The string literals a pattern tests, with their spans.
+let patStrs = p => switch p {
+  | Ast.PStr(v, sp) => [(v, sp)]
+  | Ast.PAs(inner, _, _, _) => patStrs(inner)
+  | Ast.PTuple(ps, _) => Array.flatMap(patStrs, ps)
+  | Ast.PRecord(fs, _) => Array.flatMap(f => patStrs(f.pat), fs)
+  | Ast.PCtor(_, ps, _, _) => Array.flatMap(patStrs, ps)
+  | Ast.PArr(ps, rest, _) => Array.flatMap(patStrs, ps)
+      ++ Option.mapOr([], patStrs, rest)
+  | Ast.PList(ps, rest, _) => Array.flatMap(patStrs, ps)
+      ++ Option.mapOr([], patStrs, rest)
+  | Ast.POr(alts, _) => Array.flatMap(patStrs, alts)
+  | _ => []
+}
+
+// The string literals an expression needs as constants, with their spans. An
+// interpolation also needs "" (`genInterp`).
+let strLits = e => switch e {
+  | Ast.EStr(v, sp) => [(v, sp)]
+  | Ast.EInterp(parts, sp) => [("", sp)]
+      ++ (parts
+        |> Array.flatMap(p => switch p {
+          | Ast.IPLit(v) => [(v, sp)]
+          | Ast.IPExpr(_) => []
+        }))
+      ++ Array.flatMap(strLits, interpExprs(parts))
+  | Ast.EMatch(_, arms, _) => Array.flatMap(a => patStrs(a.pattern), arms)
+      ++ Array.flatMap(strLits, children(e))
+  | _ => Array.flatMap(strLits, children(e))
+}
+
+// Whether a type mentions `string` at any depth.
+let hasStr = ty => switch widenLits(ty) {
+  | Types.TyCon("string", []) => true
+  | Types.TyCon(_, xs) => Array.find(hasStr, xs) |> Option.isSome
+  | Types.TyFn(a, b) => hasStr(a) || hasStr(b)
+  | Types.TyRecord(row) => rowHasStr(row)
+  | _ => false
+}
+let rowHasStr = row => switch row {
+  | Types.RowExtend(_, ty, _, rest) => hasStr(ty) || rowHasStr(rest)
+  | _ => false
+}
+
 /// The wasm module for a checked program, its inferred env and the inferred
 /// type of every node (the span table): the variants', records' and arrows'
 /// struct and function types in one rec group (0x4E), every top-level
@@ -2018,20 +2265,39 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
         ),
       mono.env
     ) in
-  let tys = collectTypes(
-    stmts,
-    progEnv,
-    lib.env,
-    (typed |> map(t => t.ty))
-      ++ mono.instTys
-      ++ (lifted.lifted |> map(l => l.ty))
-  ) in
-  let user = collectFns(progItems, progEnv, tys.bases, 0, true) in
+  let allTys = (typed |> map(t => t.ty))
+    ++ mono.instTys
+    ++ (lifted.lifted |> map(l => l.ty)) in
+  let tys = collectTypes(stmts, progEnv, lib.env, allTys) in
+  // A module that uses strings imports the string functions and one global
+  // per distinct literal (ADR 0173); any other module imports nothing.
+  let lits = progItems
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, Ast.ELambda(_, body, _), _, _, _) => strLits(body)
+      | _ => []
+    }) in
+  let litNames = lits
+    |> Array.reduce(
+      (acc, ls) => let (v, _) = ls in Array.contains(v, acc) ? acc : acc ++ [v],
+      []
+    ) in
+  let litErrs = lits
+    |> Array.flatMap(ls =>
+      let (v, sp) = ls in
+        Option.isSome(utf8(v))
+          ? []
+          : unsupportedAt("string literal with a lone surrogate", sp)) in
+  let usesStr = Array.length(
+    lits
+  ) > 0 || (Array.find(hasStr, allTys) |> Option.isSome) in
+  let imported = usesStr ? strImports : [] in
+  let k = Array.length(imported) in
+  let user = collectFns(progItems, progEnv, tys.bases, k, true) in
   let helpers = collectFns(
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     #{},
-    Array.length(user.fns),
+    k + Array.length(user.fns),
     false
   ) in
   let all = user.fns ++ helpers.fns in
@@ -2041,7 +2307,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     progEnv,
     tys,
     Array.length(tys.types),
-    Array.length(all)
+    k + Array.length(all)
   ) in
   let stubs = made.stubs in
   let paps = Map.fromEntries(
@@ -2071,7 +2337,13 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     arrows: tys.arrows,
     arrs: tys.arrs,
     paps,
-    failed: Set.fromArray(user.failed ++ mono.generic)
+    failed: Set.fromArray(user.failed ++ mono.generic),
+    strs: Map.fromEntries(
+      indexed(litNames) |> map(iv => let (i, v) = iv in (v, i))
+    ),
+    imports: Map.fromEntries(
+      indexed(imported) |> map(im => let (i, m) = im in (m.name, i))
+    )
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -2106,13 +2378,14 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
+    switch mono.errs ++ tys.errs ++ litErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(
               1,
               vec(
                 recGroup
+                  ++ (imported |> map(im => im.ty))
                   ++ (all
                     |> map(f =>
                       [96]
@@ -2121,6 +2394,27 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                         ++ valType(f.sig.result)))
               )
             )
+            ++ (k == 0
+              ? []
+              : section(
+                2,
+                vec(
+                  (indexed(imported)
+                    |> map(im =>
+                      let (i, m) = im in
+                        nameBytes(m.module)
+                          ++ nameBytes(m.name)
+                          ++ [0]
+                          ++ uleb(structs + i)))
+                    ++ (litNames
+                      |> map(v =>
+                        nameBytes("'")
+                          ++ vec(
+                            utf8(v) |> Option.unwrapOr([]) |> map(b => [b])
+                          )
+                          ++ [3, 111, 0]))
+                )
+              ))
             ++ section(
               3,
               vec(

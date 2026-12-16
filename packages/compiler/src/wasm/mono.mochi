@@ -16,6 +16,7 @@ import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
 import { globals, members } from "./arrays.mochi"
+import * as Strings from "./strings.mochi"
 
 type Subst = { tv: Map<number, Types.Ty>, rv: Map<number, Types.Row> }
 
@@ -267,8 +268,9 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 /// The statements to emit, each with its span table: every statement but the
 /// generic functions, then one copy of a generic function per type instance.
 /// An exported generic function stays, unwalked, for the emitter to report.
-/// Every function of `lib` (`arrays.mochi`) compiles the same way, once per
-/// instance a use makes; a program's array prelude names resolve to it.
+/// Every function of `lib` (`arrays.mochi`, `strings.mochi`) compiles the same
+/// way, once per instance a use makes; a program's array and `Str` prelude
+/// names resolve to it.
 /// `env` gains each instance's scheme; `generic` names the generic functions,
 /// whose references that are left already have a diagnostic. `instTys` holds
 /// the types of the instances' span tables, which `typed` does not have.
@@ -318,6 +320,11 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         g
       ) && Array.contains(Str.slice(6, Str.length(g), g), members)
       ? Some("__wasm_${Str.slice(6, Str.length(g), g)}")
+      : Str.startsWith(
+        "Str.",
+        g
+      ) && Array.contains(Str.slice(4, Str.length(g), g), Strings.members)
+      ? Some("__wasm_Str_${Str.slice(4, Str.length(g), g)}")
       : None in
   let roots = stmts
     |> Array.reduce(

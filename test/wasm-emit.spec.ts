@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
 import fc from "fast-check";
 
@@ -675,6 +676,113 @@ describe("generic variants agree with the JS backend", () => {
   });
 });
 
+// Strings (ADR 0173): JS strings as externref through the JS String Builtins,
+// literals as imported constants, and `Str` helpers from `strings.mochi`.
+const stringSrc = `type Tok = | Word(string) | Num(number)
+let sum = xs => reduce((acc, x) => acc + x, 0, xs)
+let kw = s => switch s { | "let" => 1 | "in" => 2 | "" => 3 | _ => 0 }
+let tokLen = t => switch t { | Word(w) => Str.length(w) | Num(_) => -1 }
+let code = (i, s) => switch Str.codeAt(i, s) { | Some(c) => c | None => -1 }
+export let lens = (a: string, b: string) => Str.length(a) * 1000 + Str.length(a ++ b)
+export let eqs = (a: string, b: string) => (a == b ? 1 : 0) + (a != b ? 10 : 0) + (a ++ b == "\${a}\${b}" ? 100 : 0)
+export let interp = (a: string, b: string) => "<\${a}|\${b}>\${""}héllo 🍡"
+export let empty = (a: string) => "\${""}" ++ a ++ ""
+export let codes = (i: number, s: string) => code(i, s)
+export let cuts = (i: number, j: number, s: string) => Str.slice(i, j, s)
+export let fromCode = (n: number) => Str.fromCode(n)
+export let kws = (s: string) => kw(s)
+export let values = (a: string, b: string) =>
+  sum(map(Str.length, [a, b, a ++ b])) + tokLen(Word(a)) + tokLen(Num(1)) + { s: a, n: 1 }.n + Str.length({ s: b, n: 1 }.s)
+export let closures = (a: string, b: string) => let f = x => x ++ a in Str.length(f(b)) + kw(f(""))`;
+
+const STRING_NAMES = [
+  "lens",
+  "eqs",
+  "interp",
+  "empty",
+  "codes",
+  "cuts",
+  "fromCode",
+  "kws",
+  "values",
+  "closures",
+];
+
+type AnyFn = (...args: unknown[]) => unknown;
+
+describe("strings agree with the JS backend", () => {
+  const bytes = bytesOf(stringSrc);
+  const withBuiltins = wasmModule(bytes);
+  const plain = new WebAssembly.Module(bytes);
+  const exportsOf = (mod: WebAssembly.Module) =>
+    new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const hosts = { builtins: exportsOf(withBuiltins), polyfill: exportsOf(plain) };
+  const js = compileAndEval(
+    stringSrc.replaceAll("export let", "let"),
+    `{ ${STRING_NAMES.join(", ")} }`,
+  ) as Record<string, AnyFn>;
+  const agree = (name: string, ...args: unknown[]): void => {
+    const want = js[name]?.(...args);
+    for (const [host, ex] of Object.entries(hosts))
+      expect(Object.is(ex[name]?.(...args), want), `${host} ${name}(${JSON.stringify(args)})`).toBe(
+        true,
+      );
+  };
+  // Any code units, lone surrogates included; indices of any kind.
+  const str = fc.string({ unit: "binary", maxLength: 12 });
+  const index = fc.oneof(fc.integer({ min: -15, max: 15 }), fc.double());
+
+  test("over any strings", () => {
+    fc.assert(
+      fc.property(str, str, (a, b) => {
+        for (const name of ["lens", "eqs", "interp", "empty", "values", "closures"])
+          agree(name, a, b);
+        agree("eqs", a, a);
+        agree("kws", a);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  test("Str.codeAt, Str.slice and Str.fromCode over any indices", () => {
+    fc.assert(
+      fc.property(index, index, str, (i, j, s) => {
+        agree("codes", i, s);
+        agree("cuts", i, j, s);
+        agree("fromCode", i);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  test.each(["let", "in", "", "lets", "i"])("string patterns: %p", (s) => {
+    agree("kws", s);
+  });
+
+  test.each([65601, -1, 2 ** 53, -(2 ** 32) + 65, Infinity, -Infinity, Number.NaN, -0, 0.9])(
+    "Str.fromCode(%p)",
+    (n) => {
+      agree("fromCode", n);
+    },
+  );
+
+  test("a module without strings imports nothing", () => {
+    expect(WebAssembly.Module.imports(new WebAssembly.Module(bytesOf(src)))).toEqual([]);
+  });
+
+  test("a literal with a lone surrogate is a diagnostic", () => {
+    const result = compileWasmSyncWith(
+      'export let f = (n: number) => Str.length("a\uD800") + n',
+      opts,
+    );
+    expect(result._tag).toBe("Err");
+    if (result._tag === "Err")
+      expect(result.error[0]?.message).toBe(
+        "wasm: unsupported string literal with a lone surrogate",
+      );
+  });
+});
+
 describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
   test.each([
     [
@@ -704,7 +812,7 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
-    ['export let f = (x: number) => Str.length("hi") + x', "call to 'Str.length'", 30],
+    ['export let f = (x: number) => Str.contains("h", "hi") ? x : 0', "call to 'Str.contains'", 30],
     ["export let k = 1", "top-level value", 0],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = () => 1", "nullary function 'f'", 0],
@@ -716,7 +824,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "type of 'konst' here",
       70,
     ],
-    ['export let f = (n: number) => { s: "a", n }.n', "string", 35],
+    ["export let f = (n: number) => { s: (), n }.n", "unit", 35],
     [
       "type P = { x: number }\nexport let f = (p: P) => p.x",
       "variant, record, array or function in the signature of exported 'f'",
@@ -739,7 +847,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "reference to 'None'",
       37,
     ],
-    ["type T = | S(string)", "payload of 'S'", 11],
+    ["type T = | S(Map<string, number>)", "payload of 'S'", 11],
     [
       "type T = | A | B\nexport let f = (t: T) => 1",
       "variant, record, array or function in the signature of exported 'f'",
@@ -764,7 +872,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
     const code = `let k = 1
 export let id = x => x
-export let f = (n: number) => Str.length("a") + Str.length("b") + n
+export let f = (n: number) => (Str.contains("a", "b") ? 1 : 0) + (Str.contains("b", "a") ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
@@ -772,8 +880,8 @@ export let g = (n: number) => id(n) + 1`;
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
         "wasm: unsupported top-level value",
         "wasm: unsupported type of 'id'",
-        "wasm: unsupported call to 'Str.length'",
-        "wasm: unsupported call to 'Str.length'",
+        "wasm: unsupported call to 'Str.contains'",
+        "wasm: unsupported call to 'Str.contains'",
       ]);
     }
   });
@@ -787,7 +895,7 @@ describe("hosts", () => {
         join(dir, "fact.mochi"),
         "export let fact = n => n <= 1 ? 1 : n * fact(n - 1)\n",
       );
-      writeFileSync(join(dir, "bad.mochi"), 'export let f = (x: number) => "a"\n');
+      writeFileSync(join(dir, "bad.mochi"), "export let f = (x: number) => ()\n");
       const ok = Bun.spawnSync([
         process.execPath,
         CLI,

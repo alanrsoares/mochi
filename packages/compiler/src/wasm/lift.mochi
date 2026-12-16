@@ -58,6 +58,31 @@ let patNames = p => switch p {
   | _ => []
 }
 
+/// The expressions of an interpolation's parts, in order.
+export let interpExprs = parts =>
+  parts
+    |> Array.flatMap(p => switch p {
+      | Ast.IPExpr(x) => [x]
+      | Ast.IPLit(_) => []
+    })
+
+// `parts` with its expressions replaced by `xs`, in order.
+let withInterpExprs = (parts, xs) =>
+  let (out, _) = parts
+    |> Array.reduce(
+      (acc, p) =>
+        let (done, i) = acc in
+          switch p {
+            | Ast.IPExpr(x) => (
+                done ++ [Ast.IPExpr(Array.get(i, xs) |> Option.unwrapOr(x))],
+                i + 1
+              )
+            | lit => (done ++ [lit], i)
+          },
+      ([], 0)
+    ) in
+    out
+
 // Every reference to a name outside `bound`, with its span, in source order.
 // An operator's callee is the prelude's, never a local.
 export let freeRefs = (e, bound: Set<string>) => switch e {
@@ -118,6 +143,10 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
   | Ast.ERecur(args, _) => Array.flatMap(a => freeRefs(a, bound), args)
   | Ast.ETuple(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
   | Ast.EDo(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
+  | Ast.EInterp(parts, _) => Array.flatMap(
+      a => freeRefs(a, bound),
+      interpExprs(parts)
+    )
   | _ => []
 }
 
@@ -212,6 +241,10 @@ export let mapChildren = (e, f) => switch e {
   | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
   | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
   | Ast.EArr(elems, sp) => Ast.EArr(mapElems(elems, f), sp)
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      withInterpExprs(parts, parts |> interpExprs |> map(f)),
+      sp
+    )
   | _ => e
 }
 
@@ -558,6 +591,14 @@ let lift = (e, locals: Set<string>, owner, tys: Map<string, Types.Ty>, st: LiftS
         ),
         s
       )
+  | Ast.EInterp(parts, sp) => let (xs, s) = liftAll(
+      interpExprs(parts),
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+      (Ast.EInterp(withInterpExprs(parts, xs), sp), s)
   | _ => (e, st)
 }
 
@@ -600,7 +641,7 @@ export let liftProgram = (items: [LiftItem]) =>
 
 // The direct subexpressions of an expression. An operator's callee is the
 // prelude's, so it is not one.
-let children = e => switch e {
+export let children = e => switch e {
   | Ast.ECall(fn, args, origin, _) => (Option.isSome(origin) ? [] : [fn])
       ++ args
   | Ast.ELambda(_, body, _) => [body]
@@ -620,6 +661,7 @@ let children = e => switch e {
   | Ast.ETuple(es, _) => es
   | Ast.EDo(es, _) => es
   | Ast.EArr(elems, _) => elemExprs(elems)
+  | Ast.EInterp(parts, _) => interpExprs(parts)
   | _ => []
 }
 

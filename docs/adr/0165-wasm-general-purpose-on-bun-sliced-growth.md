@@ -50,8 +50,10 @@ every slice to the end of one large document.
    `test/wasm-workerd.spec.ts` runs the numeric slice on `workerd` (through
    Miniflare), loaded as a Worker loads it: a `CompiledWasm` module import.
    It agrees with the JS backend, including exact `%` and a million
-   `return_call`s. Whether a module import can use JS String Builtins is
-   still open. The strings slice checks it there before it relies on them.
+   `return_call`s. A module import cannot use JS String Builtins: workerd
+   does not apply them and disallows compiling at run time. The strings slice
+   passes the same imports as JS functions there
+   ([ADR 0173](0173-wasm-strings-and-host-imports.md)).
 7. **JS and TS stay on the surface AST.** Moving them to Core waits until the
    wasm Core is complete, because of the `fixpoint` byte-identity cost.
 

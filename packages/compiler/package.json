@@ -11,6 +11,7 @@
     "./syntax": "./src/parser/syntax.ts",
     "./infer/types": "./src/infer/host-types.ts",
     "./compile/sync": "./src/compile/sync.ts",
+    "./wasm/host": "./src/wasm/host.ts",
     "./extensions": "./src/extensions/options.ts",
     "./module": "./src/module/host.ts",
     "./ctors": "./src/ast/host-ctors.ts",

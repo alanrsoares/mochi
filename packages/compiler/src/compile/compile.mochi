@@ -26,6 +26,7 @@ import { indexWith } from "../check/symbols.mochi"
 import { emitWasm } from "../wasm/emit.mochi"
 import { runtimeSrc } from "../wasm/runtime.mochi"
 import { arraysSrc } from "../wasm/arrays.mochi"
+import { stringsSrc } from "../wasm/strings.mochi"
 
 // Prelude tables from the standalone shim. builtins/namespaces carry the
 // inferrer's Ty; compile never inspects them, so a polymorphic `a` lets them
@@ -318,7 +319,9 @@ export let compileTs = (src, runtimeImport) =>
 export let compileWasmWith = (src, opts: Opts) =>
   let? (stmts, r) = src->typedProgramWith(opts) in
   let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
-  let? (libStmts, lib) = arraysSrc->typedProgramWith(defaultOpts) in
+  let? (libStmts, lib) = "${arraysSrc}\n${stringsSrc}"->typedProgramWith(
+    defaultOpts
+  ) in
     emitWasm(
       stmts,
       r.env,

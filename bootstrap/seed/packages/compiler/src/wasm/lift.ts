@@ -1,6 +1,7 @@
 import type {
   Expr,
   Field,
+  InterpPart,
   LamParam,
   LoopParam,
   MatchArm,
@@ -137,6 +138,50 @@ const patNames: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
+/**
+ * The expressions of an interpolation's parts, in order.
+ */
+export const interpExprs: (parts: InterpPart[]) => Expr[] = (parts: InterpPart[]) =>
+  _Array_flatMap((p: InterpPart) => {
+    const $match = p;
+    switch ($match._tag) {
+      case "IPExpr": {
+        const { expr: x } = $match;
+        return [x];
+      }
+      case "IPLit": {
+        return [] as Expr[];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, parts);
+const withInterpExprs = (parts: InterpPart[], xs: Expr[]): InterpPart[] =>
+  (([out, ,]: [InterpPart[], number]) => out)(
+    reduce(
+      _curry(2, (acc: [InterpPart[], number], p: InterpPart) =>
+        (([done, i]: [InterpPart[], number]) => {
+          const $match = p;
+          switch ($match._tag) {
+            case "IPExpr": {
+              const { expr: x } = $match;
+              return _tuple(
+                concat(done, [Ast.IPExpr(_Option_unwrapOr(x, _Array_get(i, xs)))]),
+                i + 1,
+              );
+            }
+            default: {
+              const lit = $match;
+              return _tuple(concat(done, [lit]), i);
+            }
+          }
+        })(acc),
+      ),
+      _tuple([] as InterpPart[], 0),
+      parts,
+    ),
+  );
 const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
   const $match = e;
   switch ($match._tag) {
@@ -236,6 +281,10 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
     case "EDo": {
       const { exprs: es } = $match;
       return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
+    }
+    case "EInterp": {
+      const { parts } = $match;
+      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), interpExprs(parts));
     }
     default: {
       return [] as [string, SpanAt][];
@@ -412,6 +461,10 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     case "EArr": {
       const { elements: elems, span: sp } = $match;
       return Ast.EArr(mapElems(elems, f), sp);
+    }
+    case "EInterp": {
+      const { parts, span: sp } = $match;
+      return Ast.EInterp(withInterpExprs(parts, map(f, interpExprs(parts))), sp);
     }
     default: {
       return e;
@@ -990,7 +1043,13 @@ const lift = (
                                     ),
                                     s,
                                   ))(liftAll(elemExprs(elems), locals, owner, tys, st)))(_v)
-                            : _tuple(e, st))(e);
+                            : _v._tag === "EInterp"
+                              ? (({ parts, span: sp }) =>
+                                  (([xs, s]: [Expr[], LiftSt]) =>
+                                    _tuple(Ast.EInterp(withInterpExprs(parts, xs), sp), s))(
+                                    liftAll(interpExprs(parts), locals, owner, tys, st),
+                                  ))(_v)
+                              : _tuple(e, st))(e);
 /**
  * The program with every inner lambda of a top-level function lifted, and
  * the lifted functions, in order. Each statement comes with its span table,
@@ -1032,7 +1091,7 @@ export const liftProgram: (items: LiftItem[]) => { stmts: Stmt[]; lifted: Lifted
       items,
     ),
   );
-const children: (e: Expr) => Expr[] = (e: Expr) => {
+export const children: (e: Expr) => Expr[] = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
     case "ECall": {
@@ -1102,6 +1161,10 @@ const children: (e: Expr) => Expr[] = (e: Expr) => {
     case "EArr": {
       const { elements: elems } = $match;
       return elemExprs(elems);
+    }
+    case "EInterp": {
+      const { parts } = $match;
+      return interpExprs(parts);
     }
     default: {
       return [] as Expr[];

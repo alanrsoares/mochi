@@ -77,6 +77,7 @@ import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
 import { globals, members } from "./arrays";
+import * as Strings from "./strings";
 
 export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
 const applyTy$ = (s: Subst, t: Ty): Ty => {
@@ -592,7 +593,10 @@ const monomorphize$ = (
         ? (Some(`__wasm_${g}`) as Option<string>)
         : _Str_startsWith("Array.", g) && _Array_contains(_Str_slice(6, _Str_length(g), g), members)
           ? (Some(`__wasm_${_Str_slice(6, _Str_length(g), g)}`) as Option<string>)
-          : (None as Option<string>);
+          : _Str_startsWith("Str.", g) &&
+              _Array_contains(_Str_slice(4, _Str_length(g), g), Strings.members)
+            ? (Some(`__wasm_Str_${_Str_slice(4, _Str_length(g), g)}`) as Option<string>)
+            : (None as Option<string>);
   const roots: [
     LiftItem[],
     { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
@@ -743,8 +747,9 @@ const monomorphize$ = (
  * The statements to emit, each with its span table: every statement but the
  * generic functions, then one copy of a generic function per type instance.
  * An exported generic function stays, unwalked, for the emitter to report.
- * Every function of `lib` (`arrays.mochi`) compiles the same way, once per
- * instance a use makes; a program's array prelude names resolve to it.
+ * Every function of `lib` (`arrays.mochi`, `strings.mochi`) compiles the same
+ * way, once per instance a use makes; a program's array and `Str` prelude
+ * names resolve to it.
  * `env` gains each instance's scheme; `generic` names the generic functions,
  * whose references that are left already have a diagnostic. `instTys` holds
  * the types of the instances' span tables, which `typed` does not have.
