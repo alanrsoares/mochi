@@ -105,6 +105,32 @@ let matchRow = (p, c, s: Subst) =>
       | _ => matched
     }
 
+// `t` with every record's fields sorted by label, so the spellings of one
+// record type name one instance (the wasm layout sorts labels too).
+let canon = t => switch t {
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(canon))
+  | Types.TyFn(a, b) => Types.TyFn(canon(a), canon(b))
+  | Types.TyRecord(row) => let (fs, tail) = rowParts(row) in
+      Types.TyRecord(
+        fs
+          |> Array.sortBy(f => f.label)
+          |> Array.reverse
+          |> Array.reduce(
+            (acc, f) => Types.RowExtend(f.label, canon(f.ty), f.optional, acc),
+            tail
+          )
+      )
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(canon))
+  | _ => t
+}
+
+// The most instances one program may make. Each level of generic calls can
+// double them, so a deep chain must stop with a diagnostic.
+let maxInsts = 1024
+
+let fail = (st, message, sp: Ast.Span) =>
+  { ...st, errs: st.errs ++ [{ message, start: sp.start, end: sp.end }] }
+
 let concrete = t =>
   let f = freeInType(t) in Set.size(f.tv) == 0 && Set.size(f.rv) == 0
 
@@ -140,11 +166,19 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
         (acc, r) =>
           let (g, rsp) = r in
             switch Map.get(spanKey(rsp), tys) |> Option.map(widenLits) {
-              | Some(t) when concrete(t) => let key = "${g}:${showType(t)}" in
+              | Some(t) when concrete(t) => let key = "${g}:${showType(canon(t))}" in
                   switch Map.get(key, acc.st.insts) {
                     | Some(inst) => {
                         ...acc,
                         renames: Map.set(refKey(g, rsp), inst, acc.renames)
+                      }
+                    | None when Map.size(acc.st.insts) >= maxInsts => {
+                        ...acc,
+                        st: fail(
+                          acc.st,
+                          "wasm: more than ${show(maxInsts)} instances of generic functions",
+                          rsp
+                        )
                       }
                     | None => let inst = "${g}#${show(Map.size(acc.st.insts))}" in
                         switch Map.get(g, generic) |> Option.flatMap(gt => matchTy(widenLits(gt), t, noSubst)) {
@@ -167,17 +201,11 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                   }
               | _ => {
                   ...acc,
-                  st: {
-                    ...acc.st,
-                    errs: acc.st.errs
-                      ++ [
-                        {
-                          message: "wasm: unsupported type of '${g}' here (its uses must fix every type variable)",
-                          start: rsp.start,
-                          end: rsp.end
-                        }
-                      ]
-                  }
+                  st: fail(
+                    acc.st,
+                    "wasm: unsupported type of '${g}' here (its uses must fix every type variable)",
+                    rsp
+                  )
                 }
             },
         { renames: #{}, st }
@@ -207,7 +235,8 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
 /// generic functions, then one copy of a generic function per type instance.
 /// An exported generic function stays, unwalked, for the emitter to report.
 /// `env` gains each instance's scheme; `generic` names the generic functions,
-/// whose references that are left already have a diagnostic.
+/// whose references that are left already have a diagnostic. `instTys` holds
+/// the types of the instances' span tables, which `typed` does not have.
 export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt]) =>
   let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
   let fns = Map.fromEntries(
@@ -248,7 +277,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       ([], { insts: #{}, queue: [], env, errs: [] })
     ) in
   let (items0, st0) = roots in
-    loop (i = 0, items = items0, st = st0) {
+    loop (i = 0, items = items0, st = st0, instTys = []) {
       switch Array.get(i, st.queue) {
         | Some(q) => switch Map.get(q.generic, fns) {
             | Some((s, _)) => let tys = switch s {
@@ -272,14 +301,20 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 | other => other
               } in
               let next = walk(unexported, q.name, tys, generic, st) in
-                recur(i + 1, items ++ [next.item], next.st)
-            | None => recur(i + 1, items, st)
+                recur(
+                  i + 1,
+                  items ++ [next.item],
+                  next.st,
+                  instTys ++ Map.values(tys)
+                )
+            | None => recur(i + 1, items, st, instTys)
           }
         | None => {
             items,
             env: st.env,
             errs: st.errs,
-            generic: Map.keys(generic)
+            generic: Map.keys(generic),
+            instTys
           }
       }
     }

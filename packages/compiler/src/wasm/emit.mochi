@@ -1503,7 +1503,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     stmts,
     progEnv,
     (typed |> map(t => t.ty))
-      ++ (mono.items |> Array.flatMap(i => Map.values(i.tys)))
+      ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))
   ) in
   let user = collectFns(progStmts, progEnv, tys.bases, 0, true) in

@@ -138,7 +138,6 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
-  _Map_values,
   _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
@@ -2911,8 +2910,13 @@ const emitWasm$ = (
   rtStmts: Stmt[],
   rtEnv: Map<string, Scheme>,
 ): Result<number[], PErr[]> => {
-  const mono: { items: LiftItem[]; env: Map<string, Scheme>; errs: PErr[]; generic: string[] } =
-    monomorphize(stmts, env, typed);
+  const mono: {
+    items: LiftItem[];
+    env: Map<string, Scheme>;
+    errs: PErr[];
+    generic: string[];
+    instTys: Ty[];
+  } = monomorphize(stmts, env, typed);
   const lifted: { stmts: Stmt[]; lifted: Lifted[] } = liftProgram(mono.items);
   const progStmts: Stmt[] = concat(
     lifted.stmts,
@@ -2951,7 +2955,7 @@ const emitWasm$ = (
     concat(
       concat(
         map((t: TypeAt) => t.ty, typed),
-        _Array_flatMap((i: LiftItem) => _Map_values(i.tys), mono.items),
+        mono.instTys,
       ),
       map((l: Lifted) => l.ty, lifted.lifted),
     ),

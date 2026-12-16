@@ -42,3 +42,29 @@ test("a use that leaves a type variable open is a diagnostic", () =>
   )
     |> Option.mapOr([], m => m.errs |> map(e => e.start))
     |> assertEq([70, 79]))
+
+test("the spellings of one record type share an instance", () =>
+  namesOf(
+    "let id = x => x\nexport let f = (n: number) => id({ x: n, y: true }).x + id({ y: true, x: n }).x"
+  )
+    |> assertEq(["f", "id#0"]))
+
+// f_i calls f_(i-1) at two record types, so the instances double per level.
+let chain = n =>
+  loop (i = 1, src = "let f0 = x => 1") {
+    i > n
+      ? src ++ "\nexport let f = (n: number) => f${show(n)}(n)"
+      : recur(
+        i + 1,
+        src
+          ++ "\nlet f${show(i)} = x => f${show(i - 1)}({ a: x }) + f${show(i - 1)}({ b: x })"
+      )
+  }
+
+test("a chain that doubles its instances stops at the limit", () =>
+  monoOf(chain(11))
+    |> Option.mapOr(false, m =>
+      Map.size(
+        m.env
+      ) > 0 && Array.length(m.errs) > 0 && Array.length(m.items) <= 1024 + 12)
+    |> ok)
