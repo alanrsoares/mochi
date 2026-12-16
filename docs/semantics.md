@@ -113,3 +113,24 @@ Backed by `test/wasm-emit.spec.ts` ("arrays agree with the JS backend") and
 - `Array.take(n, xs)` and `Array.drop(n, xs)` cut like JS `slice`: `n` is
   truncated toward zero, `NaN` is `0`, and a negative `n` counts from the end.
   `Array.tail([])` is `[]`.
+
+## Strings
+
+Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and
+[ADR 0173](adr/0173-wasm-strings-and-host-imports.md).
+
+- A string is a sequence of UTF-16 code units. It may hold a lone surrogate.
+  A length or an index counts code units, not characters.
+- `a == b` is true when both strings have the same code units in the same
+  order. `!=` is its negation. A string pattern `"x"` matches by `==`.
+- `a ++ b` is the code units of `a`, then the code units of `b`.
+- An interpolation `"…${e}…"` evaluates its holes left to right and joins
+  them with its literal text. Every hole is a string (ADR 0023).
+- `Str.length(s)` is the number of code units.
+- `Str.codeAt(i, s)` is `Some` of the code unit at `i` truncated toward zero,
+  when `0 <= i < Str.length(s)`, and `None` otherwise. `NaN` gives `None`.
+- `Str.slice(a, b, s)` cuts like JS `slice`: `a` and `b` are truncated toward
+  zero, `NaN` is `0`, and a negative index counts from the end. When `b` is
+  not after `a`, the result is `""`.
+- `Str.fromCode(n)` is the one code unit `n` truncated toward zero, modulo
+  `2^16`. `NaN` and the infinities give code unit `0`.

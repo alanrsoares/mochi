@@ -64,6 +64,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "lift",
       "mono",
       "runtime",
+      "strings",
     ].sort(),
   );
 });

@@ -83,6 +83,7 @@ import { indexWith } from "../check/symbols";
 import { emitWasm } from "../wasm/emit";
 import { runtimeSrc } from "../wasm/runtime";
 import { arraysSrc } from "../wasm/arrays";
+import { stringsSrc } from "../wasm/strings";
 import { builtins } from "../prelude/prelude.gen.mjs";
 import { namespaces } from "../prelude/prelude.gen.mjs";
 import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
@@ -647,7 +648,11 @@ const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> 
                   typed: lib.types,
                 }),
               ),
-            typedProgramWith$(arraysSrc, defaultOpts),
+            typedProgramWith$(
+              `${arraysSrc}
+${stringsSrc}`,
+              defaultOpts,
+            ),
           ),
         typedProgramWith$(runtimeSrc, defaultOpts),
       ),

@@ -117,7 +117,11 @@ generic functions: `wasm/mono.mochi` compiles one copy per type instance
 WasmGC array type per element type, whose helpers are Mochi in `wasm/arrays.mochi`
 ([ADR 0169](adr/0169-wasm-arrays.md)), and for generic variants, `Option` and `Result`
 among them, one variant layout per type instance
-([ADR 0170](adr/0170-wasm-generic-variants.md)).
+([ADR 0170](adr/0170-wasm-generic-variants.md)), and for strings, JS strings
+passed as `externref` through the imported JS String Builtins, with literals as
+imported constants and `Str` helpers in `wasm/strings.mochi`. A host without
+the builtins, such as a Worker, gets the same imports from `wasmImports`
+(`@mochi/compiler/wasm/host`) ([ADR 0173](adr/0173-wasm-strings-and-host-imports.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in

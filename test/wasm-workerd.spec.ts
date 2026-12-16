@@ -3,6 +3,7 @@
 // import, no run-time compile — and compute what the JS backend computes.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { wasmImports } from "@mochi/compiler/wasm/host";
 import { compileAndEval } from "@mochi/test-support";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
@@ -55,21 +56,40 @@ const CALLS: readonly Call[] = [
 // Values cross as strings so -0 and NaN survive (ADR 0162 item 11).
 const show = (v: number): string => (Object.is(v, -0) ? "-0" : String(v));
 
+// Strings (ADR 0173): a Worker cannot pass compile options, so it supplies the
+// string builtins and literals through `wasmImports`.
+const strSrc = `export let greet = (a: string, b: string) => "héllo \${a}" ++ Str.slice(1, -1, b)
+export let kw = (s: string) => switch s { | "let" => 1 | _ => Str.length(s) }`;
+
+const STR_CALLS = [
+  ["greet", ["🍡", "abcd"]],
+  ["kw", ["let"]],
+  ["kw", ["lets"]],
+] as const;
+
 const worker = `import mod from "./slice.wasm";
+import strMod from "./str.wasm";
 const show = ${show.toString()};
+const wasmImports = ${wasmImports.toString()};
 export default {
   async fetch(request) {
     const calls = await request.json();
+    if (new URL(request.url).pathname === "/str") {
+      const ex = new WebAssembly.Instance(strMod, wasmImports(strMod)).exports;
+      return Response.json(calls.map(([name, args]) => ex[name](...args)));
+    }
     const ex = new WebAssembly.Instance(mod).exports;
     return Response.json(calls.map(([name, args]) => show(ex[name](...args))));
   },
 };`;
 
-const bytes = (() => {
-  const result = compileWasmSyncWith(src, opts);
+const wasmOf = (code: string): Uint8Array<ArrayBuffer> => {
+  const result = compileWasmSyncWith(code, opts);
   if (result._tag === "Err") throw new Error(JSON.stringify(result.error));
   return result.value;
-})();
+};
+
+const bytes = wasmOf(src);
 
 const names = [...new Set(CALLS.map(([name]) => name))];
 const js = compileAndEval(src.replaceAll("export let", "let"), `{ ${names.join(", ")} }`) as Record<
@@ -86,6 +106,7 @@ beforeAll(() => {
       modules: [
         { type: "ESModule", path: "worker.mjs", contents: worker },
         { type: "CompiledWasm", path: "slice.wasm", contents: bytes },
+        { type: "CompiledWasm", path: "str.wasm", contents: wasmOf(strSrc) },
       ],
     }),
   );
@@ -111,5 +132,17 @@ describe("wasm slice on workerd (ADR 0165)", () => {
       return show(typeof v === "boolean" ? Number(v) : (v as number));
     });
     expect(got).toEqual(want);
+  }, 30_000);
+
+  test("a string module agrees with the JS backend through wasmImports", async () => {
+    const res = await fetch(new URL("/str", await mf.ready), {
+      method: "POST",
+      body: JSON.stringify(STR_CALLS),
+    });
+    const strJs = compileAndEval(strSrc.replaceAll("export let", "let"), "{ greet, kw }") as Record<
+      string,
+      (...args: string[]) => unknown
+    >;
+    expect(await res.json()).toEqual(STR_CALLS.map(([name, args]) => strJs[name]?.(...args)));
   }, 30_000);
 });

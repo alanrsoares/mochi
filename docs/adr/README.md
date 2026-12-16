@@ -204,6 +204,7 @@ What else was on the table and why not.
 | [0170](0170-wasm-generic-variants.md) | Wasm generic variants, one layout per instance | Accepted |
 | [0171](0171-native-operators-in-both-backends.md) | Native operators in both backends, typed `==` as `===` | Accepted |
 | [0172](0172-wasm-integer-mod-fast-path.md) | Wasm `%` fast path for safe integers | Accepted |
+| [0173](0173-wasm-strings-and-host-imports.md) | Wasm strings through the JS String Builtins, with a polyfill for Workers | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
