@@ -907,6 +907,8 @@ export let setOps = (a: number, b: number) => let s = Set.fromArray([a, 1, 2]) i
 export let strSets = (a: string, b: string) => let s = Set.fromArray(Str.chars(a)) in
   Str.join(",", Set.toArray(Set.add(b, Set.delete(b, s)))) ++ "|" ++ Str.join(",", Set.toArray(Set.add(b, s)))
     ++ (Set.has(b, s) ? "+" : "-")
+export let zeros = (a: number, b: number) => let first = s => Option.unwrapOr(1, Array.head(Set.toArray(s))) in
+  1 / first(Set.fromArray([a, b])) + 10 / first(Set.add(a, Set.delete(a, Set.fromArray([b]))))
 export let flags = (a: number, b: number) => Set.size(Set.fromArray([a > b, b > a, a == b]))
 export let options = (i: number, b: number) => let o = Array.get(i, [b, 2, 3]) in
   n(Option.map(x => x * 2, o)) + n(Option.flatMap(x => x > 2 ? Some(x) : None, o)) * 10
@@ -916,7 +918,7 @@ export let options = (i: number, b: number) => let o = Array.get(i, [b, 2, 3]) i
 export let strOptions = (a: string, b: string) =>
   (Option.contains(a, Str.get(0, b)) ? "y" : "n") ++ Option.unwrapOr("none", Array.get(1, [a, b]))`;
 
-const COLL_NAMES = ["sets", "setOps", "strSets", "flags", "options", "strOptions"];
+const COLL_NAMES = ["sets", "setOps", "zeros", "strSets", "flags", "options", "strOptions"];
 
 describe("Set, Option and Array.get agree with the JS backend (ADR 0176)", () => {
   const bytes = bytesOf(collSrc);
@@ -947,6 +949,7 @@ describe("Set, Option and Array.get agree with the JS backend (ADR 0176)", () =>
       fc.property(small, small, str, str, (a, b, s, t) => {
         agree("sets", a, b);
         agree("setOps", a, b);
+        agree("zeros", a, b);
         agree("flags", a, b);
         agree("strSets", s, t);
         agree("strSets", s + t, t.slice(0, 1));
@@ -954,6 +957,15 @@ describe("Set, Option and Array.get agree with the JS backend (ADR 0176)", () =>
       }),
       { numRuns: 300 },
     );
+  });
+
+  test.each([
+    [-0, -0],
+    [-0, 0],
+    [0, -0],
+    [-0, 5],
+  ])("a set stores -0 as 0: zeros(%p, %p)", (a, b) => {
+    agree("zeros", a, b);
   });
 
   // The JS backend's `Array.get` gives `Some(undefined)` at a non-integer index.

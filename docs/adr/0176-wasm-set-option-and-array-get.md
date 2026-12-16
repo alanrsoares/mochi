@@ -23,6 +23,8 @@ its `Option.contains` compares with structural `eq`.
    change only the type, so the helpers in `arrays.mochi` type-check.
 2. **Members compare by SameValueZero.** `NaN` is a member of a set that
    holds `NaN`, and `0` and `-0` are the same member, as in a JS `Set`.
+   A set stores `-0` as `0`, through the intrinsic `__wasm_setKey`, which
+   adds `0` to a number and changes no other value.
 3. **Only where `==` is native.** `mono.mochi` resolves `Set.x` only when the
    element type is a number, bool or string, and `Option.contains` only when
    the value is one. On other types `==` is not in the slice, so these stay a

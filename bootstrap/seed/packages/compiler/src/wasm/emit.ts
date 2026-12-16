@@ -1873,59 +1873,38 @@ const genIntrinsic: <A>(
                     Extract<[string, number[][], Option<WasmArr>][2], { _tag: "Some" }>,
                   ],
                 )
-              : _v[0] === "__wasm_new" && _v[1].length === 1
-                ? (([, [n]]) =>
-                    _Option_match(
-                      arrAt(ctx, sp),
-                      () => unsupported(`array type of '${name}'`, sp) as Result<WasmGen, PErr[]>,
-                      (a) =>
-                        Ok({
-                          code: concat(concat(n, toI32), arrNewDefault(a.idx)),
-                          rep: RRef(a.idx),
-                          extra: s.extra,
-                        }) as Result<WasmGen, PErr[]>,
-                    ))(_v)
-                : _v[0] === "__wasm_set" && _v[1].length === 3 && _v[2]._tag === "Some"
-                  ? (([, [xs, i, v], { value: a }]) =>
+              : _v[0] === "__wasm_setKey" && _v[1].length === 1
+                ? (([, [x]]) =>
+                    ((rep: WasmRep) =>
                       Ok({
-                        code: concat(
-                          concat(
-                            concat(concat(concat(concat(xs, tee(slot)), i), toI32), v),
-                            arrSet(a.idx),
-                          ),
-                          get(slot),
-                        ),
-                        rep: RRef(a.idx),
-                        extra: concat(s.extra, [RRef(a.idx)]),
+                        code:
+                          rep._tag === "RF64"
+                            ? concat(concat(concat(x, [68]), f64Bytes(0)), [160])
+                            : x,
+                        rep: rep,
+                        extra: s.extra,
                       }) as Result<WasmGen, PErr[]>)(
-                      _v as [
-                        [string, number[][], Option<WasmArr>][0],
-                        [string, number[][], Option<WasmArr>][1],
-                        Extract<[string, number[][], Option<WasmArr>][2], { _tag: "Some" }>,
-                      ],
-                    )
-                  : _v[0] === "__wasm_copy" && _v[1].length === 5 && _v[2]._tag === "Some"
-                    ? (([, [dst, at, src, from, n], { value: a }]) =>
+                      _Option_unwrapOr(RNever as WasmRep, _Array_head(s.reps)),
+                    ))(_v)
+                : _v[0] === "__wasm_new" && _v[1].length === 1
+                  ? (([, [n]]) =>
+                      _Option_match(
+                        arrAt(ctx, sp),
+                        () => unsupported(`array type of '${name}'`, sp) as Result<WasmGen, PErr[]>,
+                        (a) =>
+                          Ok({
+                            code: concat(concat(n, toI32), arrNewDefault(a.idx)),
+                            rep: RRef(a.idx),
+                            extra: s.extra,
+                          }) as Result<WasmGen, PErr[]>,
+                      ))(_v)
+                  : _v[0] === "__wasm_set" && _v[1].length === 3 && _v[2]._tag === "Some"
+                    ? (([, [xs, i, v], { value: a }]) =>
                         Ok({
                           code: concat(
                             concat(
-                              concat(
-                                concat(
-                                  concat(
-                                    concat(
-                                      concat(
-                                        concat(concat(concat(dst, tee(slot)), at), toI32),
-                                        src,
-                                      ),
-                                      from,
-                                    ),
-                                    toI32,
-                                  ),
-                                  n,
-                                ),
-                                toI32,
-                              ),
-                              arrCopy(a.idx),
+                              concat(concat(concat(concat(xs, tee(slot)), i), toI32), v),
+                              arrSet(a.idx),
                             ),
                             get(slot),
                           ),
@@ -1938,45 +1917,80 @@ const genIntrinsic: <A>(
                           Extract<[string, number[][], Option<WasmArr>][2], { _tag: "Some" }>,
                         ],
                       )
-                    : _v[0] === "__wasm_strLen" && _v[1].length === 1
-                      ? (([, [x]]) =>
-                          strCall(ctx, "length", x, toF64, RF64 as WasmRep, s.extra, sp))(_v)
-                      : _v[0] === "__wasm_strCode" && _v[1].length === 2
-                        ? (([, [x, i]]) =>
-                            strCall(
-                              ctx,
-                              "charCodeAt",
-                              concat(concat(x, i), toI32),
-                              toF64,
-                              RF64 as WasmRep,
-                              s.extra,
-                              sp,
-                            ))(_v)
-                        : _v[0] === "__wasm_strSub" && _v[1].length === 3
-                          ? (([, [x, a, b]]) =>
+                    : _v[0] === "__wasm_copy" && _v[1].length === 5 && _v[2]._tag === "Some"
+                      ? (([, [dst, at, src, from, n], { value: a }]) =>
+                          Ok({
+                            code: concat(
+                              concat(
+                                concat(
+                                  concat(
+                                    concat(
+                                      concat(
+                                        concat(
+                                          concat(concat(concat(dst, tee(slot)), at), toI32),
+                                          src,
+                                        ),
+                                        from,
+                                      ),
+                                      toI32,
+                                    ),
+                                    n,
+                                  ),
+                                  toI32,
+                                ),
+                                arrCopy(a.idx),
+                              ),
+                              get(slot),
+                            ),
+                            rep: RRef(a.idx),
+                            extra: concat(s.extra, [RRef(a.idx)]),
+                          }) as Result<WasmGen, PErr[]>)(
+                          _v as [
+                            [string, number[][], Option<WasmArr>][0],
+                            [string, number[][], Option<WasmArr>][1],
+                            Extract<[string, number[][], Option<WasmArr>][2], { _tag: "Some" }>,
+                          ],
+                        )
+                      : _v[0] === "__wasm_strLen" && _v[1].length === 1
+                        ? (([, [x]]) =>
+                            strCall(ctx, "length", x, toF64, RF64 as WasmRep, s.extra, sp))(_v)
+                        : _v[0] === "__wasm_strCode" && _v[1].length === 2
+                          ? (([, [x, i]]) =>
                               strCall(
                                 ctx,
-                                "substring",
-                                concat(concat(concat(concat(x, a), toI32), b), toI32),
-                                [] as number[],
-                                RStr as WasmRep,
+                                "charCodeAt",
+                                concat(concat(x, i), toI32),
+                                toF64,
+                                RF64 as WasmRep,
                                 s.extra,
                                 sp,
                               ))(_v)
-                          : _v[0] === "__wasm_strFrom" && _v[1].length === 1
-                            ? (([, [n]]) =>
+                          : _v[0] === "__wasm_strSub" && _v[1].length === 3
+                            ? (([, [x, a, b]]) =>
                                 strCall(
                                   ctx,
-                                  "fromCharCode",
-                                  concat(n, toI32),
+                                  "substring",
+                                  concat(concat(concat(concat(x, a), toI32), b), toI32),
                                   [] as number[],
                                   RStr as WasmRep,
                                   s.extra,
                                   sp,
                                 ))(_v)
-                            : (unsupported(`intrinsic '${name}'`, sp) as Result<WasmGen, PErr[]>))(
-      _tuple(name, s.codes, firstArr),
-    );
+                            : _v[0] === "__wasm_strFrom" && _v[1].length === 1
+                              ? (([, [n]]) =>
+                                  strCall(
+                                    ctx,
+                                    "fromCharCode",
+                                    concat(n, toI32),
+                                    [] as number[],
+                                    RStr as WasmRep,
+                                    s.extra,
+                                    sp,
+                                  ))(_v)
+                              : (unsupported(`intrinsic '${name}'`, sp) as Result<
+                                  WasmGen,
+                                  PErr[]
+                                >))(_tuple(name, s.codes, firstArr));
   },
 );
 const strCall = (

@@ -1077,6 +1077,17 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_setElems", [xs], Some(a)) => Ok(
           { code: xs, rep: RRef(a.idx), extra: s.extra }
         )
+      | ("__wasm_setKey", [x], _) =>
+        // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
+        // number (0x44 f64.const 0, 0xa0 f64.add).
+        let rep = Array.head(s.reps) |> Option.unwrapOr(RNever) in
+          Ok(
+            {
+              code: rep == RF64 ? x ++ [68] ++ f64Bytes(0) ++ [160] : x,
+              rep,
+              extra: s.extra
+            }
+          )
       | ("__wasm_new", [n], _) => switch arrAt(ctx, sp) {
           | Some(a) => Ok(
               {
