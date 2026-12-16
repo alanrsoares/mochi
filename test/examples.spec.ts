@@ -489,7 +489,7 @@ let result = [fact(5, 1), fact(5)(1), sub3(10, 3, 2), sub3(10)(3, 2), 1->sub3(1,
   const js = compileJs(src);
   expect(js).toContain("const fact$ = (n, acc) =>");
   expect(js).toContain("const fact = _curry(2, fact$);");
-  expect(js).toContain("fact$(sub(n, 1), mul(acc, n))");
+  expect(js).toContain("fact$((n - 1), (acc * n))");
   expect(js).toContain("fact$(5, 1)");
   expect(js).toContain("fact(5)(1)");
   expect(js).not.toContain("sub3$");

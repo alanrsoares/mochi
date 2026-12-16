@@ -6,7 +6,6 @@ import {
   _Str_join,
   _curry,
   _keyOf,
-  eq,
   length,
   map,
 } from "@mochi/compiler/runtime";
@@ -23,7 +22,7 @@ const escChar: (c: string) => string = (c: string) =>
           ? "\\n"
           : _v === "\t"
             ? "\\t"
-            : eq(c, cr)
+            : c === cr
               ? "\\r"
               : c)(c);
 const strLit: (s: string) => string = (s: string) =>

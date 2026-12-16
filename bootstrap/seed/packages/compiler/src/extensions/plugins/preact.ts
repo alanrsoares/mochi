@@ -16,7 +16,6 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  eq,
   length,
 } from "@mochi/compiler/runtime";
 
@@ -41,7 +40,7 @@ const isRef = (fn: Expr, name: string): boolean => {
   switch ($match._tag) {
     case "ERef": {
       const { name: actual } = $match;
-      return eq(actual, name);
+      return actual === name;
     }
     default: {
       return false;
@@ -489,7 +488,7 @@ const inferHookDeps: <A, B, C, D, E>(
       expected,
       () => Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>,
       (n) =>
-        eq(length(args), n)
+        length(args) === n
           ? _Result_map(
               (st1: { next: number } & D) =>
                 (([elem, st2]: [Ty, { next: number } & D]) =>

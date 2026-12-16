@@ -82,7 +82,7 @@ test("a variant emits a tagged union plus typed ctor factories", () => {
 });
 
 test("the runtime is imported, not inlined (ADR 0075)", () => {
-  expect(emit("let addPair = (a, b) => add(a, b)")).toContain("import { _curry, add } from");
+  expect(emit("let modPair = (a, b) => mod(a, b)")).toContain("import { _curry, mod } from");
 });
 
 // The north star: a program exercising variants, generics, matching, ctor casts,

@@ -29,7 +29,6 @@ import {
   _keyOf,
   _recur,
   _setAdd,
-  add,
   eq,
   length,
   min,
@@ -119,7 +118,7 @@ const connect = (v: number, adj: number[][], st: TSt): TSt => {
     counter: st.counter + 1,
   };
   const st2: TSt = visitNeighbors(v, neighborsOf(v, adj), adj, st1);
-  return eq(lowOfV(v, st2), indexOfV(v, st2))
+  return lowOfV(v, st2) === indexOfV(v, st2)
     ? ((start: number) =>
         ((comp: number[]) => ({
           ...st2,

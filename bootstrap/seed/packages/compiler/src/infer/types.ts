@@ -114,13 +114,10 @@ import {
   _keyOf,
   _setAdd,
   _tuple,
-  add,
   eq,
   floor,
   length,
-  lt,
   map,
-  not,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -166,7 +163,7 @@ const typeEq = (a: Ty, b: Ty): boolean => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return eq(aid, bid);
+          return aid === bid;
         }
         default: {
           return false;
@@ -179,9 +176,7 @@ const typeEq = (a: Ty, b: Ty): boolean => {
       switch ($match$._tag) {
         case "TyCon": {
           const { name: bname, args: bargs } = $match$;
-          return (
-            eq(aname, bname) && eq(length(aargs), length(bargs)) && typeEqList(aargs, bargs, 0)
-          );
+          return aname === bname && length(aargs) === length(bargs) && typeEqList(aargs, bargs, 0);
         }
         default: {
           return false;
@@ -220,7 +215,7 @@ const typeEq = (a: Ty, b: Ty): boolean => {
       switch ($match$._tag) {
         case "TySingleton": {
           const { base: bbase, value: bval } = $match$;
-          return eq(abase, bbase) && eq(aval, bval);
+          return abase === bbase && aval === bval;
         }
         default: {
           return false;
@@ -233,7 +228,7 @@ const typeEq = (a: Ty, b: Ty): boolean => {
       switch ($match$._tag) {
         case "TyOneOf": {
           const { members: bm } = $match$;
-          return eq(length(am), length(bm)) && allMembersIn(am, bm, 0);
+          return length(am) === length(bm) && allMembersIn(am, bm, 0);
         }
         default: {
           return false;
@@ -288,7 +283,7 @@ const rowEq = (a: Row, b: Row): boolean => {
       switch ($match$._tag) {
         case "RowVar": {
           const { id: bid } = $match$;
-          return eq(aid, bid);
+          return aid === bid;
         }
         default: {
           return false;
@@ -301,7 +296,7 @@ const rowEq = (a: Row, b: Row): boolean => {
       switch ($match$._tag) {
         case "RowExtend": {
           const { label: bl, fieldType: bt, optional: bo, rest: br } = $match$;
-          return eq(al, bl) && eq(ao, bo) && typeEq(at, bt) && rowEq(ar, br);
+          return al === bl && eq(ao, bo) && typeEq(at, bt) && rowEq(ar, br);
         }
         default: {
           return false;
@@ -362,7 +357,7 @@ export const isUnit: (t: Ty) => boolean = (t: Ty) => {
   switch ($match._tag) {
     case "TyCon": {
       const { name, args } = $match;
-      return eq(name, UNIT) && length(args) === 0;
+      return name === UNIT && length(args) === 0;
     }
     default: {
       return false;
@@ -394,9 +389,9 @@ export const showType: (t: Ty) => string = (t: Ty) => {
       return ((_v) =>
         _v.length === 1 && (([elem]) => name === "Array")(_v)
           ? (([elem]) => `[${showType(elem)}]`)(_v)
-          : _v.length === 0 && eq(name, UNIT)
+          : _v.length === 0 && name === UNIT
             ? "()"
-            : eq(name, TUPLE)
+            : name === TUPLE
               ? `(${showTypeArgs(args)})`
               : length(args) === 0
                 ? name
@@ -692,7 +687,7 @@ const occurs$ = (id: number, t: Ty, st: St): boolean => {
   switch ($match._tag) {
     case "TyVar": {
       const { id: rid } = $match;
-      return eq(rid, id);
+      return rid === id;
     }
     case "TyCon": {
       const { args } = $match;
@@ -736,7 +731,7 @@ const rowVarOccurs$ = (id: number, row: Row, st: St): boolean => {
   switch ($match._tag) {
     case "RowVar": {
       const { id: rid } = $match;
-      return eq(rid, id);
+      return rid === id;
     }
     case "RowExtend": {
       const { fieldType, rest } = $match;
@@ -802,7 +797,7 @@ const isTupleT: (t: Ty) => boolean = (t: Ty) => {
   switch ($match._tag) {
     case "TyCon": {
       const { name } = $match;
-      return eq(name, TUPLE);
+      return name === TUPLE;
     }
     default: {
       return false;
@@ -814,7 +809,7 @@ const tupleParenMsg = (a: Ty, b: Ty, shown: string): string =>
     ? `${shown} — ((a, b)) => takes one tuple; (a, b) => takes two arguments`
     : shown;
 const collectionUnifyMsg = (aname: string, bname: string, shown: string): string =>
-  eq(aname, bname) || !isCollection(aname) || !isCollection(bname)
+  aname === bname || !isCollection(aname) || !isCollection(bname)
     ? shown
     : ((other: string) =>
         ((hint: string) => `${shown} — ${hint}`)(
@@ -857,7 +852,7 @@ const isPrimT = (t: Ty, name: string): boolean => {
   switch ($match._tag) {
     case "TyCon": {
       const { name: n, args } = $match;
-      return eq(n, name) && length(args) === 0;
+      return n === name && length(args) === 0;
     }
     default: {
       return false;
@@ -894,7 +889,7 @@ const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St =>
               switch ($match$._tag) {
                 case "TySingleton": {
                   const { base: lbase, value: lvalue } = $match$;
-                  return eq(base, lbase) && eq(value, lvalue)
+                  return base === lbase && value === lvalue
                     ? widenLitBindingsFrom(ids, i + 1, lit, {
                         ...st,
                         tv: idSet(id, tPrim(base), st.tv),
@@ -931,7 +926,7 @@ const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, T
           switch ($match$._tag) {
             case "TySingleton": {
               const { base: lbase, value: lvalue } = $match$;
-              return eq(base, lbase) && eq(value, lvalue)
+              return base === lbase && value === lvalue
                 ? (Ok(st) as Result<St, TypeErr>)
                 : litInUnionFrom(lit, members, i + 1, st);
             }
@@ -1018,9 +1013,9 @@ const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TySingleton": {
           const { base: bbase, value: bval } = $match$;
-          return eq(abase, bbase) && eq(aval, bval)
+          return abase === bbase && aval === bval
             ? (Ok(st) as Result<St, TypeErr>)
-            : eq(abase, bbase)
+            : abase === bbase
               ? (Ok(widenLitBindings(b, widenLitBindings(a, st))) as Result<St, TypeErr>)
               : (fail(`cannot unify ${showType(a)} with ${showType(b)}`) as Result<St, TypeErr>);
         }
@@ -1089,7 +1084,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
       switch ($match$._tag) {
         case "TyVar": {
           const { id: bid } = $match$;
-          return eq(aid, bid) ? (Ok(st) as Result<St, TypeErr>) : bindVar(aid, rb, st);
+          return aid === bid ? (Ok(st) as Result<St, TypeErr>) : bindVar(aid, rb, st);
         }
         default: {
           return bindVar(aid, rb, st);
@@ -1106,7 +1101,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
         }
         case "TyCon": {
           const { name: bname, args: bargs } = $match$;
-          return eq(aname, bname) && eq(length(aargs), length(bargs))
+          return aname === bname && length(aargs) === length(bargs)
             ? unifyArgs(aargs, bargs, 0, st)
             : (fail(
                 tupleParenMsg(
@@ -1396,7 +1391,7 @@ const imposeArmsFrom = (
     _Array_get(i, arms),
     () => Ok(st) as Result<St, TypeErr>,
     (arm) =>
-      eq(length(arm.params), length(args))
+      length(arm.params) === length(args)
         ? _Result_match(
             imposeArmFields(
               wantEq,
@@ -1525,7 +1520,7 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
     }
     case "RowExtend": {
       const { label: rlabel, fieldType: rtype, optional: ropt, rest: rrest } = $match;
-      return eq(rlabel, label)
+      return rlabel === label
         ? (Ok(_tuple(rtype, ropt, rrest, st)) as Result<[Ty, boolean, Row, St], TypeErr>)
         : _Result_map(
             ([subType, subOpt, subRest, subSt]: [Ty, boolean, Row, St]) =>
@@ -1625,7 +1620,7 @@ export const unifyRows: _Curry<[r1: Row, r2: Row, st: St], Result<St, TypeErr>> 
 );
 const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> =>
   ((_v) =>
-    _v._tag === "RowVar" && (({ id: rid }) => eq(rid, id))(_v)
+    _v._tag === "RowVar" && (({ id: rid }) => rid === id)(_v)
       ? (({ id: rid }) => Ok(st) as Result<St, TypeErr>)(_v)
       : ((r) =>
           rowVarOccurs$(id, r, st)

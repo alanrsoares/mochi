@@ -45,17 +45,16 @@ beforeAll(async () => {
     compileAl("packages/compiler/src/check/check.mochi"),
     ["checkAll"],
   );
-  const { inferProgramWith, inferProgramTypesWith } = evalNames<{
-    inferProgramWith: unknown;
+  const { inferProgramTypesWith, exprSpan } = evalNames<{
     inferProgramTypesWith: unknown;
-  }>(compileAl("packages/compiler/src/infer/infer.mochi"), [
-    "inferProgramWith",
-    "inferProgramTypesWith",
-  ]);
-  const { codegenWith, jsGenOpts } = evalNames<{ codegenWith: unknown; jsGenOpts: unknown }>(
-    compileAl("packages/compiler/src/codegen/codegen.mochi"),
-    ["codegenWith", "jsGenOpts"],
-  );
+    exprSpan: unknown;
+  }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgramTypesWith", "exprSpan"]);
+  const { codegenWith, typedJsGenOpts } = evalNames<{
+    codegenWith: unknown;
+    typedJsGenOpts: unknown;
+  }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegenWith", "typedJsGenOpts"], {
+    exprSpan,
+  });
   alCompile = evalNames<{ compile: (s: string) => AlResult }>(
     compileAl("packages/compiler/src/compile/compile.mochi"),
     ["compile"],
@@ -63,10 +62,9 @@ beforeAll(async () => {
       lex,
       parseRecovering,
       checkAll,
-      inferProgramWith,
       inferProgramTypesWith,
       codegenWith,
-      jsGenOpts,
+      typedJsGenOpts,
       builtins: shim.builtins,
       namespaces: shim.namespaces,
       namespaceRuntime: shim.namespaceRuntime,

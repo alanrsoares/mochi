@@ -10,11 +10,11 @@ import { scanPrologue } from "../lexer/str-scan.mochi"
 import { stmtSpan } from "../ast/ast.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
-import { inferProgramWith, inferProgramTypesWith } from "../infer/infer.mochi"
+import { inferProgramTypesWith } from "../infer/infer.mochi"
 import {
   callerOpCollisions,
   codegenWith,
-  jsGenOpts
+  typedJsGenOpts
 } from "../codegen/codegen.mochi"
 import * as Infer from "../infer/infer.mochi"
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript.mochi"
@@ -154,11 +154,6 @@ let stampType = e =>
     suggestions: e.suggestions
   }
 
-let typecheckWith = (prog, open, plugins: Option<[Infer.HostPlugin]>) =>
-  prog->inferProgramWith(builtins, namespaces, open, plugins)
-    |> Result.map(_ => prog)
-    |> Result.mapErr(es => es |> map(stampType))
-
 // lex -> parse -> check. Parse keeps every recovering diagnostic (source
 // order); `checkAll` collects every independent checker finding. Shared by
 // both backends.
@@ -171,11 +166,6 @@ let frontend = (src, plugins: Option<[Infer.HostPlugin]>) => switch lex(src) {
         | ds => Err(ds |> map(e => stampStage("parse", e)))
       }
 }
-
-// The front-end pipeline: lex -> parse -> check -> typecheck
-let pipelineWith = (src, requested, plugins: Option<[Infer.HostPlugin]>) =>
-  let? stmts = src->frontend(plugins) in
-    stmts->typecheckWith(openMode(src, stmts, requested), plugins)
 
 /// typedProgram : string -> Result (stmts, InferResult) Err — the AST *and* its
 /// inference, for passes that print declarations (`dts.mochi`) rather than
@@ -247,16 +237,17 @@ export let nominalTypeName = (ty, aliases) =>
 export let symbolIndexSync = (path, origins, prelude, stmts) =>
   indexWith(path, origins, prelude, stmts)
 
-/// The JS a checked program emits under `opts`. Shared with `dts.mochi`'s
-/// `compileTargetsWith`, which prints every target from one inference.
-export let emitJsWith = (stmts, opts: Opts) =>
+/// The JS a checked program emits under `opts`, from its inferred span
+/// `types`. Shared with `dts.mochi`'s `compileTargetsWith`, which prints
+/// every target from one inference.
+export let emitJsWith = (stmts, types, opts: Opts) =>
   stmts->codegenWith(
     #{},
     opts.runtime,
     namespaceRuntime,
     preludeJsDefs,
     runtimeDeps,
-    { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt }
+    { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt }
   )
 
 /// The JS backend's gate before emission: with `runtime: false`, a top-level
@@ -269,9 +260,9 @@ export let callerOpErrors = (stmts, opts: Opts) =>
 
 /// compileWith : string -> Opts -> Result string Err
 export let compileWith = (src, opts: Opts) =>
-  let? prog = src->pipelineWith(opts.open, opts.plugins) in
+  let? (prog, r) = src->typedProgramWith(opts) in
     switch callerOpErrors(prog, opts) {
-      | [] => Ok(prog->emitJsWith(opts)->withDirectives(src, prog))
+      | [] => Ok(prog->emitJsWith(r.types, opts)->withDirectives(src, prog))
       | es => Err(es)
     }
 

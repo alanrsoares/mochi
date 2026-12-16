@@ -132,9 +132,9 @@ test("pattern-only local ctors omit factories but keep the union", () => {
 });
 
 test("runtime builtins are imported from the typed runtime, not inlined", () => {
-  const out = ts("let inc = x => add(x, 1)");
-  expect(out).toContain('import { _curry } from "@mochi/runtime";');
-  expect(out).not.toContain("const add = _curry"); // no inlined preamble
+  const out = ts("let wrap = x => mod(x, 2)");
+  expect(out).toContain('import { _curry, mod } from "@mochi/runtime";');
+  expect(out).not.toContain("const mod = _curry"); // no inlined preamble
 });
 
 test("runtime-equivalent numeric calls re-fold to TS operators", () => {

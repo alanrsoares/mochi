@@ -612,8 +612,8 @@ test("a let-chain const carries its monomorphic annotation (ADR 0035)", () =>
 test("emits the runtime import for referenced helpers", () =>
   assertEq(
     true,
-    tsOf("let addPair = (a, b) => add(a, b)")
-      |> Str.contains("import { _curry, add } from \"@mochi/runtime\";")
+    tsOf("let modPair = (a, b) => mod(a, b)")
+      |> Str.contains("import { _curry, mod } from \"@mochi/runtime\";")
   ))
 
 test("pulls in _tuple when the body uses it (ADR 0036)", () =>

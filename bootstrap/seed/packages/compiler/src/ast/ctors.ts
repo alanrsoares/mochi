@@ -27,7 +27,6 @@ import {
   _keyOf,
   _recur,
   _tuple,
-  eq,
   filter,
   length,
   map,
@@ -86,7 +85,7 @@ const declaresType = (stmts: Stmt[], i: number, name: string): boolean =>
     _v._tag === "None"
       ? false
       : _v._tag === "Some" && _v.value._tag === "SType"
-        ? (({ value: { name: n } }) => (eq(n, name) ? true : declaresType(stmts, i + 1, name)))(
+        ? (({ value: { name: n } }) => (n === name ? true : declaresType(stmts, i + 1, name)))(
             _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
               value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
             },
@@ -295,7 +294,7 @@ const withTag = (
   tagKey: string,
   tagLit: string,
 ): Map<string, string[]> =>
-  tagKey === "_tag" && eq(tagLit, name)
+  tagKey === "_tag" && tagLit === name
     ? _Map_delete(tagEntryOf(name), m)
     : _Map_set(tagEntryOf(name), [tagKey, tagLit], m);
 const ctorKeysInto: <A, B>(

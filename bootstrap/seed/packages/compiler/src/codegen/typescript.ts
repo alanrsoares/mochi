@@ -39,7 +39,6 @@ import {
   _Array_take,
   _List_concat,
   _Map_delete,
-  _Map_fromEntries,
   _Map_get,
   _Map_keys,
   _Map_set,
@@ -73,21 +72,14 @@ import {
   _list,
   _setAdd,
   _tuple,
-  add,
   compare,
   concat,
   eq,
   filter,
-  gt,
-  gte,
   length,
-  lt,
-  lte,
   map,
-  not,
   reduce,
   show,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -116,7 +108,17 @@ import {
 } from "../infer/schemes";
 import { builtinTypeDecls, keysOf } from "../ast/ctors";
 import { jsStringLit } from "./literals";
-import { codegenWith, isUpperStart, jsDoc, jsGenOpts, runtimeDepNames } from "./codegen";
+import {
+  codegenWith,
+  isUpperStart,
+  jsDoc,
+  isTsPrimTy,
+  jsGenOpts,
+  primOperandAt,
+  runtimeDepNames,
+  spanKey,
+  typeAtTable,
+} from "./codegen";
 import { inferProgramTypes, exprSpan } from "../infer/infer";
 import { bindingHooksFor, runBindingHooks } from "../extensions/extensions";
 import {
@@ -1057,22 +1059,6 @@ const coreBindingTsType: <A>(
   },
 );
 /**
- * Per-node types are keyed by span text, so a lookup is one Map hit.
- */
-const spanKey: <A, B, C>(sp: { start: A; end: B } & C) => string = <A, B, C>(
-  sp: { start: A; end: B } & C,
-) => `${show(sp.start)}:${show(sp.end)}`;
-/**
- * Later records win when two nodes share a span — `zonkRecorded` already put
- * them in source order, and `Map.fromEntries` keeps the last value per key.
- */
-export const typeAtTable: <A, B, C, D, E>(
-  types: ({ span: { start: A; end: B } & D; ty: C } & E)[],
-) => Map<string, C> = <A, B, C, D, E>(types: ({ span: { start: A; end: B } & D; ty: C } & E)[]) =>
-  _Map_fromEntries(
-    map((r: { span: { start: A; end: B } & D; ty: C } & E) => _tuple(spanKey(r.span), r.ty), types),
-  );
-/**
  * Every `con` name a type mentions — used to decide which builtin variant
  * decls a module has to carry so its own references resolve.
  */
@@ -1393,7 +1379,7 @@ const printableName = (
                   : _Option_match(
                       aliasShapeKey(info.fields, aliases),
                       () => acc,
-                      (k) => (eq(k, shape) ? bare : acc),
+                      (k) => (k === shape ? bare : acc),
                     ),
               () => acc,
             ),
@@ -2036,6 +2022,7 @@ export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
       tupleHelper: true,
       preserveInfix: true,
       preserveJsx: true,
+      primOperand: primOperandAt(isTsPrimTy, types),
       moduleExt: "",
     };
   },

@@ -21,7 +21,7 @@ import {
   exportedSchemes,
   scopeAliases
 } from "../infer/infer.mochi"
-import { codegenWith, jsGenOpts } from "../codegen/codegen.mochi"
+import { codegenWith, typedJsGenOpts } from "../codegen/codegen.mochi"
 import * as Infer from "../infer/infer.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { emitTsModuleWith, externModuleDts } from "../codegen/typescript.mochi"
@@ -517,7 +517,11 @@ let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) 
               namespaceRuntime,
               preludeJsDefs,
               runtimeDeps,
-              { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt }
+              {
+                ...typedJsGenOpts(r.types),
+                docs: opts.docs,
+                moduleExt: opts.moduleExt
+              }
             ) in
               Ok(
                 {

@@ -99,7 +99,6 @@ import {
   eq,
   length,
   lt,
-  not,
 } from "@mochi/compiler/runtime";
 
 import { findHoleEnd, skipLineCommentTo, skipStringLiteral } from "./str-scan";
@@ -167,7 +166,7 @@ const PlainOwn = (stop: number): Comment => ({ _tag: "PlainOwn", stop });
 const Trailing = (stop: number): Comment => ({ _tag: "Trailing", stop });
 const cr: string = _Str_fromCode(13);
 const isSpace: (c: string) => boolean = (c: string) =>
-  c === " " || c === "\t" || c === "\n" || eq(c, cr);
+  c === " " || c === "\t" || c === "\n" || c === cr;
 const digitChars: Set<string> = _Set_fromArray(_Str_split("", "0123456789"));
 const idStartChars: Set<string> = _Set_fromArray(
   _Str_split("", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$"),
@@ -296,7 +295,7 @@ const literalTok = (idx: number, total: number, value: string): Tok =>
     ? TStr(value)
     : idx === 0
       ? TTmplStart(value)
-      : eq(idx, total - 1)
+      : idx === total - 1
         ? TTmplEnd(value)
         : TTmplMid(value);
 const scanTemplateLoop = (

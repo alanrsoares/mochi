@@ -7,6 +7,8 @@ import * as Ast from "../ast/ast.mochi"
 import { patSlot, patConds, patTarget, splitOrArms } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { TyCon, TySingleton, TyOneOf } from "../infer/types.mochi"
 
 import {
   keysOf,
@@ -81,6 +83,7 @@ type GenOpts = {
   tupleHelper: bool,
   preserveInfix: bool,
   preserveJsx: bool,
+  primOperand: Option<Ast.Expr -> bool>,
   moduleExt: string,
   docs: bool
 }
@@ -107,12 +110,14 @@ type GCtx = {
   tupleHelper: bool,
   preserveInfix: bool,
   preserveJsx: bool,
+  primOperand: Option<Ast.Expr -> bool>,
   moduleExt: string,
   rawNames: Map<string, string>,
   rawArity: Map<string, number>,
   valueRefs: Set<string>,
   publicRefs: Set<string>,
   userNames: Set<string>,
+  localBinders: Set<string>,
   opAliases: Map<string, string>,
   docs: bool
 }
@@ -133,9 +138,57 @@ export let jsGenOpts : GenOpts = {
   tupleHelper: false,
   preserveInfix: false,
   preserveJsx: false,
+  primOperand: None,
   moduleExt: ".js",
   docs: true
 }
+
+/// Per-node types are keyed by span text, so a lookup is one Map hit.
+export let spanKey = sp => "${show(sp.start)}:${show(sp.end)}"
+
+/// Later records win when two nodes share a span — `zonkRecorded` already put
+/// them in source order, and `Map.fromEntries` keeps the last value per key.
+export let typeAtTable = types =>
+  Map.fromEntries(Array.map(r => (spanKey(r.span), r.ty), types))
+
+/// A string, number or bool type, or a union of their literals.
+let isPrimTy = t => switch t {
+  | TyCon("number", []) => true
+  | TyCon("string", []) => true
+  | TyCon("bool", []) => true
+  | TySingleton(_, _) => true
+  | TyOneOf(members) => Array.find(m => !isPrimTy(m), members) |> Option.isNone
+  | _ => false
+}
+
+/// `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
+/// or `false` inside a branch, and `===` on two disjoint literal types fails
+/// strict `tsc` (TS2367), so the TS backend keeps `eq` for bools.
+export let isTsPrimTy = t => switch t {
+  | TyCon("bool", []) => false
+  | TySingleton("bool", _) => false
+  | TyOneOf(members) => Array.find(m => !isTsPrimTy(m), members)
+      |> Option.isNone
+  | _ => isPrimTy(t)
+}
+
+/// The `primOperand` hook (ADR 0171): does inference type the node at this
+/// expression's span as `prim`? Every record at the span must agree, so two
+/// nodes that share a span (a plugin may build them) keep the structural `eq`.
+export let primOperandAt = (prim, types) =>
+  let table = Array.reduce(
+    (acc, r) =>
+      let key = spanKey(r.span) in
+        Map.set(key, prim(r.ty) && Map.getOr(true, key, acc), acc),
+    #{},
+    types
+  ) in
+    Some(e => Map.getOr(false, spanKey(exprSpan(e)), table))
+
+/// The JS backend's options, with `==` on proven strings, numbers and bools
+/// lowered to `===` from the module's inferred `types` (ADR 0171).
+export let typedJsGenOpts = types =>
+  { ...jsGenOpts, primOperand: primOperandAt(isPrimTy, types) }
 
 /// Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
 /// declined" into the same `None` — TS's `ctx.hook?.(x) ?? null`.
@@ -348,21 +401,45 @@ let isPrimLit = e => switch e {
   | _ => false
 }
 
+/// Operands whose `==` is JavaScript's `===`: a string, number or bool
+/// literal on either side, or both nodes typed as one by inference
+/// (`primOperand`, ADR 0171). Both, so one stale span cannot turn a
+/// structural comparison into `===`. The runtime `eq` returns `x === y`
+/// whenever either side is not an object.
+let primOperands = (ctx: GCtx, left, right) =>
+  isPrimLit(
+    left
+  ) || isPrimLit(
+    right
+  ) || (ctx.primOperand |> Option.exists(f => f(left) && f(right)))
+
+/// A nullary ctor that no local binder shadows: `(Off: Flag, x) => x == Off`
+/// compares against the parameter, so it keeps the structural `eq`.
+let isFreeNullaryCtor = (ctx: GCtx, c) =>
+  isNullaryCtor(c, ctx.keys) && !Set.has(c, ctx.localBinders)
+
 /// Structural `eq` as a JavaScript comparison, where the two agree exactly
-/// (ADR 0115): against a primitive literal it is `===`, and against a nullary
+/// (ADR 0115): against a primitive operand it is `===`, and against a nullary
 /// ctor (a bare `{ _tag }`) it is a tag test. `op` is `===` or `!==`.
 let eqTest = (ctx: GCtx, left, right, op) => switch (left, right) {
-  | (_, Ast.ERef(c, _)) when isNullaryCtor(c, ctx.keys) => let (key, lit) = ctx.keys->tagOf(
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => let (key, lit) = ctx.keys->tagOf(
       c
     ) in
       Some("(${ctx->genMember(left)}.${key} ${op} ${jsStringLit(lit)})")
-  | (Ast.ERef(c, _), _) when isNullaryCtor(c, ctx.keys) => let (key, lit) = ctx.keys->tagOf(
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => let (key, lit) = ctx.keys->tagOf(
       c
     ) in
       Some("(${ctx->genMember(right)}.${key} ${op} ${jsStringLit(lit)})")
-  | _ => isPrimLit(left) || isPrimLit(right)
+  | _ => ctx->primOperands(left, right)
       ? Some("(${ctx->genExpr(left)} ${op} ${ctx->genExpr(right)})")
       : None
+}
+
+/// Does `eqTest` lower this comparison?
+let eqFolds = (ctx: GCtx, left, right) => switch (left, right) {
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => true
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => true
+  | _ => ctx->primOperands(left, right)
 }
 
 /// A call to a name the module binds itself, not the prelude function.
@@ -373,13 +450,14 @@ let isUserCall = (ctx: GCtx, fn) => switch fn {
 
 /// The calls whose saturated runtime behavior is exactly JavaScript's infix
 /// behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
-/// `eqTest`. General `eq` is structural and `mod` is true modulo, so neither
-/// belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`; the
-/// operators `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
+/// `eqTest`. Both backends emit them as JavaScript's own (ADR 0171). General
+/// `eq` is structural and `mod` is true modulo, so neither belongs here.
+/// `and` / `or` evaluate both sides, unlike `&&` / `||`; the operators
+/// `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
 /// `Some("op")`, ADR 0161) is the prelude function even where the module
 /// binds the name, so a user binding does not stop the re-fold.
-let tsInfix = (ctx: GCtx, fn, args, origin) =>
-  !ctx.preserveInfix || (origin != Some("op") && isUserCall(ctx, fn))
+let nativeInfix = (ctx: GCtx, fn, args, origin) =>
+  origin != Some("op") && isUserCall(ctx, fn)
     ? None
     : switch (fn, args) {
       | (Ast.ERef("eq", _), [left, right]) => ctx->eqTest(left, right, "===")
@@ -403,6 +481,24 @@ let tsInfix = (ctx: GCtx, fn, args, origin) =>
         }
       | _ => None
     }
+
+let numericOps = Set.fromArray(
+  ["add", "sub", "mul", "div", "lt", "lte", "gt", "gte"]
+)
+
+/// Does `nativeInfix` lower this call? Then the call names no prelude helper.
+let folds = (ctx: GCtx, fn, args, origin) =>
+  !(origin != Some(
+    "op"
+  ) && isUserCall(
+    ctx,
+    fn
+  )) && switch (fn, args) {
+    | (Ast.ERef("eq", _), [left, right]) => ctx->eqFolds(left, right)
+    | (Ast.ERef("not", _), [_]) => true
+    | (Ast.ERef(name, _), [_, _]) => Set.has(name, numericOps)
+    | _ => false
+  }
 
 /// The `&&` / `||` operators, lowered to JavaScript's own so the right operand
 /// runs only when the left does not decide (ADR 0161). Only the operator form:
@@ -605,7 +701,7 @@ let genExpr = (ctx: GCtx, e) => switch e {
       | Some(jsx) => jsx
       | None => switch ctx->shortCircuit(fn, args, origin) {
           | Some(logic) => logic
-          | None => switch ctx->tsInfix(fn, args, origin) {
+          | None => switch ctx->nativeInfix(fn, args, origin) {
               | Some(infix) => infix
               | None => let callee = origin == Some("op")
                   ? ctx->opCallee(fn)
@@ -2300,6 +2396,11 @@ let exprRefs = (ctx: GCtx, e, acc) => switch e {
       0,
       acc
     )
+  | Ast.ECall(fn, args, origin, _) when ctx->folds(fn, args, origin) => ctx->exprRefsListFrom(
+      args,
+      0,
+      acc
+    )
   | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) when Map.has(name, ctx.opAliases) => ctx->exprRefsListFrom(
       args,
       0,
@@ -2650,18 +2751,20 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
     tupleHelper: opts.tupleHelper,
     preserveInfix: opts.preserveInfix,
     preserveJsx: opts.preserveJsx,
+    primOperand: opts.primOperand,
     moduleExt: opts.moduleExt,
     rawNames: #{},
     rawArity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
+    localBinders: localBinderNames(stmts),
     opAliases: noOpAliases,
     docs: opts.docs
   }->withOpAliases(stmts, jsDefs, !useRuntime && !opts.preserveInfix) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
   // Names the module binds at any scope. An operator call on one of them is
-  // the user's function, so `tsInfix` leaves it a call.
+  // the user's function, so `nativeInfix` leaves it a call.
   let userNames = Set.union(
     boundNames(valueRefs, stmts),
     localBinderNames(stmts)
@@ -2737,12 +2840,14 @@ let opDepCtx = (stmts, imported, ns, jsDefs) =>
     tupleHelper: false,
     preserveInfix: false,
     preserveJsx: false,
+    primOperand: None,
     moduleExt: ".js",
     rawNames: #{},
     rawArity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
+    localBinders: localBinderNames(stmts),
     opAliases: noOpAliases,
     docs: false
   }->withOpAliases(stmts, jsDefs, false) in

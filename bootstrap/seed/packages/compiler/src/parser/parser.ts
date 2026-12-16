@@ -57,17 +57,11 @@ import {
   _keyOf,
   _recur,
   _tuple,
-  add,
   eq,
-  gt,
-  gte,
   length,
   lt,
-  lte,
   map,
-  not,
   show,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -1160,7 +1154,7 @@ const parseLetIn = (
 const composeAt = (toks: LocTok[], pos: number): boolean => {
   const a = tokAt(toks, pos);
   const b = tokAt(toks, pos + 1);
-  return a.tok._tag === "TGt" && b.tok._tag === "TGt" && eq(a.end, b.start);
+  return a.tok._tag === "TGt" && b.tok._tag === "TGt" && a.end === b.start;
 };
 const PIPE_BP: number = 5;
 const COMPOSE_BP: number = 6;
@@ -3245,7 +3239,7 @@ const parseAttr = (name: string, toks: LocTok[], pos: number): Result<[string, n
     (p) =>
       _Result_flatMap(
         ([id, p1]) =>
-          !eq(id.name, name)
+          id.name !== name
             ? (errAt(`expected \`@${name}\`, found \`@${id.name}\``, tokAt(toks, p)) as Result<
                 [string, number],
                 PErr
@@ -4244,7 +4238,7 @@ const recoverFrom: <B>(
   4,
   <B>(toks: LocTok[], before: number, failedAt: { start: number } & B, at: number) => {
     const resume: number = resumeAt(toks, before, at);
-    const start: number = eq(resume, before) ? before + 1 : resume;
+    const start: number = resume === before ? before + 1 : resume;
     const final: number = skipToSync(toks, start, 0);
     return {
       node: Ast.SError({ start: failedAt.start, end: tokAt(toks, final - 1).end }),
@@ -4281,7 +4275,7 @@ const stmtsLoop = (
         const _step = ((_v) =>
           _v._tag === "Ok"
             ? (({ value: [stmts, p, tmp2] }) =>
-                eq(p, pos)
+                p === pos
                   ? ((r: { node: Stmt; pos: number }) =>
                       _recur(
                         r.pos,

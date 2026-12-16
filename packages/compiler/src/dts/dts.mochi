@@ -594,7 +594,7 @@ export let compileTargetsWith = (src, runtimeImport, opts) =>
     })
     |> Result.map(((stmts, r)) =>
       {
-        js: stmts->emitJsWith(opts)->withDirectives(src, stmts),
+        js: stmts->emitJsWith(r.types, opts)->withDirectives(src, stmts),
         ts: stmts->emitTsWith(
           r,
           runtimeImport,

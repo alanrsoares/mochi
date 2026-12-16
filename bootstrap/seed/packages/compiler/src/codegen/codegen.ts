@@ -15,7 +15,7 @@ import type {
   Stmt,
   TypeExpr,
 } from "../ast/ast";
-import type { SpanAt } from "../infer/types";
+import type { SpanAt, Ty } from "../infer/types";
 import type { PErr } from "../parser/parser";
 import type { TSt } from "../infer/scc";
 
@@ -61,6 +61,7 @@ export type GenOpts = {
   tupleHelper: boolean;
   preserveInfix: boolean;
   preserveJsx: boolean;
+  primOperand: Option<(a: Expr) => boolean>;
   moduleExt: string;
   docs: boolean;
 };
@@ -88,12 +89,14 @@ export type GCtx = {
   tupleHelper: boolean;
   preserveInfix: boolean;
   preserveJsx: boolean;
+  primOperand: Option<(a: Expr) => boolean>;
   moduleExt: string;
   rawNames: Map<string, string>;
   rawArity: Map<string, number>;
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;
+  localBinders: Set<string>;
   opAliases: Map<string, string>;
   docs: boolean;
 };
@@ -113,11 +116,13 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Array_sort,
   _List_concat,
+  _Map_fromEntries,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -157,27 +162,22 @@ import {
   _recur,
   _setAdd,
   _tuple,
-  add,
   compare,
   concat,
   eq,
   filter,
-  gt,
-  gte,
   length,
-  lt,
-  lte,
   map,
-  not,
   reduce,
   show,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
+import { exprSpan } from "../infer/infer";
+import { TyCon, TySingleton, TyOneOf } from "../infer/types";
 import { keysOf, ctorKeysFromStmts, tagOf, ctorKeyOf, seedBuiltinCtorKeys } from "../ast/ctors";
 
 /**
@@ -198,9 +198,93 @@ export const jsGenOpts: GenOpts = {
   tupleHelper: false,
   preserveInfix: false,
   preserveJsx: false,
+  primOperand: None as Option<(a: Expr) => boolean>,
   moduleExt: ".js",
   docs: true,
 };
+/**
+ * Per-node types are keyed by span text, so a lookup is one Map hit.
+ */
+export const spanKey: <A, B, C>(sp: { start: A; end: B } & C) => string = <A, B, C>(
+  sp: { start: A; end: B } & C,
+) => `${show(sp.start)}:${show(sp.end)}`;
+/**
+ * Later records win when two nodes share a span — `zonkRecorded` already put
+ * them in source order, and `Map.fromEntries` keeps the last value per key.
+ */
+export const typeAtTable: <A, B, C, D, E>(
+  types: ({ span: { start: A; end: B } & D; ty: C } & E)[],
+) => Map<string, C> = <A, B, C, D, E>(types: ({ span: { start: A; end: B } & D; ty: C } & E)[]) =>
+  _Map_fromEntries(
+    map((r: { span: { start: A; end: B } & D; ty: C } & E) => _tuple(spanKey(r.span), r.ty), types),
+  );
+/**
+ * A string, number or bool type, or a union of their literals.
+ */
+const isPrimTy: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
+      ? true
+      : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
+        ? true
+        : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
+          ? true
+          : _v._tag === "TySingleton"
+            ? true
+            : _v._tag === "TyOneOf"
+              ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isPrimTy(m), members)))(_v)
+              : false)(t);
+/**
+ * `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
+ * or `false` inside a branch, and `===` on two disjoint literal types fails
+ * strict `tsc` (TS2367), so the TS backend keeps `eq` for bools.
+ */
+export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
+      ? false
+      : _v._tag === "TySingleton" && _v.base === "bool"
+        ? false
+        : _v._tag === "TyOneOf"
+          ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isTsPrimTy(m), members)))(_v)
+          : isPrimTy(t))(t);
+/**
+ * The `primOperand` hook (ADR 0171): does inference type the node at this
+ * expression's span as `prim`? Every record at the span must agree, so two
+ * nodes that share a span (a plugin may build them) keep the structural `eq`.
+ */
+export const primOperandAt: <A, B, C, D, E>(
+  prim: (a: A) => boolean,
+  types: ({ span: { start: B; end: C } & D; ty: A } & E)[],
+) => Option<(a: Expr) => boolean> = _curry(
+  2,
+  <A, B, C, D, E>(
+    prim: (a: A) => boolean,
+    types: ({ span: { start: B; end: C } & D; ty: A } & E)[],
+  ) => {
+    const table: Map<string, boolean> = reduce(
+      _curry(2, (acc: Map<string, boolean>, r: { span: { start: B; end: C } & D; ty: A } & E) => {
+        const key: string = spanKey(r.span);
+        return _Map_set(key, prim(r.ty) && _Map_getOr(true, key, acc), acc);
+      }),
+      new Map<string, boolean>(),
+      types,
+    );
+    return Some((e: Expr) => _Map_getOr(false, spanKey(exprSpan(e)), table)) as Option<
+      (a: Expr) => boolean
+    >;
+  },
+);
+/**
+ * The JS backend's options, with `==` on proven strings, numbers and bools
+ * lowered to `===` from the module's inferred `types` (ADR 0171).
+ */
+export const typedJsGenOpts: <A, B, C, D>(
+  types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
+) => GenOpts = <A, B, C, D>(types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[]) => ({
+  ...jsGenOpts,
+  primOperand: primOperandAt(isPrimTy, types),
+});
 /**
  * Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
  * declined" into the same `None` — TS's `ctx.hook?.(x) ?? null`.
@@ -531,14 +615,31 @@ const isPrimLit: (e: Expr) => boolean = (e: Expr) => {
   }
 };
 /**
+ * Operands whose `==` is JavaScript's `===`: a string, number or bool
+ * literal on either side, or both nodes typed as one by inference
+ * (`primOperand`, ADR 0171). Both, so one stale span cannot turn a
+ * structural comparison into `===`. The runtime `eq` returns `x === y`
+ * whenever either side is not an object.
+ */
+const primOperands = (ctx: GCtx, left: Expr, right: Expr): boolean =>
+  isPrimLit(left) ||
+  isPrimLit(right) ||
+  _Option_exists((f: (a: Expr) => boolean) => f(left) && f(right), ctx.primOperand);
+/**
+ * A nullary ctor that no local binder shadows: `(Off: Flag, x) => x == Off`
+ * compares against the parameter, so it keeps the structural `eq`.
+ */
+const isFreeNullaryCtor = (ctx: GCtx, c: string): boolean =>
+  isNullaryCtor(c, ctx.keys) && !_Set_has(c, ctx.localBinders);
+/**
  * Structural `eq` as a JavaScript comparison, where the two agree exactly
- * (ADR 0115): against a primitive literal it is `===`, and against a nullary
+ * (ADR 0115): against a primitive operand it is `===`, and against a nullary
  * ctor (a bare `{ _tag }`) it is a tag test. `op` is `===` or `!==`.
  */
 const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> =>
   ((_v) =>
     _v[1]._tag === "ERef" &&
-    (([, { name: c }]) => isNullaryCtor(c, ctx.keys))(
+    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
       _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
     )
       ? (([, { name: c }]) =>
@@ -547,7 +648,7 @@ const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> 
             tagOf(ctx.keys, c),
           ))(_v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>])
       : _v[0]._tag === "ERef" &&
-          (([{ name: c }]) => isNullaryCtor(c, ctx.keys))(
+          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
             _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
           )
         ? (([{ name: c }]) =>
@@ -557,9 +658,29 @@ const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> 
               ) as Option<string>)(tagOf(ctx.keys, c)))(
             _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
           )
-        : isPrimLit(left) || isPrimLit(right)
+        : primOperands(ctx, left, right)
           ? (Some(`(${genExpr(ctx, left)} ${op} ${genExpr(ctx, right)})`) as Option<string>)
           : (None as Option<string>))(_tuple(left, right));
+/**
+ * Does `eqTest` lower this comparison?
+ */
+const eqFolds = (ctx: GCtx, left: Expr, right: Expr): boolean =>
+  ((_v) =>
+    _v[1]._tag === "ERef" &&
+    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
+      _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
+    )
+      ? (([, { name: c }]) => true)(
+          _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
+        )
+      : _v[0]._tag === "ERef" &&
+          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
+            _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
+          )
+        ? (([{ name: c }]) => true)(
+            _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
+          )
+        : primOperands(ctx, left, right))(_tuple(left, right));
 /**
  * A call to a name the module binds itself, not the prelude function.
  */
@@ -578,14 +699,15 @@ const isUserCall = (ctx: GCtx, fn: Expr): boolean => {
 /**
  * The calls whose saturated runtime behavior is exactly JavaScript's infix
  * behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
- * `eqTest`. General `eq` is structural and `mod` is true modulo, so neither
- * belongs here. `and` / `or` evaluate both sides, unlike `&&` / `||`; the
- * operators `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
+ * `eqTest`. Both backends emit them as JavaScript's own (ADR 0171). General
+ * `eq` is structural and `mod` is true modulo, so neither belongs here.
+ * `and` / `or` evaluate both sides, unlike `&&` / `||`; the operators
+ * `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
  * `Some("op")`, ADR 0161) is the prelude function even where the module
  * binds the name, so a user binding does not stop the re-fold.
  */
-const tsInfix = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
-  !ctx.preserveInfix || (!eq(origin, Some("op") as Option<string>) && isUserCall(ctx, fn))
+const nativeInfix = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
+  !eq(origin, Some("op") as Option<string>) && isUserCall(ctx, fn)
     ? (None as Option<string>)
     : ((_v) =>
         _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
@@ -655,6 +777,33 @@ const tsInfix = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Opt
                   _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                 )
               : (None as Option<string>))(_tuple(fn, args));
+const numericOps: Set<string> = _Set_fromArray([
+  "add",
+  "sub",
+  "mul",
+  "div",
+  "lt",
+  "lte",
+  "gt",
+  "gte",
+]);
+/**
+ * Does `nativeInfix` lower this call? Then the call names no prelude helper.
+ */
+const folds = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): boolean =>
+  !(!eq(origin, Some("op") as Option<string>) && isUserCall(ctx, fn)) &&
+  ((_v) =>
+    _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
+      ? (([, [left, right]]) => eqFolds(ctx, left, right))(
+          _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+        )
+      : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
+        ? true
+        : _v[0]._tag === "ERef" && _v[1].length === 2
+          ? (([{ name }]) => _Set_has(name, numericOps))(
+              _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+            )
+          : false)(_tuple(fn, args));
 /**
  * The `&&` / `||` operators, lowered to JavaScript's own so the right operand
  * runs only when the left does not decide (ADR 0161). Only the operator form:
@@ -908,7 +1057,7 @@ const genCalleeFor = (ctx: GCtx, fn: Expr, argc: number): string => {
       return ((_v) =>
         _v[0]._tag === "Some" &&
         _v[1]._tag === "Some" &&
-        (([{ value: n }, { value: raw }]) => eq(n, argc))(
+        (([{ value: n }, { value: raw }]) => n === argc)(
           _v as [
             Extract<[Option<number>, Option<string>][0], { _tag: "Some" }>,
             Extract<[Option<number>, Option<string>][1], { _tag: "Some" }>,
@@ -1016,7 +1165,7 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
             shortCircuit(ctx, fn, args, origin),
             () =>
               _Option_match(
-                tsInfix(ctx, fn, args, origin),
+                nativeInfix(ctx, fn, args, origin),
                 () => {
                   const callee: string = eq(origin, Some("op") as Option<string>)
                     ? opCallee(ctx, fn)
@@ -2469,7 +2618,7 @@ const armView = (ctx: GCtx, p: Pattern, base: Option<string>): string =>
   ((_v) =>
     _v._tag === "Some" && (({ value: b }) => !isShallowArm(ctx, p))(_v)
       ? (({ value: b }) =>
-          ((target: string) => (eq(target, b) ? "_v" : `(_v as ${target})`))(
+          ((target: string) => (target === b ? "_v" : `(_v as ${target})`))(
             patTarget(ctx.keys, p, b),
           ))(_v)
       : "_v")(base);
@@ -2664,7 +2813,7 @@ const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<s
   ((_v) =>
     _v._tag === "PCtor" &&
     _v.ns._tag === "None" &&
-    (({ ctor: name, args }) => eq(name, ctor))(
+    (({ ctor: name, args }) => name === ctor)(
       _v as Extract<Pattern, { _tag: "PCtor" }> & {
         ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
       },
@@ -2889,7 +3038,7 @@ const genGuardArm = (
     () => `.with((_v) => ${test}, ${handler})`,
     (b) => {
       const target: string = patTarget(ctx.keys, p, b);
-      return eq(target, b)
+      return target === b
         ? `.with((_v) => { const _g: any = _v; return ${test}; }, ${handler})`
         : `.with((_v): _v is ${target} => { const _g: any = _v; return ${test}; }, ${handler})`;
     },
@@ -2958,7 +3107,7 @@ const ctorArgParts = (ctx: GCtx, ctor: string, args: Pattern[], i: number): [str
           case "PBind": {
             const { name } = $match;
             return _tuple(
-              _Array_prepend(eq(key, name) ? key : `${key}: ${name}`, restBinds),
+              _Array_prepend(key === name ? key : `${key}: ${name}`, restBinds),
               restLits,
             );
           }
@@ -3289,7 +3438,7 @@ const ${name} = _curry(${show(arity)}, (${args}) => ${ctor});`)(`new ${raw}(${ar
                             arity <= 1
                               ? ((spec: string) =>
                                   `import { ${spec} } from ${jsStringLit(modName)};`)(
-                                  eq(imported, name) ? name : `${imported} as ${name}`,
+                                  imported === name ? name : `${imported} as ${name}`,
                                 )
                               : ((raw: string) =>
                                   ((
@@ -3748,7 +3897,7 @@ const isTwinCall: <A>(ctx: GCtx, fn: Expr, argc: number, origin: Option<A>) => b
             _Option_match(
               _Map_get(name, ctx.rawArity),
               () => false,
-              (n) => eq(n, argc),
+              (n) => n === argc,
             ),
           () => false,
         );
@@ -3775,235 +3924,225 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                   (({ fn, args, origin }) => isShortCircuit(fn, args, origin))(_v)
                 ? (({ fn, args, origin }) => exprRefsListFrom(ctx, args, 0, acc))(_v)
                 : _v._tag === "ECall" &&
-                    _v.fn._tag === "ERef" &&
-                    _v.origin._tag === "Some" &&
-                    _v.origin.value === "op" &&
-                    (({ fn: { name }, args }) => _Map_has(name, ctx.opAliases))(
-                      _v as Extract<Expr, { _tag: "ECall" }> & {
-                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                        origin: Extract<
-                          Extract<Expr, { _tag: "ECall" }>["origin"],
-                          { _tag: "Some" }
-                        >;
-                      },
-                    )
-                  ? (({ fn: { name }, args }) =>
-                      exprRefsListFrom(ctx, args, 0, _Set_add(`${opMarker}${name}`, acc)))(
-                      _v as Extract<Expr, { _tag: "ECall" }> & {
-                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                        origin: Extract<
-                          Extract<Expr, { _tag: "ECall" }>["origin"],
-                          { _tag: "Some" }
-                        >;
-                      },
-                    )
-                  : _v._tag === "ECall"
-                    ? (({ fn, args, origin }) =>
-                        isTwinCall(ctx, fn, length(args), origin)
-                          ? exprRefsListFrom(ctx, args, 0, acc)
-                          : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v)
-                    : _v._tag === "ELambda"
-                      ? (({ params, body }) =>
-                          (([cparams, cbody, fills]: [
-                            LamParam[],
-                            Expr,
-                            { labVar: string; labs: LamParam[] }[],
-                          ]) => {
-                            const acc2: Set<string> =
-                              length(cparams) >= 2 ? _Set_add("_curry", acc) : acc;
-                            const acc3: Set<string> = reduce(
-                              _curry(2, (a: Set<string>, g: { labs: LamParam[]; labVar: string }) =>
-                                reduce(
-                                  _curry(2, (b: Set<string>, lab: LamParam) =>
-                                    ((_v) =>
-                                      _v._tag === "LPSpanned" &&
-                                      _v.param._tag === "LPLabeled" &&
-                                      _v.param.defaultValue._tag === "Some"
-                                        ? (({
-                                            param: {
-                                              defaultValue: { value: d },
-                                            },
-                                          }) => exprRefs(ctx, d, b))(
-                                            _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
-                                              param: Extract<
-                                                Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                                                { _tag: "LPLabeled" }
-                                              > & {
-                                                defaultValue: Extract<
-                                                  Extract<
+                    (({ fn, args, origin }) => folds(ctx, fn, args, origin))(_v)
+                  ? (({ fn, args, origin }) => exprRefsListFrom(ctx, args, 0, acc))(_v)
+                  : _v._tag === "ECall" &&
+                      _v.fn._tag === "ERef" &&
+                      _v.origin._tag === "Some" &&
+                      _v.origin.value === "op" &&
+                      (({ fn: { name }, args }) => _Map_has(name, ctx.opAliases))(
+                        _v as Extract<Expr, { _tag: "ECall" }> & {
+                          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                          origin: Extract<
+                            Extract<Expr, { _tag: "ECall" }>["origin"],
+                            { _tag: "Some" }
+                          >;
+                        },
+                      )
+                    ? (({ fn: { name }, args }) =>
+                        exprRefsListFrom(ctx, args, 0, _Set_add(`${opMarker}${name}`, acc)))(
+                        _v as Extract<Expr, { _tag: "ECall" }> & {
+                          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                          origin: Extract<
+                            Extract<Expr, { _tag: "ECall" }>["origin"],
+                            { _tag: "Some" }
+                          >;
+                        },
+                      )
+                    : _v._tag === "ECall"
+                      ? (({ fn, args, origin }) =>
+                          isTwinCall(ctx, fn, length(args), origin)
+                            ? exprRefsListFrom(ctx, args, 0, acc)
+                            : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v)
+                      : _v._tag === "ELambda"
+                        ? (({ params, body }) =>
+                            (([cparams, cbody, fills]: [
+                              LamParam[],
+                              Expr,
+                              { labVar: string; labs: LamParam[] }[],
+                            ]) => {
+                              const acc2: Set<string> =
+                                length(cparams) >= 2 ? _Set_add("_curry", acc) : acc;
+                              const acc3: Set<string> = reduce(
+                                _curry(
+                                  2,
+                                  (a: Set<string>, g: { labs: LamParam[]; labVar: string }) =>
+                                    reduce(
+                                      _curry(2, (b: Set<string>, lab: LamParam) =>
+                                        ((_v) =>
+                                          _v._tag === "LPSpanned" &&
+                                          _v.param._tag === "LPLabeled" &&
+                                          _v.param.defaultValue._tag === "Some"
+                                            ? (({
+                                                param: {
+                                                  defaultValue: { value: d },
+                                                },
+                                              }) => exprRefs(ctx, d, b))(
+                                                _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
+                                                  param: Extract<
                                                     Extract<
                                                       LamParam,
                                                       { _tag: "LPSpanned" }
                                                     >["param"],
                                                     { _tag: "LPLabeled" }
-                                                  >["defaultValue"],
-                                                  { _tag: "Some" }
-                                                >;
-                                              };
-                                            },
-                                          )
-                                        : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-                                          ? (({ defaultValue: { value: d } }) =>
-                                              exprRefs(ctx, d, b))(
-                                              _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-                                                defaultValue: Extract<
-                                                  Extract<
-                                                    LamParam,
-                                                    { _tag: "LPLabeled" }
-                                                  >["defaultValue"],
-                                                  { _tag: "Some" }
-                                                >;
-                                              },
-                                            )
-                                          : b)(lab),
-                                  ),
-                                  a,
-                                  g.labs,
+                                                  > & {
+                                                    defaultValue: Extract<
+                                                      Extract<
+                                                        Extract<
+                                                          LamParam,
+                                                          { _tag: "LPSpanned" }
+                                                        >["param"],
+                                                        { _tag: "LPLabeled" }
+                                                      >["defaultValue"],
+                                                      { _tag: "Some" }
+                                                    >;
+                                                  };
+                                                },
+                                              )
+                                            : _v._tag === "LPLabeled" &&
+                                                _v.defaultValue._tag === "Some"
+                                              ? (({ defaultValue: { value: d } }) =>
+                                                  exprRefs(ctx, d, b))(
+                                                  _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+                                                    defaultValue: Extract<
+                                                      Extract<
+                                                        LamParam,
+                                                        { _tag: "LPLabeled" }
+                                                      >["defaultValue"],
+                                                      { _tag: "Some" }
+                                                    >;
+                                                  },
+                                                )
+                                              : b)(lab),
+                                      ),
+                                      a,
+                                      g.labs,
+                                    ),
                                 ),
-                              ),
-                              acc2,
-                              fills,
-                            );
-                            return exprRefs(ctx, cbody, acc3);
-                          })(collapseLambda(params, body)))(_v)
-                      : _v._tag === "ELetIn"
-                        ? (({ value, body }) => exprRefs(ctx, body, exprRefs(ctx, value, acc)))(_v)
-                        : _v._tag === "ELetBind"
-                          ? (({ monad, value, body }) =>
-                              exprRefs(
-                                ctx,
-                                body,
-                                exprRefs(ctx, value, _Set_add(bindRuntime(monad), acc)),
-                              ))(_v)
-                          : _v._tag === "EPipe"
-                            ? (({ left, right, fast }) =>
-                                ((acc1: Set<string>) =>
-                                  ((_v) =>
-                                    _v._tag === "ECall" &&
-                                    (({ fn: rfn, args: rargs, origin }) =>
-                                      !hasPipeHole(right) &&
-                                      (fast || ctx.flattenPipe) &&
-                                      isTwinCall(ctx, rfn, length(rargs) + 1, origin))(_v)
-                                      ? (({ fn: rfn, args: rargs, origin }) =>
-                                          exprRefsListFrom(ctx, rargs, 0, acc1))(_v)
-                                      : exprRefs(ctx, right, acc1))(right))(
-                                  exprRefs(ctx, left, acc),
+                                acc2,
+                                fills,
+                              );
+                              return exprRefs(ctx, cbody, acc3);
+                            })(collapseLambda(params, body)))(_v)
+                        : _v._tag === "ELetIn"
+                          ? (({ value, body }) => exprRefs(ctx, body, exprRefs(ctx, value, acc)))(
+                              _v,
+                            )
+                          : _v._tag === "ELetBind"
+                            ? (({ monad, value, body }) =>
+                                exprRefs(
+                                  ctx,
+                                  body,
+                                  exprRefs(ctx, value, _Set_add(bindRuntime(monad), acc)),
                                 ))(_v)
-                            : _v._tag === "EDo"
-                              ? (({ exprs }) => exprRefsListFrom(ctx, exprs, 0, acc))(_v)
-                              : _v._tag === "ETernary"
-                                ? (({ cond, thenE, elseE }) =>
-                                    exprRefs(
-                                      ctx,
-                                      elseE,
-                                      exprRefs(ctx, thenE, exprRefs(ctx, cond, acc)),
-                                    ))(_v)
-                                : _v._tag === "EMatch"
-                                  ? (({ scrutinee, arms }) =>
-                                      ((acc1: Set<string>) =>
-                                        ((acc2: Set<string>) =>
-                                          exprRefsArmsFrom(
+                            : _v._tag === "EPipe"
+                              ? (({ left, right, fast }) =>
+                                  ((acc1: Set<string>) =>
+                                    ((_v) =>
+                                      _v._tag === "ECall" &&
+                                      (({ fn: rfn, args: rargs, origin }) =>
+                                        !hasPipeHole(right) &&
+                                        (fast || ctx.flattenPipe) &&
+                                        isTwinCall(ctx, rfn, length(rargs) + 1, origin))(_v)
+                                        ? (({ fn: rfn, args: rargs, origin }) =>
+                                            exprRefsListFrom(ctx, rargs, 0, acc1))(_v)
+                                        : exprRefs(ctx, right, acc1))(right))(
+                                    exprRefs(ctx, left, acc),
+                                  ))(_v)
+                              : _v._tag === "EDo"
+                                ? (({ exprs }) => exprRefsListFrom(ctx, exprs, 0, acc))(_v)
+                                : _v._tag === "ETernary"
+                                  ? (({ cond, thenE, elseE }) =>
+                                      exprRefs(
+                                        ctx,
+                                        elseE,
+                                        exprRefs(ctx, thenE, exprRefs(ctx, cond, acc)),
+                                      ))(_v)
+                                  : _v._tag === "EMatch"
+                                    ? (({ scrutinee, arms }) =>
+                                        ((acc1: Set<string>) =>
+                                          ((acc2: Set<string>) =>
+                                            exprRefsArmsFrom(
+                                              ctx,
+                                              arms,
+                                              0,
+                                              _Option_match(
+                                                builtinMatchPlan(ctx, scrutinee, arms),
+                                                () => acc2,
+                                                (plan) => _Set_add(plan.helper, acc2),
+                                              ),
+                                            ))(
+                                            someOf(
+                                              (a: MatchArm) =>
+                                                ((_v) =>
+                                                  _v._tag === "PList" &&
+                                                  _v.rest._tag === "Some" &&
+                                                  _v.rest.value._tag === "PBind"
+                                                    ? true
+                                                    : false)(a.pattern),
+                                              arms,
+                                            )
+                                              ? _Set_add("_list", acc1)
+                                              : acc1,
+                                          ))(
+                                          ((_v) =>
+                                            _v._tag === "EField" &&
+                                            _v.optional === true &&
+                                            (({ target }) => fusesOptionalMatch(ctx, arms))(_v)
+                                              ? (({ target }) => exprRefs(ctx, target, acc))(_v)
+                                              : exprRefs(ctx, scrutinee, acc))(scrutinee),
+                                        ))(_v)
+                                    : _v._tag === "ERecord"
+                                      ? (({ fields, spread }) =>
+                                          exprRefsFieldsFrom(
                                             ctx,
-                                            arms,
+                                            fields,
                                             0,
                                             _Option_match(
-                                              builtinMatchPlan(ctx, scrutinee, arms),
-                                              () => acc2,
-                                              (plan) => _Set_add(plan.helper, acc2),
+                                              spread,
+                                              () => acc,
+                                              (s) => exprRefs(ctx, s, acc),
                                             ),
-                                          ))(
-                                          someOf(
-                                            (a: MatchArm) =>
-                                              ((_v) =>
-                                                _v._tag === "PList" &&
-                                                _v.rest._tag === "Some" &&
-                                                _v.rest.value._tag === "PBind"
-                                                  ? true
-                                                  : false)(a.pattern),
-                                            arms,
-                                          )
-                                            ? _Set_add("_list", acc1)
-                                            : acc1,
-                                        ))(
-                                        ((_v) =>
-                                          _v._tag === "EField" &&
-                                          _v.optional === true &&
-                                          (({ target }) => fusesOptionalMatch(ctx, arms))(_v)
-                                            ? (({ target }) => exprRefs(ctx, target, acc))(_v)
-                                            : exprRefs(ctx, scrutinee, acc))(scrutinee),
-                                      ))(_v)
-                                  : _v._tag === "ERecord"
-                                    ? (({ fields, spread }) =>
-                                        exprRefsFieldsFrom(
-                                          ctx,
-                                          fields,
-                                          0,
-                                          _Option_match(
-                                            spread,
-                                            () => acc,
-                                            (s) => exprRefs(ctx, s, acc),
-                                          ),
-                                        ))(_v)
-                                    : _v._tag === "EField"
-                                      ? (({ target, name, optional }) =>
-                                          _Option_match(
-                                            emptyNsEmit(target, name, None as Option<string>),
-                                            () =>
-                                              _Option_match(
-                                                nsRuntimeId(ctx, target, name),
-                                                () =>
-                                                  exprRefs(
-                                                    ctx,
-                                                    target,
-                                                    optional ? _Set_add("_opt", acc) : acc,
-                                                  ),
-                                                (rt) => _Set_add(rt, acc),
-                                              ),
-                                            () =>
-                                              ((_v) =>
-                                                _v._tag === "ERef" && _v.name === "List"
-                                                  ? _Set_add("_list", acc)
-                                                  : acc)(target),
                                           ))(_v)
-                                      : _v._tag === "ELoop"
-                                        ? (({ params, body }) =>
-                                            ((acc1: Set<string>) =>
-                                              ((acc2: Set<string>) => exprRefs(ctx, body, acc2))(
-                                                loopInitRefsFrom(ctx, params, 0, acc1),
-                                              ))(
-                                              loopNeedsStep(ctx, body, params)
-                                                ? _Set_add("_recur", _Set_add("_done", acc))
-                                                : acc,
+                                      : _v._tag === "EField"
+                                        ? (({ target, name, optional }) =>
+                                            _Option_match(
+                                              emptyNsEmit(target, name, None as Option<string>),
+                                              () =>
+                                                _Option_match(
+                                                  nsRuntimeId(ctx, target, name),
+                                                  () =>
+                                                    exprRefs(
+                                                      ctx,
+                                                      target,
+                                                      optional ? _Set_add("_opt", acc) : acc,
+                                                    ),
+                                                  (rt) => _Set_add(rt, acc),
+                                                ),
+                                              () =>
+                                                ((_v) =>
+                                                  _v._tag === "ERef" && _v.name === "List"
+                                                    ? _Set_add("_list", acc)
+                                                    : acc)(target),
                                             ))(_v)
-                                        : _v._tag === "ERecur"
-                                          ? (({ args }) => exprRefsListFrom(ctx, args, 0, acc))(_v)
-                                          : _v._tag === "ETuple"
-                                            ? (({ elements }) =>
-                                                exprRefsListFrom(ctx, elements, 0, acc))(_v)
-                                            : _v._tag === "EArr"
+                                        : _v._tag === "ELoop"
+                                          ? (({ params, body }) =>
+                                              ((acc1: Set<string>) =>
+                                                ((acc2: Set<string>) => exprRefs(ctx, body, acc2))(
+                                                  loopInitRefsFrom(ctx, params, 0, acc1),
+                                                ))(
+                                                loopNeedsStep(ctx, body, params)
+                                                  ? _Set_add("_recur", _Set_add("_done", acc))
+                                                  : acc,
+                                              ))(_v)
+                                          : _v._tag === "ERecur"
+                                            ? (({ args }) => exprRefsListFrom(ctx, args, 0, acc))(
+                                                _v,
+                                              )
+                                            : _v._tag === "ETuple"
                                               ? (({ elements }) =>
-                                                  exprRefsListFrom(
-                                                    ctx,
-                                                    map((el: SeqElem) => {
-                                                      const $match = el;
-                                                      switch ($match._tag) {
-                                                        case "SEExpr": {
-                                                          const { expr: e } = $match;
-                                                          return e;
-                                                        }
-                                                        case "SESpread": {
-                                                          const { expr: e } = $match;
-                                                          return e;
-                                                        }
-                                                        default: {
-                                                          throw new Error("non-exhaustive match");
-                                                        }
-                                                      }
-                                                    }, elements),
-                                                    0,
-                                                    acc,
-                                                  ))(_v)
-                                              : _v._tag === "EList"
+                                                  exprRefsListFrom(ctx, elements, 0, acc))(_v)
+                                              : _v._tag === "EArr"
                                                 ? (({ elements }) =>
                                                     exprRefsListFrom(
                                                       ctx,
@@ -4024,9 +4163,9 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                         }
                                                       }, elements),
                                                       0,
-                                                      _Set_add("_list", acc),
+                                                      acc,
                                                     ))(_v)
-                                                : _v._tag === "ESet"
+                                                : _v._tag === "EList"
                                                   ? (({ elements }) =>
                                                       exprRefsListFrom(
                                                         ctx,
@@ -4049,24 +4188,52 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                           }
                                                         }, elements),
                                                         0,
-                                                        acc,
+                                                        _Set_add("_list", acc),
                                                       ))(_v)
-                                                  : _v._tag === "EMap"
-                                                    ? (({ entries }) =>
-                                                        exprRefsEntriesFrom(ctx, entries, 0, acc))(
-                                                        _v,
-                                                      )
-                                                    : _v._tag === "EInterp"
-                                                      ? (({ parts }) =>
-                                                          exprRefsInterpPartsFrom(
+                                                  : _v._tag === "ESet"
+                                                    ? (({ elements }) =>
+                                                        exprRefsListFrom(
+                                                          ctx,
+                                                          map((el: SeqElem) => {
+                                                            const $match = el;
+                                                            switch ($match._tag) {
+                                                              case "SEExpr": {
+                                                                const { expr: e } = $match;
+                                                                return e;
+                                                              }
+                                                              case "SESpread": {
+                                                                const { expr: e } = $match;
+                                                                return e;
+                                                              }
+                                                              default: {
+                                                                throw new Error(
+                                                                  "non-exhaustive match",
+                                                                );
+                                                              }
+                                                            }
+                                                          }, elements),
+                                                          0,
+                                                          acc,
+                                                        ))(_v)
+                                                    : _v._tag === "EMap"
+                                                      ? (({ entries }) =>
+                                                          exprRefsEntriesFrom(
                                                             ctx,
-                                                            parts,
+                                                            entries,
                                                             0,
                                                             acc,
                                                           ))(_v)
-                                                      : (() => {
-                                                          throw new Error("non-exhaustive match");
-                                                        })())(e);
+                                                      : _v._tag === "EInterp"
+                                                        ? (({ parts }) =>
+                                                            exprRefsInterpPartsFrom(
+                                                              ctx,
+                                                              parts,
+                                                              0,
+                                                              acc,
+                                                            ))(_v)
+                                                        : (() => {
+                                                            throw new Error("non-exhaustive match");
+                                                          })())(e);
 const boundNamesFrom = (
   valueRefs: Set<string>,
   stmts: Stmt[],
@@ -4343,6 +4510,7 @@ export const codegenWith: <A>(
   opts: {
     docs: boolean;
     moduleExt: string;
+    primOperand: Option<(a: Expr) => boolean>;
     preserveJsx: boolean;
     preserveInfix: boolean;
     tupleHelper: boolean;
@@ -4368,6 +4536,7 @@ export const codegenWith: <A>(
     opts: {
       docs: boolean;
       moduleExt: string;
+      primOperand: Option<(a: Expr) => boolean>;
       preserveJsx: boolean;
       preserveInfix: boolean;
       tupleHelper: boolean;
@@ -4405,12 +4574,14 @@ export const codegenWith: <A>(
         tupleHelper: opts.tupleHelper,
         preserveInfix: opts.preserveInfix,
         preserveJsx: opts.preserveJsx,
+        primOperand: opts.primOperand,
         moduleExt: opts.moduleExt,
         rawNames: new Map<string, string>(),
         rawArity: new Map<string, number>(),
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
+        localBinders: localBinderNames(stmts),
         opAliases: noOpAliases,
         docs: opts.docs,
       },
@@ -4522,12 +4693,14 @@ const opDepCtx: <A>(
         tupleHelper: false,
         preserveInfix: false,
         preserveJsx: false,
+        primOperand: None as Option<(a: Expr) => boolean>,
         moduleExt: ".js",
         rawNames: new Map<string, string>(),
         rawArity: new Map<string, number>(),
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
+        localBinders: localBinderNames(stmts),
         opAliases: noOpAliases,
         docs: false,
       },

@@ -85,7 +85,7 @@ test("a partially-applied constructor is first-class", () => {
 // ---- emitted shape ---------------------------------------------------------
 
 test("arity-1 functions are NOT wrapped (single arg always saturates)", () => {
-  const out = unwrapOk(compile("let f = x => add(x, 1)", { runtime: false }));
-  expect(out).toContain("const f = (x) => add(x, 1);");
+  const out = unwrapOk(compile("let f = x => mod(x, 2)", { runtime: false }));
+  expect(out).toContain("const f = (x) => mod(x, 2);");
   expect(out).not.toContain("_curry(1");
 });

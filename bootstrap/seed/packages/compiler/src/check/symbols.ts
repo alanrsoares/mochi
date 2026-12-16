@@ -123,12 +123,9 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  add,
   eq,
   filter,
-  lte,
   map,
-  not,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -212,7 +209,7 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean =>
   ((_v) =>
     _v[0]._tag === "Some" && _v[1]._tag === "Some"
       ? (([{ value: x }, { value: y }]) =>
-          eq(x.start, y.start) && eq(x.end, y.end) && eq(x.path, y.path))(
+          x.start === y.start && x.end === y.end && x.path === y.path)(
           _v as [
             Extract<[Option<Loc>, Option<Loc>][0], { _tag: "Some" }>,
             Extract<[Option<Loc>, Option<Loc>][1], { _tag: "Some" }>,

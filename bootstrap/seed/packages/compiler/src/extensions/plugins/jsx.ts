@@ -45,14 +45,11 @@ import {
   _keyOf,
   _tuple,
   eq,
-  gt,
   length,
   lt,
   map,
-  not,
   reduce,
   show,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
@@ -274,8 +271,8 @@ const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] 
   const minusTok = jxTokAt(toks, pos);
   const partTok = jxTokAt(toks, pos + 1);
   return minusTok.tok._tag === "TMinus" &&
-    eq(minusTok.start, acc.span.end) &&
-    eq(partTok.start, minusTok.end)
+    minusTok.start === acc.span.end &&
+    partTok.start === minusTok.end
     ? ((_v) =>
         _v._tag === "Ok"
           ? (({ value: [part, p1] }) =>
@@ -550,7 +547,7 @@ const parseJsxChildren = (
             ([closingId, p1]) =>
               _Result_flatMap(
                 (p2) =>
-                  eq(closingId.name, expectedTag)
+                  closingId.name === expectedTag
                     ? (Ok(_tuple(acc, p2)) as Result<
                         [SeqElem[], number],
                         { message: string; start: number; end: number }
@@ -841,7 +838,7 @@ const rowField = (row: Row, label: string): Option<Ty> => {
   switch ($match._tag) {
     case "RowExtend": {
       const { label: l, fieldType, rest } = $match;
-      return eq(l, label) ? (Some(fieldType) as Option<Ty>) : rowField(rest, label);
+      return l === label ? (Some(fieldType) as Option<Ty>) : rowField(rest, label);
     }
     case "RowEmpty": {
       return None as Option<Ty>;
@@ -1698,7 +1695,7 @@ const jsxAttrD = (name: string, value: Expr, api: FormatApi): Doc =>
   ((_v) =>
     _v._tag === "EBool" && _v.value === true
       ? (({ span: sp }) =>
-          eq(api.sourceText(sp.start, sp.end), name)
+          api.sourceText(sp.start, sp.end) === name
             ? txt(name)
             : jsxHoleD(`${name}={`, value, api))(_v)
       : _v._tag === "EStr"

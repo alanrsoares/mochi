@@ -12,7 +12,7 @@ const run = (src: string): unknown => {
 
 test("fast pipe inserts its value as the first call argument", () => {
   expect(run("let result = 40 -> add(2)")).toBe(42);
-  expect(unwrapOk(compile("let result = 40 -> add(2)"))).toContain("add(40, 2)");
+  expect(unwrapOk(compile("let result = 40 -> mod(3)"))).toContain("mod(40, 3)");
 });
 
 test("fast pipe chains left-to-right", () => {

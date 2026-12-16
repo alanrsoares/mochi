@@ -63,7 +63,6 @@ import {
   eq,
   filter,
   map,
-  not,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -72,8 +71,8 @@ import { scanPrologue } from "../lexer/str-scan";
 import { stmtSpan } from "../ast/ast";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
-import { inferProgramWith, inferProgramTypesWith } from "../infer/infer";
-import { callerOpCollisions, codegenWith, jsGenOpts } from "../codegen/codegen";
+import { inferProgramTypesWith } from "../infer/infer";
+import { callerOpCollisions, codegenWith, typedJsGenOpts } from "../codegen/codegen";
 import * as Infer from "../infer/infer";
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
@@ -227,18 +226,6 @@ const stampType: <F>(
   help: e.help,
   suggestions: e.suggestions,
 });
-const typecheckWith = (
-  prog: Stmt[],
-  open: boolean,
-  plugins: Option<HostPlugin[]>,
-): Result<Stmt[], Stamped[]> =>
-  _Result_mapErr(
-    (es: IErr[]) => map(stampType, es),
-    _Result_map(
-      (_: Map<string, Scheme>) => prog,
-      inferProgramWith(prog, builtins, namespaces, open, plugins),
-    ),
-  );
 const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], Stamped[]> =>
   _Result_match(
     lex(src),
@@ -256,15 +243,6 @@ const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], St
               _v,
             ))(parsed.diagnostics);
     },
-  );
-const pipelineWith = (
-  src: string,
-  requested: boolean,
-  plugins: Option<HostPlugin[]>,
-): Result<Stmt[], Stamped[]> =>
-  _Result_flatMap(
-    (stmts) => typecheckWith(stmts, openMode$(src, stmts, requested), plugins),
-    frontend(src, plugins),
   );
 const typedProgramWith$ = (
   src: string,
@@ -501,21 +479,32 @@ export const symbolIndexSync: _Curry<
   [path: string, origins: Origins, prelude: SymPrelude, stmts: Stmt[]],
   SymIndex
 > = _curry(4, symbolIndexSync$);
-const emitJsWith$ = (stmts: Stmt[], opts: Opts): string =>
-  codegenWith(
-    stmts,
-    new Map<string, string[]>(),
-    opts.runtime,
-    namespaceRuntime,
-    preludeJsDefs,
-    runtimeDeps,
-    { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt },
-  );
 /**
- * The JS a checked program emits under `opts`. Shared with `dts.mochi`'s
- * `compileTargetsWith`, which prints every target from one inference.
+ * The JS a checked program emits under `opts`, from its inferred span
+ * `types`. Shared with `dts.mochi`'s `compileTargetsWith`, which prints
+ * every target from one inference.
  */
-export const emitJsWith: _Curry<[stmts: Stmt[], opts: Opts], string> = _curry(2, emitJsWith$);
+export const emitJsWith: <A, B, C, D>(
+  stmts: Stmt[],
+  types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
+  opts: Opts,
+) => string = _curry(
+  3,
+  <A, B, C, D>(
+    stmts: Stmt[],
+    types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
+    opts: Opts,
+  ) =>
+    codegenWith(
+      stmts,
+      new Map<string, string[]>(),
+      opts.runtime,
+      namespaceRuntime,
+      preludeJsDefs,
+      runtimeDeps,
+      { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt },
+    ),
+);
 const callerOpErrors$ = (stmts: Stmt[], opts: Opts): Stamped[] =>
   opts.runtime
     ? ([] as Stamped[])
@@ -533,12 +522,15 @@ export const callerOpErrors: _Curry<[stmts: Stmt[], opts: Opts], Stamped[]> = _c
 );
 const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
   _Result_flatMap(
-    (prog) =>
+    ([prog, r]) =>
       ((_v) =>
         _v.length === 0
-          ? (Ok(withDirectives$(emitJsWith$(prog, opts), src, prog)) as Result<string, Stamped[]>)
+          ? (Ok(withDirectives$(emitJsWith(prog, r.types, opts), src, prog)) as Result<
+              string,
+              Stamped[]
+            >)
           : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(callerOpErrors$(prog, opts)),
-    pipelineWith(src, opts.open, opts.plugins),
+    typedProgramWith$(src, opts),
   );
 /**
  * compileWith : string -> Opts -> Result string Err

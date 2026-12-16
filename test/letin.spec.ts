@@ -46,7 +46,7 @@ test("the value sees the OUTER scope, not the binding itself (non-recursive)", (
 
 test("a chain under a lambda emits sequential consts, not nested IIFEs", () => {
   const js = unwrapOk(compile("let f = n => let a = add(n, 1) in let b = add(a, 2) in add(a, b)"));
-  expect(js).toContain("const a = add(n, 1); const b = add(a, 2);");
+  expect(js).toContain("const a = (n + 1); const b = (a + 2);");
   expect(js).not.toContain("((a) =>");
 });
 

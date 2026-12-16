@@ -55,15 +55,10 @@ import {
   _Str_split,
   _curry,
   _keyOf,
-  add,
   eq,
   filter,
-  gt,
   length,
-  lt,
-  lte,
   map,
-  not,
   reduce,
   show,
   sub,
@@ -373,7 +368,7 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
       switch ($match$._tag) {
         case "MCtor": {
           const { name: n, args } = $match$;
-          return eq(n, name) ? (Some(args) as Option<MP[]>) : (None as Option<MP[]>);
+          return n === name ? (Some(args) as Option<MP[]>) : (None as Option<MP[]>);
         }
         default: {
           return None as Option<MP[]>;
@@ -399,7 +394,7 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
       switch ($match$._tag) {
         case "MNum": {
           const { value: x } = $match$;
-          return eq(x, v) ? (Some([] as MP[]) as Option<MP[]>) : (None as Option<MP[]>);
+          return x === v ? (Some([] as MP[]) as Option<MP[]>) : (None as Option<MP[]>);
         }
         default: {
           return None as Option<MP[]>;
@@ -412,7 +407,7 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
       switch ($match$._tag) {
         case "MStr": {
           const { value: x } = $match$;
-          return eq(x, v) ? (Some([] as MP[]) as Option<MP[]>) : (None as Option<MP[]>);
+          return x === v ? (Some([] as MP[]) as Option<MP[]>) : (None as Option<MP[]>);
         }
         default: {
           return None as Option<MP[]>;
@@ -454,7 +449,7 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
             ? k <= len
               ? (Some(_Array_concat(elems, mWilds(len - k))) as Option<MP[]>)
               : (None as Option<MP[]>)
-            : eq(k, len)
+            : k === len
               ? (Some(elems) as Option<MP[]>)
               : (None as Option<MP[]>);
         }
