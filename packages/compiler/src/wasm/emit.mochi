@@ -2064,7 +2064,8 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     // 0x20 local.get
     switch (Map.get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))) {
       | (Some(l), _) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
-      | (None, Some(c)) when Array.length(c.fields) == 0 => Ok(
+      | (None, Some(c)) when // A top-level binding of a constructor's name shadows it, as in JS.
+Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) => Ok(
           newCtor(c, [], extra)
         )
       | _ => switch (Map.get(name, ctx.fns), Map.get(name, ctx.globals)) {

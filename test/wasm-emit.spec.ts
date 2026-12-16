@@ -1014,6 +1014,14 @@ describe("top-level values agree with the JS backend (ADR 0178)", () => {
     );
   });
 
+  test("a value named like a nullary constructor shadows it", () => {
+    const m = instantiate(
+      bytesOf(`let None: Option<number> = Some(1)
+export let f = (n: number) => switch None { | Some(x) => x | _ => n }`),
+    );
+    expect(m.f?.(9)).toBe(1);
+  });
+
   test("values are set once, in source order, at instantiation", () => {
     const m = new WebAssembly.Module(
       bytesOf(`extern note : number -> number = "app:log" "note"

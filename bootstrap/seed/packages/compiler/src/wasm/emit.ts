@@ -3774,7 +3774,10 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                         )
                       : _v[0]._tag === "None" &&
                           _v[1]._tag === "Some" &&
-                          (([, { value: c }]) => length(c.fields) === 0)(
+                          (([, { value: c }]) =>
+                            length(c.fields) === 0 &&
+                            !_Map_has(name, ctx.globals) &&
+                            !_Map_has(name, ctx.fns))(
                             _v as [
                               Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
                               Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
