@@ -96,6 +96,7 @@ export type GCtx = {
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;
+  localBinders: Set<string>;
   opAliases: Map<string, string>;
   docs: boolean;
 };
@@ -234,15 +235,46 @@ const isPrimTy: (t: Ty) => boolean = (t: Ty) =>
               ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isPrimTy(m), members)))(_v)
               : false)(t);
 /**
- * The `primOperand` hook (ADR 0171): does inference type the node at this
- * expression's span as a string, number or bool?
+ * `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
+ * or `false` inside a branch, and `===` on two disjoint literal types fails
+ * strict `tsc` (TS2367), so the TS backend keeps `eq` for bools.
  */
-export const primOperandAt: (typeAt: Map<string, Ty>) => Option<(a: Expr) => boolean> = (
-  typeAt: Map<string, Ty>,
-) =>
-  Some((e: Expr) => _Option_exists(isPrimTy, _Map_get(spanKey(exprSpan(e)), typeAt))) as Option<
-    (a: Expr) => boolean
-  >;
+export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0
+      ? false
+      : _v._tag === "TySingleton" && _v.base === "bool"
+        ? false
+        : _v._tag === "TyOneOf"
+          ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isTsPrimTy(m), members)))(_v)
+          : isPrimTy(t))(t);
+/**
+ * The `primOperand` hook (ADR 0171): does inference type the node at this
+ * expression's span as `prim`? Every record at the span must agree, so two
+ * nodes that share a span (a plugin may build them) keep the structural `eq`.
+ */
+export const primOperandAt: <A, B, C, D, E>(
+  prim: (a: A) => boolean,
+  types: ({ span: { start: B; end: C } & D; ty: A } & E)[],
+) => Option<(a: Expr) => boolean> = _curry(
+  2,
+  <A, B, C, D, E>(
+    prim: (a: A) => boolean,
+    types: ({ span: { start: B; end: C } & D; ty: A } & E)[],
+  ) => {
+    const table: Map<string, boolean> = reduce(
+      _curry(2, (acc: Map<string, boolean>, r: { span: { start: B; end: C } & D; ty: A } & E) => {
+        const key: string = spanKey(r.span);
+        return _Map_set(key, prim(r.ty) && _Map_getOr(true, key, acc), acc);
+      }),
+      new Map<string, boolean>(),
+      types,
+    );
+    return Some((e: Expr) => _Map_getOr(false, spanKey(exprSpan(e)), table)) as Option<
+      (a: Expr) => boolean
+    >;
+  },
+);
 /**
  * The JS backend's options, with `==` on proven strings, numbers and bools
  * lowered to `===` from the module's inferred `types` (ADR 0171).
@@ -251,7 +283,7 @@ export const typedJsGenOpts: <A, B, C, D>(
   types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
 ) => GenOpts = <A, B, C, D>(types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[]) => ({
   ...jsGenOpts,
-  primOperand: primOperandAt(typeAtTable(types)),
+  primOperand: primOperandAt(isPrimTy, types),
 });
 /**
  * Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
@@ -594,6 +626,12 @@ const primOperands = (ctx: GCtx, left: Expr, right: Expr): boolean =>
   isPrimLit(right) ||
   _Option_exists((f: (a: Expr) => boolean) => f(left) && f(right), ctx.primOperand);
 /**
+ * A nullary ctor that no local binder shadows: `(Off: Flag, x) => x == Off`
+ * compares against the parameter, so it keeps the structural `eq`.
+ */
+const isFreeNullaryCtor = (ctx: GCtx, c: string): boolean =>
+  isNullaryCtor(c, ctx.keys) && !_Set_has(c, ctx.localBinders);
+/**
  * Structural `eq` as a JavaScript comparison, where the two agree exactly
  * (ADR 0115): against a primitive operand it is `===`, and against a nullary
  * ctor (a bare `{ _tag }`) it is a tag test. `op` is `===` or `!==`.
@@ -601,7 +639,7 @@ const primOperands = (ctx: GCtx, left: Expr, right: Expr): boolean =>
 const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> =>
   ((_v) =>
     _v[1]._tag === "ERef" &&
-    (([, { name: c }]) => isNullaryCtor(c, ctx.keys))(
+    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
       _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
     )
       ? (([, { name: c }]) =>
@@ -610,7 +648,7 @@ const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> 
             tagOf(ctx.keys, c),
           ))(_v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>])
       : _v[0]._tag === "ERef" &&
-          (([{ name: c }]) => isNullaryCtor(c, ctx.keys))(
+          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
             _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
           )
         ? (([{ name: c }]) =>
@@ -629,14 +667,14 @@ const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> 
 const eqFolds = (ctx: GCtx, left: Expr, right: Expr): boolean =>
   ((_v) =>
     _v[1]._tag === "ERef" &&
-    (([, { name: c }]) => isNullaryCtor(c, ctx.keys))(
+    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
       _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
     )
       ? (([, { name: c }]) => true)(
           _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
         )
       : _v[0]._tag === "ERef" &&
-          (([{ name: c }]) => isNullaryCtor(c, ctx.keys))(
+          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
             _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
           )
         ? (([{ name: c }]) => true)(
@@ -4543,6 +4581,7 @@ export const codegenWith: <A>(
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
+        localBinders: localBinderNames(stmts),
         opAliases: noOpAliases,
         docs: opts.docs,
       },
@@ -4661,6 +4700,7 @@ const opDepCtx: <A>(
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
+        localBinders: localBinderNames(stmts),
         opAliases: noOpAliases,
         docs: false,
       },

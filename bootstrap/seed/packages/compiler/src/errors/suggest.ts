@@ -13,6 +13,7 @@ import {
   _curry,
   _keyOf,
   _tuple,
+  eq,
   floor,
   max,
   min,
@@ -113,7 +114,7 @@ const upperStart: (s: string) => boolean = (s: string) =>
     () => false,
     (n) => n >= 65 && n <= 90,
   );
-const sameCaseClass = (a: string, b: string): boolean => upperStart(a) === upperStart(b);
+const sameCaseClass = (a: string, b: string): boolean => eq(upperStart(a), upperStart(b));
 const skipName = (want: string, n: string): boolean =>
   n === "" ||
   n === want ||

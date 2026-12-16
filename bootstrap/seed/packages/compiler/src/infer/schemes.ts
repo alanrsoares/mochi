@@ -1145,7 +1145,7 @@ const matchFieldsFrom = (
         ),
         () => None as Option<Map<number, Ty>>,
         (a) =>
-          a.optional === t.optional
+          eq(a.optional, t.optional)
             ? _Option_flatMap(
                 (b: Map<number, Ty>) => matchFieldsFrom(tpls, actuals, params, b, i + 1),
                 matchTy(t.fieldType, a.fieldType, params, binds),

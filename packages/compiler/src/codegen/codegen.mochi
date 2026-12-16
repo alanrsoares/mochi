@@ -117,6 +117,7 @@ type GCtx = {
   valueRefs: Set<string>,
   publicRefs: Set<string>,
   userNames: Set<string>,
+  localBinders: Set<string>,
   opAliases: Map<string, string>,
   docs: bool
 }
@@ -160,15 +161,34 @@ let isPrimTy = t => switch t {
   | _ => false
 }
 
+/// `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
+/// or `false` inside a branch, and `===` on two disjoint literal types fails
+/// strict `tsc` (TS2367), so the TS backend keeps `eq` for bools.
+export let isTsPrimTy = t => switch t {
+  | TyCon("bool", []) => false
+  | TySingleton("bool", _) => false
+  | TyOneOf(members) => Array.find(m => !isTsPrimTy(m), members)
+      |> Option.isNone
+  | _ => isPrimTy(t)
+}
+
 /// The `primOperand` hook (ADR 0171): does inference type the node at this
-/// expression's span as a string, number or bool?
-export let primOperandAt = typeAt =>
-  Some(e => Map.get(spanKey(exprSpan(e)), typeAt) |> Option.exists(isPrimTy))
+/// expression's span as `prim`? Every record at the span must agree, so two
+/// nodes that share a span (a plugin may build them) keep the structural `eq`.
+export let primOperandAt = (prim, types) =>
+  let table = Array.reduce(
+    (acc, r) =>
+      let key = spanKey(r.span) in
+        Map.set(key, prim(r.ty) && Map.getOr(true, key, acc), acc),
+    #{},
+    types
+  ) in
+    Some(e => Map.getOr(false, spanKey(exprSpan(e)), table))
 
 /// The JS backend's options, with `==` on proven strings, numbers and bools
 /// lowered to `===` from the module's inferred `types` (ADR 0171).
 export let typedJsGenOpts = types =>
-  { ...jsGenOpts, primOperand: primOperandAt(typeAtTable(types)) }
+  { ...jsGenOpts, primOperand: primOperandAt(isPrimTy, types) }
 
 /// Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
 /// declined" into the same `None` — TS's `ctx.hook?.(x) ?? null`.
@@ -393,15 +413,20 @@ let primOperands = (ctx: GCtx, left, right) =>
     right
   ) || (ctx.primOperand |> Option.exists(f => f(left) && f(right)))
 
+/// A nullary ctor that no local binder shadows: `(Off: Flag, x) => x == Off`
+/// compares against the parameter, so it keeps the structural `eq`.
+let isFreeNullaryCtor = (ctx: GCtx, c) =>
+  isNullaryCtor(c, ctx.keys) && !Set.has(c, ctx.localBinders)
+
 /// Structural `eq` as a JavaScript comparison, where the two agree exactly
 /// (ADR 0115): against a primitive operand it is `===`, and against a nullary
 /// ctor (a bare `{ _tag }`) it is a tag test. `op` is `===` or `!==`.
 let eqTest = (ctx: GCtx, left, right, op) => switch (left, right) {
-  | (_, Ast.ERef(c, _)) when isNullaryCtor(c, ctx.keys) => let (key, lit) = ctx.keys->tagOf(
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => let (key, lit) = ctx.keys->tagOf(
       c
     ) in
       Some("(${ctx->genMember(left)}.${key} ${op} ${jsStringLit(lit)})")
-  | (Ast.ERef(c, _), _) when isNullaryCtor(c, ctx.keys) => let (key, lit) = ctx.keys->tagOf(
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => let (key, lit) = ctx.keys->tagOf(
       c
     ) in
       Some("(${ctx->genMember(right)}.${key} ${op} ${jsStringLit(lit)})")
@@ -412,8 +437,8 @@ let eqTest = (ctx: GCtx, left, right, op) => switch (left, right) {
 
 /// Does `eqTest` lower this comparison?
 let eqFolds = (ctx: GCtx, left, right) => switch (left, right) {
-  | (_, Ast.ERef(c, _)) when isNullaryCtor(c, ctx.keys) => true
-  | (Ast.ERef(c, _), _) when isNullaryCtor(c, ctx.keys) => true
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => true
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => true
   | _ => ctx->primOperands(left, right)
 }
 
@@ -2733,6 +2758,7 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
+    localBinders: localBinderNames(stmts),
     opAliases: noOpAliases,
     docs: opts.docs
   }->withOpAliases(stmts, jsDefs, !useRuntime && !opts.preserveInfix) in
@@ -2821,6 +2847,7 @@ let opDepCtx = (stmts, imported, ns, jsDefs) =>
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
+    localBinders: localBinderNames(stmts),
     opAliases: noOpAliases,
     docs: false
   }->withOpAliases(stmts, jsDefs, false) in

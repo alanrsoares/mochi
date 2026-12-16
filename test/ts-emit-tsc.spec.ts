@@ -14,6 +14,10 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // ADR 0171: a branch narrows a bool to \`true\` / \`false\`, so \`===\` fails (TS2367).
+  narrowedBoolEq: `
+export let f = (lhs: bool, rhs: bool) => lhs ? (rhs ? true : lhs == rhs) : false
+export let g = (lhs: bool, rhs: bool) => lhs ? (rhs ? false : lhs != rhs) : true`,
   functionTailMatches: `
 type Shape a = | Dot | Box(value: a) | Pair(a, a)
 let $match = 3

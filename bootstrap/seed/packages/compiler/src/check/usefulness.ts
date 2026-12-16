@@ -381,7 +381,7 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
       switch ($match$._tag) {
         case "MBool": {
           const { value: b } = $match$;
-          return b === v ? (Some([] as MP[]) as Option<MP[]>) : (None as Option<MP[]>);
+          return eq(b, v) ? (Some([] as MP[]) as Option<MP[]>) : (None as Option<MP[]>);
         }
         default: {
           return None as Option<MP[]>;

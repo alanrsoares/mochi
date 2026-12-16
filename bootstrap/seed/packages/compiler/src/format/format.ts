@@ -1966,7 +1966,7 @@ const sectionOf = (cts: Ctx, params: LamParam[], body: Expr): Option<Doc> =>
                     ? (({ value: [info, l, r] }) =>
                         ((lIsParam: boolean) =>
                           ((rIsParam: boolean) =>
-                            lIsParam === rIsParam
+                            eq(lIsParam, rIsParam)
                               ? (None as Option<Doc>)
                               : lIsParam
                                 ? (Some(

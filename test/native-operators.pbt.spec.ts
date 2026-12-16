@@ -50,3 +50,9 @@ test.each([
 ])("== on %s stays structural", (_, src) => {
   expect(compileJs(src)).toContain("eq(a, b)");
 });
+
+test("a ctor name a parameter shadows keeps structural eq", () => {
+  const src =
+    "type Flag = Off | On\nlet cmp = (Off: Flag, x: Flag) => x == Off\nlet ne = (Off: Flag, x: Flag) => x != Off\nlet r = [cmp(On, On), ne(On, On), cmp(Off, On)]";
+  expect(compileAndEval(src, "r")).toEqual([true, false, false]);
+});

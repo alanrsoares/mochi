@@ -41,6 +41,7 @@ import {
   codegenWith,
   isUpperStart,
   jsDoc,
+  isTsPrimTy,
   jsGenOpts,
   primOperandAt,
   runtimeDepNames,
@@ -1187,7 +1188,7 @@ export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schem
       tupleHelper: true,
       preserveInfix: true,
       preserveJsx: true,
-      primOperand: primOperandAt(typeAt),
+      primOperand: primOperandAt(isTsPrimTy, types),
       moduleExt: ""
     }
 

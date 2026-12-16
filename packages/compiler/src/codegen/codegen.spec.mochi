@@ -1,5 +1,12 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
-import { codegen, codegenWith, jsGenOpts } from "./codegen.mochi"
+import {
+  codegen,
+  codegenWith,
+  jsGenOpts,
+  isTsPrimTy,
+  primOperandAt
+} from "./codegen.mochi"
+import { TyCon } from "../infer/types.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import { SError } from "../ast/ast.mochi"
@@ -602,3 +609,30 @@ test("guardBaseType leaves the JS scrutinee root untouched", () =>
     )
       |> Str.contains("_g")
   ))
+
+let collidingSpan = { start: 0, end: 3 }
+let numTy = TyCon("number", [])
+let arrTy = TyCon("Array", [numTy])
+
+testEach("primOperandAt needs every record at a span to agree (ADR 0171)", [
+  {
+    label: "one number record",
+    types: [{ span: collidingSpan, ty: numTy }],
+    want: true
+  },
+  {
+    label: "a number and an array share the span",
+    types: [
+      { span: collidingSpan, ty: arrTy },
+      { span: collidingSpan, ty: numTy }
+    ],
+    want: false
+  },
+  { label: "no record", types: [], want: false }
+], row => switch primOperandAt(isTsPrimTy, row.types) {
+  | Some(f) => assertEq(row.want, f(Ast.ENum(1, "1", collidingSpan)))
+  | None => ok(false)
+})
+
+test("isTsPrimTy keeps bool out of the TS fold", () =>
+  assertEq([false, true], [isTsPrimTy(TyCon("bool", [])), isTsPrimTy(numTy)]))

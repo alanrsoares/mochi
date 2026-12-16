@@ -112,6 +112,7 @@ import {
   codegenWith,
   isUpperStart,
   jsDoc,
+  isTsPrimTy,
   jsGenOpts,
   primOperandAt,
   runtimeDepNames,
@@ -2021,7 +2022,7 @@ export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
       tupleHelper: true,
       preserveInfix: true,
       preserveJsx: true,
-      primOperand: primOperandAt(typeAt),
+      primOperand: primOperandAt(isTsPrimTy, types),
       moduleExt: "",
     };
   },

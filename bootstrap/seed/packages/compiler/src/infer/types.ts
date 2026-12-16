@@ -296,7 +296,7 @@ const rowEq = (a: Row, b: Row): boolean => {
       switch ($match$._tag) {
         case "RowExtend": {
           const { label: bl, fieldType: bt, optional: bo, rest: br } = $match$;
-          return al === bl && ao === bo && typeEq(at, bt) && rowEq(ar, br);
+          return al === bl && eq(ao, bo) && typeEq(at, bt) && rowEq(ar, br);
         }
         default: {
           return false;
@@ -805,7 +805,7 @@ const isTupleT: (t: Ty) => boolean = (t: Ty) => {
   }
 };
 const tupleParenMsg = (a: Ty, b: Ty, shown: string): string =>
-  isTupleT(a) !== isTupleT(b)
+  !eq(isTupleT(a), isTupleT(b))
     ? `${shown} — ((a, b)) => takes one tuple; (a, b) => takes two arguments`
     : shown;
 const collectionUnifyMsg = (aname: string, bname: string, shown: string): string =>
@@ -822,7 +822,7 @@ const collectionUnifyMsg = (aname: string, bname: string, shown: string): string
                 : `${aname} and ${bname} are distinct collections`,
         ))(aname === "Array" ? bname : bname === "Array" ? aname : "");
 const unifyMismatch: <A>(ra: Ty, rb: Ty) => Result<A, TypeErr> = _curry(2, <A>(ra: Ty, rb: Ty) =>
-  isArrowT(ra) !== isArrowT(rb)
+  !eq(isArrowT(ra), isArrowT(rb))
     ? (([fn, val]: [Ty, Ty]) =>
         fail(
           tupleParenMsg(
@@ -1588,7 +1588,7 @@ const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
         case "RowExtend": {
           return _Result_flatMap(
             ([btype, bopt, brest, s1]: [Ty, boolean, Row, St]) =>
-              aopt === bopt
+              eq(aopt, bopt)
                 ? _Result_flatMap(
                     (s2: St) => unifyRows$(arest, brest, s2),
                     unify$(atype, btype, s1),
