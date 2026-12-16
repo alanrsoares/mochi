@@ -199,6 +199,11 @@ What else was on the table and why not.
 | [0165](0165-wasm-general-purpose-on-bun-sliced-growth.md) | Wasm is a general-purpose target on Bun, grown slice by slice | Proposed |
 | [0166](0166-wasm-variants-and-switch-slice.md) | Wasm variants and `switch` slice | Accepted |
 | [0167](0167-wasm-records-slice.md) | Wasm records slice | Accepted |
+| [0168](0168-wasm-closures-and-monomorphization.md) | Wasm closures, and monomorphization for generic code | Accepted |
+| [0169](0169-wasm-arrays.md) | Wasm arrays, with their helpers in Mochi | Accepted |
+| [0170](0170-wasm-generic-variants.md) | Wasm generic variants, one layout per instance | Accepted |
+| [0171](0171-native-operators-in-both-backends.md) | Native operators in both backends, typed `==` as `===` | Accepted |
+| [0172](0172-wasm-integer-mod-fast-path.md) | Wasm `%` fast path for safe integers | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
