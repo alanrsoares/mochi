@@ -23,14 +23,14 @@ const FIXTURES: readonly LoopFixture[] = [
     name: "count/2",
     source: "let run = n => loop (i = 0, acc = 0) { i >= n ? acc : recur(i + 1, acc + 1) }",
     names: ["i", "acc"],
-    args: ["add(i, 1)", "add(acc, 1)"],
+    args: ["(i + 1)", "(acc + 1)"],
     expected: (n) => n,
   },
   {
     name: "sum/2",
     source: "let run = n => loop (i = 0, acc = 0) { i >= n ? acc : recur(i + 1, acc + i) }",
     names: ["i", "acc"],
-    args: ["add(i, 1)", "add(acc, i)"],
+    args: ["(i + 1)", "(acc + i)"],
     expected: (n) => (n * (n - 1)) / 2,
   },
   {
@@ -38,7 +38,7 @@ const FIXTURES: readonly LoopFixture[] = [
     source:
       "let run = n => loop (i = 0, a = 1, b = 2, c = 3) { i >= n ? a * 100 + b * 10 + c : recur(i + 1, b, c, a) }",
     names: ["i", "a", "b", "c"],
-    args: ["add(i, 1)", "b", "c", "a"],
+    args: ["(i + 1)", "b", "c", "a"],
     expected: (n) => (n % 3 === 0 ? 123 : n % 3 === 1 ? 231 : 312),
   },
   {
@@ -46,7 +46,7 @@ const FIXTURES: readonly LoopFixture[] = [
     source:
       'let run = n => loop (i = 0, a = "left", b = "right", flag = true) { i >= n ? (a == "left" ? 10 : 20) + (flag ? 1 : 0) : recur(i + 1, b, a, !flag) }',
     names: ["i", "a", "b", "flag"],
-    args: ["add(i, 1)", "b", "a", "not(flag)"],
+    args: ["(i + 1)", "b", "a", "!(flag)"],
     expected: (n) => (n % 2 === 0 ? 11 : 20),
   },
 ];
