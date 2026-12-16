@@ -486,13 +486,13 @@ export const symbolIndexSync: _Curry<
  */
 export const emitJsWith: <A, B, C, D>(
   stmts: Stmt[],
-  types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
+  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
   opts: Opts,
 ) => string = _curry(
   3,
   <A, B, C, D>(
     stmts: Stmt[],
-    types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
+    types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
     opts: Opts,
   ) =>
     codegenWith(

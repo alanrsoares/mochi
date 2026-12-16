@@ -175,15 +175,19 @@ export let isTsPrimTy = t => switch t {
 /// The `primOperand` hook (ADR 0171): does inference type the node at this
 /// expression's span as `prim`? Every record at the span must agree, so two
 /// nodes that share a span (a plugin may build them) keep the structural `eq`.
+/// Two key sets, not a `Map.set` fold: `Map.set` copies the map, which made
+/// the fold quadratic in a module's records.
 export let primOperandAt = (prim, types) =>
-  let table = Array.reduce(
-    (acc, r) =>
-      let key = spanKey(r.span) in
-        Map.set(key, prim(r.ty) && Map.getOr(true, key, acc), acc),
-    #{},
+  let keysWhere = p =>
     types
-  ) in
-    Some(e => Map.getOr(false, spanKey(exprSpan(e)), table))
+      |> Array.filter(r => p(r.ty))
+      |> Array.map(r => spanKey(r.span))
+      |> Set.fromArray in
+  let prims = keysWhere(prim) in
+  let others = keysWhere(t => !prim(t)) in
+    Some(e =>
+      let key = spanKey(exprSpan(e)) in
+        Set.has(key, prims) && !Set.has(key, others))
 
 /// The JS backend's options, with `==` on proven strings, numbers and bools
 /// lowered to `===` from the module's inferred `types` (ADR 0171).

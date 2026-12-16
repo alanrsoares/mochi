@@ -14210,11 +14210,13 @@ var typeAtTable = (types) => _Map_fromEntries(map12((r) => _tuple10(spanKey(r.sp
 var isPrimTy = (t) => ((_v) => _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0 ? true : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0 ? true : _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? true : _v._tag === "TySingleton" ? true : _v._tag === "TyOneOf" ? (({ members }) => _Option_isNone2(_Array_find5((m) => !isPrimTy(m), members)))(_v) : false)(t);
 var isTsPrimTy = (t) => ((_v) => _v._tag === "TyCon" && _v.name === "bool" && _v.args.length === 0 ? false : _v._tag === "TySingleton" && _v.base === "bool" ? false : _v._tag === "TyOneOf" ? (({ members }) => _Option_isNone2(_Array_find5((m) => !isTsPrimTy(m), members)))(_v) : isPrimTy(t))(t);
 var primOperandAt = _curry20(2, (prim, types) => {
-  const table = reduce6(_curry20(2, (acc, r) => {
-    const key = spanKey(r.span);
-    return _Map_set7(key, prim(r.ty) && _Map_getOr7(true, key, acc), acc);
-  }), new Map, types);
-  return Some18((e) => _Map_getOr7(false, spanKey(exprSpan3(e)), table));
+  const keysWhere = (p) => _Set_fromArray8(map12((r) => spanKey(r.span), filter7((r) => p(r.ty), types)));
+  const prims = keysWhere(prim);
+  const others = keysWhere((t) => !prim(t));
+  return Some18((e) => {
+    const key = spanKey(exprSpan3(e));
+    return _Set_has7(key, prims) && !_Set_has7(key, others);
+  });
 });
 var typedJsGenOpts = (types) => ({ ...jsGenOpts, primOperand: primOperandAt(isPrimTy, types) });
 var hook1 = _curry20(2, (h, x) => _Option_match18(h, () => None18, (f) => f(x)));

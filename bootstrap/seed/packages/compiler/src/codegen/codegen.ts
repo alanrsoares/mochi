@@ -252,27 +252,31 @@ export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) =>
  * The `primOperand` hook (ADR 0171): does inference type the node at this
  * expression's span as `prim`? Every record at the span must agree, so two
  * nodes that share a span (a plugin may build them) keep the structural `eq`.
+ * Two key sets, not a `Map.set` fold: `Map.set` copies the map, which made
+ * the fold quadratic in a module's records.
  */
 export const primOperandAt: <A, B, C, D, E>(
   prim: (a: A) => boolean,
-  types: ({ span: { start: B; end: C } & D; ty: A } & E)[],
+  types: ({ ty: A; span: { start: B; end: C } & D } & E)[],
 ) => Option<(a: Expr) => boolean> = _curry(
   2,
   <A, B, C, D, E>(
     prim: (a: A) => boolean,
-    types: ({ span: { start: B; end: C } & D; ty: A } & E)[],
+    types: ({ ty: A; span: { start: B; end: C } & D } & E)[],
   ) => {
-    const table: Map<string, boolean> = reduce(
-      _curry(2, (acc: Map<string, boolean>, r: { span: { start: B; end: C } & D; ty: A } & E) => {
-        const key: string = spanKey(r.span);
-        return _Map_set(key, prim(r.ty) && _Map_getOr(true, key, acc), acc);
-      }),
-      new Map<string, boolean>(),
-      types,
-    );
-    return Some((e: Expr) => _Map_getOr(false, spanKey(exprSpan(e)), table)) as Option<
-      (a: Expr) => boolean
-    >;
+    const keysWhere = (p: (a: A) => boolean) =>
+      _Set_fromArray(
+        map(
+          (r: { span: { start: B; end: C } & D; ty: A } & E) => spanKey(r.span),
+          filter((r: { ty: A; span: { start: B; end: C } & D } & E) => p(r.ty), types),
+        ),
+      );
+    const prims: Set<string> = keysWhere(prim);
+    const others: Set<string> = keysWhere((t: A) => !prim(t));
+    return Some((e: Expr) => {
+      const key: string = spanKey(exprSpan(e));
+      return _Set_has(key, prims) && !_Set_has(key, others);
+    }) as Option<(a: Expr) => boolean>;
   },
 );
 /**
@@ -280,8 +284,8 @@ export const primOperandAt: <A, B, C, D, E>(
  * lowered to `===` from the module's inferred `types` (ADR 0171).
  */
 export const typedJsGenOpts: <A, B, C, D>(
-  types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[],
-) => GenOpts = <A, B, C, D>(types: ({ span: { start: A; end: B } & C; ty: Ty } & D)[]) => ({
+  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+) => GenOpts = <A, B, C, D>(types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[]) => ({
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
 });
