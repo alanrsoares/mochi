@@ -136,6 +136,8 @@ dependency's top-level names and their references, and only the entry's
 exports are exported ([ADR 0177](adr/0177-wasm-modules-link-into-one-module.md)).
 A top-level value is a mutable global, which a start function sets in source
 order at instantiation ([ADR 0178](adr/0178-wasm-top-level-values-are-globals.md)).
+`==` on records, variants and arrays calls one generated eq function per
+struct type ([ADR 0179](adr/0179-wasm-structural-equality.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in
