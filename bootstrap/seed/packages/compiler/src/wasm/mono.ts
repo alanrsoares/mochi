@@ -80,8 +80,8 @@ import { showType } from "../infer/types";
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
 import { globals, members } from "./arrays";
 
-const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
-const applyTy = (s: Subst, t: Ty): Ty => {
+export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
+const applyTy$ = (s: Subst, t: Ty): Ty => {
   const $match = t;
   switch ($match._tag) {
     case "TyVar": {
@@ -92,12 +92,12 @@ const applyTy = (s: Subst, t: Ty): Ty => {
       const { name: n, args } = $match;
       return Types.TyCon(
         n,
-        map((a: Ty) => applyTy(s, a), args),
+        map((a: Ty) => applyTy$(s, a), args),
       );
     }
     case "TyFn": {
       const { from: a, to: b } = $match;
-      return Types.TyFn(applyTy(s, a), applyTy(s, b));
+      return Types.TyFn(applyTy$(s, a), applyTy$(s, b));
     }
     case "TyRecord": {
       const { row } = $match;
@@ -105,7 +105,7 @@ const applyTy = (s: Subst, t: Ty): Ty => {
     }
     case "TyOneOf": {
       const { members: ms } = $match;
-      return Types.TyOneOf(map((m: Ty) => applyTy(s, m), ms));
+      return Types.TyOneOf(map((m: Ty) => applyTy$(s, m), ms));
     }
     case "TySingleton": {
       return t;
@@ -115,12 +115,13 @@ const applyTy = (s: Subst, t: Ty): Ty => {
     }
   }
 };
+export const applyTy: _Curry<[s: Subst, t: Ty], Ty> = _curry(2, applyTy$);
 const applyRow = (s: Subst, row: Row): Row => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { label: l, fieldType: t, optional: o, rest } = $match;
-      return Types.RowExtend(l, applyTy(s, t), o, applyRow(s, rest));
+      return Types.RowExtend(l, applyTy$(s, t), o, applyRow(s, rest));
     }
     case "RowVar": {
       const { id } = $match;
@@ -165,7 +166,7 @@ const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], R
     }
   }
 };
-const matchTy = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
+const matchTy$ = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
   ((_v) =>
     _v[0]._tag === "TyVar"
       ? (([{ id }]) =>
@@ -182,7 +183,7 @@ const matchTy = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
                     const _step = ((_v) =>
                       _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[2]._tag === "Some"
                         ? (([{ value: a }, { value: b }, { value: sa }]) =>
-                            _recur(i + 1, matchTy(a, b, sa)))(
+                            _recur(i + 1, matchTy$(a, b, sa)))(
                             _v as [
                               Extract<[Option<Ty>, Option<Ty>, Option<Subst>][0], { _tag: "Some" }>,
                               Extract<[Option<Ty>, Option<Ty>, Option<Subst>][1], { _tag: "Some" }>,
@@ -205,7 +206,7 @@ const matchTy = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
           )
         : _v[0]._tag === "TyFn" && _v[1]._tag === "TyFn"
           ? (([{ from: pa, to: pb }, { from: ca, to: cb }]) =>
-              _Option_flatMap((s1: Subst) => matchTy(pb, cb, s1), matchTy(pa, ca, s)))(
+              _Option_flatMap((s1: Subst) => matchTy$(pb, cb, s1), matchTy$(pa, ca, s)))(
               _v as [
                 Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
                 Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
@@ -223,6 +224,7 @@ const matchTy = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
               : _v[0]._tag === "TyOneOf"
                 ? (Some(s) as Option<Subst>)
                 : (None as Option<Subst>))(_tuple(p, c));
+export const matchTy: _Curry<[p: Ty, c: Ty, s: Subst], Option<Subst>> = _curry(3, matchTy$);
 const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
   (([pfs, ptail]: [{ label: string; ty: Ty; optional: boolean }[], Row]) =>
     (([cfs, ctail]: [{ label: string; ty: Ty; optional: boolean }[], Row]) => {
@@ -231,7 +233,7 @@ const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
           _Option_flatMap(
             (a: Subst) =>
               _Option_flatMap(
-                (g: { ty: Ty; label: string; optional: boolean }) => matchTy(f.ty, g.ty, a),
+                (g: { ty: Ty; label: string; optional: boolean }) => matchTy$(f.ty, g.ty, a),
                 _Array_find(
                   (g: { label: string; ty: Ty; optional: boolean }) => eq(g.label, f.label),
                   cfs,
@@ -345,7 +347,7 @@ const rename = (e: Expr, renames: Map<string, string>): Expr => {
 const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
   _Map_fromEntries(
     map(
-      (t: TypeAt) => _tuple(spanKey(t.span), applyTy(s, t.ty)),
+      (t: TypeAt) => _tuple(spanKey(t.span), applyTy$(s, t.ty)),
       filter((t: TypeAt) => t.span.start >= lsp.start && t.span.end <= lsp.end, typed),
     ),
   );
@@ -441,7 +443,7 @@ const walk: <G>(
                                         ? ((inst: string) =>
                                             _Option_match(
                                               _Option_flatMap(
-                                                (gt: Ty) => matchTy(widenLits(gt), t, noSubst),
+                                                (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
                                                 _Map_get(f, generic),
                                               ),
                                               () => acc,

@@ -40,7 +40,8 @@ program needs, and a uniform rep would box every value that crosses them.
    diagnostic at the use that would make the next one. A use that leaves a
    type variable open, an
    exported generic function, a generic variant type and a generic local
-   lambda stay diagnostics.
+   lambda stay diagnostics. Generic variant types compile since
+   [ADR 0170](0170-wasm-generic-variants.md).
 2. **Closure conversion is lambda lifting.** Before code generation, each
    inner lambda becomes a new top-level function whose first parameters are
    its captured locals, in order of first use. The lambda becomes a partial

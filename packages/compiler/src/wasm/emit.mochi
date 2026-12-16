@@ -1,9 +1,9 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168, 0169).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
-// `bool` (i32), the module's own non-generic variants and closed records
+// `bool` (i32), variants (a generic one once per instance, ADR 0170) and closed records
 // (WasmGC structs): literals, parameters, `let … in`, ternaries,
 // `loop`/`recur`, pipes, arithmetic (with an exact `%`) and comparison
 // operators, short-circuit `&&`/`||`, constructors, `switch`, record literals,
@@ -20,7 +20,8 @@ import { exprSpan } from "../infer/infer.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { liftProgram, spanKey, uses } from "./lift.mochi"
-import { monomorphize } from "./mono.mochi"
+import { applyTy, matchTy, monomorphize, noSubst } from "./mono.mochi"
+import { builtinDeclsFor } from "../ast/ctors.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
 /// `(ref $t)` for a variant (by its base struct's type index) or a record. `RNever` is a
@@ -230,12 +231,20 @@ let recKey = fields =>
     |> Option.map(ks => "{${Str.join(",", ks)}}")
 
 // The key of a type in the slice: `number`, `bool`, a variant named in
-// `bases`, or a closed record of these.
+// `bases`, an instance of a generic variant (`Option<number>`), or a closed
+// record of these. An instance has a key when `bases` has the key or, while
+// `collectTypes` finds the instances, the generic variant's name.
 let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some("number")
   | Types.TyCon("bool", []) => Some("bool")
   | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
   | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
+  | Types.TyCon(name, [_, ..._]) => allSome(
+      tyArgs(ty) |> map(a => tyKey(a, bases))
+    )
+      |> Option.map(ks => "${name}<${Str.join(",", ks)}>")
+      |> Option.flatMap(k =>
+        Map.has(k, bases) || Map.has(name, bases) ? Some(k) : None)
   | Types.TyRecord(row) => rowFields(row)
       |> Option.flatMap(fs =>
         recKey(fs |> map(lt => let (l, t) = lt in (l, tyKey(t, bases)))))
@@ -254,12 +263,16 @@ let repKey = (rep, names: Map<number, string>) => switch rep {
   | RNever => None
 }
 
-// `bases` maps variant names and record keys to struct type indices.
+// A type constructor's arguments.
+let tyArgs = ty => switch ty { | Types.TyCon(_, xs) => xs | _ => [] }
+
+// `bases` maps variant names, instance keys and record keys to struct type
+// indices.
 let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
-  | Types.TyCon("Array", [_]) => tyKey(ty, bases)
+  | Types.TyCon(_, [_, ..._]) => tyKey(ty, bases)
       |> Option.flatMap(k => Map.get(k, bases))
       |> Option.map(b => RRef(b))
   | Types.TyRecord(_) => tyKey(ty, bases)
@@ -353,17 +366,30 @@ let paramTys = (ty, n) =>
     }
 
 // A constructor's payload types come from its inferred scheme, where aliases
-// such as `int` (ADR 0085) and record type names are already expanded.
-let ctorOf = (c: Ast.Ctor, tag, base, siblings, env: Map<string, Schemes.Scheme>, bases: Map<string, number>) =>
-  let reps = Map.get(c.name, env)
-    |> Option.flatMap(sc => paramTys(sc.ty, Array.length(c.fields)))
+// such as `int` (ADR 0085) and record type names are already expanded. In an
+// instance of a generic variant, the variant's parameters take the
+// instance's type arguments.
+let payloadOf = (c: Ast.Ctor, inst: Option<Types.Ty>, env: Map<string, Schemes.Scheme>) =>
+  let n = Array.length(c.fields) in
+    Map.get(c.name, env)
+      |> Option.flatMap(sc =>
+        paramTys(sc.ty, n)
+          |> Option.flatMap(ps => switch inst {
+            | None => Some(ps)
+            | Some(t) => dropParams(sc.ty, n)
+                |> Option.flatMap(r => matchTy(r, t, noSubst))
+                |> Option.map(sub => ps |> map(p => applyTy(sub, p)))
+          }))
+
+let ctorOf = (c: Ast.Ctor, tag, base, siblings, payload: Option<[Types.Ty]>, bases: Map<string, number>) =>
+  let reps = payload
     |> Option.mapOr([], ts =>
       ts
         |> Array.flatMap(t => repOf(t, bases) |> Option.mapOr([], r => [r]))) in
     Array.length(reps) == Array.length(c.fields)
       ? Ok({ tag, idx: base + 1 + tag, base, siblings, fields: reps })
       : unsupported(
-        "payload of '${c.name}' (only number, bool, closed records and this module's variants)",
+        "payload of '${c.name}' (only number, bool, closed records and variants of these)",
         c.span
       )
 
@@ -397,47 +423,125 @@ let ctorType = (c: WasmCtor) =>
     ++ [95]
     ++ vec([[127, 0]] ++ (c.fields |> map(r => valType(r) ++ [0])))
 
-/// The module's non-generic variants (ADR 0166), closed records (ADR 0167)
-/// and the array types a node's type mentions (ADR 0169), after the arrows'.
-/// Each variant has a base struct that holds the tag and one final subtype
-/// per constructor that adds the payload. Each closed record that a node's
-/// inferred type in `types` mentions gets one struct type, after the
-/// variants'. All of them form one rec group (ADR 0162 item 3), so they may
-/// refer to each other in any order. Generic variants are reported; aliases
-/// emit nothing, since inference expands them. Returns constructors by name,
-/// records by key, struct type indices by variant name or record key and the
-/// reverse, the encoded struct types in index order, and the diagnostics.
+/// A variant to lay out: its key (its name, or an instance's key such as
+/// `Option<number>`), its constructors, and an instance's type.
+type WasmVariant = { key: string, ctors: [Ast.Ctor], inst: Option<Types.Ty> }
+/// A generic variant: its constructors and its declaration's span.
+type WasmGeneric = { ctors: [Ast.Ctor], span: Ast.Span }
+
+// The most instances of generic variants one program may make. A variant
+// whose payload nests its own parameter one level deeper has no last one.
+let maxVariantInsts = 256
+
+// Each instance of a generic variant in `gens` that a type mentions, at any
+// depth. `keys` names the types that have a key (`tyKey`).
+let instsIn = (ty, gens: Map<string, WasmGeneric>, keys: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyCon(name, xs) => (Map.get(name, gens)
+      |> Option.mapOr([], g =>
+        tyKey(ty, keys)
+          |> Option.mapOr([], k =>
+            [{ key: k, ctors: g.ctors, inst: Some(widenLits(ty)) }])))
+      ++ Array.flatMap(a => instsIn(a, gens, keys), xs)
+  | Types.TyFn(a, b) => instsIn(a, gens, keys) ++ instsIn(b, gens, keys)
+  | Types.TyRecord(row) => rowInsts(row, gens, keys)
+  | _ => []
+}
+let rowInsts = (row, gens: Map<string, WasmGeneric>, keys: Map<string, number>) => switch row {
+  | Types.RowExtend(_, ty, _, rest) => instsIn(ty, gens, keys)
+      ++ rowInsts(rest, gens, keys)
+  | _ => []
+}
+
+// A constructor's name in `ctors`: an instance's constructors carry its key.
+let ctorKey = (v: WasmVariant, c: Ast.Ctor) => switch v.inst {
+  | None => c.name
+  | Some(_) => "${c.name}@${v.key}"
+}
+
+let payloadsOf = (v: WasmVariant, env: Map<string, Schemes.Scheme>) =>
+  v.ctors
+    |> Array.flatMap(c => payloadOf(c, v.inst, env) |> Option.unwrapOr([]))
+
+/// The module's variants (ADR 0166), closed records (ADR 0167) and the array
+/// types a node's type mentions (ADR 0169), after the arrows'. Each variant
+/// has a base struct that holds the tag and one final subtype per
+/// constructor that adds the payload. A generic variant, the module's or the
+/// builtin `Option` and `Result`, gets one such variant per instance that the
+/// types in `types` and the payloads mention (`Option<number>`). Each closed
+/// record that a node's inferred type in `types` mentions gets one struct
+/// type, after the variants'. All of them form one rec group (ADR 0162 item
+/// 3), so they may refer to each other in any order. Aliases emit nothing,
+/// since inference expands them. Returns constructors by name (an instance's
+/// as `Some@Option<number>`), records by key, struct type indices by variant
+/// key or record key and the reverse, the encoded struct types in index
+/// order, and the diagnostics.
 export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
-  let decls = stmts
+  let plain = stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [(name, ctors)]
+      | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [
+          { key: name, ctors, inst: None }
+        ]
       | _ => []
     }) in
-  let errs = stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SType(name, _, params, _, None, None, _, _, sp) => Array.length(
-          params
-        ) == 0
-          ? []
-          : unsupportedAt("generic type '${name}'", sp)
-      | _ => []
-    }) in
+  let gens = Map.fromEntries(
+    (stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SType(name, _, [_, ..._], ctors, None, None, _, _, sp) => [
+            (name, { ctors, span: sp })
+          ]
+        | _ => []
+      }))
+      ++ (builtinDeclsFor(stmts)
+        |> map(d => (d.name, { ctors: d.ctors, span: { start: 0, end: 0 } })))
+  ) in
+  let keys0 = (plain |> map(v => v.key)) ++ Map.keys(gens)
+    |> Array.reduce((m, k) => Map.set(k, -1, m), #{}) in
+  // Each round finds the instances that the last round's payloads mention.
+  let found = loop (pool = types
+    ++ Array.flatMap(v => payloadsOf(v, env), plain), keys = keys0, acc = []) {
+    let fresh = pool
+      |> Array.flatMap(t => instsIn(t, gens, keys))
+      |> Array.reduce(
+        (m, v) =>
+          Map.has(v.key, keys) || Map.has(v.key, m) ? m : Map.set(v.key, v, m),
+        #{}
+      )
+      |> Map.values in
+      Array.length(fresh) == 0 || Array.length(acc) > maxVariantInsts
+        ? acc
+        : recur(
+          Array.flatMap(v => payloadsOf(v, env), fresh),
+          fresh |> Array.reduce((m, v) => Map.set(v.key, -1, m), keys),
+          acc ++ fresh
+        )
+  } in
+  let errs = Array.length(found) > maxVariantInsts
+    ? unsupportedAt(
+      "more than ${show(maxVariantInsts)} instances of generic variants",
+      found
+        |> Array.get(Array.length(found) - 1)
+        |> Option.flatMap(v => v.inst)
+        |> Option.flatMap(t => switch t {
+          | Types.TyCon(n, _) => Map.get(n, gens)
+          | _ => None
+        })
+        |> Option.mapOr({ start: 0, end: 0 }, g => g.span)
+    )
+    : [] in
+  // Past the cap, the instances are dropped: laying them out would cost more
+  // than the diagnostic is worth.
+  let variants = plain ++ (Array.length(errs) > 0 ? [] : found) in
   let (vbases, count) = loop (i = 0, next = 0, acc = #{}) {
-    switch Array.get(i, decls) {
-      | Some((name, ctors)) => recur(
+    switch Array.get(i, variants) {
+      | Some(v) => recur(
           i + 1,
-          next + 1 + Array.length(ctors),
-          Map.set(name, next, acc)
+          next + 1 + Array.length(v.ctors),
+          Map.set(v.key, next, acc)
         )
       | None => (acc, next)
     }
   } in
-  let ctorTys = decls
-    |> Array.flatMap(d =>
-      let (_, cs) = d in
-        cs
-          |> Array.flatMap(c =>
-            Map.get(c.name, env) |> Option.mapOr([], sc => [sc.ty]))) in
+  let ctorTys = Array.flatMap(v => payloadsOf(v, env), variants) in
   let shapes = types ++ ctorTys
     |> Array.flatMap(t => recsIn(t, vbases))
     |> Array.reduce(
@@ -520,16 +624,22 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
                   |> Option.mapOr([], r => [r]))
           }
         )) in
-  let made = decls
-    |> Array.flatMap(d =>
-      let (name, ctors) = d in
-      let base = Map.get(name, bases) |> Option.unwrapOr(0) in
-        indexed(ctors)
+  let made = variants
+    |> Array.flatMap(v =>
+      let base = Map.get(v.key, bases) |> Option.unwrapOr(0) in
+        indexed(v.ctors)
           |> map(tc =>
             let (tag, c) = tc in
               (
-                c.name,
-                ctorOf(c, tag, base, Array.length(ctors), env, bases)
+                ctorKey(v, c),
+                ctorOf(
+                  c,
+                  tag,
+                  base,
+                  Array.length(v.ctors),
+                  payloadOf(c, v.inst, env),
+                  bases
+                )
               ))) in
   let ctors = Map.fromEntries(
     made
@@ -548,14 +658,13 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
           |> Array.flatMap(k =>
             Map.get(k, bases) |> Option.mapOr([], i => [(i, k)]))
       ),
-      types: (decls
-        |> Array.flatMap(d =>
-          let (_, cs) = d in
-            [baseType]
-              ++ (cs
-                |> Array.flatMap(c =>
-                  Map.get(c.name, ctors)
-                    |> Option.mapOr([], x => [ctorType(x)])))))
+      types: (variants
+        |> Array.flatMap(v =>
+          [baseType]
+            ++ (v.ctors
+              |> Array.flatMap(c =>
+                Map.get(ctorKey(v, c), ctors)
+                  |> Option.mapOr([], x => [ctorType(x)])))))
         ++ (recList |> map(kr => let (_, r) = kr in recType(r)))
         ++ (arrowList |> Array.flatMap(a => [codeType(a), cloType(a)]))
         ++ (arrList |> map(arrType)),
@@ -605,7 +714,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
             { name, index, sig, params: names, body, exported, tys }
           )
         | None => unsupported(
-            "type of '${name}' (only number, bool, closed records and this module's variants, monomorphic)",
+            "type of '${name}' (only number, bool, closed records and variants of these, monomorphic)",
             sp
           )
       }
@@ -873,6 +982,23 @@ let mathOp = name => switch name {
 }
 
 // A constructor's value: 0x41 i32.const tag, the payload, struct.new.
+// A constructor of a variant whose value type is `rep`: the module's own
+// by name, or an instance's by its key (`Some@Option<number>`).
+let ctorAt = (ctx: WasmCtx, name, rep) => switch Map.get(name, ctx.ctors) {
+  | Some(c) => Some(c)
+  | None => switch rep {
+      | RRef(b) => Map.get(b, ctx.names)
+          |> Option.flatMap(k => Map.get("${name}@${k}", ctx.ctors))
+      | _ => None
+    }
+}
+
+// The value type of the node at `sp`, from the function's span table.
+let repAt = (ctx: WasmCtx, sp: Ast.Span) =>
+  Map.get(spanKey(sp), ctx.tys)
+    |> Option.flatMap(t => repOf(t, ctx.bases))
+    |> Option.unwrapOr(RNever)
+
 let newCtor = (c: WasmCtor, payload, extra: [WasmRep]) =>
   {
     code: [65] ++ sleb(c.tag) ++ payload ++ structNew(c.idx),
@@ -949,7 +1075,7 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
     name,
     ctx.scope
   ) || Map.has(name, ctx.fns) || Set.has(name, ctx.failed) in
-    switch bound ? None : Map.get(name, ctx.ctors) {
+    switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
       | None when !bound && Str.startsWith("__wasm_", name) => s
           |> Result.flatMap(ok => genIntrinsic(ctx, name, ok, sp))
       | None when !bound && Option.isSome(mathOp(name)) && Array.length(args) == 1 => s
@@ -1204,7 +1330,7 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
                   }
                 )
             | None => unsupported(
-                "record (only closed records of number, bool, records and this module's variants)",
+                "record (only closed records of number, bool, records and variants)",
                 sp
               )
           }
@@ -1219,7 +1345,7 @@ let patKind = p => switch p {
   | Ast.PArr(_, _, _) => "array pattern"
   | Ast.PList(_, _, _) => "list pattern"
   | Ast.PCtor(_, _, Some(_), _) => "qualified constructor pattern"
-  | Ast.PCtor(name, _, None, _) => "constructor pattern '${name}' (only this module's variants)"
+  | Ast.PCtor(name, _, None, _) => "constructor pattern '${name}' (only on a variant of a known type)"
   | _ => "pattern"
 }
 
@@ -1279,7 +1405,7 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
   | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
       { checks: [v ? path : path ++ [69]], binds: [] }
     )
-  | Ast.PCtor(name, args, None, sp) => switch Map.get(name, ctx.ctors) {
+  | Ast.PCtor(name, args, None, sp) => switch ctorAt(ctx, name, rep) {
       | Some(c) => let field = path ++ refCast(c.idx) in
         let? subs = indexed(args)
           |> map(ja =>
@@ -1384,33 +1510,33 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
 
 // Whether a pattern's head can match constructor tag `t`, and the
 // constructor count of the variant a head names.
-let canMatch = (ctx: WasmCtx, p, t) => switch p {
-  | Ast.PCtor(name, _, _, _) => Map.get(name, ctx.ctors)
+let canMatch = (ctx: WasmCtx, p, rep, t) => switch p {
+  | Ast.PCtor(name, _, _, _) => ctorAt(ctx, name, rep)
       |> Option.mapOr(false, c => c.tag == t)
   | Ast.PWild(_) => true
   | Ast.PBind(_, _) => true
-  | Ast.PAs(inner, _, _, _) => canMatch(ctx, inner, t)
+  | Ast.PAs(inner, _, _, _) => canMatch(ctx, inner, rep, t)
   | Ast.POr(alts, _) => Array.length(
-      Array.filter(a => canMatch(ctx, a, t), alts)
+      Array.filter(a => canMatch(ctx, a, rep, t), alts)
     ) > 0
   | _ => false
 }
-let headCount = (ctx: WasmCtx, p) => switch p {
-  | Ast.PCtor(name, _, _, _) => Map.get(name, ctx.ctors)
+let headCount = (ctx: WasmCtx, p, rep) => switch p {
+  | Ast.PCtor(name, _, _, _) => ctorAt(ctx, name, rep)
       |> Option.mapOr([], c => [c.siblings])
-  | Ast.PAs(inner, _, _, _) => headCount(ctx, inner)
-  | Ast.POr(alts, _) => Array.flatMap(a => headCount(ctx, a), alts)
+  | Ast.PAs(inner, _, _, _) => headCount(ctx, inner, rep)
+  | Ast.POr(alts, _) => Array.flatMap(a => headCount(ctx, a, rep), alts)
   | _ => []
 }
 
 // 0x0E br_table on a variant's tag: tag t goes to label k, the start of the
 // first arm that can match it, or to label n, past every arm. A scrutinee
 // that no arm names by constructor starts at the first arm.
-let dispatch = (ctx: WasmCtx, arms, slot, srep, n) => switch (srep, Array.flatMap(a => headCount(ctx, a.pattern), arms) |> Array.head) {
+let dispatch = (ctx: WasmCtx, arms, slot, srep, n) => switch (srep, Array.flatMap(a => headCount(ctx, a.pattern, srep), arms) |> Array.head) {
   | (RRef(base), Some(count)) => let firstArm = t =>
       loop (k = 0) {
         switch Array.get(k, arms) {
-          | Some(a) => canMatch(ctx, a.pattern, t) ? k : recur(k + 1)
+          | Some(a) => canMatch(ctx, a.pattern, srep, t) ? k : recur(k + 1)
           | None => n
         }
       } in
@@ -1540,7 +1666,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
   | Ast.ERef(name, sp) =>
     // 0x20 local.get
-    switch (Map.get(name, ctx.scope), Map.get(name, ctx.ctors)) {
+    switch (Map.get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))) {
       | (Some(l), _) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
       | (None, Some(c)) when Array.length(c.fields) == 0 => Ok(
           newCtor(c, [], extra)

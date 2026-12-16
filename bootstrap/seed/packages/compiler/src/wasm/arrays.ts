@@ -47,6 +47,10 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_take = (k, xs) => let n = __wasm_len(xs) in __wasm_slice(0, __wasm_cut(k, n), xs)",
   "let __wasm_drop = (k, xs) => let n = __wasm_len(xs) in __wasm_slice(__wasm_cut(k, n), n, xs)",
   "let __wasm_tail = xs => let n = __wasm_len(xs) in __wasm_slice(n == 0 ? 0 : 1, n, xs)",
+  "let __wasm_head = xs => __wasm_len(xs) > 0 ? Some(__wasm_get(xs, 0)) : None",
+  "let __wasm_find = (p, xs) =>",
+  "  let n = __wasm_len(xs) in",
+  "    loop (i = 0) { i == n ? None : let x = __wasm_get(xs, i) in p(x) ? Some(x) : recur(i + 1) }",
 ]);
 /**
  * The unqualified prelude globals that resolve to a helper here.
@@ -68,4 +72,6 @@ export const members = [
   "take",
   "drop",
   "tail",
+  "head",
+  "find",
 ];

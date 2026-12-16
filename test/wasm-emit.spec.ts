@@ -595,6 +595,46 @@ describe("arrays agree with the JS backend", () => {
   });
 });
 
+// Generic variants (ADR 0170): the module's own and the builtin Option and
+// Result compile once per instance, including nested and recursive ones.
+const genericVariantSrc = `type Box<a> = | Box(a) | Empty
+type Tree<a> = | Leaf | Node(Tree<a>, a, Tree<a>)
+type Pair<a, b> = | Pair(a, Option<b>)
+let safeDiv = (a, b) => b == 0 ? None : Some(a / b)
+let orZero = o => switch o { | Some(x) => x | None => 0 }
+let unbox = (b, d) => switch b { | Box(x) => x | Empty => d }
+let sumT = t => switch t { | Leaf => 0 | Node(l, x, r) => sumT(l) + x + sumT(r) }
+let check = (a, b) => b < 0 ? Err(b > -10) : Ok(a)
+let wrap = x => Some(x)
+let get = (o, d) => switch o { | Some(x) => x | None => d }
+export let options = (a, b) => orZero(safeDiv(a, b)) + get(wrap(a), 0) + (get(wrap(a > b), false) ? 1 : 0)
+export let boxes = (a, b) => unbox(Box(a), 0) + unbox(Empty, b) + (unbox(Box(a > b), false) ? 1 : 0)
+export let trees = (a, b) => sumT(Node(Node(Leaf, a, Leaf), b, Node(Leaf, a * b, Leaf)))
+export let results = (a, b) => switch check(a, b) { | Ok(x) => x | Err(e) => e ? 1 : 2 }
+export let nested = (a, b) => switch Some(Some(a)) { | Some(Some(x)) => x + b | Some(None) => 1 | None => 0 }
+export let pairs = (a, b) => switch Pair({ x: a }, b > 0 ? Some(b) : None) { | Pair(r, Some(y)) => r.x + y | Pair(r, None) => r.x }
+export let arrays = (a, b) => length([wrap({ x: a }), None]) + orZero(Array.head([a, b])) + orZero(Array.head([])) + get(Array.find(x => x > a, [b, a, 1]), -1)`;
+
+const GENERIC_VARIANT_NAMES = ["options", "boxes", "trees", "results", "nested", "pairs", "arrays"];
+
+describe("generic variants agree with the JS backend", () => {
+  const wv = instantiate(bytesOf(genericVariantSrc));
+  const jv = compileAndEval(
+    genericVariantSrc.replaceAll("export let", "let"),
+    `{ ${GENERIC_VARIANT_NAMES.join(", ")} }`,
+  ) as Record<string, NumFn>;
+
+  test("over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        for (const name of GENERIC_VARIANT_NAMES)
+          expect(Object.is(wv[name]?.(a, b), jv[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
 describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
   test.each([
     [
@@ -649,7 +689,16 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "operator 'eq'",
       58,
     ],
-    ["type Box<a> = | Box(a)", "generic type 'Box'", 0],
+    [
+      "type T<a> = | L(a) | N(T<[a]>)\nexport let f = (n: number) => switch L(n) { | L(x) => x | N(_) => 0 }",
+      "more than 256 instances of generic variants",
+      0,
+    ],
+    [
+      "export let f = (n: number) => switch None { | Some(_) => 1 | None => n }",
+      "reference to 'None'",
+      37,
+    ],
     ["type T = | S(string)", "payload of 'S'", 11],
     [
       "type T = | A | B\nexport let f = (t: T) => 1",
