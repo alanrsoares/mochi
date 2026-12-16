@@ -17,7 +17,6 @@ import {
   _Str_join,
   _curry,
   _keyOf,
-  eq,
   length,
   map,
   reduce,
@@ -47,7 +46,7 @@ const patternKeyAt = (ctorKeys: Map<string, string[]>, ctor: string, i: number):
     () => `_${show(i)}`,
     (ks) => _Option_unwrapOr(`_${show(i)}`, _Array_get(i, ks)),
   );
-const keyedSlot = (key: string, sub: string): string => (eq(sub, key) ? key : `${key}: ${sub}`);
+const keyedSlot = (key: string, sub: string): string => (sub === key ? key : `${key}: ${sub}`);
 const pctorEntries = (
   ctorKeys: Map<string, string[]>,
   ctor: string,
@@ -302,7 +301,7 @@ const orNeedsSplit = (ctorKeys: Map<string, string[]>, p: Pattern): boolean => {
         _Array_head(alts),
         () => false,
         (first) =>
-          someOf((alt: Pattern) => !eq(patSlot$(ctorKeys, alt), patSlot$(ctorKeys, first)), alts),
+          someOf((alt: Pattern) => patSlot$(ctorKeys, alt) !== patSlot$(ctorKeys, first), alts),
       );
     }
     case "PAs": {
@@ -377,15 +376,15 @@ const fieldRefine = (
     }
     case "PRecord": {
       const t: string = patTarget$(ctorKeys, p, fieldBase);
-      return eq(t, fieldBase) ? (None as Option<string>) : (Some(t) as Option<string>);
+      return t === fieldBase ? (None as Option<string>) : (Some(t) as Option<string>);
     }
     case "PTuple": {
       const t: string = patTarget$(ctorKeys, p, fieldBase);
-      return eq(t, fieldBase) ? (None as Option<string>) : (Some(t) as Option<string>);
+      return t === fieldBase ? (None as Option<string>) : (Some(t) as Option<string>);
     }
     case "PArr": {
       const t: string = patTarget$(ctorKeys, p, fieldBase);
-      return eq(t, fieldBase) ? (None as Option<string>) : (Some(t) as Option<string>);
+      return t === fieldBase ? (None as Option<string>) : (Some(t) as Option<string>);
     }
     default: {
       return None as Option<string>;

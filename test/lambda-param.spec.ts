@@ -14,7 +14,7 @@ const run = (src: string, ret: string): unknown => {
 };
 
 test("a destructuring param lowers to native JS object destructuring", () => {
-  expect(unwrapOk(compile("let f = ({x, y}) => add(x, y)"))).toContain("({ x, y }) => add(x, y)");
+  expect(unwrapOk(compile("let f = ({x, y}) => add(x, y)"))).toContain("({ x, y }) => (x + y)");
 });
 
 test("a destructuring param types as an open record (duck typing)", () => {

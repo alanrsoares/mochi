@@ -83,7 +83,7 @@ test("pipeline desugars to nested calls", () => {
 });
 
 test("call with args", () => {
-  expect(js("let x = add(1, 2)")).toBe("const x = add(1, 2);\n");
+  expect(js("let x = add(1, 2)")).toBe("const x = (1 + 2);\n");
 });
 
 test("pipe into call keeps existing args, injects piped value", () => {
@@ -95,7 +95,7 @@ test("multiple lets", () => {
 });
 
 test("single-param lambda", () => {
-  expect(js("let inc = x => add(x, 1)")).toBe("const inc = (x) => add(x, 1);\n");
+  expect(js("let inc = x => add(x, 1)")).toBe("const inc = (x) => (x + 1);\n");
 });
 
 test("multi-param lambda", () => {
@@ -185,7 +185,7 @@ test("exhaustive function-tail switch → scoped cases and returns (ADR 0147)", 
   expect(out).not.toContain("@onrails/pattern");
   expect(out).toContain(`const area = (shape) => { const $match = shape; switch ($match._tag)`);
   expect(out).toContain(`case "Circle": { const { _0: r } = $match;  return square(r); }`);
-  expect(out).toContain(`case "Rect": { const { _0: w, _1: h } = $match;  return mul(w, h); }`);
+  expect(out).toContain(`case "Rect": { const { _0: w, _1: h } = $match;  return (w * h); }`);
   expect(out).toContain(`default: { throw new Error("non-exhaustive match"); }`);
 });
 
@@ -291,7 +291,7 @@ test("field access on a non-record is a type error", () => {
 });
 
 test("well-typed prelude arithmetic compiles", () => {
-  expect(js("let n = add(mul(2, 3), 4)")).toBe("const n = add(mul(2, 3), 4);\n");
+  expect(js("let n = add(mul(2, 3), 4)")).toBe("const n = ((2 * 3) + 4);\n");
 });
 
 // ---- errors carry source spans ----
@@ -355,12 +355,17 @@ test("a float literal keeps its form (no int coercion) in the output", () => {
 // ---- standalone output: prelude inlining (runtime on, the default) --------
 
 test("standalone output inlines only the prelude builtins used", () => {
-  const out = unwrapOk(compile("let n = add(mul(2, 3), 4)"));
-  expect(out).toContain("const add = _curry(2, (a, b) => a + b);");
-  expect(out).toContain("const mul = _curry(2, (a, b) => a * b);");
-  expect(out).toContain("const _curry ="); // pulled in as a dep of add/mul
+  const out = unwrapOk(compile("let n = max(min(2, 3), 4)"));
+  expect(out).toContain("const max = _curry(2, (a, b) => Math.max(a, b));");
+  expect(out).toContain("const min = _curry(2, (a, b) => Math.min(a, b));");
+  expect(out).toContain("const _curry ="); // pulled in as a dep of max/min
   expect(out).not.toContain("const sub"); // unused builtin not inlined
-  expect(out).toContain("const n = add(mul(2, 3), 4);");
+  expect(out).toContain("const n = max(min(2, 3), 4);");
+});
+
+test("standalone output drops the helpers of operators it emits natively (ADR 0171)", () => {
+  const out = unwrapOk(compile("let n = add(mul(2, 3), 4)"));
+  expect(out).toBe("const n = ((2 * 3) + 4);\n");
 });
 
 test("standalone output runs without any externally supplied prelude", () => {
@@ -371,9 +376,9 @@ test("standalone output runs without any externally supplied prelude", () => {
 
 test("a user binding shadowing a builtin is not inlined (no duplicate const)", () => {
   // `hypot` is a prelude builtin; defining it locally must suppress the inline.
-  const out = unwrapOk(compile("let hypot = 1\nlet r = add(hypot, 2)"));
+  const out = unwrapOk(compile("let hypot = 1\nlet r = max(hypot, 2)"));
   expect(out).not.toContain("Math.hypot");
-  expect(out).toContain("const add ="); // add still inlined
+  expect(out).toContain("const max ="); // max still inlined
   const r = new Function(`${out}\nreturn r;`)();
-  expect(r).toBe(3);
+  expect(r).toBe(2);
 });

@@ -83,15 +83,11 @@ import {
   _curry,
   _keyOf,
   _setAdd,
-  add,
   compare,
   eq,
   filter,
-  gt,
   length,
-  lte,
   map,
-  not,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -105,7 +101,7 @@ import {
   exportedSchemes,
   scopeAliases,
 } from "../infer/infer";
-import { codegenWith, jsGenOpts } from "../codegen/codegen";
+import { codegenWith, typedJsGenOpts } from "../codegen/codegen";
 import * as Infer from "../infer/infer";
 import * as Compile from "../compile/compile";
 import { emitTsModuleWith, externModuleDts } from "../codegen/typescript";
@@ -1050,7 +1046,11 @@ const compileOne: <A>(
                             namespaceRuntime,
                             preludeJsDefs,
                             runtimeDeps,
-                            { ...jsGenOpts, docs: opts.docs, moduleExt: opts.moduleExt },
+                            {
+                              ...typedJsGenOpts(r.types),
+                              docs: opts.docs,
+                              moduleExt: opts.moduleExt,
+                            },
                           ),
                         ))(_v)
                     : (() => {
@@ -1216,7 +1216,7 @@ const checkErrorsRecovering: <F, G, H, I>(
   },
 );
 const sameErr = (a: MErr, b: MErr): boolean =>
-  eq(a.kind, b.kind) && eq(a.message, b.message) && eq(a.start, b.start) && eq(a.end, b.end);
+  a.kind === b.kind && a.message === b.message && a.start === b.start && a.end === b.end;
 const mergeRecovered = (es: MErr[], checks: MErr[]): MErr[] =>
   _Array_concat(
     checks,
@@ -1326,7 +1326,7 @@ const recoverySliceOf$ = (state: RecoveryGraphState, path: string): RecoveryGrap
     variantsByPath: onlyAt(path, state.ctx.variantsByPath),
     keysByPath: onlyAt(path, state.ctx.keysByPath),
     qualsByPath: onlyAt(path, state.ctx.qualsByPath),
-    outputs: filter((o: ModuleOutput) => eq(o.path, path), state.ctx.outputs),
+    outputs: filter((o: ModuleOutput) => o.path === path, state.ctx.outputs),
   },
   errors: [] as { end: number; kind: string; message: string; start: number }[],
 });
@@ -2213,7 +2213,7 @@ const groupByOwner: <A>(
     reduce(
       _curry(2, (acc: Map<string, string[]>, name: string) => {
         const owner: string = _Map_getOr("", name, ctx.typeOwner);
-        return eq(owner, ctx.importer) ||
+        return owner === ctx.importer ||
           _Set_has(name, ctx.localTypes) ||
           _Set_has(name, ctx.bound) ||
           !occursAsWord(name, ctx.ts)
@@ -2767,19 +2767,20 @@ const dtsOne: <A, B>(
                   aliases: mergeMap(r.aliases, ctx.aliases),
                   runtimeImport: ctx.runtimeImport,
                   target: ctx.target,
-                  dts: eq(loaded.path, ctx.target)
-                    ? emitDtsFromTypedWith(
-                        loaded.stmts,
-                        r.env,
-                        mergeMap(r.aliases, ctx.aliases),
-                        qualifierMapOf(res.quals, localTypeNames(loaded.stmts)),
-                        ctx.runtimeImport,
-                        opts.docs,
-                        dtsHooksFor(opts.plugins),
-                        bindingHooksFor(opts.plugins),
-                        opts.dtsTypeNames,
-                      )
-                    : ctx.dts,
+                  dts:
+                    loaded.path === ctx.target
+                      ? emitDtsFromTypedWith(
+                          loaded.stmts,
+                          r.env,
+                          mergeMap(r.aliases, ctx.aliases),
+                          qualifierMapOf(res.quals, localTypeNames(loaded.stmts)),
+                          ctx.runtimeImport,
+                          opts.docs,
+                          dtsHooksFor(opts.plugins),
+                          bindingHooksFor(opts.plugins),
+                          opts.dtsTypeNames,
+                        )
+                      : ctx.dts,
                 }) as Result<
                   {
                     exportsByPath: Map<string, Map<string, Scheme>>;

@@ -60,15 +60,11 @@ import {
   _keyOf,
   _setAdd,
   _tuple,
-  add,
   eq,
   filter,
   length,
-  lte,
   map,
-  not,
   reduce,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -830,7 +826,7 @@ const rowHasLabel$ = (label: string, row: Row): boolean => {
   switch ($match._tag) {
     case "RowExtend": {
       const { label: l, rest } = $match;
-      return eq(l, label) || rowHasLabel$(label, rest);
+      return l === label || rowHasLabel$(label, rest);
     }
     default: {
       return false;
@@ -1144,12 +1140,12 @@ const matchFieldsFrom = (
     (t) =>
       _Option_match(
         _Array_find(
-          (a: { label: string; optional: boolean; fieldType: Ty }) => eq(a.label, t.label),
+          (a: { label: string; optional: boolean; fieldType: Ty }) => a.label === t.label,
           actuals,
         ),
         () => None as Option<Map<number, Ty>>,
         (a) =>
-          eq(a.optional, t.optional)
+          a.optional === t.optional
             ? _Option_flatMap(
                 (b: Map<number, Ty>) => matchFieldsFrom(tpls, actuals, params, b, i + 1),
                 matchTy(t.fieldType, a.fieldType, params, binds),
@@ -1183,9 +1179,7 @@ const matchTy = (
           ))(_v as [Extract<[Ty, Ty][0], { _tag: "TyVar" }>, [Ty, Ty][1]])
       : _v[0]._tag === "TyVar" && _v[1]._tag === "TyVar"
         ? (([{ id: a }, { id: b }]) =>
-            eq(a, b)
-              ? (Some(binds) as Option<Map<number, Ty>>)
-              : (None as Option<Map<number, Ty>>))(
+            a === b ? (Some(binds) as Option<Map<number, Ty>>) : (None as Option<Map<number, Ty>>))(
             _v as [
               Extract<[Ty, Ty][0], { _tag: "TyVar" }>,
               Extract<[Ty, Ty][1], { _tag: "TyVar" }>,
@@ -1193,7 +1187,7 @@ const matchTy = (
           )
         : _v[0]._tag === "TyCon" && _v[1]._tag === "TyCon"
           ? (([{ name: n, args: targs }, { name: m, args: aargs }]) =>
-              eq(n, m) && eq(length(targs), length(aargs))
+              n === m && length(targs) === length(aargs)
                 ? matchTysFrom(targs, aargs, params, binds, 0)
                 : (None as Option<Map<number, Ty>>))(
               _v as [
@@ -1217,7 +1211,7 @@ const matchTy = (
                   ((_v) =>
                     _v[0]._tag === "Some" && _v[1]._tag === "Some"
                       ? (([{ value: tfs }, { value: afs }]) =>
-                          eq(length(tfs), length(afs))
+                          length(tfs) === length(afs)
                             ? matchFieldsFrom(tfs, afs, params, binds, 0)
                             : (None as Option<Map<number, Ty>>))(
                           _v as [
@@ -1256,7 +1250,7 @@ const matchTy = (
                 )
               : _v[0]._tag === "TySingleton" && _v[1]._tag === "TySingleton"
                 ? (([{ base: tb, value: tv }, { base: ab, value: av }]) =>
-                    eq(tb, ab) && eq(tv, av)
+                    tb === ab && tv === av
                       ? (Some(binds) as Option<Map<number, Ty>>)
                       : (None as Option<Map<number, Ty>>))(
                     _v as [

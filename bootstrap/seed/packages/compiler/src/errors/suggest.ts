@@ -13,9 +13,7 @@ import {
   _curry,
   _keyOf,
   _tuple,
-  eq,
   floor,
-  gt,
   max,
   min,
 } from "@mochi/compiler/runtime";
@@ -32,7 +30,7 @@ const at: <A>(xs: A[], i: number, fallback: A) => A = _curry(
 const charsEq = (a: string, i: number, b: string, j: number): boolean =>
   ((_v) =>
     _v[0]._tag === "Some" && _v[1]._tag === "Some"
-      ? (([{ value: x }, { value: y }]) => eq(x, y))(
+      ? (([{ value: x }, { value: y }]) => x === y)(
           _v as [
             Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
             Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
@@ -115,10 +113,10 @@ const upperStart: (s: string) => boolean = (s: string) =>
     () => false,
     (n) => n >= 65 && n <= 90,
   );
-const sameCaseClass = (a: string, b: string): boolean => eq(upperStart(a), upperStart(b));
+const sameCaseClass = (a: string, b: string): boolean => upperStart(a) === upperStart(b);
 const skipName = (want: string, n: string): boolean =>
   n === "" ||
-  eq(n, want) ||
+  n === want ||
   _Str_startsWith("$", n) ||
   _Str_startsWith("_", n) ||
   !sameCaseClass(want, n);

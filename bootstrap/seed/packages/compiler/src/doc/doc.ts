@@ -31,11 +31,8 @@ import {
   _Str_split,
   _curry,
   _done,
-  _keyOf,
   _recur,
   length,
-  lt,
-  sub,
 } from "@mochi/compiler/runtime";
 
 export const DText = (s: string): Doc => ({ _tag: "DText", s });

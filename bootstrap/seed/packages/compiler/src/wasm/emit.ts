@@ -202,21 +202,16 @@ import {
   _setAdd,
   _tuple,
   abs,
-  add,
   compare,
   concat,
-  div,
   eq,
   filter,
   floor,
   gt,
-  gte,
   length,
   lt,
   map,
   mod,
-  mul,
-  not,
   reduce,
   show,
   sub,
@@ -369,9 +364,9 @@ export const f64Bytes: (x: number) => number[] = (x: number) => {
       map((s: number) => mod(floor(frac / s), 256), byteScales),
       [mod(floor(frac / two48), 16) + mod(biased, 16) * 16, floor(biased / 16) + (neg ? 128 : 0)],
     ))(
-    !eq(x, x)
+    x !== x
       ? _tuple(2047, 2251799813685248)
-      : eq(a, infinity)
+      : a === infinity
         ? _tuple(2047, 0)
         : a === 0
           ? _tuple(0, 0)
@@ -417,7 +412,7 @@ const recKey: (fields: [string, Option<string>][]) => Option<string> = (
               (lk: [string, Option<string>]) => (([, k]: [string, Option<string>]) => k)(lk),
               _Array_find(
                 (lk: [string, Option<string>]) =>
-                  (([m, ,]: [string, Option<string>]) => eq(m, l))(lk),
+                  (([m, ,]: [string, Option<string>]) => m === l)(lk),
                 fields,
               ),
             ),
@@ -738,7 +733,7 @@ const ctorOf = (
       ),
     payload,
   );
-  return eq(length(reps), length(c.fields))
+  return length(reps) === length(c.fields)
     ? (Ok({
         tag: tag,
         idx: base + 1 + tag,
@@ -976,8 +971,7 @@ const collectTypes$ = (
           (([k, ,]: [string, [string, Ty][]]) =>
             _Option_isSome(
               _Array_find(
-                (x: [string, [string, Ty][]]) =>
-                  (([j, ,]: [string, [string, Ty][]]) => eq(j, k))(x),
+                (x: [string, [string, Ty][]]) => (([j, ,]: [string, [string, Ty][]]) => j === k)(x),
                 acc,
               ),
             )
@@ -992,7 +986,7 @@ const collectTypes$ = (
           2,
           (acc: { key: string; from: Ty; to: Ty }[], a: { key: string; from: Ty; to: Ty }) =>
             _Option_isSome(
-              _Array_find((x: { key: string; from: Ty; to: Ty }) => eq(x.key, a.key), acc),
+              _Array_find((x: { key: string; from: Ty; to: Ty }) => x.key === a.key, acc),
             )
               ? acc
               : concat(acc, [a]),
@@ -1004,7 +998,7 @@ const collectTypes$ = (
         _curry(2, (acc: [string, Ty][], kt: [string, Ty]) =>
           (([k, ,]: [string, Ty]) =>
             _Option_isSome(
-              _Array_find((x: [string, Ty]) => (([j, ,]: [string, Ty]) => eq(j, k))(x), acc),
+              _Array_find((x: [string, Ty]) => (([j, ,]: [string, Ty]) => j === k)(x), acc),
             )
               ? acc
               : concat(acc, [kt]))(kt),
@@ -1075,7 +1069,7 @@ const collectTypes$ = (
                       _Option_flatMap(
                         (lt: [string, Ty]) => (([, t]: [string, Ty]) => repOf(t, bases))(lt),
                         _Array_find(
-                          (lt: [string, Ty]) => (([m, ,]: [string, Ty]) => eq(m, l))(lt),
+                          (lt: [string, Ty]) => (([m, ,]: [string, Ty]) => m === l)(lt),
                           fs,
                         ),
                       ),
@@ -1346,7 +1340,7 @@ const fnOf = (
   );
   return length(params) === 0
     ? (unsupported(`nullary function '${name}'`, sp) as Result<WasmFn, PErr[]>)
-    : !eq(length(names), length(params))
+    : length(names) !== length(params)
       ? (unsupported(`parameter pattern in '${name}'`, sp) as Result<WasmFn, PErr[]>)
       : ((_v) =>
           _v._tag === "Some" &&
@@ -1873,7 +1867,7 @@ const ctorAt = (ctx: WasmCtx, name: string, rep: WasmRep): Option<WasmCtor> => {
         _Option_flatMap((k: string) => _Map_get(`${name}@${k}`, ctx.ctors), _Map_get(b, ctx.names)),
         () =>
           ((_v) =>
-            _v._tag === "Some" && (({ value: c }) => eq(c.base, b))(_v)
+            _v._tag === "Some" && (({ value: c }) => c.base === b)(_v)
               ? (({ value: c }) => Some(c) as Option<WasmCtor>)(_v)
               : (None as Option<WasmCtor>))(_Map_get(name, ctx.ctors)),
         (c) => Some(c) as Option<WasmCtor>,
@@ -2055,7 +2049,7 @@ const genCall = (
                     >))(_tuple(mathOp(name), ok.reps)),
             s,
           )
-        : _v._tag === "Some" && (({ value: c }) => eq(length(args), length(c.fields)))(_v)
+        : _v._tag === "Some" && (({ value: c }) => length(args) === length(c.fields))(_v)
           ? (({ value: c }) =>
               _Result_map((ok: WasmSeq) => newCtor(c, flat(ok.codes), ok.extra), s))(_v)
           : _v._tag === "Some"
@@ -2108,7 +2102,7 @@ const genFnCall: <A, B>(
             return ((_v) =>
               _v._tag === "Ok" && (({ value: ok }) => length(args) < n)(_v)
                 ? (({ value: ok }) => genPap(ctx, f, ok, sp))(_v)
-                : _v._tag === "Ok" && (({ value: ok }) => eq(length(args), n))(_v)
+                : _v._tag === "Ok" && (({ value: ok }) => length(args) === n)(_v)
                   ? (({ value: ok }) =>
                       Ok({
                         code: concat(flat(ok.codes), callOp(ctx, f)),
@@ -2272,7 +2266,7 @@ const genApply = (
                       ),
                       rep: a.result,
                       extra: concat(acc.extra, [acc.rep]),
-                    }))(eq(i, length(args) - 1)))(ctx.base + length(acc.extra)))(_v)
+                    }))(i === length(args) - 1))(ctx.base + length(acc.extra)))(_v)
             : _v._tag === "None" && acc.rep._tag === "RNever"
               ? _done(
                   Ok({
@@ -2405,7 +2399,7 @@ const fieldOf = (r: WasmRec, label: string): Option<[number, WasmRep]> =>
       (([j, ,]: [number, string]) =>
         _Option_map((rep: WasmRep) => _tuple(j, rep), _Array_get(j, r.fields)))(il),
     _Array_find(
-      (il: [number, string]) => (([, l]: [number, string]) => eq(l, label))(il),
+      (il: [number, string]) => (([, l]: [number, string]) => l === label)(il),
       indexed(r.labels),
     ),
   );
@@ -2508,7 +2502,7 @@ const genRecord = (
                                           })())(
                                     _Array_find(
                                       (il: [number, string]) =>
-                                        (([, m]: [number, string]) => eq(m, l))(il),
+                                        (([, m]: [number, string]) => m === l)(il),
                                       indexed(labels),
                                     ),
                                   ),
@@ -2965,7 +2959,7 @@ const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean =>
   switch ($match._tag) {
     case "PCtor": {
       const { ctor: name } = $match;
-      return _Option_mapOr(false, (c: WasmCtor) => eq(c.tag, t), ctorAt(ctx, name, rep));
+      return _Option_mapOr(false, (c: WasmCtor) => c.tag === t, ctorAt(ctx, name, rep));
     }
     case "PWild": {
       return true;
@@ -3031,7 +3025,7 @@ const dispatch: <A>(
                   let t: number = 0;
                   let acc: number[][] = [] as number[][];
                   while (true) {
-                    if (eq(t, count)) {
+                    if (t === count) {
                       return acc;
                     } else {
                       {
@@ -3828,7 +3822,7 @@ const stubsOf: <A>(
           _Option_isSome(
             _Array_find(
               (u: [string, number]) =>
-                (([n, k]: [string, number]) => eq(n, f.name) && k < length(f.sig.params))(u),
+                (([n, k]: [string, number]) => n === f.name && k < length(f.sig.params))(u),
               used,
             ),
           ),
@@ -3956,11 +3950,11 @@ const emitWasm$ = (
           first: st.index,
           envs: map(
             (x: WasmStub) => x.env,
-            filter((x: WasmStub) => eq(x.f.name, st.f.name), stubs),
+            filter((x: WasmStub) => x.f.name === st.f.name, stubs),
           ),
           clos: map(
             (x: WasmStub) => x.arrow.clo,
-            filter((x: WasmStub) => eq(x.f.name, st.f.name), stubs),
+            filter((x: WasmStub) => x.f.name === st.f.name, stubs),
           ),
         }),
       filter((st: WasmStub) => st.k === 0, stubs),
@@ -4020,7 +4014,7 @@ const emitWasm$ = (
           st,
           _Option_flatMap(
             (n: WasmStub) =>
-              eq(n.f.name, st.f.name) ? (Some(n) as Option<WasmStub>) : (None as Option<WasmStub>),
+              n.f.name === st.f.name ? (Some(n) as Option<WasmStub>) : (None as Option<WasmStub>),
             _Array_get(i + 1, stubs),
           ),
         ))(is),

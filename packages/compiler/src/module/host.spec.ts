@@ -212,11 +212,11 @@ test("`docs: false` drops docstrings from the emitted JS", () => {
 });
 
 test("`runtime: false` leaves prelude helpers to the caller", () => {
-  const dir = inTmp({ "main.mochi": "export let answer = add(1, 2)\n" });
+  const dir = inTmp({ "main.mochi": "export let answer = max(1, 2)\n" });
   const entry = join(dir, "main.mochi");
   const withRuntime = unwrapOk(buildModulesWith(entry, defaultOptions));
   const withoutRuntime = unwrapOk(buildModulesWith(entry, { ...defaultOptions, runtime: false }));
-  expect(withRuntime[0]?.js).toContain("const add = _curry");
-  expect(withoutRuntime[0]?.js).not.toContain("const add = _curry");
-  expect(withoutRuntime[0]?.js).toContain("add(1, 2)");
+  expect(withRuntime[0]?.js).toContain("const max = _curry");
+  expect(withoutRuntime[0]?.js).not.toContain("const max = _curry");
+  expect(withoutRuntime[0]?.js).toContain("max(1, 2)");
 });

@@ -42,7 +42,10 @@ import {
   isUpperStart,
   jsDoc,
   jsGenOpts,
-  runtimeDepNames
+  primOperandAt,
+  runtimeDepNames,
+  spanKey,
+  typeAtTable
 } from "./codegen.mochi"
 import { inferProgramTypes, exprSpan } from "../infer/infer.mochi"
 import {
@@ -595,14 +598,6 @@ let coreBindingTsType = (sc, value, recs) =>
     }
 
 // ---- module assembly -------------------------------------------------------
-
-/// Per-node types are keyed by span text, so a lookup is one Map hit.
-let spanKey = sp => "${show(sp.start)}:${show(sp.end)}"
-
-/// Later records win when two nodes share a span — `zonkRecorded` already put
-/// them in source order, and `Map.fromEntries` keeps the last value per key.
-export let typeAtTable = types =>
-  Map.fromEntries(Array.map(r => (spanKey(r.span), r.ty), types))
 
 /// Every `con` name a type mentions — used to decide which builtin variant
 /// decls a module has to carry so its own references resolve.
@@ -1192,6 +1187,7 @@ export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schem
       tupleHelper: true,
       preserveInfix: true,
       preserveJsx: true,
+      primOperand: primOperandAt(typeAt),
       moduleExt: ""
     }
 

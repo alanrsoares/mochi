@@ -43,12 +43,9 @@ import {
   _keyOf,
   _setAdd,
   _tuple,
-  add,
   eq,
-  gt,
   length,
   map,
-  not,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -1190,7 +1187,7 @@ const compileTargetsWith$ = (
         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
       },
     ]) => ({
-      js: withDirectives(emitJsWith(stmts, opts), src, stmts),
+      js: withDirectives(emitJsWith(stmts, r.types, opts), src, stmts),
       ts: withDirectives(emitTsWith(stmts, r, runtimeImport, opts), src, stmts),
       dts: emitDtsFromTypedWith(
         stmts,

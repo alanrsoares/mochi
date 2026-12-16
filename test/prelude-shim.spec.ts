@@ -83,7 +83,7 @@ test(
       shim.runtimeDeps,
     );
     expect(js).toContain("twice");
-    expect(js).toContain("mul");
+    expect(js).toContain("(n * 2)");
     // `compileAl` waits on the shared graph build when the cache is cold.
   },
   BOOTSTRAP_BUILD_HOOK_MS,

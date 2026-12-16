@@ -202,7 +202,7 @@ describe("emit contract", () => {
     expect(out).not.toContain("_step");
     expect(out).not.toContain("_done(");
     expect(out).toContain('if ($loopMatch._tag === "None")');
-    expect(out).toContain("const $recur0 = add(acc, x)");
+    expect(out).toContain("const $recur0 = (acc + x)");
   });
 
   it("an expression-position loop wraps in an IIFE", () => {

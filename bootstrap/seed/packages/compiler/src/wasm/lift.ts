@@ -53,13 +53,11 @@ import {
   _recur,
   _setAdd,
   _tuple,
-  add,
   concat,
   eq,
   filter,
   length,
   map,
-  not,
   reduce,
   show,
 } from "@mochi/compiler/runtime";
@@ -629,7 +627,7 @@ const liftFns = (
   );
   const patterned: { params: LamParam[]; body: Expr; sp: SpanAt }[] = filter(
     (f: { params: LamParam[]; body: Expr; sp: SpanAt }) =>
-      !eq(length(paramNames(f.params)), length(f.params)),
+      length(paramNames(f.params)) !== length(f.params),
     fns,
   );
   const names: string[] = reduce(
@@ -661,8 +659,8 @@ const liftFns = (
       lamTys,
     ),
   );
-  return eq(length(lamTys), length(fns)) &&
-    eq(length(capTys), length(caps)) &&
+  return length(lamTys) === length(fns) &&
+    length(capTys) === length(caps) &&
     length(patterned) === 0
     ? (Some({
         values: map(

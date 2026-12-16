@@ -148,7 +148,8 @@
       "linter": {
         "rules": {
           "suspicious": {
-            "noExplicitAny": "off"
+            "noExplicitAny": "off",
+            "noSelfCompare": "off"
           },
           "correctness": {
             "noUnusedImports": "off",

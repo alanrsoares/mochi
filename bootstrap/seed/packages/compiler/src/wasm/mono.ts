@@ -65,9 +65,7 @@ import {
   filter,
   gt,
   length,
-  lte,
   map,
-  not,
   reduce,
   show,
 } from "@mochi/compiler/runtime";
@@ -175,7 +173,7 @@ const matchTy$ = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
         )
       : _v[0]._tag === "TyCon" && _v[1]._tag === "TyCon"
         ? (([{ name: n, args: ps }, { name: m, args: cs }]) =>
-            eq(n, m) && eq(length(ps), length(cs))
+            n === m && length(ps) === length(cs)
               ? (() => {
                   let i: number = 0;
                   let acc: Option<Subst> = Some(s) as Option<Subst>;
@@ -235,7 +233,7 @@ const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
               _Option_flatMap(
                 (g: { ty: Ty; label: string; optional: boolean }) => matchTy$(f.ty, g.ty, a),
                 _Array_find(
-                  (g: { label: string; ty: Ty; optional: boolean }) => eq(g.label, f.label),
+                  (g: { label: string; ty: Ty; optional: boolean }) => g.label === f.label,
                   cfs,
                 ),
               ),
@@ -255,7 +253,7 @@ const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
             (g: { label: string; ty: Ty; optional: boolean }) =>
               _Option_isNone(
                 _Array_find(
-                  (f: { label: string; ty: Ty; optional: boolean }) => eq(f.label, g.label),
+                  (f: { label: string; ty: Ty; optional: boolean }) => f.label === g.label,
                   pfs,
                 ),
               ),

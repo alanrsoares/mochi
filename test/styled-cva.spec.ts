@@ -34,7 +34,7 @@ describe("$ labels for styled-cva interop", () => {
   it("binds $tone as an ordinary value name (ADR 0047)", () => {
     const js = unwrapOk(compile("let $tone = 1\nlet doubled = $tone + $tone"));
     expect(js).toContain("const $tone = 1;");
-    expect(js).toContain("add($tone, $tone)");
+    expect(js).toContain("($tone + $tone)");
   });
 
   it("destructures and matches $ labels", () => {

@@ -192,15 +192,11 @@ import {
   _recur,
   _setAdd,
   _tuple,
-  add,
   eq,
   filter,
-  gt,
   length,
   map,
-  not,
   reduce,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import {
@@ -649,7 +645,7 @@ const u = (
   _Result_match(
     unify(left, right, st),
     (e) =>
-      eq(e.message, lazyListMsg)
+      e.message === lazyListMsg
         ? (Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`")) as Result<
             St,
             IErr
@@ -1512,7 +1508,7 @@ const recordLabParamsFrom: <A>(
               rest,
               fields,
               _Option_match(
-                _Array_find((f: { name: string; bodyType: Ty } & A) => eq(f.name, name), fields),
+                _Array_find((f: { name: string; bodyType: Ty } & A) => f.name === name, fields),
                 () => st,
                 (f) => recordBinder(sp, f.bodyType, "parameter", name, None as Option<string>, st),
               ),
@@ -2175,7 +2171,7 @@ const lookupField = (row: Row, name: string): Option<[Ty, boolean]> => {
   switch ($match._tag) {
     case "RowExtend": {
       const { label, fieldType, optional, rest } = $match;
-      return eq(label, name)
+      return label === name
         ? (Some(_tuple(fieldType, optional)) as Option<[Ty, boolean]>)
         : lookupField(rest, name);
     }
@@ -5150,7 +5146,7 @@ const allSameConcreteFrom = (shown: string, uses: Ty[], i: number): boolean =>
     _Array_get(i, uses),
     () => true,
     (t) =>
-      isConcrete(t) && eq(showType(t), shown) ? allSameConcreteFrom(shown, uses, i + 1) : false,
+      isConcrete(t) && showType(t) === shown ? allSameConcreteFrom(shown, uses, i + 1) : false,
   );
 const allSameConcrete = (shown: string, uses: Ty[]): boolean => allSameConcreteFrom(shown, uses, 0);
 /**

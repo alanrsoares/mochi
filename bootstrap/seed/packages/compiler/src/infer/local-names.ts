@@ -24,7 +24,6 @@ import {
   _curry,
   _keyOf,
   _setAdd,
-  add,
   eq,
 } from "@mochi/compiler/runtime";
 

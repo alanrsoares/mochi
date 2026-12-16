@@ -5,17 +5,17 @@ const area = (shape) => {
   switch ($match._tag) {
     case "Circle": {
       const { _0: r } = $match;
-      return mul(pi, square(r));
+      return pi * square(r);
     }
     case "Rect": {
       const { _0: w, _1: h } = $match;
-      return mul(w, h);
+      return w * h;
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-const widen = (k, box) => ({ ...box, w: mul(box.w, k) });
+const widen = (k, box) => ({ ...box, w: box.w * k });
 const circleArea = area(Circle(2));
 const wider = widen(3, { w: 2, label: "box" });

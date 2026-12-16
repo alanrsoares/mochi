@@ -63,14 +63,10 @@ import {
   _keyOf,
   _setAdd,
   _tuple,
-  add,
   eq,
   filter,
-  gt,
   length,
-  lte,
   map,
-  not,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -456,7 +452,7 @@ const checkPattern: <A, B>(
           _Map_get(key, reg.ctors),
           () => Some(checkErr(`unknown constructor '${key}'`, sp)) as Option<PErr>,
           (info) =>
-            eq(length(args), info.arity)
+            length(args) === info.arity
               ? firstSome((a: Pattern) => checkPattern(a, reg, false), args)
               : (Some(
                   checkErr(
@@ -689,7 +685,7 @@ const consistentBindsFrom: <C>(
             firstSome(
               (name: string) =>
                 _Map_has(name, ref)
-                  ? eq(_Map_getOr("", name, ref), _Map_getOr("", name, m))
+                  ? _Map_getOr("", name, ref) === _Map_getOr("", name, m)
                     ? None
                     : (Some(
                         checkErr(
@@ -875,7 +871,7 @@ const ctorLoop: <A, B, C, D>(
                   PErr
                 >,
               (info) =>
-                !eq(length(args), info.arity)
+                length(args) !== info.arity
                   ? (Err(
                       checkErr(
                         `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
@@ -883,7 +879,7 @@ const ctorLoop: <A, B, C, D>(
                       ),
                     ) as Result<[Option<string>, Set<string>], PErr>)
                   : ((_v) =>
-                      _v._tag === "Some" && (({ value: own }) => !eq(own, info.owner))(_v)
+                      _v._tag === "Some" && (({ value: own }) => own !== info.owner)(_v)
                         ? (({ value: own }) =>
                             Err(
                               checkErr(`switch mixes variants of '${own}' and '${info.owner}'`, sp),
@@ -2093,7 +2089,7 @@ const checkCtorFieldVarsAll: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) =>
 const identChar = (c: string, first: boolean): boolean =>
   c === "_" ||
   c === "$" ||
-  !eq(_Str_toLower(c), _Str_toUpper(c)) ||
+  _Str_toLower(c) !== _Str_toUpper(c) ||
   (!first && _Str_contains(c, "0123456789"));
 const identFrom = (s: string, i: number): boolean =>
   i >= _Str_length(s)
@@ -2755,7 +2751,7 @@ const checkLoopExpr = (e: Expr, frame: Option<LoopFrame>, tail: boolean): Option
             ? (Some(
                 checkErr("'recur' must be in tail position of its enclosing loop", sp),
               ) as Option<PErr>)
-            : !eq(length(args), current.arity)
+            : length(args) !== current.arity
               ? (Some(
                   checkErr(
                     `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
@@ -3051,7 +3047,7 @@ const checkLoopExprs = (e: Expr, frame: Option<LoopFrame>, tail: boolean): PErr[
           ...(!tail
             ? [checkErr("'recur' must be in tail position of its enclosing loop", sp)]
             : ([] as PErr[])),
-          ...(!eq(length(args), current.arity)
+          ...(length(args) !== current.arity
             ? [
                 checkErr(
                   `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,

@@ -56,10 +56,10 @@ describe("vite-plugin-mochi", () => {
 
   it("keeps configured non-plugin transforms on the bootstrap compiler", () => {
     const plugin = testPlugin({ open: true, runtime: false });
-    const result = plugin.transform("/// Answer.\nexport let answer = add(1, 2)", "src/math.mochi");
+    const result = plugin.transform("/// Answer.\nexport let answer = max(1, 2)", "src/math.mochi");
     expect(result?.code).toContain("Answer.");
-    expect(result?.code).not.toContain("const add = _curry");
-    expect(result?.code).toContain("add(1, 2)");
+    expect(result?.code).not.toContain("const max = _curry");
+    expect(result?.code).toContain("max(1, 2)");
   });
 
   it("prepends JSX pragma header for files containing JSX elements", () => {

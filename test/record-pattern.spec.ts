@@ -18,7 +18,7 @@ const run = (src: string, ret: string): unknown => {
 
 test("a pure-binding record pattern is a catch-all that destructures", () => {
   const out = js("let f = p => switch p { | { x, y } => add(x, y) }");
-  expect(out).toContain("(({ x, y }) => (add(x, y)))(_v)");
+  expect(out).toContain("(({ x, y }) => ((x + y)))(_v)");
 });
 
 test("a punning field binds its own name at runtime", () => {

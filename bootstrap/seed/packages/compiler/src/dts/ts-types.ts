@@ -51,17 +51,12 @@ import {
   _keyOf,
   _setAdd,
   _tuple,
-  add,
   compare,
   eq,
   filter,
-  gt,
   length,
-  lte,
   map,
-  not,
   show,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import {
@@ -454,7 +449,7 @@ const depthStep = (s: string, i: number, depth: number): number => {
 const hasSuffix = (suf: string, s: string): boolean => {
   const n: number = _Str_length(suf);
   const m: number = _Str_length(s);
-  return m >= n && eq(_Str_slice(m - n, m, s), suf);
+  return m >= n && _Str_slice(m - n, m, s) === suf;
 };
 /**
  * Split on `sep` only at bracket depth 0, so a nested `{ end: number; start: number }`
@@ -472,13 +467,13 @@ const splitTopAt = (
   i >= _Str_length(s)
     ? _Array_append(_Str_slice(start, _Str_length(s), s), acc)
     : ((n: number) =>
-        depth === 0 && i + n <= _Str_length(s) && eq(_Str_slice(i, i + n, s), sep)
+        depth === 0 && i + n <= _Str_length(s) && _Str_slice(i, i + n, s) === sep
           ? splitTopAt(sep, s, i + n, 0, i + n, _Array_append(_Str_slice(start, i, s), acc))
           : splitTopAt(sep, s, i + 1, depthStep(s, i, depth), start, acc))(_Str_length(sep));
 const findTop = (ch: string, s: string, i: number, depth: number): Option<number> =>
   i >= _Str_length(s)
     ? (None as Option<number>)
-    : depth === 0 && eq(_Str_slice(i, i + 1, s), ch)
+    : depth === 0 && _Str_slice(i, i + 1, s) === ch
       ? (Some(i) as Option<number>)
       : findTop(ch, s, i + 1, depthStep(s, i, depth));
 const bindLetter: <A, B>(letter: A, concrete: B, subst: Map<A, B>) => Option<Map<A, B>> = _curry(
@@ -496,7 +491,7 @@ const agreeList = (
   subst: Map<string, string>,
   i: number,
 ): Option<Map<string, string>> =>
-  !eq(length(useTs), length(aliasTs))
+  length(useTs) !== length(aliasTs)
     ? (None as Option<Map<string, string>>)
     : i >= length(useTs)
       ? (Some(subst) as Option<Map<string, string>>)
@@ -557,7 +552,7 @@ const agreeApp = (
         peelApp(aliasT),
         () => None as Option<Map<string, string>>,
         (a) =>
-          eq(u.name, a.name)
+          u.name === a.name
             ? agreeList(splitTop(", ", u.args), splitTop(", ", a.args), subst, 0)
             : (None as Option<Map<string, string>>),
       ),
@@ -585,7 +580,7 @@ const fieldAgree = (
         splitLabel(aliasF),
         () => None as Option<Map<string, string>>,
         (a) =>
-          eq(_Str_trim(u.label), _Str_trim(a.label))
+          _Str_trim(u.label) === _Str_trim(a.label)
             ? typesAgree(_Str_trim(u.ty), _Str_trim(a.ty), subst)
             : (None as Option<Map<string, string>>),
       ),
@@ -601,7 +596,7 @@ const agreeFields = (
   subst: Map<string, string>,
   i: number,
 ): Option<Map<string, string>> =>
-  !eq(length(useFs), length(aliasFs))
+  length(useFs) !== length(aliasFs)
     ? (None as Option<Map<string, string>>)
     : i >= length(useFs)
       ? (Some(subst) as Option<Map<string, string>>)
@@ -643,7 +638,7 @@ const agreeUnion = (
 ): Option<Map<string, string>> => {
   const us: string[] = splitTop(" | ", useT);
   const als: string[] = splitTop(" | ", aliasT);
-  return length(us) > 1 && eq(length(us), length(als))
+  return length(us) > 1 && length(us) === length(als)
     ? agreeList(us, als, subst, 0)
     : (None as Option<Map<string, string>>);
 };
@@ -666,7 +661,7 @@ const typesAgree = (
   aliasT: string,
   subst: Map<string, string>,
 ): Option<Map<string, string>> =>
-  eq(useT, aliasT)
+  useT === aliasT
     ? (Some(subst) as Option<Map<string, string>>)
     : isTypeLetter(useT)
       ? bindLetter(useT, aliasT, subst)

@@ -200,12 +200,12 @@ testEach("codegen emits runtime forms", [
   {
     label: "recur temporaries avoid open-world references",
     src: "let run = loop (i = 0, acc = 0) { i >= 1 ? acc : recur(i + 1, $recur0) }",
-    want: "const $recur0$ = add(i, 1); const $recur1 = $recur0;"
+    want: "const $recur0$ = (i + 1); const $recur1 = $recur0;"
   },
   {
     label: "direct recur evaluates all arguments before scalar assignments",
     src: "let run = loop (a = 1, b = 2) { a > 2 ? b : recur(b, a + b) }",
-    want: "{ const $recur0 = b; const $recur1 = add(a, b); a = $recur0; b = $recur1; continue; }"
+    want: "{ const $recur0 = b; const $recur1 = (a + b); a = $recur0; b = $recur1; continue; }"
   },
   {
     label: "tuple wildcards become destructuring holes",
@@ -219,8 +219,8 @@ testEach("codegen emits runtime forms", [
   },
   {
     label: "curried multi-argument lambda",
-    src: "export let addPair = (a, b) => add(a, b)",
-    want: "const addPair$ = (a, b) => add(a, b);\nexport const addPair = _curry(2, addPair$);"
+    src: "export let modPair = (a, b) => mod(a, b)",
+    want: "const modPair$ = (a, b) => mod(a, b);\nexport const modPair = _curry(2, modPair$);"
   },
   {
     label: "record update",
@@ -241,8 +241,8 @@ testEach("codegen emits runtime forms", [
   // here and in infer.mochi. Pin the emitted order: the piped value comes FIRST.
   {
     label: "fast pipe prepends the piped value",
-    src: "let value = 1->add(2)",
-    want: "const value = add(1, 2);"
+    src: "let value = 1->mod(2)",
+    want: "const value = mod(1, 2);"
   },
   {
     label: "`|>` stays data-last",
@@ -407,7 +407,7 @@ test("codegen matches codegenWith under the JS options", () =>
     genSrc("let addPair = (a, b) => add(a, b)") |> Result.unwrapOr("<error>")
   ))
 
-let rawFn = "export let f = (a, b) => add(a, b)\n"
+let rawFn = "export let f = (a, b) => mod(a, b)\n"
 
 testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)", [
   {
@@ -418,12 +418,12 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
   {
     label: "the public binding is _curry over the twin",
     src: rawFn,
-    want: "const f$ = (a, b) => add(a, b);\nexport const f = _curry(2, f$);"
+    want: "const f$ = (a, b) => mod(a, b);\nexport const f = _curry(2, f$);"
   },
   {
     label: "a private function called only saturated drops the public binding",
-    src: "let f = (a, b) => add(a, b)\nlet r = f(1, 2)",
-    want: "const f = (a, b) => add(a, b);\nconst r = f(1, 2);"
+    src: "let f = (a, b) => mod(a, b)\nlet r = f(1, 2)",
+    want: "const f = (a, b) => mod(a, b);\nconst r = f(1, 2);"
   },
   {
     label: "a partial call stays curried",
@@ -453,7 +453,7 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
   {
     label: "a recursive call inside the twin is saturated",
     src: "let go = (n, acc) => n == 0 ? acc : go(n - 1, acc * n)",
-    want: "go(sub(n, 1)"
+    want: "go((n - 1)"
   }
 ], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
 
@@ -515,7 +515,7 @@ test("annotateRaw declining drops the twin", () =>
 
 test("annotateRaw annotates the twin's return type", () =>
   emitted(returnOpts, rawFn)
-    |> Str.contains("const f$ = (a, b): number => add(a, b);")
+    |> Str.contains("const f$ = (a, b): number => mod(a, b);")
     |> ok)
 
 testEach("annotateCtor types each factory shape", [

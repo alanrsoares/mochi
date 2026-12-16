@@ -105,24 +105,15 @@ import {
   _list,
   _setAdd,
   _tuple,
-  add,
   compare,
   concat,
-  div,
   eq,
   filter,
   floor,
-  gt,
-  gte,
   length,
-  lt,
-  lte,
   map,
-  mul,
-  not,
   reduce,
   show,
-  sub,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -157,7 +148,7 @@ const escChar: (c: string) => string = (c: string) =>
           ? "\\n"
           : _v === "\t"
             ? "\\t"
-            : eq(c, cr)
+            : c === cr
               ? "\\r"
               : c)(c);
 const escFrom = (chars: string[], i: number, acc: string): string =>
@@ -183,7 +174,7 @@ const commaJoin: <A>(f: (a: A) => string, xs: A[]) => string = _curry(
  */
 const patField: (f: PatField) => string = (f: PatField) =>
   ((_v) =>
-    _v._tag === "PBind" && (({ name }) => eq(name, f.label))(_v)
+    _v._tag === "PBind" && (({ name }) => name === f.label)(_v)
       ? (({ name }) => f.label)(_v)
       : `${f.label}: ${pattern(f.pat)}`)(f.pat);
 const restOf: (rest: Option<Pattern>) => string[] = (rest: Option<Pattern>) =>
@@ -262,7 +253,7 @@ const ctorField: (f: CtorField) => string = (f: CtorField) =>
     (name) => `${name}: ${showTypeExpr(f.fieldType)}`,
   );
 export const ctorText: (c: Ctor) => string = (c: Ctor) => {
-  const attr: string = eq(c.tagLit, c.name) ? "" : `@as(${strLit(c.tagLit)}) `;
+  const attr: string = c.tagLit === c.name ? "" : `@as(${strLit(c.tagLit)}) `;
   return length(c.fields) === 0
     ? `${attr}${c.name}`
     : `${attr}${c.name}(${commaJoin(ctorField, c.fields)})`;
@@ -925,7 +916,7 @@ const commaCountFrom = (s: string, i: number, acc: number): number =>
 const indexOfFrom = (needle: string, s: string, i: number): number =>
   i + _Str_length(needle) > _Str_length(s)
     ? -1
-    : eq(_Str_slice(i, i + _Str_length(needle), s), needle)
+    : _Str_slice(i, i + _Str_length(needle), s) === needle
       ? i
       : indexOfFrom(needle, s, i + 1);
 /**
@@ -1384,7 +1375,7 @@ const mentionsRef = (e: Expr, name: string): boolean => {
   switch ($match._tag) {
     case "ERef": {
       const { name: n } = $match;
-      return eq(n, name);
+      return n === name;
     }
     case "EField": {
       const { target } = $match;
@@ -1774,7 +1765,7 @@ const etaPartial = (ctx: Ctx, params: LamParam[], body: Expr): Option<Expr> =>
                                           : ((_v) =>
                                               _v._tag === "Some" && _v.value._tag === "ERef"
                                                 ? (({ value: { name: lastName } }) =>
-                                                    !eq(lastName, name)
+                                                    lastName !== name
                                                       ? (None as Option<Expr>)
                                                       : ((prefix: Expr[]) =>
                                                           isInert(fn) &&
@@ -1785,7 +1776,7 @@ const etaPartial = (ctx: Ctx, params: LamParam[], body: Expr): Option<Expr> =>
                                                                 etaCalleeArity(ctx, fn),
                                                                 () => None as Option<Expr>,
                                                                 (arity) =>
-                                                                  eq(n, arity)
+                                                                  n === arity
                                                                     ? (Some(
                                                                         Ast.ECall(
                                                                           fn,
@@ -1931,7 +1922,7 @@ const isRef = (e: Expr, name: string): boolean => {
   switch ($match._tag) {
     case "ERef": {
       const { name: n } = $match;
-      return eq(n, name);
+      return n === name;
     }
     default: {
       return false;
@@ -1975,7 +1966,7 @@ const sectionOf = (cts: Ctx, params: LamParam[], body: Expr): Option<Doc> =>
                     ? (({ value: [info, l, r] }) =>
                         ((lIsParam: boolean) =>
                           ((rIsParam: boolean) =>
-                            eq(lIsParam, rIsParam)
+                            lIsParam === rIsParam
                               ? (None as Option<Doc>)
                               : lIsParam
                                 ? (Some(
@@ -2105,7 +2096,7 @@ const refoldCall = (cts: Ctx, fn: Expr, args: Expr[]): Option<Doc> =>
  */
 const labeledFieldD = (cts: Ctx, f: Field): Doc =>
   ((_v) =>
-    _v._tag === "ERef" && (({ name }) => eq(name, f.name))(_v)
+    _v._tag === "ERef" && (({ name }) => name === f.name)(_v)
       ? (({ name }) => txt(`~${f.name}`))(_v)
       : cat([txt(`~${f.name}=`), exprD$(cts, f.value)]))(f.value);
 const callArgDocs = (cts: Ctx, args: Expr[], origin: Option<string>): Doc[] =>
@@ -2448,7 +2439,7 @@ const letLikeD = (cts: Ctx, head: string, value: Expr, body: Expr): Doc => {
  */
 const recordFieldD = (cts: Ctx, f: Field): Doc =>
   ((_v) =>
-    _v._tag === "ERef" && (({ name }) => eq(name, f.name))(_v)
+    _v._tag === "ERef" && (({ name }) => name === f.name)(_v)
       ? (({ name }) => exprD$(cts, f.value))(_v)
       : cat([txt(`${f.name}: `), exprD$(cts, f.value)]))(f.value);
 const recordD = (cts: Ctx, fields: Field[], spread: Option<Expr>): Doc => {
@@ -2951,7 +2942,7 @@ const fieldOf = (e: Expr, tmp: string): Option<string> =>
   ((_v) =>
     _v._tag === "EField" && _v.target._tag === "ERef"
       ? (({ target: { name: target }, name }) =>
-          eq(target, tmp) ? (Some(name) as Option<string>) : (None as Option<string>))(
+          target === tmp ? (Some(name) as Option<string>) : (None as Option<string>))(
           _v as Extract<Expr, { _tag: "EField" }> & {
             target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
           },
@@ -2969,7 +2960,7 @@ const destructureFieldsFrom = (stmts: Stmt[], j: number, tmp: string, acc: strin
             fieldOf(value, tmp),
             () => acc,
             (f) =>
-              eq(f, name) ? destructureFieldsFrom(stmts, j + 1, tmp, _Array_append(f, acc)) : acc,
+              f === name ? destructureFieldsFrom(stmts, j + 1, tmp, _Array_append(f, acc)) : acc,
           ))(
           _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
             value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SLet" }>;
