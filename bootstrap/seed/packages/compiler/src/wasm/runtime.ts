@@ -14,5 +14,9 @@ export const runtimeSrc = _Str_join("\n", [
   "      : ay - ay != 0 || ax < ay",
   "      ? x",
   "      : let r = fmodSteps(ax, scaleTo(ay, ax), ay) in x < 0 ? -r : r",
-  "let floorMod = (a, b) => fmod(fmod(a, b) + b, b)",
+  "let isSafeInt = x => floor(x) == x && abs(x) <= 4503599627370496",
+  "let floorMod = (a, b) =>",
+  "  isSafeInt(a) && isSafeInt(b) && b != 0",
+  "    ? let r = a - b * floor(a / b) in r == 0 ? (b < 0 ? -0 : 0) : r",
+  "    : fmod(fmod(a, b) + b, b)",
 ]);

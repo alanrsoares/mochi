@@ -5,6 +5,8 @@
 // runtime's `((a % b) + b) % b` over an exact IEEE fmod (ADR 0162 item 9).
 // `fmod` is exact because each step subtracts `t = y * 2^k` from `r` with
 // `t <= r < 2t`, which the Sterbenz lemma makes exact, and scaling by two is exact.
+// Integer operands within 2^52 take `a - b * floor(a / b)` instead (ADR 0172):
+// there every step is exact, and a zero takes the sign of `b`, as in JS.
 
 /// The runtime helpers' source. A function here may use only the wasm slice.
 export let runtimeSrc = Str.join(
@@ -20,6 +22,10 @@ export let runtimeSrc = Str.join(
     "      : ay - ay != 0 || ax < ay",
     "      ? x",
     "      : let r = fmodSteps(ax, scaleTo(ay, ax), ay) in x < 0 ? -r : r",
-    "let floorMod = (a, b) => fmod(fmod(a, b) + b, b)"
+    "let isSafeInt = x => floor(x) == x && abs(x) <= 4503599627370496",
+    "let floorMod = (a, b) =>",
+    "  isSafeInt(a) && isSafeInt(b) && b != 0",
+    "    ? let r = a - b * floor(a / b) in r == 0 ? (b < 0 ? -0 : 0) : r",
+    "    : fmod(fmod(a, b) + b, b)"
   ]
 )
