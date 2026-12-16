@@ -61,6 +61,9 @@ backend") and `test/wasm-workerd.spec.ts`.
   through. A guarded arm never counts toward exhaustiveness.
 - A call in an arm's tail position is a tail call. A `recur` in an arm
   continues the enclosing `loop`.
+- A generic variant, `Option` and `Result` among them, behaves the same at
+  every type it is used at ("generic variants agree with the JS backend",
+  [ADR 0170](adr/0170-wasm-generic-variants.md)).
 
 ## Records
 

@@ -32,9 +32,9 @@ type MonoLib = {
   typed: [Types.TypeAt]
 }
 
-let noSubst = { tv: #{}, rv: #{} }
+export let noSubst = { tv: #{}, rv: #{} }
 
-let applyTy = (s: Subst, t) => switch t {
+export let applyTy = (s: Subst, t) => switch t {
   | Types.TyVar(id) => Map.get(id, s.tv) |> Option.unwrapOr(t)
   | Types.TyCon(n, args) => Types.TyCon(n, args |> map(a => applyTy(s, a)))
   | Types.TyFn(a, b) => Types.TyFn(applyTy(s, a), applyTy(s, b))
@@ -67,7 +67,7 @@ let rowParts = row =>
   }
 
 // The substitution that makes the generic type `p` the concrete type `c`.
-let matchTy = (p, c, s: Subst) => switch (p, c) {
+export let matchTy = (p, c, s: Subst) => switch (p, c) {
   | (Types.TyVar(id), _) => Some(
       Map.has(id, s.tv) ? s : { ...s, tv: Map.set(id, c, s.tv) }
     )

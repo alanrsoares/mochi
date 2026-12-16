@@ -115,7 +115,9 @@ function value is a typed partial application called with `call_ref`, and for
 generic functions: `wasm/mono.mochi` compiles one copy per type instance
 ([ADR 0168](adr/0168-wasm-closures-and-monomorphization.md)), and for arrays, one
 WasmGC array type per element type, whose helpers are Mochi in `wasm/arrays.mochi`
-([ADR 0169](adr/0169-wasm-arrays.md)).
+([ADR 0169](adr/0169-wasm-arrays.md)), and for generic variants, `Option` and `Result`
+among them, one variant layout per type instance
+([ADR 0170](adr/0170-wasm-generic-variants.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in

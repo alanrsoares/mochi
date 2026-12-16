@@ -38,9 +38,9 @@ program needs, and a uniform rep would box every value that crosses them.
    name one instance. Finite is not small: each level of generic calls can
    double the instances, so a program that needs more than 1024 is a
    diagnostic at the use that would make the next one. A use that leaves a
-   type variable open, an
-   exported generic function, a generic variant type and a generic local
-   lambda stay diagnostics.
+   type variable open, an exported generic function and a generic local
+   lambda stay diagnostics. Generic variant types compile since
+   [ADR 0170](0170-wasm-generic-variants.md).
 2. **Closure conversion is lambda lifting.** Before code generation, each
    inner lambda becomes a new top-level function whose first parameters are
    its captured locals, in order of first use. The lambda becomes a partial

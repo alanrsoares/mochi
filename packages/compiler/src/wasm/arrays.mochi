@@ -9,6 +9,7 @@
 // `array.new_default`, `array.set`, `array.copy`). `set` and `copy` write
 // into their first argument and return it: a helper uses them only on an
 // array it made and has not yet returned, so no program sees a change.
+// `head` and `find` return an `Option` (ADR 0170).
 // `take` and `drop` cut like JS `slice`: a count is truncated, NaN is 0, and a
 // negative count is from the end.
 
@@ -58,7 +59,11 @@ export let arraysSrc = Str.join(
     "let __wasm_prepend = (x, xs) => let n = __wasm_len(xs) in __wasm_set(__wasm_copy(__wasm_new(n + 1), 1, xs, 0, n), 0, x)",
     "let __wasm_take = (k, xs) => let n = __wasm_len(xs) in __wasm_slice(0, __wasm_cut(k, n), xs)",
     "let __wasm_drop = (k, xs) => let n = __wasm_len(xs) in __wasm_slice(__wasm_cut(k, n), n, xs)",
-    "let __wasm_tail = xs => let n = __wasm_len(xs) in __wasm_slice(n == 0 ? 0 : 1, n, xs)"
+    "let __wasm_tail = xs => let n = __wasm_len(xs) in __wasm_slice(n == 0 ? 0 : 1, n, xs)",
+    "let __wasm_head = xs => __wasm_len(xs) > 0 ? Some(__wasm_get(xs, 0)) : None",
+    "let __wasm_find = (p, xs) =>",
+    "  let n = __wasm_len(xs) in",
+    "    loop (i = 0) { i == n ? None : let x = __wasm_get(xs, i) in p(x) ? Some(x) : recur(i + 1) }"
   ]
 )
 
@@ -78,5 +83,7 @@ export let members = [
   "prepend",
   "take",
   "drop",
-  "tail"
+  "tail",
+  "head",
+  "find"
 ]
