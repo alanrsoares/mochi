@@ -1,4 +1,4 @@
-import type { Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { Expr, LamParam, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme, VarSets } from "../infer/schemes";
 import type { PErr } from "../parser/parser";
@@ -419,117 +419,125 @@ const walk: <G>(
       env: Map<string, Scheme>;
       queue: MonoInst[];
     } & G,
-  ) =>
-    ((_v) =>
-      _v._tag === "SLet" && _v.value._tag === "ELambda"
-        ? (({ nameSpan: ns, value: { params, body, span: lsp }, exported, doc, span: sp }) =>
-            ((found) =>
-              ((body2: Expr) => ({
-                item: {
-                  stmt: Ast.SLet(
-                    name,
-                    ns,
-                    None as Option<TypeExpr>,
-                    Ast.ELambda(params, body2, lsp),
-                    exported,
-                    doc,
-                    sp,
-                  ),
-                  tys: tys,
+  ) => {
+    const $match = stmt;
+    switch ($match._tag) {
+      case "SLet": {
+        const { nameSpan: ns, value, exported, doc, span: sp } = $match;
+        return (([params, body]: [LamParam[], Expr]) => {
+          const found = reduce(
+            _curry(
+              2,
+              (
+                acc: {
+                  st: {
+                    insts: Map<string, string>;
+                    errs: PErr[];
+                    env: Map<string, Scheme>;
+                    queue: MonoInst[];
+                  } & G;
+                  renames: Map<string, string>;
                 },
-                st: found.st,
-              }))(_Map_size(found.renames) === 0 ? body : rename$(body, found.renames)))(
-              reduce(
-                _curry(
-                  2,
-                  (
-                    acc: {
-                      st: {
-                        insts: Map<string, string>;
-                        errs: PErr[];
-                        env: Map<string, Scheme>;
-                        queue: MonoInst[];
-                      } & G;
-                      renames: Map<string, string>;
-                    },
-                    r: [string, string, SpanAt],
-                  ) =>
-                    (([g, f, rsp]: [string, string, SpanAt]) =>
-                      ((_v) =>
-                        _v._tag === "Some" && (({ value: t }) => concrete(t))(_v)
-                          ? (({ value: t }) =>
-                              ((key: string) =>
-                                ((_v) =>
-                                  _v._tag === "Some"
-                                    ? (({ value: inst }) => ({
-                                        ...acc,
-                                        renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
-                                      }))(_v)
-                                    : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
-                                      ? {
-                                          ...acc,
-                                          st: fail(
-                                            acc.st,
-                                            `wasm: more than ${show(maxInsts)} instances of generic functions`,
-                                            rsp,
+                r: [string, string, SpanAt],
+              ) =>
+                (([g, f, rsp]: [string, string, SpanAt]) =>
+                  ((_v) =>
+                    _v._tag === "Some" && (({ value: t }) => concrete(t))(_v)
+                      ? (({ value: t }) =>
+                          ((key: string) =>
+                            ((_v) =>
+                              _v._tag === "Some"
+                                ? (({ value: inst }) => ({
+                                    ...acc,
+                                    renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
+                                  }))(_v)
+                                : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
+                                  ? {
+                                      ...acc,
+                                      st: fail(
+                                        acc.st,
+                                        `wasm: more than ${show(maxInsts)} instances of generic functions`,
+                                        rsp,
+                                      ),
+                                    }
+                                  : _v._tag === "None"
+                                    ? ((inst: string) =>
+                                        _Option_match(
+                                          _Option_flatMap(
+                                            (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
+                                            _Map_get(f, generic),
                                           ),
-                                        }
-                                      : _v._tag === "None"
-                                        ? ((inst: string) =>
-                                            _Option_match(
-                                              _Option_flatMap(
-                                                (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
-                                                _Map_get(f, generic),
-                                              ),
-                                              () => acc,
-                                              (subst) => ({
-                                                renames: _Map_set(
-                                                  refKey$(g, rsp),
-                                                  inst,
-                                                  acc.renames,
-                                                ),
-                                                st: {
-                                                  ...acc.st,
-                                                  insts: _Map_set(key, inst, acc.st.insts),
-                                                  queue: concat(acc.st.queue, [
-                                                    { name: inst, generic: f, subst: subst },
-                                                  ]),
-                                                  env: _Map_set(inst, scheme(t), acc.st.env),
-                                                },
-                                              }),
-                                            ))(`${f}#${show(_Map_size(acc.st.insts))}`)
-                                        : (() => {
-                                            throw new Error("non-exhaustive match");
-                                          })())(_Map_get(key, acc.st.insts)))(
-                                `${f}:${showType(canon(t))}`,
-                              ))(_v)
-                          : {
-                              ...acc,
-                              st: fail(
-                                acc.st,
-                                `wasm: unsupported type of '${g}' here (its uses must fix every type variable)`,
-                                rsp,
-                              ),
-                            })(_Option_map(widenLits, _Map_get(spanKey(rsp), tys))))(r),
-                ),
-                { renames: new Map<string, string>(), st: st },
-                _Array_flatMap(
-                  (r: [string, SpanAt]) =>
-                    (([g, rsp]: [string, SpanAt]) =>
-                      _Option_mapOr(
-                        [] as [string, string, SpanAt][],
-                        (f: string) => [_tuple(g, f, rsp)],
-                        resolve(g, _Map_get(spanKey(rsp), tys)),
-                      ))(r),
-                  freeRefs(body, _Set_fromArray(paramNames(params))),
-                ),
+                                          () => acc,
+                                          (subst) => ({
+                                            renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
+                                            st: {
+                                              ...acc.st,
+                                              insts: _Map_set(key, inst, acc.st.insts),
+                                              queue: concat(acc.st.queue, [
+                                                { name: inst, generic: f, subst: subst },
+                                              ]),
+                                              env: _Map_set(inst, scheme(t), acc.st.env),
+                                            },
+                                          }),
+                                        ))(`${f}#${show(_Map_size(acc.st.insts))}`)
+                                    : (() => {
+                                        throw new Error("non-exhaustive match");
+                                      })())(_Map_get(key, acc.st.insts)))(
+                            `${f}:${showType(canon(t))}`,
+                          ))(_v)
+                      : {
+                          ...acc,
+                          st: fail(
+                            acc.st,
+                            `wasm: unsupported type of '${g}' here (its uses must fix every type variable)`,
+                            rsp,
+                          ),
+                        })(_Option_map(widenLits, _Map_get(spanKey(rsp), tys))))(r),
+            ),
+            { renames: new Map<string, string>(), st: st },
+            _Array_flatMap(
+              (r: [string, SpanAt]) =>
+                (([g, rsp]: [string, SpanAt]) =>
+                  _Option_mapOr(
+                    [] as [string, string, SpanAt][],
+                    (f: string) => [_tuple(g, f, rsp)],
+                    resolve(g, _Map_get(spanKey(rsp), tys)),
+                  ))(r),
+              freeRefs(body, _Set_fromArray(paramNames(params))),
+            ),
+          );
+          const body2: Expr = _Map_size(found.renames) === 0 ? body : rename$(body, found.renames);
+          return {
+            item: {
+              stmt: Ast.SLet(
+                name,
+                ns,
+                None as Option<TypeExpr>,
+                ((_v) =>
+                  _v._tag === "ELambda"
+                    ? (({ span: lsp }) => Ast.ELambda(params, body2, lsp))(_v)
+                    : body2)(value),
+                exported,
+                doc,
+                sp,
               ),
-            ))(
-            _v as Extract<Stmt, { _tag: "SLet" }> & {
-              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+              tys: tys,
             },
-          )
-        : ((other) => ({ item: { stmt: other, tys: tys }, st: st }))(_v))(stmt),
+            st: found.st,
+          };
+        })(
+          ((_v) =>
+            _v._tag === "ELambda"
+              ? (({ params: ps, body: b }) => _tuple(ps, b))(_v)
+              : ((v) => _tuple([] as LamParam[], v))(_v))(value),
+        );
+      }
+      default: {
+        const other = $match;
+        return { item: { stmt: other, tys: tys }, st: st };
+      }
+    }
+  },
 );
 const fnsOf = (
   stmts: Stmt[],

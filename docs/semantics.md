@@ -176,3 +176,15 @@ module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md).
 - A module that two modules import is one module: its functions and types
   exist once.
 - A program's exports are the exports of its entry module.
+
+## Top-level values
+
+Backed by `test/wasm-emit.spec.ts` ("top-level values agree with the JS
+backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
+
+- A top-level value is evaluated once, when the program loads, before any
+  export is called.
+- Values are evaluated in source order. A module's values are evaluated
+  before those of the modules that import it.
+- A value may not read itself or a later value while it is evaluated, also
+  through a function it calls. JS throws there; wasm rejects the program.

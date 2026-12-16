@@ -41,6 +41,18 @@ export type WasmFn = {
 };
 export type WasmLocal = { slot: number; rep: WasmRep };
 /**
+ * A top-level value: a mutable global, set by the start function in source
+ * order (ADR 0178).
+ */
+export type WasmGlobal = {
+  name: string;
+  index: number;
+  rep: WasmRep;
+  body: Expr;
+  tys: Map<string, Ty>;
+  sp: SpanAt;
+};
+/**
  * An extern the module imports as a function (ADR 0175): its index and type.
  */
 export type WasmExtern = { index: number; sig: WasmSig };
@@ -104,7 +116,7 @@ export type WasmLoop = { label: number; slots: number[] };
  * names functions whose own diagnostic is already reported. `strs` maps
  * each string literal to its imported global and `imports` each imported
  * function to its index (ADR 0173), and `externs` each imported extern
- * (ADR 0175). `depth` counts
+ * (ADR 0175), and `globals` each top-level value (ADR 0178). `depth` counts
  * enclosing labels for `br`; `tail` marks a value the function returns.
  */
 export type WasmCtx = {
@@ -122,6 +134,7 @@ export type WasmCtx = {
   strs: Map<string, number>;
   imports: Map<string, number>;
   externs: Map<string, WasmExtern>;
+  globals: Map<string, WasmGlobal>;
   scope: Map<string, WasmLocal>;
   base: number;
   depth: number;
@@ -202,8 +215,10 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_match,
+  _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_toArray,
   _Str_chars,
   _Str_codeAt,
   _Str_join,
@@ -1356,7 +1371,7 @@ const stmtKind: (s: Stmt) => string = (s: Stmt) => {
   const $match = s;
   switch ($match._tag) {
     case "SLet": {
-      return "top-level value (only functions)";
+      return "top-level value";
     }
     case "SType": {
       return "type declaration";
@@ -1444,13 +1459,40 @@ const fnOf = (
           _Option_flatMap((s: Scheme) => sigOf(s.ty, length(names), bases), _Map_get(name, env)),
         );
 };
+const globalOf = (
+  name: string,
+  body: Expr,
+  exported: boolean,
+  env: Map<string, Scheme>,
+  bases: Map<string, number>,
+  tys: Map<string, Ty>,
+  sp: SpanAt,
+): Result<WasmGlobal, PErr[]> =>
+  exported
+    ? (unsupported(`exported top-level value '${name}' (exports are functions)`, sp) as Result<
+        WasmGlobal,
+        PErr[]
+      >)
+    : _Option_match(
+        _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env)),
+        () =>
+          unsupported(
+            `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
+            sp,
+          ) as Result<WasmGlobal, PErr[]>,
+        (rep) =>
+          Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
+            WasmGlobal,
+            PErr[]
+          >,
+      );
 const collectFns: <A>(
   items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
   env: Map<string, Scheme>,
   bases: Map<string, number>,
   first: number,
   exportable: boolean,
-) => { fns: WasmFn[]; failed: string[]; errs: PErr[] } = _curry(
+) => { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } = _curry(
   5,
   <A>(
     items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
@@ -1463,7 +1505,7 @@ const collectFns: <A>(
       _curry(
         2,
         (
-          acc: { fns: WasmFn[]; failed: string[]; errs: PErr[] },
+          acc: { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] },
           item: { stmt: Stmt; tys: Map<string, Ty> } & A,
         ) =>
           ((_v) =>
@@ -1492,16 +1534,32 @@ const collectFns: <A>(
                     value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
                   },
                 )
-              : _v._tag === "SType"
-                ? acc
-                : _v._tag === "SExtern"
+              : _v._tag === "SLet"
+                ? (({ name, value, exported, span: sp }) =>
+                    _Result_match(
+                      globalOf(name, value, exported && exportable, env, bases, item.tys, sp),
+                      (es) => ({
+                        ...acc,
+                        errs: concat(acc.errs, es),
+                        failed: concat(acc.failed, [name]),
+                      }),
+                      (g) => ({ ...acc, globals: concat(acc.globals, [g]) }),
+                    ))(_v)
+                : _v._tag === "SType"
                   ? acc
-                  : ((other) => ({
-                      ...acc,
-                      errs: concat(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
-                    }))(_v))(item.stmt),
+                  : _v._tag === "SExtern"
+                    ? acc
+                    : ((other) => ({
+                        ...acc,
+                        errs: concat(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
+                      }))(_v))(item.stmt),
       ),
-      { fns: [] as WasmFn[], errs: [] as PErr[], failed: [] as string[] },
+      {
+        fns: [] as WasmFn[],
+        globals: [] as WasmGlobal[],
+        errs: [] as PErr[],
+        failed: [] as string[],
+      },
       items,
     ),
 );
@@ -1602,6 +1660,8 @@ const arrCopy: (idx: number) => number[] = (idx: number) =>
 const toI32: number[] = [252, 3];
 const toF64: number[] = [184];
 const get: (slot: number) => number[] = (slot: number) => concat([32], uleb(slot));
+const globalGet: (g: WasmGlobal) => number[] = (g: WasmGlobal) =>
+  concat(concat([35], uleb(g.index)), isRef(g.rep) ? [212] : ([] as number[]));
 const tee: (slot: number) => number[] = (slot: number) => concat([34], uleb(slot));
 const arrOf = (ctx: WasmCtx, rep: WasmRep): Option<WasmArr> => {
   const $match = rep;
@@ -2292,7 +2352,10 @@ const genCall = (
 ): Result<WasmGen, PErr[]> => {
   const s: Result<WasmSeq, PErr[]> = genSeq(ctx, args, extra);
   const bound: boolean =
-    _Map_has(name, ctx.scope) || _Map_has(name, ctx.fns) || _Set_has(name, ctx.failed);
+    _Map_has(name, ctx.scope) ||
+    _Map_has(name, ctx.fns) ||
+    _Map_has(name, ctx.globals) ||
+    _Set_has(name, ctx.failed);
   return ((_v) =>
     _v._tag === "None" && !bound && _Map_has(name, ctx.externs)
       ? _Result_flatMap((ok: WasmSeq) => externCall(ctx, name, ok, sp), s)
@@ -2362,17 +2425,27 @@ const genFnCall: <A, B>(
         _Option_match(
           _Map_get(name, ctx.fns),
           () =>
-            Err(
-              concat(
-                _Set_has(name, ctx.failed)
-                  ? ([] as PErr[])
-                  : unsupportedAt(
-                      `call to '${name}' (only functions of this module and closures)`,
-                      sp,
-                    ),
-                errsOf(s),
-              ),
-            ) as Result<WasmGen, PErr[]>,
+            _Option_match(
+              _Map_get(name, ctx.globals),
+              () =>
+                Err(
+                  concat(
+                    _Set_has(name, ctx.failed)
+                      ? ([] as PErr[])
+                      : unsupportedAt(
+                          `call to '${name}' (only functions of this module and closures)`,
+                          sp,
+                        ),
+                    errsOf(s),
+                  ),
+                ) as Result<WasmGen, PErr[]>,
+              (g) =>
+                _Result_flatMap(
+                  (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
+                    applyAll(ctx, globalGet(g), g.rep, ok, sp),
+                  s,
+                ),
+            ),
           (f) => {
             const n: number = length(f.sig.params);
             return ((_v) =>
@@ -3701,7 +3774,10 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                         )
                       : _v[0]._tag === "None" &&
                           _v[1]._tag === "Some" &&
-                          (([, { value: c }]) => length(c.fields) === 0)(
+                          (([, { value: c }]) =>
+                            length(c.fields) === 0 &&
+                            !_Map_has(name, ctx.globals) &&
+                            !_Map_has(name, ctx.fns))(
                             _v as [
                               Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
                               Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
@@ -3715,26 +3791,49 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                             ],
                           )
                         : ((_v) =>
-                            _v._tag === "Some"
-                              ? (({ value: f }) =>
+                            _v[0]._tag === "Some"
+                              ? (([{ value: f }]) =>
                                   genPap(
                                     ctx,
                                     f,
                                     { codes: [] as number[][], reps: [], extra: extra },
                                     sp,
-                                  ))(_v)
-                              : _v._tag === "None" && _Set_has(name, ctx.failed)
-                                ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
-                                : _v._tag === "None"
-                                  ? (unsupported(
-                                      `reference to '${name}' (only locals, functions of this module and nullary constructors)`,
+                                  ))(
+                                  _v as [
+                                    Extract<
+                                      [Option<WasmFn>, Option<WasmGlobal>][0],
+                                      { _tag: "Some" }
+                                    >,
+                                    [Option<WasmFn>, Option<WasmGlobal>][1],
+                                  ],
+                                )
+                              : _v[0]._tag === "None" && _v[1]._tag === "Some"
+                                ? (([, { value: g }]) =>
+                                    Ok({ code: globalGet(g), rep: g.rep, extra: extra }) as Result<
+                                      WasmGen,
+                                      PErr[]
+                                    >)(
+                                    _v as [
+                                      Extract<
+                                        [Option<WasmFn>, Option<WasmGlobal>][0],
+                                        { _tag: "None" }
+                                      >,
+                                      Extract<
+                                        [Option<WasmFn>, Option<WasmGlobal>][1],
+                                        { _tag: "Some" }
+                                      >,
+                                    ],
+                                  )
+                                : _Set_has(name, ctx.failed)
+                                  ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
+                                  : (unsupported(
+                                      `reference to '${name}' (only locals, top-level names of the program and nullary constructors)`,
                                       sp,
-                                    ) as Result<WasmGen, PErr[]>)
-                                  : (() => {
-                                      throw new Error("non-exhaustive match");
-                                    })())(_Map_get(name, ctx.fns)))(
-                    _tuple(_Map_get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))),
-                  ))(_v)
+                                    ) as Result<WasmGen, PErr[]>))(
+                            _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals)),
+                          ))(_tuple(_Map_get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp)))))(
+                  _v,
+                )
               : _v._tag === "ECall" &&
                   _v.fn._tag === "ERef" &&
                   _v.origin._tag === "Some" &&
@@ -4042,8 +4141,146 @@ const entry = (locals: WasmRep[], code: number[]): number[] => {
   );
   return concat(uleb(length(body)), body);
 };
+const ctxOf: <R>(
+  shared: {
+    globals: Map<
+      string,
+      {
+        body: Expr;
+        index: number;
+        name: string;
+        rep: WasmRep;
+        sp: { end: number; start: number };
+        tys: Map<string, Ty>;
+      }
+    >;
+    externs: Map<string, { index: number; sig: { params: WasmRep[]; result: WasmRep } }>;
+    imports: Map<string, number>;
+    strs: Map<string, number>;
+    failed: Set<string>;
+    paps: Map<string, { clos: number[]; envs: number[]; first: number }>;
+    arrs: Map<number, { elem: WasmRep; idx: number }>;
+    arrows: Map<number, { clo: number; code: number; param: WasmRep; result: WasmRep }>;
+    bases: Map<string, number>;
+    names: Map<number, string>;
+    recs: Map<string, { fields: WasmRep[]; idx: number; labels: string[] }>;
+    ctors: Map<
+      string,
+      { base: number; fields: WasmRep[]; idx: number; siblings: number; tag: number }
+    >;
+    rt: Map<
+      string,
+      {
+        body: Expr;
+        exported: boolean;
+        index: number;
+        name: string;
+        params: string[];
+        sig: { params: WasmRep[]; result: WasmRep };
+        tys: Map<string, Ty>;
+      }
+    >;
+    fns: Map<
+      string,
+      {
+        body: Expr;
+        exported: boolean;
+        index: number;
+        name: string;
+        params: string[];
+        sig: { params: WasmRep[]; result: WasmRep };
+        tys: Map<string, Ty>;
+      }
+    >;
+  } & R,
+  tys: Map<string, Ty>,
+  scope: Map<string, WasmLocal>,
+  base: number,
+  tail: boolean,
+) => WasmCtx = _curry(
+  5,
+  <R>(
+    shared: {
+      globals: Map<
+        string,
+        {
+          body: Expr;
+          index: number;
+          name: string;
+          rep: WasmRep;
+          sp: { end: number; start: number };
+          tys: Map<string, Ty>;
+        }
+      >;
+      externs: Map<string, { index: number; sig: { params: WasmRep[]; result: WasmRep } }>;
+      imports: Map<string, number>;
+      strs: Map<string, number>;
+      failed: Set<string>;
+      paps: Map<string, { clos: number[]; envs: number[]; first: number }>;
+      arrs: Map<number, { elem: WasmRep; idx: number }>;
+      arrows: Map<number, { clo: number; code: number; param: WasmRep; result: WasmRep }>;
+      bases: Map<string, number>;
+      names: Map<number, string>;
+      recs: Map<string, { fields: WasmRep[]; idx: number; labels: string[] }>;
+      ctors: Map<
+        string,
+        { base: number; fields: WasmRep[]; idx: number; siblings: number; tag: number }
+      >;
+      rt: Map<
+        string,
+        {
+          body: Expr;
+          exported: boolean;
+          index: number;
+          name: string;
+          params: string[];
+          sig: { params: WasmRep[]; result: WasmRep };
+          tys: Map<string, Ty>;
+        }
+      >;
+      fns: Map<
+        string,
+        {
+          body: Expr;
+          exported: boolean;
+          index: number;
+          name: string;
+          params: string[];
+          sig: { params: WasmRep[]; result: WasmRep };
+          tys: Map<string, Ty>;
+        }
+      >;
+    } & R,
+    tys: Map<string, Ty>,
+    scope: Map<string, WasmLocal>,
+    base: number,
+    tail: boolean,
+  ) => ({
+    fns: shared.fns,
+    rt: shared.rt,
+    ctors: shared.ctors,
+    recs: shared.recs,
+    names: shared.names,
+    bases: shared.bases,
+    arrows: shared.arrows,
+    arrs: shared.arrs,
+    paps: shared.paps,
+    tys: tys,
+    failed: shared.failed,
+    strs: shared.strs,
+    imports: shared.imports,
+    externs: shared.externs,
+    globals: shared.globals,
+    scope: scope,
+    base: base,
+    depth: 0,
+    loopAt: None,
+    tail: tail,
+  }),
+);
 const fnBody: <A>(
   shared: {
+    globals: Map<string, WasmGlobal>;
     externs: Map<string, WasmExtern>;
     imports: Map<string, number>;
     strs: Map<string, number>;
@@ -4063,6 +4300,7 @@ const fnBody: <A>(
   2,
   <A>(
     shared: {
+      globals: Map<string, WasmGlobal>;
       externs: Map<string, WasmExtern>;
       imports: Map<string, number>;
       strs: Map<string, number>;
@@ -4100,30 +4338,172 @@ const fnBody: <A>(
         return _step.value;
       }
     })();
-    const ctx: WasmCtx = {
-      fns: shared.fns,
-      rt: shared.rt,
-      ctors: shared.ctors,
-      recs: shared.recs,
-      names: shared.names,
-      bases: shared.bases,
-      arrows: shared.arrows,
-      arrs: shared.arrs,
-      paps: shared.paps,
-      tys: f.tys,
-      failed: shared.failed,
-      strs: shared.strs,
-      imports: shared.imports,
-      externs: shared.externs,
-      scope: scope,
-      base: length(f.params),
-      depth: 0,
-      loopAt: None,
-      tail: true,
-    };
-    return _Result_map((g: WasmGen) => entry(g.extra, g.code), gen(ctx, f.body, [] as WasmRep[]));
+    return _Result_map(
+      (g: WasmGen) => entry(g.extra, g.code),
+      gen(ctxOf(shared, f.tys, scope, length(f.params), true), f.body, [] as WasmRep[]),
+    );
   },
 );
+const initBody: <A>(
+  shared: {
+    globals: Map<string, WasmGlobal>;
+    externs: Map<string, WasmExtern>;
+    imports: Map<string, number>;
+    strs: Map<string, number>;
+    failed: Set<string>;
+    paps: Map<string, WasmPap>;
+    arrs: Map<number, WasmArr>;
+    arrows: Map<number, WasmArrow>;
+    bases: Map<string, number>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    ctors: Map<string, WasmCtor>;
+    rt: Map<string, WasmFn>;
+    fns: Map<string, WasmFn>;
+  } & A,
+  globals: WasmGlobal[],
+) => Result<number[], PErr[]> = _curry(
+  2,
+  <A>(
+    shared: {
+      globals: Map<string, WasmGlobal>;
+      externs: Map<string, WasmExtern>;
+      imports: Map<string, number>;
+      strs: Map<string, number>;
+      failed: Set<string>;
+      paps: Map<string, WasmPap>;
+      arrs: Map<number, WasmArr>;
+      arrows: Map<number, WasmArrow>;
+      bases: Map<string, number>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      ctors: Map<string, WasmCtor>;
+      rt: Map<string, WasmFn>;
+      fns: Map<string, WasmFn>;
+    } & A,
+    globals: WasmGlobal[],
+  ) =>
+    _Result_map(
+      (g: WasmGen) => entry(g.extra, g.code),
+      reduce(
+        _curry(2, (acc: Result<WasmGen, PErr[]>, g: WasmGlobal) =>
+          both(
+            acc,
+            gen(
+              ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false),
+              g.body,
+              extraOr(acc, [] as WasmRep[]),
+            ),
+            _curry(2, (a: WasmGen, b: WasmGen) => ({
+              code: concat(concat(concat(a.code, b.code), [36]), uleb(g.index)),
+              rep: RNever as WasmRep,
+              extra: b.extra,
+            })),
+          ),
+        ),
+        Ok({ code: [] as number[], rep: RNever as WasmRep, extra: [] as WasmRep[] }) as Result<
+          WasmGen,
+          PErr[]
+        >,
+        globals,
+      ),
+    ),
+);
+const globalType: (rep: WasmRep) => number[] = (rep: WasmRep) => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RRef": {
+      const { base: i } = $match;
+      return concat([99], sleb(i));
+    }
+    default: {
+      const r = $match;
+      return valType(r);
+    }
+  }
+};
+const globalInit: (rep: WasmRep) => number[] = (rep: WasmRep) => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RF64": {
+      return concat([68], f64Bytes(0));
+    }
+    case "RStr": {
+      return [208, 111];
+    }
+    case "RRef": {
+      const { base: i } = $match;
+      return concat([208], sleb(i));
+    }
+    default: {
+      return [65, 0];
+    }
+  }
+};
+const earlyReads = (fns: WasmFn[], globals: WasmGlobal[]): PErr[] => {
+  const refsOf: Map<string, string[]> = _Map_fromEntries(
+    map(
+      (f: WasmFn) =>
+        _tuple(
+          f.name,
+          map(
+            (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+            freeRefs(f.body, _Set_fromArray(f.params)),
+          ),
+        ),
+      fns,
+    ),
+  );
+  const isGlobal: Set<string> = _Set_fromArray(map((g: WasmGlobal) => g.name, globals));
+  return _Array_flatMap(
+    (ig: [number, WasmGlobal]) =>
+      (([i, g]: [number, WasmGlobal]) => {
+        const later: Set<string> = _Set_fromArray(
+          map((x: WasmGlobal) => x.name, _Array_drop(i, globals)),
+        );
+        const reached: Set<string> = (() => {
+          let todo: string[] = map(
+            (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+            freeRefs(g.body, new Set<string>()),
+          );
+          let seen: Set<string> = new Set<string>();
+          while (true) {
+            const _step = ((_v) =>
+              _v.length === 0
+                ? _done(seen)
+                : _v.length >= 1
+                  ? (([n, ...rest]) =>
+                      _Set_has(n, seen)
+                        ? _recur(rest, seen)
+                        : _recur(
+                            concat(rest, _Option_unwrapOr([] as string[], _Map_get(n, refsOf))),
+                            _Set_add(n, seen),
+                          ))(_v)
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(todo);
+            if (_step._tag === "recur") {
+              [todo, seen] = _step.args;
+              continue;
+            }
+            return _step.value;
+          }
+        })();
+        return _Option_match(
+          _Array_head(
+            filter(
+              (n: string) => _Set_has(n, isGlobal) && _Set_has(n, later),
+              _Set_toArray(reached),
+            ),
+          ),
+          () => [] as PErr[],
+          (n) =>
+            unsupportedAt(`top-level value '${g.name}' that reads '${n}' before it is set`, g.sp),
+        );
+      })(ig),
+    indexed(globals),
+  );
+};
 const tableOf: <A, B>(fns: ({ name: A } & B)[]) => Map<A, { name: A } & B> = <A, B>(
   fns: ({ name: A } & B)[],
 ) => _Map_fromEntries(map((f: { name: A } & B) => _tuple(f.name, f), fns));
@@ -4470,7 +4850,9 @@ const emitWasm$ = (
                 value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
               },
             )
-          : ([] as [string, SpanAt][]))(it.stmt),
+          : _v._tag === "SLet"
+            ? (({ value }) => strLits(value))(_v)
+            : ([] as [string, SpanAt][]))(it.stmt),
     progItems,
   );
   const litNames: string[] = reduce(
@@ -4503,7 +4885,13 @@ const emitWasm$ = (
                   value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
                 },
               )
-            : ([] as string[]))(it.stmt),
+            : _v._tag === "SLet"
+              ? (({ value }) =>
+                  map(
+                    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+                    freeRefs(value, new Set<string>()),
+                  ))(_v)
+              : ([] as string[]))(it.stmt),
       progItems,
     ),
   );
@@ -4567,24 +4955,33 @@ const emitWasm$ = (
     map((x: { imp: WasmImport; name: string; sig: WasmSig }) => x.imp, externOk),
   );
   const k: number = length(imported);
-  const user: { fns: WasmFn[]; failed: string[]; errs: PErr[] } = collectFns(
+  const user: { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } = collectFns(
     progItems,
     progEnv,
     tys.bases,
     k,
     true,
   );
-  const helpers: { fns: WasmFn[]; failed: string[]; errs: PErr[] } = collectFns(
-    map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
-    rtEnv,
-    new Map<string, number>(),
-    k + length(user.fns),
-    false,
-  );
+  const helpers: { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } =
+    collectFns(
+      map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
+      rtEnv,
+      new Map<string, number>(),
+      k + length(user.fns),
+      false,
+    );
   const all: WasmFn[] = concat(user.fns, helpers.fns);
+  const globals: WasmGlobal[] = map(
+    (ig: [number, WasmGlobal]) =>
+      (([i, g]: [number, WasmGlobal]) => ({ ...g, index: length(litNames) + i }))(ig),
+    indexed(user.globals),
+  );
   const made: { stubs: WasmStub[]; errs: PErr[] } = stubsOf(
     user.fns,
-    _Array_flatMap((f: WasmFn) => uses(f.body), user.fns),
+    concat(
+      _Array_flatMap((f: WasmFn) => uses(f.body), user.fns),
+      _Array_flatMap((g: WasmGlobal) => uses(g.body), globals),
+    ),
     progEnv,
     tys,
     length(tys.types),
@@ -4622,6 +5019,7 @@ const emitWasm$ = (
     strs: Map<string, number>;
     imports: Map<string, number>;
     externs: Map<string, WasmExtern>;
+    globals: Map<string, WasmGlobal>;
   } = {
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
@@ -4653,6 +5051,7 @@ const emitWasm$ = (
         indexed(externOk),
       ),
     ),
+    globals: _Map_fromEntries(map((g: WasmGlobal) => _tuple(g.name, g), globals)),
   };
   const bodies: Result<number[], PErr[]>[] = tys.capped
     ? ([] as Result<number[], PErr[]>[])
@@ -4671,6 +5070,7 @@ const emitWasm$ = (
                 arrows: new Map<number, WasmArrow>(),
                 arrs: new Map<number, WasmArr>(),
                 paps: new Map<string, WasmPap>(),
+                globals: new Map<string, WasmGlobal>(),
                 failed: new Set<string>(),
               },
               f,
@@ -4691,9 +5091,15 @@ const emitWasm$ = (
         ))(is),
     indexed(stubs),
   );
+  const init: Result<number[], PErr[]>[] =
+    tys.capped || length(globals) === 0
+      ? ([] as Result<number[], PErr[]>[])
+      : [initBody(shared, globals)];
+  const startFn: number = k + length(all) + length(stubs);
   const structTys: number[][] = concat(tys.types, map(envType, stubs));
   const structs: number = length(structTys);
   const recGroup: number[][] = structs === 0 ? ([] as number[][]) : [concat([78], vec(structTys))];
+  const hasInit: boolean = length(init) > 0;
   return ((_v) =>
     _v.length === 0
       ? (Ok(
@@ -4704,81 +5110,110 @@ const emitWasm$ = (
                   concat(
                     concat(
                       concat(
-                        [0, 97, 115, 109, 1, 0, 0, 0],
+                        concat(
+                          concat(
+                            [0, 97, 115, 109, 1, 0, 0, 0],
+                            section(
+                              1,
+                              vec(
+                                concat(
+                                  concat(
+                                    concat(
+                                      recGroup,
+                                      map((im: WasmImport) => im.ty, imported),
+                                    ),
+                                    map(
+                                      (f: WasmFn) =>
+                                        concat(
+                                          concat(
+                                            concat([96], vec(map(valType, f.sig.params))),
+                                            [1],
+                                          ),
+                                          valType(f.sig.result),
+                                        ),
+                                      all,
+                                    ),
+                                  ),
+                                  hasInit ? [[96, 0, 0]] : ([] as number[][]),
+                                ),
+                              ),
+                            ),
+                          ),
+                          k === 0
+                            ? ([] as number[])
+                            : section(
+                                2,
+                                vec(
+                                  concat(
+                                    map(
+                                      (im: [number, WasmImport]) =>
+                                        (([i, m]: [number, WasmImport]) =>
+                                          concat(
+                                            concat(concat(strName(m.module), strName(m.name)), [0]),
+                                            uleb(structs + i),
+                                          ))(im),
+                                      indexed(imported),
+                                    ),
+                                    map(
+                                      (v: string) =>
+                                        concat(
+                                          concat(
+                                            nameBytes("'"),
+                                            vec(
+                                              map(
+                                                (b: number) => [b],
+                                                _Option_unwrapOr([] as number[], utf8(v)),
+                                              ),
+                                            ),
+                                          ),
+                                          [3, 111, 0],
+                                        ),
+                                      litNames,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                        ),
                         section(
-                          1,
+                          3,
                           vec(
                             concat(
                               concat(
-                                recGroup,
-                                map((im: WasmImport) => im.ty, imported),
+                                map((f: WasmFn) => uleb(structs + f.index), all),
+                                map((st: WasmStub) => uleb(st.arrow.code), stubs),
                               ),
-                              map(
-                                (f: WasmFn) =>
-                                  concat(
-                                    concat(concat([96], vec(map(valType, f.sig.params))), [1]),
-                                    valType(f.sig.result),
-                                  ),
-                                all,
-                              ),
+                              hasInit ? [uleb(structs + k + length(all))] : ([] as number[][]),
                             ),
                           ),
                         ),
                       ),
-                      k === 0
+                      length(globals) === 0
                         ? ([] as number[])
                         : section(
-                            2,
+                            6,
                             vec(
-                              concat(
-                                map(
-                                  (im: [number, WasmImport]) =>
-                                    (([i, m]: [number, WasmImport]) =>
-                                      concat(
-                                        concat(concat(strName(m.module), strName(m.name)), [0]),
-                                        uleb(structs + i),
-                                      ))(im),
-                                  indexed(imported),
-                                ),
-                                map(
-                                  (v: string) =>
-                                    concat(
-                                      concat(
-                                        nameBytes("'"),
-                                        vec(
-                                          map(
-                                            (b: number) => [b],
-                                            _Option_unwrapOr([] as number[], utf8(v)),
-                                          ),
-                                        ),
-                                      ),
-                                      [3, 111, 0],
-                                    ),
-                                  litNames,
-                                ),
+                              map(
+                                (g: WasmGlobal) =>
+                                  concat(
+                                    concat(concat(globalType(g.rep), [1]), globalInit(g.rep)),
+                                    [11],
+                                  ),
+                                globals,
                               ),
                             ),
                           ),
                     ),
                     section(
-                      3,
+                      7,
                       vec(
-                        concat(
-                          map((f: WasmFn) => uleb(structs + f.index), all),
-                          map((st: WasmStub) => uleb(st.arrow.code), stubs),
+                        map(
+                          (f: WasmFn) => concat(concat(nameBytes(f.name), [0]), uleb(f.index)),
+                          filter((f: WasmFn) => f.exported, all),
                         ),
                       ),
                     ),
                   ),
-                  section(
-                    7,
-                    vec(
-                      map(
-                        (f: WasmFn) => concat(concat(nameBytes(f.name), [0]), uleb(f.index)),
-                        filter((f: WasmFn) => f.exported, all),
-                      ),
-                    ),
-                  ),
+                  hasInit ? section(8, uleb(startFn)) : ([] as number[]),
                 ),
                 length(stubs) === 0
                   ? ([] as number[])
@@ -4791,6 +5226,18 @@ const emitWasm$ = (
                 10,
                 vec(
                   concat(
+                    concat(
+                      _Array_flatMap(
+                        (b: Result<number[], PErr[]>) =>
+                          _Result_match(
+                            b,
+                            () => [] as number[][],
+                            (x) => [x],
+                          ),
+                        bodies,
+                      ),
+                      stubBodies,
+                    ),
                     _Array_flatMap(
                       (b: Result<number[], PErr[]>) =>
                         _Result_match(
@@ -4798,17 +5245,19 @@ const emitWasm$ = (
                           () => [] as number[][],
                           (x) => [x],
                         ),
-                      bodies,
+                      init,
                     ),
-                    stubBodies,
                   ),
                 ),
               ),
             ),
             nameSection(
               concat(
-                map((f: WasmFn) => _tuple(f.index, f.name), all),
-                map((st: WasmStub) => _tuple(st.index, st.name), stubs),
+                concat(
+                  map((f: WasmFn) => _tuple(f.index, f.name), all),
+                  map((st: WasmStub) => _tuple(st.index, st.name), stubs),
+                ),
+                hasInit ? [_tuple(startFn, "__wasm_init")] : ([] as [number, string][]),
               ),
             ),
           ),
@@ -4817,12 +5266,18 @@ const emitWasm$ = (
     concat(
       concat(
         concat(
-          concat(concat(concat(concat(mono.errs, tys.errs), litErrs), externErrs), user.errs),
-          helpers.errs,
+          concat(
+            concat(
+              concat(concat(concat(concat(mono.errs, tys.errs), litErrs), externErrs), user.errs),
+              helpers.errs,
+            ),
+            made.errs,
+          ),
+          _Array_flatMap(errsOf, bodies),
         ),
-        made.errs,
+        earlyReads(user.fns, globals),
       ),
-      _Array_flatMap(errsOf, bodies),
+      _Array_flatMap(errsOf, init),
     ),
   );
 };

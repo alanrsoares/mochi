@@ -979,6 +979,70 @@ describe("Set, Option and Array.get agree with the JS backend (ADR 0176)", () =>
   });
 });
 
+// Top-level values are globals the start function sets in source order (ADR 0178).
+const valueSrc = `type Shape = | Circle(number) | Sq(number)
+let base = 40
+let half = base / 2
+let origin = { x: half, y: -0 }
+let unit = Circle(1)
+let cr = Str.fromCode(13)
+let digits = Set.fromArray(Str.split("", "0123456789"))
+let scaled = Array.map(n => n * half, [1, 2, 3])
+let twice = f => x => f(f(x))
+let addTwo = twice(n => n + 1)
+let area = s => switch s { | Circle(r) => 3 * r * r | Sq(w) => w * w }
+let areaOf = area(unit)
+export let nums = (n: number) => base + n + origin.x + (1 / origin.y < 0 ? 1000 : 0) + addTwo(n)
+  + reduce((a, x) => a + x, 0, scaled) + areaOf
+export let strs = (s: string) => Set.has(s, digits) ? cr : s ++ cr`;
+
+describe("top-level values agree with the JS backend (ADR 0178)", () => {
+  const mod = wasmModule(bytesOf(valueSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(valueSrc.replaceAll("export let", "let"), "{ nums, strs }") as Record<
+    string,
+    AnyFn
+  >;
+
+  test("over any number and string", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.string({ maxLength: 3 }), (n, s) => {
+        expect(Object.is(ex.nums?.(n), js.nums?.(n)), `nums(${n})`).toBe(true);
+        expect(ex.strs?.(s)).toBe(js.strs?.(s));
+        expect(ex.strs?.("7")).toBe(js.strs?.("7"));
+      }),
+    );
+  });
+
+  test("a value named like a nullary constructor shadows it", () => {
+    const m = instantiate(
+      bytesOf(`let None: Option<number> = Some(1)
+export let f = (n: number) => switch None { | Some(x) => x | _ => n }`),
+    );
+    expect(m.f?.(9)).toBe(1);
+  });
+
+  test("values are set once, in source order, at instantiation", () => {
+    const m = new WebAssembly.Module(
+      bytesOf(`extern note : number -> number = "app:log" "note"
+let a = note(1)
+let b = note(2) + a
+export let f = (n: number) => a + b + n`),
+    );
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+      return n * 10;
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    expect(calls).toEqual([1, 2]);
+    expect(fx.f?.(1)).toBe(41);
+    expect(fx.f?.(2)).toBe(42);
+    expect(calls).toEqual([1, 2]);
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1092,12 +1156,17 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "call to 'Option.contains'",
       30,
     ],
-    ["export let k = 1", "top-level value", 0],
+    ["export let k = 1", "exported top-level value 'k'", 0],
+    ["let none = None\nexport let f = (n: number) => n", "type of 'none'", 0],
+    [
+      "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reads 'b' before it is set",
+      29,
+    ],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = () => 1", "nullary function 'f'", 0],
     ["export let f = ((a, b)) => a + b", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
-    ["let k = 1\nexport let f = (n: number) => n", "top-level value", 0],
     [
       "let id = x => x\nlet konst = (a, b) => a\nexport let f = (n: number) => konst(n, id)",
       "type of 'konst' here",
@@ -1149,7 +1218,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   });
 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
-    const code = `let k = 1
+    const code = `export let k = 1
 export let id = x => x
 export let f = (n: number) => (Map.has("a", #{}) ? 1 : 0) + (Map.has("b", #{}) ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
@@ -1157,7 +1226,7 @@ export let g = (n: number) => id(n) + 1`;
     expect(result._tag).toBe("Err");
     if (result._tag === "Err") {
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
-        "wasm: unsupported top-level value",
+        "wasm: unsupported exported top-level value 'k'",
         "wasm: unsupported type of 'id'",
         "wasm: unsupported call to 'Map.has'",
         "wasm: unsupported call to 'Map.has'",
@@ -1231,6 +1300,18 @@ export let mine = x => sq(x)`,
     expect(Object.keys(g).sort()).toEqual(["deep", "isCircle", "mine", "viaNamed", "viaNs"].sort());
   });
 
+  test("a module's top-level values are set before the modules that import it", () => {
+    const v = graphExports(
+      {
+        "consts.mochi":
+          "export let base = 7\nlet hidden = base * 2\nexport let get = n => n + hidden",
+        "main.mochi": `import { base, get } from "./consts.mochi"\nlet hidden = base + 1\nexport let f = (n: number) => get(n) + hidden`,
+      },
+      "main.mochi",
+    );
+    expect(v.f?.(1)).toBe(1 + 14 + 8);
+  });
+
   test("a diamond links its shared module once", () => {
     const d = graphExports(
       {
@@ -1245,7 +1326,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = 1\n";
+    const dep = "export let ok = x => x\nlet k = None\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -1255,8 +1336,8 @@ export let mine = x => sq(x)`,
     );
     expect(r._tag).toBe("Err");
     const e = r._tag === "Err" ? r.error[0] : undefined;
-    expect(e?.message).toContain("dep.mochi': wasm: unsupported top-level value");
-    expect(dep.slice(e?.start, e?.end)).toBe("let k = 1");
+    expect(e?.message).toContain("dep.mochi': wasm: unsupported type of 'dep:0.k'");
+    expect(dep.slice(e?.start, e?.end)).toBe("let k = None");
   });
 
   test("two modules may not declare one type name", () => {

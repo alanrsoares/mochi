@@ -1051,9 +1051,9 @@ const lift = (
                                   ))(_v)
                               : _tuple(e, st))(e);
 /**
- * The program with every inner lambda of a top-level function lifted, and
- * the lifted functions, in order. Each statement comes with its span table,
- * which maps `spanKey`s to inferred types.
+ * The program with every inner lambda of a top-level function or value
+ * lifted, and the lifted functions, in order. Each statement comes with its
+ * span table, which maps `spanKey`s to inferred types.
  */
 export const liftProgram: (items: LiftItem[]) => { stmts: Stmt[]; lifted: Lifted[] } = (
   items: LiftItem[],
@@ -1085,7 +1085,14 @@ export const liftProgram: (items: LiftItem[]) => { stmts: Stmt[]; lifted: Lifted
                     value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
                   },
                 )
-              : ((other) => _tuple(concat(done, [other]), st))(_v))(item.stmt))(acc),
+              : _v._tag === "SLet"
+                ? (({ name, nameSpan: ns, annot, value, exported, doc, span: sp }) =>
+                    (([v2, st2]: [Expr, LiftSt]) =>
+                      _tuple(
+                        concat(done, [Ast.SLet(name, ns, annot, v2, exported, doc, sp)]),
+                        st2,
+                      ))(lift(value, new Set<string>(), name, item.tys, st)))(_v)
+                : ((other) => _tuple(concat(done, [other]), st))(_v))(item.stmt))(acc),
       ),
       _tuple([] as Stmt[], { next: 0, out: [] as Lifted[] }),
       items,
