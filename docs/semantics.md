@@ -162,3 +162,17 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
   surrogate after it stay together.
 - `Str.toNumber(s)` is `None` when JS `Number(s)` is `NaN`, and `Some` of it
   otherwise. `Str.toUpper`, `Str.toLower` and `Str.trim` are the JS methods.
+
+## Modules
+
+Backed by `test/wasm-emit.spec.ts` ("modules and imports link into one
+module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md).
+
+- A name refers to the binding in its own module, or to the binding its
+  import names. Two modules may each have a private binding of the same
+  name; each module sees its own.
+- `Alias.x`, through `import * as Alias`, is the exported `x` of that
+  module. `Alias.C` is the constructor `C`, in expressions and patterns.
+- A module that two modules import is one module: its functions and types
+  exist once.
+- A program's exports are the exports of its entry module.

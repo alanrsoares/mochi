@@ -1,0 +1,299 @@
+// packages/compiler/src/wasm/link.mochi — whole-program linking for the wasm
+// backend (ADR 0177).
+//
+// A module graph compiles to one wasm module. The top-level names of each
+// dependency get the prefix `stem:index.`, which no identifier can spell, and
+// each reference to one, plain or `Alias.x`, is renamed to it. The entry keeps
+// its names, so its exports keep theirs. Variants cross modules under their
+// bare names, as in the JS backend, so two modules may not declare one type or
+// constructor name. module.mochi parses each module at its own offset, so
+// spans are unique across the graph and the span tables concatenate.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { freeRefs, mapChildren } from "./lift.mochi"
+import { refKey, rename } from "./mono.mochi"
+
+/// One inferred module of the graph, in dependency order, the entry last.
+/// `deps` maps each import's `from` to the path of its module.
+type LinkModule = {
+  path: string,
+  deps: Map<string, string>,
+  stmts: [Ast.Stmt],
+  env: Map<string, Schemes.Scheme>,
+  typed: [Types.TypeAt]
+}
+
+type LinkErr = { message: string, start: number, end: number }
+
+/// The linked program: one module's statements, scheme env and span table.
+type Linked = {
+  stmts: [Ast.Stmt],
+  env: Map<string, Schemes.Scheme>,
+  typed: [Types.TypeAt]
+}
+
+// What the modules linked so far bind: each module's top-level names to their
+// linked names, each module's constructors, and the module that declares each
+// type and constructor name.
+type LinkState = {
+  names: Map<string, Map<string, string>>,
+  ctors: Map<string, [string]>,
+  decls: Map<string, string>,
+  stmts: [Ast.Stmt],
+  env: Map<string, Schemes.Scheme>,
+  typed: [Types.TypeAt],
+  errs: [LinkErr]
+}
+
+let stemOf = path =>
+  let base = Str.split("/", path)
+    |> Array.reverse
+    |> Array.head
+    |> Option.unwrapOr(path) in
+    Str.endsWith(".mochi", base)
+      ? Str.slice(0, Str.length(base) - 6, base)
+      : base
+
+let errAt = (message, sp: Ast.Span) => { message, start: sp.start, end: sp.end }
+
+// A constructor pattern with its module qualifier dropped: constructors have
+// one name across the linked program.
+let unqualPat = p => switch p {
+  | Ast.PCtor(c, args, _, sp) => Ast.PCtor(c, args |> map(unqualPat), None, sp)
+  | Ast.PAs(q, n, nsp, sp) => Ast.PAs(unqualPat(q), n, nsp, sp)
+  | Ast.PTuple(ps, sp) => Ast.PTuple(ps |> map(unqualPat), sp)
+  | Ast.PRecord(fs, sp) => Ast.PRecord(
+      fs |> map(f => { ...f, pat: unqualPat(f.pat) }),
+      sp
+    )
+  | Ast.PArr(ps, rest, sp) => Ast.PArr(
+      ps |> map(unqualPat),
+      Option.map(unqualPat, rest),
+      sp
+    )
+  | Ast.PList(ps, rest, sp) => Ast.PList(
+      ps |> map(unqualPat),
+      Option.map(unqualPat, rest),
+      sp
+    )
+  | Ast.POr(ps, sp) => Ast.POr(ps |> map(unqualPat), sp)
+  | _ => p
+}
+
+let unqual = e => switch e {
+  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
+      unqual(scrut),
+      arms
+        |> map(a =>
+          {
+            pattern: unqualPat(a.pattern),
+            guard: Option.map(unqual, a.guard),
+            body: unqual(a.body)
+          }),
+      sp
+    )
+  | _ => mapChildren(e, unqual)
+}
+
+// The names a module's code sees: its own top-level names, then each named
+// import and each `Alias.x` of a namespace import, values and constructors.
+let scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState) =>
+  m.stmts
+    |> Array.reduce(
+      (scope, s) => switch s {
+        | Ast.SImport(names, from, _) => let target = Map.get(from, m.deps)
+            |> Option.flatMap(p => Map.get(p, st.names))
+            |> Option.unwrapOr(#{}) in
+            names
+              |> Array.reduce(
+                (acc, nm) =>
+                  Map.get(nm.name, target)
+                    |> Option.mapOr(acc, x => Map.set(nm.name, x, acc)),
+                scope
+              )
+        | Ast.SImportNs(alias, from, _) => let path = Map.get(from, m.deps)
+            |> Option.unwrapOr(from) in
+          let values = Map.get(path, st.names) |> Option.unwrapOr(#{}) in
+          let withValues = Map.keys(values)
+            |> Array.reduce(
+              (acc, n) =>
+                Map.get(n, values)
+                  |> Option.mapOr(acc, x =>
+                    Map.set("${alias.name}.${n}", x, acc)),
+              scope
+            ) in
+            Map.get(path, st.ctors)
+              |> Option.unwrapOr([])
+              |> Array.reduce(
+                (acc, c) => Map.set("${alias.name}.${c}", c, acc),
+                withValues
+              )
+        | _ => scope
+      },
+      own
+    )
+
+// A top-level value with each reference renamed to its linked name. A
+// reference that stays unrenamed is an error, not a call to another module's
+// function of the same name.
+let linkValue = (value, scope: Map<string, string>) =>
+  let renames = Map.fromEntries(
+    freeRefs(value, Set.empty)
+      |> Array.flatMap(r =>
+        let (g, sp) = r in
+          switch Map.get(g, scope) {
+            | Some(x) when x != g => [(refKey(g, sp), x)]
+            | _ => []
+          })
+  ) in
+  let linked = Map.size(renames) == 0 ? value : rename(value, renames) in
+  let left = freeRefs(linked, Set.empty)
+    |> Array.flatMap(r =>
+      let (g, sp) = r in
+        switch Map.get(g, scope) {
+          | Some(x) when x != g => [
+              errAt("wasm: cannot link the reference to '${g}' here", sp)
+            ]
+          | _ => []
+        }) in
+    (unqual(linked), left)
+
+// Each type and constructor name a module declares, checked against the
+// modules before it.
+let declare = (m: LinkModule, st: LinkState) =>
+  m.stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, nsp, _, ctors, _, _, _, _, _) => [(name, nsp)]
+          ++ (ctors |> map(c => (c.name, c.span)))
+      | _ => []
+    })
+    |> Array.reduce(
+      (acc, d) =>
+        let (n, sp) = d in
+          switch Map.get(n, acc.decls) {
+            | Some(p) when p != m.path => {
+                ...acc,
+                errs: acc.errs
+                  ++ [
+                    errAt(
+                      "wasm: '${n}' is declared in both '${p}' and '${m.path}' (types and constructors have one name across a program)",
+                      sp
+                    )
+                  ]
+              }
+            | _ => { ...acc, decls: Map.set(n, m.path, acc.decls) }
+          },
+      st
+    )
+
+let linkModule = (st: LinkState, i, m: LinkModule, entry) =>
+  let prefix = entry ? "" : "${stemOf(m.path)}:${show(i)}." in
+  let own = Map.fromEntries(
+    m.stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, _, _, _, _) => [(n, "${prefix}${n}")]
+        | Ast.SExtern(n, _, _, _, _, _, _, _, _, _) => [(n, "${prefix}${n}")]
+        | _ => []
+      })
+  ) in
+  let declared = declare(m, st) in
+  let scope = scopeOf(m, own, declared) in
+  let linked = m.stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let (v, errs) = linkValue(
+          value,
+          scope
+        ) in
+          [
+            (
+              Ast.SLet(
+                Map.get(n, own) |> Option.unwrapOr(n),
+                nsp,
+                annot,
+                v,
+                exported && entry,
+                doc,
+                sp
+              ),
+              errs
+            )
+          ]
+      | Ast.SExtern(n, nsp, ps, te, md, imp, curried, exported, doc, sp) => [
+          (
+            Ast.SExtern(
+              Map.get(n, own) |> Option.unwrapOr(n),
+              nsp,
+              ps,
+              te,
+              md,
+              imp,
+              curried,
+              exported && entry,
+              doc,
+              sp
+            ),
+            []
+          )
+        ]
+      | Ast.SImport(_, _, _) => []
+      | Ast.SImportNs(_, _, _) => []
+      | other => [(other, [])]
+    }) in
+  let ctors = m.stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(_, _, _, cs, _, _, _, _, _) => cs |> map(c => c.name)
+      | _ => []
+    }) in
+    {
+      ...declared,
+      names: Map.set(m.path, own, declared.names),
+      ctors: Map.set(m.path, ctors, declared.ctors),
+      stmts: declared.stmts ++ (linked |> map(se => let (s, _) = se in s)),
+      env: // Constructors keep their names: the emitter reads their schemes there.
+      (Map.keys(own) |> map(n => (n, Map.get(n, own))))
+        ++ (ctors |> map(c => (c, Some(c))))
+        |> Array.reduce(
+          (env, nx) =>
+            let (n, x) = nx in
+              switch (x, Map.get(n, m.env)) {
+                | (Some(name), Some(sc)) => Map.set(name, sc, env)
+                | _ => env
+              },
+          declared.env
+        ),
+      typed: declared.typed ++ m.typed,
+      errs: declared.errs
+        ++ (linked |> Array.flatMap(se => let (_, e) = se in e))
+    }
+
+/// linkModules : [LinkModule] -> Result Linked [LinkErr]
+/// The graph, in dependency order with the entry last, as one program for
+/// `emitWasm`. Its env is the entry's (the prelude and the entry's own names)
+/// with each dependency's top-level names under their linked names.
+export let linkModules = (mods: [LinkModule]) =>
+  let n = Array.length(mods) in
+  let env0 = Array.get(n - 1, mods)
+    |> Option.mapOr(#{}, (m: LinkModule) => m.env) in
+  let st = mods
+    |> Array.reduce(
+      (acc, m) =>
+        let (st, i) = acc in (linkModule(st, i, m, i == n - 1), i + 1),
+      (
+        {
+          names: #{},
+          ctors: #{},
+          decls: #{},
+          stmts: [],
+          env: env0,
+          typed: [],
+          errs: []
+        },
+        0
+      )
+    ) in
+  let (done, _) = st in
+    switch done.errs {
+      | [] => Ok({ stmts: done.stmts, env: done.env, typed: done.typed })
+      | errs => Err(errs)
+    }

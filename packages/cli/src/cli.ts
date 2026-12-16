@@ -14,14 +14,15 @@ import {
   printProjectErrors,
   transformProject,
 } from "@mochi/codemod";
-import {
-  compileSyncWith,
-  compileTsSyncWith,
-  compileWasmSyncWith,
-} from "@mochi/compiler/compile/sync";
+import { compileSyncWith, compileTsSyncWith } from "@mochi/compiler/compile/sync";
 import { type Diagnostic, formatError } from "@mochi/compiler/errors";
 import type { CompilerDiagnostic } from "@mochi/compiler/graph";
-import { buildModulesTsWith, buildModulesWith, emitDtsForFileWith } from "@mochi/compiler/module";
+import {
+  buildModulesTsWith,
+  buildModulesWith,
+  buildWasmWith,
+  emitDtsForFileWith,
+} from "@mochi/compiler/module";
 import { format } from "@mochi/dx/format";
 import { match } from "@onrails/pattern";
 import { isErr } from "@onrails/result";
@@ -192,17 +193,15 @@ await match(cmd)
       rest.find((a) => !a.startsWith("-")),
       `usage: mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>\n${USAGE}`,
     );
-    // shortcut: wasm compiles the entry file alone (imports are unsupported); add graph emit with whole-program wasm.
     if (rest.includes("--emit=wasm")) {
-      const src = await Bun.file(entry).text();
-      const wasm = compileWasmSyncWith(src, {
+      const wasm = buildWasmWith(entry, {
         open,
         runtime: true,
         docs,
         moduleExt: ".js",
         strictEntry: false,
       });
-      if (wasm._tag === "Err") dieCompiler(entry, src, wasm.error);
+      if (wasm._tag === "Err") dieCompiler(entry, await Bun.file(entry).text(), wasm.error);
       const out = entry.replace(/\.mochi$/, ".wasm");
       await Bun.write(out, wasm.value);
       console.error(`  ${out}`);

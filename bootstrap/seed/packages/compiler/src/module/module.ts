@@ -5,6 +5,7 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HookTok, HostPlugin, IErr, Plugin } from "../infer/infer";
 import type { Occurrence, Origins, SymIndex, SymPrelude } from "../check/symbols";
 import type { Opts, StageErr, Stamped } from "../compile/compile";
+import type { LinkModule } from "../wasm/link";
 
 export type Loaded = { path: string; src: string; stmts: Stmt[] };
 export type ModuleOutput = { path: string; js: string };
@@ -40,6 +41,12 @@ export type RecoveryCtx = {
   outputs: ModuleOutput[];
 };
 export type RecoveryGraphState = { ctx: RecoveryCtx; errors: MErr[] };
+/**
+ * A module parsed at offset `base` of the graph: its source behind `base`
+ * spaces, so its spans differ from every other module's.
+ */
+export type WasmPlaced = { path: string; src: string; stmts: Stmt[]; base: number; size: number };
+export type WasmPlacing = { base: number; placed: WasmPlaced[] };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -50,10 +57,13 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_sort,
+  _List_concat,
   _Map_delete,
+  _Map_fromEntries,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -63,6 +73,7 @@ import {
   _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
+  _Result_map,
   _Result_mapErr,
   _Result_match,
   _Set_add,
@@ -82,12 +93,16 @@ import {
   _compareSortedKeys,
   _curry,
   _keyOf,
+  _list,
   _setAdd,
+  _tuple,
   compare,
+  concat,
   eq,
   filter,
   length,
   map,
+  mod,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -111,6 +126,7 @@ import { index, indexWith, originsOf } from "../check/symbols";
 import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { openMode } from "../compile/compile";
+import { linkModules } from "../wasm/link";
 import { builtins } from "../prelude/prelude.gen.mjs";
 import { namespaces } from "../prelude/prelude.gen.mjs";
 import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
@@ -1373,6 +1389,235 @@ export const compileGraphRecoveringWith: _Curry<[graph: Loaded[], opts: Opts], G
   _curry(2, compileGraphRecoveringWith$);
 export const compileGraphRecovering: (graph: Loaded[]) => GraphRecovery = (graph: Loaded[]) =>
   compileGraphRecoveringWith$(graph, defaultOpts);
+const inferModule: <A, B>(
+  ctx: {
+    exportsByPath: Map<string, Map<string, Scheme>>;
+    regByPath: Map<string, Registry>;
+    keysByPath: Map<string, Map<string, string[]>>;
+    variantsByPath: Map<string, Map<string, VariantInfo>>;
+    qualsByPath: Map<string, RecoveryQualScope>;
+    outputs: {
+      path: string;
+      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      aliases: Map<string, AliasInfo>;
+      imports: Map<string, Scheme>;
+      quals: Map<string, RecoveryQualScope>;
+    }[];
+    aliases: Map<string, AliasInfo>;
+  } & A,
+  loaded: { stmts: Stmt[]; path: string; src: string } & B,
+  opts: Opts,
+) => Result<
+  {
+    ctx: {
+      exportsByPath: Map<string, Map<string, Scheme>>;
+      regByPath: Map<string, Registry>;
+      variantsByPath: Map<string, Map<string, VariantInfo>>;
+      keysByPath: Map<string, Map<string, string[]>>;
+      qualsByPath: Map<string, RecoveryQualScope>;
+      aliases: Map<string, AliasInfo>;
+      outputs: {
+        path: string;
+        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        aliases: Map<string, AliasInfo>;
+        imports: Map<string, Scheme>;
+        quals: Map<string, RecoveryQualScope>;
+      }[];
+    };
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+  },
+  MErr
+> = _curry(
+  3,
+  <A, B>(
+    ctx: {
+      exportsByPath: Map<string, Map<string, Scheme>>;
+      regByPath: Map<string, Registry>;
+      keysByPath: Map<string, Map<string, string[]>>;
+      variantsByPath: Map<string, Map<string, VariantInfo>>;
+      qualsByPath: Map<string, RecoveryQualScope>;
+      outputs: {
+        path: string;
+        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        aliases: Map<string, AliasInfo>;
+        imports: Map<string, Scheme>;
+        quals: Map<string, RecoveryQualScope>;
+      }[];
+      aliases: Map<string, AliasInfo>;
+    } & A,
+    loaded: { stmts: Stmt[]; path: string; src: string } & B,
+    opts: Opts,
+  ) =>
+    _Result_match(
+      resolveImportsFrom(
+        ctx,
+        loaded.stmts,
+        0,
+        loaded.path,
+        {
+          imports: new Map<string, Scheme>(),
+          nsImports: new Map<string, Map<string, Scheme>>(),
+          reg: emptyReg,
+          keys: new Map<string, string[]>(),
+          quals: new Map<string, RecoveryQualScope>(),
+          importedVariants: new Map<string, VariantInfo>(),
+        },
+        false,
+      ),
+      (e) =>
+        Err(atPath("check", loaded.path, e)) as Result<
+          {
+            ctx: {
+              exportsByPath: Map<string, Map<string, Scheme>>;
+              regByPath: Map<string, Registry>;
+              variantsByPath: Map<string, Map<string, VariantInfo>>;
+              keysByPath: Map<string, Map<string, string[]>>;
+              qualsByPath: Map<string, RecoveryQualScope>;
+              aliases: Map<string, AliasInfo>;
+              outputs: {
+                path: string;
+                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                aliases: Map<string, AliasInfo>;
+                imports: Map<string, Scheme>;
+                quals: Map<string, RecoveryQualScope>;
+              }[];
+            };
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+          },
+          MErr
+        >,
+      (res) =>
+        _Result_match(
+          checkWith(loaded.stmts, res.reg, res.quals),
+          (e) =>
+            Err(atPath("check", loaded.path, e)) as Result<
+              {
+                ctx: {
+                  exportsByPath: Map<string, Map<string, Scheme>>;
+                  regByPath: Map<string, Registry>;
+                  variantsByPath: Map<string, Map<string, VariantInfo>>;
+                  keysByPath: Map<string, Map<string, string[]>>;
+                  qualsByPath: Map<string, RecoveryQualScope>;
+                  aliases: Map<string, AliasInfo>;
+                  outputs: {
+                    path: string;
+                    types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                    aliases: Map<string, AliasInfo>;
+                    imports: Map<string, Scheme>;
+                    quals: Map<string, RecoveryQualScope>;
+                  }[];
+                };
+                env: Map<string, Scheme>;
+                types: TypeAt[];
+              },
+              MErr
+            >,
+          () =>
+            _Result_match(
+              inferProgramImportsTypes(
+                loaded.stmts,
+                builtins,
+                namespaces,
+                openMode(loaded.src, loaded.stmts, opts.open),
+                res.imports,
+                res.nsImports,
+                res.quals,
+                opts.plugins,
+                res.importedVariants,
+              ),
+              (es) =>
+                Err(firstAtPath(loaded.path, es)) as Result<
+                  {
+                    ctx: {
+                      exportsByPath: Map<string, Map<string, Scheme>>;
+                      regByPath: Map<string, Registry>;
+                      variantsByPath: Map<string, Map<string, VariantInfo>>;
+                      keysByPath: Map<string, Map<string, string[]>>;
+                      qualsByPath: Map<string, RecoveryQualScope>;
+                      aliases: Map<string, AliasInfo>;
+                      outputs: {
+                        path: string;
+                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        aliases: Map<string, AliasInfo>;
+                        imports: Map<string, Scheme>;
+                        quals: Map<string, RecoveryQualScope>;
+                      }[];
+                    };
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                  },
+                  MErr
+                >,
+              (r) =>
+                Ok({
+                  ctx: {
+                    exportsByPath: _Map_set(
+                      loaded.path,
+                      exportedSchemes(loaded.stmts, r.env),
+                      ctx.exportsByPath,
+                    ),
+                    regByPath: _Map_set(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath),
+                    variantsByPath: _Map_set(loaded.path, r.variants, ctx.variantsByPath),
+                    keysByPath: _Map_set(
+                      loaded.path,
+                      exportedCtorKeys(loaded.stmts),
+                      ctx.keysByPath,
+                    ),
+                    qualsByPath: _Map_set(
+                      loaded.path,
+                      qualScopeOf(loaded.stmts, res.quals),
+                      ctx.qualsByPath,
+                    ),
+                    aliases: mergeMap(r.aliases, ctx.aliases),
+                    outputs: [
+                      ...ctx.outputs,
+                      {
+                        path: loaded.path,
+                        types: map(
+                          (hit: TypeAt) => ({
+                            span: hit.span,
+                            ty: hit.ty,
+                            display: showType(widenLits(hit.ty)),
+                            sym: hit.sym,
+                          }),
+                          r.types,
+                        ),
+                        aliases: mergeMap(r.aliases, ctx.aliases),
+                        imports: res.imports,
+                        quals: res.quals,
+                      },
+                    ],
+                  },
+                  env: r.env,
+                  types: r.types,
+                }) as Result<
+                  {
+                    ctx: {
+                      exportsByPath: Map<string, Map<string, Scheme>>;
+                      regByPath: Map<string, Registry>;
+                      variantsByPath: Map<string, Map<string, VariantInfo>>;
+                      keysByPath: Map<string, Map<string, string[]>>;
+                      qualsByPath: Map<string, RecoveryQualScope>;
+                      aliases: Map<string, AliasInfo>;
+                      outputs: {
+                        path: string;
+                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        aliases: Map<string, AliasInfo>;
+                        imports: Map<string, Scheme>;
+                        quals: Map<string, RecoveryQualScope>;
+                      }[];
+                    };
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                  },
+                  MErr
+                >,
+            ),
+        ),
+    ),
+);
 const inferOne: <A, B>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
@@ -1429,149 +1674,27 @@ const inferOne: <A, B>(
     loaded: { stmts: Stmt[]; path: string; src: string } & B,
     opts: Opts,
   ) =>
-    _Result_match(
-      resolveImportsFrom(
-        ctx,
-        loaded.stmts,
-        0,
-        loaded.path,
-        {
-          imports: new Map<string, Scheme>(),
-          nsImports: new Map<string, Map<string, Scheme>>(),
-          reg: emptyReg,
-          keys: new Map<string, string[]>(),
-          quals: new Map<string, RecoveryQualScope>(),
-          importedVariants: new Map<string, VariantInfo>(),
-        },
-        false,
-      ),
-      (e) =>
-        Err(atPath("check", loaded.path, e)) as Result<
-          {
-            exportsByPath: Map<string, Map<string, Scheme>>;
-            regByPath: Map<string, Registry>;
-            variantsByPath: Map<string, Map<string, VariantInfo>>;
-            keysByPath: Map<string, Map<string, string[]>>;
-            qualsByPath: Map<string, RecoveryQualScope>;
+    _Result_map(
+      (x: {
+        ctx: {
+          exportsByPath: Map<string, Map<string, Scheme>>;
+          regByPath: Map<string, Registry>;
+          variantsByPath: Map<string, Map<string, VariantInfo>>;
+          keysByPath: Map<string, Map<string, string[]>>;
+          qualsByPath: Map<string, RecoveryQualScope>;
+          aliases: Map<string, AliasInfo>;
+          outputs: {
+            path: string;
+            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
             aliases: Map<string, AliasInfo>;
-            outputs: {
-              path: string;
-              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
-              aliases: Map<string, AliasInfo>;
-              imports: Map<string, Scheme>;
-              quals: Map<string, RecoveryQualScope>;
-            }[];
-          },
-          MErr
-        >,
-      (res) =>
-        _Result_match(
-          checkWith(loaded.stmts, res.reg, res.quals),
-          (e) =>
-            Err(atPath("check", loaded.path, e)) as Result<
-              {
-                exportsByPath: Map<string, Map<string, Scheme>>;
-                regByPath: Map<string, Registry>;
-                variantsByPath: Map<string, Map<string, VariantInfo>>;
-                keysByPath: Map<string, Map<string, string[]>>;
-                qualsByPath: Map<string, RecoveryQualScope>;
-                aliases: Map<string, AliasInfo>;
-                outputs: {
-                  path: string;
-                  types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
-                  aliases: Map<string, AliasInfo>;
-                  imports: Map<string, Scheme>;
-                  quals: Map<string, RecoveryQualScope>;
-                }[];
-              },
-              MErr
-            >,
-          () =>
-            _Result_match(
-              inferProgramImportsTypes(
-                loaded.stmts,
-                builtins,
-                namespaces,
-                openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
-                opts.plugins,
-                res.importedVariants,
-              ),
-              (es) =>
-                Err(firstAtPath(loaded.path, es)) as Result<
-                  {
-                    exportsByPath: Map<string, Map<string, Scheme>>;
-                    regByPath: Map<string, Registry>;
-                    variantsByPath: Map<string, Map<string, VariantInfo>>;
-                    keysByPath: Map<string, Map<string, string[]>>;
-                    qualsByPath: Map<string, RecoveryQualScope>;
-                    aliases: Map<string, AliasInfo>;
-                    outputs: {
-                      path: string;
-                      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
-                      aliases: Map<string, AliasInfo>;
-                      imports: Map<string, Scheme>;
-                      quals: Map<string, RecoveryQualScope>;
-                    }[];
-                  },
-                  MErr
-                >,
-              (r) =>
-                Ok({
-                  exportsByPath: _Map_set(
-                    loaded.path,
-                    exportedSchemes(loaded.stmts, r.env),
-                    ctx.exportsByPath,
-                  ),
-                  regByPath: _Map_set(loaded.path, exportedRegistry(loaded.stmts), ctx.regByPath),
-                  variantsByPath: _Map_set(loaded.path, r.variants, ctx.variantsByPath),
-                  keysByPath: _Map_set(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath),
-                  qualsByPath: _Map_set(
-                    loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
-                    ctx.qualsByPath,
-                  ),
-                  aliases: mergeMap(r.aliases, ctx.aliases),
-                  outputs: [
-                    ...ctx.outputs,
-                    {
-                      path: loaded.path,
-                      types: map(
-                        (hit: TypeAt) => ({
-                          span: hit.span,
-                          ty: hit.ty,
-                          display: showType(widenLits(hit.ty)),
-                          sym: hit.sym,
-                        }),
-                        r.types,
-                      ),
-                      aliases: mergeMap(r.aliases, ctx.aliases),
-                      imports: res.imports,
-                      quals: res.quals,
-                    },
-                  ],
-                }) as Result<
-                  {
-                    exportsByPath: Map<string, Map<string, Scheme>>;
-                    regByPath: Map<string, Registry>;
-                    variantsByPath: Map<string, Map<string, VariantInfo>>;
-                    keysByPath: Map<string, Map<string, string[]>>;
-                    qualsByPath: Map<string, RecoveryQualScope>;
-                    aliases: Map<string, AliasInfo>;
-                    outputs: {
-                      path: string;
-                      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
-                      aliases: Map<string, AliasInfo>;
-                      imports: Map<string, Scheme>;
-                      quals: Map<string, RecoveryQualScope>;
-                    }[];
-                  },
-                  MErr
-                >,
-            ),
-        ),
+            imports: Map<string, Scheme>;
+            quals: Map<string, RecoveryQualScope>;
+          }[];
+        };
+        env: Map<string, Scheme>;
+        types: TypeAt[];
+      }) => x.ctx,
+      inferModule(ctx, loaded, opts),
     ),
 );
 const inferAll: <A>(
@@ -2915,3 +3038,285 @@ export const buildModulesTs: _Curry<
   [entry: string, runtimeImport: string],
   Result<ModuleOutput[], MErr[]>
 > = _curry(2, buildModulesTs$);
+
+const spaces: (n: number) => string = (n: number) => {
+  let s: string = "";
+  let b: string = " ";
+  let k: number = n;
+  while (true) {
+    if (k <= 0) {
+      return s;
+    } else {
+      {
+        const $recur0: string = mod(k, 2) === 1 ? `${s}${b}` : s;
+        const $recur1: string = `${b}${b}`;
+        const $recur2: number = (k - mod(k, 2)) / 2;
+        s = $recur0;
+        b = $recur1;
+        k = $recur2;
+        continue;
+      }
+    }
+  }
+};
+const inPlaced: <A>(
+  placed: WasmPlaced[],
+  kind: string,
+  e: { start: number; end: number; message: string } & A,
+) => MErr = _curry(
+  3,
+  <A>(placed: WasmPlaced[], kind: string, e: { start: number; end: number; message: string } & A) =>
+    _Option_match(
+      _Array_find((p: WasmPlaced) => p.base <= e.start && e.start <= p.base + p.size, placed),
+      () => ({ kind: kind, message: e.message, start: 0, end: 0 }),
+      (p) =>
+        atPath(kind, p.path, { message: e.message, start: e.start - p.base, end: e.end - p.base }),
+    ),
+);
+const placeAll: <A>(
+  graph: ({ src: string; path: string } & A)[],
+  plugins: Option<HostPlugin[]>,
+) => Result<WasmPlaced[], MErr> = _curry(
+  2,
+  <A>(graph: ({ src: string; path: string } & A)[], plugins: Option<HostPlugin[]>) =>
+    _Result_map(
+      (st: WasmPlacing) => st.placed,
+      reduce(
+        _curry(2, (acc: Result<WasmPlacing, MErr>, m: { src: string; path: string } & A) =>
+          _Result_match(
+            acc,
+            () => acc,
+            (st) =>
+              _Result_match(
+                parseModule(`${spaces(st.base)}${m.src}`, plugins),
+                (e) =>
+                  Err(
+                    atPath(e.kind, m.path, {
+                      message: e.message,
+                      start: e.start - st.base,
+                      end: e.end - st.base,
+                    }),
+                  ) as Result<WasmPlacing, MErr>,
+                (stmts) => {
+                  const size: number = _Str_length(m.src);
+                  return Ok({
+                    base: st.base + size + 1,
+                    placed: concat(st.placed, [
+                      {
+                        path: m.path,
+                        src: `${spaces(st.base)}${m.src}`,
+                        stmts: stmts,
+                        base: st.base,
+                        size: size,
+                      },
+                    ]),
+                  }) as Result<WasmPlacing, MErr>;
+                },
+              ),
+          ),
+        ),
+        Ok({ base: 0, placed: [] as WasmPlaced[] }) as Result<WasmPlacing, MErr>,
+        graph,
+      ),
+    ),
+);
+const inferPlaced = (placed: WasmPlaced[], opts: Opts): Result<LinkModule[], MErr> =>
+  _Result_map(
+    (st: {
+      mods: LinkModule[];
+      ctx: {
+        exportsByPath: Map<string, Map<string, Scheme>>;
+        regByPath: Map<string, Registry>;
+        keysByPath: Map<string, Map<string, string[]>>;
+        variantsByPath: Map<string, Map<string, VariantInfo>>;
+        qualsByPath: Map<string, RecoveryQualScope>;
+        outputs: {
+          path: string;
+          types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+          aliases: Map<string, AliasInfo>;
+          imports: Map<string, Scheme>;
+          quals: Map<string, RecoveryQualScope>;
+        }[];
+        aliases: Map<string, AliasInfo>;
+      };
+    }) => st.mods,
+    reduce(
+      _curry(
+        2,
+        (
+          acc: Result<
+            {
+              ctx: {
+                exportsByPath: Map<string, Map<string, Scheme>>;
+                regByPath: Map<string, Registry>;
+                keysByPath: Map<string, Map<string, string[]>>;
+                variantsByPath: Map<string, Map<string, VariantInfo>>;
+                qualsByPath: Map<string, RecoveryQualScope>;
+                outputs: {
+                  path: string;
+                  types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                  aliases: Map<string, AliasInfo>;
+                  imports: Map<string, Scheme>;
+                  quals: Map<string, RecoveryQualScope>;
+                }[];
+                aliases: Map<string, AliasInfo>;
+              };
+              mods: LinkModule[];
+            },
+            MErr
+          >,
+          p: WasmPlaced,
+        ) =>
+          _Result_match(
+            acc,
+            () => acc,
+            (st) =>
+              _Result_match(
+                inferModule(st.ctx, { path: p.path, src: p.src, stmts: p.stmts }, opts),
+                (e) =>
+                  Err(inPlaced(placed, e.kind, e)) as Result<
+                    {
+                      ctx: {
+                        exportsByPath: Map<string, Map<string, Scheme>>;
+                        regByPath: Map<string, Registry>;
+                        variantsByPath: Map<string, Map<string, VariantInfo>>;
+                        keysByPath: Map<string, Map<string, string[]>>;
+                        qualsByPath: Map<string, RecoveryQualScope>;
+                        aliases: Map<string, AliasInfo>;
+                        outputs: {
+                          path: string;
+                          types: {
+                            span: SpanAt;
+                            ty: Ty;
+                            display: string;
+                            sym: Option<BinderSym>;
+                          }[];
+                          aliases: Map<string, AliasInfo>;
+                          imports: Map<string, Scheme>;
+                          quals: Map<string, RecoveryQualScope>;
+                        }[];
+                      };
+                      mods: LinkModule[];
+                    },
+                    MErr
+                  >,
+                (x) =>
+                  Ok({
+                    ctx: x.ctx,
+                    mods: concat(st.mods, [
+                      {
+                        path: p.path,
+                        deps: _Map_fromEntries(
+                          map(
+                            (f: string) => _tuple(f, resolveImport(p.path, f)),
+                            importFroms(p.stmts),
+                          ),
+                        ),
+                        stmts: p.stmts,
+                        env: x.env,
+                        typed: x.types,
+                      },
+                    ]),
+                  }) as Result<
+                    {
+                      ctx: {
+                        exportsByPath: Map<string, Map<string, Scheme>>;
+                        regByPath: Map<string, Registry>;
+                        variantsByPath: Map<string, Map<string, VariantInfo>>;
+                        keysByPath: Map<string, Map<string, string[]>>;
+                        qualsByPath: Map<string, RecoveryQualScope>;
+                        aliases: Map<string, AliasInfo>;
+                        outputs: {
+                          path: string;
+                          types: {
+                            span: SpanAt;
+                            ty: Ty;
+                            display: string;
+                            sym: Option<BinderSym>;
+                          }[];
+                          aliases: Map<string, AliasInfo>;
+                          imports: Map<string, Scheme>;
+                          quals: Map<string, RecoveryQualScope>;
+                        }[];
+                      };
+                      mods: LinkModule[];
+                    },
+                    MErr
+                  >,
+              ),
+          ),
+      ),
+      Ok({ ctx: freshInferGraphState(), mods: [] as LinkModule[] }) as Result<
+        {
+          ctx: {
+            exportsByPath: Map<string, Map<string, Scheme>>;
+            regByPath: Map<string, Registry>;
+            variantsByPath: Map<string, Map<string, VariantInfo>>;
+            keysByPath: Map<string, Map<string, string[]>>;
+            qualsByPath: Map<string, RecoveryQualScope>;
+            aliases: Map<string, AliasInfo>;
+            outputs: {
+              path: string;
+              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+              aliases: Map<string, AliasInfo>;
+              imports: Map<string, Scheme>;
+              quals: Map<string, RecoveryQualScope>;
+            }[];
+          };
+          mods: LinkModule[];
+        },
+        MErr
+      >,
+      placed,
+    ),
+  );
+/**
+ * compileGraphWasm : [Loaded] -> Result [number] [MErr]
+ * The dependency-ordered graph as one wasm module (ADR 0177): each module
+ * inferred with its imports, then linked into one program and emitted. Only
+ * the entry's exports are the module's exports.
+ */
+export const compileGraphWasmWith: <A>(
+  graph: ({ src: string; path: string } & A)[],
+  opts: Opts,
+) => Result<number[], MErr[]> = _curry(
+  2,
+  <A>(graph: ({ src: string; path: string } & A)[], opts: Opts) =>
+    _Result_match(
+      placeAll(graph, opts.plugins),
+      (e) => Err([e]) as Result<number[], MErr[]>,
+      (placed) =>
+        _Result_match(
+          inferPlaced(placed, opts),
+          (e) => Err([e]) as Result<number[], MErr[]>,
+          (mods) =>
+            _Result_match(
+              linkModules(mods),
+              (es) =>
+                Err(map((e: StageErr) => inPlaced(placed, "check", e), es)) as Result<
+                  number[],
+                  MErr[]
+                >,
+              (linked) =>
+                _Result_mapErr(
+                  (es: Stamped[]) => map((e: Stamped) => inPlaced(placed, e.kind, e), es),
+                  Compile.emitWasmTyped(linked.stmts, linked.env, linked.typed),
+                ),
+            ),
+        ),
+    ),
+);
+const buildWasmWith$ = (entry: string, opts: Opts): Result<number[], MErr[]> =>
+  _Result_match(
+    loadGraphWith$(entry, opts.plugins),
+    (e) => Err([e]) as Result<number[], MErr[]>,
+    (graph) => compileGraphWasmWith(graph, opts),
+  );
+/**
+ * buildWasm : string -> Result [number] [MErr]
+ * Load the graph from `entry`, then `compileGraphWasmWith`.
+ */
+export const buildWasmWith: _Curry<[entry: string, opts: Opts], Result<number[], MErr[]>> = _curry(
+  2,
+  buildWasmWith$,
+);

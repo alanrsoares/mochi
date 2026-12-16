@@ -68,6 +68,7 @@ const MODULES = [
   "packages/compiler/src/wasm/strings",
   "packages/compiler/src/wasm/lift",
   "packages/compiler/src/wasm/mono",
+  "packages/compiler/src/wasm/link",
   "packages/compiler/src/wasm/emit",
   "packages/compiler/src/wasm/runtime",
   "packages/compiler/src/compile/compile",

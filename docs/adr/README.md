@@ -208,6 +208,7 @@ What else was on the table and why not.
 | [0174](0174-untracked-seed-bundles.md) | The seed bundles are built at install, not tracked | Accepted |
 | [0175](0175-wasm-show-str-and-externs-as-imports.md) | Wasm `show`, the rest of `Str`, and externs as imported functions | Accepted |
 | [0176](0176-wasm-set-option-and-array-get.md) | Wasm `Set` as an array of distinct elements, all of `Option`, and `Array.get` | Accepted |
+| [0177](0177-wasm-modules-link-into-one-module.md) | Wasm: a module graph links into one wasm module | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

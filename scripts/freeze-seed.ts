@@ -170,6 +170,7 @@ writeFileSync(
             names: [
               "buildModulesWith",
               "buildModulesTsWith",
+              "buildWasmWith",
               "compileGraphWith",
               "inferGraphTypesWith",
               "freshInferGraphState",

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import type { Result } from "@onrails/result";
+import { err, ok, type Result } from "@onrails/result";
 import type { SeedModule } from "../../../../bootstrap/seed/module-host-types";
 import {
   type CompilerOptions,
@@ -65,6 +65,30 @@ export const buildModulesTs = (
   runtimeImport: string,
 ): Result<CompilerModuleOutput[], CompilerDiagnostic[]> =>
   buildModulesTsWith(entry, runtimeImport, defaultOptions);
+
+/** The WebAssembly global the façade needs; some consumers build without the DOM lib. */
+type WasmHost = { WebAssembly: { validate: (bytes: Uint8Array<ArrayBuffer>) => boolean } };
+
+/** The module graph from `entry` as one WebAssembly module (ADR 0177). */
+export const buildWasmWith = (
+  entry: string,
+  opts: CompilerOptions,
+): Result<Uint8Array<ArrayBuffer>, CompilerDiagnostic[]> => {
+  const result = seed.buildWasmWith(entry, toSeedOptions(opts));
+  if (result._tag === "Err") return result;
+  const bytes = Uint8Array.from(result.value);
+  // An invalid module is an emitter bug; report it here, not when the host loads the file.
+  return (globalThis as unknown as WasmHost).WebAssembly.validate(bytes)
+    ? ok(bytes)
+    : err([
+        {
+          kind: "check",
+          message: "wasm: emitted module failed validation (compiler bug)",
+          start: 0,
+          end: 0,
+        },
+      ]);
+};
 
 export const compileGraph = (
   modules: CompilerGraphModule[],

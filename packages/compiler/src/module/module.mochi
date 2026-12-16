@@ -35,6 +35,7 @@ import {
 } from "../dts/dts.mochi"
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions.mochi"
 import { openMode } from "../compile/compile.mochi"
+import { linkModules } from "../wasm/link.mochi"
 
 // Prelude tables from the generated shim (as in compile.mochi). Threaded opaquely
 // into inferProgramImports / codegen; module.mochi never inspects them.
@@ -802,7 +803,9 @@ export let compileGraphRecovering = graph =>
 // without paying for code generation or reconstructing the import environment
 // in the TypeScript host. Keep every module's recorded spans together with the
 // alias scope accumulated through its dependencies.
-let inferOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom(loaded.stmts, 0, loaded.path, { imports: #{}, nsImports: #{}, reg: emptyReg, keys: #{}, quals: #{}, importedVariants: #{} }, false) {
+// One module's inference: the advanced context, and the module's own env and
+// span table, which the wasm linker needs (ADR 0177).
+let inferModule = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom(loaded.stmts, 0, loaded.path, { imports: #{}, nsImports: #{}, reg: emptyReg, keys: #{}, quals: #{}, importedVariants: #{} }, false) {
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
@@ -810,57 +813,64 @@ let inferOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFr
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => Ok(
               {
-                exportsByPath: Map.set(
-                  loaded.path,
-                  exportedSchemes(loaded.stmts, r.env),
-                  ctx.exportsByPath
-                ),
-                regByPath: Map.set(
-                  loaded.path,
-                  exportedRegistry(loaded.stmts),
-                  ctx.regByPath
-                ),
-                variantsByPath: Map.set(
-                  loaded.path,
-                  r.variants,
-                  ctx.variantsByPath
-                ),
-                keysByPath: Map.set(
-                  loaded.path,
-                  exportedCtorKeys(loaded.stmts),
-                  ctx.keysByPath
-                ),
-                qualsByPath: Map.set(
-                  loaded.path,
-                  qualScopeOf(loaded.stmts, res.quals),
-                  ctx.qualsByPath
-                ),
-                aliases: mergeMap(r.aliases, ctx.aliases),
-                outputs: [
-                  ...ctx.outputs,
-                  {
-                    path: loaded.path,
-                    types: r.types
-                      |> map(hit =>
-                        {
-                          span: hit.span,
-                          ty: hit.ty,
-                          display: hit.ty->widenLits()->showType(),
-                          sym: hit.sym
-                        }),
-                    aliases: mergeMap(r.aliases, ctx.aliases),
-                    imports: // What the module's imports bound, for hover (#103): the
-                    // scheme of each named import, and each `import * as`
-                    // scope, whose `types` a hover requalifies (`D.E`).
-                    res.imports,
-                    quals: res.quals
-                  }
-                ]
+                ctx: {
+                  exportsByPath: Map.set(
+                    loaded.path,
+                    exportedSchemes(loaded.stmts, r.env),
+                    ctx.exportsByPath
+                  ),
+                  regByPath: Map.set(
+                    loaded.path,
+                    exportedRegistry(loaded.stmts),
+                    ctx.regByPath
+                  ),
+                  variantsByPath: Map.set(
+                    loaded.path,
+                    r.variants,
+                    ctx.variantsByPath
+                  ),
+                  keysByPath: Map.set(
+                    loaded.path,
+                    exportedCtorKeys(loaded.stmts),
+                    ctx.keysByPath
+                  ),
+                  qualsByPath: Map.set(
+                    loaded.path,
+                    qualScopeOf(loaded.stmts, res.quals),
+                    ctx.qualsByPath
+                  ),
+                  aliases: mergeMap(r.aliases, ctx.aliases),
+                  outputs: [
+                    ...ctx.outputs,
+                    {
+                      path: loaded.path,
+                      types: r.types
+                        |> map(hit =>
+                          {
+                            span: hit.span,
+                            ty: hit.ty,
+                            display: hit.ty->widenLits()->showType(),
+                            sym: hit.sym
+                          }),
+                      aliases: mergeMap(r.aliases, ctx.aliases),
+                      imports: // What the module's imports bound, for hover (#103): the
+                      // scheme of each named import, and each `import * as`
+                      // scope, whose `types` a hover requalifies (`D.E`).
+                      res.imports,
+                      quals: res.quals
+                    }
+                  ]
+                },
+                env: r.env,
+                types: r.types
               }
             )
         }
     }
 }
+
+let inferOne = (ctx, loaded, opts: Compile.Opts) =>
+  ctx->inferModule(loaded, opts) |> Result.map(x => x.ctx)
 
 let inferAll = (ctx, graph, opts) => switch graph {
   | [] => Ok(ctx)
@@ -1401,3 +1411,136 @@ export let buildModulesTsWith = (entry, runtimeImport, opts: Compile.Opts) => sw
 
 export let buildModulesTs = (entry, runtimeImport) =>
   entry->buildModulesTsWith(runtimeImport, defaultOpts)
+
+// --- wasm: the graph as one module (ADR 0177) ---------------------------------
+
+/// A module parsed at offset `base` of the graph: its source behind `base`
+/// spaces, so its spans differ from every other module's.
+type WasmPlaced = {
+  path: string,
+  src: string,
+  stmts: [Ast.Stmt],
+  base: number,
+  size: number
+}
+
+type WasmPlacing = { base: number, placed: [WasmPlaced] }
+
+// `n` spaces, by doubling.
+let spaces = n =>
+  loop (s = "", b = " ", k = n) {
+    k <= 0 ? s : recur(k % 2 == 1 ? "${s}${b}" : s, "${b}${b}", (k - k % 2) / 2)
+  }
+
+// A diagnostic at a graph offset, at its module's own offset instead. An
+// offset outside every module (a helper's) has no file to point at.
+let inPlaced = (placed: [WasmPlaced], kind: string, e) => switch Array.find((p: WasmPlaced) => p.base <= e.start && e.start <= p.base + p.size, placed) {
+  | Some(p) => atPath(
+      kind,
+      p.path,
+      { message: e.message, start: e.start - p.base, end: e.end - p.base }
+    )
+  | None => { kind, message: e.message, start: 0, end: 0 }
+}
+
+// Each module parsed again at its graph offset.
+// shortcut: each module lexes the pad of every module before it, quadratic
+// in module count; replace with a span-shift pass on the AST if builds slow.
+let placeAll = (graph, plugins: Option<[Infer.HostPlugin]>) =>
+  graph
+    |> Array.reduce(
+      (acc, m) => switch acc {
+        | Err(_) => acc
+        | Ok(st) => switch parseModule("${spaces(st.base)}${m.src}", plugins) {
+            | Err(e) => Err(
+                atPath(
+                  e.kind,
+                  m.path,
+                  {
+                    message: e.message,
+                    start: e.start - st.base,
+                    end: e.end - st.base
+                  }
+                )
+              )
+            | Ok(stmts) => let size = Str.length(m.src) in
+                Ok(
+                  {
+                    base: st.base + size + 1,
+                    placed: st.placed
+                      ++ [
+                        {
+                          path: m.path,
+                          src: "${spaces(st.base)}${m.src}",
+                          stmts,
+                          base: st.base,
+                          size
+                        }
+                      ]
+                  }
+                )
+          }
+      },
+      Ok({ base: 0, placed: [] })
+    )
+    |> Result.map((st: WasmPlacing) => st.placed)
+
+// Each placed module inferred with its imports, for the linker.
+let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
+  placed
+    |> Array.reduce(
+      (acc, p) => switch acc {
+        | Err(_) => acc
+        | Ok(st) => switch st.ctx->inferModule({ path: p.path, src: p.src, stmts: p.stmts }, opts) {
+            | Err(e) => Err(inPlaced(placed, e.kind, e))
+            | Ok(x) => Ok(
+                {
+                  ctx: x.ctx,
+                  mods: st.mods
+                    ++ [
+                      {
+                        path: p.path,
+                        deps: Map.fromEntries(
+                          importFroms(p.stmts)
+                            |> map(f => (f, resolveImport(p.path, f)))
+                        ),
+                        stmts: p.stmts,
+                        env: x.env,
+                        typed: x.types
+                      }
+                    ]
+                }
+              )
+          }
+      },
+      Ok({ ctx: freshInferGraphState(), mods: [] })
+    )
+    |> Result.map(st => st.mods)
+
+/// compileGraphWasm : [Loaded] -> Result [number] [MErr]
+/// The dependency-ordered graph as one wasm module (ADR 0177): each module
+/// inferred with its imports, then linked into one program and emitted. Only
+/// the entry's exports are the module's exports.
+export let compileGraphWasmWith = (graph, opts: Compile.Opts) => switch placeAll(graph, opts.plugins) {
+  | Err(e) => Err([e])
+  | Ok(placed) => switch inferPlaced(placed, opts) {
+      | Err(e) => Err([e])
+      | Ok(mods) => switch linkModules(mods) {
+          | Err(es) => Err(es |> map(e => inPlaced(placed, "check", e)))
+          | Ok(linked) => Compile.emitWasmTyped(
+              linked.stmts,
+              linked.env,
+              linked.typed
+            )
+              |> Result.mapErr(es =>
+                es |> map(e => inPlaced(placed, e.kind, e)))
+        }
+    }
+}
+
+/// buildWasm : string -> Result [number] [MErr]
+/// Load the graph from `entry`, then `compileGraphWasmWith`.
+export let buildWasmWith = (entry, opts: Compile.Opts) => switch entry->loadGraphWith(opts.plugins) {
+  | Err(e) => Err([e])
+  | Ok(graph) => graph->compileGraphWasmWith(opts)
+}
