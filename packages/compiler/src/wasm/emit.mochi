@@ -21,7 +21,15 @@ import * as Types from "../infer/types.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { children, interpExprs, liftProgram, spanKey, uses } from "./lift.mochi"
+import {
+  children,
+  freeRefs,
+  interpExprs,
+  liftProgram,
+  paramNames,
+  spanKey,
+  uses
+} from "./lift.mochi"
 import { applyTy, matchTy, monomorphize, noSubst } from "./mono.mochi"
 import { builtinDeclsFor } from "../ast/ctors.mochi"
 
@@ -47,6 +55,8 @@ type WasmFn = {
   tys: Map<string, Types.Ty>
 }
 type WasmLocal = { slot: number, rep: WasmRep }
+/// An extern the module imports as a function (ADR 0175): its index and type.
+type WasmExtern = { index: number, sig: WasmSig }
 /// A constructor's struct subtype: its tag (its index in the variant), its
 /// type index, its variant's base type index and constructor count, and its
 /// payload's value types.
@@ -92,7 +102,8 @@ type WasmLoop = { label: number, slots: [number] }
 /// a value, and `tys` the function's span table. `failed`
 /// names functions whose own diagnostic is already reported. `strs` maps
 /// each string literal to its imported global and `imports` each imported
-/// function to its index (ADR 0173). `depth` counts
+/// function to its index (ADR 0173), and `externs` each imported extern
+/// (ADR 0175). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -108,6 +119,7 @@ type WasmCtx = {
   failed: Set<string>,
   strs: Map<string, number>,
   imports: Map<string, number>,
+  externs: Map<string, WasmExtern>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -857,6 +869,7 @@ let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, nu
               }
           }
         | Ast.SType(_, _, _, _, _, _, _, _, _) => acc
+        | Ast.SExtern(_, _, _, _, _, _, _, _, _, _) => acc
         | other => {
             ...acc,
             errs: acc.errs
@@ -1137,6 +1150,67 @@ let strCall = (ctx: WasmCtx, name, code, after, rep, extra: [WasmRep], sp) => sw
   | None => unsupported("string operation '${name}' (import missing)", sp)
 }
 
+// A saturated call to an imported extern.
+let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ctx.externs) {
+  | Some(x) when Array.length(s.codes) == Array.length(x.sig.params) => Ok(
+      {
+        code: flat(s.codes) ++ [16] ++ uleb(x.index),
+        rep: x.sig.result,
+        extra: s.extra
+      }
+    )
+  | _ => unsupported("partial application of extern '${name}'", sp)
+}
+
+// The number of parameters of a curried arrow.
+let arity = ty => switch ty { | Types.TyFn(_, b) => 1 + arity(b) | _ => 0 }
+
+// An extern as an imported function, or why it cannot be one. It takes
+// numbers and strings, since a bool would reach JS as 0 or 1, and returns a
+// number, bool or string.
+let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, sp) =>
+  let sig = Map.get(name, env)
+    |> Option.flatMap(sc => sigOf(sc.ty, arity(sc.ty), bases)) in
+    Str.startsWith(
+      "mochi:get:",
+      modName
+    ) || Str.startsWith(
+      "mochi:set:",
+      modName
+    ) || Str.startsWith("mochi:new:", modName)
+      ? unsupported(
+        "extern '${name}' (only functions, not get, set or new)",
+        sp
+      )
+      : Option.isNone(utf8(modName)) || Option.isNone(utf8(imported))
+      ? unsupported(
+        "extern '${name}' with a lone surrogate in its module or name",
+        sp
+      )
+      : switch sig {
+        | Some(x) when Array.length(x.params) > 0 && Array.length(Array.filter(r => r != RF64 && r != RStr, x.params)) == 0 && x.result != RNever && !isRef(x.result) => Ok(
+            {
+              name,
+              sig: x,
+              imp: {
+                name: imported,
+                module: modName,
+                ty: [96]
+                  ++ vec(x.params |> map(valType))
+                  ++ [1]
+                  ++ valType(x.result)
+              }
+            }
+          )
+        | _ => unsupported(
+            "type of extern '${name}' (number and string parameters, a number, bool or string result)",
+            sp
+          )
+      }
+
+// A string as a length-prefixed UTF-8 name; a lone surrogate is dropped.
+let strName = v => vec(utf8(v) |> Option.unwrapOr([]) |> map(b => [b]))
+
 // 0x23 global.get of a string literal's imported global.
 let strConst = (ctx: WasmCtx, v) =>
   Map.get(v, ctx.strs) |> Option.map(g => [35] ++ uleb(g))
@@ -1269,6 +1343,13 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
     ctx.scope
   ) || Map.has(name, ctx.fns) || Set.has(name, ctx.failed) in
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
+      | None when !bound && Map.has(name, ctx.externs) => s
+          |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
+      | None when // `mono.mochi` resolves `show` on a number, bool or string.
+!bound && name == "show" => unsupported(
+          "show of this type (only number, bool and string)",
+          sp
+        )
       | None when !bound && Str.startsWith("__wasm_", name) => s
           |> Result.flatMap(ok => genIntrinsic(ctx, name, ok, sp))
       | None when !bound && Option.isSome(mathOp(name)) && Array.length(args) == 1 => s
@@ -2053,6 +2134,7 @@ let fnBody = (shared, f: WasmFn) =>
     failed: shared.failed,
     strs: shared.strs,
     imports: shared.imports,
+    externs: shared.externs,
     scope,
     base: Array.length(f.params),
     depth: 0,
@@ -2281,7 +2363,45 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let usesStr = Array.length(
     lits
   ) > 0 || (Array.find(hasStr, allTys) |> Option.isSome) in
-  let imported = usesStr ? strImports : [] in
+  // Each extern a function calls, other than the `"wasm"` intrinsics, is an
+  // imported function (ADR 0175): a program's own, and the `"mochi:host"`
+  // helpers of `strings.mochi`.
+  let called = Set.fromArray(
+    progItems
+      |> Array.flatMap(it => switch it.stmt {
+        | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => freeRefs(
+            body,
+            Set.fromArray(paramNames(params))
+          )
+            |> map(r => let (n, _) = r in n)
+        | _ => []
+      })
+  ) in
+  let externs = (stmts |> map(st => (st, env)))
+    ++ (lib.stmts |> map(st => (st, lib.env)))
+    |> Array.flatMap(se =>
+      let (st, e) = se in
+        switch st {
+          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+              (
+                name,
+                curried
+                  ? unsupported("curried extern '${name}'", sp)
+                  : externOf(name, modName, imported, e, tys.bases, sp)
+              )
+            ]
+          | _ => []
+        }) in
+  let externOk = externs
+    |> Array.flatMap(nr =>
+      let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }) in
+  let externErrs = externs
+    |> Array.flatMap(nr => let (_, r) = nr in errsOf(r)) in
+  let externFailed = externs
+    |> Array.flatMap(nr =>
+      let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
+  let strImported = usesStr ? strImports : [] in
+  let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
   let user = collectFns(progItems, progEnv, tys.bases, k, true) in
   let helpers = collectFns(
@@ -2328,12 +2448,18 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     arrows: tys.arrows,
     arrs: tys.arrs,
     paps,
-    failed: Set.fromArray(user.failed ++ mono.generic),
+    failed: Set.fromArray(user.failed ++ mono.generic ++ externFailed),
     strs: Map.fromEntries(
       indexed(litNames) |> map(iv => let (i, v) = iv in (v, i))
     ),
     imports: Map.fromEntries(
-      indexed(imported) |> map(im => let (i, m) = im in (m.name, i))
+      indexed(strImported) |> map(im => let (i, m) = im in (m.name, i))
+    ),
+    externs: Map.fromEntries(
+      indexed(externOk)
+        |> map(ix =>
+          let (i, x) = ix in
+            (x.name, { index: Array.length(strImported) + i, sig: x.sig }))
     )
   } in
   // Past the instance cap the dropped instances' constructors fail to
@@ -2369,7 +2495,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ litErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
+    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(
@@ -2393,8 +2519,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                   (indexed(imported)
                     |> map(im =>
                       let (i, m) = im in
-                        nameBytes(m.module)
-                          ++ nameBytes(m.name)
+                        strName(m.module)
+                          ++ strName(m.name)
                           ++ [0]
                           ++ uleb(structs + i)))
                     ++ (litNames

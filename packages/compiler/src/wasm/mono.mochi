@@ -184,7 +184,9 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
       Set.fromArray(paramNames(params))
     )
       |> Array.flatMap(r =>
-        let (g, rsp) = r in resolve(g) |> Option.mapOr([], f => [(g, f, rsp)]))
+        let (g, rsp) = r in
+          resolve(g, Map.get(spanKey(rsp), tys))
+            |> Option.mapOr([], f => [(g, f, rsp)]))
       |> Array.reduce(
         (acc, r) =>
           let (g, f, rsp) = r in
@@ -290,6 +292,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
     stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
         | _ => []
       })
   ) in
@@ -308,13 +311,21 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
           fail(st, "wasm: the name '${n}' is reserved (prefix '__wasm_')", rsp),
       { insts: #{}, queue: [], env, errs: [] }
     ) in
-  // A reference's function: a generic one, or the helper an array prelude
-  // name resolves to, unless the program defines that name itself.
-  let resolve = g =>
+  // A reference's function: a generic one, or the helper a prelude name
+  // resolves to, unless the program defines that name itself. `show`
+  // resolves by the type of its argument, at the reference's type `ty`.
+  let resolve = (g, ty) =>
     Map.has(g, generic)
       ? Some(g)
       : Array.contains(g, globals) && !Set.has(g, own)
       ? Some("__wasm_${g}")
+      : g == "show" && !Set.has(g, own)
+      ? switch ty |> Option.map(widenLits) {
+        | Some(Types.TyFn(Types.TyCon(t, []), _)) when Array.contains(t, Strings.shown) => Some(
+            "__wasm_show_${t}"
+          )
+        | _ => None
+      }
       : Str.startsWith(
         "Array.",
         g

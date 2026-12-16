@@ -1,11 +1,14 @@
 // packages/compiler/src/wasm/strings.mochi — the wasm backend's string
-// helpers, as Mochi source (ADR 0173).
+// helpers, as Mochi source (ADR 0173, 0175).
 //
 // The emitter types this source with `arrays.mochi` as one program and
 // monomorphizes it with the user's, so a program gets only the helpers it
-// uses. A program's `Str.x` in `members` resolves to helper `__wasm_Str_x`.
-// The `__wasm_str` externs are intrinsics the emitter writes as calls to the
-// imported `wasm:js-string` builtins. `__wasm_cut` comes from `arrays.mochi`.
+// uses. A program's `Str.x` in `members` resolves to helper `__wasm_Str_x`,
+// and its `show` on a number, bool or string to `__wasm_show_<type>`.
+// The `"wasm"` externs are intrinsics the emitter writes as calls to the
+// imported `wasm:js-string` builtins. The `"mochi:host"` externs are imports
+// like a program's own externs; `wasmImports` (`host.ts`) supplies them.
+// `__wasm_cut`, `__wasm_new` and `__wasm_set` come from `arrays.mochi`.
 
 /// The string helpers' source. A function here may use only the wasm slice.
 export let stringsSrc = Str.join(
@@ -15,15 +18,85 @@ export let stringsSrc = Str.join(
     "extern __wasm_strCode : string -> number -> number = \"wasm\" \"strCode\"",
     "extern __wasm_strSub : string -> number -> number -> string = \"wasm\" \"strSub\"",
     "extern __wasm_strFrom : number -> string = \"wasm\" \"strFrom\"",
+    "extern __wasm_hostShowNumber : number -> string = \"mochi:host\" \"showNumber\"",
+    "extern __wasm_hostShowString : string -> string = \"mochi:host\" \"showString\"",
+    "extern __wasm_hostToUpper : string -> string = \"mochi:host\" \"toUpper\"",
+    "extern __wasm_hostToLower : string -> string = \"mochi:host\" \"toLower\"",
+    "extern __wasm_hostTrim : string -> string = \"mochi:host\" \"trim\"",
+    "extern __wasm_hostIndexOf : string -> string -> number -> number = \"mochi:host\" \"indexOf\"",
+    "extern __wasm_hostReplace : string -> string -> string -> string = \"mochi:host\" \"replaceAll\"",
+    "extern __wasm_hostToNumber : string -> number = \"mochi:host\" \"toNumber\"",
     "let __wasm_Str_length = s => __wasm_strLen(s)",
     "let __wasm_Str_codeAt = (i, s) => i >= 0 && i < __wasm_strLen(s) ? Some(__wasm_strCode(s, i)) : None",
+    "let __wasm_Str_get = (i, s) => i >= 0 && i < __wasm_strLen(s) ? Some(__wasm_strSub(s, i, i + 1)) : None",
     "let __wasm_Str_slice = (a, b, s) =>",
     "  let n = __wasm_strLen(s) in",
     "  let from = __wasm_cut(a, n) in",
     "  let to = __wasm_cut(b, n) in __wasm_strSub(s, from, to > from ? to : from)",
-    "let __wasm_Str_fromCode = n => __wasm_strFrom((n != n || n - n != 0 ? 0 : n < 0 ? ceil(n) : floor(n)) % 65536)"
+    "let __wasm_Str_fromCode = n => __wasm_strFrom((n != n || n - n != 0 ? 0 : n < 0 ? ceil(n) : floor(n)) % 65536)",
+    "let __wasm_Str_concat = (a, b) => a ++ b",
+    "let __wasm_Str_toUpper = s => __wasm_hostToUpper(s)",
+    "let __wasm_Str_toLower = s => __wasm_hostToLower(s)",
+    "let __wasm_Str_trim = s => __wasm_hostTrim(s)",
+    "let __wasm_Str_replace = (find, repl, s) => __wasm_hostReplace(s, find, repl)",
+    "let __wasm_Str_contains = (p, s) => __wasm_hostIndexOf(s, p, 0) >= 0",
+    "let __wasm_Str_startsWith = (p, s) => let k = __wasm_strLen(p) in k <= __wasm_strLen(s) && __wasm_strSub(s, 0, k) == p",
+    "let __wasm_Str_endsWith = (p, s) =>",
+    "  let k = __wasm_strLen(p) in",
+    "  let n = __wasm_strLen(s) in k <= n && __wasm_strSub(s, n - k, n) == p",
+    "let __wasm_Str_toNumber = s => let n = __wasm_hostToNumber(s) in n != n ? None : Some(n)",
+    "let __wasm_Str_join = (sep, xs) =>",
+    "  let n = __wasm_len(xs) in",
+    "    n == 0 ? \"\" : loop (i = 1, acc = __wasm_get(xs, 0)) { i == n ? acc : recur(i + 1, acc ++ sep ++ __wasm_get(xs, i)) }",
+    "let __wasm_Str_split = (sep, s) =>",
+    "  let n = __wasm_strLen(s) in",
+    "  let k = __wasm_strLen(sep) in",
+    "    k == 0",
+    "      ? loop (i = 0, out = __wasm_new(n)) { i == n ? out : recur(i + 1, __wasm_set(out, i, __wasm_strSub(s, i, i + 1))) }",
+    "      : let count = loop (at = 0, c = 1) { let j = __wasm_hostIndexOf(s, sep, at) in j < 0 ? c : recur(j + k, c + 1) } in",
+    "        loop (at = 0, i = 0, out = __wasm_new(count)) {",
+    "          let j = __wasm_hostIndexOf(s, sep, at) in",
+    "            j < 0",
+    "              ? __wasm_set(out, i, __wasm_strSub(s, at, n))",
+    "              : recur(j + k, i + 1, __wasm_set(out, i, __wasm_strSub(s, at, j)))",
+    "        }",
+    "let __wasm_cpEnd = (s, i, n) =>",
+    "  let c = __wasm_strCode(s, i) in",
+    "    c >= 55296 && c <= 56319 && i + 1 < n",
+    "      ? let d = __wasm_strCode(s, i + 1) in d >= 56320 && d <= 57343 ? i + 2 : i + 1",
+    "      : i + 1",
+    "let __wasm_Str_chars = s =>",
+    "  let n = __wasm_strLen(s) in",
+    "  let count = loop (i = 0, c = 0) { i >= n ? c : recur(__wasm_cpEnd(s, i, n), c + 1) } in",
+    "    loop (i = 0, j = 0, out = __wasm_new(count)) {",
+    "      i >= n ? out : let e = __wasm_cpEnd(s, i, n) in recur(e, j + 1, __wasm_set(out, j, __wasm_strSub(s, i, e)))",
+    "    }",
+    "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
+    "let __wasm_show_string = s => __wasm_hostShowString(s)",
+    "let __wasm_show_bool = b => b ? \"true\" : \"false\""
   ]
 )
 
-/// The `Str.x` names that resolve to helper `__wasm_Str_x`.
-export let members = ["length", "codeAt", "slice", "fromCode"]
+/// The `Str.x` names that resolve to helper `__wasm_Str_x`: all of `Str`.
+export let members = [
+  "length",
+  "codeAt",
+  "get",
+  "slice",
+  "fromCode",
+  "concat",
+  "toUpper",
+  "toLower",
+  "trim",
+  "replace",
+  "contains",
+  "startsWith",
+  "endsWith",
+  "toNumber",
+  "join",
+  "split",
+  "chars"
+]
+
+/// The types `show` takes, each with helper `__wasm_show_<type>`.
+export let shown = ["number", "string", "bool"]

@@ -1,7 +1,9 @@
-// Host glue for wasm modules that use strings (ADR 0173).
+// Host glue for wasm modules that use strings (ADR 0173) or externs (ADR 0175).
 //
 // A module that uses strings imports the JS String Builtins (`wasm:js-string`)
-// and one global per string literal from the module named `'`.
+// and one global per string literal from the module named `'`. Its `show` and
+// the rest of `Str` import helpers from `mochi:host`, and an extern
+// `global "X" "y"` imports `y` from `mochi:global:X`.
 // Bun and Node compile it with `wasmCompileOptions`, so the engine supplies the
 // builtins and the literals. A host that cannot pass compile options, such as
 // a Cloudflare Worker that imports a precompiled module, gets the same values
@@ -27,14 +29,24 @@ export const wasmModule = (bytes: BufferSource): WebAssembly.Module =>
 /**
  * The import object for `mod`. It has no free references, so a host that
  * runs elsewhere (a Worker) can embed its source with `wasmImports.toString()`.
+ * A program's externs from other modules are the host's to add.
  */
 export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
   const literals: WebAssembly.ModuleImports = Object.create(null);
+  const globals: WebAssembly.Imports = Object.create(null);
   for (const imp of WebAssembly.Module.imports(mod)) {
     if (imp.module === "'")
       literals[imp.name] = new WebAssembly.Global({ value: "externref" }, imp.name);
+    if (imp.module.startsWith("mochi:global:")) {
+      const target: unknown = Reflect.get(globalThis, imp.module.slice(13));
+      const value: unknown = imp.name === "" ? target : Reflect.get(Object(target), imp.name);
+      globals[imp.module] ??= Object.create(null);
+      (globals[imp.module] as WebAssembly.ModuleImports)[imp.name] =
+        typeof value === "function" ? value.bind(target) : value;
+    }
   }
   return {
+    ...globals,
     "wasm:js-string": {
       length: (s: string) => s.length,
       charCodeAt: (s: string, i: number) => s.charCodeAt(i),
@@ -44,5 +56,15 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       fromCharCode: (n: number) => String.fromCharCode(n),
     },
     "'": literals,
+    "mochi:host": {
+      showNumber: (n: number) => String(n),
+      showString: (s: string) => JSON.stringify(s),
+      toUpper: (s: string) => s.toUpperCase(),
+      toLower: (s: string) => s.toLowerCase(),
+      trim: (s: string) => s.trim(),
+      indexOf: (s: string, p: string, from: number) => s.indexOf(p, from),
+      replaceAll: (s: string, find: string, repl: string) => s.replaceAll(find, repl),
+      toNumber: (s: string) => Number(s),
+    },
   };
 };

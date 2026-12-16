@@ -57,14 +57,19 @@ const CALLS: readonly Call[] = [
 const show = (v: number): string => (Object.is(v, -0) ? "-0" : String(v));
 
 // Strings (ADR 0173): a Worker cannot pass compile options, so it supplies the
-// string builtins and literals through `wasmImports`.
-const strSrc = `export let greet = (a: string, b: string) => "héllo \${a}" ++ Str.slice(1, -1, b)
+// string builtins and literals through `wasmImports`, and with them the
+// `mochi:host` helpers and `global` externs (ADR 0175).
+const strSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
+export let ops = (s: string) => Str.join("|", Str.split(",", Str.toUpper(s))) ++ show(Str.contains("B", s)) ++ show(hypot(3, 4)) ++ show(s)
+export let greet = (a: string, b: string) => "héllo \${a}" ++ Str.slice(1, -1, b)
 export let kw = (s: string) => switch s { | "let" => 1 | _ => Str.length(s) }`;
 
 const STR_CALLS = [
   ["greet", ["🍡", "abcd"]],
   ["kw", ["let"]],
   ["kw", ["lets"]],
+  ["ops", ['a,b,"c"']],
+  ["ops", ["x😀"]],
 ] as const;
 
 const worker = `import mod from "./slice.wasm";
@@ -139,10 +144,10 @@ describe("wasm slice on workerd (ADR 0165)", () => {
       method: "POST",
       body: JSON.stringify(STR_CALLS),
     });
-    const strJs = compileAndEval(strSrc.replaceAll("export let", "let"), "{ greet, kw }") as Record<
-      string,
-      (...args: string[]) => unknown
-    >;
+    const strJs = compileAndEval(
+      strSrc.replaceAll("export let", "let"),
+      "{ greet, kw, ops }",
+    ) as Record<string, (...args: string[]) => unknown>;
     expect(await res.json()).toEqual(STR_CALLS.map(([name, args]) => strJs[name]?.(...args)));
   }, 30_000);
 });
