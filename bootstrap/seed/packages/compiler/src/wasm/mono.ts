@@ -35,11 +35,13 @@ import {
   _Map_set,
   _Map_size,
   _Map_values,
+  _Option_exists,
   _Option_flatMap,
   _Option_isNone,
   _Option_map,
   _Option_mapOr,
   _Option_match,
+  _Option_orElse,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
@@ -76,7 +78,7 @@ import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
-import { globals, members } from "./arrays";
+import { globals, members, optionMembers, setMembers } from "./arrays";
 import * as Strings from "./strings";
 
 export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
@@ -350,6 +352,38 @@ const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
       filter((t: TypeAt) => t.span.start >= lsp.start && t.span.end <= lsp.end, typed),
     ),
   );
+const memberOf = (ns: string, names: string[], g: string): Option<string> => {
+  const p: string = `${ns}.`;
+  return _Str_startsWith(p, g)
+    ? ((m: string) =>
+        _Array_contains(m, names) ? (Some(m) as Option<string>) : (None as Option<string>))(
+        _Str_slice(_Str_length(p), _Str_length(g), g),
+      )
+    : (None as Option<string>);
+};
+const eqable: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.args.length === 0
+      ? (({ name: n }) => _Array_contains(n, ["number", "bool", "string"]))(
+          _v as Extract<Ty, { _tag: "TyCon" }>,
+        )
+      : false)(widenLits(t));
+const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "TyFn"
+      ? (({ value: { from: a } }) => eqable(a))(
+          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>;
+          },
+        )
+      : false)(ty);
+const setElem: (t: Ty) => Option<Ty> = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "Set" && _v.args.length === 1
+      ? (({ args: [e] }) => Some(e) as Option<Ty>)(_v as Extract<Ty, { _tag: "TyCon" }>)
+      : _v._tag === "TyFn"
+        ? (({ from: a, to: b }) => _Option_orElse(setElem(b), setElem(a)))(_v)
+        : (None as Option<Ty>))(t);
 const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   vars: [] as number[],
   rvars: [] as number[],
@@ -595,62 +629,82 @@ const monomorphize$ = (
     (g: string, ty: Option<Ty>) =>
       _Map_has(g, generic)
         ? (Some(g) as Option<string>)
-        : _Array_contains(g, globals) && !_Set_has(g, own)
-          ? (Some(`__wasm_${g}`) as Option<string>)
-          : g === "show" && !_Set_has(g, own)
-            ? ((_v) =>
-                _v._tag === "Some" &&
-                _v.value._tag === "TyFn" &&
-                _v.value.from._tag === "TyCon" &&
-                _v.value.from.args.length === 0 &&
-                (({
-                  value: {
-                    from: { name: t },
-                  },
-                }) => _Array_contains(t, Strings.shown))(
-                  _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                      { _tag: "TyFn" }
-                    > & {
-                      from: Extract<
-                        Extract<
-                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                          { _tag: "TyFn" }
-                        >["from"],
-                        { _tag: "TyCon" }
-                      >;
-                    };
-                  },
-                )
-                  ? (({
-                      value: {
-                        from: { name: t },
-                      },
-                    }) => Some(`__wasm_show_${t}`) as Option<string>)(
-                      _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                        value: Extract<
-                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                          { _tag: "TyFn" }
-                        > & {
-                          from: Extract<
-                            Extract<
-                              Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                              { _tag: "TyFn" }
-                            >["from"],
-                            { _tag: "TyCon" }
-                          >;
-                        };
-                      },
-                    )
-                  : (None as Option<string>))(_Option_map(widenLits, ty))
-            : _Str_startsWith("Array.", g) &&
-                _Array_contains(_Str_slice(6, _Str_length(g), g), members)
-              ? (Some(`__wasm_${_Str_slice(6, _Str_length(g), g)}`) as Option<string>)
-              : _Str_startsWith("Str.", g) &&
-                  _Array_contains(_Str_slice(4, _Str_length(g), g), Strings.members)
-                ? (Some(`__wasm_Str_${_Str_slice(4, _Str_length(g), g)}`) as Option<string>)
-                : (None as Option<string>),
+        : _Set_has(g, own)
+          ? (None as Option<string>)
+          : _Array_contains(g, globals)
+            ? (Some(`__wasm_${g}`) as Option<string>)
+            : g === "show"
+              ? ((_v) =>
+                  _v._tag === "Some" &&
+                  _v.value._tag === "TyFn" &&
+                  _v.value.from._tag === "TyCon" &&
+                  _v.value.from.args.length === 0 &&
+                  (({
+                    value: {
+                      from: { name: t },
+                    },
+                  }) => _Array_contains(t, Strings.shown))(
+                    _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                        { _tag: "TyFn" }
+                      > & {
+                        from: Extract<
+                          Extract<
+                            Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                            { _tag: "TyFn" }
+                          >["from"],
+                          { _tag: "TyCon" }
+                        >;
+                      };
+                    },
+                  )
+                    ? (({
+                        value: {
+                          from: { name: t },
+                        },
+                      }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                        _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                          value: Extract<
+                            Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                            { _tag: "TyFn" }
+                          > & {
+                            from: Extract<
+                              Extract<
+                                Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                                { _tag: "TyFn" }
+                              >["from"],
+                              { _tag: "TyCon" }
+                            >;
+                          };
+                        },
+                      )
+                    : (None as Option<string>))(_Option_map(widenLits, ty))
+              : _Option_orElse(
+                  _Option_flatMap(
+                    (m: string) =>
+                      _Option_exists(eqable, _Option_flatMap(setElem, ty))
+                        ? (Some(`__wasm_Set_${m}`) as Option<string>)
+                        : (None as Option<string>),
+                    memberOf("Set", setMembers, g),
+                  ),
+                  _Option_orElse(
+                    _Option_flatMap(
+                      (m: string) =>
+                        m !== "contains" || eqArg(ty)
+                          ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                          : (None as Option<string>),
+                      memberOf("Option", optionMembers, g),
+                    ),
+                    _Option_orElse(
+                      _Option_map(
+                        (m: string) => `__wasm_Str_${m}`,
+                        memberOf("Str", Strings.members, g),
+                      ),
+                      _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                    ),
+                  ),
+                ),
   );
   const roots: [
     LiftItem[],

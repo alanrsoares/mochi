@@ -37,7 +37,7 @@ export const stringsSrc = _Str_join("\n", [
   "let __wasm_Str_toNumber = s => let n = __wasm_hostToNumber(s) in n != n ? None : Some(n)",
   "let __wasm_Str_join = (sep, xs) =>",
   "  let n = __wasm_len(xs) in",
-  '    n == 0 ? "" : loop (i = 1, acc = __wasm_get(xs, 0)) { i == n ? acc : recur(i + 1, acc ++ sep ++ __wasm_get(xs, i)) }',
+  '    n == 0 ? "" : loop (i = 1, acc = __wasm_at(xs, 0)) { i == n ? acc : recur(i + 1, acc ++ sep ++ __wasm_at(xs, i)) }',
   "let __wasm_Str_split = (sep, s) =>",
   "  let n = __wasm_strLen(s) in",
   "  let k = __wasm_strLen(sep) in",

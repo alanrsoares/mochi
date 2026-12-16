@@ -15,7 +15,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
-import { globals, members } from "./arrays.mochi"
+import { globals, members, optionMembers, setMembers } from "./arrays.mochi"
 import * as Strings from "./strings.mochi"
 
 type Subst = { tv: Map<number, Types.Ty>, rv: Map<number, Types.Row> }
@@ -173,6 +173,33 @@ let instTable = (typed: [Types.TypeAt], lsp: Ast.Span, s: Subst) =>
       |> map(t => (spanKey(t.span), applyTy(s, t.ty)))
   )
 
+// The member `x` when `g` is `ns.x` and `names` has `x`.
+let memberOf = (ns, names, g) =>
+  let p = "${ns}." in
+    Str.startsWith(p, g)
+      ? let m = Str.slice(Str.length(p), Str.length(g), g) in
+        Array.contains(m, names) ? Some(m) : None
+      : None
+
+// Whether `==` on the type is a wasm opcode or a builtin call (ADR 0176).
+let eqable = t => switch widenLits(t) {
+  | Types.TyCon(n, []) => Array.contains(n, ["number", "bool", "string"])
+  | _ => false
+}
+
+// Whether the first parameter of a reference's type is `eqable`.
+let eqArg = ty => switch ty {
+  | Some(Types.TyFn(a, _)) => eqable(a)
+  | _ => false
+}
+
+// The element type of the first `Set` in a type.
+let setElem = t => switch t {
+  | Types.TyCon("Set", [e]) => Some(e)
+  | Types.TyFn(a, b) => setElem(a) |> Option.orElse(setElem(b))
+  | _ => None
+}
+
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
@@ -317,26 +344,35 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   let resolve = (g, ty) =>
     Map.has(g, generic)
       ? Some(g)
-      : Array.contains(g, globals) && !Set.has(g, own)
+      : Set.has(g, own)
+      ? None
+      : Array.contains(g, globals)
       ? Some("__wasm_${g}")
-      : g == "show" && !Set.has(g, own)
+      : g == "show"
       ? switch ty |> Option.map(widenLits) {
         | Some(Types.TyFn(Types.TyCon(t, []), _)) when Array.contains(t, Strings.shown) => Some(
             "__wasm_show_${t}"
           )
         | _ => None
       }
-      : Str.startsWith(
-        "Array.",
-        g
-      ) && Array.contains(Str.slice(6, Str.length(g), g), members)
-      ? Some("__wasm_${Str.slice(6, Str.length(g), g)}")
-      : Str.startsWith(
-        "Str.",
-        g
-      ) && Array.contains(Str.slice(4, Str.length(g), g), Strings.members)
-      ? Some("__wasm_Str_${Str.slice(4, Str.length(g), g)}")
-      : None in
+      : memberOf("Array", members, g)
+        |> Option.map(m => "__wasm_${m}")
+        |> Option.orElse(
+          memberOf("Str", Strings.members, g)
+            |> Option.map(m => "__wasm_Str_${m}")
+        )
+        |> Option.orElse(
+          memberOf("Option", optionMembers, g)
+            |> Option.flatMap(m =>
+              m != "contains" || eqArg(ty) ? Some("__wasm_Option_${m}") : None)
+        )
+        |> Option.orElse(
+          memberOf("Set", setMembers, g)
+            |> Option.flatMap(m =>
+              ty |> Option.flatMap(setElem) |> Option.exists(eqable)
+                ? Some("__wasm_Set_${m}")
+                : None)
+        ) in
   let roots = stmts
     |> Array.reduce(
       (acc, s) =>
