@@ -20,6 +20,7 @@ dist
 !/bootstrap/seed/**/*.d.mts
 /bootstrap/seed/*.bundle.cjs
 /bootstrap/seed/*.bundle.mjs
+/bootstrap/seed/.bundles.sha
 
 # bootstrap `build --emit=ts` drops `.ts` / `.d.mts` beside the `.mochi` sources
 # (JS emit is already covered by `*.js` above).
