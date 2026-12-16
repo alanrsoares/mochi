@@ -131,6 +131,9 @@ their host helpers the same way, from `mochi:host`
 A `Set` is the array of its distinct elements, and `Set`, `Option` and
 `Array.get` are helpers in `wasm/arrays.mochi`
 ([ADR 0176](adr/0176-wasm-set-option-and-array-get.md)).
+A module graph links into one wasm module: `wasm/link.mochi` renames each
+dependency's top-level names and their references, and only the entry's
+exports are exported ([ADR 0177](adr/0177-wasm-modules-link-into-one-module.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in

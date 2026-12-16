@@ -147,11 +147,11 @@ let fail = (st, message, sp: Ast.Span) =>
 let concrete = t =>
   let f = freeInType(t) in Set.size(f.tv) == 0 && Set.size(f.rv) == 0
 
-let refKey = (name, sp: Ast.Span) => "${name}@${spanKey(sp)}"
+export let refKey = (name, sp: Ast.Span) => "${name}@${spanKey(sp)}"
 
 // `e` with each reference in `renames` renamed to its instance. A
 // namespace member's key is its qualified name (`freeRefs`).
-let rename = (e, renames: Map<string, string>) => switch e {
+export let rename = (e, renames: Map<string, string>) => switch e {
   | Ast.ERef(n, sp) => Map.get(refKey(n, sp), renames)
       |> Option.mapOr(e, m => Ast.ERef(m, sp))
   | Ast.EField(target, n, _, sp) => let qualified = switch target {

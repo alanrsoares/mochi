@@ -633,29 +633,43 @@ export const compileTs: _Curry<
   [src: string, runtimeImport: string],
   Result<string, Stamped[]>
 > = _curry(2, compileTs$);
+const emitWasmTyped$ = (
+  stmts: Stmt[],
+  env: Map<string, Scheme>,
+  types: TypeAt[],
+): Result<number[], Stamped[]> =>
+  _Result_flatMap(
+    ([rtStmts, rt]) =>
+      _Result_flatMap(
+        ([libStmts, lib]) =>
+          _Result_mapErr(
+            (es: StageErr[]) => map(stampStage("check"), es),
+            emitWasm(stmts, env, types, rtStmts, rt.env, {
+              stmts: libStmts,
+              env: lib.env,
+              typed: lib.types,
+            }),
+          ),
+        typedProgramWith$(
+          `${arraysSrc}
+${stringsSrc}`,
+          defaultOpts,
+        ),
+      ),
+    typedProgramWith$(runtimeSrc, defaultOpts),
+  );
+/**
+ * emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+ * An inferred program's module bytes, with the runtime and library helpers.
+ * Shared with module.mochi's linked graph (ADR 0177).
+ */
+export const emitWasmTyped: _Curry<
+  [stmts: Stmt[], env: Map<string, Scheme>, types: TypeAt[]],
+  Result<number[], Stamped[]>
+> = _curry(3, emitWasmTyped$);
 const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> =>
   _Result_flatMap(
-    ([stmts, r]) =>
-      _Result_flatMap(
-        ([rtStmts, rt]) =>
-          _Result_flatMap(
-            ([libStmts, lib]) =>
-              _Result_mapErr(
-                (es: StageErr[]) => map(stampStage("check"), es),
-                emitWasm(stmts, r.env, r.types, rtStmts, rt.env, {
-                  stmts: libStmts,
-                  env: lib.env,
-                  typed: lib.types,
-                }),
-              ),
-            typedProgramWith$(
-              `${arraysSrc}
-${stringsSrc}`,
-              defaultOpts,
-            ),
-          ),
-        typedProgramWith$(runtimeSrc, defaultOpts),
-      ),
+    ([stmts, r]) => emitWasmTyped$(stmts, r.env, r.types),
     typedProgramWith$(src, opts),
   );
 /**

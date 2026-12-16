@@ -353,6 +353,7 @@ export type SeedModule = {
     [entry: string, runtimeImport: string, opts: Opts],
     Result<ModuleOutput[], MErr[]>
   >;
+  buildWasmWith: HostFn<[entry: string, opts: Opts], Result<number[], MErr[]>>;
   compileGraphWith: HostFn<[graph: Loaded[], opts: Opts], Result<ModuleOutput[], MErr[]>>;
   inferGraphTypesWith: <A>(
     graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],

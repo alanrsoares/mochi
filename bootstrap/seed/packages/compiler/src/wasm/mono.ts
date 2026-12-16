@@ -320,31 +320,33 @@ const concrete: (t: Ty) => boolean = (t: Ty) => {
   const f: VarSets = freeInType(t);
   return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
 };
-const refKey = (name: string, sp: SpanAt): string => `${name}@${spanKey(sp)}`;
-const rename = (e: Expr, renames: Map<string, string>): Expr => {
+const refKey$ = (name: string, sp: SpanAt): string => `${name}@${spanKey(sp)}`;
+export const refKey: _Curry<[name: string, sp: SpanAt], string> = _curry(2, refKey$);
+const rename$ = (e: Expr, renames: Map<string, string>): Expr => {
   const $match = e;
   switch ($match._tag) {
     case "ERef": {
       const { name: n, span: sp } = $match;
-      return _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(refKey(n, sp), renames));
+      return _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(refKey$(n, sp), renames));
     }
     case "EField": {
       const { target, name: n, span: sp } = $match;
       const qualified: Option<string> = ((_v) =>
         _v._tag === "ERef"
-          ? (({ name: ns }) => _Map_get(refKey(`${ns}.${n}`, sp), renames))(_v)
+          ? (({ name: ns }) => _Map_get(refKey$(`${ns}.${n}`, sp), renames))(_v)
           : (None as Option<string>))(target);
       return _Option_mapOr(
-        mapChildren(e, (x: Expr) => rename(x, renames)),
+        mapChildren(e, (x: Expr) => rename$(x, renames)),
         (m: string) => Ast.ERef(m, sp),
         qualified,
       );
     }
     default: {
-      return mapChildren(e, (x: Expr) => rename(x, renames));
+      return mapChildren(e, (x: Expr) => rename$(x, renames));
     }
   }
 };
+export const rename: _Curry<[e: Expr, renames: Map<string, string>], Expr> = _curry(2, rename$);
 const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
   _Map_fromEntries(
     map(
@@ -436,7 +438,7 @@ const walk: <G>(
                   tys: tys,
                 },
                 st: found.st,
-              }))(_Map_size(found.renames) === 0 ? body : rename(body, found.renames)))(
+              }))(_Map_size(found.renames) === 0 ? body : rename$(body, found.renames)))(
               reduce(
                 _curry(
                   2,
@@ -461,7 +463,7 @@ const walk: <G>(
                                   _v._tag === "Some"
                                     ? (({ value: inst }) => ({
                                         ...acc,
-                                        renames: _Map_set(refKey(g, rsp), inst, acc.renames),
+                                        renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
                                       }))(_v)
                                     : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
                                       ? {
@@ -482,7 +484,7 @@ const walk: <G>(
                                               () => acc,
                                               (subst) => ({
                                                 renames: _Map_set(
-                                                  refKey(g, rsp),
+                                                  refKey$(g, rsp),
                                                   inst,
                                                   acc.renames,
                                                 ),

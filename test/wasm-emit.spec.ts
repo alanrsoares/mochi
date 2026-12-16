@@ -1,10 +1,11 @@
 // Minimum wasm slice (ADR 0163): the module the wasm backend emits computes what
 // the JS backend computes, on Bun's own WebAssembly, with no binaryen.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { buildWasmWith } from "@mochi/compiler/module";
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
 import fc from "fast-check";
@@ -1165,6 +1166,114 @@ export let g = (n: number) => id(n) + 1`;
   });
 });
 
+// A graph written to a temp dir, built from `entry` (ADR 0177).
+const buildGraph = (files: Record<string, string>, entry: string) => {
+  const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-graph-"));
+  try {
+    for (const [p, code] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, p)), { recursive: true });
+      writeFileSync(join(dir, p), code);
+    }
+    return buildWasmWith(join(dir, entry), opts);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const graphExports = (files: Record<string, string>, entry: string): Record<string, NumFn> => {
+  const r = buildGraph(files, entry);
+  if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+  return instantiate(r.value);
+};
+
+const geo = `export type Shape = | Circle(number) | Rect(number, number)
+let sq = x => x * x
+export let area = s => switch s { | Circle(r) => 3 * sq(r) | Rect(w, h) => w * h }
+export let twice = (f, x) => f(f(x))
+export let down = n => n <= 0 ? 0 : down(n - 1)`;
+
+describe("modules and imports link into one module (ADR 0177)", () => {
+  const g = graphExports(
+    {
+      "geo.mochi": geo,
+      "lib/util.mochi": `import { area, twice, Circle } from "../geo.mochi"
+let sq = x => x + 1000
+export let bump = x => twice(sq, x)
+export let circle = r => area(Circle(r))`,
+      "main.mochi": `import { bump, circle } from "./lib/util.mochi"
+import * as G from "./geo.mochi"
+let sq = x => x - 1
+export let viaNamed = x => bump(x) + circle(2)
+export let viaNs = (w, h) => G.area(G.Rect(w, h)) + G.twice(sq, 10)
+export let isCircle = (r: number) => switch G.Circle(r) { | G.Circle(_) => 1 | G.Rect(_, _) => 0 }
+export let deep = n => G.down(n)
+export let mine = x => sq(x)`,
+    },
+    "main.mochi",
+  );
+
+  test("named and namespace imports call the right functions", () => {
+    // Each module's private `sq` stays its own.
+    expect(g.viaNamed?.(1)).toBe(2001 + 12);
+    expect(g.viaNs?.(3, 4)).toBe(12 + 8);
+    expect(g.mine?.(5)).toBe(4);
+  });
+
+  test("qualified constructors build and match", () => {
+    expect(g.isCircle?.(7)).toBe(1);
+  });
+
+  test("an imported tail call stays a tail call", () => {
+    expect(g.deep?.(1e6)).toBe(0);
+  });
+
+  test("only the entry's exports are the module's", () => {
+    expect(Object.keys(g).sort()).toEqual(["deep", "isCircle", "mine", "viaNamed", "viaNs"].sort());
+  });
+
+  test("a diamond links its shared module once", () => {
+    const d = graphExports(
+      {
+        "geo.mochi": geo,
+        "a.mochi": `import { down } from "./geo.mochi"\nexport let a = n => down(n) + 1`,
+        "b.mochi": `import { down } from "./geo.mochi"\nexport let b = n => down(n) + 2`,
+        "main.mochi": `import { a } from "./a.mochi"\nimport { b } from "./b.mochi"\nexport let both = n => a(n) + b(n)`,
+      },
+      "main.mochi",
+    );
+    expect(d.both?.(5)).toBe(3);
+  });
+
+  test("a diagnostic points into the module that has it", () => {
+    const dep = "export let ok = x => x\nlet k = 1\n";
+    const r = buildGraph(
+      {
+        "dep.mochi": dep,
+        "main.mochi": `import { ok } from "./dep.mochi"\nexport let f = x => ok(x)`,
+      },
+      "main.mochi",
+    );
+    expect(r._tag).toBe("Err");
+    const e = r._tag === "Err" ? r.error[0] : undefined;
+    expect(e?.message).toContain("dep.mochi': wasm: unsupported top-level value");
+    expect(dep.slice(e?.start, e?.end)).toBe("let k = 1");
+  });
+
+  test("two modules may not declare one type name", () => {
+    const r = buildGraph(
+      {
+        "a.mochi":
+          "export type T = | A(number)\nexport let a = (x: number) => switch A(x) { | A(y) => y }",
+        "main.mochi": `import { a } from "./a.mochi"\ntype T = | B(number)\nexport let f = x => a(x)`,
+      },
+      "main.mochi",
+    );
+    expect(r._tag === "Err" ? r.error.map((e) => e.message).join("\n") : "").toContain(
+      "wasm: 'T' is declared in both",
+    );
+  });
+});
+
 describe("hosts", () => {
   test("mochi build --emit=wasm writes a module and fails on unsupported input", () => {
     const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-"));
@@ -1192,7 +1301,8 @@ describe("hosts", () => {
         join(dir, "bad.mochi"),
       ]);
       expect(bad.exitCode).toBe(1);
-      expect(bad.stderr.toString()).toContain("bad.mochi:1:1: wasm: unsupported type of 'f'");
+      expect(bad.stderr.toString()).toContain("bad.mochi:1:1: module '");
+      expect(bad.stderr.toString()).toContain("bad.mochi': wasm: unsupported type of 'f'");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

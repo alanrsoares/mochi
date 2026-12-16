@@ -25,7 +25,7 @@ bun run mochi dts [--open] <file.mochi> # emit a .d.ts
 bun run mochi dts --write <file|dir>  # write X.d.mochi.ts beside each module (host TS types)
 bun run mochi build [--open] <entry.mochi> # compile a module graph, writing a .js beside each source
                                     #   build --emit=ts writes .ts for the whole graph
-                                    #   build --emit=wasm writes .wasm for one file (ADR 0163, 0166, 0167)
+                                    #   build --emit=wasm writes one .wasm for the graph (ADR 0163, 0177)
 ```
 
 `extern` bindings name a host module by path (`extern log : … = "./host.mjs" "log"`);

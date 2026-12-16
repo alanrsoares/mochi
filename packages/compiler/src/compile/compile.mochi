@@ -313,23 +313,29 @@ export let compileTsWith = (src, runtimeImport, opts: Opts) =>
 export let compileTs = (src, runtimeImport) =>
   src->compileTsWith(runtimeImport, defaultOpts)
 
-/// compileWasm : string -> Result [number] Err — the minimum wasm slice
-/// (ADR 0163): the same front end and inference, then module bytes. A
-/// construct outside the slice is a `check` diagnostic at its span.
-export let compileWasmWith = (src, opts: Opts) =>
-  let? (stmts, r) = src->typedProgramWith(opts) in
+/// emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+/// An inferred program's module bytes, with the runtime and library helpers.
+/// Shared with module.mochi's linked graph (ADR 0177).
+export let emitWasmTyped = (stmts, env: Map<string, Schemes.Scheme>, types) =>
   let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
   let? (libStmts, lib) = "${arraysSrc}\n${stringsSrc}"->typedProgramWith(
     defaultOpts
   ) in
     emitWasm(
       stmts,
-      r.env,
-      r.types,
+      env,
+      types,
       rtStmts,
       rt.env,
       { stmts: libStmts, env: lib.env, typed: lib.types }
     )
       |> Result.mapErr(es => es |> map(stampStage("check")))
+
+/// compileWasm : string -> Result [number] Err — the minimum wasm slice
+/// (ADR 0163): the same front end and inference, then module bytes. A
+/// construct outside the slice is a `check` diagnostic at its span.
+export let compileWasmWith = (src, opts: Opts) =>
+  let? (stmts, r) = src->typedProgramWith(opts) in
+    emitWasmTyped(stmts, r.env, r.types)
 
 export let compileWasm = src => src->compileWasmWith(defaultOpts)

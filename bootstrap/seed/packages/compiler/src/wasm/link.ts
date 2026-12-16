@@ -1,0 +1,438 @@
+import type { Ctor, Expr, MatchArm, Name, PatField, Pattern, Stmt } from "../ast/ast";
+import type { SpanAt, TypeAt } from "../infer/types";
+import type { Scheme } from "../infer/schemes";
+import type { MonoLib } from "./mono";
+import type { StageErr } from "../compile/compile";
+
+/**
+ * One inferred module of the graph, in dependency order, the entry last.
+ * `deps` maps each import's `from` to the path of its module.
+ */
+export type LinkModule = {
+  path: string;
+  deps: Map<string, string>;
+  stmts: Stmt[];
+  env: Map<string, Scheme>;
+  typed: TypeAt[];
+};
+export type LinkErr = { message: string; start: number; end: number };
+/**
+ * The linked program: one module's statements, scheme env and span table.
+ */
+export type Linked = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
+export type LinkState = {
+  names: Map<string, Map<string, string>>;
+  ctors: Map<string, string[]>;
+  decls: Map<string, string>;
+  stmts: Stmt[];
+  env: Map<string, Scheme>;
+  typed: TypeAt[];
+  errs: StageErr[];
+};
+
+import type { Option, Result } from "@mochi/compiler/runtime";
+
+import {
+  Err,
+  None,
+  Ok,
+  Some,
+  _Array_flatMap,
+  _Array_get,
+  _Array_head,
+  _Array_reverse,
+  _List_concat,
+  _Map_fromEntries,
+  _Map_get,
+  _Map_keys,
+  _Map_set,
+  _Map_size,
+  _Option_flatMap,
+  _Option_map,
+  _Option_mapOr,
+  _Option_unwrapOr,
+  _Str_endsWith,
+  _Str_length,
+  _Str_slice,
+  _Str_split,
+  _curry,
+  _keyOf,
+  _list,
+  _tuple,
+  concat,
+  length,
+  map,
+  reduce,
+  show,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as Types from "../infer/types";
+import * as Schemes from "../infer/schemes";
+import { freeRefs, mapChildren } from "./lift";
+import { refKey, rename } from "./mono";
+
+const stemOf: (path: string) => string = (path: string) => {
+  const base: string = _Option_unwrapOr(path, _Array_head(_Array_reverse(_Str_split("/", path))));
+  return _Str_endsWith(".mochi", base) ? _Str_slice(0, _Str_length(base) - 6, base) : base;
+};
+const errAt = (message: string, sp: SpanAt): StageErr => ({
+  message: message,
+  start: sp.start,
+  end: sp.end,
+});
+const unqualPat: (p: Pattern) => Pattern = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PCtor": {
+      const { ctor: c, args, span: sp } = $match;
+      return Ast.PCtor(c, map(unqualPat, args), None as Option<string>, sp);
+    }
+    case "PAs": {
+      const { pat: q, name: n, nameSpan: nsp, span: sp } = $match;
+      return Ast.PAs(unqualPat(q), n, nsp, sp);
+    }
+    case "PTuple": {
+      const { elems: ps, span: sp } = $match;
+      return Ast.PTuple(map(unqualPat, ps), sp);
+    }
+    case "PRecord": {
+      const { fields: fs, span: sp } = $match;
+      return Ast.PRecord(
+        map((f: PatField) => ({ ...f, pat: unqualPat(f.pat) }), fs),
+        sp,
+      );
+    }
+    case "PArr": {
+      const { elems: ps, rest, span: sp } = $match;
+      return Ast.PArr(map(unqualPat, ps), _Option_map(unqualPat, rest), sp);
+    }
+    case "PList": {
+      const { elems: ps, rest, span: sp } = $match;
+      return Ast.PList(map(unqualPat, ps), _Option_map(unqualPat, rest), sp);
+    }
+    case "POr": {
+      const { alts: ps, span: sp } = $match;
+      return Ast.POr(map(unqualPat, ps), sp);
+    }
+    default: {
+      return p;
+    }
+  }
+};
+const unqual: (e: Expr) => Expr = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EMatch": {
+      const { scrutinee: scrut, arms, span: sp } = $match;
+      return Ast.EMatch(
+        unqual(scrut),
+        map(
+          (a: MatchArm) => ({
+            pattern: unqualPat(a.pattern),
+            guard: _Option_map(unqual, a.guard),
+            body: unqual(a.body),
+          }),
+          arms,
+        ),
+        sp,
+      );
+    }
+    default: {
+      return mapChildren(e, unqual);
+    }
+  }
+};
+const scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState): Map<string, string> =>
+  reduce(
+    _curry(2, (scope: Map<string, string>, s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SImport": {
+          const { names, from } = $match;
+          const target: Map<string, string> = _Option_unwrapOr(
+            new Map<string, string>(),
+            _Option_flatMap((p: string) => _Map_get(p, st.names), _Map_get(from, m.deps)),
+          );
+          return reduce(
+            _curry(2, (acc: Map<string, string>, nm: Name) =>
+              _Option_mapOr(
+                acc,
+                (x: string) => _Map_set(nm.name, x, acc),
+                _Map_get(nm.name, target),
+              ),
+            ),
+            scope,
+            names,
+          );
+        }
+        case "SImportNs": {
+          const { alias, from } = $match;
+          const path: string = _Option_unwrapOr(from, _Map_get(from, m.deps));
+          const values: Map<string, string> = _Option_unwrapOr(
+            new Map<string, string>(),
+            _Map_get(path, st.names),
+          );
+          const withValues: Map<string, string> = reduce(
+            _curry(2, (acc: Map<string, string>, n: string) =>
+              _Option_mapOr(
+                acc,
+                (x: string) => _Map_set(`${alias.name}.${n}`, x, acc),
+                _Map_get(n, values),
+              ),
+            ),
+            scope,
+            _Map_keys(values),
+          );
+          return reduce(
+            _curry(2, (acc: Map<string, string>, c: string) =>
+              _Map_set(`${alias.name}.${c}`, c, acc),
+            ),
+            withValues,
+            _Option_unwrapOr([] as string[], _Map_get(path, st.ctors)),
+          );
+        }
+        default: {
+          return scope;
+        }
+      }
+    }),
+    own,
+    m.stmts,
+  );
+const linkValue = (value: Expr, scope: Map<string, string>): [Expr, StageErr[]] => {
+  const renames: Map<string, string> = _Map_fromEntries(
+    _Array_flatMap(
+      (r: [string, SpanAt]) =>
+        (([g, sp]: [string, SpanAt]) =>
+          ((_v) =>
+            _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
+              ? (({ value: x }) => [_tuple(refKey(g, sp), x)])(_v)
+              : ([] as [string, string][]))(_Map_get(g, scope)))(r),
+      freeRefs(value, new Set<string>()),
+    ),
+  );
+  const linked: Expr = _Map_size(renames) === 0 ? value : rename(value, renames);
+  const left: StageErr[] = _Array_flatMap(
+    (r: [string, SpanAt]) =>
+      (([g, sp]: [string, SpanAt]) =>
+        ((_v) =>
+          _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
+            ? (({ value: x }) => [errAt(`wasm: cannot link the reference to '${g}' here`, sp)])(_v)
+            : ([] as StageErr[]))(_Map_get(g, scope)))(r),
+    freeRefs(linked, new Set<string>()),
+  );
+  return _tuple(unqual(linked), left);
+};
+const declare = (m: LinkModule, st: LinkState): LinkState =>
+  reduce(
+    _curry(2, (acc: LinkState, d: [string, SpanAt]) =>
+      (([n, sp]: [string, SpanAt]) =>
+        ((_v) =>
+          _v._tag === "Some" && (({ value: p }) => p !== m.path)(_v)
+            ? (({ value: p }) => ({
+                ...acc,
+                errs: concat(acc.errs, [
+                  errAt(
+                    `wasm: '${n}' is declared in both '${p}' and '${m.path}' (types and constructors have one name across a program)`,
+                    sp,
+                  ),
+                ]),
+              }))(_v)
+            : { ...acc, decls: _Map_set(n, m.path, acc.decls) })(_Map_get(n, acc.decls)))(d),
+    ),
+    st,
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SType": {
+          const { name, nameSpan: nsp, ctors } = $match;
+          return concat(
+            [_tuple(name, nsp)],
+            map((c: Ctor) => _tuple(c.name, c.span), ctors),
+          );
+        }
+        default: {
+          return [] as [string, SpanAt][];
+        }
+      }
+    }, m.stmts),
+  );
+const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => LinkState = _curry(
+  4,
+  <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => {
+    const prefix: string = entry ? "" : `${stemOf(m.path)}:${show(i)}.`;
+    const own: Map<string, string> = _Map_fromEntries(
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SLet": {
+            const { name: n } = $match;
+            return [_tuple(n, `${prefix}${n}`)];
+          }
+          case "SExtern": {
+            const { name: n } = $match;
+            return [_tuple(n, `${prefix}${n}`)];
+          }
+          default: {
+            return [] as [string, string][];
+          }
+        }
+      }, m.stmts),
+    );
+    const declared: LinkState = declare(m, st);
+    const scope: Map<string, string> = scopeOf(m, own, declared);
+    const linked: [Stmt, StageErr[]][] = _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+          return (([v, errs]: [Expr, StageErr[]]) => [
+            _tuple(
+              Ast.SLet(
+                _Option_unwrapOr(n, _Map_get(n, own)),
+                nsp,
+                annot,
+                v,
+                exported && entry,
+                doc,
+                sp,
+              ),
+              errs,
+            ),
+          ])(linkValue(value, scope));
+        }
+        case "SExtern": {
+          const {
+            name: n,
+            nameSpan: nsp,
+            params: ps,
+            typeExpr: te,
+            module: md,
+            imported: imp,
+            curried,
+            exported,
+            doc,
+            span: sp,
+          } = $match;
+          return [
+            _tuple(
+              Ast.SExtern(
+                _Option_unwrapOr(n, _Map_get(n, own)),
+                nsp,
+                ps,
+                te,
+                md,
+                imp,
+                curried,
+                exported && entry,
+                doc,
+                sp,
+              ),
+              [] as StageErr[],
+            ),
+          ];
+        }
+        case "SImport": {
+          return [] as [Stmt, StageErr[]][];
+        }
+        case "SImportNs": {
+          return [] as [Stmt, StageErr[]][];
+        }
+        default: {
+          const other = $match;
+          return [_tuple(other, [] as StageErr[])];
+        }
+      }
+    }, m.stmts);
+    const ctors: string[] = _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SType": {
+          const { ctors: cs } = $match;
+          return map((c: Ctor) => c.name, cs);
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, m.stmts);
+    return {
+      ...declared,
+      names: _Map_set(m.path, own, declared.names),
+      ctors: _Map_set(m.path, ctors, declared.ctors),
+      stmts: concat(
+        declared.stmts,
+        map((se: [Stmt, StageErr[]]) => (([s, ,]: [Stmt, StageErr[]]) => s)(se), linked),
+      ),
+      env: reduce(
+        _curry(2, (env: Map<string, Scheme>, nx: [string, Option<string>]) =>
+          (([n, x]: [string, Option<string>]) =>
+            ((_v) =>
+              _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                ? (([{ value: name }, { value: sc }]) => _Map_set(name, sc, env))(
+                    _v as [
+                      Extract<[Option<string>, Option<Scheme>][0], { _tag: "Some" }>,
+                      Extract<[Option<string>, Option<Scheme>][1], { _tag: "Some" }>,
+                    ],
+                  )
+                : env)(_tuple(x, _Map_get(n, m.env))))(nx),
+        ),
+        declared.env,
+        concat(
+          map((n: string) => _tuple(n, _Map_get(n, own)), _Map_keys(own)),
+          map((c: string) => _tuple(c, Some(c) as Option<string>), ctors),
+        ),
+      ),
+      typed: concat(declared.typed, m.typed),
+      errs: concat(
+        declared.errs,
+        _Array_flatMap((se: [Stmt, StageErr[]]) => (([, e]: [Stmt, StageErr[]]) => e)(se), linked),
+      ),
+    };
+  },
+);
+/**
+ * linkModules : [LinkModule] -> Result Linked [LinkErr]
+ * The graph, in dependency order with the entry last, as one program for
+ * `emitWasm`. Its env is the entry's (the prelude and the entry's own names)
+ * with each dependency's top-level names under their linked names.
+ */
+export const linkModules: (mods: LinkModule[]) => Result<MonoLib, StageErr[]> = (
+  mods: LinkModule[],
+) => {
+  const n: number = length(mods);
+  const env0: Map<string, Scheme> = _Option_mapOr(
+    new Map<string, Scheme>(),
+    (m: LinkModule) => m.env,
+    _Array_get(n - 1, mods),
+  );
+  return ((st: [LinkState, number]) =>
+    (([done, ,]: [LinkState, number]) =>
+      ((_v) =>
+        _v.length === 0
+          ? (Ok({ stmts: done.stmts, env: done.env, typed: done.typed }) as Result<
+              MonoLib,
+              StageErr[]
+            >)
+          : ((errs) => Err(errs) as Result<MonoLib, StageErr[]>)(_v))(done.errs))(st))(
+    reduce(
+      _curry(2, (acc: [LinkState, number], m: LinkModule) =>
+        (([st, i]: [LinkState, number]) => _tuple(linkModule(st, i, m, i === n - 1), i + 1))(acc),
+      ),
+      _tuple(
+        {
+          names: new Map<string, Map<string, string>>(),
+          ctors: new Map<string, string[]>(),
+          decls: new Map<string, string>(),
+          stmts: [] as Stmt[],
+          env: env0,
+          typed: [] as TypeAt[],
+          errs: [] as StageErr[],
+        },
+        0,
+      ),
+      mods,
+    ),
+  );
+};
