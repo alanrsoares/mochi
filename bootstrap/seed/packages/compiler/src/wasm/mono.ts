@@ -318,30 +318,30 @@ const concrete: (t: Ty) => boolean = (t: Ty) => {
   return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
 };
 const refKey = (name: string, sp: SpanAt): string => `${name}@${spanKey(sp)}`;
-const rename = (e: Expr, renames: Map<string, string>): Expr =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name: n, span: sp }) =>
-          _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(refKey(n, sp), renames)))(_v)
-      : _v._tag === "EField" &&
-          _v.target._tag === "ERef" &&
-          (({ target: { name: ns }, name: n, span: sp }) =>
-            _Map_has(refKey(`${ns}.${n}`, sp), renames))(
-            _v as Extract<Expr, { _tag: "EField" }> & {
-              target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-            },
-          )
-        ? (({ target: { name: ns }, name: n, span: sp }) =>
-            _Option_mapOr(
-              e,
-              (m: string) => Ast.ERef(m, sp),
-              _Map_get(refKey(`${ns}.${n}`, sp), renames),
-            ))(
-            _v as Extract<Expr, { _tag: "EField" }> & {
-              target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
-            },
-          )
-        : mapChildren(e, (x: Expr) => rename(x, renames)))(e);
+const rename = (e: Expr, renames: Map<string, string>): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(refKey(n, sp), renames));
+    }
+    case "EField": {
+      const { target, name: n, span: sp } = $match;
+      const qualified: Option<string> = ((_v) =>
+        _v._tag === "ERef"
+          ? (({ name: ns }) => _Map_get(refKey(`${ns}.${n}`, sp), renames))(_v)
+          : (None as Option<string>))(target);
+      return _Option_mapOr(
+        mapChildren(e, (x: Expr) => rename(x, renames)),
+        (m: string) => Ast.ERef(m, sp),
+        qualified,
+      );
+    }
+    default: {
+      return mapChildren(e, (x: Expr) => rename(x, renames));
+    }
+  }
+};
 const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
   _Map_fromEntries(
     map(

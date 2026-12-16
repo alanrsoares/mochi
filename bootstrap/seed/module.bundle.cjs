@@ -17130,10 +17130,82 @@ var patNames = (p) => {
     }
   }
 };
-var freeRefs$ = (e, bound) => ((_v) => _v._tag === "ERef" ? (({ name, span: sp }) => _Set_has10(name, bound) ? [] : [_tuple14(name, sp)])(_v) : _v._tag === "ECall" ? (({ fn, args, origin }) => concat3(_Option_isSome8(origin) ? [] : freeRefs$(fn, bound), _Array_flatMap8((a) => freeRefs$(a, bound), args)))(_v) : _v._tag === "ELambda" ? (({ params, body }) => freeRefs$(body, addAll(paramNames2(params), bound)))(_v) : _v._tag === "ELetIn" ? (({ name, value, body }) => concat3(freeRefs$(value, ((_v) => _v._tag === "ELambda" ? addAll(letNames(e), bound) : bound)(value)), freeRefs$(body, _Set_add10(name, bound))))(_v) : _v._tag === "EPipe" ? (({ left, right }) => concat3(freeRefs$(left, bound), freeRefs$(right, bound)))(_v) : _v._tag === "ETernary" ? (({ cond: c, thenE: t, elseE: f }) => concat3(concat3(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound)))(_v) : _v._tag === "EMatch" ? (({ scrutinee: scrut, arms }) => concat3(freeRefs$(scrut, bound), _Array_flatMap8((arm) => {
-  const inner = addAll(patNames(arm.pattern), bound);
-  return concat3(_Option_mapOr([], (g) => freeRefs$(g, inner), arm.guard), freeRefs$(arm.body, inner));
-}, arms)))(_v) : _v._tag === "ERecord" ? (({ fields, spread }) => concat3(_Array_flatMap8((f) => freeRefs$(f.value, bound), fields), _Option_mapOr([], (s) => freeRefs$(s, bound), spread)))(_v) : _v._tag === "EField" && _v.target._tag === "ERef" ? (({ target: { name: ns, span: nsp }, name, span: sp }) => _Set_has10(ns, bound) ? [] : [_tuple14(ns, nsp), _tuple14(`${ns}.${name}`, sp)])(_v) : _v._tag === "EField" ? (({ target }) => freeRefs$(target, bound))(_v) : _v._tag === "EArr" ? (({ elements: elems }) => _Array_flatMap8((x) => freeRefs$(x, bound), elemExprs(elems)))(_v) : _v._tag === "ELoop" ? (({ params, body }) => concat3(_Array_flatMap8((p) => freeRefs$(p.init, bound), params), freeRefs$(body, addAll(map16((p) => p.name, params), bound))))(_v) : _v._tag === "ERecur" ? (({ args }) => _Array_flatMap8((a) => freeRefs$(a, bound), args))(_v) : _v._tag === "ETuple" ? (({ elements: es }) => _Array_flatMap8((a) => freeRefs$(a, bound), es))(_v) : _v._tag === "EDo" ? (({ exprs: es }) => _Array_flatMap8((a) => freeRefs$(a, bound), es))(_v) : [])(e);
+var freeRefs$ = (e, bound) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name, span: sp } = $match;
+      return _Set_has10(name, bound) ? [] : [_tuple14(name, sp)];
+    }
+    case "ECall": {
+      const { fn, args, origin } = $match;
+      return concat3(_Option_isSome8(origin) ? [] : freeRefs$(fn, bound), _Array_flatMap8((a) => freeRefs$(a, bound), args));
+    }
+    case "ELambda": {
+      const { params, body } = $match;
+      return freeRefs$(body, addAll(paramNames2(params), bound));
+    }
+    case "ELetIn": {
+      const { name, value, body } = $match;
+      return concat3(freeRefs$(value, ((_v) => _v._tag === "ELambda" ? addAll(letNames(e), bound) : bound)(value)), freeRefs$(body, _Set_add10(name, bound)));
+    }
+    case "EPipe": {
+      const { left, right } = $match;
+      return concat3(freeRefs$(left, bound), freeRefs$(right, bound));
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: f } = $match;
+      return concat3(concat3(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound));
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms } = $match;
+      return concat3(freeRefs$(scrut, bound), _Array_flatMap8((arm) => {
+        const inner = addAll(patNames(arm.pattern), bound);
+        return concat3(_Option_mapOr([], (g) => freeRefs$(g, inner), arm.guard), freeRefs$(arm.body, inner));
+      }, arms));
+    }
+    case "ERecord": {
+      const { fields, spread } = $match;
+      return concat3(_Array_flatMap8((f) => freeRefs$(f.value, bound), fields), _Option_mapOr([], (s) => freeRefs$(s, bound), spread));
+    }
+    case "EField": {
+      const { target, name, span: sp } = $match;
+      const $match$ = target;
+      switch ($match$._tag) {
+        case "ERef": {
+          const { name: ns, span: nsp } = $match$;
+          return _Set_has10(ns, bound) ? [] : [_tuple14(ns, nsp), _tuple14(`${ns}.${name}`, sp)];
+        }
+        default: {
+          return freeRefs$(target, bound);
+        }
+      }
+    }
+    case "EArr": {
+      const { elements: elems } = $match;
+      return _Array_flatMap8((x) => freeRefs$(x, bound), elemExprs(elems));
+    }
+    case "ELoop": {
+      const { params, body } = $match;
+      return concat3(_Array_flatMap8((p) => freeRefs$(p.init, bound), params), freeRefs$(body, addAll(map16((p) => p.name, params), bound)));
+    }
+    case "ERecur": {
+      const { args } = $match;
+      return _Array_flatMap8((a) => freeRefs$(a, bound), args);
+    }
+    case "ETuple": {
+      const { elements: es } = $match;
+      return _Array_flatMap8((a) => freeRefs$(a, bound), es);
+    }
+    case "EDo": {
+      const { exprs: es } = $match;
+      return _Array_flatMap8((a) => freeRefs$(a, bound), es);
+    }
+    default: {
+      return [];
+    }
+  }
+};
 var freeRefs2 = _curry24(2, freeRefs$);
 var elemExprs = (elems) => map16((el) => {
   const $match = el;
@@ -17510,7 +17582,23 @@ var concrete = (t) => {
   return _Set_size4(f.tv) === 0 && _Set_size4(f.rv) === 0;
 };
 var refKey = (name, sp) => `${name}@${spanKey2(sp)}`;
-var rename = (e, renames) => ((_v) => _v._tag === "ERef" ? (({ name: n, span: sp }) => _Option_mapOr2(e, (m) => ERef(m, sp), _Map_get14(refKey(n, sp), renames)))(_v) : _v._tag === "EField" && _v.target._tag === "ERef" && (({ target: { name: ns }, name: n, span: sp }) => _Map_has9(refKey(`${ns}.${n}`, sp), renames))(_v) ? (({ target: { name: ns }, name: n, span: sp }) => _Option_mapOr2(e, (m) => ERef(m, sp), _Map_get14(refKey(`${ns}.${n}`, sp), renames)))(_v) : mapChildren(e, (x) => rename(x, renames)))(e);
+var rename = (e, renames) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return _Option_mapOr2(e, (m) => ERef(m, sp), _Map_get14(refKey(n, sp), renames));
+    }
+    case "EField": {
+      const { target, name: n, span: sp } = $match;
+      const qualified = ((_v) => _v._tag === "ERef" ? (({ name: ns }) => _Map_get14(refKey(`${ns}.${n}`, sp), renames))(_v) : None23)(target);
+      return _Option_mapOr2(mapChildren(e, (x) => rename(x, renames)), (m) => ERef(m, sp), qualified);
+    }
+    default: {
+      return mapChildren(e, (x) => rename(x, renames));
+    }
+  }
+};
 var instTable = (typed, lsp, s) => _Map_fromEntries3(map17((t) => _tuple15(spanKey2(t.span), applyTy(s, t.ty)), filter12((t) => t.span.start >= lsp.start && t.span.end <= lsp.end, typed)));
 var scheme = (ty) => ({ vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] });
 var walk = _curry26(6, (stmt, name, tys, generic, resolve, st) => ((_v) => _v._tag === "SLet" && _v.value._tag === "ELambda" ? (({ nameSpan: ns, value: { params, body, span: lsp }, exported, doc, span: sp }) => ((found) => ((body2) => ({ item: { stmt: SLet(name, ns, None23, ELambda(params, body2, lsp), exported, doc, sp), tys }, st: found.st }))(_Map_size4(found.renames) === 0 ? body : rename(body, found.renames)))(reduce10(_curry26(2, (acc, r) => (([g, f, rsp]) => ((_v) => _v._tag === "Some" && (({ value: t }) => concrete(t))(_v) ? (({ value: t }) => ((key) => ((_v) => _v._tag === "Some" ? (({ value: inst }) => ({ ...acc, renames: _Map_set11(refKey(g, rsp), inst, acc.renames) }))(_v) : _v._tag === "None" && _Map_size4(acc.st.insts) >= maxInsts ? { ...acc, st: fail2(acc.st, `wasm: more than ${show12(maxInsts)} instances of generic functions`, rsp) } : _v._tag === "None" ? ((inst) => _Option_match23(_Option_flatMap4((gt) => matchTy2(widenLits(gt), t, noSubst), _Map_get14(f, generic)), () => acc, (subst) => ({ renames: _Map_set11(refKey(g, rsp), inst, acc.renames), st: { ...acc.st, insts: _Map_set11(key, inst, acc.st.insts), queue: concat4(acc.st.queue, [{ name: inst, generic: f, subst }]), env: _Map_set11(inst, scheme(t), acc.st.env) } })))(`${f}#${show12(_Map_size4(acc.st.insts))}`) : (() => {

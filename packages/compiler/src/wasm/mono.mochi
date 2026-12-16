@@ -153,11 +153,14 @@ let refKey = (name, sp: Ast.Span) => "${name}@${spanKey(sp)}"
 let rename = (e, renames: Map<string, string>) => switch e {
   | Ast.ERef(n, sp) => Map.get(refKey(n, sp), renames)
       |> Option.mapOr(e, m => Ast.ERef(m, sp))
-  | Ast.EField(Ast.ERef(ns, _), n, _, sp) when Map.has(refKey("${ns}.${n}", sp), renames) => Map.get(
-      refKey("${ns}.${n}", sp),
-      renames
-    )
-      |> Option.mapOr(e, m => Ast.ERef(m, sp))
+  | Ast.EField(target, n, _, sp) => let qualified = switch target {
+      | Ast.ERef(ns, _) => Map.get(refKey("${ns}.${n}", sp), renames)
+      | _ => None
+    } in
+      // Flat arms keep the emitted `switch`.
+      qualified
+        |> Option.mapOr(mapChildren(e, x =>
+          rename(x, renames)), m => Ast.ERef(m, sp))
   | _ => mapChildren(e, x => rename(x, renames))
 }
 

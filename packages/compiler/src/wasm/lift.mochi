@@ -99,10 +99,13 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
       fields
     )
       ++ Option.mapOr([], s => freeRefs(s, bound), spread)
-  | Ast.EField(Ast.ERef(ns, nsp), name, _, sp) =>
-    // A namespace member also counts by its qualified name, for `mono.mochi`.
-    Set.has(ns, bound) ? [] : [(ns, nsp), ("${ns}.${name}", sp)]
-  | Ast.EField(target, _, _, _) => freeRefs(target, bound)
+  | Ast.EField(target, name, _, sp) => switch target {
+      | Ast.ERef(ns, nsp) =>
+        // A namespace member also counts by its qualified name, for
+        // `mono.mochi`. Flat arms keep the emitted `switch`.
+        Set.has(ns, bound) ? [] : [(ns, nsp), ("${ns}.${name}", sp)]
+      | _ => freeRefs(target, bound)
+    }
   | Ast.EArr(elems, _) => Array.flatMap(
       x => freeRefs(x, bound),
       elemExprs(elems)

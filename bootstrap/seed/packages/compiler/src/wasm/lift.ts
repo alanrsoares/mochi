@@ -139,105 +139,111 @@ const patNames: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
-const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
-  ((_v) =>
-    _v._tag === "ERef"
-      ? (({ name, span: sp }) =>
-          _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)])(_v)
-      : _v._tag === "ECall"
-        ? (({ fn, args, origin }) =>
-            concat(
-              _Option_isSome(origin) ? ([] as [string, SpanAt][]) : freeRefs$(fn, bound),
-              _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
-            ))(_v)
-        : _v._tag === "ELambda"
-          ? (({ params, body }) => freeRefs$(body, addAll(paramNames(params), bound)))(_v)
-          : _v._tag === "ELetIn"
-            ? (({ name, value, body }) =>
-                concat(
-                  freeRefs$(
-                    value,
-                    ((_v) => (_v._tag === "ELambda" ? addAll(letNames(e), bound) : bound))(value),
-                  ),
-                  freeRefs$(body, _Set_add(name, bound)),
-                ))(_v)
-            : _v._tag === "EPipe"
-              ? (({ left, right }) => concat(freeRefs$(left, bound), freeRefs$(right, bound)))(_v)
-              : _v._tag === "ETernary"
-                ? (({ cond: c, thenE: t, elseE: f }) =>
-                    concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound)))(
-                    _v,
-                  )
-                : _v._tag === "EMatch"
-                  ? (({ scrutinee: scrut, arms }) =>
-                      concat(
-                        freeRefs$(scrut, bound),
-                        _Array_flatMap((arm: MatchArm) => {
-                          const inner: Set<string> = addAll(patNames(arm.pattern), bound);
-                          return concat(
-                            _Option_mapOr(
-                              [] as [string, SpanAt][],
-                              (g: Expr) => freeRefs$(g, inner),
-                              arm.guard,
-                            ),
-                            freeRefs$(arm.body, inner),
-                          );
-                        }, arms),
-                      ))(_v)
-                  : _v._tag === "ERecord"
-                    ? (({ fields, spread }) =>
-                        concat(
-                          _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
-                          _Option_mapOr(
-                            [] as [string, SpanAt][],
-                            (s: Expr) => freeRefs$(s, bound),
-                            spread,
-                          ),
-                        ))(_v)
-                    : _v._tag === "EField" && _v.target._tag === "ERef"
-                      ? (({ target: { name: ns, span: nsp }, name, span: sp }) =>
-                          _Set_has(ns, bound)
-                            ? ([] as [string, SpanAt][])
-                            : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)])(
-                          _v as Extract<Expr, { _tag: "EField" }> & {
-                            target: Extract<
-                              Extract<Expr, { _tag: "EField" }>["target"],
-                              { _tag: "ERef" }
-                            >;
-                          },
-                        )
-                      : _v._tag === "EField"
-                        ? (({ target }) => freeRefs$(target, bound))(_v)
-                        : _v._tag === "EArr"
-                          ? (({ elements: elems }) =>
-                              _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems)))(
-                              _v,
-                            )
-                          : _v._tag === "ELoop"
-                            ? (({ params, body }) =>
-                                concat(
-                                  _Array_flatMap(
-                                    (p: LoopParam) => freeRefs$(p.init, bound),
-                                    params,
-                                  ),
-                                  freeRefs$(
-                                    body,
-                                    addAll(
-                                      map((p: LoopParam) => p.name, params),
-                                      bound,
-                                    ),
-                                  ),
-                                ))(_v)
-                            : _v._tag === "ERecur"
-                              ? (({ args }) =>
-                                  _Array_flatMap((a: Expr) => freeRefs$(a, bound), args))(_v)
-                              : _v._tag === "ETuple"
-                                ? (({ elements: es }) =>
-                                    _Array_flatMap((a: Expr) => freeRefs$(a, bound), es))(_v)
-                                : _v._tag === "EDo"
-                                  ? (({ exprs: es }) =>
-                                      _Array_flatMap((a: Expr) => freeRefs$(a, bound), es))(_v)
-                                  : ([] as [string, SpanAt][]))(e);
+const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name, span: sp } = $match;
+      return _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)];
+    }
+    case "ECall": {
+      const { fn, args, origin } = $match;
+      return concat(
+        _Option_isSome(origin) ? ([] as [string, SpanAt][]) : freeRefs$(fn, bound),
+        _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
+      );
+    }
+    case "ELambda": {
+      const { params, body } = $match;
+      return freeRefs$(body, addAll(paramNames(params), bound));
+    }
+    case "ELetIn": {
+      const { name, value, body } = $match;
+      return concat(
+        freeRefs$(
+          value,
+          ((_v) => (_v._tag === "ELambda" ? addAll(letNames(e), bound) : bound))(value),
+        ),
+        freeRefs$(body, _Set_add(name, bound)),
+      );
+    }
+    case "EPipe": {
+      const { left, right } = $match;
+      return concat(freeRefs$(left, bound), freeRefs$(right, bound));
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: f } = $match;
+      return concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound));
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms } = $match;
+      return concat(
+        freeRefs$(scrut, bound),
+        _Array_flatMap((arm: MatchArm) => {
+          const inner: Set<string> = addAll(patNames(arm.pattern), bound);
+          return concat(
+            _Option_mapOr([] as [string, SpanAt][], (g: Expr) => freeRefs$(g, inner), arm.guard),
+            freeRefs$(arm.body, inner),
+          );
+        }, arms),
+      );
+    }
+    case "ERecord": {
+      const { fields, spread } = $match;
+      return concat(
+        _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
+        _Option_mapOr([] as [string, SpanAt][], (s: Expr) => freeRefs$(s, bound), spread),
+      );
+    }
+    case "EField": {
+      const { target, name, span: sp } = $match;
+      const $match$ = target;
+      switch ($match$._tag) {
+        case "ERef": {
+          const { name: ns, span: nsp } = $match$;
+          return _Set_has(ns, bound)
+            ? ([] as [string, SpanAt][])
+            : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)];
+        }
+        default: {
+          return freeRefs$(target, bound);
+        }
+      }
+    }
+    case "EArr": {
+      const { elements: elems } = $match;
+      return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
+    }
+    case "ELoop": {
+      const { params, body } = $match;
+      return concat(
+        _Array_flatMap((p: LoopParam) => freeRefs$(p.init, bound), params),
+        freeRefs$(
+          body,
+          addAll(
+            map((p: LoopParam) => p.name, params),
+            bound,
+          ),
+        ),
+      );
+    }
+    case "ERecur": {
+      const { args } = $match;
+      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), args);
+    }
+    case "ETuple": {
+      const { elements: es } = $match;
+      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
+    }
+    case "EDo": {
+      const { exprs: es } = $match;
+      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
+    }
+    default: {
+      return [] as [string, SpanAt][];
+    }
+  }
+};
 export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, SpanAt][]> = _curry(
   2,
   freeRefs$,
