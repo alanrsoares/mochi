@@ -648,11 +648,7 @@ const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> 
                   typed: lib.types,
                 }),
               ),
-            typedProgramWith$(
-              `${arraysSrc}
-${stringsSrc}`,
-              defaultOpts,
-            ),
+            typedProgramWith$(_Str_join("\n", [arraysSrc, stringsSrc]), defaultOpts),
           ),
         typedProgramWith$(runtimeSrc, defaultOpts),
       ),
