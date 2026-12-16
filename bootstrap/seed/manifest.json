@@ -1,13 +1,10 @@
 {
-  "sourceRevision": "e5cfcfde5c36e49f714325b2642f4ccf402691e0",
+  "sourceRevision": "aa1e1d9f7da6bfb08c4f7a3bd0bc318fe9550607",
   "emitted": {
     "compile-host-types.d.ts": "fc3bee7de428c190feafc6eb93831bf6cbc5ff1c6e1b889a81c3869e9a9510f0",
-    "compile.bundle.cjs": "f18f224ae061b6fdce3f31a3f61f0552c6ed87213fd714be4c31513d1a4ed196",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
-    "compile.bundle.mjs": "c03faf0a7820bd75751eec646a207c459116a3934953811f5f1eb202db5292f2",
     "host-types.d.ts": "a34bd7ab54240094568705b897f968b2505459089cb2920be0772a7de8f4728d",
     "module-host-types.d.ts": "b2e27ddecea6689dc9bfe3b46af952ea8049cf08c56bb62fe62835e9414a109e",
-    "module.bundle.cjs": "0f513f22918bc5064be64fda5175a7544dcaf3d3e8dce18af759a53ae311121e",
     "packages/cli/src/driver.ts": "baec5f20c12350f075c88461409ec5d09274cb36774cbeb178b6ad7d8c9f2f6d",
     "packages/compiler/src/ast/ast.ts": "e6c49d6f0f786c5376f6d3368fa6024d410c82ee16bc85eb82c6b09a4495933b",
     "packages/compiler/src/ast/ctors.ts": "7b2fa0c53825fdc058e684d8e89c2857cec58ed350a0588fb36cc7186837d9bb",
@@ -50,17 +47,13 @@
     "packages/compiler/src/wasm/mono.ts": "a62a647224e7741a8879dc97f292eddce5c5894617a8c938e3443681dce30a09",
     "packages/compiler/src/wasm/runtime.ts": "0c5b61c633580a148321d5aaa0feb94892e44b7c8b30d08f62ebc31176128627",
     "packages/compiler/src/wasm/strings.ts": "94c5a6c59fd2430d39b11c2c6c988fb43c90f9b844ca8b3d2455ab6e8491e112",
-    "syntax.bundle.d.mts": "650a0730c36ae6f437021c9fe149ce64a2ac7386345d4561dc4f543ffcb141c5",
-    "syntax.bundle.mjs": "ac08d7515a3f62a3b205bf13d198b3b6556bcf82424e9faf75d77ff994e4008e"
+    "syntax.bundle.d.mts": "650a0730c36ae6f437021c9fe149ce64a2ac7386345d4561dc4f543ffcb141c5"
   },
   "files": {
     "compile-host-types.d.ts": "ce6fbac8928f0353db69fc12bd757a543d0163374b06ba09ea4a025247f8f46f",
-    "compile.bundle.cjs": "f18f224ae061b6fdce3f31a3f61f0552c6ed87213fd714be4c31513d1a4ed196",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
-    "compile.bundle.mjs": "c03faf0a7820bd75751eec646a207c459116a3934953811f5f1eb202db5292f2",
     "host-types.d.ts": "1bd7165a4b4849ff2ebdb4a7c874340110ebc7f04a92ee3df0b59f27026684ab",
     "module-host-types.d.ts": "5e1a7a211090393eb94ac4f8674f016e4019cefcdd60dd6e8d9c155a5a177c38",
-    "module.bundle.cjs": "0f513f22918bc5064be64fda5175a7544dcaf3d3e8dce18af759a53ae311121e",
     "packages/cli/src/driver.ts": "b6072f6edd8d5fbcb648016524ad4471e5a5976d13d54a1e601f184709382f95",
     "packages/compiler/src/ast/ast.ts": "505a686174117884da03b786d320959722d77fdfa76b7340b577acc692324e17",
     "packages/compiler/src/ast/ctors.ts": "5228894af6a7fd4d6d6fbe3f41be029c01c64edcd00011f78d2971ae7266bd0e",
@@ -103,7 +96,6 @@
     "packages/compiler/src/wasm/mono.ts": "1139d4d1c949194be9d5f1e3bd2f76e21cb568a480a3ca6e9e0d1cf0ab59aeb3",
     "packages/compiler/src/wasm/runtime.ts": "7a882560ae0dda3ad71812461fce0ec4039b2d61702ceb4d2f5bb428cbbf6c0c",
     "packages/compiler/src/wasm/strings.ts": "9eba57df44ec84ca14c325f13bdd1d55a25ed6e3bbacfec963e87bbd0583cc32",
-    "syntax.bundle.d.mts": "650a0730c36ae6f437021c9fe149ce64a2ac7386345d4561dc4f543ffcb141c5",
-    "syntax.bundle.mjs": "ac08d7515a3f62a3b205bf13d198b3b6556bcf82424e9faf75d77ff994e4008e"
+    "syntax.bundle.d.mts": "650a0730c36ae6f437021c9fe149ce64a2ac7386345d4561dc4f543ffcb141c5"
   }
 }

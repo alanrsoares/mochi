@@ -93,7 +93,10 @@ the playground uses its browser formatter. Core codegen and compiler APIs retain
 their raw, pure emission contract
 ([ADR 0148](adr/0148-format-emitted-output-at-host-boundaries.md)).
 `seed:freeze` also formats seed JS/TS modules and declarations before recording
-their artifact hashes. `.bundle.*` artifacts retain Bun's emitted bytes.
+their artifact hashes. The runnable `.bundle.*` files are not tracked: `bun run
+seed:bundle` builds them from the graph, and `prepare`, the lefthook
+checkout/merge/rewrite hooks and `seed:freeze` all run it
+([ADR 0174](adr/0174-untracked-seed-bundles.md)).
 
 Core Mochi uses exhaustive `switch`; TypeScript host tooling uses
 `@onrails/pattern`'s `.exhaustive()`. Ordinary emitted code does not use it: a `switch`

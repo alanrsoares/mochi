@@ -49,7 +49,6 @@ export const BOOTSTRAP_CACHE_GLOBS = [
   "packages/cli/src/**/*.mochi",
   "packages/compiler/src/**/*.mjs",
   "bootstrap/seed/**/*.ts",
-  "bootstrap/seed/**/*.cjs",
   "bootstrap/seed/**/*.mjs",
   "bootstrap/seed/**/*.d.mts",
   "packages/compiler/src/**/*.ts",

@@ -14,11 +14,12 @@ dist
 
 # The stage-1 bootstrap binary is a reviewed emitted artifact (ADR 0090),
 # not ordinary `mochi build` output. Its manifest records the exact frozen graph.
+# Its bundles are derived from that graph by `bun run seed:bundle` (ADR 0174).
 !/bootstrap/seed/
 !/bootstrap/seed/**/*.ts
-!/bootstrap/seed/**/*.js
-!/bootstrap/seed/**/*.cjs
 !/bootstrap/seed/**/*.d.mts
+/bootstrap/seed/*.bundle.cjs
+/bootstrap/seed/*.bundle.mjs
 
 # bootstrap `build --emit=ts` drops `.ts` / `.d.mts` beside the `.mochi` sources
 # (JS emit is already covered by `*.js` above).

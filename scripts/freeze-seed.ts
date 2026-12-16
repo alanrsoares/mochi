@@ -23,6 +23,7 @@ import {
   walkFiles,
 } from "./lib";
 import { hostTypesDts } from "./lib/host-types";
+import { buildSeedBundles } from "./lib/seed-bundles";
 
 // Package export, not `@mochi/runtime`: the latter is the published name the
 // CLI writes into *user* TS emit, and it does not resolve in-repo. Nested
@@ -71,11 +72,6 @@ const emptyDir = (dir: string): void => {
 const sourceRevision = (): string =>
   execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO_ROOT, encoding: "utf8" }).trim();
 
-const stripBundleSourceLabels = (file: string): void => {
-  const source = readFileSync(file, "utf8");
-  writeFileSync(file, source.replace(/^\/\/ .*\/mochi-seed-[^\n]+\n/gm, ""));
-};
-
 const tmp = await mkdtemp(join(tmpdir(), "mochi-seed-"));
 const built = loadCachedTsEmit(RUNTIME);
 if (built._tag === "Err") {
@@ -95,53 +91,8 @@ for (const shim of HOST_SHIMS) {
   cpSync(join(REPO_ROOT, shim), join(tmp, shim));
 }
 
-// Keep a synchronous entry for host integrations whose hooks cannot await
-// dynamic seed loading (notably Vite's transform). The bundle embeds the seed
-// graph, so consumers do not typecheck or import generated TS modules.
-// `dts.ts` imports `compile.ts`, so the entry adds its single-file drivers.
-writeFileSync(
-  join(tmp, "compile-entry.ts"),
-  'export * from "./packages/compiler/src/compile/compile.ts";\nexport { compileTargetsWith, emitDtsTextWith } from "./packages/compiler/src/dts/dts.ts";\n',
-);
-execFileSync(
-  "bun",
-  [
-    "build",
-    join(tmp, "compile-entry.ts"),
-    "--outfile",
-    join(tmp, "compile.bundle.cjs"),
-    "--target",
-    "bun",
-    "--external",
-    "@mochi/compiler/runtime",
-    "--external",
-    "@onrails/pattern",
-  ],
-  { cwd: REPO_ROOT, stdio: "inherit" },
-);
-stripBundleSourceLabels(join(tmp, "compile.bundle.cjs"));
-// Browser consumers (the docs playground worker) cannot load the synchronous
-// CommonJS host bundle. Keep an equivalent ESM artifact beside it.
-execFileSync(
-  "bun",
-  [
-    "build",
-    join(tmp, "compile-entry.ts"),
-    "--outfile",
-    join(tmp, "compile.bundle.mjs"),
-    "--target",
-    "browser",
-    "--format",
-    "esm",
-    "--external",
-    "@mochi/compiler/runtime",
-    "--external",
-    "@onrails/pattern",
-  ],
-  { cwd: REPO_ROOT, stdio: "inherit" },
-);
-stripBundleSourceLabels(join(tmp, "compile.bundle.mjs"));
-rmSync(join(tmp, "compile-entry.ts"), { force: true });
+// The `.d.mts` sidecars type the untracked bundles that `buildSeedBundles`
+// emits after the freeze (ADR 0174).
 writeFileSync(
   join(tmp, "compile.bundle.d.mts"),
   `import type { SeedCompile } from "./compile-host-types";\n${[
@@ -162,54 +113,10 @@ writeFileSync(
     .map((name) => `export declare const ${name}: SeedCompile["${name}"];`)
     .join("\n")}\n`,
 );
-execFileSync(
-  "bun",
-  [
-    "build",
-    join(tmp, "packages/compiler/src/module/module.ts"),
-    "--outfile",
-    join(tmp, "module.bundle.cjs"),
-    "--target",
-    "bun",
-    "--external",
-    "@mochi/compiler/runtime",
-    "--external",
-    "@onrails/pattern",
-  ],
-  { cwd: REPO_ROOT, stdio: "inherit" },
-);
-stripBundleSourceLabels(join(tmp, "module.bundle.cjs"));
-writeFileSync(
-  join(tmp, "syntax-entry.ts"),
-  'export { lex } from "./packages/compiler/src/lexer/lexer.ts";\nexport { parse, parseRecovering, parseWith } from "./packages/compiler/src/parser/parser.ts";\nexport { formatProgram, formatProgramWith } from "./packages/compiler/src/format/format.ts";\nexport { formatHooksFor } from "./packages/compiler/src/extensions/extensions.ts";\nexport { freshRowVar, freshVar, rExtend, tArrow, tCon, tLit, tPrim, showType, tRecord, tTuple, tUnion, UNIT, zonk } from "./packages/compiler/src/infer/types.ts";\nexport { foldAliases, tBool, tNumber, tString, widenLits } from "./packages/compiler/src/infer/schemes.ts";\n',
-);
-// ESM, imported statically by the host façades (`bootstrap/syntax.ts`,
-// `bootstrap/types.ts`), so the formatter and the type constructors also run in
-// the browser (the docs playground). A runtime `loadSeed` needs Node.
-execFileSync(
-  "bun",
-  [
-    "build",
-    join(tmp, "syntax-entry.ts"),
-    "--outfile",
-    join(tmp, "syntax.bundle.mjs"),
-    "--target",
-    "browser",
-    "--format",
-    "esm",
-    "--external",
-    "@mochi/compiler/runtime",
-    "--external",
-    "@onrails/pattern",
-  ],
-  { cwd: REPO_ROOT, stdio: "inherit" },
-);
-stripBundleSourceLabels(join(tmp, "syntax.bundle.mjs"));
 writeFileSync(
   join(tmp, "syntax.bundle.d.mts"),
   `${SYNTAX_EXPORTS.map((name) => `export declare const ${name}: unknown;`).join("\n")}\n`,
 );
-rmSync(join(tmp, "syntax-entry.ts"), { force: true });
 
 // Types host plugins build against (ADR 0109), copied out of the emit so hosts
 // never compile the seed itself under their own, stricter flags.
@@ -406,4 +313,5 @@ formatSeed();
 const files = hashesOf(BOOTSTRAP_SEED);
 const manifest = { sourceRevision: sourceRevision(), emitted, files };
 writeFileSync(join(BOOTSTRAP_SEED, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+buildSeedBundles();
 console.error(`froze ${Object.keys(files).length} files at ${manifest.sourceRevision}`);

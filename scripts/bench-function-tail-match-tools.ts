@@ -38,7 +38,10 @@ for (const round of [0, 1]) {
       const module =
         variant === "previous"
           ? join(out, `previous-${fixture.bundle}`)
-          : repoPath(`bootstrap/seed/${fixture.bundle}`);
+          : // compile.bundle.cjs is gone (ADR 0174); its ESM twin builds the same entry.
+            repoPath(
+              `bootstrap/seed/${fixture.bundle.replace("compile.bundle.cjs", "compile.bundle.mjs")}`,
+            );
       const file = join(out, `${fixture.name}-${variant}.mjs`);
       writeFileSync(
         file,
