@@ -114,6 +114,17 @@ Backed by `test/wasm-emit.spec.ts` ("arrays agree with the JS backend") and
   truncated toward zero, `NaN` is `0`, and a negative `n` counts from the end.
   `Array.tail([])` is `[]`.
 
+Backed by `test/wasm-emit.spec.ts` ("Set, Option and Array.get agree with the
+JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
+
+- `Array.get(i, xs)` is `Some` of the element at integer index `i`, when
+  `0 <= i < length(xs)`, and `None` otherwise.
+- A set's members compare by SameValueZero: `NaN` is a member of a set that
+  holds it, and `0` and `-0` are one member. `Set.toArray` gives the members
+  in the order they were first added. `Set.union(a, b)` is `a`'s members,
+  then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
+- `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
+
 ## Strings
 
 Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and

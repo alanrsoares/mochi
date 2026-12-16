@@ -895,6 +895,77 @@ describe("show and Str agree with the JS backend (ADR 0175)", () => {
   });
 });
 
+// `Set` as an array of distinct elements, all of `Option` and `Array.get`
+// (ADR 0176), from `arrays.mochi`.
+const collSrc = `let n = o => Option.unwrapOr(-1, o)
+let digits = xs => reduce((acc, x) => acc * 7 + x, 0, xs)
+export let sets = (a: number, b: number) => let s = Set.fromArray([a, b, a, 0 / 0, b, -0]) in
+  Set.size(s) * 1000 + (Set.has(a, s) ? 100 : 0) + (Set.has(0 / 0, s) ? 10 : 0) + (Set.has(0, s) ? 1 : 0)
+export let setOps = (a: number, b: number) => let s = Set.fromArray([a, 1, 2]) in let t = Set.fromArray([b, 2, 3]) in
+  digits(Set.toArray(Set.union(s, t))) + digits(Set.toArray(Set.intersect(s, t))) * 3
+    + digits(Set.toArray(Set.diff(s, t))) * 5 + digits(Set.toArray(Set.add(b, Set.delete(a, s)))) * 11
+export let strSets = (a: string, b: string) => let s = Set.fromArray(Str.chars(a)) in
+  Str.join(",", Set.toArray(Set.add(b, Set.delete(b, s)))) ++ "|" ++ Str.join(",", Set.toArray(Set.add(b, s)))
+    ++ (Set.has(b, s) ? "+" : "-")
+export let flags = (a: number, b: number) => Set.size(Set.fromArray([a > b, b > a, a == b]))
+export let options = (i: number, b: number) => let o = Array.get(i, [b, 2, 3]) in
+  n(Option.map(x => x * 2, o)) + n(Option.flatMap(x => x > 2 ? Some(x) : None, o)) * 10
+    + Option.mapOr(7, x => x + 1, o) * 100 + (Option.exists(x => x > i, o) ? 1000 : 0)
+    + (Option.contains(b, o) ? 2000 : 0) + n(Option.orElse(Some(b), o)) * 3
+    + (Option.isSome(o) ? 5 : 0) + (Option.isNone(o) ? 50 : 0) + n(Option.map(r => r.x, Some({ x: i })))
+export let strOptions = (a: string, b: string) =>
+  (Option.contains(a, Str.get(0, b)) ? "y" : "n") ++ Option.unwrapOr("none", Array.get(1, [a, b]))`;
+
+const COLL_NAMES = ["sets", "setOps", "strSets", "flags", "options", "strOptions"];
+
+describe("Set, Option and Array.get agree with the JS backend (ADR 0176)", () => {
+  const bytes = bytesOf(collSrc);
+  const exportsOf = (mod: WebAssembly.Module) =>
+    new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const hosts = {
+    builtins: exportsOf(wasmModule(bytes)),
+    polyfill: exportsOf(new WebAssembly.Module(bytes)),
+  };
+  const js = compileAndEval(
+    collSrc.replaceAll("export let", "let"),
+    `{ ${COLL_NAMES.join(", ")} }`,
+  ) as Record<string, AnyFn>;
+  const agree = (name: string, ...args: unknown[]): void => {
+    const want = js[name]?.(...args);
+    for (const [host, ex] of Object.entries(hosts))
+      expect(Object.is(ex[name]?.(...args), want), `${host} ${name}(${JSON.stringify(args)})`).toBe(
+        true,
+      );
+  };
+  const small = fc.oneof(fc.double(), fc.integer({ min: -3, max: 4 }), fc.constantFrom(0, -0));
+  const str = fc
+    .array(fc.constantFrom("a", "b", "É", "\uD83D", "\uDE00"), { maxLength: 5 })
+    .map((xs) => xs.join(""));
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(small, small, str, str, (a, b, s, t) => {
+        agree("sets", a, b);
+        agree("setOps", a, b);
+        agree("flags", a, b);
+        agree("strSets", s, t);
+        agree("strSets", s + t, t.slice(0, 1));
+        agree("strOptions", s, t);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  // The JS backend's `Array.get` gives `Some(undefined)` at a non-integer index.
+  test("Option and Array.get over integer indices", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -2, max: 4 }), small, (i, b) => {
+        agree("options", i, b);
+      }),
+    );
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -997,7 +1068,17 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
-    ['export let f = (x: number) => Set.has("h", Set.empty) ? x : 0', "call to 'Set.has'", 30],
+    ['export let f = (x: number) => Map.has("h", #{}) ? x : 0', "call to 'Map.has'", 30],
+    [
+      "export let f = (x: number) => Set.has({ x }, Set.fromArray([{ x: 1 }])) ? x : 0",
+      "call to 'Set.has'",
+      30,
+    ],
+    [
+      "export let f = (x: number) => Option.contains({ x }, None) ? x : 0",
+      "call to 'Option.contains'",
+      30,
+    ],
     ["export let k = 1", "top-level value", 0],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = () => 1", "nullary function 'f'", 0],
@@ -1057,7 +1138,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
     const code = `let k = 1
 export let id = x => x
-export let f = (n: number) => (Set.has("a", Set.empty) ? 1 : 0) + (Set.has("b", Set.empty) ? 1 : 0) + n
+export let f = (n: number) => (Map.has("a", #{}) ? 1 : 0) + (Map.has("b", #{}) ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
@@ -1065,8 +1146,8 @@ export let g = (n: number) => id(n) + 1`;
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
         "wasm: unsupported top-level value",
         "wasm: unsupported type of 'id'",
-        "wasm: unsupported call to 'Set.has'",
-        "wasm: unsupported call to 'Set.has'",
+        "wasm: unsupported call to 'Map.has'",
+        "wasm: unsupported call to 'Map.has'",
       ]);
     }
   });

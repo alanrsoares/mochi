@@ -1,5 +1,5 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
@@ -8,7 +8,8 @@
 // `loop`/`recur`, pipes, arithmetic (with an exact `%`) and comparison
 // operators, short-circuit `&&`/`||`, constructors, `switch`, record literals,
 // spreads, field access and record patterns, arrays (literals, `++`, array
-// patterns and `arrays.mochi`'s helpers), strings (literals, `==`, `++`,
+// patterns and `arrays.mochi`'s helpers, with `Set` as an array of distinct
+// elements and `Option`'s functions), strings (literals, `==`, `++`,
 // interpolation, string patterns and `strings.mochi`'s `Str` helpers, through
 // imported JS String Builtins), direct calls, as `return_call`
 // in tail position, and closures: `lift.mochi` lifts inner lambdas first, and
@@ -19,7 +20,6 @@
 import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import { exprSpan } from "../infer/infer.mochi"
-import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import {
   children,
@@ -300,6 +300,13 @@ let allSome = os =>
   Array.length(Array.filter(Option.isNone, os)) == 0
     ? Some(os |> Array.flatMap(o => Option.mapOr([], x => [x], o)))
     : None
+
+// A type with its literal types widened, and a `Set` as the array of its
+// elements (ADR 0176). Every type switch here starts with this.
+let widenLits = ty => switch Schemes.widenLits(ty) {
+  | Types.TyCon("Set", args) => Types.TyCon("Array", args)
+  | t => t
+}
 
 // A record's key: its fields sorted by label, each with its type's key. Every
 // spelling of one record type shares the key, so it shares one struct type.
@@ -1061,8 +1068,14 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_len", [xs], _) => Ok(
           { code: xs ++ arrLen ++ toF64, rep: RF64, extra: s.extra }
         )
-      | ("__wasm_get", [xs, i], Some(a)) => Ok(
+      | ("__wasm_at", [xs, i], Some(a)) => Ok(
           { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
+        )
+      | ("__wasm_setOf", [xs], Some(a)) =>
+        // A `Set` is its array (ADR 0176), so these only change the type.
+        Ok({ code: xs, rep: RRef(a.idx), extra: s.extra })
+      | ("__wasm_setElems", [xs], Some(a)) => Ok(
+          { code: xs, rep: RRef(a.idx), extra: s.extra }
         )
       | ("__wasm_new", [n], _) => switch arrAt(ctx, sp) {
           | Some(a) => Ok(
