@@ -1089,6 +1089,72 @@ describe("structural == agrees with the JS backend (ADR 0179)", () => {
   });
 });
 
+const boundarySrc = `type Shape = | Circle(number) | Rect(w: number, h: number) | Dot
+type P = { x: number, ok: bool, name: string, tags: [string] }
+export let mk = (n: number) => n < 0 ? Dot : n < 10 ? Circle(n) : Rect(n, n / 2)
+export let area = (s: Shape) => switch s { | Circle(r) => r * r | Rect(w, h) => w * h | Dot => 0 }
+export let move = (p: P, d: number) => { ...p, x: p.x + d, ok: !p.ok, tags: p.tags ++ [p.name] }
+export let head = (xs: [number]) => Array.head(xs)
+export let res = (n: number) => n > 0 ? Ok([mk(n)]) : Err("neg")
+export let plain = (n: number) => n + 1`;
+
+describe("exports convert to and from the JS backend's values (ADR 0180)", () => {
+  const mod = wasmModule(bytesOf(boundarySrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    boundarySrc.replaceAll("export let", "let"),
+    "{ mk, area, move, head, res, plain }",
+  ) as Record<string, AnyFn>;
+
+  test("over any number, record and array", () => {
+    fc.assert(
+      fc.property(
+        fc.double(),
+        fc.boolean(),
+        fc.string({ maxLength: 3 }),
+        fc.array(fc.double(), { maxLength: 4 }),
+        (n, ok, name, xs) => {
+          expect(ex.mk?.(n)).toEqual(js.mk?.(n));
+          expect(Object.is(ex.area?.(js.mk?.(n)), js.area?.(js.mk?.(n)))).toBe(true);
+          const p = { x: n, ok, name, tags: [name] };
+          expect(ex.move?.(p, 1)).toEqual(js.move?.(p, 1));
+          expect(ex.head?.(xs)).toEqual(js.head?.(xs));
+          expect(ex.res?.(n)).toEqual(js.res?.(n));
+        },
+      ),
+    );
+  });
+
+  test("a scalar export keeps its wasm signature", () => {
+    expect(ex.plain?.(1)).toBe(2);
+  });
+
+  test("a value with an unknown tag traps", () => {
+    expect(() => ex.area?.({ _tag: "Hex" })).toThrow();
+  });
+
+  test("the lexer graph lexes the compiler's sources as the JS lexer does", async () => {
+    const built = buildWasmWith(
+      repoPath(import.meta.url, "packages/compiler/src/lexer/lexer.mochi"),
+      opts,
+    );
+    if (built._tag === "Err") throw new Error(JSON.stringify(built.error));
+    const lmod = wasmModule(built.value);
+    const lx = new WebAssembly.Instance(lmod, wasmImports(lmod)).exports as Record<string, AnyFn>;
+    const { lex } = (await import(
+      repoPath(import.meta.url, "bootstrap/seed/packages/compiler/src/lexer/lexer.ts")
+    )) as { lex: AnyFn };
+    for (const f of [
+      "packages/compiler/src/lexer/lexer.mochi",
+      "packages/compiler/src/wasm/emit.mochi",
+    ]) {
+      const code = readFileSync(repoPath(import.meta.url, f), "utf8");
+      expect(lx.lex?.(code)).toEqual(lex(code));
+    }
+    for (const code of ['"a${1 +', "@@", "'x", ""]) expect(lx.lex?.(code)).toEqual(lex(code));
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1220,9 +1286,9 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     ["export let f = (n: number) => { s: (), n }.n", "unit", 35],
     [
-      "type P = { x: number }\nexport let f = (p: P) => p.x",
-      "variant, record, array or function in the signature of exported 'f'",
-      23,
+      "export let f = (n: number) => (x: number) => x + n",
+      "function or Set in the signature of exported 'f'",
+      0,
     ],
     [
       "export let f = (n: number) => Set.fromArray([n]) == Set.fromArray([n]) ? 1 : 0",
@@ -1247,9 +1313,9 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     ["type T = | S(Map<string, number>)", "payload of 'S'", 11],
     [
-      "type T = | A | B\nexport let f = (t: T) => 1",
-      "variant, record, array or function in the signature of exported 'f'",
-      17,
+      "export let f = (s: Set<number>) => Set.size(s)",
+      "function or Set in the signature of exported 'f'",
+      0,
     ],
     [
       "type T = | A(number) | B(number)\nexport let f = (n: number) => switch A(n) { | A(x) | B(x) => x }",

@@ -35,7 +35,8 @@ skip the right operand") and [ADR 0161](adr/0161-short-circuit-and-operator-reso
 - `a && b` evaluates `b` only when `a` is `true`. `a || b` evaluates `b` only
   when `a` is `false`.
 - A wasm export takes and returns a `bool` as the `i32` 0 or 1
-  ([ADR 0162](adr/0162-wasmgc-stage-1-design.md) item 7).
+  ([ADR 0162](adr/0162-wasmgc-stage-1-design.md) item 7). A `bool` inside a
+  record, variant or array crosses as a JS boolean (see Exports).
 
 ## Variants and `switch`
 
@@ -203,3 +204,19 @@ backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
   they have the same length and each element is equal.
 - `==` on a function, or on a type that may hold a `Set`, is not in the
   wasm slice.
+
+## Exports
+
+Backed by `test/wasm-emit.spec.ts` ("exports convert to and from the JS
+backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
+
+- An export that takes or returns a record, a variant or an array takes and
+  returns the JS backend's value of it. A record is a plain object of its
+  labels. A variant value is an object of its tag key (`_tag` unless
+  `@tag` changes it), its tag, and its field keys (`_0`, `_1`, … for a
+  positional field). An array is a JS array.
+- Each call converts its arguments and its result. The result is a new JS
+  value: a nullary constructor is a new object each time.
+- A value with a tag that no constructor of its type has traps.
+- An export that takes or returns a function or a `Set` is not in the wasm
+  slice.

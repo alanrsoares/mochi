@@ -1,5 +1,5 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176, 0178, 0179).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176, 0178, 0179, 0180).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
@@ -33,7 +33,7 @@ import {
   uses
 } from "./lift.mochi"
 import { applyTy, matchTy, monomorphize, noSubst } from "./mono.mochi"
-import { builtinDeclsFor } from "../ast/ctors.mochi"
+import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`,
 /// externref for `string` (a JS string, ADR 0173), and `(ref $t)` for a
@@ -70,14 +70,17 @@ type WasmGlobal = {
 /// An extern the module imports as a function (ADR 0175): its index and type.
 type WasmExtern = { index: number, sig: WasmSig }
 /// A constructor's struct subtype: its tag (its index in the variant), its
-/// type index, its variant's base type index and constructor count, and its
-/// payload's value types.
+/// type index, its variant's base type index and constructor count, its
+/// payload's value types, and the JS backend's tag key, tag and field keys.
 type WasmCtor = {
   tag: number,
   idx: number,
   base: number,
   siblings: number,
-  fields: [WasmRep]
+  fields: [WasmRep],
+  tagKey: string,
+  tagLit: string,
+  keys: [string]
 }
 /// A closed record's struct type: its index, and its fields in sorted label
 /// order with their value types.
@@ -495,7 +498,18 @@ let ctorOf = (c: Ast.Ctor, tag, base, siblings, payload: Option<[Types.Ty]>, bas
       ts
         |> Array.flatMap(t => repOf(t, bases) |> Option.mapOr([], r => [r]))) in
     Array.length(reps) == Array.length(c.fields)
-      ? Ok({ tag, idx: base + 1 + tag, base, siblings, fields: reps })
+      ? Ok(
+        {
+          tag,
+          idx: base + 1 + tag,
+          base,
+          siblings,
+          fields: reps,
+          tagKey: c.tagKey,
+          tagLit: c.tagLit,
+          keys: keysOf(c.fields)
+        }
+      )
       : unsupported(
         "payload of '${c.name}' (only number, bool, string, closed records and variants of these)",
         c.span
@@ -855,7 +869,7 @@ let exprKind = e => switch e {
   | _ => "expression"
 }
 
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -863,8 +877,8 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
-        | Some(sig) when exported && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
-            "variant, record, array or function in the signature of exported '${name}' (exports take number, bool and string)",
+        | Some(sig) when exported && !Set.has(name, convertible) && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
+            "function or Set in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
             sp
           )
         | Some(sig) => Ok(
@@ -894,11 +908,11 @@ let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: M
 // Every function and top-level value a module declares, each with its span
 // table, functions indexed from `first`, plus a diagnostic per statement
 // outside the slice and the names of those that failed.
-let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable) =>
+let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable, convertible: Set<string>) =>
   items
     |> Array.reduce(
       (acc, item) => switch item.stmt {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, item.tys, sp) {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, item.tys, convertible, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -2447,6 +2461,236 @@ let eqBody = (shape, eqs: Map<number, number>, equals) =>
       | EqOpaque => entry([], [65, 0])
     }
 
+/// A function that a module imports when an export converts its values
+/// (ADR 0180): JS objects and arrays, and numbers and bools as JS values.
+let bndImports = [
+  { name: "objNew", module: "mochi:host", ty: [96, 0, 1, 111] },
+  { name: "objSet", module: "mochi:host", ty: [96, 3, 111, 111, 111, 0] },
+  { name: "objGet", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "arrNew", module: "mochi:host", ty: [96, 0, 1, 111] },
+  { name: "arrPush", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
+  { name: "arrLen", module: "mochi:host", ty: [96, 1, 111, 1, 127] },
+  { name: "arrAt", module: "mochi:host", ty: [96, 2, 111, 127, 1, 111] },
+  { name: "boxNum", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "unboxNum", module: "mochi:host", ty: [96, 1, 111, 1, 124] },
+  { name: "boxBool", module: "mochi:host", ty: [96, 1, 127, 1, 111] },
+  { name: "unboxBool", module: "mochi:host", ty: [96, 1, 111, 1, 127] }
+]
+
+// The strings that the conversion of a struct type needs as literals: a
+// record's labels, and each constructor's tag key, tag and field keys.
+let bndKeys = shape => switch shape {
+  | EqRecord(r) => r.labels
+  | EqVariant(_, cs) => cs |> Array.flatMap(c => [c.tagKey, c.tagLit] ++ c.keys)
+  | _ => []
+}
+
+/// What a converter calls: the imports by name, the literals' globals, and
+/// the converter functions of each struct type, to JS and from JS.
+type WasmBnd = {
+  imports: Map<string, number>,
+  strs: Map<string, number>,
+  toJs: Map<number, number>,
+  fromJs: Map<number, number>
+}
+
+let hostCall = (b: WasmBnd, name) =>
+  [16] ++ uleb(Map.get(name, b.imports) |> Option.unwrapOr(0))
+let keyConst = (b: WasmBnd, k) =>
+  [35] ++ uleb(Map.get(k, b.strs) |> Option.unwrapOr(0))
+let fnCall = (m: Map<number, number>, i) =>
+  [16] ++ uleb(Map.get(i, m) |> Option.unwrapOr(0))
+
+// A value of value type `rep`, loaded by `code`, as a JS value. A string is
+// already one.
+let toJsVal = (b: WasmBnd, rep, code) => switch rep {
+  | RF64 => code ++ hostCall(b, "boxNum")
+  | RI32 => code ++ hostCall(b, "boxBool")
+  | RRef(i) => code ++ fnCall(b.toJs, i)
+  | _ => code
+}
+let fromJsVal = (b: WasmBnd, rep, code) => switch rep {
+  | RF64 => code ++ hostCall(b, "unboxNum")
+  | RI32 => code ++ hostCall(b, "unboxBool")
+  | RRef(i) => code ++ fnCall(b.fromJs, i)
+  | _ => code
+}
+
+// Each field, loaded by `load(j)`, set on the JS object in local 1 under its key.
+let setFields = (b: WasmBnd, keys, fields: [WasmRep], load) =>
+  flat(
+    indexed(fields)
+      |> map(jf =>
+        let (j, f) = jf in
+          get(1)
+            ++ keyConst(b, Array.get(j, keys) |> Option.unwrapOr(""))
+            ++ toJsVal(b, f, load(j))
+            ++ hostCall(b, "objSet"))
+  )
+
+// A loop over `i` (local 3) from 0 to the length in local 2: 0x02 block,
+// 0x03 loop, 0x4F i32.ge_u, 0x0D br_if out, `step`, then 0x6A i32.add and
+// 0x0C br back.
+let eachIndex = step =>
+  [2, 64, 3, 64]
+    ++ get(3)
+    ++ get(2)
+    ++ [79, 13, 1]
+    ++ step
+    ++ get(3)
+    ++ [65, 1, 106, 33, 3, 12, 0, 11, 11]
+
+// The converter of a struct type to the JS backend's value: a record is an
+// object of its labels, a variant value an object of its tag key and its
+// field keys, an array a JS array. Param 0 is the value, local 1 the result.
+let toJsBody = (shape, b: WasmBnd) =>
+  let fresh = hostCall(b, "objNew") ++ [33, 1] in
+    switch shape {
+      | EqRecord(r) => entry(
+          [RStr],
+          fresh
+            ++ setFields(b, r.labels, r.fields, j =>
+              get(0) ++ structGet(r.idx, j))
+            ++ get(1)
+        )
+      | EqVariant(base, cs) => entry(
+          [RStr],
+          flat(
+            cs
+              |> map(c =>
+                get(0)
+                  ++ structGet(base, 0)
+                  ++ [65]
+                  ++ sleb(c.tag)
+                  ++ [70, 4, 64]
+                  ++ fresh
+                  ++ get(1)
+                  ++ keyConst(b, c.tagKey)
+                  ++ keyConst(b, c.tagLit)
+                  ++ hostCall(b, "objSet")
+                  ++ setFields(b, c.keys, c.fields, j =>
+                    get(0) ++ refCast(c.idx) ++ structGet(c.idx, j + 1))
+                  ++ [11])
+          )
+            ++ get(1)
+        )
+      | EqArray(a) => entry(
+          [RStr, RI32, RI32],
+          hostCall(b, "arrNew")
+            ++ [33, 1]
+            ++ get(0)
+            ++ arrLen
+            ++ [33, 2]
+            ++ eachIndex(
+              get(1)
+                ++ toJsVal(b, a.elem, get(0) ++ get(3) ++ arrGet(a))
+                ++ hostCall(b, "arrPush")
+            )
+            ++ get(1)
+        )
+      | EqOpaque => entry([], [0])
+    }
+
+// The converter of a JS value back to a struct type. A variant value whose
+// tag no constructor has traps (0x00 unreachable).
+let fromJsBody = (shape, b: WasmBnd) => switch shape {
+  | EqRecord(r) => entry(
+      [],
+      flat(
+        indexed(r.fields)
+          |> map(jf =>
+            let (j, f) = jf in
+              fromJsVal(
+                b,
+                f,
+                get(0)
+                  ++ keyConst(b, Array.get(j, r.labels) |> Option.unwrapOr(""))
+                  ++ hostCall(b, "objGet")
+              ))
+      )
+        ++ structNew(r.idx)
+    )
+  | EqVariant(base, cs) => let ctorFrom = cs => switch cs {
+      | [] => [0]
+      | [c, ...rest] => get(0)
+          ++ keyConst(b, c.tagKey)
+          ++ hostCall(b, "objGet")
+          ++ keyConst(b, c.tagLit)
+          ++ hostCall(b, "equals")
+          ++ [4]
+          ++ valType(RRef(base))
+          ++ [65]
+          ++ sleb(c.tag)
+          ++ flat(
+            indexed(c.fields)
+              |> map(jf =>
+                let (j, f) = jf in
+                  fromJsVal(
+                    b,
+                    f,
+                    get(0)
+                      ++ keyConst(
+                        b,
+                        Array.get(j, c.keys) |> Option.unwrapOr("")
+                      )
+                      ++ hostCall(b, "objGet")
+                  ))
+          )
+          ++ structNew(c.idx)
+          ++ [5]
+          ++ ctorFrom(rest)
+          ++ [11]
+    } in
+      entry([], ctorFrom(cs))
+  | EqArray(a) => entry(
+      [RRef(a.idx), RI32, RI32],
+      get(0)
+        ++ hostCall(b, "arrLen")
+        ++ [33, 2]
+        ++ get(2)
+        ++ arrNewDefault(a.idx)
+        ++ [33, 1]
+        ++ eachIndex(
+          get(1)
+            ++ get(3)
+            ++ fromJsVal(b, a.elem, get(0) ++ get(3) ++ hostCall(b, "arrAt"))
+            ++ arrSet(a.idx)
+        )
+        ++ get(1)
+    )
+  | EqOpaque => entry([], [0])
+}
+
+// The struct types that the values of an export's signature reach, when
+// there is one and each converts: a closure or a `Set` does not.
+let bndReach = (tys, setKeys: Set<string>, sig: WasmSig) =>
+  let reach = [sig.result] ++ sig.params
+    |> Array.flatMap(r => switch r {
+      | RRef(i) => eqReach(tys, setKeys, i)
+      | _ => []
+    }) in
+  let opaque = Array.find(i => eqShape(tys, setKeys, i) == EqOpaque, reach) in
+    Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
+
+// An export's value type on the JS side: a struct crosses as a JS value.
+let outerRep = r => isRef(r) ? RStr : r
+
+// The exported wrapper of `f`: it converts each struct argument from JS,
+// calls `f`, and converts a struct result to JS.
+let wrapBody = (f: WasmFn, b: WasmBnd) =>
+  let conv = (m, r, code) => switch r {
+    | RRef(i) => code ++ fnCall(m, i)
+    | _ => code
+  } in
+    entry(
+      [],
+      flat(
+        indexed(f.sig.params)
+          |> map(jr => let (j, r) = jr in conv(b.fromJs, r, get(j)))
+      )
+        ++ conv(b.toJs, f.sig.result, [16] ++ uleb(f.index))
+    )
+
 // The top-level values each top-level value may read before it is set: those
 // at or after it that its value reaches through the functions it names. JS
 // would throw there; a wasm global would give its initial value.
@@ -2684,14 +2928,46 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     ++ mono.instTys
     ++ (lifted.lifted |> map(l => l.ty)) in
   let tys = collectTypes(stmts, progEnv, lib.env, allTys) in
+  let setKeys = Set.fromArray(
+    allTys ++ tys.payloads |> Array.flatMap(t => setKeysIn(t, tys.bases))
+  ) in
+  let distinct = xs =>
+    xs
+      |> Array.reduce(
+        (acc, x) => Array.contains(x, acc) ? acc : acc ++ [x],
+        []
+      ) in
+  // An exported function whose signature holds a struct type is exported
+  // through a wrapper that converts its values (ADR 0180), when every struct
+  // type it reaches is a record, a variant or an array.
+  let bndRoots = progItems
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(name, _, _, Ast.ELambda(params, _, _), exported, _, _) => (exported
+          ? Map.get(name, progEnv)
+          : None)
+          |> Option.flatMap(s => sigOf(s.ty, Array.length(params), tys.bases))
+          |> Option.flatMap(sig => bndReach(tys, setKeys, sig))
+          |> Option.mapOr([], reach => [(name, reach)])
+      | _ => []
+    }) in
+  let convertible = Set.fromArray(
+    bndRoots |> map(nr => let (n, _) = nr in n)
+  ) in
+  let bndIdxs = bndRoots
+    |> Array.flatMap(nr => let (_, r) = nr in r)
+    |> distinct in
+  let bndLits = bndIdxs
+    |> Array.flatMap(i => bndKeys(eqShape(tys, setKeys, i)))
+    |> map(k => (k, { start: 0, end: 0 })) in
   // A module that uses strings imports the string functions and one global
   // per distinct literal (ADR 0173); any other module imports nothing.
-  let lits = progItems
+  let lits = (progItems
     |> Array.flatMap(it => switch it.stmt {
       | Ast.SLet(_, _, _, Ast.ELambda(_, body, _), _, _, _) => strLits(body)
       | Ast.SLet(_, _, _, value, _, _, _) => strLits(value)
       | _ => []
-    }) in
+    }))
+    ++ bndLits in
   let litNames = lits
     |> Array.reduce(
       (acc, ls) => let (v, _) = ls in Array.contains(v, acc) ? acc : acc ++ [v],
@@ -2745,16 +3021,18 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let externFailed = externs
     |> Array.flatMap(nr =>
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
-  let strImported = usesStr ? strImports : [] in
+  let strImported = (usesStr ? strImports : [])
+    ++ (Array.length(bndIdxs) > 0 ? bndImports : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
-  let user = collectFns(progItems, progEnv, tys.bases, k, true) in
+  let user = collectFns(progItems, progEnv, tys.bases, k, true, convertible) in
   let helpers = collectFns(
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     #{},
     k + Array.length(user.fns),
-    false
+    false,
+    Set.empty
   ) in
   let all = user.fns ++ helpers.fns in
   // Top-level values are globals after the imported string literals.
@@ -2775,15 +3053,6 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   // Each struct type a `==` compares gets an eq function after the start
   // function, with every struct type it reaches (ADR 0179). A `==` that
   // reaches a closure or a `Set` gets none, so it stays a diagnostic.
-  let setKeys = Set.fromArray(
-    allTys ++ tys.payloads |> Array.flatMap(t => setKeysIn(t, tys.bases))
-  ) in
-  let distinct = xs =>
-    xs
-      |> Array.reduce(
-        (acc, x) => Array.contains(x, acc) ? acc : acc ++ [x],
-        []
-      ) in
   let eqIdxs = (user.fns
     |> Array.flatMap(f => eqRoots(f.body, f.tys, tys.bases)))
     ++ (globals |> Array.flatMap(g => eqRoots(g.body, g.tys, tys.bases)))
@@ -2880,6 +3149,49 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let equals = Map.get("equals", shared.imports) |> Option.unwrapOr(0) in
   let eqBodies = eqIdxs
     |> map(i => eqBody(eqShape(tys, setKeys, i), eqs, equals)) in
+  // After the eq functions: two converters per struct type an export
+  // reaches, to JS and from JS, then one exported wrapper per converted
+  // export (ADR 0180). Each is its name, its type and its body.
+  let cvFirst = eqFirst + Array.length(eqIdxs) in
+  let bnd = {
+    imports: shared.imports,
+    strs: shared.strs,
+    toJs: Map.fromEntries(
+      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j))
+    ),
+    fromJs: Map.fromEntries(
+      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j + 1))
+    )
+  } in
+  let wrapped = user.fns
+    |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
+  let extraFns = (bndIdxs
+    |> Array.flatMap(i =>
+      let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
+      let shape = eqShape(tys, setKeys, i) in
+        [
+          (
+            "__toJs@${key}",
+            [96, 1] ++ valType(RRef(i)) ++ [1, 111],
+            toJsBody(shape, bnd)
+          ),
+          (
+            "__fromJs@${key}",
+            [96, 1, 111, 1] ++ valType(RRef(i)),
+            fromJsBody(shape, bnd)
+          )
+        ]))
+    ++ (wrapped
+      |> map(f =>
+        (
+          "${f.name}@export",
+          [96]
+            ++ vec(f.sig.params |> map(r => valType(outerRep(r))))
+            ++ [1]
+            ++ valType(outerRep(f.sig.result)),
+          wrapBody(f, bnd)
+        ))) in
+  let wrapFirst = cvFirst + 2 * Array.length(bndIdxs) in
   // The start function follows the stubs; its type, () -> (), the functions'.
   let startFn = k + Array.length(all) + Array.length(stubs) in
   let structTys = tys.types ++ (stubs |> map(envType)) in
@@ -2906,6 +3218,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                         ++ valType(RRef(i))
                         ++ valType(RRef(i))
                         ++ [1, 127]))
+                  ++ (extraFns |> map(x => let (_, ty, _) = x in ty))
               )
             )
             ++ (k == 0
@@ -2943,6 +3256,14 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                             all
                           ) + (hasInit ? 1 : 0) + j
                         )))
+                  ++ (indexed(extraFns)
+                    |> map(jx =>
+                      let (j, _) = jx in
+                        uleb(
+                          structs + k + Array.length(
+                            all
+                          ) + (hasInit ? 1 : 0) + Array.length(eqIdxs) + j
+                        )))
               )
             )
             ++ (Array.length(globals) == 0
@@ -2958,9 +3279,14 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
             ++ section(
               7,
               vec(
-                all
-                  |> Array.filter(f => f.exported)
-                  |> map(f => nameBytes(f.name) ++ [0] ++ uleb(f.index))
+                (all
+                  |> Array.filter(f =>
+                    f.exported && !Set.has(f.name, convertible))
+                  |> map(f => nameBytes(f.name) ++ [0] ++ uleb(f.index)))
+                  ++ (indexed(wrapped)
+                    |> map(jf =>
+                      let (j, f) = jf in
+                        nameBytes(f.name) ++ [0] ++ uleb(wrapFirst + j)))
               )
             )
             ++ (hasInit ? section(8, uleb(startFn)) : [])
@@ -2985,6 +3311,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                       | Err(_) => []
                     }))
                   ++ eqBodies
+                  ++ (extraFns |> map(x => let (_, _, body) = x in body))
               )
             )
             ++ nameSection(
@@ -2998,6 +3325,10 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                         eqFirst + j,
                         "__eq@${Map.get(i, tys.names) |> Option.unwrapOr("")}"
                       )))
+                ++ (indexed(extraFns)
+                  |> map(jx =>
+                    let (j, x) = jx in
+                    let (name, _, _) = x in (cvFirst + j, name)))
             )
         )
       | errs => Err(errs)

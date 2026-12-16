@@ -211,6 +211,7 @@ What else was on the table and why not.
 | [0177](0177-wasm-modules-link-into-one-module.md) | Wasm: a module graph links into one wasm module | Accepted |
 | [0178](0178-wasm-top-level-values-are-globals.md) | Wasm: top-level values are globals set by a start function | Accepted |
 | [0179](0179-wasm-structural-equality.md) | Wasm: structural `==` through one eq function per struct type | Accepted |
+| [0180](0180-wasm-exports-convert-js-values.md) | Wasm: exports convert to and from the JS backend's values | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
