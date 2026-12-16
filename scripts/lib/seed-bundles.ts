@@ -2,10 +2,10 @@
 // (ADR 0174). The bundles are derived, untracked artifacts: `prepare`, the
 // lefthook checkout/merge/rewrite hooks and `seed:freeze` rebuild them.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BOOTSTRAP_SEED, REPO_ROOT } from "./repo";
+import { BOOTSTRAP_SEED, REPO_ROOT, sha256 } from "./repo";
 
 const EXTERNALS = ["--external", "@mochi/compiler/runtime", "--external", "@onrails/pattern"];
 
@@ -46,8 +46,26 @@ const BUNDLES: readonly BundleSpec[] = [
   },
 ];
 
+const STAMP = ".bundles.sha";
+
+// The bundles derive from the manifest's graph and from this file's build
+// recipe, so a change to either makes them stale.
+const bundleInputsHash = (seedDir: string): string =>
+  sha256(readFileSync(join(seedDir, "manifest.json")) + readFileSync(import.meta.path, "utf8"));
+
+/** True when every bundle exists and was built from the current inputs. */
+export const seedBundlesFresh = (seedDir: string = BOOTSTRAP_SEED): boolean => {
+  const stamp = join(seedDir, STAMP);
+  return (
+    existsSync(stamp) &&
+    BUNDLES.every(({ out }) => existsSync(join(seedDir, out))) &&
+    readFileSync(stamp, "utf8") === bundleInputsHash(seedDir)
+  );
+};
+
 /** Bundle `<seedDir>/**\/*.ts` into `<seedDir>/*.bundle.{mjs,cjs}`. */
-export const buildSeedBundles = (seedDir: string = BOOTSTRAP_SEED): void => {
+export const buildSeedBundles = (seedDir: string = BOOTSTRAP_SEED, force = true): void => {
+  if (!force && seedBundlesFresh(seedDir)) return;
   // Entries live outside the seed dir so a failed build leaves no stray file.
   const tmp = mkdtempSync(join(tmpdir(), "mochi-seed-entry-"));
   try {
@@ -63,6 +81,7 @@ export const buildSeedBundles = (seedDir: string = BOOTSTRAP_SEED): void => {
         { cwd: REPO_ROOT, stdio: ["ignore", "ignore", "inherit"] },
       );
     }
+    writeFileSync(join(seedDir, STAMP), bundleInputsHash(seedDir));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

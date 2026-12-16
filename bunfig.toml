@@ -2,4 +2,4 @@
 ".mochi" = "js"
 
 [test]
-preload = ["./packages/test/src/preload.ts"]
+preload = ["./scripts/check-seed-bundles.ts", "./packages/test/src/preload.ts"]

@@ -39,6 +39,9 @@ bench scripts read the CommonJS file.
 
 - A fresh clone needs `bun install` before any host can compile. This was
   already true for dependencies.
-- A working tree whose graph changes without a hook, such as with
-  `LEFTHOOK=0`, keeps old bundles until `bun run seed:bundle` runs.
+- `seed:bundle` writes `bootstrap/seed/.bundles.sha`, a hash of the manifest
+  and the build recipe, and skips the build while it matches (`--force`
+  rebuilds). The `bun test` preload `scripts/check-seed-bundles.ts` fails when
+  the stamp is stale or a bundle is missing, so a tree whose graph changed
+  without a hook (such as with `LEFTHOOK=0`) cannot test against old bundles.
 - Seed refresh PRs only show the graph and manifest diff.
