@@ -203,13 +203,14 @@ let setElem = t => switch t {
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
-// One function: rename its references to generic functions, and make each
-// new instance they name.
+// One function or top-level value: rename its references to generic
+// functions, and make each new instance they name.
 let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, resolve, st) => switch stmt {
-  | Ast.SLet(_, ns, _, Ast.ELambda(params, body, lsp), exported, doc, sp) => let found = freeRefs(
-      body,
-      Set.fromArray(paramNames(params))
-    )
+  | Ast.SLet(_, ns, _, value, exported, doc, sp) => let (params, body) = switch value {
+      | Ast.ELambda(ps, b, _) => (ps, b)
+      | v => ([], v)
+    } in
+    let found = freeRefs(body, Set.fromArray(paramNames(params)))
       |> Array.flatMap(r =>
         let (g, rsp) = r in
           resolve(g, Map.get(spanKey(rsp), tys))
@@ -271,7 +272,10 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
             name,
             ns,
             None,
-            Ast.ELambda(params, body2, lsp),
+            switch value {
+              | Ast.ELambda(_, _, lsp) => Ast.ELambda(params, body2, lsp)
+              | _ => body2
+            },
             exported,
             doc,
             sp

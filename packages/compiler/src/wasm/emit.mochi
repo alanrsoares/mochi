@@ -1,5 +1,5 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176, 0178).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
@@ -12,7 +12,8 @@
 // elements and `Option`'s functions), strings (literals, `==`, `++`,
 // interpolation, string patterns and `strings.mochi`'s `Str` helpers, through
 // imported JS String Builtins), direct calls, as `return_call`
-// in tail position, and closures: `lift.mochi` lifts inner lambdas first, and
+// in tail position, top-level values as globals that a start function
+// sets in source order, and closures: `lift.mochi` lifts inner lambdas first, and
 // every function value is a typed partial application, applied by
 // `call_ref`. `mono.mochi` first compiles each generic function once per type
 // instance. Every other construct is an `unsupported` diagnostic at its
@@ -55,6 +56,16 @@ type WasmFn = {
   tys: Map<string, Types.Ty>
 }
 type WasmLocal = { slot: number, rep: WasmRep }
+/// A top-level value: a mutable global, set by the start function in source
+/// order (ADR 0178).
+type WasmGlobal = {
+  name: string,
+  index: number,
+  rep: WasmRep,
+  body: Ast.Expr,
+  tys: Map<string, Types.Ty>,
+  sp: Ast.Span
+}
 /// An extern the module imports as a function (ADR 0175): its index and type.
 type WasmExtern = { index: number, sig: WasmSig }
 /// A constructor's struct subtype: its tag (its index in the variant), its
@@ -103,7 +114,7 @@ type WasmLoop = { label: number, slots: [number] }
 /// names functions whose own diagnostic is already reported. `strs` maps
 /// each string literal to its imported global and `imports` each imported
 /// function to its index (ADR 0173), and `externs` each imported extern
-/// (ADR 0175). `depth` counts
+/// (ADR 0175), and `globals` each top-level value (ADR 0178). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -120,6 +131,7 @@ type WasmCtx = {
   strs: Map<string, number>,
   imports: Map<string, number>,
   externs: Map<string, WasmExtern>,
+  globals: Map<string, WasmGlobal>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -821,7 +833,7 @@ let paramName = p => switch p {
 }
 
 let stmtKind = s => switch s {
-  | Ast.SLet(_, _, _, _, _, _, _) => "top-level value (only functions)"
+  | Ast.SLet(_, _, _, _, _, _, _) => "top-level value"
   | Ast.SType(_, _, _, _, _, _, _, _, _) => "type declaration"
   | Ast.SExtern(_, _, _, _, _, _, _, _, _, _) => "extern"
   | Ast.SImport(_, _, _) => "import"
@@ -860,15 +872,38 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
           )
       }
 
-// Every function a module declares, each with its span table, indexed from
-// `first`, plus a diagnostic per statement outside the slice and the names of
-// functions that failed.
+// A top-level value, as a global whose index the module assigns later.
+let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, sp) =>
+  exported
+    ? unsupported(
+      "exported top-level value '${name}' (exports are functions)",
+      sp
+    )
+    : switch Map.get(name, env) |> Option.flatMap(s => repOf(s.ty, bases)) {
+      | Some(rep) => Ok({ name, index: 0, rep, body, tys, sp })
+      | None => unsupported(
+          "type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)",
+          sp
+        )
+    }
+
+// Every function and top-level value a module declares, each with its span
+// table, functions indexed from `first`, plus a diagnostic per statement
+// outside the slice and the names of those that failed.
 let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable) =>
   items
     |> Array.reduce(
       (acc, item) => switch item.stmt {
         | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, item.tys, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
+            | Err(es) => {
+                ...acc,
+                errs: acc.errs ++ es,
+                failed: acc.failed ++ [name]
+              }
+          }
+        | Ast.SLet(name, _, _, value, exported, _, sp) => switch globalOf(name, value, exported && exportable, env, bases, item.tys, sp) {
+            | Ok(g) => { ...acc, globals: acc.globals ++ [g] }
             | Err(es) => {
                 ...acc,
                 errs: acc.errs ++ es,
@@ -883,7 +918,7 @@ let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, nu
               ++ unsupportedAt(stmtKind(other), Ast.stmtSpan(other))
           }
       },
-      { fns: [], errs: [], failed: [] }
+      { fns: [], globals: [], errs: [], failed: [] }
     )
 
 let errsOf = r => switch r { | Ok(_) => [] | Err(es) => es }
@@ -964,6 +999,9 @@ let toI32 = [252, 3]
 let toF64 = [184]
 
 let get = slot => [32] ++ uleb(slot)
+// 0x23 global.get; a reference global starts null, so 0xD4 ref.as_non_null.
+let globalGet = (g: WasmGlobal) =>
+  [35] ++ uleb(g.index) ++ (isRef(g.rep) ? [212] : [])
 let tee = slot => [34] ++ uleb(slot)
 
 // The array type of a value, by its value type.
@@ -1365,7 +1403,10 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
   let bound = Map.has(
     name,
     ctx.scope
-  ) || Map.has(name, ctx.fns) || Set.has(name, ctx.failed) in
+  ) || Map.has(
+    name,
+    ctx.fns
+  ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed) in
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
       | None when !bound && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
@@ -1429,15 +1470,20 @@ let genFnCall = (ctx: WasmCtx, name, args, s, sp) => switch Map.get(name, ctx.sc
                 )
             | Err(es) => Err(es)
           }
-      | None => Err(
-          (Set.has(name, ctx.failed)
-            ? []
-            : unsupportedAt(
-              "call to '${name}' (only functions of this module and closures)",
-              sp
-            ))
-            ++ errsOf(s)
-        )
+      | None => switch Map.get(name, ctx.globals) {
+          | Some(g) => s
+              |> Result.flatMap(ok =>
+                applyAll(ctx, globalGet(g), g.rep, ok, sp))
+          | None => Err(
+              (Set.has(name, ctx.failed)
+                ? []
+                : unsupportedAt(
+                  "call to '${name}' (only functions of this module and closures)",
+                  sp
+                ))
+                ++ errsOf(s)
+            )
+        }
     }
 }
 
@@ -2021,11 +2067,12 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       | (None, Some(c)) when Array.length(c.fields) == 0 => Ok(
           newCtor(c, [], extra)
         )
-      | _ => switch Map.get(name, ctx.fns) {
-          | Some(f) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
-          | None when Set.has(name, ctx.failed) => Err([])
-          | None => unsupported(
-              "reference to '${name}' (only locals, functions of this module and nullary constructors)",
+      | _ => switch (Map.get(name, ctx.fns), Map.get(name, ctx.globals)) {
+          | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
+          | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
+          | _ when Set.has(name, ctx.failed) => Err([])
+          | _ => unsupported(
+              "reference to '${name}' (only locals, top-level names of the program and nullary constructors)",
               sp
             )
         }
@@ -2137,14 +2184,8 @@ let entry = (locals: [WasmRep], code) =>
   let body = vec(locals |> map(r => [1] ++ valType(r))) ++ code ++ [11] in
     uleb(Array.length(body)) ++ body
 
-let fnBody = (shared, f: WasmFn) =>
-  let scope = loop (i = 0, acc = #{}) {
-    switch (Array.get(i, f.params), Array.get(i, f.sig.params)) {
-      | (Some(n), Some(rep)) => recur(i + 1, Map.set(n, { slot: i, rep }, acc))
-      | _ => acc
-    }
-  } in
-  let ctx = {
+let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, base, tail) =>
+  {
     fns: shared.fns,
     rt: shared.rt,
     ctors: shared.ctors,
@@ -2154,18 +2195,99 @@ let fnBody = (shared, f: WasmFn) =>
     arrows: shared.arrows,
     arrs: shared.arrs,
     paps: shared.paps,
-    tys: f.tys,
+    tys,
     failed: shared.failed,
     strs: shared.strs,
     imports: shared.imports,
     externs: shared.externs,
+    globals: shared.globals,
     scope,
-    base: Array.length(f.params),
+    base,
     depth: 0,
     loopAt: None,
-    tail: true
+    tail
+  }
+
+let fnBody = (shared, f: WasmFn) =>
+  let scope = loop (i = 0, acc = #{}) {
+    switch (Array.get(i, f.params), Array.get(i, f.sig.params)) {
+      | (Some(n), Some(rep)) => recur(i + 1, Map.set(n, { slot: i, rep }, acc))
+      | _ => acc
+    }
   } in
-    gen(ctx, f.body, []) |> Result.map(g => entry(g.extra, g.code))
+    gen(ctxOf(shared, f.tys, scope, Array.length(f.params), true), f.body, [])
+      |> Result.map(g => entry(g.extra, g.code))
+
+// The start function's body: each top-level value in order, 0x24 global.set.
+let initBody = (shared, globals: [WasmGlobal]) =>
+  globals
+    |> Array.reduce(
+      (acc, g: WasmGlobal) =>
+        both(acc, gen(
+          ctxOf(shared, g.tys, #{}, 0, false),
+          g.body,
+          extraOr(acc, [])
+        ), (a, b) =>
+          {
+            code: a.code ++ b.code ++ [36] ++ uleb(g.index),
+            rep: RNever,
+            extra: b.extra
+          }),
+      Ok({ code: [], rep: RNever, extra: [] })
+    )
+    |> Result.map(g => entry(g.extra, g.code))
+
+// A global's type: nullable for a reference, 0x63, since it starts null.
+let globalType = rep => switch rep {
+  | RRef(i) => [99] ++ sleb(i)
+  | r => valType(r)
+}
+
+// A global's initial value until the start function sets it: 0xD0 ref.null.
+let globalInit = rep => switch rep {
+  | RF64 => [68] ++ f64Bytes(0)
+  | RStr => [208, 111]
+  | RRef(i) => [208] ++ sleb(i)
+  | _ => [65, 0]
+}
+
+// The top-level values each top-level value may read before it is set: those
+// at or after it that its value reaches through the functions it names. JS
+// would throw there; a wasm global would give its initial value.
+let earlyReads = (fns: [WasmFn], globals: [WasmGlobal]) =>
+  let refsOf = Map.fromEntries(
+    fns
+      |> map(f =>
+        (
+          f.name,
+          freeRefs(f.body, Set.fromArray(f.params))
+            |> map(r => let (n, _) = r in n)
+        ))
+  ) in
+  let isGlobal = Set.fromArray(globals |> map(g => g.name)) in
+    indexed(globals)
+      |> Array.flatMap(ig =>
+        let (i, g) = ig in
+        let later = Set.fromArray(Array.drop(i, globals) |> map(x => x.name)) in
+        let reached = loop (todo = freeRefs(g.body, Set.empty)
+          |> map(r => let (n, _) = r in n), seen = Set.empty) {
+          switch todo {
+            | [] => seen
+            | [n, ...rest] => Set.has(n, seen)
+                ? recur(rest, seen)
+                : recur(
+                  rest ++ (Map.get(n, refsOf) |> Option.unwrapOr([])),
+                  Set.add(n, seen)
+                )
+          }
+        } in
+          switch Set.toArray(reached) |> Array.filter(n => Set.has(n, isGlobal) && Set.has(n, later)) |> Array.head {
+            | Some(n) => unsupportedAt(
+                "top-level value '${g.name}' that reads '${n}' before it is set",
+                g.sp
+              )
+            | None => []
+          })
 
 let tableOf = fns => Map.fromEntries(fns |> map(f => (f.name, f)))
 
@@ -2371,6 +2493,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let lits = progItems
     |> Array.flatMap(it => switch it.stmt {
       | Ast.SLet(_, _, _, Ast.ELambda(_, body, _), _, _, _) => strLits(body)
+      | Ast.SLet(_, _, _, value, _, _, _) => strLits(value)
       | _ => []
     }) in
   let litNames = lits
@@ -2397,6 +2520,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
             body,
             Set.fromArray(paramNames(params))
           )
+            |> map(r => let (n, _) = r in n)
+        | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
             |> map(r => let (n, _) = r in n)
         | _ => []
       })
@@ -2436,9 +2561,14 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     false
   ) in
   let all = user.fns ++ helpers.fns in
+  // Top-level values are globals after the imported string literals.
+  let globals = indexed(user.globals)
+    |> map(ig =>
+      let (i, g) = ig in { ...g, index: Array.length(litNames) + i }) in
   let made = stubsOf(
     user.fns,
-    user.fns |> Array.flatMap(f => uses(f.body)),
+    (user.fns |> Array.flatMap(f => uses(f.body)))
+      ++ (globals |> Array.flatMap(g => uses(g.body))),
     progEnv,
     tys,
     Array.length(tys.types),
@@ -2484,7 +2614,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
         |> map(ix =>
           let (i, x) = ix in
             (x.name, { index: Array.length(strImported) + i, sig: x.sig }))
-    )
+    ),
+    globals: Map.fromEntries(globals |> map(g => (g.name, g)))
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -2504,6 +2635,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
               arrows: #{},
               arrs: #{},
               paps: #{},
+              globals: #{},
               failed: Set.empty
             },
             f
@@ -2516,10 +2648,16 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
           Array.get(i + 1, stubs)
             |> Option.flatMap(n => n.f.name == st.f.name ? Some(n) : None)
         )) in
+  let init = tys.capped || Array.length(globals) == 0
+    ? []
+    : [initBody(shared, globals)] in
+  // The start function follows the stubs; its type, () -> (), the functions'.
+  let startFn = k + Array.length(all) + Array.length(stubs) in
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) {
+  let hasInit = Array.length(init) > 0 in
+    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals) ++ Array.flatMap(errsOf, init) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(
@@ -2533,6 +2671,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                         ++ vec(f.sig.params |> map(valType))
                         ++ [1]
                         ++ valType(f.sig.result)))
+                  ++ (hasInit ? [[96, 0, 0]] : [])
               )
             )
             ++ (k == 0
@@ -2561,8 +2700,19 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
               vec(
                 (all |> map(f => uleb(structs + f.index)))
                   ++ (stubs |> map(st => uleb(st.arrow.code)))
+                  ++ (hasInit ? [uleb(structs + k + Array.length(all))] : [])
               )
             )
+            ++ (Array.length(globals) == 0
+              ? []
+              : section(
+                6,
+                vec(
+                  globals
+                    |> map(g =>
+                      globalType(g.rep) ++ [1] ++ globalInit(g.rep) ++ [11])
+                )
+              ))
             ++ section(
               7,
               vec(
@@ -2571,6 +2721,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                   |> map(f => nameBytes(f.name) ++ [0] ++ uleb(f.index))
               )
             )
+            ++ (hasInit ? section(8, uleb(startFn)) : [])
             ++ (Array.length(stubs) == 0
               ? []
               : section(
@@ -2586,11 +2737,17 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                     | Err(_) => []
                   }))
                   ++ stubBodies
+                  ++ (init
+                    |> Array.flatMap(b => switch b {
+                      | Ok(x) => [x]
+                      | Err(_) => []
+                    }))
               )
             )
             ++ nameSection(
               (all |> map(f => (f.index, f.name)))
                 ++ (stubs |> map(st => (st.index, st.name)))
+                ++ (hasInit ? [(startFn, "__wasm_init")] : [])
             )
         )
       | errs => Err(errs)

@@ -602,9 +602,9 @@ let lift = (e, locals: Set<string>, owner, tys: Map<string, Types.Ty>, st: LiftS
   | _ => (e, st)
 }
 
-/// The program with every inner lambda of a top-level function lifted, and
-/// the lifted functions, in order. Each statement comes with its span table,
-/// which maps `spanKey`s to inferred types.
+/// The program with every inner lambda of a top-level function or value
+/// lifted, and the lifted functions, in order. Each statement comes with its
+/// span table, which maps `spanKey`s to inferred types.
 export let liftProgram = (items: [LiftItem]) =>
   items
     |> Array.reduce(
@@ -631,6 +631,17 @@ export let liftProgram = (items: [LiftItem]) =>
                         sp
                       )
                     ],
+                  st2
+                )
+            | Ast.SLet(name, ns, annot, value, exported, doc, sp) => let (v2, st2) = lift(
+                value,
+                Set.empty,
+                name,
+                item.tys,
+                st
+              ) in
+                (
+                  done ++ [Ast.SLet(name, ns, annot, v2, exported, doc, sp)],
                   st2
                 )
             | other => (done ++ [other], st)
