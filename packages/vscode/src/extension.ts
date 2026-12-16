@@ -1,7 +1,7 @@
 // VS Code / Cursor extension entry point. Spawns the bundled mochi language
 // server and wires it to `.mochi` documents.
 //
-// The server is a CJS bundle, but the frozen seed it loads (`bootstrap/seed/*.bundle.cjs`)
+// The server is a CJS bundle, but the frozen seed it loads (`bootstrap/seed/module.bundle.cjs`)
 // is Bun's module format. Electron's Node cannot execute that, so the server
 // runs under Bun. Stdio, not Node IPC: Bun is spawned, not forked.
 import { existsSync } from "node:fs";

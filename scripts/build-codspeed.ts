@@ -4,8 +4,8 @@
 // - `bootstrap/seed-path.ts` loads `module.bundle.cjs` with `createRequire`
 //   at run time. That file is ESM despite its name (Bun accepts it; Node's
 //   `require` does not), so the bundle imports it statically instead.
-// - The seed `*.bundle.cjs` files are read with the `js` loader, which
-//   detects their ESM syntax.
+// - The seed `module.bundle.cjs` file is read with the `js` loader, which
+//   detects its ESM syntax.
 import { join } from "node:path";
 import { BOOTSTRAP_SEED, REPO_ROOT } from "./lib/repo";
 
