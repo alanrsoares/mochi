@@ -138,6 +138,9 @@ A top-level value is a mutable global, which a start function sets in source
 order at instantiation ([ADR 0178](adr/0178-wasm-top-level-values-are-globals.md)).
 `==` on records, variants and arrays calls one generated eq function per
 struct type ([ADR 0179](adr/0179-wasm-structural-equality.md)).
+An export whose signature holds a record, variant or array is a wrapper that
+converts its values to and from the JS backend's values
+([ADR 0180](adr/0180-wasm-exports-convert-js-values.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in

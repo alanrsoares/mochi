@@ -1,4 +1,5 @@
-// Host glue for wasm modules that use strings (ADR 0173) or externs (ADR 0175).
+// Host glue for wasm modules that use strings (ADR 0173), externs (ADR 0175)
+// or exports that convert their values (ADR 0180).
 //
 // A module that uses strings imports the JS String Builtins (`wasm:js-string`)
 // and one global per string literal from the module named `'`. Its `show` and
@@ -65,6 +66,22 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       indexOf: (s: string, p: string, from: number) => s.indexOf(p, from),
       replaceAll: (s: string, find: string, repl: string) => s.replaceAll(find, repl),
       toNumber: (s: string) => Number(s),
+      // An export's values cross as the JS backend's values (ADR 0180).
+      objNew: () => ({}),
+      objSet: (o: Record<string, unknown>, k: string, v: unknown) => {
+        o[k] = v;
+      },
+      objGet: (o: Record<string, unknown>, k: string) => o[k],
+      arrNew: () => [],
+      arrPush: (a: unknown[], v: unknown) => {
+        a.push(v);
+      },
+      arrLen: (a: unknown[]) => a.length,
+      arrAt: (a: unknown[], i: number) => a[i],
+      boxNum: (n: number) => n,
+      unboxNum: (n: number) => n,
+      boxBool: (b: number) => b !== 0,
+      unboxBool: (b: unknown) => (b ? 1 : 0),
     },
   };
 };
