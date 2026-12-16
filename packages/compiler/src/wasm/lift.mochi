@@ -70,7 +70,16 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
       body,
       addAll(paramNames(params), bound)
     )
-  | Ast.ELetIn(name, _, _, value, body, _) => freeRefs(value, bound)
+  | Ast.ELetIn(name, _, _, value, body, _) =>
+    // A local lambda sees its whole adjacent group, itself included; any
+    // other initializer does not see its own name.
+    freeRefs(
+      value,
+      switch value {
+        | Ast.ELambda(_, _, _) => addAll(letNames(e), bound)
+        | _ => bound
+      }
+    )
       ++ freeRefs(body, Set.add(name, bound))
   | Ast.EPipe(left, right, _, _) => freeRefs(left, bound)
       ++ freeRefs(right, bound)

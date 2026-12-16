@@ -586,6 +586,40 @@ describe("arrays agree with the JS backend", () => {
       for (let b = -7; b <= 7; b++)
         expect(Object.is(wa.cuts?.(a, b), ja.cuts?.(a, b)), `cuts(${a}, ${b})`).toBe(true);
   });
+
+  test("a local recursive function shadows the prelude helper of its name", () => {
+    const code = `export let run = (n: number) =>
+  let length = (xs: [number]) => switch xs { | [] => 0 | [_, ...rest] => 10 + length(rest) } in
+    length([n, n])`;
+    expect(instantiate(bytesOf(code)).run?.(5)).toBe(20);
+  });
+});
+
+describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
+  test.each([
+    [
+      "let __wasm_length = xs => length(xs) + 10\nexport let f = (n: number) => __wasm_length([n])",
+      false,
+      "__wasm_length",
+      0,
+    ],
+    [
+      "export let f = (n: number) => let xs = [n] in let _ = __wasm_set(xs, 0, n + 1) in switch xs { | [x] => x | _ => 0 }",
+      true,
+      "__wasm_set",
+      54,
+    ],
+  ] as const)("%p", (code, open, name, start) => {
+    const result = compileWasmSyncWith(code, { ...opts, open });
+    expect(result._tag).toBe("Err");
+    if (result._tag === "Err") {
+      expect(result.error[0]?.message).toBe(
+        `wasm: the name '${name}' is reserved (prefix '__wasm_')`,
+      );
+      expect(result.error[0]?.start).toBe(start);
+      expect(result.error[0]?.kind).toBe("check");
+    }
+  });
 });
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {

@@ -558,6 +558,33 @@ const monomorphize$ = (
       }
     }, stmts),
   );
+  const reserved: {
+    errs: PErr[];
+    insts: Map<string, string>;
+    queue: MonoInst[];
+    env: Map<string, Scheme>;
+  } = reduce(
+    _curry(2, (st, r: [string, SpanAt]) =>
+      (([n, rsp]: [string, SpanAt]) =>
+        fail(st, `wasm: the name '${n}' is reserved (prefix '__wasm_')`, rsp))(r),
+    ),
+    { insts: new Map([]), queue: [], env: env, errs: [] as PErr[] },
+    filter(
+      (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => _Str_startsWith("__wasm_", n))(r),
+      _Array_flatMap((s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SLet": {
+            const { name, value, span: sp } = $match;
+            return concat([_tuple(name, sp)], freeRefs(value, own));
+          }
+          default: {
+            return [] as [string, SpanAt][];
+          }
+        }
+      }, stmts),
+    ),
+  );
   const resolve: (a: string) => Option<string> = (g: string) =>
     _Map_has(g, generic)
       ? (Some(g) as Option<string>)
@@ -604,12 +631,7 @@ const monomorphize$ = (
           acc,
         ),
     ),
-    _tuple([] as LiftItem[], {
-      insts: new Map<string, string>(),
-      queue: [] as MonoInst[],
-      env: env,
-      errs: [] as PErr[],
-    }),
+    _tuple([] as LiftItem[], reserved),
     stmts,
   );
   return (([items0, st0]: [

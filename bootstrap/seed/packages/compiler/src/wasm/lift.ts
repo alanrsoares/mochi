@@ -154,7 +154,13 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
           ? (({ params, body }) => freeRefs$(body, addAll(paramNames(params), bound)))(_v)
           : _v._tag === "ELetIn"
             ? (({ name, value, body }) =>
-                concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound))))(_v)
+                concat(
+                  freeRefs$(
+                    value,
+                    ((_v) => (_v._tag === "ELambda" ? addAll(letNames(e), bound) : bound))(value),
+                  ),
+                  freeRefs$(body, _Set_add(name, bound)),
+                ))(_v)
             : _v._tag === "EPipe"
               ? (({ left, right }) => concat(freeRefs$(left, bound), freeRefs$(right, bound)))(_v)
               : _v._tag === "ETernary"

@@ -288,6 +288,21 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         | _ => []
       })
   ) in
+  // The `__wasm_` prefix belongs to the helpers and intrinsics (ADR 0169): a
+  // program that binds or names it would reach their code.
+  let reserved = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, value, _, _, sp) => [(name, sp)]
+          ++ freeRefs(value, own)
+      | _ => []
+    })
+    |> Array.filter(r => let (n, _) = r in Str.startsWith("__wasm_", n))
+    |> Array.reduce(
+      (st, r) =>
+        let (n, rsp) = r in
+          fail(st, "wasm: the name '${n}' is reserved (prefix '__wasm_')", rsp),
+      { insts: #{}, queue: [], env, errs: [] }
+    ) in
   // A reference's function: a generic one, or the helper an array prelude
   // name resolves to, unless the program defines that name itself.
   let resolve = g =>
@@ -320,7 +335,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 (items ++ [next.item], next.st)
             | other => (items ++ [{ stmt: other, tys: spanTys }], st)
           },
-      ([], { insts: #{}, queue: [], env, errs: [] })
+      ([], reserved)
     ) in
   let (items0, st0) = roots in
     loop (i = 0, items = items0, st = st0, instTys = []) {

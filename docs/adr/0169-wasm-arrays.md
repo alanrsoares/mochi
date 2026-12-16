@@ -34,7 +34,8 @@ after they make it.
    `__wasm_copy`. The emitter writes each inline. `set` and `copy` write into
    their first argument and return it. Only helpers call them, on an array
    they made and have not returned yet, so no program sees a change. The
-   `__wasm_` prefix is reserved.
+   `__wasm_` prefix is reserved: a program that binds or names it gets a
+   diagnostic, even with `open`.
 4. **Inline forms.** An array literal is `array.new_fixed`. A literal with
    spreads concatenates its parts left to right. `a ++ b` on arrays makes one
    array and copies both into it. An array pattern tests the length first,
