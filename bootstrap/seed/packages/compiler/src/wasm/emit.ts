@@ -41,6 +41,10 @@ export type WasmFn = {
 };
 export type WasmLocal = { slot: number; rep: WasmRep };
 /**
+ * An extern the module imports as a function (ADR 0175): its index and type.
+ */
+export type WasmExtern = { index: number; sig: WasmSig };
+/**
  * A constructor's struct subtype: its tag (its index in the variant), its
  * type index, its variant's base type index and constructor count, and its
  * payload's value types.
@@ -99,7 +103,8 @@ export type WasmLoop = { label: number; slots: number[] };
  * a value, and `tys` the function's span table. `failed`
  * names functions whose own diagnostic is already reported. `strs` maps
  * each string literal to its imported global and `imports` each imported
- * function to its index (ADR 0173). `depth` counts
+ * function to its index (ADR 0173), and `externs` each imported extern
+ * (ADR 0175). `depth` counts
  * enclosing labels for `br`; `tail` marks a value the function returns.
  */
 export type WasmCtx = {
@@ -116,6 +121,7 @@ export type WasmCtx = {
   failed: Set<string>;
   strs: Map<string, number>;
   imports: Map<string, number>;
+  externs: Map<string, WasmExtern>;
   scope: Map<string, WasmLocal>;
   base: number;
   depth: number;
@@ -238,7 +244,7 @@ import * as Types from "../infer/types";
 import { exprSpan } from "../infer/infer";
 import { widenLits } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
-import { children, interpExprs, liftProgram, spanKey, uses } from "./lift";
+import { children, freeRefs, interpExprs, liftProgram, paramNames, spanKey, uses } from "./lift";
 import { applyTy, matchTy, monomorphize, noSubst } from "./mono";
 import { builtinDeclsFor } from "../ast/ctors";
 export const RF64: WasmRep = { _tag: "RF64" };
@@ -1484,10 +1490,12 @@ const collectFns: <A>(
                 )
               : _v._tag === "SType"
                 ? acc
-                : ((other) => ({
-                    ...acc,
-                    errs: concat(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
-                  }))(_v))(item.stmt),
+                : _v._tag === "SExtern"
+                  ? acc
+                  : ((other) => ({
+                      ...acc,
+                      errs: concat(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
+                    }))(_v))(item.stmt),
       ),
       { fns: [] as WasmFn[], errs: [] as PErr[], failed: [] as string[] },
       items,
@@ -1966,6 +1974,76 @@ const strCall = (
         extra: extra,
       }) as Result<WasmGen, PErr[]>,
   );
+const externCall = (ctx: WasmCtx, name: string, s: WasmSeq, sp: SpanAt): Result<WasmGen, PErr[]> =>
+  ((_v) =>
+    _v._tag === "Some" && (({ value: x }) => length(s.codes) === length(x.sig.params))(_v)
+      ? (({ value: x }) =>
+          Ok({
+            code: concat(concat(flat(s.codes), [16]), uleb(x.index)),
+            rep: x.sig.result,
+            extra: s.extra,
+          }) as Result<WasmGen, PErr[]>)(_v)
+      : (unsupported(`partial application of extern '${name}'`, sp) as Result<WasmGen, PErr[]>))(
+    _Map_get(name, ctx.externs),
+  );
+const arity: (ty: Ty) => number = (ty: Ty) => {
+  const $match = ty;
+  switch ($match._tag) {
+    case "TyFn": {
+      const { to: b } = $match;
+      return 1 + arity(b);
+    }
+    default: {
+      return 0;
+    }
+  }
+};
+const externOf = (
+  name: string,
+  modName: string,
+  imported: string,
+  env: Map<string, Scheme>,
+  bases: Map<string, number>,
+  sp: SpanAt,
+): Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]> => {
+  const sig: Option<WasmSig> = _Option_flatMap(
+    (sc: Scheme) => sigOf(sc.ty, arity(sc.ty), bases),
+    _Map_get(name, env),
+  );
+  return _Str_startsWith("mochi:get:", modName) ||
+    _Str_startsWith("mochi:set:", modName) ||
+    _Str_startsWith("mochi:new:", modName)
+    ? (unsupported(`extern '${name}' (only functions, not get, set or new)`, sp) as Result<
+        { name: string; sig: WasmSig; imp: WasmImport },
+        PErr[]
+      >)
+    : ((_v) =>
+        _v._tag === "Some" &&
+        (({ value: x }) =>
+          length(x.params) > 0 &&
+          length(filter((r: WasmRep) => r._tag !== "RF64" && r._tag !== "RStr", x.params)) === 0 &&
+          x.result._tag !== "RNever" &&
+          !isRef(x.result))(_v)
+          ? (({ value: x }) =>
+              Ok({
+                name: name,
+                sig: x,
+                imp: {
+                  name: imported,
+                  module: modName,
+                  ty: concat(
+                    concat(concat([96], vec(map(valType, x.params))), [1]),
+                    valType(x.result),
+                  ),
+                },
+              }) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)(_v)
+          : (unsupported(
+              `type of extern '${name}' (number and string parameters, a number, bool or string result)`,
+              sp,
+            ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>))(sig);
+};
+const strName: (v: string) => number[] = (v: string) =>
+  vec(map((b: number) => [b], _Option_unwrapOr([] as number[], utf8(v))));
 const strConst = (ctx: WasmCtx, v: string): Option<number[]> =>
   _Option_map((g: number) => concat([35], uleb(g)), _Map_get(v, ctx.strs));
 const mathOp: (name: string) => Option<number> = (name: string) =>
@@ -2172,45 +2250,52 @@ const genCall = (
   const bound: boolean =
     _Map_has(name, ctx.scope) || _Map_has(name, ctx.fns) || _Set_has(name, ctx.failed);
   return ((_v) =>
-    _v._tag === "None" && !bound && _Str_startsWith("__wasm_", name)
-      ? _Result_flatMap((ok: WasmSeq) => genIntrinsic(ctx, name, ok, sp), s)
-      : _v._tag === "None" && !bound && _Option_isSome(mathOp(name)) && length(args) === 1
-        ? _Result_flatMap(
-            (ok: WasmSeq) =>
-              ((_v) =>
-                _v[0]._tag === "Some" && _v[1].length === 1 && _v[1][0]._tag === "RF64"
-                  ? (([{ value: op }]) =>
-                      Ok({
-                        code: concat(flat(ok.codes), [op]),
-                        rep: RF64 as WasmRep,
-                        extra: ok.extra,
-                      }) as Result<WasmGen, PErr[]>)(
-                      _v as [
-                        Extract<[Option<number>, WasmRep[]][0], { _tag: "Some" }>,
-                        [Extract<[Option<number>, WasmRep[]][1][number], { _tag: "RF64" }>],
-                      ],
-                    )
-                  : (unsupported(`call to '${name}' (only on a number)`, sp) as Result<
-                      WasmGen,
-                      PErr[]
-                    >))(_tuple(mathOp(name), ok.reps)),
-            s,
-          )
-        : _v._tag === "Some" && (({ value: c }) => length(args) === length(c.fields))(_v)
-          ? (({ value: c }) =>
-              _Result_map((ok: WasmSeq) => newCtor(c, flat(ok.codes), ok.extra), s))(_v)
-          : _v._tag === "Some"
-            ? (Err(
-                concat(
-                  unsupportedAt(`partial application of constructor '${name}'`, sp),
-                  errsOf(s),
-                ),
-              ) as Result<WasmGen, PErr[]>)
-            : _v._tag === "None"
-              ? genFnCall(ctx, name, args, s, sp)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(bound ? (None as Option<WasmCtor>) : ctorAt(ctx, name, repAt(ctx, sp)));
+    _v._tag === "None" && !bound && _Map_has(name, ctx.externs)
+      ? _Result_flatMap((ok: WasmSeq) => externCall(ctx, name, ok, sp), s)
+      : _v._tag === "None" && !bound && name === "show"
+        ? (unsupported("show of this type (only number, bool and string)", sp) as Result<
+            WasmGen,
+            PErr[]
+          >)
+        : _v._tag === "None" && !bound && _Str_startsWith("__wasm_", name)
+          ? _Result_flatMap((ok: WasmSeq) => genIntrinsic(ctx, name, ok, sp), s)
+          : _v._tag === "None" && !bound && _Option_isSome(mathOp(name)) && length(args) === 1
+            ? _Result_flatMap(
+                (ok: WasmSeq) =>
+                  ((_v) =>
+                    _v[0]._tag === "Some" && _v[1].length === 1 && _v[1][0]._tag === "RF64"
+                      ? (([{ value: op }]) =>
+                          Ok({
+                            code: concat(flat(ok.codes), [op]),
+                            rep: RF64 as WasmRep,
+                            extra: ok.extra,
+                          }) as Result<WasmGen, PErr[]>)(
+                          _v as [
+                            Extract<[Option<number>, WasmRep[]][0], { _tag: "Some" }>,
+                            [Extract<[Option<number>, WasmRep[]][1][number], { _tag: "RF64" }>],
+                          ],
+                        )
+                      : (unsupported(`call to '${name}' (only on a number)`, sp) as Result<
+                          WasmGen,
+                          PErr[]
+                        >))(_tuple(mathOp(name), ok.reps)),
+                s,
+              )
+            : _v._tag === "Some" && (({ value: c }) => length(args) === length(c.fields))(_v)
+              ? (({ value: c }) =>
+                  _Result_map((ok: WasmSeq) => newCtor(c, flat(ok.codes), ok.extra), s))(_v)
+              : _v._tag === "Some"
+                ? (Err(
+                    concat(
+                      unsupportedAt(`partial application of constructor '${name}'`, sp),
+                      errsOf(s),
+                    ),
+                  ) as Result<WasmGen, PErr[]>)
+                : _v._tag === "None"
+                  ? genFnCall(ctx, name, args, s, sp)
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(bound ? (None as Option<WasmCtor>) : ctorAt(ctx, name, repAt(ctx, sp)));
 };
 const genFnCall: <A, B>(
   ctx: WasmCtx,
@@ -3915,6 +4000,7 @@ const entry = (locals: WasmRep[], code: number[]): number[] => {
 };
 const fnBody: <A>(
   shared: {
+    externs: Map<string, WasmExtern>;
     imports: Map<string, number>;
     strs: Map<string, number>;
     failed: Set<string>;
@@ -3933,6 +4019,7 @@ const fnBody: <A>(
   2,
   <A>(
     shared: {
+      externs: Map<string, WasmExtern>;
       imports: Map<string, number>;
       strs: Map<string, number>;
       failed: Set<string>;
@@ -3983,6 +4070,7 @@ const fnBody: <A>(
       failed: shared.failed,
       strs: shared.strs,
       imports: shared.imports,
+      externs: shared.externs,
       scope: scope,
       base: length(f.params),
       depth: 0,
@@ -4357,7 +4445,75 @@ const emitWasm$ = (
     lits,
   );
   const usesStr: boolean = length(lits) > 0 || _Option_isSome(_Array_find(hasStr, allTys));
-  const imported: WasmImport[] = usesStr ? strImports : ([] as WasmImport[]);
+  const called: Set<string> = _Set_fromArray(
+    _Array_flatMap(
+      (it: LiftItem) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.value._tag === "ELambda"
+            ? (({ value: { params, body } }) =>
+                map(
+                  (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+                  freeRefs(body, _Set_fromArray(paramNames(params))),
+                ))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : ([] as string[]))(it.stmt),
+      progItems,
+    ),
+  );
+  const externs: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>][] =
+    _Array_flatMap(
+      (se: [Stmt, Map<string, Scheme>]) =>
+        (([st, e]: [Stmt, Map<string, Scheme>]) =>
+          ((_v) =>
+            _v._tag === "SExtern" &&
+            (({ name, module: modName, imported, span: sp }) =>
+              modName !== "wasm" && _Set_has(name, called))(_v)
+              ? (({ name, module: modName, imported, span: sp }) => [
+                  _tuple(name, externOf(name, modName, imported, e, tys.bases, sp)),
+                ])(_v)
+              : ([] as [
+                  string,
+                  Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>,
+                ][]))(st))(se),
+      concat(
+        map((st: Stmt) => _tuple(st, env), stmts),
+        map((st: Stmt) => _tuple(st, lib.env), lib.stmts),
+      ),
+    );
+  const externOk: { name: string; sig: WasmSig; imp: WasmImport }[] = _Array_flatMap(
+    (nr: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
+      (([, r]: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
+        _Result_match(
+          r,
+          () => [] as { name: string; sig: WasmSig; imp: WasmImport }[],
+          (x) => [x],
+        ))(nr),
+    externs,
+  );
+  const externErrs: PErr[] = _Array_flatMap(
+    (nr: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
+      (([, r]: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
+        errsOf(r))(nr),
+    externs,
+  );
+  const externFailed: string[] = _Array_flatMap(
+    (nr: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
+      (([n, r]: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
+        _Result_match(
+          r,
+          () => [n],
+          () => [] as string[],
+        ))(nr),
+    externs,
+  );
+  const strImported: WasmImport[] = usesStr ? strImports : ([] as WasmImport[]);
+  const imported: WasmImport[] = concat(
+    strImported,
+    map((x: { imp: WasmImport; name: string; sig: WasmSig }) => x.imp, externOk),
+  );
   const k: number = length(imported);
   const user: { fns: WasmFn[]; failed: string[]; errs: PErr[] } = collectFns(
     progItems,
@@ -4413,6 +4569,7 @@ const emitWasm$ = (
     failed: Set<string>;
     strs: Map<string, number>;
     imports: Map<string, number>;
+    externs: Map<string, WasmExtern>;
   } = {
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
@@ -4423,7 +4580,7 @@ const emitWasm$ = (
     arrows: tys.arrows,
     arrs: tys.arrs,
     paps: paps,
-    failed: _Set_fromArray(concat(user.failed, mono.generic)),
+    failed: _Set_fromArray(concat(concat(user.failed, mono.generic), externFailed)),
     strs: _Map_fromEntries(
       map(
         (iv: [number, string]) => (([i, v]: [number, string]) => _tuple(v, i))(iv),
@@ -4433,7 +4590,15 @@ const emitWasm$ = (
     imports: _Map_fromEntries(
       map(
         (im: [number, WasmImport]) => (([i, m]: [number, WasmImport]) => _tuple(m.name, i))(im),
-        indexed(imported),
+        indexed(strImported),
+      ),
+    ),
+    externs: _Map_fromEntries(
+      map(
+        (ix: [number, { name: string; sig: WasmSig; imp: WasmImport }]) =>
+          (([i, x]: [number, { name: string; sig: WasmSig; imp: WasmImport }]) =>
+            _tuple(x.name, { index: length(strImported) + i, sig: x.sig }))(ix),
+        indexed(externOk),
       ),
     ),
   };
@@ -4518,7 +4683,7 @@ const emitWasm$ = (
                                   (im: [number, WasmImport]) =>
                                     (([i, m]: [number, WasmImport]) =>
                                       concat(
-                                        concat(concat(nameBytes(m.module), nameBytes(m.name)), [0]),
+                                        concat(concat(strName(m.module), strName(m.name)), [0]),
                                         uleb(structs + i),
                                       ))(im),
                                   indexed(imported),
@@ -4599,7 +4764,10 @@ const emitWasm$ = (
       : ((errs) => Err(errs) as Result<number[], PErr[]>)(_v))(
     concat(
       concat(
-        concat(concat(concat(concat(mono.errs, tys.errs), litErrs), user.errs), helpers.errs),
+        concat(
+          concat(concat(concat(concat(mono.errs, tys.errs), litErrs), externErrs), user.errs),
+          helpers.errs,
+        ),
         made.errs,
       ),
       _Array_flatMap(errsOf, bodies),

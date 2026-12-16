@@ -134,3 +134,20 @@ Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and
   not after `a`, the result is `""`.
 - `Str.fromCode(n)` is the one code unit `n` truncated toward zero, modulo
   `2^16`. `NaN` and the infinities give code unit `0`.
+
+Backed by `test/wasm-emit.spec.ts` ("show and Str agree with the JS backend")
+and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
+
+- `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
+  and of a bool `"true"` or `"false"`.
+- `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
+  `0 <= i < Str.length(s)`, and `None` otherwise.
+- `Str.split(sep, s)` is JS `split`: an empty `sep` gives each code unit, and
+  an empty `s` with a non-empty `sep` gives `[""]`. `Str.join(sep, xs)` is JS
+  `join`.
+- `Str.contains`, `Str.startsWith` and `Str.endsWith` compare code units.
+  `Str.replace(f, r, s)` replaces every match, as JS `replaceAll`.
+- `Str.chars(s)` splits at code points: a high surrogate and the low
+  surrogate after it stay together.
+- `Str.toNumber(s)` is `None` when JS `Number(s)` is `NaN`, and `Some` of it
+  otherwise. `Str.toUpper`, `Str.toLower` and `Str.trim` are the JS methods.

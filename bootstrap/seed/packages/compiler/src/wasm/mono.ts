@@ -364,7 +364,7 @@ const walk: <G>(
   name: string,
   tys: Map<string, Ty>,
   generic: Map<string, Ty>,
-  resolve: (a: string) => Option<string>,
+  resolve: (a: string, b: Option<Ty>) => Option<string>,
   st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G,
 ) => {
   item: LiftItem;
@@ -376,7 +376,7 @@ const walk: <G>(
     name: string,
     tys: Map<string, Ty>,
     generic: Map<string, Ty>,
-    resolve: (a: string) => Option<string>,
+    resolve: (a: string, b: Option<Ty>) => Option<string>,
     st: {
       insts: Map<string, string>;
       errs: PErr[];
@@ -483,7 +483,7 @@ const walk: <G>(
                       _Option_mapOr(
                         [] as [string, string, SpanAt][],
                         (f: string) => [_tuple(g, f, rsp)],
-                        resolve(g),
+                        resolve(g, _Map_get(spanKey(rsp), tys)),
                       ))(r),
                   freeRefs(body, _Set_fromArray(paramNames(params))),
                 ),
@@ -586,17 +586,68 @@ const monomorphize$ = (
       }, stmts),
     ),
   );
-  const resolve: (a: string) => Option<string> = (g: string) =>
-    _Map_has(g, generic)
-      ? (Some(g) as Option<string>)
-      : _Array_contains(g, globals) && !_Set_has(g, own)
-        ? (Some(`__wasm_${g}`) as Option<string>)
-        : _Str_startsWith("Array.", g) && _Array_contains(_Str_slice(6, _Str_length(g), g), members)
-          ? (Some(`__wasm_${_Str_slice(6, _Str_length(g), g)}`) as Option<string>)
-          : _Str_startsWith("Str.", g) &&
-              _Array_contains(_Str_slice(4, _Str_length(g), g), Strings.members)
-            ? (Some(`__wasm_Str_${_Str_slice(4, _Str_length(g), g)}`) as Option<string>)
-            : (None as Option<string>);
+  const resolve: (a: string, b: Option<Ty>) => Option<string> = _curry(
+    2,
+    (g: string, ty: Option<Ty>) =>
+      _Map_has(g, generic)
+        ? (Some(g) as Option<string>)
+        : _Array_contains(g, globals) && !_Set_has(g, own)
+          ? (Some(`__wasm_${g}`) as Option<string>)
+          : g === "show" && !_Set_has(g, own)
+            ? ((_v) =>
+                _v._tag === "Some" &&
+                _v.value._tag === "TyFn" &&
+                _v.value.from._tag === "TyCon" &&
+                _v.value.from.args.length === 0 &&
+                (({
+                  value: {
+                    from: { name: t },
+                  },
+                }) => _Array_contains(t, Strings.shown))(
+                  _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                    value: Extract<
+                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                      { _tag: "TyFn" }
+                    > & {
+                      from: Extract<
+                        Extract<
+                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                          { _tag: "TyFn" }
+                        >["from"],
+                        { _tag: "TyCon" }
+                      >;
+                    };
+                  },
+                )
+                  ? (({
+                      value: {
+                        from: { name: t },
+                      },
+                    }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                      _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                          { _tag: "TyFn" }
+                        > & {
+                          from: Extract<
+                            Extract<
+                              Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                              { _tag: "TyFn" }
+                            >["from"],
+                            { _tag: "TyCon" }
+                          >;
+                        };
+                      },
+                    )
+                  : (None as Option<string>))(_Option_map(widenLits, ty))
+            : _Str_startsWith("Array.", g) &&
+                _Array_contains(_Str_slice(6, _Str_length(g), g), members)
+              ? (Some(`__wasm_${_Str_slice(6, _Str_length(g), g)}`) as Option<string>)
+              : _Str_startsWith("Str.", g) &&
+                  _Array_contains(_Str_slice(4, _Str_length(g), g), Strings.members)
+                ? (Some(`__wasm_Str_${_Str_slice(4, _Str_length(g), g)}`) as Option<string>)
+                : (None as Option<string>),
+  );
   const roots: [
     LiftItem[],
     { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },

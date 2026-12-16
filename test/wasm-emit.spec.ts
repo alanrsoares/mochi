@@ -806,6 +806,145 @@ describe("strings agree with the JS backend", () => {
   });
 });
 
+const strOpsSrc = `let n = o => switch o { | Some(x) => x | None => -1 }
+let s = o => switch o { | Some(x) => x | None => "none" }
+export let shows = (x: number, a: string) => show(x) ++ show(a) ++ show(x > 0) ++ show(Str.length(a) == 0)
+export let cases = (a: string) => Str.toUpper(a) ++ "|" ++ Str.toLower(a) ++ "|" ++ Str.trim(a)
+export let tests = (a: string, b: string) =>
+  (Str.contains(a, b) ? 1 : 0) + (Str.startsWith(a, b) ? 10 : 0) + (Str.endsWith(a, b) ? 100 : 0)
+export let splits = (sep: string, a: string) => let xs = Str.split(sep, a) in show(length(xs)) ++ ":" ++ Str.join("/", xs)
+export let joins = (sep: string, a: string, b: string) => Str.join(sep, [a, b, a]) ++ Str.join(sep, []) ++ Str.concat(a, b)
+export let replaces = (f: string, r: string, a: string) => Str.replace(f, r, a)
+export let chars = (a: string) => let cs = Str.chars(a) in show(length(cs)) ++ ":" ++ Str.join("/", cs)
+export let toNum = (a: string) => n(Str.toNumber(a))
+export let gets = (i: number, a: string) => s(Str.get(i, a))`;
+
+const STR_OPS_NAMES = [
+  "shows",
+  "cases",
+  "tests",
+  "splits",
+  "joins",
+  "replaces",
+  "chars",
+  "toNum",
+  "gets",
+];
+
+describe("show and Str agree with the JS backend (ADR 0175)", () => {
+  const bytes = bytesOf(strOpsSrc);
+  const withBuiltins = wasmModule(bytes);
+  const plain = new WebAssembly.Module(bytes);
+  const exportsOf = (mod: WebAssembly.Module) =>
+    new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const hosts = { builtins: exportsOf(withBuiltins), polyfill: exportsOf(plain) };
+  const js = compileAndEval(
+    strOpsSrc.replaceAll("export let", "let"),
+    `{ ${STR_OPS_NAMES.join(", ")} }`,
+  ) as Record<string, AnyFn>;
+  const agree = (name: string, ...args: unknown[]): void => {
+    const want = js[name]?.(...args);
+    for (const [host, ex] of Object.entries(hosts))
+      expect(Object.is(ex[name]?.(...args), want), `${host} ${name}(${JSON.stringify(args)})`).toBe(
+        true,
+      );
+  };
+  // Short strings over a small alphabet, so separators and prefixes match.
+  const unit = fc.constantFrom("a", "b", " ", "É", "\uD83D", "\uDE00", "\u00DF", "1", ".");
+  const str = fc.array(unit, { maxLength: 8 }).map((xs) => xs.join(""));
+  const num = fc.oneof(fc.double(), fc.integer());
+
+  test("over any strings", () => {
+    fc.assert(
+      fc.property(num, str, str, str, (x, a, b, c) => {
+        agree("shows", x, a);
+        agree("cases", a);
+        agree("tests", a, b);
+        agree("tests", a, a + b);
+        agree("tests", b, a + b);
+        agree("splits", a, b);
+        agree("splits", a, b + a + c);
+        agree("joins", a, b, c);
+        agree("replaces", a, b, c);
+        agree("replaces", a, b, c + a);
+        agree("chars", a);
+        agree("toNum", a);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  // The JS backend's `Str.get` gives `Some(undefined)` at a non-integer index.
+  test("Str.get over integer indices", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -10, max: 10 }), str, (i, a) => {
+        agree("gets", i, a);
+      }),
+    );
+  });
+
+  test.each(["", " 12 ", "0x1f", "1e3", "-0", "Infinity", "abc", "1_0"])(
+    "Str.toNumber(%p)",
+    (a) => {
+      agree("toNum", a);
+    },
+  );
+
+  test.each([-0, Number.NaN, Infinity, 1e21, 1 / 3, -5])("show(%p)", (x) => {
+    agree("shows", x, 'q"\\\n');
+  });
+});
+
+describe("externs are imported functions (ADR 0175)", () => {
+  const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
+extern shout : string -> string = "app:util" "shout"
+extern isBig : number -> bool = "app:util" "isBig"
+extern unused : number -> number = "app:none" "unused"
+export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)) ++ (isBig(a) ? "!" : "?")`;
+  const mod = new WebAssembly.Module(bytesOf(externSrc));
+  const util = { shout: (s: string) => s.toUpperCase(), isBig: (n: number) => n > 10 };
+
+  test("a global extern resolves in wasmImports, any other the host adds", () => {
+    const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), "app:util": util })
+      .exports as Record<string, AnyFn>;
+    expect(ex.f?.(3, 4, "hi")).toBe("HI5?");
+    expect(ex.f?.(30, 40, "")).toBe("50!");
+  });
+
+  test("an extern no function calls is not imported", () => {
+    const modules = WebAssembly.Module.imports(mod).map((i) => i.module);
+    expect(modules).toContain("app:util");
+    expect(modules).not.toContain("app:none");
+  });
+
+  test.each([
+    [
+      'extern g : bool -> number = "m" "g"\nexport let f = (n: number) => g(n > 1)',
+      "type of extern 'g'",
+      0,
+    ],
+    [
+      'extern g : string -> number = get "length"\nexport let f = (s: string) => g(s)',
+      "extern 'g'",
+      0,
+    ],
+    [
+      'extern g : number -> number -> number = "m" "g"\nexport let f = (n: number) => let h = g(n) in h(1)',
+      "partial application of extern 'g'",
+      86,
+    ],
+    ["export let f = (n: number) => show([n])", "show of this type", 30],
+  ] as const)("%p is one diagnostic", (code, what, start) => {
+    const result = compileWasmSyncWith(code, opts);
+    expect(result._tag).toBe("Err");
+    if (result._tag === "Err") {
+      expect(result.error).toHaveLength(1);
+      expect(result.error[0]?.message).toStartWith(`wasm: unsupported ${what}`);
+      expect(result.error[0]?.start).toBe(start);
+    }
+  });
+});
+
 describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
   test.each([
     [
@@ -835,7 +974,7 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
-    ['export let f = (x: number) => Str.contains("h", "hi") ? x : 0', "call to 'Str.contains'", 30],
+    ['export let f = (x: number) => Set.has("h", Set.empty) ? x : 0', "call to 'Set.has'", 30],
     ["export let k = 1", "top-level value", 0],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = () => 1", "nullary function 'f'", 0],
@@ -895,7 +1034,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
     const code = `let k = 1
 export let id = x => x
-export let f = (n: number) => (Str.contains("a", "b") ? 1 : 0) + (Str.contains("b", "a") ? 1 : 0) + n
+export let f = (n: number) => (Set.has("a", Set.empty) ? 1 : 0) + (Set.has("b", Set.empty) ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
@@ -903,8 +1042,8 @@ export let g = (n: number) => id(n) + 1`;
       expect(result.error.map((e) => e.message.replace(/ \(.*/, ""))).toEqual([
         "wasm: unsupported top-level value",
         "wasm: unsupported type of 'id'",
-        "wasm: unsupported call to 'Str.contains'",
-        "wasm: unsupported call to 'Str.contains'",
+        "wasm: unsupported call to 'Set.has'",
+        "wasm: unsupported call to 'Set.has'",
       ]);
     }
   });

@@ -206,6 +206,7 @@ What else was on the table and why not.
 | [0172](0172-wasm-integer-mod-fast-path.md) | Wasm `%` fast path for safe integers | Accepted |
 | [0173](0173-wasm-strings-and-host-imports.md) | Wasm strings through the JS String Builtins, with a polyfill for Workers | Accepted |
 | [0174](0174-untracked-seed-bundles.md) | The seed bundles are built at install, not tracked | Accepted |
+| [0175](0175-wasm-show-str-and-externs-as-imports.md) | Wasm `show`, the rest of `Str`, and externs as imported functions | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

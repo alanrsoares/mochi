@@ -125,6 +125,9 @@ passed as `externref` through the imported JS String Builtins, with literals as
 imported constants and `Str` helpers in `wasm/strings.mochi`. A host without
 the builtins, such as a Worker, gets the same imports from `wasmImports`
 (`@mochi/compiler/wasm/host`) ([ADR 0173](adr/0173-wasm-strings-and-host-imports.md)).
+An `extern` is an imported function, and `show` and the rest of `Str` import
+their host helpers the same way, from `mochi:host`
+([ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md)).
 Every other construct is an `unsupported` diagnostic
 ([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
 [ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in
