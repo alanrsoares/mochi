@@ -153,6 +153,16 @@ describe("wasm emit agrees with the JS backend", () => {
     [5, Infinity],
     [Infinity, 2],
     [1.7976931348623157e308, 5e-324],
+    // The integer fast path (ADR 0172): signed zeros and its 2^52 bound.
+    [4, -2],
+    [-4, 2],
+    [-0, -5],
+    [-7, -3],
+    [2 ** 52, 3],
+    [-(2 ** 52), 2 ** 52 - 1],
+    [2 ** 52 + 2, 3],
+    [2 ** 53 - 1, -(2 ** 52)],
+    [7, 2 ** 52 + 2],
   ])("%p %% %p", (a, b) => {
     same("rem", a, b);
   });
@@ -169,6 +179,11 @@ describe("wasm emit agrees with the JS backend", () => {
         same("gcd", a, b);
       }),
       { numRuns: 500 },
+    );
+    const safe = fc.integer({ min: Number.MIN_SAFE_INTEGER, max: Number.MAX_SAFE_INTEGER });
+    fc.assert(
+      fc.property(safe, safe, (a, b) => same("rem", a, b)),
+      { numRuns: 1000 },
     );
   });
 });

@@ -78,8 +78,9 @@ for this step.
 - **`%` in wasm is slow.** The exact floored `%` (ADR 0163) is a runtime loop
   of subtractions. An earlier version of the kernel used `%` about four times
   per node, and wasm came out 1.3x slower than JS. The kernel now avoids `%`.
-  A fast path for integer operands could close the gap. It is not built or
-  measured yet.
+  ADR 0172 adds a fast path for safe-integer operands: a `%` loop of 1,000,000
+  iterations went from 22.6 ms to 5.5 ms (JS backend: 7.5 ms). The kernel was
+  not changed back to use `%`.
 - **The JS backend calls operators through the prelude.** `a + b` emits the
   curried `add(a, b)`, and `==` on numbers emits the structural `eq`. This is
   why the JS backend is 1.1x to 3.1x slower than the TS backend, which emits `+`.
