@@ -633,6 +633,31 @@ describe("generic variants agree with the JS backend", () => {
       { numRuns: 200 },
     );
   });
+
+  test.each(["type Mine = Some(number)", "type Mine = None"])(
+    "a user constructor shadows a builtin one: %p",
+    (decl) => {
+      const f = instantiate(
+        bytesOf(`${decl}\nexport let f = (n: number) => let x = Array.head([n]) in n`),
+      ).f;
+      expect(f?.(3)).toBe(3);
+    },
+  );
+
+  test.each([
+    ["type T<a> = | L(a) | N(T<[a]>)", "more than 256 instances of generic variants"],
+    ["type T<a> = | L(a) | N(T<a -> a>)", "more than 4096 type nodes"],
+  ])("past a limit, %p is one diagnostic", (decl, message) => {
+    const result = compileWasmSyncWith(
+      `${decl}\nexport let f = (n: number) => switch L(n) { | L(x) => x | N(_) => 0 }`,
+      opts,
+    );
+    expect(result._tag).toBe("Err");
+    if (result._tag === "Err") {
+      expect(result.error).toHaveLength(1);
+      expect(result.error[0]?.message).toContain(message);
+    }
+  });
 });
 
 describe("the __wasm_ prefix is reserved (ADR 0169)", () => {

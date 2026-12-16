@@ -425,13 +425,50 @@ let ctorType = (c: WasmCtor) =>
 
 /// A variant to lay out: its key (its name, or an instance's key such as
 /// `Option<number>`), its constructors, and an instance's type.
-type WasmVariant = { key: string, ctors: [Ast.Ctor], inst: Option<Types.Ty> }
-/// A generic variant: its constructors and its declaration's span.
-type WasmGeneric = { ctors: [Ast.Ctor], span: Ast.Span }
+/// `env` holds its constructors' schemes: a builtin variant's come from the
+/// builtin environment, since a user constructor may shadow its names.
+type WasmVariant = {
+  key: string,
+  ctors: [Ast.Ctor],
+  inst: Option<Types.Ty>,
+  env: Map<string, Schemes.Scheme>
+}
+/// A generic variant: its constructors, its declaration's span and the
+/// environment that holds its constructors' schemes.
+type WasmGeneric = {
+  ctors: [Ast.Ctor],
+  span: Ast.Span,
+  env: Map<string, Schemes.Scheme>
+}
 
 // The most instances of generic variants one program may make. A variant
 // whose payload nests its own parameter one level deeper has no last one.
 let maxVariantInsts = 256
+
+// The most nodes in one type that may hold an instance. A payload such as
+// `N(T<a -> a>)` doubles its type at each instance, long before the cap.
+let maxTyNodes = 4096
+
+// What is left of `budget` after the nodes of a type, below 1 when it runs
+// out. It stops there, so a type that shares its parts costs at most the
+// budget.
+let tyBudget = (ty, budget) =>
+  budget < 1
+    ? budget
+    : switch ty {
+      | Types.TyCon(_, xs) => xs
+          |> Array.reduce((b, x) => tyBudget(x, b), budget - 1)
+      | Types.TyFn(a, b) => tyBudget(b, tyBudget(a, budget - 1))
+      | Types.TyRecord(row) => rowBudget(row, budget - 1)
+      | _ => budget - 1
+    }
+let rowBudget = (row, budget) =>
+  budget < 1
+    ? budget
+    : switch row {
+      | Types.RowExtend(_, ty, _, rest) => rowBudget(rest, tyBudget(ty, budget))
+      | _ => budget
+    }
 
 // Each instance of a generic variant in `gens` that a type mentions, at any
 // depth. `keys` names the types that have a key (`tyKey`).
@@ -440,7 +477,9 @@ let instsIn = (ty, gens: Map<string, WasmGeneric>, keys: Map<string, number>) =>
       |> Option.mapOr([], g =>
         tyKey(ty, keys)
           |> Option.mapOr([], k =>
-            [{ key: k, ctors: g.ctors, inst: Some(widenLits(ty)) }])))
+            [
+              { key: k, ctors: g.ctors, inst: Some(widenLits(ty)), env: g.env }
+            ])))
       ++ Array.flatMap(a => instsIn(a, gens, keys), xs)
   | Types.TyFn(a, b) => instsIn(a, gens, keys) ++ instsIn(b, gens, keys)
   | Types.TyRecord(row) => rowInsts(row, gens, keys)
@@ -458,9 +497,9 @@ let ctorKey = (v: WasmVariant, c: Ast.Ctor) => switch v.inst {
   | Some(_) => "${c.name}@${v.key}"
 }
 
-let payloadsOf = (v: WasmVariant, env: Map<string, Schemes.Scheme>) =>
+let payloadsOf = (v: WasmVariant) =>
   v.ctors
-    |> Array.flatMap(c => payloadOf(c, v.inst, env) |> Option.unwrapOr([]))
+    |> Array.flatMap(c => payloadOf(c, v.inst, v.env) |> Option.unwrapOr([]))
 
 /// The module's variants (ADR 0166), closed records (ADR 0167) and the array
 /// types a node's type mentions (ADR 0169), after the arrows'. Each variant
@@ -474,12 +513,12 @@ let payloadsOf = (v: WasmVariant, env: Map<string, Schemes.Scheme>) =>
 /// since inference expands them. Returns constructors by name (an instance's
 /// as `Some@Option<number>`), records by key, struct type indices by variant
 /// key or record key and the reverse, the encoded struct types in index
-/// order, and the diagnostics.
-export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
+/// order, the diagnostics, and whether the instances passed a cap.
+export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
   let plain = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [
-          { key: name, ctors, inst: None }
+          { key: name, ctors, inst: None, env }
         ]
       | _ => []
     }) in
@@ -487,18 +526,23 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
     (stmts
       |> Array.flatMap(s => switch s {
         | Ast.SType(name, _, [_, ..._], ctors, None, None, _, _, sp) => [
-            (name, { ctors, span: sp })
+            (name, { ctors, span: sp, env })
           ]
         | _ => []
       }))
       ++ (builtinDeclsFor(stmts)
-        |> map(d => (d.name, { ctors: d.ctors, span: { start: 0, end: 0 } })))
+        |> map(d =>
+          (
+            d.name,
+            { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }
+          )))
   ) in
   let keys0 = (plain |> map(v => v.key)) ++ Map.keys(gens)
     |> Array.reduce((m, k) => Map.set(k, -1, m), #{}) in
   // Each round finds the instances that the last round's payloads mention.
-  let found = loop (pool = types
-    ++ Array.flatMap(v => payloadsOf(v, env), plain), keys = keys0, acc = []) {
+  // It stops when a payload grows past `maxTyNodes`, before its key is made.
+  let (found, grew) = loop (pool = types
+    ++ Array.flatMap(payloadsOf, plain), keys = keys0, acc = []) {
     let fresh = pool
       |> Array.flatMap(t => instsIn(t, gens, keys))
       |> Array.reduce(
@@ -508,16 +552,21 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
       )
       |> Map.values in
       Array.length(fresh) == 0 || Array.length(acc) > maxVariantInsts
-        ? acc
-        : recur(
-          Array.flatMap(v => payloadsOf(v, env), fresh),
-          fresh |> Array.reduce((m, v) => Map.set(v.key, -1, m), keys),
-          acc ++ fresh
-        )
+        ? (acc, false)
+        : let next = Array.flatMap(payloadsOf, fresh) in
+          Array.find(t => tyBudget(t, maxTyNodes) < 1, next) |> Option.isSome
+            ? (acc ++ fresh, true)
+            : recur(
+              next,
+              fresh |> Array.reduce((m, v) => Map.set(v.key, -1, m), keys),
+              acc ++ fresh
+            )
   } in
-  let errs = Array.length(found) > maxVariantInsts
+  let errs = grew || Array.length(found) > maxVariantInsts
     ? unsupportedAt(
-      "more than ${show(maxVariantInsts)} instances of generic variants",
+      grew
+        ? "instance of a generic variant with more than ${show(maxTyNodes)} type nodes"
+        : "more than ${show(maxVariantInsts)} instances of generic variants",
       found
         |> Array.get(Array.length(found) - 1)
         |> Option.flatMap(v => v.inst)
@@ -541,7 +590,7 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
       | None => (acc, next)
     }
   } in
-  let ctorTys = Array.flatMap(v => payloadsOf(v, env), variants) in
+  let ctorTys = Array.flatMap(v => payloadsOf(v), variants) in
   let shapes = types ++ ctorTys
     |> Array.flatMap(t => recsIn(t, vbases))
     |> Array.reduce(
@@ -637,7 +686,7 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
                   tag,
                   base,
                   Array.length(v.ctors),
-                  payloadOf(c, v.inst, env),
+                  payloadOf(c, v.inst, v.env),
                   bases
                 )
               ))) in
@@ -668,7 +717,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
         ++ (recList |> map(kr => let (_, r) = kr in recType(r)))
         ++ (arrowList |> Array.flatMap(a => [codeType(a), cloType(a)]))
         ++ (arrList |> map(arrType)),
-      errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r)))
+      errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
+      capped: Array.length(errs) > 0
     }
 
 let paramName = p => switch p {
@@ -982,15 +1032,18 @@ let mathOp = name => switch name {
 }
 
 // A constructor's value: 0x41 i32.const tag, the payload, struct.new.
-// A constructor of a variant whose value type is `rep`: the module's own
-// by name, or an instance's by its key (`Some@Option<number>`).
-let ctorAt = (ctx: WasmCtx, name, rep) => switch Map.get(name, ctx.ctors) {
-  | Some(c) => Some(c)
-  | None => switch rep {
-      | RRef(b) => Map.get(b, ctx.names)
-          |> Option.flatMap(k => Map.get("${name}@${k}", ctx.ctors))
-      | _ => None
+// A constructor of a variant whose value type is `rep`: an instance's by its
+// key (`Some@Option<number>`), or the module's own by name when it belongs
+// to that variant, since a user `None` may shadow the builtin one.
+let ctorAt = (ctx: WasmCtx, name, rep) => switch rep {
+  | RRef(b) => switch Map.get(b, ctx.names) |> Option.flatMap(k => Map.get("${name}@${k}", ctx.ctors)) {
+      | Some(c) => Some(c)
+      | None => switch Map.get(name, ctx.ctors) {
+          | Some(c) when c.base == b => Some(c)
+          | _ => None
+        }
     }
+  | _ => None
 }
 
 // The value type of the node at `sp`, from the function's span table.
@@ -1968,6 +2021,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let tys = collectTypes(
     stmts,
     progEnv,
+    lib.env,
     (typed |> map(t => t.ty))
       ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))
@@ -2019,24 +2073,28 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     paps,
     failed: Set.fromArray(user.failed ++ mono.generic)
   } in
-  let bodies = (user.fns |> map(f => fnBody(shared, f)))
-    ++ (helpers.fns
-      |> map(f =>
-        fnBody(
-          {
-            ...shared,
-            fns: shared.rt,
-            ctors: #{},
-            recs: #{},
-            names: #{},
-            bases: #{},
-            arrows: #{},
-            arrs: #{},
-            paps: #{},
-            failed: Set.empty
-          },
-          f
-        ))) in
+  // Past the instance cap the dropped instances' constructors fail to
+  // resolve, so the bodies would only repeat the cap's diagnostic.
+  let bodies = tys.capped
+    ? []
+    : (user.fns |> map(f => fnBody(shared, f)))
+      ++ (helpers.fns
+        |> map(f =>
+          fnBody(
+            {
+              ...shared,
+              fns: shared.rt,
+              ctors: #{},
+              recs: #{},
+              names: #{},
+              bases: #{},
+              arrows: #{},
+              arrs: #{},
+              paps: #{},
+              failed: Set.empty
+            },
+            f
+          ))) in
   let stubBodies = indexed(stubs)
     |> map(is =>
       let (i, st) = is in

@@ -27,10 +27,17 @@ has concrete types only.
    parameters bound to the instance's arguments (`matchTy` and `applyTy` from
    `mono.mochi`). A variant whose payload nests its own parameter deeper, such
    as `N(T<[a]>)`, has no last instance, so more than 256 instances is one
-   diagnostic, and the instances are dropped.
+   diagnostic, and the instances are dropped. A payload such as
+   `N(T<a -> a>)` doubles its type at each instance, so a payload type of
+   more than 4096 nodes is the same diagnostic, checked before its key is
+   made. Past either limit, function bodies are not emitted, so the
+   diagnostic is the only one. A builtin variant's payload types come from
+   the builtin schemes, since a user constructor may shadow `Some` or `None`.
 3. **Constructors by value type.** An instance's constructors are keyed
    `Some@Option<number>`. A construction finds its instance from the type at
-   its span. A pattern finds it from the scrutinee's value type. A type that
+   its span. A pattern finds it from the scrutinee's value type. The instance
+   key wins over a bare constructor name, and a bare name is used only when
+   it belongs to that value type. A type that
    leaves a variable open, such as a bare `None` that no use fixes, has no
    instance and stays a diagnostic.
 4. **Option helpers.** `Array.head` and `Array.find` join the Mochi array

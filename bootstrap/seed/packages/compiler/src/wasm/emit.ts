@@ -123,12 +123,20 @@ export type WasmSeq = { codes: number[][]; reps: WasmRep[]; extra: WasmRep[] };
 /**
  * A variant to lay out: its key (its name, or an instance's key such as
  * `Option<number>`), its constructors, and an instance's type.
+ * `env` holds its constructors' schemes: a builtin variant's come from the
+ * builtin environment, since a user constructor may shadow its names.
  */
-export type WasmVariant = { key: string; ctors: Ctor[]; inst: Option<Ty> };
+export type WasmVariant = {
+  key: string;
+  ctors: Ctor[];
+  inst: Option<Ty>;
+  env: Map<string, Scheme>;
+};
 /**
- * A generic variant: its constructors and its declaration's span.
+ * A generic variant: its constructors, its declaration's span and the
+ * environment that holds its constructors' schemes.
  */
-export type WasmGeneric = { ctors: Ctor[]; span: SpanAt };
+export type WasmGeneric = { ctors: Ctor[]; span: SpanAt; env: Map<string, Scheme> };
 /**
  * One partial application of `f` to its first `k` arguments (ADR 0168): the
  * struct type (a final subtype of the remaining arrow's closure struct that
@@ -776,6 +784,30 @@ const ctorType: (c: WasmCtor) => number[] = (c: WasmCtor) =>
   );
 
 const maxVariantInsts: number = 256;
+const maxTyNodes: number = 4096;
+const tyBudget = (ty: Ty, budget: number): number =>
+  budget < 1
+    ? budget
+    : ((_v) =>
+        _v._tag === "TyCon"
+          ? (({ args: xs }) =>
+              reduce(
+                _curry(2, (b: number, x: Ty) => tyBudget(x, b)),
+                budget - 1,
+                xs,
+              ))(_v)
+          : _v._tag === "TyFn"
+            ? (({ from: a, to: b }) => tyBudget(b, tyBudget(a, budget - 1)))(_v)
+            : _v._tag === "TyRecord"
+              ? (({ row }) => rowBudget(row, budget - 1))(_v)
+              : budget - 1)(ty);
+const rowBudget = (row: Row, budget: number): number =>
+  budget < 1
+    ? budget
+    : ((_v) =>
+        _v._tag === "RowExtend"
+          ? (({ fieldType: ty, rest }) => rowBudget(rest, tyBudget(ty, budget)))(_v)
+          : budget)(row);
 const instsIn = (
   ty: Ty,
   gens: Map<string, WasmGeneric>,
@@ -791,7 +823,9 @@ const instsIn = (
           (g: WasmGeneric) =>
             _Option_mapOr(
               [] as WasmVariant[],
-              (k: string) => [{ key: k, ctors: g.ctors, inst: Some(widenLits(ty)) as Option<Ty> }],
+              (k: string) => [
+                { key: k, ctors: g.ctors, inst: Some(widenLits(ty)) as Option<Ty>, env: g.env },
+              ],
               tyKey(ty, keys),
             ),
           _Map_get(name, gens),
@@ -834,11 +868,12 @@ const ctorKey = (v: WasmVariant, c: Ctor): string =>
     () => c.name,
     () => `${c.name}@${v.key}`,
   );
-const payloadsOf = (v: WasmVariant, env: Map<string, Scheme>): Ty[] =>
-  _Array_flatMap((c: Ctor) => _Option_unwrapOr([] as Ty[], payloadOf(c, v.inst, env)), v.ctors);
+const payloadsOf: (v: WasmVariant) => Ty[] = (v: WasmVariant) =>
+  _Array_flatMap((c: Ctor) => _Option_unwrapOr([] as Ty[], payloadOf(c, v.inst, v.env)), v.ctors);
 const collectTypes$ = (
   stmts: Stmt[],
   env: Map<string, Scheme>,
+  builtinEnv: Map<string, Scheme>,
   types: Ty[],
 ): {
   ctors: Map<string, WasmCtor>;
@@ -849,6 +884,7 @@ const collectTypes$ = (
   names: Map<number, string>;
   types: number[][];
   errs: PErr[];
+  capped: boolean;
 } => {
   const plain = _Array_flatMap(
     (s: Stmt) =>
@@ -857,7 +893,7 @@ const collectTypes$ = (
         _v.params.length === 0 &&
         _v.alias._tag === "None" &&
         _v.aliasType._tag === "None"
-          ? (({ name, ctors }) => [{ key: name, ctors: ctors, inst: None }])(
+          ? (({ name, ctors }) => [{ key: name, ctors: ctors, inst: None, env: env }])(
               _v as Extract<Stmt, { _tag: "SType" }> & {
                 alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
                 aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
@@ -875,7 +911,9 @@ const collectTypes$ = (
             _v.params.length >= 1 &&
             _v.alias._tag === "None" &&
             _v.aliasType._tag === "None"
-              ? (({ name, ctors, span: sp }) => [_tuple(name, { ctors: ctors, span: sp })])(
+              ? (({ name, ctors, span: sp }) => [
+                  _tuple(name, { ctors: ctors, span: sp, env: env }),
+                ])(
                   _v as Extract<Stmt, { _tag: "SType" }> & {
                     alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
                     aliasType: Extract<
@@ -889,7 +927,7 @@ const collectTypes$ = (
       ),
       map(
         (d: { name: string; ctors: Ctor[]; params: string[] }) =>
-          _tuple(d.name, { ctors: d.ctors, span: { start: 0, end: 0 } }),
+          _tuple(d.name, { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }),
         builtinDeclsFor(stmts),
       ),
     ),
@@ -902,281 +940,299 @@ const collectTypes$ = (
       _Map_keys(gens),
     ),
   );
-  const found: WasmVariant[] = (() => {
-    let pool: Ty[] = concat(
-      types,
-      _Array_flatMap((v: WasmVariant) => payloadsOf(v, env), plain),
-    );
-    let keys: Map<string, number> = keys0;
-    let acc: WasmVariant[] = [] as WasmVariant[];
-    while (true) {
-      {
-        const fresh: WasmVariant[] = _Map_values(
-          reduce(
-            _curry(2, (m: Map<string, WasmVariant>, v: WasmVariant) =>
-              _Map_has(v.key, keys) || _Map_has(v.key, m) ? m : _Map_set(v.key, v, m),
-            ),
-            new Map<string, WasmVariant>(),
-            _Array_flatMap((t: Ty) => instsIn(t, gens, keys), pool),
-          ),
-        );
-        if (length(fresh) === 0 || length(acc) > maxVariantInsts) {
-          return acc;
-        } else {
-          {
-            const $recur0: Ty[] = _Array_flatMap((v: WasmVariant) => payloadsOf(v, env), fresh);
-            const $recur1: Map<string, number> = reduce(
-              _curry(2, (m: Map<string, number>, v: WasmVariant) => _Map_set(v.key, -1, m)),
-              keys,
-              fresh,
-            );
-            const $recur2: WasmVariant[] = concat(acc, fresh);
-            pool = $recur0;
-            keys = $recur1;
-            acc = $recur2;
-            continue;
-          }
-        }
-      }
-    }
-  })();
-  const errs: PErr[] =
-    length(found) > maxVariantInsts
-      ? unsupportedAt(
-          `more than ${show(maxVariantInsts)} instances of generic variants`,
-          _Option_mapOr(
-            { start: 0, end: 0 },
-            (g: WasmGeneric) => g.span,
-            _Option_flatMap(
-              (t: Ty) => {
-                const $match = t;
-                switch ($match._tag) {
-                  case "TyCon": {
-                    const { name: n } = $match;
-                    return _Map_get(n, gens);
+  return (([found, grew]: [WasmVariant[], boolean]) => {
+    const errs: PErr[] =
+      grew || length(found) > maxVariantInsts
+        ? unsupportedAt(
+            grew
+              ? `instance of a generic variant with more than ${show(maxTyNodes)} type nodes`
+              : `more than ${show(maxVariantInsts)} instances of generic variants`,
+            _Option_mapOr(
+              { start: 0, end: 0 },
+              (g: WasmGeneric) => g.span,
+              _Option_flatMap(
+                (t: Ty) => {
+                  const $match = t;
+                  switch ($match._tag) {
+                    case "TyCon": {
+                      const { name: n } = $match;
+                      return _Map_get(n, gens);
+                    }
+                    default: {
+                      return None as Option<WasmGeneric>;
+                    }
                   }
-                  default: {
-                    return None as Option<WasmGeneric>;
-                  }
-                }
-              },
-              _Option_flatMap((v: WasmVariant) => v.inst, _Array_get(length(found) - 1, found)),
-            ),
-          ),
-        )
-      : ([] as PErr[]);
-  const variants: WasmVariant[] = concat(plain, length(errs) > 0 ? ([] as WasmVariant[]) : found);
-  return (([vbases, count]: [Map<string, number>, number]) => {
-    const ctorTys: Ty[] = _Array_flatMap((v: WasmVariant) => payloadsOf(v, env), variants);
-    const shapes: [string, [string, Ty][]][] = reduce(
-      _curry(2, (acc: [string, [string, Ty][]][], kf: [string, [string, Ty][]]) =>
-        (([k, ,]: [string, [string, Ty][]]) =>
-          _Option_isSome(
-            _Array_find(
-              (x: [string, [string, Ty][]]) => (([j, ,]: [string, [string, Ty][]]) => eq(j, k))(x),
-              acc,
+                },
+                _Option_flatMap((v: WasmVariant) => v.inst, _Array_get(length(found) - 1, found)),
+              ),
             ),
           )
-            ? acc
-            : concat(acc, [kf]))(kf),
-      ),
-      [] as [string, [string, Ty][]][],
-      _Array_flatMap((t: Ty) => recsIn(t, vbases), concat(types, ctorTys)),
-    );
-    const fnShapes: { key: string; from: Ty; to: Ty }[] = reduce(
-      _curry(2, (acc: { key: string; from: Ty; to: Ty }[], a: { key: string; from: Ty; to: Ty }) =>
-        _Option_isSome(_Array_find((x: { key: string; from: Ty; to: Ty }) => eq(x.key, a.key), acc))
-          ? acc
-          : concat(acc, [a]),
-      ),
-      [] as { key: string; from: Ty; to: Ty }[],
-      _Array_flatMap((t: Ty) => arrowsIn(t, vbases), concat(types, ctorTys)),
-    );
-    const arrShapes: [string, Ty][] = reduce(
-      _curry(2, (acc: [string, Ty][], kt: [string, Ty]) =>
-        (([k, ,]: [string, Ty]) =>
-          _Option_isSome(
-            _Array_find((x: [string, Ty]) => (([j, ,]: [string, Ty]) => eq(j, k))(x), acc),
-          )
-            ? acc
-            : concat(acc, [kt]))(kt),
-      ),
-      [] as [string, Ty][],
-      _Array_flatMap((t: Ty) => arrsIn(t, vbases), concat(types, ctorTys)),
-    );
-    const fnBase: number = count + length(shapes);
-    const arrBase: number = fnBase + 2 * length(fnShapes);
-    const rbases: Map<string, number> = reduce(
-      _curry(2, (m: Map<string, number>, ik: [number, [string, [string, Ty][]]]) =>
-        (([i, kf]: [number, [string, [string, Ty][]]]) =>
-          (([k, ,]: [string, [string, Ty][]]) => _Map_set(k, count + i, m))(kf))(ik),
-      ),
-      vbases,
-      indexed(shapes),
-    );
-    const abases: Map<string, number> = reduce(
-      _curry(2, (m: Map<string, number>, ia: [number, { key: string; from: Ty; to: Ty }]) =>
-        (([i, a]: [number, { key: string; from: Ty; to: Ty }]) =>
-          _Map_set(a.key, fnBase + 2 * i + 1, m))(ia),
-      ),
-      rbases,
-      indexed(fnShapes),
-    );
-    const bases: Map<string, number> = reduce(
-      _curry(2, (m: Map<string, number>, ik: [number, [string, Ty]]) =>
-        (([i, kt]: [number, [string, Ty]]) =>
-          (([k, ,]: [string, Ty]) => _Map_set(k, arrBase + i, m))(kt))(ik),
-      ),
-      abases,
-      indexed(arrShapes),
-    );
-    const arrList: WasmArr[] = map(
-      (ik: [number, [string, Ty]]) =>
-        (([i, kt]: [number, [string, Ty]]) =>
-          (([, t]: [string, Ty]) => ({
-            idx: arrBase + i,
-            elem: _Option_unwrapOr(RNever as WasmRep, repOf(t, bases)),
-          }))(kt))(ik),
-      indexed(arrShapes),
-    );
-    const arrowList: WasmArrow[] = map(
-      (ia: [number, { to: Ty; from: Ty; key: string }]) =>
-        (([i, a]: [number, { to: Ty; from: Ty; key: string }]) => ({
-          clo: fnBase + 2 * i + 1,
-          code: fnBase + 2 * i,
-          param: _Option_unwrapOr(RNever as WasmRep, repOf(a.from, bases)),
-          result: _Option_unwrapOr(RNever as WasmRep, repOf(a.to, bases)),
-        }))(ia),
-      indexed(fnShapes),
-    );
-    const recList: [string, WasmRec][] = map(
-      (ik: [number, [string, [string, Ty][]]]) =>
-        (([i, kf]: [number, [string, [string, Ty][]]]) =>
-          (([k, fs]: [string, [string, Ty][]]) => {
-            const labels: string[] = _Array_sort(
-              map((lt: [string, Ty]) => (([l, ,]: [string, Ty]) => l)(lt), fs),
-            );
-            return _tuple(k, {
-              idx: count + i,
-              labels: labels,
-              fields: _Array_flatMap(
-                (l: string) =>
-                  _Option_mapOr(
-                    [] as WasmRep[],
-                    (r: WasmRep) => [r],
-                    _Option_flatMap(
-                      (lt: [string, Ty]) => (([, t]: [string, Ty]) => repOf(t, bases))(lt),
-                      _Array_find(
-                        (lt: [string, Ty]) => (([m, ,]: [string, Ty]) => eq(m, l))(lt),
-                        fs,
+        : ([] as PErr[]);
+    const variants: WasmVariant[] = concat(plain, length(errs) > 0 ? ([] as WasmVariant[]) : found);
+    return (([vbases, count]: [Map<string, number>, number]) => {
+      const ctorTys: Ty[] = _Array_flatMap((v: WasmVariant) => payloadsOf(v), variants);
+      const shapes: [string, [string, Ty][]][] = reduce(
+        _curry(2, (acc: [string, [string, Ty][]][], kf: [string, [string, Ty][]]) =>
+          (([k, ,]: [string, [string, Ty][]]) =>
+            _Option_isSome(
+              _Array_find(
+                (x: [string, [string, Ty][]]) =>
+                  (([j, ,]: [string, [string, Ty][]]) => eq(j, k))(x),
+                acc,
+              ),
+            )
+              ? acc
+              : concat(acc, [kf]))(kf),
+        ),
+        [] as [string, [string, Ty][]][],
+        _Array_flatMap((t: Ty) => recsIn(t, vbases), concat(types, ctorTys)),
+      );
+      const fnShapes: { key: string; from: Ty; to: Ty }[] = reduce(
+        _curry(
+          2,
+          (acc: { key: string; from: Ty; to: Ty }[], a: { key: string; from: Ty; to: Ty }) =>
+            _Option_isSome(
+              _Array_find((x: { key: string; from: Ty; to: Ty }) => eq(x.key, a.key), acc),
+            )
+              ? acc
+              : concat(acc, [a]),
+        ),
+        [] as { key: string; from: Ty; to: Ty }[],
+        _Array_flatMap((t: Ty) => arrowsIn(t, vbases), concat(types, ctorTys)),
+      );
+      const arrShapes: [string, Ty][] = reduce(
+        _curry(2, (acc: [string, Ty][], kt: [string, Ty]) =>
+          (([k, ,]: [string, Ty]) =>
+            _Option_isSome(
+              _Array_find((x: [string, Ty]) => (([j, ,]: [string, Ty]) => eq(j, k))(x), acc),
+            )
+              ? acc
+              : concat(acc, [kt]))(kt),
+        ),
+        [] as [string, Ty][],
+        _Array_flatMap((t: Ty) => arrsIn(t, vbases), concat(types, ctorTys)),
+      );
+      const fnBase: number = count + length(shapes);
+      const arrBase: number = fnBase + 2 * length(fnShapes);
+      const rbases: Map<string, number> = reduce(
+        _curry(2, (m: Map<string, number>, ik: [number, [string, [string, Ty][]]]) =>
+          (([i, kf]: [number, [string, [string, Ty][]]]) =>
+            (([k, ,]: [string, [string, Ty][]]) => _Map_set(k, count + i, m))(kf))(ik),
+        ),
+        vbases,
+        indexed(shapes),
+      );
+      const abases: Map<string, number> = reduce(
+        _curry(2, (m: Map<string, number>, ia: [number, { key: string; from: Ty; to: Ty }]) =>
+          (([i, a]: [number, { key: string; from: Ty; to: Ty }]) =>
+            _Map_set(a.key, fnBase + 2 * i + 1, m))(ia),
+        ),
+        rbases,
+        indexed(fnShapes),
+      );
+      const bases: Map<string, number> = reduce(
+        _curry(2, (m: Map<string, number>, ik: [number, [string, Ty]]) =>
+          (([i, kt]: [number, [string, Ty]]) =>
+            (([k, ,]: [string, Ty]) => _Map_set(k, arrBase + i, m))(kt))(ik),
+        ),
+        abases,
+        indexed(arrShapes),
+      );
+      const arrList: WasmArr[] = map(
+        (ik: [number, [string, Ty]]) =>
+          (([i, kt]: [number, [string, Ty]]) =>
+            (([, t]: [string, Ty]) => ({
+              idx: arrBase + i,
+              elem: _Option_unwrapOr(RNever as WasmRep, repOf(t, bases)),
+            }))(kt))(ik),
+        indexed(arrShapes),
+      );
+      const arrowList: WasmArrow[] = map(
+        (ia: [number, { to: Ty; from: Ty; key: string }]) =>
+          (([i, a]: [number, { to: Ty; from: Ty; key: string }]) => ({
+            clo: fnBase + 2 * i + 1,
+            code: fnBase + 2 * i,
+            param: _Option_unwrapOr(RNever as WasmRep, repOf(a.from, bases)),
+            result: _Option_unwrapOr(RNever as WasmRep, repOf(a.to, bases)),
+          }))(ia),
+        indexed(fnShapes),
+      );
+      const recList: [string, WasmRec][] = map(
+        (ik: [number, [string, [string, Ty][]]]) =>
+          (([i, kf]: [number, [string, [string, Ty][]]]) =>
+            (([k, fs]: [string, [string, Ty][]]) => {
+              const labels: string[] = _Array_sort(
+                map((lt: [string, Ty]) => (([l, ,]: [string, Ty]) => l)(lt), fs),
+              );
+              return _tuple(k, {
+                idx: count + i,
+                labels: labels,
+                fields: _Array_flatMap(
+                  (l: string) =>
+                    _Option_mapOr(
+                      [] as WasmRep[],
+                      (r: WasmRep) => [r],
+                      _Option_flatMap(
+                        (lt: [string, Ty]) => (([, t]: [string, Ty]) => repOf(t, bases))(lt),
+                        _Array_find(
+                          (lt: [string, Ty]) => (([m, ,]: [string, Ty]) => eq(m, l))(lt),
+                          fs,
+                        ),
                       ),
                     ),
-                  ),
-                labels,
-              ),
-            });
-          })(kf))(ik),
-      indexed(shapes),
-    );
-    const made: [string, Result<WasmCtor, PErr[]>][] = _Array_flatMap((v: WasmVariant) => {
-      const base: number = _Option_unwrapOr(0, _Map_get(v.key, bases));
-      return map(
-        (tc: [number, Ctor]) =>
-          (([tag, c]: [number, Ctor]) =>
-            _tuple(
-              ctorKey(v, c),
-              ctorOf(c, tag, base, length(v.ctors), payloadOf(c, v.inst, env), bases),
-            ))(tc),
-        indexed(v.ctors),
-      );
-    }, variants);
-    const ctors: Map<string, WasmCtor> = _Map_fromEntries(
-      _Array_flatMap(
-        (nc: [string, Result<WasmCtor, PErr[]>]) =>
-          (([name, r]: [string, Result<WasmCtor, PErr[]>]) =>
-            _Result_match(
-              r,
-              () => [] as [string, WasmCtor][],
-              (c) => [_tuple(name, c)],
-            ))(nc),
-        made,
-      ),
-    );
-    return {
-      ctors: ctors,
-      recs: _Map_fromEntries(recList),
-      arrows: _Map_fromEntries(map((a: WasmArrow) => _tuple(a.clo, a), arrowList)),
-      arrs: _Map_fromEntries(map((a: WasmArr) => _tuple(a.idx, a), arrList)),
-      bases: bases,
-      names: _Map_fromEntries(
-        _Array_flatMap(
-          (k: string) =>
-            _Option_mapOr(
-              [] as [number, string][],
-              (i: number) => [_tuple(i, k)],
-              _Map_get(k, bases),
-            ),
-          _Map_keys(bases),
-        ),
-      ),
-      types: concat(
-        concat(
-          concat(
-            _Array_flatMap(
-              (v: WasmVariant) =>
-                concat(
-                  [baseType],
-                  _Array_flatMap(
-                    (c: Ctor) =>
-                      _Option_mapOr(
-                        [] as number[][],
-                        (x: WasmCtor) => [ctorType(x)],
-                        _Map_get(ctorKey(v, c), ctors),
-                      ),
-                    v.ctors,
-                  ),
+                  labels,
                 ),
-              variants,
-            ),
-            map((kr: [string, WasmRec]) => (([, r]: [string, WasmRec]) => recType(r))(kr), recList),
-          ),
-          _Array_flatMap((a: WasmArrow) => [codeType(a), cloType(a)], arrowList),
-        ),
-        map(arrType, arrList),
-      ),
-      errs: concat(
-        errs,
+              });
+            })(kf))(ik),
+        indexed(shapes),
+      );
+      const made: [string, Result<WasmCtor, PErr[]>][] = _Array_flatMap((v: WasmVariant) => {
+        const base: number = _Option_unwrapOr(0, _Map_get(v.key, bases));
+        return map(
+          (tc: [number, Ctor]) =>
+            (([tag, c]: [number, Ctor]) =>
+              _tuple(
+                ctorKey(v, c),
+                ctorOf(c, tag, base, length(v.ctors), payloadOf(c, v.inst, v.env), bases),
+              ))(tc),
+          indexed(v.ctors),
+        );
+      }, variants);
+      const ctors: Map<string, WasmCtor> = _Map_fromEntries(
         _Array_flatMap(
           (nc: [string, Result<WasmCtor, PErr[]>]) =>
-            (([, r]: [string, Result<WasmCtor, PErr[]>]) => errsOf(r))(nc),
+            (([name, r]: [string, Result<WasmCtor, PErr[]>]) =>
+              _Result_match(
+                r,
+                () => [] as [string, WasmCtor][],
+                (c) => [_tuple(name, c)],
+              ))(nc),
           made,
         ),
-      ),
-    };
+      );
+      return {
+        ctors: ctors,
+        recs: _Map_fromEntries(recList),
+        arrows: _Map_fromEntries(map((a: WasmArrow) => _tuple(a.clo, a), arrowList)),
+        arrs: _Map_fromEntries(map((a: WasmArr) => _tuple(a.idx, a), arrList)),
+        bases: bases,
+        names: _Map_fromEntries(
+          _Array_flatMap(
+            (k: string) =>
+              _Option_mapOr(
+                [] as [number, string][],
+                (i: number) => [_tuple(i, k)],
+                _Map_get(k, bases),
+              ),
+            _Map_keys(bases),
+          ),
+        ),
+        types: concat(
+          concat(
+            concat(
+              _Array_flatMap(
+                (v: WasmVariant) =>
+                  concat(
+                    [baseType],
+                    _Array_flatMap(
+                      (c: Ctor) =>
+                        _Option_mapOr(
+                          [] as number[][],
+                          (x: WasmCtor) => [ctorType(x)],
+                          _Map_get(ctorKey(v, c), ctors),
+                        ),
+                      v.ctors,
+                    ),
+                  ),
+                variants,
+              ),
+              map(
+                (kr: [string, WasmRec]) => (([, r]: [string, WasmRec]) => recType(r))(kr),
+                recList,
+              ),
+            ),
+            _Array_flatMap((a: WasmArrow) => [codeType(a), cloType(a)], arrowList),
+          ),
+          map(arrType, arrList),
+        ),
+        errs: concat(
+          errs,
+          _Array_flatMap(
+            (nc: [string, Result<WasmCtor, PErr[]>]) =>
+              (([, r]: [string, Result<WasmCtor, PErr[]>]) => errsOf(r))(nc),
+            made,
+          ),
+        ),
+        capped: length(errs) > 0,
+      };
+    })(
+      (() => {
+        let i: number = 0;
+        let next: number = 0;
+        let acc: Map<string, number> = new Map<string, number>();
+        while (true) {
+          {
+            const $loopMatch = _Array_get(i, variants);
+            if ($loopMatch._tag === "Some") {
+              const { value: v } = $loopMatch;
+              {
+                const $recur0: number = i + 1;
+                const $recur1: number = next + 1 + length(v.ctors);
+                const $recur2: Map<string, number> = _Map_set(v.key, next, acc);
+                i = $recur0;
+                next = $recur1;
+                acc = $recur2;
+                continue;
+              }
+            }
+            if ($loopMatch._tag === "None") {
+              return _tuple(acc, next);
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+      })(),
+    );
   })(
     (() => {
-      let i: number = 0;
-      let next: number = 0;
-      let acc: Map<string, number> = new Map<string, number>();
+      let pool: Ty[] = concat(types, _Array_flatMap(payloadsOf, plain));
+      let keys: Map<string, number> = keys0;
+      let acc: WasmVariant[] = [] as WasmVariant[];
       while (true) {
         {
-          const $loopMatch = _Array_get(i, variants);
-          if ($loopMatch._tag === "Some") {
-            const { value: v } = $loopMatch;
+          const fresh: WasmVariant[] = _Map_values(
+            reduce(
+              _curry(2, (m: Map<string, WasmVariant>, v: WasmVariant) =>
+                _Map_has(v.key, keys) || _Map_has(v.key, m) ? m : _Map_set(v.key, v, m),
+              ),
+              new Map<string, WasmVariant>(),
+              _Array_flatMap((t: Ty) => instsIn(t, gens, keys), pool),
+            ),
+          );
+          if (length(fresh) === 0 || length(acc) > maxVariantInsts) {
+            return _tuple(acc, false);
+          } else {
             {
-              const $recur0: number = i + 1;
-              const $recur1: number = next + 1 + length(v.ctors);
-              const $recur2: Map<string, number> = _Map_set(v.key, next, acc);
-              i = $recur0;
-              next = $recur1;
-              acc = $recur2;
-              continue;
+              const next: Ty[] = _Array_flatMap(payloadsOf, fresh);
+              if (_Option_isSome(_Array_find((t: Ty) => tyBudget(t, maxTyNodes) < 1, next))) {
+                return _tuple(concat(acc, fresh), true);
+              } else {
+                {
+                  const $recur0: Ty[] = next;
+                  const $recur1: Map<string, number> = reduce(
+                    _curry(2, (m: Map<string, number>, v: WasmVariant) => _Map_set(v.key, -1, m)),
+                    keys,
+                    fresh,
+                  );
+                  const $recur2: WasmVariant[] = concat(acc, fresh);
+                  pool = $recur0;
+                  keys = $recur1;
+                  acc = $recur2;
+                  continue;
+                }
+              }
             }
           }
-          if ($loopMatch._tag === "None") {
-            return _tuple(acc, next);
-          }
-          throw new Error("non-exhaustive match");
         }
       }
     })(),
@@ -1195,10 +1251,10 @@ const collectTypes$ = (
  * since inference expands them. Returns constructors by name (an instance's
  * as `Some@Option<number>`), records by key, struct type indices by variant
  * key or record key and the reverse, the encoded struct types in index
- * order, and the diagnostics.
+ * order, the diagnostics, and whether the instances passed a cap.
  */
 export const collectTypes: _Curry<
-  [stmts: Stmt[], env: Map<string, Scheme>, types: Ty[]],
+  [stmts: Stmt[], env: Map<string, Scheme>, builtinEnv: Map<string, Scheme>, types: Ty[]],
   {
     ctors: Map<string, WasmCtor>;
     recs: Map<string, WasmRec>;
@@ -1208,8 +1264,9 @@ export const collectTypes: _Curry<
     names: Map<number, string>;
     types: number[][];
     errs: PErr[];
+    capped: boolean;
   }
-> = _curry(3, collectTypes$);
+> = _curry(4, collectTypes$);
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
   const $match = p;
   switch ($match._tag) {
@@ -1807,26 +1864,26 @@ const mathOp: (name: string) => Option<number> = (name: string) =>
         : _v === "abs"
           ? (Some(153) as Option<number>)
           : (None as Option<number>))(name);
-const ctorAt = (ctx: WasmCtx, name: string, rep: WasmRep): Option<WasmCtor> =>
-  _Option_match(
-    _Map_get(name, ctx.ctors),
-    () => {
-      const $match = rep;
-      switch ($match._tag) {
-        case "RRef": {
-          const { base: b } = $match;
-          return _Option_flatMap(
-            (k: string) => _Map_get(`${name}@${k}`, ctx.ctors),
-            _Map_get(b, ctx.names),
-          );
-        }
-        default: {
-          return None as Option<WasmCtor>;
-        }
-      }
-    },
-    (c) => Some(c) as Option<WasmCtor>,
-  );
+const ctorAt = (ctx: WasmCtx, name: string, rep: WasmRep): Option<WasmCtor> => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RRef": {
+      const { base: b } = $match;
+      return _Option_match(
+        _Option_flatMap((k: string) => _Map_get(`${name}@${k}`, ctx.ctors), _Map_get(b, ctx.names)),
+        () =>
+          ((_v) =>
+            _v._tag === "Some" && (({ value: c }) => eq(c.base, b))(_v)
+              ? (({ value: c }) => Some(c) as Option<WasmCtor>)(_v)
+              : (None as Option<WasmCtor>))(_Map_get(name, ctx.ctors)),
+        (c) => Some(c) as Option<WasmCtor>,
+      );
+    }
+    default: {
+      return None as Option<WasmCtor>;
+    }
+  }
+};
 const repAt = (ctx: WasmCtx, sp: SpanAt): WasmRep =>
   _Option_unwrapOr(
     RNever as WasmRep,
@@ -3855,9 +3912,11 @@ const emitWasm$ = (
     names: Map<number, string>;
     types: number[][];
     errs: PErr[];
+    capped: boolean;
   } = collectTypes$(
     stmts,
     progEnv,
+    lib.env,
     concat(
       concat(
         map((t: TypeAt) => t.ty, typed),
@@ -3930,28 +3989,30 @@ const emitWasm$ = (
     paps: paps,
     failed: _Set_fromArray(concat(user.failed, mono.generic)),
   };
-  const bodies: Result<number[], PErr[]>[] = concat(
-    map((f: WasmFn) => fnBody(shared, f), user.fns),
-    map(
-      (f: WasmFn) =>
-        fnBody(
-          {
-            ...shared,
-            fns: shared.rt,
-            ctors: new Map<string, WasmCtor>(),
-            recs: new Map<string, WasmRec>(),
-            names: new Map<number, string>(),
-            bases: new Map<string, number>(),
-            arrows: new Map<number, WasmArrow>(),
-            arrs: new Map<number, WasmArr>(),
-            paps: new Map<string, WasmPap>(),
-            failed: new Set<string>(),
-          },
-          f,
+  const bodies: Result<number[], PErr[]>[] = tys.capped
+    ? ([] as Result<number[], PErr[]>[])
+    : concat(
+        map((f: WasmFn) => fnBody(shared, f), user.fns),
+        map(
+          (f: WasmFn) =>
+            fnBody(
+              {
+                ...shared,
+                fns: shared.rt,
+                ctors: new Map<string, WasmCtor>(),
+                recs: new Map<string, WasmRec>(),
+                names: new Map<number, string>(),
+                bases: new Map<string, number>(),
+                arrows: new Map<number, WasmArrow>(),
+                arrs: new Map<number, WasmArr>(),
+                paps: new Map<string, WasmPap>(),
+                failed: new Set<string>(),
+              },
+              f,
+            ),
+          helpers.fns,
         ),
-      helpers.fns,
-    ),
-  );
+      );
   const stubBodies: number[][] = map(
     (is: [number, WasmStub]) =>
       (([i, st]: [number, WasmStub]) =>
