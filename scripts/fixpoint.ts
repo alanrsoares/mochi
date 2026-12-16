@@ -64,6 +64,7 @@ const MODULES = [
   "packages/compiler/src/format/format",
   "packages/compiler/src/dts/dts",
   "packages/compiler/src/module/module",
+  "packages/compiler/src/wasm/arrays",
   "packages/compiler/src/wasm/lift",
   "packages/compiler/src/wasm/mono",
   "packages/compiler/src/wasm/emit",

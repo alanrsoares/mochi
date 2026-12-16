@@ -92,3 +92,21 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - A call in tail position does not grow the stack, also through a closure.
 - A generic function behaves the same at every type it is used at
   ("generic functions agree with the JS backend").
+
+## Arrays
+
+Backed by `test/wasm-emit.spec.ts` ("arrays agree with the JS backend") and
+[ADR 0169](adr/0169-wasm-arrays.md).
+
+- An array literal `[e1, e2]` evaluates its elements left to right. A spread
+  `...xs` adds every element of `xs` in its place. `a ++ b` is every element
+  of `a`, then every element of `b`.
+- An array never changes. Every helper returns a new array.
+- An array pattern `[p1, p2]` matches an array of exactly that length whose
+  elements match, in order. `[p1, ...rest]` matches an array of at least that
+  length, and binds `rest` to the elements after the listed ones.
+- `map`, `filter`, `reduce` and `flatMap` call their function once per
+  element, first to last. `reduce(f, init, xs)` is `f(…f(init, x1)…, xn)`.
+- `Array.take(n, xs)` and `Array.drop(n, xs)` cut like JS `slice`: `n` is
+  truncated toward zero, `NaN` is `0`, and a negative `n` counts from the end.
+  `Array.tail([])` is `[]`.

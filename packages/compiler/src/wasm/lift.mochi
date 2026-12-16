@@ -13,9 +13,14 @@
 import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 
-/// A lifted lambda: its name, its new top-level `let` and its curried type,
-/// captures first.
-export type Lifted = { name: string, stmt: Ast.Stmt, ty: Types.Ty }
+/// A lifted lambda: its name, its new top-level `let`, its curried type,
+/// captures first, and the span table of the function it comes from.
+export type Lifted = {
+  name: string,
+  stmt: Ast.Stmt,
+  ty: Types.Ty,
+  tys: Map<string, Types.Ty>
+}
 
 /// A statement with the span table of its function, which maps `spanKey`s
 /// to inferred types.
@@ -65,7 +70,16 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
       body,
       addAll(paramNames(params), bound)
     )
-  | Ast.ELetIn(name, _, _, value, body, _) => freeRefs(value, bound)
+  | Ast.ELetIn(name, _, _, value, body, _) =>
+    // A local lambda sees its whole adjacent group, itself included; any
+    // other initializer does not see its own name.
+    freeRefs(
+      value,
+      switch value {
+        | Ast.ELambda(_, _, _) => addAll(letNames(e), bound)
+        | _ => bound
+      }
+    )
       ++ freeRefs(body, Set.add(name, bound))
   | Ast.EPipe(left, right, _, _) => freeRefs(left, bound)
       ++ freeRefs(right, bound)
@@ -85,7 +99,17 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
       fields
     )
       ++ Option.mapOr([], s => freeRefs(s, bound), spread)
-  | Ast.EField(target, _, _, _) => freeRefs(target, bound)
+  | Ast.EField(target, name, _, sp) => switch target {
+      | Ast.ERef(ns, nsp) =>
+        // A namespace member also counts by its qualified name, for
+        // `mono.mochi`. Flat arms keep the emitted `switch`.
+        Set.has(ns, bound) ? [] : [(ns, nsp), ("${ns}.${name}", sp)]
+      | _ => freeRefs(target, bound)
+    }
+  | Ast.EArr(elems, _) => Array.flatMap(
+      x => freeRefs(x, bound),
+      elemExprs(elems)
+    )
   | Ast.ELoop(params, body, _) => Array.flatMap(
       p => freeRefs(p.init, bound),
       params
@@ -96,6 +120,17 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
   | Ast.EDo(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
   | _ => []
 }
+
+// An array literal's element and spread expressions, in order.
+let elemExprs = elems =>
+  elems |> map(el => switch el { | Ast.SEExpr(x) => x | Ast.SESpread(x) => x })
+
+let mapElems = (elems, f) =>
+  elems
+    |> map(el => switch el {
+      | Ast.SEExpr(x) => Ast.SEExpr(f(x))
+      | Ast.SESpread(x) => Ast.SESpread(f(x))
+    })
 
 let zipWith = (f, xs, ys) =>
   loop (i = 0, acc = []) {
@@ -176,6 +211,7 @@ export let mapChildren = (e, f) => switch e {
   | Ast.ERecur(args, sp) => Ast.ERecur(args |> map(f), sp)
   | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
   | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
+  | Ast.EArr(elems, sp) => Ast.EArr(mapElems(elems, f), sp)
   | _ => e
 }
 
@@ -344,7 +380,7 @@ let liftFns = (fns, group, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt
                 ) in
                   {
                     next: s2.next,
-                    out: s2.out ++ [{ name: p.name, stmt, ty }]
+                    out: s2.out ++ [{ name: p.name, stmt, ty, tys }]
                   },
               { next: st.next + Array.length(fns), out: st.out }
             )
@@ -501,6 +537,27 @@ let lift = (e, locals: Set<string>, owner, tys: Map<string, Types.Ty>, st: LiftS
       st
     ) in
       (Ast.ERecur(args2, sp), s)
+  | Ast.EArr(elems, sp) => let (xs, s) = liftAll(
+      elemExprs(elems),
+      locals,
+      owner,
+      tys,
+      st
+    ) in
+      (
+        Ast.EArr(
+          zipWith(
+            (el, x) => switch el {
+              | Ast.SEExpr(_) => Ast.SEExpr(x)
+              | Ast.SESpread(_) => Ast.SESpread(x)
+            },
+            elems,
+            xs
+          ),
+          sp
+        ),
+        s
+      )
   | _ => (e, st)
 }
 
@@ -562,6 +619,7 @@ let children = e => switch e {
   | Ast.ERecur(args, _) => args
   | Ast.ETuple(es, _) => es
   | Ast.EDo(es, _) => es
+  | Ast.EArr(elems, _) => elemExprs(elems)
   | _ => []
 }
 

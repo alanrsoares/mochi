@@ -69,7 +69,7 @@ program needs, and a uniform rep would box every value that crosses them.
    entry on the closure, to skip the intermediate partial applications, is
    deferred until a benchmark asks for it.
 6. **Arrays** come in a later PR of this slice, on top of monomorphization:
-   one `(array T)` type per element type.
+   one `(array T)` type per element type ([ADR 0169](0169-wasm-arrays.md)).
 
 ## Consequences
 

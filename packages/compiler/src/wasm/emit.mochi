@@ -1,5 +1,5 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
@@ -7,7 +7,8 @@
 // (WasmGC structs): literals, parameters, `let … in`, ternaries,
 // `loop`/`recur`, pipes, arithmetic (with an exact `%`) and comparison
 // operators, short-circuit `&&`/`||`, constructors, `switch`, record literals,
-// spreads, field access and record patterns, direct calls, as `return_call`
+// spreads, field access and record patterns, arrays (literals, `++`, array
+// patterns and `arrays.mochi`'s helpers), direct calls, as `return_call`
 // in tail position, and closures: `lift.mochi` lifts inner lambdas first, and
 // every function value is a typed partial application, applied by
 // `call_ref`. `mono.mochi` first compiles each generic function once per type
@@ -18,7 +19,7 @@ import * as Types from "../infer/types.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { liftProgram, uses } from "./lift.mochi"
+import { liftProgram, spanKey, uses } from "./lift.mochi"
 import { monomorphize } from "./mono.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
@@ -37,7 +38,8 @@ type WasmFn = {
   sig: WasmSig,
   params: [string],
   body: Ast.Expr,
-  exported: bool
+  exported: bool,
+  tys: Map<string, Types.Ty>
 }
 type WasmLocal = { slot: number, rep: WasmRep }
 /// A constructor's struct subtype: its tag (its index in the variant), its
@@ -57,11 +59,22 @@ type WasmRec = { idx: number, labels: [string], fields: [WasmRep] }
 /// (result B))` and `clo` the open struct whose only field is a `(ref $Code)`.
 /// A function value of the arrow is a `(ref $Clo)`.
 type WasmArrow = { clo: number, code: number, param: WasmRep, result: WasmRep }
+/// An array type `[T]` (ADR 0169): `(array (mut T))`, a ref element stored
+/// nullable so `array.new_default` makes any array.
+type WasmArr = { idx: number, elem: WasmRep }
 /// The closures of one function used as a value: partial application `k`
 /// has struct type `envs[k]`, a subtype of `clos[k]`, and stub `first + k`.
 type WasmPap = { first: number, envs: [number], clos: [number] }
 /// A pattern variable: the code that loads its value from the scrutinee.
-type WasmBind = { name: string, path: [number], rep: WasmRep }
+type WasmBind = {
+  name: string,
+  path: [number],
+  rep: WasmRep,
+  slice: Option<WasmSlice>
+}
+/// An array pattern's rest: the elements from `from` on, a copy into a fresh
+/// array of type `arr`.
+type WasmSlice = { from: number, arr: number }
 /// A pattern's tests, each an i32 to run in order, and its variables.
 type WasmPlan = { checks: [[number]], binds: [WasmBind] }
 /// The innermost `loop`: its label depth and its parameters' local slots.
@@ -69,8 +82,9 @@ type WasmLoop = { label: number, slots: [number] }
 /// `fns` resolves calls, `rt` the runtime helpers operators call, `ctors`
 /// constructors and their patterns, `recs` record struct types by key,
 /// `names` each struct type's variant name, record key or arrow key by index,
-/// `arrows` arrow types by closure struct index and `paps` the closures of
-/// each function used as a value. `failed`
+/// and `bases` the reverse, `arrows` arrow types by closure struct index,
+/// `arrs` array types by index, `paps` the closures of each function used as
+/// a value, and `tys` the function's span table. `failed`
 /// names functions whose own diagnostic is already reported. `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
@@ -79,8 +93,11 @@ type WasmCtx = {
   ctors: Map<string, WasmCtor>,
   recs: Map<string, WasmRec>,
   names: Map<number, string>,
+  bases: Map<string, number>,
   arrows: Map<number, WasmArrow>,
+  arrs: Map<number, WasmArr>,
   paps: Map<string, WasmPap>,
+  tys: Map<string, Types.Ty>,
   failed: Set<string>,
   scope: Map<string, WasmLocal>,
   base: number,
@@ -218,6 +235,7 @@ let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some("number")
   | Types.TyCon("bool", []) => Some("bool")
   | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
+  | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
   | Types.TyRecord(row) => rowFields(row)
       |> Option.flatMap(fs =>
         recKey(fs |> map(lt => let (l, t) = lt in (l, tyKey(t, bases)))))
@@ -241,6 +259,9 @@ let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
+  | Types.TyCon("Array", [_]) => tyKey(ty, bases)
+      |> Option.flatMap(k => Map.get(k, bases))
+      |> Option.map(b => RRef(b))
   | Types.TyRecord(_) => tyKey(ty, bases)
       |> Option.flatMap(k => Map.get(k, bases))
       |> Option.map(b => RRef(b))
@@ -281,6 +302,22 @@ let arrowsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
 let rowArrows = (row, bases: Map<string, number>) => switch row {
   | Types.RowExtend(_, ty, _, rest) => arrowsIn(ty, bases)
       ++ rowArrows(rest, bases)
+  | _ => []
+}
+
+// Every array type in the slice that a type mentions, at any depth, with its
+// key and element type.
+let arrsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyCon("Array", [t]) => (tyKey(ty, bases)
+      |> Option.mapOr([], k => [(k, t)]))
+      ++ arrsIn(t, bases)
+  | Types.TyFn(a, b) => arrsIn(a, bases) ++ arrsIn(b, bases)
+  | Types.TyCon(_, args) => Array.flatMap(a => arrsIn(a, bases), args)
+  | Types.TyRecord(row) => rowArrs(row, bases)
+  | _ => []
+}
+let rowArrs = (row, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, ty, _, rest) => arrsIn(ty, bases) ++ rowArrs(rest, bases)
   | _ => []
 }
 
@@ -344,6 +381,12 @@ let codeType = (a: WasmArrow) =>
 // 0x50 sub (open, no supertype) 0x5F struct, one immutable field: the code.
 let cloType = (a: WasmArrow) => [80, 0, 95, 1] ++ valType(RRef(a.code)) ++ [0]
 
+// 0x5E array of one mutable field. A ref element is 0x63 (ref null $t).
+let arrType = (a: WasmArr) =>
+  [94]
+    ++ switch a.elem { | RRef(b) => [99] ++ sleb(b) | r => valType(r) }
+    ++ [1]
+
 // 0x50 sub (open, no supertype) 0x5F struct, one immutable i32 field: the tag.
 let baseType = [80, 0, 95, 1, 127, 0]
 
@@ -354,7 +397,8 @@ let ctorType = (c: WasmCtor) =>
     ++ [95]
     ++ vec([[127, 0]] ++ (c.fields |> map(r => valType(r) ++ [0])))
 
-/// The module's non-generic variants (ADR 0166) and closed records (ADR 0167).
+/// The module's non-generic variants (ADR 0166), closed records (ADR 0167)
+/// and the array types a node's type mentions (ADR 0169), after the arrows'.
 /// Each variant has a base struct that holds the tag and one final subtype
 /// per constructor that adds the payload. Each closed record that a node's
 /// inferred type in `types` mentions gets one struct type, after the
@@ -413,18 +457,43 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
           : acc ++ [a],
       []
     ) in
+  let arrShapes = types ++ ctorTys
+    |> Array.flatMap(t => arrsIn(t, vbases))
+    |> Array.reduce(
+      (acc, kt) =>
+        let (k, _) = kt in
+          Array.find(x => let (j, _) = x in j == k, acc) |> Option.isSome
+            ? acc
+            : acc ++ [kt],
+      []
+    ) in
   let fnBase = count + Array.length(shapes) in
+  let arrBase = fnBase + 2 * Array.length(fnShapes) in
   let rbases = indexed(shapes)
     |> Array.reduce(
       (m, ik) =>
         let (i, kf) = ik in let (k, _) = kf in Map.set(k, count + i, m),
       vbases
     ) in
-  let bases = indexed(fnShapes)
+  let abases = indexed(fnShapes)
     |> Array.reduce(
       (m, ia) => let (i, a) = ia in Map.set(a.key, fnBase + 2 * i + 1, m),
       rbases
     ) in
+  let bases = indexed(arrShapes)
+    |> Array.reduce(
+      (m, ik) =>
+        let (i, kt) = ik in let (k, _) = kt in Map.set(k, arrBase + i, m),
+      abases
+    ) in
+  let arrList = indexed(arrShapes)
+    |> map(ik =>
+      let (i, kt) = ik in
+      let (_, t) = kt in
+        {
+          idx: arrBase + i,
+          elem: repOf(t, bases) |> Option.unwrapOr(RNever)
+        }) in
   let arrowList = indexed(fnShapes)
     |> map(ia =>
       let (i, a) = ia in
@@ -472,6 +541,7 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
       ctors,
       recs: Map.fromEntries(recList),
       arrows: Map.fromEntries(arrowList |> map(a => (a.clo, a))),
+      arrs: Map.fromEntries(arrList |> map(a => (a.idx, a))),
       bases,
       names: Map.fromEntries(
         Map.keys(bases)
@@ -487,7 +557,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, types: [Type
                   Map.get(c.name, ctors)
                     |> Option.mapOr([], x => [ctorType(x)])))))
         ++ (recList |> map(kr => let (_, r) = kr in recType(r)))
-        ++ (arrowList |> Array.flatMap(a => [codeType(a), cloType(a)])),
+        ++ (arrowList |> Array.flatMap(a => [codeType(a), cloType(a)]))
+        ++ (arrList |> map(arrType)),
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r)))
     }
 
@@ -518,7 +589,7 @@ let exprKind = e => switch e {
   | _ => "expression"
 }
 
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -527,23 +598,26 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
         | Some(sig) when exported && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
-            "variant or record in the signature of exported '${name}' (exports take number and bool)",
+            "variant, record, array or function in the signature of exported '${name}' (exports take number and bool)",
             sp
           )
-        | Some(sig) => Ok({ name, index, sig, params: names, body, exported })
+        | Some(sig) => Ok(
+            { name, index, sig, params: names, body, exported, tys }
+          )
         | None => unsupported(
             "type of '${name}' (only number, bool, closed records and this module's variants, monomorphic)",
             sp
           )
       }
 
-// Every function a module declares, indexed from `first`, plus a diagnostic per
-// statement outside the slice and the names of functions that failed.
-let collectFns = (stmts, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable) =>
-  stmts
+// Every function a module declares, each with its span table, indexed from
+// `first`, plus a diagnostic per statement outside the slice and the names of
+// functions that failed.
+let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable) =>
+  items
     |> Array.reduce(
-      (acc, s) => switch s {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, sp) {
+      (acc, item) => switch item.stmt {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, item.tys, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -624,6 +698,180 @@ let structNew = idx => [251, 0] ++ uleb(idx)
 let structGet = (idx, field) => [251, 2] ++ uleb(idx) ++ uleb(field)
 let refCast = idx => [251, 22] ++ sleb(idx)
 
+// Array instructions (0xFB prefix, ADR 0169): array.new_fixed, new_default,
+// get, set, len and copy. A ref element is stored nullable, so a load adds
+// 0xD4 ref.as_non_null. An index or length is an i32 from a number by
+// 0xFC 3 i32.trunc_sat_f64_u; a length back is 0xB8 f64.convert_i32_u.
+let arrNewFixed = (idx, n) => [251, 8] ++ uleb(idx) ++ uleb(n)
+let arrNewDefault = idx => [251, 7] ++ uleb(idx)
+let arrGet = (a: WasmArr) =>
+  [251, 11] ++ uleb(a.idx) ++ (isRef(a.elem) ? [212] : [])
+let arrSet = idx => [251, 14] ++ uleb(idx)
+let arrLen = [251, 15]
+let arrCopy = idx => [251, 17] ++ uleb(idx) ++ uleb(idx)
+let toI32 = [252, 3]
+let toF64 = [184]
+
+let get = slot => [32] ++ uleb(slot)
+let tee = slot => [34] ++ uleb(slot)
+
+// The array type of a value, by its value type.
+let arrOf = (ctx: WasmCtx, rep) => switch rep {
+  | RRef(i) => Map.get(i, ctx.arrs)
+  | _ => None
+}
+
+// The array type a node's inferred type names.
+let arrAt = (ctx: WasmCtx, sp: Ast.Span) =>
+  Map.get(spanKey(sp), ctx.tys)
+    |> Option.flatMap(t => repOf(t, ctx.bases))
+    |> Option.flatMap(r => arrOf(ctx, r))
+
+// `a ++ b` on arrays: both into fresh locals, then a new array of the summed
+// length that each is copied into (0x6A i32.add).
+let concatArrs = (ctx: WasmCtx, a: WasmArr, ca, cb, extra: [WasmRep]) =>
+  let sa = ctx.base + Array.length(extra) in
+  let sb = sa + 1 in
+  let d = sa + 2 in
+    {
+      code: ca
+        ++ cb
+        ++ setAll([sa, sb])
+        ++ get(sa)
+        ++ arrLen
+        ++ get(sb)
+        ++ arrLen
+        ++ [106]
+        ++ arrNewDefault(a.idx)
+        ++ tee(d)
+        ++ [65, 0]
+        ++ get(sa)
+        ++ [65, 0]
+        ++ get(sa)
+        ++ arrLen
+        ++ arrCopy(a.idx)
+        ++ get(d)
+        ++ get(sa)
+        ++ arrLen
+        ++ get(sb)
+        ++ [65, 0]
+        ++ get(sb)
+        ++ arrLen
+        ++ arrCopy(a.idx)
+        ++ get(d),
+      rep: RRef(a.idx),
+      extra: extra ++ [RRef(a.idx), RRef(a.idx), RRef(a.idx)]
+    }
+
+// An array literal (ADR 0169): its elements into array.new_fixed. With
+// spreads, each run of elements is such a literal and the parts concatenate
+// left to right.
+let genArr = (ctx: WasmCtx, elems, extra: [WasmRep], sp) => switch arrAt(ctx, sp) {
+  | Some(a) => let parts = elems
+      |> Array.reduce(
+        (acc, el) => switch (el, Array.get(Array.length(acc) - 1, acc)) {
+          | (Ast.SEExpr(x), Some(Ok(run))) => Array.take(
+              Array.length(acc) - 1,
+              acc
+            )
+              ++ [Ok(run ++ [x])]
+          | (Ast.SEExpr(x), _) => acc ++ [Ok([x])]
+          | (Ast.SESpread(x), _) => acc ++ [Err(x)]
+        },
+        []
+      ) in
+    let inner = { ...ctx, tail: false } in
+    let one = (part, ex) => switch part {
+      | Ok(xs) => genSeq(inner, xs, ex)
+          |> Result.map(q =>
+            {
+              code: flat(q.codes) ++ arrNewFixed(a.idx, Array.length(xs)),
+              rep: RRef(a.idx),
+              extra: q.extra
+            })
+      | Err(x) => gen(inner, x, ex)
+    } in
+      switch parts {
+        | [] => Ok({ code: arrNewFixed(a.idx, 0), rep: RRef(a.idx), extra })
+        | [first, ...rest] => let? g0 = one(first, extra) in
+            rest
+              |> Array.reduce(
+                (acc, part) =>
+                  let? g = acc in
+                  let? h = one(part, g.extra) in
+                    Ok(concatArrs(ctx, a, g.code, h.code, h.extra)),
+                Ok(g0)
+              )
+      }
+  | None => unsupported(
+      "array (only arrays of number, bool, closed records, variants, functions and arrays)",
+      sp
+    )
+}
+
+// The `__wasm_` intrinsics of `arrays.mochi` (ADR 0169), on arguments in `s`.
+let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
+  let slot = ctx.base + Array.length(s.extra) in
+  let firstArr = Array.head(s.reps) |> Option.flatMap(r => arrOf(ctx, r)) in
+    switch (name, s.codes, firstArr) {
+      | ("__wasm_len", [xs], _) => Ok(
+          { code: xs ++ arrLen ++ toF64, rep: RF64, extra: s.extra }
+        )
+      | ("__wasm_get", [xs, i], Some(a)) => Ok(
+          { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
+        )
+      | ("__wasm_new", [n], _) => switch arrAt(ctx, sp) {
+          | Some(a) => Ok(
+              {
+                code: n ++ toI32 ++ arrNewDefault(a.idx),
+                rep: RRef(a.idx),
+                extra: s.extra
+              }
+            )
+          | None => unsupported("array type of '${name}'", sp)
+        }
+      | ("__wasm_set", [xs, i, v], Some(a)) => Ok(
+          {
+            code: xs
+              ++ tee(slot)
+              ++ i
+              ++ toI32
+              ++ v
+              ++ arrSet(a.idx)
+              ++ get(slot),
+            rep: RRef(a.idx),
+            extra: s.extra ++ [RRef(a.idx)]
+          }
+        )
+      | ("__wasm_copy", [dst, at, src, from, n], Some(a)) => Ok(
+          {
+            code: dst
+              ++ tee(slot)
+              ++ at
+              ++ toI32
+              ++ src
+              ++ from
+              ++ toI32
+              ++ n
+              ++ toI32
+              ++ arrCopy(a.idx)
+              ++ get(slot),
+            rep: RRef(a.idx),
+            extra: s.extra ++ [RRef(a.idx)]
+          }
+        )
+      | _ => unsupported("intrinsic '${name}'", sp)
+    }
+
+// The prelude's `floor`, `ceil` and `abs` on a number: f64.floor 0x9C,
+// f64.ceil 0x9B, f64.abs 0x99.
+let mathOp = name => switch name {
+  | "floor" => Some(156)
+  | "ceil" => Some(155)
+  | "abs" => Some(153)
+  | _ => None
+}
+
 // A constructor's value: 0x41 i32.const tag, the payload, struct.new.
 let newCtor = (c: WasmCtor, payload, extra: [WasmRep]) =>
   {
@@ -675,6 +923,11 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
           )
         | None => unsupported("operator 'mod' (runtime helper missing)", sp)
       }
+  | ("concat", [_, _]) => let? s = genSeq(ctx, args, extra) in
+      switch (s.codes, s.reps |> Array.reduce(join, RNever) |> (r => arrOf(ctx, r))) {
+        | ([ca, cb], Some(a)) => Ok(concatArrs(ctx, a, ca, cb, s.extra))
+        | _ => unsupported("operator 'concat' (only on arrays)", sp)
+      }
   | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
       // An operand that never returns takes the other one's type.
       switch binOp(op, s.reps |> Array.reduce(join, RNever) |> orF64) {
@@ -697,6 +950,15 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
     ctx.scope
   ) || Map.has(name, ctx.fns) || Set.has(name, ctx.failed) in
     switch bound ? None : Map.get(name, ctx.ctors) {
+      | None when !bound && Str.startsWith("__wasm_", name) => s
+          |> Result.flatMap(ok => genIntrinsic(ctx, name, ok, sp))
+      | None when !bound && Option.isSome(mathOp(name)) && Array.length(args) == 1 => s
+          |> Result.flatMap(ok => switch (mathOp(name), ok.reps) {
+            | (Some(op), [RF64]) => Ok(
+                { code: flat(ok.codes) ++ [op], rep: RF64, extra: ok.extra }
+              )
+            | _ => unsupported("call to '${name}' (only on a number)", sp)
+          })
       | Some(c) when Array.length(args) == Array.length(c.fields) => s
           |> Result.map(ok => newCtor(c, flat(ok.codes), ok.extra))
       | Some(_) => Err(
@@ -1005,9 +1267,12 @@ let orAll = cs => switch cs {
 // A scrutinee that never returns (`RNever`) admits any literal: its arms are dead.
 let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
   | Ast.PWild(_) => Ok({ checks: [], binds: [] })
-  | Ast.PBind(name, _) => Ok({ checks: [], binds: [{ name, path, rep }] })
+  | Ast.PBind(name, _) => Ok(
+      { checks: [], binds: [{ name, path, rep, slice: None }] }
+    )
   | Ast.PAs(inner, name, _, _) => patPlan(ctx, inner, path, rep)
-      |> Result.map(pl => { ...pl, binds: pl.binds ++ [{ name, path, rep }] })
+      |> Result.map(pl =>
+        { ...pl, binds: pl.binds ++ [{ name, path, rep, slice: None }] })
   | Ast.PLit(v, _, _) when rep == RF64 || rep == RNever => Ok(
       { checks: [path ++ [68] ++ f64Bytes(v) ++ [97]], binds: [] }
     )
@@ -1060,6 +1325,48 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
           binds: Array.flatMap(pl => pl.binds, subs)
         }
       )
+  | Ast.PArr(elems, rest, sp) => switch (rep, arrOf(ctx, rep)) {
+      | (RNever, _) => let? subs = elems
+          |> map(e => patPlan(ctx, e, path, RNever))
+          |> allOk in
+          Ok({ checks: [], binds: Array.flatMap(pl => pl.binds, subs) })
+      | (_, Some(a)) => let n = Array.length(elems) in
+        // The length test first, so each element's load is in bounds.
+        let? subs = indexed(elems)
+          |> map(je =>
+            let (j, e) = je in
+              patPlan(ctx, e, path ++ [65] ++ sleb(j) ++ arrGet(a), a.elem))
+          |> allOk in
+        let? restBinds = switch rest {
+          | None => Ok([])
+          | Some(Ast.PWild(_)) => Ok([])
+          | Some(Ast.PBind(name, _)) => Ok(
+              [
+                {
+                  name,
+                  path,
+                  rep: RRef(a.idx),
+                  slice: Some({ from: n, arr: a.idx })
+                }
+              ]
+            )
+          | Some(other) => unsupported("array rest pattern", patSpan(other))
+        } in
+          Ok(
+            {
+              checks: [
+                path
+                  ++ arrLen
+                  ++ [65]
+                  ++ sleb(n)
+                  ++ [Option.isSome(rest) ? 79 : 70]
+              ]
+                ++ Array.flatMap(pl => pl.checks, subs),
+              binds: Array.flatMap(pl => pl.binds, subs) ++ restBinds
+            }
+          )
+      | _ => unsupported(patKind(p), sp)
+    }
   | Ast.POr(alts, sp) => let? plans = alts
       |> map(a => patPlan(ctx, a, path, rep))
       |> allOk in
@@ -1119,6 +1426,26 @@ let dispatch = (ctx: WasmCtx, arms, slot, srep, n) => switch (srep, Array.flatMa
   | _ => []
 }
 
+// A pattern variable's value into its local. An array rest is a copy of the
+// elements from `from` on (0x6B i32.sub).
+let bindCode = (b: WasmBind, slot) => switch b.slice {
+  | None => b.path ++ [33] ++ uleb(slot)
+  | Some(sl) => b.path
+      ++ arrLen
+      ++ [65]
+      ++ sleb(sl.from)
+      ++ [107]
+      ++ arrNewDefault(sl.arr)
+      ++ tee(slot)
+      ++ [65, 0]
+      ++ b.path
+      ++ [65]
+      ++ sleb(sl.from)
+      ++ get(slot)
+      ++ arrLen
+      ++ arrCopy(sl.arr)
+}
+
 // One arm, `out` labels inside the switch's block: each test falls to the
 // next arm (0x45 i32.eqz, 0x0D br_if 0); variables go to fresh locals; then
 // the guard; then the body, whose value 0x0C br carries out of the switch.
@@ -1144,9 +1471,7 @@ let genArm = (ctx: WasmCtx, arm, slot, srep, out, extra: [WasmRep]) =>
       {
         code: flat(plan.checks |> map(c => c ++ [69, 13, 0]))
           ++ flat(
-            binds
-              |> map(jb =>
-                let (j, bd) = jb in bd.path ++ [33] ++ uleb(first + j))
+            binds |> map(jb => let (j, bd) = jb in bindCode(bd, first + j))
           )
           ++ g.code
           ++ b.code
@@ -1312,6 +1637,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
         | None => unsupported("field access '.${name}'", sp)
       }
   | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
+  | Ast.EArr(elems, sp) => genArr(ctx, elems, extra, sp)
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.
     switch ctx.loopAt {
@@ -1348,8 +1674,11 @@ let fnBody = (shared, f: WasmFn) =>
     ctors: shared.ctors,
     recs: shared.recs,
     names: shared.names,
+    bases: shared.bases,
     arrows: shared.arrows,
+    arrs: shared.arrs,
     paps: shared.paps,
+    tys: f.tys,
     failed: shared.failed,
     scope,
     base: Array.length(f.params),
@@ -1464,6 +1793,16 @@ let stubsOf = (fns: [WasmFn], used, env: Map<string, Schemes.Scheme>, tys, envBa
       { stubs: [], errs: [] }
     )
 
+// Each lifted statement with the span table of the item it comes from.
+let zipItems = (stmts, items) =>
+  indexed(stmts)
+    |> map(is =>
+      let (i, st) = is in
+        {
+          stmt: st,
+          tys: Array.get(i, items) |> Option.mapOr(#{}, it => it.tys)
+        })
+
 let recOfArrowIn = (arrows: Map<number, WasmArrow>, rep) => switch rep {
   | RRef(i) => Map.get(i, arrows)
   | _ => None
@@ -1477,10 +1816,11 @@ let recOfArrowIn = (arrows: Map<number, WasmArrow>, rep) => switch rep {
 /// then the runtime helpers (`runtime.mochi`), checked the same way,
 /// then the closure stubs of functions used as values (ADR 0168). A
 /// function's type index follows the struct types; a stub's is its arrow's.
-export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>) =>
-  let mono = monomorphize(stmts, env, typed) in
+export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
+  let mono = monomorphize(stmts, env, typed, lib) in
   let lifted = liftProgram(mono.items) in
-  let progStmts = lifted.stmts ++ (lifted.lifted |> map(l => l.stmt)) in
+  let progItems = zipItems(lifted.stmts, mono.items)
+    ++ (lifted.lifted |> map(l => { stmt: l.stmt, tys: l.tys })) in
   let progEnv = lifted.lifted
     |> Array.reduce(
       (m, l) =>
@@ -1506,9 +1846,9 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
       ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))
   ) in
-  let user = collectFns(progStmts, progEnv, tys.bases, 0, true) in
+  let user = collectFns(progItems, progEnv, tys.bases, 0, true) in
   let helpers = collectFns(
-    rtStmts,
+    rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     #{},
     Array.length(user.fns),
@@ -1547,7 +1887,9 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     ctors: tys.ctors,
     recs: tys.recs,
     names: tys.names,
+    bases: tys.bases,
     arrows: tys.arrows,
+    arrs: tys.arrs,
     paps,
     failed: Set.fromArray(user.failed ++ mono.generic)
   } in
@@ -1561,7 +1903,9 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
             ctors: #{},
             recs: #{},
             names: #{},
+            bases: #{},
             arrows: #{},
+            arrs: #{},
             paps: #{},
             failed: Set.empty
           },

@@ -6,16 +6,17 @@ import type {
   MatchArm,
   PatField,
   Pattern,
+  SeqElem,
   Stmt,
   TypeExpr,
 } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 
 /**
- * A lifted lambda: its name, its new top-level `let` and its curried type,
- * captures first.
+ * A lifted lambda: its name, its new top-level `let`, its curried type,
+ * captures first, and the span table of the function it comes from.
  */
-export type Lifted = { name: string; stmt: Stmt; ty: Ty };
+export type Lifted = { name: string; stmt: Stmt; ty: Ty; tys: Map<string, Ty> };
 /**
  * A statement with the span table of its function, which maps `spanKey`s
  * to inferred types.
@@ -158,7 +159,13 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
     }
     case "ELetIn": {
       const { name, value, body } = $match;
-      return concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound)));
+      return concat(
+        freeRefs$(
+          value,
+          ((_v) => (_v._tag === "ELambda" ? addAll(letNames(e), bound) : bound))(value),
+        ),
+        freeRefs$(body, _Set_add(name, bound)),
+      );
     }
     case "EPipe": {
       const { left, right } = $match;
@@ -189,8 +196,23 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
       );
     }
     case "EField": {
-      const { target } = $match;
-      return freeRefs$(target, bound);
+      const { target, name, span: sp } = $match;
+      const $match$ = target;
+      switch ($match$._tag) {
+        case "ERef": {
+          const { name: ns, span: nsp } = $match$;
+          return _Set_has(ns, bound)
+            ? ([] as [string, SpanAt][])
+            : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)];
+        }
+        default: {
+          return freeRefs$(target, bound);
+        }
+      }
+    }
+    case "EArr": {
+      const { elements: elems } = $match;
+      return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
     }
     case "ELoop": {
       const { params, body } = $match;
@@ -226,6 +248,40 @@ export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, SpanAt][]>
   2,
   freeRefs$,
 );
+const elemExprs: (elems: SeqElem[]) => Expr[] = (elems: SeqElem[]) =>
+  map((el: SeqElem) => {
+    const $match = el;
+    switch ($match._tag) {
+      case "SEExpr": {
+        const { expr: x } = $match;
+        return x;
+      }
+      case "SESpread": {
+        const { expr: x } = $match;
+        return x;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, elems);
+const mapElems = (elems: SeqElem[], f: (a: Expr) => Expr): SeqElem[] =>
+  map((el: SeqElem) => {
+    const $match = el;
+    switch ($match._tag) {
+      case "SEExpr": {
+        const { expr: x } = $match;
+        return Ast.SEExpr(f(x));
+      }
+      case "SESpread": {
+        const { expr: x } = $match;
+        return Ast.SESpread(f(x));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, elems);
 const zipWith: <A, B, C>(f: (a: A, b: B) => C, xs: A[], ys: B[]) => C[] = _curry(
   3,
   <A, B, C>(f: (a: A, b: B) => C, xs: A[], ys: B[]) => {
@@ -354,6 +410,10 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     case "EDo": {
       const { exprs: es, span: sp } = $match;
       return Ast.EDo(map(f, es), sp);
+    }
+    case "EArr": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.EArr(mapElems(elems, f), sp);
     }
     default: {
       return e;
@@ -653,7 +713,7 @@ const liftFns = (
                 );
                 return {
                   next: s2.next,
-                  out: concat(s2.out, [{ name: p.name, stmt: stmt, ty: ty }]),
+                  out: concat(s2.out, [{ name: p.name, stmt: stmt, ty: ty, tys: tys }]),
                 };
               })(
                 lift(body1, _Set_fromArray(concat(capNames, paramNames(p.params))), owner, tys, s),
@@ -905,7 +965,34 @@ const lift = (
                               (([args2, s]: [Expr[], LiftSt]) => _tuple(Ast.ERecur(args2, sp), s))(
                                 liftAll(args, locals, owner, tys, st),
                               ))(_v)
-                          : _tuple(e, st))(e);
+                          : _v._tag === "EArr"
+                            ? (({ elements: elems, span: sp }) =>
+                                (([xs, s]: [Expr[], LiftSt]) =>
+                                  _tuple(
+                                    Ast.EArr(
+                                      zipWith(
+                                        _curry(2, (el: SeqElem, x: Expr) => {
+                                          const $match = el;
+                                          switch ($match._tag) {
+                                            case "SEExpr": {
+                                              return Ast.SEExpr(x);
+                                            }
+                                            case "SESpread": {
+                                              return Ast.SESpread(x);
+                                            }
+                                            default: {
+                                              throw new Error("non-exhaustive match");
+                                            }
+                                          }
+                                        }),
+                                        elems,
+                                        xs,
+                                      ),
+                                      sp,
+                                    ),
+                                    s,
+                                  ))(liftAll(elemExprs(elems), locals, owner, tys, st)))(_v)
+                            : _tuple(e, st))(e);
 /**
  * The program with every inner lambda of a top-level function lifted, and
  * the lifted functions, in order. Each statement comes with its span table,
@@ -1013,6 +1100,10 @@ const children: (e: Expr) => Expr[] = (e: Expr) => {
     case "EDo": {
       const { exprs: es } = $match;
       return es;
+    }
+    case "EArr": {
+      const { elements: elems } = $match;
+      return elemExprs(elems);
     }
     default: {
       return [] as Expr[];

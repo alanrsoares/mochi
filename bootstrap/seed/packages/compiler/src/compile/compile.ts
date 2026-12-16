@@ -83,6 +83,7 @@ import * as Schemes from "../infer/schemes";
 import { indexWith } from "../check/symbols";
 import { emitWasm } from "../wasm/emit";
 import { runtimeSrc } from "../wasm/runtime";
+import { arraysSrc } from "../wasm/arrays";
 import { builtins } from "../prelude/prelude.gen.mjs";
 import { namespaces } from "../prelude/prelude.gen.mjs";
 import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
@@ -644,9 +645,17 @@ const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> 
     ([stmts, r]) =>
       _Result_flatMap(
         ([rtStmts, rt]) =>
-          _Result_mapErr(
-            (es: StageErr[]) => map(stampStage("check"), es),
-            emitWasm(stmts, r.env, r.types, rtStmts, rt.env),
+          _Result_flatMap(
+            ([libStmts, lib]) =>
+              _Result_mapErr(
+                (es: StageErr[]) => map(stampStage("check"), es),
+                emitWasm(stmts, r.env, r.types, rtStmts, rt.env, {
+                  stmts: libStmts,
+                  env: lib.env,
+                  typed: lib.types,
+                }),
+              ),
+            typedProgramWith$(arraysSrc, defaultOpts),
           ),
         typedProgramWith$(runtimeSrc, defaultOpts),
       ),

@@ -15,10 +15,22 @@ import * as Schemes from "../infer/schemes.mochi"
 import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
+import { globals, members } from "./arrays.mochi"
 
 type Subst = { tv: Map<number, Types.Ty>, rv: Map<number, Types.Row> }
 
 type MonoInst = { name: string, generic: string, subst: Subst }
+
+/// A function that compiles once per type instance: its statement, its
+/// type, and the span table of the program it comes from.
+type MonoFn = { stmt: Ast.Stmt, ty: Types.Ty, typed: [Types.TypeAt] }
+
+/// A typed program: the array helpers (`arrays.mochi`).
+type MonoLib = {
+  stmts: [Ast.Stmt],
+  env: Map<string, Schemes.Scheme>,
+  typed: [Types.TypeAt]
+}
 
 let noSubst = { tv: #{}, rv: #{} }
 
@@ -136,10 +148,19 @@ let concrete = t =>
 
 let refKey = (name, sp: Ast.Span) => "${name}@${spanKey(sp)}"
 
-// `e` with each reference in `renames` renamed to its instance.
+// `e` with each reference in `renames` renamed to its instance. A
+// namespace member's key is its qualified name (`freeRefs`).
 let rename = (e, renames: Map<string, string>) => switch e {
   | Ast.ERef(n, sp) => Map.get(refKey(n, sp), renames)
       |> Option.mapOr(e, m => Ast.ERef(m, sp))
+  | Ast.EField(target, n, _, sp) => let qualified = switch target {
+      | Ast.ERef(ns, _) => Map.get(refKey("${ns}.${n}", sp), renames)
+      | _ => None
+    } in
+      // Flat arms keep the emitted `switch`.
+      qualified
+        |> Option.mapOr(mapChildren(e, x =>
+          rename(x, renames)), m => Ast.ERef(m, sp))
   | _ => mapChildren(e, x => rename(x, renames))
 }
 
@@ -156,17 +177,18 @@ let scheme = ty =>
 
 // One function: rename its references to generic functions, and make each
 // new instance they name.
-let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, st) => switch stmt {
+let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, resolve, st) => switch stmt {
   | Ast.SLet(_, ns, _, Ast.ELambda(params, body, lsp), exported, doc, sp) => let found = freeRefs(
       body,
       Set.fromArray(paramNames(params))
     )
-      |> Array.filter(r => let (g, _) = r in Map.has(g, generic))
+      |> Array.flatMap(r =>
+        let (g, rsp) = r in resolve(g) |> Option.mapOr([], f => [(g, f, rsp)]))
       |> Array.reduce(
         (acc, r) =>
-          let (g, rsp) = r in
+          let (g, f, rsp) = r in
             switch Map.get(spanKey(rsp), tys) |> Option.map(widenLits) {
-              | Some(t) when concrete(t) => let key = "${g}:${showType(canon(t))}" in
+              | Some(t) when concrete(t) => let key = "${f}:${showType(canon(t))}" in
                   switch Map.get(key, acc.st.insts) {
                     | Some(inst) => {
                         ...acc,
@@ -180,8 +202,8 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                           rsp
                         )
                       }
-                    | None => let inst = "${g}#${show(Map.size(acc.st.insts))}" in
-                        switch Map.get(g, generic) |> Option.flatMap(gt => matchTy(widenLits(gt), t, noSubst)) {
+                    | None => let inst = "${f}#${show(Map.size(acc.st.insts))}" in
+                        switch Map.get(f, generic) |> Option.flatMap(gt => matchTy(widenLits(gt), t, noSubst)) {
                           | Some(subst) => {
                               renames: Map.set(
                                 refKey(g, rsp),
@@ -192,7 +214,7 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                                 ...acc.st,
                                 insts: Map.set(key, inst, acc.st.insts),
                                 queue: acc.st.queue
-                                  ++ [{ name: inst, generic: g, subst }],
+                                  ++ [{ name: inst, generic: f, subst }],
                                 env: Map.set(inst, scheme(t), acc.st.env)
                               }
                             }
@@ -231,31 +253,72 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
   | other => { item: { stmt: other, tys }, st }
 }
 
+// Each function of `stmts` that `keep` accepts by its scheme, with `typed`.
+let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], keep) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, Ast.ELambda(_, _, _), _, _, _) => switch Map.get(name, env) {
+          | Some(sc) when keep(sc) => [(name, { stmt: s, ty: sc.ty, typed })]
+          | _ => []
+        }
+      | _ => []
+    })
+
 /// The statements to emit, each with its span table: every statement but the
 /// generic functions, then one copy of a generic function per type instance.
 /// An exported generic function stays, unwalked, for the emitter to report.
+/// Every function of `lib` (`arrays.mochi`) compiles the same way, once per
+/// instance a use makes; a program's array prelude names resolve to it.
 /// `env` gains each instance's scheme; `generic` names the generic functions,
 /// whose references that are left already have a diagnostic. `instTys` holds
 /// the types of the instances' span tables, which `typed` does not have.
-export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt]) =>
+export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
   let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
   let fns = Map.fromEntries(
-    stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SLet(name, _, _, Ast.ELambda(_, _, _), _, _, _) => switch Map.get(name, env) {
-            | Some(sc) when Array.length(sc.vars) + Array.length(sc.rvars) > 0 => [
-                (name, (s, sc.ty))
-              ]
-            | _ => []
-          }
-        | _ => []
-      })
+    fnsOf(stmts, env, typed, sc =>
+      Array.length(sc.vars) + Array.length(sc.rvars) > 0)
+      ++ fnsOf(lib.stmts, lib.env, lib.typed, _ => true)
   ) in
   let generic = Map.fromEntries(
     Map.keys(fns)
       |> Array.flatMap(n =>
-        Map.get(n, fns) |> Option.mapOr([], f => let (_, t) = f in [(n, t)]))
+        Map.get(n, fns) |> Option.mapOr([], (f: MonoFn) => [(n, f.ty)]))
   ) in
+  let own = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | _ => []
+      })
+  ) in
+  // The `__wasm_` prefix belongs to the helpers and intrinsics (ADR 0169): a
+  // program that binds or names it would reach their code.
+  let reserved = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, value, _, _, sp) => [(name, sp)]
+          ++ freeRefs(value, own)
+      | _ => []
+    })
+    |> Array.filter(r => let (n, _) = r in Str.startsWith("__wasm_", n))
+    |> Array.reduce(
+      (st, r) =>
+        let (n, rsp) = r in
+          fail(st, "wasm: the name '${n}' is reserved (prefix '__wasm_')", rsp),
+      { insts: #{}, queue: [], env, errs: [] }
+    ) in
+  // A reference's function: a generic one, or the helper an array prelude
+  // name resolves to, unless the program defines that name itself.
+  let resolve = g =>
+    Map.has(g, generic)
+      ? Some(g)
+      : Array.contains(g, globals) && !Set.has(g, own)
+      ? Some("__wasm_${g}")
+      : Str.startsWith(
+        "Array.",
+        g
+      ) && Array.contains(Str.slice(6, Str.length(g), g), members)
+      ? Some("__wasm_${Str.slice(6, Str.length(g), g)}")
+      : None in
   let roots = stmts
     |> Array.reduce(
       (acc, s) =>
@@ -269,26 +332,27 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 name,
                 spanTys,
                 generic,
+                resolve,
                 st
               ) in
                 (items ++ [next.item], next.st)
             | other => (items ++ [{ stmt: other, tys: spanTys }], st)
           },
-      ([], { insts: #{}, queue: [], env, errs: [] })
+      ([], reserved)
     ) in
   let (items0, st0) = roots in
     loop (i = 0, items = items0, st = st0, instTys = []) {
       switch Array.get(i, st.queue) {
         | Some(q) => switch Map.get(q.generic, fns) {
-            | Some((s, _)) => let tys = switch s {
+            | Some(f) => let tys = switch f.stmt {
                 | Ast.SLet(_, _, _, Ast.ELambda(_, _, lsp), _, _, _) => instTable(
-                    typed,
+                    f.typed,
                     lsp,
                     q.subst
                   )
                 | _ => spanTys
               } in
-              let unexported = switch s {
+              let unexported = switch f.stmt {
                 | Ast.SLet(n, ns, annot, value, _, doc, sp) => Ast.SLet(
                     n,
                     ns,
@@ -300,7 +364,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                   )
                 | other => other
               } in
-              let next = walk(unexported, q.name, tys, generic, st) in
+              let next = walk(unexported, q.name, tys, generic, resolve, st) in
                 recur(
                   i + 1,
                   items ++ [next.item],
