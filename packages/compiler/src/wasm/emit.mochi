@@ -1,12 +1,13 @@
 // packages/compiler/src/wasm/emit.mochi — the wasm backend, grown slice by slice
-// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176, 0178).
+// (ADR 0163, 0165, 0166, 0167, 0168, 0169, 0170, 0173, 0175, 0176, 0178, 0179).
 //
 // Typed AST -> WebAssembly binary bytes, with no binaryen and no Core IR yet.
 // The slices cover monomorphic top-level functions over `number` (f64),
 // `bool` (i32), `string` (externref, ADR 0173), variants (a generic one once per instance, ADR 0170) and closed records
 // (WasmGC structs): literals, parameters, `let … in`, ternaries,
 // `loop`/`recur`, pipes, arithmetic (with an exact `%`) and comparison
-// operators, short-circuit `&&`/`||`, constructors, `switch`, record literals,
+// operators, structural `==` on records, variants and arrays, short-circuit
+// `&&`/`||`, constructors, `switch`, record literals,
 // spreads, field access and record patterns, arrays (literals, `++`, array
 // patterns and `arrays.mochi`'s helpers, with `Set` as an array of distinct
 // elements and `Option`'s functions), strings (literals, `==`, `++`,
@@ -114,7 +115,8 @@ type WasmLoop = { label: number, slots: [number] }
 /// names functions whose own diagnostic is already reported. `strs` maps
 /// each string literal to its imported global and `imports` each imported
 /// function to its index (ADR 0173), and `externs` each imported extern
-/// (ADR 0175), and `globals` each top-level value (ADR 0178). `depth` counts
+/// (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
+/// function that compares two values of a struct type (ADR 0179). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -132,6 +134,7 @@ type WasmCtx = {
   imports: Map<string, number>,
   externs: Map<string, WasmExtern>,
   globals: Map<string, WasmGlobal>,
+  eqs: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -823,7 +826,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
         ++ (arrowList |> Array.flatMap(a => [codeType(a), cloType(a)]))
         ++ (arrList |> map(arrType)),
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
-      capped: Array.length(errs) > 0
+      capped: Array.length(errs) > 0,
+      payloads: ctorTys
     }
 
 let paramName = p => switch p {
@@ -1378,6 +1382,26 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
       extra
     ) in
       strCall(ctx, "equals", flat(s.codes), [], RI32, s.extra, sp)
+  | ("eq", [_, _]) when isRef(argsRep(ctx, args)) => let? s = genSeq(
+      ctx,
+      args,
+      extra
+    ) in
+      switch argsRep(ctx, args) {
+        | RRef(i) when Map.has(i, ctx.eqs) => Ok(
+            {
+              code: flat(s.codes)
+                ++ [16]
+                ++ uleb(Map.get(i, ctx.eqs) |> Option.unwrapOr(0)),
+              rep: RI32,
+              extra: s.extra
+            }
+          )
+        | _ => unsupported(
+            "operator 'eq' on this type (not on functions, or a type that may hold a Set)",
+            sp
+          )
+      }
   | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
       // An operand that never returns takes the other one's type.
       switch binOp(op, s.reps |> Array.reduce(join, RNever) |> orF64) {
@@ -2202,6 +2226,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     imports: shared.imports,
     externs: shared.externs,
     globals: shared.globals,
+    eqs: shared.eqs,
     scope,
     base,
     depth: 0,
@@ -2251,6 +2276,176 @@ let globalInit = rep => switch rep {
   | RRef(i) => [208] ++ sleb(i)
   | _ => [65, 0]
 }
+
+/// How `==` compares two values of one struct type (ADR 0179): a record by
+/// its fields, an array by its elements, a variant by its tag and then its
+/// payload. A closure, or an array that may be a `Set`, has no structural
+/// `==` in the slice.
+type WasmEqShape =
+  | EqRecord(r: WasmRec)
+  | EqArray(a: WasmArr)
+  | EqVariant(base: number, ctors: [WasmCtor])
+  | EqOpaque
+
+// The array keys that a `Set` in a type is read as: a `Set` and an array of
+// the same elements share one struct type, but `==` on a `Set` ignores order.
+let setKeysIn = (ty, bases: Map<string, number>) => switch Schemes.widenLits(ty) {
+  | Types.TyCon("Set", [t]) => (tyKey(Types.TyCon("Array", [t]), bases)
+      |> Option.mapOr([], k => [k]))
+      ++ setKeysIn(t, bases)
+  | Types.TyCon(_, args) => Array.flatMap(a => setKeysIn(a, bases), args)
+  | Types.TyFn(a, b) => setKeysIn(a, bases) ++ setKeysIn(b, bases)
+  | Types.TyRecord(row) => rowSetKeys(row, bases)
+  | _ => []
+}
+let rowSetKeys = (row, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, ty, _, rest) => setKeysIn(ty, bases)
+      ++ rowSetKeys(rest, bases)
+  | _ => []
+}
+
+let eqShape = (tys, setKeys: Set<string>, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
+  | (Some(a), Some(k)) when !Set.has(k, setKeys) => EqArray(a)
+  | (Some(_), _) => EqOpaque
+  | (None, Some(k)) => switch Map.get(k, tys.recs) {
+      | Some(r) => EqRecord(r)
+      | None => let cs = Map.values(tys.ctors)
+          |> Array.filter(c => c.base == i) in
+          switch Array.head(cs) {
+            | Some(c) => EqVariant(
+                i,
+                range(0, c.siblings)
+                  |> toArray
+                  |> Array.flatMap(t =>
+                    Array.find(x => x.tag == t, cs)
+                      |> Option.mapOr([], x => [x]))
+              )
+            | None => EqOpaque
+          }
+    }
+  | _ => EqOpaque
+}
+
+// The value types a shape compares.
+let eqParts = shape => switch shape {
+  | EqRecord(r) => r.fields
+  | EqArray(a) => [a.elem]
+  | EqVariant(_, cs) => Array.flatMap(c => c.fields, cs)
+  | EqOpaque => []
+}
+
+// Whether `==` on the shape alone is in the slice: a string part needs the
+// `equals` import.
+let eqLocal = (shape, strs) =>
+  shape != EqOpaque && (strs || !Array.contains(RStr, eqParts(shape)))
+
+// Every struct type that `==` on struct type `root` compares, `root` first.
+let eqReach = (tys, setKeys: Set<string>, root) =>
+  loop (todo = [root], seen = []) {
+    switch todo {
+      | [] => seen
+      | [i, ...rest] when Array.contains(i, seen) => recur(rest, seen)
+      | [i, ...rest] => recur(
+          rest
+            ++ (eqParts(eqShape(tys, setKeys, i))
+              |> Array.flatMap(r => switch r { | RRef(j) => [j] | _ => [] })),
+          seen ++ [i]
+        )
+    }
+  }
+
+// The struct types that a `==` in `e` compares, from the span table.
+let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+  | Ast.ECall(Ast.ERef("eq", _), args, Some("op"), _) => let rep = args
+      |> map(a =>
+        Map.get(spanKey(exprSpan(a)), tys)
+          |> Option.flatMap(t => repOf(t, bases))
+          |> Option.unwrapOr(RNever))
+      |> Array.reduce(join, RNever) in
+      switch rep { | RRef(i) => [i] | _ => [] }
+        ++ Array.flatMap(c => eqRoots(c, tys, bases), args)
+  | _ => Array.flatMap(c => eqRoots(c, tys, bases), children(e))
+}
+
+// Two values of one value type, as an i32: f64.eq 0x61 (`===` on numbers),
+// i32.eq 0x46, the `equals` import, or the struct type's own eq function.
+// `eqs` holds every struct type a reachable shape compares.
+let eqCmp = (rep, ca, cb, eqs: Map<number, number>, equals) => switch rep {
+  | RF64 => ca ++ cb ++ [97]
+  | RStr => ca ++ cb ++ [16] ++ uleb(equals)
+  | RRef(i) => ca ++ cb ++ [16] ++ uleb(Map.get(i, eqs) |> Option.unwrapOr(0))
+  | _ => ca ++ cb ++ [70]
+}
+
+// The fields of two structs of type `idx`, from field `from` on.
+let eqFields = (idx, from, fields: [WasmRep], cast, eqs: Map<number, number>, equals) =>
+  andAll(
+    indexed(fields)
+      |> map(jf =>
+        let (j, f) = jf in
+          eqCmp(
+            f,
+            get(0) ++ cast ++ structGet(idx, j + from),
+            get(1) ++ cast ++ structGet(idx, j + from),
+            eqs,
+            equals
+          ))
+  )
+
+// The eq function of a shape: params 0 and 1 are the two values. The same
+// reference is equal first (0xD3 ref.eq), as JS `===` is, so a value holding
+// NaN equals itself. A variant compares tags (0x47 i32.ne), then the payload
+// of its constructor. An array compares lengths (0x15 local.tee), then each
+// element in a loop (0x03) over local 3 against the length in local 2
+// (0x4F i32.ge_u, 0x6A i32.add, 0x0C br to the loop).
+let eqBody = (shape, eqs: Map<number, number>, equals) =>
+  let same = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5] in
+    switch shape {
+      | EqRecord(r) => entry(
+          [],
+          same ++ eqFields(r.idx, 0, r.fields, [], eqs, equals) ++ [11]
+        )
+      | EqVariant(base, cs) => let tag = s => get(s) ++ structGet(base, 0) in
+        let payload = cs => switch cs {
+          | [] => [65, 1]
+          | [c, ...rest] => tag(0)
+              ++ [65]
+              ++ sleb(c.tag)
+              ++ [70, 4, 127]
+              ++ eqFields(c.idx, 1, c.fields, refCast(c.idx), eqs, equals)
+              ++ [5]
+              ++ payload(rest)
+              ++ [11]
+        } in
+          entry(
+            [],
+            same
+              ++ tag(0)
+              ++ tag(1)
+              ++ [71, 4, 127, 65, 0, 5]
+              ++ payload(cs |> Array.filter(c => Array.length(c.fields) > 0))
+              ++ [11, 11]
+          )
+      | EqArray(a) => let at = s => get(s) ++ get(3) ++ arrGet(a) in
+          entry(
+            [RI32, RI32],
+            same
+              ++ get(0)
+              ++ arrLen
+              ++ tee(2)
+              ++ get(1)
+              ++ arrLen
+              ++ [71, 4, 127, 65, 0, 5, 3, 127]
+              ++ get(3)
+              ++ get(2)
+              ++ [79, 4, 127, 65, 1, 5]
+              ++ eqCmp(a.elem, at(0), at(1), eqs, equals)
+              ++ [4, 127]
+              ++ get(3)
+              ++ [65, 1, 106, 33, 3, 12, 2, 5, 65, 0, 11, 11, 11, 11, 11]
+          )
+      | EqOpaque => entry([], [65, 0])
+    }
 
 // The top-level values each top-level value may read before it is set: those
 // at or after it that its value reaches through the functions it names. JS
@@ -2576,6 +2771,36 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     k + Array.length(all)
   ) in
   let stubs = made.stubs in
+  let hasInit = !tys.capped && Array.length(globals) > 0 in
+  // Each struct type a `==` compares gets an eq function after the start
+  // function, with every struct type it reaches (ADR 0179). A `==` that
+  // reaches a closure or a `Set` gets none, so it stays a diagnostic.
+  let setKeys = Set.fromArray(
+    allTys ++ tys.payloads |> Array.flatMap(t => setKeysIn(t, tys.bases))
+  ) in
+  let distinct = xs =>
+    xs
+      |> Array.reduce(
+        (acc, x) => Array.contains(x, acc) ? acc : acc ++ [x],
+        []
+      ) in
+  let eqIdxs = (user.fns
+    |> Array.flatMap(f => eqRoots(f.body, f.tys, tys.bases)))
+    ++ (globals |> Array.flatMap(g => eqRoots(g.body, g.tys, tys.bases)))
+    |> distinct
+    |> Array.flatMap(root =>
+      let reach = eqReach(tys, setKeys, root) in
+        Array.find(i => !eqLocal(eqShape(tys, setKeys, i), usesStr), reach)
+          |> Option.isSome
+          ? []
+          : reach)
+    |> distinct in
+  let eqFirst = k + Array.length(
+    all
+  ) + Array.length(stubs) + (hasInit ? 1 : 0) in
+  let eqs = Map.fromEntries(
+    indexed(eqIdxs) |> map(ji => let (j, i) = ji in (i, eqFirst + j))
+  ) in
   let paps = Map.fromEntries(
     stubs
       |> Array.filter(st => st.k == 0)
@@ -2616,7 +2841,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
           let (i, x) = ix in
             (x.name, { index: Array.length(strImported) + i, sig: x.sig }))
     ),
-    globals: Map.fromEntries(globals |> map(g => (g.name, g)))
+    globals: Map.fromEntries(globals |> map(g => (g.name, g))),
+    eqs
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -2637,6 +2863,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
               arrs: #{},
               paps: #{},
               globals: #{},
+              eqs: #{},
               failed: Set.empty
             },
             f
@@ -2649,15 +2876,15 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
           Array.get(i + 1, stubs)
             |> Option.flatMap(n => n.f.name == st.f.name ? Some(n) : None)
         )) in
-  let init = tys.capped || Array.length(globals) == 0
-    ? []
-    : [initBody(shared, globals)] in
+  let init = hasInit ? [initBody(shared, globals)] : [] in
+  let equals = Map.get("equals", shared.imports) |> Option.unwrapOr(0) in
+  let eqBodies = eqIdxs
+    |> map(i => eqBody(eqShape(tys, setKeys, i), eqs, equals)) in
   // The start function follows the stubs; its type, () -> (), the functions'.
   let startFn = k + Array.length(all) + Array.length(stubs) in
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-  let hasInit = Array.length(init) > 0 in
     switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals) ++ Array.flatMap(errsOf, init) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
@@ -2673,6 +2900,12 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                         ++ [1]
                         ++ valType(f.sig.result)))
                   ++ (hasInit ? [[96, 0, 0]] : [])
+                  ++ (eqIdxs
+                    |> map(i =>
+                      [96, 2]
+                        ++ valType(RRef(i))
+                        ++ valType(RRef(i))
+                        ++ [1, 127]))
               )
             )
             ++ (k == 0
@@ -2702,6 +2935,14 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                 (all |> map(f => uleb(structs + f.index)))
                   ++ (stubs |> map(st => uleb(st.arrow.code)))
                   ++ (hasInit ? [uleb(structs + k + Array.length(all))] : [])
+                  ++ (indexed(eqIdxs)
+                    |> map(ji =>
+                      let (j, _) = ji in
+                        uleb(
+                          structs + k + Array.length(
+                            all
+                          ) + (hasInit ? 1 : 0) + j
+                        )))
               )
             )
             ++ (Array.length(globals) == 0
@@ -2743,12 +2984,20 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                       | Ok(x) => [x]
                       | Err(_) => []
                     }))
+                  ++ eqBodies
               )
             )
             ++ nameSection(
               (all |> map(f => (f.index, f.name)))
                 ++ (stubs |> map(st => (st.index, st.name)))
                 ++ (hasInit ? [(startFn, "__wasm_init")] : [])
+                ++ (indexed(eqIdxs)
+                  |> map(ji =>
+                    let (j, i) = ji in
+                      (
+                        eqFirst + j,
+                        "__eq@${Map.get(i, tys.names) |> Option.unwrapOr("")}"
+                      )))
             )
         )
       | errs => Err(errs)

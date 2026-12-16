@@ -188,3 +188,18 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   before those of the modules that import it.
 - A value may not read itself or a later value while it is evaluated, also
   through a function it calls. JS throws there; wasm rejects the program.
+
+## Equality
+
+Backed by `test/wasm-emit.spec.ts` ("structural == agrees with the JS
+backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
+
+- `a == b` on numbers is JS `===`: `NaN` equals nothing, and `0` equals
+  `-0`. On bools and strings it is `===` too. `a != b` is `!(a == b)`.
+- On records, variants and arrays, `==` is structural. A value is equal to
+  itself first, also when it holds `NaN`. Two records are equal when each
+  field is equal. Two variant values are equal when they have the same
+  constructor and each payload field is equal. Two arrays are equal when
+  they have the same length and each element is equal.
+- `==` on a function, or on a type that may hold a `Set`, is not in the
+  wasm slice.

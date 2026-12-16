@@ -1043,6 +1043,52 @@ export let f = (n: number) => a + b + n`),
   });
 });
 
+const eqSrc = `type Shape = | Circle(number) | Rect(number, number) | Dot
+type Tree = | Leaf | Node(Tree, number, Tree)
+let tree = (n: number) => n >= 1 && n <= 20 ? Node(tree(n - 1), n, Leaf) : Leaf
+let pick = (n: number) => n < 0 ? Dot : n < 10 ? Circle(n) : Rect(n, n % 7)
+export let shapes = (a: number, b: number) => pick(a) == pick(b)
+export let trees = (a: number, b: number) => tree(a) == tree(b)
+export let recs = (a: number, b: number, s: string) =>
+  { x: a, s, o: Some(b) } == { x: b, s: "k", o: Some(a) }
+export let arrs = (a: number, b: number) => [a, b, a] == [a, b, b]
+export let nested = (a: number, b: number) => [[pick(a)], []] != [[pick(b)], []]
+export let self = (a: number) => let r = { v: a } in r == r && { v: a } == { v: a }
+export let member = (a: number, b: number) =>
+  Array.find(p => p == { x: a }, [{ x: 0 }, { x: b }]) |> Option.isSome`;
+
+describe("structural == agrees with the JS backend (ADR 0179)", () => {
+  const mod = wasmModule(bytesOf(eqSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    eqSrc.replaceAll("export let", "let"),
+    "{ shapes, trees, recs, arrs, nested, self, member }",
+  ) as Record<string, AnyFn>;
+  const agree = (name: string, ...args: unknown[]): void => {
+    expect(ex[name]?.(...args), `${name}(${args})`).toBe(Number(js[name]?.(...args)));
+  };
+  const num = fc.oneof(fc.integer({ min: -3, max: 30 }), fc.double());
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(num, num, fc.constantFrom("k", "j", ""), (a, b, s) => {
+        for (const name of ["shapes", "trees", "arrs", "nested", "member"]) {
+          agree(name, a, b);
+          agree(name, a, a);
+        }
+        agree("recs", a, b, s);
+        agree("recs", a, a, s);
+        agree("self", a);
+      }),
+    );
+  });
+
+  test("a value holding NaN equals itself only", () => {
+    expect(ex.self?.(Number.NaN)).toBe(0);
+    expect(ex.self?.(1)).toBe(1);
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1178,7 +1224,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "variant, record, array or function in the signature of exported 'f'",
       23,
     ],
-    ["export let f = (n: number) => { x: n } == { x: n } ? 1 : 0", "operator 'eq'", 30],
+    [
+      "export let f = (n: number) => Set.fromArray([n]) == Set.fromArray([n]) ? 1 : 0",
+      "operator 'eq' on this type",
+      30,
+    ],
     ["export let f = (n: number) => let id = x => x in id(n)", "type of 'f#lam0'", 39],
     [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
@@ -1206,7 +1256,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "or-pattern with variables",
       79,
     ],
-    ["type T = | A | B\nexport let f = (n: number) => A == B ? 1 : n", "operator 'eq'", 47],
   ] as const)("%p", (code, message, start) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
