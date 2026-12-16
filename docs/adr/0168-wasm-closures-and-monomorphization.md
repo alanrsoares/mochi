@@ -27,9 +27,20 @@ program needs, and a uniform rep would box every value that crosses them.
    item 4). Each generic function compiles once per type instance that the
    program uses, so every value keeps a static, unboxed type. HM without
    polymorphic recursion makes the set of instances finite. This replaces
-   ADR 0162 item 2's uniform `anyref` rep and item 6's `$__applyN`. It
-   lands after closures, in its own PR; until then a type variable stays a
-   diagnostic.
+   ADR 0162 item 2's uniform `anyref` rep and item 6's `$__applyN`.
+   Monomorphization runs before lambda lifting. A reference to a generic
+   top-level function takes the concrete type that inference recorded at its
+   span, and is renamed to the instance of that type. An instance is a copy
+   of the generic function. Its span types are under the substitution from
+   the generic type to the instance type, which also binds row variables, so
+   lifting and emission see concrete types only. Instance bodies make further
+   instances until none are new. Types that differ only in record field order
+   name one instance. Finite is not small: each level of generic calls can
+   double the instances, so a program that needs more than 1024 is a
+   diagnostic at the use that would make the next one. A use that leaves a
+   type variable open, an
+   exported generic function, a generic variant type and a generic local
+   lambda stay diagnostics.
 2. **Closure conversion is lambda lifting.** Before code generation, each
    inner lambda becomes a new top-level function whose first parameters are
    its captured locals, in order of first use. The lambda becomes a partial

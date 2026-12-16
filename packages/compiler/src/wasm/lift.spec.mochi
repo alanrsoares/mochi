@@ -4,10 +4,10 @@ import { typedProgram } from "../compile/compile.mochi"
 import { liftProgram, spanKey, uses } from "./lift.mochi"
 
 let liftedOf = src => switch typedProgram(src) {
-  | Ok((stmts, r)) => liftProgram(
-      stmts,
-      Map.fromEntries(r.types |> map(t => (spanKey(t.span), t.ty)))
-    ).lifted
+  | Ok((stmts, r)) => let tys = Map.fromEntries(
+      r.types |> map(t => (spanKey(t.span), t.ty))
+    ) in
+      liftProgram(stmts |> map(stmt => { stmt, tys })).lifted
   | Err(_) => []
 }
 

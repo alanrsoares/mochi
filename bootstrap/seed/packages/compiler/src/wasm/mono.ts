@@ -1,0 +1,640 @@
+import type { Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
+import type { Scheme, VarSets } from "../infer/schemes";
+import type { PErr } from "../parser/parser";
+import type { LiftItem } from "./lift";
+
+export type Subst = { tv: Map<number, Ty>; rv: Map<number, Row> };
+export type MonoInst = { name: string; generic: string; subst: Subst };
+
+import type { Option, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_find,
+  _Array_flatMap,
+  _Array_get,
+  _Array_reverse,
+  _Array_sortBy,
+  _List_concat,
+  _Map_fromEntries,
+  _Map_get,
+  _Map_has,
+  _Map_keys,
+  _Map_set,
+  _Map_size,
+  _Map_values,
+  _Option_flatMap,
+  _Option_isNone,
+  _Option_map,
+  _Option_mapOr,
+  _Option_match,
+  _Option_unwrapOr,
+  _Set_fromArray,
+  _Set_size,
+  _compare,
+  _compareFieldNames,
+  _compareFirstKey,
+  _compareRecords,
+  _compareSortedKeys,
+  _curry,
+  _done,
+  _keyOf,
+  _list,
+  _recur,
+  _setAdd,
+  _tuple,
+  compare,
+  concat,
+  eq,
+  filter,
+  gt,
+  length,
+  lte,
+  map,
+  reduce,
+  show,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as Types from "../infer/types";
+import * as Schemes from "../infer/schemes";
+import { freeInType, widenLits } from "../infer/schemes";
+import { showType } from "../infer/types";
+import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
+
+const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
+const applyTy = (s: Subst, t: Ty): Ty => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      const { id } = $match;
+      return _Option_unwrapOr(t, _Map_get(id, s.tv));
+    }
+    case "TyCon": {
+      const { name: n, args } = $match;
+      return Types.TyCon(
+        n,
+        map((a: Ty) => applyTy(s, a), args),
+      );
+    }
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return Types.TyFn(applyTy(s, a), applyTy(s, b));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return Types.TyRecord(applyRow(s, row));
+    }
+    case "TyOneOf": {
+      const { members: ms } = $match;
+      return Types.TyOneOf(map((m: Ty) => applyTy(s, m), ms));
+    }
+    case "TySingleton": {
+      return t;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const applyRow = (s: Subst, row: Row): Row => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label: l, fieldType: t, optional: o, rest } = $match;
+      return Types.RowExtend(l, applyTy(s, t), o, applyRow(s, rest));
+    }
+    case "RowVar": {
+      const { id } = $match;
+      return _Option_unwrapOr(row, _Map_get(id, s.rv));
+    }
+    case "RowEmpty": {
+      return row;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], Row] = (
+  row: Row,
+) => {
+  let r: Row = row;
+  let acc: { label: string; ty: Ty; optional: boolean }[] = [] as {
+    label: string;
+    ty: Ty;
+    optional: boolean;
+  }[];
+  while (true) {
+    {
+      const $loopMatch = r;
+      if ($loopMatch._tag === "RowExtend") {
+        const { label, fieldType: ty, optional, rest } = $loopMatch;
+        {
+          const $recur0: Row = rest;
+          const $recur1: { label: string; ty: Ty; optional: boolean }[] = concat(acc, [
+            { label: label, ty: ty, optional: optional },
+          ]);
+          r = $recur0;
+          acc = $recur1;
+          continue;
+        }
+      }
+      {
+        const tail = $loopMatch;
+        return _tuple(acc, tail);
+      }
+    }
+  }
+};
+const matchTy = (p: Ty, c: Ty, s: Subst): Option<Subst> =>
+  ((_v) =>
+    _v[0]._tag === "TyVar"
+      ? (([{ id }]) =>
+          Some(_Map_has(id, s.tv) ? s : { ...s, tv: _Map_set(id, c, s.tv) }) as Option<Subst>)(
+          _v as [Extract<[Ty, Ty][0], { _tag: "TyVar" }>, [Ty, Ty][1]],
+        )
+      : _v[0]._tag === "TyCon" && _v[1]._tag === "TyCon"
+        ? (([{ name: n, args: ps }, { name: m, args: cs }]) =>
+            eq(n, m) && eq(length(ps), length(cs))
+              ? (() => {
+                  let i: number = 0;
+                  let acc: Option<Subst> = Some(s) as Option<Subst>;
+                  while (true) {
+                    const _step = ((_v) =>
+                      _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[2]._tag === "Some"
+                        ? (([{ value: a }, { value: b }, { value: sa }]) =>
+                            _recur(i + 1, matchTy(a, b, sa)))(
+                            _v as [
+                              Extract<[Option<Ty>, Option<Ty>, Option<Subst>][0], { _tag: "Some" }>,
+                              Extract<[Option<Ty>, Option<Ty>, Option<Subst>][1], { _tag: "Some" }>,
+                              Extract<[Option<Ty>, Option<Ty>, Option<Subst>][2], { _tag: "Some" }>,
+                            ],
+                          )
+                        : _done(acc))(_tuple(_Array_get(i, ps), _Array_get(i, cs), acc));
+                    if (_step._tag === "recur") {
+                      [i, acc] = _step.args;
+                      continue;
+                    }
+                    return _step.value;
+                  }
+                })()
+              : (None as Option<Subst>))(
+            _v as [
+              Extract<[Ty, Ty][0], { _tag: "TyCon" }>,
+              Extract<[Ty, Ty][1], { _tag: "TyCon" }>,
+            ],
+          )
+        : _v[0]._tag === "TyFn" && _v[1]._tag === "TyFn"
+          ? (([{ from: pa, to: pb }, { from: ca, to: cb }]) =>
+              _Option_flatMap((s1: Subst) => matchTy(pb, cb, s1), matchTy(pa, ca, s)))(
+              _v as [
+                Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
+                Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
+              ],
+            )
+          : _v[0]._tag === "TyRecord" && _v[1]._tag === "TyRecord"
+            ? (([{ row: pr }, { row: cr }]) => matchRow(pr, cr, s))(
+                _v as [
+                  Extract<[Ty, Ty][0], { _tag: "TyRecord" }>,
+                  Extract<[Ty, Ty][1], { _tag: "TyRecord" }>,
+                ],
+              )
+            : _v[0]._tag === "TySingleton"
+              ? (Some(s) as Option<Subst>)
+              : _v[0]._tag === "TyOneOf"
+                ? (Some(s) as Option<Subst>)
+                : (None as Option<Subst>))(_tuple(p, c));
+const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
+  (([pfs, ptail]: [{ label: string; ty: Ty; optional: boolean }[], Row]) =>
+    (([cfs, ctail]: [{ label: string; ty: Ty; optional: boolean }[], Row]) => {
+      const matched: Option<Subst> = reduce(
+        _curry(2, (acc: Option<Subst>, f: { ty: Ty; label: string; optional: boolean }) =>
+          _Option_flatMap(
+            (a: Subst) =>
+              _Option_flatMap(
+                (g: { ty: Ty; label: string; optional: boolean }) => matchTy(f.ty, g.ty, a),
+                _Array_find(
+                  (g: { label: string; ty: Ty; optional: boolean }) => eq(g.label, f.label),
+                  cfs,
+                ),
+              ),
+            acc,
+          ),
+        ),
+        Some(s) as Option<Subst>,
+        pfs,
+      );
+      const rest: Row = reduce(
+        _curry(2, (acc: Row, g: { label: string; ty: Ty; optional: boolean }) =>
+          Types.RowExtend(g.label, g.ty, g.optional, acc),
+        ),
+        ctail,
+        _Array_reverse(
+          filter(
+            (g: { label: string; ty: Ty; optional: boolean }) =>
+              _Option_isNone(
+                _Array_find(
+                  (f: { label: string; ty: Ty; optional: boolean }) => eq(f.label, g.label),
+                  pfs,
+                ),
+              ),
+            cfs,
+          ),
+        ),
+      );
+      const $match = ptail;
+      switch ($match._tag) {
+        case "RowVar": {
+          const { id } = $match;
+          return _Option_map((m: Subst) => ({ ...m, rv: _Map_set(id, rest, m.rv) }), matched);
+        }
+        default: {
+          return matched;
+        }
+      }
+    })(rowParts(c)))(rowParts(p));
+const canon: (t: Ty) => Ty = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyCon": {
+      const { name: n, args } = $match;
+      return Types.TyCon(n, map(canon, args));
+    }
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return Types.TyFn(canon(a), canon(b));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return (([fs, tail]: [{ label: string; ty: Ty; optional: boolean }[], Row]) =>
+        Types.TyRecord(
+          reduce(
+            _curry(2, (acc: Row, f: { label: string; ty: Ty; optional: boolean }) =>
+              Types.RowExtend(f.label, canon(f.ty), f.optional, acc),
+            ),
+            tail,
+            _Array_reverse(
+              _Array_sortBy((f: { label: string; ty: Ty; optional: boolean }) => f.label, fs),
+            ),
+          ),
+        ))(rowParts(row));
+    }
+    case "TyOneOf": {
+      const { members: ms } = $match;
+      return Types.TyOneOf(map(canon, ms));
+    }
+    default: {
+      return t;
+    }
+  }
+};
+const maxInsts: number = 1024;
+const fail: <B>(st: { errs: PErr[] } & B, message: string, sp: SpanAt) => { errs: PErr[] } & B =
+  _curry(3, <B>(st: { errs: PErr[] } & B, message: string, sp: SpanAt) => ({
+    ...st,
+    errs: concat(st.errs, [{ message: message, start: sp.start, end: sp.end }]),
+  }));
+const concrete: (t: Ty) => boolean = (t: Ty) => {
+  const f: VarSets = freeInType(t);
+  return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
+};
+const refKey = (name: string, sp: SpanAt): string => `${name}@${spanKey(sp)}`;
+const rename = (e: Expr, renames: Map<string, string>): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(refKey(n, sp), renames));
+    }
+    default: {
+      return mapChildren(e, (x: Expr) => rename(x, renames));
+    }
+  }
+};
+const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
+  _Map_fromEntries(
+    map(
+      (t: TypeAt) => _tuple(spanKey(t.span), applyTy(s, t.ty)),
+      filter((t: TypeAt) => t.span.start >= lsp.start && t.span.end <= lsp.end, typed),
+    ),
+  );
+const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
+  vars: [] as number[],
+  rvars: [] as number[],
+  ty: ty,
+  eq: [] as number[],
+  ord: [] as number[],
+  eqRows: [] as number[],
+  ordRows: [] as number[],
+});
+const walk: <G>(
+  stmt: Stmt,
+  name: string,
+  tys: Map<string, Ty>,
+  generic: Map<string, Ty>,
+  st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G,
+) => {
+  item: LiftItem;
+  st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G;
+} = _curry(
+  5,
+  <G>(
+    stmt: Stmt,
+    name: string,
+    tys: Map<string, Ty>,
+    generic: Map<string, Ty>,
+    st: {
+      insts: Map<string, string>;
+      errs: PErr[];
+      env: Map<string, Scheme>;
+      queue: MonoInst[];
+    } & G,
+  ) =>
+    ((_v) =>
+      _v._tag === "SLet" && _v.value._tag === "ELambda"
+        ? (({ nameSpan: ns, value: { params, body, span: lsp }, exported, doc, span: sp }) =>
+            ((found) =>
+              ((body2: Expr) => ({
+                item: {
+                  stmt: Ast.SLet(
+                    name,
+                    ns,
+                    None as Option<TypeExpr>,
+                    Ast.ELambda(params, body2, lsp),
+                    exported,
+                    doc,
+                    sp,
+                  ),
+                  tys: tys,
+                },
+                st: found.st,
+              }))(_Map_size(found.renames) === 0 ? body : rename(body, found.renames)))(
+              reduce(
+                _curry(
+                  2,
+                  (
+                    acc: {
+                      st: {
+                        insts: Map<string, string>;
+                        errs: PErr[];
+                        env: Map<string, Scheme>;
+                        queue: MonoInst[];
+                      } & G;
+                      renames: Map<string, string>;
+                    },
+                    r: [string, SpanAt],
+                  ) =>
+                    (([g, rsp]: [string, SpanAt]) =>
+                      ((_v) =>
+                        _v._tag === "Some" && (({ value: t }) => concrete(t))(_v)
+                          ? (({ value: t }) =>
+                              ((key: string) =>
+                                ((_v) =>
+                                  _v._tag === "Some"
+                                    ? (({ value: inst }) => ({
+                                        ...acc,
+                                        renames: _Map_set(refKey(g, rsp), inst, acc.renames),
+                                      }))(_v)
+                                    : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
+                                      ? {
+                                          ...acc,
+                                          st: fail(
+                                            acc.st,
+                                            `wasm: more than ${show(maxInsts)} instances of generic functions`,
+                                            rsp,
+                                          ),
+                                        }
+                                      : _v._tag === "None"
+                                        ? ((inst: string) =>
+                                            _Option_match(
+                                              _Option_flatMap(
+                                                (gt: Ty) => matchTy(widenLits(gt), t, noSubst),
+                                                _Map_get(g, generic),
+                                              ),
+                                              () => acc,
+                                              (subst) => ({
+                                                renames: _Map_set(
+                                                  refKey(g, rsp),
+                                                  inst,
+                                                  acc.renames,
+                                                ),
+                                                st: {
+                                                  ...acc.st,
+                                                  insts: _Map_set(key, inst, acc.st.insts),
+                                                  queue: concat(acc.st.queue, [
+                                                    { name: inst, generic: g, subst: subst },
+                                                  ]),
+                                                  env: _Map_set(inst, scheme(t), acc.st.env),
+                                                },
+                                              }),
+                                            ))(`${g}#${show(_Map_size(acc.st.insts))}`)
+                                        : (() => {
+                                            throw new Error("non-exhaustive match");
+                                          })())(_Map_get(key, acc.st.insts)))(
+                                `${g}:${showType(canon(t))}`,
+                              ))(_v)
+                          : {
+                              ...acc,
+                              st: fail(
+                                acc.st,
+                                `wasm: unsupported type of '${g}' here (its uses must fix every type variable)`,
+                                rsp,
+                              ),
+                            })(_Option_map(widenLits, _Map_get(spanKey(rsp), tys))))(r),
+                ),
+                { renames: new Map<string, string>(), st: st },
+                filter(
+                  (r: [string, SpanAt]) => (([g, ,]: [string, SpanAt]) => _Map_has(g, generic))(r),
+                  freeRefs(body, _Set_fromArray(paramNames(params))),
+                ),
+              ),
+            ))(
+            _v as Extract<Stmt, { _tag: "SLet" }> & {
+              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+            },
+          )
+        : ((other) => ({ item: { stmt: other, tys: tys }, st: st }))(_v))(stmt),
+);
+const monomorphize$ = (
+  stmts: Stmt[],
+  env: Map<string, Scheme>,
+  typed: TypeAt[],
+): {
+  items: LiftItem[];
+  env: Map<string, Scheme>;
+  errs: PErr[];
+  generic: string[];
+  instTys: Ty[];
+} => {
+  const spanTys: Map<string, Ty> = _Map_fromEntries(
+    map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
+  );
+  const fns: Map<string, [Stmt, Ty]> = _Map_fromEntries(
+    _Array_flatMap(
+      (s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.value._tag === "ELambda"
+            ? (({ name }) =>
+                ((_v) =>
+                  _v._tag === "Some" &&
+                  (({ value: sc }) => length(sc.vars) + length(sc.rvars) > 0)(_v)
+                    ? (({ value: sc }) => [_tuple(name, _tuple(s, sc.ty))])(_v)
+                    : ([] as [string, [Stmt, Ty]][]))(_Map_get(name, env)))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : ([] as [string, [Stmt, Ty]][]))(s),
+      stmts,
+    ),
+  );
+  const generic: Map<string, Ty> = _Map_fromEntries(
+    _Array_flatMap(
+      (n: string) =>
+        _Option_mapOr(
+          [] as [string, Ty][],
+          (f: [Stmt, Ty]) => (([, t]: [Stmt, Ty]) => [_tuple(n, t)])(f),
+          _Map_get(n, fns),
+        ),
+      _Map_keys(fns),
+    ),
+  );
+  const roots: [
+    LiftItem[],
+    { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+  ] = reduce(
+    _curry(
+      2,
+      (
+        acc: [
+          LiftItem[],
+          { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+        ],
+        s: Stmt,
+      ) =>
+        (([items, st]: [
+          LiftItem[],
+          { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+        ]) =>
+          ((_v) =>
+            _v._tag === "SLet" && (({ name, exported }) => _Map_has(name, generic))(_v)
+              ? (({ name, exported }) =>
+                  exported ? _tuple(concat(items, [{ stmt: s, tys: spanTys }]), st) : acc)(_v)
+              : _v._tag === "SLet"
+                ? (({ name }) =>
+                    ((next: {
+                      item: LiftItem;
+                      st: {
+                        insts: Map<string, string>;
+                        errs: PErr[];
+                        env: Map<string, Scheme>;
+                        queue: MonoInst[];
+                      };
+                    }) => _tuple(concat(items, [next.item]), next.st))(
+                      walk(s, name, spanTys, generic, st),
+                    ))(_v)
+                : ((other) => _tuple(concat(items, [{ stmt: other, tys: spanTys }]), st))(_v))(s))(
+          acc,
+        ),
+    ),
+    _tuple([] as LiftItem[], {
+      insts: new Map<string, string>(),
+      queue: [] as MonoInst[],
+      env: env,
+      errs: [] as PErr[],
+    }),
+    stmts,
+  );
+  return (([items0, st0]: [
+    LiftItem[],
+    { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+  ]) => {
+    let i: number = 0;
+    let items: LiftItem[] = items0;
+    let st: {
+      insts: Map<string, string>;
+      errs: PErr[];
+      env: Map<string, Scheme>;
+      queue: MonoInst[];
+    } = st0;
+    let instTys: Ty[] = [] as Ty[];
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, st.queue);
+        if ($loopMatch._tag === "Some") {
+          const { value: q } = $loopMatch;
+          const _step = ((_v) =>
+            _v._tag === "Some"
+              ? (({ value: [s] }) =>
+                  ((tys: Map<string, Ty>) =>
+                    ((unexported: Stmt) =>
+                      ((next: {
+                        item: LiftItem;
+                        st: {
+                          insts: Map<string, string>;
+                          errs: PErr[];
+                          env: Map<string, Scheme>;
+                          queue: MonoInst[];
+                        };
+                      }) =>
+                        _recur(
+                          i + 1,
+                          concat(items, [next.item]),
+                          next.st,
+                          concat(instTys, _Map_values(tys)),
+                        ))(walk(unexported, q.name, tys, generic, st)))(
+                      ((_v) =>
+                        _v._tag === "SLet"
+                          ? (({ name: n, nameSpan: ns, annot, value, doc, span: sp }) =>
+                              Ast.SLet(n, ns, annot, value, false, doc, sp))(_v)
+                          : ((other) => other)(_v))(s),
+                    ))(
+                    ((_v) =>
+                      _v._tag === "SLet" && _v.value._tag === "ELambda"
+                        ? (({ value: { span: lsp } }) => instTable(typed, lsp, q.subst))(
+                            _v as Extract<Stmt, { _tag: "SLet" }> & {
+                              value: Extract<
+                                Extract<Stmt, { _tag: "SLet" }>["value"],
+                                { _tag: "ELambda" }
+                              >;
+                            },
+                          )
+                        : spanTys)(s),
+                  ))(_v as Extract<Option<[Stmt, Ty]>, { _tag: "Some" }>)
+              : _v._tag === "None"
+                ? _recur(i + 1, items, st, instTys)
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(_Map_get(q.generic, fns));
+          [i, items, st, instTys] = _step.args;
+          continue;
+        }
+        if ($loopMatch._tag === "None") {
+          return {
+            items: items,
+            env: st.env,
+            errs: st.errs,
+            generic: _Map_keys(generic),
+            instTys: instTys,
+          };
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  })(roots);
+};
+/**
+ * The statements to emit, each with its span table: every statement but the
+ * generic functions, then one copy of a generic function per type instance.
+ * An exported generic function stays, unwalked, for the emitter to report.
+ * `env` gains each instance's scheme; `generic` names the generic functions,
+ * whose references that are left already have a diagnostic. `instTys` holds
+ * the types of the instances' span tables, which `typed` does not have.
+ */
+export const monomorphize: _Curry<
+  [stmts: Stmt[], env: Map<string, Scheme>, typed: TypeAt[]],
+  { items: LiftItem[]; env: Map<string, Scheme>; errs: PErr[]; generic: string[]; instTys: Ty[] }
+> = _curry(3, monomorphize$);

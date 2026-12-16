@@ -17,6 +17,10 @@ import * as Types from "../infer/types.mochi"
 /// captures first.
 export type Lifted = { name: string, stmt: Ast.Stmt, ty: Types.Ty }
 
+/// A statement with the span table of its function, which maps `spanKey`s
+/// to inferred types.
+export type LiftItem = { stmt: Ast.Stmt, tys: Map<string, Types.Ty> }
+
 type LiftSt = { next: number, out: [Lifted] }
 
 /// The span table's key for a node.
@@ -28,7 +32,7 @@ let paramName = p => switch p {
   | _ => None
 }
 
-let paramNames = params =>
+export let paramNames = params =>
   params |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n]))
 
 let addAll = (names, set) =>
@@ -51,7 +55,7 @@ let patNames = p => switch p {
 
 // Every reference to a name outside `bound`, with its span, in source order.
 // An operator's callee is the prelude's, never a local.
-let freeRefs = (e, bound: Set<string>) => switch e {
+export let freeRefs = (e, bound: Set<string>) => switch e {
   | Ast.ERef(name, sp) => Set.has(name, bound) ? [] : [(name, sp)]
   | Ast.ECall(fn, args, origin, _) => (Option.isSome(origin)
       ? []
@@ -129,7 +133,7 @@ let liftOpt = (o, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt) => swit
 }
 
 // An expression with `f` applied to each direct subexpression (`children`).
-let mapChildren = (e, f) => switch e {
+export let mapChildren = (e, f) => switch e {
   | Ast.ECall(fn, args, origin, sp) => Ast.ECall(
       Option.isSome(origin) ? fn : f(fn),
       args |> map(f),
@@ -501,18 +505,19 @@ let lift = (e, locals: Set<string>, owner, tys: Map<string, Types.Ty>, st: LiftS
 }
 
 /// The program with every inner lambda of a top-level function lifted, and
-/// the lifted functions, in order. `tys` maps `spanKey`s to inferred types.
-export let liftProgram = (stmts, tys: Map<string, Types.Ty>) =>
-  stmts
+/// the lifted functions, in order. Each statement comes with its span table,
+/// which maps `spanKey`s to inferred types.
+export let liftProgram = (items: [LiftItem]) =>
+  items
     |> Array.reduce(
-      (acc, s) =>
+      (acc, item) =>
         let (done, st) = acc in
-          switch s {
+          switch item.stmt {
             | Ast.SLet(name, ns, annot, Ast.ELambda(params, body, lsp), exported, doc, sp) => let (b2, st2) = lift(
                 body,
                 Set.fromArray(paramNames(params)),
                 name,
-                tys,
+                item.tys,
                 st
               ) in
                 (

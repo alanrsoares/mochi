@@ -90,3 +90,5 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   bindings never change, a capture always equals the local.
 - Arguments evaluate left to right, after the callee.
 - A call in tail position does not grow the stack, also through a closure.
+- A generic function behaves the same at every type it is used at
+  ("generic functions agree with the JS backend").

@@ -1,0 +1,320 @@
+// packages/compiler/src/wasm/mono.mochi — monomorphization for the wasm
+// backend (ADR 0168 item 1).
+//
+// A generic top-level function compiles once per type instance the program
+// uses. In each monomorphic function, a reference to a generic one has the
+// concrete type that inference recorded at its span. That type names an
+// instance, and the reference is renamed to it. An instance's body is the
+// generic body, and its span types are under the substitution from the
+// function's type to the instance's, so lifting and emission see concrete
+// types only. Instance bodies are walked the same way until no new instance
+// appears. Without polymorphic recursion this ends.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { freeInType, widenLits } from "../infer/schemes.mochi"
+import { showType } from "../infer/types.mochi"
+import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
+
+type Subst = { tv: Map<number, Types.Ty>, rv: Map<number, Types.Row> }
+
+type MonoInst = { name: string, generic: string, subst: Subst }
+
+let noSubst = { tv: #{}, rv: #{} }
+
+let applyTy = (s: Subst, t) => switch t {
+  | Types.TyVar(id) => Map.get(id, s.tv) |> Option.unwrapOr(t)
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(a => applyTy(s, a)))
+  | Types.TyFn(a, b) => Types.TyFn(applyTy(s, a), applyTy(s, b))
+  | Types.TyRecord(row) => Types.TyRecord(applyRow(s, row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(m => applyTy(s, m)))
+  | Types.TySingleton(_, _) => t
+}
+
+let applyRow = (s: Subst, row) => switch row {
+  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
+      l,
+      applyTy(s, t),
+      o,
+      applyRow(s, rest)
+    )
+  | Types.RowVar(id) => Map.get(id, s.rv) |> Option.unwrapOr(row)
+  | Types.RowEmpty => row
+}
+
+// A row's fields, and the row they end in.
+let rowParts = row =>
+  loop (r = row, acc = []) {
+    switch r {
+      | Types.RowExtend(label, ty, optional, rest) => recur(
+          rest,
+          acc ++ [{ label, ty, optional }]
+        )
+      | tail => (acc, tail)
+    }
+  }
+
+// The substitution that makes the generic type `p` the concrete type `c`.
+let matchTy = (p, c, s: Subst) => switch (p, c) {
+  | (Types.TyVar(id), _) => Some(
+      Map.has(id, s.tv) ? s : { ...s, tv: Map.set(id, c, s.tv) }
+    )
+  | (Types.TyCon(n, ps), Types.TyCon(m, cs)) => n == m && Array.length(
+      ps
+    ) == Array.length(cs)
+      ? loop (i = 0, acc = Some(s)) {
+        switch (Array.get(i, ps), Array.get(i, cs), acc) {
+          | (Some(a), Some(b), Some(sa)) => recur(i + 1, matchTy(a, b, sa))
+          | _ => acc
+        }
+      }
+      : None
+  | (Types.TyFn(pa, pb), Types.TyFn(ca, cb)) => matchTy(pa, ca, s)
+      |> Option.flatMap(s1 => matchTy(pb, cb, s1))
+  | (Types.TyRecord(pr), Types.TyRecord(cr)) => matchRow(pr, cr, s)
+  | (Types.TySingleton(_, _), _) => Some(s)
+  | (Types.TyOneOf(_), _) => Some(s)
+  | _ => None
+}
+
+// The generic row's fields match the concrete row's fields of the same
+// label. The concrete fields that are left bind the generic row's tail.
+let matchRow = (p, c, s: Subst) =>
+  let (pfs, ptail) = rowParts(p) in
+  let (cfs, ctail) = rowParts(c) in
+  let matched = pfs
+    |> Array.reduce(
+      (acc, f) =>
+        acc
+          |> Option.flatMap(a =>
+            Array.find(g => g.label == f.label, cfs)
+              |> Option.flatMap(g => matchTy(f.ty, g.ty, a))),
+      Some(s)
+    ) in
+  let rest = cfs
+    |> Array.filter(g =>
+      Array.find(f => f.label == g.label, pfs) |> Option.isNone)
+    |> Array.reverse
+    |> Array.reduce(
+      (acc, g) => Types.RowExtend(g.label, g.ty, g.optional, acc),
+      ctail
+    ) in
+    switch ptail {
+      | Types.RowVar(id) => matched
+          |> Option.map(m => { ...m, rv: Map.set(id, rest, m.rv) })
+      | _ => matched
+    }
+
+// `t` with every record's fields sorted by label, so the spellings of one
+// record type name one instance (the wasm layout sorts labels too).
+let canon = t => switch t {
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(canon))
+  | Types.TyFn(a, b) => Types.TyFn(canon(a), canon(b))
+  | Types.TyRecord(row) => let (fs, tail) = rowParts(row) in
+      Types.TyRecord(
+        fs
+          |> Array.sortBy(f => f.label)
+          |> Array.reverse
+          |> Array.reduce(
+            (acc, f) => Types.RowExtend(f.label, canon(f.ty), f.optional, acc),
+            tail
+          )
+      )
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(canon))
+  | _ => t
+}
+
+// The most instances one program may make. Each level of generic calls can
+// double them, so a deep chain must stop with a diagnostic.
+let maxInsts = 1024
+
+let fail = (st, message, sp: Ast.Span) =>
+  { ...st, errs: st.errs ++ [{ message, start: sp.start, end: sp.end }] }
+
+let concrete = t =>
+  let f = freeInType(t) in Set.size(f.tv) == 0 && Set.size(f.rv) == 0
+
+let refKey = (name, sp: Ast.Span) => "${name}@${spanKey(sp)}"
+
+// `e` with each reference in `renames` renamed to its instance.
+let rename = (e, renames: Map<string, string>) => switch e {
+  | Ast.ERef(n, sp) => Map.get(refKey(n, sp), renames)
+      |> Option.mapOr(e, m => Ast.ERef(m, sp))
+  | _ => mapChildren(e, x => rename(x, renames))
+}
+
+// The span table of one instance of a function whose lambda is at `lsp`.
+let instTable = (typed: [Types.TypeAt], lsp: Ast.Span, s: Subst) =>
+  Map.fromEntries(
+    typed
+      |> Array.filter(t => t.span.start >= lsp.start && t.span.end <= lsp.end)
+      |> map(t => (spanKey(t.span), applyTy(s, t.ty)))
+  )
+
+let scheme = ty =>
+  { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
+
+// One function: rename its references to generic functions, and make each
+// new instance they name.
+let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, st) => switch stmt {
+  | Ast.SLet(_, ns, _, Ast.ELambda(params, body, lsp), exported, doc, sp) => let found = freeRefs(
+      body,
+      Set.fromArray(paramNames(params))
+    )
+      |> Array.filter(r => let (g, _) = r in Map.has(g, generic))
+      |> Array.reduce(
+        (acc, r) =>
+          let (g, rsp) = r in
+            switch Map.get(spanKey(rsp), tys) |> Option.map(widenLits) {
+              | Some(t) when concrete(t) => let key = "${g}:${showType(canon(t))}" in
+                  switch Map.get(key, acc.st.insts) {
+                    | Some(inst) => {
+                        ...acc,
+                        renames: Map.set(refKey(g, rsp), inst, acc.renames)
+                      }
+                    | None when Map.size(acc.st.insts) >= maxInsts => {
+                        ...acc,
+                        st: fail(
+                          acc.st,
+                          "wasm: more than ${show(maxInsts)} instances of generic functions",
+                          rsp
+                        )
+                      }
+                    | None => let inst = "${g}#${show(Map.size(acc.st.insts))}" in
+                        switch Map.get(g, generic) |> Option.flatMap(gt => matchTy(widenLits(gt), t, noSubst)) {
+                          | Some(subst) => {
+                              renames: Map.set(
+                                refKey(g, rsp),
+                                inst,
+                                acc.renames
+                              ),
+                              st: {
+                                ...acc.st,
+                                insts: Map.set(key, inst, acc.st.insts),
+                                queue: acc.st.queue
+                                  ++ [{ name: inst, generic: g, subst }],
+                                env: Map.set(inst, scheme(t), acc.st.env)
+                              }
+                            }
+                          | None => acc
+                        }
+                  }
+              | _ => {
+                  ...acc,
+                  st: fail(
+                    acc.st,
+                    "wasm: unsupported type of '${g}' here (its uses must fix every type variable)",
+                    rsp
+                  )
+                }
+            },
+        { renames: #{}, st }
+      ) in
+    let body2 = Map.size(found.renames) == 0
+      ? body
+      : rename(body, found.renames) in
+      {
+        item: {
+          stmt: Ast.SLet(
+            name,
+            ns,
+            None,
+            Ast.ELambda(params, body2, lsp),
+            exported,
+            doc,
+            sp
+          ),
+          tys
+        },
+        st: found.st
+      }
+  | other => { item: { stmt: other, tys }, st }
+}
+
+/// The statements to emit, each with its span table: every statement but the
+/// generic functions, then one copy of a generic function per type instance.
+/// An exported generic function stays, unwalked, for the emitter to report.
+/// `env` gains each instance's scheme; `generic` names the generic functions,
+/// whose references that are left already have a diagnostic. `instTys` holds
+/// the types of the instances' span tables, which `typed` does not have.
+export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt]) =>
+  let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
+  let fns = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, Ast.ELambda(_, _, _), _, _, _) => switch Map.get(name, env) {
+            | Some(sc) when Array.length(sc.vars) + Array.length(sc.rvars) > 0 => [
+                (name, (s, sc.ty))
+              ]
+            | _ => []
+          }
+        | _ => []
+      })
+  ) in
+  let generic = Map.fromEntries(
+    Map.keys(fns)
+      |> Array.flatMap(n =>
+        Map.get(n, fns) |> Option.mapOr([], f => let (_, t) = f in [(n, t)]))
+  ) in
+  let roots = stmts
+    |> Array.reduce(
+      (acc, s) =>
+        let (items, st) = acc in
+          switch s {
+            | Ast.SLet(name, _, _, _, exported, _, _) when Map.has(name, generic) => exported
+                ? (items ++ [{ stmt: s, tys: spanTys }], st)
+                : acc
+            | Ast.SLet(name, _, _, _, _, _, _) => let next = walk(
+                s,
+                name,
+                spanTys,
+                generic,
+                st
+              ) in
+                (items ++ [next.item], next.st)
+            | other => (items ++ [{ stmt: other, tys: spanTys }], st)
+          },
+      ([], { insts: #{}, queue: [], env, errs: [] })
+    ) in
+  let (items0, st0) = roots in
+    loop (i = 0, items = items0, st = st0, instTys = []) {
+      switch Array.get(i, st.queue) {
+        | Some(q) => switch Map.get(q.generic, fns) {
+            | Some((s, _)) => let tys = switch s {
+                | Ast.SLet(_, _, _, Ast.ELambda(_, _, lsp), _, _, _) => instTable(
+                    typed,
+                    lsp,
+                    q.subst
+                  )
+                | _ => spanTys
+              } in
+              let unexported = switch s {
+                | Ast.SLet(n, ns, annot, value, _, doc, sp) => Ast.SLet(
+                    n,
+                    ns,
+                    annot,
+                    value,
+                    false,
+                    doc,
+                    sp
+                  )
+                | other => other
+              } in
+              let next = walk(unexported, q.name, tys, generic, st) in
+                recur(
+                  i + 1,
+                  items ++ [next.item],
+                  next.st,
+                  instTys ++ Map.values(tys)
+                )
+            | None => recur(i + 1, items, st, instTys)
+          }
+        | None => {
+            items,
+            env: st.env,
+            errs: st.errs,
+            generic: Map.keys(generic),
+            instTys
+          }
+      }
+    }

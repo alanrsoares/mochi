@@ -12,7 +12,7 @@ import type {
 import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { PErr } from "../parser/parser";
-import type { Lifted } from "./lift";
+import type { LiftItem, Lifted } from "./lift";
 
 /**
  * A wasm value type in the slice: f64 for `number`, i32 for `bool`, and
@@ -191,7 +191,8 @@ import * as Types from "../infer/types";
 import { exprSpan } from "../infer/infer";
 import { widenLits } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
-import { liftProgram, spanKey, uses } from "./lift";
+import { liftProgram, uses } from "./lift";
+import { monomorphize } from "./mono";
 export const RF64: WasmRep = { _tag: "RF64" };
 export const RI32: WasmRep = { _tag: "RI32" };
 export const RRef = (base: number): WasmRep => ({ _tag: "RRef", base });
@@ -2909,10 +2910,14 @@ const emitWasm$ = (
   rtStmts: Stmt[],
   rtEnv: Map<string, Scheme>,
 ): Result<number[], PErr[]> => {
-  const spanTys: Map<string, Ty> = _Map_fromEntries(
-    map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
-  );
-  const lifted: { stmts: Stmt[]; lifted: Lifted[] } = liftProgram(stmts, spanTys);
+  const mono: {
+    items: LiftItem[];
+    env: Map<string, Scheme>;
+    errs: PErr[];
+    generic: string[];
+    instTys: Ty[];
+  } = monomorphize(stmts, env, typed);
+  const lifted: { stmts: Stmt[]; lifted: Lifted[] } = liftProgram(mono.items);
   const progStmts: Stmt[] = concat(
     lifted.stmts,
     map((l: Lifted) => l.stmt, lifted.lifted),
@@ -2933,7 +2938,7 @@ const emitWasm$ = (
         m,
       ),
     ),
-    env,
+    mono.env,
     lifted.lifted,
   );
   const tys: {
@@ -2948,7 +2953,10 @@ const emitWasm$ = (
     stmts,
     progEnv,
     concat(
-      map((t: TypeAt) => t.ty, typed),
+      concat(
+        map((t: TypeAt) => t.ty, typed),
+        mono.instTys,
+      ),
       map((l: Lifted) => l.ty, lifted.lifted),
     ),
   );
@@ -3010,7 +3018,7 @@ const emitWasm$ = (
     names: tys.names,
     arrows: tys.arrows,
     paps: paps,
-    failed: _Set_fromArray(user.failed),
+    failed: _Set_fromArray(concat(user.failed, mono.generic)),
   };
   const bodies: Result<number[], PErr[]>[] = concat(
     map((f: WasmFn) => fnBody(shared, f), user.fns),
@@ -3130,7 +3138,7 @@ const emitWasm$ = (
         ) as Result<number[], PErr[]>)
       : ((errs) => Err(errs) as Result<number[], PErr[]>)(_v))(
     concat(
-      concat(concat(concat(tys.errs, user.errs), helpers.errs), made.errs),
+      concat(concat(concat(concat(mono.errs, tys.errs), user.errs), helpers.errs), made.errs),
       _Array_flatMap(errsOf, bodies),
     ),
   );
@@ -3140,7 +3148,8 @@ const emitWasm$ = (
  * type of every node (the span table): the variants', records' and arrows'
  * struct and function types in one rec group (0x4E), every top-level
  * function and lifted lambda in declaration order, `export`ed ones exported
- * by name, then the runtime helpers (`runtime.mochi`), checked the same way,
+ * by name, one copy of a generic function per type instance (`mono.mochi`),
+ * then the runtime helpers (`runtime.mochi`), checked the same way,
  * then the closure stubs of functions used as values (ADR 0168). A
  * function's type index follows the struct types; a stub's is its arrow's.
  */
