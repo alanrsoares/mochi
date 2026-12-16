@@ -2,10 +2,18 @@ import { assertEq, ok, test } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
 import { typedProgram } from "../compile/compile.mochi"
 import { monomorphize } from "./mono.mochi"
+import { arraysSrc } from "./arrays.mochi"
 
-let monoOf = src => switch typedProgram(src) {
-  | Ok((stmts, r)) => Some(monomorphize(stmts, r.env, r.types))
-  | Err(_) => None
+let monoOf = src => switch (typedProgram(src), typedProgram(arraysSrc)) {
+  | (Ok((stmts, r)), Ok((libStmts, lib))) => Some(
+      monomorphize(
+        stmts,
+        r.env,
+        r.types,
+        { stmts: libStmts, env: lib.env, typed: lib.types }
+      )
+    )
+  | _ => None
 }
 
 let namesOf = src =>
@@ -68,3 +76,27 @@ test("a chain that doubles its instances stops at the limit", () =>
         m.env
       ) > 0 && Array.length(m.errs) > 0 && Array.length(m.items) <= 1024 + 12)
     |> ok)
+
+test("a prelude array name compiles its helper once per element type", () =>
+  namesOf(
+    "export let f = (n: number) => length([n]) + length([n > 1]) + Array.length([n])"
+  )
+    |> assertEq(["f", "__wasm_length#0", "__wasm_length#1"]))
+
+test("a helper's own helper calls make instances too", () =>
+  namesOf("export let f = (n: number) => length(Array.take(n, [n]))")
+    |> assertEq(
+      [
+        "f",
+        "__wasm_length#0",
+        "__wasm_take#1",
+        "__wasm_slice#2",
+        "__wasm_cut#3"
+      ]
+    ))
+
+test("a program's own name, top-level or local, shadows the prelude's", () =>
+  namesOf(
+    "let length = (xs: [number]) => 7\nexport let f = (n: number) => length([n]) + (let map = (x: number) => x in map(n))"
+  )
+    |> assertEq(["length", "f"]))

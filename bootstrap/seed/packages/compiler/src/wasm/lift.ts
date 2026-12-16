@@ -6,16 +6,17 @@ import type {
   MatchArm,
   PatField,
   Pattern,
+  SeqElem,
   Stmt,
   TypeExpr,
 } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 
 /**
- * A lifted lambda: its name, its new top-level `let` and its curried type,
- * captures first.
+ * A lifted lambda: its name, its new top-level `let`, its curried type,
+ * captures first, and the span table of the function it comes from.
  */
-export type Lifted = { name: string; stmt: Stmt; ty: Ty };
+export type Lifted = { name: string; stmt: Stmt; ty: Ty; tys: Map<string, Ty> };
 /**
  * A statement with the span table of its function, which maps `spanKey`s
  * to inferred types.
@@ -138,94 +139,137 @@ const patNames: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
-const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name, span: sp } = $match;
-      return _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)];
-    }
-    case "ECall": {
-      const { fn, args, origin } = $match;
-      return concat(
-        _Option_isSome(origin) ? ([] as [string, SpanAt][]) : freeRefs$(fn, bound),
-        _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
-      );
-    }
-    case "ELambda": {
-      const { params, body } = $match;
-      return freeRefs$(body, addAll(paramNames(params), bound));
-    }
-    case "ELetIn": {
-      const { name, value, body } = $match;
-      return concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound)));
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return concat(freeRefs$(left, bound), freeRefs$(right, bound));
-    }
-    case "ETernary": {
-      const { cond: c, thenE: t, elseE: f } = $match;
-      return concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound));
-    }
-    case "EMatch": {
-      const { scrutinee: scrut, arms } = $match;
-      return concat(
-        freeRefs$(scrut, bound),
-        _Array_flatMap((arm: MatchArm) => {
-          const inner: Set<string> = addAll(patNames(arm.pattern), bound);
-          return concat(
-            _Option_mapOr([] as [string, SpanAt][], (g: Expr) => freeRefs$(g, inner), arm.guard),
-            freeRefs$(arm.body, inner),
-          );
-        }, arms),
-      );
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return concat(
-        _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
-        _Option_mapOr([] as [string, SpanAt][], (s: Expr) => freeRefs$(s, bound), spread),
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return freeRefs$(target, bound);
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return concat(
-        _Array_flatMap((p: LoopParam) => freeRefs$(p.init, bound), params),
-        freeRefs$(
-          body,
-          addAll(
-            map((p: LoopParam) => p.name, params),
-            bound,
-          ),
-        ),
-      );
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), args);
-    }
-    case "ETuple": {
-      const { elements: es } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
-    }
-    case "EDo": {
-      const { exprs: es } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
-    }
-    default: {
-      return [] as [string, SpanAt][];
-    }
-  }
-};
+const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name, span: sp }) =>
+          _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)])(_v)
+      : _v._tag === "ECall"
+        ? (({ fn, args, origin }) =>
+            concat(
+              _Option_isSome(origin) ? ([] as [string, SpanAt][]) : freeRefs$(fn, bound),
+              _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
+            ))(_v)
+        : _v._tag === "ELambda"
+          ? (({ params, body }) => freeRefs$(body, addAll(paramNames(params), bound)))(_v)
+          : _v._tag === "ELetIn"
+            ? (({ name, value, body }) =>
+                concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound))))(_v)
+            : _v._tag === "EPipe"
+              ? (({ left, right }) => concat(freeRefs$(left, bound), freeRefs$(right, bound)))(_v)
+              : _v._tag === "ETernary"
+                ? (({ cond: c, thenE: t, elseE: f }) =>
+                    concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound)))(
+                    _v,
+                  )
+                : _v._tag === "EMatch"
+                  ? (({ scrutinee: scrut, arms }) =>
+                      concat(
+                        freeRefs$(scrut, bound),
+                        _Array_flatMap((arm: MatchArm) => {
+                          const inner: Set<string> = addAll(patNames(arm.pattern), bound);
+                          return concat(
+                            _Option_mapOr(
+                              [] as [string, SpanAt][],
+                              (g: Expr) => freeRefs$(g, inner),
+                              arm.guard,
+                            ),
+                            freeRefs$(arm.body, inner),
+                          );
+                        }, arms),
+                      ))(_v)
+                  : _v._tag === "ERecord"
+                    ? (({ fields, spread }) =>
+                        concat(
+                          _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
+                          _Option_mapOr(
+                            [] as [string, SpanAt][],
+                            (s: Expr) => freeRefs$(s, bound),
+                            spread,
+                          ),
+                        ))(_v)
+                    : _v._tag === "EField" && _v.target._tag === "ERef"
+                      ? (({ target: { name: ns, span: nsp }, name, span: sp }) =>
+                          _Set_has(ns, bound)
+                            ? ([] as [string, SpanAt][])
+                            : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)])(
+                          _v as Extract<Expr, { _tag: "EField" }> & {
+                            target: Extract<
+                              Extract<Expr, { _tag: "EField" }>["target"],
+                              { _tag: "ERef" }
+                            >;
+                          },
+                        )
+                      : _v._tag === "EField"
+                        ? (({ target }) => freeRefs$(target, bound))(_v)
+                        : _v._tag === "EArr"
+                          ? (({ elements: elems }) =>
+                              _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems)))(
+                              _v,
+                            )
+                          : _v._tag === "ELoop"
+                            ? (({ params, body }) =>
+                                concat(
+                                  _Array_flatMap(
+                                    (p: LoopParam) => freeRefs$(p.init, bound),
+                                    params,
+                                  ),
+                                  freeRefs$(
+                                    body,
+                                    addAll(
+                                      map((p: LoopParam) => p.name, params),
+                                      bound,
+                                    ),
+                                  ),
+                                ))(_v)
+                            : _v._tag === "ERecur"
+                              ? (({ args }) =>
+                                  _Array_flatMap((a: Expr) => freeRefs$(a, bound), args))(_v)
+                              : _v._tag === "ETuple"
+                                ? (({ elements: es }) =>
+                                    _Array_flatMap((a: Expr) => freeRefs$(a, bound), es))(_v)
+                                : _v._tag === "EDo"
+                                  ? (({ exprs: es }) =>
+                                      _Array_flatMap((a: Expr) => freeRefs$(a, bound), es))(_v)
+                                  : ([] as [string, SpanAt][]))(e);
 export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, SpanAt][]> = _curry(
   2,
   freeRefs$,
 );
+const elemExprs: (elems: SeqElem[]) => Expr[] = (elems: SeqElem[]) =>
+  map((el: SeqElem) => {
+    const $match = el;
+    switch ($match._tag) {
+      case "SEExpr": {
+        const { expr: x } = $match;
+        return x;
+      }
+      case "SESpread": {
+        const { expr: x } = $match;
+        return x;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, elems);
+const mapElems = (elems: SeqElem[], f: (a: Expr) => Expr): SeqElem[] =>
+  map((el: SeqElem) => {
+    const $match = el;
+    switch ($match._tag) {
+      case "SEExpr": {
+        const { expr: x } = $match;
+        return Ast.SEExpr(f(x));
+      }
+      case "SESpread": {
+        const { expr: x } = $match;
+        return Ast.SESpread(f(x));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, elems);
 const zipWith: <A, B, C>(f: (a: A, b: B) => C, xs: A[], ys: B[]) => C[] = _curry(
   3,
   <A, B, C>(f: (a: A, b: B) => C, xs: A[], ys: B[]) => {
@@ -354,6 +398,10 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     case "EDo": {
       const { exprs: es, span: sp } = $match;
       return Ast.EDo(map(f, es), sp);
+    }
+    case "EArr": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.EArr(mapElems(elems, f), sp);
     }
     default: {
       return e;
@@ -653,7 +701,7 @@ const liftFns = (
                 );
                 return {
                   next: s2.next,
-                  out: concat(s2.out, [{ name: p.name, stmt: stmt, ty: ty }]),
+                  out: concat(s2.out, [{ name: p.name, stmt: stmt, ty: ty, tys: tys }]),
                 };
               })(
                 lift(body1, _Set_fromArray(concat(capNames, paramNames(p.params))), owner, tys, s),
@@ -905,7 +953,34 @@ const lift = (
                               (([args2, s]: [Expr[], LiftSt]) => _tuple(Ast.ERecur(args2, sp), s))(
                                 liftAll(args, locals, owner, tys, st),
                               ))(_v)
-                          : _tuple(e, st))(e);
+                          : _v._tag === "EArr"
+                            ? (({ elements: elems, span: sp }) =>
+                                (([xs, s]: [Expr[], LiftSt]) =>
+                                  _tuple(
+                                    Ast.EArr(
+                                      zipWith(
+                                        _curry(2, (el: SeqElem, x: Expr) => {
+                                          const $match = el;
+                                          switch ($match._tag) {
+                                            case "SEExpr": {
+                                              return Ast.SEExpr(x);
+                                            }
+                                            case "SESpread": {
+                                              return Ast.SESpread(x);
+                                            }
+                                            default: {
+                                              throw new Error("non-exhaustive match");
+                                            }
+                                          }
+                                        }),
+                                        elems,
+                                        xs,
+                                      ),
+                                      sp,
+                                    ),
+                                    s,
+                                  ))(liftAll(elemExprs(elems), locals, owner, tys, st)))(_v)
+                            : _tuple(e, st))(e);
 /**
  * The program with every inner lambda of a top-level function lifted, and
  * the lifted functions, in order. Each statement comes with its span table,
@@ -1013,6 +1088,10 @@ const children: (e: Expr) => Expr[] = (e: Expr) => {
     case "EDo": {
       const { exprs: es } = $match;
       return es;
+    }
+    case "EArr": {
+      const { elements: elems } = $match;
+      return elemExprs(elems);
     }
     default: {
       return [] as Expr[];

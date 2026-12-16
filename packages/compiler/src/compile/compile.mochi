@@ -25,6 +25,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import { indexWith } from "../check/symbols.mochi"
 import { emitWasm } from "../wasm/emit.mochi"
 import { runtimeSrc } from "../wasm/runtime.mochi"
+import { arraysSrc } from "../wasm/arrays.mochi"
 
 // Prelude tables from the standalone shim. builtins/namespaces carry the
 // inferrer's Ty; compile never inspects them, so a polymorphic `a` lets them
@@ -326,7 +327,15 @@ export let compileTs = (src, runtimeImport) =>
 export let compileWasmWith = (src, opts: Opts) =>
   let? (stmts, r) = src->typedProgramWith(opts) in
   let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
-    emitWasm(stmts, r.env, r.types, rtStmts, rt.env)
+  let? (libStmts, lib) = arraysSrc->typedProgramWith(defaultOpts) in
+    emitWasm(
+      stmts,
+      r.env,
+      r.types,
+      rtStmts,
+      rt.env,
+      { stmts: libStmts, env: lib.env, typed: lib.types }
+    )
       |> Result.mapErr(es => es |> map(stampStage("check")))
 
 export let compileWasm = src => src->compileWasmWith(defaultOpts)

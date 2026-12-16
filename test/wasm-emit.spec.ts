@@ -529,6 +529,65 @@ describe("generic functions agree with the JS backend", () => {
   });
 });
 
+// Arrays (ADR 0169): literals, spreads, `++`, array patterns and the
+// prelude's array helpers, compiled from `arrays.mochi` once per element type.
+const arraySrc = `type Shape = | Circle(number) | Sq(number)
+let area = s => switch s { | Circle(r) => r * r * 3 | Sq(w) => w * w }
+let sum = xs => reduce((acc, x) => acc + x, 0, xs)
+let count = xs => switch xs { | [] => 0 | [_, ...rest] => 1 + count(rest) }
+let firstOr = (d, xs) => switch xs { | [x] => x * 10 | [x, y, ..._] => x + y | _ => d }
+export let lits = (a, b) => sum([a, b, a * b]) + length([a] ++ []) + length([[a], [b, b]])
+export let spreads = (a, b) => let xs = [a, b] in sum([...xs, 1, ...xs, ...[b]]) + count(xs ++ [a] ++ xs)
+export let mapped = (a, b) => sum(map(x => x * b, [a, 1, 2])) + sum(Array.map(x => x > a ? 1 : 0, [b, a]) |> map(t => t))
+export let filtered = (a, b) => sum(filter(x => x > a, [b, a, 1, 2, 3])) + length(Array.filter(t => t, [a > b, true]))
+export let flat = (a, b) => sum(Array.flatMap(x => [x, x * a], [a, b, 3]))
+export let edits = (a, b) => let xs = [a, b, 1, 2] in
+  sum(Array.reverse(xs)) * 2 + sum(Array.append(a, xs)) - sum(Array.prepend(b, xs)) + sum(Array.concat(xs, [b]))
+export let cuts = (a, b) => let xs = [1, 2, 3, 4, 5] in
+  sum(Array.take(a, xs)) * 100 + sum(Array.drop(b, xs)) + sum(Array.tail(xs)) * 1000 + length(Array.tail([a]))
+export let pats = (a, b) => firstOr(b, [a]) + firstOr(b, [a, b, 1]) + firstOr(b, []) + count([a, b])
+export let records = (a, b) => sum(map(p => p.x * p.y, [{ x: a, y: b }, { y: 2, x: a }]))
+export let shapes = (a, b) => sum(map(area, [Circle(a), Sq(b)])) + sum(map(x => floor(x), [a, b])) + abs(ceil(a))
+export let nested = (a, b) => sum(map(sum, [[a, b], [], [1]])) + length(Array.flatMap(x => x, [[a], [b, a]]))`;
+
+const ARRAY_NAMES = [
+  "lits",
+  "spreads",
+  "mapped",
+  "filtered",
+  "flat",
+  "edits",
+  "cuts",
+  "pats",
+  "records",
+  "shapes",
+  "nested",
+];
+
+describe("arrays agree with the JS backend", () => {
+  const wa = instantiate(bytesOf(arraySrc));
+  const ja = compileAndEval(
+    arraySrc.replaceAll("export let", "let"),
+    `{ ${ARRAY_NAMES.join(", ")} }`,
+  ) as Record<string, NumFn>;
+
+  test("over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        for (const name of ARRAY_NAMES)
+          expect(Object.is(wa[name]?.(a, b), ja[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  test("over small integer counts", () => {
+    for (let a = -7; a <= 7; a++)
+      for (let b = -7; b <= 7; b++)
+        expect(Object.is(wa.cuts?.(a, b), ja.cuts?.(a, b)), `cuts(${a}, ${b})`).toBe(true);
+  });
+});
+
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
     ['export let f = (x: number) => Str.length("hi") + x', "call to 'Str.length'", 30],
@@ -546,7 +605,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ['export let f = (n: number) => { s: "a", n }.n', "string", 35],
     [
       "type P = { x: number }\nexport let f = (p: P) => p.x",
-      "variant or record in the signature of exported 'f'",
+      "variant, record, array or function in the signature of exported 'f'",
       23,
     ],
     ["export let f = (n: number) => { x: n } == { x: n } ? 1 : 0", "operator 'eq'", 30],
@@ -560,7 +619,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["type T = | S(string)", "payload of 'S'", 11],
     [
       "type T = | A | B\nexport let f = (t: T) => 1",
-      "variant or record in the signature of exported 'f'",
+      "variant, record, array or function in the signature of exported 'f'",
       17,
     ],
     [
