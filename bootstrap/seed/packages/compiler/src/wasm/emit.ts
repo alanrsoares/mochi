@@ -2017,30 +2017,36 @@ const externOf = (
         { name: string; sig: WasmSig; imp: WasmImport },
         PErr[]
       >)
-    : ((_v) =>
-        _v._tag === "Some" &&
-        (({ value: x }) =>
-          length(x.params) > 0 &&
-          length(filter((r: WasmRep) => r._tag !== "RF64" && r._tag !== "RStr", x.params)) === 0 &&
-          x.result._tag !== "RNever" &&
-          !isRef(x.result))(_v)
-          ? (({ value: x }) =>
-              Ok({
-                name: name,
-                sig: x,
-                imp: {
-                  name: imported,
-                  module: modName,
-                  ty: concat(
-                    concat(concat([96], vec(map(valType, x.params))), [1]),
-                    valType(x.result),
-                  ),
-                },
-              }) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)(_v)
-          : (unsupported(
-              `type of extern '${name}' (number and string parameters, a number, bool or string result)`,
-              sp,
-            ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>))(sig);
+    : _Option_isNone(utf8(modName)) || _Option_isNone(utf8(imported))
+      ? (unsupported(`extern '${name}' with a lone surrogate in its module or name`, sp) as Result<
+          { name: string; sig: WasmSig; imp: WasmImport },
+          PErr[]
+        >)
+      : ((_v) =>
+          _v._tag === "Some" &&
+          (({ value: x }) =>
+            length(x.params) > 0 &&
+            length(filter((r: WasmRep) => r._tag !== "RF64" && r._tag !== "RStr", x.params)) ===
+              0 &&
+            x.result._tag !== "RNever" &&
+            !isRef(x.result))(_v)
+            ? (({ value: x }) =>
+                Ok({
+                  name: name,
+                  sig: x,
+                  imp: {
+                    name: imported,
+                    module: modName,
+                    ty: concat(
+                      concat(concat([96], vec(map(valType, x.params))), [1]),
+                      valType(x.result),
+                    ),
+                  },
+                }) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)(_v)
+            : (unsupported(
+                `type of extern '${name}' (number and string parameters, a number, bool or string result)`,
+                sp,
+              ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>))(sig);
 };
 const strName: (v: string) => number[] = (v: string) =>
   vec(map((b: number) => [b], _Option_unwrapOr([] as number[], utf8(v))));
@@ -4469,10 +4475,18 @@ const emitWasm$ = (
         (([st, e]: [Stmt, Map<string, Scheme>]) =>
           ((_v) =>
             _v._tag === "SExtern" &&
-            (({ name, module: modName, imported, span: sp }) =>
+            (({ name, module: modName, imported, curried, span: sp }) =>
               modName !== "wasm" && _Set_has(name, called))(_v)
-              ? (({ name, module: modName, imported, span: sp }) => [
-                  _tuple(name, externOf(name, modName, imported, e, tys.bases, sp)),
+              ? (({ name, module: modName, imported, curried, span: sp }) => [
+                  _tuple(
+                    name,
+                    curried
+                      ? (unsupported(`curried extern '${name}'`, sp) as Result<
+                          { name: string; sig: WasmSig; imp: WasmImport },
+                          PErr[]
+                        >)
+                      : externOf(name, modName, imported, e, tys.bases, sp),
+                  ),
                 ])(_v)
               : ([] as [
                   string,

@@ -1182,6 +1182,11 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, bases
         "extern '${name}' (only functions, not get, set or new)",
         sp
       )
+      : Option.isNone(utf8(modName)) || Option.isNone(utf8(imported))
+      ? unsupported(
+        "extern '${name}' with a lone surrogate in its module or name",
+        sp
+      )
       : switch sig {
         | Some(x) when Array.length(x.params) > 0 && Array.length(Array.filter(r => r != RF64 && r != RStr, x.params)) == 0 && x.result != RNever && !isRef(x.result) => Ok(
             {
@@ -2377,8 +2382,13 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     |> Array.flatMap(se =>
       let (st, e) = se in
         switch st {
-          | Ast.SExtern(name, _, _, _, modName, imported, _, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
-              (name, externOf(name, modName, imported, e, tys.bases, sp))
+          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+              (
+                name,
+                curried
+                  ? unsupported("curried extern '${name}'", sp)
+                  : externOf(name, modName, imported, e, tys.bases, sp)
+              )
             ]
           | _ => []
         }) in

@@ -292,6 +292,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
     stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
         | _ => []
       })
   ) in

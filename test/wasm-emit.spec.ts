@@ -911,6 +911,19 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
     expect(ex.f?.(30, 40, "")).toBe("50!");
   });
 
+  test("an extern named show shadows the prelude's", () => {
+    const m = new WebAssembly.Module(
+      bytesOf(
+        'extern show : number -> string = "app:util" "fmt"\nexport let f = (n: number) => show(n)',
+      ),
+    );
+    const ex = new WebAssembly.Instance(m, {
+      ...wasmImports(m),
+      "app:util": { fmt: (n: number) => `<${n}>` },
+    }).exports as Record<string, AnyFn>;
+    expect(ex.f?.(2)).toBe("<2>");
+  });
+
   test("an extern no function calls is not imported", () => {
     const modules = WebAssembly.Module.imports(mod).map((i) => i.module);
     expect(modules).toContain("app:util");
@@ -934,6 +947,16 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       86,
     ],
     ["export let f = (n: number) => show([n])", "show of this type", 30],
+    [
+      'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
+      "curried extern 'add'",
+      0,
+    ],
+    [
+      'extern g : number -> number = "m" "\uD800"\nexport let f = (n: number) => g(n)',
+      "extern 'g' with a lone surrogate",
+      0,
+    ],
   ] as const)("%p is one diagnostic", (code, what, start) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");

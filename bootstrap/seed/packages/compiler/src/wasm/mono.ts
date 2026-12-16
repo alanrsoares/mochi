@@ -553,6 +553,10 @@ const monomorphize$ = (
           const { name } = $match;
           return [name];
         }
+        case "SExtern": {
+          const { name } = $match;
+          return [name];
+        }
         default: {
           return [] as string[];
         }
