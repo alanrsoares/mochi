@@ -319,10 +319,9 @@ export let compileTs = (src, runtimeImport) =>
 export let compileWasmWith = (src, opts: Opts) =>
   let? (stmts, r) = src->typedProgramWith(opts) in
   let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
-  let? (libStmts, lib) = Str.join(
-    "\n",
-    [arraysSrc, stringsSrc]
-  )->typedProgramWith(defaultOpts) in
+  let? (libStmts, lib) = "${arraysSrc}\n${stringsSrc}"->typedProgramWith(
+    defaultOpts
+  ) in
     emitWasm(
       stmts,
       r.env,
