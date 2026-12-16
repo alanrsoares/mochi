@@ -29,7 +29,7 @@ export const wasmModule = (bytes: BufferSource): WebAssembly.Module =>
  * runs elsewhere (a Worker) can embed its source with `wasmImports.toString()`.
  */
 export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
-  const literals: WebAssembly.ModuleImports = {};
+  const literals: WebAssembly.ModuleImports = Object.create(null);
   for (const imp of WebAssembly.Module.imports(mod)) {
     if (imp.module === "'")
       literals[imp.name] = new WebAssembly.Global({ value: "externref" }, imp.name);

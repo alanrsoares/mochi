@@ -226,9 +226,11 @@ import {
   lt,
   map,
   mod,
+  range,
   reduce,
   show,
   sub,
+  toArray,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -410,74 +412,31 @@ const strImports: WasmImport[] = [
   { name: "fromCharCode", module: "wasm:js-string", ty: [96, 1, 127, 1, 100, 111] },
 ];
 const utf8: (s: string) => Option<number[]> = (s: string) => {
-  const n: number = _Str_length(s);
-  let i: number = 0;
-  let acc: number[] = [] as number[];
-  while (true) {
-    if (i >= n) {
-      return Some(acc) as Option<number[]>;
-    } else {
-      {
-        const c: number = _Option_unwrapOr(0, _Str_codeAt(i, s));
-        {
-          const d: number = _Option_unwrapOr(0, _Str_codeAt(i + 1, s));
-          if (c < 128) {
-            {
-              const $recur0: number = i + 1;
-              const $recur1: number[] = concat(acc, [c]);
-              i = $recur0;
-              acc = $recur1;
-              continue;
-            }
-          } else {
-            if (c < 2048) {
-              {
-                const $recur0: number = i + 1;
-                const $recur1: number[] = concat(acc, [192 + floor(c / 64), 128 + mod(c, 64)]);
-                i = $recur0;
-                acc = $recur1;
-                continue;
-              }
-            } else {
-              if (c >= 55296 && c < 56320 && d >= 56320 && d < 57344) {
-                {
-                  const p: number = (c - 55296) * 1024 + (d - 56320) + 65536;
-                  {
-                    const $recur0: number = i + 2;
-                    const $recur1: number[] = concat(acc, [
-                      240 + floor(p / 262144),
-                      128 + mod(floor(p / 4096), 64),
-                      128 + mod(floor(p / 64), 64),
-                      128 + mod(p, 64),
-                    ]);
-                    i = $recur0;
-                    acc = $recur1;
-                    continue;
-                  }
-                }
-              } else {
-                if (c >= 55296 && c < 57344) {
-                  return None as Option<number[]>;
-                } else {
-                  {
-                    const $recur0: number = i + 1;
-                    const $recur1: number[] = concat(acc, [
-                      224 + floor(c / 4096),
-                      128 + mod(floor(c / 64), 64),
-                      128 + mod(c, 64),
-                    ]);
-                    i = $recur0;
-                    acc = $recur1;
-                    continue;
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+  const unit: (a: number) => number[] = (i: number) => {
+    const c: number = _Option_unwrapOr(0, _Str_codeAt(i, s));
+    const d: number = _Option_unwrapOr(0, _Str_codeAt(i + 1, s));
+    const b: number = _Option_unwrapOr(0, _Str_codeAt(i - 1, s));
+    return c < 128
+      ? [c]
+      : c < 2048
+        ? [192 + floor(c / 64), 128 + mod(c, 64)]
+        : c >= 55296 && c < 56320 && d >= 56320 && d < 57344
+          ? ((p: number) => [
+              240 + floor(p / 262144),
+              128 + mod(floor(p / 4096), 64),
+              128 + mod(floor(p / 64), 64),
+              128 + mod(p, 64),
+            ])((c - 55296) * 1024 + (d - 56320) + 65536)
+          : c >= 56320 && c < 57344 && b >= 55296 && b < 56320
+            ? ([] as number[])
+            : c >= 55296 && c < 57344
+              ? [-1]
+              : [224 + floor(c / 4096), 128 + mod(floor(c / 64), 64), 128 + mod(c, 64)];
+  };
+  const bytes: number[] = _Array_flatMap(unit, toArray(range(0, _Str_length(s))));
+  return _Array_contains(-1, bytes)
+    ? (None as Option<number[]>)
+    : (Some(bytes) as Option<number[]>);
 };
 const rowFields: (row: Row) => Option<[string, Ty][]> = (row: Row) =>
   ((_v) =>

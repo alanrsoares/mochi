@@ -250,40 +250,31 @@ let strImports = [
 // A string's UTF-8 bytes, for an import's field name, or None when it holds
 // a lone surrogate, which UTF-8 cannot encode.
 let utf8 = s =>
-  let n = Str.length(s) in
-    loop (i = 0, acc = []) {
-      i >= n
-        ? Some(acc)
-        : let c = Str.codeAt(i, s) |> Option.unwrapOr(0) in
-        let d = Str.codeAt(i + 1, s) |> Option.unwrapOr(0) in
-          c < 128
-            ? recur(i + 1, acc ++ [c])
-            : c < 2048
-            ? recur(i + 1, acc ++ [192 + floor(c / 64), 128 + c % 64])
-            : c >= 55296 && c < 56320 && d >= 56320 && d < 57344
-            ? let p = (c - 55296) * 1024 + (d - 56320) + 65536 in
-              recur(
-                i + 2,
-                acc
-                  ++ [
-                    240 + floor(p / 262144),
-                    128 + floor(p / 4096) % 64,
-                    128 + floor(p / 64) % 64,
-                    128 + p % 64
-                  ]
-              )
-            : c >= 55296 && c < 57344
-            ? None
-            : recur(
-              i + 1,
-              acc
-                ++ [
-                  224 + floor(c / 4096),
-                  128 + floor(c / 64) % 64,
-                  128 + c % 64
-                ]
-            )
-    }
+  let unit = i =>
+    let c = Str.codeAt(i, s) |> Option.unwrapOr(0) in
+    let d = Str.codeAt(i + 1, s) |> Option.unwrapOr(0) in
+    let b = Str.codeAt(i - 1, s) |> Option.unwrapOr(0) in
+      c < 128
+        ? [c]
+        : c < 2048
+        ? [192 + floor(c / 64), 128 + c % 64]
+        : c >= 55296 && c < 56320 && d >= 56320 && d < 57344
+        ? let p = (c - 55296) * 1024 + (d - 56320) + 65536 in
+          [
+            240 + floor(p / 262144),
+            128 + floor(p / 4096) % 64,
+            128 + floor(p / 64) % 64,
+            128 + p % 64
+          ]
+        : c >= 56320 && c < 57344 && b >= 55296 && b < 56320
+        ? []
+        : c >= 55296 && c < 57344
+        ? [-1]
+        : [224 + floor(c / 4096), 128 + floor(c / 64) % 64, 128 + c % 64] in
+  // One chunk per code unit, flattened once: `acc ++` per unit is quadratic.
+  // A low surrogate after a high one is already encoded; -1 marks a lone one.
+  let bytes = range(0, Str.length(s)) |> toArray |> Array.flatMap(unit) in
+    Array.contains(-1, bytes) ? None : Some(bytes)
 
 // A closed row's fields, or None for an open row or an optional field.
 let rowFields = row => switch row {

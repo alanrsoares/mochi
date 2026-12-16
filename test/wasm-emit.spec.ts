@@ -714,9 +714,13 @@ describe("strings agree with the JS backend", () => {
   const bytes = bytesOf(stringSrc);
   const withBuiltins = wasmModule(bytes);
   const plain = new WebAssembly.Module(bytes);
-  const exportsOf = (mod: WebAssembly.Module) =>
-    new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
-  const hosts = { builtins: exportsOf(withBuiltins), polyfill: exportsOf(plain) };
+  const exportsOf = (mod: WebAssembly.Module, imports: WebAssembly.Imports) =>
+    new WebAssembly.Instance(mod, imports).exports as Record<string, AnyFn>;
+  // `{}` for the builtin instance: it must not fall back to the polyfill.
+  const hosts = {
+    builtins: exportsOf(withBuiltins, {}),
+    polyfill: exportsOf(plain, wasmImports(plain)),
+  };
   const js = compileAndEval(
     stringSrc.replaceAll("export let", "let"),
     `{ ${STRING_NAMES.join(", ")} }`,
@@ -768,6 +772,25 @@ describe("strings agree with the JS backend", () => {
 
   test("a module without strings imports nothing", () => {
     expect(WebAssembly.Module.imports(new WebAssembly.Module(bytesOf(src)))).toEqual([]);
+  });
+
+  test("a literal named __proto__ does not break the import dictionary", () => {
+    const mod = new WebAssembly.Module(
+      bytesOf('export let f = (n: number) => Str.length("__proto__") + Str.length("value") + n'),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    expect(ex.f?.(1)).toBe(15);
+  });
+
+  test.each([
+    ["\uD83D\uDE00", 2],
+    ["\uDE00\uD83D\uDE00", -1],
+  ] as const)("a literal with surrogates %#", (lit, want) => {
+    const result = compileWasmSyncWith(
+      `export let f = (n: number) => Str.length("${lit}") + n`,
+      opts,
+    );
+    expect(result._tag).toBe(want < 0 ? "Err" : "Ok");
   });
 
   test("a literal with a lone surrogate is a diagnostic", () => {

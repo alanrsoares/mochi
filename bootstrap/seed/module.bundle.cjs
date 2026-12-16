@@ -17085,7 +17085,7 @@ var index = (stmts) => {
   return map15((o) => ({ name: o.name, defStart: o.defStart, defEnd: o.defEnd, start: o.start, end: o.end, role: o.role }), filter10((o) => o.space === "value" && !_Array_contains5(o.defStart, imports), indexWith$("", emptyOrigins, noPrelude, stmts).occurrences));
 };
 
-import { Err as Err10, None as None24, Ok as Ok10, Some as Some24, _Array_contains as _Array_contains7, _Array_drop as _Array_drop4, _Array_find as _Array_find8, _Array_flatMap as _Array_flatMap10, _Array_get as _Array_get23, _Array_head as _Array_head7, _Array_reverse as _Array_reverse4, _Array_sort as _Array_sort4, _Array_take as _Array_take5, _Map_fromEntries as _Map_fromEntries4, _Map_get as _Map_get15, _Map_has as _Map_has10, _Map_keys as _Map_keys12, _Map_set as _Map_set12, _Map_values as _Map_values5, _Option_flatMap as _Option_flatMap5, _Option_isNone as _Option_isNone4, _Option_isSome as _Option_isSome9, _Option_map as _Option_map6, _Option_mapOr as _Option_mapOr3, _Option_match as _Option_match24, _Option_unwrapOr as _Option_unwrapOr16, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_match as _Result_match6, _Set_fromArray as _Set_fromArray13, _Set_has as _Set_has12, _Str_chars as _Str_chars3, _Str_codeAt as _Str_codeAt9, _Str_join as _Str_join13, _Str_length as _Str_length11, _Str_startsWith as _Str_startsWith9, _curry as _curry28, _done as _done11, _recur as _recur11, _tuple as _tuple16, abs, concat as concat5, eq as eq19, filter as filter13, floor as floor3, length as length20, map as map18, mod, reduce as reduce11, show as show13 } from "@mochi/compiler/runtime";
+import { Err as Err10, None as None24, Ok as Ok10, Some as Some24, _Array_contains as _Array_contains7, _Array_drop as _Array_drop4, _Array_find as _Array_find8, _Array_flatMap as _Array_flatMap10, _Array_get as _Array_get23, _Array_head as _Array_head7, _Array_reverse as _Array_reverse4, _Array_sort as _Array_sort4, _Array_take as _Array_take5, _Map_fromEntries as _Map_fromEntries4, _Map_get as _Map_get15, _Map_has as _Map_has10, _Map_keys as _Map_keys12, _Map_set as _Map_set12, _Map_values as _Map_values5, _Option_flatMap as _Option_flatMap5, _Option_isNone as _Option_isNone4, _Option_isSome as _Option_isSome9, _Option_map as _Option_map6, _Option_mapOr as _Option_mapOr3, _Option_match as _Option_match24, _Option_unwrapOr as _Option_unwrapOr16, _Result_flatMap as _Result_flatMap8, _Result_map as _Result_map7, _Result_match as _Result_match6, _Set_fromArray as _Set_fromArray13, _Set_has as _Set_has12, _Str_chars as _Str_chars3, _Str_codeAt as _Str_codeAt9, _Str_join as _Str_join13, _Str_length as _Str_length11, _Str_startsWith as _Str_startsWith9, _curry as _curry28, _done as _done11, _recur as _recur11, _tuple as _tuple16, abs, concat as concat5, eq as eq19, filter as filter13, floor as floor3, length as length20, map as map18, mod, range, reduce as reduce11, show as show13, toArray } from "@mochi/compiler/runtime";
 
 import { None as None22, Some as Some22, _Array_find as _Array_find6, _Array_flatMap as _Array_flatMap8, _Array_get as _Array_get21, _Array_head as _Array_head6, _Array_reverse as _Array_reverse2, _Map_delete as _Map_delete5, _Map_fromEntries as _Map_fromEntries2, _Map_get as _Map_get13, _Option_isSome as _Option_isSome8, _Option_map as _Option_map4, _Option_mapOr, _Option_match as _Option_match22, _Option_unwrapOr as _Option_unwrapOr14, _Set_add as _Set_add10, _Set_fromArray as _Set_fromArray11, _Set_has as _Set_has10, _curry as _curry24, _done as _done9, _recur as _recur9, _tuple as _tuple14, concat as concat3, eq as eq17, filter as filter11, length as length18, map as map16, reduce as reduce9, show as show11 } from "@mochi/compiler/runtime";
 var spanKey2 = (sp) => `${show11(sp.start)}:${show11(sp.end)}`;
@@ -17885,65 +17885,14 @@ var vec = (items) => concat5(uleb(length20(items)), flat(items));
 var section = (id, content) => concat5(concat5([id], uleb(length20(content))), content);
 var strImports = [{ name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] }, { name: "charCodeAt", module: "wasm:js-string", ty: [96, 2, 111, 127, 1, 127] }, { name: "substring", module: "wasm:js-string", ty: [96, 3, 111, 127, 127, 1, 100, 111] }, { name: "concat", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 100, 111] }, { name: "equals", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] }, { name: "fromCharCode", module: "wasm:js-string", ty: [96, 1, 127, 1, 100, 111] }];
 var utf8 = (s) => {
-  const n = _Str_length11(s);
-  let i = 0;
-  let acc = [];
-  while (true) {
-    if (i >= n) {
-      return Some24(acc);
-    } else {
-      {
-        const c = _Option_unwrapOr16(0, _Str_codeAt9(i, s));
-        {
-          const d = _Option_unwrapOr16(0, _Str_codeAt9(i + 1, s));
-          if (c < 128) {
-            {
-              const $recur0 = i + 1;
-              const $recur1 = concat5(acc, [c]);
-              i = $recur0;
-              acc = $recur1;
-              continue;
-            }
-          } else {
-            if (c < 2048) {
-              {
-                const $recur0 = i + 1;
-                const $recur1 = concat5(acc, [192 + floor3(c / 64), 128 + mod(c, 64)]);
-                i = $recur0;
-                acc = $recur1;
-                continue;
-              }
-            } else {
-              if (c >= 55296 && c < 56320 && d >= 56320 && d < 57344) {
-                {
-                  const p = (c - 55296) * 1024 + (d - 56320) + 65536;
-                  {
-                    const $recur0 = i + 2;
-                    const $recur1 = concat5(acc, [240 + floor3(p / 262144), 128 + mod(floor3(p / 4096), 64), 128 + mod(floor3(p / 64), 64), 128 + mod(p, 64)]);
-                    i = $recur0;
-                    acc = $recur1;
-                    continue;
-                  }
-                }
-              } else {
-                if (c >= 55296 && c < 57344) {
-                  return None24;
-                } else {
-                  {
-                    const $recur0 = i + 1;
-                    const $recur1 = concat5(acc, [224 + floor3(c / 4096), 128 + mod(floor3(c / 64), 64), 128 + mod(c, 64)]);
-                    i = $recur0;
-                    acc = $recur1;
-                    continue;
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+  const unit = (i) => {
+    const c = _Option_unwrapOr16(0, _Str_codeAt9(i, s));
+    const d = _Option_unwrapOr16(0, _Str_codeAt9(i + 1, s));
+    const b = _Option_unwrapOr16(0, _Str_codeAt9(i - 1, s));
+    return c < 128 ? [c] : c < 2048 ? [192 + floor3(c / 64), 128 + mod(c, 64)] : c >= 55296 && c < 56320 && d >= 56320 && d < 57344 ? ((p) => [240 + floor3(p / 262144), 128 + mod(floor3(p / 4096), 64), 128 + mod(floor3(p / 64), 64), 128 + mod(p, 64)])((c - 55296) * 1024 + (d - 56320) + 65536) : c >= 56320 && c < 57344 && b >= 55296 && b < 56320 ? [] : c >= 55296 && c < 57344 ? [-1] : [224 + floor3(c / 4096), 128 + mod(floor3(c / 64), 64), 128 + mod(c, 64)];
+  };
+  const bytes = _Array_flatMap10(unit, toArray(range(0, _Str_length11(s))));
+  return _Array_contains7(-1, bytes) ? None24 : Some24(bytes);
 };
 var rowFields = (row) => ((_v) => _v._tag === "RowEmpty" ? Some24([]) : _v._tag === "RowExtend" && _v.optional === false ? (({ label, fieldType: ty, rest }) => _Option_map6((fs) => concat5([_tuple16(label, ty)], fs), rowFields(rest)))(_v) : None24)(row);
 var allSome = (os) => length20(filter13(_Option_isNone4, os)) === 0 ? Some24(_Array_flatMap10((o) => _Option_mapOr3([], (x) => [x], o), os)) : None24;
