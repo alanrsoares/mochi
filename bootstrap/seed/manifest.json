@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "6b00d5c13f080214d0759dc5774f2f123a1ff2ce",
+  "sourceRevision": "ca9dcb880ef7196a4badcb12c517c5b7a2da76ff",
   "emitted": {
     "compile-host-types.d.ts": "fc3bee7de428c190feafc6eb93831bf6cbc5ff1c6e1b889a81c3869e9a9510f0",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -42,7 +42,7 @@
     "packages/compiler/src/prelude/prelude.gen.d.mts": "af17de7f91de264a20bfb042d5d76d804cfc1e833c4bd94c4091a45992841608",
     "packages/compiler/src/prelude/prelude.gen.mjs": "4fee37c17a699831d6421f78201d55908604bae7f2a6254170e8a9a4d4d4109b",
     "packages/compiler/src/wasm/arrays.ts": "cda26fd10d8c1c16222fff20f5107aaaf84f048885d2e33fd27d533963f3b013",
-    "packages/compiler/src/wasm/emit.ts": "383b7e360d6a477a8a8ed3818cd0eb21ed55ffa666ff989a856f211534fb29e0",
+    "packages/compiler/src/wasm/emit.ts": "fec43513808951e2943325eec1550a698e5ee66b1b6857f0e41a0a316f053bfb",
     "packages/compiler/src/wasm/lift.ts": "d19166dd1f53f0c34997685cf0b6236ab874c62cef699260630918783a9cf328",
     "packages/compiler/src/wasm/link.ts": "9c472112f85c2aa074dddd09167152ed213d01e451e23314ce424890588f5d1e",
     "packages/compiler/src/wasm/mono.ts": "af8d01e1a60ea0f63e951fc026a0bc824d21872903dd64996341964ef013bd28",
@@ -92,7 +92,7 @@
     "packages/compiler/src/prelude/prelude.gen.d.mts": "af17de7f91de264a20bfb042d5d76d804cfc1e833c4bd94c4091a45992841608",
     "packages/compiler/src/prelude/prelude.gen.mjs": "1b6b12110b14837f385ea5d735c80a75f3bba9a7388db5b5f645ed61ca263d73",
     "packages/compiler/src/wasm/arrays.ts": "df7ea86c229ef39bac7e95ee4f955b77777e063323dbf0d1359ec1d10e36761b",
-    "packages/compiler/src/wasm/emit.ts": "93fd07ed7b4759583988657283a21790ba54af059d9eac575cf7cc37d0557704",
+    "packages/compiler/src/wasm/emit.ts": "3e68d48c358f7239733431e5755592e2e82fb374a27dc53f82dfd655f7a5ec87",
     "packages/compiler/src/wasm/lift.ts": "865a8c0813a33ad49d22e651978435c02e12b4a403744686f6e04308638f93fb",
     "packages/compiler/src/wasm/link.ts": "c1659c343f2fa13439f049e5082af5f474f5338dc7c99dec5e54d5a381999a8f",
     "packages/compiler/src/wasm/mono.ts": "62e567684ce848639e7f4b4ab969f063cbffb592bc12059f5b417e9f73adc41b",

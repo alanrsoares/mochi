@@ -335,6 +335,22 @@ let b = hit({ id: "x" })`,
     ["a", "b"],
   ),
   inline(
+    "optional fields fit through closures, results, spreads and globals",
+    `type Opts = { on?: bool, size?: number, name: string }
+type Box = { opts: Opts, n: number }
+let sizeOr = (o: Opts) => switch o.size { | Some(s) => s | None => 0 }
+let flag = (o: Opts) => switch o.on { | Some(b) => b ? 1 : 2 | None => 3 }
+let make = (n: number) => n > 0 ? (let a : Opts = { name: "x", size: n } in a) : (let b : Opts = { name: "y" } in b)
+let fresh = (n: number) => { name: "f", size: n }
+let viaFlag = (f: Opts -> number) => f({ name: "a", on: false })
+let viaSize = (f: Opts -> number) => f({ name: "b" })
+let full : Opts = { name: "z", on: true, size: 4 }
+let plain = { name: "p", size: 3 }
+let spread : Opts = { ...plain, name: "w" }
+let box : Box = { opts: make(2), n: 1 }
+let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), sizeOr(spread), flag(full), sizeOr(box.opts), sizeOr(fresh(6)))`,
+  ),
+  inline(
     "labeled params with defaults",
     `let f = (~tone: string = "rose", ~size?: number) => (tone, size)
 let a = f()
@@ -394,10 +410,6 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 // --- allowlist: cases that end in a capability diagnostic --------------------
 // Each value is a substring of one of the case's wasm diagnostics.
 
-// Optional record fields (ADR 0098) are not in the Stage 1 subset, which lists
-// open, closed and spread records only.
-const optionalField = "unsupported type of 'read'";
-
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
@@ -410,16 +422,6 @@ const capability: Record<string, string> = {
   "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
-  ...Object.fromEntries(
-    Object.keys(optionalArms).map((label) => [
-      `examples.spec/optional field match: ${label}`,
-      optionalField,
-    ]),
-  ),
-  "examples.spec/optional match fusion evaluates once": optionalField,
-  "examples.spec/optional match fusion keeps nested bindings": optionalField,
-  "examples.spec/optional match fusion in a loop": "unsupported type of 'run'",
-  "examples.spec/an optional record field reads as Option": "unsupported type of 'missing'",
   // Outside the subset: `Map`, `Set` and `Dict` (Stage 2).
   "examples.spec/Map.get with a local Option type": "unsupported map literal with entries",
   "examples.spec/Dict is a string-keyed dictionary": "unsupported call to 'Dict.entries'",

@@ -2031,7 +2031,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = (n: number) => Map.size(#{ 1: n })", "map literal with entries", 39],
     [
       "export let f = (m: Map<string, number>) => Map.size(m)",
-      "function, Set or Map in the signature of exported 'f'",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2049,6 +2049,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "call to 'Option.contains'",
       30,
     ],
+    [
+      "type O = { n?: number }\nexport let f = (n: number) => let o : O = {} in o",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
+      24,
+    ],
     ["export let k = 1", "exported top-level value 'k'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
@@ -2060,7 +2065,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = (n: number) => do { n }", "do block", 30],
     [
       "export let f = (n: number) => (x: number) => x + n",
-      "function, Set or Map in the signature of exported 'f'",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2086,7 +2091,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["type T = | S(List<number>)", "payload of 'S'", 11],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
-      "function, Set or Map in the signature of exported 'f'",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
     [

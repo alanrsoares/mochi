@@ -310,11 +310,18 @@ let utf8 = s =>
   let bytes = range(0, Str.length(s)) |> toArray |> Array.flatMap(unit) in
     Array.contains(-1, bytes) ? None : Some(bytes)
 
-// A closed row's fields, or None for an open row or an optional field.
-let rowFields = row => switch row {
+// A closed row's fields, or None for an open row. An optional field `l?: T`
+// holds an `Option<T>`, `None` when absent (ADR 0194).
+let rowFields = row =>
+  optFields(row)
+    |> Option.map(fs => fs |> map(lto => let (l, t, _) = lto in (l, t)))
+// A field's type in the struct: an optional field holds an `Option`.
+let optTy = (t, o) => o ? Types.TyCon("Option", [t]) : t
+// Each field with its optional flag.
+let optFields = row => switch row {
   | Types.RowEmpty => Some([])
-  | Types.RowExtend(label, ty, false, rest) => rowFields(rest)
-      |> Option.map(fs => [(label, ty)] ++ fs)
+  | Types.RowExtend(label, ty, o, rest) => optFields(rest)
+      |> Option.map(fs => [(label, optTy(ty, o), o)] ++ fs)
   | _ => None
 }
 
@@ -379,9 +386,16 @@ let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
       |> Option.map(ks => "${name}<${Str.join(",", ks)}>")
       |> Option.flatMap(k =>
         Map.has(k, bases) || Map.has(name, bases) ? Some(k) : None)
-  | Types.TyRecord(row) => rowFields(row)
+  | Types.TyRecord(row) =>
+    // `l?:` keeps `{ l?: T }` a struct type apart from `{ l: Option<T> }`:
+    // the two cross to JS differently.
+    optFields(row)
       |> Option.flatMap(fs =>
-        recKey(fs |> map(lt => let (l, t) = lt in (l, tyKey(t, bases)))))
+        recKey(
+          fs
+            |> map(lto =>
+              let (l, t, o) = lto in (o ? "${l}?" : l, tyKey(t, bases)))
+        ))
   | Types.TyFn(a, b) => switch (tyKey(a, bases), tyKey(b, bases)) {
       | (Some(ka), Some(kb)) => Some("(${ka}->${kb})")
       | _ => None
@@ -439,7 +453,8 @@ let recsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | _ => []
 }
 let rowTys = (row, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ty, _, rest) => recsIn(ty, bases) ++ rowTys(rest, bases)
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      recsIn(ty, bases) ++ rowTys(rest, bases)
   | _ => []
 }
 
@@ -455,8 +470,8 @@ let arrowsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | _ => []
 }
 let rowArrows = (row, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ty, _, rest) => arrowsIn(ty, bases)
-      ++ rowArrows(rest, bases)
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      arrowsIn(ty, bases) ++ rowArrows(rest, bases)
   | _ => []
 }
 
@@ -472,7 +487,8 @@ let arrsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | _ => []
 }
 let rowArrs = (row, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ty, _, rest) => arrsIn(ty, bases) ++ rowArrs(rest, bases)
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      arrsIn(ty, bases) ++ rowArrs(rest, bases)
   | _ => []
 }
 
@@ -505,11 +521,8 @@ let hasUnit = (ty, units: Set<string>, bases: Map<string, number>) => switch ty 
   | _ => false
 }
 let rowHasUnit = (row, units: Set<string>, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, t, _, rest) => hasUnit(
-      t,
-      units,
-      bases
-    ) || rowHasUnit(rest, units, bases)
+  | Types.RowExtend(_, ft, fo, rest) => let t = optTy(ft, fo) in
+      hasUnit(t, units, bases) || rowHasUnit(rest, units, bases)
   | _ => false
 }
 // The keys of the variants whose payloads hold unit, and the names of the
@@ -693,7 +706,8 @@ let rowBudget = (row, budget) =>
   budget < 1
     ? budget
     : switch row {
-      | Types.RowExtend(_, ty, _, rest) => rowBudget(rest, tyBudget(ty, budget))
+      | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+          rowBudget(rest, tyBudget(ty, budget))
       | _ => budget
     }
 
@@ -713,8 +727,8 @@ let instsIn = (ty, gens: Map<string, WasmGeneric>, keys: Map<string, number>) =>
   | _ => []
 }
 let rowInsts = (row, gens: Map<string, WasmGeneric>, keys: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ty, _, rest) => instsIn(ty, gens, keys)
-      ++ rowInsts(rest, gens, keys)
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      instsIn(ty, gens, keys) ++ rowInsts(rest, gens, keys)
   | _ => []
 }
 
@@ -754,11 +768,8 @@ let mentionsAt = (name, args, t) => switch t {
   | _ => false
 }
 let rowMentionsAt = (name, args, row) => switch row {
-  | Types.RowExtend(_, t, _, rest) => mentionsAt(
-      name,
-      args,
-      t
-    ) || rowMentionsAt(name, args, rest)
+  | Types.RowExtend(_, ft, fo, rest) => let t = optTy(ft, fo) in
+      mentionsAt(name, args, t) || rowMentionsAt(name, args, rest)
   | _ => false
 }
 
@@ -1028,7 +1039,6 @@ let stmtKind = s => switch s {
 let exprKind = e => switch e {
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
-  | Ast.EField(_, _, true, _) => "optional field access"
   | Ast.ETuple(_, _) => "tuple"
   | Ast.EDo(_, _) => "do block"
   | Ast.EMap(_, _) => "map literal with entries"
@@ -1051,7 +1061,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
             sp
           )
         | Some(sig) when exported && !Set.has(name, convertible) && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
-            "function, Set or Map in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
+            "function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
             sp
           )
         | Some(sig) => Ok(
@@ -1792,7 +1802,7 @@ let genFnCall = (ctx: WasmCtx, name, args, s, sp) => switch Map.get(name, ctx.sc
         applyAll(ctx, [32] ++ uleb(l.slot), l.rep, ok, sp))
   | None => switch Map.get(name, ctx.fns) {
       | Some(f) => let n = Array.length(f.sig.params) in
-          switch s {
+          switch s |> Result.map(ok => fitSeq(ctx, ok, f.sig.params ++ paramsOf(ctx, f.sig.result))) {
             | Ok(ok) when Array.length(args) < n => genPap(ctx, f, ok, sp)
             | Ok(ok) when Array.length(args) == n => Ok(
                 {
@@ -1868,11 +1878,12 @@ let stash = (ctx: WasmCtx, codes, reps: [WasmRep], extra: [WasmRep]) =>
 
 // Apply the closure `code` makes to the arguments of one source call. Every
 // argument runs before the first application runs a body.
-let applyAll = (ctx: WasmCtx, code, rep, s, sp) =>
-  Array.length(s.codes) < 2
-    ? genApply(ctx, code, rep, s.codes, s.extra, sp)
-    : let st = stash(ctx, s.codes, s.reps, s.extra) in
-      genApply(ctx, code ++ st.code, rep, st.gets, st.extra, sp)
+let applyAll = (ctx: WasmCtx, code, rep, s0, sp) =>
+  let s = fitSeq(ctx, s0, paramsOf(ctx, rep)) in
+    Array.length(s.codes) < 2
+      ? genApply(ctx, code, rep, s.codes, s.extra, sp)
+      : let st = stash(ctx, s.codes, s.reps, s.extra) in
+        genApply(ctx, code ++ st.code, rep, st.gets, st.extra, sp)
 
 // Apply a closure to each argument in turn: keep the closure in a fresh
 // local, push it and the argument, load its code and 0x14 call_ref it, or
@@ -1954,6 +1965,73 @@ let recOf = (ctx: WasmCtx, rep) => switch rep {
   | RRef(i) => Map.get(i, ctx.names)
       |> Option.flatMap(k => Map.get(k, ctx.recs))
   | _ => None
+}
+
+// A record value as the record type `target` (ADR 0194). `fits` lets a record
+// with fewer fields, or required ones, stand for one with optional fields: a
+// field the value lacks is `None`, and a required one fills an optional
+// field's `Some`. Other values pass unchanged.
+let fitTo = (ctx: WasmCtx, g, target) => switch (recOf(ctx, g.rep), recOf(ctx, target)) {
+  | (Some(a), Some(b)) when g.rep != target => let slot = ctx.base + Array.length(
+      g.extra
+    ) in
+      allSome(
+        indexed(b.labels)
+          |> map(jl =>
+            let (j, l) = jl in
+              fitField(
+                ctx,
+                a,
+                slot,
+                l,
+                Array.get(j, b.fields) |> Option.unwrapOr(RNever)
+              ))
+      )
+        |> Option.mapOr(g, cs =>
+          {
+            code: g.code ++ [33] ++ uleb(slot) ++ flat(cs) ++ structNew(b.idx),
+            rep: target,
+            extra: g.extra ++ [g.rep]
+          })
+  | _ => g
+}
+
+// The code for field `l` of type `want`, from the record `a` in `slot`.
+let fitField = (ctx: WasmCtx, a: WasmRec, slot, l, want) => switch fieldOf(a, l) {
+  | Some((j, have)) when have == want => Some(
+      [32] ++ uleb(slot) ++ structGet(a.idx, j)
+    )
+  | Some((j, _)) => ctorAt(ctx, "Some", want)
+      |> Option.map(c =>
+        newCtor(c, [32] ++ uleb(slot) ++ structGet(a.idx, j), []).code)
+  | None => ctorAt(ctx, "None", want)
+      |> Option.map(c => newCtor(c, [], []).code)
+}
+
+// Each argument in `s` as its parameter type in `targets`.
+let fitSeq = (ctx: WasmCtx, s, targets: [WasmRep]) =>
+  indexed(s.codes)
+    |> Array.reduce(
+      (acc, ic) =>
+        let (i, code) = ic in
+        let rep = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+        let g = fitTo(
+          ctx,
+          { code, rep, extra: acc.extra },
+          Array.get(i, targets) |> Option.unwrapOr(rep)
+        ) in
+          {
+            codes: acc.codes ++ [g.code],
+            reps: acc.reps ++ [g.rep],
+            extra: g.extra
+          },
+      { codes: [], reps: [], extra: s.extra }
+    )
+
+// The parameter types of a closure type and of the closures it returns.
+let paramsOf = (ctx: WasmCtx, rep) => switch recOfArrow(ctx, rep) {
+  | Some(a) => [a.param] ++ paramsOf(ctx, a.result)
+  | None => []
 }
 
 // A field's index in its record's struct and its value type.
@@ -2523,9 +2601,12 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
             )
         | _ => Err(errsOf(gc) ++ errsOf(gt) ++ errsOf(gf))
       }
-  | Ast.ELetIn(name, _, _, value, body, _) =>
-    // A new local per binder, so shadowing needs no restore.
-    let gv = gen({ ...ctx, tail: false }, value, extra) in
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _) =>
+    // A new local per binder, so shadowing needs no restore. An annotated
+    // binder takes its declared record type.
+    let gv = gen({ ...ctx, tail: false }, value, extra)
+      |> Result.map(g =>
+        Option.isSome(annot) ? fitTo(ctx, g, repAt(ctx, nameSpan)) : g) in
     let ve = extraOr(gv, extra) in
     // A failed value's local takes any type, so its uses add no diagnostics.
     let rep = switch gv { | Ok(g) => g.rep | Err(_) => RNever } in
@@ -2551,7 +2632,7 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
       extra,
       sp
     )
-  | Ast.EField(target, name, false, sp) => let? g = gen(
+  | Ast.EField(target, name, _, sp) => let? g = gen(
       { ...ctx, tail: false },
       target,
       extra
@@ -2625,24 +2706,29 @@ let fnBody = (shared, f: WasmFn) =>
       | _ => acc
     }
   } in
-    gen(ctxOf(shared, f.tys, scope, Array.length(f.params), true), f.body, [])
-      |> Result.map(g => entry(g.extra, g.code))
+  let ctx = ctxOf(shared, f.tys, scope, Array.length(f.params), true) in
+    gen(ctx, f.body, [])
+      |> Result.map(g =>
+        let fit = fitTo(ctx, g, f.sig.result) in entry(fit.extra, fit.code))
 
 // The start function's body: each top-level value in order, 0x24 global.set.
 let initBody = (shared, globals: [WasmGlobal]) =>
   globals
     |> Array.reduce(
       (acc, g: WasmGlobal) =>
-        both(acc, gen(
-          ctxOf(shared, g.tys, #{}, 0, false),
-          g.body,
-          extraOr(acc, [])
-        ), (a, b) =>
-          {
-            code: a.code ++ b.code ++ [36] ++ uleb(g.index),
-            rep: RNever,
-            extra: b.extra
-          }),
+        let ctx = ctxOf(shared, g.tys, #{}, 0, false) in
+          both(acc, gen(ctx, g.body, extraOr(acc, []))
+            |> Result.map(b =>
+              fitTo(
+                ctx,
+                b,
+                g.rep
+              )), (a, b) =>
+            {
+              code: a.code ++ b.code ++ [36] ++ uleb(g.index),
+              rep: RNever,
+              extra: b.extra
+            }),
       Ok({ code: [], rep: RNever, extra: [] })
     )
     |> Result.map(g => entry(g.extra, g.code))
@@ -2687,8 +2773,8 @@ let setKeysIn = (ty, bases: Map<string, number>) => switch Schemes.widenLits(ty)
   | _ => []
 }
 let rowSetKeys = (row, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ty, _, rest) => setKeysIn(ty, bases)
-      ++ rowSetKeys(rest, bases)
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      setKeysIn(ty, bases) ++ rowSetKeys(rest, bases)
   | _ => []
 }
 
@@ -2759,7 +2845,8 @@ let tyRoots = (ty, bases: Map<string, number>) =>
       | _ => []
     }
 let rowRoots = (row, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, t, _, rest) => tyRoots(t, bases) ++ rowRoots(rest, bases)
+  | Types.RowExtend(_, ft, fo, rest) => let t = optTy(ft, fo) in
+      tyRoots(t, bases) ++ rowRoots(rest, bases)
   | _ => []
 }
 
@@ -3273,7 +3360,18 @@ let bndReach = (tys, setKeys: Set<string>, sig: WasmSig) =>
       | RRef(i) => eqReach(tys, setKeys, i)
       | _ => []
     }) in
-  let opaque = Array.find(i => eqShape(tys, setKeys, i) == EqOpaque, reach) in
+  // shortcut: an optional field (`?:` in its key) does not convert yet; JS
+  // leaves it out when absent, so it needs a skip in both converters.
+  let opaque = Array.find(
+    i =>
+      eqShape(
+        tys,
+        setKeys,
+        i
+      ) == EqOpaque || (Map.get(i, tys.names)
+        |> Option.mapOr(false, Str.contains("?:"))),
+    reach
+  ) in
     Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
 
 // An export's value type on the JS side: a struct crosses as a JS value.
@@ -3493,7 +3591,8 @@ let hasStr = ty => switch widenLits(ty) {
   | _ => false
 }
 let rowHasStr = row => switch row {
-  | Types.RowExtend(_, ty, _, rest) => hasStr(ty) || rowHasStr(rest)
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      hasStr(ty) || rowHasStr(rest)
   | _ => false
 }
 

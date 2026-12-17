@@ -89,6 +89,13 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
 - A record pattern `{ a: p, b }` matches when each listed field's value
   matches its sub-pattern, in source order. `{ b }` binds field `b` to `b`.
   Fields that the pattern does not list are not tested.
+- An optional field `a?: T` reads as `Option<T>`: `Some(v)` when the record
+  has it, `None` when it does not. A record without the field, or with it as
+  a required `T`, may stand for one with it optional, where inference allows
+  it (an annotation, or a call whose parameter has an optional field). `==`
+  and `compare` treat an absent field as `None` ("optional fields fit through
+  closures, results, spreads and globals" in `test/wasm-oracle.spec.ts`,
+  [ADR 0194](adr/0194-wasm-optional-record-fields.md)).
 
 ## Tuples
 
@@ -340,5 +347,5 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
 - Each call converts its arguments and its result. The result is a new JS
   value: a nullary constructor is a new object each time.
 - A value with a tag that no constructor of its type has traps.
-- An export that takes or returns a function or a `Set` is not in the wasm
-  slice.
+- An export that takes or returns a function, a `Set`, or a record with an
+  optional field is not in the wasm slice.
