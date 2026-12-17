@@ -109,6 +109,24 @@ describe("semantics", () => {
     expect(evalJs(src, "out")).toBe(1);
   });
 
+  it("closures keep the loop parameters named only in a labeled default", () => {
+    const src = `let out = loop (i = 0, read = (~x = 0) => x) {
+      i >= 2 ? read() : recur(i + 1, (~x = i) => x)
+    }`;
+    expect(evalJs(src, "out")).toBe(1);
+  });
+
+  it.each([
+    ["recur0", "recur0 >= 2 ? read() : recur(recur0 + 1, () => recur0)"],
+    [
+      "loopMatch",
+      "switch loopMatch >= 2 { | true => read() | false => recur(loopMatch + 1, () => loopMatch) }",
+    ],
+  ])("snapshot state for %s does not collide with tail temporaries", (name, body) => {
+    const src = `let out = loop (${name} = 0, read = () => 0) { ${body} }`;
+    expect(evalJs(src, "out")).toBe(1);
+  });
+
   it("avoids temporary collisions with user bindings and loop parameters", () => {
     const src = `let $recur0 = 10
       let $recur0$ = 20

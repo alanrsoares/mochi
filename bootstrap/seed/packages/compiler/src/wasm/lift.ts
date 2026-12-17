@@ -65,6 +65,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";
+import { exprSpan } from "../infer/infer";
 
 /**
  * The span table's key for a node.
@@ -313,10 +314,9 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                           origin,
                           sp,
                         ),
-                      ))(atom ? unpattern(left) : Ast.ERef(name, at)))(`$pipe@${show(sp.start)}`))({
-                  start: sp.start,
-                  end: sp.start,
-                }))(isPipeAtom(left)))(
+                      ))(atom ? unpattern(left) : Ast.ERef(name, exprSpan(left))))(
+                    `$pipe@${show(sp.start)}`,
+                  ))({ start: sp.start, end: sp.start }))(isPipeAtom(left)))(
               _v as Extract<Expr, { _tag: "EPipe" }> & {
                 right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
               },

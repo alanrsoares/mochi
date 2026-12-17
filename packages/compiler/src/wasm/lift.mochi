@@ -12,6 +12,7 @@
 // lifted name has a `#`, which no source name has.
 import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
+import { exprSpan } from "../infer/infer.mochi"
 
 /// A lifted lambda: its name, its new top-level `let`, its curried type,
 /// captures first, and the span table of the function it comes from.
@@ -158,7 +159,8 @@ export let unpattern = e => switch e {
     let atom = isPipeAtom(left) in
     let at = { start: sp.start, end: sp.start } in
     let name = "$pipe@${show(sp.start)}" in
-    let v = atom ? unpattern(left) : Ast.ERef(name, at) in
+    // The reference takes `left`'s span, where inference records its type.
+    let v = atom ? unpattern(left) : Ast.ERef(name, exprSpan(left)) in
     let call = Ast.ECall(
       unpattern(fn),
       args |> map(a => isPipeHole(a) ? v : unpattern(a)),

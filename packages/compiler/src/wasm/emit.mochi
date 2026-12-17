@@ -496,9 +496,10 @@ let unitPastParams = (ty, arity, units: Set<string>, bases: Map<string, number>)
 // Whether unit appears in a type, in a variant's payload too.
 let hasUnit = (ty, units: Set<string>, bases: Map<string, number>) => switch ty {
   | Types.TyCon("unit", []) => true
-  | Types.TyCon(_, args) => (Array.find(a => hasUnit(a, units, bases), args)
+  | Types.TyCon(name, args) => (Array.find(a => hasUnit(a, units, bases), args)
       |> Option.isSome) || (tyKey(ty, bases)
-      |> Option.exists(k => Set.has(k, units)))
+      |> Option.exists(k =>
+        Set.has(k, units))) || (Array.length(args) > 0 && Set.has(name, units))
   | Types.TyFn(a, b) => hasUnit(a, units, bases) || hasUnit(b, units, bases)
   | Types.TyRecord(row) => rowHasUnit(row, units, bases)
   | _ => false
@@ -511,6 +512,26 @@ let rowHasUnit = (row, units: Set<string>, bases: Map<string, number>) => switch
     ) || rowHasUnit(rest, units, bases)
   | _ => false
 }
+// The keys of the variants whose payloads hold unit, and the names of the
+// generic variants that declare a unit field (`Box(value: unit)` in `Box<a>`).
+// A declared type variable is not unit, so `None` still counts as no unit.
+let unitKeys = (variants: [WasmVariant], gens: Map<string, WasmGeneric>, bases: Map<string, number>) =>
+  let found = unitVariants(variants, bases, Set.empty) in
+    Map.keys(gens)
+      |> Array.reduce(
+        (s, n) =>
+          Map.get(n, gens)
+            |> Option.exists(g =>
+              g.ctors
+                |> Array.flatMap(c =>
+                  payloadOf(c, None, g.env) |> Option.unwrapOr([]))
+                |> Array.find(t => hasUnit(t, found, bases))
+                |> Option.isSome)
+            ? Set.add(n, s)
+            : s,
+        found
+      )
+
 // The keys of the variants whose payloads hold unit, directly or through
 // another variant. It grows until no variant joins, so a recursive variant
 // ends.
@@ -985,7 +1006,7 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
       capped: Array.length(errs) > 0,
       payloads: ctorTys,
-      units: unitVariants(variants, bases, Set.empty)
+      units: unitKeys(variants, gens, bases)
     }
 
 let paramName = p => switch p {
@@ -1730,6 +1751,9 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
                   extra: ok.extra
                 }
               )
+            | reps when Array.contains(RNever, reps) =>
+              // A dead operand makes the call dead too, with no diagnostic.
+              Ok({ code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra })
             | _ => unsupported(
                 "call to 'compare' (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
                 sp
@@ -2816,21 +2840,38 @@ let positional = k =>
       |> Array.find(ch => !Str.contains(ch, "0123456789"))
       |> Option.isSome) && (rest == "0" || !Str.startsWith("0", rest))
 
+// The sort key of a field name, as `_compareFieldNames` orders it:
+// positional names by index, then other names by code units.
+let fieldKey = k => positional(k) ? (0, Str.length(k), k) : (1, 0, k)
+
 // The JS order of a record's fields: tuple positions by index, other labels
-// by UTF-16 code units. Each is its struct field index.
+// by UTF-16 code units. A string `_tag` field comes first, and the other
+// fields then sort by `fieldKey`, as `_compareRecords` does. Each is its
+// struct field index.
 let recOrder = (r: WasmRec) =>
   let tuple = isTupleRec(r) in
-    indexed(r.labels)
-      |> Array.sortBy(jl => let (_, l) = jl in (tuple ? Str.length(l) : 0, l))
-      |> map(jl => let (j, _) = jl in j)
+  let tag = indexed(r.labels)
+    |> Array.find(jl =>
+      let (j, l) = jl in l == "_tag" && Array.get(j, r.fields) == Some(RStr)) in
+    switch tag {
+      | Some((t, _)) => [
+          t,
+          ...indexed(r.labels)
+            |> Array.filter(jl => let (j, _) = jl in j != t)
+            |> Array.sortBy(jl => let (_, l) = jl in fieldKey(l))
+            |> map(jl => let (j, _) = jl in j)
+        ]
+      | None => indexed(r.labels)
+          |> Array.sortBy(jl =>
+            let (_, l) = jl in (tuple ? Str.length(l) : 0, l))
+          |> map(jl => let (j, _) = jl in j)
+    }
 
 // The JS order of a constructor's fields, as `_compareFieldNames` sorts its
-// keys: positional ones by index, then named ones by code units. Each is its
-// index in the payload.
+// keys. Each is its index in the payload.
 let ctorOrder = (c: WasmCtor) =>
   indexed(c.keys)
-    |> Array.sortBy(jk =>
-      let (_, k) = jk in positional(k) ? (0, Str.length(k), k) : (1, 0, k))
+    |> Array.sortBy(jk => let (_, k) = jk in fieldKey(k))
     |> map(jk => let (j, _) = jk in j)
 
 // The compare function of a shape: params 0 and 1 are the two values, and it
@@ -3555,9 +3596,22 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
         Option.isSome(utf8(v))
           ? []
           : unsupportedAt("string literal with a lone surrogate", sp)) in
+  // A struct type the program reaches may hold a string in a payload that no
+  // node's type names (`B(string)` when only `A` is built): `==` and
+  // `compare` on it still need the string imports.
+  let structStr = allTys
+    |> Array.flatMap(t => switch repOf(t, tys.bases) {
+      | Some(RRef(i)) => [i]
+      | _ => []
+    })
+    |> distinct
+    |> Array.flatMap(i => eqReach(tys, Set.empty, i))
+    |> Array.find(i =>
+      Array.contains(RStr, eqParts(eqShape(tys, Set.empty, i))))
+    |> Option.isSome in
   let usesStr = Array.length(
     lits
-  ) > 0 || (Array.find(hasStr, allTys) |> Option.isSome) in
+  ) > 0 || (Array.find(hasStr, allTys) |> Option.isSome) || structStr in
   // Each extern a function calls, other than the `"wasm"` intrinsics, is an
   // imported function (ADR 0175): a program's own, and the `"mochi:host"`
   // helpers of `strings.mochi`.

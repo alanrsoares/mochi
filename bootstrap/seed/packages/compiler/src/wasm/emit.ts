@@ -850,9 +850,10 @@ const hasUnit = (ty: Ty, units: Set<string>, bases: Map<string, number>): boolea
     _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
       ? true
       : _v._tag === "TyCon"
-        ? (({ args }) =>
+        ? (({ name, args }) =>
             _Option_isSome(_Array_find((a: Ty) => hasUnit(a, units, bases), args)) ||
-            _Option_exists((k: string) => _Set_has(k, units), tyKey(ty, bases)))(_v)
+            _Option_exists((k: string) => _Set_has(k, units), tyKey(ty, bases)) ||
+            (length(args) > 0 && _Set_has(name, units)))(_v)
         : _v._tag === "TyFn"
           ? (({ from: a, to: b }) => hasUnit(a, units, bases) || hasUnit(b, units, bases))(_v)
           : _v._tag === "TyRecord"
@@ -869,6 +870,34 @@ const rowHasUnit = (row: Row, units: Set<string>, bases: Map<string, number>): b
       return false;
     }
   }
+};
+const unitKeys = (
+  variants: WasmVariant[],
+  gens: Map<string, WasmGeneric>,
+  bases: Map<string, number>,
+): Set<string> => {
+  const found: Set<string> = unitVariants(variants, bases, new Set<string>());
+  return reduce(
+    _curry(2, (s: Set<string>, n: string) =>
+      _Option_exists(
+        (g: WasmGeneric) =>
+          _Option_isSome(
+            _Array_find(
+              (t: Ty) => hasUnit(t, found, bases),
+              _Array_flatMap(
+                (c: Ctor) => _Option_unwrapOr([] as Ty[], payloadOf(c, None as Option<Ty>, g.env)),
+                g.ctors,
+              ),
+            ),
+          ),
+        _Map_get(n, gens),
+      )
+        ? _Set_add(n, s)
+        : s,
+    ),
+    found,
+    _Map_keys(gens),
+  );
 };
 const unitVariants = (
   variants: WasmVariant[],
@@ -1508,7 +1537,7 @@ const collectTypes$ = (
         ),
         capped: length(errs) > 0,
         payloads: ctorTys,
-        units: unitVariants(variants, bases, new Set<string>()),
+        units: unitKeys(variants, gens, bases),
       };
     })(
       (() => {
@@ -2929,10 +2958,17 @@ const genCall = (
                               Extract<WasmRep[][number], { _tag: "RRef" }>,
                             ],
                           )
-                        : (unsupported(
-                            "call to 'compare' (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
-                            sp,
-                          ) as Result<WasmGen, PErr[]>))(ok.reps),
+                        : ((reps) => _Array_contains(RNever as WasmRep, reps))(_v)
+                          ? ((reps) =>
+                              Ok({
+                                code: concat(flat(ok.codes), [0]),
+                                rep: RNever as WasmRep,
+                                extra: ok.extra,
+                              }) as Result<WasmGen, PErr[]>)(_v)
+                          : (unsupported(
+                              "call to 'compare' (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
+                              sp,
+                            ) as Result<WasmGen, PErr[]>))(ok.reps),
             s,
           )
         : _v._tag === "None" && !bound && name === "show"
@@ -5584,24 +5620,49 @@ const positional: (k: string) => boolean = (k: string) => {
     (rest === "0" || !_Str_startsWith("0", rest))
   );
 };
+const fieldKey: (k: string) => [number, number, string] = (k: string) =>
+  positional(k) ? _tuple(0, _Str_length(k), k) : _tuple(1, 0, k);
 const recOrder: (r: WasmRec) => number[] = (r: WasmRec) => {
   const tuple: boolean = isTupleRec(r);
-  return map(
-    (jl: [number, string]) => (([j, ,]: [number, string]) => j)(jl),
-    _Array_sortBy(
-      (jl: [number, string]) =>
-        (([, l]: [number, string]) => _tuple(tuple ? _Str_length(l) : 0, l))(jl),
-      indexed(r.labels),
-    ),
+  const tag: Option<[number, string]> = _Array_find(
+    (jl: [number, string]) =>
+      (([j, l]: [number, string]) =>
+        l === "_tag" && eq(_Array_get(j, r.fields), Some(RStr as WasmRep) as Option<WasmRep>))(jl),
+    indexed(r.labels),
   );
+  return ((_v) =>
+    _v._tag === "Some"
+      ? (({ value: [t] }) => [
+          t,
+          ...map(
+            (jl: [number, string]) => (([j, ,]: [number, string]) => j)(jl),
+            _Array_sortBy(
+              (jl: [number, string]) => (([, l]: [number, string]) => fieldKey(l))(jl),
+              filter(
+                (jl: [number, string]) => (([j, ,]: [number, string]) => j !== t)(jl),
+                indexed(r.labels),
+              ),
+            ),
+          ),
+        ])(_v as Extract<Option<[number, string]>, { _tag: "Some" }>)
+      : _v._tag === "None"
+        ? map(
+            (jl: [number, string]) => (([j, ,]: [number, string]) => j)(jl),
+            _Array_sortBy(
+              (jl: [number, string]) =>
+                (([, l]: [number, string]) => _tuple(tuple ? _Str_length(l) : 0, l))(jl),
+              indexed(r.labels),
+            ),
+          )
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(tag);
 };
 const ctorOrder: (c: WasmCtor) => number[] = (c: WasmCtor) =>
   map(
     (jk: [number, string]) => (([j, ,]: [number, string]) => j)(jk),
     _Array_sortBy(
-      (jk: [number, string]) =>
-        (([, k]: [number, string]) =>
-          positional(k) ? _tuple(0, _Str_length(k), k) : _tuple(1, 0, k))(jk),
+      (jk: [number, string]) => (([, k]: [number, string]) => fieldKey(k))(jk),
       indexed(c.keys),
     ),
   );
@@ -6838,7 +6899,33 @@ const emitWasm$ = (
           : unsupportedAt("string literal with a lone surrogate", sp))(ls),
     lits,
   );
-  const usesStr: boolean = length(lits) > 0 || _Option_isSome(_Array_find(hasStr, allTys));
+  const structStr: boolean = _Option_isSome(
+    _Array_find(
+      (i: number) => _Array_contains(RStr as WasmRep, eqParts(eqShape(tys, new Set<string>(), i))),
+      _Array_flatMap(
+        (i: number) => eqReach(tys, new Set<string>(), i),
+        distinct(
+          _Array_flatMap(
+            (t: Ty) =>
+              ((_v) =>
+                _v._tag === "Some" && _v.value._tag === "RRef"
+                  ? (({ value: { base: i } }) => [i])(
+                      _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<Option<WasmRep>, { _tag: "Some" }>["value"],
+                          { _tag: "RRef" }
+                        >;
+                      },
+                    )
+                  : ([] as number[]))(repOf(t, tys.bases)),
+            allTys,
+          ),
+        ),
+      ),
+    ),
+  );
+  const usesStr: boolean =
+    length(lits) > 0 || _Option_isSome(_Array_find(hasStr, allTys)) || structStr;
   const called: Set<string> = _Set_fromArray(
     _Array_flatMap(
       (it: LiftItem) =>

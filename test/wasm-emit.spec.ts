@@ -1567,6 +1567,10 @@ describe("an export generic only in its result defaults to unit (ADR 0188)", () 
   test.each([
     ["export let wrap = x => [x]", "unsupported type of 'wrap'"],
     ["export let pair = () => (None, ())", "unit in the signature of exported 'pair'"],
+    [
+      "type Box<a> = | Box(value: unit) | Full(value: a)\nexport let f = (n: number) => Box(())",
+      "unit in the signature of exported 'f'",
+    ],
   ])("other generic exports stay diagnostics: %s", (src, text) => {
     expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
   });
@@ -1742,6 +1746,30 @@ describe("structural compare, Array.sort and sortBy agree with the JS backend (A
     const e = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
     const j = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
     for (const x of [0, Number.NaN, 5]) expect(e.f?.(x)).toBe(j(x));
+  });
+  test.each([
+    // A string `_tag` orders first, as `_compareRecords` reads it.
+    'export let f = (x: number, y: number, s: string) => compare({ _0: x, _tag: s }, { _0: y, _tag: "a" })',
+    // `B`'s string payload needs the string imports though no node is a string.
+    "type Choice = | A | B(string) | C\nexport let f = (x: number, y: number) => compare(x > y ? A : C, C)",
+    // The piped record keeps its type on the placeholder.
+    "export let f = (x: number, y: number, s: string) => { x } |> compare(_, { x: y })",
+  ])("agrees: %s", (src) => {
+    const m = wasmModule(bytesOf(src));
+    const e = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    const j = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
+    fc.assert(
+      fc.property(num, num, str, (x, y, s) => {
+        expect(e.f?.(x, y, s)).toBe(j(x, y, s));
+      }),
+    );
+  });
+  test("a failed scrutinee adds no compare diagnostic", () => {
+    const src =
+      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(1, #{ 1: n })) { | x => compare(x, 0) }";
+    const out = JSON.stringify(compileWasmSyncWith(src, opts));
+    expect(out).toContain("map literal with entries");
+    expect(out).not.toContain("call to 'compare'");
   });
   test.each([
     [

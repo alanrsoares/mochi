@@ -1939,8 +1939,10 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
       return inLam && _Array_contains(n, names);
     }
     case "ELambda": {
-      const { body } = $match;
-      return capturesAny(names, true, body);
+      const { params: ps, body } = $match;
+      return (
+        capturesAny(names, true, body) || someOf((p: LamParam) => defaultCaptures(names, p), ps)
+      );
     }
     case "ELetBind": {
       const { value, body } = $match;
@@ -2058,6 +2060,20 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
     }
   }
 };
+const defaultCaptures = (names: string[], p: LamParam): boolean =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => defaultCaptures(names, inner))(_v)
+      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+        ? (({ defaultValue: { value: d } }) => capturesAny(names, true, d))(
+            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+              defaultValue: Extract<
+                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                { _tag: "Some" }
+              >;
+            },
+          )
+        : false)(p);
 const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
   const snap: boolean = capturesAny(
     map((p: LoopParam) => p.name, params),
@@ -2067,6 +2083,12 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
   const state: LoopParam[] = snap
     ? map((p: LoopParam) => ({ ...p, name: tempName(ctx, `$${p.name}`) }), params)
     : params;
+  const tailCtx: GCtx = snap
+    ? {
+        ...ctx,
+        userNames: _Set_union(ctx.userNames, _Set_fromArray(map((p: LoopParam) => p.name, state))),
+      }
+    : ctx;
   const decls: string = _Str_join(
     " ",
     map(
@@ -2081,7 +2103,7 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
         map((p: LoopParam) => `${p.name} = ${tempName(ctx, `$${p.name}`)}`, params),
       )}; `
     : "";
-  return `${decls} while (true) { ${binds}${genLoopTail(ctx, body, state)} }`;
+  return `${decls} while (true) { ${binds}${genLoopTail(tailCtx, body, state)} }`;
 };
 const loopParamFree: <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) => boolean =
   _curry(3, <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) =>

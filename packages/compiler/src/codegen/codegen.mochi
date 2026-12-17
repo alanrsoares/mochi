@@ -1146,7 +1146,11 @@ let genDoLoopTail = (ctx: GCtx, exprs, params) => switch exprs {
 // name counts too, which only costs a snapshot.
 let capturesAny = (names, inLam, e) => switch e {
   | Ast.ERef(n, _) => inLam && Array.contains(n, names)
-  | Ast.ELambda(_, body, _) => capturesAny(names, true, body)
+  | Ast.ELambda(ps, body, _) => capturesAny(
+      names,
+      true,
+      body
+    ) || someOf(p => defaultCaptures(names, p), ps)
   | Ast.ELetBind(_, _, _, value, body, _) => capturesAny(
       names,
       inLam,
@@ -1230,6 +1234,13 @@ let capturesAny = (names, inLam, e) => switch e {
   | _ => false
 }
 
+// A labeled default is evaluated inside the closure (`genLabeledFill`).
+let defaultCaptures = (names, p) => switch p {
+  | Ast.LPSpanned(inner, _) => defaultCaptures(names, inner)
+  | Ast.LPLabeled(_, _, _, Some(d)) => capturesAny(names, true, d)
+  | _ => false
+}
+
 // The statement body of a lowered loop: param `let`s + `while (true)`.
 // A JS closure captures a binding, not its value, and the loop assigns its
 // parameters. So when a closure in the body names a parameter, the `let`s
@@ -1240,6 +1251,17 @@ let genLoopBlock = (ctx: GCtx, params, body) =>
   let state = snap
     ? params |> map(p => { ...p, name: ctx->tempName("$${p.name}") })
     : params in
+  // Reserve the state names so tail temporaries (`$recur0`, `$loopMatch`,
+  // `$optional`) cannot shadow them.
+  let tailCtx = snap
+    ? {
+      ...ctx,
+      userNames: Set.union(
+        ctx.userNames,
+        Set.fromArray(state |> map(p => p.name))
+      )
+    }
+    : ctx in
   let decls = Str.join(
     " ",
     state
@@ -1249,7 +1271,7 @@ let genLoopBlock = (ctx: GCtx, params, body) =>
   let binds = snap
     ? "const ${Str.join(", ", params |> map(p => "${p.name} = ${ctx->tempName("$${p.name}")}"))}; "
     : "" in
-    "${decls} while (true) { ${binds}${ctx->genLoopTail(body, state)} }"
+    "${decls} while (true) { ${binds}${tailCtx->genLoopTail(body, state)} }"
 
 let loopParamFree = (params, i, seen) => switch Array.get(i, params) {
   | None => true
