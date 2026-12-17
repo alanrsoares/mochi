@@ -286,7 +286,16 @@ import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";
 import { exprSpan } from "../infer/infer";
 import * as Schemes from "../infer/schemes";
-import { children, freeRefs, interpExprs, liftProgram, paramNames, spanKey, uses } from "./lift";
+import {
+  children,
+  freeRefs,
+  interpExprs,
+  liftProgram,
+  unpattern,
+  paramNames,
+  spanKey,
+  uses,
+} from "./lift";
 import { applyTy, matchTy, monomorphize, noSubst } from "./mono";
 import { builtinDeclsFor, keysOf } from "../ast/ctors";
 export const RF64: WasmRep = { _tag: "RF64" };
@@ -5715,13 +5724,26 @@ const emitWasm$ = (
   rtEnv: Map<string, Scheme>,
   lib: MonoLib,
 ): Result<number[], PErr[]> => {
+  const plain: Stmt[] = map((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+        return Ast.SLet(n, nsp, annot, unpattern(value), exported, doc, sp);
+      }
+      default: {
+        const other = $match;
+        return other;
+      }
+    }
+  }, stmts);
   const mono: {
     items: LiftItem[];
     env: Map<string, Scheme>;
     errs: PErr[];
     generic: string[];
     instTys: Ty[];
-  } = monomorphize(stmts, env, typed, lib);
+  } = monomorphize(plain, env, typed, lib);
   const lifted: { stmts: Stmt[]; lifted: Lifted[] } = liftProgram(mono.items);
   const progItems: LiftItem[] = concat(
     zipItems(lifted.stmts, mono.items),

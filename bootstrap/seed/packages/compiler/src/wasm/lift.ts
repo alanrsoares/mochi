@@ -91,6 +91,178 @@ export const paramNames: (params: LamParam[]) => string[] = (params: LamParam[])
     (p: LamParam) => _Option_mapOr([] as string[], (n: string) => [n], paramName(p)),
     params,
   );
+const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) => {
+  let i: number = 0;
+  let acc = [] as [number, A][];
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, xs);
+      if ($loopMatch._tag === "Some") {
+        const { value: x } = $loopMatch;
+        {
+          const $recur0: number = i + 1;
+          const $recur1 = concat(acc, [_tuple(i, x)]);
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+      }
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPName": {
+      const { name } = $match;
+      return [name];
+    }
+    case "LPLabeled": {
+      const { name } = $match;
+      return [name];
+    }
+    case "LPRecord": {
+      const { fields } = $match;
+      return fields;
+    }
+    case "LPTuple": {
+      const { names } = $match;
+      return names;
+    }
+    case "LPSpanned": {
+      const { param: inner } = $match;
+      return paramBinds(inner);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const paramPat = (p: LamParam, spans: SpanAt[], at: SpanAt): Option<Pattern> => {
+  const bind: (a: number, b: string) => Pattern = _curry(2, (i: number, n: string) =>
+    Ast.PBind(n, _Option_unwrapOr(at, _Array_get(i, spans))),
+  );
+  const $match = p;
+  switch ($match._tag) {
+    case "LPRecord": {
+      const { fields } = $match;
+      return Some(
+        Ast.PRecord(
+          map(
+            (inm: [number, string]) =>
+              (([i, n]: [number, string]) => ({
+                label: n,
+                labelSpan: _Option_unwrapOr(at, _Array_get(i, spans)),
+                pat: bind(i, n),
+              }))(inm),
+            indexed(fields),
+          ),
+          at,
+        ),
+      ) as Option<Pattern>;
+    }
+    case "LPTuple": {
+      const { names } = $match;
+      return Some(
+        Ast.PTuple(
+          map(
+            (inm: [number, string]) => (([i, n]: [number, string]) => bind(i, n))(inm),
+            indexed(names),
+          ),
+          at,
+        ),
+      ) as Option<Pattern>;
+    }
+    default: {
+      return None as Option<Pattern>;
+    }
+  }
+};
+const spannedPat = (p: LamParam, at: SpanAt): Option<Pattern> => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPSpanned": {
+      const { param: inner, nameSpans: spans } = $match;
+      return paramPat(inner, spans, at);
+    }
+    default: {
+      return paramPat(p, [] as SpanAt[], at);
+    }
+  }
+};
+/**
+ * unpattern : Expr -> Expr
+ * Each lambda's record and tuple parameters become fresh `$p` names, and
+ * its body a `switch` on each with the parameter's pattern (ADR 0183). The
+ * lambda keeps its span, so its type still types the new parameters. The
+ * new nodes take an empty span, which the span table has no type at.
+ */
+export const unpattern: (e: Expr) => Expr = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      const at: SpanAt = { start: sp.start, end: sp.start };
+      const parts: [LamParam, Option<[string, Pattern]>][] = map(
+        (ip: [number, LamParam]) =>
+          (([i, p]: [number, LamParam]) =>
+            _Option_match(
+              spannedPat(p, at),
+              () => _tuple(p, None as Option<[string, Pattern]>),
+              (pat) => {
+                const n: string = `$p${show(sp.start)}_${show(i)}`;
+                return _tuple(
+                  Ast.LPName(n, None as Option<TypeExpr>),
+                  Some(_tuple(n, pat)) as Option<[string, Pattern]>,
+                );
+              },
+            ))(ip),
+        indexed(params),
+      );
+      const body2: Expr = reduce(
+        _curry(2, (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) =>
+          ((_v) =>
+            _v[1]._tag === "Some"
+              ? (([
+                  ,
+                  {
+                    value: [n, pat],
+                  },
+                ]) =>
+                  Ast.EMatch(
+                    Ast.ERef(n, at),
+                    [{ pattern: pat, guard: None as Option<Expr>, body: acc }],
+                    at,
+                  ))(
+                  _v as [
+                    [LamParam, Option<[string, Pattern]>][0],
+                    Extract<[LamParam, Option<[string, Pattern]>][1], { _tag: "Some" }>,
+                  ],
+                )
+              : acc)(part),
+        ),
+        unpattern(body),
+        _Array_reverse(parts),
+      );
+      return Ast.ELambda(
+        map(
+          (part: [LamParam, Option<[string, Pattern]>]) =>
+            (([p, ,]: [LamParam, Option<[string, Pattern]>]) => p)(part),
+          parts,
+        ),
+        body2,
+        sp,
+      );
+    }
+    default: {
+      return mapChildren$(e, unpattern);
+    }
+  }
+};
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),
@@ -198,7 +370,7 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
     }
     case "ELambda": {
       const { params, body } = $match;
-      return freeRefs$(body, addAll(paramNames(params), bound));
+      return freeRefs$(body, addAll(_Array_flatMap(paramBinds, params), bound));
     }
     case "ELetIn": {
       const { name, value, body } = $match;
