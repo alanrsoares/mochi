@@ -372,6 +372,26 @@ let b = scale(2, ~by=3, ~bias=0, ~tag="abc")
 let out = (a, b, run(4))`,
   ),
   inline(
+    "Map and Set keys: records, NaN, -0, literals and empty",
+    `type P = { x: number, y: string }
+let m = Map.empty |> Map.set({ x: 1, y: "a" }, 1) |> Map.set({ x: 1, y: "a" }, 2) |> Map.set({ x: 2, y: "a" }, 3)
+let nan = 0 / 0
+let n = #{ 1: "one", 2: "two" } |> Map.set(nan, "nan") |> Map.set(nan, "NaN") |> Map.set(-0, "zero")
+let s = Set.empty |> Set.add(Some(1)) |> Set.add(Some(1)) |> Set.add(None) |> Set.delete(Some(1))
+let out = (
+  Map.size(m),
+  Map.get({ x: 1, y: "a" }, m),
+  Map.values(m),
+  Map.size(n),
+  Map.get(nan, n),
+  Map.get(0, n),
+  Map.keys(#{ "b": 1, "a": 2 }),
+  Set.size(s),
+  Set.has(None, s),
+  Set.size(Set.fromArray([(1, "a"), (1, "a"), (2, "b")]))
+)`,
+  ),
+  inline(
     "Map.fromEntries folds Map.set",
     `let m = Map.fromEntries([((1, 2), "a"), ((3, 4), "c"), ((1, 2), "b")])
 let out = (Map.size(m), Map.get((1, 2), m), Map.keys(m))`,
@@ -433,12 +453,8 @@ const capability: Record<string, string> = {
   "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
-  // Outside the subset: `Map`, `Set` and `Dict` (Stage 2).
-  "examples.spec/Map.get with a local Option type": "unsupported map literal with entries",
+  // Outside the subset: `Dict` (Stage 2).
   "examples.spec/Dict is a string-keyed dictionary": "unsupported call to 'Dict.entries'",
-  "examples.spec/Set.empty is writable": "unsupported reference to 'Set'",
-  "examples.spec/Map.fromEntries folds Map.set": "unsupported call to 'Map.fromEntries'",
-  "examples.spec/Map and Set resolve composite keys": "unsupported call to 'Map.set'",
 };
 
 // --- the harness ------------------------------------------------------------

@@ -4,6 +4,7 @@ import type {
   InterpPart,
   LamParam,
   LoopParam,
+  MapEntry,
   MatchArm,
   PatField,
   Pattern,
@@ -906,6 +907,13 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
       const { elements: elems, span: sp } = $match;
       return Ast.EArr(mapElems(elems, f), sp);
     }
+    case "EMap": {
+      const { entries, span: sp } = $match;
+      return Ast.EMap(
+        map((x: MapEntry) => ({ key: f(x.key), value: f(x.value) }), entries),
+        sp,
+      );
+    }
     case "EInterp": {
       const { parts, span: sp } = $match;
       return Ast.EInterp(withInterpExprs(parts, map(f, interpExprs(parts))), sp);
@@ -1617,6 +1625,10 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
     case "EArr": {
       const { elements: elems } = $match;
       return elemExprs(elems);
+    }
+    case "EMap": {
+      const { entries } = $match;
+      return _Array_flatMap((x: MapEntry) => [x.key, x.value], entries);
     }
     case "EInterp": {
       const { parts } = $match;

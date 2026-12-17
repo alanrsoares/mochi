@@ -272,7 +272,9 @@ let mapKey = (m, t) =>
     : 2 in
     t
       |> Option.flatMap(ty =>
-        m == "fromEntries"
+        m == "empty"
+          ? keyOf(ty)
+          : m == "fromEntries"
           ? keyOf(resultAfter(arity, ty))
           : argAt(arity - 1, ty) |> Option.flatMap(keyOf))
 
@@ -707,14 +709,14 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         |> Option.orElse(
           memberOf("Map", mapMembers, g)
             |> Option.flatMap(m =>
-              mapKey(m, ty) |> Option.exists(eqable)
+              mapKey(m, ty) |> Option.exists(eqDeep)
                 ? Some("__wasm_Map_${m}")
                 : None)
         )
         |> Option.orElse(
           memberOf("Set", setMembers, g)
             |> Option.flatMap(m =>
-              ty |> Option.flatMap(setElem) |> Option.exists(eqable)
+              ty |> Option.flatMap(setElem) |> Option.exists(eqDeep)
                 ? Some("__wasm_Set_${m}")
                 : None)
         ) in
@@ -903,17 +905,21 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
               recur(i, items, vals, defaultInst(n, false, st), instTys)
             | None =>
               // A value's instances take its place, so values stay in source order
-              // for the start function (ADR 0178).
+              // for the start function (ADR 0178). A helper value, such as
+              // `Set.empty`, reads no program value, so it comes first.
               {
-                items: (items0
-                  |> Array.flatMap(it => switch it.stmt {
-                    | Ast.SLet(n, _, _, v, false, _, _) when Map.has(n, generic) && !isLambda(v) => Map.getOr(
-                        [],
-                        n,
-                        vals
-                      )
-                    | _ => [it]
-                  }))
+                items: (Map.keys(vals)
+                  |> Array.filter(n => !Set.has(n, own))
+                  |> Array.flatMap(n => Map.getOr([], n, vals)))
+                  ++ (items0
+                    |> Array.flatMap(it => switch it.stmt {
+                      | Ast.SLet(n, _, _, v, false, _, _) when Map.has(n, generic) && !isLambda(v) => Map.getOr(
+                          [],
+                          n,
+                          vals
+                        )
+                      | _ => [it]
+                    }))
                   ++ items,
                 env: st.env,
                 errs: st.errs,

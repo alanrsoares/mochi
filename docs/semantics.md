@@ -160,6 +160,12 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   in the order they were first added. `Set.union(a, b)` is `a`'s members,
   then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
 - `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
+- A `Set` member or a `Map` key may be any type that `==` compares. A number
+  key is found by SameValueZero, and a record, tuple, variant or array key
+  by `==` ([ADR 0196](adr/0196-wasm-map-set-keys-and-literals.md)).
+  `Set.empty` and `Map.empty` are the empty set and map. A map literal
+  `#{ k: v }` compiles when its keys are distinct number, string or bool
+  literals.
 
 Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
 contains agree with the JS backend") and

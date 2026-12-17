@@ -477,6 +477,10 @@ export let mapChildren = (e, f) => switch e {
   | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
   | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
   | Ast.EArr(elems, sp) => Ast.EArr(mapElems(elems, f), sp)
+  | Ast.EMap(entries, sp) => Ast.EMap(
+      entries |> map(x => { key: f(x.key), value: f(x.value) }),
+      sp
+    )
   | Ast.EInterp(parts, sp) => Ast.EInterp(
       withInterpExprs(parts, parts |> interpExprs |> map(f)),
       sp
@@ -910,6 +914,7 @@ export let children = e => switch e {
   | Ast.ETuple(es, _) => es
   | Ast.EDo(es, _) => es
   | Ast.EArr(elems, _) => elemExprs(elems)
+  | Ast.EMap(entries, _) => entries |> Array.flatMap(x => [x.key, x.value])
   | Ast.EInterp(parts, _) => interpExprs(parts)
   | _ => []
 }

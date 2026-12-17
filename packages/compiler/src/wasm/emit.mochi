@@ -1041,7 +1041,7 @@ let exprKind = e => switch e {
   | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
   | Ast.ETuple(_, _) => "tuple"
   | Ast.EDo(_, _) => "do block"
-  | Ast.EMap(_, _) => "map literal with entries"
+  | Ast.EMap(_, _) => "map literal (only with distinct number, string or bool literal keys)"
   | _ => "expression"
 }
 
@@ -1391,6 +1391,32 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
               sp
             )
           | _ => Ok({ code: a ++ b ++ [70], rep: RI32, extra: s.extra })
+        }
+      | ("__wasm_keyEq", [a, b], _) => switch s.reps |> Array.reduce(join, RNever) {
+          | RF64 =>
+            // SameValueZero, as a JS `Set` or `Map` finds a number key
+            // (ADR 0196): `a == b`, or both NaN. f64.eq 0x61, f64.ne 0x62,
+            // i32.and 0x71, i32.or 0x72.
+            let both = get(slot) ++ get(slot + 1) in
+              Ok(
+                {
+                  code: a
+                    ++ set(slot)
+                    ++ b
+                    ++ set(slot + 1)
+                    ++ both
+                    ++ [97]
+                    ++ get(slot)
+                    ++ get(slot)
+                    ++ [98]
+                    ++ get(slot + 1)
+                    ++ get(slot + 1)
+                    ++ [98, 113, 114],
+                  rep: RI32,
+                  extra: s.extra ++ [RF64, RF64]
+                }
+              )
+          | _ => genIntrinsic(ctx, "__wasm_eq", s, sp)
         }
       | ("__wasm_setKey", [x], _) =>
         // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
@@ -2672,7 +2698,16 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
       }
   | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
   | Ast.EArr(elems, sp) => genArr(ctx, elems, extra, sp)
-  | Ast.EMap([], sp) => genArr(ctx, [], extra, sp)
+  | Ast.EMap(entries, sp) when distinctLitKeys(entries) =>
+    // A map is its array of entries (ADR 0185). Distinct literal keys need
+    // no lookup: the literal is that array (ADR 0196).
+    let at = { start: sp.start, end: sp.start } in
+      genArr(
+        ctx,
+        entries |> map(e => Ast.SEExpr(Ast.ETuple([e.key, e.value], at))),
+        extra,
+        sp
+      )
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.
     switch ctx.loopAt {
@@ -2690,6 +2725,21 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
     }
   | other => unsupported(exprKind(other), exprSpan(other))
 }
+
+// Whether every key of a map literal is a number, string or bool literal,
+// and no two are the same.
+let distinctLitKeys = entries =>
+  let keys = entries
+    |> map(e => switch e.key {
+      | Ast.ENum(v, _, _) => Some("n${show(v)}")
+      | Ast.EStr(v, _) => Some("s${v}")
+      | Ast.EBool(v, _) => Some("b${show(v)}")
+      | _ => None
+    }) in
+    switch allSome(keys) {
+      | Some(ks) => Set.size(Set.fromArray(ks)) == Array.length(ks)
+      | None => false
+    }
 
 // One code-section entry: locals as (1, type) runs, the body, 0x0B end.
 let entry = (locals: [WasmRep], code) =>
@@ -3820,7 +3870,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     |> Array.flatMap(f => eqRoots(f.body, f.tys, tys.bases)))
     ++ (globals |> Array.flatMap(g => eqRoots(g.body, g.tys, tys.bases)))
     ++ (user.fns
-      |> Array.filter(f => calls("__wasm_eq", f.body))
+      |> Array.filter(f =>
+        calls("__wasm_eq", f.body) || calls("__wasm_keyEq", f.body))
       |> Array.flatMap(f =>
         Map.get(f.name, progEnv)
           |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
