@@ -317,7 +317,7 @@ const canon: (t: Ty) => Ty = (t: Ty) => {
     }
   }
 };
-const maxInsts: number = 1024;
+const maxInsts: number = 4096;
 const fail: <B>(st: { errs: PErr[] } & B, message: string, sp: SpanAt) => { errs: PErr[] } & B =
   _curry(3, <B>(st: { errs: PErr[] } & B, message: string, sp: SpanAt) => ({
     ...st,

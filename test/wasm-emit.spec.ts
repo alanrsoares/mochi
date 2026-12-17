@@ -546,6 +546,34 @@ describe("generic functions agree with the JS backend", () => {
   });
 });
 
+// ADR 0191: each level calls the one below at two record types, so `deep`
+// needs 2,047 instances, more than the old cap of 1024.
+const chainSrc = [
+  "let f0 = (n, x) => n",
+  ...Array.from(
+    { length: 10 },
+    (_, i) => `let f${i + 1} = (n, x) => f${i}(n + 1, { a: x }) + 0.5 * f${i}(n * 2, { b: x })`,
+  ),
+  "export let deep = (n: number) => f10(n, n)",
+].join("\n");
+
+describe("a program past 1024 generic instances agrees with the JS backend (ADR 0191)", () => {
+  const wc = instantiate(bytesOf(chainSrc));
+  const jc = compileAndEval(chainSrc.replaceAll("export let", "let"), "{ deep }") as Record<
+    string,
+    NumFn
+  >;
+
+  test("over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(Object.is(wc.deep?.(n), jc.deep?.(n)), `deep(${n})`).toBe(true);
+      }),
+      { numRuns: 100 },
+    );
+  });
+});
+
 // Arrays (ADR 0169): literals, spreads, `++`, array patterns and the
 // prelude's array helpers, compiled from `arrays.mochi` once per element type.
 const arraySrc = `type Shape = | Circle(number) | Sq(number)

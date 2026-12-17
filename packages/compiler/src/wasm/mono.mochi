@@ -151,8 +151,9 @@ let canon = t => switch t {
 }
 
 // The most instances one program may make. Each level of generic calls can
-// double them, so a deep chain must stop with a diagnostic.
-let maxInsts = 1024
+// double them, so a deep chain must stop with a diagnostic. The compiler's
+// own module graphs need up to about 2,300 (ADR 0191).
+let maxInsts = 4096
 
 let fail = (st, message, sp: Ast.Span) =>
   { ...st, errs: st.errs ++ [{ message, start: sp.start, end: sp.end }] }

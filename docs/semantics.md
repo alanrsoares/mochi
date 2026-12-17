@@ -277,6 +277,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   function, such as `let alias = mk`, counts as a call of what it names. A
   generic value that reaches an extern and has no use still gets one copy,
   with its type variables at unit, so its externs run once, as in JS.
+- A program may make at most 4,096 instances of generic functions. The use
+  that would make the next one is a diagnostic
+  ([ADR 0191](adr/0191-wasm-instance-cap-4096.md)).
 
 ## Equality
 
