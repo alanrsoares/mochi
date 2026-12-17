@@ -5,6 +5,7 @@ import type {
   InterpPart,
   LamParam,
   LoopParam,
+  MapEntry,
   MatchArm,
   PatField,
   Pattern,
@@ -506,15 +507,33 @@ const utf8: (s: string) => Option<number[]> = (s: string) => {
     : (Some(bytes) as Option<number[]>);
 };
 const rowFields: (row: Row) => Option<[string, Ty][]> = (row: Row) =>
-  ((_v) =>
-    _v._tag === "RowEmpty"
-      ? (Some([] as [string, Ty][]) as Option<[string, Ty][]>)
-      : _v._tag === "RowExtend" && _v.optional === false
-        ? (({ label, fieldType: ty, rest }) =>
-            _Option_map((fs: [string, Ty][]) => concat([_tuple(label, ty)], fs), rowFields(rest)))(
-            _v,
-          )
-        : (None as Option<[string, Ty][]>))(row);
+  _Option_map(
+    (fs: [string, Ty, boolean][]) =>
+      map(
+        (lto: [string, Ty, boolean]) => (([l, t, ,]: [string, Ty, boolean]) => _tuple(l, t))(lto),
+        fs,
+      ),
+    optFields(row),
+  );
+const optTy = (t: Ty, o: boolean): Ty => (o ? Types.TyCon("Option", [t]) : t);
+const optFields: (row: Row) => Option<[string, Ty, boolean][]> = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowEmpty": {
+      return Some([] as [string, Ty, boolean][]) as Option<[string, Ty, boolean][]>;
+    }
+    case "RowExtend": {
+      const { label, fieldType: ty, optional: o, rest } = $match;
+      return _Option_map(
+        (fs: [string, Ty, boolean][]) => concat([_tuple(label, optTy(ty, o), o)], fs),
+        optFields(rest),
+      );
+    }
+    default: {
+      return None as Option<[string, Ty, boolean][]>;
+    }
+  }
+};
 const allSome: <A>(os: Option<A>[]) => Option<A[]> = <A>(os: Option<A>[]) =>
   length(filter(_Option_isNone, os)) === 0
     ? (Some(
@@ -610,15 +629,16 @@ const tyKey = (ty: Ty, bases: Map<string, number>): Option<string> =>
                     : _v._tag === "TyRecord"
                       ? (({ row }) =>
                           _Option_flatMap(
-                            (fs: [string, Ty][]) =>
+                            (fs: [string, Ty, boolean][]) =>
                               recKey(
                                 map(
-                                  (lt: [string, Ty]) =>
-                                    (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
+                                  (lto: [string, Ty, boolean]) =>
+                                    (([l, t, o]: [string, Ty, boolean]) =>
+                                      _tuple(o ? `${l}?` : l, tyKey(t, bases)))(lto),
                                   fs,
                                 ),
                               ),
-                            rowFields(row),
+                            optFields(row),
                           ))(_v)
                       : _v._tag === "TyFn"
                         ? (({ from: a, to: b }) =>
@@ -743,7 +763,8 @@ const rowTys = (row: Row, bases: Map<string, number>): [string, [string, Ty][]][
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: ty, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const ty: Ty = optTy(ft, fo);
       return concat(recsIn(ty, bases), rowTys(rest, bases));
     }
     default: {
@@ -785,7 +806,8 @@ const rowArrows = (row: Row, bases: Map<string, number>): { key: string; from: T
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: ty, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const ty: Ty = optTy(ft, fo);
       return concat(arrowsIn(ty, bases), rowArrows(rest, bases));
     }
     default: {
@@ -812,7 +834,8 @@ const rowArrs = (row: Row, bases: Map<string, number>): [string, Ty][] => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: ty, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const ty: Ty = optTy(ft, fo);
       return concat(arrsIn(ty, bases), rowArrs(rest, bases));
     }
     default: {
@@ -863,7 +886,8 @@ const rowHasUnit = (row: Row, units: Set<string>, bases: Map<string, number>): b
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: t, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const t: Ty = optTy(ft, fo);
       return hasUnit(t, units, bases) || rowHasUnit(rest, units, bases);
     }
     default: {
@@ -1073,7 +1097,8 @@ const rowBudget = (row: Row, budget: number): number =>
     ? budget
     : ((_v) =>
         _v._tag === "RowExtend"
-          ? (({ fieldType: ty, rest }) => rowBudget(rest, tyBudget(ty, budget)))(_v)
+          ? (({ fieldType: ft, optional: fo, rest }) =>
+              ((ty: Ty) => rowBudget(rest, tyBudget(ty, budget)))(optTy(ft, fo)))(_v)
           : budget)(row);
 const instsIn = (
   ty: Ty,
@@ -1121,7 +1146,8 @@ const rowInsts = (
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: ty, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const ty: Ty = optTy(ft, fo);
       return concat(instsIn(ty, gens, keys), rowInsts(rest, gens, keys));
     }
     default: {
@@ -1196,7 +1222,8 @@ const rowMentionsAt = (name: string, args: Ty[], row: Row): boolean => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: t, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const t: Ty = optTy(ft, fo);
       return mentionsAt(name, args, t) || rowMentionsAt(name, args, rest);
     }
     default: {
@@ -1695,21 +1722,29 @@ const stmtKind: (s: Stmt) => string = (s: Stmt) => {
     }
   }
 };
-const exprKind: (e: Expr) => string = (e: Expr) =>
-  ((_v) =>
-    _v._tag === "EUnit"
-      ? "unit"
-      : _v._tag === "ELambda"
-        ? "lambda with a parameter pattern"
-        : _v._tag === "EField" && _v.optional === true
-          ? "optional field access"
-          : _v._tag === "ETuple"
-            ? "tuple"
-            : _v._tag === "EDo"
-              ? "do block"
-              : _v._tag === "EMap"
-                ? "map literal with entries"
-                : "expression")(e);
+const exprKind: (e: Expr) => string = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EUnit": {
+      return "unit";
+    }
+    case "ELambda": {
+      return "lambda with a parameter pattern";
+    }
+    case "ETuple": {
+      return "tuple";
+    }
+    case "EDo": {
+      return "do block";
+    }
+    case "EMap": {
+      return "map literal (only with distinct number, string or bool literal keys)";
+    }
+    default: {
+      return "expression";
+    }
+  }
+};
 const fnOf = (
   name: string,
   params: LamParam[],
@@ -1751,7 +1786,7 @@ const fnOf = (
                   length(filter(isRef, concat([sig.result], sig.params))) > 0)(_v)
               ? (({ value: sig }) =>
                   unsupported(
-                    `function, Set or Map in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
+                    `function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
                     sp,
                   ) as Result<WasmFn, PErr[]>)(_v)
               : _v._tag === "Some"
@@ -2403,89 +2438,92 @@ const genIntrinsic: <A>(
                                             }) as Result<WasmGen, PErr[]>))(
                                   reduce(join, RNever as WasmRep, s.reps),
                                 ))(_v)
-                            : _v[0] === "__wasm_setKey" && _v[1].length === 1
-                              ? (([, [x]]) =>
-                                  ((rep: WasmRep) =>
-                                    Ok({
-                                      code:
-                                        rep._tag === "RF64"
-                                          ? concat(concat(concat(x, [68]), f64Bytes(0)), [160])
-                                          : x,
-                                      rep: rep,
-                                      extra: s.extra,
-                                    }) as Result<WasmGen, PErr[]>)(
-                                    _Option_unwrapOr(RNever as WasmRep, _Array_head(s.reps)),
-                                  ))(_v)
-                              : _v[0] === "__wasm_new" && _v[1].length === 1
-                                ? (([, [n]]) =>
-                                    _Option_match(
-                                      arrAt(ctx, sp),
-                                      () =>
-                                        unsupported(`array type of '${name}'`, sp) as Result<
-                                          WasmGen,
-                                          PErr[]
-                                        >,
-                                      (a) =>
-                                        Ok({
-                                          code: concat(concat(n, toI32), arrNewDefault(a.idx)),
-                                          rep: RRef(a.idx),
-                                          extra: s.extra,
-                                        }) as Result<WasmGen, PErr[]>,
-                                    ))(_v)
-                                : _v[0] === "__wasm_set" &&
-                                    _v[1].length === 3 &&
-                                    _v[2]._tag === "Some"
-                                  ? (([, [xs, i, v], { value: a }]) =>
-                                      Ok({
-                                        code: concat(
-                                          concat(
-                                            concat(
-                                              concat(concat(concat(xs, tee(slot)), i), toI32),
-                                              v,
-                                            ),
-                                            arrSet(a.idx),
-                                          ),
-                                          get(slot),
-                                        ),
-                                        rep: RRef(a.idx),
-                                        extra: concat(s.extra, [RRef(a.idx)]),
-                                      }) as Result<WasmGen, PErr[]>)(
-                                      _v as [
-                                        [string, number[][], Option<WasmArr>][0],
-                                        [string, number[][], Option<WasmArr>][1],
-                                        Extract<
-                                          [string, number[][], Option<WasmArr>][2],
-                                          { _tag: "Some" }
-                                        >,
-                                      ],
-                                    )
-                                  : _v[0] === "__wasm_copy" &&
-                                      _v[1].length === 5 &&
-                                      _v[2]._tag === "Some"
-                                    ? (([, [dst, at, src, from, n], { value: a }]) =>
-                                        Ok({
-                                          code: concat(
-                                            concat(
+                            : _v[0] === "__wasm_keyEq" && _v[1].length === 2
+                              ? (([, [a, b]]) =>
+                                  ((_v) =>
+                                    _v._tag === "RF64"
+                                      ? ((both: number[]) =>
+                                          Ok({
+                                            code: concat(
                                               concat(
                                                 concat(
                                                   concat(
                                                     concat(
                                                       concat(
                                                         concat(
-                                                          concat(concat(dst, tee(slot)), at),
-                                                          toI32,
+                                                          concat(
+                                                            concat(
+                                                              concat(concat(a, set(slot)), b),
+                                                              set(slot + 1),
+                                                            ),
+                                                            both,
+                                                          ),
+                                                          [97],
                                                         ),
-                                                        src,
+                                                        get(slot),
                                                       ),
-                                                      from,
+                                                      get(slot),
                                                     ),
-                                                    toI32,
+                                                    [98],
                                                   ),
-                                                  n,
+                                                  get(slot + 1),
                                                 ),
-                                                toI32,
+                                                get(slot + 1),
                                               ),
-                                              arrCopy(a.idx),
+                                              [98, 113, 114],
+                                            ),
+                                            rep: RI32 as WasmRep,
+                                            extra: concat(s.extra, [
+                                              RF64 as WasmRep,
+                                              RF64 as WasmRep,
+                                            ]),
+                                          }) as Result<WasmGen, PErr[]>)(
+                                          concat(get(slot), get(slot + 1)),
+                                        )
+                                      : genIntrinsic(ctx, "__wasm_eq", s, sp))(
+                                    reduce(join, RNever as WasmRep, s.reps),
+                                  ))(_v)
+                              : _v[0] === "__wasm_setKey" && _v[1].length === 1
+                                ? (([, [x]]) =>
+                                    ((rep: WasmRep) =>
+                                      Ok({
+                                        code:
+                                          rep._tag === "RF64"
+                                            ? concat(concat(concat(x, [68]), f64Bytes(0)), [160])
+                                            : x,
+                                        rep: rep,
+                                        extra: s.extra,
+                                      }) as Result<WasmGen, PErr[]>)(
+                                      _Option_unwrapOr(RNever as WasmRep, _Array_head(s.reps)),
+                                    ))(_v)
+                                : _v[0] === "__wasm_new" && _v[1].length === 1
+                                  ? (([, [n]]) =>
+                                      _Option_match(
+                                        arrAt(ctx, sp),
+                                        () =>
+                                          unsupported(`array type of '${name}'`, sp) as Result<
+                                            WasmGen,
+                                            PErr[]
+                                          >,
+                                        (a) =>
+                                          Ok({
+                                            code: concat(concat(n, toI32), arrNewDefault(a.idx)),
+                                            rep: RRef(a.idx),
+                                            extra: s.extra,
+                                          }) as Result<WasmGen, PErr[]>,
+                                      ))(_v)
+                                  : _v[0] === "__wasm_set" &&
+                                      _v[1].length === 3 &&
+                                      _v[2]._tag === "Some"
+                                    ? (([, [xs, i, v], { value: a }]) =>
+                                        Ok({
+                                          code: concat(
+                                            concat(
+                                              concat(
+                                                concat(concat(concat(xs, tee(slot)), i), toI32),
+                                                v,
+                                              ),
+                                              arrSet(a.idx),
                                             ),
                                             get(slot),
                                           ),
@@ -2501,57 +2539,99 @@ const genIntrinsic: <A>(
                                           >,
                                         ],
                                       )
-                                    : _v[0] === "__wasm_strLen" && _v[1].length === 1
-                                      ? (([, [x]]) =>
-                                          strCall(
-                                            ctx,
-                                            "length",
-                                            x,
-                                            toF64,
-                                            RF64 as WasmRep,
-                                            s.extra,
-                                            sp,
-                                          ))(_v)
-                                      : _v[0] === "__wasm_strCode" && _v[1].length === 2
-                                        ? (([, [x, i]]) =>
+                                    : _v[0] === "__wasm_copy" &&
+                                        _v[1].length === 5 &&
+                                        _v[2]._tag === "Some"
+                                      ? (([, [dst, at, src, from, n], { value: a }]) =>
+                                          Ok({
+                                            code: concat(
+                                              concat(
+                                                concat(
+                                                  concat(
+                                                    concat(
+                                                      concat(
+                                                        concat(
+                                                          concat(
+                                                            concat(concat(dst, tee(slot)), at),
+                                                            toI32,
+                                                          ),
+                                                          src,
+                                                        ),
+                                                        from,
+                                                      ),
+                                                      toI32,
+                                                    ),
+                                                    n,
+                                                  ),
+                                                  toI32,
+                                                ),
+                                                arrCopy(a.idx),
+                                              ),
+                                              get(slot),
+                                            ),
+                                            rep: RRef(a.idx),
+                                            extra: concat(s.extra, [RRef(a.idx)]),
+                                          }) as Result<WasmGen, PErr[]>)(
+                                          _v as [
+                                            [string, number[][], Option<WasmArr>][0],
+                                            [string, number[][], Option<WasmArr>][1],
+                                            Extract<
+                                              [string, number[][], Option<WasmArr>][2],
+                                              { _tag: "Some" }
+                                            >,
+                                          ],
+                                        )
+                                      : _v[0] === "__wasm_strLen" && _v[1].length === 1
+                                        ? (([, [x]]) =>
                                             strCall(
                                               ctx,
-                                              "charCodeAt",
-                                              concat(concat(x, i), toI32),
+                                              "length",
+                                              x,
                                               toF64,
                                               RF64 as WasmRep,
                                               s.extra,
                                               sp,
                                             ))(_v)
-                                        : _v[0] === "__wasm_strSub" && _v[1].length === 3
-                                          ? (([, [x, a, b]]) =>
+                                        : _v[0] === "__wasm_strCode" && _v[1].length === 2
+                                          ? (([, [x, i]]) =>
                                               strCall(
                                                 ctx,
-                                                "substring",
-                                                concat(
-                                                  concat(concat(concat(x, a), toI32), b),
-                                                  toI32,
-                                                ),
-                                                [] as number[],
-                                                RStr as WasmRep,
+                                                "charCodeAt",
+                                                concat(concat(x, i), toI32),
+                                                toF64,
+                                                RF64 as WasmRep,
                                                 s.extra,
                                                 sp,
                                               ))(_v)
-                                          : _v[0] === "__wasm_strFrom" && _v[1].length === 1
-                                            ? (([, [n]]) =>
+                                          : _v[0] === "__wasm_strSub" && _v[1].length === 3
+                                            ? (([, [x, a, b]]) =>
                                                 strCall(
                                                   ctx,
-                                                  "fromCharCode",
-                                                  concat(n, toI32),
+                                                  "substring",
+                                                  concat(
+                                                    concat(concat(concat(x, a), toI32), b),
+                                                    toI32,
+                                                  ),
                                                   [] as number[],
                                                   RStr as WasmRep,
                                                   s.extra,
                                                   sp,
                                                 ))(_v)
-                                            : (unsupported(`intrinsic '${name}'`, sp) as Result<
-                                                WasmGen,
-                                                PErr[]
-                                              >))(_tuple(name, s.codes, firstArr));
+                                            : _v[0] === "__wasm_strFrom" && _v[1].length === 1
+                                              ? (([, [n]]) =>
+                                                  strCall(
+                                                    ctx,
+                                                    "fromCharCode",
+                                                    concat(n, toI32),
+                                                    [] as number[],
+                                                    RStr as WasmRep,
+                                                    s.extra,
+                                                    sp,
+                                                  ))(_v)
+                                              : (unsupported(`intrinsic '${name}'`, sp) as Result<
+                                                  WasmGen,
+                                                  PErr[]
+                                                >))(_tuple(name, s.codes, firstArr));
   },
 );
 const strCall = (
@@ -3026,7 +3106,7 @@ const genFnCall: <A, B>(
   ctx: WasmCtx,
   name: string,
   args: A[],
-  s: Result<{ codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B, PErr[]>,
+  s: Result<{ reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B, PErr[]>,
   sp: SpanAt,
 ) => Result<WasmGen, PErr[]> = _curry(
   5,
@@ -3034,7 +3114,7 @@ const genFnCall: <A, B>(
     ctx: WasmCtx,
     name: string,
     args: A[],
-    s: Result<{ codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B, PErr[]>,
+    s: Result<{ reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B, PErr[]>,
     sp: SpanAt,
   ) =>
     _Option_match(
@@ -3059,7 +3139,7 @@ const genFnCall: <A, B>(
                 ) as Result<WasmGen, PErr[]>,
               (g) =>
                 _Result_flatMap(
-                  (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
+                  (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
                     applyAll(ctx, globalGet(g), g.rep, ok, sp),
                   s,
                 ),
@@ -3096,12 +3176,18 @@ const genFnCall: <A, B>(
                       ? (({ error: es }) => Err(es) as Result<WasmGen, PErr[]>)(_v)
                       : (() => {
                           throw new Error("non-exhaustive match");
-                        })())(s);
+                        })())(
+              _Result_map(
+                (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
+                  fitSeq(ctx, ok, concat(f.sig.params, paramsOf(ctx, f.sig.result))),
+                s,
+              ),
+            );
           },
         ),
       (l) =>
         _Result_flatMap(
-          (ok: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & B) =>
+          (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
             applyAll(ctx, concat([32], uleb(l.slot)), l.rep, ok, sp),
           s,
         ),
@@ -3167,7 +3253,7 @@ const applyAll: <A>(
   ctx: WasmCtx,
   code: number[],
   rep: WasmRep,
-  s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
+  s0: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
   sp: SpanAt,
 ) => Result<WasmGen, PErr[]> = _curry(
   5,
@@ -3175,15 +3261,17 @@ const applyAll: <A>(
     ctx: WasmCtx,
     code: number[],
     rep: WasmRep,
-    s: { codes: number[][]; extra: WasmRep[]; reps: WasmRep[] } & A,
+    s0: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
     sp: SpanAt,
-  ) =>
-    length(s.codes) < 2
+  ) => {
+    const s: WasmSeq = fitSeq(ctx, s0, paramsOf(ctx, rep));
+    return length(s.codes) < 2
       ? genApply(ctx, code, rep, s.codes, s.extra, sp)
       : ((st: { code: number[]; gets: number[][]; extra: WasmRep[] }) =>
           genApply(ctx, concat(code, st.code), rep, st.gets, st.extra, sp))(
           stash(ctx, s.codes, s.reps, s.extra),
-        ),
+        );
+  },
 );
 const genApply = (
   ctx: WasmCtx,
@@ -3360,6 +3448,149 @@ const recOf = (ctx: WasmCtx, rep: WasmRep): Option<WasmRec> => {
     }
   }
 };
+const fitTo = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
+  const slot: number = ctx.base + length(g.extra);
+  return ((_v) =>
+    _v[0]._tag === "Some" &&
+    _v[1]._tag === "Some" &&
+    (([{ value: a }, { value: b }]) => !eq(g.rep, target))(
+      _v as [
+        Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,
+        Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
+      ],
+    )
+      ? (([{ value: a }, { value: b }]) =>
+          fitRec(ctx, g, a, b, slot, concat([33], uleb(slot)), concat(g.extra, [g.rep])))(
+          _v as [
+            Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,
+            Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
+          ],
+        )
+      : _v[0]._tag === "None" &&
+          _v[1]._tag === "Some" &&
+          (([, { value: b }]) => g.rep._tag === "RI32")(
+            _v as [
+              Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "None" }>,
+              Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
+            ],
+          )
+        ? (([, { value: b }]) =>
+            fitRec(
+              ctx,
+              g,
+              { idx: 0, labels: [] as string[], fields: [] as WasmRep[] },
+              b,
+              slot,
+              [26],
+              g.extra,
+            ))(
+            _v as [
+              Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "None" }>,
+              Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
+            ],
+          )
+        : g)(_tuple(recOf(ctx, g.rep), recOf(ctx, target)));
+};
+const fitRec = (
+  ctx: WasmCtx,
+  g: WasmGen,
+  a: WasmRec,
+  b: WasmRec,
+  slot: number,
+  keep: number[],
+  extra: WasmRep[],
+): WasmGen =>
+  _Option_mapOr(
+    g,
+    (cs: number[][]) => ({
+      code: concat(concat(concat(g.code, keep), flat(cs)), structNew(b.idx)),
+      rep: RRef(b.idx),
+      extra: extra,
+    }),
+    allSome(
+      map(
+        (jl: [number, string]) =>
+          (([j, l]: [number, string]) =>
+            fitField(
+              ctx,
+              a,
+              slot,
+              l,
+              _Option_unwrapOr(RNever as WasmRep, _Array_get(j, b.fields)),
+            ))(jl),
+        indexed(b.labels),
+      ),
+    ),
+  );
+const fitField = (
+  ctx: WasmCtx,
+  a: WasmRec,
+  slot: number,
+  l: string,
+  want: WasmRep,
+): Option<number[]> =>
+  ((_v) =>
+    _v._tag === "Some" &&
+    (({ value: [j, have] }) => eq(have, want))(
+      _v as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>,
+    )
+      ? (({ value: [j, have] }) =>
+          Some(concat(concat([32], uleb(slot)), structGet(a.idx, j))) as Option<number[]>)(
+          _v as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>,
+        )
+      : _v._tag === "Some"
+        ? (({ value: [j] }) =>
+            _Option_map(
+              (c: WasmCtor) =>
+                newCtor(c, concat(concat([32], uleb(slot)), structGet(a.idx, j)), [] as WasmRep[])
+                  .code,
+              ctorAt(ctx, "Some", want),
+            ))(_v as Extract<Option<[number, WasmRep]>, { _tag: "Some" }>)
+        : _v._tag === "None"
+          ? _Option_map(
+              (c: WasmCtor) => newCtor(c, [] as number[], [] as WasmRep[]).code,
+              ctorAt(ctx, "None", want),
+            )
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(fieldOf(a, l));
+const fitSeq: <A>(
+  ctx: WasmCtx,
+  s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+  targets: WasmRep[],
+) => WasmSeq = _curry(
+  3,
+  <A>(
+    ctx: WasmCtx,
+    s: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & A,
+    targets: WasmRep[],
+  ) =>
+    reduce(
+      _curry(2, (acc: WasmSeq, ic: [number, number[]]) =>
+        (([i, code]: [number, number[]]) => {
+          const rep: WasmRep = _Option_unwrapOr(RNever as WasmRep, _Array_get(i, s.reps));
+          const g: WasmGen = fitTo(
+            ctx,
+            { code: code, rep: rep, extra: acc.extra },
+            _Option_unwrapOr(rep, _Array_get(i, targets)),
+          );
+          return {
+            codes: concat(acc.codes, [g.code]),
+            reps: concat(acc.reps, [g.rep]),
+            extra: g.extra,
+          };
+        })(ic),
+      ),
+      { codes: [] as number[][], reps: [] as WasmRep[], extra: s.extra },
+      indexed(s.codes),
+    ),
+);
+const paramsOf = (ctx: WasmCtx, rep: WasmRep): WasmRep[] =>
+  _Option_match(
+    recOfArrow(ctx, rep),
+    () => [] as WasmRep[],
+    (a) => concat([a.param], paramsOf(ctx, a.result)),
+  );
 const fieldOf = (r: WasmRec, label: string): Option<[number, WasmRep]> =>
   _Option_flatMap(
     (il: [number, string]) =>
@@ -4232,26 +4463,18 @@ const genArm = (
                         code: concat(
                           concat(
                             concat(
-                              concat(
-                                concat(
-                                  flat(map((c: number[]) => concat(c, [69, 13, 0]), plan.checks)),
-                                  flat(
-                                    map(
-                                      (jb: [number, WasmBind]) =>
-                                        (([j, bd]: [number, WasmBind]) => bindCode(bd, first + j))(
-                                          jb,
-                                        ),
-                                      binds,
-                                    ),
-                                  ),
+                              flat(map((c: number[]) => concat(c, [69, 13, 0]), plan.checks)),
+                              flat(
+                                map(
+                                  (jb: [number, WasmBind]) =>
+                                    (([j, bd]: [number, WasmBind]) => bindCode(bd, first + j))(jb),
+                                  binds,
                                 ),
-                                g.code,
                               ),
-                              b.code,
                             ),
-                            [12],
+                            g.code,
                           ),
-                          uleb(out),
+                          b.code,
                         ),
                         rep: b.rep,
                         extra: b.extra,
@@ -4321,30 +4544,46 @@ const genMatch = (
         : _v[0]._tag === "Ok" && _v[1].length === 0
           ? (([{ value: s }]) =>
               ((rep: WasmRep) =>
-                Ok({
-                  code: concat(
-                    concat(concat(s.code, [33]), uleb(slot)),
-                    block(
-                      2,
-                      rep,
-                      concat(
+                (([fitted, ex]: [number[][], WasmRep[]]) =>
+                  Ok({
+                    code: concat(
+                      concat(concat(s.code, [33]), uleb(slot)),
+                      block(
+                        2,
+                        rep,
                         concat(
                           concat(
                             concat(
-                              concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
-                              dispatch(ctx, arms, slot, srep, n),
+                              concat(
+                                concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
+                                dispatch(ctx, arms, slot, srep, n),
+                              ),
+                              [11],
                             ),
-                            [11],
+                            flat(map((c: number[]) => concat(c, [11]), fitted)),
                           ),
-                          flat(map((g: WasmGen) => concat(g.code, [11]), gens)),
+                          [0],
                         ),
-                        [0],
                       ),
                     ),
+                    rep: rep,
+                    extra: ex,
+                  }) as Result<WasmGen, PErr[]>)(
+                  reduce(
+                    _curry(2, (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) =>
+                      (([done, x]: [number[][], WasmRep[]]) =>
+                        (([k, g]: [number, WasmGen]) => {
+                          const f: WasmGen = fitTo(ctx, { ...g, extra: x }, rep);
+                          return _tuple(
+                            concat(done, [concat(concat(f.code, [12]), uleb(n - k))]),
+                            f.extra,
+                          );
+                        })(kg))(acc),
+                    ),
+                    _tuple([] as number[][], ex),
+                    indexed(gens),
                   ),
-                  rep: rep,
-                  extra: ex,
-                }) as Result<WasmGen, PErr[]>)(
+                ))(
                 reduce(
                   _curry(2, (r: WasmRep, g: WasmGen) => join$(r, g.rep)),
                   RNever as WasmRep,
@@ -4759,7 +4998,7 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                     gen({ ...ctx, tail: false }, c, extra),
                                   ))({ ...ctx, depth: ctx.depth + 1 }))(_v)
                             : _v._tag === "ELetIn"
-                              ? (({ name, value, body }) =>
+                              ? (({ name, nameSpan, annot, value, body }) =>
                                   ((gv: Result<WasmGen, PErr[]>) =>
                                     ((ve: WasmRep[]) =>
                                       ((rep: WasmRep) =>
@@ -4796,7 +5035,13 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                           (g) => g.rep,
                                         ),
                                       ))(extraOr(gv, extra)))(
-                                    gen({ ...ctx, tail: false }, value, extra),
+                                    _Result_map(
+                                      (g: WasmGen) =>
+                                        _Option_isSome(annot)
+                                          ? fitTo(ctx, g, repAt(ctx, nameSpan))
+                                          : g,
+                                      gen({ ...ctx, tail: false }, value, extra),
+                                    ),
                                   ))(_v)
                               : _v._tag === "ELoop"
                                 ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v)
@@ -4820,7 +5065,7 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                           extra,
                                           sp,
                                         ))(_v)
-                                    : _v._tag === "EField" && _v.optional === false
+                                    : _v._tag === "EField"
                                       ? (({ target, name, span: sp }) =>
                                           _Result_flatMap(
                                             (g) =>
@@ -4868,11 +5113,24 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                         : _v._tag === "EArr"
                                           ? (({ elements: elems, span: sp }) =>
                                               genArr(ctx, elems, extra, sp))(_v)
-                                          : _v._tag === "EMap" && _v.entries.length === 0
-                                            ? (({ span: sp }) =>
-                                                genArr(ctx, [] as SeqElem[], extra, sp))(
-                                                _v as Extract<Expr, { _tag: "EMap" }>,
+                                          : _v._tag === "EMap" &&
+                                              (({ entries, span: sp }) => distinctLitKeys(entries))(
+                                                _v,
                                               )
+                                            ? (({ entries, span: sp }) =>
+                                                ((at: SpanAt) =>
+                                                  genArr(
+                                                    ctx,
+                                                    map(
+                                                      (e: MapEntry) =>
+                                                        Ast.SEExpr(
+                                                          Ast.ETuple([e.key, e.value], at),
+                                                        ),
+                                                      entries,
+                                                    ),
+                                                    extra,
+                                                    sp,
+                                                  ))({ start: sp.start, end: sp.start }))(_v)
                                             : _v._tag === "ERecur"
                                               ? (({ args, span: sp }) =>
                                                   _Option_match(
@@ -4906,6 +5164,35 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                                     exprKind(other),
                                                     exprSpan(other),
                                                   ) as Result<WasmGen, PErr[]>)(_v))(e);
+const distinctLitKeys: <A>(entries: ({ key: Expr } & A)[]) => boolean = <A>(
+  entries: ({ key: Expr } & A)[],
+) => {
+  const keys: Option<string>[] = map((e: { key: Expr } & A) => {
+    const $match = e.key;
+    switch ($match._tag) {
+      case "ENum": {
+        const { value: v } = $match;
+        return Some(`n${show(v)}`) as Option<string>;
+      }
+      case "EStr": {
+        const { value: v } = $match;
+        return Some(`s${v}`) as Option<string>;
+      }
+      case "EBool": {
+        const { value: v } = $match;
+        return Some(`b${show(v)}`) as Option<string>;
+      }
+      default: {
+        return None as Option<string>;
+      }
+    }
+  }, entries);
+  return _Option_match(
+    allSome(keys),
+    () => false,
+    (ks) => _Set_size(_Set_fromArray(ks)) === length(ks),
+  );
+};
 const entry = (locals: WasmRep[], code: number[]): number[] => {
   const body: number[] = concat(
     concat(vec(map((r: WasmRep) => concat([1], valType(r)), locals)), code),
@@ -5138,9 +5425,13 @@ const fnBody: <A>(
         return _step.value;
       }
     })();
+    const ctx: WasmCtx = ctxOf(shared, f.tys, scope, length(f.params), true);
     return _Result_map(
-      (g: WasmGen) => entry(g.extra, g.code),
-      gen(ctxOf(shared, f.tys, scope, length(f.params), true), f.body, [] as WasmRep[]),
+      (g: WasmGen) => {
+        const fit: WasmGen = fitTo(ctx, g, f.sig.result);
+        return entry(fit.extra, fit.code);
+      },
+      gen(ctx, f.body, [] as WasmRep[]),
     );
   },
 );
@@ -5190,21 +5481,21 @@ const initBody: <A>(
     _Result_map(
       (g: WasmGen) => entry(g.extra, g.code),
       reduce(
-        _curry(2, (acc: Result<WasmGen, PErr[]>, g: WasmGlobal) =>
-          both(
+        _curry(2, (acc: Result<WasmGen, PErr[]>, g: WasmGlobal) => {
+          const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
+          return both(
             acc,
-            gen(
-              ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false),
-              g.body,
-              extraOr(acc, [] as WasmRep[]),
+            _Result_map(
+              (b: WasmGen) => fitTo(ctx, b, g.rep),
+              gen(ctx, g.body, extraOr(acc, [] as WasmRep[])),
             ),
             _curry(2, (a: WasmGen, b: WasmGen) => ({
               code: concat(concat(concat(a.code, b.code), [36]), uleb(g.index)),
               rep: RNever as WasmRep,
               extra: b.extra,
             })),
-          ),
-        ),
+          );
+        }),
         Ok({ code: [] as number[], rep: RNever as WasmRep, extra: [] as WasmRep[] }) as Result<
           WasmGen,
           PErr[]
@@ -5287,7 +5578,8 @@ const rowSetKeys = (row: Row, bases: Map<string, number>): string[] => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: ty, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const ty: Ty = optTy(ft, fo);
       return concat(setKeysIn(ty, bases), rowSetKeys(rest, bases));
     }
     default: {
@@ -5487,7 +5779,8 @@ const rowRoots = (row: Row, bases: Map<string, number>): number[] => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: t, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const t: Ty = optTy(ft, fo);
       return concat(tyRoots(t, bases), rowRoots(rest, bases));
     }
     default: {
@@ -6371,7 +6664,9 @@ const bndReach: <A, B>(
       concat([sig.result], sig.params),
     );
     const opaque: Option<number> = _Array_find(
-      (i: number) => eqShape(tys, setKeys, i)._tag === "EqOpaque",
+      (i: number) =>
+        eqShape(tys, setKeys, i)._tag === "EqOpaque" ||
+        _Option_mapOr(false, _Str_contains("?:"), _Map_get(i, tys.names)),
       reach,
     );
     return length(reach) === 0 || _Option_isSome(opaque)
@@ -6745,7 +7040,8 @@ const rowHasStr: (row: Row) => boolean = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { fieldType: ty, rest } = $match;
+      const { fieldType: ft, optional: fo, rest } = $match;
+      const ty: Ty = optTy(ft, fo);
       return hasStr(ty) || rowHasStr(rest);
     }
     default: {
@@ -7076,7 +7372,10 @@ const emitWasm$ = (
                 (sc: Scheme) => tyRoots(sc.ty, tys.bases),
                 _Map_get(f.name, progEnv),
               ),
-            filter((f: WasmFn) => calls("__wasm_eq", f.body), user.fns),
+            filter(
+              (f: WasmFn) => calls("__wasm_eq", f.body) || calls("__wasm_keyEq", f.body),
+              user.fns,
+            ),
           ),
         ),
       ),

@@ -335,6 +335,22 @@ let b = hit({ id: "x" })`,
     ["a", "b"],
   ),
   inline(
+    "optional fields fit through closures, results, spreads and globals",
+    `type Opts = { on?: bool, size?: number, name: string }
+type Box = { opts: Opts, n: number }
+let sizeOr = (o: Opts) => switch o.size { | Some(s) => s | None => 0 }
+let flag = (o: Opts) => switch o.on { | Some(b) => b ? 1 : 2 | None => 3 }
+let make = (n: number) => n > 0 ? (let a : Opts = { name: "x", size: n } in a) : (let b : Opts = { name: "y" } in b)
+let fresh = (n: number) => { name: "f", size: n }
+let viaFlag = (f: Opts -> number) => f({ name: "a", on: false })
+let viaSize = (f: Opts -> number) => f({ name: "b" })
+let full : Opts = { name: "z", on: true, size: 4 }
+let plain = { name: "p", size: 3 }
+let spread : Opts = { ...plain, name: "w" }
+let box : Box = { opts: make(2), n: 1 }
+let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), sizeOr(spread), flag(full), sizeOr(box.opts), sizeOr(fresh(6)))`,
+  ),
+  inline(
     "labeled params with defaults",
     `let f = (~tone: string = "rose", ~size?: number) => (tone, size)
 let a = f()
@@ -343,6 +359,45 @@ let c = f(~tone="amber", ~size=3)
 let tone = "pun"
 let d = f(~tone)`,
     ["a", "b", "c", "d"],
+  ),
+  inline(
+    "labeled params after positionals, required and in closures",
+    `let scale = (x: number, ~by: number, ~bias: number = x, ~tag?: string) =>
+  x * by + bias + switch tag { | Some(t) => Str.length(t) | None => 0 }
+let run = (n: number) =>
+  let g = (~k: number = n + 1) => k * 2 in
+    (g(), g(~k=10))
+let a = scale(2, ~by=3)
+let b = scale(2, ~by=3, ~bias=0, ~tag="abc")
+let out = (a, b, run(4))`,
+  ),
+  inline(
+    "labeled record default and a labeled pipe placeholder",
+    `type O = { n?: number }
+let f = (~o: O = { n: 3 }) => switch o.n { | Some(v) => v | None => 0 }
+let g = (x: number, ~n: number) => x + n
+let p : O = { n: 5 }
+let out = (f(), f(~o=p), 2 |> g(_, ~n=3))`,
+  ),
+  inline(
+    "Map and Set keys: records, NaN, -0, literals and empty",
+    `type P = { x: number, y: string }
+let m = Map.empty |> Map.set({ x: 1, y: "a" }, 1) |> Map.set({ x: 1, y: "a" }, 2) |> Map.set({ x: 2, y: "a" }, 3)
+let nan = 0 / 0
+let n = #{ 1: "one", 2: "two" } |> Map.set(nan, "nan") |> Map.set(nan, "NaN") |> Map.set(-0, "zero")
+let s = Set.empty |> Set.add(Some(1)) |> Set.add(Some(1)) |> Set.add(None) |> Set.delete(Some(1))
+let out = (
+  Map.size(m),
+  Map.get({ x: 1, y: "a" }, m),
+  Map.values(m),
+  Map.size(n),
+  Map.get(nan, n),
+  Map.get(0, n),
+  Map.keys(#{ "b": 1, "a": 2 }),
+  Set.size(s),
+  Set.has(None, s),
+  Set.size(Set.fromArray([(1, "a"), (1, "a"), (2, "b")]))
+)`,
   ),
   inline(
     "Map.fromEntries folds Map.set",
@@ -394,10 +449,6 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 // --- allowlist: cases that end in a capability diagnostic --------------------
 // Each value is a substring of one of the case's wasm diagnostics.
 
-// Optional record fields (ADR 0098) are not in the Stage 1 subset, which lists
-// open, closed and spread records only.
-const optionalField = "unsupported type of 'read'";
-
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
@@ -410,24 +461,8 @@ const capability: Record<string, string> = {
   "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
-  ...Object.fromEntries(
-    Object.keys(optionalArms).map((label) => [
-      `examples.spec/optional field match: ${label}`,
-      optionalField,
-    ]),
-  ),
-  "examples.spec/optional match fusion evaluates once": optionalField,
-  "examples.spec/optional match fusion keeps nested bindings": optionalField,
-  "examples.spec/optional match fusion in a loop": "unsupported type of 'run'",
-  "examples.spec/an optional record field reads as Option": "unsupported type of 'missing'",
-  // Outside the subset: `Map`, `Set` and `Dict` (Stage 2).
-  "examples.spec/Map.get with a local Option type": "unsupported map literal with entries",
+  // Outside the subset: `Dict` (Stage 2).
   "examples.spec/Dict is a string-keyed dictionary": "unsupported call to 'Dict.entries'",
-  "examples.spec/Set.empty is writable": "unsupported reference to 'Set'",
-  "examples.spec/Map.fromEntries folds Map.set": "unsupported call to 'Map.fromEntries'",
-  "examples.spec/Map and Set resolve composite keys": "unsupported call to 'Map.set'",
-  // Outside the subset: labeled parameters with defaults (ADR 0098).
-  "examples.spec/labeled params with defaults": "unsupported parameter pattern in 'f'",
 };
 
 // --- the harness ------------------------------------------------------------

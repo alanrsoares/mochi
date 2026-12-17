@@ -4,6 +4,7 @@ import type {
   InterpPart,
   LamParam,
   LoopParam,
+  MapEntry,
   MatchArm,
   PatField,
   Pattern,
@@ -140,6 +141,23 @@ const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
     }
     default: {
       throw new Error("non-exhaustive match");
+    }
+  }
+};
+const isLabeled: (p: LamParam) => boolean = (p: LamParam) => _Option_isSome(labelOf(p));
+const labelOf: (p: LamParam) => Option<[string, boolean, Option<Expr>]> = (p: LamParam) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPLabeled": {
+      const { name, optional, defaultValue: dflt } = $match;
+      return Some(_tuple(name, optional, dflt)) as Option<[string, boolean, Option<Expr>]>;
+    }
+    case "LPSpanned": {
+      const { param: inner } = $match;
+      return labelOf(inner);
+    }
+    default: {
+      return None as Option<[string, boolean, Option<Expr>]>;
     }
   }
 };
@@ -311,7 +329,9 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                         Ast.ECall(
                           unpattern(fn),
                           map((a: Expr) => (isPipeHole(a) ? v : unpattern(a)), args),
-                          origin,
+                          eq(origin, Some("labeled") as Option<string>)
+                            ? (None as Option<string>)
+                            : origin,
                           sp,
                         ),
                       ))(atom ? unpattern(left) : Ast.ERef(name, exprSpan(left))))(
@@ -340,79 +360,176 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                   right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
                 },
               )
-            : _v._tag === "ECall" && _v.args.length === 0 && _v.origin._tag === "None"
-              ? (({ fn, span: sp }) =>
-                  Ast.ECall(
-                    unpattern(fn),
-                    [Ast.EUnit({ start: sp.end, end: sp.end })],
-                    None as Option<string>,
-                    sp,
-                  ))(
+            : _v._tag === "ECall" && _v.origin._tag === "Some" && _v.origin.value === "labeled"
+              ? (({ fn, args, span: sp }) =>
+                  unpattern(Ast.ECall(fn, args, None as Option<string>, sp)))(
                   _v as Extract<Expr, { _tag: "ECall" }> & {
-                    origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+                    origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
                   },
                 )
-              : _v._tag === "ELambda"
-                ? (({ params, body, span: sp }) =>
-                    ((at: SpanAt) =>
-                      ((parts: [LamParam, Option<[string, Pattern]>][]) =>
-                        ((body2: Expr) =>
-                          Ast.ELambda(
-                            map(
-                              (part: [LamParam, Option<[string, Pattern]>]) =>
-                                (([p, ,]: [LamParam, Option<[string, Pattern]>]) => p)(part),
-                              parts,
-                            ),
-                            body2,
-                            sp,
-                          ))(
-                          reduce(
-                            _curry(2, (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) =>
-                              ((_v) =>
-                                _v[1]._tag === "Some"
-                                  ? (([
-                                      ,
-                                      {
-                                        value: [n, pat],
-                                      },
-                                    ]) =>
-                                      Ast.EMatch(
-                                        Ast.ERef(n, at),
-                                        [{ pattern: pat, guard: None as Option<Expr>, body: acc }],
-                                        at,
-                                      ))(
-                                      _v as [
-                                        [LamParam, Option<[string, Pattern]>][0],
-                                        Extract<
-                                          [LamParam, Option<[string, Pattern]>][1],
-                                          { _tag: "Some" }
-                                        >,
-                                      ],
-                                    )
-                                  : acc)(part),
-                            ),
-                            unpattern(body),
-                            _Array_reverse(parts),
-                          ),
-                        ))(
-                        map(
-                          (ip: [number, LamParam]) =>
-                            (([i, p]: [number, LamParam]) =>
-                              _Option_match(
-                                spannedPat(p, at),
-                                () => _tuple(p, None as Option<[string, Pattern]>),
-                                (pat) => {
-                                  const n: string = `$p${show(sp.start)}_${show(i)}`;
-                                  return _tuple(
-                                    Ast.LPName(n, None as Option<TypeExpr>),
-                                    Some(_tuple(n, pat)) as Option<[string, Pattern]>,
+              : _v._tag === "ECall" && _v.args.length === 0 && _v.origin._tag === "None"
+                ? (({ fn, span: sp }) =>
+                    Ast.ECall(
+                      unpattern(fn),
+                      [Ast.EUnit({ start: sp.end, end: sp.end })],
+                      None as Option<string>,
+                      sp,
+                    ))(
+                    _v as Extract<Expr, { _tag: "ECall" }> & {
+                      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+                    },
+                  )
+                : _v._tag === "ELambda" &&
+                    (({ params, body, span: sp }) =>
+                      _Option_isSome(_Array_find(isLabeled, params)))(_v)
+                  ? (({ params, body, span: sp }) =>
+                      ((at: SpanAt) =>
+                        ((lab: string) =>
+                          ((body2: Expr) =>
+                            unpattern(
+                              Ast.ELambda(
+                                concat(
+                                  filter((p: LamParam) => !isLabeled(p), params),
+                                  [Ast.LPName(lab, None as Option<TypeExpr>)],
+                                ),
+                                body2,
+                                sp,
+                              ),
+                            ))(
+                            reduce(
+                              _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) =>
+                                (([name, optional, dflt]: [string, boolean, Option<Expr>]) => {
+                                  const field: Expr = Ast.EField(
+                                    Ast.ERef(lab, at),
+                                    name,
+                                    optional,
+                                    at,
                                   );
-                                },
-                              ))(ip),
-                          indexed(params),
-                        ),
-                      ))({ start: sp.start, end: sp.start }))(_v)
-                : mapChildren$(e, unpattern))(e);
+                                  const v: string = `$v${show(sp.start)}`;
+                                  const value: Expr = _Option_match(
+                                    dflt,
+                                    () => field,
+                                    (d) =>
+                                      Ast.EMatch(
+                                        field,
+                                        [
+                                          {
+                                            pattern: Ast.PCtor(
+                                              "Some",
+                                              [Ast.PBind(v, at)],
+                                              None as Option<string>,
+                                              at,
+                                            ),
+                                            guard: None as Option<Expr>,
+                                            body: Ast.ERef(v, at),
+                                          },
+                                          {
+                                            pattern: Ast.PCtor(
+                                              "None",
+                                              [] as Pattern[],
+                                              None as Option<string>,
+                                              at,
+                                            ),
+                                            guard: None as Option<Expr>,
+                                            body: d,
+                                          },
+                                        ],
+                                        at,
+                                      ),
+                                  );
+                                  return Ast.ELetIn(
+                                    name,
+                                    at,
+                                    None as Option<TypeExpr>,
+                                    value,
+                                    acc,
+                                    at,
+                                  );
+                                })(l),
+                              ),
+                              body,
+                              _Array_reverse(
+                                _Array_flatMap(
+                                  (p: LamParam) =>
+                                    _Option_mapOr(
+                                      [] as [string, boolean, Option<Expr>][],
+                                      (l: [string, boolean, Option<Expr>]) => [l],
+                                      labelOf(p),
+                                    ),
+                                  params,
+                                ),
+                              ),
+                            ),
+                          ))(`$lab${show(sp.start)}`))({ start: sp.start, end: sp.start }))(_v)
+                  : _v._tag === "ELambda"
+                    ? (({ params, body, span: sp }) =>
+                        ((at: SpanAt) =>
+                          ((parts: [LamParam, Option<[string, Pattern]>][]) =>
+                            ((body2: Expr) =>
+                              Ast.ELambda(
+                                map(
+                                  (part: [LamParam, Option<[string, Pattern]>]) =>
+                                    (([p, ,]: [LamParam, Option<[string, Pattern]>]) => p)(part),
+                                  parts,
+                                ),
+                                body2,
+                                sp,
+                              ))(
+                              reduce(
+                                _curry(
+                                  2,
+                                  (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) =>
+                                    ((_v) =>
+                                      _v[1]._tag === "Some"
+                                        ? (([
+                                            ,
+                                            {
+                                              value: [n, pat],
+                                            },
+                                          ]) =>
+                                            Ast.EMatch(
+                                              Ast.ERef(n, at),
+                                              [
+                                                {
+                                                  pattern: pat,
+                                                  guard: None as Option<Expr>,
+                                                  body: acc,
+                                                },
+                                              ],
+                                              at,
+                                            ))(
+                                            _v as [
+                                              [LamParam, Option<[string, Pattern]>][0],
+                                              Extract<
+                                                [LamParam, Option<[string, Pattern]>][1],
+                                                { _tag: "Some" }
+                                              >,
+                                            ],
+                                          )
+                                        : acc)(part),
+                                ),
+                                unpattern(body),
+                                _Array_reverse(parts),
+                              ),
+                            ))(
+                            map(
+                              (ip: [number, LamParam]) =>
+                                (([i, p]: [number, LamParam]) =>
+                                  _Option_match(
+                                    spannedPat(p, at),
+                                    () => _tuple(p, None as Option<[string, Pattern]>),
+                                    (pat) => {
+                                      const n: string = `$p${show(sp.start)}_${show(i)}`;
+                                      return _tuple(
+                                        Ast.LPName(n, None as Option<TypeExpr>),
+                                        Some(_tuple(n, pat)) as Option<[string, Pattern]>,
+                                      );
+                                    },
+                                  ))(ip),
+                              indexed(params),
+                            ),
+                          ))({ start: sp.start, end: sp.start }))(_v)
+                    : mapChildren$(e, unpattern))(e);
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),
@@ -791,6 +908,13 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     case "EArr": {
       const { elements: elems, span: sp } = $match;
       return Ast.EArr(mapElems(elems, f), sp);
+    }
+    case "EMap": {
+      const { entries, span: sp } = $match;
+      return Ast.EMap(
+        map((x: MapEntry) => ({ key: f(x.key), value: f(x.value) }), entries),
+        sp,
+      );
     }
     case "EInterp": {
       const { parts, span: sp } = $match;
@@ -1503,6 +1627,10 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
     case "EArr": {
       const { elements: elems } = $match;
       return elemExprs(elems);
+    }
+    case "EMap": {
+      const { entries } = $match;
+      return _Array_flatMap((x: MapEntry) => [x.key, x.value], entries);
     }
     case "EInterp": {
       const { parts } = $match;

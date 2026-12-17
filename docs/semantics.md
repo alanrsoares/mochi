@@ -89,6 +89,13 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
 - A record pattern `{ a: p, b }` matches when each listed field's value
   matches its sub-pattern, in source order. `{ b }` binds field `b` to `b`.
   Fields that the pattern does not list are not tested.
+- An optional field `a?: T` reads as `Option<T>`: `Some(v)` when the record
+  has it, `None` when it does not. A record without the field, or with it as
+  a required `T`, may stand for one with it optional, where inference allows
+  it (an annotation, or a call whose parameter has an optional field). `==`
+  and `compare` treat an absent field as `None` ("optional fields fit through
+  closures, results, spreads and globals" in `test/wasm-oracle.spec.ts`,
+  [ADR 0194](adr/0194-wasm-optional-record-fields.md)).
 
 ## Tuples
 
@@ -118,7 +125,10 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - A generic function behaves the same at every type it is used at
   ("generic functions agree with the JS backend").
 - A record parameter `({ a, b }) => …` binds the argument's fields `a` and
-  `b`. A tuple parameter `((a, b)) => …` binds its elements. `let (a, b) =
+  `b`. A tuple parameter `((a, b)) => …` binds its elements. A trailing
+  labeled group `(~a: T = d, ~b?: U)` is one record parameter: `a` is the
+  field, or `d` when the call leaves it out; `b` is an `Option<U>`. `f()`
+  leaves out every label ([ADR 0195](adr/0195-wasm-labeled-parameters.md)). `let (a, b) =
   e in body` is the same as `((a, b) => body)(e)` ("parameter patterns agree
   with the JS backend", [ADR 0183](adr/0183-wasm-parameter-patterns-are-switches.md)).
 
@@ -150,6 +160,12 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   in the order they were first added. `Set.union(a, b)` is `a`'s members,
   then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
 - `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
+- A `Set` member or a `Map` key may be any type that `==` compares. A number
+  key is found by SameValueZero, and a record, tuple, variant or array key
+  by `==` ([ADR 0196](adr/0196-wasm-map-set-keys-and-literals.md)).
+  `Set.empty` and `Map.empty` are the empty set and map. A map literal
+  `#{ k: v }` compiles when its keys are distinct number, string or bool
+  literals.
 
 Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
 contains agree with the JS backend") and
@@ -324,6 +340,10 @@ backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
   field is equal. Two variant values are equal when they have the same
   constructor and each payload field is equal. Two arrays are equal when
   they have the same length and each element is equal.
+- A record converted to a type with optional fields (ADR 0194), at a call,
+  a result or an annotated `let`, is a new value in wasm. Two conversions of
+  one record are not the same value, so where a field holds `NaN`, `==` is
+  `false` in wasm and `true` in JS. Known gap: fix it when a case needs it.
 - `==` on a function, or on a type that may hold a `Set`, is not in the
   wasm slice.
 
@@ -340,5 +360,5 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
 - Each call converts its arguments and its result. The result is a new JS
   value: a nullary constructor is a new object each time.
 - A value with a tag that no constructor of its type has traps.
-- An export that takes or returns a function or a `Set` is not in the wasm
-  slice.
+- An export that takes or returns a function, a `Set`, or a record with an
+  optional field is not in the wasm slice.

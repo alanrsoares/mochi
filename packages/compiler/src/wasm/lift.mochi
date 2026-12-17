@@ -59,6 +59,14 @@ let paramBinds = p => switch p {
   | Ast.LPSpanned(inner, _) => paramBinds(inner)
 }
 
+let isLabeled = p => Option.isSome(labelOf(p))
+// A labeled parameter's name, whether it is optional, and its default.
+let labelOf = p => switch p {
+  | Ast.LPLabeled(name, _, optional, dflt) => Some((name, optional, dflt))
+  | Ast.LPSpanned(inner, _) => labelOf(inner)
+  | _ => None
+}
+
 // A record or tuple parameter as a pattern, each name bound at its span.
 let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
   let bind = (i, n) =>
@@ -161,10 +169,11 @@ export let unpattern = e => switch e {
     let name = "$pipe@${show(sp.start)}" in
     // The reference takes `left`'s span, where inference records its type.
     let v = atom ? unpattern(left) : Ast.ERef(name, exprSpan(left)) in
+    // A labeled call's tag is for the formatter only, as below.
     let call = Ast.ECall(
       unpattern(fn),
       args |> map(a => isPipeHole(a) ? v : unpattern(a)),
-      origin,
+      origin == Some("labeled") ? None : origin,
       sp
     ) in
       atom ? call : Ast.ELetIn(name, at, None, unpattern(left), call, sp)
@@ -176,12 +185,59 @@ export let unpattern = e => switch e {
       fast,
       sp
     )
+  | Ast.ECall(fn, args, Some("labeled"), sp) =>
+    // `f(~x=e)` is `f({ x: e })`; the tag is for the formatter only.
+    unpattern(Ast.ECall(fn, args, None, sp))
   | Ast.ECall(fn, [], None, sp) => Ast.ECall(
       unpattern(fn),
       [Ast.EUnit({ start: sp.end, end: sp.end })],
       None,
       sp
     )
+  | Ast.ELambda(params, body, sp) when Option.isSome(Array.find(isLabeled, params)) => let at = {
+      start: sp.start,
+      end: sp.start
+    } in
+    // A trailing labeled group is one record parameter (ADR 0098, ADR 0195):
+    // each label reads its field, and a default fills an absent one.
+    let lab = "$lab${show(sp.start)}" in
+    let body2 = params
+      |> Array.flatMap(p => labelOf(p) |> Option.mapOr([], l => [l]))
+      |> Array.reverse
+      |> Array.reduce(
+        (acc, l) =>
+          let (name, optional, dflt) = l in
+          let field = Ast.EField(Ast.ERef(lab, at), name, optional, at) in
+          let v = "$v${show(sp.start)}" in
+          let value = switch dflt {
+            | Some(d) => Ast.EMatch(
+                field,
+                [
+                  {
+                    pattern: Ast.PCtor("Some", [Ast.PBind(v, at)], None, at),
+                    guard: None,
+                    body: Ast.ERef(v, at)
+                  },
+                  {
+                    pattern: Ast.PCtor("None", [], None, at),
+                    guard: None,
+                    body: d
+                  }
+                ],
+                at
+              )
+            | None => field
+          } in
+            Ast.ELetIn(name, at, None, value, acc, at),
+        body
+      ) in
+      unpattern(
+        Ast.ELambda(
+          Array.filter(p => !isLabeled(p), params) ++ [Ast.LPName(lab, None)],
+          body2,
+          sp
+        )
+      )
   | Ast.ELambda(params, body, sp) => let at = {
       start: sp.start,
       end: sp.start
@@ -422,6 +478,10 @@ export let mapChildren = (e, f) => switch e {
   | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
   | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
   | Ast.EArr(elems, sp) => Ast.EArr(mapElems(elems, f), sp)
+  | Ast.EMap(entries, sp) => Ast.EMap(
+      entries |> map(x => { key: f(x.key), value: f(x.value) }),
+      sp
+    )
   | Ast.EInterp(parts, sp) => Ast.EInterp(
       withInterpExprs(parts, parts |> interpExprs |> map(f)),
       sp
@@ -855,6 +915,7 @@ export let children = e => switch e {
   | Ast.ETuple(es, _) => es
   | Ast.EDo(es, _) => es
   | Ast.EArr(elems, _) => elemExprs(elems)
+  | Ast.EMap(entries, _) => entries |> Array.flatMap(x => [x.key, x.value])
   | Ast.EInterp(parts, _) => interpExprs(parts)
   | _ => []
 }

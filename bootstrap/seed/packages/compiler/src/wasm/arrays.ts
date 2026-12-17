@@ -16,6 +16,7 @@ export const arraysSrc = _Str_join("\n", [
   'extern __wasm_setKey : a -> a = "wasm" "setKey"',
   'extern __wasm_lt : a -> a -> bool = "wasm" "lt"',
   'extern __wasm_eq : a -> a -> bool = "wasm" "eq"',
+  'extern __wasm_keyEq : a -> a -> bool = "wasm" "keyEq"',
   'extern __wasm_mapOf : [(k, v)] -> Map<k, v> = "wasm" "mapOf"',
   'extern __wasm_mapEntries : Map<k, v> -> [(k, v)] = "wasm" "mapEntries"',
   'extern __wasm_fsqrt : number -> number = "wasm" "fsqrt"',
@@ -106,10 +107,14 @@ export const arraysSrc = _Str_join("\n", [
   "        : let x = __wasm_at(xs, i) in",
   "          let k = f(x) in __wasm_seen(k, keys, j) ? recur(i + 1, j, out, keys) : recur(i + 1, j + 1, __wasm_set(out, j, x), __wasm_set(keys, j, k))",
   "    }",
-  "let __wasm_memberOf = (x, xs, n) =>",
-  "  x != x",
-  "    ? loop (i = 0) { i == n ? false : let y = __wasm_at(xs, i) in y != y ? true : recur(i + 1) }",
-  "    : loop (i = 0) { i == n ? false : __wasm_at(xs, i) == x ? true : recur(i + 1) }",
+  "let __wasm_memberOf = (x, xs, n) => loop (i = 0) { i == n ? false : __wasm_keyEq(__wasm_at(xs, i), x) ? true : recur(i + 1) }",
+  "let __wasm_without = (x, xs) =>",
+  "  let n = __wasm_len(xs) in",
+  "    loop (i = 0, j = 0, out = __wasm_new(n)) {",
+  "      i == n",
+  "        ? __wasm_slice(0, j, out)",
+  "        : let y = __wasm_at(xs, i) in __wasm_keyEq(y, x) ? recur(i + 1, j, out) : recur(i + 1, j + 1, __wasm_set(out, j, y))",
+  "    }",
   "let __wasm_distinct = xs =>",
   "  let n = __wasm_len(xs) in",
   "    loop (i = 0, j = 0, out = __wasm_new(n)) {",
@@ -122,7 +127,8 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Set_toArray = s => __wasm_setElems(s)",
   "let __wasm_Set_size = s => __wasm_len(__wasm_setElems(s))",
   "let __wasm_Set_add = (x, s) => __wasm_Set_has(x, s) ? s : __wasm_setOf(__wasm_append(__wasm_setKey(x), __wasm_setElems(s)))",
-  "let __wasm_Set_delete = (x, s) => __wasm_setOf(__wasm_filter(y => !(y == x || (y != y && x != x)), __wasm_setElems(s)))",
+  "let __wasm_Set_delete = (x, s) => __wasm_setOf(__wasm_without(x, __wasm_setElems(s)))",
+  "let __wasm_Set_empty = __wasm_setOf(__wasm_new(0))",
   "let __wasm_Set_union = (a, b) => __wasm_distinct(__wasm_concat(__wasm_setElems(a), __wasm_setElems(b)))",
   "let __wasm_Set_intersect = (a, b) => __wasm_setOf(__wasm_filter(x => __wasm_Set_has(x, b), __wasm_setElems(a)))",
   "let __wasm_Set_diff = (a, b) => __wasm_setOf(__wasm_filter(x => !__wasm_Set_has(x, b), __wasm_setElems(a)))",
@@ -130,7 +136,7 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_snd = e => switch e { | (_, v) => v }",
   "let __wasm_mapIndex = (k, es) =>",
   "  let n = __wasm_len(es) in",
-  "    loop (i = 0) { i == n ? -1 : let x = __wasm_fst(__wasm_at(es, i)) in x == k || (x != x && k != k) ? i : recur(i + 1) }",
+  "    loop (i = 0) { i == n ? -1 : __wasm_keyEq(__wasm_fst(__wasm_at(es, i)), k) ? i : recur(i + 1) }",
   "let __wasm_Map_has = (k, m) => __wasm_mapIndex(k, __wasm_mapEntries(m)) >= 0",
   "let __wasm_Map_get = (k, m) =>",
   "  let es = __wasm_mapEntries(m) in",
@@ -148,6 +154,7 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Map_size = m => __wasm_len(__wasm_mapEntries(m))",
   "let __wasm_Map_keys = m => __wasm_map(e => __wasm_fst(e), __wasm_mapEntries(m))",
   "let __wasm_Map_values = m => __wasm_map(e => __wasm_snd(e), __wasm_mapEntries(m))",
+  "let __wasm_Map_empty = __wasm_mapOf(__wasm_new(0))",
   "let __wasm_Map_fromEntries = es => __wasm_reduce((m, e) => __wasm_Map_set(__wasm_fst(e), __wasm_snd(e), m), __wasm_mapOf(__wasm_new(0)), es)",
   "let __wasm_Option_map = (f, o) => switch o { | Some(x) => Some(f(x)) | None => None }",
   "let __wasm_Option_flatMap = (f, o) => switch o { | Some(x) => f(x) | None => None }",
@@ -210,10 +217,10 @@ export const members = [
   "dedupeBy",
 ];
 /**
- * The `Set.x` names that resolve to helper `__wasm_Set_x`: every function
- * of `Set`. `Set.empty` is a value, which the slice does not have.
+ * The `Set.x` names that resolve to helper `__wasm_Set_x`: all of `Set`.
  */
 export const setMembers = [
+  "empty",
   "has",
   "fromArray",
   "toArray",
@@ -225,11 +232,10 @@ export const setMembers = [
   "diff",
 ];
 /**
- * The `Map.x` names that resolve to helper `__wasm_Map_x`: every function
- * of `Map`. `Map.empty` is a value, which the slice does not have; `#{}` is
- * the empty map.
+ * The `Map.x` names that resolve to helper `__wasm_Map_x`: all of `Map`.
  */
 export const mapMembers = [
+  "empty",
   "has",
   "get",
   "getOr",

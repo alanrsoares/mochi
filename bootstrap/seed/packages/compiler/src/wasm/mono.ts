@@ -599,9 +599,11 @@ const mapKey = (m: string, t: Option<Ty>): Option<Ty> => {
         : 2;
   return _Option_flatMap(
     (ty: Ty) =>
-      m === "fromEntries"
-        ? keyOf(resultAfter(arity, ty))
-        : _Option_flatMap(keyOf, argAt(arity - 1, ty)),
+      m === "empty"
+        ? keyOf(ty)
+        : m === "fromEntries"
+          ? keyOf(resultAfter(arity, ty))
+          : _Option_flatMap(keyOf, argAt(arity - 1, ty)),
     t,
   );
 };
@@ -1387,7 +1389,7 @@ const monomorphize$ = (
               : _Option_orElse(
                   _Option_flatMap(
                     (m: string) =>
-                      _Option_exists(eqable, _Option_flatMap(setElem, ty))
+                      _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
                         ? (Some(`__wasm_Set_${m}`) as Option<string>)
                         : (None as Option<string>),
                     memberOf("Set", setMembers, g),
@@ -1395,7 +1397,7 @@ const monomorphize$ = (
                   _Option_orElse(
                     _Option_flatMap(
                       (m: string) =>
-                        _Option_exists(eqable, mapKey(m, ty))
+                        _Option_exists(eqDeep, mapKey(m, ty))
                           ? (Some(`__wasm_Map_${m}`) as Option<string>)
                           : (None as Option<string>),
                       memberOf("Map", mapMembers, g),
@@ -1792,15 +1794,21 @@ const monomorphize$ = (
             if ($loopMatch._tag === "None") {
               return {
                 items: concat(
-                  _Array_flatMap(
-                    (it: LiftItem) =>
-                      ((_v) =>
-                        _v._tag === "SLet" &&
-                        _v.exported === false &&
-                        (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v))(_v)
-                          ? (({ name: n, value: v }) => _Map_getOr([] as LiftItem[], n, vals))(_v)
-                          : [it])(it.stmt),
-                    items0,
+                  concat(
+                    _Array_flatMap(
+                      (n: string) => _Map_getOr([] as LiftItem[], n, vals),
+                      filter((n: string) => !_Set_has(n, own), _Map_keys(vals)),
+                    ),
+                    _Array_flatMap(
+                      (it: LiftItem) =>
+                        ((_v) =>
+                          _v._tag === "SLet" &&
+                          _v.exported === false &&
+                          (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v))(_v)
+                            ? (({ name: n, value: v }) => _Map_getOr([] as LiftItem[], n, vals))(_v)
+                            : [it])(it.stmt),
+                      items0,
+                    ),
                   ),
                   items,
                 ),

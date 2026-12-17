@@ -1291,6 +1291,12 @@ describe("exports convert to and from the JS backend's values (ADR 0180)", () =>
     );
   });
 
+  test("a required labeled group crosses as one record (ADR 0195)", () => {
+    const m = wasmModule(bytesOf("export let f = (n: number, ~k: number) => n + k"));
+    const f = (new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>).f;
+    expect(f?.(1, { k: 2 })).toBe(3);
+  });
+
   test("a scalar export keeps its wasm signature", () => {
     expect(ex.plain?.(1)).toBe(2);
   });
@@ -1766,9 +1772,9 @@ describe("structural compare, Array.sort and sortBy agree with the JS backend (A
   });
   test("a failed scrutinee adds no compare diagnostic", () => {
     const src =
-      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(1, #{ 1: n })) { | x => compare(x, 0) }";
+      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(1, #{ n: n })) { | x => compare(x, 0) }";
     const out = JSON.stringify(compileWasmSyncWith(src, opts));
-    expect(out).toContain("map literal with entries");
+    expect(out).toContain("map literal (only with distinct");
     expect(out).not.toContain("call to 'compare'");
   });
   test.each([
@@ -1956,25 +1962,25 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
     ["export let f = (n: number) => show([n])", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
-      "export let f = (n: number) => switch Map.get(1, #{ 1: n }) { | Some(x) => x | None => 0 }",
-      "map literal with entries",
+      "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => x | None => 0 }",
+      "map literal (only with distinct",
       48,
     ],
     [
-      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ 1: { a: n } })) in r.a",
-      "map literal with entries",
+      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ n: { a: n } })) in r.a",
+      "map literal (only with distinct",
       75,
     ],
     // An array rest in a dead arm binds too, and a math call on a failed
     // value is dead code.
     [
-      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(1, #{ 1: Box([n]) })) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
-      "map literal with entries",
+      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(1, #{ n: Box([n]) })) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
+      "map literal (only with distinct",
       106,
     ],
     [
-      "export let f = (n: number) => switch Map.get(1, #{ 1: n }) { | Some(x) => abs(x) + floor(x) | None => 0 }",
-      "map literal with entries",
+      "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => abs(x) + floor(x) | None => 0 }",
+      "map literal (only with distinct",
       48,
     ],
     [
@@ -2027,11 +2033,11 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
-    ["export let f = (x: number) => Map.has({ x }, #{}) ? x : 0", "call to 'Map.has'", 30],
-    ["export let f = (n: number) => Map.size(#{ 1: n })", "map literal with entries", 39],
+    ["export let f = (x: number) => Map.has(() => x, #{}) ? x : 0", "call to 'Map.has'", 30],
+    ["export let f = (n: number) => Map.size(#{ n: n })", "map literal (only with distinct", 39],
     [
       "export let f = (m: Map<string, number>) => Map.size(m)",
-      "function, Set or Map in the signature of exported 'f'",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2040,7 +2046,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       30,
     ],
     [
-      "export let f = (x: number) => Set.has({ x }, Set.fromArray([{ x: 1 }])) ? x : 0",
+      "export let f = (x: number) => Set.has(() => x, Set.fromArray([() => 1])) ? x : 0",
       "call to 'Set.has'",
       30,
     ],
@@ -2049,6 +2055,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "call to 'Option.contains'",
       30,
     ],
+    [
+      "type O = { n?: number }\nexport let f = (n: number) => let o : O = {} in o",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
+      24,
+    ],
     ["export let k = 1", "exported top-level value 'k'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
@@ -2056,11 +2067,10 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       29,
     ],
     ["export let id = x => x", "type of 'id'", 0],
-    ["export let f = (n: number, ~k: number) => n + k", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     [
       "export let f = (n: number) => (x: number) => x + n",
-      "function, Set or Map in the signature of exported 'f'",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2086,7 +2096,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["type T = | S(List<number>)", "payload of 'S'", 11],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
-      "function, Set or Map in the signature of exported 'f'",
+      "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
     [
@@ -2107,7 +2117,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
     const code = `export let k = 1
 export let id = x => x
-export let f = (n: number) => (Map.has({ n }, #{}) ? 1 : 0) + (Map.has({ n }, #{}) ? 1 : 0) + n
+export let f = (n: number) => (Map.has(() => n, #{}) ? 1 : 0) + (Map.has(() => n, #{}) ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
