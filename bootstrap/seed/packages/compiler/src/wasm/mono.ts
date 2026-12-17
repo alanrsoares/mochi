@@ -25,7 +25,6 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_get,
-  _Array_head,
   _Array_reverse,
   _Array_sortBy,
   _List_concat,
@@ -387,39 +386,43 @@ const setElem: (t: Ty) => Option<Ty> = (t: Ty) =>
       : _v._tag === "TyFn"
         ? (({ from: a, to: b }) => _Option_orElse(setElem(b), setElem(a)))(_v)
         : (None as Option<Ty>))(t);
-const arrowParts: (t: Ty) => [Ty[], Ty] = (t: Ty) => {
+const argAt = (i: number, t: Ty): Option<Ty> => {
   const $match = t;
   switch ($match._tag) {
     case "TyFn": {
       const { from: a, to: b } = $match;
-      return (([ps, r]: [Ty[], Ty]) => _tuple(concat([a], ps), r))(arrowParts(b));
+      return i === 0 ? (Some(a) as Option<Ty>) : argAt(i - 1, b);
     }
     default: {
-      const r = $match;
-      return _tuple([] as Ty[], r);
+      return None as Option<Ty>;
     }
   }
 };
+const resultAfter = (n: number, t: Ty): Ty =>
+  ((_v) =>
+    _v._tag === "TyFn" && (({ to: b }) => n > 0)(_v)
+      ? (({ to: b }) => resultAfter(n - 1, b))(_v)
+      : ((r) => r)(_v))(t);
 const keyOf: (t: Ty) => Option<Ty> = (t: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2
       ? (({ args: [k] }) => Some(k) as Option<Ty>)(_v as Extract<Ty, { _tag: "TyCon" }>)
       : (None as Option<Ty>))(t);
-const mapKey: (t: Option<Ty>) => Option<Ty> = (t: Option<Ty>) =>
-  _Option_flatMap(
+const mapKey = (m: string, t: Option<Ty>): Option<Ty> => {
+  const arity: number =
+    m === "getOr" || m === "set"
+      ? 3
+      : _Array_contains(m, ["size", "keys", "values", "fromEntries"])
+        ? 1
+        : 2;
+  return _Option_flatMap(
     (ty: Ty) =>
-      (([ps, r]: [Ty[], Ty]) =>
-        _Option_orElse(
-          keyOf(r),
-          _Array_head(
-            _Array_flatMap(
-              (p: Ty) => _Option_mapOr([] as Ty[], (k: Ty) => [k], keyOf(p)),
-              _Array_reverse(ps),
-            ),
-          ),
-        ))(arrowParts(ty)),
+      m === "fromEntries"
+        ? keyOf(resultAfter(arity, ty))
+        : _Option_flatMap(keyOf, argAt(arity - 1, ty)),
     t,
   );
+};
 const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   vars: [] as number[],
   rvars: [] as number[],
@@ -735,7 +738,7 @@ const monomorphize$ = (
                   _Option_orElse(
                     _Option_flatMap(
                       (m: string) =>
-                        _Option_exists(eqable, mapKey(ty))
+                        _Option_exists(eqable, mapKey(m, ty))
                           ? (Some(`__wasm_Map_${m}`) as Option<string>)
                           : (None as Option<string>),
                       memberOf("Map", mapMembers, g),

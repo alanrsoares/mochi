@@ -999,9 +999,12 @@ export let strMaps = (a: string, b: string) =>
 export let nested = (a: string, b: string) =>
   let m = Map.set(a, Map.set(1, b, #{}), #{}) in
   Option.unwrapOr("none", Map.get(1, Map.getOr(#{}, b, m)))
-export let flags = (a: number, b: number) => Map.size(Map.fromEntries([(a > b, 1), (b > a, 2), (a == b, 3)]))`;
+export let flags = (a: number, b: number) => Map.size(Map.fromEntries([(a > b, 1), (b > a, 2), (a == b, 3)]))
+export let fnVals = (a: string, b: string) =>
+  let m = Map.set(b, (t: Map<(number, number), number>) => 7, #{}) in
+  Map.getOr(t => 1, a, m)(#{})`;
 
-const MAP_NAMES = ["maps", "order", "zero", "strMaps", "nested", "flags"];
+const MAP_NAMES = ["maps", "order", "zero", "strMaps", "nested", "flags", "fnVals"];
 
 describe("Map agrees with the JS backend (ADR 0185)", () => {
   const mod = wasmModule(bytesOf(mapSrc));
@@ -1026,6 +1029,8 @@ describe("Map agrees with the JS backend (ADR 0185)", () => {
         agree("strMaps", s, t);
         agree("nested", s, t);
         agree("nested", s, s);
+        agree("fnVals", s, t);
+        agree("fnVals", s, s);
       }),
       { numRuns: 300 },
     );
