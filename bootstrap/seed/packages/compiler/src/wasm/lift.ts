@@ -530,7 +530,21 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                               indexed(params),
                             ),
                           ))({ start: sp.start, end: sp.start }))(_v)
-                    : mapChildren$(e, unpattern))(e);
+                    : _v._tag === "ESet"
+                      ? (({ elements: elems, span: sp }) =>
+                          Ast.ECall(
+                            Ast.ERef("prelude:Set.fromArray", setRefSpan(sp)),
+                            [Ast.EArr(mapElems(elems, unpattern), sp)],
+                            None as Option<string>,
+                            sp,
+                          ))(_v)
+                      : mapChildren$(e, unpattern))(e);
+/**
+ * The span of the `Set.fromArray` reference that `unpattern` gives a set
+ * literal at `sp`: empty, at its end. Inference records no empty span, and
+ * no other node ends with the literal's closing brace.
+ */
+export const setRefSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.end, end: sp.end });
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),

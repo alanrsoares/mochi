@@ -474,6 +474,47 @@ let out = (b.id, b.extra, c.name, q.v, q.n)`,
 let run = (n: number) => lazyAdd(n)()
 let out = run(2)`,
   ),
+  inline(
+    "a record argument fits a constructor's payload",
+    `type Opts = { a: number, b?: number }
+type W = | Wrap(o: Opts)
+let get = (w: W) => switch w { | Wrap(o) => o.a + Option.unwrapOr(7, o.b) }
+let out = (get(Wrap({ a: 1 })), get(Wrap({ a: 1, b: 2 })))`,
+  ),
+  inline(
+    "== fits a record to the other operand's type",
+    `type Opts = { a: number, b?: number }
+let p : Opts = { a: 1 }
+let out = (p == { a: 1 }, p == { a: 1, b: 2 }, p != { a: 2 })`,
+  ),
+  inline(
+    "compare fits a record to the other operand's type",
+    `type Opts = { a: number, b?: number }
+let p : Opts = { a: 1 }
+let out = (compare(p, { a: 1 }), compare(p, { a: 1, b: 2 }), compare(p, { a: 0 }))`,
+  ),
+  inline(
+    "compare reads an absent optional field as None",
+    `type R = { a?: number, b: number }
+let x : R = { b: 5 }
+let y : R = { a: 1, b: 5 }
+let z : R = { a: 9, b: 1 }
+let w : R = { b: 0 }
+let out = (compare(x, y), compare(y, x), compare(z, w), Array.sort([y, x, z, w]) |> map(r => r.b))`,
+  ),
+  inline(
+    "an array literal of more than 10,000 elements",
+    `let xs = [${Array.from({ length: 10001 }, (_, i) => i).join(", ")}]
+let out = (Array.length(xs), Array.get(10000, xs), Array.get(0, xs))`,
+  ),
+  inline(
+    "set literals keep distinct elements in order",
+    `let s = #{1, 2, 1}
+let t = #{...s, 5, 2}
+let f = x => #{x, x}
+let out = (Set.size(s), Set.size(t), Set.has(5, t), Set.size(#{"a", "b", "a"}), Set.size(f(3)), Set.size(f("a")))`,
+  ),
+  inline("a map literal with unit values", `let out = Map.size(#{ 1: (), 2: () })`),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];

@@ -92,10 +92,15 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
 - An optional field `a?: T` reads as `Option<T>`: `Some(v)` when the record
   has it, `None` when it does not. A record without the field, or with it as
   a required `T`, may stand for one with it optional, where inference allows
-  it (an annotation, or a call whose parameter has an optional field). `==`
-  and `compare` treat an absent field as `None` ("optional fields fit through
-  closures, results, spreads and globals" in `test/wasm-oracle.spec.ts`,
-  [ADR 0194](adr/0194-wasm-optional-record-fields.md)).
+  it (an annotation, or a call whose parameter has an optional field), and a
+  constructor's payload and the operands of `==` and `compare` fit the same
+  way. `==` and `compare` treat an absent field as `None` ("optional fields
+  fit through closures, results, spreads and globals" in
+  `test/wasm-oracle.spec.ts`, [ADR 0194](adr/0194-wasm-optional-record-fields.md)).
+- `compare` on two records compares the fields in label order. An absent
+  field is `None`, which orders before any `Some` ("compare reads an absent
+  optional field as None" in `test/wasm-oracle.spec.ts`,
+  [ADR 0199](adr/0199-wasm-emit-validity.md)).
 
 ## Tuples
 
@@ -169,6 +174,12 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   `Set.empty` and `Map.empty` are the empty set and map. A map literal
   `#{ k: v }` compiles when its keys are distinct number, string or bool
   literals.
+- A set literal `#{a, ...s, b}` is `Set.fromArray([a, ...s, b])`: its
+  distinct members in the order they first appear. A spread adds the
+  members of a set ("set literals keep distinct elements in order" in
+  `test/wasm-oracle.spec.ts`, [ADR 0199](adr/0199-wasm-emit-validity.md)).
+  The JS backend builds a set literal with `new Set`, so it does not yet
+  find a record or array member by `==` there.
 
 Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
 contains agree with the JS backend") and

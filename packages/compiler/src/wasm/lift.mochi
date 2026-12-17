@@ -270,8 +270,24 @@ export let unpattern = e => switch e {
         unpattern(body)
       ) in
       Ast.ELambda(parts |> map(part => let (p, _) = part in p), body2, sp)
+  | Ast.ESet(elems, sp) =>
+    // `#{a, ...s}` is `Set.fromArray([a, ...s])`: a `Set` is its array of
+    // distinct elements (ADR 0176), so a spread of a `Set` is one of its
+    // array. The array keeps the literal's span. The emitter types the
+    // reference at `setRefSpan` (ADR 0199).
+    Ast.ECall(
+      Ast.ERef("prelude:Set.fromArray", setRefSpan(sp)),
+      [Ast.EArr(mapElems(elems, unpattern), sp)],
+      None,
+      sp
+    )
   | _ => mapChildren(e, unpattern)
 }
+
+/// The span of the `Set.fromArray` reference that `unpattern` gives a set
+/// literal at `sp`: empty, at its end. Inference records no empty span, and
+/// no other node ends with the literal's closing brace.
+export let setRefSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
 
 let addAll = (names, set) =>
   names |> Array.reduce((acc, n) => Set.add(n, acc), set)

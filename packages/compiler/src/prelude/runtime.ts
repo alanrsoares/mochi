@@ -242,6 +242,41 @@ export const _compareFirstKey: (keys: readonly string[], tagged: boolean) => str
   }
   return first;
 };
+// Two records with different key sets, field by field in sorted key order.
+export const _compareKeyUnion: (
+  x: any,
+  y: any,
+  fieldsX: readonly string[],
+  fieldsY: readonly string[],
+  tagged: boolean,
+) => number = (x, y, fieldsX, fieldsY, tagged) => {
+  const kx = _compareSortedKeys(fieldsX, tagged),
+    ky = _compareSortedKeys(fieldsY, tagged);
+  let i = 0,
+    j = 0;
+  while (i < kx.length || j < ky.length) {
+    const order =
+      i === kx.length
+        ? 1
+        : j === ky.length
+          ? -1
+          : tagged
+            ? _compareFieldNames(kx[i]!, ky[j]!)
+            : kx[i]! < ky[j]!
+              ? -1
+              : kx[i]! > ky[j]!
+                ? 1
+                : 0;
+    // A key only `x` has: `y` lacks it, so `x` is greater; and the reverse.
+    if (order < 0) return 1;
+    if (order > 0) return -1;
+    const value = _compare(x[kx[i]!], y[ky[j]!]);
+    if (value !== 0) return value;
+    i++;
+    j++;
+  }
+  return 0;
+};
 export const _compareRecords: (a: object, b: object) => number = (x: any, y: any) => {
   const keysX = Object.keys(x),
     keysY = Object.keys(y);
@@ -262,6 +297,11 @@ export const _compareRecords: (a: object, b: object) => number = (x: any, y: any
   for (let i = 0; sameKeys && i < fieldsX.length; i++) {
     if (fieldsX[i] !== fieldsY[i]) sameKeys = false;
   }
+  // A record that lacks an optional field reads it as `None`, which orders
+  // before any `Some` (ADR 0199): walk the sorted union of the keys, with an
+  // absent key before a present one. A `Dict` orders the same way, so the
+  // order stays transitive when a `Dict` and a record have the same keys.
+  if (!sameKeys) return _compareKeyUnion(x, y, fieldsX, fieldsY, tagged);
   const firstX = _compareFirstKey(fieldsX, tagged),
     firstY = sameKeys ? firstX : _compareFirstKey(fieldsY, tagged);
   if (firstX !== firstY)

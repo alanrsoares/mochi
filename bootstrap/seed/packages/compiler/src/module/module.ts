@@ -89,6 +89,7 @@ import {
   _compare,
   _compareFieldNames,
   _compareFirstKey,
+  _compareKeyUnion,
   _compareRecords,
   _compareSortedKeys,
   _curry,

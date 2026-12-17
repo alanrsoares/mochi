@@ -11,6 +11,7 @@ import {
 } from "../extensions/options.ts";
 import type { Stmt } from "../infer/host-types.ts";
 import { loadSeed, seedPath } from "../seed/loader.ts";
+import { invalidModuleMessage, wasmValid } from "../wasm/validate.ts";
 import type {
   CompilerDiagnostic,
   CompilerExportOrigins,
@@ -66,9 +67,6 @@ export const buildModulesTs = (
 ): Result<CompilerModuleOutput[], CompilerDiagnostic[]> =>
   buildModulesTsWith(entry, runtimeImport, defaultOptions);
 
-/** The WebAssembly global the façade needs; some consumers build without the DOM lib. */
-type WasmHost = { WebAssembly: { validate: (bytes: Uint8Array<ArrayBuffer>) => boolean } };
-
 /** The module graph from `entry` as one WebAssembly module (ADR 0177). */
 export const buildWasmWith = (
   entry: string,
@@ -78,16 +76,9 @@ export const buildWasmWith = (
   if (result._tag === "Err") return result;
   const bytes = Uint8Array.from(result.value);
   // An invalid module is an emitter bug; report it here, not when the host loads the file.
-  return (globalThis as unknown as WasmHost).WebAssembly.validate(bytes)
+  return wasmValid(bytes)
     ? ok(bytes)
-    : err([
-        {
-          kind: "check",
-          message: "wasm: emitted module failed validation (compiler bug)",
-          start: 0,
-          end: 0,
-        },
-      ]);
+    : err([{ kind: "check", message: invalidModuleMessage(bytes), start: 0, end: 0 }]);
 };
 
 export const compileGraph = (

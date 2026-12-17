@@ -30,6 +30,7 @@ import {
   liftProgram,
   unpattern,
   paramNames,
+  setRefSpan,
   spanKey,
   uses
 } from "./lift.mochi"
@@ -1048,6 +1049,7 @@ let exprKind = e => switch e {
   | Ast.ETuple(_, _) => "tuple"
   | Ast.EDo(_, _) => "do block"
   | Ast.EMap(_, _) => "map literal (only with distinct number, string or bool literal keys)"
+  | Ast.ESet(_, _) => "set literal"
   | _ => "expression"
 }
 
@@ -1260,14 +1262,17 @@ let concatArrs = (ctx: WasmCtx, a: WasmArr, ca, cb, extra: [WasmRep]) =>
       extra: extra ++ [RRef(a.idx), RRef(a.idx), RRef(a.idx)]
     }
 
+// The most elements one array.new_fixed takes: engines refuse more.
+let maxFixed = 10000
+
 // An array literal (ADR 0169): its elements into array.new_fixed. With
 // spreads, each run of elements is such a literal and the parts concatenate
-// left to right.
+// left to right. A run longer than `maxFixed` is split into such runs.
 let genArr = (ctx: WasmCtx, elems, extra: [WasmRep], sp) => switch arrAt(ctx, sp) {
   | Some(a) => let parts = elems
       |> Array.reduce(
         (acc, el) => switch (el, Array.get(Array.length(acc) - 1, acc)) {
-          | (Ast.SEExpr(x), Some(Ok(run))) => Array.take(
+          | (Ast.SEExpr(x), Some(Ok(run))) when Array.length(run) < maxFixed => Array.take(
               Array.length(acc) - 1,
               acc
             )
@@ -1687,12 +1692,13 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
       extra
     ) in
       strCall(ctx, "equals", flat(s.codes), [], RI32, s.extra, sp)
-  | ("eq", [_, _]) when isRef(argsRep(ctx, args)) => let? s = genSeq(
+  | ("eq", [_, _]) when isRef(argsRep(ctx, args)) => let? s0 = genSeq(
       ctx,
       args,
       extra
     ) in
-      switch argsRep(ctx, args) {
+    let s = fitPair(ctx, s0) in
+      switch s.reps |> Array.reduce(join, RNever) {
         | RRef(i) when Map.has(i, ctx.eqs) => Ok(
             {
               code: flat(s.codes)
@@ -1747,7 +1753,9 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
       | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
 // locals; on strings the import, by UTF-16 code units as JS orders; on
 // bools the same in i32; on a struct type its compare function (ADR 0193).
+// Two records of different types fit one type first (ADR 0194).
 !bound && name == "compare" && Array.length(args) == 2 => s
+          |> Result.map(s0 => fitPair(ctx, s0))
           |> Result.flatMap(ok => switch ok.reps {
             | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
               let both = get(slot) ++ get(slot + 1) in
@@ -1825,7 +1833,10 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
             | _ => unsupported("call to '${name}' (only on a number)", sp)
           })
       | Some(c) when Array.length(args) == Array.length(c.fields) => s
-          |> Result.map(ok => newCtor(c, flat(ok.codes), ok.extra))
+          |> Result.map(ok =>
+            // A record argument fits the payload's record type (ADR 0194).
+            let fit = fitSeq(ctx, ok, c.fields) in
+              newCtor(c, flat(fit.codes), fit.extra))
       | Some(_) => Err(
           unsupportedAt("partial application of constructor '${name}'", sp)
             ++ errsOf(s)
@@ -2087,6 +2098,24 @@ let fitSeq = (ctx: WasmCtx, s, targets: [WasmRep]) =>
           },
       { codes: [], reps: [], extra: s.extra }
     )
+
+// The two operands of `==` or `compare` as one record type (ADR 0194). The
+// target is the operand whose labels hold the other's, so the fit keeps
+// every field. Other operands do not change.
+let fitPair = (ctx: WasmCtx, s) => switch s.reps {
+  | [ra, rb] when ra != rb => switch (recOf(ctx, ra), recOf(ctx, rb)) {
+      | (Some(a), Some(b)) => let wide = Array.find(
+          l => !Array.contains(l, a.labels),
+          b.labels
+        )
+          |> Option.isNone
+          ? ra
+          : rb in
+          fitSeq(ctx, s, [wide, wide])
+      | _ => s
+    }
+  | _ => s
+}
 
 // The parameter types of a closure type and of the closures it returns.
 let paramsOf = (ctx: WasmCtx, rep) => switch recOfArrow(ctx, rep) {
@@ -2739,9 +2768,18 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.EMap(entries, sp) when distinctLitKeys(entries) =>
     // A map is its array of entries (ADR 0185). Distinct literal keys need
     // no lookup: the literal is that array (ADR 0196).
+    // The entries take an empty span, typed here as the entry tuple: unit
+    // and bool share the i32 rep, so the values cannot tell the tuple type.
     let at = { start: sp.start, end: sp.start } in
+    let entryTy = switch Map.get(spanKey(sp), ctx.tys) |> Option.map(Schemes.widenLits) {
+      | Some(Types.TyCon("Map", [k, v])) => Some(Types.TyCon("tuple", [k, v]))
+      | _ => None
+    } in
+    let ctx2 = entryTy
+      |> Option.mapOr(ctx, t =>
+        { ...ctx, tys: Map.set(spanKey(at), t, ctx.tys) }) in
       genArr(
-        ctx,
+        ctx2,
         entries |> map(e => Ast.SEExpr(Ast.ETuple([e.key, e.value], at))),
         extra,
         sp
@@ -2822,27 +2860,44 @@ let fnBody = (shared, f: WasmFn) =>
       |> Result.map(g =>
         let fit = fitTo(ctx, g, f.sig.result) in entry(fit.extra, fit.code))
 
-// The start function's body: each top-level value in order, 0x24 global.set.
-let initBody = (shared, globals: [WasmGlobal]) =>
+// The most locals that one init function collects before the next value
+// starts a new one. An engine accepts at most 50,000 locals in a function.
+let maxInitLocals = 10000
+
+// The init functions: each top-level value in order, 0x24 global.set. A
+// value starts a new function when the current one has `maxInitLocals`
+// locals, so the start function runs the first and calls the others in
+// order.
+let initParts = (shared, globals: [WasmGlobal]) =>
   globals
     |> Array.reduce(
       (acc, g: WasmGlobal) =>
         let ctx = ctxOf(shared, g.tys, #{}, 0, false) in
-          both(acc, gen(ctx, g.body, extraOr(acc, []))
+        let parts = switch acc { | Ok(ps) => ps | Err(_) => [] } in
+        let last = Array.get(Array.length(parts) - 1, parts) in
+        let full = last
+          |> Option.exists(p => Array.length(p.extra) >= maxInitLocals) in
+        let prev = full ? parts : Array.take(Array.length(parts) - 1, parts) in
+        let cur = full
+          ? { code: [], rep: RNever, extra: [] }
+          : last |> Option.unwrapOr({ code: [], rep: RNever, extra: [] }) in
+          both(acc, gen(ctx, g.body, cur.extra)
             |> Result.map(b =>
               fitTo(
                 ctx,
                 b,
                 g.rep
-              )), (a, b) =>
-            {
-              code: a.code ++ b.code ++ [36] ++ uleb(g.index),
-              rep: RNever,
-              extra: b.extra
-            }),
-      Ok({ code: [], rep: RNever, extra: [] })
+              )), (_, b) =>
+            prev
+              ++ [
+                {
+                  code: cur.code ++ b.code ++ [36] ++ uleb(g.index),
+                  rep: RNever,
+                  extra: b.extra
+                }
+              ]),
+      Ok([])
     )
-    |> Result.map(g => entry(g.extra, g.code))
 
 // A global's type: nullable for a reference, 0x63, since it starts null.
 let globalType = rep => switch rep {
@@ -3716,7 +3771,40 @@ let rowHasStr = row => switch row {
 /// then the runtime helpers (`runtime.mochi`), checked the same way,
 /// then the closure stubs of functions used as values (ADR 0168). A
 /// function's type index follows the struct types; a stub's is its arrow's.
-export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
+// The spans of the set literals in an expression.
+let setLits = e => switch e {
+  | Ast.ESet(_, sp) => [sp] ++ Array.flatMap(setLits, children(e))
+  | _ => Array.flatMap(setLits, children(e))
+}
+
+// The span table with the type of each set literal's `Set.fromArray`
+// reference, `[T] -> Set<T>`, which `unpattern` adds (ADR 0199).
+let withSetRefs = (stmts, typed: [Types.TypeAt]) =>
+  let spans = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) => setLits(value)
+        | _ => []
+      })
+      |> map(spanKey)
+  ) in
+    Set.size(spans) == 0
+      ? typed
+      : typed
+        ++ (typed
+          |> Array.flatMap(t => switch t.ty {
+            | Types.TyCon("Set", [el]) when Set.has(spanKey(t.span), spans) => [
+                {
+                  span: setRefSpan(t.span),
+                  ty: Types.TyFn(Types.TyCon("Array", [el]), t.ty),
+                  sym: None
+                }
+              ]
+            | _ => []
+          }))
+
+export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
+  let typed = withSetRefs(stmts, typed0) in
   let plain = stmts
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
@@ -4029,7 +4117,11 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
           Array.get(i + 1, stubs)
             |> Option.flatMap(n => n.f.name == st.f.name ? Some(n) : None)
         )) in
-  let init = hasInit ? [initBody(shared, globals)] : [] in
+  let initRes = hasInit ? initParts(shared, globals) : Ok([]) in
+  let laterInits = switch initRes {
+    | Ok(ps) => Array.drop(1, ps)
+    | Err(_) => []
+  } in
   let equals = Map.get("equals", shared.imports) |> Option.unwrapOr(0) in
   let eqBodies = eqIdxs
     |> map(i => eqBody(eqShape(tys, setKeys, i), eqs, equals)) in
@@ -4057,7 +4149,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   } in
   let wrapped = user.fns
     |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
-  let extraFns = cmpFns
+  let extraFns0 = cmpFns
     ++ (bndIdxs
       |> Array.flatMap(i =>
         let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
@@ -4085,6 +4177,30 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
           wrapBody(f, bnd)
         ))) in
   let wrapFirst = cvFirst + 2 * Array.length(bndIdxs) in
+  // After the wrappers: the init functions past the first, which the start
+  // function calls in order (0x10 call).
+  let initFirst = wrapFirst + Array.length(wrapped) in
+  let initFns = indexed(laterInits)
+    |> map(jp =>
+      let (j, p) = jp in
+        ("__wasm_init${show(j + 1)}", [96, 0, 0], entry(p.extra, p.code))) in
+  let init = hasInit
+    ? [
+      initRes
+        |> Result.map(ps =>
+          let first = Array.head(ps)
+            |> Option.unwrapOr({ code: [], rep: RNever, extra: [] }) in
+            entry(
+              first.extra,
+              first.code
+                ++ flat(
+                  indexed(laterInits)
+                    |> map(jp => let (j, _) = jp in [16] ++ uleb(initFirst + j))
+                )
+            ))
+    ]
+    : [] in
+  let extraFns = extraFns0 ++ initFns in
   // The start function follows the stubs; its type, () -> (), the functions'.
   let startFn = k + Array.length(all) + Array.length(stubs) in
   let structTys = tys.types ++ (stubs |> map(envType)) in

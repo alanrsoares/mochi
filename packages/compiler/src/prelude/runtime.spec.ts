@@ -92,7 +92,11 @@ test("record ordering is numeric, recursive, and independent of field insertion"
   expect(compare({ a: 10 }, { a: 2 })).toBe(1);
   expect(compare({ a: 1, b: 2 }, { b: 2, a: 1 })).toBe(0);
   expect(compare({ child: { value: -10 } }, { child: { value: -2 } })).toBe(-1);
-  expect(compare({ a: undefined }, { b: undefined })).toBe(-1);
+  // Different key sets walk the sorted union of the keys: an absent key orders
+  // before a present one, as an absent optional field is `None` (ADR 0199).
+  expect(compare({ a: undefined }, { b: undefined })).toBe(1);
+  expect(compare({ b: 5 }, { a: 1, b: 5 })).toBe(-1);
+  expect(compare({ a: 9, b: 1 }, { b: 0 })).toBe(1);
   expect(compare({}, { a: undefined })).toBe(-1);
   expect(compare({ value: undefined }, { value: null })).toBe(-1);
   expect(compare({ value: null }, { value: 0 })).toBe(-1);
@@ -108,7 +112,7 @@ test("record ordering ignores inherited and hidden fields and does not call toJS
   expect(compare(plain, Object.assign(Object.create(null), { b: 2, a: 1 }))).toBe(0);
   expect(compare(plain, Object.assign(Object.create({ inherited: 3 }), plain))).toBe(0);
   expect(compare(plain, Object.defineProperty({ ...plain }, "hidden", { value: 3 }))).toBe(0);
-  expect(compare({ a: 1 }, Object.assign(Object.create({ a: 1 }), { b: 2 }))).toBe(-1);
+  expect(compare({ a: 1 }, Object.assign(Object.create({ a: 1 }), { b: 2 }))).toBe(1);
   const withJSON = Object.defineProperty({ ...plain }, "toJSON", {
     value: () => {
       throw new Error("must not serialize");
@@ -127,8 +131,8 @@ test("variant ordering compares tags first, then positional and named payloads",
   expect(compare({ _tag: "N" }, {})).toBe(-1);
   expect(compare({}, { _tag: "N" })).toBe(1);
   expect(compare({ _tag: "N", value: { n: 10 } }, { _tag: "N", value: { n: 2 } })).toBe(1);
-  expect(compare({ _tag: "N", _2: 1 }, { _tag: "N", _10: 1 })).toBe(-1);
-  expect(compare({ _tag: "N", _0: 1 }, { _tag: "N", a: 1 })).toBe(-1);
+  expect(compare({ _tag: "N", _2: 1 }, { _tag: "N", _10: 1 })).toBe(1);
+  expect(compare({ _tag: "N", _0: 1 }, { _tag: "N", a: 1 })).toBe(1);
   expect(
     compare({ named: 1, _tag: "N", _10: 2, _2: 3 }, { _2: 3, _10: 2, _tag: "N", named: 1 }),
   ).toBe(0);
@@ -412,9 +416,10 @@ test("Map/Set treat eq object keys as one key; primitives and identity unchanged
 
 test("compare treats a Dict _tag key as data; eq on Map/Set is structural", () => {
   const tagged: Record<string, string> = _Dict_set("_tag", "z", _Dict_empty);
-  const upper: Record<string, string> = _Dict_set("A", "1", _Dict_empty);
-  // As data "_tag" sorts after "A"; a variant-style compare would put it first.
-  expect(compare(tagged, upper)).toBe(1);
+  const upper: Record<string, string> = _Dict_set("A", "1", _Dict_set("_tag", "a", _Dict_empty));
+  // As data "A" comes first and `tagged` lacks it (ADR 0199); a variant-style
+  // compare would order the tags "z" and "a" first.
+  expect(compare(tagged, upper)).toBe(-1);
   expect(compare(_Dict_set("_tag", "b", tagged), _Dict_set("_tag", "a", tagged))).toBe(1);
   expect(eq(new Map([[[1, 2], "a"]]), new Map([[[1, 2], "a"]]))).toBe(true);
   expect(eq(new Map([[[1, 2], "a"]]), new Map([[[1, 3], "a"]]))).toBe(false);

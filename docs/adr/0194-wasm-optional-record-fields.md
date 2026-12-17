@@ -47,9 +47,16 @@ bucket at the start of Stage 2 (#214).
 
 - The 11 oracle cases now agree. A new case covers closures, results, an
   annotated spread, a nested record and a bool field.
-- `==` and `compare` see an absent field as `None`. They agree with JS on
-  the cases tested; JS compares absent keys by its own rules, which this
-  ADR does not prove equal in every case.
+- `==` and `compare` see an absent field as `None`. `compare` walks the
+  fields in label order, and `None` orders before any `Some`.
+- Amended 2026-12-18 ([ADR 0199](0199-wasm-emit-validity.md)): the JS
+  runtime compared the key names first when two records had different key
+  sets. So a record without an optional field that sorts before a shared
+  field ordered after the record with it, on JS only. The JS runtime is the
+  source of truth, but here it did not follow `docs/semantics.md`. We keep
+  the rule of the semantics: `_compareRecords` now walks the sorted union
+  of the keys, and an absent key orders before a present one. A `Dict`
+  orders the same way, so the order stays transitive.
 - Labeled parameters (ADR 0098 §2) are still a diagnostic: their record
   parameter is a pattern.
 - Spread of a record that has an optional field (`{ ...opts, name: "w" }`)
