@@ -221,6 +221,7 @@ What else was on the table and why not.
 | [0187](0187-wasm-generic-values-per-instance.md) | Wasm: a generic value compiles once per type instance | Accepted |
 | [0188](0188-wasm-unfixed-type-variables-default-to-unit.md) | Wasm: type variables no use fixes default to unit | Accepted |
 | [0189](0189-wasm-compare-sort-and-contains.md) | Wasm: `compare`, `Array.sort`, `sortBy` and `contains` | Accepted |
+| [0190](0190-wasm-local-lets-pinned-to-their-use.md) | Wasm: a local let is pinned to the one type its uses need | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

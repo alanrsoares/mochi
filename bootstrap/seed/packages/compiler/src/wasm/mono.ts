@@ -22,11 +22,13 @@ import {
   None,
   Some,
   _Array_contains,
+  _Array_drop,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_reverse,
   _Array_sortBy,
+  _Array_take,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -69,6 +71,7 @@ import {
   concat,
   eq,
   filter,
+  floor,
   gt,
   length,
   map,
@@ -753,18 +756,7 @@ const defaults: <A>(
       Schemes.emptyVarSets,
       _Map_values(tys),
     );
-    const s: Subst = {
-      tv: reduce(
-        _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
-        new Map<number, Ty>(),
-        filter((v: number) => !_Set_has(v, keep.tv), _Set_toArray(free.tv)),
-      ),
-      rv: reduce(
-        _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
-        new Map<number, Row>(),
-        filter((v: number) => !_Set_has(v, keep.rv), _Set_toArray(free.rv)),
-      ),
-    };
+    const s: Subst = unitSubst(free, keep);
     return _Map_size(s.tv) + _Map_size(s.rv) === 0
       ? { tys: tys, changed: [] as Ty[] }
       : ((pairs: [string, Ty, Ty][]) => ({
@@ -792,6 +784,282 @@ const defaults: <A>(
         );
   },
 );
+const unitSubst: <C, D>(
+  free: { rv: Set<number>; tv: Set<number> } & C,
+  keep: { rv: Set<number>; tv: Set<number> } & D,
+) => Subst = _curry(
+  2,
+  <C, D>(
+    free: { rv: Set<number>; tv: Set<number> } & C,
+    keep: { rv: Set<number>; tv: Set<number> } & D,
+  ) => ({
+    tv: reduce(
+      _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
+      new Map<number, Ty>(),
+      filter((v: number) => !_Set_has(v, keep.tv), _Set_toArray(free.tv)),
+    ),
+    rv: reduce(
+      _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
+      new Map<number, Row>(),
+      filter((v: number) => !_Set_has(v, keep.rv), _Set_toArray(free.rv)),
+    ),
+  }),
+);
+const localLets: (e: Expr) => { name: string; nsp: SpanAt; body: Expr; sp: SpanAt }[] = (
+  e: Expr,
+) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELetIn": {
+      const { name, nameSpan: nsp, value, body, span: sp } = $match;
+      return concat(
+        concat([{ name: name, nsp: nsp, body: body, sp: sp }], localLets(value)),
+        localLets(body),
+      );
+    }
+    default: {
+      return _Array_flatMap(localLets, children(e));
+    }
+  }
+};
+const pinOf: <A, B>(
+  l: { nsp: SpanAt; name: string; body: Expr } & A,
+  tys: Map<string, Ty>,
+  lets: { rv: Set<number>; tv: Set<number> } & B,
+) => Option<Subst> = _curry(
+  3,
+  <A, B>(
+    l: { nsp: SpanAt; name: string; body: Expr } & A,
+    tys: Map<string, Ty>,
+    lets: { rv: Set<number>; tv: Set<number> } & B,
+  ) =>
+    _Option_match(
+      _Map_get(spanKey(l.nsp), tys),
+      () => Some(noSubst) as Option<Subst>,
+      (def) => {
+        const uses: Ty[] = filter(
+          (t: Ty) => !eq(canon(t), canon(def)),
+          _Array_flatMap(
+            (r: [string, SpanAt]) =>
+              (([n, rsp]: [string, SpanAt]) =>
+                n === l.name
+                  ? _Option_mapOr(
+                      [] as Ty[],
+                      (t: Ty) => [widenLits(t)],
+                      _Map_get(spanKey(rsp), tys),
+                    )
+                  : ([] as Ty[]))(r),
+            freeRefs(l.body, new Set<string>()),
+          ),
+        );
+        const keys: Set<string> = _Set_fromArray(
+          map((t: Ty) => showType(canon(applyTy$(unitSubst(freeInType(t), lets), t))), uses),
+        );
+        return ((_v) =>
+          _v.length === 0
+            ? (Some(noSubst) as Option<Subst>)
+            : _v.length >= 1
+              ? (([u]) =>
+                  _Set_size(keys) === 1 ? matchTy$(def, u, noSubst) : (None as Option<Subst>))(_v)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(uses);
+      },
+    ),
+);
+const firstFrom = (entries: TypeAt[], pos: number): number => {
+  let lo: number = 0;
+  let hi: number = length(entries);
+  while (true) {
+    if (lo >= hi) {
+      return lo;
+    } else {
+      {
+        const mid: number = floor((lo + hi) / 2);
+        if (_Option_mapOr(pos, (t: TypeAt) => t.span.start, _Array_get(mid, entries)) < pos) {
+          {
+            const $recur0: number = mid + 1;
+            const $recur1: number = hi;
+            lo = $recur0;
+            hi = $recur1;
+            continue;
+          }
+        } else {
+          {
+            const $recur0: number = lo;
+            const $recur1: number = mid;
+            lo = $recur0;
+            hi = $recur1;
+            continue;
+          }
+        }
+      }
+    }
+  }
+};
+const pinStmt: <A, B, C>(
+  entries: TypeAt[],
+  cands: ({ nsp: SpanAt; name: string; body: Expr; sp: { start: number; end: number } & A } & B)[],
+  lets: { rv: Set<number>; tv: Set<number> } & C,
+) => { tys: Map<string, Ty>; failed: SpanAt[] } = _curry(
+  3,
+  <A, B, C>(
+    entries: TypeAt[],
+    cands: ({
+      nsp: SpanAt;
+      name: string;
+      body: Expr;
+      sp: { start: number; end: number } & A;
+    } & B)[],
+    lets: { rv: Set<number>; tv: Set<number> } & C,
+  ) =>
+    reduce(
+      _curry(
+        2,
+        (
+          acc: { tys: Map<string, Ty>; failed: SpanAt[] },
+          c: { nsp: SpanAt; name: string; body: Expr; sp: { start: number; end: number } & A } & B,
+        ) =>
+          _Option_match(
+            pinOf(c, acc.tys, lets),
+            () => ({ ...acc, failed: concat(acc.failed, [c.nsp]) }),
+            (s) => ({
+              ...acc,
+              tys: reduce(
+                _curry(2, (m: Map<string, Ty>, t: TypeAt) => {
+                  const k: string = spanKey(t.span);
+                  return _Map_set(k, applyTy$(s, _Map_getOr(t.ty, k, m)), m);
+                }),
+                acc.tys,
+                filter(
+                  (t: TypeAt) => t.span.start >= c.sp.start && t.span.end <= c.sp.end,
+                  entries,
+                ),
+              ),
+            }),
+          ),
+      ),
+      {
+        tys: _Map_fromEntries(map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), entries)),
+        failed: [] as SpanAt[],
+      },
+      _Array_reverse(cands),
+    ),
+);
+/**
+ * The span table with each local binding that its uses fix at one type
+ * pinned to that type (ADR 0190), the types this changed, and the variables
+ * of the bindings left generic, which must not default (ADR 0188). Inference
+ * generalizes a `let … in`, so its definition keeps type variables even
+ * when every use agrees. Each substitution applies to the spans of its own
+ * `let … in` only: no other span holds a variable it generalized.
+ */
+const pinLets = (
+  stmts: Stmt[],
+  typed: TypeAt[],
+): { typed: TypeAt[]; changed: Ty[]; keep: VarSets } => {
+  const tys0: Map<string, Ty> = _Map_fromEntries(
+    map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
+  );
+  const lets: VarSets = letVars(stmts, tys0);
+  const work: { sp: SpanAt; cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[] }[] =
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value: v, span: sp } = $match;
+          const cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[] = filter(
+            (l: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }) =>
+              _Option_exists((t: Ty) => !concrete(t), _Map_get(spanKey(l.nsp), tys0)),
+            localLets(v),
+          );
+          return length(cands) === 0
+            ? ([] as {
+                sp: SpanAt;
+                cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[];
+              }[])
+            : [{ sp: sp, cands: cands }];
+        }
+        default: {
+          return [] as {
+            sp: SpanAt;
+            cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[];
+          }[];
+        }
+      }
+    }, stmts);
+  return length(work) === 0
+    ? { typed: typed, changed: [] as Ty[], keep: lets }
+    : ((sorted: TypeAt[]) =>
+        ((done: { failed: SpanAt[]; tys: Map<string, Ty> }) => ({
+          typed: map(
+            (t: TypeAt) =>
+              _Option_mapOr(t, (ty: Ty) => ({ ...t, ty: ty }), _Map_get(spanKey(t.span), done.tys)),
+            typed,
+          ),
+          changed: _Map_values(done.tys),
+          keep: reduce(
+            _curry(2, (acc: VarSets, sp: SpanAt) =>
+              _Option_match(
+                _Option_orElse(_Map_get(spanKey(sp), tys0), _Map_get(spanKey(sp), done.tys)),
+                () => acc,
+                (t) => Schemes.collect(t, acc),
+              ),
+            ),
+            Schemes.emptyVarSets,
+            done.failed,
+          ),
+        }))(
+          reduce(
+            _curry(
+              2,
+              (
+                acc: { failed: SpanAt[]; tys: Map<string, Ty> },
+                w: { sp: SpanAt; cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[] },
+              ) => {
+                const lo: number = firstFrom(sorted, w.sp.start);
+                const hi: number = firstFrom(sorted, w.sp.end);
+                const entries: TypeAt[] = filter(
+                  (t: TypeAt) => t.span.end <= w.sp.end,
+                  _Array_take(hi - lo, _Array_drop(lo, sorted)),
+                );
+                const r: { tys: Map<string, Ty>; failed: SpanAt[] } = pinStmt(
+                  entries,
+                  w.cands,
+                  lets,
+                );
+                return {
+                  tys: reduce(
+                    _curry(2, (m: Map<string, Ty>, k: string) =>
+                      ((_v) =>
+                        _v[0]._tag === "Some" &&
+                        _v[1]._tag === "Some" &&
+                        (([{ value: t2 }, { value: t }]) => !eq(t2, t))(
+                          _v as [
+                            Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+                            Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+                          ],
+                        )
+                          ? (([{ value: t2 }, { value: t }]) => _Map_set(k, t2, m))(
+                              _v as [
+                                Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+                                Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+                              ],
+                            )
+                          : m)(_tuple(_Map_get(k, r.tys), _Map_get(k, tys0))),
+                    ),
+                    acc.tys,
+                    _Map_keys(r.tys),
+                  ),
+                  failed: concat(acc.failed, r.failed),
+                };
+              },
+            ),
+            { tys: new Map<string, Ty>(), failed: [] as SpanAt[] },
+            work,
+          ),
+        ))(_Array_sortBy((t: TypeAt) => t.span.start, typed));
+};
 const isLambda: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -844,20 +1112,22 @@ const monomorphize$ = (
   generic: string[];
   instTys: Ty[];
 } => {
-  const spanTys: Map<string, Ty> = _Map_fromEntries(
-    map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
-  );
-  const progKeep: VarSets = letVars(stmts, spanTys);
-  const libKeep: VarSets = letVars(
+  const pinned: { typed: TypeAt[]; changed: Ty[]; keep: VarSets } = pinLets(stmts, typed);
+  const libPinned: { typed: TypeAt[]; changed: Ty[]; keep: VarSets } = pinLets(
     lib.stmts,
-    _Map_fromEntries(map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), lib.typed)),
+    lib.typed,
   );
+  const spanTys: Map<string, Ty> = _Map_fromEntries(
+    map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), pinned.typed),
+  );
+  const progKeep: VarSets = pinned.keep;
+  const libKeep: VarSets = libPinned.keep;
   const rooted: { tys: Map<string, Ty>; changed: Ty[] } = defaults(spanTys, progKeep);
   const rootTys: Map<string, Ty> = rooted.tys;
   const fns: Map<string, MonoFn> = _Map_fromEntries(
     concat(
-      fnsOf(stmts, env, typed, isGeneric),
-      fnsOf(lib.stmts, lib.env, lib.typed, (_: Scheme) => true),
+      fnsOf(stmts, env, pinned.typed, isGeneric),
+      fnsOf(lib.stmts, lib.env, libPinned.typed, (_: Scheme) => true),
     ),
   );
   const generic: Map<string, Ty> = _Map_fromEntries(
@@ -1328,7 +1598,10 @@ const monomorphize$ = (
                 env: st.env,
                 errs: st.errs,
                 generic: _Map_keys(generic),
-                instTys: concat(instTys, rooted.changed),
+                instTys: concat(
+                  concat(concat(instTys, rooted.changed), pinned.changed),
+                  libPinned.changed,
+                ),
               };
             }
             throw new Error("non-exhaustive match");
@@ -1345,10 +1618,12 @@ const monomorphize$ = (
  * An exported generic function stays, unwalked, for the emitter to report.
  * Every function of `lib` (`arrays.mochi`, `strings.mochi`) compiles the same
  * way, once per instance a use makes; a program's array and `Str` prelude
- * names resolve to it.
+ * names resolve to it. Before the walk, each local binding that its uses fix
+ * at one type is pinned to it (ADR 0190).
  * `env` gains each instance's scheme; `generic` names the generic functions,
  * whose references that are left already have a diagnostic. `instTys` holds
- * the types of the instances' span tables, which `typed` does not have.
+ * the types of the instances' span tables and of the pinned bindings, which
+ * `typed` does not have.
  */
 export const monomorphize: _Curry<
   [stmts: Stmt[], env: Map<string, Scheme>, typed: TypeAt[], lib: MonoLib],

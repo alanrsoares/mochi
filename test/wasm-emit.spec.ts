@@ -1550,6 +1550,67 @@ describe("compare, Array.sort, sortBy and contains agree with the JS backend (AD
   });
 });
 
+const pinSrc = `export let dedup = (a: number, b: number, c: number) =>
+  let distinct = xs => Array.reduce((acc, x) => Array.contains(x, acc) ? acc : acc ++ [x], [], xs) in
+    Array.reduce((s, x) => s * 7 + x, 0, distinct([a, b, c, a])) + Array.length(distinct([c, c]))
+export let rows = (a: number, b: number) =>
+  let sum = cs => switch cs { | [] => 0 | [c, ...rest] => c.tag * 3 + sum(rest) } in
+    sum([{ tag: a, idx: 1 }, { tag: b, idx: 2 }])
+export let nested = (n: number) =>
+  let f = x => x in
+  let g = y => f(y) + 1 in
+    g(n) * 2
+export let value = (n: number) =>
+  let none = None in
+    switch none { | Some(v) => v + n | None => n - 1 }
+export let unused = (n: number) => let k = x => x in n + 3
+export let strs = (s: string, t: string) =>
+  let twice = x => x ++ x in twice(s) ++ twice("ab") ++ twice(t)`;
+
+describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () => {
+  const mod = wasmModule(bytesOf(pinSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    pinSrc.replaceAll("export let", "let"),
+    "{ dedup, rows, nested, value, unused, strs }",
+  ) as Record<string, AnyFn>;
+  const num = fc.oneof(fc.double(), fc.integer({ min: -3, max: 3 }));
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(
+        num,
+        num,
+        num,
+        fc.string({ maxLength: 4 }),
+        fc.string({ maxLength: 4 }),
+        (a, b, c, s, t) => {
+          expect(
+            Object.is(ex.dedup?.(a, b, c), js.dedup?.(a, b, c)),
+            `dedup(${a}, ${b}, ${c})`,
+          ).toBe(true);
+          expect(Object.is(ex.rows?.(a, b), js.rows?.(a, b)), `rows(${a}, ${b})`).toBe(true);
+          expect(Object.is(ex.nested?.(a), js.nested?.(a)), `nested(${a})`).toBe(true);
+          expect(Object.is(ex.value?.(a), js.value?.(a)), `value(${a})`).toBe(true);
+          expect(Object.is(ex.unused?.(a), js.unused?.(a)), `unused(${a})`).toBe(true);
+          expect(ex.strs?.(s, t)).toBe(js.strs?.(s, t));
+        },
+      ),
+    );
+  });
+  test.each([
+    ['export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))', "g#lam0"],
+    [
+      "export let g = (n: number) => let pair = x => [x] in Array.length(pair(n)) + Array.length(pair(true))",
+      "g#lam0",
+    ],
+  ])("uses at two types stay a diagnostic: %s", (src, name) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
+      `unsupported type of '${name}'`,
+    );
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1693,7 +1754,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "operator 'eq' on this type",
       30,
     ],
-    ["export let f = (n: number) => let id = x => x in id(n)", "type of 'f#lam0'", 39],
+    [
+      'export let f = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      "type of 'f#lam0'",
+      39,
+    ],
     [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
       "operator 'eq'",

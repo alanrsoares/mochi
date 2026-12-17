@@ -263,8 +263,12 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - A type variable that nothing fixes, such as the element type of `[]` in
   `Array.length([])`, is unit, and such an open record row is closed
   ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
-  operation reads a value of it. A variable that a `let … in` may
-  generalize is not defaulted, so a generic local lambda stays a diagnostic.
+  operation reads a value of it.
+- A `let … in` whose uses all need one type has that type, as if it were
+  annotated ([ADR 0190](adr/0190-wasm-local-lets-pinned-to-their-use.md)). A
+  binding with no use has its variables at unit. A `let … in` that two uses
+  need at different types, such as `id(n)` and `id("ab")`, is not defaulted,
+  so it stays a diagnostic.
 - A generic value, such as `let none = None`, has one copy per type that its
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
   copy is evaluated in the value's place.
