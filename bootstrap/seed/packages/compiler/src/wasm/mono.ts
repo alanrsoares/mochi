@@ -25,6 +25,7 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_head,
   _Array_reverse,
   _Array_sortBy,
   _List_concat,
@@ -78,7 +79,7 @@ import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
-import { globals, members, optionMembers, resultMembers, setMembers } from "./arrays";
+import { globals, mapMembers, members, optionMembers, resultMembers, setMembers } from "./arrays";
 import * as Strings from "./strings";
 
 export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
@@ -386,6 +387,39 @@ const setElem: (t: Ty) => Option<Ty> = (t: Ty) =>
       : _v._tag === "TyFn"
         ? (({ from: a, to: b }) => _Option_orElse(setElem(b), setElem(a)))(_v)
         : (None as Option<Ty>))(t);
+const arrowParts: (t: Ty) => [Ty[], Ty] = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return (([ps, r]: [Ty[], Ty]) => _tuple(concat([a], ps), r))(arrowParts(b));
+    }
+    default: {
+      const r = $match;
+      return _tuple([] as Ty[], r);
+    }
+  }
+};
+const keyOf: (t: Ty) => Option<Ty> = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2
+      ? (({ args: [k] }) => Some(k) as Option<Ty>)(_v as Extract<Ty, { _tag: "TyCon" }>)
+      : (None as Option<Ty>))(t);
+const mapKey: (t: Option<Ty>) => Option<Ty> = (t: Option<Ty>) =>
+  _Option_flatMap(
+    (ty: Ty) =>
+      (([ps, r]: [Ty[], Ty]) =>
+        _Option_orElse(
+          keyOf(r),
+          _Array_head(
+            _Array_flatMap(
+              (p: Ty) => _Option_mapOr([] as Ty[], (k: Ty) => [k], keyOf(p)),
+              _Array_reverse(ps),
+            ),
+          ),
+        ))(arrowParts(ty)),
+    t,
+  );
 const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   vars: [] as number[],
   rvars: [] as number[],
@@ -699,24 +733,33 @@ const monomorphize$ = (
                     memberOf("Set", setMembers, g),
                   ),
                   _Option_orElse(
-                    _Option_map(
-                      (m: string) => `__wasm_Result_${m}`,
-                      memberOf("Result", resultMembers, g),
+                    _Option_flatMap(
+                      (m: string) =>
+                        _Option_exists(eqable, mapKey(ty))
+                          ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                          : (None as Option<string>),
+                      memberOf("Map", mapMembers, g),
                     ),
                     _Option_orElse(
-                      _Option_flatMap(
-                        (m: string) =>
-                          m !== "contains" || eqArg(ty)
-                            ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                            : (None as Option<string>),
-                        memberOf("Option", optionMembers, g),
+                      _Option_map(
+                        (m: string) => `__wasm_Result_${m}`,
+                        memberOf("Result", resultMembers, g),
                       ),
                       _Option_orElse(
-                        _Option_map(
-                          (m: string) => `__wasm_Str_${m}`,
-                          memberOf("Str", Strings.members, g),
+                        _Option_flatMap(
+                          (m: string) =>
+                            m !== "contains" || eqArg(ty)
+                              ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                              : (None as Option<string>),
+                          memberOf("Option", optionMembers, g),
                         ),
-                        _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                        _Option_orElse(
+                          _Option_map(
+                            (m: string) => `__wasm_Str_${m}`,
+                            memberOf("Str", Strings.members, g),
+                          ),
+                          _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                        ),
                       ),
                     ),
                   ),

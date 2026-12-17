@@ -17,6 +17,7 @@ import { showType } from "../infer/types.mochi"
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
 import {
   globals,
+  mapMembers,
   members,
   optionMembers,
   resultMembers,
@@ -206,6 +207,27 @@ let setElem = t => switch t {
   | _ => None
 }
 
+// An arrow's parameter types and its result.
+let arrowParts = t => switch t {
+  | Types.TyFn(a, b) => let (ps, r) = arrowParts(b) in ([a] ++ ps, r)
+  | r => ([], r)
+}
+let keyOf = t => switch t {
+  | Types.TyCon("Map", [k, _]) => Some(k)
+  | _ => None
+}
+
+// The key type of a `Map` function's map: its last `Map` parameter, or else
+// its result (`fromEntries`). A value may itself be a map.
+let mapKey = t =>
+  t
+    |> Option.flatMap(ty =>
+      let (ps, r) = arrowParts(ty) in
+        Array.reverse(ps)
+          |> Array.flatMap(p => keyOf(p) |> Option.mapOr([], k => [k]))
+          |> Array.head
+          |> Option.orElse(keyOf(r)))
+
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
@@ -379,6 +401,13 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         |> Option.orElse(
           memberOf("Result", resultMembers, g)
             |> Option.map(m => "__wasm_Result_${m}")
+        )
+        |> Option.orElse(
+          memberOf("Map", mapMembers, g)
+            |> Option.flatMap(m =>
+              mapKey(ty) |> Option.exists(eqable)
+                ? Some("__wasm_Map_${m}")
+                : None)
         )
         |> Option.orElse(
           memberOf("Set", setMembers, g)

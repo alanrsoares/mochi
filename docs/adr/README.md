@@ -216,6 +216,7 @@ What else was on the table and why not.
 | [0182](0182-wasm-tuples-are-records-of-positions.md) | Wasm: tuples are records of their positions | Accepted |
 | [0183](0183-wasm-parameter-patterns-are-switches.md) | Wasm: parameter patterns are switches | Accepted |
 | [0184](0184-wasm-let-bind-and-result.md) | Wasm: `let?` is a switch, `Result` has helpers | Accepted |
+| [0185](0185-wasm-map-as-array-of-entries.md) | Wasm `Map` as an array of entries | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
