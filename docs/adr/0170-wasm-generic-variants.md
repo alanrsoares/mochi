@@ -1,6 +1,6 @@
 # 0170 — Wasm generic variants, one layout per instance
 
-- **Status:** Accepted
+- **Status:** Accepted; the cap of 256 instances raised to 1024, and a variant that holds itself at other arguments rejected at once, by [ADR 0188](0188-wasm-unfixed-type-variables-default-to-unit.md)
 - **Date:** 2026-12-16
 - **Amends:** [ADR 0168](0168-wasm-closures-and-monomorphization.md) (item 1)
 - **Refs:** [0166](0166-wasm-variants-and-switch-slice.md), [0169](0169-wasm-arrays.md), [semantics](../semantics.md#variants-and-switch), umbrella [#214](https://github.com/alanrsoares/mochi/issues/214)

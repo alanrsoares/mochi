@@ -497,17 +497,20 @@ export let curriedFnType = (params, ret) =>
     : "_Curry<[${Str.join(", ", params)}], ${ret}>"
 
 /// Walk the value's lambda spine and the type's arrow spine together,
-/// collecting one rendered `name: T` per param. A zero-param lambda consumes
-/// the `unit` arrow the JS side erases.
-let flatParamsFrom = (t, value, env, n, acc) => switch value {
+/// collecting one rendered `name: T` per param. An outer zero-param lambda
+/// consumes the `unit` arrow the JS side erases. A nested one is a call level
+/// of its own, as in `collapseLambda`, so it stays in the return type.
+let flatParamsFrom = (t, value, env, n, acc, top) => switch value {
   | Ast.ELambda(params, body, _) => Array.length(params) == 0
-      ? let next = switch t {
-        | TyFn(fromT, toT) when isUnit(fromT) => toT
-        | _ => t
-      } in
-        flatParamsFrom(next, body, env, n, acc)
+      ? top
+        ? let next = switch t {
+          | TyFn(fromT, toT) when isUnit(fromT) => toT
+          | _ => t
+        } in
+          flatParamsFrom(next, body, env, n, acc, false)
+        : (acc, tsOf(t, env))
       : let (t1, n1, acc1) = takeParams(t, params, env, 0, n, acc) in
-        flatParamsFrom(t1, body, env, n1, acc1)
+        flatParamsFrom(t1, body, env, n1, acc1, false)
   | _ => (acc, tsOf(t, env))
 }
 
@@ -577,7 +580,8 @@ let rawReturnTs = (sc, value, recs) =>
         value,
         rendered.env,
         0,
-        []
+        [],
+        true
       ) in
         Some(": ${ret}")
       : None
@@ -591,7 +595,8 @@ let coreBindingTsType = (sc, value, recs) =>
             value,
             rendered.env,
             0,
-            []
+            [],
+            true
           ) in
             curriedFnType(params, ret)
           : "${rendered.head}${declType(sc.ty, value, rendered.env)}"

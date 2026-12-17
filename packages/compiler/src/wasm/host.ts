@@ -54,6 +54,7 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       substring: (s: string, a: number, b: number) => s.substring(a, b),
       concat: (a: string, b: string) => a + b,
       equals: (a: string, b: string) => (a === b ? 1 : 0),
+      compare: (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0),
       fromCharCode: (n: number) => String.fromCharCode(n),
     },
     "'": literals,

@@ -256,3 +256,9 @@ test("docstrings are omitted when docs: false is passed", () => {
   const out = unwrapOk(codegenTs(src, { docs: false }));
   expect(out).not.toContain("/**");
 });
+
+test("a nullary inner lambda stays in the return type (ADR 0186)", () => {
+  const out = ts("export let lazyAdd = (a: number, b: number) => () => a + b");
+  expect(out).toContain("(a: number, b: number): () => number => () =>");
+  expect(out).toContain("_Curry<[a: number, b: number], () => number>");
+});

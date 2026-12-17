@@ -30,6 +30,7 @@ import {
   _List_concat,
   _Map_fromEntries,
   _Map_get,
+  _Map_getOr,
   _Map_has,
   _Map_keys,
   _Map_set,
@@ -38,14 +39,17 @@ import {
   _Option_exists,
   _Option_flatMap,
   _Option_isNone,
+  _Option_isSome,
   _Option_map,
   _Option_mapOr,
   _Option_match,
   _Option_orElse,
   _Option_unwrapOr,
+  _Set_add,
   _Set_fromArray,
   _Set_has,
   _Set_size,
+  _Set_toArray,
   _Str_length,
   _Str_slice,
   _Str_startsWith,
@@ -77,7 +81,7 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
-import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
+import { children, freeRefs, mapChildren, paramNames, spanKey } from "./lift";
 import { globals, mapMembers, members, optionMembers, resultMembers, setMembers } from "./arrays";
 import * as Strings from "./strings";
 
@@ -370,6 +374,84 @@ const eqable: (t: Ty) => boolean = (t: Ty) =>
           _v as Extract<Ty, { _tag: "TyCon" }>,
         )
       : false)(widenLits(t));
+const ordable: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.args.length === 0
+      ? (({ name: n }) => n === "number" || n === "string")(_v as Extract<Ty, { _tag: "TyCon" }>)
+      : false)(widenLits(t));
+const arrayOk = (m: string, ty: Option<Ty>): boolean =>
+  ((_v) =>
+    _v[0] === "contains"
+      ? eqArg(ty)
+      : _v[0] === "sort" &&
+          _v[1]._tag === "Some" &&
+          _v[1].value._tag === "TyFn" &&
+          _v[1].value.from._tag === "TyCon" &&
+          _v[1].value.from.name === "Array" &&
+          _v[1].value.from.args.length === 1
+        ? (([
+            ,
+            {
+              value: {
+                from: {
+                  args: [e],
+                },
+              },
+            },
+          ]) => ordable(e))(
+            _v as [
+              [string, Option<Ty>][0],
+              Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
+                value: Extract<
+                  Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                  { _tag: "TyFn" }
+                > & {
+                  from: Extract<
+                    Extract<
+                      Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                      { _tag: "TyFn" }
+                    >["from"],
+                    { _tag: "TyCon" }
+                  >;
+                };
+              },
+            ],
+          )
+        : _v[0] === "sortBy" &&
+            _v[1]._tag === "Some" &&
+            _v[1].value._tag === "TyFn" &&
+            _v[1].value.from._tag === "TyFn"
+          ? (([
+              ,
+              {
+                value: {
+                  from: { to: k },
+                },
+              },
+            ]) => ordable(k))(
+              _v as [
+                [string, Option<Ty>][0],
+                Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
+                  value: Extract<
+                    Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                    { _tag: "TyFn" }
+                  > & {
+                    from: Extract<
+                      Extract<
+                        Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                        { _tag: "TyFn" }
+                      >["from"],
+                      { _tag: "TyFn" }
+                    >;
+                  };
+                },
+              ],
+            )
+          : _v[0] === "sort"
+            ? false
+            : _v[0] === "sortBy"
+              ? false
+              : true)(_tuple(m, ty));
 const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "TyFn"
@@ -423,6 +505,37 @@ const mapKey = (m: string, t: Option<Ty>): Option<Ty> => {
     t,
   );
 };
+const holdsFn: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyFn": {
+      return true;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Option_isSome(_Array_find(holdsFn, args));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowHoldsFn(row);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const rowHoldsFn: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return holdsFn(t) || rowHoldsFn(rest);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   vars: [] as number[],
   rvars: [] as number[],
@@ -437,18 +550,20 @@ const walk: <G>(
   name: string,
   tys: Map<string, Ty>,
   generic: Map<string, Ty>,
+  effectful: Set<string>,
   resolve: (a: string, b: Option<Ty>) => Option<string>,
   st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G,
 ) => {
   item: LiftItem;
   st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G;
 } = _curry(
-  6,
+  7,
   <G>(
     stmt: Stmt,
     name: string,
     tys: Map<string, Ty>,
     generic: Map<string, Ty>,
+    effectful: Set<string>,
     resolve: (a: string, b: Option<Ty>) => Option<string>,
     st: {
       insts: Map<string, string>;
@@ -488,38 +603,54 @@ const walk: <G>(
                                     ...acc,
                                     renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
                                   }))(_v)
-                                : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
+                                : _v._tag === "None" &&
+                                    _Set_has(f, effectful) &&
+                                    _Option_isSome(
+                                      _Array_find(
+                                        (k: string) => _Str_startsWith(`${f}:`, k),
+                                        _Map_keys(acc.st.insts),
+                                      ),
+                                    )
                                   ? {
                                       ...acc,
                                       st: fail(
                                         acc.st,
-                                        `wasm: more than ${show(maxInsts)} instances of generic functions`,
+                                        `wasm: unsupported generic value '${f}' at a second type (it reaches an extern)`,
                                         rsp,
                                       ),
                                     }
-                                  : _v._tag === "None"
-                                    ? ((inst: string) =>
-                                        _Option_match(
-                                          _Option_flatMap(
-                                            (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
-                                            _Map_get(f, generic),
-                                          ),
-                                          () => acc,
-                                          (subst) => ({
-                                            renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
-                                            st: {
-                                              ...acc.st,
-                                              insts: _Map_set(key, inst, acc.st.insts),
-                                              queue: concat(acc.st.queue, [
-                                                { name: inst, generic: f, subst: subst },
-                                              ]),
-                                              env: _Map_set(inst, scheme(t), acc.st.env),
-                                            },
-                                          }),
-                                        ))(`${f}#${show(_Map_size(acc.st.insts))}`)
-                                    : (() => {
-                                        throw new Error("non-exhaustive match");
-                                      })())(_Map_get(key, acc.st.insts)))(
+                                  : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
+                                    ? {
+                                        ...acc,
+                                        st: fail(
+                                          acc.st,
+                                          `wasm: more than ${show(maxInsts)} instances of generic functions`,
+                                          rsp,
+                                        ),
+                                      }
+                                    : _v._tag === "None"
+                                      ? ((inst: string) =>
+                                          _Option_match(
+                                            _Option_flatMap(
+                                              (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
+                                              _Map_get(f, generic),
+                                            ),
+                                            () => acc,
+                                            (subst) => ({
+                                              renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
+                                              st: {
+                                                ...acc.st,
+                                                insts: _Map_set(key, inst, acc.st.insts),
+                                                queue: concat(acc.st.queue, [
+                                                  { name: inst, generic: f, subst: subst },
+                                                ]),
+                                                env: _Map_set(inst, scheme(t), acc.st.env),
+                                              },
+                                            }),
+                                          ))(`${f}#${show(_Map_size(acc.st.insts))}`)
+                                      : (() => {
+                                          throw new Error("non-exhaustive match");
+                                        })())(_Map_get(key, acc.st.insts)))(
                             `${f}:${showType(canon(t))}`,
                           ))(_v)
                       : {
@@ -576,6 +707,103 @@ const walk: <G>(
     }
   },
 );
+const letSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELetIn": {
+      const { nameSpan: nsp, value, body } = $match;
+      return concat(concat([nsp], letSpans(value)), letSpans(body));
+    }
+    default: {
+      return _Array_flatMap(letSpans, children(e));
+    }
+  }
+};
+const letVars = (stmts: Stmt[], tys: Map<string, Ty>): VarSets =>
+  reduce(
+    _curry(2, (acc: VarSets, sp: SpanAt) =>
+      _Option_match(
+        _Map_get(spanKey(sp), tys),
+        () => acc,
+        (t) => Schemes.collect(t, acc),
+      ),
+    ),
+    Schemes.emptyVarSets,
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value: v } = $match;
+          return letSpans(v);
+        }
+        default: {
+          return [] as SpanAt[];
+        }
+      }
+    }, stmts),
+  );
+const defaults: <A>(
+  tys: Map<string, Ty>,
+  keep: { rv: Set<number>; tv: Set<number> } & A,
+) => { tys: Map<string, Ty>; changed: Ty[] } = _curry(
+  2,
+  <A>(tys: Map<string, Ty>, keep: { rv: Set<number>; tv: Set<number> } & A) => {
+    const free: VarSets = reduce(
+      _curry(2, (acc: VarSets, t: Ty) => Schemes.collect(t, acc)),
+      Schemes.emptyVarSets,
+      _Map_values(tys),
+    );
+    const s: Subst = {
+      tv: reduce(
+        _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
+        new Map<number, Ty>(),
+        filter((v: number) => !_Set_has(v, keep.tv), _Set_toArray(free.tv)),
+      ),
+      rv: reduce(
+        _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
+        new Map<number, Row>(),
+        filter((v: number) => !_Set_has(v, keep.rv), _Set_toArray(free.rv)),
+      ),
+    };
+    return _Map_size(s.tv) + _Map_size(s.rv) === 0
+      ? { tys: tys, changed: [] as Ty[] }
+      : ((pairs: [string, Ty, Ty][]) => ({
+          tys: _Map_fromEntries(
+            map(
+              (p: [string, Ty, Ty]) => (([k, , t2]: [string, Ty, Ty]) => _tuple(k, t2))(p),
+              pairs,
+            ),
+          ),
+          changed: _Array_flatMap(
+            (p: [string, Ty, Ty]) =>
+              (([, t, t2]: [string, Ty, Ty]) => (eq(t2, t) ? ([] as Ty[]) : [t2]))(p),
+            pairs,
+          ),
+        }))(
+          _Array_flatMap(
+            (k: string) =>
+              _Option_mapOr(
+                [] as [string, Ty, Ty][],
+                (t: Ty) => [_tuple(k, t, applyTy$(s, t))],
+                _Map_get(k, tys),
+              ),
+            _Map_keys(tys),
+          ),
+        );
+  },
+);
+const isLambda: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELambda": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isGeneric: (sc: Scheme) => boolean = (sc: Scheme) => length(sc.vars) + length(sc.rvars) > 0;
 const fnsOf = (
   stmts: Stmt[],
   env: Map<string, Scheme>,
@@ -595,7 +823,13 @@ const fnsOf = (
                 value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
               },
             )
-          : ([] as [string, MonoFn][]))(s),
+          : _v._tag === "SLet"
+            ? (({ name }) =>
+                ((_v) =>
+                  _v._tag === "Some" && (({ value: sc }) => isGeneric(sc))(_v)
+                    ? (({ value: sc }) => [_tuple(name, { stmt: s, ty: sc.ty, typed: typed })])(_v)
+                    : ([] as [string, MonoFn][]))(_Map_get(name, env)))(_v)
+            : ([] as [string, MonoFn][]))(s),
     stmts,
   );
 const monomorphize$ = (
@@ -613,9 +847,16 @@ const monomorphize$ = (
   const spanTys: Map<string, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
   );
+  const progKeep: VarSets = letVars(stmts, spanTys);
+  const libKeep: VarSets = letVars(
+    lib.stmts,
+    _Map_fromEntries(map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), lib.typed)),
+  );
+  const rooted: { tys: Map<string, Ty>; changed: Ty[] } = defaults(spanTys, progKeep);
+  const rootTys: Map<string, Ty> = rooted.tys;
   const fns: Map<string, MonoFn> = _Map_fromEntries(
     concat(
-      fnsOf(stmts, env, typed, (sc: Scheme) => length(sc.vars) + length(sc.rvars) > 0),
+      fnsOf(stmts, env, typed, isGeneric),
       fnsOf(lib.stmts, lib.env, lib.typed, (_: Scheme) => true),
     ),
   );
@@ -761,13 +1002,137 @@ const monomorphize$ = (
                             (m: string) => `__wasm_Str_${m}`,
                             memberOf("Str", Strings.members, g),
                           ),
-                          _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                          _Option_flatMap(
+                            (m: string) =>
+                              arrayOk(m, ty)
+                                ? (Some(`__wasm_${m}`) as Option<string>)
+                                : (None as Option<string>),
+                            memberOf("Array", members, g),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
   );
+  const names: (a: [string, SpanAt][]) => string[] = (rs) => map((r) => (([g, ,]) => g)(r), rs);
+  const refsOf: Map<string, string[]> = _Map_fromEntries(
+    _Array_flatMap(
+      (s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.value._tag === "ELambda"
+            ? (({ name: n, value: { params: ps, body: b } }) => [
+                _tuple(n, names(freeRefs(b, _Set_fromArray(paramNames(ps))))),
+              ])(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : _v._tag === "SLet" &&
+                (({ name: n, value: v }) =>
+                  _Option_exists((sc: Scheme) => holdsFn(sc.ty), _Map_get(n, env)))(_v)
+              ? (({ name: n, value: v }) => [_tuple(n, names(freeRefs(v, new Set<string>())))])(_v)
+              : ([] as [string, string[]][]))(s),
+      stmts,
+    ),
+  );
+  const externs: Set<string> = _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SExtern": {
+          const { name: n } = $match;
+          return [n];
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
+  const reachesExtern: (a: Expr) => boolean = (v: Expr) => {
+    let todo: string[] = names(freeRefs(v, new Set<string>()));
+    let seen: Set<string> = new Set<string>();
+    while (true) {
+      const _step = ((_v) =>
+        _v.length === 0
+          ? _done(false)
+          : _v.length >= 1
+            ? (([g, ...rest]) =>
+                _Set_has(g, externs)
+                  ? _done(true)
+                  : _Set_has(g, seen)
+                    ? _recur(rest, seen)
+                    : _recur(
+                        concat(rest, _Map_getOr([] as string[], g, refsOf)),
+                        _Set_add(g, seen),
+                      ))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(todo);
+      if (_step._tag === "recur") {
+        [todo, seen] = _step.args;
+        continue;
+      }
+      return _step.value;
+    }
+  };
+  const effectful: Set<string> = _Set_fromArray(
+    _Array_flatMap(
+      (s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SLet" &&
+          (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v) && reachesExtern(v))(_v)
+            ? (({ name: n, value: v }) => [n])(_v)
+            : ([] as string[]))(s),
+      stmts,
+    ),
+  );
+  const unmade: (
+    a: Map<string, LiftItem[]>,
+    b: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+  ) => Option<string> = _curry(2, (vals, st) =>
+    _Array_find(
+      (n: string) =>
+        !_Map_has(n, vals) &&
+        !_Option_isSome(
+          _Array_find((k: string) => _Str_startsWith(`${n}:`, k), _Map_keys(st.insts)),
+        ),
+      _Set_toArray(effectful),
+    ),
+  );
+  const defaultInst: (
+    a: string,
+    b: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+  ) => { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] } =
+    _curry(2, (n: string, st) =>
+      _Option_match(
+        _Map_get(n, env),
+        () => st,
+        (sc) => {
+          const subst: Subst = {
+            tv: reduce(
+              _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
+              new Map<number, Ty>(),
+              sc.vars,
+            ),
+            rv: reduce(
+              _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
+              new Map<number, Row>(),
+              sc.rvars,
+            ),
+          };
+          const t: Ty = applyTy$(subst, sc.ty);
+          const inst: string = `${n}#${show(_Map_size(st.insts))}`;
+          return {
+            ...st,
+            insts: _Map_set(`${n}:${showType(canon(t))}`, inst, st.insts),
+            queue: concat(st.queue, [{ name: inst, generic: n, subst: subst }]),
+            env: _Map_set(inst, scheme(t), st.env),
+          };
+        },
+      ),
+    );
   const roots: [
     LiftItem[],
     { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
@@ -786,9 +1151,11 @@ const monomorphize$ = (
           { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
         ]) =>
           ((_v) =>
-            _v._tag === "SLet" && (({ name, exported }) => _Map_has(name, generic))(_v)
-              ? (({ name, exported }) =>
-                  exported ? _tuple(concat(items, [{ stmt: s, tys: spanTys }]), st) : acc)(_v)
+            _v._tag === "SLet" && (({ name, value, exported }) => _Map_has(name, generic))(_v)
+              ? (({ name, value, exported }) =>
+                  exported || !isLambda(value)
+                    ? _tuple(concat(items, [{ stmt: s, tys: rootTys }]), st)
+                    : acc)(_v)
               : _v._tag === "SLet"
                 ? (({ name }) =>
                     ((next: {
@@ -800,9 +1167,9 @@ const monomorphize$ = (
                         queue: MonoInst[];
                       };
                     }) => _tuple(concat(items, [next.item]), next.st))(
-                      walk(s, name, spanTys, generic, resolve, st),
+                      walk(s, name, rootTys, generic, effectful, resolve, st),
                     ))(_v)
-                : ((other) => _tuple(concat(items, [{ stmt: other, tys: spanTys }]), st))(_v))(s))(
+                : ((other) => _tuple(concat(items, [{ stmt: other, tys: rootTys }]), st))(_v))(s))(
           acc,
         ),
     ),
@@ -814,7 +1181,8 @@ const monomorphize$ = (
     { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
   ]) => {
     let i: number = 0;
-    let items: LiftItem[] = items0;
+    let items: LiftItem[] = [] as LiftItem[];
+    let vals: Map<string, LiftItem[]> = new Map<string, LiftItem[]>();
     let st: {
       insts: Map<string, string>;
       errs: PErr[];
@@ -832,7 +1200,7 @@ const monomorphize$ = (
             if ($loopMatch._tag === "Some") {
               const { value: f } = $loopMatch;
               {
-                const tys: Map<string, Ty> = ((_v) =>
+                const base: Map<string, Ty> = ((_v) =>
                   _v._tag === "SLet" && _v.value._tag === "ELambda"
                     ? (({ value: { span: lsp } }) => instTable(f.typed, lsp, q.subst))(
                         _v as Extract<Stmt, { _tag: "SLet" }> & {
@@ -842,38 +1210,54 @@ const monomorphize$ = (
                           >;
                         },
                       )
-                    : spanTys)(f.stmt);
+                    : _v._tag === "SLet"
+                      ? (({ span: ssp }) => instTable(f.typed, ssp, q.subst))(_v)
+                      : rootTys)(f.stmt);
                 {
-                  const unexported: Stmt = ((_v) =>
-                    _v._tag === "SLet"
-                      ? (({ name: n, nameSpan: ns, annot, value, doc, span: sp }) =>
-                          Ast.SLet(n, ns, annot, value, false, doc, sp))(_v)
-                      : ((other) => other)(_v))(f.stmt);
+                  const keep: VarSets = _Set_has(q.generic, own) ? progKeep : libKeep;
                   {
-                    const next: {
-                      item: LiftItem;
-                      st: {
-                        insts: Map<string, string>;
-                        errs: PErr[];
-                        env: Map<string, Scheme>;
-                        queue: MonoInst[];
-                      };
-                    } = walk(unexported, q.name, tys, generic, resolve, st);
+                    const tys: Map<string, Ty> = defaults(base, keep).tys;
                     {
-                      const $recur0: number = i + 1;
-                      const $recur1: LiftItem[] = concat(items, [next.item]);
-                      const $recur2: {
-                        insts: Map<string, string>;
-                        errs: PErr[];
-                        env: Map<string, Scheme>;
-                        queue: MonoInst[];
-                      } = next.st;
-                      const $recur3: Ty[] = concat(instTys, _Map_values(tys));
-                      i = $recur0;
-                      items = $recur1;
-                      st = $recur2;
-                      instTys = $recur3;
-                      continue;
+                      const unexported: Stmt = ((_v) =>
+                        _v._tag === "SLet"
+                          ? (({ name: n, nameSpan: ns, annot, value, doc, span: sp }) =>
+                              Ast.SLet(n, ns, annot, value, false, doc, sp))(_v)
+                          : ((other) => other)(_v))(f.stmt);
+                      {
+                        const next: {
+                          item: LiftItem;
+                          st: {
+                            insts: Map<string, string>;
+                            errs: PErr[];
+                            env: Map<string, Scheme>;
+                            queue: MonoInst[];
+                          };
+                        } = walk(unexported, q.name, tys, generic, effectful, resolve, st);
+                        const _step = ((_v) =>
+                          _v._tag === "SLet" && _v.value._tag === "ELambda"
+                            ? _recur(
+                                i + 1,
+                                concat(items, [next.item]),
+                                vals,
+                                next.st,
+                                concat(instTys, _Map_values(tys)),
+                              )
+                            : _recur(
+                                i + 1,
+                                items,
+                                _Map_set(
+                                  q.generic,
+                                  concat(_Map_getOr([] as LiftItem[], q.generic, vals), [
+                                    next.item,
+                                  ]),
+                                  vals,
+                                ),
+                                next.st,
+                                concat(instTys, _Map_values(tys)),
+                              ))(f.stmt);
+                        [i, items, vals, st, instTys] = _step.args;
+                        continue;
+                      }
                     }
                   }
                 }
@@ -883,17 +1267,19 @@ const monomorphize$ = (
               {
                 const $recur0: number = i + 1;
                 const $recur1: LiftItem[] = items;
-                const $recur2: {
+                const $recur2: Map<string, LiftItem[]> = vals;
+                const $recur3: {
                   insts: Map<string, string>;
                   errs: PErr[];
                   env: Map<string, Scheme>;
                   queue: MonoInst[];
                 } = st;
-                const $recur3: Ty[] = instTys;
+                const $recur4: Ty[] = instTys;
                 i = $recur0;
                 items = $recur1;
-                st = $recur2;
-                instTys = $recur3;
+                vals = $recur2;
+                st = $recur3;
+                instTys = $recur4;
                 continue;
               }
             }
@@ -901,13 +1287,52 @@ const monomorphize$ = (
           }
         }
         if ($loopMatch._tag === "None") {
-          return {
-            items: items,
-            env: st.env,
-            errs: st.errs,
-            generic: _Map_keys(generic),
-            instTys: instTys,
-          };
+          {
+            const $loopMatch = unmade(vals, st);
+            if ($loopMatch._tag === "Some") {
+              const { value: n } = $loopMatch;
+              {
+                const $recur0: number = i;
+                const $recur1: LiftItem[] = items;
+                const $recur2: Map<string, LiftItem[]> = vals;
+                const $recur3: {
+                  insts: Map<string, string>;
+                  errs: PErr[];
+                  env: Map<string, Scheme>;
+                  queue: MonoInst[];
+                } = defaultInst(n, st);
+                const $recur4: Ty[] = instTys;
+                i = $recur0;
+                items = $recur1;
+                vals = $recur2;
+                st = $recur3;
+                instTys = $recur4;
+                continue;
+              }
+            }
+            if ($loopMatch._tag === "None") {
+              return {
+                items: concat(
+                  _Array_flatMap(
+                    (it: LiftItem) =>
+                      ((_v) =>
+                        _v._tag === "SLet" &&
+                        _v.exported === false &&
+                        (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v))(_v)
+                          ? (({ name: n, value: v }) => _Map_getOr([] as LiftItem[], n, vals))(_v)
+                          : [it])(it.stmt),
+                    items0,
+                  ),
+                  items,
+                ),
+                env: st.env,
+                errs: st.errs,
+                generic: _Map_keys(generic),
+                instTys: concat(instTys, rooted.changed),
+              };
+            }
+            throw new Error("non-exhaustive match");
+          }
         }
         throw new Error("non-exhaustive match");
       }

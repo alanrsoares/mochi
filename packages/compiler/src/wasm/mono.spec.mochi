@@ -1,5 +1,6 @@
 import { assertEq, ok, test } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
 import { typedProgram } from "../compile/compile.mochi"
 import { monomorphize } from "./mono.mochi"
 import { arraysSrc } from "./arrays.mochi"
@@ -44,12 +45,16 @@ test("an instance's scheme is its concrete type", () =>
       Array.length(sc.vars) == 0 && Array.length(sc.rvars) == 0)
     |> ok)
 
-test("a use that leaves a type variable open is a diagnostic", () =>
+test("a type variable no use fixes is unit, so the use has an instance", () =>
   monoOf(
     "let id = x => x\nlet konst = (a, b) => a\nexport let f = (n: number) => konst(n, id)"
   )
-    |> Option.mapOr([], m => m.errs |> map(e => e.start))
-    |> assertEq([70, 79]))
+    |> Option.mapOr(false, m =>
+      Array.length(
+        m.errs
+      ) == 0 && (Map.get("id#1", m.env)
+        |> Option.exists(sc => Types.showType(sc.ty) == "() -> ()")))
+    |> ok)
 
 test("the spellings of one record type share an instance", () =>
   namesOf(

@@ -662,8 +662,8 @@ describe("generic variants agree with the JS backend", () => {
   );
 
   test.each([
-    ["type T<a> = | L(a) | N(T<[a]>)", "more than 256 instances of generic variants"],
-    ["type T<a> = | L(a) | N(T<a -> a>)", "more than 4096 type nodes"],
+    ["type T<a> = | L(a) | N(T<[a]>)", "generic variant 'T' that holds itself"],
+    ["type T<a> = | L(a) | N(T<a -> a>)", "generic variant 'T' that holds itself"],
   ])("past a limit, %p is one diagnostic", (decl, message) => {
     const result = compileWasmSyncWith(
       `${decl}\nexport let f = (n: number) => switch L(n) { | L(x) => x | N(_) => 0 }`,
@@ -1082,6 +1082,69 @@ describe("top-level values agree with the JS backend (ADR 0178)", () => {
     );
   });
 
+  test("a generic value compiles once per type instance, in its place (ADR 0187)", () => {
+    const src = `extern note : number -> number = "app:log" "note"
+let a = note(1)
+let none = None
+let pair = { first: a, rest: [] }
+let b = note(2) + Array.length(Array.append(1, pair.rest))
+export let f = (n: number) => switch (n > 0 ? Some(n) : none) { | Some(x) => x + b | None => -1 }
+export let g = (s: string) => switch (s == "" ? none : Some(s)) { | Some(x) => Str.length(x) | None => 0 }
+export let h = (n: number) => Array.length(Array.append(n, pair.rest)) + Str.length(Str.join("", Array.append("ab", pair.rest)))`;
+    const m = new WebAssembly.Module(bytesOf(src));
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+      return n * 10;
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    const jx = compileAndEval(
+      src
+        .replace(/^extern.*\n/, "let note = (n: number) => n * 10\n")
+        .replaceAll("export let", "let"),
+      "{ f, g, h }",
+    ) as Record<string, AnyFn>;
+    expect(calls).toEqual([1, 2]);
+    for (const n of [-1, 0, 3]) expect(fx.f?.(n)).toBe(jx.f?.(n));
+    for (const t of ["", "abc"]) expect(fx.g?.(t)).toBe(jx.g?.(t));
+    expect(fx.h?.(1)).toBe(jx.h?.(1));
+  });
+
+  test("a generic value that reaches an extern has one instance (ADR 0187)", () => {
+    const src = `extern note : number -> number = "app:log" "note"
+let mk = (n: number) => note(n)
+let p = { a: mk(1), xs: [] }
+export let f = (n: number) => Array.length(Array.append(n, p.xs))
+export let g = (s: string) => Array.length(Array.append(s, p.xs))`;
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
+      "generic value 'p' at a second type (it reaches an extern)",
+    );
+    expect(compileWasmSyncWith(src.replace(/\nexport let g.*/, ""), opts)._tag).toBe("Ok");
+    // A value that holds a function calls what its initializer names.
+    const viaAlias = src.replace("let p = { a: mk(1)", "let alias = mk\nlet p = { a: alias(1)");
+    expect(JSON.stringify(compileWasmSyncWith(viaAlias, opts))).toContain(
+      "generic value 'p' at a second type (it reaches an extern)",
+    );
+  });
+
+  test("an unused generic value still runs its externs once (ADR 0187)", () => {
+    const m = new WebAssembly.Module(
+      bytesOf(`extern note : number -> number = "app:log" "note"
+let p = { a: note(1), xs: [] }
+export let f = (n: number) => n`),
+    );
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+      return n;
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    expect(calls).toEqual([1]);
+    expect(fx.f?.(2)).toBe(2);
+  });
+
   test("a value named like a nullary constructor shadows it", () => {
     const m = instantiate(
       bytesOf(`let None: Option<number> = Some(1)
@@ -1352,6 +1415,141 @@ export let f = (s: string) => Result.unwrapOr(-1, (let? a = addK(s) in let? b = 
   });
 });
 
+const unitSrc = `let orElse = (o: Option<number>, f: () -> number) => switch o { | Some(v) => v | None => f() }
+let lazyAdd = (a: number) => () => a + 1
+let unitOk = (n: number) => n > 0 ? Ok(()) : Err(n)
+let inc = (n: number) => n + 1
+type Box = Wrap(value: unit)
+export let piped = (n: number) => n -> inc() + switch Wrap(()) { | Wrap(u) => u == () ? 1 : 0 }
+export let recs = (n: number) => let r = { s: (), b: n > 0, n } in r.s == () && r.b ? r.n : 0
+export let thunks = (n: number) => orElse(n > 0 ? Some(n) : None, () => n * 2) + lazyAdd(n)()
+export let units = (n: number) => switch unitOk(n) { | Ok(u) => u == () ? 1 : 2 | Err(e) => e }
+export let main = () => 42`;
+
+describe("unit and nullary functions agree with the JS backend (ADR 0186)", () => {
+  const mod = wasmModule(bytesOf(unitSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    unitSrc.replaceAll("export let", "let"),
+    "{ recs, thunks, units, piped, main }",
+  ) as Record<string, AnyFn>;
+
+  test("over any numbers", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(ex.thunks?.(n)).toEqual(js.thunks?.(n));
+        expect(ex.units?.(n)).toEqual(js.units?.(n));
+        expect(ex.recs?.(n)).toEqual(js.recs?.(n));
+        expect(ex.piped?.(n)).toEqual(js.piped?.(n));
+      }),
+    );
+    expect(ex.main?.()).toBe(42);
+  });
+  test.each([
+    ["export let f = (n: number) => ()", "unit in the signature of exported 'f'"],
+    ["export let f = (g: () -> number) => g()", "unit in the signature of exported 'f'"],
+    [
+      "type Box = Wrap(value: unit)\nexport let f = (n: number) => Wrap(())",
+      "unit in the signature of exported 'f'",
+    ],
+    [
+      "type L = | Nil | Cons(L, unit)\ntype Top = Top(L)\nexport let f = (n: number) => Top(Nil)",
+      "unit in the signature of exported 'f'",
+    ],
+    [
+      "type Pair<a> = Pair(a, unit)\nexport let f = (n: number) => Pair(n, ())",
+      "unit in the signature of exported 'f'",
+    ],
+  ])("%s is a diagnostic", (src, msg) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(msg);
+  });
+});
+
+const openSrc = `let id = x => x
+let konst = (a, b) => a
+let eofTok = { kind: 0, doc: None }
+let kindOf = (n: number) => n > 0 ? n : eofTok.kind
+let lenOr = (xs, d: number) => Array.length(xs) == 0 ? d : Array.length(xs)
+let firstOr = (d: number, r) => switch r { | Ok(v) => v | Err(_) => d }
+export let opens = (n: number) => kindOf(n) + lenOr([], 7) + ([] == [] ? 1 : 0) + firstOr(5, Ok(n))
+export let rows = (n: number) => let r = { a: n } in r.a + Array.length(Array.filter(x => x.a > n, []))
+export let unfixed = (n: number) => konst(n, id) + switch None { | Some(_) => 1 | None => n }`;
+
+describe("type variables no use fixes default to unit (ADR 0188)", () => {
+  const mod = wasmModule(bytesOf(openSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    openSrc.replaceAll("export let", "let"),
+    "{ opens, rows, unfixed }",
+  ) as Record<string, AnyFn>;
+
+  test("over any numbers", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(Object.is(ex.opens?.(n), js.opens?.(n)), `opens(${n})`).toBe(true);
+        expect(Object.is(ex.rows?.(n), js.rows?.(n)), `rows(${n})`).toBe(true);
+        expect(Object.is(ex.unfixed?.(n), js.unfixed?.(n)), `unfixed(${n})`).toBe(true);
+      }),
+    );
+  });
+  test("a generic local lambda stays a diagnostic", () => {
+    const r = compileWasmSyncWith(
+      'export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      opts,
+    );
+    expect(JSON.stringify(r)).toContain("unsupported type of 'g#lam0'");
+  });
+});
+
+const orderSrc = `let nums = (a: number, b: number, c: number) => [a, b, c, a, -b, 0, -0]
+let strs = (s: string, t: string) => [s, t, "", s ++ t, "b", "a", t]
+export let lt = (s: string, t: string) => compare(s, t)
+export let cmp = (a: number, b: number) => compare(a, b) * 10 + compare(b, a)
+export let sorted = (a: number, b: number, c: number) => Array.reduce((acc, x) => acc * 3 + x, 0, Array.sort(nums(a, b, c)))
+export let sortedStr = (s: string, t: string) => Str.join(",", Array.sort(strs(s, t)))
+export let byLen = (s: string, t: string) => Str.join(",", Array.sortBy(x => Str.length(x), strs(s, t)))
+export let byStr = (s: string, t: string) => Array.reduce((acc, p) => acc * 10 + p.i, 0, Array.sortBy(p => p.k, [{ k: s, i: 1 }, { k: t, i: 2 }, { k: s, i: 3 }, { k: "", i: 4 }]))
+export let byKey = (a: number, b: number) => Array.reduce((acc, p) => acc * 10 + p.i, 0, Array.sortBy(p => p.k, [{ k: a, i: 1 }, { k: b, i: 2 }, { k: a, i: 3 }, { k: 0, i: 4 }]))
+export let has = (a: number, s: string) => (Array.contains(a, nums(1, 2, 3)) ? 1 : 0) + (Array.contains(s, ["x", "", "yz"]) ? 10 : 0)`;
+
+describe("compare, Array.sort, sortBy and contains agree with the JS backend (ADR 0189)", () => {
+  const mod = wasmModule(bytesOf(orderSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    orderSrc.replaceAll("export let", "let"),
+    "{ lt, cmp, sorted, sortedStr, byLen, byStr, byKey, has }",
+  ) as Record<string, AnyFn>;
+  // An order between NaN and another number is not specified, as in JS.
+  const num = fc.oneof(
+    fc.double({ noNaN: true }),
+    fc.integer({ min: -3, max: 3 }),
+    fc.constantFrom(0, -0),
+  );
+  const str = fc.string({ maxLength: 3 });
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(num, num, num, str, str, (a, b, c, s, t) => {
+        expect(ex.lt?.(s, t)).toBe(js.lt?.(s, t));
+        expect(ex.cmp?.(a, b)).toBe(js.cmp?.(a, b));
+        expect(
+          Object.is(ex.sorted?.(a, b, c), js.sorted?.(a, b, c)),
+          `sorted(${a}, ${b}, ${c})`,
+        ).toBe(true);
+        expect(ex.sortedStr?.(s, t)).toBe(js.sortedStr?.(s, t));
+        expect(ex.byLen?.(s, t)).toBe(js.byLen?.(s, t));
+        expect(ex.byKey?.(a, b)).toBe(js.byKey?.(a, b));
+        expect(ex.byStr?.(s, t)).toBe(js.byStr?.(s, t));
+        expect(ex.has?.(a, s)).toBe(js.has?.(a, s));
+      }),
+      { numRuns: 300 },
+    );
+  });
+  test("surrogate pairs order by code units", () => {
+    expect(ex.lt?.("\u{1F600}", "\uFFFF")).toBe(js.lt?.("\u{1F600}", "\uFFFF"));
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1477,22 +1675,14 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       30,
     ],
     ["export let k = 1", "exported top-level value 'k'", 0],
-    ["let none = None\nexport let f = (n: number) => n", "type of 'none'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
       "top-level value 'a' that reads 'b' before it is set",
       29,
     ],
     ["export let id = x => x", "type of 'id'", 0],
-    ["export let f = () => 1", "nullary function 'f'", 0],
     ["export let f = (n: number, ~k: number) => n + k", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
-    [
-      "let id = x => x\nlet konst = (a, b) => a\nexport let f = (n: number) => konst(n, id)",
-      "type of 'konst' here",
-      70,
-    ],
-    ["export let f = (n: number) => { s: (), n }.n", "unit", 35],
     [
       "export let f = (n: number) => (x: number) => x + n",
       "function, Set or Map in the signature of exported 'f'",
@@ -1511,13 +1701,8 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     [
       "type T<a> = | L(a) | N(T<[a]>)\nexport let f = (n: number) => switch L(n) { | L(x) => x | N(_) => 0 }",
-      "more than 256 instances of generic variants",
+      "generic variant 'T' that holds itself",
       0,
-    ],
-    [
-      "export let f = (n: number) => switch None { | Some(_) => 1 | None => n }",
-      "reference to 'None'",
-      37,
     ],
     ["type T = | S(List<number>)", "payload of 'S'", 11],
     [
@@ -1649,7 +1834,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = None\n";
+    const dep = "export let ok = x => x\nlet k = (n: number) => do { n }\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -1658,9 +1843,9 @@ export let mine = x => sq(x)`,
       "main.mochi",
     );
     expect(r._tag).toBe("Err");
-    const e = r._tag === "Err" ? r.error[0] : undefined;
-    expect(e?.message).toContain("dep.mochi': wasm: unsupported type of 'dep:0.k'");
-    expect(dep.slice(e?.start, e?.end)).toBe("let k = None");
+    const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("dep.mochi'")) : undefined;
+    expect(e?.message).toContain("dep.mochi': wasm: unsupported do block");
+    expect(dep.slice(e?.start, e?.end)).toBe("do { n }");
   });
 
   test("two modules may declare one constructor name (ADR 0181)", () => {
@@ -1743,7 +1928,9 @@ describe("hosts", () => {
       ]);
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain("bad.mochi:1:1: module '");
-      expect(bad.stderr.toString()).toContain("bad.mochi': wasm: unsupported type of 'f'");
+      expect(bad.stderr.toString()).toContain(
+        "bad.mochi': wasm: unsupported unit in the signature",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

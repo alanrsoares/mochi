@@ -271,6 +271,7 @@ let strImports = [
     ty: [96, 2, 111, 111, 1, 100, 111]
   },
   { name: "equals", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compare", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
   {
     name: "fromCharCode",
     module: "wasm:js-string",
@@ -364,6 +365,7 @@ let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some("number")
   | Types.TyCon("bool", []) => Some("bool")
   | Types.TyCon("string", []) => Some("string")
+  | Types.TyCon("unit", []) => Some("unit")
   | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
   | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
   | Types.TyCon("tuple", ts) => recKey(
@@ -403,6 +405,9 @@ let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon("string", []) => Some(RStr)
+  | Types.TyCon("unit", []) =>
+    // Unit is the i32 0 (ADR 0186).
+    Some(RI32)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
   | Types.TyCon(_, [_, ..._]) => tyKey(ty, bases)
       |> Option.flatMap(k => Map.get(k, bases))
@@ -468,6 +473,59 @@ let rowArrs = (row, bases: Map<string, number>) => switch row {
   | Types.RowExtend(_, ty, _, rest) => arrsIn(ty, bases) ++ rowArrs(rest, bases)
   | _ => []
 }
+
+// Whether unit appears in a type other than as one of its first `arity`
+// parameters. JS reads a unit export result as 0, not `undefined`. `units`
+// holds the keys of the variants whose payloads hold unit.
+let unitPastParams = (ty, arity, units: Set<string>, bases: Map<string, number>) => switch ty {
+  | Types.TyFn(Types.TyCon("unit", []), b) when arity > 0 => unitPastParams(
+      b,
+      arity - 1,
+      units,
+      bases
+    )
+  | Types.TyFn(a, b) when arity > 0 => hasUnit(
+      a,
+      units,
+      bases
+    ) || unitPastParams(b, arity - 1, units, bases)
+  | t => hasUnit(t, units, bases)
+}
+// Whether unit appears in a type, in a variant's payload too.
+let hasUnit = (ty, units: Set<string>, bases: Map<string, number>) => switch ty {
+  | Types.TyCon("unit", []) => true
+  | Types.TyCon(_, args) => (Array.find(a => hasUnit(a, units, bases), args)
+      |> Option.isSome) || (tyKey(ty, bases)
+      |> Option.exists(k => Set.has(k, units)))
+  | Types.TyFn(a, b) => hasUnit(a, units, bases) || hasUnit(b, units, bases)
+  | Types.TyRecord(row) => rowHasUnit(row, units, bases)
+  | _ => false
+}
+let rowHasUnit = (row, units: Set<string>, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, t, _, rest) => hasUnit(
+      t,
+      units,
+      bases
+    ) || rowHasUnit(rest, units, bases)
+  | _ => false
+}
+// The keys of the variants whose payloads hold unit, directly or through
+// another variant. It grows until no variant joins, so a recursive variant
+// ends.
+let unitVariants = (variants: [WasmVariant], bases: Map<string, number>, acc: Set<string>) =>
+  let next = variants
+    |> Array.reduce(
+      (s, v) =>
+        !Set.has(
+          v.key,
+          s
+        ) && (Array.find(t => hasUnit(t, s, bases), payloadsOf(v))
+          |> Option.isSome)
+          ? Set.add(v.key, s)
+          : s,
+      acc
+    ) in
+    Set.size(next) == Set.size(acc) ? acc : unitVariants(variants, bases, next)
 
 // A curried arrow of `arity` parameters to a result, each a number, a bool or
 // one of the module's variants.
@@ -589,7 +647,7 @@ type WasmGeneric = {
 
 // The most instances of generic variants one program may make. A variant
 // whose payload nests its own parameter one level deeper has no last one.
-let maxVariantInsts = 256
+let maxVariantInsts = 1024
 
 // The most nodes in one type that may hold an instance. A payload such as
 // `N(T<a -> a>)` doubles its type at each instance, long before the cap.
@@ -647,6 +705,40 @@ let payloadsOf = (v: WasmVariant) =>
   v.ctors
     |> Array.flatMap(c => payloadOf(c, v.inst, v.env) |> Option.unwrapOr([]))
 
+// Whether a generic variant's payload holds the variant at other arguments,
+// as `N(T<[a]>)` in `T<a>`: then each instance makes a new one, with no last.
+let nestsItself = (name, g: WasmGeneric) =>
+  g.ctors
+    |> Array.find(c =>
+      Map.get(c.name, g.env)
+        |> Option.exists(sc =>
+          let n = Array.length(c.fields) in
+            switch (paramTys(sc.ty, n), dropParams(sc.ty, n)) {
+              | (Some(ps), Some(Types.TyCon(_, args))) => ps
+                  |> Array.find(p => mentionsAt(name, args, p))
+                  |> Option.isSome
+              | _ => false
+            }))
+    |> Option.isSome
+let mentionsAt = (name, args, t) => switch t {
+  | Types.TyCon(n, xs) => n == name && xs != args || (Array.find(
+      x => mentionsAt(name, args, x),
+      xs
+    )
+      |> Option.isSome)
+  | Types.TyFn(a, b) => mentionsAt(name, args, a) || mentionsAt(name, args, b)
+  | Types.TyRecord(row) => rowMentionsAt(name, args, row)
+  | _ => false
+}
+let rowMentionsAt = (name, args, row) => switch row {
+  | Types.RowExtend(_, t, _, rest) => mentionsAt(
+      name,
+      args,
+      t
+    ) || rowMentionsAt(name, args, rest)
+  | _ => false
+}
+
 /// The module's variants (ADR 0166), closed records (ADR 0167) and the array
 /// types a node's type mentions (ADR 0169), after the arrows'. Each variant
 /// has a base struct that holds the tag and one final subtype per
@@ -683,6 +775,15 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
             { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }
           )))
   ) in
+  let nests = Set.fromArray(
+    Map.keys(gens)
+      |> Array.filter(n =>
+        Map.get(n, gens) |> Option.exists(g => nestsItself(n, g)))
+  ) in
+  let isNest = (v: WasmVariant) => switch v.inst {
+    | Some(Types.TyCon(n, _)) => Set.has(n, nests)
+    | _ => false
+  } in
   let keys0 = (plain |> map(v => v.key)) ++ Map.keys(gens)
     |> Array.reduce((m, k) => Map.set(k, -1, m), #{}) in
   // Each round finds the instances that the last round's payloads mention.
@@ -699,6 +800,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
       |> Map.values in
       Array.length(fresh) == 0 || Array.length(acc) > maxVariantInsts
         ? (acc, false)
+        : Array.find(isNest, fresh) |> Option.isSome
+        ? (acc ++ fresh, false)
         : let next = Array.flatMap(payloadsOf, fresh) in
           Array.find(t => tyBudget(t, maxTyNodes) < 1, next) |> Option.isSome
             ? (acc ++ fresh, true)
@@ -708,18 +811,32 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
               acc ++ fresh
             )
   } in
-  let errs = grew || Array.length(found) > maxVariantInsts
+  let nested = Array.find(isNest, found)
+    |> Option.flatMap(v => v.inst)
+    |> Option.flatMap(t => switch t {
+      | Types.TyCon(n, _) => Some(n)
+      | _ => None
+    }) in
+  let lastName = found
+    |> Array.get(Array.length(found) - 1)
+    |> Option.flatMap(v => v.inst)
+    |> Option.flatMap(t => switch t {
+      | Types.TyCon(n, _) => Some(n)
+      | _ => None
+    }) in
+  let errs = grew || Option.isSome(
+    nested
+  ) || Array.length(found) > maxVariantInsts
     ? unsupportedAt(
-      grew
-        ? "instance of a generic variant with more than ${show(maxTyNodes)} type nodes"
-        : "more than ${show(maxVariantInsts)} instances of generic variants",
-      found
-        |> Array.get(Array.length(found) - 1)
-        |> Option.flatMap(v => v.inst)
-        |> Option.flatMap(t => switch t {
-          | Types.TyCon(n, _) => Map.get(n, gens)
-          | _ => None
-        })
+      switch nested {
+        | Some(n) => "generic variant '${n}' that holds itself at other type arguments (it has no last instance)"
+        | None => grew
+            ? "instance of a generic variant with more than ${show(maxTyNodes)} type nodes"
+            : "more than ${show(maxVariantInsts)} instances of generic variants"
+      },
+      nested
+        |> Option.orElse(lastName)
+        |> Option.flatMap(n => Map.get(n, gens))
         |> Option.mapOr({ start: 0, end: 0 }, g => g.span)
     )
     : [] in
@@ -865,7 +982,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
         ++ (arrList |> map(arrType)),
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
       capped: Array.length(errs) > 0,
-      payloads: ctorTys
+      payloads: ctorTys,
+      units: unitVariants(variants, bases, Set.empty)
     }
 
 let paramName = p => switch p {
@@ -894,7 +1012,7 @@ let exprKind = e => switch e {
   | _ => "expression"
 }
 
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, units: Set<string>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -902,6 +1020,10 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
+        | Some(_) when exported && (Map.get(name, env) |> Option.mapOr(false, s => unitPastParams(s.ty, Array.length(names), units, bases))) => unsupported(
+            "unit in the signature of exported '${name}' (only as a parameter)",
+            sp
+          )
         | Some(sig) when exported && !Set.has(name, convertible) && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
             "function, Set or Map in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
             sp
@@ -933,11 +1055,11 @@ let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: M
 // Every function and top-level value a module declares, each with its span
 // table, functions indexed from `first`, plus a diagnostic per statement
 // outside the slice and the names of those that failed.
-let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable, convertible: Set<string>) =>
+let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, units: Set<string>, first, exportable, convertible: Set<string>) =>
   items
     |> Array.reduce(
       (acc, item) => switch item.stmt {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, item.tys, convertible, sp) {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, units, item.tys, convertible, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -1046,6 +1168,7 @@ let get = slot => [32] ++ uleb(slot)
 let globalGet = (g: WasmGlobal) =>
   [35] ++ uleb(g.index) ++ (isRef(g.rep) ? [212] : [])
 let tee = slot => [34] ++ uleb(slot)
+let set = slot => [33] ++ uleb(slot)
 
 // The array type of a value, by its value type.
 let arrOf = (ctx: WasmCtx, rep) => switch rep {
@@ -1164,6 +1287,26 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_mapEntries", [xs], Some(a)) => Ok(
           { code: xs, rep: RRef(a.idx), extra: s.extra }
         )
+      | ("__wasm_lt", [a, b], _) =>
+        // `a < b` on numbers, or on strings by `compare` (ADR 0189).
+        switch s.reps {
+          | [RF64, RF64] => Ok(
+              { code: a ++ b ++ [99], rep: RI32, extra: s.extra }
+            )
+          | [RStr, RStr] => strCall(
+              ctx,
+              "compare",
+              a ++ b,
+              [65, 0, 72],
+              RI32,
+              s.extra,
+              sp
+            )
+          | _ => unsupported(
+              "order on this type (only on numbers and strings)",
+              sp
+            )
+        }
       | ("__wasm_setKey", [x], _) =>
         // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
         // number (0x44 f64.const 0, 0xa0 f64.add).
@@ -1479,6 +1622,39 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
       | None when !bound && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
+      | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
+// locals; on strings the import, by UTF-16 code units as JS orders.
+!bound && name == "compare" && Array.length(args) == 2 => s
+          |> Result.flatMap(ok => switch ok.reps {
+            | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
+              let both = get(slot) ++ get(slot + 1) in
+                Ok(
+                  {
+                    code: flat(ok.codes)
+                      ++ set(slot + 1)
+                      ++ set(slot)
+                      ++ both
+                      ++ [100]
+                      ++ both
+                      ++ [99, 107, 183],
+                    rep: RF64,
+                    extra: ok.extra ++ [RF64, RF64]
+                  }
+                )
+            | [RStr, RStr] => strCall(
+                ctx,
+                "compare",
+                flat(ok.codes),
+                [183],
+                RF64,
+                ok.extra,
+                sp
+              )
+            | _ => unsupported(
+                "call to 'compare' (only on numbers and strings)",
+                sp
+              )
+          })
       | None when // `mono.mochi` resolves `show` on a number, bool or string.
 !bound && name == "show" => unsupported(
           "show of this type (only number, bool and string)",
@@ -1695,17 +1871,22 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
     switch (gb, vals) {
       | (Ok(b), Ok(s)) => let found = switch b {
           | Some(g) => recOf(ctx, g.rep)
-          | None => recKey(
-              indexed(labels)
-                |> map(il =>
-                  let (i, l) = il in
-                    (
-                      l,
-                      Array.get(i, s.reps)
-                        |> Option.flatMap(r => repKey(r, ctx.names))
-                    ))
-            )
-              |> Option.flatMap(k => Map.get(k, ctx.recs))
+          | None =>
+            // The literal's type first: unit and bool share the i32 rep.
+            recOf(ctx, repAt(ctx, sp))
+              |> Option.orElse(
+                recKey(
+                  indexed(labels)
+                    |> map(il =>
+                      let (i, l) = il in
+                        (
+                          l,
+                          Array.get(i, s.reps)
+                            |> Option.flatMap(r => repKey(r, ctx.names))
+                        ))
+                )
+                  |> Option.flatMap(k => Map.get(k, ctx.recs))
+              )
         } in
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
@@ -2134,6 +2315,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     // 0x44 f64.const
     Ok({ code: [68] ++ f64Bytes(v), rep: RF64, extra })
   | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
+  | Ast.EUnit(_) => Ok({ code: [65, 0], rep: RI32, extra })
   | Ast.EStr(v, sp) => switch strConst(ctx, v) {
       | Some(c) => Ok({ code: c, rep: RStr, extra })
       | None => unsupported("string literal (import missing)", sp)
@@ -3092,11 +3274,20 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     ++ (Array.length(bndIdxs) > 0 ? bndImports : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
-  let user = collectFns(progItems, progEnv, tys.bases, k, true, convertible) in
+  let user = collectFns(
+    progItems,
+    progEnv,
+    tys.bases,
+    tys.units,
+    k,
+    true,
+    convertible
+  ) in
   let helpers = collectFns(
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     #{},
+    Set.empty,
     k + Array.length(user.fns),
     false,
     Set.empty

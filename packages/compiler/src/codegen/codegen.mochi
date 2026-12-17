@@ -382,7 +382,8 @@ let absorbParams = (params, acc, fills, labN) =>
 let collapseLambdaFrom = (params, body, acc, fills, labN) =>
   let (acc1, fills1, labN1) = absorbParams(params, acc, fills, labN) in
     switch body {
-      | Ast.ELambda(params2, body2, _) => collapseLambdaFrom(
+      | Ast.ELambda(params2, body2, _) when // A nullary inner lambda is a call level of its own: `f(a)()`.
+Array.length(params2) > 0 => collapseLambdaFrom(
           params2,
           body2,
           acc1,

@@ -872,8 +872,9 @@ export const curriedFnType: _Curry<[params: string[], ret: string], string> = _c
 );
 /**
  * Walk the value's lambda spine and the type's arrow spine together,
- * collecting one rendered `name: T` per param. A zero-param lambda consumes
- * the `unit` arrow the JS side erases.
+ * collecting one rendered `name: T` per param. An outer zero-param lambda
+ * consumes the `unit` arrow the JS side erases. A nested one is a call level
+ * of its own, as in `collapseLambda`, so it stays in the return type.
  */
 const flatParamsFrom = (
   t: Ty,
@@ -881,21 +882,23 @@ const flatParamsFrom = (
   env: TsEnv,
   n: number,
   acc: string[],
+  top: boolean,
 ): [string[], string] => {
   const $match = value;
   switch ($match._tag) {
     case "ELambda": {
       const { params, body } = $match;
       return length(params) === 0
-        ? ((next: Ty) => flatParamsFrom(next, body, env, n, acc))(
-            ((_v) =>
-              _v._tag === "TyFn" && (({ from: fromT, to: toT }) => isUnit(fromT))(_v)
-                ? (({ from: fromT, to: toT }) => toT)(_v)
-                : t)(t),
-          )
-        : (([t1, n1, acc1]: [Ty, number, string[]]) => flatParamsFrom(t1, body, env, n1, acc1))(
-            takeParams(t, params, env, 0, n, acc),
-          );
+        ? top
+          ? ((next: Ty) => flatParamsFrom(next, body, env, n, acc, false))(
+              ((_v) =>
+                _v._tag === "TyFn" && (({ from: fromT, to: toT }) => isUnit(fromT))(_v)
+                  ? (({ from: fromT, to: toT }) => toT)(_v)
+                  : t)(t),
+            )
+          : _tuple(acc, tsOf(t, env))
+        : (([t1, n1, acc1]: [Ty, number, string[]]) =>
+            flatParamsFrom(t1, body, env, n1, acc1, false))(takeParams(t, params, env, 0, n, acc));
     }
     default: {
       return _tuple(acc, tsOf(t, env));
@@ -1023,7 +1026,7 @@ const rawReturnTs: <A>(
     );
     return rendered.head === ""
       ? (([_params, ret]: [string[], string]) => Some(`: ${ret}`) as Option<string>)(
-          flatParamsFrom(sc.ty, value, rendered.env, 0, [] as string[]),
+          flatParamsFrom(sc.ty, value, rendered.env, 0, [] as string[], true),
         )
       : (None as Option<string>);
   },
@@ -1048,7 +1051,7 @@ const coreBindingTsType: <A>(
       case "ELambda": {
         return rendered.head === ""
           ? (([params, ret]: [string[], string]) => curriedFnType$(params, ret))(
-              flatParamsFrom(sc.ty, value, rendered.env, 0, [] as string[]),
+              flatParamsFrom(sc.ty, value, rendered.env, 0, [] as string[], true),
             )
           : `${rendered.head}${declType(sc.ty, value, rendered.env)}`;
       }

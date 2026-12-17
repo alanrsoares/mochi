@@ -141,6 +141,20 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
 - `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
 
+Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
+contains agree with the JS backend") and
+[ADR 0189](adr/0189-wasm-compare-sort-and-contains.md).
+
+- `compare(a, b)` on two numbers or two strings is `-1`, `0` or `1`. Strings
+  order by UTF-16 code units, so `"\u{1F600}"` is before `"\uFFFF"`.
+  `compare` with `NaN` is `0`, and `0` and `-0` compare equal. Other types
+  are a diagnostic.
+- `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
+  elements or of their keys, which are numbers or strings. Where a key is
+  `NaN`, the order is not specified, as in JS.
+- `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
+  `NaN` is never contained.
+
 Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 [ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).
 
@@ -164,6 +178,20 @@ backend") and [ADR 0184](adr/0184-wasm-let-bind-and-result.md).
   pattern or a record pattern. `v` is evaluated once, before `b`.
 - `Result.map`, `mapErr`, `flatMap`, `unwrapOr`, `isOk` and `isErr` behave as
   in the JS backend. An `Err` that `map` or `flatMap` passes on is unchanged.
+
+## Unit and nullary functions
+
+Backed by `test/wasm-emit.spec.ts` ("unit and nullary functions agree with
+the JS backend") and [ADR 0186](adr/0186-wasm-unit-and-nullary-functions.md).
+
+- `()` is a value. It equals only itself, so `() == ()` is `true`. It can be
+  a record field, a payload such as `Ok(())` and a parameter.
+- `() => b` is a function of one unit parameter, and `f()` passes it `()`.
+  `(a) => () => b` takes `a`, then `()`, so `f(a)()` calls it.
+- An export takes unit only as a parameter. JS can leave out a trailing unit
+  argument, so it calls a nullary export such as `() => 42` with no
+  arguments. JS must still pass each argument before a unit one: for
+  `(n: number, u: unit) => n + 1`, it calls `f(2)`, not `f()`.
 
 ## Strings
 
@@ -232,6 +260,19 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   before those of the modules that import it.
 - A value may not read itself or a later value while it is evaluated, also
   through a function it calls. JS throws there; wasm rejects the program.
+- A type variable that nothing fixes, such as the element type of `[]` in
+  `Array.length([])`, is unit, and such an open record row is closed
+  ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
+  operation reads a value of it. A variable that a `let … in` may
+  generalize is not defaulted, so a generic local lambda stays a diagnostic.
+- A generic value, such as `let none = None`, has one copy per type that its
+  uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
+  copy is evaluated in the value's place.
+  A generic value that reaches an extern through the functions it calls may
+  have one type only: JS would call the extern once. A value that holds a
+  function, such as `let alias = mk`, counts as a call of what it names. A
+  generic value that reaches an extern and has no use still gets one copy,
+  with its type variables at unit, so its externs run once, as in JS.
 
 ## Equality
 
