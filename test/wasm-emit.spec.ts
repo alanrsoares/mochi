@@ -1463,6 +1463,55 @@ describe("type variables no use fixes default to unit (ADR 0188)", () => {
   });
 });
 
+const orderSrc = `let nums = (a: number, b: number, c: number) => [a, b, c, a, -b, 0, -0]
+let strs = (s: string, t: string) => [s, t, "", s ++ t, "b", "a", t]
+export let lt = (s: string, t: string) => compare(s, t)
+export let cmp = (a: number, b: number) => compare(a, b) * 10 + compare(b, a)
+export let sorted = (a: number, b: number, c: number) => Array.reduce((acc, x) => acc * 3 + x, 0, Array.sort(nums(a, b, c)))
+export let sortedStr = (s: string, t: string) => Str.join(",", Array.sort(strs(s, t)))
+export let byLen = (s: string, t: string) => Str.join(",", Array.sortBy(x => Str.length(x), strs(s, t)))
+export let byStr = (s: string, t: string) => Array.reduce((acc, p) => acc * 10 + p.i, 0, Array.sortBy(p => p.k, [{ k: s, i: 1 }, { k: t, i: 2 }, { k: s, i: 3 }, { k: "", i: 4 }]))
+export let byKey = (a: number, b: number) => Array.reduce((acc, p) => acc * 10 + p.i, 0, Array.sortBy(p => p.k, [{ k: a, i: 1 }, { k: b, i: 2 }, { k: a, i: 3 }, { k: 0, i: 4 }]))
+export let has = (a: number, s: string) => (Array.contains(a, nums(1, 2, 3)) ? 1 : 0) + (Array.contains(s, ["x", "", "yz"]) ? 10 : 0)`;
+
+describe("compare, Array.sort, sortBy and contains agree with the JS backend (ADR 0189)", () => {
+  const mod = wasmModule(bytesOf(orderSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    orderSrc.replaceAll("export let", "let"),
+    "{ lt, cmp, sorted, sortedStr, byLen, byStr, byKey, has }",
+  ) as Record<string, AnyFn>;
+  // An order between NaN and another number is not specified, as in JS.
+  const num = fc.oneof(
+    fc.double({ noNaN: true }),
+    fc.integer({ min: -3, max: 3 }),
+    fc.constantFrom(0, -0),
+  );
+  const str = fc.string({ maxLength: 3 });
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(num, num, num, str, str, (a, b, c, s, t) => {
+        expect(ex.lt?.(s, t)).toBe(js.lt?.(s, t));
+        expect(ex.cmp?.(a, b)).toBe(js.cmp?.(a, b));
+        expect(
+          Object.is(ex.sorted?.(a, b, c), js.sorted?.(a, b, c)),
+          `sorted(${a}, ${b}, ${c})`,
+        ).toBe(true);
+        expect(ex.sortedStr?.(s, t)).toBe(js.sortedStr?.(s, t));
+        expect(ex.byLen?.(s, t)).toBe(js.byLen?.(s, t));
+        expect(ex.byKey?.(a, b)).toBe(js.byKey?.(a, b));
+        expect(ex.byStr?.(s, t)).toBe(js.byStr?.(s, t));
+        expect(ex.has?.(a, s)).toBe(js.has?.(a, s));
+      }),
+      { numRuns: 300 },
+    );
+  });
+  test("surrogate pairs order by code units", () => {
+    expect(ex.lt?.("\u{1F600}", "\uFFFF")).toBe(js.lt?.("\u{1F600}", "\uFFFF"));
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"

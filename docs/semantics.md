@@ -141,6 +141,20 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
 - `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
 
+Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
+contains agree with the JS backend") and
+[ADR 0189](adr/0189-wasm-compare-sort-and-contains.md).
+
+- `compare(a, b)` on two numbers or two strings is `-1`, `0` or `1`. Strings
+  order by UTF-16 code units, so `"\u{1F600}"` is before `"\uFFFF"`.
+  `compare` with `NaN` is `0`, and `0` and `-0` compare equal. Other types
+  are a diagnostic.
+- `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
+  elements or of their keys, which are numbers or strings. Where a key is
+  `NaN`, the order is not specified, as in JS.
+- `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
+  `NaN` is never contained.
+
 Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 [ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).
 

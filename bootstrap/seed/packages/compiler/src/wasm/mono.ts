@@ -374,6 +374,84 @@ const eqable: (t: Ty) => boolean = (t: Ty) =>
           _v as Extract<Ty, { _tag: "TyCon" }>,
         )
       : false)(widenLits(t));
+const ordable: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.args.length === 0
+      ? (({ name: n }) => n === "number" || n === "string")(_v as Extract<Ty, { _tag: "TyCon" }>)
+      : false)(widenLits(t));
+const arrayOk = (m: string, ty: Option<Ty>): boolean =>
+  ((_v) =>
+    _v[0] === "contains"
+      ? eqArg(ty)
+      : _v[0] === "sort" &&
+          _v[1]._tag === "Some" &&
+          _v[1].value._tag === "TyFn" &&
+          _v[1].value.from._tag === "TyCon" &&
+          _v[1].value.from.name === "Array" &&
+          _v[1].value.from.args.length === 1
+        ? (([
+            ,
+            {
+              value: {
+                from: {
+                  args: [e],
+                },
+              },
+            },
+          ]) => ordable(e))(
+            _v as [
+              [string, Option<Ty>][0],
+              Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
+                value: Extract<
+                  Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                  { _tag: "TyFn" }
+                > & {
+                  from: Extract<
+                    Extract<
+                      Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                      { _tag: "TyFn" }
+                    >["from"],
+                    { _tag: "TyCon" }
+                  >;
+                };
+              },
+            ],
+          )
+        : _v[0] === "sortBy" &&
+            _v[1]._tag === "Some" &&
+            _v[1].value._tag === "TyFn" &&
+            _v[1].value.from._tag === "TyFn"
+          ? (([
+              ,
+              {
+                value: {
+                  from: { to: k },
+                },
+              },
+            ]) => ordable(k))(
+              _v as [
+                [string, Option<Ty>][0],
+                Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
+                  value: Extract<
+                    Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                    { _tag: "TyFn" }
+                  > & {
+                    from: Extract<
+                      Extract<
+                        Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                        { _tag: "TyFn" }
+                      >["from"],
+                      { _tag: "TyFn" }
+                    >;
+                  };
+                },
+              ],
+            )
+          : _v[0] === "sort"
+            ? false
+            : _v[0] === "sortBy"
+              ? false
+              : true)(_tuple(m, ty));
 const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "TyFn"
@@ -893,7 +971,13 @@ const monomorphize$ = (
                             (m: string) => `__wasm_Str_${m}`,
                             memberOf("Str", Strings.members, g),
                           ),
-                          _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                          _Option_flatMap(
+                            (m: string) =>
+                              arrayOk(m, ty)
+                                ? (Some(`__wasm_${m}`) as Option<string>)
+                                : (None as Option<string>),
+                            memberOf("Array", members, g),
+                          ),
                         ),
                       ),
                     ),

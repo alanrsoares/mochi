@@ -271,6 +271,7 @@ let strImports = [
     ty: [96, 2, 111, 111, 1, 100, 111]
   },
   { name: "equals", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compare", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
   {
     name: "fromCharCode",
     module: "wasm:js-string",
@@ -1137,6 +1138,7 @@ let get = slot => [32] ++ uleb(slot)
 let globalGet = (g: WasmGlobal) =>
   [35] ++ uleb(g.index) ++ (isRef(g.rep) ? [212] : [])
 let tee = slot => [34] ++ uleb(slot)
+let set = slot => [33] ++ uleb(slot)
 
 // The array type of a value, by its value type.
 let arrOf = (ctx: WasmCtx, rep) => switch rep {
@@ -1255,6 +1257,26 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_mapEntries", [xs], Some(a)) => Ok(
           { code: xs, rep: RRef(a.idx), extra: s.extra }
         )
+      | ("__wasm_lt", [a, b], _) =>
+        // `a < b` on numbers, or on strings by `compare` (ADR 0189).
+        switch s.reps {
+          | [RF64, RF64] => Ok(
+              { code: a ++ b ++ [99], rep: RI32, extra: s.extra }
+            )
+          | [RStr, RStr] => strCall(
+              ctx,
+              "compare",
+              a ++ b,
+              [65, 0, 72],
+              RI32,
+              s.extra,
+              sp
+            )
+          | _ => unsupported(
+              "order on this type (only on numbers and strings)",
+              sp
+            )
+        }
       | ("__wasm_setKey", [x], _) =>
         // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
         // number (0x44 f64.const 0, 0xa0 f64.add).
@@ -1570,6 +1592,39 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
       | None when !bound && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
+      | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
+// locals; on strings the import, by UTF-16 code units as JS orders.
+!bound && name == "compare" && Array.length(args) == 2 => s
+          |> Result.flatMap(ok => switch ok.reps {
+            | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
+              let both = get(slot) ++ get(slot + 1) in
+                Ok(
+                  {
+                    code: flat(ok.codes)
+                      ++ set(slot + 1)
+                      ++ set(slot)
+                      ++ both
+                      ++ [100]
+                      ++ both
+                      ++ [99, 107, 183],
+                    rep: RF64,
+                    extra: ok.extra ++ [RF64, RF64]
+                  }
+                )
+            | [RStr, RStr] => strCall(
+                ctx,
+                "compare",
+                flat(ok.codes),
+                [183],
+                RF64,
+                ok.extra,
+                sp
+              )
+            | _ => unsupported(
+                "call to 'compare' (only on numbers and strings)",
+                sp
+              )
+          })
       | None when // `mono.mochi` resolves `show` on a number, bool or string.
 !bound && name == "show" => unsupported(
           "show of this type (only number, bool and string)",

@@ -200,6 +200,23 @@ let eqable = t => switch widenLits(t) {
   | _ => false
 }
 
+// Whether `<` on the type is a wasm opcode or a string compare.
+let ordable = t => switch widenLits(t) {
+  | Types.TyCon(n, []) => n == "number" || n == "string"
+  | _ => false
+}
+
+// Whether an `Array` member's helper takes the reference's type `ty`:
+// `contains` compares by `==`, `sort` and `sortBy` order by `<`.
+let arrayOk = (m, ty) => switch (m, ty) {
+  | ("contains", _) => eqArg(ty)
+  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => ordable(e)
+  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => ordable(k)
+  | ("sort", _) => false
+  | ("sortBy", _) => false
+  | _ => true
+}
+
 // Whether the first parameter of a reference's type is `eqable`.
 let eqArg = ty => switch ty {
   | Some(Types.TyFn(a, _)) => eqable(a)
@@ -486,7 +503,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         | _ => None
       }
       : memberOf("Array", members, g)
-        |> Option.map(m => "__wasm_${m}")
+        |> Option.flatMap(m => arrayOk(m, ty) ? Some("__wasm_${m}") : None)
         |> Option.orElse(
           memberOf("Str", Strings.members, g)
             |> Option.map(m => "__wasm_Str_${m}")
