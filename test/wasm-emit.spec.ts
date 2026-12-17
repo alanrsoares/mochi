@@ -979,6 +979,74 @@ describe("Set, Option and Array.get agree with the JS backend (ADR 0176)", () =>
   });
 });
 
+// `Map` as the array of its entries in insertion order (ADR 0185), from
+// `arrays.mochi`.
+const mapSrc = `let digits = xs => reduce((acc, x) => acc * 7 + x, 0, xs)
+let n = o => Option.unwrapOr(-1, o)
+export let maps = (a: number, b: number) =>
+  let m = Map.set(a, 30, Map.set(0 / 0, 5, Map.set(b, 20, Map.set(a, 10, #{})))) in
+  Map.size(m) * 1000 + Map.getOr(-1, a, m) + n(Map.get(b, m)) * 3 + n(Map.get(0 / 0, m)) * 11
+    + (Map.has(0, m) ? 100000 : 0) + digits(Map.values(m)) * 7 + Map.size(Map.delete(a, m)) * 13
+export let order = (a: number, b: number) =>
+  let m = Map.set(a, 1, Map.set(b, 2, Map.set(a, 3, #{}))) in
+  digits(Map.values(m)) + digits(Map.values(Map.delete(b, m))) * 5
+export let zero = (a: number, b: number) =>
+  1 / Option.unwrapOr(1, Array.head(Map.keys(Map.set(b, 0, Map.set(a, 0, #{})))))
+export let strMaps = (a: string, b: string) =>
+  let m = Map.fromEntries([(a, 1), (b, 2), (a, 3)]) in
+  Str.join(",", Map.keys(m)) ++ "|" ++ show(digits(Map.values(m))) ++ (Map.has(b, Map.delete(b, m)) ? "+" : "-")
+    ++ show(Map.size(Map.delete("absent", m)))
+export let nested = (a: string, b: string) =>
+  let m = Map.set(a, Map.set(1, b, #{}), #{}) in
+  Option.unwrapOr("none", Map.get(1, Map.getOr(#{}, b, m)))
+export let flags = (a: number, b: number) => Map.size(Map.fromEntries([(a > b, 1), (b > a, 2), (a == b, 3)]))
+export let fnVals = (a: string, b: string) =>
+  let m = Map.set(b, (t: Map<(number, number), number>) => 7, #{}) in
+  Map.getOr(t => 1, a, m)(#{})`;
+
+const MAP_NAMES = ["maps", "order", "zero", "strMaps", "nested", "flags", "fnVals"];
+
+describe("Map agrees with the JS backend (ADR 0185)", () => {
+  const mod = wasmModule(bytesOf(mapSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    mapSrc.replaceAll("export let", "let"),
+    `{ ${MAP_NAMES.join(", ")} }`,
+  ) as Record<string, AnyFn>;
+  const agree = (name: string, ...args: unknown[]): void => {
+    expect(
+      Object.is(ex[name]?.(...args), js[name]?.(...args)),
+      `${name}(${JSON.stringify(args)})`,
+    ).toBe(true);
+  };
+  const small = fc.oneof(fc.double(), fc.integer({ min: -3, max: 4 }), fc.constantFrom(0, -0));
+  const str = fc.string({ maxLength: 2 });
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(small, small, str, str, (a, b, s, t) => {
+        for (const name of ["maps", "order", "zero", "flags"]) agree(name, a, b);
+        agree("strMaps", s, t);
+        agree("nested", s, t);
+        agree("nested", s, s);
+        agree("fnVals", s, t);
+        agree("fnVals", s, s);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  test.each([
+    [-0, -0],
+    [-0, 0],
+    [0, -0],
+    [Number.NaN, Number.NaN],
+    [1, 1],
+  ])("keys compare by SameValueZero: (%p, %p)", (a, b) => {
+    for (const name of ["maps", "order", "zero"]) agree(name, a, b);
+  });
+});
+
 // Top-level values are globals the start function sets in source order (ADR 0178).
 const valueSrc = `type Shape = | Circle(number) | Sq(number)
 let base = 40
@@ -1386,7 +1454,18 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
-    ['export let f = (x: number) => Map.has("h", #{}) ? x : 0', "call to 'Map.has'", 30],
+    ["export let f = (x: number) => Map.has({ x }, #{}) ? x : 0", "call to 'Map.has'", 30],
+    ["export let f = (n: number) => Map.size(#{ 1: n })", "map literal with entries", 39],
+    [
+      "export let f = (m: Map<string, number>) => Map.size(m)",
+      "function, Set or Map in the signature of exported 'f'",
+      0,
+    ],
+    [
+      "export let f = (n: number) => Map.set(1, n, #{}) == Map.set(1, n, #{}) ? 1 : 0",
+      "operator 'eq' on this type",
+      30,
+    ],
     [
       "export let f = (x: number) => Set.has({ x }, Set.fromArray([{ x: 1 }])) ? x : 0",
       "call to 'Set.has'",
@@ -1416,7 +1495,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = (n: number) => { s: (), n }.n", "unit", 35],
     [
       "export let f = (n: number) => (x: number) => x + n",
-      "function or Set in the signature of exported 'f'",
+      "function, Set or Map in the signature of exported 'f'",
       0,
     ],
     [
@@ -1440,10 +1519,10 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "reference to 'None'",
       37,
     ],
-    ["type T = | S(Map<string, number>)", "payload of 'S'", 11],
+    ["type T = | S(List<number>)", "payload of 'S'", 11],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
-      "function or Set in the signature of exported 'f'",
+      "function, Set or Map in the signature of exported 'f'",
       0,
     ],
     [
@@ -1464,7 +1543,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
   test("every unsupported construct is reported, a failed function's callers are not", () => {
     const code = `export let k = 1
 export let id = x => x
-export let f = (n: number) => (Map.has("a", #{}) ? 1 : 0) + (Map.has("b", #{}) ? 1 : 0) + n
+export let f = (n: number) => (Map.has({ n }, #{}) ? 1 : 0) + (Map.has({ n }, #{}) ? 1 : 0) + n
 export let g = (n: number) => id(n) + 1`;
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");

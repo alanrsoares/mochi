@@ -17,6 +17,7 @@ import { showType } from "../infer/types.mochi"
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
 import {
   globals,
+  mapMembers,
   members,
   optionMembers,
   resultMembers,
@@ -206,6 +207,35 @@ let setElem = t => switch t {
   | _ => None
 }
 
+// An arrow's parameter at index `i`, and its result after `n` parameters.
+let argAt = (i, t) => switch t {
+  | Types.TyFn(a, b) => i == 0 ? Some(a) : argAt(i - 1, b)
+  | _ => None
+}
+let resultAfter = (n, t) => switch t {
+  | Types.TyFn(_, b) when n > 0 => resultAfter(n - 1, b)
+  | r => r
+}
+let keyOf = t => switch t {
+  | Types.TyCon("Map", [k, _]) => Some(k)
+  | _ => None
+}
+
+// The key type of the map that `Map.m` works on: its last declared
+// parameter, or its result for `fromEntries`. The declared arity stops the
+// walk before the parameters of a function-valued result.
+let mapKey = (m, t) =>
+  let arity = m == "getOr" || m == "set"
+    ? 3
+    : Array.contains(m, ["size", "keys", "values", "fromEntries"])
+    ? 1
+    : 2 in
+    t
+      |> Option.flatMap(ty =>
+        m == "fromEntries"
+          ? keyOf(resultAfter(arity, ty))
+          : argAt(arity - 1, ty) |> Option.flatMap(keyOf))
+
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
@@ -379,6 +409,13 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         |> Option.orElse(
           memberOf("Result", resultMembers, g)
             |> Option.map(m => "__wasm_Result_${m}")
+        )
+        |> Option.orElse(
+          memberOf("Map", mapMembers, g)
+            |> Option.flatMap(m =>
+              mapKey(m, ty) |> Option.exists(eqable)
+                ? Some("__wasm_Map_${m}")
+                : None)
         )
         |> Option.orElse(
           memberOf("Set", setMembers, g)

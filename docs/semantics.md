@@ -141,6 +141,18 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
 - `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
 
+Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
+[ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).
+
+- A map's keys compare by SameValueZero, as a set's members do: `NaN` is a
+  key, and `0` and `-0` are one key, stored as `0`.
+- `Map.keys` and `Map.values` give the entries in the order their keys were
+  first set. `Map.set` on a key that is there changes its value and keeps its
+  position. `Map.fromEntries(es)` is `Map.set` of each entry, first to last.
+- `Map.get(k, m)` is `Some` of `k`'s value when `m` has `k`, and `None`
+  otherwise. `Map.getOr(d, k, m)` is that value, or `d`.
+- A map never changes. `Map.set` and `Map.delete` return a new map.
+
 ## `let?` and `Result`
 
 Backed by `test/wasm-emit.spec.ts` ("let? and Result agree with the JS

@@ -14,6 +14,8 @@ export const arraysSrc = _Str_join("\n", [
   'extern __wasm_setOf : [a] -> Set<a> = "wasm" "setOf"',
   'extern __wasm_setElems : Set<a> -> [a] = "wasm" "setElems"',
   'extern __wasm_setKey : a -> a = "wasm" "setKey"',
+  'extern __wasm_mapOf : [(k, v)] -> Map<k, v> = "wasm" "mapOf"',
+  'extern __wasm_mapEntries : Map<k, v> -> [(k, v)] = "wasm" "mapEntries"',
   "let __wasm_length = xs => __wasm_len(xs)",
   "let __wasm_slice = (from, to, xs) => let n = to > from ? to - from : 0 in __wasm_copy(__wasm_new(n), 0, xs, from, n)",
   "let __wasm_cut = (k, n) => let t = k != k ? 0 : k < 0 ? ceil(k) : floor(k) in t < 0 ? (n + t < 0 ? 0 : n + t) : (t > n ? n : t)",
@@ -77,6 +79,29 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Set_union = (a, b) => __wasm_distinct(__wasm_concat(__wasm_setElems(a), __wasm_setElems(b)))",
   "let __wasm_Set_intersect = (a, b) => __wasm_setOf(__wasm_filter(x => __wasm_Set_has(x, b), __wasm_setElems(a)))",
   "let __wasm_Set_diff = (a, b) => __wasm_setOf(__wasm_filter(x => !__wasm_Set_has(x, b), __wasm_setElems(a)))",
+  "let __wasm_fst = e => switch e { | (k, _) => k }",
+  "let __wasm_snd = e => switch e { | (_, v) => v }",
+  "let __wasm_mapIndex = (k, es) =>",
+  "  let n = __wasm_len(es) in",
+  "    loop (i = 0) { i == n ? -1 : let x = __wasm_fst(__wasm_at(es, i)) in x == k || (x != x && k != k) ? i : recur(i + 1) }",
+  "let __wasm_Map_has = (k, m) => __wasm_mapIndex(k, __wasm_mapEntries(m)) >= 0",
+  "let __wasm_Map_get = (k, m) =>",
+  "  let es = __wasm_mapEntries(m) in",
+  "  let i = __wasm_mapIndex(k, es) in i < 0 ? None : Some(__wasm_snd(__wasm_at(es, i)))",
+  "let __wasm_Map_getOr = (d, k, m) => switch __wasm_Map_get(k, m) { | Some(v) => v | None => d }",
+  "let __wasm_Map_set = (k, v, m) =>",
+  "  let es = __wasm_mapEntries(m) in",
+  "  let n = __wasm_len(es) in",
+  "  let i = __wasm_mapIndex(k, es) in",
+  "    __wasm_mapOf(i < 0 ? __wasm_append((__wasm_setKey(k), v), es) : __wasm_set(__wasm_slice(0, n, es), i, (__wasm_fst(__wasm_at(es, i)), v)))",
+  "let __wasm_Map_delete = (k, m) =>",
+  "  let es = __wasm_mapEntries(m) in",
+  "  let i = __wasm_mapIndex(k, es) in",
+  "    i < 0 ? m : __wasm_mapOf(__wasm_concat(__wasm_slice(0, i, es), __wasm_slice(i + 1, __wasm_len(es), es)))",
+  "let __wasm_Map_size = m => __wasm_len(__wasm_mapEntries(m))",
+  "let __wasm_Map_keys = m => __wasm_map(e => __wasm_fst(e), __wasm_mapEntries(m))",
+  "let __wasm_Map_values = m => __wasm_map(e => __wasm_snd(e), __wasm_mapEntries(m))",
+  "let __wasm_Map_fromEntries = es => __wasm_reduce((m, e) => __wasm_Map_set(__wasm_fst(e), __wasm_snd(e), m), __wasm_mapOf(__wasm_new(0)), es)",
   "let __wasm_Option_map = (f, o) => switch o { | Some(x) => Some(f(x)) | None => None }",
   "let __wasm_Option_flatMap = (f, o) => switch o { | Some(x) => f(x) | None => None }",
   "let __wasm_Option_mapOr = (d, f, o) => switch o { | Some(x) => f(x) | None => d }",
@@ -131,6 +156,22 @@ export const setMembers = [
   "union",
   "intersect",
   "diff",
+];
+/**
+ * The `Map.x` names that resolve to helper `__wasm_Map_x`: every function
+ * of `Map`. `Map.empty` is a value, which the slice does not have; `#{}` is
+ * the empty map.
+ */
+export const mapMembers = [
+  "has",
+  "get",
+  "getOr",
+  "set",
+  "delete",
+  "size",
+  "keys",
+  "values",
+  "fromEntries",
 ];
 /**
  * The `Option.x` names that resolve to helper `__wasm_Option_x`: all of
