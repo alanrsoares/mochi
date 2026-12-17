@@ -2825,10 +2825,16 @@ const genCall = (
                               [Extract<[Option<number>, WasmRep[]][1][number], { _tag: "RF64" }>],
                             ],
                           )
-                        : (unsupported(`call to '${name}' (only on a number)`, sp) as Result<
-                            WasmGen,
-                            PErr[]
-                          >))(_tuple(mathOp(name), ok.reps)),
+                        : _v[0]._tag === "Some" && _v[1].length === 1 && _v[1][0]._tag === "RNever"
+                          ? (Ok({
+                              code: concat(flat(ok.codes), [0]),
+                              rep: RNever as WasmRep,
+                              extra: ok.extra,
+                            }) as Result<WasmGen, PErr[]>)
+                          : (unsupported(`call to '${name}' (only on a number)`, sp) as Result<
+                              WasmGen,
+                              PErr[]
+                            >))(_tuple(mathOp(name), ok.reps)),
                   s,
                 )
               : _v._tag === "Some" && (({ value: c }) => length(args) === length(c.fields))(_v)
@@ -3679,10 +3685,59 @@ const patPlan = (
                                 _v[0]._tag === "RNever"
                                   ? _Result_flatMap(
                                       (subs) =>
-                                        Ok({
-                                          checks: [] as number[][],
-                                          binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                        }) as Result<WasmPlan, PErr[]>,
+                                        _Result_flatMap(
+                                          (restBinds) =>
+                                            Ok({
+                                              checks: [] as number[][],
+                                              binds: concat(
+                                                _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+                                                restBinds,
+                                              ),
+                                            }) as Result<WasmPlan, PErr[]>,
+                                          ((_v) =>
+                                            _v._tag === "Some" && _v.value._tag === "PBind"
+                                              ? (({ value: { name } }) =>
+                                                  Ok([
+                                                    {
+                                                      name: name,
+                                                      path: path,
+                                                      rep: RNever as WasmRep,
+                                                      slice: None as Option<WasmSlice>,
+                                                    },
+                                                  ]) as Result<WasmBind[], PErr[]>)(
+                                                  _v as Extract<
+                                                    Option<Pattern>,
+                                                    { _tag: "Some" }
+                                                  > & {
+                                                    value: Extract<
+                                                      Extract<
+                                                        Option<Pattern>,
+                                                        { _tag: "Some" }
+                                                      >["value"],
+                                                      { _tag: "PBind" }
+                                                    >;
+                                                  },
+                                                )
+                                              : _v._tag === "Some" && _v.value._tag === "PWild"
+                                                ? (Ok([] as WasmBind[]) as Result<
+                                                    WasmBind[],
+                                                    PErr[]
+                                                  >)
+                                                : _v._tag === "None"
+                                                  ? (Ok([] as WasmBind[]) as Result<
+                                                      WasmBind[],
+                                                      PErr[]
+                                                    >)
+                                                  : _v._tag === "Some"
+                                                    ? (({ value: other }) =>
+                                                        unsupported(
+                                                          "array rest pattern",
+                                                          patSpan(other),
+                                                        ) as Result<WasmBind[], PErr[]>)(_v)
+                                                    : (() => {
+                                                        throw new Error("non-exhaustive match");
+                                                      })())(rest),
+                                        ),
                                       allOk(
                                         map(
                                           (e: Pattern) => patPlan(ctx, e, path, RNever as WasmRep),

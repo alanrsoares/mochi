@@ -1681,6 +1681,10 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
             | (Some(op), [RF64]) => Ok(
                 { code: flat(ok.codes) ++ [op], rep: RF64, extra: ok.extra }
               )
+            | (Some(_), [RNever]) =>
+              // An operand that never returns, or a failed value: the call is
+              // dead too (0x00 unreachable) and adds no diagnostic.
+              Ok({ code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra })
             | _ => unsupported("call to '${name}' (only on a number)", sp)
           })
       | Some(c) when Array.length(args) == Array.length(c.fields) => s
@@ -2084,7 +2088,21 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
       | (RNever, _) => let? subs = elems
           |> map(e => patPlan(ctx, e, path, RNever))
           |> allOk in
-          Ok({ checks: [], binds: Array.flatMap(pl => pl.binds, subs) })
+        // A rest binds too, so the dead arm's uses of it resolve.
+        let? restBinds = switch rest {
+          | Some(Ast.PBind(name, _)) => Ok(
+              [{ name, path, rep: RNever, slice: None }]
+            )
+          | Some(Ast.PWild(_)) => Ok([])
+          | None => Ok([])
+          | Some(other) => unsupported("array rest pattern", patSpan(other))
+        } in
+          Ok(
+            {
+              checks: [],
+              binds: Array.flatMap(pl => pl.binds, subs) ++ restBinds
+            }
+          )
       | (_, Some(a)) => let n = Array.length(elems) in
         // The length test first, so each element's load is in bounds.
         let? subs = indexed(elems)

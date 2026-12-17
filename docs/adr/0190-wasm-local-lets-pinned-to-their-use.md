@@ -50,7 +50,10 @@ A census over the compiler's modules split this bucket by the type. All
    `let f = x => x in let g = y => f(y) in g(1)`, pinning `g` to `number`
    first makes the use of `f` concrete, so `f` is pinned to `number` too.
 5. **A binding with no use is defaulted.** Its variables are unit, as other
-   unfixed variables are.
+   unfixed variables are. Adjacent local lambdas are one recursive group, so
+   the uses of a binding include the values of the members before it, as in
+   `let f = x => g(x) in let g = y => y in f(n)`. A member of the same name
+   is left out, because its uses are its own. *(Amended 2026-12-18.)*
 6. **A binding that two uses need at different types keeps its variables.**
    `let id = x => x in id(n) + Str.length(id("ab"))` stays a diagnostic.
    This replaces ADR 0188 item 2: only such bindings are left open, not every

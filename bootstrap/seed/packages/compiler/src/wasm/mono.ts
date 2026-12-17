@@ -805,31 +805,59 @@ const unitSubst: <C, D>(
     ),
   }),
 );
-const localLets: (e: Expr) => { name: string; nsp: SpanAt; body: Expr; sp: SpanAt }[] = (
+const localLets: (e: Expr) => { name: string; nsp: SpanAt; body: Expr; sp: SpanAt; pre: Expr[] }[] =
+  (e: Expr) => localLetsIn(e, [] as { name: string; value: Expr }[]);
+const localLetsIn = (
   e: Expr,
-) => {
+  pre: { name: string; value: Expr }[],
+): { name: string; nsp: SpanAt; body: Expr; sp: SpanAt; pre: Expr[] }[] => {
   const $match = e;
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan: nsp, value, body, span: sp } = $match;
+      const lam: boolean = isLambda(value);
       return concat(
-        concat([{ name: name, nsp: nsp, body: body, sp: sp }], localLets(value)),
-        localLets(body),
+        concat(
+          [
+            {
+              name: name,
+              nsp: nsp,
+              body: body,
+              sp: sp,
+              pre: lam
+                ? map(
+                    (m: { value: Expr; name: string }) => m.value,
+                    filter((m: { name: string; value: Expr }) => m.name !== name, pre),
+                  )
+                : ([] as Expr[]),
+            },
+          ],
+          localLetsIn(value, [] as { name: string; value: Expr }[]),
+        ),
+        localLetsIn(
+          body,
+          lam
+            ? concat(pre, [{ name: name, value: value }])
+            : ([] as { name: string; value: Expr }[]),
+        ),
       );
     }
     default: {
-      return _Array_flatMap(localLets, children(e));
+      return _Array_flatMap(
+        (c: Expr) => localLetsIn(c, [] as { name: string; value: Expr }[]),
+        children(e),
+      );
     }
   }
 };
 const pinOf: <A, B>(
-  l: { nsp: SpanAt; name: string; body: Expr } & A,
+  l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
   tys: Map<string, Ty>,
   lets: { rv: Set<number>; tv: Set<number> } & B,
 ) => Option<Subst> = _curry(
   3,
   <A, B>(
-    l: { nsp: SpanAt; name: string; body: Expr } & A,
+    l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
     tys: Map<string, Ty>,
     lets: { rv: Set<number>; tv: Set<number> } & B,
   ) =>
@@ -849,7 +877,10 @@ const pinOf: <A, B>(
                       _Map_get(spanKey(rsp), tys),
                     )
                   : ([] as Ty[]))(r),
-            freeRefs(l.body, new Set<string>()),
+            concat(
+              freeRefs(l.body, new Set<string>()),
+              _Array_flatMap((v: Expr) => freeRefs(v, new Set<string>()), l.pre),
+            ),
           ),
         );
         const keys: Set<string> = _Set_fromArray(
@@ -899,7 +930,13 @@ const firstFrom = (entries: TypeAt[], pos: number): number => {
 };
 const pinStmt: <A, B, C>(
   entries: TypeAt[],
-  cands: ({ nsp: SpanAt; name: string; body: Expr; sp: { start: number; end: number } & A } & B)[],
+  cands: ({
+    nsp: SpanAt;
+    name: string;
+    body: Expr;
+    pre: Expr[];
+    sp: { start: number; end: number } & A;
+  } & B)[],
   lets: { rv: Set<number>; tv: Set<number> } & C,
 ) => { tys: Map<string, Ty>; failed: SpanAt[] } = _curry(
   3,
@@ -909,6 +946,7 @@ const pinStmt: <A, B, C>(
       nsp: SpanAt;
       name: string;
       body: Expr;
+      pre: Expr[];
       sp: { start: number; end: number } & A;
     } & B)[],
     lets: { rv: Set<number>; tv: Set<number> } & C,
@@ -918,7 +956,13 @@ const pinStmt: <A, B, C>(
         2,
         (
           acc: { tys: Map<string, Ty>; failed: SpanAt[] },
-          c: { nsp: SpanAt; name: string; body: Expr; sp: { start: number; end: number } & A } & B,
+          c: {
+            nsp: SpanAt;
+            name: string;
+            body: Expr;
+            pre: Expr[];
+            sp: { start: number; end: number } & A;
+          } & B,
         ) =>
           _Option_match(
             pinOf(c, acc.tys, lets),
@@ -962,32 +1006,34 @@ const pinLets = (
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
   );
   const lets: VarSets = letVars(stmts, tys0);
-  const work: { sp: SpanAt; cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[] }[] =
-    _Array_flatMap((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SLet": {
-          const { value: v, span: sp } = $match;
-          const cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[] = filter(
-            (l: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }) =>
-              _Option_exists((t: Ty) => !concrete(t), _Map_get(spanKey(l.nsp), tys0)),
-            localLets(v),
-          );
-          return length(cands) === 0
-            ? ([] as {
-                sp: SpanAt;
-                cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[];
-              }[])
-            : [{ sp: sp, cands: cands }];
-        }
-        default: {
-          return [] as {
-            sp: SpanAt;
-            cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[];
-          }[];
-        }
+  const work: {
+    sp: SpanAt;
+    cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt; pre: Expr[] }[];
+  }[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { value: v, span: sp } = $match;
+        const cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt; pre: Expr[] }[] = filter(
+          (l: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt; pre: Expr[] }) =>
+            _Option_exists((t: Ty) => !concrete(t), _Map_get(spanKey(l.nsp), tys0)),
+          localLets(v),
+        );
+        return length(cands) === 0
+          ? ([] as {
+              sp: SpanAt;
+              cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt; pre: Expr[] }[];
+            }[])
+          : [{ sp: sp, cands: cands }];
       }
-    }, stmts);
+      default: {
+        return [] as {
+          sp: SpanAt;
+          cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt; pre: Expr[] }[];
+        }[];
+      }
+    }
+  }, stmts);
   return length(work) === 0
     ? { typed: typed, changed: [] as Ty[], keep: lets }
     : ((sorted: TypeAt[]) =>
@@ -1015,7 +1061,10 @@ const pinLets = (
               2,
               (
                 acc: { failed: SpanAt[]; tys: Map<string, Ty> },
-                w: { sp: SpanAt; cands: { nsp: SpanAt; name: string; body: Expr; sp: SpanAt }[] },
+                w: {
+                  sp: SpanAt;
+                  cands: { nsp: SpanAt; name: string; body: Expr; pre: Expr[]; sp: SpanAt }[];
+                },
               ) => {
                 const lo: number = firstFrom(sorted, w.sp.start);
                 const hi: number = firstFrom(sorted, w.sp.end);

@@ -430,11 +430,28 @@ let unitSubst = (free, keep) =>
   }
 
 // Each `let … in` of an expression, outermost first.
-let localLets = e => switch e {
-  | Ast.ELetIn(name, nsp, _, value, body, sp) => [{ name, nsp, body, sp }]
-      ++ localLets(value)
-      ++ localLets(body)
-  | _ => Array.flatMap(localLets, children(e))
+let localLets = e => localLetsIn(e, [])
+
+// Each `let … in` of `e`, outermost first. Adjacent local lambdas are one
+// recursive group, so an earlier member's value may use a later binding:
+// `pre` holds the members of the group before `e`. A binding's `pre` leaves
+// out each earlier member of its own name, whose uses are its own.
+let localLetsIn = (e, pre) => switch e {
+  | Ast.ELetIn(name, nsp, _, value, body, sp) => let lam = isLambda(value) in
+      [
+        {
+          name,
+          nsp,
+          body,
+          sp,
+          pre: lam
+            ? pre |> Array.filter(m => m.name != name) |> map(m => m.value)
+            : []
+        }
+      ]
+        ++ localLetsIn(value, [])
+        ++ localLetsIn(body, lam ? pre ++ [{ name, value }] : [])
+  | _ => Array.flatMap(c => localLetsIn(c, []), children(e))
 }
 
 // The substitution that the uses of one local binding fix, or None when two
@@ -445,6 +462,7 @@ let localLets = e => switch e {
 let pinOf = (l, tys: Map<string, Types.Ty>, lets) => switch Map.get(spanKey(l.nsp), tys) {
   | None => Some(noSubst)
   | Some(def) => let uses = freeRefs(l.body, Set.empty)
+      ++ Array.flatMap(v => freeRefs(v, Set.empty), l.pre)
       |> Array.flatMap(r =>
         let (n, rsp) = r in
           n == l.name

@@ -1636,14 +1636,18 @@ export let value = (n: number) =>
     switch none { | Some(v) => v + n | None => n - 1 }
 export let unused = (n: number) => let k = x => x in n + 3
 export let strs = (s: string, t: string) =>
-  let twice = x => x ++ x in twice(s) ++ twice("ab") ++ twice(t)`;
+  let twice = x => x ++ x in twice(s) ++ twice("ab") ++ twice(t)
+export let forward = (n: number) =>
+  let f = x => g(x) * 2 in
+  let g = y => y + 1 in
+    f(n)`;
 
 describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () => {
   const mod = wasmModule(bytesOf(pinSrc));
   const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
   const js = compileAndEval(
     pinSrc.replaceAll("export let", "let"),
-    "{ dedup, rows, nested, value, unused, strs }",
+    "{ dedup, rows, nested, value, unused, strs, forward }",
   ) as Record<string, AnyFn>;
   const num = fc.oneof(fc.double(), fc.integer({ min: -3, max: 3 }));
 
@@ -1664,6 +1668,7 @@ describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () =
           expect(Object.is(ex.nested?.(a), js.nested?.(a)), `nested(${a})`).toBe(true);
           expect(Object.is(ex.value?.(a), js.value?.(a)), `value(${a})`).toBe(true);
           expect(Object.is(ex.unused?.(a), js.unused?.(a)), `unused(${a})`).toBe(true);
+          expect(Object.is(ex.forward?.(a), js.forward?.(a)), `forward(${a})`).toBe(true);
           expect(ex.strs?.(s, t)).toBe(js.strs?.(s, t));
         },
       ),
@@ -1770,6 +1775,18 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ 1: { a: n } })) in r.a",
       "map literal with entries",
       75,
+    ],
+    // An array rest in a dead arm binds too, and a math call on a failed
+    // value is dead code.
+    [
+      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(1, #{ 1: Box([n]) })) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
+      "map literal with entries",
+      106,
+    ],
+    [
+      "export let f = (n: number) => switch Map.get(1, #{ 1: n }) { | Some(x) => abs(x) + floor(x) | None => 0 }",
+      "map literal with entries",
+      48,
     ],
     [
       'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
