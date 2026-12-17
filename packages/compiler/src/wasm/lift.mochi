@@ -169,10 +169,11 @@ export let unpattern = e => switch e {
     let name = "$pipe@${show(sp.start)}" in
     // The reference takes `left`'s span, where inference records its type.
     let v = atom ? unpattern(left) : Ast.ERef(name, exprSpan(left)) in
+    // A labeled call's tag is for the formatter only, as below.
     let call = Ast.ECall(
       unpattern(fn),
       args |> map(a => isPipeHole(a) ? v : unpattern(a)),
-      origin,
+      origin == Some("labeled") ? None : origin,
       sp
     ) in
       atom ? call : Ast.ELetIn(name, at, None, unpattern(left), call, sp)

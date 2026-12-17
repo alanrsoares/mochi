@@ -329,7 +329,9 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                         Ast.ECall(
                           unpattern(fn),
                           map((a: Expr) => (isPipeHole(a) ? v : unpattern(a)), args),
-                          origin,
+                          eq(origin, Some("labeled") as Option<string>)
+                            ? (None as Option<string>)
+                            : origin,
                           sp,
                         ),
                       ))(atom ? unpattern(left) : Ast.ERef(name, exprSpan(left))))(

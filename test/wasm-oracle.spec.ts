@@ -372,6 +372,14 @@ let b = scale(2, ~by=3, ~bias=0, ~tag="abc")
 let out = (a, b, run(4))`,
   ),
   inline(
+    "labeled record default and a labeled pipe placeholder",
+    `type O = { n?: number }
+let f = (~o: O = { n: 3 }) => switch o.n { | Some(v) => v | None => 0 }
+let g = (x: number, ~n: number) => x + n
+let p : O = { n: 5 }
+let out = (f(), f(~o=p), 2 |> g(_, ~n=3))`,
+  ),
+  inline(
     "Map and Set keys: records, NaN, -0, literals and empty",
     `type P = { x: number, y: string }
 let m = Map.empty |> Map.set({ x: 1, y: "a" }, 1) |> Map.set({ x: 1, y: "a" }, 2) |> Map.set({ x: 2, y: "a" }, 3)

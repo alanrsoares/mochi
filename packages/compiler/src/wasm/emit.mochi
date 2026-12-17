@@ -2464,9 +2464,7 @@ let genArm = (ctx: WasmCtx, arm, slot, srep, out, extra: [WasmRep]) =>
             binds |> map(jb => let (j, bd) = jb in bindCode(bd, first + j))
           )
           ++ g.code
-          ++ b.code
-          ++ [12]
-          ++ uleb(out),
+          ++ b.code,
         rep: b.rep,
         extra: b.extra
       })
@@ -2503,6 +2501,17 @@ srep == RNever => Ok(
         )
       | (Ok(s), []) => let rep = gens
           |> Array.reduce((r, g) => join(r, g.rep), RNever) in
+        // An arm whose record fits the joined one but is another struct, as
+        // a labeled default is (ADR 0195), converts before it leaves.
+        let (fitted, ex) = indexed(gens)
+          |> Array.reduce(
+            (acc, kg) =>
+              let (done, x) = acc in
+              let (k, g) = kg in
+              let f = fitTo(ctx, { ...g, extra: x }, rep) in
+                (done ++ [f.code ++ [12] ++ uleb(n - k)], f.extra),
+            ([], ex)
+          ) in
           Ok(
             {
               code: s.code
@@ -2515,7 +2524,7 @@ srep == RNever => Ok(
                     ++ [2, 64]
                     ++ dispatch(ctx, arms, slot, srep, n)
                     ++ [11]
-                    ++ flat(gens |> map(g => g.code ++ [11]))
+                    ++ flat(fitted |> map(c => c ++ [11]))
                     ++ [0]
                 ),
               rep,

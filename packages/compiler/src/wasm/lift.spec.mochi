@@ -1,7 +1,7 @@
 import { assertEq, ok, test } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
 import { typedProgram } from "../compile/compile.mochi"
-import { liftProgram, spanKey, uses } from "./lift.mochi"
+import { children, liftProgram, spanKey, unpattern, uses } from "./lift.mochi"
 
 let liftedOf = src => switch typedProgram(src) {
   | Ok((stmts, r)) => let tys = Map.fromEntries(
@@ -59,3 +59,24 @@ test("adjacent local lambdas share their captures and call each other directly",
       ("run#lam0", 2)
     ]
       |> ok)
+
+let letValues = src => switch typedProgram(src) {
+  | Ok((stmts, _)) => stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, v, _, _, _) => [v]
+        | _ => []
+      })
+  | Err(_) => []
+}
+
+let callOrigins = e =>
+  switch e { | Ast.ECall(_, _, o, _) => [o] | _ => [] }
+    ++ Array.flatMap(callOrigins, children(e))
+
+test("a labeled call loses its formatter tag, also with a pipe placeholder", () =>
+  letValues(
+    "let f = (x: number, ~n: number) => x + n\nlet a = 2 |> f(_, ~n=3)\nlet b = f(2, ~n=3)"
+  )
+    |> Array.flatMap(v => callOrigins(unpattern(v)))
+    |> Array.filter(o => o == Some("labeled"))
+    |> assertEq([]))

@@ -4463,26 +4463,18 @@ const genArm = (
                         code: concat(
                           concat(
                             concat(
-                              concat(
-                                concat(
-                                  flat(map((c: number[]) => concat(c, [69, 13, 0]), plan.checks)),
-                                  flat(
-                                    map(
-                                      (jb: [number, WasmBind]) =>
-                                        (([j, bd]: [number, WasmBind]) => bindCode(bd, first + j))(
-                                          jb,
-                                        ),
-                                      binds,
-                                    ),
-                                  ),
+                              flat(map((c: number[]) => concat(c, [69, 13, 0]), plan.checks)),
+                              flat(
+                                map(
+                                  (jb: [number, WasmBind]) =>
+                                    (([j, bd]: [number, WasmBind]) => bindCode(bd, first + j))(jb),
+                                  binds,
                                 ),
-                                g.code,
                               ),
-                              b.code,
                             ),
-                            [12],
+                            g.code,
                           ),
-                          uleb(out),
+                          b.code,
                         ),
                         rep: b.rep,
                         extra: b.extra,
@@ -4552,30 +4544,46 @@ const genMatch = (
         : _v[0]._tag === "Ok" && _v[1].length === 0
           ? (([{ value: s }]) =>
               ((rep: WasmRep) =>
-                Ok({
-                  code: concat(
-                    concat(concat(s.code, [33]), uleb(slot)),
-                    block(
-                      2,
-                      rep,
-                      concat(
+                (([fitted, ex]: [number[][], WasmRep[]]) =>
+                  Ok({
+                    code: concat(
+                      concat(concat(s.code, [33]), uleb(slot)),
+                      block(
+                        2,
+                        rep,
                         concat(
                           concat(
                             concat(
-                              concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
-                              dispatch(ctx, arms, slot, srep, n),
+                              concat(
+                                concat(flat(map((_: MatchArm) => [2, 64], arms)), [2, 64]),
+                                dispatch(ctx, arms, slot, srep, n),
+                              ),
+                              [11],
                             ),
-                            [11],
+                            flat(map((c: number[]) => concat(c, [11]), fitted)),
                           ),
-                          flat(map((g: WasmGen) => concat(g.code, [11]), gens)),
+                          [0],
                         ),
-                        [0],
                       ),
                     ),
+                    rep: rep,
+                    extra: ex,
+                  }) as Result<WasmGen, PErr[]>)(
+                  reduce(
+                    _curry(2, (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) =>
+                      (([done, x]: [number[][], WasmRep[]]) =>
+                        (([k, g]: [number, WasmGen]) => {
+                          const f: WasmGen = fitTo(ctx, { ...g, extra: x }, rep);
+                          return _tuple(
+                            concat(done, [concat(concat(f.code, [12]), uleb(n - k))]),
+                            f.extra,
+                          );
+                        })(kg))(acc),
+                    ),
+                    _tuple([] as number[][], ex),
+                    indexed(gens),
                   ),
-                  rep: rep,
-                  extra: ex,
-                }) as Result<WasmGen, PErr[]>)(
+                ))(
                 reduce(
                   _curry(2, (r: WasmRep, g: WasmGen) => join$(r, g.rep)),
                   RNever as WasmRep,

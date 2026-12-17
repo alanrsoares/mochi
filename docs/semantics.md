@@ -340,6 +340,10 @@ backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
   field is equal. Two variant values are equal when they have the same
   constructor and each payload field is equal. Two arrays are equal when
   they have the same length and each element is equal.
+- A record converted to a type with optional fields (ADR 0194), at a call,
+  a result or an annotated `let`, is a new value in wasm. Two conversions of
+  one record are not the same value, so where a field holds `NaN`, `==` is
+  `false` in wasm and `true` in JS. Known gap: fix it when a case needs it.
 - `==` on a function, or on a type that may hold a `Set`, is not in the
   wasm slice.
 
