@@ -1984,7 +1984,8 @@ let orAll = cs => switch cs {
 // A pattern against the value `path` loads. A constructor tests its tag first,
 // so the casts in its payload's tests run only on a value of that constructor.
 // Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
-// A scrutinee that never returns (`RNever`) admits any literal: its arms are dead.
+// A scrutinee that never returns (`RNever`) admits any literal or constructor:
+// its arms are dead, and a payload's variables take `RNever` too.
 let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
   | Ast.PTuple(ps, sp) => patPlan(
       ctx,
@@ -2015,6 +2016,10 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
         )
       | _ => unsupported("string pattern (import missing)", sp)
     }
+  | Ast.PCtor(_, args, None, _) when rep == RNever => let? subs = args
+      |> map(a => patPlan(ctx, a, path, RNever))
+      |> allOk in
+      Ok({ checks: [], binds: Array.flatMap(pl => pl.binds, subs) })
   | Ast.PCtor(name, args, None, sp) => switch ctorAt(ctx, name, rep) {
       | Some(c) => let field = path ++ refCast(c.idx) in
         let? subs = indexed(args)
@@ -2225,7 +2230,9 @@ let genArm = (ctx: WasmCtx, arm, slot, srep, out, extra: [WasmRep]) =>
 let genMatch = (ctx: WasmCtx, scrut, arms, extra: [WasmRep]) =>
   let gs = gen({ ...ctx, tail: false }, scrut, extra) in
   let se = extraOr(gs, extra) in
-  let srep = switch gs { | Ok(g) => g.rep | Err(_) => RF64 } in
+  // A failed scrutinee takes any type, as a failed `let` does, so its arms add
+  // no diagnostics of their own.
+  let srep = switch gs { | Ok(g) => g.rep | Err(_) => RNever } in
   let slot = ctx.base + Array.length(se) in
   let n = Array.length(arms) in
   let (gens, errs, ex) = indexed(arms)
@@ -2427,6 +2434,10 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
         | Some((r, (j, rep))) => Ok(
             { code: g.code ++ structGet(r.idx, j), rep, extra: g.extra }
           )
+        | None when g.rep == RNever =>
+          // A receiver that never returns, or a failed value, has no fields:
+          // the access is dead too (0x00 unreachable) and adds no diagnostic.
+          Ok({ code: g.code ++ [0], rep: RNever, extra: g.extra })
         | None => unsupported("field access '.${name}'", sp)
       }
   | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)

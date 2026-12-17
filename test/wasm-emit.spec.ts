@@ -260,7 +260,9 @@ type Num =
 let numOf = (m: Num) => switch m { | Whole(n) => n | Real(x) => x / 2 }
 export let aliases = n => numOf(Whole(n)) + numOf(Real(n))
 export let neverLeft = (n: number) => n > 0 ? n : (loop (x = n) { recur(x) }) + 1
-export let neverScrut = (b: bool) => b ? 1 : switch loop (x = 0) { recur(x) } { | 0 => 2 | _ => 3 }`;
+export let neverScrut = (b: bool) => b ? 1 : switch loop (x = 0) { recur(x) } { | 0 => 2 | _ => 3 }
+export let neverCtor = (b: bool) => b ? 1 : switch loop (x = Off) { recur(x) } { | On(v) => v ? 2 : 3 | Off => 4 }
+export let neverField = (b: bool) => b ? 1 : (loop (x = 0) { recur(x) }).k`;
 
 const VARIANT_NAMES = [
   "areaOf",
@@ -276,6 +278,8 @@ const VARIANT_NAMES = [
   "aliases",
   "neverLeft",
   "neverScrut",
+  "neverCtor",
+  "neverField",
 ];
 
 const wv = instantiate(bytesOf(variantSrc));
@@ -324,8 +328,11 @@ describe("variants and switch agree with the JS backend", () => {
       agree("aliases", n);
       agree("neverLeft", n);
     }
-    // Only the returning branch runs: the other one loops forever.
-    expect(wv.neverScrut?.(1)).toBe((jv.neverScrut as unknown as (b: boolean) => number)(true));
+    // Only the returning branch runs: the other one loops forever. Its
+    // constructor patterns and field access are dead code.
+    for (const name of ["neverScrut", "neverCtor", "neverField"]) {
+      expect(wv[name]?.(1), name).toBe((jv[name] as unknown as (b: boolean) => number)(true));
+    }
   });
 
   // The JS backend overflows here; return_call from a switch arm does not.
@@ -1691,6 +1698,17 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       86,
     ],
     ["export let f = (n: number) => show([n])", "show of this type", 30],
+    // A failed scrutinee or value takes any type: its arms and uses add none.
+    [
+      "export let f = (n: number) => switch Map.get(1, #{ 1: n }) { | Some(x) => x | None => 0 }",
+      "map literal with entries",
+      48,
+    ],
+    [
+      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ 1: { a: n } })) in r.a",
+      "map literal with entries",
+      75,
+    ],
     [
       'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
       "curried extern 'add'",
