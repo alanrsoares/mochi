@@ -166,7 +166,8 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Result_isErr = r => switch r { | Ok(_) => false | Err(_) => true }",
 ]);
 /**
- * The unqualified prelude globals that resolve to a helper here.
+ * The unqualified prelude globals that resolve to a helper here, or in
+ * `strings.mochi` (`capitalize`).
  */
 export const globals = [
   "map",
@@ -181,6 +182,7 @@ export const globals = [
   "min",
   "max",
   "negate",
+  "capitalize",
 ];
 /**
  * The `Array.x` names that resolve to helper `__wasm_x`.

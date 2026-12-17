@@ -32,6 +32,7 @@ Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
   `false`.
 - `==` on numbers is `===`: `0 == -0` is `true`, and `NaN == NaN` is `false`.
   `!=` is its negation.
+- The prelude's `pi` is JS `Math.PI`. A binding named `pi` shadows it.
 
 ## Booleans and evaluation order
 
@@ -255,6 +256,9 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
   surrogate after it stay together.
 - `Str.toNumber(s)` is `None` when JS `Number(s)` is `NaN`, and `Some` of it
   otherwise. `Str.toUpper`, `Str.toLower` and `Str.trim` are the JS methods.
+- `capitalize(s)` upper-cases the first code unit of `s` with JS
+  `toUpperCase`, so `capitalize("ßa")` is `"SSa"`, and keeps the rest
+  ([ADR 0192](adr/0192-wasm-differential-oracle.md)).
 
 ## Modules
 

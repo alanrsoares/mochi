@@ -401,8 +401,8 @@ const optionalField = "unsupported type of 'read'";
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-  // Outside the subset: lazy `List`, `Map` literals. The file also calls `pi`,
-  // `capitalize`, `Array.dedupe` and `Array.contains` on a list.
+  // Outside the subset: lazy `List`, `Map` literals. The file also calls
+  // `Array.contains` on records.
   "examples/example.mochi": "unsupported call to 'List.filter'",
   // Outside the subset: user FFI (get, set and new externs; ADR 0175).
   "examples/interop": "unsupported extern 'getName'",

@@ -2438,6 +2438,9 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
           | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
           | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
           | _ when Set.has(name, ctx.failed) => Err([])
+          | _ when name == "pi" && !Map.has(name, ctx.externs) =>
+            // The prelude's `pi`, `Math.PI` (0x44 f64.const).
+            Ok({ code: [68] ++ f64Bytes(pi), rep: RF64, extra })
           | _ => unsupported(
               "reference to '${name}' (only locals, top-level names of the program and nullary constructors)",
               sp

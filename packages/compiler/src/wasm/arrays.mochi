@@ -201,7 +201,8 @@ export let arraysSrc = Str.join(
   ]
 )
 
-/// The unqualified prelude globals that resolve to a helper here.
+/// The unqualified prelude globals that resolve to a helper here, or in
+/// `strings.mochi` (`capitalize`).
 export let globals = [
   "map",
   "filter",
@@ -214,7 +215,8 @@ export let globals = [
   "mul",
   "min",
   "max",
-  "negate"
+  "negate",
+  "capitalize"
 ]
 
 /// The `Array.x` names that resolve to helper `__wasm_x`.

@@ -71,7 +71,12 @@ value (ADR 0180).
   placeholder `_` (ADR 0153); and a call of a field of a top-level record.
 - Three gaps stay: `compare` and `Array.sort` on records and variants,
   `Array.dedupeBy`, and an exported function that is generic only in its
-  result.
+  result. *(Amended 2026-12-18.)* All three are now fixed (ADR 0188 item 6,
+  ADR 0189 item 4, ADR 0193), so 27 cases agree and 22 get a capability
+  diagnostic. The prelude's `pi` is now an `f64.const` of `Math.PI`, and
+  `capitalize` a string helper that upper-cases the first code unit through
+  the `toUpper` host import. `test/wasm-emit.spec.ts` ("prelude pi and
+  capitalize agree with the JS backend") checks both.
 - 11 cases use optional record fields (ADR 0098). The subset lists open,
   closed and spread records only, so these are not marked as gaps.
 - The values are compared, not stdout. A program that prints through an

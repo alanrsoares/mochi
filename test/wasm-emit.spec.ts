@@ -1849,6 +1849,31 @@ describe("prelude number functions, pipe placeholders and field calls (ADR 0192)
   });
 });
 
+// The prelude's `pi` and `capitalize` (ADR 0192).
+const preludeValSrc = `export let area = (r: number) => pi * square(r)
+export let cap = (s: string) => capitalize(s)
+export let shadowed = (n: number) => let pi = n in pi + 1`;
+
+describe("prelude pi and capitalize agree with the JS backend (ADR 0192)", () => {
+  const mod = wasmModule(bytesOf(preludeValSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    preludeValSrc.replaceAll("export let", "let"),
+    "{ area, cap, shadowed }",
+  ) as Record<string, AnyFn>;
+
+  test("over any number and string", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.string({ unit: "binary", maxLength: 4 }), (n, s) => {
+        expect(Object.is(ex.area?.(n), js.area?.(n)), `area(${n})`).toBe(true);
+        expect(ex.cap?.(s)).toBe(js.cap?.(s));
+        expect(Object.is(ex.shadowed?.(n), js.shadowed?.(n))).toBe(true);
+      }),
+    );
+    for (const s of ["", "ßa", "\u{1F600}x", "éa", "\uD800"]) expect(ex.cap?.(s)).toBe(js.cap?.(s));
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"

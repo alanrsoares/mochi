@@ -281,6 +281,7 @@ import {
   lt,
   map,
   mod,
+  pi,
   range,
   reduce,
   show,
@@ -4521,10 +4522,16 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                                     )
                                   : _Set_has(name, ctx.failed)
                                     ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
-                                    : (unsupported(
-                                        `reference to '${name}' (only locals, top-level names of the program and nullary constructors)`,
-                                        sp,
-                                      ) as Result<WasmGen, PErr[]>))(
+                                    : name === "pi" && !_Map_has(name, ctx.externs)
+                                      ? (Ok({
+                                          code: concat([68], f64Bytes(pi)),
+                                          rep: RF64 as WasmRep,
+                                          extra: extra,
+                                        }) as Result<WasmGen, PErr[]>)
+                                      : (unsupported(
+                                          `reference to '${name}' (only locals, top-level names of the program and nullary constructors)`,
+                                          sp,
+                                        ) as Result<WasmGen, PErr[]>))(
                               _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals)),
                             ))(
                       _tuple(_Map_get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))),
