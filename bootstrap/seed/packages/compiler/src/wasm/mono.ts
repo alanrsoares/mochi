@@ -1450,17 +1450,22 @@ const monomorphize$ = (
     LiftItem[],
     { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
   ]) => {
-    let i: number = 0;
-    let items: LiftItem[] = [] as LiftItem[];
-    let vals: Map<string, LiftItem[]> = new Map<string, LiftItem[]>();
-    let st: {
+    let $i: number = 0;
+    let $items: LiftItem[] = [] as LiftItem[];
+    let $vals: Map<string, LiftItem[]> = new Map<string, LiftItem[]>();
+    let $st: {
       insts: Map<string, string>;
       errs: PErr[];
       env: Map<string, Scheme>;
       queue: MonoInst[];
     } = st0;
-    let instTys: Ty[] = [] as Ty[];
+    let $instTys: Ty[] = [] as Ty[];
     while (true) {
+      const i = $i,
+        items = $items,
+        vals = $vals,
+        st = $st,
+        instTys = $instTys;
       {
         const $loopMatch = _Array_get(i, st.queue);
         if ($loopMatch._tag === "Some") {
@@ -1525,7 +1530,7 @@ const monomorphize$ = (
                                 next.st,
                                 concat(instTys, _Map_values(tys)),
                               ))(f.stmt);
-                        [i, items, vals, st, instTys] = _step.args;
+                        [$i, $items, $vals, $st, $instTys] = _step.args;
                         continue;
                       }
                     }
@@ -1545,11 +1550,11 @@ const monomorphize$ = (
                   queue: MonoInst[];
                 } = st;
                 const $recur4: Ty[] = instTys;
-                i = $recur0;
-                items = $recur1;
-                vals = $recur2;
-                st = $recur3;
-                instTys = $recur4;
+                $i = $recur0;
+                $items = $recur1;
+                $vals = $recur2;
+                $st = $recur3;
+                $instTys = $recur4;
                 continue;
               }
             }
@@ -1572,11 +1577,11 @@ const monomorphize$ = (
                   queue: MonoInst[];
                 } = defaultInst(n, st);
                 const $recur4: Ty[] = instTys;
-                i = $recur0;
-                items = $recur1;
-                vals = $recur2;
-                st = $recur3;
-                instTys = $recur4;
+                $i = $recur0;
+                $items = $recur1;
+                $vals = $recur2;
+                $st = $recur3;
+                $instTys = $recur4;
                 continue;
               }
             }

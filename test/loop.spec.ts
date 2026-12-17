@@ -100,11 +100,13 @@ describe("semantics", () => {
     expect(seen).toEqual([2, 3, 3, 5]);
   });
 
-  it("preserves closures over the mutable loop parameters", () => {
+  // A lambda captures by value (docs/semantics.md): `() => i` keeps the `i` of
+  // the iteration that made it, not the value `recur` binds next.
+  it("closures keep the loop parameters of their own iteration", () => {
     const src = `let out = loop (i = 0, read = () => 0) {
       i >= 2 ? read() : recur(i + 1, () => i)
     }`;
-    expect(evalJs(src, "out")).toBe(2);
+    expect(evalJs(src, "out")).toBe(1);
   });
 
   it("avoids temporary collisions with user bindings and loop parameters", () => {

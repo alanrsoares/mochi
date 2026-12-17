@@ -1534,10 +1534,13 @@ const collectTypes$ = (
     );
   })(
     (() => {
-      let pool: Ty[] = concat(types, _Array_flatMap(payloadsOf, plain));
-      let keys: Map<string, number> = keys0;
-      let acc: WasmVariant[] = [] as WasmVariant[];
+      let $pool: Ty[] = concat(types, _Array_flatMap(payloadsOf, plain));
+      let $keys: Map<string, number> = keys0;
+      let $acc: WasmVariant[] = [] as WasmVariant[];
       while (true) {
+        const pool = $pool,
+          keys = $keys,
+          acc = $acc;
         {
           const fresh: WasmVariant[] = _Map_values(
             reduce(
@@ -1567,9 +1570,9 @@ const collectTypes$ = (
                       fresh,
                     );
                     const $recur2: WasmVariant[] = concat(acc, fresh);
-                    pool = $recur0;
-                    keys = $recur1;
-                    acc = $recur2;
+                    $pool = $recur0;
+                    $keys = $recur1;
+                    $acc = $recur2;
                     continue;
                   }
                 }
