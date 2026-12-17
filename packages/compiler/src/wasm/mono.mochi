@@ -14,7 +14,13 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
-import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
+import {
+  children,
+  freeRefs,
+  mapChildren,
+  paramNames,
+  spanKey
+} from "./lift.mochi"
 import {
   globals,
   mapMembers,
@@ -334,6 +340,60 @@ Set.has(f, effectful) && (Map.keys(acc.st.insts) |> Array.find(k => Str.startsWi
 }
 
 // Each function of `stmts` that `keep` accepts by its scheme, with `typed`.
+// The name spans of the `let … in` bindings in an expression, at any depth.
+let letSpans = e => switch e {
+  | Ast.ELetIn(_, nsp, _, value, body, _) => [nsp]
+      ++ letSpans(value)
+      ++ letSpans(body)
+  | _ => Array.flatMap(letSpans, children(e))
+}
+
+// The type variables that the `let … in` bindings of `stmts` may generalize:
+// those in each binding's type, recorded at its name.
+let letVars = (stmts, tys: Map<string, Types.Ty>) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, v, _, _, _) => letSpans(v)
+      | _ => []
+    })
+    |> Array.reduce(
+      (acc, sp) => switch Map.get(spanKey(sp), tys) {
+        | Some(t) => Schemes.collect(t, acc)
+        | None => acc
+      },
+      Schemes.emptyVarSets
+    )
+
+// A span table with each type variable that is still open, other than those
+// in `keep`, as unit, and each such row closed (ADR 0188). Nothing fixes such
+// a variable, so no operation depends on it. Also the types it changed.
+let defaults = (tys: Map<string, Types.Ty>, keep) =>
+  let free = Map.values(tys)
+    |> Array.reduce(
+      (acc, t) => Schemes.collect(t, acc),
+      Schemes.emptyVarSets
+    ) in
+  let s = {
+    tv: Set.toArray(free.tv)
+      |> Array.filter(v => !Set.has(v, keep.tv))
+      |> Array.reduce((m, v) => Map.set(v, Types.tUnit, m), #{}),
+    rv: Set.toArray(free.rv)
+      |> Array.filter(v => !Set.has(v, keep.rv))
+      |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
+  } in
+    Map.size(s.tv) + Map.size(s.rv) == 0
+      ? { tys, changed: [] }
+      : let pairs = Map.keys(tys)
+        |> Array.flatMap(k =>
+          Map.get(k, tys) |> Option.mapOr([], t => [(k, t, applyTy(s, t))])) in
+        {
+          tys: Map.fromEntries(
+            pairs |> map(p => let (k, _, t2) = p in (k, t2))
+          ),
+          changed: pairs
+            |> Array.flatMap(p => let (_, t, t2) = p in t2 == t ? [] : [t2])
+        }
+
 let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
 
 let isGeneric = (sc: Schemes.Scheme) =>
@@ -369,6 +429,13 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 /// the types of the instances' span tables, which `typed` does not have.
 export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
   let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
+  let progKeep = letVars(stmts, spanTys) in
+  let libKeep = letVars(
+    lib.stmts,
+    Map.fromEntries(lib.typed |> map(t => (spanKey(t.span), t.ty)))
+  ) in
+  let rooted = defaults(spanTys, progKeep) in
+  let rootTys = rooted.tys in
   let fns = Map.fromEntries(
     fnsOf(stmts, env, typed, isGeneric)
       ++ fnsOf(lib.stmts, lib.env, lib.typed, _ => true)
@@ -494,19 +561,19 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
             | Ast.SLet(name, _, _, value, exported, _, _) when Map.has(name, generic) => exported || !isLambda(
                 value
               )
-                ? (items ++ [{ stmt: s, tys: spanTys }], st)
+                ? (items ++ [{ stmt: s, tys: rootTys }], st)
                 : acc
             | Ast.SLet(name, _, _, _, _, _, _) => let next = walk(
                 s,
                 name,
-                spanTys,
+                rootTys,
                 generic,
                 effectful,
                 resolve,
                 st
               ) in
                 (items ++ [next.item], next.st)
-            | other => (items ++ [{ stmt: other, tys: spanTys }], st)
+            | other => (items ++ [{ stmt: other, tys: rootTys }], st)
           },
       ([], reserved)
     ) in
@@ -514,7 +581,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
     loop (i = 0, items = [], vals = #{}, st = st0, instTys = []) {
       switch Array.get(i, st.queue) {
         | Some(q) => switch Map.get(q.generic, fns) {
-            | Some(f) => let tys = switch f.stmt {
+            | Some(f) => let base = switch f.stmt {
                 | Ast.SLet(_, _, _, Ast.ELambda(_, _, lsp), _, _, _) => instTable(
                     f.typed,
                     lsp,
@@ -525,8 +592,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                     ssp,
                     q.subst
                   )
-                | _ => spanTys
+                | _ => rootTys
               } in
+              let keep = Set.has(q.generic, own) ? progKeep : libKeep in
+              let tys = defaults(base, keep).tys in
               let unexported = switch f.stmt {
                 | Ast.SLet(n, ns, annot, value, _, doc, sp) => Ast.SLet(
                     n,
@@ -570,10 +639,11 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 }
             | None => recur(i + 1, items, vals, st, instTys)
           }
-        | None => {
-            items: // A value's instances take its place, so values stay in source
-            // order for the start function (ADR 0178).
-            (items0
+        | None =>
+          // A value's instances take its place, so values stay in source order
+          // for the start function (ADR 0178).
+          {
+            items: (items0
               |> Array.flatMap(it => switch it.stmt {
                 | Ast.SLet(n, _, _, v, false, _, _) when Map.has(n, generic) && !isLambda(v) => Map.getOr(
                     [],
@@ -586,7 +656,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
             env: st.env,
             errs: st.errs,
             generic: Map.keys(generic),
-            instTys
+            instTys: instTys ++ rooted.changed
           }
       }
     }

@@ -231,6 +231,7 @@ import {
   _Map_keys,
   _Map_set,
   _Map_values,
+  _Option_exists,
   _Option_flatMap,
   _Option_isNone,
   _Option_isSome,
@@ -987,7 +988,7 @@ const ctorType: (c: WasmCtor) => number[] = (c: WasmCtor) =>
     ),
   );
 
-const maxVariantInsts: number = 256;
+const maxVariantInsts: number = 1024;
 const maxTyNodes: number = 4096;
 const tyBudget = (ty: Ty, budget: number): number =>
   budget < 1
@@ -1074,6 +1075,73 @@ const ctorKey = (v: WasmVariant, c: Ctor): string =>
   );
 const payloadsOf: (v: WasmVariant) => Ty[] = (v: WasmVariant) =>
   _Array_flatMap((c: Ctor) => _Option_unwrapOr([] as Ty[], payloadOf(c, v.inst, v.env)), v.ctors);
+const nestsItself = (name: string, g: WasmGeneric): boolean =>
+  _Option_isSome(
+    _Array_find(
+      (c: Ctor) =>
+        _Option_exists(
+          (sc: Scheme) => {
+            const n: number = length(c.fields);
+            return ((_v) =>
+              _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[1].value._tag === "TyCon"
+                ? (([
+                    { value: ps },
+                    {
+                      value: { args },
+                    },
+                  ]) => _Option_isSome(_Array_find((p: Ty) => mentionsAt(name, args, p), ps)))(
+                    _v as [
+                      Extract<[Option<Ty[]>, Option<Ty>][0], { _tag: "Some" }>,
+                      Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }>["value"],
+                          { _tag: "TyCon" }
+                        >;
+                      },
+                    ],
+                  )
+                : false)(_tuple(paramTys(sc.ty, n), dropParams(sc.ty, n)));
+          },
+          _Map_get(c.name, g.env),
+        ),
+      g.ctors,
+    ),
+  );
+const mentionsAt = (name: string, args: Ty[], t: Ty): boolean => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyCon": {
+      const { name: n, args: xs } = $match;
+      return (
+        (n === name && !eq(xs, args)) ||
+        _Option_isSome(_Array_find((x: Ty) => mentionsAt(name, args, x), xs))
+      );
+    }
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return mentionsAt(name, args, a) || mentionsAt(name, args, b);
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowMentionsAt(name, args, row);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const rowMentionsAt = (name: string, args: Ty[], row: Row): boolean => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return mentionsAt(name, args, t) || rowMentionsAt(name, args, rest);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const collectTypes$ = (
   stmts: Stmt[],
   env: Map<string, Scheme>,
@@ -1137,6 +1205,21 @@ const collectTypes$ = (
       ),
     ),
   );
+  const nests: Set<string> = _Set_fromArray(
+    filter(
+      (n: string) => _Option_exists((g: WasmGeneric) => nestsItself(n, g), _Map_get(n, gens)),
+      _Map_keys(gens),
+    ),
+  );
+  const isNest: (a: WasmVariant) => boolean = (v: WasmVariant) =>
+    ((_v) =>
+      _v._tag === "Some" && _v.value._tag === "TyCon"
+        ? (({ value: { name: n } }) => _Set_has(n, nests))(
+            _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+              value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+            },
+          )
+        : false)(v.inst);
   const keys0: Map<string, number> = reduce(
     _curry(2, (m: Map<string, number>, k: string) => _Map_set(k, -1, m)),
     new Map<string, number>(),
@@ -1146,30 +1229,52 @@ const collectTypes$ = (
     ),
   );
   return (([found, grew]: [WasmVariant[], boolean]) => {
+    const nested: Option<string> = _Option_flatMap(
+      (t: Ty) => {
+        const $match = t;
+        switch ($match._tag) {
+          case "TyCon": {
+            const { name: n } = $match;
+            return Some(n) as Option<string>;
+          }
+          default: {
+            return None as Option<string>;
+          }
+        }
+      },
+      _Option_flatMap((v: WasmVariant) => v.inst, _Array_find(isNest, found)),
+    );
+    const lastName: Option<string> = _Option_flatMap(
+      (t: Ty) => {
+        const $match = t;
+        switch ($match._tag) {
+          case "TyCon": {
+            const { name: n } = $match;
+            return Some(n) as Option<string>;
+          }
+          default: {
+            return None as Option<string>;
+          }
+        }
+      },
+      _Option_flatMap((v: WasmVariant) => v.inst, _Array_get(length(found) - 1, found)),
+    );
     const errs: PErr[] =
-      grew || length(found) > maxVariantInsts
+      grew || _Option_isSome(nested) || length(found) > maxVariantInsts
         ? unsupportedAt(
-            grew
-              ? `instance of a generic variant with more than ${show(maxTyNodes)} type nodes`
-              : `more than ${show(maxVariantInsts)} instances of generic variants`,
+            _Option_match(
+              nested,
+              () =>
+                grew
+                  ? `instance of a generic variant with more than ${show(maxTyNodes)} type nodes`
+                  : `more than ${show(maxVariantInsts)} instances of generic variants`,
+              (n) =>
+                `generic variant '${n}' that holds itself at other type arguments (it has no last instance)`,
+            ),
             _Option_mapOr(
               { start: 0, end: 0 },
               (g: WasmGeneric) => g.span,
-              _Option_flatMap(
-                (t: Ty) => {
-                  const $match = t;
-                  switch ($match._tag) {
-                    case "TyCon": {
-                      const { name: n } = $match;
-                      return _Map_get(n, gens);
-                    }
-                    default: {
-                      return None as Option<WasmGeneric>;
-                    }
-                  }
-                },
-                _Option_flatMap((v: WasmVariant) => v.inst, _Array_get(length(found) - 1, found)),
-              ),
+              _Option_flatMap((n: string) => _Map_get(n, gens), _Option_orElse(lastName, nested)),
             ),
           )
         : ([] as PErr[]);
@@ -1417,23 +1522,27 @@ const collectTypes$ = (
           if (length(fresh) === 0 || length(acc) > maxVariantInsts) {
             return _tuple(acc, false);
           } else {
-            {
-              const next: Ty[] = _Array_flatMap(payloadsOf, fresh);
-              if (_Option_isSome(_Array_find((t: Ty) => tyBudget(t, maxTyNodes) < 1, next))) {
-                return _tuple(concat(acc, fresh), true);
-              } else {
-                {
-                  const $recur0: Ty[] = next;
-                  const $recur1: Map<string, number> = reduce(
-                    _curry(2, (m: Map<string, number>, v: WasmVariant) => _Map_set(v.key, -1, m)),
-                    keys,
-                    fresh,
-                  );
-                  const $recur2: WasmVariant[] = concat(acc, fresh);
-                  pool = $recur0;
-                  keys = $recur1;
-                  acc = $recur2;
-                  continue;
+            if (_Option_isSome(_Array_find(isNest, fresh))) {
+              return _tuple(concat(acc, fresh), false);
+            } else {
+              {
+                const next: Ty[] = _Array_flatMap(payloadsOf, fresh);
+                if (_Option_isSome(_Array_find((t: Ty) => tyBudget(t, maxTyNodes) < 1, next))) {
+                  return _tuple(concat(acc, fresh), true);
+                } else {
+                  {
+                    const $recur0: Ty[] = next;
+                    const $recur1: Map<string, number> = reduce(
+                      _curry(2, (m: Map<string, number>, v: WasmVariant) => _Map_set(v.key, -1, m)),
+                      keys,
+                      fresh,
+                    );
+                    const $recur2: WasmVariant[] = concat(acc, fresh);
+                    pool = $recur0;
+                    keys = $recur1;
+                    acc = $recur2;
+                    continue;
+                  }
                 }
               }
             }

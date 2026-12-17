@@ -617,7 +617,7 @@ type WasmGeneric = {
 
 // The most instances of generic variants one program may make. A variant
 // whose payload nests its own parameter one level deeper has no last one.
-let maxVariantInsts = 256
+let maxVariantInsts = 1024
 
 // The most nodes in one type that may hold an instance. A payload such as
 // `N(T<a -> a>)` doubles its type at each instance, long before the cap.
@@ -675,6 +675,40 @@ let payloadsOf = (v: WasmVariant) =>
   v.ctors
     |> Array.flatMap(c => payloadOf(c, v.inst, v.env) |> Option.unwrapOr([]))
 
+// Whether a generic variant's payload holds the variant at other arguments,
+// as `N(T<[a]>)` in `T<a>`: then each instance makes a new one, with no last.
+let nestsItself = (name, g: WasmGeneric) =>
+  g.ctors
+    |> Array.find(c =>
+      Map.get(c.name, g.env)
+        |> Option.exists(sc =>
+          let n = Array.length(c.fields) in
+            switch (paramTys(sc.ty, n), dropParams(sc.ty, n)) {
+              | (Some(ps), Some(Types.TyCon(_, args))) => ps
+                  |> Array.find(p => mentionsAt(name, args, p))
+                  |> Option.isSome
+              | _ => false
+            }))
+    |> Option.isSome
+let mentionsAt = (name, args, t) => switch t {
+  | Types.TyCon(n, xs) => n == name && xs != args || (Array.find(
+      x => mentionsAt(name, args, x),
+      xs
+    )
+      |> Option.isSome)
+  | Types.TyFn(a, b) => mentionsAt(name, args, a) || mentionsAt(name, args, b)
+  | Types.TyRecord(row) => rowMentionsAt(name, args, row)
+  | _ => false
+}
+let rowMentionsAt = (name, args, row) => switch row {
+  | Types.RowExtend(_, t, _, rest) => mentionsAt(
+      name,
+      args,
+      t
+    ) || rowMentionsAt(name, args, rest)
+  | _ => false
+}
+
 /// The module's variants (ADR 0166), closed records (ADR 0167) and the array
 /// types a node's type mentions (ADR 0169), after the arrows'. Each variant
 /// has a base struct that holds the tag and one final subtype per
@@ -711,6 +745,15 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
             { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }
           )))
   ) in
+  let nests = Set.fromArray(
+    Map.keys(gens)
+      |> Array.filter(n =>
+        Map.get(n, gens) |> Option.exists(g => nestsItself(n, g)))
+  ) in
+  let isNest = (v: WasmVariant) => switch v.inst {
+    | Some(Types.TyCon(n, _)) => Set.has(n, nests)
+    | _ => false
+  } in
   let keys0 = (plain |> map(v => v.key)) ++ Map.keys(gens)
     |> Array.reduce((m, k) => Map.set(k, -1, m), #{}) in
   // Each round finds the instances that the last round's payloads mention.
@@ -727,6 +770,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
       |> Map.values in
       Array.length(fresh) == 0 || Array.length(acc) > maxVariantInsts
         ? (acc, false)
+        : Array.find(isNest, fresh) |> Option.isSome
+        ? (acc ++ fresh, false)
         : let next = Array.flatMap(payloadsOf, fresh) in
           Array.find(t => tyBudget(t, maxTyNodes) < 1, next) |> Option.isSome
             ? (acc ++ fresh, true)
@@ -736,18 +781,32 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
               acc ++ fresh
             )
   } in
-  let errs = grew || Array.length(found) > maxVariantInsts
+  let nested = Array.find(isNest, found)
+    |> Option.flatMap(v => v.inst)
+    |> Option.flatMap(t => switch t {
+      | Types.TyCon(n, _) => Some(n)
+      | _ => None
+    }) in
+  let lastName = found
+    |> Array.get(Array.length(found) - 1)
+    |> Option.flatMap(v => v.inst)
+    |> Option.flatMap(t => switch t {
+      | Types.TyCon(n, _) => Some(n)
+      | _ => None
+    }) in
+  let errs = grew || Option.isSome(
+    nested
+  ) || Array.length(found) > maxVariantInsts
     ? unsupportedAt(
-      grew
-        ? "instance of a generic variant with more than ${show(maxTyNodes)} type nodes"
-        : "more than ${show(maxVariantInsts)} instances of generic variants",
-      found
-        |> Array.get(Array.length(found) - 1)
-        |> Option.flatMap(v => v.inst)
-        |> Option.flatMap(t => switch t {
-          | Types.TyCon(n, _) => Map.get(n, gens)
-          | _ => None
-        })
+      switch nested {
+        | Some(n) => "generic variant '${n}' that holds itself at other type arguments (it has no last instance)"
+        | None => grew
+            ? "instance of a generic variant with more than ${show(maxTyNodes)} type nodes"
+            : "more than ${show(maxVariantInsts)} instances of generic variants"
+      },
+      nested
+        |> Option.orElse(lastName)
+        |> Option.flatMap(n => Map.get(n, gens))
         |> Option.mapOr({ start: 0, end: 0 }, g => g.span)
     )
     : [] in

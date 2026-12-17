@@ -662,8 +662,8 @@ describe("generic variants agree with the JS backend", () => {
   );
 
   test.each([
-    ["type T<a> = | L(a) | N(T<[a]>)", "more than 256 instances of generic variants"],
-    ["type T<a> = | L(a) | N(T<a -> a>)", "more than 4096 type nodes"],
+    ["type T<a> = | L(a) | N(T<[a]>)", "generic variant 'T' that holds itself"],
+    ["type T<a> = | L(a) | N(T<a -> a>)", "generic variant 'T' that holds itself"],
   ])("past a limit, %p is one diagnostic", (decl, message) => {
     const result = compileWasmSyncWith(
       `${decl}\nexport let f = (n: number) => switch L(n) { | L(x) => x | N(_) => 0 }`,
@@ -1427,6 +1427,42 @@ describe("unit and nullary functions agree with the JS backend (ADR 0186)", () =
   });
 });
 
+const openSrc = `let id = x => x
+let konst = (a, b) => a
+let eofTok = { kind: 0, doc: None }
+let kindOf = (n: number) => n > 0 ? n : eofTok.kind
+let lenOr = (xs, d: number) => Array.length(xs) == 0 ? d : Array.length(xs)
+let firstOr = (d: number, r) => switch r { | Ok(v) => v | Err(_) => d }
+export let opens = (n: number) => kindOf(n) + lenOr([], 7) + ([] == [] ? 1 : 0) + firstOr(5, Ok(n))
+export let rows = (n: number) => let r = { a: n } in r.a + Array.length(Array.filter(x => x.a > n, []))
+export let unfixed = (n: number) => konst(n, id) + switch None { | Some(_) => 1 | None => n }`;
+
+describe("type variables no use fixes default to unit (ADR 0188)", () => {
+  const mod = wasmModule(bytesOf(openSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    openSrc.replaceAll("export let", "let"),
+    "{ opens, rows, unfixed }",
+  ) as Record<string, AnyFn>;
+
+  test("over any numbers", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(Object.is(ex.opens?.(n), js.opens?.(n)), `opens(${n})`).toBe(true);
+        expect(Object.is(ex.rows?.(n), js.rows?.(n)), `rows(${n})`).toBe(true);
+        expect(Object.is(ex.unfixed?.(n), js.unfixed?.(n)), `unfixed(${n})`).toBe(true);
+      }),
+    );
+  });
+  test("a generic local lambda stays a diagnostic", () => {
+    const r = compileWasmSyncWith(
+      'export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      opts,
+    );
+    expect(JSON.stringify(r)).toContain("unsupported type of 'g#lam0'");
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1561,11 +1597,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ["export let f = (n: number, ~k: number) => n + k", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     [
-      "let id = x => x\nlet konst = (a, b) => a\nexport let f = (n: number) => konst(n, id)",
-      "type of 'konst' here",
-      70,
-    ],
-    [
       "export let f = (n: number) => (x: number) => x + n",
       "function, Set or Map in the signature of exported 'f'",
       0,
@@ -1583,13 +1614,8 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
     ],
     [
       "type T<a> = | L(a) | N(T<[a]>)\nexport let f = (n: number) => switch L(n) { | L(x) => x | N(_) => 0 }",
-      "more than 256 instances of generic variants",
+      "generic variant 'T' that holds itself",
       0,
-    ],
-    [
-      "export let f = (n: number) => switch None { | Some(_) => 1 | None => n }",
-      "reference to 'None'",
-      37,
     ],
     ["type T = | S(List<number>)", "payload of 'S'", 11],
     [

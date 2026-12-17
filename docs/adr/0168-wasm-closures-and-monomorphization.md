@@ -1,6 +1,6 @@
 # 0168 — Wasm closures, and monomorphization for generic code
 
-- **Status:** Accepted
+- **Status:** Accepted; the open-use rule in item 1 amended by [ADR 0188](0188-wasm-unfixed-type-variables-default-to-unit.md)
 - **Date:** 2026-12-16
 - **Amends:** [ADR 0162](0162-wasmgc-stage-1-design.md) (items 1, 2 and 6)
 - **Refs:** [0165](0165-wasm-general-purpose-on-bun-sliced-growth.md), [0166](0166-wasm-variants-and-switch-slice.md), [0167](0167-wasm-records-slice.md), [semantics](../semantics.md#functions-and-closures), umbrella [#214](https://github.com/alanrsoares/mochi/issues/214)

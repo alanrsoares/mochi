@@ -244,9 +244,14 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   before those of the modules that import it.
 - A value may not read itself or a later value while it is evaluated, also
   through a function it calls. JS throws there; wasm rejects the program.
+- A type variable that nothing fixes, such as the element type of `[]` in
+  `Array.length([])`, is unit, and such an open record row is closed
+  ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
+  operation reads a value of it. A variable that a `let … in` may
+  generalize is not defaulted, so a generic local lambda stays a diagnostic.
 - A generic value, such as `let none = None`, has one copy per type that its
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
-  copy is evaluated in the value's place. A use must fix every type variable.
+  copy is evaluated in the value's place.
   A generic value that reaches an extern through the functions it calls may
   have one type only: JS would call the extern once.
 

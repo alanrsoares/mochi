@@ -1,6 +1,6 @@
 # 0187 — Wasm: a generic value compiles once per type instance
 
-- **Status:** Accepted
+- **Status:** Accepted; the open-use rule in item 4 amended by [ADR 0188](0188-wasm-unfixed-type-variables-default-to-unit.md)
 - **Date:** 2026-12-17
 - **Refs:** [ADR 0168](0168-wasm-closures-and-monomorphization.md),
   [ADR 0178](0178-wasm-top-level-values-are-globals.md) (supersedes item 5),
