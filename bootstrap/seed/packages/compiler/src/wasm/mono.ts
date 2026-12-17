@@ -647,6 +647,34 @@ const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   eqRows: [] as number[],
   ordRows: [] as number[],
 });
+const addInst: <H, I, J>(
+  st: { env: Map<string, Scheme>; queue: MonoInst[]; made: Map<H, I[]>; insts: Map<I, string> } & J,
+  f: H,
+  key: I,
+  q: MonoInst,
+  t: Ty,
+) => { env: Map<string, Scheme>; queue: MonoInst[]; made: Map<H, I[]>; insts: Map<I, string> } & J =
+  _curry(
+    5,
+    <H, I, J>(
+      st: {
+        env: Map<string, Scheme>;
+        queue: MonoInst[];
+        made: Map<H, I[]>;
+        insts: Map<I, string>;
+      } & J,
+      f: H,
+      key: I,
+      q: MonoInst,
+      t: Ty,
+    ) => ({
+      ...st,
+      insts: _Map_set(key, q.name, st.insts),
+      made: _Map_set(f, concat(_Map_getOr([] as I[], f, st.made), [key]), st.made),
+      queue: concat(st.queue, [q]),
+      env: _Map_set(q.name, scheme(t), st.env),
+    }),
+  );
 const walk: <G>(
   stmt: Stmt,
   name: string,
@@ -654,10 +682,22 @@ const walk: <G>(
   generic: Map<string, Ty>,
   effectful: Set<string>,
   resolve: (a: string, b: Option<Ty>) => Option<string>,
-  st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G,
+  st: {
+    insts: Map<string, string>;
+    made: Map<string, string[]>;
+    errs: PErr[];
+    env: Map<string, Scheme>;
+    queue: MonoInst[];
+  } & G,
 ) => {
   item: LiftItem;
-  st: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] } & G;
+  st: {
+    insts: Map<string, string>;
+    made: Map<string, string[]>;
+    errs: PErr[];
+    env: Map<string, Scheme>;
+    queue: MonoInst[];
+  } & G;
 } = _curry(
   7,
   <G>(
@@ -669,6 +709,7 @@ const walk: <G>(
     resolve: (a: string, b: Option<Ty>) => Option<string>,
     st: {
       insts: Map<string, string>;
+      made: Map<string, string[]>;
       errs: PErr[];
       env: Map<string, Scheme>;
       queue: MonoInst[];
@@ -686,6 +727,7 @@ const walk: <G>(
                 acc: {
                   st: {
                     insts: Map<string, string>;
+                    made: Map<string, string[]>;
                     errs: PErr[];
                     env: Map<string, Scheme>;
                     queue: MonoInst[];
@@ -707,12 +749,7 @@ const walk: <G>(
                                   }))(_v)
                                 : _v._tag === "None" &&
                                     _Set_has(f, effectful) &&
-                                    _Option_isSome(
-                                      _Array_find(
-                                        (k: string) => _Str_startsWith(`${f}:`, k),
-                                        _Map_keys(acc.st.insts),
-                                      ),
-                                    )
+                                    _Map_has(f, acc.st.made)
                                   ? {
                                       ...acc,
                                       st: fail(
@@ -737,17 +774,23 @@ const walk: <G>(
                                               (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
                                               _Map_get(f, generic),
                                             ),
-                                            () => acc,
+                                            () => ({
+                                              ...acc,
+                                              st: fail(
+                                                acc.st,
+                                                `wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${_Option_mapOr("(none)", showType, _Map_get(f, generic))}`,
+                                                rsp,
+                                              ),
+                                            }),
                                             (subst) => ({
                                               renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
-                                              st: {
-                                                ...acc.st,
-                                                insts: _Map_set(key, inst, acc.st.insts),
-                                                queue: concat(acc.st.queue, [
-                                                  { name: inst, generic: f, subst: subst },
-                                                ]),
-                                                env: _Map_set(inst, scheme(t), acc.st.env),
-                                              },
+                                              st: addInst(
+                                                acc.st,
+                                                f,
+                                                key,
+                                                { name: inst, generic: f, subst: subst },
+                                                t,
+                                              ),
                                             }),
                                           ))(`${f}#${show(_Map_size(acc.st.insts))}`)
                                       : (() => {
@@ -915,6 +958,11 @@ const localLetsIn = (
     case "ELetIn": {
       const { name, nameSpan: nsp, value, body, span: sp } = $match;
       const lam: boolean = isLambda(value);
+      const pre2: { name: string; value: Expr }[] = _Option_isSome(
+        _Array_find((m: { name: string; value: Expr }) => m.name === name, pre),
+      )
+        ? ([] as { name: string; value: Expr }[])
+        : pre;
       return concat(
         concat(
           [
@@ -923,12 +971,7 @@ const localLetsIn = (
               nsp: nsp,
               body: body,
               sp: sp,
-              pre: lam
-                ? map(
-                    (m: { value: Expr; name: string }) => m.value,
-                    filter((m: { name: string; value: Expr }) => m.name !== name, pre),
-                  )
-                : ([] as Expr[]),
+              pre: lam ? map((m: { value: Expr; name: string }) => m.value, pre2) : ([] as Expr[]),
             },
           ],
           localLetsIn(value, [] as { name: string; value: Expr }[]),
@@ -936,7 +979,7 @@ const localLetsIn = (
         localLetsIn(
           body,
           lam
-            ? concat(pre, [{ name: name, value: value }])
+            ? concat(pre2, [{ name: name, value: value }])
             : ([] as { name: string; value: Expr }[]),
         ),
       );
@@ -1306,6 +1349,7 @@ const monomorphize$ = (
   const reserved: {
     errs: PErr[];
     insts: Map<string, string>;
+    made: Map<string, string[]>;
     queue: MonoInst[];
     env: Map<string, Scheme>;
   } = reduce(
@@ -1313,7 +1357,7 @@ const monomorphize$ = (
       (([n, rsp]: [string, SpanAt]) =>
         fail(st, `wasm: the name '${n}' is reserved (prefix '__wasm_')`, rsp))(r),
     ),
-    { insts: new Map([]), queue: [], env: env, errs: [] as PErr[] },
+    { insts: new Map([]), made: new Map([]), queue: [], env: env, errs: [] as PErr[] },
     filter(
       (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => _Str_startsWith("__wasm_", n))(r),
       _Array_flatMap((s: Stmt) => {
@@ -1508,14 +1552,16 @@ const monomorphize$ = (
   );
   const unmade: (
     a: Map<string, LiftItem[]>,
-    b: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+    b: {
+      made: Map<string, string[]>;
+      insts: Map<string, string>;
+      env: Map<string, Scheme>;
+      queue: MonoInst[];
+      errs: PErr[];
+    },
   ) => Option<string> = _curry(2, (vals, st) =>
     _Array_find(
-      (n: string) =>
-        !_Map_has(n, vals) &&
-        !_Option_isSome(
-          _Array_find((k: string) => _Str_startsWith(`${n}:`, k), _Map_keys(st.insts)),
-        ),
+      (n: string) => !_Map_has(n, vals) && !_Map_has(n, st.made),
       _Set_toArray(effectful),
     ),
   );
@@ -1557,52 +1603,82 @@ const monomorphize$ = (
   const defaultInst: (
     a: string,
     b: boolean,
-    c: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
-  ) => { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] } =
-    _curry(3, (n: string, own: boolean, st) =>
-      _Option_match(
-        _Map_get(n, env),
-        () => st,
-        (sc) => {
-          const subst: Subst = {
-            tv: reduce(
-              _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
-              new Map<number, Ty>(),
-              sc.vars,
-            ),
-            rv: reduce(
-              _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
-              new Map<number, Row>(),
-              sc.rvars,
-            ),
-          };
-          const t: Ty = applyTy$(subst, sc.ty);
-          const inst: string = own ? n : `${n}#${show(_Map_size(st.insts))}`;
-          return {
-            ...st,
-            insts: _Map_set(`${n}:${showType(canon(t))}`, inst, st.insts),
-            queue: concat(st.queue, [{ name: inst, generic: n, subst: subst }]),
-            env: _Map_set(inst, scheme(t), st.env),
-          };
-        },
-      ),
-    );
+    c: {
+      insts: Map<string, string>;
+      env: Map<string, Scheme>;
+      queue: MonoInst[];
+      made: Map<string, string[]>;
+      errs: PErr[];
+    },
+  ) => {
+    env: Map<string, Scheme>;
+    queue: MonoInst[];
+    made: Map<string, string[]>;
+    insts: Map<string, string>;
+    errs: PErr[];
+  } = _curry(3, (n: string, own: boolean, st) =>
+    _Option_match(
+      _Map_get(n, env),
+      () => st,
+      (sc) => {
+        const subst: Subst = {
+          tv: reduce(
+            _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
+            new Map<number, Ty>(),
+            sc.vars,
+          ),
+          rv: reduce(
+            _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
+            new Map<number, Row>(),
+            sc.rvars,
+          ),
+        };
+        const t: Ty = applyTy$(subst, sc.ty);
+        const inst: string = own ? n : `${n}#${show(_Map_size(st.insts))}`;
+        return addInst(
+          st,
+          n,
+          `${n}:${showType(canon(t))}`,
+          { name: inst, generic: n, subst: subst },
+          t,
+        );
+      },
+    ),
+  );
   const roots: [
     LiftItem[],
-    { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+    {
+      insts: Map<string, string>;
+      env: Map<string, Scheme>;
+      queue: MonoInst[];
+      made: Map<string, string[]>;
+      errs: PErr[];
+    },
   ] = reduce(
     _curry(
       2,
       (
         acc: [
           LiftItem[],
-          { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+          {
+            insts: Map<string, string>;
+            env: Map<string, Scheme>;
+            queue: MonoInst[];
+            made: Map<string, string[]>;
+            errs: PErr[];
+          },
         ],
         s: Stmt,
       ) =>
         (([items, st]: [
           LiftItem[],
-          { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+          {
+            insts: Map<string, string>;
+            env: Map<string, Scheme>;
+            queue: MonoInst[];
+            made: Map<string, string[]>;
+            errs: PErr[];
+          },
         ]) =>
           ((_v) =>
             _v._tag === "SLet" &&
@@ -1630,6 +1706,7 @@ const monomorphize$ = (
                         item: LiftItem;
                         st: {
                           insts: Map<string, string>;
+                          made: Map<string, string[]>;
                           errs: PErr[];
                           env: Map<string, Scheme>;
                           queue: MonoInst[];
@@ -1646,7 +1723,13 @@ const monomorphize$ = (
   );
   return (([items0, st0]: [
     LiftItem[],
-    { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+    {
+      insts: Map<string, string>;
+      env: Map<string, Scheme>;
+      queue: MonoInst[];
+      made: Map<string, string[]>;
+      errs: PErr[];
+    },
   ]) => {
     let $i: number = 0;
     let $items: LiftItem[] = [] as LiftItem[];
@@ -1655,6 +1738,7 @@ const monomorphize$ = (
       insts: Map<string, string>;
       env: Map<string, Scheme>;
       queue: MonoInst[];
+      made: Map<string, string[]>;
       errs: PErr[];
     } = st0;
     let $instTys: Ty[] = [] as Ty[];
@@ -1709,6 +1793,7 @@ const monomorphize$ = (
                           item: LiftItem;
                           st: {
                             insts: Map<string, string>;
+                            made: Map<string, string[]>;
                             errs: PErr[];
                             env: Map<string, Scheme>;
                             queue: MonoInst[];
@@ -1753,6 +1838,7 @@ const monomorphize$ = (
                   insts: Map<string, string>;
                   env: Map<string, Scheme>;
                   queue: MonoInst[];
+                  made: Map<string, string[]>;
                   errs: PErr[];
                 } = st;
                 const $recur4: Ty[] = instTys;
@@ -1780,6 +1866,7 @@ const monomorphize$ = (
                   insts: Map<string, string>;
                   env: Map<string, Scheme>;
                   queue: MonoInst[];
+                  made: Map<string, string[]>;
                   errs: PErr[];
                 } = defaultInst(n, false, st);
                 const $recur4: Ty[] = instTys;

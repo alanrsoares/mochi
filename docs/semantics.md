@@ -131,6 +131,9 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   leaves out every label ([ADR 0195](adr/0195-wasm-labeled-parameters.md)). `let (a, b) =
   e in body` is the same as `((a, b) => body)(e)` ("parameter patterns agree
   with the JS backend", [ADR 0183](adr/0183-wasm-parameter-patterns-are-switches.md)).
+- Adjacent local lambdas may call each other (ADR 0067). A local lambda whose
+  name is already in its run starts a new run, so each name in a run means
+  one lambda ([ADR 0197](adr/0197-wasm-complete-tree-walks.md)).
 
 ## Arrays
 

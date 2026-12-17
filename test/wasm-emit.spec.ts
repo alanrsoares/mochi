@@ -2274,6 +2274,47 @@ export let f = (n: number) => px({ x: n }) + py({ y: 1 })`,
     expect(c.f?.(5)).toBe(6);
   });
 
+  test("a labeled call and a map literal link their references (ADR 0197)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `let k = 2
+let scale = (x: number, ~by: number) => x * by
+export let viaLabel = (n: number) => scale(n, ~by=k)
+export let viaMap = (n: number) => Map.getOr(0, "a", #{ "a": k + n })`,
+        "main.mochi": `import { viaLabel, viaMap } from "./dep.mochi"
+let k = 1000
+let scale = (x: number, ~by: number) => x + by
+export let f = (n: number) => viaLabel(n) + viaMap(n) + scale(n, ~by=1)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const c = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(c.f?.(5)).toBe(10 + 7 + 6);
+  });
+
+  test("a value named like a dependency stem keeps one instance (ADR 0197)", () => {
+    const r = buildGraph(
+      {
+        "geometry.mochi": "export let id = x => x",
+        "main.mochi": `import { id } from "./geometry.mochi"
+extern note : number -> number = "app:log" "note"
+let mk = (n: number) => note(n)
+let geometry = { a: mk(1), xs: [] }
+export let f = (n: number) => id(n) + Array.length(Array.append(n, geometry.xs))`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const fx = new WebAssembly.Instance(m, {
+      ...wasmImports(m),
+      "app:log": { note: (n: number) => n },
+    }).exports as Record<string, NumFn>;
+    expect(fx.f?.(4)).toBe(5);
+  });
+
   test("two modules may not declare one variant type name", () => {
     const r = buildGraph(
       {

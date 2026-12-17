@@ -420,6 +420,28 @@ let out = (
 )`,
   ),
   inline(
+    "a map literal in a closure captures its locals",
+    `let run = (n: number) =>
+  let f = (k: number) => #{ "a": n + k, "b": n } in
+  (Map.get("a", f(1)), Map.get("b", f(2)))
+let out = run(3)`,
+  ),
+  inline(
+    "a map literal calls generic and prelude functions",
+    `let id = x => x
+let m = #{ "a": id(1), "b": Array.length([1, 2]), "c": Array.length(map(x => x + 1, [1, 2])) }
+let out = (Map.get("a", m), Map.get("b", m), Map.get("c", m))`,
+  ),
+  inline(
+    "a repeated local lambda name starts a new group",
+    `let run = (n: number) =>
+  let f = (x: number) => x <= 0 ? 0 : f(x - 1) + 1 in
+  let g = (x: number) => f(x) * 2 in
+  let f = (x: number) => g(x) + 100 in
+  (f(n), g(n))
+let out = run(3)`,
+  ),
+  inline(
     "pipe placeholder",
     `let f3 = (a, b, c) => a * 100 + b * 10 + c
 let out = [5 |> f3(1, _, 3), 5 -> f3(1, _, 3), 5 |> f3(_, 2, 3), 5 |> f3(_, _, 3), (2 + 3) |> f3(_, _, 0)]`,

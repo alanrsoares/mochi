@@ -293,6 +293,18 @@ let rowHoldsFn = row => switch row {
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
+// `st` with a new instance of the generic `f` at type `t`, under `key`.
+// `made` maps each generic name to its instance keys: a key's text cannot
+// tell `f` from a linked name that starts with `f:` (ADR 0197).
+let addInst = (st, f, key, q: MonoInst, t) =>
+  {
+    ...st,
+    insts: Map.set(key, q.name, st.insts),
+    made: Map.set(f, Map.getOr([], f, st.made) ++ [key], st.made),
+    queue: st.queue ++ [q],
+    env: Map.set(q.name, scheme(t), st.env)
+  }
+
 // One function or top-level value: rename its references to generic
 // functions, and make each new instance they name.
 let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, effectful: Set<string>, resolve, st) => switch stmt {
@@ -317,7 +329,7 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                       }
                     | None when // JS evaluates a value once: a second instance would
 // call its externs again.
-Set.has(f, effectful) && (Map.keys(acc.st.insts) |> Array.find(k => Str.startsWith("${f}:", k)) |> Option.isSome) => {
+Set.has(f, effectful) && Map.has(f, acc.st.made) => {
                         ...acc,
                         st: fail(
                           acc.st,
@@ -341,15 +353,22 @@ Set.has(f, effectful) && (Map.keys(acc.st.insts) |> Array.find(k => Str.startsWi
                                 inst,
                                 acc.renames
                               ),
-                              st: {
-                                ...acc.st,
-                                insts: Map.set(key, inst, acc.st.insts),
-                                queue: acc.st.queue
-                                  ++ [{ name: inst, generic: f, subst }],
-                                env: Map.set(inst, scheme(t), acc.st.env)
-                              }
+                              st: addInst(
+                                acc.st,
+                                f,
+                                key,
+                                { name: inst, generic: f, subst },
+                                t
+                              )
                             }
-                          | None => acc
+                          | None => {
+                              ...acc,
+                              st: fail(
+                                acc.st,
+                                "wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${Map.get(f, generic) |> Option.mapOr("(none)", showType)}",
+                                rsp
+                              )
+                            }
                         }
                   }
               | _ => {
@@ -452,23 +471,16 @@ let localLets = e => localLetsIn(e, [])
 
 // Each `let … in` of `e`, outermost first. Adjacent local lambdas are one
 // recursive group, so an earlier member's value may use a later binding:
-// `pre` holds the members of the group before `e`. A binding's `pre` leaves
-// out each earlier member of its own name, whose uses are its own.
+// `pre` holds the members of the group before `e`. A lambda whose name is
+// already in the group starts the next group, as `localGroup` does (ADR 0197).
 let localLetsIn = (e, pre) => switch e {
   | Ast.ELetIn(name, nsp, _, value, body, sp) => let lam = isLambda(value) in
-      [
-        {
-          name,
-          nsp,
-          body,
-          sp,
-          pre: lam
-            ? pre |> Array.filter(m => m.name != name) |> map(m => m.value)
-            : []
-        }
-      ]
+    let pre2 = Array.find(m => m.name == name, pre) |> Option.isSome
+      ? []
+      : pre in
+      [{ name, nsp, body, sp, pre: lam ? pre2 |> map(m => m.value) : [] }]
         ++ localLetsIn(value, [])
-        ++ localLetsIn(body, lam ? pre ++ [{ name, value }] : [])
+        ++ localLetsIn(body, lam ? pre2 ++ [{ name, value }] : [])
   | _ => Array.flatMap(c => localLetsIn(c, []), children(e))
 }
 
@@ -672,7 +684,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       (st, r) =>
         let (n, rsp) = r in
           fail(st, "wasm: the name '${n}' is reserved (prefix '__wasm_')", rsp),
-      { insts: #{}, queue: [], env, errs: [] }
+      { insts: #{}, made: #{}, queue: [], env, errs: [] }
     ) in
   // A reference's function: a generic one, or the helper a prelude name
   // resolves to, unless the program defines that name itself. `show`
@@ -767,13 +779,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   // The first effectful value with no instance yet.
   let unmade = (vals, st) =>
     Set.toArray(effectful)
-      |> Array.find(n =>
-        !Map.has(
-          n,
-          vals
-        ) && !(Map.keys(st.insts)
-          |> Array.find(k => Str.startsWith("${n}:", k))
-          |> Option.isSome)) in
+      |> Array.find(n => !Map.has(n, vals) && !Map.has(n, st.made)) in
   // Whether no type variable of `n` is in the first `arity` parameters (at
   // least one: a nullary function takes unit).
   let resultOnly = (n, arity) => switch Map.get(n, env) {
@@ -800,12 +806,13 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       } in
       let t = applyTy(subst, sc.ty) in
       let inst = own ? n : "${n}#${show(Map.size(st.insts))}" in
-        {
-          ...st,
-          insts: Map.set("${n}:${showType(canon(t))}", inst, st.insts),
-          queue: st.queue ++ [{ name: inst, generic: n, subst }],
-          env: Map.set(inst, scheme(t), st.env)
-        }
+        addInst(
+          st,
+          n,
+          "${n}:${showType(canon(t))}",
+          { name: inst, generic: n, subst },
+          t
+        )
     | None => st
   } in
   let roots = stmts
