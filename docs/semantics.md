@@ -165,6 +165,18 @@ backend") and [ADR 0184](adr/0184-wasm-let-bind-and-result.md).
 - `Result.map`, `mapErr`, `flatMap`, `unwrapOr`, `isOk` and `isErr` behave as
   in the JS backend. An `Err` that `map` or `flatMap` passes on is unchanged.
 
+## Unit and nullary functions
+
+Backed by `test/wasm-emit.spec.ts` ("unit and nullary functions agree with
+the JS backend") and [ADR 0186](adr/0186-wasm-unit-and-nullary-functions.md).
+
+- `()` is a value. It equals only itself, so `() == ()` is `true`. It can be
+  a record field, a payload such as `Ok(())` and a parameter.
+- `() => b` is a function of one unit parameter, and `f()` passes it `()`.
+  `(a) => () => b` takes `a`, then `()`, so `f(a)()` calls it.
+- An export takes unit only as a parameter. JS calls such an export with no
+  arguments.
+
 ## Strings
 
 Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and

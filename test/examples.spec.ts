@@ -922,3 +922,10 @@ test("record type spread is typed: missing and overridden fields are checked", (
     "export type D = { id: number; name: string };",
   );
 });
+
+test("a nullary inner lambda keeps its own call level", () => {
+  const source = `let lazyAdd = (a: number) => () => a + 1
+let run = (n: number) => lazyAdd(n)()`;
+  const run = compileAndEval(source, "run") as (n: number) => number;
+  expect(run(2)).toBe(3);
+});

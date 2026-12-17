@@ -237,6 +237,7 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_match,
+  _Option_orElse,
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
@@ -566,63 +567,71 @@ const tyKey = (ty: Ty, bases: Map<string, number>): Option<string> =>
         ? (Some("bool") as Option<string>)
         : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
           ? (Some("string") as Option<string>)
-          : _v._tag === "TyCon" &&
-              _v.args.length === 0 &&
-              (({ name }) => _Map_has(name, bases))(_v as Extract<Ty, { _tag: "TyCon" }>)
-            ? (({ name }) => Some(name) as Option<string>)(_v as Extract<Ty, { _tag: "TyCon" }>)
-            : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-              ? (({ args: [t] }) => _Option_map((k: string) => `[${k}]`, tyKey(t, bases)))(
-                  _v as Extract<Ty, { _tag: "TyCon" }>,
-                )
-              : _v._tag === "TyCon" && _v.name === "tuple"
-                ? (({ args: ts }) =>
-                    recKey(
-                      map(
-                        (lt: [string, Ty]) =>
-                          (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
-                        tupleFields(ts),
-                      ),
-                    ))(_v)
-                : _v._tag === "TyCon" && _v.args.length >= 1
-                  ? (({ name }) =>
-                      _Option_flatMap(
-                        (k: string) =>
-                          _Map_has(k, bases) || _Map_has(name, bases)
-                            ? (Some(k) as Option<string>)
-                            : (None as Option<string>),
-                        _Option_map(
-                          (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
-                          allSome(map((a: Ty) => tyKey(a, bases), tyArgs(ty))),
+          : _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
+            ? (Some("unit") as Option<string>)
+            : _v._tag === "TyCon" &&
+                _v.args.length === 0 &&
+                (({ name }) => _Map_has(name, bases))(_v as Extract<Ty, { _tag: "TyCon" }>)
+              ? (({ name }) => Some(name) as Option<string>)(_v as Extract<Ty, { _tag: "TyCon" }>)
+              : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
+                ? (({ args: [t] }) => _Option_map((k: string) => `[${k}]`, tyKey(t, bases)))(
+                    _v as Extract<Ty, { _tag: "TyCon" }>,
+                  )
+                : _v._tag === "TyCon" && _v.name === "tuple"
+                  ? (({ args: ts }) =>
+                      recKey(
+                        map(
+                          (lt: [string, Ty]) =>
+                            (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
+                          tupleFields(ts),
                         ),
-                      ))(_v as Extract<Ty, { _tag: "TyCon" }>)
-                  : _v._tag === "TyRecord"
-                    ? (({ row }) =>
+                      ))(_v)
+                  : _v._tag === "TyCon" && _v.args.length >= 1
+                    ? (({ name }) =>
                         _Option_flatMap(
-                          (fs: [string, Ty][]) =>
-                            recKey(
-                              map(
-                                (lt: [string, Ty]) =>
-                                  (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
-                                fs,
+                          (k: string) =>
+                            _Map_has(k, bases) || _Map_has(name, bases)
+                              ? (Some(k) as Option<string>)
+                              : (None as Option<string>),
+                          _Option_map(
+                            (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
+                            allSome(map((a: Ty) => tyKey(a, bases), tyArgs(ty))),
+                          ),
+                        ))(_v as Extract<Ty, { _tag: "TyCon" }>)
+                    : _v._tag === "TyRecord"
+                      ? (({ row }) =>
+                          _Option_flatMap(
+                            (fs: [string, Ty][]) =>
+                              recKey(
+                                map(
+                                  (lt: [string, Ty]) =>
+                                    (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
+                                  fs,
+                                ),
                               ),
-                            ),
-                          rowFields(row),
-                        ))(_v)
-                    : _v._tag === "TyFn"
-                      ? (({ from: a, to: b }) =>
-                          ((_v) =>
-                            _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                              ? (([{ value: ka }, { value: kb }]) =>
-                                  Some(`(${ka}->${kb})`) as Option<string>)(
-                                  _v as [
-                                    Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
-                                    Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
-                                  ],
-                                )
-                              : (None as Option<string>))(
-                            _tuple(tyKey(a, bases), tyKey(b, bases)),
+                            rowFields(row),
                           ))(_v)
-                      : (None as Option<string>))(widenLits(ty));
+                      : _v._tag === "TyFn"
+                        ? (({ from: a, to: b }) =>
+                            ((_v) =>
+                              _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                                ? (([{ value: ka }, { value: kb }]) =>
+                                    Some(`(${ka}->${kb})`) as Option<string>)(
+                                    _v as [
+                                      Extract<
+                                        [Option<string>, Option<string>][0],
+                                        { _tag: "Some" }
+                                      >,
+                                      Extract<
+                                        [Option<string>, Option<string>][1],
+                                        { _tag: "Some" }
+                                      >,
+                                    ],
+                                  )
+                                : (None as Option<string>))(
+                              _tuple(tyKey(a, bases), tyKey(b, bases)),
+                            ))(_v)
+                        : (None as Option<string>))(widenLits(ty));
 const repKey = (rep: WasmRep, names: Map<number, string>): Option<string> => {
   const $match = rep;
   switch ($match._tag) {
@@ -667,26 +676,28 @@ const repOf = (ty: Ty, bases: Map<string, number>): Option<WasmRep> =>
         ? (Some(RI32 as WasmRep) as Option<WasmRep>)
         : _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
           ? (Some(RStr as WasmRep) as Option<WasmRep>)
-          : _v._tag === "TyCon" && _v.args.length === 0
-            ? (({ name }) => _Option_map((b: number) => RRef(b), _Map_get(name, bases)))(
-                _v as Extract<Ty, { _tag: "TyCon" }>,
-              )
-            : _v._tag === "TyCon" && _v.args.length >= 1
-              ? _Option_map(
-                  (b: number) => RRef(b),
-                  _Option_flatMap((k: string) => _Map_get(k, bases), tyKey(ty, bases)),
+          : _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
+            ? (Some(RI32 as WasmRep) as Option<WasmRep>)
+            : _v._tag === "TyCon" && _v.args.length === 0
+              ? (({ name }) => _Option_map((b: number) => RRef(b), _Map_get(name, bases)))(
+                  _v as Extract<Ty, { _tag: "TyCon" }>,
                 )
-              : _v._tag === "TyRecord"
+              : _v._tag === "TyCon" && _v.args.length >= 1
                 ? _Option_map(
                     (b: number) => RRef(b),
                     _Option_flatMap((k: string) => _Map_get(k, bases), tyKey(ty, bases)),
                   )
-                : _v._tag === "TyFn"
+                : _v._tag === "TyRecord"
                   ? _Option_map(
                       (b: number) => RRef(b),
                       _Option_flatMap((k: string) => _Map_get(k, bases), tyKey(ty, bases)),
                     )
-                  : (None as Option<WasmRep>))(widenLits(ty));
+                  : _v._tag === "TyFn"
+                    ? _Option_map(
+                        (b: number) => RRef(b),
+                        _Option_flatMap((k: string) => _Map_get(k, bases), tyKey(ty, bases)),
+                      )
+                    : (None as Option<WasmRep>))(widenLits(ty));
 const recsIn = (ty: Ty, bases: Map<string, number>): [string, [string, Ty][]][] =>
   ((_v) =>
     _v._tag === "TyFn"
@@ -797,6 +808,48 @@ const rowArrs = (row: Row, bases: Map<string, number>): [string, Ty][] => {
     }
     default: {
       return [] as [string, Ty][];
+    }
+  }
+};
+const unitPastParams = (ty: Ty, arity: number): boolean =>
+  ((_v) =>
+    _v._tag === "TyFn" &&
+    _v.from._tag === "TyCon" &&
+    _v.from.name === "unit" &&
+    _v.from.args.length === 0 &&
+    (({ to: b }) => arity > 0)(
+      _v as Extract<Ty, { _tag: "TyFn" }> & {
+        from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyCon" }>;
+      },
+    )
+      ? (({ to: b }) => unitPastParams(b, arity - 1))(
+          _v as Extract<Ty, { _tag: "TyFn" }> & {
+            from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyCon" }>;
+          },
+        )
+      : _v._tag === "TyFn" && (({ from: a, to: b }) => arity > 0)(_v)
+        ? (({ from: a, to: b }) => hasUnit(a) || unitPastParams(b, arity - 1))(_v)
+        : ((t) => hasUnit(t))(_v))(ty);
+const hasUnit: (ty: Ty) => boolean = (ty: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
+      ? true
+      : _v._tag === "TyCon"
+        ? (({ args }) => _Option_isSome(_Array_find(hasUnit, args)))(_v)
+        : _v._tag === "TyFn"
+          ? (({ from: a, to: b }) => hasUnit(a) || hasUnit(b))(_v)
+          : _v._tag === "TyRecord"
+            ? (({ row }) => rowHasUnit(row))(_v)
+            : false)(ty);
+const rowHasUnit: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return hasUnit(t) || rowHasUnit(rest);
+    }
+    default: {
+      return false;
     }
   }
 };
@@ -1502,34 +1555,45 @@ const fnOf = (
       ? (unsupported(`parameter pattern in '${name}'`, sp) as Result<WasmFn, PErr[]>)
       : ((_v) =>
           _v._tag === "Some" &&
-          (({ value: sig }) =>
-            exported &&
-            !_Set_has(name, convertible) &&
-            length(filter(isRef, concat([sig.result], sig.params))) > 0)(_v)
-            ? (({ value: sig }) =>
-                unsupported(
-                  `function, Set or Map in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
-                  sp,
-                ) as Result<WasmFn, PErr[]>)(_v)
-            : _v._tag === "Some"
+          exported &&
+          _Option_mapOr(
+            false,
+            (s: Scheme) => unitPastParams(s.ty, length(names)),
+            _Map_get(name, env),
+          )
+            ? (unsupported(
+                `unit in the signature of exported '${name}' (only as a parameter)`,
+                sp,
+              ) as Result<WasmFn, PErr[]>)
+            : _v._tag === "Some" &&
+                (({ value: sig }) =>
+                  exported &&
+                  !_Set_has(name, convertible) &&
+                  length(filter(isRef, concat([sig.result], sig.params))) > 0)(_v)
               ? (({ value: sig }) =>
-                  Ok({
-                    name: name,
-                    index: index,
-                    sig: sig,
-                    params: names,
-                    body: body,
-                    exported: exported,
-                    tys: tys,
-                  }) as Result<WasmFn, PErr[]>)(_v)
-              : _v._tag === "None"
-                ? (unsupported(
-                    `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
+                  unsupported(
+                    `function, Set or Map in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
                     sp,
-                  ) as Result<WasmFn, PErr[]>)
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(
+                  ) as Result<WasmFn, PErr[]>)(_v)
+              : _v._tag === "Some"
+                ? (({ value: sig }) =>
+                    Ok({
+                      name: name,
+                      index: index,
+                      sig: sig,
+                      params: names,
+                      body: body,
+                      exported: exported,
+                      tys: tys,
+                    }) as Result<WasmFn, PErr[]>)(_v)
+                : _v._tag === "None"
+                  ? (unsupported(
+                      `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
+                      sp,
+                    ) as Result<WasmFn, PErr[]>)
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(
           _Option_flatMap((s: Scheme) => sigOf(s.ty, length(names), bases), _Map_get(name, env)),
         );
 };
@@ -2996,22 +3060,25 @@ const genRecord = (
             _Option_match(
               b,
               () =>
-                _Option_flatMap(
-                  (k: string) => _Map_get(k, ctx.recs),
-                  recKey(
-                    map(
-                      (il: [number, string]) =>
-                        (([i, l]: [number, string]) =>
-                          _tuple(
-                            l,
-                            _Option_flatMap(
-                              (r: WasmRep) => repKey(r, ctx.names),
-                              _Array_get(i, s.reps),
-                            ),
-                          ))(il),
-                      indexed(labels),
+                _Option_orElse(
+                  _Option_flatMap(
+                    (k: string) => _Map_get(k, ctx.recs),
+                    recKey(
+                      map(
+                        (il: [number, string]) =>
+                          (([i, l]: [number, string]) =>
+                            _tuple(
+                              l,
+                              _Option_flatMap(
+                                (r: WasmRep) => repKey(r, ctx.names),
+                                _Array_get(i, s.reps),
+                              ),
+                            ))(il),
+                        indexed(labels),
+                      ),
                     ),
                   ),
+                  recOf(ctx, repAt(ctx, sp)),
                 ),
               (g) => recOf(ctx, g.rep),
             ),
@@ -3890,415 +3957,425 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
               WasmGen,
               PErr[]
             >)(_v)
-        : _v._tag === "EStr"
-          ? (({ value: v, span: sp }) =>
-              _Option_match(
-                strConst(ctx, v),
-                () => unsupported("string literal (import missing)", sp) as Result<WasmGen, PErr[]>,
-                (c) =>
-                  Ok({ code: c, rep: RStr as WasmRep, extra: extra }) as Result<WasmGen, PErr[]>,
-              ))(_v)
-          : _v._tag === "EInterp"
-            ? (({ parts, span: sp }) => genInterp(ctx, parts, extra, sp))(_v)
-            : _v._tag === "ERef"
-              ? (({ name, span: sp }) =>
-                  ((_v) =>
-                    _v[0]._tag === "Some"
-                      ? (([{ value: l }]) =>
-                          Ok({
-                            code: concat([32], uleb(l.slot)),
-                            rep: l.rep,
-                            extra: extra,
-                          }) as Result<WasmGen, PErr[]>)(
-                          _v as [
-                            Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "Some" }>,
-                            [Option<WasmLocal>, Option<WasmCtor>][1],
-                          ],
-                        )
-                      : _v[0]._tag === "None" &&
-                          _v[1]._tag === "Some" &&
-                          (([, { value: c }]) =>
-                            length(c.fields) === 0 &&
-                            !_Map_has(name, ctx.globals) &&
-                            !_Map_has(name, ctx.fns))(
+        : _v._tag === "EUnit"
+          ? (Ok({ code: [65, 0], rep: RI32 as WasmRep, extra: extra }) as Result<WasmGen, PErr[]>)
+          : _v._tag === "EStr"
+            ? (({ value: v, span: sp }) =>
+                _Option_match(
+                  strConst(ctx, v),
+                  () =>
+                    unsupported("string literal (import missing)", sp) as Result<WasmGen, PErr[]>,
+                  (c) =>
+                    Ok({ code: c, rep: RStr as WasmRep, extra: extra }) as Result<WasmGen, PErr[]>,
+                ))(_v)
+            : _v._tag === "EInterp"
+              ? (({ parts, span: sp }) => genInterp(ctx, parts, extra, sp))(_v)
+              : _v._tag === "ERef"
+                ? (({ name, span: sp }) =>
+                    ((_v) =>
+                      _v[0]._tag === "Some"
+                        ? (([{ value: l }]) =>
+                            Ok({
+                              code: concat([32], uleb(l.slot)),
+                              rep: l.rep,
+                              extra: extra,
+                            }) as Result<WasmGen, PErr[]>)(
                             _v as [
-                              Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
-                              Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
+                              Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "Some" }>,
+                              [Option<WasmLocal>, Option<WasmCtor>][1],
                             ],
                           )
-                        ? (([, { value: c }]) =>
-                            Ok(newCtor(c, [] as number[], extra)) as Result<WasmGen, PErr[]>)(
-                            _v as [
-                              Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
-                              Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
-                            ],
-                          )
-                        : ((_v) =>
-                            _v[0]._tag === "Some"
-                              ? (([{ value: f }]) =>
-                                  genPap(
-                                    ctx,
-                                    f,
-                                    { codes: [] as number[][], reps: [], extra: extra },
-                                    sp,
-                                  ))(
-                                  _v as [
-                                    Extract<
-                                      [Option<WasmFn>, Option<WasmGlobal>][0],
-                                      { _tag: "Some" }
-                                    >,
-                                    [Option<WasmFn>, Option<WasmGlobal>][1],
-                                  ],
-                                )
-                              : _v[0]._tag === "None" && _v[1]._tag === "Some"
-                                ? (([, { value: g }]) =>
-                                    Ok({ code: globalGet(g), rep: g.rep, extra: extra }) as Result<
-                                      WasmGen,
-                                      PErr[]
-                                    >)(
+                        : _v[0]._tag === "None" &&
+                            _v[1]._tag === "Some" &&
+                            (([, { value: c }]) =>
+                              length(c.fields) === 0 &&
+                              !_Map_has(name, ctx.globals) &&
+                              !_Map_has(name, ctx.fns))(
+                              _v as [
+                                Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
+                                Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
+                              ],
+                            )
+                          ? (([, { value: c }]) =>
+                              Ok(newCtor(c, [] as number[], extra)) as Result<WasmGen, PErr[]>)(
+                              _v as [
+                                Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
+                                Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
+                              ],
+                            )
+                          : ((_v) =>
+                              _v[0]._tag === "Some"
+                                ? (([{ value: f }]) =>
+                                    genPap(
+                                      ctx,
+                                      f,
+                                      { codes: [] as number[][], reps: [], extra: extra },
+                                      sp,
+                                    ))(
                                     _v as [
                                       Extract<
                                         [Option<WasmFn>, Option<WasmGlobal>][0],
-                                        { _tag: "None" }
-                                      >,
-                                      Extract<
-                                        [Option<WasmFn>, Option<WasmGlobal>][1],
                                         { _tag: "Some" }
                                       >,
+                                      [Option<WasmFn>, Option<WasmGlobal>][1],
                                     ],
                                   )
-                                : _Set_has(name, ctx.failed)
-                                  ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
-                                  : (unsupported(
-                                      `reference to '${name}' (only locals, top-level names of the program and nullary constructors)`,
-                                      sp,
-                                    ) as Result<WasmGen, PErr[]>))(
-                            _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals)),
-                          ))(_tuple(_Map_get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp)))))(
-                  _v,
-                )
-              : _v._tag === "ECall" &&
-                  _v.fn._tag === "ERef" &&
-                  _v.origin._tag === "Some" &&
-                  _v.origin.value === "op"
-                ? (({ fn: { name: op }, args, span: sp }) => genOp(ctx, op, args, extra, sp))(
-                    _v as Extract<Expr, { _tag: "ECall" }> & {
-                      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                      origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-                    },
-                  )
-                : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
-                  ? (({ fn: { name }, args, span: sp }) => genCall(ctx, name, args, extra, sp))(
+                                : _v[0]._tag === "None" && _v[1]._tag === "Some"
+                                  ? (([, { value: g }]) =>
+                                      Ok({
+                                        code: globalGet(g),
+                                        rep: g.rep,
+                                        extra: extra,
+                                      }) as Result<WasmGen, PErr[]>)(
+                                      _v as [
+                                        Extract<
+                                          [Option<WasmFn>, Option<WasmGlobal>][0],
+                                          { _tag: "None" }
+                                        >,
+                                        Extract<
+                                          [Option<WasmFn>, Option<WasmGlobal>][1],
+                                          { _tag: "Some" }
+                                        >,
+                                      ],
+                                    )
+                                  : _Set_has(name, ctx.failed)
+                                    ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
+                                    : (unsupported(
+                                        `reference to '${name}' (only locals, top-level names of the program and nullary constructors)`,
+                                        sp,
+                                      ) as Result<WasmGen, PErr[]>))(
+                              _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals)),
+                            ))(
+                      _tuple(_Map_get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))),
+                    ))(_v)
+                : _v._tag === "ECall" &&
+                    _v.fn._tag === "ERef" &&
+                    _v.origin._tag === "Some" &&
+                    _v.origin.value === "op"
+                  ? (({ fn: { name: op }, args, span: sp }) => genOp(ctx, op, args, extra, sp))(
                       _v as Extract<Expr, { _tag: "ECall" }> & {
                         fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                         origin: Extract<
                           Extract<Expr, { _tag: "ECall" }>["origin"],
-                          { _tag: "None" }
+                          { _tag: "Some" }
                         >;
                       },
                     )
-                  : _v._tag === "ECall" &&
-                      _v.fn._tag === "EField" &&
-                      _v.fn.target._tag === "ERef" &&
-                      _v.origin._tag === "None" &&
-                      (({
-                        fn: {
-                          target: { name: ns },
-                          name,
-                        },
-                        span: sp,
-                      }) => !_Map_has(ns, ctx.scope))(
+                  : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
+                    ? (({ fn: { name }, args, span: sp }) => genCall(ctx, name, args, extra, sp))(
                         _v as Extract<Expr, { _tag: "ECall" }> & {
-                          fn: Extract<
-                            Extract<Expr, { _tag: "ECall" }>["fn"],
-                            { _tag: "EField" }
-                          > & {
-                            target: Extract<
-                              Extract<
-                                Extract<Expr, { _tag: "ECall" }>["fn"],
-                                { _tag: "EField" }
-                              >["target"],
-                              { _tag: "ERef" }
-                            >;
-                          };
+                          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                           origin: Extract<
                             Extract<Expr, { _tag: "ECall" }>["origin"],
                             { _tag: "None" }
                           >;
                         },
                       )
-                    ? (({
-                        fn: {
-                          target: { name: ns },
-                          name,
-                        },
-                        span: sp,
-                      }) =>
-                        unsupported(`call to '${ns}.${name}' (prelude namespaces)`, sp) as Result<
-                          WasmGen,
-                          PErr[]
-                        >)(
-                        _v as Extract<Expr, { _tag: "ECall" }> & {
-                          fn: Extract<
-                            Extract<Expr, { _tag: "ECall" }>["fn"],
-                            { _tag: "EField" }
-                          > & {
-                            target: Extract<
-                              Extract<
-                                Extract<Expr, { _tag: "ECall" }>["fn"],
-                                { _tag: "EField" }
-                              >["target"],
-                              { _tag: "ERef" }
-                            >;
-                          };
-                          origin: Extract<
-                            Extract<Expr, { _tag: "ECall" }>["origin"],
-                            { _tag: "None" }
-                          >;
-                        },
-                      )
-                    : _v._tag === "ECall" && _v.origin._tag === "None"
-                      ? (({ fn, args, span: sp }) =>
-                          _Result_flatMap(
-                            (gf) =>
-                              _Result_flatMap(
-                                (s) => applyAll(ctx, gf.code, gf.rep, s, sp),
-                                genSeq(ctx, args, gf.extra),
-                              ),
-                            gen({ ...ctx, tail: false }, fn, extra),
-                          ))(
+                    : _v._tag === "ECall" &&
+                        _v.fn._tag === "EField" &&
+                        _v.fn.target._tag === "ERef" &&
+                        _v.origin._tag === "None" &&
+                        (({
+                          fn: {
+                            target: { name: ns },
+                            name,
+                          },
+                          span: sp,
+                        }) => !_Map_has(ns, ctx.scope))(
                           _v as Extract<Expr, { _tag: "ECall" }> & {
+                            fn: Extract<
+                              Extract<Expr, { _tag: "ECall" }>["fn"],
+                              { _tag: "EField" }
+                            > & {
+                              target: Extract<
+                                Extract<
+                                  Extract<Expr, { _tag: "ECall" }>["fn"],
+                                  { _tag: "EField" }
+                                >["target"],
+                                { _tag: "ERef" }
+                              >;
+                            };
                             origin: Extract<
                               Extract<Expr, { _tag: "ECall" }>["origin"],
                               { _tag: "None" }
                             >;
                           },
                         )
-                      : _v._tag === "EPipe"
-                        ? (({ left, right, fast, span: sp }) =>
-                            ((_v) =>
-                              _v._tag === "ERef"
-                                ? gen(
-                                    ctx,
-                                    Ast.ECall(right, [left], None as Option<string>, sp),
-                                    extra,
-                                  )
-                                : _v._tag === "ECall"
-                                  ? (({ fn, args, origin }) =>
-                                      gen(
-                                        ctx,
-                                        Ast.ECall(
-                                          fn,
-                                          fast ? concat([left], args) : concat(args, [left]),
-                                          origin,
-                                          sp,
-                                        ),
-                                        extra,
-                                      ))(_v)
-                                  : gen(
+                      ? (({
+                          fn: {
+                            target: { name: ns },
+                            name,
+                          },
+                          span: sp,
+                        }) =>
+                          unsupported(`call to '${ns}.${name}' (prelude namespaces)`, sp) as Result<
+                            WasmGen,
+                            PErr[]
+                          >)(
+                          _v as Extract<Expr, { _tag: "ECall" }> & {
+                            fn: Extract<
+                              Extract<Expr, { _tag: "ECall" }>["fn"],
+                              { _tag: "EField" }
+                            > & {
+                              target: Extract<
+                                Extract<
+                                  Extract<Expr, { _tag: "ECall" }>["fn"],
+                                  { _tag: "EField" }
+                                >["target"],
+                                { _tag: "ERef" }
+                              >;
+                            };
+                            origin: Extract<
+                              Extract<Expr, { _tag: "ECall" }>["origin"],
+                              { _tag: "None" }
+                            >;
+                          },
+                        )
+                      : _v._tag === "ECall" && _v.origin._tag === "None"
+                        ? (({ fn, args, span: sp }) =>
+                            _Result_flatMap(
+                              (gf) =>
+                                _Result_flatMap(
+                                  (s) => applyAll(ctx, gf.code, gf.rep, s, sp),
+                                  genSeq(ctx, args, gf.extra),
+                                ),
+                              gen({ ...ctx, tail: false }, fn, extra),
+                            ))(
+                            _v as Extract<Expr, { _tag: "ECall" }> & {
+                              origin: Extract<
+                                Extract<Expr, { _tag: "ECall" }>["origin"],
+                                { _tag: "None" }
+                              >;
+                            },
+                          )
+                        : _v._tag === "EPipe"
+                          ? (({ left, right, fast, span: sp }) =>
+                              ((_v) =>
+                                _v._tag === "ERef"
+                                  ? gen(
                                       ctx,
                                       Ast.ECall(right, [left], None as Option<string>, sp),
                                       extra,
-                                    ))(right))(_v)
-                        : _v._tag === "ETernary"
-                          ? (({ cond: c, thenE: t, elseE: f }) =>
-                              ((branch: WasmCtx) =>
-                                ((gc: Result<WasmGen, PErr[]>) =>
-                                  ((gt: Result<WasmGen, PErr[]>) =>
-                                    ((gf: Result<WasmGen, PErr[]>) =>
-                                      ((_v) =>
-                                        _v[0]._tag === "Ok" &&
-                                        _v[1]._tag === "Ok" &&
-                                        _v[2]._tag === "Ok"
-                                          ? (([{ value: a }, { value: b }, { value: d }]) =>
-                                              ((rep: WasmRep) =>
-                                                Ok({
-                                                  code: concat(
-                                                    a.code,
-                                                    block(
-                                                      4,
-                                                      rep,
-                                                      concat(concat(b.code, [5]), d.code),
-                                                    ),
-                                                  ),
-                                                  rep: rep,
-                                                  extra: d.extra,
-                                                }) as Result<WasmGen, PErr[]>)(
-                                                join$(b.rep, d.rep),
-                                              ))(
-                                              _v as [
-                                                Extract<
-                                                  [
-                                                    Result<WasmGen, PErr[]>,
-                                                    Result<WasmGen, PErr[]>,
-                                                    Result<WasmGen, PErr[]>,
-                                                  ][0],
-                                                  { _tag: "Ok" }
-                                                >,
-                                                Extract<
-                                                  [
-                                                    Result<WasmGen, PErr[]>,
-                                                    Result<WasmGen, PErr[]>,
-                                                    Result<WasmGen, PErr[]>,
-                                                  ][1],
-                                                  { _tag: "Ok" }
-                                                >,
-                                                Extract<
-                                                  [
-                                                    Result<WasmGen, PErr[]>,
-                                                    Result<WasmGen, PErr[]>,
-                                                    Result<WasmGen, PErr[]>,
-                                                  ][2],
-                                                  { _tag: "Ok" }
-                                                >,
-                                              ],
-                                            )
-                                          : (Err(
-                                              concat(concat(errsOf(gc), errsOf(gt)), errsOf(gf)),
-                                            ) as Result<WasmGen, PErr[]>))(_tuple(gc, gt, gf)))(
-                                      gen(branch, f, extraOr(gt, extraOr(gc, extra))),
-                                    ))(gen(branch, t, extraOr(gc, extra))))(
-                                  gen({ ...ctx, tail: false }, c, extra),
-                                ))({ ...ctx, depth: ctx.depth + 1 }))(_v)
-                          : _v._tag === "ELetIn"
-                            ? (({ name, value, body }) =>
-                                ((gv: Result<WasmGen, PErr[]>) =>
-                                  ((ve: WasmRep[]) =>
-                                    ((rep: WasmRep) =>
-                                      ((slot: number) =>
-                                        ((gb: Result<WasmGen, PErr[]>) =>
-                                          both(
-                                            gv,
-                                            gb,
-                                            _curry(2, (v: WasmGen, b: WasmGen) => ({
-                                              code: concat(
-                                                concat(concat(v.code, [33]), uleb(slot)),
-                                                b.code,
-                                              ),
-                                              rep: b.rep,
-                                              extra: b.extra,
-                                            })),
-                                          ))(
-                                          gen(
-                                            {
-                                              ...ctx,
-                                              scope: _Map_set(
-                                                name,
-                                                { slot: slot, rep: rep },
-                                                ctx.scope,
-                                              ),
-                                            },
-                                            body,
-                                            concat(ve, [rep]),
+                                    )
+                                  : _v._tag === "ECall"
+                                    ? (({ fn, args, origin }) =>
+                                        gen(
+                                          ctx,
+                                          Ast.ECall(
+                                            fn,
+                                            fast ? concat([left], args) : concat(args, [left]),
+                                            origin,
+                                            sp,
                                           ),
-                                        ))(ctx.base + length(ve)))(
-                                      _Result_match(
-                                        gv,
-                                        () => RNever as WasmRep,
-                                        (g) => g.rep,
-                                      ),
-                                    ))(extraOr(gv, extra)))(
-                                  gen({ ...ctx, tail: false }, value, extra),
-                                ))(_v)
-                            : _v._tag === "ELoop"
-                              ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v)
-                              : _v._tag === "ERecord"
-                                ? (({ fields, spread, span: sp }) =>
-                                    genRecord(ctx, fields, spread, extra, sp))(_v)
-                                : _v._tag === "ETuple"
-                                  ? (({ elements: es, span: sp }) =>
-                                      genRecord(
-                                        ctx,
-                                        map(
-                                          (le: [string, Expr]) =>
-                                            (([l, e]: [string, Expr]) => ({
-                                              name: l,
-                                              nameSpan: sp,
-                                              value: e,
-                                            }))(le),
-                                          tupleFields(es),
-                                        ),
-                                        None as Option<Expr>,
-                                        extra,
-                                        sp,
-                                      ))(_v)
-                                  : _v._tag === "EField" && _v.optional === false
-                                    ? (({ target, name, span: sp }) =>
-                                        _Result_flatMap(
-                                          (g) =>
-                                            ((_v) =>
-                                              _v._tag === "Some"
-                                                ? (({ value: [r, [j, rep]] }) =>
-                                                    Ok({
-                                                      code: concat(g.code, structGet(r.idx, j)),
-                                                      rep: rep,
-                                                      extra: g.extra,
-                                                    }) as Result<WasmGen, PErr[]>)(
-                                                    _v as Extract<
-                                                      Option<[WasmRec, [number, WasmRep]]>,
-                                                      { _tag: "Some" }
-                                                    >,
-                                                  )
-                                                : _v._tag === "None"
-                                                  ? (unsupported(
-                                                      `field access '.${name}'`,
-                                                      sp,
-                                                    ) as Result<WasmGen, PErr[]>)
-                                                  : (() => {
-                                                      throw new Error("non-exhaustive match");
-                                                    })())(
-                                              _Option_flatMap(
-                                                (r: WasmRec) =>
-                                                  _Option_map(
-                                                    (jr: [number, WasmRep]) => _tuple(r, jr),
-                                                    fieldOf(r, name),
-                                                  ),
-                                                recOf(ctx, g.rep),
-                                              ),
-                                            ),
-                                          gen({ ...ctx, tail: false }, target, extra),
+                                          extra,
                                         ))(_v)
-                                    : _v._tag === "EMatch"
-                                      ? (({ scrutinee: scrut, arms }) =>
-                                          genMatch(ctx, scrut, arms, extra))(_v)
-                                      : _v._tag === "EArr"
-                                        ? (({ elements: elems, span: sp }) =>
-                                            genArr(ctx, elems, extra, sp))(_v)
-                                        : _v._tag === "EMap" && _v.entries.length === 0
-                                          ? (({ span: sp }) =>
-                                              genArr(ctx, [] as SeqElem[], extra, sp))(
-                                              _v as Extract<Expr, { _tag: "EMap" }>,
-                                            )
-                                          : _v._tag === "ERecur"
-                                            ? (({ args, span: sp }) =>
-                                                _Option_match(
-                                                  ctx.loopAt,
-                                                  () =>
-                                                    unsupported(
-                                                      "recur outside a loop",
-                                                      sp,
-                                                    ) as Result<WasmGen, PErr[]>,
-                                                  (l) =>
-                                                    _Result_map(
-                                                      (s: WasmSeq) => ({
-                                                        code: concat(
-                                                          concat(
-                                                            concat(flat(s.codes), setAll(l.slots)),
-                                                            [12],
-                                                          ),
-                                                          uleb(ctx.depth - l.label),
-                                                        ),
-                                                        rep: RNever as WasmRep,
-                                                        extra: s.extra,
-                                                      }),
-                                                      genSeq(ctx, args, extra),
+                                    : gen(
+                                        ctx,
+                                        Ast.ECall(right, [left], None as Option<string>, sp),
+                                        extra,
+                                      ))(right))(_v)
+                          : _v._tag === "ETernary"
+                            ? (({ cond: c, thenE: t, elseE: f }) =>
+                                ((branch: WasmCtx) =>
+                                  ((gc: Result<WasmGen, PErr[]>) =>
+                                    ((gt: Result<WasmGen, PErr[]>) =>
+                                      ((gf: Result<WasmGen, PErr[]>) =>
+                                        ((_v) =>
+                                          _v[0]._tag === "Ok" &&
+                                          _v[1]._tag === "Ok" &&
+                                          _v[2]._tag === "Ok"
+                                            ? (([{ value: a }, { value: b }, { value: d }]) =>
+                                                ((rep: WasmRep) =>
+                                                  Ok({
+                                                    code: concat(
+                                                      a.code,
+                                                      block(
+                                                        4,
+                                                        rep,
+                                                        concat(concat(b.code, [5]), d.code),
+                                                      ),
                                                     ),
-                                                ))(_v)
-                                            : ((other) =>
-                                                unsupported(
-                                                  exprKind(other),
-                                                  exprSpan(other),
-                                                ) as Result<WasmGen, PErr[]>)(_v))(e);
+                                                    rep: rep,
+                                                    extra: d.extra,
+                                                  }) as Result<WasmGen, PErr[]>)(
+                                                  join$(b.rep, d.rep),
+                                                ))(
+                                                _v as [
+                                                  Extract<
+                                                    [
+                                                      Result<WasmGen, PErr[]>,
+                                                      Result<WasmGen, PErr[]>,
+                                                      Result<WasmGen, PErr[]>,
+                                                    ][0],
+                                                    { _tag: "Ok" }
+                                                  >,
+                                                  Extract<
+                                                    [
+                                                      Result<WasmGen, PErr[]>,
+                                                      Result<WasmGen, PErr[]>,
+                                                      Result<WasmGen, PErr[]>,
+                                                    ][1],
+                                                    { _tag: "Ok" }
+                                                  >,
+                                                  Extract<
+                                                    [
+                                                      Result<WasmGen, PErr[]>,
+                                                      Result<WasmGen, PErr[]>,
+                                                      Result<WasmGen, PErr[]>,
+                                                    ][2],
+                                                    { _tag: "Ok" }
+                                                  >,
+                                                ],
+                                              )
+                                            : (Err(
+                                                concat(concat(errsOf(gc), errsOf(gt)), errsOf(gf)),
+                                              ) as Result<WasmGen, PErr[]>))(_tuple(gc, gt, gf)))(
+                                        gen(branch, f, extraOr(gt, extraOr(gc, extra))),
+                                      ))(gen(branch, t, extraOr(gc, extra))))(
+                                    gen({ ...ctx, tail: false }, c, extra),
+                                  ))({ ...ctx, depth: ctx.depth + 1 }))(_v)
+                            : _v._tag === "ELetIn"
+                              ? (({ name, value, body }) =>
+                                  ((gv: Result<WasmGen, PErr[]>) =>
+                                    ((ve: WasmRep[]) =>
+                                      ((rep: WasmRep) =>
+                                        ((slot: number) =>
+                                          ((gb: Result<WasmGen, PErr[]>) =>
+                                            both(
+                                              gv,
+                                              gb,
+                                              _curry(2, (v: WasmGen, b: WasmGen) => ({
+                                                code: concat(
+                                                  concat(concat(v.code, [33]), uleb(slot)),
+                                                  b.code,
+                                                ),
+                                                rep: b.rep,
+                                                extra: b.extra,
+                                              })),
+                                            ))(
+                                            gen(
+                                              {
+                                                ...ctx,
+                                                scope: _Map_set(
+                                                  name,
+                                                  { slot: slot, rep: rep },
+                                                  ctx.scope,
+                                                ),
+                                              },
+                                              body,
+                                              concat(ve, [rep]),
+                                            ),
+                                          ))(ctx.base + length(ve)))(
+                                        _Result_match(
+                                          gv,
+                                          () => RNever as WasmRep,
+                                          (g) => g.rep,
+                                        ),
+                                      ))(extraOr(gv, extra)))(
+                                    gen({ ...ctx, tail: false }, value, extra),
+                                  ))(_v)
+                              : _v._tag === "ELoop"
+                                ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v)
+                                : _v._tag === "ERecord"
+                                  ? (({ fields, spread, span: sp }) =>
+                                      genRecord(ctx, fields, spread, extra, sp))(_v)
+                                  : _v._tag === "ETuple"
+                                    ? (({ elements: es, span: sp }) =>
+                                        genRecord(
+                                          ctx,
+                                          map(
+                                            (le: [string, Expr]) =>
+                                              (([l, e]: [string, Expr]) => ({
+                                                name: l,
+                                                nameSpan: sp,
+                                                value: e,
+                                              }))(le),
+                                            tupleFields(es),
+                                          ),
+                                          None as Option<Expr>,
+                                          extra,
+                                          sp,
+                                        ))(_v)
+                                    : _v._tag === "EField" && _v.optional === false
+                                      ? (({ target, name, span: sp }) =>
+                                          _Result_flatMap(
+                                            (g) =>
+                                              ((_v) =>
+                                                _v._tag === "Some"
+                                                  ? (({ value: [r, [j, rep]] }) =>
+                                                      Ok({
+                                                        code: concat(g.code, structGet(r.idx, j)),
+                                                        rep: rep,
+                                                        extra: g.extra,
+                                                      }) as Result<WasmGen, PErr[]>)(
+                                                      _v as Extract<
+                                                        Option<[WasmRec, [number, WasmRep]]>,
+                                                        { _tag: "Some" }
+                                                      >,
+                                                    )
+                                                  : _v._tag === "None"
+                                                    ? (unsupported(
+                                                        `field access '.${name}'`,
+                                                        sp,
+                                                      ) as Result<WasmGen, PErr[]>)
+                                                    : (() => {
+                                                        throw new Error("non-exhaustive match");
+                                                      })())(
+                                                _Option_flatMap(
+                                                  (r: WasmRec) =>
+                                                    _Option_map(
+                                                      (jr: [number, WasmRep]) => _tuple(r, jr),
+                                                      fieldOf(r, name),
+                                                    ),
+                                                  recOf(ctx, g.rep),
+                                                ),
+                                              ),
+                                            gen({ ...ctx, tail: false }, target, extra),
+                                          ))(_v)
+                                      : _v._tag === "EMatch"
+                                        ? (({ scrutinee: scrut, arms }) =>
+                                            genMatch(ctx, scrut, arms, extra))(_v)
+                                        : _v._tag === "EArr"
+                                          ? (({ elements: elems, span: sp }) =>
+                                              genArr(ctx, elems, extra, sp))(_v)
+                                          : _v._tag === "EMap" && _v.entries.length === 0
+                                            ? (({ span: sp }) =>
+                                                genArr(ctx, [] as SeqElem[], extra, sp))(
+                                                _v as Extract<Expr, { _tag: "EMap" }>,
+                                              )
+                                            : _v._tag === "ERecur"
+                                              ? (({ args, span: sp }) =>
+                                                  _Option_match(
+                                                    ctx.loopAt,
+                                                    () =>
+                                                      unsupported(
+                                                        "recur outside a loop",
+                                                        sp,
+                                                      ) as Result<WasmGen, PErr[]>,
+                                                    (l) =>
+                                                      _Result_map(
+                                                        (s: WasmSeq) => ({
+                                                          code: concat(
+                                                            concat(
+                                                              concat(
+                                                                flat(s.codes),
+                                                                setAll(l.slots),
+                                                              ),
+                                                              [12],
+                                                            ),
+                                                            uleb(ctx.depth - l.label),
+                                                          ),
+                                                          rep: RNever as WasmRep,
+                                                          extra: s.extra,
+                                                        }),
+                                                        genSeq(ctx, args, extra),
+                                                      ),
+                                                  ))(_v)
+                                              : ((other) =>
+                                                  unsupported(
+                                                    exprKind(other),
+                                                    exprSpan(other),
+                                                  ) as Result<WasmGen, PErr[]>)(_v))(e);
 const entry = (locals: WasmRep[], code: number[]): number[] => {
   const body: number[] = concat(
     concat(vec(map((r: WasmRep) => concat([1], valType(r)), locals)), code),

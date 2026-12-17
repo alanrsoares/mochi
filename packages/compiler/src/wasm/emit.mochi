@@ -364,6 +364,7 @@ let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some("number")
   | Types.TyCon("bool", []) => Some("bool")
   | Types.TyCon("string", []) => Some("string")
+  | Types.TyCon("unit", []) => Some("unit")
   | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
   | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
   | Types.TyCon("tuple", ts) => recKey(
@@ -403,6 +404,9 @@ let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon("string", []) => Some(RStr)
+  | Types.TyCon("unit", []) =>
+    // Unit is the i32 0 (ADR 0186).
+    Some(RI32)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
   | Types.TyCon(_, [_, ..._]) => tyKey(ty, bases)
       |> Option.flatMap(k => Map.get(k, bases))
@@ -467,6 +471,30 @@ let arrsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
 let rowArrs = (row, bases: Map<string, number>) => switch row {
   | Types.RowExtend(_, ty, _, rest) => arrsIn(ty, bases) ++ rowArrs(rest, bases)
   | _ => []
+}
+
+// Whether unit appears in a type other than as one of its first `arity`
+// parameters. JS reads a unit export result as 0, not `undefined`.
+let unitPastParams = (ty, arity) => switch ty {
+  | Types.TyFn(Types.TyCon("unit", []), b) when arity > 0 => unitPastParams(
+      b,
+      arity - 1
+    )
+  | Types.TyFn(a, b) when arity > 0 => hasUnit(
+      a
+    ) || unitPastParams(b, arity - 1)
+  | t => hasUnit(t)
+}
+let hasUnit = ty => switch ty {
+  | Types.TyCon("unit", []) => true
+  | Types.TyCon(_, args) => Array.find(hasUnit, args) |> Option.isSome
+  | Types.TyFn(a, b) => hasUnit(a) || hasUnit(b)
+  | Types.TyRecord(row) => rowHasUnit(row)
+  | _ => false
+}
+let rowHasUnit = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => hasUnit(t) || rowHasUnit(rest)
+  | _ => false
 }
 
 // A curried arrow of `arity` parameters to a result, each a number, a bool or
@@ -902,6 +930,10 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
+        | Some(_) when exported && (Map.get(name, env) |> Option.mapOr(false, s => unitPastParams(s.ty, Array.length(names)))) => unsupported(
+            "unit in the signature of exported '${name}' (only as a parameter)",
+            sp
+          )
         | Some(sig) when exported && !Set.has(name, convertible) && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
             "function, Set or Map in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
             sp
@@ -1695,17 +1727,22 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
     switch (gb, vals) {
       | (Ok(b), Ok(s)) => let found = switch b {
           | Some(g) => recOf(ctx, g.rep)
-          | None => recKey(
-              indexed(labels)
-                |> map(il =>
-                  let (i, l) = il in
-                    (
-                      l,
-                      Array.get(i, s.reps)
-                        |> Option.flatMap(r => repKey(r, ctx.names))
-                    ))
-            )
-              |> Option.flatMap(k => Map.get(k, ctx.recs))
+          | None =>
+            // The literal's type first: unit and bool share the i32 rep.
+            recOf(ctx, repAt(ctx, sp))
+              |> Option.orElse(
+                recKey(
+                  indexed(labels)
+                    |> map(il =>
+                      let (i, l) = il in
+                        (
+                          l,
+                          Array.get(i, s.reps)
+                            |> Option.flatMap(r => repKey(r, ctx.names))
+                        ))
+                )
+                  |> Option.flatMap(k => Map.get(k, ctx.recs))
+              )
         } in
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
@@ -2134,6 +2171,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     // 0x44 f64.const
     Ok({ code: [68] ++ f64Bytes(v), rep: RF64, extra })
   | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
+  | Ast.EUnit(_) => Ok({ code: [65, 0], rep: RI32, extra })
   | Ast.EStr(v, sp) => switch strConst(ctx, v) {
       | Some(c) => Ok({ code: c, rep: RStr, extra })
       | None => unsupported("string literal (import missing)", sp)

@@ -1352,6 +1352,40 @@ export let f = (s: string) => Result.unwrapOr(-1, (let? a = addK(s) in let? b = 
   });
 });
 
+const unitSrc = `let orElse = (o: Option<number>, f: () -> number) => switch o { | Some(v) => v | None => f() }
+let lazyAdd = (a: number) => () => a + 1
+let unitOk = (n: number) => n > 0 ? Ok(()) : Err(n)
+export let recs = (n: number) => let r = { s: (), b: n > 0, n } in r.s == () && r.b ? r.n : 0
+export let thunks = (n: number) => orElse(n > 0 ? Some(n) : None, () => n * 2) + lazyAdd(n)()
+export let units = (n: number) => switch unitOk(n) { | Ok(u) => u == () ? 1 : 2 | Err(e) => e }
+export let main = () => 42`;
+
+describe("unit and nullary functions agree with the JS backend (ADR 0186)", () => {
+  const mod = wasmModule(bytesOf(unitSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    unitSrc.replaceAll("export let", "let"),
+    "{ recs, thunks, units, main }",
+  ) as Record<string, AnyFn>;
+
+  test("over any numbers", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(ex.thunks?.(n)).toEqual(js.thunks?.(n));
+        expect(ex.units?.(n)).toEqual(js.units?.(n));
+        expect(ex.recs?.(n)).toEqual(js.recs?.(n));
+      }),
+    );
+    expect(ex.main?.()).toBe(42);
+  });
+  test.each([
+    ["export let f = (n: number) => ()", "unit in the signature of exported 'f'"],
+    ["export let f = (g: () -> number) => g()", "unit in the signature of exported 'f'"],
+  ])("%s is a diagnostic", (src, msg) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(msg);
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
@@ -1484,7 +1518,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       29,
     ],
     ["export let id = x => x", "type of 'id'", 0],
-    ["export let f = () => 1", "nullary function 'f'", 0],
     ["export let f = (n: number, ~k: number) => n + k", "parameter pattern in 'f'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     [
@@ -1492,7 +1525,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "type of 'konst' here",
       70,
     ],
-    ["export let f = (n: number) => { s: (), n }.n", "unit", 35],
     [
       "export let f = (n: number) => (x: number) => x + n",
       "function, Set or Map in the signature of exported 'f'",
@@ -1743,7 +1775,9 @@ describe("hosts", () => {
       ]);
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain("bad.mochi:1:1: module '");
-      expect(bad.stderr.toString()).toContain("bad.mochi': wasm: unsupported type of 'f'");
+      expect(bad.stderr.toString()).toContain(
+        "bad.mochi': wasm: unsupported unit in the signature",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

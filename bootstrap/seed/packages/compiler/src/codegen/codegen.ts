@@ -575,18 +575,12 @@ const collapseLambdaFrom = (
   fills: { labVar: string; labs: LamParam[] }[],
   labN: number,
 ): [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]] =>
-  (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) => {
-    const $match = body;
-    switch ($match._tag) {
-      case "ELambda": {
-        const { params: params2, body: body2 } = $match;
-        return collapseLambdaFrom(params2, body2, acc1, fills1, labN1);
-      }
-      default: {
-        return _tuple(acc1, body, fills1);
-      }
-    }
-  })(absorbParams(params, acc, fills, labN));
+  (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) =>
+    ((_v) =>
+      _v._tag === "ELambda" && (({ params: params2, body: body2 }) => length(params2) > 0)(_v)
+        ? (({ params: params2, body: body2 }) =>
+            collapseLambdaFrom(params2, body2, acc1, fills1, labN1))(_v)
+        : _tuple(acc1, body, fills1))(body))(absorbParams(params, acc, fills, labN));
 const collapseLambda = (
   params: LamParam[],
   body: Expr,

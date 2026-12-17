@@ -135,6 +135,16 @@ export let unpattern = e => switch e {
         body: Ast.ECall(Ast.ERef("Err", at), [Ast.ERef(e, at)], None, sp)
       } in
       Ast.EMatch(unpattern(value), [ok, fail], sp)
+  | Ast.ELambda([], body, sp) =>
+    // A nullary lambda takes one unit parameter, as its type says, and a call
+    // with no arguments passes `()` (ADR 0186).
+    Ast.ELambda([Ast.LPName("$u${show(sp.start)}", None)], unpattern(body), sp)
+  | Ast.ECall(fn, [], None, sp) => Ast.ECall(
+      unpattern(fn),
+      [Ast.EUnit({ start: sp.end, end: sp.end })],
+      None,
+      sp
+    )
   | Ast.ELambda(params, body, sp) => let at = {
       start: sp.start,
       end: sp.start

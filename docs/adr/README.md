@@ -217,6 +217,7 @@ What else was on the table and why not.
 | [0183](0183-wasm-parameter-patterns-are-switches.md) | Wasm: parameter patterns are switches | Accepted |
 | [0184](0184-wasm-let-bind-and-result.md) | Wasm: `let?` is a switch, `Result` has helpers | Accepted |
 | [0185](0185-wasm-map-as-array-of-entries.md) | Wasm `Map` as an array of entries | Accepted |
+| [0186](0186-wasm-unit-and-nullary-functions.md) | Wasm: unit is the i32 0, nullary functions take it | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
