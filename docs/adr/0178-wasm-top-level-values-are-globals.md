@@ -1,6 +1,6 @@
 # 0178 — Wasm: top-level values are globals set by a start function
 
-- **Status:** Accepted
+- **Status:** Accepted; item 5 on generic values superseded by [ADR 0187](0187-wasm-generic-values-per-instance.md)
 - **Date:** 2026-12-17
 - **Refs:** [ADR 0165](0165-wasm-general-purpose-on-bun-sliced-growth.md),
   [ADR 0177](0177-wasm-modules-link-into-one-module.md),

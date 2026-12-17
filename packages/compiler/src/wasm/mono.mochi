@@ -241,7 +241,7 @@ let scheme = ty =>
 
 // One function or top-level value: rename its references to generic
 // functions, and make each new instance they name.
-let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, resolve, st) => switch stmt {
+let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, effectful: Set<string>, resolve, st) => switch stmt {
   | Ast.SLet(_, ns, _, value, exported, doc, sp) => let (params, body) = switch value {
       | Ast.ELambda(ps, b, _) => (ps, b)
       | v => ([], v)
@@ -260,6 +260,16 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                     | Some(inst) => {
                         ...acc,
                         renames: Map.set(refKey(g, rsp), inst, acc.renames)
+                      }
+                    | None when // JS evaluates a value once: a second instance would
+// call its externs again.
+Set.has(f, effectful) && (Map.keys(acc.st.insts) |> Array.find(k => Str.startsWith("${f}:", k)) |> Option.isSome) => {
+                        ...acc,
+                        st: fail(
+                          acc.st,
+                          "wasm: unsupported generic value '${f}' at a second type (it reaches an extern)",
+                          rsp
+                        )
                       }
                     | None when Map.size(acc.st.insts) >= maxInsts => {
                         ...acc,
@@ -324,11 +334,25 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
 }
 
 // Each function of `stmts` that `keep` accepts by its scheme, with `typed`.
+let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
+
+let isGeneric = (sc: Schemes.Scheme) =>
+  Array.length(sc.vars) + Array.length(sc.rvars) > 0
+
 let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], keep) =>
   stmts
     |> Array.flatMap(s => switch s {
       | Ast.SLet(name, _, _, Ast.ELambda(_, _, _), _, _, _) => switch Map.get(name, env) {
           | Some(sc) when keep(sc) => [(name, { stmt: s, ty: sc.ty, typed })]
+          | _ => []
+        }
+      | Ast.SLet(name, _, _, _, _, _, _) =>
+        // A generic value, such as `let none = None`, compiles once per type
+        // instance too (ADR 0187).
+        switch Map.get(name, env) {
+          | Some(sc) when isGeneric(sc) => [
+              (name, { stmt: s, ty: sc.ty, typed })
+            ]
           | _ => []
         }
       | _ => []
@@ -346,8 +370,7 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
   let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
   let fns = Map.fromEntries(
-    fnsOf(stmts, env, typed, sc =>
-      Array.length(sc.vars) + Array.length(sc.rvars) > 0)
+    fnsOf(stmts, env, typed, isGeneric)
       ++ fnsOf(lib.stmts, lib.env, lib.typed, _ => true)
   ) in
   let generic = Map.fromEntries(
@@ -424,12 +447,53 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 ? Some("__wasm_Set_${m}")
                 : None)
         ) in
+  // The generic values that reach an extern, through the functions they name.
+  // Another value is a global read: its externs ran when it was set.
+  let names = rs => rs |> map(r => let (g, _) = r in g) in
+  let refsOf = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, Ast.ELambda(ps, b, _), _, _, _) => [
+            (n, names(freeRefs(b, Set.fromArray(paramNames(ps)))))
+          ]
+        | _ => []
+      })
+  ) in
+  let externs = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(n, _, _, _, _, _, _, _, _, _) => [n]
+        | _ => []
+      })
+  ) in
+  let reachesExtern = v =>
+    loop (todo = names(freeRefs(v, Set.empty)), seen = Set.empty) {
+      switch todo {
+        | [] => false
+        | [g, ...rest] => Set.has(g, externs)
+            ? true
+            : Set.has(g, seen)
+            ? recur(rest, seen)
+            : recur(rest ++ Map.getOr([], g, refsOf), Set.add(g, seen))
+      }
+    } in
+  let effectful = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, v, _, _, _) when Map.has(n, generic) && !isLambda(v) && reachesExtern(v) => [
+            n
+          ]
+        | _ => []
+      })
+  ) in
   let roots = stmts
     |> Array.reduce(
       (acc, s) =>
         let (items, st) = acc in
           switch s {
-            | Ast.SLet(name, _, _, _, exported, _, _) when Map.has(name, generic) => exported
+            | Ast.SLet(name, _, _, value, exported, _, _) when Map.has(name, generic) => exported || !isLambda(
+                value
+              )
                 ? (items ++ [{ stmt: s, tys: spanTys }], st)
                 : acc
             | Ast.SLet(name, _, _, _, _, _, _) => let next = walk(
@@ -437,6 +501,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 name,
                 spanTys,
                 generic,
+                effectful,
                 resolve,
                 st
               ) in
@@ -446,13 +511,18 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       ([], reserved)
     ) in
   let (items0, st0) = roots in
-    loop (i = 0, items = items0, st = st0, instTys = []) {
+    loop (i = 0, items = [], vals = #{}, st = st0, instTys = []) {
       switch Array.get(i, st.queue) {
         | Some(q) => switch Map.get(q.generic, fns) {
             | Some(f) => let tys = switch f.stmt {
                 | Ast.SLet(_, _, _, Ast.ELambda(_, _, lsp), _, _, _) => instTable(
                     f.typed,
                     lsp,
+                    q.subst
+                  )
+                | Ast.SLet(_, _, _, _, _, _, ssp) => instTable(
+                    f.typed,
+                    ssp,
                     q.subst
                   )
                 | _ => spanTys
@@ -469,17 +539,50 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                   )
                 | other => other
               } in
-              let next = walk(unexported, q.name, tys, generic, resolve, st) in
-                recur(
-                  i + 1,
-                  items ++ [next.item],
-                  next.st,
-                  instTys ++ Map.values(tys)
-                )
-            | None => recur(i + 1, items, st, instTys)
+              let next = walk(
+                unexported,
+                q.name,
+                tys,
+                generic,
+                effectful,
+                resolve,
+                st
+              ) in
+                switch f.stmt {
+                  | Ast.SLet(_, _, _, Ast.ELambda(_, _, _), _, _, _) => recur(
+                      i + 1,
+                      items ++ [next.item],
+                      vals,
+                      next.st,
+                      instTys ++ Map.values(tys)
+                    )
+                  | _ => recur(
+                      i + 1,
+                      items,
+                      Map.set(
+                        q.generic,
+                        Map.getOr([], q.generic, vals) ++ [next.item],
+                        vals
+                      ),
+                      next.st,
+                      instTys ++ Map.values(tys)
+                    )
+                }
+            | None => recur(i + 1, items, vals, st, instTys)
           }
         | None => {
-            items,
+            items: // A value's instances take its place, so values stay in source
+            // order for the start function (ADR 0178).
+            (items0
+              |> Array.flatMap(it => switch it.stmt {
+                | Ast.SLet(n, _, _, v, false, _, _) when Map.has(n, generic) && !isLambda(v) => Map.getOr(
+                    [],
+                    n,
+                    vals
+                  )
+                | _ => [it]
+              }))
+              ++ items,
             env: st.env,
             errs: st.errs,
             generic: Map.keys(generic),

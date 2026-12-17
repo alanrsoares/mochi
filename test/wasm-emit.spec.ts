@@ -1082,6 +1082,47 @@ describe("top-level values agree with the JS backend (ADR 0178)", () => {
     );
   });
 
+  test("a generic value compiles once per type instance, in its place (ADR 0187)", () => {
+    const src = `extern note : number -> number = "app:log" "note"
+let a = note(1)
+let none = None
+let pair = { first: a, rest: [] }
+let b = note(2) + Array.length(Array.append(1, pair.rest))
+export let f = (n: number) => switch (n > 0 ? Some(n) : none) { | Some(x) => x + b | None => -1 }
+export let g = (s: string) => switch (s == "" ? none : Some(s)) { | Some(x) => Str.length(x) | None => 0 }
+export let h = (n: number) => Array.length(Array.append(n, pair.rest)) + Str.length(Str.join("", Array.append("ab", pair.rest)))`;
+    const m = new WebAssembly.Module(bytesOf(src));
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+      return n * 10;
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    const jx = compileAndEval(
+      src
+        .replace(/^extern.*\n/, "let note = (n: number) => n * 10\n")
+        .replaceAll("export let", "let"),
+      "{ f, g, h }",
+    ) as Record<string, AnyFn>;
+    expect(calls).toEqual([1, 2]);
+    for (const n of [-1, 0, 3]) expect(fx.f?.(n)).toBe(jx.f?.(n));
+    for (const t of ["", "abc"]) expect(fx.g?.(t)).toBe(jx.g?.(t));
+    expect(fx.h?.(1)).toBe(jx.h?.(1));
+  });
+
+  test("a generic value that reaches an extern has one instance (ADR 0187)", () => {
+    const src = `extern note : number -> number = "app:log" "note"
+let mk = (n: number) => note(n)
+let p = { a: mk(1), xs: [] }
+export let f = (n: number) => Array.length(Array.append(n, p.xs))
+export let g = (s: string) => Array.length(Array.append(s, p.xs))`;
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
+      "generic value 'p' at a second type (it reaches an extern)",
+    );
+    expect(compileWasmSyncWith(src.replace(/\nexport let g.*/, ""), opts)._tag).toBe("Ok");
+  });
+
   test("a value named like a nullary constructor shadows it", () => {
     const m = instantiate(
       bytesOf(`let None: Option<number> = Some(1)
@@ -1511,7 +1552,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       30,
     ],
     ["export let k = 1", "exported top-level value 'k'", 0],
-    ["let none = None\nexport let f = (n: number) => n", "type of 'none'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
       "top-level value 'a' that reads 'b' before it is set",
@@ -1681,7 +1721,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = None\n";
+    const dep = "export let ok = x => x\nlet k = (n: number) => do { n }\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -1690,9 +1730,9 @@ export let mine = x => sq(x)`,
       "main.mochi",
     );
     expect(r._tag).toBe("Err");
-    const e = r._tag === "Err" ? r.error[0] : undefined;
-    expect(e?.message).toContain("dep.mochi': wasm: unsupported type of 'dep:0.k'");
-    expect(dep.slice(e?.start, e?.end)).toBe("let k = None");
+    const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("dep.mochi'")) : undefined;
+    expect(e?.message).toContain("dep.mochi': wasm: unsupported do block");
+    expect(dep.slice(e?.start, e?.end)).toBe("do { n }");
   });
 
   test("two modules may declare one constructor name (ADR 0181)", () => {
