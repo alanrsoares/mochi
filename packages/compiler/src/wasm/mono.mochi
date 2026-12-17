@@ -15,7 +15,13 @@ import * as Schemes from "../infer/schemes.mochi"
 import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift.mochi"
-import { globals, members, optionMembers, setMembers } from "./arrays.mochi"
+import {
+  globals,
+  members,
+  optionMembers,
+  resultMembers,
+  setMembers
+} from "./arrays.mochi"
 import * as Strings from "./strings.mochi"
 
 type Subst = { tv: Map<number, Types.Ty>, rv: Map<number, Types.Row> }
@@ -369,6 +375,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
           memberOf("Option", optionMembers, g)
             |> Option.flatMap(m =>
               m != "contains" || eqArg(ty) ? Some("__wasm_Option_${m}") : None)
+        )
+        |> Option.orElse(
+          memberOf("Result", resultMembers, g)
+            |> Option.map(m => "__wasm_Result_${m}")
         )
         |> Option.orElse(
           memberOf("Set", setMembers, g)

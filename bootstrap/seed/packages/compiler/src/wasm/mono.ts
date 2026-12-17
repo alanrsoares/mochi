@@ -16,7 +16,7 @@ export type MonoFn = { stmt: Stmt; ty: Ty; typed: TypeAt[] };
  */
 export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
@@ -78,7 +78,7 @@ import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
 import { freeRefs, mapChildren, paramNames, spanKey } from "./lift";
-import { globals, members, optionMembers, setMembers } from "./arrays";
+import { globals, members, optionMembers, resultMembers, setMembers } from "./arrays";
 import * as Strings from "./strings";
 
 export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
@@ -699,19 +699,25 @@ const monomorphize$ = (
                     memberOf("Set", setMembers, g),
                   ),
                   _Option_orElse(
-                    _Option_flatMap(
-                      (m: string) =>
-                        m !== "contains" || eqArg(ty)
-                          ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                          : (None as Option<string>),
-                      memberOf("Option", optionMembers, g),
+                    _Option_map(
+                      (m: string) => `__wasm_Result_${m}`,
+                      memberOf("Result", resultMembers, g),
                     ),
                     _Option_orElse(
-                      _Option_map(
-                        (m: string) => `__wasm_Str_${m}`,
-                        memberOf("Str", Strings.members, g),
+                      _Option_flatMap(
+                        (m: string) =>
+                          m !== "contains" || eqArg(ty)
+                            ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                            : (None as Option<string>),
+                        memberOf("Option", optionMembers, g),
                       ),
-                      _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                      _Option_orElse(
+                        _Option_map(
+                          (m: string) => `__wasm_Str_${m}`,
+                          memberOf("Str", Strings.members, g),
+                        ),
+                        _Option_map((m: string) => `__wasm_${m}`, memberOf("Array", members, g)),
+                      ),
                     ),
                   ),
                 ),

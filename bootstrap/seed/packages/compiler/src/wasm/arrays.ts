@@ -1,4 +1,4 @@
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi/compiler/runtime";
 
 import { _Str_join, _curry } from "@mochi/compiler/runtime";
 
@@ -86,6 +86,12 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Option_orElse = (fb, o) => switch o { | Some(_) => o | None => fb }",
   "let __wasm_Option_isSome = o => switch o { | Some(_) => true | None => false }",
   "let __wasm_Option_isNone = o => switch o { | Some(_) => false | None => true }",
+  "let __wasm_Result_map = (f, r) => switch r { | Ok(x) => Ok(f(x)) | Err(e) => Err(e) }",
+  "let __wasm_Result_mapErr = (f, r) => switch r { | Ok(x) => Ok(x) | Err(e) => Err(f(e)) }",
+  "let __wasm_Result_flatMap = (f, r) => switch r { | Ok(x) => f(x) | Err(e) => Err(e) }",
+  "let __wasm_Result_unwrapOr = (d, r) => switch r { | Ok(x) => x | Err(_) => d }",
+  "let __wasm_Result_isOk = r => switch r { | Ok(_) => true | Err(_) => false }",
+  "let __wasm_Result_isErr = r => switch r { | Ok(_) => false | Err(_) => true }",
 ]);
 /**
  * The unqualified prelude globals that resolve to a helper here.
@@ -141,3 +147,8 @@ export const optionMembers = [
   "isSome",
   "isNone",
 ];
+/**
+ * The `Result.x` names that resolve to helper `__wasm_Result_x`: all of
+ * `Result`.
+ */
+export const resultMembers = ["map", "mapErr", "flatMap", "unwrapOr", "isOk", "isErr"];

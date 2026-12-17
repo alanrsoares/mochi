@@ -89,12 +89,52 @@ let spannedPat = (p, at: Ast.Span) => switch p {
   | _ => paramPat(p, [], at)
 }
 
+// A `let?` binder as a pattern.
+let bindPat = (p, psp: Ast.Span) => switch p {
+  | Ast.LPSpanned(Ast.LPName(n, _), spans) => Ast.PBind(
+      n,
+      Array.head(spans) |> Option.unwrapOr(psp)
+    )
+  | Ast.LPName(n, _) => Ast.PBind(n, psp)
+  | other => spannedPat(other, psp) |> Option.unwrapOr(Ast.PWild(psp))
+}
+
 /// unpattern : Expr -> Expr
 /// Each lambda's record and tuple parameters become fresh `$p` names, and
 /// its body a `switch` on each with the parameter's pattern (ADR 0183). The
 /// lambda keeps its span, so its type still types the new parameters. The
 /// new nodes take an empty span, which the span table has no type at.
+/// `let? p = v in b` becomes `switch v { | Some(p) => b | None => None }`
+/// or `switch v { | Ok(p) => b | Err($e) => Err($e) }` (ADR 0184). The new
+/// `None` and `Err($e)` take the `let?`'s span, which has their type.
 export let unpattern = e => switch e {
+  | Ast.ELetBind(param, psp, monad, value, body, sp) when monad == "Option" || monad == "Result" => let at = {
+      start: sp.start,
+      end: sp.start
+    } in
+    let ok = {
+      pattern: Ast.PCtor(
+        monad == "Option" ? "Some" : "Ok",
+        [bindPat(param, psp)],
+        None,
+        psp
+      ),
+      guard: None,
+      body: unpattern(body)
+    } in
+    let e = "$e${show(sp.start)}" in
+    let fail = monad == "Option"
+      ? {
+        pattern: Ast.PCtor("None", [], None, at),
+        guard: None,
+        body: Ast.ERef("None", sp)
+      }
+      : {
+        pattern: Ast.PCtor("Err", [Ast.PBind(e, at)], None, at),
+        guard: None,
+        body: Ast.ECall(Ast.ERef("Err", at), [Ast.ERef(e, at)], None, sp)
+      } in
+      Ast.EMatch(unpattern(value), [ok, fail], sp)
   | Ast.ELambda(params, body, sp) => let at = {
       start: sp.start,
       end: sp.start
@@ -224,6 +264,8 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
       params
     )
       ++ freeRefs(body, addAll(params |> map(p => p.name), bound))
+  | Ast.ELetBind(param, _, _, value, body, _) => freeRefs(value, bound)
+      ++ freeRefs(body, addAll(paramBinds(param), bound))
   | Ast.ERecur(args, _) => Array.flatMap(a => freeRefs(a, bound), args)
   | Ast.ETuple(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
   | Ast.EDo(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
@@ -293,6 +335,14 @@ export let mapChildren = (e, f) => switch e {
       name,
       ns,
       annot,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      monad,
       f(value),
       f(body),
       sp
@@ -654,6 +704,8 @@ let lift = (e, locals: Set<string>, owner, tys: Map<string, Types.Ty>, st: LiftS
       st
     ) in
       (Ast.ERecur(args2, sp), s)
+  | Ast.ETuple(es, sp) => let (es2, s) = liftAll(es, locals, owner, tys, st) in
+      (Ast.ETuple(es2, sp), s)
   | Ast.EArr(elems, sp) => let (xs, s) = liftAll(
       elemExprs(elems),
       locals,
