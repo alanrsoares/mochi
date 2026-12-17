@@ -411,11 +411,6 @@ const rowEqDeep: (row: Row) => boolean = (row: Row) => {
     }
   }
 };
-const ordable: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.args.length === 0
-      ? (({ name: n }) => n === "number" || n === "string")(_v as Extract<Ty, { _tag: "TyCon" }>)
-      : false)(widenLits(t));
 const arrayOk = (m: string, ty: Option<Ty>): boolean =>
   ((_v) =>
     _v[0] === "contains"
@@ -503,7 +498,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                         },
                       },
                     },
-                  ]) => ordable(e))(
+                  ]) => eqDeep(e))(
                     _v as [
                       [string, Option<Ty>][0],
                       Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -533,7 +528,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                           from: { to: k },
                         },
                       },
-                    ]) => ordable(k))(
+                    ]) => eqDeep(k))(
                       _v as [
                         [string, Option<Ty>][0],
                         Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {

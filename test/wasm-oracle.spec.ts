@@ -410,9 +410,6 @@ const capability: Record<string, string> = {
   "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
-  // gap: `compare` and `Array.sort` on records and variants.
-  "examples.spec/compiled sorting compares payloads structurally":
-    "unsupported call to 'compare' (only on numbers and strings)",
   ...Object.fromEntries(
     Object.keys(optionalArms).map((label) => [
       `examples.spec/optional field match: ${label}`,

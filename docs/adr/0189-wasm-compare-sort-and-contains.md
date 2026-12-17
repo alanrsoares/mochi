@@ -1,6 +1,6 @@
 # 0189 — Wasm: `compare`, `Array.sort`, `sortBy` and `contains`
 
-Status: Accepted
+Status: Accepted (items 1 and 2 amended by [ADR 0193](0193-wasm-structural-compare-and-sort.md))
 
 ## Context
 
@@ -41,7 +41,8 @@ rest. `Array.prototype.sort` is stable.
 ## Consequences
 
 - A sort over a key that is `NaN` has no specified order. JS has none either.
-- Sorts of bools, tuples, records and variants stay a diagnostic.
+- Sorts of bools, tuples, records and variants stay a diagnostic. (ADR 0193
+  now compiles them.)
 - `test/wasm-emit.spec.ts` ("Array.dedupe and dedupeBy agree with the JS
   backend") checks numbers with `NaN` and `-0`, strings, and record, tuple,
   array and variant keys. The oracle case `dedupeBy keeps first

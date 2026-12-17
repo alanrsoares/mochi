@@ -1674,6 +1674,89 @@ describe("Array.dedupe and dedupeBy agree with the JS backend (ADR 0189)", () =>
   });
 });
 
+// Structural `compare`, `Array.sort` and `sortBy` order as the JS `_compare`
+// does (ADR 0193): records by label, tuples by position, variants by JS tag
+// and then payload, arrays element by element and then by length.
+const structOrderSrc = `type T = | Zed(number) | Alpha(string, number) | Mid(b: number, a: string) | Nil
+type R = { z: number, b: string, a: bool }
+let ts = (x: number, y: number, s: string) => [Zed(x), Alpha(s, y), Mid(y, s), Nil, Zed(y), Alpha(s, x), Mid(x, ""), Alpha("", x)]
+let rs = (x: number, y: number, s: string) => [{ z: x, b: s, a: true }, { z: y, b: "", a: false }, { z: x, b: s, a: false }, { z: y, b: s, a: true }]
+let code = (xs, f) => Array.reduce((acc, x) => acc * 9 + f(x), 0, xs)
+export let cmpT = (x: number, y: number, s: string) => Array.flatMap(a => Array.map(b => compare(a, b), ts(x, y, s)), ts(x, y, s))
+export let cmpR = (x: number, y: number, s: string) => Array.flatMap(a => Array.map(b => compare(a, b), rs(x, y, s)), rs(x, y, s))
+export let sortT = (x: number, y: number, s: string) => Array.sort(ts(x, y, s))
+export let sortR = (x: number, y: number, s: string) => Array.sort(rs(x, y, s))
+export let tuples = (x: number, y: number) => Array.sort([(x, y), (y, x), (x, x), (y, 0), (0, y)])
+export let wide = (x: number, y: number) => compare((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, x, 0), (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, y, 0)) * 10 + compare((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, x), (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, y))
+export let arrays = (x: number, y: number) => Array.sort([[x, y], [y], [], [x], [y, x, x], [x, y]])
+export let options = (x: number, y: number) => Array.sort([Some(x), None, Some(y), Ok(x) == Ok(y) ? None : Some(0)])
+export let results = (x: number, s: string) => Array.sort([Ok(x), Err(s), Ok(0), Err("")])
+export let byKey = (x: number, y: number, s: string) => Array.sortBy(r => (r.b, r.z), rs(x, y, s))
+export let bools = (x: number, y: number) => [compare(x > y, y > x), compare(true, false), compare(false, false)]
+export let nested = (x: number, y: number) => Array.sort([{ item: { v: [x] } }, { item: { v: [y, x] } }, { item: { v: [] } }])`;
+
+describe("structural compare, Array.sort and sortBy agree with the JS backend (ADR 0193)", () => {
+  const mod = wasmModule(bytesOf(structOrderSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const names = [
+    "cmpT",
+    "cmpR",
+    "sortT",
+    "sortR",
+    "tuples",
+    "wide",
+    "arrays",
+    "options",
+    "results",
+    "byKey",
+    "bools",
+    "nested",
+  ] as const;
+  const js = compileAndEval(
+    structOrderSrc.replaceAll("export let", "let"),
+    `{ ${names.join(", ")} }`,
+  ) as Record<string, AnyFn>;
+  // An order between NaN and another number is not specified, as in JS.
+  const num = fc.oneof(
+    fc.double({ noNaN: true }),
+    fc.integer({ min: -2, max: 2 }),
+    fc.constantFrom(0, -0),
+  );
+  const str = fc.string({ maxLength: 2 });
+  const same = (a: unknown, b: unknown) => Bun.deepEquals(a, b, true);
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(num, num, str, (x, y, s) => {
+        for (const n of names) {
+          const args = n === "results" ? [x, s] : [x, y, s];
+          expect(same(ex[n]?.(...args), js[n]?.(...args)), `${n}(${x}, ${y}, ${s})`).toBe(true);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+  test("NaN compares as 0 inside a record", () => {
+    const src = "export let f = (x: number) => compare({ a: x, b: 1 }, { a: 0 / 0, b: 2 })";
+    const m = wasmModule(bytesOf(src));
+    const e = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    const j = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
+    for (const x of [0, Number.NaN, 5]) expect(e.f?.(x)).toBe(j(x));
+  });
+  test.each([
+    [
+      "export let f = (n: number) => Array.length(Array.sort([(y: number) => n]))",
+      "unsupported call to 'Array.sort'",
+    ],
+    [
+      "export let f = (n: number) => compare(Set.fromArray([n]), Set.fromArray([n]))",
+      "unsupported call to 'compare'",
+    ],
+  ])("other types stay diagnostics: %s", (src, text) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
+  });
+});
+
 const pinSrc = `export let dedup = (a: number, b: number, c: number) =>
   let distinct = xs => Array.reduce((acc, x) => Array.contains(x, acc) ? acc : acc ++ [x], [], xs) in
     Array.reduce((s, x) => s * 7 + x, 0, distinct([a, b, c, a])) + Array.length(distinct([c, c]))

@@ -156,11 +156,21 @@ contains agree with the JS backend") and
 
 - `compare(a, b)` on two numbers or two strings is `-1`, `0` or `1`. Strings
   order by UTF-16 code units, so `"\u{1F600}"` is before `"\uFFFF"`.
-  `compare` with `NaN` is `0`, and `0` and `-0` compare equal. Other types
-  are a diagnostic.
+  `compare` with `NaN` is `0`, and `0` and `-0` compare equal. `false` is
+  before `true`.
+- `compare` on records, tuples, variants and arrays is structural
+  ([ADR 0193](adr/0193-wasm-structural-compare-and-sort.md)). A record
+  compares its fields by label, in code-unit order. A tuple compares its
+  positions in order. A variant compares its constructors' tags as strings,
+  not their declaration order, so `Err(…)` is before `Ok(…)` and `None` is
+  before `Some(…)`. Then it compares the payload: positional fields in order,
+  then named fields by label. An array compares element by element, then by
+  length, so `[1]` is before `[1, 0]`. A value that holds a function, a
+  `Set` or a `Map` is a diagnostic, and so is a variant with a custom tag
+  key.
 - `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
-  elements or of their keys, which are numbers or strings. Where a key is
-  `NaN`, the order is not specified, as in JS.
+  elements or of their keys. Where a key is `NaN`, the order is not
+  specified, as in JS.
 - `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
   `NaN` is never contained.
 - `Array.dedupe(xs)` keeps each element that `==` finds equal to itself and

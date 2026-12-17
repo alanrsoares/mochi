@@ -224,6 +224,7 @@ What else was on the table and why not.
 | [0190](0190-wasm-local-lets-pinned-to-their-use.md) | Wasm: a local let is pinned to the one type its uses need | Accepted |
 | [0191](0191-wasm-instance-cap-4096.md) | Wasm: the cap of generic function instances is 4096 | Accepted |
 | [0192](0192-wasm-differential-oracle.md) | Wasm: a differential oracle over the runtime corpora | Accepted |
+| [0193](0193-wasm-structural-compare-and-sort.md) | Wasm: structural `compare` and sort | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

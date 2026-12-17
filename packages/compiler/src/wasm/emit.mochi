@@ -120,7 +120,8 @@ type WasmLoop = { label: number, slots: [number] }
 /// each string literal to its imported global and `imports` each imported
 /// function to its index (ADR 0173), and `externs` each imported extern
 /// (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
-/// function that compares two values of a struct type (ADR 0179). `depth` counts
+/// function that compares two values of a struct type (ADR 0179), `cmps` the
+/// function that orders them (ADR 0193). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -139,6 +140,7 @@ type WasmCtx = {
   externs: Map<string, WasmExtern>,
   globals: Map<string, WasmGlobal>,
   eqs: Map<number, number>,
+  cmps: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -1302,7 +1304,9 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
           { code: a ++ b ++ [165], rep: RF64, extra: s.extra }
         )
       | ("__wasm_lt", [a, b], _) =>
-        // `a < b` on numbers, or on strings by `compare` (ADR 0189).
+        // `a < b` on numbers, or on strings by `compare` (ADR 0189); on bools
+        // i32.lt_u 0x49; on a struct type its compare function below 0
+        // (ADR 0193).
         switch s.reps {
           | [RF64, RF64] => Ok(
               { code: a ++ b ++ [99], rep: RI32, extra: s.extra }
@@ -1316,8 +1320,22 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
               s.extra,
               sp
             )
+          | [RI32, RI32] => Ok(
+              { code: a ++ b ++ [73], rep: RI32, extra: s.extra }
+            )
+          | [RRef(i), RRef(_)] when Map.has(i, ctx.cmps) => Ok(
+              {
+                code: a
+                  ++ b
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.cmps) |> Option.unwrapOr(0))
+                  ++ [65, 0, 72],
+                rep: RI32,
+                extra: s.extra
+              }
+            )
           | _ => unsupported(
-              "order on this type (only on numbers and strings)",
+              "order on this type (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
               sp
             )
         }
@@ -1659,7 +1677,8 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
       | None when !bound && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
       | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
-// locals; on strings the import, by UTF-16 code units as JS orders.
+// locals; on strings the import, by UTF-16 code units as JS orders; on
+// bools the same in i32; on a struct type its compare function (ADR 0193).
 !bound && name == "compare" && Array.length(args) == 2 => s
           |> Result.flatMap(ok => switch ok.reps {
             | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
@@ -1686,8 +1705,33 @@ let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
                 ok.extra,
                 sp
               )
+            | [RI32, RI32] => let slot = ctx.base + Array.length(ok.extra) in
+              let both = get(slot) ++ get(slot + 1) in
+                Ok(
+                  {
+                    code: flat(ok.codes)
+                      ++ set(slot + 1)
+                      ++ set(slot)
+                      ++ both
+                      ++ [75]
+                      ++ both
+                      ++ [73, 107, 183],
+                    rep: RF64,
+                    extra: ok.extra ++ [RI32, RI32]
+                  }
+                )
+            | [RRef(i), RRef(j)] when i == j && Map.has(i, ctx.cmps) => Ok(
+                {
+                  code: flat(ok.codes)
+                    ++ [16]
+                    ++ uleb(Map.get(i, ctx.cmps) |> Option.unwrapOr(0))
+                    ++ [183],
+                  rep: RF64,
+                  extra: ok.extra
+                }
+              )
             | _ => unsupported(
-                "call to 'compare' (only on numbers and strings)",
+                "call to 'compare' (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
                 sp
               )
           })
@@ -2539,6 +2583,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     externs: shared.externs,
     globals: shared.globals,
     eqs: shared.eqs,
+    cmps: shared.cmps,
     scope,
     base,
     depth: 0,
@@ -2702,6 +2747,198 @@ let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => swi
       switch rep { | RRef(i) => [i] | _ => [] }
         ++ Array.flatMap(c => eqRoots(c, tys, bases), args)
   | _ => Array.flatMap(c => eqRoots(c, tys, bases), children(e))
+}
+
+// The struct types that a `compare` in `e` orders, from the span table.
+let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+  | Ast.ECall(Ast.ERef("compare", _), [a, b], _, _) => (Map.get(
+      spanKey(exprSpan(a)),
+      tys
+    )
+      |> Option.flatMap(t => repOf(t, bases))
+      |> Option.mapOr([], r => switch r { | RRef(i) => [i] | _ => [] }))
+      ++ cmpRoots(a, tys, bases)
+      ++ cmpRoots(b, tys, bases)
+  | _ => Array.flatMap(c => cmpRoots(c, tys, bases), children(e))
+}
+
+// Whether a compare function of the shape agrees with the JS `_compare`: a
+// variant must use the `_tag` key, which `_compareRecords` reads as a tag,
+// and have each constructor in the shape.
+let cmpLocal = (shape, strs) =>
+  eqLocal(
+    shape,
+    strs
+  ) && switch shape {
+    | EqVariant(_, cs) => !(Array.find(c => c.tagKey != "_tag", cs)
+        |> Option.isSome) && (Array.head(cs)
+        |> Option.mapOr(false, c => c.siblings == Array.length(cs)))
+    | _ => true
+  }
+
+// Two values of one value type, ordered as an i32 -1, 0 or 1, as the JS
+// `_compare` orders them: on numbers `(a > b) - (a < b)` (0x64 f64.gt, 0x63
+// f64.lt, 0x6B i32.sub), so NaN is 0; on strings the `compare` import; on
+// bools and unit the same in i32 (0x4B i32.gt_u, 0x49 i32.lt_u); on a
+// struct type its compare function. Each load is pure, so it runs twice.
+let cmpVal = (rep, ca, cb, cmps: Map<number, number>, strCmp) => switch rep {
+  | RF64 => ca ++ cb ++ [100] ++ ca ++ cb ++ [99, 107]
+  | RStr => ca ++ cb ++ [16] ++ uleb(strCmp)
+  | RRef(i) => ca ++ cb ++ [16] ++ uleb(Map.get(i, cmps) |> Option.unwrapOr(0))
+  | _ => ca ++ cb ++ [75] ++ ca ++ cb ++ [73, 107]
+}
+
+// The first of `cs` that is not 0, each an i32, through local `r`, or 0.
+let firstNonzero = (cs, r) => switch cs {
+  | [] => [65, 0]
+  | [c, ...rest] => c
+      ++ tee(r)
+      ++ [4, 127]
+      ++ get(r)
+      ++ [5]
+      ++ firstNonzero(rest, r)
+      ++ [11]
+}
+
+// Whether a variant field key is positional (`_0`, `_1`), as the JS
+// `_compareFieldNames` tests it.
+let positional = k =>
+  let rest = Str.slice(1, Str.length(k), k) in
+    Str.startsWith(
+      "_",
+      k
+    ) && Str.length(
+      rest
+    ) > 0 && !(Str.chars(rest)
+      |> Array.find(ch => !Str.contains(ch, "0123456789"))
+      |> Option.isSome) && (rest == "0" || !Str.startsWith("0", rest))
+
+// The JS order of a record's fields: tuple positions by index, other labels
+// by UTF-16 code units. Each is its struct field index.
+let recOrder = (r: WasmRec) =>
+  let tuple = isTupleRec(r) in
+    indexed(r.labels)
+      |> Array.sortBy(jl => let (_, l) = jl in (tuple ? Str.length(l) : 0, l))
+      |> map(jl => let (j, _) = jl in j)
+
+// The JS order of a constructor's fields, as `_compareFieldNames` sorts its
+// keys: positional ones by index, then named ones by code units. Each is its
+// index in the payload.
+let ctorOrder = (c: WasmCtor) =>
+  indexed(c.keys)
+    |> Array.sortBy(jk =>
+      let (_, k) = jk in positional(k) ? (0, Str.length(k), k) : (1, 0, k))
+    |> map(jk => let (j, _) = jk in j)
+
+// The compare function of a shape: params 0 and 1 are the two values, and it
+// orders them as the JS `_compare` does. A record compares its fields in
+// `recOrder`. A variant compares the ranks of its tags, its constructors
+// sorted by their JS tags, then the payload in `ctorOrder`. An array
+// compares its elements in a loop, then its lengths (0x72 i32.or).
+let cmpBody = (shape, cmps: Map<number, number>, strCmp) => switch shape {
+  | EqRecord(r) => entry(
+      [RI32],
+      firstNonzero(
+        recOrder(r)
+          |> map(j =>
+            cmpVal(
+              Array.get(j, r.fields) |> Option.unwrapOr(RF64),
+              get(0) ++ structGet(r.idx, j),
+              get(1) ++ structGet(r.idx, j),
+              cmps,
+              strCmp
+            )),
+        2
+      )
+    )
+  | EqVariant(base, cs) => let tag = s => get(s) ++ structGet(base, 0) in
+    let ranked = cs |> Array.sortBy(c => c.tagLit) |> map(c => c.tag) in
+    let monotone = ranked == (cs |> map(c => c.tag)) in
+    let rank = s =>
+      monotone
+        ? tag(s)
+        : [65, 0]
+          ++ flat(
+            indexed(ranked)
+              |> map(rt =>
+                let (r, t) = rt in
+                  tag(s)
+                    ++ [65]
+                    ++ sleb(t)
+                    ++ [70, 65]
+                    ++ sleb(r)
+                    ++ [108, 106])
+          ) in
+    let payload = cs => switch cs {
+      | [] => [65, 0]
+      | [c, ...rest] => tag(0)
+          ++ [65]
+          ++ sleb(c.tag)
+          ++ [70, 4, 127]
+          ++ firstNonzero(
+            ctorOrder(c)
+              |> map(j =>
+                cmpVal(
+                  Array.get(j, c.fields) |> Option.unwrapOr(RF64),
+                  get(0) ++ refCast(c.idx) ++ structGet(c.idx, j + 1),
+                  get(1) ++ refCast(c.idx) ++ structGet(c.idx, j + 1),
+                  cmps,
+                  strCmp
+                )),
+            2
+          )
+          ++ [5]
+          ++ payload(rest)
+          ++ [11]
+    } in
+      entry(
+        [RI32],
+        rank(0)
+          ++ rank(1)
+          ++ [75]
+          ++ rank(0)
+          ++ rank(1)
+          ++ [73, 107]
+          ++ tee(2)
+          ++ [4, 127]
+          ++ get(2)
+          ++ [5]
+          ++ payload(cs |> Array.filter(c => Array.length(c.fields) > 0))
+          ++ [11]
+      )
+  | EqArray(a) => let at = s => get(s) ++ get(3) ++ arrGet(a) in
+      entry(
+        [RI32, RI32, RI32, RI32],
+        get(0)
+          ++ arrLen
+          ++ set(2)
+          ++ get(1)
+          ++ arrLen
+          ++ set(4)
+          ++ [3, 127]
+          ++ get(3)
+          ++ get(2)
+          ++ [79]
+          ++ get(3)
+          ++ get(4)
+          ++ [79, 114, 4, 127]
+          ++ get(2)
+          ++ get(4)
+          ++ [75]
+          ++ get(2)
+          ++ get(4)
+          ++ [73, 107, 5]
+          ++ cmpVal(a.elem, at(0), at(1), cmps, strCmp)
+          ++ tee(5)
+          ++ [4, 127]
+          ++ get(5)
+          ++ [5]
+          ++ get(3)
+          ++ [65, 1, 106]
+          ++ set(3)
+          ++ [12, 2, 11, 11, 11]
+      )
+  | EqOpaque => entry([], [65, 0])
 }
 
 // Two values of one value type, as an i32: f64.eq 0x61 (`===` on numbers),
@@ -3422,6 +3659,29 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let eqs = Map.fromEntries(
     indexed(eqIdxs) |> map(ji => let (j, i) = ji in (i, eqFirst + j))
   ) in
+  // Each struct type that `compare` or a sort helper orders gets a compare
+  // function after the eq functions, with every struct type it reaches
+  // (ADR 0193). A sort helper's roots come from its instance's signature.
+  let cmpIdxs = (user.fns
+    |> Array.flatMap(f => cmpRoots(f.body, f.tys, tys.bases)))
+    ++ (globals |> Array.flatMap(g => cmpRoots(g.body, g.tys, tys.bases)))
+    ++ (user.fns
+      |> Array.filter(f => calls("__wasm_lt", f.body))
+      |> Array.flatMap(f =>
+        Map.get(f.name, progEnv)
+          |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
+    |> distinct
+    |> Array.flatMap(root =>
+      let reach = eqReach(tys, setKeys, root) in
+        Array.find(i => !cmpLocal(eqShape(tys, setKeys, i), usesStr), reach)
+          |> Option.isSome
+          ? []
+          : reach)
+    |> distinct in
+  let cmpFirst = eqFirst + Array.length(eqIdxs) in
+  let cmps = Map.fromEntries(
+    indexed(cmpIdxs) |> map(ji => let (j, i) = ji in (i, cmpFirst + j))
+  ) in
   let paps = Map.fromEntries(
     stubs
       |> Array.filter(st => st.k == 0)
@@ -3463,7 +3723,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
             (x.name, { index: Array.length(strImported) + i, sig: x.sig }))
     ),
     globals: Map.fromEntries(globals |> map(g => (g.name, g))),
-    eqs
+    eqs,
+    cmps
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -3485,6 +3746,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
               paps: #{},
               globals: #{},
               eqs: #{},
+              cmps: #{},
               failed: Set.empty
             },
             f
@@ -3504,7 +3766,15 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   // After the eq functions: two converters per struct type an export
   // reaches, to JS and from JS, then one exported wrapper per converted
   // export (ADR 0180). Each is its name, its type and its body.
-  let cvFirst = eqFirst + Array.length(eqIdxs) in
+  let cvFirst = cmpFirst + Array.length(cmpIdxs) in
+  let strCmp = Map.get("compare", shared.imports) |> Option.unwrapOr(0) in
+  let cmpFns = cmpIdxs
+    |> map(i =>
+      (
+        "__cmp@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
+        [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127],
+        cmpBody(eqShape(tys, setKeys, i), cmps, strCmp)
+      )) in
   let bnd = {
     imports: shared.imports,
     strs: shared.strs,
@@ -3517,22 +3787,23 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   } in
   let wrapped = user.fns
     |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
-  let extraFns = (bndIdxs
-    |> Array.flatMap(i =>
-      let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
-      let shape = eqShape(tys, setKeys, i) in
-        [
-          (
-            "__toJs@${key}",
-            [96, 1] ++ valType(RRef(i)) ++ [1, 111],
-            toJsBody(shape, bnd)
-          ),
-          (
-            "__fromJs@${key}",
-            [96, 1, 111, 1] ++ valType(RRef(i)),
-            fromJsBody(shape, bnd)
-          )
-        ]))
+  let extraFns = cmpFns
+    ++ (bndIdxs
+      |> Array.flatMap(i =>
+        let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
+        let shape = eqShape(tys, setKeys, i) in
+          [
+            (
+              "__toJs@${key}",
+              [96, 1] ++ valType(RRef(i)) ++ [1, 111],
+              toJsBody(shape, bnd)
+            ),
+            (
+              "__fromJs@${key}",
+              [96, 1, 111, 1] ++ valType(RRef(i)),
+              fromJsBody(shape, bnd)
+            )
+          ]))
     ++ (wrapped
       |> map(f =>
         (
@@ -3680,7 +3951,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
                 ++ (indexed(extraFns)
                   |> map(jx =>
                     let (j, x) = jx in
-                    let (name, _, _) = x in (cvFirst + j, name)))
+                    let (name, _, _) = x in (cmpFirst + j, name)))
             )
         )
       | errs => Err(errs)
