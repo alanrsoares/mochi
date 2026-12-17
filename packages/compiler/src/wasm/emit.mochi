@@ -28,6 +28,7 @@ import {
   freeRefs,
   interpExprs,
   liftProgram,
+  unpattern,
   paramNames,
   spanKey,
   uses
@@ -2938,7 +2939,20 @@ let rowHasStr = row => switch row {
 /// then the closure stubs of functions used as values (ADR 0168). A
 /// function's type index follows the struct types; a stub's is its arrow's.
 export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
-  let mono = monomorphize(stmts, env, typed, lib) in
+  let plain = stmts
+    |> map(s => switch s {
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
+          n,
+          nsp,
+          annot,
+          unpattern(value),
+          exported,
+          doc,
+          sp
+        )
+      | other => other
+    }) in
+  let mono = monomorphize(plain, env, typed, lib) in
   let lifted = liftProgram(mono.items) in
   let progItems = zipItems(lifted.stmts, mono.items)
     ++ (lifted.lifted |> map(l => { stmt: l.stmt, tys: l.tys })) in

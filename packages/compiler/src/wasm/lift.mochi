@@ -40,6 +40,90 @@ let paramName = p => switch p {
 export let paramNames = params =>
   params |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n]))
 
+// Each element with its index.
+let indexed = xs =>
+  loop (i = 0, acc = []) {
+    switch Array.get(i, xs) {
+      | Some(x) => recur(i + 1, acc ++ [(i, x)])
+      | None => acc
+    }
+  }
+
+// Every name a parameter binds, a pattern's names included.
+let paramBinds = p => switch p {
+  | Ast.LPName(name, _) => [name]
+  | Ast.LPLabeled(name, _, _, _) => [name]
+  | Ast.LPRecord(fields) => fields
+  | Ast.LPTuple(names) => names
+  | Ast.LPSpanned(inner, _) => paramBinds(inner)
+}
+
+// A record or tuple parameter as a pattern, each name bound at its span.
+let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
+  let bind = (i, n) =>
+    Ast.PBind(n, Array.get(i, spans) |> Option.unwrapOr(at)) in
+    switch p {
+      | Ast.LPRecord(fields) => Some(
+          Ast.PRecord(
+            indexed(fields)
+              |> map(inm =>
+                let (i, n) = inm in
+                  {
+                    label: n,
+                    labelSpan: Array.get(i, spans) |> Option.unwrapOr(at),
+                    pat: bind(i, n)
+                  }),
+            at
+          )
+        )
+      | Ast.LPTuple(names) => Some(
+          Ast.PTuple(
+            indexed(names) |> map(inm => let (i, n) = inm in bind(i, n)),
+            at
+          )
+        )
+      | _ => None
+    }
+let spannedPat = (p, at: Ast.Span) => switch p {
+  | Ast.LPSpanned(inner, spans) => paramPat(inner, spans, at)
+  | _ => paramPat(p, [], at)
+}
+
+/// unpattern : Expr -> Expr
+/// Each lambda's record and tuple parameters become fresh `$p` names, and
+/// its body a `switch` on each with the parameter's pattern (ADR 0183). The
+/// lambda keeps its span, so its type still types the new parameters. The
+/// new nodes take an empty span, which the span table has no type at.
+export let unpattern = e => switch e {
+  | Ast.ELambda(params, body, sp) => let at = {
+      start: sp.start,
+      end: sp.start
+    } in
+    let parts = indexed(params)
+      |> map(ip =>
+        let (i, p) = ip in
+          switch spannedPat(p, at) {
+            | Some(pat) => let n = "$p${show(sp.start)}_${show(i)}" in
+                (Ast.LPName(n, None), Some((n, pat)))
+            | None => (p, None)
+          }) in
+    let body2 = parts
+      |> Array.reverse
+      |> Array.reduce(
+        (acc, part) => switch part {
+          | (_, Some((n, pat))) => Ast.EMatch(
+              Ast.ERef(n, at),
+              [{ pattern: pat, guard: None, body: acc }],
+              at
+            )
+          | _ => acc
+        },
+        unpattern(body)
+      ) in
+      Ast.ELambda(parts |> map(part => let (p, _) = part in p), body2, sp)
+  | _ => mapChildren(e, unpattern)
+}
+
 let addAll = (names, set) =>
   names |> Array.reduce((acc, n) => Set.add(n, acc), set)
 
@@ -93,7 +177,7 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
       ++ Array.flatMap(a => freeRefs(a, bound), args)
   | Ast.ELambda(params, body, _) => freeRefs(
       body,
-      addAll(paramNames(params), bound)
+      addAll(Array.flatMap(paramBinds, params), bound)
     )
   | Ast.ELetIn(name, _, _, value, body, _) =>
     // A local lambda sees its whole adjacent group, itself included; any

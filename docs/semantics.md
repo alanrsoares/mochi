@@ -107,6 +107,10 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - A call in tail position does not grow the stack, also through a closure.
 - A generic function behaves the same at every type it is used at
   ("generic functions agree with the JS backend").
+- A record parameter `({ a, b }) => …` binds the argument's fields `a` and
+  `b`. A tuple parameter `((a, b)) => …` binds its elements. `let (a, b) =
+  e in body` is the same as `((a, b) => body)(e)` ("parameter patterns agree
+  with the JS backend", [ADR 0183](adr/0183-wasm-parameter-patterns-are-switches.md)).
 
 ## Arrays
 
