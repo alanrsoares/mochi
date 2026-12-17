@@ -44,8 +44,9 @@ module, and inference expands a record type name to its row.
   polymorphic functions.
 - A diagnostic and the name section show a dependency's constructor with its
   prefix, as they show its values.
-- A constructor pattern in a lambda parameter or a `let?` binding is not
-  renamed. Both are diagnostics in this slice.
+- The linker renames constructor patterns only in `switch` arms. A lambda
+  parameter holds only names, so it has none. A `let?` binding is not
+  renamed; it is a diagnostic in this slice.
 
 ## Alternatives rejected
 
