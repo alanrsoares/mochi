@@ -1,0 +1,81 @@
+import { assertEq, test } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { freeRefs } from "./lift.mochi"
+import { linkModules } from "./link.mochi"
+
+// A dependency and an entry that both declare the constructor `Lit` (ADR 0181).
+let depSrc = "export type T = | Lit(number)\nexport let ev = t => switch t { | Lit(n) => n }\nexport let mk = (n: number) => Lit(n)"
+let entrySrc = "type U = | Lit(bool)\nexport let f = (b: bool) => switch Lit(b) { | Lit(x) => x }"
+
+let linked = switch (typedProgram(depSrc), typedProgram(entrySrc)) {
+  | (Ok((ds, dr)), Ok((es, er))) => linkModules(
+      [
+        {
+          path: "/a.mochi",
+          deps: #{},
+          stmts: ds,
+          env: dr.env,
+          typed: dr.types
+        },
+        {
+          path: "/main.mochi",
+          deps: #{},
+          stmts: es,
+          env: er.env,
+          typed: er.types
+        }
+      ]
+    )
+      |> Result.mapErr(es => es |> map(e => e.message))
+  | _ => Err(["typedProgram failed"])
+}
+
+let stmtsOr = r => switch r { | Ok(l) => l.stmts | Err(_) => [] }
+
+let valueOf = name =>
+  stmtsOr(linked)
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(n, _, _, v, _, _, _) when n == name => [v]
+      | _ => []
+    })
+    |> Array.head
+
+let firstPat = e => switch e {
+  | Ast.ELambda(_, Ast.EMatch(_, arms, _), _) => arms
+      |> Array.head
+      |> Option.flatMap(a => switch a.pattern {
+        | Ast.PCtor(c, _, _, _) => Some(c)
+        | _ => None
+      })
+  | _ => None
+}
+
+test("both modules link", () =>
+  switch linked { | Ok(_) => [] | Err(es) => es } |> assertEq([]))
+
+test("a dependency's constructor is declared under its linked name", () =>
+  stmtsOr(linked)
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(_, _, _, cs, _, _, _, _, _) => cs |> map(c => c.name)
+      | _ => []
+    })
+    |> assertEq(["a:0.Lit", "Lit"]))
+
+test("a constructor call uses the linked name", () =>
+  valueOf("a:0.mk")
+    |> Option.mapOr([], v =>
+      freeRefs(v, Set.empty) |> map(r => let (n, _) = r in n))
+    |> assertEq(["a:0.Lit"]))
+
+test("a constructor pattern uses the linked name, in each module", () =>
+  [valueOf("a:0.ev"), valueOf("f")]
+    |> map(Option.flatMap(firstPat))
+    |> assertEq([Some("a:0.Lit"), Some("Lit")]))
+
+test("each constructor's scheme is under its linked name", () =>
+  switch linked {
+    | Ok(l) => [Map.has("a:0.Lit", l.env), Map.has("Lit", l.env)]
+    | Err(_) => []
+  }
+    |> assertEq([true, true]))

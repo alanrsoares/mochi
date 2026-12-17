@@ -212,6 +212,7 @@ What else was on the table and why not.
 | [0178](0178-wasm-top-level-values-are-globals.md) | Wasm: top-level values are globals set by a start function | Accepted |
 | [0179](0179-wasm-structural-equality.md) | Wasm: structural `==` through one eq function per struct type | Accepted |
 | [0180](0180-wasm-exports-convert-js-values.md) | Wasm: exports convert to and from the JS backend's values | Accepted |
+| [0181](0181-wasm-constructors-link-per-module.md) | Wasm: constructors link per module | Accepted |
 | [0182](0182-wasm-tuples-are-records-of-positions.md) | Wasm: tuples are records of their positions | Accepted |
 | [0183](0183-wasm-parameter-patterns-are-switches.md) | Wasm: parameter patterns are switches | Accepted |
 

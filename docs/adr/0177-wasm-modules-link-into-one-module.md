@@ -36,6 +36,8 @@ importing module, because monomorphization (ADR 0168) needs every use.
    not declare one type or constructor name; that is a diagnostic. A
    qualified constructor (`G.Circle`, in an expression or a pattern) is the
    bare constructor.
+   Superseded for constructors and record type names by
+   [ADR 0181](0181-wasm-constructors-link-per-module.md).
 4. **Unique spans.** The span tables of the modules concatenate, so spans
    must not collide. Each module is parsed again behind as many spaces as the
    modules before it have characters. A diagnostic maps back to its module

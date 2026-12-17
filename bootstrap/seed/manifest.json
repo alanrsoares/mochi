@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "9bb0bc7b6b190a51794acc1838f8faeb9941b28d",
+  "sourceRevision": "40fa0dfeb6385ccbd7d625dcdeb15369e0274cd4",
   "emitted": {
     "compile-host-types.d.ts": "fc3bee7de428c190feafc6eb93831bf6cbc5ff1c6e1b889a81c3869e9a9510f0",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -44,7 +44,7 @@
     "packages/compiler/src/wasm/arrays.ts": "9cf4b9ce80095ccc23cc10f11c20f5d367909848478b9f8d38ede32b981a518c",
     "packages/compiler/src/wasm/emit.ts": "c0f37df302fd3d23475dbbed3351a7781e0820d0898e601fb84a9155a869a26c",
     "packages/compiler/src/wasm/lift.ts": "2a15770342ffb5b4891e3f4051fa5c87f0991802d6d2490cac37755a193c2ab8",
-    "packages/compiler/src/wasm/link.ts": "6331f8d5d0eb8380b531631a376fd8ac27b9967216d98b8d8ecee4fe73a904c6",
+    "packages/compiler/src/wasm/link.ts": "9c472112f85c2aa074dddd09167152ed213d01e451e23314ce424890588f5d1e",
     "packages/compiler/src/wasm/mono.ts": "88fe5d2fecfdcd1f4ba42ab1f96abb74025ce5c9c66188323b2ca0b2cca51126",
     "packages/compiler/src/wasm/runtime.ts": "0c5b61c633580a148321d5aaa0feb94892e44b7c8b30d08f62ebc31176128627",
     "packages/compiler/src/wasm/strings.ts": "866e77433e043fda5aa783af0c214628856fc5a2b445a9ccec74cb70111002ee",
@@ -94,7 +94,7 @@
     "packages/compiler/src/wasm/arrays.ts": "5140918898d1df2c82e6d41c09fb1f01369d6651a88596aef5c80c17c324b519",
     "packages/compiler/src/wasm/emit.ts": "fe53e8d1b7495872ec019d64eabdb75a7988717560fd2b56cebbcebbb7bb1ac3",
     "packages/compiler/src/wasm/lift.ts": "cae6008348b5d3f05289f949b7b065c6f65815694e220747af870838c329cbf1",
-    "packages/compiler/src/wasm/link.ts": "32633325e8424a05b9e5cd0c24b1b30568f7baa4d8646c7ef5d0390625cee644",
+    "packages/compiler/src/wasm/link.ts": "c1659c343f2fa13439f049e5082af5f474f5338dc7c99dec5e54d5a381999a8f",
     "packages/compiler/src/wasm/mono.ts": "7b3d289677deabbea0f647453d57de2e83a8b9cdadea989c333046d70a2c61ab",
     "packages/compiler/src/wasm/runtime.ts": "7a882560ae0dda3ad71812461fce0ec4039b2d61702ceb4d2f5bb428cbbf6c0c",
     "packages/compiler/src/wasm/strings.ts": "e23d115ae1188bcd6cefd85b7d75b202b63a1c795daa6def1e3f53879b934d1a",

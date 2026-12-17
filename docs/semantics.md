@@ -182,13 +182,17 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 ## Modules
 
 Backed by `test/wasm-emit.spec.ts` ("modules and imports link into one
-module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md).
+module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md),
+[ADR 0181](adr/0181-wasm-constructors-link-per-module.md).
 
 - A name refers to the binding in its own module, or to the binding its
   import names. Two modules may each have a private binding of the same
   name; each module sees its own.
 - `Alias.x`, through `import * as Alias`, is the exported `x` of that
   module. `Alias.C` is the constructor `C`, in expressions and patterns.
+- Two modules may each declare a constructor or a record type of the same
+  name. Two modules may not declare a variant type of the same name; wasm
+  rejects the program.
 - A module that two modules import is one module: its functions and types
   exist once.
 - A program's exports are the exports of its entry module.
