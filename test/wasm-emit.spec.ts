@@ -1155,6 +1155,46 @@ describe("exports convert to and from the JS backend's values (ADR 0180)", () =>
   });
 });
 
+const tupleSrc = `let swap = (p: (number, number)) => switch p { | (a, b) => (b, a) }
+export let sumPair = (a: number, b: number) => switch swap((a, b)) { | (x, y) => x * 2 + y }
+export let nested = (a: number, b: number) => switch ((a, b > 0), "s") { | ((x, t), s) => t ? x + Str.length(s) : 0 - x }
+export let tupEq = (a: number, b: number) => (a, b) == (b, a)
+export let inVariant = (a: number, b: number) => switch Some((a, b)) { | Some((x, y)) => x - y | None => 0 }
+export let big = (a: number, b: number) => switch (a, 1, 2, 3, 4, 5, 6, 7, 8, 9, b, 11) { | (x, _, _, _, _, _, _, _, _, _, k, l) => x * k + l }
+export let mkPair = (n: number) => (n, "k")
+export let unPair = (p: (number, string)) => switch p { | (n, s) => n + Str.length(s) }
+export let pairs = (n: number) => [(n, true), (n + 1, false)]`;
+
+describe("tuples agree with the JS backend (ADR 0182)", () => {
+  const mod = wasmModule(bytesOf(tupleSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    tupleSrc.replaceAll("export let", "let"),
+    "{ sumPair, nested, tupEq, inVariant, big, mkPair, unPair, pairs }",
+  ) as Record<string, AnyFn>;
+
+  test("literals, patterns and == over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        for (const name of ["sumPair", "nested", "inVariant", "big"]) {
+          expect(Object.is(ex[name]?.(a, b), js[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
+        }
+        expect(ex.tupEq?.(a, b)).toBe(Number(js.tupEq?.(a, b)));
+      }),
+    );
+  });
+
+  test("an export converts a tuple to and from a JS array", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.string({ maxLength: 3 }), (n, s) => {
+        expect(ex.mkPair?.(n)).toEqual(js.mkPair?.(n));
+        expect(Object.is(ex.unPair?.([n, s]), js.unPair?.([n, s]))).toBe(true);
+        expect(ex.pairs?.(n)).toEqual(js.pairs?.(n));
+      }),
+    );
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"
