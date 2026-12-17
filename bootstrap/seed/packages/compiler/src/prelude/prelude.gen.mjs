@@ -4410,7 +4410,7 @@ const _preludeJsDefs = {
     'const _Option_match = (option, onNone, onSome) => {\n  if (option._tag === "None")\n    return onNone();\n  if (option._tag === "Some")\n    return onSome(option.value);\n  throw new Error("non-exhaustive match");\n};',
   _list: "const _list = (g) => ({ [Symbol.iterator]: g });",
   _curry:
-    "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};",
+    "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};",
   _tuple: "const _tuple = (...xs) => xs;",
   _recur: 'const _recur = (...args) => ({\n  _tag: "recur",\n  args\n});',
   _done: 'const _done = (value) => ({ _tag: "done", value });',
@@ -4566,7 +4566,7 @@ const _preludeJsDefs = {
   _Array_forEach:
     "const _Array_forEach = _curry(2, (f, xs) => {\n  for (const x of xs)\n    f(x);\n});",
   _Array_get:
-    "const _Array_get = _curry(2, (i, xs) => i >= 0 && i < xs.length ? Some(xs[i]) : None);",
+    "const _Array_get = _curry(2, (i, xs) => Number.isInteger(i) && i >= 0 && i < xs.length ? Some(xs[i]) : None);",
   _Array_find:
     "const _Array_find = _curry(2, (p, xs) => {\n  for (const x of xs)\n    if (p(x))\n      return Some(x);\n  return None;\n});",
   _Array_reverse: "const _Array_reverse = (xs) => [...xs].reverse();",
@@ -4609,9 +4609,10 @@ const _preludeJsDefs = {
   _Str_endsWith: "const _Str_endsWith = _curry(2, (p, s) => s.endsWith(p));",
   _Str_slice: "const _Str_slice = _curry(3, (start, end, s) => s.slice(start, end));",
   _Str_replace: "const _Str_replace = _curry(3, (find, repl, s) => s.replaceAll(find, repl));",
-  _Str_get: "const _Str_get = _curry(2, (i, s) => i >= 0 && i < s.length ? Some(s[i]) : None);",
+  _Str_get:
+    "const _Str_get = _curry(2, (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s[i]) : None);",
   _Str_codeAt:
-    "const _Str_codeAt = _curry(2, (i, s) => i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None);",
+    "const _Str_codeAt = _curry(2, (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None);",
   _Str_fromCode: "const _Str_fromCode = (n) => String.fromCharCode(n);",
   _Str_chars: "const _Str_chars = (s) => [...s];",
   _Str_toNumber:

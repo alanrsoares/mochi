@@ -438,9 +438,9 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
     want: "const r = f(1);"
   },
   {
-    label: "an over-applied call stays curried",
+    label: "an over-applied call takes the twin, then applies the result",
     src: "${rawFn}let r = f(1, 2, 3)",
-    want: "const r = f(1, 2, 3);"
+    want: "const r = f$(1, 2)(3);"
   },
   {
     label: "a regrouped call stays curried",
@@ -461,6 +461,29 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
     label: "a recursive call inside the twin is saturated",
     src: "let go = (n, acc) => n == 0 ? acc : go(n - 1, acc * n)",
     want: "go((n - 1)"
+  }
+], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
+
+testEach("over-application, loop inits and aliases (ADR 0200)", [
+  {
+    label: "an over-applied arity-1 function applies its result",
+    src: "let k = x => let z = x in y => z + y\nlet r = k(1, 2, 3)",
+    want: "const r = k(1)(2)(3);"
+  },
+  {
+    label: "a nullary function takes the unit argument",
+    src: "let mk = () => x => x\nlet r = mk((), 2)",
+    want: "const r = mk(undefined)(2);"
+  },
+  {
+    label: "a loop init that names a parameter reads the outer scope",
+    src: "let run = n => loop (n = n + 1) { n > 3 ? n : recur(n + 1) }",
+    want: "return ((n) => { while (true)"
+  },
+  {
+    label: "a tuple alias binds the whole value",
+    src: "let f = p => switch p { | (a, b) as t => (a, t) }",
+    want: "(t, [a, b] = t) =>"
   }
 ], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
 

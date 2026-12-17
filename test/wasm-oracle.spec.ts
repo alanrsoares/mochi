@@ -515,6 +515,39 @@ let f = x => #{x, x}
 let out = (Set.size(s), Set.size(t), Set.has(5, t), Set.size(#{"a", "b", "a"}), Set.size(f(3)), Set.size(f("a")))`,
   ),
   inline("a map literal with unit values", `let out = Map.size(#{ 1: (), 2: () })`),
+  inline(
+    "over-application applies the result",
+    `let k = (x: number) => let z = x * 10 in (y: number) => z + y
+let pick = (b: bool) => b ? (x: number) => x + 1 : (x: number) => x + 2
+let ap = (f: number -> number -> number) => f(1, 2)
+let id = x => x
+let mk = () => (x: number) => x + 1
+let run = (n: number) => let g = (x: number) => let z = x + n in (y: number) => z + y in g(1, 2)
+let out = (k(1, 2), pick(true, 5), ap(x => let z = x in y => z + y), id((x: number) => x + 1, 5), mk()(2), mk((), 3), run(3))`,
+  ),
+  inline(
+    "loop inits read the scope outside the loop",
+    `let run = (n: number) => loop (n = n + 1, acc = n) { n >= 5 ? acc : recur(n + 1, acc + n) }
+let a = 10
+let out = (run(1), loop (a = 1, b = a) { a >= 3 ? (a, b) : recur(a + 1, b + a) })`,
+  ),
+  inline(
+    "an as-name on a tuple pattern binds the whole value",
+    `let f = (p: (number, number)) => switch p { | (a, b) as t when a > 0 => (a + b, t) | (a, b) as t => (a - b, t) }
+let g = (p: Option<(number, number)>) => switch p { | Some((a, b) as t) => (a + b, t) | None => (0, (0, 0)) }
+let h = (p: ((number, number), number)) => switch p { | ((a, b) as t, c) => (a + b + c, t) }
+let out = (f((1, 2)), f((0, 2)), g(Some((3, 4))), h(((1, 2), 3)), loop (p = (1, 2), n = 0) { switch p { | (a, b) as t => n > 2 ? t : recur((b, a + b), n + 1) } })`,
+  ),
+  inline(
+    "a fractional index reads nothing",
+    `let out = (Array.get(1.5, [1, 2, 3]), Str.get(0.5, "abc"), Str.codeAt(1.5, "abc"), Array.get(-0.5, [1]), Array.get(1, [1, 2]), Str.get(2, "abc"))`,
+  ),
+  inline(
+    "sort and a lone spread copy the array",
+    `let nan = 0 / 0
+let xs = [nan]
+let out = (xs == Array.sort(xs), xs == [...xs], Array.sort([]) == [])`,
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];

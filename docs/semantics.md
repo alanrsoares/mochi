@@ -62,7 +62,9 @@ backend") and `test/wasm-workerd.spec.ts`.
 - A constructor pattern matches a value of that constructor whose payload
   matches the sub-patterns, left to right. `_` matches anything, a variable
   matches anything and binds it, and `p as x` matches what `p` matches and
-  binds the whole value to `x`.
+  binds the whole value to `x`. This holds for any `p`, a tuple pattern too,
+  and inside another pattern ("an as-name on a tuple pattern binds the whole
+  value" in the oracle, [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - An or-pattern `p | q` matches when any alternative matches.
 - A number literal pattern matches with `===`: `0` matches `-0`, and no
   pattern matches `NaN`. `true` and `false` match only themselves.
@@ -101,6 +103,10 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
   field is `None`, which orders before any `Some` ("compare reads an absent
   optional field as None" in `test/wasm-oracle.spec.ts`,
   [ADR 0199](adr/0199-wasm-emit-validity.md)).
+- Known JS difference: an optional field of type `unit` that a record has
+  reads as `None` on JS, because JS stores `()` as `undefined`. Wasm reads
+  `Some(())`. The oracle has no such case
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 
 ## Tuples
 
@@ -120,13 +126,21 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - A function of `n` parameters applied to `n` arguments runs its body. Applied
   to fewer, it is a function of the rest: `f(a, b)`, `f(a)(b)` and
   `let g = f(a) in g(b)` are the same. Applied to more, its result is applied
-  to the rest.
+  to the rest. This holds when the result is a function that the body makes,
+  and through a callee whose arity the call does not know ("over-application
+  applies the result" in the oracle,
+  [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - A lambda captures the locals it uses by value, when it is evaluated. Since
   bindings never change, a capture always equals the local. This holds in a
   `loop` too: a lambda made in one iteration keeps that iteration's parameters,
   after `recur` binds new ones (`test/examples.spec.ts`, the oracle).
 - Arguments evaluate left to right, after the callee.
-- A call in tail position does not grow the stack, also through a closure.
+- On wasm, a call in tail position does not grow the stack, also through a
+  closure. On JS it can: the engine may not eliminate tail calls. Only
+  `loop`/`recur` is stack-safe on every backend
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+- A `loop`'s inits evaluate left to right, in the scope outside the loop. In
+  `loop (n = n + 1, acc = n)`, both inits read the outer `n`.
 - A generic function behaves the same at every type it is used at
   ("generic functions agree with the JS backend").
 - A record parameter `({ a, b }) => …` binds the argument's fields `a` and
@@ -162,7 +176,10 @@ Backed by `test/wasm-emit.spec.ts` ("Set, Option and Array.get agree with the
 JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
 
 - `Array.get(i, xs)` is `Some` of the element at integer index `i`, when
-  `0 <= i < length(xs)`, and `None` otherwise.
+  `0 <= i < length(xs)`, and `None` otherwise. A fractional `i` gives `None`
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+- `Array.sort` and `[...xs]` return a new array, also for an array of
+  fewer than two elements.
 - A set's members compare by SameValueZero: `NaN` is a member of a set that
   holds it, and `0` and `-0` are one member, stored as `0`. `Set.toArray` gives the members
   in the order they were first added. `Set.union(a, b)` is `a`'s members,
@@ -262,8 +279,9 @@ Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and
 - An interpolation `"…${e}…"` evaluates its holes left to right and joins
   them with its literal text. Every hole is a string (ADR 0023).
 - `Str.length(s)` is the number of code units.
-- `Str.codeAt(i, s)` is `Some` of the code unit at `i` truncated toward zero,
-  when `0 <= i < Str.length(s)`, and `None` otherwise. `NaN` gives `None`.
+- `Str.codeAt(i, s)` is `Some` of the code unit at integer index `i`, when
+  `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` and `NaN`
+  give `None` ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - `Str.slice(a, b, s)` cuts like JS `slice`: `a` and `b` are truncated toward
   zero, `NaN` is `0`, and a negative index counts from the end. When `b` is
   not after `a`, the result is `""`.
@@ -276,7 +294,8 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 - `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
   and of a bool `"true"` or `"false"`.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
-  `0 <= i < Str.length(s)`, and `None` otherwise.
+  `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` gives
+  `None`.
 - `Str.split(sep, s)` is JS `split`: an empty `sep` gives each code unit, and
   an empty `s` with a non-empty `sep` gives `[""]`. `Str.join(sep, xs)` is JS
   `join`.
@@ -322,7 +341,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - Values are evaluated in source order. A module's values are evaluated
   before those of the modules that import it.
 - A value may not read itself or a later value while it is evaluated, also
-  through a function it calls. JS throws there; wasm rejects the program.
+  through a function it calls. It may not reach a function declared after it
+  either, because JS has not defined that function yet. JS throws there;
+  wasm rejects the program. Wasm also rejects a reference in a lambda that
+  the value does not call while it is evaluated
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - A type variable that nothing fixes, such as the element type of `[]` in
   `Array.length([])`, is unit, and such an open record row is closed
   ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
@@ -358,10 +381,13 @@ backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
   field is equal. Two variant values are equal when they have the same
   constructor and each payload field is equal. Two arrays are equal when
   they have the same length and each element is equal.
-- A record converted to a type with optional fields (ADR 0194), at a call,
-  a result or an annotated `let`, is a new value in wasm. Two conversions of
-  one record are not the same value, so where a field holds `NaN`, `==` is
-  `false` in wasm and `true` in JS. Known gap: fix it when a case needs it.
+- Because a value is equal to itself first, `==` on a value that holds
+  `NaN` depends on identity. It is not specified whether an operation
+  returns its argument or a copy of it, so `x == f(x)` may differ between
+  backends when `x` holds `NaN`. Examples are a record that a fit copies,
+  `let?`, and the `Result` and `Option` helpers that pass a value on. The
+  array helpers and `[...xs]` always copy
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - `==` on a function, or on a type that may hold a `Set`, is not in the
   wasm slice.
 
@@ -372,7 +398,9 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
 
 - An export that takes or returns a record, a variant or an array takes and
   returns the JS backend's value of it. A record is a plain object of its
-  labels. A variant value is an object of its tag key (`_tag` unless
+  labels, with its keys in label order. A JS record keeps the order of its
+  literal, so `Object.keys` can differ; deep equality does not see key
+  order ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)). A variant value is an object of its tag key (`_tag` unless
   `@tag` changes it), its tag, and its field keys (`_0`, `_1`, … for a
   positional field). An array is a JS array.
 - Each call converts its arguments and its result. The result is a new JS

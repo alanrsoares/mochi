@@ -62,6 +62,7 @@ export type GenOpts = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   docs: boolean;
 };
@@ -90,9 +91,11 @@ export type GCtx = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   rawNames: Map<string, string>;
   rawArity: Map<string, number>;
+  arity: Map<string, number>;
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;
@@ -117,11 +120,13 @@ import {
   _Array_append,
   _Array_concat,
   _Array_contains,
+  _Array_drop,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
   _Array_sort,
+  _Array_take,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -179,7 +184,7 @@ import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
 import { exprSpan } from "../infer/infer";
-import { TyCon, TySingleton, TyOneOf } from "../infer/types";
+import { TyCon, TyFn, TySingleton, TyOneOf } from "../infer/types";
 import { keysOf, ctorKeysFromStmts, tagOf, ctorKeyOf, seedBuiltinCtorKeys } from "../ast/ctors";
 
 /**
@@ -201,6 +206,7 @@ export const jsGenOpts: GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
+  fnResult: None as Option<(a: SpanAt) => boolean>,
   moduleExt: ".js",
   docs: true,
 };
@@ -282,6 +288,31 @@ export const primOperandAt: <A, B, C, D, E>(
   },
 );
 /**
+ * The `fnResult` hook (ADR 0200): does inference type the lambda at this
+ * span as a function whose result is a function? Such a lambda with one JS
+ * parameter is wrapped in `_curry(1, …)`, so a call with more arguments
+ * applies the result to the rest.
+ */
+export const fnResultAt: <A, B, C, D, E, F, G>(
+  types: ({ ty: Ty; span: { start: A; end: B } & E } & F)[],
+) => Option<(a: { start: C; end: D } & G) => boolean> = <A, B, C, D, E, F, G>(
+  types: ({ ty: Ty; span: { start: A; end: B } & E } & F)[],
+) => {
+  const keys: Set<string> = _Set_fromArray(
+    map(
+      (r: { span: { start: A; end: B } & E; ty: Ty } & F) => spanKey(r.span),
+      filter(
+        (r: { ty: Ty; span: { start: A; end: B } & E } & F) =>
+          ((_v) => (_v._tag === "TyFn" && _v.to._tag === "TyFn" ? true : false))(r.ty),
+        types,
+      ),
+    ),
+  );
+  return Some((sp: { start: C; end: D } & G) => _Set_has(spanKey(sp), keys)) as Option<
+    (a: { start: C; end: D } & G) => boolean
+  >;
+};
+/**
  * The JS backend's options, with `==` on proven strings, numbers and bools
  * lowered to `===` from the module's inferred `types` (ADR 0171).
  */
@@ -290,6 +321,7 @@ export const typedJsGenOpts: <A, B, C, D>(
 ) => GenOpts = <A, B, C, D>(types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[]) => ({
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
+  fnResult: fnResultAt(types) as Option<(a: SpanAt) => boolean>,
 });
 /**
  * Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
@@ -579,7 +611,8 @@ const collapseLambdaFrom = (
 ): [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]] =>
   (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) =>
     ((_v) =>
-      _v._tag === "ELambda" && (({ params: params2, body: body2 }) => length(params2) > 0)(_v)
+      _v._tag === "ELambda" &&
+      (({ params: params2, body: body2 }) => length(params) > 0 && length(params2) > 0)(_v)
         ? (({ params: params2, body: body2 }) =>
             collapseLambdaFrom(params2, body2, acc1, fills1, labN1))(_v)
         : _tuple(acc1, body, fills1))(body))(absorbParams(params, acc, fills, labN));
@@ -1045,6 +1078,50 @@ const genArrow = (
     );
   })(collapseLambda(params, body));
 /**
+ * Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
+ * arity 0 or 1 when its result is a function, so an over-application through
+ * an unknown callee still applies the result (ADR 0200).
+ */
+const curries = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
+  arity >= 2 || (arity <= 1 && _Option_exists((f: (a: SpanAt) => boolean) => f(sp), ctx.fnResult));
+/**
+ * The arguments one call level of a function takes: a nullary function takes
+ * the unit argument.
+ */
+const callLevel: (arity: number) => number = (arity: number) => (arity < 1 ? 1 : arity);
+/**
+ * A call with more arguments than its top-level callee takes (ADR 0200):
+ * the callee gets its own arguments, and each one left applies the result,
+ * one at a time, so a result of any arity sees all of them.
+ */
+const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
+  ((_v) =>
+    _v[0]._tag === "ERef" && _v[1]._tag === "None"
+      ? (([{ name }]) =>
+          ((_v) =>
+            _v._tag === "Some" && (({ value: n }) => length(args) > n)(_v)
+              ? (({ value: n }) =>
+                  ((first: string) =>
+                    Some(
+                      reduce(
+                        _curry(2, (acc: string, a: Expr) => `${acc}(${genExpr(ctx, a)})`),
+                        first,
+                        _Array_drop(n, args),
+                      ),
+                    ) as Option<string>)(
+                    `${genCalleeFor(ctx, fn, n)}(${_Str_join(
+                      ", ",
+                      map((a: Expr) => genExpr(ctx, a), _Array_take(n, args)),
+                    )})`,
+                  ))(_v)
+              : (None as Option<string>))(_Map_get(name, ctx.arity)))(
+          _v as [
+            Extract<[Expr, Option<string>][0], { _tag: "ERef" }>,
+            Extract<[Expr, Option<string>][1], { _tag: "None" }>,
+          ],
+        )
+      : (None as Option<string>))(_tuple(fn, origin));
+/**
  * The callee text for a call with `argc` arguments: the raw twin when the
  * callee is a top-level function of exactly that arity (ADR 0149), else the
  * ordinary callee.
@@ -1166,19 +1243,24 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
             () =>
               _Option_match(
                 nativeInfix(ctx, fn, args, origin),
-                () => {
-                  const callee: string = eq(origin, Some("op") as Option<string>)
-                    ? opCallee(ctx, fn)
-                    : genCalleeFor(ctx, fn, length(args));
-                  const inner: string = `${callee}(${_Str_join(
-                    ", ",
-                    map((a: Expr) => genExpr(ctx, a), args),
-                  )})`;
-                  return castOr(
-                    inner,
-                    isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
-                  );
-                },
+                () =>
+                  _Option_match(
+                    overApplied(ctx, fn, args, origin),
+                    () => {
+                      const callee: string = eq(origin, Some("op") as Option<string>)
+                        ? opCallee(ctx, fn)
+                        : genCalleeFor(ctx, fn, length(args));
+                      const inner: string = `${callee}(${_Str_join(
+                        ", ",
+                        map((a: Expr) => genExpr(ctx, a), args),
+                      )})`;
+                      return castOr(
+                        inner,
+                        isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
+                      );
+                    },
+                    (split) => split,
+                  ),
                 (infix) => infix,
               ),
             (logic) => logic,
@@ -1189,7 +1271,7 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
     case "ELambda": {
       const { params, body, span: sp } = $match;
       return (([arrow, arity]: [string, number]) =>
-        arity >= 2 ? `_curry(${show(arity)}, ${arrow})` : arrow)(
+        curries(ctx, arity, sp) ? `_curry(${show(callLevel(arity))}, ${arrow})` : arrow)(
         genArrow(ctx, params, body, sp, ""),
       );
     }
@@ -2090,13 +2172,21 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
         userNames: _Set_union(ctx.userNames, _Set_fromArray(map((p: LoopParam) => p.name, state))),
       }
     : ctx;
+  const outer: boolean =
+    !snap &&
+    someOf(
+      (p: LoopParam) =>
+        capturesAny(
+          map((q: LoopParam) => q.name, params),
+          true,
+          p.init,
+        ),
+      params,
+    );
+  const typed: (a: LoopParam) => string = (p) => suffixOr(p.name, hook1(ctx.annotateLetin, p.init));
   const decls: string = _Str_join(
     " ",
-    map(
-      (p: LoopParam) =>
-        `let ${suffixOr(p.name, hook1(ctx.annotateLetin, p.init))} = ${genExpr(ctx, p.init)};`,
-      state,
-    ),
+    map((p: LoopParam) => `let ${typed(p)} = ${genExpr(ctx, p.init)};`, state),
   );
   const binds: string = snap
     ? `const ${_Str_join(
@@ -2104,7 +2194,13 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
         map((p: LoopParam) => `${p.name} = ${tempName(ctx, `$${p.name}`)}`, params),
       )}; `
     : "";
-  return `${decls} while (true) { ${binds}${genLoopTail(tailCtx, body, state)} }`;
+  const run: string = `while (true) { ${binds}${genLoopTail(tailCtx, body, state)} }`;
+  return outer
+    ? `return ((${_Str_join(", ", map(typed, state))}) => { ${run} })(${_Str_join(
+        ", ",
+        map((p: LoopParam) => genExpr(ctx, p.init), state),
+      )});`
+    : `${decls} ${run}`;
 };
 const loopParamFree: <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) => boolean =
   _curry(3, <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) =>
@@ -2570,10 +2666,23 @@ const listArmBinds = (ctx: GCtx, elems: Pattern[], i: number): [string[], string
     () => _tuple([] as string[], [] as string[]),
     (el) =>
       (([restParams, restArgs]: [string[], string[]]) => {
-        const slot: string = patSlot(ctx.keys, el);
-        return slot === ""
-          ? _tuple(restParams, restArgs)
-          : _tuple(_Array_prepend(slot, restParams), _Array_prepend(`_b[${show(i)}]`, restArgs));
+        const at: string = `_b[${show(i)}]`;
+        const $match = el;
+        switch ($match._tag) {
+          case "PAs": {
+            const { pat, name } = $match;
+            const inner: string = patSlot(ctx.keys, pat);
+            return inner === ""
+              ? _tuple(_Array_prepend(name, restParams), _Array_prepend(at, restArgs))
+              : _tuple(concat([name, inner], restParams), concat([at, at], restArgs));
+          }
+          default: {
+            const slot: string = patSlot(ctx.keys, el);
+            return slot === ""
+              ? _tuple(restParams, restArgs)
+              : _tuple(_Array_prepend(slot, restParams), _Array_prepend(at, restArgs));
+          }
+        }
       })(listArmBinds(ctx, elems, i + 1)),
   );
 const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
@@ -3691,6 +3800,42 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> =>
         )
       : (None as Option<number>))(s);
 /**
+ * The JS arity of each top-level function no local binder shadows, for
+ * over-application (ADR 0200): a call with more arguments applies the
+ * result to the rest. Same rule as `rawArityOf`, but every arity counts, and
+ * a nullary function takes one argument, the unit.
+ */
+const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
+  _Map_fromEntries(
+    _Array_flatMap(
+      (s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SLet" &&
+          _v.value._tag === "ELambda" &&
+          (({ name, value: { params, body } }) =>
+            !_Str_startsWith("$", name) && !_Set_has(name, locals))(
+            _v as Extract<Stmt, { _tag: "SLet" }> & {
+              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+            },
+          )
+            ? (({ name, value: { params, body } }) =>
+                (([cparams, , fills]: [
+                  LamParam[],
+                  Expr,
+                  { labVar: string; labs: LamParam[] }[],
+                ]) =>
+                  length(fills) === 0
+                    ? [_tuple(name, callLevel(length(cparams)))]
+                    : ([] as [string, number][]))(collapseLambda(params, body)))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : ([] as [string, number][]))(s),
+      stmts,
+    ),
+  );
+/**
  * The backend may decline a twin: the JS backend has no `annotateRaw` hook
  * and takes every eligible function; the TS backend's hook answers `None` for
  * a binding it cannot annotate strict-clean.
@@ -4118,14 +4263,15 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                             ? exprRefsListFrom(ctx, args, 0, acc)
                             : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v)
                       : _v._tag === "ELambda"
-                        ? (({ params, body }) =>
+                        ? (({ params, body, span: lsp }) =>
                             (([cparams, cbody, fills]: [
                               LamParam[],
                               Expr,
                               { labVar: string; labs: LamParam[] }[],
                             ]) => {
-                              const acc2: Set<string> =
-                                length(cparams) >= 2 ? _Set_add("_curry", acc) : acc;
+                              const acc2: Set<string> = curries(ctx, length(cparams), lsp)
+                                ? _Set_add("_curry", acc)
+                                : acc;
                               const acc3: Set<string> = reduce(
                                 _curry(
                                   2,
@@ -4673,6 +4819,7 @@ export const codegenWith: <A>(
   opts: {
     docs: boolean;
     moduleExt: string;
+    fnResult: Option<(a: SpanAt) => boolean>;
     primOperand: Option<(a: Expr) => boolean>;
     preserveJsx: boolean;
     preserveInfix: boolean;
@@ -4699,6 +4846,7 @@ export const codegenWith: <A>(
     opts: {
       docs: boolean;
       moduleExt: string;
+      fnResult: Option<(a: SpanAt) => boolean>;
       primOperand: Option<(a: Expr) => boolean>;
       preserveJsx: boolean;
       preserveInfix: boolean;
@@ -4738,9 +4886,11 @@ export const codegenWith: <A>(
         preserveInfix: opts.preserveInfix,
         preserveJsx: opts.preserveJsx,
         primOperand: opts.primOperand,
+        fnResult: opts.fnResult,
         moduleExt: opts.moduleExt,
         rawNames: new Map<string, string>(),
         rawArity: new Map<string, number>(),
+        arity: arityTable(localBinderNames(stmts), stmts),
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
@@ -4857,9 +5007,11 @@ const opDepCtx: <A>(
         preserveInfix: false,
         preserveJsx: false,
         primOperand: None as Option<(a: Expr) => boolean>,
+        fnResult: None as Option<(a: SpanAt) => boolean>,
         moduleExt: ".js",
         rawNames: new Map<string, string>(),
         rawArity: new Map<string, number>(),
+        arity: new Map<string, number>(),
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,

@@ -484,6 +484,42 @@ let viaLet = let (${names}) = (10, 20, 30) in ${value}`;
   }
 });
 
+// ADR 0200: the JS backend agrees with the wasm oracle on these programs.
+const overApplication = `let k = (x: number) => let z = x * 10 in (y: number) => z + y
+let pick = (b: bool) => b ? (x: number) => x + 1 : (x: number) => x + 2
+let ap = (f: number -> number -> number) => f(1, 2)
+let id = x => x
+let mk = () => (x: number) => x + 1
+let run = (n: number) => let g = (x: number) => let z = x + n in (y: number) => z + y in g(1, 2)
+let out = (k(1, 2), pick(true, 5), ap(x => let z = x in y => z + y), id((x: number) => x + 1, 5), mk()(2), mk((), 3), run(3))`;
+
+test("over-application applies the result to the extra arguments", () => {
+  expect(compileAndEval(overApplication, "out")).toEqual([12, 6, 3, 6, 3, 4, 6]);
+});
+
+const loopInitScope = `let run = (n: number) => loop (n = n + 1, acc = n) { n >= 5 ? acc : recur(n + 1, acc + n) }
+let a = 10
+let out = (run(1), loop (a = 1, b = a) { a >= 3 ? (a, b) : recur(a + 1, b + a) })`;
+
+test("loop inits read the scope outside the loop", () => {
+  expect(compileAndEval(loopInitScope, "out")).toEqual([10, [3, 13]]);
+});
+
+const tupleAlias = `let f = (p: (number, number)) => switch p { | (a, b) as t when a > 0 => (a + b, t) | (a, b) as t => (a - b, t) }
+let g = (p: Option<(number, number)>) => switch p { | Some((a, b) as t) => (a + b, t) | None => (0, (0, 0)) }
+let h = (p: ((number, number), number)) => switch p { | ((a, b) as t, c) => (a + b + c, t) }
+let out = (f((1, 2)), f((0, 2)), g(Some((3, 4))), h(((1, 2), 3)), loop (p = (1, 2), n = 0) { switch p { | (a, b) as t => n > 2 ? t : recur((b, a + b), n + 1) } })`;
+
+test("an as-name on a tuple pattern binds the whole value", () => {
+  expect(compileAndEval(tupleAlias, "out")).toEqual([
+    [3, [1, 2]],
+    [-2, [0, 2]],
+    [7, [3, 4]],
+    [6, [1, 2]],
+    [5, 8],
+  ]);
+});
+
 test("saturated calls take the raw twin and evaluate like the curried path", () => {
   const src = `let fact = (n, acc) => n == 0 ? acc : fact(n - 1, acc * n)
 let sub3 = (a, b, c) => a - b - c

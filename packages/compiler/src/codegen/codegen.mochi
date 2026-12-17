@@ -8,7 +8,7 @@ import { patSlot, patConds, patTarget, splitOrArms } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
 import { exprSpan } from "../infer/infer.mochi"
-import { TyCon, TySingleton, TyOneOf } from "../infer/types.mochi"
+import { TyCon, TyFn, TySingleton, TyOneOf } from "../infer/types.mochi"
 
 import {
   keysOf,
@@ -84,6 +84,7 @@ type GenOpts = {
   preserveInfix: bool,
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
+  fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   docs: bool
 }
@@ -111,9 +112,11 @@ type GCtx = {
   preserveInfix: bool,
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
+  fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   rawNames: Map<string, string>,
   rawArity: Map<string, number>,
+  arity: Map<string, number>,
   valueRefs: Set<string>,
   publicRefs: Set<string>,
   userNames: Set<string>,
@@ -139,6 +142,7 @@ export let jsGenOpts : GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None,
+  fnResult: None,
   moduleExt: ".js",
   docs: true
 }
@@ -189,10 +193,28 @@ export let primOperandAt = (prim, types) =>
       let key = spanKey(exprSpan(e)) in
         Set.has(key, prims) && !Set.has(key, others))
 
+/// The `fnResult` hook (ADR 0200): does inference type the lambda at this
+/// span as a function whose result is a function? Such a lambda with one JS
+/// parameter is wrapped in `_curry(1, …)`, so a call with more arguments
+/// applies the result to the rest.
+export let fnResultAt = types =>
+  let keys = types
+    |> Array.filter(r => switch r.ty {
+      | TyFn(_, TyFn(_, _)) => true
+      | _ => false
+    })
+    |> Array.map(r => spanKey(r.span))
+    |> Set.fromArray in
+    Some(sp => Set.has(spanKey(sp), keys))
+
 /// The JS backend's options, with `==` on proven strings, numbers and bools
 /// lowered to `===` from the module's inferred `types` (ADR 0171).
 export let typedJsGenOpts = types =>
-  { ...jsGenOpts, primOperand: primOperandAt(isPrimTy, types) }
+  {
+    ...jsGenOpts,
+    primOperand: primOperandAt(isPrimTy, types),
+    fnResult: fnResultAt(types)
+  }
 
 /// Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
 /// declined" into the same `None` — TS's `ctx.hook?.(x) ?? null`.
@@ -382,8 +404,8 @@ let absorbParams = (params, acc, fills, labN) =>
 let collapseLambdaFrom = (params, body, acc, fills, labN) =>
   let (acc1, fills1, labN1) = absorbParams(params, acc, fills, labN) in
     switch body {
-      | Ast.ELambda(params2, body2, _) when // A nullary inner lambda is a call level of its own: `f(a)()`.
-Array.length(params2) > 0 => collapseLambdaFrom(
+      | Ast.ELambda(params2, body2, _) when // A nullary lambda is a call level of its own: `f(a)()`, `f()(a)`.
+Array.length(params) > 0 && Array.length(params2) > 0 => collapseLambdaFrom(
           params2,
           body2,
           acc1,
@@ -639,6 +661,31 @@ let genArrow = (ctx: GCtx, params, body, sp, ret) =>
       Array.length(cparams)
     )
 
+/// Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
+/// arity 0 or 1 when its result is a function, so an over-application through
+/// an unknown callee still applies the result (ADR 0200).
+let curries = (ctx: GCtx, arity, sp) =>
+  arity >= 2 || (arity <= 1 && (ctx.fnResult |> Option.exists(f => f(sp))))
+
+/// The arguments one call level of a function takes: a nullary function takes
+/// the unit argument.
+let callLevel = arity => arity < 1 ? 1 : arity
+
+/// A call with more arguments than its top-level callee takes (ADR 0200):
+/// the callee gets its own arguments, and each one left applies the result,
+/// one at a time, so a result of any arity sees all of them.
+let overApplied = (ctx: GCtx, fn, args, origin) => switch (fn, origin) {
+  | (Ast.ERef(name, _), None) => switch Map.get(name, ctx.arity) {
+      | Some(n) when Array.length(args) > n => let first = "${ctx->genCalleeFor(fn, n)}(${Str.join(", ", Array.take(n, args) |> map(a => ctx->genExpr(a)))})" in
+          Some(
+            Array.drop(n, args)
+              |> Array.reduce((acc, a) => "${acc}(${ctx->genExpr(a)})", first)
+          )
+      | _ => None
+    }
+  | _ => None
+}
+
 /// The callee text for a call with `argc` arguments: the raw twin when the
 /// callee is a top-level function of exactly that arity (ADR 0149), else the
 /// ordinary callee.
@@ -708,14 +755,17 @@ let genExpr = (ctx: GCtx, e) => switch e {
           | Some(logic) => logic
           | None => switch ctx->nativeInfix(fn, args, origin) {
               | Some(infix) => infix
-              | None => let callee = origin == Some("op")
-                  ? ctx->opCallee(fn)
-                  : ctx->genCalleeFor(fn, Array.length(args)) in
-                let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
-                  castOr(
-                    inner,
-                    isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
-                  )
+              | None => switch ctx->overApplied(fn, args, origin) {
+                  | Some(split) => split
+                  | None => let callee = origin == Some("op")
+                      ? ctx->opCallee(fn)
+                      : ctx->genCalleeFor(fn, Array.length(args)) in
+                    let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
+                      castOr(
+                        inner,
+                        isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
+                      )
+                }
             }
         }
     }
@@ -726,8 +776,11 @@ let genExpr = (ctx: GCtx, e) => switch e {
       ""
     ) in
       // Curried type, JS impl: arity >= 2 lowers to a `_curry`-wrapped
-      // function so any call grouping works (CRITIQUE §4.4). Arity 1 needs none.
-      arity >= 2 ? "_curry(${show(arity)}, ${arrow})" : arrow
+      // function so any call grouping works (CRITIQUE §4.4). Arity 1 needs
+      // none, unless its result is a function (ADR 0200).
+      ctx->curries(arity, sp)
+        ? "_curry(${show(callLevel(arity))}, ${arrow})"
+        : arrow
   | Ast.ELetIn(name, _, _, value, body, _) =>
     // let x = v in b -> an IIFE binding x: `((x) => b)(v)`. Non-recursive, so
     // plain arg-application is enough; nested let-ins chain as curried IIFEs.
@@ -1262,16 +1315,25 @@ let genLoopBlock = (ctx: GCtx, params, body) =>
       )
     }
     : ctx in
+  // Every init reads the scope outside the loop. When one names a parameter,
+  // a `let` would read the new binding (TDZ or the new value), so the inits
+  // become the arguments of an arrow whose parameters are the state (ADR 0200).
+  let outer = !snap && someOf(
+    p => capturesAny(params |> map(q => q.name), true, p.init),
+    params
+  ) in
+  let typed = p => suffixOr(p.name, hook1(ctx.annotateLetin, p.init)) in
   let decls = Str.join(
     " ",
-    state
-      |> map(p =>
-        "let ${suffixOr(p.name, hook1(ctx.annotateLetin, p.init))} = ${ctx->genExpr(p.init)};")
+    state |> map(p => "let ${typed(p)} = ${ctx->genExpr(p.init)};")
   ) in
   let binds = snap
     ? "const ${Str.join(", ", params |> map(p => "${p.name} = ${ctx->tempName("$${p.name}")}"))}; "
     : "" in
-    "${decls} while (true) { ${binds}${tailCtx->genLoopTail(body, state)} }"
+  let run = "while (true) { ${binds}${tailCtx->genLoopTail(body, state)} }" in
+    outer
+      ? "return ((${Str.join(", ", state |> map(typed))}) => { ${run} })(${Str.join(", ", state |> map(p => ctx->genExpr(p.init)))});"
+      : "${decls} ${run}"
 
 let loopParamFree = (params, i, seen) => switch Array.get(i, params) {
   | None => true
@@ -1574,13 +1636,19 @@ let listArmGuards = (ctx: GCtx, elems, i) => switch Array.get(i, elems) {
 let listArmBinds = (ctx: GCtx, elems, i) => switch Array.get(i, elems) {
   | None => ([], [])
   | Some(el) => let (restParams, restArgs) = ctx->listArmBinds(elems, i + 1) in
-    let slot = ctx.keys->patSlot(el) in
-      slot == ""
-        ? (restParams, restArgs)
-        : (
-          Array.prepend(slot, restParams),
-          Array.prepend("_b[${show(i)}]", restArgs)
-        )
+    let at = "_b[${show(i)}]" in
+      switch el {
+        | Ast.PAs(pat, name, _, _) =>
+          // An alias takes the element twice: as itself, then destructured.
+          let inner = ctx.keys->patSlot(pat) in
+            inner == ""
+              ? (Array.prepend(name, restParams), Array.prepend(at, restArgs))
+              : ([name, inner] ++ restParams, [at, at] ++ restArgs)
+        | _ => let slot = ctx.keys->patSlot(el) in
+            slot == ""
+              ? (restParams, restArgs)
+              : (Array.prepend(slot, restParams), Array.prepend(at, restArgs))
+      }
 }
 
 // One narrowing lazy-List arm -> an `if (cond) return call;`. A fixed arm
@@ -2288,6 +2356,25 @@ let rawArityOf = (locals, s) => switch s {
   | _ => None
 }
 
+/// The JS arity of each top-level function no local binder shadows, for
+/// over-application (ADR 0200): a call with more arguments applies the
+/// result to the rest. Same rule as `rawArityOf`, but every arity counts, and
+/// a nullary function takes one argument, the unit.
+let arityTable = (locals, stmts) =>
+  Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
+            params,
+            body
+          ) in
+            Array.length(fills) == 0
+              ? [(name, callLevel(Array.length(cparams)))]
+              : []
+        | _ => []
+      })
+  )
+
 /// The backend may decline a twin: the JS backend has no `annotateRaw` hook
 /// and takes every eligible function; the TS backend's hook answers `None` for
 /// a binding it cannot annotate strict-clean.
@@ -2540,13 +2627,13 @@ let exprRefs = (ctx: GCtx, e, acc) => switch e {
     )
       ? ctx->exprRefsListFrom(args, 0, acc)
       : ctx->exprRefsListFrom(args, 0, ctx->exprRefs(fn, acc))
-  | Ast.ELambda(params, body, _) => let (cparams, cbody, fills) = collapseLambda(
+  | Ast.ELambda(params, body, lsp) => let (cparams, cbody, fills) = collapseLambda(
       params,
       body
     ) in
-    let acc2 = Array.length(cparams) >= 2
+    let acc2 = ctx->curries(Array.length(cparams), lsp)
       ? Set.add("_curry", acc)
-      : acc in // arity >= 2 lowers `_curry(...)`
+      : acc in // see `curries`
     // A labeled default is emitted inside the body, so its refs count too.
     let acc3 = Array.reduce(
       (a, g) =>
@@ -2879,9 +2966,11 @@ export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, 
     preserveInfix: opts.preserveInfix,
     preserveJsx: opts.preserveJsx,
     primOperand: opts.primOperand,
+    fnResult: opts.fnResult,
     moduleExt: opts.moduleExt,
     rawNames: #{},
     rawArity: #{},
+    arity: arityTable(localBinderNames(stmts), stmts),
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,
@@ -2968,9 +3057,11 @@ let opDepCtx = (stmts, imported, ns, jsDefs) =>
     preserveInfix: false,
     preserveJsx: false,
     primOperand: None,
+    fnResult: None,
     moduleExt: ".js",
     rawNames: #{},
     rawArity: #{},
+    arity: #{},
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
     userNames: userNames0,

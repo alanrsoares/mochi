@@ -64,6 +64,8 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
   // several times slower.
   const apply = (a: any[]): any => {
     switch (a.length) {
+      case 1:
+        return f(a[0]);
       case 2:
         return f(a[0], a[1]);
       case 3:
@@ -83,6 +85,9 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
     if (a.length < n) return (...b: any[]) => c(...a, ...b);
     return a.slice(n).reduce((g: any, x: any) => g(x), apply(a.slice(0, n)));
   }
+  // Arity 1 wraps a function whose result is a function (ADR 0200). A call
+  // with no argument is `f(undefined)`, the unit argument, never a partial.
+  if (n === 1) return (...a: any[]): any => (a.length <= 1 ? f(a[0]) : c(...a));
   // Saturated calls and one-short partials are the common cases for the two
   // commonest arities, so they skip the generic path's spreads.
   if (n === 2)
@@ -782,7 +787,9 @@ export const _Array_forEach: {
 export const _Array_get: {
   <A>(a: number): (b: A[]) => Option<A>;
   <A>(a: number, b: A[]): Option<A>;
-} = _curry(2, (i: any, xs: any) => (i >= 0 && i < xs.length ? Some(xs[i]) : None));
+} = _curry(2, (i: any, xs: any) =>
+  Number.isInteger(i) && i >= 0 && i < xs.length ? Some(xs[i]) : None,
+);
 export const _Array_find: {
   <A>(a: (a: A) => boolean): (b: A[]) => Option<A>;
   <A>(a: (a: A) => boolean, b: A[]): Option<A>;
@@ -980,11 +987,15 @@ export const _Str_replace: {
 export const _Str_get: {
   (a: number): (b: string) => Option<string>;
   (a: number, b: string): Option<string>;
-} = _curry(2, (i: any, s: any) => (i >= 0 && i < s.length ? Some(s[i]) : None));
+} = _curry(2, (i: any, s: any) =>
+  Number.isInteger(i) && i >= 0 && i < s.length ? Some(s[i]) : None,
+);
 export const _Str_codeAt: {
   (a: number): (b: string) => Option<number>;
   (a: number, b: string): Option<number>;
-} = _curry(2, (i: any, s: any) => (i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None));
+} = _curry(2, (i: any, s: any) =>
+  Number.isInteger(i) && i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None,
+);
 export const _Str_fromCode: (a: number) => string = (n: any) => String.fromCharCode(n);
 export const _Str_chars: (a: string) => string[] = (s: any) => [...s];
 export const _Str_toNumber: (a: string) => Option<number> = (s: any) => {

@@ -1295,6 +1295,11 @@ let genArr = (ctx: WasmCtx, elems, extra: [WasmRep], sp) => switch arrAt(ctx, sp
     } in
       switch parts {
         | [] => Ok({ code: arrNewFixed(a.idx, 0), rep: RRef(a.idx), extra })
+        | [Err(x)] =>
+          // `[...xs]` is a new array, as on JS: it copies, so `==` never sees
+          // the same array (ADR 0200).
+          let? g = gen(inner, x, extra) in
+            Ok(concatArrs(ctx, a, g.code, arrNewFixed(a.idx, 0), g.extra))
         | [first, ...rest] => let? g0 = one(first, extra) in
             rest
               |> Array.reduce(
@@ -3562,8 +3567,14 @@ let wrapBody = (f: WasmFn, b: WasmBnd) =>
 
 // The top-level values each top-level value may read before it is set: those
 // at or after it that its value reaches through the functions it names. JS
-// would throw there; a wasm global would give its initial value.
-let earlyReads = (fns: [WasmFn], globals: [WasmGlobal]) =>
+// would throw there; a wasm global would give its initial value. A top-level
+// function declared after the value counts too: JS has not defined it yet
+// (ADR 0200). `order` is each top-level name's place in the program; an
+// instance `f#k` and a lifted lambda `f#lamN` take the place of `f`.
+let earlyReads = (fns: [WasmFn], globals: [WasmGlobal], order: Map<string, number>) =>
+  let placeOf = n =>
+    Map.get(Str.split("#", n) |> Array.head |> Option.unwrapOr(n), order) in
+  let isFn = Set.fromArray(fns |> map(f => f.name)) in
   let refsOf = Map.fromEntries(
     fns
       |> map(f =>
@@ -3590,15 +3601,34 @@ let earlyReads = (fns: [WasmFn], globals: [WasmGlobal]) =>
                 )
           }
         } in
+        let here = placeOf(g.name) |> Option.unwrapOr(-1) in
+        let laterFn = n =>
+          Set.has(n, isFn) && (placeOf(n) |> Option.exists(p => p > here)) in
           switch Set.toArray(reached) |> Array.filter(n => Set.has(n, isGlobal) && Set.has(n, later)) |> Array.head {
             | Some(n) => unsupportedAt(
                 "top-level value '${g.name}' that reads '${n}' before it is set",
                 g.sp
               )
-            | None => []
+            | None => switch Set.toArray(reached) |> Array.filter(laterFn) |> Array.head {
+                | Some(n) => unsupportedAt(
+                    "top-level value '${g.name}' that reaches '${Str.split("#", n) |> Array.head |> Option.unwrapOr(n)}' before it is defined",
+                    g.sp
+                  )
+                | None => []
+              }
           })
 
 let tableOf = fns => Map.fromEntries(fns |> map(f => (f.name, f)))
+
+// Each top-level `let` name and its place in the program.
+let topOrder = stmts =>
+  Map.fromEntries(
+    indexed(stmts)
+      |> Array.flatMap(is => switch is {
+        | (i, Ast.SLet(name, _, _, _, _, _, _)) => [(name, i)]
+        | _ => []
+      })
+  )
 
 // The custom `name` section (subsection 1, function names), for stack traces.
 let nameSection = entries =>
@@ -4206,7 +4236,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals) ++ Array.flatMap(errsOf, init) {
+    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ Array.flatMap(errsOf, init) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(

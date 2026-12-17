@@ -2086,6 +2086,21 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "top-level value 'a' that reads 'b' before it is set",
       29,
     ],
+    [
+      "let a = f(1)\nlet f = (n: number) => n + 1\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reaches 'f' before it is defined",
+      0,
+    ],
+    [
+      "let h = (n: number) => f(n)\nlet a = h(1)\nlet f = (n: number) => n + 1\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reaches 'f' before it is defined",
+      28,
+    ],
+    [
+      "let a = id(1)\nlet id = x => x\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reaches 'id' before it is defined",
+      0,
+    ],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     [

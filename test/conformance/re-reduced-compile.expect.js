@@ -1,6 +1,8 @@
 const _curry = (n, f) => {
   const apply = (a) => {
     switch (a.length) {
+      case 1:
+        return f(a[0]);
       case 2:
         return f(a[0], a[1]);
       case 3:
@@ -22,6 +24,8 @@ const _curry = (n, f) => {
       return (...b) => c(...a, ...b);
     return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));
   }
+  if (n === 1)
+    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);
   if (n === 2)
     return (...a) => {
       if (a.length === 2)

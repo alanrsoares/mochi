@@ -258,6 +258,7 @@ import {
   _Str_join,
   _Str_length,
   _Str_slice,
+  _Str_split,
   _Str_startsWith,
   _compare,
   _compareFieldNames,
@@ -2233,33 +2234,43 @@ const genArr = (
               WasmGen,
               PErr[]
             >)
-          : _v.length >= 1
-            ? (([first, ...rest]) =>
+          : _v.length === 1 && _v[0]._tag === "Err"
+            ? (([{ error: x }]) =>
                 _Result_flatMap(
-                  (g0) =>
-                    reduce(
-                      _curry(2, (acc: Result<WasmGen, PErr[]>, part: Result<Expr[], Expr>) =>
-                        _Result_flatMap(
-                          (g) =>
-                            _Result_flatMap(
-                              (h) =>
-                                Ok(concatArrs(ctx, a, g.code, h.code, h.extra)) as Result<
-                                  WasmGen,
-                                  PErr[]
-                                >,
-                              one(part, g.extra),
-                            ),
-                          acc,
+                  (g) =>
+                    Ok(concatArrs(ctx, a, g.code, arrNewFixed(a.idx, 0), g.extra)) as Result<
+                      WasmGen,
+                      PErr[]
+                    >,
+                  gen(inner, x, extra),
+                ))(_v as [Extract<Result<Expr[], Expr>[][number], { _tag: "Err" }>])
+            : _v.length >= 1
+              ? (([first, ...rest]) =>
+                  _Result_flatMap(
+                    (g0) =>
+                      reduce(
+                        _curry(2, (acc: Result<WasmGen, PErr[]>, part: Result<Expr[], Expr>) =>
+                          _Result_flatMap(
+                            (g) =>
+                              _Result_flatMap(
+                                (h) =>
+                                  Ok(concatArrs(ctx, a, g.code, h.code, h.extra)) as Result<
+                                    WasmGen,
+                                    PErr[]
+                                  >,
+                                one(part, g.extra),
+                              ),
+                            acc,
+                          ),
                         ),
+                        Ok(g0) as Result<WasmGen, PErr[]>,
+                        rest,
                       ),
-                      Ok(g0) as Result<WasmGen, PErr[]>,
-                      rest,
-                    ),
-                  one(first, extra),
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(parts);
+                    one(first, extra),
+                  ))(_v)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(parts);
     },
   );
 const genIntrinsic: <A>(
@@ -6830,7 +6841,10 @@ const wrapBody = (f: WasmFn, b: WasmBnd): number[] => {
     ),
   );
 };
-const earlyReads = (fns: WasmFn[], globals: WasmGlobal[]): PErr[] => {
+const earlyReads = (fns: WasmFn[], globals: WasmGlobal[], order: Map<string, number>): PErr[] => {
+  const placeOf: (a: string) => Option<number> = (n: string) =>
+    _Map_get(_Option_unwrapOr(n, _Array_head(_Str_split("#", n))), order);
+  const isFn: Set<string> = _Set_fromArray(map((f: WasmFn) => f.name, fns));
   const refsOf: Map<string, string[]> = _Map_fromEntries(
     map(
       (f: WasmFn) =>
@@ -6879,6 +6893,9 @@ const earlyReads = (fns: WasmFn[], globals: WasmGlobal[]): PErr[] => {
             return _step.value;
           }
         })();
+        const here: number = _Option_unwrapOr(-1, placeOf(g.name));
+        const laterFn: (a: string) => boolean = (n: string) =>
+          _Set_has(n, isFn) && _Option_exists((p: number) => p > here, placeOf(n));
         return _Option_match(
           _Array_head(
             filter(
@@ -6886,7 +6903,16 @@ const earlyReads = (fns: WasmFn[], globals: WasmGlobal[]): PErr[] => {
               _Set_toArray(reached),
             ),
           ),
-          () => [] as PErr[],
+          () =>
+            _Option_match(
+              _Array_head(filter(laterFn, _Set_toArray(reached))),
+              () => [] as PErr[],
+              (n) =>
+                unsupportedAt(
+                  `top-level value '${g.name}' that reaches '${_Option_unwrapOr(n, _Array_head(_Str_split("#", n)))}' before it is defined`,
+                  g.sp,
+                ),
+            ),
           (n) =>
             unsupportedAt(`top-level value '${g.name}' that reads '${n}' before it is set`, g.sp),
         );
@@ -6897,6 +6923,19 @@ const earlyReads = (fns: WasmFn[], globals: WasmGlobal[]): PErr[] => {
 const tableOf: <A, B>(fns: ({ name: A } & B)[]) => Map<A, { name: A } & B> = <A, B>(
   fns: ({ name: A } & B)[],
 ) => _Map_fromEntries(map((f: { name: A } & B) => _tuple(f.name, f), fns));
+const topOrder: (stmts: Stmt[]) => Map<string, number> = (stmts: Stmt[]) =>
+  _Map_fromEntries(
+    _Array_flatMap(
+      (is: [number, Stmt]) =>
+        ((_v) =>
+          _v[1]._tag === "SLet"
+            ? (([i, { name }]) => [_tuple(name, i)])(
+                _v as [[number, Stmt][0], Extract<[number, Stmt][1], { _tag: "SLet" }>],
+              )
+            : ([] as [string, number][]))(is),
+      indexed(stmts),
+    ),
+  );
 const nameSection: (entries: [number, string][]) => number[] = (entries: [number, string][]) => {
   const names: number[] = vec(
     map(
@@ -8090,7 +8129,7 @@ const emitWasm$ = (
           ),
           _Array_flatMap(errsOf, bodies),
         ),
-        earlyReads(user.fns, globals),
+        earlyReads(user.fns, globals, topOrder(stmts)),
       ),
       _Array_flatMap(errsOf, init),
     ),
