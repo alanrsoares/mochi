@@ -1,0 +1,562 @@
+// Differential oracle for the wasm backend (ADR 0192, issue #214 Stage 1).
+//
+// Each runtime case compiles on the JS backend and on the wasm backend, runs on
+// both, and the observable results are compared.
+//
+// What is observed: the corpora observe top-level values, not stdout. A
+// conformance `runtime` case pins the values of named top-level bindings
+// (ADR 0105), and `test/examples.spec.ts` reads named bindings of its programs
+// with `compileAndEval`. So the oracle observes named top-level values too. The
+// JS side reads them from the evaluated module. The wasm side cannot export a
+// value (ADR 0178 item 5), so the harness appends one nullary export per name,
+// `export let __oracle_<name> = () => <name>`, and calls it. The value crosses
+// the boundary as the JS backend's value (ADR 0180). The comparison is deep
+// equality with `Object.is` on numbers, so `-0` and `NaN` must agree too. A
+// top-level `bool` crosses as `0` or `1` (ADR 0162 item 7).
+//
+// The corpus:
+// - every `kind: "runtime"` case in `test/conformance/manifest.json`;
+// - the example programs that `test/examples.spec.ts` runs, from `examples/`;
+// - the inline programs of `test/examples.spec.ts` that run to a value. A
+//   program that the JS test drives with host callbacks or JS-only values
+//   (`undefined`, `null`, getters) gets a Mochi driver here instead: the same
+//   calls, written as a top-level `out` binding. The oracle compares the two
+//   backends, not fixed expectations, so these copies cannot go stale.
+//
+// Each case ends in exactly one class:
+// - agree: wasm compiles, runs, and every observed value equals the JS value;
+// - capability: wasm compile returns only `wasm: unsupported …` diagnostics;
+// - mismatch or crash: wasm compiles, but a value differs or the run traps.
+// A case that agrees must not be in `capability`. A case in `capability` must
+// still get a diagnostic that contains its pinned text, so a fix promotes it
+// and a regression fails. A mismatch always fails. An entry marked `// gap:`
+// is a feature inside the Stage 1 subset that wasm does not compile yet.
+import { describe, expect, test } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { buildModulesWith, buildWasmWith } from "@mochi/compiler/module";
+import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { compileAndEval, readRepo, repoPath } from "@mochi/test-support";
+
+const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
+
+type SourceCase = { id: string; source: string; names: readonly string[] };
+/** A module graph: `dir` is copied, and `entry` gets the oracle exports. */
+type GraphCase = { id: string; dir: string; entry: string; names: readonly string[] };
+type Case = SourceCase | GraphCase;
+
+type Outcome =
+  | { class: "agree" }
+  | { class: "capability"; messages: readonly string[] }
+  | { class: "mismatch"; detail: string };
+
+const read = (p: string): string => readRepo(import.meta.url, p);
+
+// --- corpus: conformance runtime cases (ADR 0105) ---------------------------
+
+type ManifestCase = { id: string; kind: string; source?: string; expect?: string };
+const manifest = JSON.parse(read("test/conformance/manifest.json")) as { cases: ManifestCase[] };
+const conformanceCases: Case[] = manifest.cases
+  .filter((c) => c.kind === "runtime")
+  .map((c) => ({
+    id: `conformance/${c.id}`,
+    source: read(`test/conformance/${c.source}`),
+    names: Object.keys(JSON.parse(read(`test/conformance/${c.expect}`)) as object),
+  }));
+
+// --- corpus: programs that test/examples.spec.ts runs -----------------------
+
+const exampleCases: Case[] = [
+  {
+    id: "examples/example.mochi",
+    source: read("examples/example.mochi"),
+    names: ["lookedUp", "firstName"],
+  },
+  {
+    id: "examples/pipelines.mochi",
+    source: read("examples/pipelines.mochi"),
+    names: ["composed", "piped", "happy", "sad"],
+  },
+  // `sampled` is random and `epoch` is a Date; neither is comparable.
+  {
+    id: "examples/interop",
+    dir: "examples/interop",
+    entry: "main.mochi",
+    names: ["displayName", "renamed", "pointX"],
+  },
+  {
+    id: "examples/async",
+    dir: "examples/async",
+    entry: "main.mochi",
+    names: ["result", "found", "recovered", "offline", "everyone", "partial", "fastest"],
+  },
+  {
+    id: "examples/modules",
+    dir: "examples/modules",
+    entry: "main.mochi",
+    names: ["circleArea", "rectArea", "diagonal", "circleSides", "rectSides"],
+  },
+  {
+    id: "examples/qualified-types",
+    dir: "examples/qualified-types",
+    entry: "main.mochi",
+    names: ["circleArea", "rectArea", "unbox", "cornerSum"],
+  },
+];
+
+const inline = (id: string, source: string, names: readonly string[] = ["out"]): Case => ({
+  id: `examples.spec/${id}`,
+  source,
+  names,
+});
+
+const tailStep = {
+  guard: "switch i { | x when x >= 3 => i | _ => recur(i + 1) }",
+  shadow: "switch Some(i) { | Some(i) => i >= 3 ? i : recur(i + 1) | None => i }",
+  "nested pattern":
+    "switch Some(Some(i)) { | Some(Some(x)) => x >= 3 ? x : recur(x + 1) | _ => i }",
+  array: "switch [i] { | [x] => x >= 3 ? x : recur(x + 1) | _ => i }",
+};
+
+const optionalArms = {
+  "Some first": "| Some(v) => v | None => 99",
+  "None first": "| None => 99 | Some(v) => v",
+  "payload uses synthetic base": "| Some($optional) => $optional | None => 99",
+  "discard payload": "| Some(_) => 1 | None => 99",
+  "fallback guard": "| Some(v) when v > 3 => v | Some(_) => 1 | None => 0",
+  "fallback catch-all binding": "| Some(v) when v > 3 => Some(v) | rest => rest",
+  "fallback nested payload": "| Some(0) => 10 | Some(v) => v | None => 0",
+};
+
+const examplesSpecCases: Case[] = [
+  inline(
+    "builtin Result and Option matches",
+    `let result = (read: () -> Result<number, string>, log: number -> unit) => switch read() {
+  | Ok(n) => let printed = log(n) in n + 1
+  | Err(e) => Str.length(e)
+}
+let option = (read: () -> Option<number>, log: number -> unit) => let fallback = 0 in switch read() {
+  | Some(n) => let printed = log(n) in n + 1
+  | None => fallback
+}
+let out = (result(() => Ok(2), n => ()), result(() => Err("oops"), n => ()), option(() => Some(5), n => ()), option(() => None, n => ()))`,
+  ),
+  inline(
+    "function-tail constructor matches",
+    `type Shape = | Dot | Box(value: number) | Pair(number, number)
+let $match = 10
+let run = (read: () -> Shape, log: number -> unit) => let offset = $match in switch read() {
+  | Dot => offset
+  | Box(offset) => let captured = () => offset in let printed = log(captured()) in switch Some(offset) {
+    | Some(n) => let n = n + 1 in n
+    | None => 0
+  }
+  | Pair(a, b) => a + b
+}
+let catchAll = x => switch x { | Dot => 0 | rest => switch rest { | Box(n) => n | _ => 9 } }
+let looping = x => switch x { | Box(n) => loop (i = 0, total = n) { i >= 3 ? total : recur(i + 1, total + i) } | _ => 0 }
+let shadowLoop = x => switch x { | Box(n) => loop (n = 0) { n >= 3 ? n : recur(n + 1) } | _ => 0 }
+let out = (run(() => Dot, n => ()), run(() => Box(3), n => ()), run(() => Pair(2, 5), n => ()), catchAll(Box(8)), catchAll(Pair(1, 2)), looping(Box(5)), shadowLoop(Box(5)))`,
+  ),
+  inline(
+    "builtin match helpers keep user bindings",
+    `let _Option_match = x => 99
+let f = x => let matched = switch x { | Some(n) => n | None => 0 } in matched
+let g = (_Result_match, x) => let matched = switch x { | Ok(n) => n | Err(_) => 0 } in matched
+let out = (f(Some(7)), g(() => 99, Ok(8)))`,
+  ),
+  inline(
+    "compiled sorting compares payloads structurally",
+    `type Entry = | Box(number) | Named(value: number)
+let rows = Array.sort([{value: 10}, {value: 2}, {value: -2}])
+let entries = Array.sort([Named(1), Box(10), Box(2)])
+let nested = compare({item: {value: 10}}, {item: {value: 2}})
+let same = compare({a: 1, b: 2}, {b: 2, a: 1})
+let result = (rows, entries, nested, same)`,
+    ["result"],
+  ),
+  inline(
+    "dedupeBy keeps first representatives",
+    `let run = project => Array.dedupeBy(project, [{id: 2, name: "first"}, {id: 1, name: "second"}, {id: 2, name: "last"}])
+let byId = run(row => row.id)
+let result = Array.dedupeBy(x => {key: x % 2}, [1, 2, 3, 4])`,
+    ["byId", "result"],
+  ),
+  inline("fast pipe through a section", "let inc = n => n + 1\nlet x = 5 |> inc |> (+ 3)", ["x"]),
+  inline(
+    "tail switch evaluates scrutinee and recur once",
+    `let run = (choose: number -> bool, mark: number -> number) =>
+    loop (i = 0, total = 0) { switch choose(i) {
+      | true => total
+      | false => recur(mark(i + 1), mark(total + i))
+    } }
+let out = run(i => i == 2, n => n)`,
+  ),
+  inline(
+    "tail switch scalar assignments rotate",
+    `let $loopMatch = 10
+let $loopMatch$ = 20
+let run = n => loop (i = 0, a = 1, b = 2, c = 3, read = () => 0) {
+  switch i >= n { | true => (a, b, c, read(), $loopMatch + $loopMatch$)
+    | false => recur(i + 1, b, c, a, () => i) }
+}
+let out = run(2)`,
+  ),
+  ...Object.entries(tailStep).map(([label, body]) =>
+    inline(`tail switch step fallback: ${label}`, `let out = loop (i = 0) { ${body} }`),
+  ),
+  inline(
+    "nested tail switches",
+    `let run = n => loop (i = 0, total = 0) { switch i >= n {
+    | true => total
+    | false => let next = i + 1 in switch Some(i) {
+      | Some(x) when x == 1 => recur(next, total + 10)
+      | _ => recur(next, total + i)
+    }
+  } }
+let out = run(3)`,
+  ),
+  ...Object.entries(optionalArms).map(([label, arms]) =>
+    inline(
+      `optional field match: ${label}`,
+      `type Row = { value?: number }
+let read = (row: Row) => switch row.value { ${arms} }
+let out = (read({ value: 0 }), read({ value: 7 }), read({}))`,
+    ),
+  ),
+  inline(
+    "optional match fusion evaluates once",
+    `type Row = { value?: number }
+let read = (get: () -> Row, mark: number -> number) => switch get().value {
+  | Some(v) => mark(v)
+  | None => mark(99)
+}
+let some : Row = { value: 7 }
+let none : Row = {}
+let out = (read(() => some, v => v), read(() => none, v => v))`,
+  ),
+  inline(
+    "optional match fusion keeps nested bindings",
+    `type Row = { value?: number }
+let $optional = 5
+let $optional$ = 2
+let read = (row: Row) => switch row.value {
+  | Some(v) => let old = v in { value: old + $optional + $optional$, next: () => v }
+  | None => { value: $optional, next: () => $optional$ }
+}
+let present = read({ value: 7 })
+let absent = read({})
+let out = (present.value, present.next(), absent.value, absent.next())`,
+  ),
+  inline(
+    "optional match fusion in a loop",
+    `type Row = { value?: number }
+let run = (row: Row) => loop (i = 0) {
+  switch row.value {
+    | Some(n) => i >= n ? i : recur(i + 1)
+    | None => i
+  }
+}
+let out = (run({ value: 7 }), run({}))`,
+  ),
+  inline(
+    "loop/recur rotates across nested loops",
+    `let out = loop (i = 0, a = 1, b = 2, c = 3) {
+    i >= 4 ? (a, b, c) : recur(
+      loop (j = i, k = 0) { k >= 1 ? j : recur(j + 1, k + 1) },
+      b, c, a
+    )
+  }`,
+  ),
+  ...["a, _, _", "_, a, _", "_, _, a", "_, _, _"].map((names) => {
+    const value = names.includes("a") ? "a" : "42";
+    return inline(
+      `tuple wildcards (${names})`,
+      `let pick = ((${names})) => ${value}
+let viaLambda = pick((10, 20, 30))
+let viaLet = let (${names}) = (10, 20, 30) in ${value}`,
+      ["viaLambda", "viaLet"],
+    );
+  }),
+  inline(
+    "saturated calls and the curried path",
+    `let fact = (n, acc) => n == 0 ? acc : fact(n - 1, acc * n)
+let sub3 = (a, b, c) => a - b - c
+let shadowed = (sub3, x) => sub3(x, x)
+let result = [fact(5, 1), fact(5)(1), sub3(10, 3, 2), sub3(10)(3, 2), 1->sub3(1, 1), shadowed((p, q) => p + q, 4)]`,
+    ["result"],
+  ),
+  inline(
+    "Map.get with a local Option type",
+    `type Option<a> =
+  | Some(value: a)
+  | None
+let hit = Map.get("a", #{"a": 1})
+let miss = Map.get("b", #{"a": 1})`,
+    ["hit", "miss"],
+  ),
+  inline(
+    "Dict is a string-keyed dictionary",
+    `let empty : Dict<number> = Dict.empty
+let d = empty |> Dict.set("a", 1) |> Dict.set("__proto__", 2)
+let gone = Dict.remove("a", d)
+let es = Dict.entries(d)
+let total = Dict.values(Dict.map(n => n * 10, d)) |> reduce((acc, n) => acc + n, 0)
+let out = (
+  Dict.get("a", d),
+  Dict.get("missing", d),
+  Dict.getOr(0, "zzz", d),
+  Dict.has("a", gone),
+  Dict.size(empty),
+  Dict.size(d),
+  Dict.fromEntries(es) == d,
+  total
+)`,
+  ),
+  inline(
+    "let? dispatches Option and Result",
+    `let o = let? x = Some(20) in Some(add(x, 1))
+let r = let? x = Ok(20) in Ok(add(x, 1))`,
+    ["o", "r"],
+  ),
+  // A Set does not cross the boundary (ADR 0180 item 6), so the driver reads it.
+  inline(
+    "Set.empty is writable",
+    "let s = Set.add(1, Set.empty)\nlet out = (Set.size(s), Set.has(1, s))",
+  ),
+  inline(
+    "an optional record field reads as Option",
+    `type Props = { id?: string }
+let missing = (p: Props) => p.id
+let hit = (p: Props) => p.id
+let a = missing({})
+let b = hit({ id: "x" })`,
+    ["a", "b"],
+  ),
+  inline(
+    "labeled params with defaults",
+    `let f = (~tone: string = "rose", ~size?: number) => (tone, size)
+let a = f()
+let b = f(~tone="amber")
+let c = f(~tone="amber", ~size=3)
+let tone = "pun"
+let d = f(~tone)`,
+    ["a", "b", "c", "d"],
+  ),
+  inline(
+    "Map.fromEntries folds Map.set",
+    `let m = Map.fromEntries([((1, 2), "a"), ((3, 4), "c"), ((1, 2), "b")])
+let out = (Map.size(m), Map.get((1, 2), m), Map.keys(m))`,
+  ),
+  inline(
+    "Map and Set resolve composite keys",
+    `let m = Map.empty |> Map.set((1, 2), "a") |> Map.set((1, 2), "b") |> Map.set((3, 4), "c")
+let s = Set.fromArray([[1], [1], [2]]) |> Set.add([2]) |> Set.add([3])
+let out = (
+  Map.size(m),
+  Map.get((1, 2), m),
+  Map.getOr("z", (9, 9), m),
+  Map.has((3, 4), Map.delete((3, 4), m)),
+  Set.size(s),
+  Set.has([3], s),
+  Set.size(Set.union(s, Set.fromArray([[1], [7]]))),
+  Set.size(Set.diff(s, Set.fromArray([[1]])))
+)`,
+  ),
+  inline(
+    "pipe placeholder",
+    `let f3 = (a, b, c) => a * 100 + b * 10 + c
+let out = [5 |> f3(1, _, 3), 5 -> f3(1, _, 3), 5 |> f3(_, 2, 3), 5 |> f3(_, _, 3), (2 + 3) |> f3(_, _, 0)]`,
+  ),
+  inline(
+    "record type spread",
+    `type A = { id: number, name: string }
+type B = { ...A, extra: string }
+type C = { ...A, name: bool }
+type P<T> = { v: T }
+type Q<T> = { ...P<T>, n: number }
+let b : B = { id: 1, name: "a", extra: "e" }
+let c : C = { id: 1, name: true }
+let q : Q<string> = { v: "x", n: 2 }
+let out = (b.id, b.extra, c.name, q.v, q.n)`,
+  ),
+  inline(
+    "a nullary inner lambda keeps its call level",
+    `let lazyAdd = (a: number) => () => a + 1
+let run = (n: number) => lazyAdd(n)()
+let out = run(2)`,
+  ),
+];
+
+const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];
+
+// --- allowlist: cases that end in a capability diagnostic --------------------
+// Each value is a substring of one of the case's wasm diagnostics.
+
+// Optional record fields (ADR 0098) are not in the Stage 1 subset, which lists
+// open, closed and spread records only.
+const optionalField = "unsupported type of 'read'";
+
+const capability: Record<string, string> = {
+  // Outside the subset: a union type with a function member.
+  "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
+  // Outside the subset: lazy `List`, `Map` literals. The file also calls `pi`,
+  // `capitalize`, `Array.dedupe` and `Array.contains` on a list.
+  "examples/example.mochi": "unsupported call to 'List.filter'",
+  // Outside the subset: user FFI (get, set and new externs; ADR 0175).
+  "examples/interop": "unsupported extern 'getName'",
+  // Outside the subset: `Task` and FFI.
+  "examples/async": "unsupported type of extern 'fetchUser'",
+  // Outside the subset: an extern that is a value, not a function.
+  "examples/modules": "unsupported type of extern 'geometry:0.pi'",
+  // gap: `compare` and `Array.sort` on records and variants.
+  "examples.spec/compiled sorting compares payloads structurally":
+    "unsupported call to 'compare' (only on numbers and strings)",
+  // gap: `Array.dedupeBy` (and `Array.dedupe`).
+  "examples.spec/dedupeBy keeps first representatives": "unsupported call to 'Array.dedupeBy'",
+  ...Object.fromEntries(
+    Object.keys(optionalArms).map((label) => [
+      `examples.spec/optional field match: ${label}`,
+      optionalField,
+    ]),
+  ),
+  "examples.spec/optional match fusion evaluates once": optionalField,
+  "examples.spec/optional match fusion keeps nested bindings": optionalField,
+  "examples.spec/optional match fusion in a loop": "unsupported type of 'run'",
+  "examples.spec/an optional record field reads as Option": "unsupported type of 'missing'",
+  // Outside the subset: `Map`, `Set` and `Dict` (Stage 2).
+  "examples.spec/Map.get with a local Option type": "unsupported map literal with entries",
+  "examples.spec/Dict is a string-keyed dictionary": "unsupported call to 'Dict.entries'",
+  "examples.spec/Set.empty is writable": "unsupported reference to 'Set'",
+  "examples.spec/Map.fromEntries folds Map.set": "unsupported call to 'Map.fromEntries'",
+  "examples.spec/Map and Set resolve composite keys": "unsupported call to 'Map.set'",
+  // Outside the subset: labeled parameters with defaults (ADR 0098).
+  "examples.spec/labeled params with defaults": "unsupported parameter pattern in 'f'",
+  // gap: an exported function whose type is generic only in its result. The
+  // oracle reads `let r = Ok(…)`, a `Result<number, e>`, through one.
+  "examples.spec/let? dispatches Option and Result": "unsupported type of '__oracle_r'",
+};
+
+// --- the harness ------------------------------------------------------------
+
+const oracleExports = (names: readonly string[]): string =>
+  names.map((n) => `export let __oracle_${n} = () => ${n}`).join("\n");
+
+const sameValue = (wasm: unknown, js: unknown): boolean =>
+  typeof js === "boolean" && typeof wasm === "number"
+    ? wasm === Number(js)
+    : Bun.deepEquals(wasm, js, true);
+
+type Observed = Record<string, unknown>;
+
+/** Instantiate `bytes`, call each oracle export, and compare with `js()`. */
+const compare = (
+  bytes: Uint8Array<ArrayBuffer>,
+  names: readonly string[],
+  js: () => Observed,
+): Outcome => {
+  let wasm: Observed;
+  try {
+    const mod = wasmModule(bytes);
+    const exports = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<
+      string,
+      () => unknown
+    >;
+    wasm = Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()]));
+  } catch (e) {
+    return { class: "mismatch", detail: `wasm crashed: ${String(e)}` };
+  }
+  const expected = js();
+  const differs = names.filter((n) => !sameValue(wasm[n], expected[n]));
+  return differs.length === 0
+    ? { class: "agree" }
+    : {
+        class: "mismatch",
+        detail: differs
+          .map((n) => `${n}: wasm ${show(wasm[n])}, js ${show(expected[n])}`)
+          .join("; "),
+      };
+};
+
+const show = (v: unknown): string =>
+  JSON.stringify(v, (_, x) => (x === undefined ? "<undefined>" : x)) ?? String(v);
+
+type Diagnostic = { message: string };
+const failed = (errors: readonly Diagnostic[]): Outcome => {
+  const messages = errors.map((d) => d.message);
+  return messages.every((m) => m.includes("wasm: unsupported"))
+    ? { class: "capability", messages }
+    : { class: "mismatch", detail: `wasm compile failed: ${messages.join("; ")}` };
+};
+
+const runSource = (c: SourceCase): Outcome => {
+  const built = compileWasmSyncWith(`${c.source}\n${oracleExports(c.names)}`, opts);
+  if (built._tag === "Err") return failed(built.error);
+  return compare(
+    built.value,
+    c.names,
+    () => compileAndEval(c.source, `({ ${c.names.join(", ")} })`) as Observed,
+  );
+};
+
+// Graph cases build in a copy under node_modules/.cache, so the emitted JS
+// resolves the repo's packages. The entry's exports become plain lets: an
+// exported value is a diagnostic (ADR 0178 item 5), and the oracle exports read
+// the values instead.
+const runGraph = async (c: GraphCase): Promise<Outcome> => {
+  const cache = repoPath(import.meta.url, "node_modules/.cache");
+  mkdirSync(cache, { recursive: true });
+  const dir = mkdtempSync(join(cache, "wasm-oracle-"));
+  try {
+    cpSync(repoPath(import.meta.url, c.dir), dir, { recursive: true });
+    const entry = join(dir, c.entry);
+    const plain = readFileSync(entry, "utf8").replace(/^export let /gm, "let ");
+    writeFileSync(entry, `${plain}\n${oracleExports(c.names)}`);
+    const built = buildWasmWith(entry, opts);
+    if (built._tag === "Err") return failed(built.error);
+    const js = buildModulesWith(entry, opts);
+    if (js._tag === "Err") return { class: "mismatch", detail: "JS graph failed to build" };
+    for (const out of js.value) {
+      const file = out.path.replace(/\.mochi$/, ".js");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, out.js);
+    }
+    const mod = (await import(entry.replace(/\.mochi$/, ".js"))) as Record<string, () => unknown>;
+    const values = Object.fromEntries(c.names.map((n) => [n, mod[`__oracle_${n}`]?.()]));
+    return compare(built.value, c.names, () => values);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+const run = (c: Case): Outcome | Promise<Outcome> => ("source" in c ? runSource(c) : runGraph(c));
+
+describe("wasm differential oracle (ADR 0192)", () => {
+  test("every allowlist entry names a case", () => {
+    const ids = new Set(cases.map((c) => c.id));
+    expect(Object.keys(capability).filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  test("case ids are unique", () => {
+    expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
+  });
+
+  test.each(cases.map((c) => [c.id, c] as const))("%s", async (_, c) => {
+    const outcome = await run(c);
+    const pinned = capability[c.id];
+    if (pinned === undefined) {
+      expect(outcome).toEqual({ class: "agree" });
+      return;
+    }
+    if (outcome.class !== "capability") {
+      // A pinned case that now agrees must leave the allowlist.
+      expect(outcome as Outcome).toEqual({ class: "capability", messages: [pinned] });
+      return;
+    }
+    expect(
+      outcome.messages.some((m) => m.includes(pinned)),
+      `no diagnostic contains ${JSON.stringify(pinned)}: ${outcome.messages.join("; ")}`,
+    ).toBe(true);
+  });
+});

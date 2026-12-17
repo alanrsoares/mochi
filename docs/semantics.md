@@ -8,6 +8,13 @@ This document grows one wasm slice at a time
 ([ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md)). A rule
 that is not here yet is whatever the JS backend does.
 
+The differential oracle, `test/wasm-oracle.spec.ts`
+([ADR 0192](adr/0192-wasm-differential-oracle.md)), backs the rules as a whole.
+It runs the runtime cases of `test/conformance/` and the programs of
+`test/examples.spec.ts` on both backends and compares the values they compute.
+A case that wasm does not compile yet is in its allowlist, with the diagnostic
+it gets.
+
 ## Numbers
 
 Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
@@ -102,7 +109,9 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   `let g = f(a) in g(b)` are the same. Applied to more, its result is applied
   to the rest.
 - A lambda captures the locals it uses by value, when it is evaluated. Since
-  bindings never change, a capture always equals the local.
+  bindings never change, a capture always equals the local. This holds in a
+  `loop` too: a lambda made in one iteration keeps that iteration's parameters,
+  after `recur` binds new ones (`test/examples.spec.ts`, the oracle).
 - Arguments evaluate left to right, after the callee.
 - A call in tail position does not grow the stack, also through a closure.
 - A generic function behaves the same at every type it is used at
