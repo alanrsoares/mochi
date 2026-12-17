@@ -338,6 +338,18 @@ let recKey = fields =>
   )
     |> Option.map(ks => "{${Str.join(",", ks)}}")
 
+// A tuple is a closed record whose labels are its positions, "0", "1" and on
+// (ADR 0182). No identifier can spell them, and a JS array reads them.
+let tupleFields = ts =>
+  indexed(ts) |> map(it => let (i, t) = it in (show(i), t))
+// A record struct's labels are sorted, so a tuple's are its positions, sorted.
+let isTupleRec = (r: WasmRec) =>
+  Array.length(
+    r.labels
+  ) > 0 && r.labels == Array.sort(
+    indexed(r.labels) |> map(il => let (i, _) = il in show(i))
+  )
+
 // The key of a type in the slice: `number`, `bool`, a variant named in
 // `bases`, an instance of a generic variant (`Option<number>`), or a closed
 // record of these. An instance has a key when `bases` has the key or, while
@@ -348,6 +360,9 @@ let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("string", []) => Some("string")
   | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
   | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
+  | Types.TyCon("tuple", ts) => recKey(
+      tupleFields(ts) |> map(lt => let (l, t) = lt in (l, tyKey(t, bases)))
+    )
   | Types.TyCon(name, [_, ..._]) => allSome(
       tyArgs(ty) |> map(a => tyKey(a, bases))
     )
@@ -399,6 +414,9 @@ let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
 // its key and fields.
 let recsIn = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyFn(a, b) => recsIn(a, bases) ++ recsIn(b, bases)
+  | Types.TyCon("tuple", ts) => (tyKey(ty, bases)
+      |> Option.mapOr([], k => [(k, tupleFields(ts))]))
+      ++ Array.flatMap(a => recsIn(a, bases), ts)
   | Types.TyCon(_, args) => Array.flatMap(a => recsIn(a, bases), args)
   | Types.TyRecord(row) => let here = switch (tyKey(ty, bases), rowFields(row)) {
       | (Some(k), Some(fs)) => [(k, fs)]
@@ -1774,6 +1792,16 @@ let orAll = cs => switch cs {
 // Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
 // A scrutinee that never returns (`RNever`) admits any literal: its arms are dead.
 let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
+  | Ast.PTuple(ps, sp) => patPlan(
+      ctx,
+      Ast.PRecord(
+        tupleFields(ps)
+          |> map(lq => let (l, q) = lq in { label: l, labelSpan: sp, pat: q }),
+        sp
+      ),
+      path,
+      rep
+    )
   | Ast.PWild(_) => Ok({ checks: [], binds: [] })
   | Ast.PBind(name, _) => Ok(
       { checks: [], binds: [{ name, path, rep, slice: None }] }
@@ -2187,6 +2215,14 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
         })
   | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
   | Ast.ERecord(fields, spread, sp) => genRecord(ctx, fields, spread, extra, sp)
+  | Ast.ETuple(es, sp) => genRecord(
+      ctx,
+      tupleFields(es)
+        |> map(le => let (l, e) = le in { name: l, nameSpan: sp, value: e }),
+      None,
+      extra,
+      sp
+    )
   | Ast.EField(target, name, false, sp) => let? g = gen(
       { ...ctx, tail: false },
       target,
@@ -2548,7 +2584,7 @@ let toJsBody = (shape, b: WasmBnd) =>
     switch shape {
       | EqRecord(r) => entry(
           [RStr],
-          fresh
+          (isTupleRec(r) ? hostCall(b, "arrNew") ++ [33, 1] : fresh)
             ++ setFields(b, r.labels, r.fields, j =>
               get(0) ++ structGet(r.idx, j))
             ++ get(1)

@@ -535,6 +535,16 @@ const recKey: (fields: [string, Option<string>][]) => Option<string> = (
       ),
     ),
   );
+const tupleFields: <A>(ts: A[]) => [string, A][] = <A>(ts: A[]) =>
+  map((it: [number, A]) => (([i, t]: [number, A]) => _tuple(show(i), t))(it), indexed(ts));
+const isTupleRec: (r: WasmRec) => boolean = (r: WasmRec) =>
+  length(r.labels) > 0 &&
+  eq(
+    r.labels,
+    _Array_sort(
+      map((il: [number, string]) => (([i, ,]: [number, string]) => show(i))(il), indexed(r.labels)),
+    ),
+  );
 const tyKey = (ty: Ty, bases: Map<string, number>): Option<string> =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
@@ -551,46 +561,55 @@ const tyKey = (ty: Ty, bases: Map<string, number>): Option<string> =>
               ? (({ args: [t] }) => _Option_map((k: string) => `[${k}]`, tyKey(t, bases)))(
                   _v as Extract<Ty, { _tag: "TyCon" }>,
                 )
-              : _v._tag === "TyCon" && _v.args.length >= 1
-                ? (({ name }) =>
-                    _Option_flatMap(
-                      (k: string) =>
-                        _Map_has(k, bases) || _Map_has(name, bases)
-                          ? (Some(k) as Option<string>)
-                          : (None as Option<string>),
-                      _Option_map(
-                        (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
-                        allSome(map((a: Ty) => tyKey(a, bases), tyArgs(ty))),
+              : _v._tag === "TyCon" && _v.name === "tuple"
+                ? (({ args: ts }) =>
+                    recKey(
+                      map(
+                        (lt: [string, Ty]) =>
+                          (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
+                        tupleFields(ts),
                       ),
-                    ))(_v as Extract<Ty, { _tag: "TyCon" }>)
-                : _v._tag === "TyRecord"
-                  ? (({ row }) =>
+                    ))(_v)
+                : _v._tag === "TyCon" && _v.args.length >= 1
+                  ? (({ name }) =>
                       _Option_flatMap(
-                        (fs: [string, Ty][]) =>
-                          recKey(
-                            map(
-                              (lt: [string, Ty]) =>
-                                (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
-                              fs,
+                        (k: string) =>
+                          _Map_has(k, bases) || _Map_has(name, bases)
+                            ? (Some(k) as Option<string>)
+                            : (None as Option<string>),
+                        _Option_map(
+                          (ks: string[]) => `${name}<${_Str_join(",", ks)}>`,
+                          allSome(map((a: Ty) => tyKey(a, bases), tyArgs(ty))),
+                        ),
+                      ))(_v as Extract<Ty, { _tag: "TyCon" }>)
+                  : _v._tag === "TyRecord"
+                    ? (({ row }) =>
+                        _Option_flatMap(
+                          (fs: [string, Ty][]) =>
+                            recKey(
+                              map(
+                                (lt: [string, Ty]) =>
+                                  (([l, t]: [string, Ty]) => _tuple(l, tyKey(t, bases)))(lt),
+                                fs,
+                              ),
                             ),
-                          ),
-                        rowFields(row),
-                      ))(_v)
-                  : _v._tag === "TyFn"
-                    ? (({ from: a, to: b }) =>
-                        ((_v) =>
-                          _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                            ? (([{ value: ka }, { value: kb }]) =>
-                                Some(`(${ka}->${kb})`) as Option<string>)(
-                                _v as [
-                                  Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
-                                  Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
-                                ],
-                              )
-                            : (None as Option<string>))(_tuple(tyKey(a, bases), tyKey(b, bases))))(
-                        _v,
-                      )
-                    : (None as Option<string>))(widenLits(ty));
+                          rowFields(row),
+                        ))(_v)
+                    : _v._tag === "TyFn"
+                      ? (({ from: a, to: b }) =>
+                          ((_v) =>
+                            _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                              ? (([{ value: ka }, { value: kb }]) =>
+                                  Some(`(${ka}->${kb})`) as Option<string>)(
+                                  _v as [
+                                    Extract<[Option<string>, Option<string>][0], { _tag: "Some" }>,
+                                    Extract<[Option<string>, Option<string>][1], { _tag: "Some" }>,
+                                  ],
+                                )
+                              : (None as Option<string>))(
+                            _tuple(tyKey(a, bases), tyKey(b, bases)),
+                          ))(_v)
+                      : (None as Option<string>))(widenLits(ty));
 const repKey = (rep: WasmRep, names: Map<number, string>): Option<string> => {
   const $match = rep;
   switch ($match._tag) {
@@ -655,35 +674,38 @@ const repOf = (ty: Ty, bases: Map<string, number>): Option<WasmRep> =>
                       _Option_flatMap((k: string) => _Map_get(k, bases), tyKey(ty, bases)),
                     )
                   : (None as Option<WasmRep>))(widenLits(ty));
-const recsIn = (ty: Ty, bases: Map<string, number>): [string, [string, Ty][]][] => {
-  const $match = widenLits(ty);
-  switch ($match._tag) {
-    case "TyFn": {
-      const { from: a, to: b } = $match;
-      return concat(recsIn(a, bases), recsIn(b, bases));
-    }
-    case "TyCon": {
-      const { args } = $match;
-      return _Array_flatMap((a: Ty) => recsIn(a, bases), args);
-    }
-    case "TyRecord": {
-      const { row } = $match;
-      const here: [string, [string, Ty][]][] = ((_v) =>
-        _v[0]._tag === "Some" && _v[1]._tag === "Some"
-          ? (([{ value: k }, { value: fs }]) => [_tuple(k, fs)])(
-              _v as [
-                Extract<[Option<string>, Option<[string, Ty][]>][0], { _tag: "Some" }>,
-                Extract<[Option<string>, Option<[string, Ty][]>][1], { _tag: "Some" }>,
-              ],
-            )
-          : ([] as [string, [string, Ty][]][]))(_tuple(tyKey(ty, bases), rowFields(row)));
-      return concat(here, rowTys(row, bases));
-    }
-    default: {
-      return [] as [string, [string, Ty][]][];
-    }
-  }
-};
+const recsIn = (ty: Ty, bases: Map<string, number>): [string, [string, Ty][]][] =>
+  ((_v) =>
+    _v._tag === "TyFn"
+      ? (({ from: a, to: b }) => concat(recsIn(a, bases), recsIn(b, bases)))(_v)
+      : _v._tag === "TyCon" && _v.name === "tuple"
+        ? (({ args: ts }) =>
+            concat(
+              _Option_mapOr(
+                [] as [string, [string, Ty][]][],
+                (k: string) => [_tuple(k, tupleFields(ts))],
+                tyKey(ty, bases),
+              ),
+              _Array_flatMap((a: Ty) => recsIn(a, bases), ts),
+            ))(_v)
+        : _v._tag === "TyCon"
+          ? (({ args }) => _Array_flatMap((a: Ty) => recsIn(a, bases), args))(_v)
+          : _v._tag === "TyRecord"
+            ? (({ row }) =>
+                ((here: [string, [string, Ty][]][]) => concat(here, rowTys(row, bases)))(
+                  ((_v) =>
+                    _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                      ? (([{ value: k }, { value: fs }]) => [_tuple(k, fs)])(
+                          _v as [
+                            Extract<[Option<string>, Option<[string, Ty][]>][0], { _tag: "Some" }>,
+                            Extract<[Option<string>, Option<[string, Ty][]>][1], { _tag: "Some" }>,
+                          ],
+                        )
+                      : ([] as [string, [string, Ty][]][]))(
+                    _tuple(tyKey(ty, bases), rowFields(row)),
+                  ),
+                ))(_v)
+            : ([] as [string, [string, Ty][]][]))(widenLits(ty));
 const rowTys = (row: Row, bases: Map<string, number>): [string, [string, Ty][]][] => {
   const $match = row;
   switch ($match._tag) {
@@ -3103,292 +3125,314 @@ const patPlan = (
   rep: WasmRep,
 ): Result<WasmPlan, PErr[]> =>
   ((_v) =>
-    _v._tag === "PWild"
-      ? (Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, PErr[]>)
-      : _v._tag === "PBind"
-        ? (({ name }) =>
-            Ok({
-              checks: [] as number[][],
-              binds: [{ name: name, path: path, rep: rep, slice: None as Option<WasmSlice> }],
-            }) as Result<WasmPlan, PErr[]>)(_v)
-        : _v._tag === "PAs"
-          ? (({ pat: inner, name }) =>
-              _Result_map(
-                (pl: WasmPlan) => ({
-                  ...pl,
-                  binds: concat(pl.binds, [
-                    { name: name, path: path, rep: rep, slice: None as Option<WasmSlice> },
-                  ]),
-                }),
-                patPlan(ctx, inner, path, rep),
-              ))(_v)
-          : _v._tag === "PLit" &&
-              (({ value: v }) => rep._tag === "RF64" || rep._tag === "RNever")(_v)
-            ? (({ value: v }) =>
-                Ok({
-                  checks: [concat(concat(concat(path, [68]), f64Bytes(v)), [97])],
-                  binds: [] as WasmBind[],
-                }) as Result<WasmPlan, PErr[]>)(_v)
-            : _v._tag === "PBool" &&
-                (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v)
+    _v._tag === "PTuple"
+      ? (({ elems: ps, span: sp }) =>
+          patPlan(
+            ctx,
+            Ast.PRecord(
+              map(
+                (lq: [string, Pattern]) =>
+                  (([l, q]: [string, Pattern]) => ({ label: l, labelSpan: sp, pat: q }))(lq),
+                tupleFields(ps),
+              ),
+              sp,
+            ),
+            path,
+            rep,
+          ))(_v)
+      : _v._tag === "PWild"
+        ? (Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, PErr[]>)
+        : _v._tag === "PBind"
+          ? (({ name }) =>
+              Ok({
+                checks: [] as number[][],
+                binds: [{ name: name, path: path, rep: rep, slice: None as Option<WasmSlice> }],
+              }) as Result<WasmPlan, PErr[]>)(_v)
+          : _v._tag === "PAs"
+            ? (({ pat: inner, name }) =>
+                _Result_map(
+                  (pl: WasmPlan) => ({
+                    ...pl,
+                    binds: concat(pl.binds, [
+                      { name: name, path: path, rep: rep, slice: None as Option<WasmSlice> },
+                    ]),
+                  }),
+                  patPlan(ctx, inner, path, rep),
+                ))(_v)
+            : _v._tag === "PLit" &&
+                (({ value: v }) => rep._tag === "RF64" || rep._tag === "RNever")(_v)
               ? (({ value: v }) =>
                   Ok({
-                    checks: [v ? path : concat(path, [69])],
+                    checks: [concat(concat(concat(path, [68]), f64Bytes(v)), [97])],
                     binds: [] as WasmBind[],
                   }) as Result<WasmPlan, PErr[]>)(_v)
-              : _v._tag === "PStr" &&
-                  (({ value: v, span: sp }) => rep._tag === "RStr" || rep._tag === "RNever")(_v)
-                ? (({ value: v, span: sp }) =>
-                    ((_v) =>
-                      _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                        ? (([{ value: c }, { value: i }]) =>
-                            Ok({
-                              checks: [concat(concat(concat(path, c), [16]), uleb(i))],
-                              binds: [] as WasmBind[],
-                            }) as Result<WasmPlan, PErr[]>)(
-                            _v as [
-                              Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,
-                              Extract<[Option<number[]>, Option<number>][1], { _tag: "Some" }>,
-                            ],
-                          )
-                        : (unsupported("string pattern (import missing)", sp) as Result<
-                            WasmPlan,
-                            PErr[]
-                          >))(_tuple(strConst(ctx, v), _Map_get("equals", ctx.imports))))(_v)
-                : _v._tag === "PCtor" && _v.ns._tag === "None"
-                  ? (({ ctor: name, args, span: sp }) =>
-                      _Option_match(
-                        ctorAt(ctx, name, rep),
-                        () => unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>,
-                        (c) => {
-                          const field: number[] = concat(path, refCast(c.idx));
-                          return _Result_flatMap(
-                            (subs) =>
+              : _v._tag === "PBool" &&
+                  (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v)
+                ? (({ value: v }) =>
+                    Ok({
+                      checks: [v ? path : concat(path, [69])],
+                      binds: [] as WasmBind[],
+                    }) as Result<WasmPlan, PErr[]>)(_v)
+                : _v._tag === "PStr" &&
+                    (({ value: v, span: sp }) => rep._tag === "RStr" || rep._tag === "RNever")(_v)
+                  ? (({ value: v, span: sp }) =>
+                      ((_v) =>
+                        _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                          ? (([{ value: c }, { value: i }]) =>
                               Ok({
-                                checks: concat(
-                                  [
-                                    concat(
+                                checks: [concat(concat(concat(path, c), [16]), uleb(i))],
+                                binds: [] as WasmBind[],
+                              }) as Result<WasmPlan, PErr[]>)(
+                              _v as [
+                                Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,
+                                Extract<[Option<number[]>, Option<number>][1], { _tag: "Some" }>,
+                              ],
+                            )
+                          : (unsupported("string pattern (import missing)", sp) as Result<
+                              WasmPlan,
+                              PErr[]
+                            >))(_tuple(strConst(ctx, v), _Map_get("equals", ctx.imports))))(_v)
+                  : _v._tag === "PCtor" && _v.ns._tag === "None"
+                    ? (({ ctor: name, args, span: sp }) =>
+                        _Option_match(
+                          ctorAt(ctx, name, rep),
+                          () => unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>,
+                          (c) => {
+                            const field: number[] = concat(path, refCast(c.idx));
+                            return _Result_flatMap(
+                              (subs) =>
+                                Ok({
+                                  checks: concat(
+                                    [
                                       concat(
-                                        concat(concat(path, structGet(c.base, 0)), [65]),
-                                        sleb(c.tag),
+                                        concat(
+                                          concat(concat(path, structGet(c.base, 0)), [65]),
+                                          sleb(c.tag),
+                                        ),
+                                        [70],
                                       ),
-                                      [70],
-                                    ),
-                                  ],
-                                  _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
-                                ),
-                                binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                              }) as Result<WasmPlan, PErr[]>,
-                            allOk(
-                              map(
-                                (ja: [number, Pattern]) =>
-                                  (([j, a]: [number, Pattern]) =>
-                                    patPlan(
-                                      ctx,
-                                      a,
-                                      concat(field, structGet(c.idx, j + 1)),
-                                      _Option_unwrapOr(RF64 as WasmRep, _Array_get(j, c.fields)),
-                                    ))(ja),
-                                indexed(args),
-                              ),
-                            ),
-                          );
-                        },
-                      ))(
-                      _v as Extract<Pattern, { _tag: "PCtor" }> & {
-                        ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
-                      },
-                    )
-                  : _v._tag === "PRecord"
-                    ? (({ fields: pfs, span: sp }) =>
-                        ((sub: (a: PatField) => Result<WasmPlan, PErr[]>) =>
-                          _Result_flatMap(
-                            (subs) =>
-                              Ok({
-                                checks: _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
-                                binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                              }) as Result<WasmPlan, PErr[]>,
-                            allOk(map(sub, pfs)),
-                          ))((pf) =>
-                          ((_v) =>
-                            _v[0]._tag === "RNever"
-                              ? patPlan(ctx, pf.pat, path, RNever as WasmRep)
-                              : _v[1]._tag === "Some"
-                                ? (([, { value: r }]) =>
-                                    ((_v) =>
-                                      _v._tag === "Some"
-                                        ? (({ value: [j, frep] }) =>
-                                            patPlan(
-                                              ctx,
-                                              pf.pat,
-                                              concat(path, structGet(r.idx, j)),
-                                              frep,
-                                            ))(
-                                            _v as Extract<
-                                              Option<[number, WasmRep]>,
-                                              { _tag: "Some" }
-                                            >,
-                                          )
-                                        : _v._tag === "None"
-                                          ? (unsupported(
-                                              `record pattern field '${pf.label}'`,
-                                              pf.labelSpan,
-                                            ) as Result<WasmPlan, PErr[]>)
-                                          : (() => {
-                                              throw new Error("non-exhaustive match");
-                                            })())(fieldOf(r, pf.label)))(
-                                    _v as [
-                                      [WasmRep, Option<WasmRec>][0],
-                                      Extract<[WasmRep, Option<WasmRec>][1], { _tag: "Some" }>,
                                     ],
-                                  )
-                                : (unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>))(
-                            _tuple(rep, recOf(ctx, rep)),
-                          ),
-                        ))(_v)
-                    : _v._tag === "PArr"
-                      ? (({ elems, rest, span: sp }) =>
-                          ((_v) =>
-                            _v[0]._tag === "RNever"
-                              ? _Result_flatMap(
-                                  (subs) =>
-                                    Ok({
-                                      checks: [] as number[][],
-                                      binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                    }) as Result<WasmPlan, PErr[]>,
-                                  allOk(
-                                    map(
-                                      (e: Pattern) => patPlan(ctx, e, path, RNever as WasmRep),
-                                      elems,
-                                    ),
+                                    _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
                                   ),
-                                )
-                              : _v[1]._tag === "Some"
-                                ? (([, { value: a }]) =>
-                                    ((n: number) =>
-                                      _Result_flatMap(
-                                        (subs) =>
-                                          _Result_flatMap(
-                                            (restBinds) =>
-                                              Ok({
-                                                checks: concat(
-                                                  [
-                                                    concat(
+                                  binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+                                }) as Result<WasmPlan, PErr[]>,
+                              allOk(
+                                map(
+                                  (ja: [number, Pattern]) =>
+                                    (([j, a]: [number, Pattern]) =>
+                                      patPlan(
+                                        ctx,
+                                        a,
+                                        concat(field, structGet(c.idx, j + 1)),
+                                        _Option_unwrapOr(RF64 as WasmRep, _Array_get(j, c.fields)),
+                                      ))(ja),
+                                  indexed(args),
+                                ),
+                              ),
+                            );
+                          },
+                        ))(
+                        _v as Extract<Pattern, { _tag: "PCtor" }> & {
+                          ns: Extract<Extract<Pattern, { _tag: "PCtor" }>["ns"], { _tag: "None" }>;
+                        },
+                      )
+                    : _v._tag === "PRecord"
+                      ? (({ fields: pfs, span: sp }) =>
+                          ((sub: (a: PatField) => Result<WasmPlan, PErr[]>) =>
+                            _Result_flatMap(
+                              (subs) =>
+                                Ok({
+                                  checks: _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
+                                  binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+                                }) as Result<WasmPlan, PErr[]>,
+                              allOk(map(sub, pfs)),
+                            ))((pf) =>
+                            ((_v) =>
+                              _v[0]._tag === "RNever"
+                                ? patPlan(ctx, pf.pat, path, RNever as WasmRep)
+                                : _v[1]._tag === "Some"
+                                  ? (([, { value: r }]) =>
+                                      ((_v) =>
+                                        _v._tag === "Some"
+                                          ? (({ value: [j, frep] }) =>
+                                              patPlan(
+                                                ctx,
+                                                pf.pat,
+                                                concat(path, structGet(r.idx, j)),
+                                                frep,
+                                              ))(
+                                              _v as Extract<
+                                                Option<[number, WasmRep]>,
+                                                { _tag: "Some" }
+                                              >,
+                                            )
+                                          : _v._tag === "None"
+                                            ? (unsupported(
+                                                `record pattern field '${pf.label}'`,
+                                                pf.labelSpan,
+                                              ) as Result<WasmPlan, PErr[]>)
+                                            : (() => {
+                                                throw new Error("non-exhaustive match");
+                                              })())(fieldOf(r, pf.label)))(
+                                      _v as [
+                                        [WasmRep, Option<WasmRec>][0],
+                                        Extract<[WasmRep, Option<WasmRec>][1], { _tag: "Some" }>,
+                                      ],
+                                    )
+                                  : (unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>))(
+                              _tuple(rep, recOf(ctx, rep)),
+                            ),
+                          ))(_v)
+                      : _v._tag === "PArr"
+                        ? (({ elems, rest, span: sp }) =>
+                            ((_v) =>
+                              _v[0]._tag === "RNever"
+                                ? _Result_flatMap(
+                                    (subs) =>
+                                      Ok({
+                                        checks: [] as number[][],
+                                        binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
+                                      }) as Result<WasmPlan, PErr[]>,
+                                    allOk(
+                                      map(
+                                        (e: Pattern) => patPlan(ctx, e, path, RNever as WasmRep),
+                                        elems,
+                                      ),
+                                    ),
+                                  )
+                                : _v[1]._tag === "Some"
+                                  ? (([, { value: a }]) =>
+                                      ((n: number) =>
+                                        _Result_flatMap(
+                                          (subs) =>
+                                            _Result_flatMap(
+                                              (restBinds) =>
+                                                Ok({
+                                                  checks: concat(
+                                                    [
                                                       concat(
-                                                        concat(concat(path, arrLen), [65]),
-                                                        sleb(n),
+                                                        concat(
+                                                          concat(concat(path, arrLen), [65]),
+                                                          sleb(n),
+                                                        ),
+                                                        [_Option_isSome(rest) ? 79 : 70],
                                                       ),
-                                                      [_Option_isSome(rest) ? 79 : 70],
+                                                    ],
+                                                    _Array_flatMap(
+                                                      (pl: WasmPlan) => pl.checks,
+                                                      subs,
                                                     ),
-                                                  ],
-                                                  _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
-                                                ),
-                                                binds: concat(
-                                                  _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                                  restBinds,
-                                                ),
-                                              }) as Result<WasmPlan, PErr[]>,
-                                            ((_v) =>
-                                              _v._tag === "None"
-                                                ? (Ok([] as WasmBind[]) as Result<
-                                                    WasmBind[],
-                                                    PErr[]
-                                                  >)
-                                                : _v._tag === "Some" && _v.value._tag === "PWild"
+                                                  ),
+                                                  binds: concat(
+                                                    _Array_flatMap(
+                                                      (pl: WasmPlan) => pl.binds,
+                                                      subs,
+                                                    ),
+                                                    restBinds,
+                                                  ),
+                                                }) as Result<WasmPlan, PErr[]>,
+                                              ((_v) =>
+                                                _v._tag === "None"
                                                   ? (Ok([] as WasmBind[]) as Result<
                                                       WasmBind[],
                                                       PErr[]
                                                     >)
-                                                  : _v._tag === "Some" && _v.value._tag === "PBind"
-                                                    ? (({ value: { name } }) =>
-                                                        Ok([
-                                                          {
-                                                            name: name,
-                                                            path: path,
-                                                            rep: RRef(a.idx),
-                                                            slice: Some({
-                                                              from: n,
-                                                              arr: a.idx,
-                                                            }) as Option<WasmSlice>,
+                                                  : _v._tag === "Some" && _v.value._tag === "PWild"
+                                                    ? (Ok([] as WasmBind[]) as Result<
+                                                        WasmBind[],
+                                                        PErr[]
+                                                      >)
+                                                    : _v._tag === "Some" &&
+                                                        _v.value._tag === "PBind"
+                                                      ? (({ value: { name } }) =>
+                                                          Ok([
+                                                            {
+                                                              name: name,
+                                                              path: path,
+                                                              rep: RRef(a.idx),
+                                                              slice: Some({
+                                                                from: n,
+                                                                arr: a.idx,
+                                                              }) as Option<WasmSlice>,
+                                                            },
+                                                          ]) as Result<WasmBind[], PErr[]>)(
+                                                          _v as Extract<
+                                                            Option<Pattern>,
+                                                            { _tag: "Some" }
+                                                          > & {
+                                                            value: Extract<
+                                                              Extract<
+                                                                Option<Pattern>,
+                                                                { _tag: "Some" }
+                                                              >["value"],
+                                                              { _tag: "PBind" }
+                                                            >;
                                                           },
-                                                        ]) as Result<WasmBind[], PErr[]>)(
-                                                        _v as Extract<
-                                                          Option<Pattern>,
-                                                          { _tag: "Some" }
-                                                        > & {
-                                                          value: Extract<
-                                                            Extract<
-                                                              Option<Pattern>,
-                                                              { _tag: "Some" }
-                                                            >["value"],
-                                                            { _tag: "PBind" }
-                                                          >;
-                                                        },
-                                                      )
-                                                    : _v._tag === "Some"
-                                                      ? (({ value: other }) =>
-                                                          unsupported(
-                                                            "array rest pattern",
-                                                            patSpan(other),
-                                                          ) as Result<WasmBind[], PErr[]>)(_v)
-                                                      : (() => {
-                                                          throw new Error("non-exhaustive match");
-                                                        })())(rest),
+                                                        )
+                                                      : _v._tag === "Some"
+                                                        ? (({ value: other }) =>
+                                                            unsupported(
+                                                              "array rest pattern",
+                                                              patSpan(other),
+                                                            ) as Result<WasmBind[], PErr[]>)(_v)
+                                                        : (() => {
+                                                            throw new Error("non-exhaustive match");
+                                                          })())(rest),
+                                            ),
+                                          allOk(
+                                            map(
+                                              (je: [number, Pattern]) =>
+                                                (([j, e]: [number, Pattern]) =>
+                                                  patPlan(
+                                                    ctx,
+                                                    e,
+                                                    concat(
+                                                      concat(concat(path, [65]), sleb(j)),
+                                                      arrGet(a),
+                                                    ),
+                                                    a.elem,
+                                                  ))(je),
+                                              indexed(elems),
+                                            ),
                                           ),
-                                        allOk(
-                                          map(
-                                            (je: [number, Pattern]) =>
-                                              (([j, e]: [number, Pattern]) =>
-                                                patPlan(
-                                                  ctx,
-                                                  e,
-                                                  concat(
-                                                    concat(concat(path, [65]), sleb(j)),
-                                                    arrGet(a),
-                                                  ),
-                                                  a.elem,
-                                                ))(je),
-                                            indexed(elems),
-                                          ),
-                                        ),
-                                      ))(length(elems)))(
-                                    _v as [
-                                      [WasmRep, Option<WasmArr>][0],
-                                      Extract<[WasmRep, Option<WasmArr>][1], { _tag: "Some" }>,
-                                    ],
-                                  )
-                                : (unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>))(
-                            _tuple(rep, arrOf(ctx, rep)),
-                          ))(_v)
-                      : _v._tag === "POr"
-                        ? (({ alts, span: sp }) =>
-                            _Result_flatMap(
-                              (plans) =>
-                                length(_Array_flatMap((pl: WasmPlan) => pl.binds, plans)) > 0
-                                  ? (unsupported("or-pattern with variables", sp) as Result<
-                                      WasmPlan,
-                                      PErr[]
-                                    >)
-                                  : length(
-                                        filter((pl: WasmPlan) => length(pl.checks) === 0, plans),
-                                      ) > 0
-                                    ? (Ok({
-                                        checks: [] as number[][],
-                                        binds: [] as WasmBind[],
-                                      }) as Result<WasmPlan, PErr[]>)
-                                    : (Ok({
-                                        checks: [
-                                          orAll(map((pl: WasmPlan) => andAll(pl.checks), plans)),
-                                        ],
-                                        binds: [] as WasmBind[],
-                                      }) as Result<WasmPlan, PErr[]>),
-                              allOk(map((a: Pattern) => patPlan(ctx, a, path, rep), alts)),
+                                        ))(length(elems)))(
+                                      _v as [
+                                        [WasmRep, Option<WasmArr>][0],
+                                        Extract<[WasmRep, Option<WasmArr>][1], { _tag: "Some" }>,
+                                      ],
+                                    )
+                                  : (unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>))(
+                              _tuple(rep, arrOf(ctx, rep)),
                             ))(_v)
-                        : ((other) =>
-                            unsupported(patKind(other), patSpan(other)) as Result<
-                              WasmPlan,
-                              PErr[]
-                            >)(_v))(p);
+                        : _v._tag === "POr"
+                          ? (({ alts, span: sp }) =>
+                              _Result_flatMap(
+                                (plans) =>
+                                  length(_Array_flatMap((pl: WasmPlan) => pl.binds, plans)) > 0
+                                    ? (unsupported("or-pattern with variables", sp) as Result<
+                                        WasmPlan,
+                                        PErr[]
+                                      >)
+                                    : length(
+                                          filter((pl: WasmPlan) => length(pl.checks) === 0, plans),
+                                        ) > 0
+                                      ? (Ok({
+                                          checks: [] as number[][],
+                                          binds: [] as WasmBind[],
+                                        }) as Result<WasmPlan, PErr[]>)
+                                      : (Ok({
+                                          checks: [
+                                            orAll(map((pl: WasmPlan) => andAll(pl.checks), plans)),
+                                          ],
+                                          binds: [] as WasmBind[],
+                                        }) as Result<WasmPlan, PErr[]>),
+                                allOk(map((a: Pattern) => patPlan(ctx, a, path, rep), alts)),
+                              ))(_v)
+                          : ((other) =>
+                              unsupported(patKind(other), patSpan(other)) as Result<
+                                WasmPlan,
+                                PErr[]
+                              >)(_v))(p);
 const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean => {
   const $match = p;
   switch ($match._tag) {
@@ -4124,78 +4168,95 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                               : _v._tag === "ERecord"
                                 ? (({ fields, spread, span: sp }) =>
                                     genRecord(ctx, fields, spread, extra, sp))(_v)
-                                : _v._tag === "EField" && _v.optional === false
-                                  ? (({ target, name, span: sp }) =>
-                                      _Result_flatMap(
-                                        (g) =>
-                                          ((_v) =>
-                                            _v._tag === "Some"
-                                              ? (({ value: [r, [j, rep]] }) =>
-                                                  Ok({
-                                                    code: concat(g.code, structGet(r.idx, j)),
-                                                    rep: rep,
-                                                    extra: g.extra,
-                                                  }) as Result<WasmGen, PErr[]>)(
-                                                  _v as Extract<
-                                                    Option<[WasmRec, [number, WasmRep]]>,
-                                                    { _tag: "Some" }
-                                                  >,
-                                                )
-                                              : _v._tag === "None"
-                                                ? (unsupported(
-                                                    `field access '.${name}'`,
-                                                    sp,
-                                                  ) as Result<WasmGen, PErr[]>)
-                                                : (() => {
-                                                    throw new Error("non-exhaustive match");
-                                                  })())(
-                                            _Option_flatMap(
-                                              (r: WasmRec) =>
-                                                _Option_map(
-                                                  (jr: [number, WasmRep]) => _tuple(r, jr),
-                                                  fieldOf(r, name),
-                                                ),
-                                              recOf(ctx, g.rep),
-                                            ),
-                                          ),
-                                        gen({ ...ctx, tail: false }, target, extra),
+                                : _v._tag === "ETuple"
+                                  ? (({ elements: es, span: sp }) =>
+                                      genRecord(
+                                        ctx,
+                                        map(
+                                          (le: [string, Expr]) =>
+                                            (([l, e]: [string, Expr]) => ({
+                                              name: l,
+                                              nameSpan: sp,
+                                              value: e,
+                                            }))(le),
+                                          tupleFields(es),
+                                        ),
+                                        None as Option<Expr>,
+                                        extra,
+                                        sp,
                                       ))(_v)
-                                  : _v._tag === "EMatch"
-                                    ? (({ scrutinee: scrut, arms }) =>
-                                        genMatch(ctx, scrut, arms, extra))(_v)
-                                    : _v._tag === "EArr"
-                                      ? (({ elements: elems, span: sp }) =>
-                                          genArr(ctx, elems, extra, sp))(_v)
-                                      : _v._tag === "ERecur"
-                                        ? (({ args, span: sp }) =>
-                                            _Option_match(
-                                              ctx.loopAt,
-                                              () =>
-                                                unsupported("recur outside a loop", sp) as Result<
-                                                  WasmGen,
-                                                  PErr[]
-                                                >,
-                                              (l) =>
-                                                _Result_map(
-                                                  (s: WasmSeq) => ({
-                                                    code: concat(
-                                                      concat(
-                                                        concat(flat(s.codes), setAll(l.slots)),
-                                                        [12],
+                                  : _v._tag === "EField" && _v.optional === false
+                                    ? (({ target, name, span: sp }) =>
+                                        _Result_flatMap(
+                                          (g) =>
+                                            ((_v) =>
+                                              _v._tag === "Some"
+                                                ? (({ value: [r, [j, rep]] }) =>
+                                                    Ok({
+                                                      code: concat(g.code, structGet(r.idx, j)),
+                                                      rep: rep,
+                                                      extra: g.extra,
+                                                    }) as Result<WasmGen, PErr[]>)(
+                                                    _v as Extract<
+                                                      Option<[WasmRec, [number, WasmRep]]>,
+                                                      { _tag: "Some" }
+                                                    >,
+                                                  )
+                                                : _v._tag === "None"
+                                                  ? (unsupported(
+                                                      `field access '.${name}'`,
+                                                      sp,
+                                                    ) as Result<WasmGen, PErr[]>)
+                                                  : (() => {
+                                                      throw new Error("non-exhaustive match");
+                                                    })())(
+                                              _Option_flatMap(
+                                                (r: WasmRec) =>
+                                                  _Option_map(
+                                                    (jr: [number, WasmRep]) => _tuple(r, jr),
+                                                    fieldOf(r, name),
+                                                  ),
+                                                recOf(ctx, g.rep),
+                                              ),
+                                            ),
+                                          gen({ ...ctx, tail: false }, target, extra),
+                                        ))(_v)
+                                    : _v._tag === "EMatch"
+                                      ? (({ scrutinee: scrut, arms }) =>
+                                          genMatch(ctx, scrut, arms, extra))(_v)
+                                      : _v._tag === "EArr"
+                                        ? (({ elements: elems, span: sp }) =>
+                                            genArr(ctx, elems, extra, sp))(_v)
+                                        : _v._tag === "ERecur"
+                                          ? (({ args, span: sp }) =>
+                                              _Option_match(
+                                                ctx.loopAt,
+                                                () =>
+                                                  unsupported("recur outside a loop", sp) as Result<
+                                                    WasmGen,
+                                                    PErr[]
+                                                  >,
+                                                (l) =>
+                                                  _Result_map(
+                                                    (s: WasmSeq) => ({
+                                                      code: concat(
+                                                        concat(
+                                                          concat(flat(s.codes), setAll(l.slots)),
+                                                          [12],
+                                                        ),
+                                                        uleb(ctx.depth - l.label),
                                                       ),
-                                                      uleb(ctx.depth - l.label),
-                                                    ),
-                                                    rep: RNever as WasmRep,
-                                                    extra: s.extra,
-                                                  }),
-                                                  genSeq(ctx, args, extra),
-                                                ),
-                                            ))(_v)
-                                        : ((other) =>
-                                            unsupported(exprKind(other), exprSpan(other)) as Result<
-                                              WasmGen,
-                                              PErr[]
-                                            >)(_v))(e);
+                                                      rep: RNever as WasmRep,
+                                                      extra: s.extra,
+                                                    }),
+                                                    genSeq(ctx, args, extra),
+                                                  ),
+                                              ))(_v)
+                                          : ((other) =>
+                                              unsupported(
+                                                exprKind(other),
+                                                exprSpan(other),
+                                              ) as Result<WasmGen, PErr[]>)(_v))(e);
 const entry = (locals: WasmRep[], code: number[]): number[] => {
   const body: number[] = concat(
     concat(vec(map((r: WasmRep) => concat([1], valType(r)), locals)), code),
@@ -5016,7 +5077,7 @@ const toJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
         [RStr as WasmRep],
         concat(
           concat(
-            fresh,
+            isTupleRec(r) ? concat(hostCall(b, "arrNew"), [33, 1]) : fresh,
             setFields(b, r.labels, r.fields, (j: number) => concat(get(0), structGet(r.idx, j))),
           ),
           get(1),

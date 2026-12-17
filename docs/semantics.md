@@ -82,6 +82,17 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
   matches its sub-pattern, in source order. `{ b }` binds field `b` to `b`.
   Fields that the pattern does not list are not tested.
 
+## Tuples
+
+Backed by `test/wasm-emit.spec.ts` ("tuples agree with the JS backend") and
+[ADR 0182](adr/0182-wasm-tuples-are-records-of-positions.md).
+
+- A tuple literal `(e1, e2)` evaluates its elements left to right. A tuple
+  pattern `(p1, p2)` matches when each element matches its sub-pattern, left
+  to right.
+- Two tuples are `==` when their elements are `==`, position by position.
+- A tuple's elements never change.
+
 ## Functions and closures
 
 Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
