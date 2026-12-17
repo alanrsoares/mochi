@@ -585,7 +585,9 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 
 /// The statements to emit, each with its span table: every statement but the
 /// generic functions, then one copy of a generic function per type instance.
-/// An exported generic function stays, unwalked, for the emitter to report.
+/// An exported generic function stays, unwalked, for the emitter to report,
+/// unless it is generic only in its result: then it compiles once, under its
+/// own name, with those variables at unit (ADR 0188 item 6).
 /// Every function of `lib` (`arrays.mochi`, `strings.mochi`) compiles the same
 /// way, once per instance a use makes; a program's array and `Str` prelude
 /// names resolve to it. Before the walk, each local binding that its uses fix
@@ -736,16 +738,32 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         ) && !(Map.keys(st.insts)
           |> Array.find(k => Str.startsWith("${n}:", k))
           |> Option.isSome)) in
+  // Whether no type variable of `n` is in the first `arity` parameters (at
+  // least one: a nullary function takes unit).
+  let resultOnly = (n, arity) => switch Map.get(n, env) {
+    | Some(sc) => let free = loop (i = 0, acc = Schemes.emptyVarSets) {
+        i >= (arity > 0 ? arity : 1)
+          ? acc
+          : recur(
+            i + 1,
+            argAt(i, sc.ty) |> Option.mapOr(acc, a => Schemes.collect(a, acc))
+          )
+      } in
+        !(Array.find(v => Set.has(v, free.tv), sc.vars)
+          |> Option.isSome) && !(Array.find(v => Set.has(v, free.rv), sc.rvars)
+          |> Option.isSome)
+    | None => false
+  } in
   // Queue an instance of `n` with each of its type variables at unit and each
-  // row closed, as ADR 0188 defaults them.
-  let defaultInst = (n, st) => switch Map.get(n, env) {
+  // row closed, as ADR 0188 defaults them. `own` names the instance `n`.
+  let defaultInst = (n, own, st) => switch Map.get(n, env) {
     | Some(sc) => let subst = {
         tv: sc.vars |> Array.reduce((m, v) => Map.set(v, Types.tUnit, m), #{}),
         rv: sc.rvars
           |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
       } in
       let t = applyTy(subst, sc.ty) in
-      let inst = "${n}#${show(Map.size(st.insts))}" in
+      let inst = own ? n : "${n}#${show(Map.size(st.insts))}" in
         {
           ...st,
           insts: Map.set("${n}:${showType(canon(t))}", inst, st.insts),
@@ -759,6 +777,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       (acc, s) =>
         let (items, st) = acc in
           switch s {
+            | Ast.SLet(name, _, _, Ast.ELambda(ps, _, _), true, _, _) when Map.has(name, generic) && resultOnly(name, Array.length(ps)) =>
+              // An export generic only in its result keeps its name, at its
+              // defaults: no value of such a variable reaches JS.
+              (items, defaultInst(name, true, st))
             | Ast.SLet(name, _, _, value, exported, _, _) when Map.has(name, generic) => exported || !isLambda(
                 value
               )
@@ -798,12 +820,12 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
               let keep = Set.has(q.generic, own) ? progKeep : libKeep in
               let tys = defaults(base, keep).tys in
               let unexported = switch f.stmt {
-                | Ast.SLet(n, ns, annot, value, _, doc, sp) => Ast.SLet(
+                | Ast.SLet(n, ns, annot, value, exported, doc, sp) => Ast.SLet(
                     n,
                     ns,
                     annot,
                     value,
-                    false,
+                    exported && q.name == q.generic,
                     doc,
                     sp
                   )
@@ -844,7 +866,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
             | Some(n) =>
               // An effectful value that no use fixes still runs its externs
               // once, as in JS: it gets one instance at its defaults.
-              recur(i, items, vals, defaultInst(n, st), instTys)
+              recur(i, items, vals, defaultInst(n, false, st), instTys)
             | None =>
               // A value's instances take its place, so values stay in source order
               // for the start function (ADR 0178).

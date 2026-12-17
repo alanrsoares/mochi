@@ -272,7 +272,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - A type variable that nothing fixes, such as the element type of `[]` in
   `Array.length([])`, is unit, and such an open record row is closed
   ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
-  operation reads a value of it.
+  operation reads a value of it. This includes an exported function whose
+  type variables are only in its result, such as `() => Ok(20)`. An export
+  with a type variable in a parameter is a diagnostic.
 - A `let … in` whose uses all need one type has that type, as if it were
   annotated ([ADR 0190](adr/0190-wasm-local-lets-pinned-to-their-use.md)). A
   binding with no use has its variables at unit. A `let … in` that two uses

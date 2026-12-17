@@ -1536,6 +1536,42 @@ describe("type variables no use fixes default to unit (ADR 0188)", () => {
   });
 });
 
+// An export generic only in its result compiles with those variables at unit
+// (ADR 0188 item 6). No value of them reaches JS.
+const resultOnlySrc = `let r = Ok(20)
+export let wrap = (n: number) => n > 0 ? Ok(n) : Ok(-n)
+export let empty = (n: number) => n > 0 ? [] : []
+export let pick = (n: number) => n > 0 ? (n, None) : (0, None)
+export let failed = () => Err("x")
+export let read = () => r`;
+
+describe("an export generic only in its result defaults to unit (ADR 0188)", () => {
+  const mod = wasmModule(bytesOf(resultOnlySrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    resultOnlySrc.replaceAll("export let", "let"),
+    "{ wrap, empty, pick, failed, read }",
+  ) as Record<string, AnyFn>;
+
+  test("over any number", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(ex.wrap?.(n)).toEqual(js.wrap?.(n));
+        expect(ex.empty?.(n)).toEqual(js.empty?.(n));
+        expect(ex.pick?.(n)).toEqual(js.pick?.(n));
+      }),
+    );
+    expect(ex.failed?.()).toEqual(js.failed?.());
+    expect(ex.read?.()).toEqual(js.read?.());
+  });
+  test.each([
+    ["export let wrap = x => [x]", "unsupported type of 'wrap'"],
+    ["export let pair = () => (None, ())", "unit in the signature of exported 'pair'"],
+  ])("other generic exports stay diagnostics: %s", (src, text) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
+  });
+});
+
 const orderSrc = `let nums = (a: number, b: number, c: number) => [a, b, c, a, -b, 0, -0]
 let strs = (s: string, t: string) => [s, t, "", s ++ t, "b", "a", t]
 export let lt = (s: string, t: string) => compare(s, t)

@@ -48,6 +48,16 @@ miscompile the two uses.
    instances that took about 25 seconds. `collectTypes` now stops when it
    finds an instance of such a variant. The cap stays for variants that
    nest each other.
+6. **An export generic only in its result defaults too.** *(Amended
+   2026-12-18.)* An exported function has no uses that fix its type, so a
+   generic one was a diagnostic. When no type variable or row of its type
+   is in a parameter, as in `export let read = () => Ok(20)`, it compiles
+   once, under its own name, with each variable at unit and each row closed.
+   No value of such a variable exists, so none reaches JS, and the ADR 0180
+   conversion gives the JS backend's value. The ADR 0186 check for unit in
+   an export's signature reads the declared type, so a real unit, as in
+   `() => (None, ())`, stays a diagnostic. A variable in a parameter keeps
+   the diagnostic: JS may pass any value there.
 
 ## Consequences
 
@@ -59,6 +69,10 @@ miscompile the two uses.
 - Distinct diagnostics over the compiler's modules drop from 585 to 555
   (369 to 363 with instance suffixes removed). The lexer, `str-scan` and
   `ast` graphs build with no diagnostics.
+- `test/wasm-emit.spec.ts` ("an export generic only in its result defaults
+  to unit") checks `Result`, empty arrays, tuples with `None` and a generic
+  top-level value read through a nullary export against the JS backend.
+  The oracle case `let? dispatches Option and Result` now agrees.
 - An equality on two values of a defaulted variable compares two units, and
   is true. In JS both values come from the same generic code, so it agrees,
   for example `[] == []`.

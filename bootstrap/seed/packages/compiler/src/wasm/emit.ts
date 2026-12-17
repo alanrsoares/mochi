@@ -1682,6 +1682,7 @@ const fnOf = (
   exported: boolean,
   index: number,
   env: Map<string, Scheme>,
+  declared: Map<string, Scheme>,
   bases: Map<string, number>,
   units: Set<string>,
   tys: Map<string, Ty>,
@@ -1702,7 +1703,7 @@ const fnOf = (
           _Option_mapOr(
             false,
             (s: Scheme) => unitPastParams(s.ty, length(names), units, bases),
-            _Map_get(name, env),
+            _Option_orElse(_Map_get(name, env), _Map_get(name, declared)),
           )
             ? (unsupported(
                 `unit in the signature of exported '${name}' (only as a parameter)`,
@@ -1770,16 +1771,18 @@ const globalOf = (
 const collectFns: <A>(
   items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
   env: Map<string, Scheme>,
+  declared: Map<string, Scheme>,
   bases: Map<string, number>,
   units: Set<string>,
   first: number,
   exportable: boolean,
   convertible: Set<string>,
 ) => { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } = _curry(
-  7,
+  8,
   <A>(
     items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
     env: Map<string, Scheme>,
+    declared: Map<string, Scheme>,
     bases: Map<string, number>,
     units: Set<string>,
     first: number,
@@ -1804,6 +1807,7 @@ const collectFns: <A>(
                       exported && exportable,
                       first + length(acc.fns),
                       env,
+                      declared,
                       bases,
                       units,
                       item.tys,
@@ -6372,6 +6376,7 @@ const emitWasm$ = (
   const user: { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } = collectFns(
     progItems,
     progEnv,
+    env,
     tys.bases,
     tys.units,
     k,
@@ -6382,6 +6387,7 @@ const emitWasm$ = (
     collectFns(
       map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
       rtEnv,
+      new Map<string, Scheme>(),
       new Map<string, number>(),
       new Set<string>(),
       k + length(user.fns),

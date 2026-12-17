@@ -1137,7 +1137,7 @@ const monomorphize$ = (
       _Map_keys(fns),
     ),
   );
-  const own: Set<string> = _Set_fromArray(
+  const own = _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
@@ -1360,7 +1360,7 @@ const monomorphize$ = (
   );
   const unmade: (
     a: Map<string, LiftItem[]>,
-    b: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+    b: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
   ) => Option<string> = _curry(2, (vals, st) =>
     _Array_find(
       (n: string) =>
@@ -1371,11 +1371,47 @@ const monomorphize$ = (
       _Set_toArray(effectful),
     ),
   );
+  const resultOnly: (a: string, b: number) => boolean = _curry(2, (n: string, arity: number) =>
+    _Option_match(
+      _Map_get(n, env),
+      () => false,
+      (sc) => {
+        const free: VarSets = (() => {
+          let $i: number = 0;
+          let $acc: VarSets = Schemes.emptyVarSets;
+          while (true) {
+            const i = $i,
+              acc = $acc;
+            if (i >= (arity > 0 ? arity : 1)) {
+              return acc;
+            } else {
+              {
+                const $recur0: number = i + 1;
+                const $recur1: VarSets = _Option_mapOr(
+                  acc,
+                  (a: Ty) => Schemes.collect(a, acc),
+                  argAt(i, sc.ty),
+                );
+                $i = $recur0;
+                $acc = $recur1;
+                continue;
+              }
+            }
+          }
+        })();
+        return (
+          !_Option_isSome(_Array_find((v: number) => _Set_has(v, free.tv), sc.vars)) &&
+          !_Option_isSome(_Array_find((v: number) => _Set_has(v, free.rv), sc.rvars))
+        );
+      },
+    ),
+  );
   const defaultInst: (
     a: string,
-    b: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+    b: boolean,
+    c: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
   ) => { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] } =
-    _curry(2, (n: string, st) =>
+    _curry(3, (n: string, own: boolean, st) =>
       _Option_match(
         _Map_get(n, env),
         () => st,
@@ -1393,7 +1429,7 @@ const monomorphize$ = (
             ),
           };
           const t: Ty = applyTy$(subst, sc.ty);
-          const inst: string = `${n}#${show(_Map_size(st.insts))}`;
+          const inst: string = own ? n : `${n}#${show(_Map_size(st.insts))}`;
           return {
             ...st,
             insts: _Map_set(`${n}:${showType(canon(t))}`, inst, st.insts),
@@ -1405,59 +1441,73 @@ const monomorphize$ = (
     );
   const roots: [
     LiftItem[],
-    { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+    { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
   ] = reduce(
     _curry(
       2,
       (
         acc: [
           LiftItem[],
-          { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+          { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
         ],
         s: Stmt,
       ) =>
         (([items, st]: [
           LiftItem[],
-          { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+          { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
         ]) =>
           ((_v) =>
-            _v._tag === "SLet" && (({ name, value, exported }) => _Map_has(name, generic))(_v)
-              ? (({ name, value, exported }) =>
-                  exported || !isLambda(value)
-                    ? _tuple(concat(items, [{ stmt: s, tys: rootTys }]), st)
-                    : acc)(_v)
-              : _v._tag === "SLet"
-                ? (({ name }) =>
-                    ((next: {
-                      item: LiftItem;
-                      st: {
-                        insts: Map<string, string>;
-                        errs: PErr[];
-                        env: Map<string, Scheme>;
-                        queue: MonoInst[];
-                      };
-                    }) => _tuple(concat(items, [next.item]), next.st))(
-                      walk(s, name, rootTys, generic, effectful, resolve, st),
-                    ))(_v)
-                : ((other) => _tuple(concat(items, [{ stmt: other, tys: rootTys }]), st))(_v))(s))(
-          acc,
-        ),
+            _v._tag === "SLet" &&
+            _v.value._tag === "ELambda" &&
+            _v.exported === true &&
+            (({ name, value: { params: ps } }) =>
+              _Map_has(name, generic) && resultOnly(name, length(ps)))(
+              _v as Extract<Stmt, { _tag: "SLet" }> & {
+                value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+              },
+            )
+              ? (({ name, value: { params: ps } }) => _tuple(items, defaultInst(name, true, st)))(
+                  _v as Extract<Stmt, { _tag: "SLet" }> & {
+                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                  },
+                )
+              : _v._tag === "SLet" && (({ name, value, exported }) => _Map_has(name, generic))(_v)
+                ? (({ name, value, exported }) =>
+                    exported || !isLambda(value)
+                      ? _tuple(concat(items, [{ stmt: s, tys: rootTys }]), st)
+                      : acc)(_v)
+                : _v._tag === "SLet"
+                  ? (({ name }) =>
+                      ((next: {
+                        item: LiftItem;
+                        st: {
+                          insts: Map<string, string>;
+                          errs: PErr[];
+                          env: Map<string, Scheme>;
+                          queue: MonoInst[];
+                        };
+                      }) => _tuple(concat(items, [next.item]), next.st))(
+                        walk(s, name, rootTys, generic, effectful, resolve, st),
+                      ))(_v)
+                  : ((other) => _tuple(concat(items, [{ stmt: other, tys: rootTys }]), st))(_v))(
+            s,
+          ))(acc),
     ),
     _tuple([] as LiftItem[], reserved),
     stmts,
   );
   return (([items0, st0]: [
     LiftItem[],
-    { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+    { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
   ]) => {
     let $i: number = 0;
     let $items: LiftItem[] = [] as LiftItem[];
     let $vals: Map<string, LiftItem[]> = new Map<string, LiftItem[]>();
     let $st: {
       insts: Map<string, string>;
-      errs: PErr[];
       env: Map<string, Scheme>;
       queue: MonoInst[];
+      errs: PErr[];
     } = st0;
     let $instTys: Ty[] = [] as Ty[];
     while (true) {
@@ -1495,8 +1545,16 @@ const monomorphize$ = (
                     {
                       const unexported: Stmt = ((_v) =>
                         _v._tag === "SLet"
-                          ? (({ name: n, nameSpan: ns, annot, value, doc, span: sp }) =>
-                              Ast.SLet(n, ns, annot, value, false, doc, sp))(_v)
+                          ? (({ name: n, nameSpan: ns, annot, value, exported, doc, span: sp }) =>
+                              Ast.SLet(
+                                n,
+                                ns,
+                                annot,
+                                value,
+                                exported && q.name === q.generic,
+                                doc,
+                                sp,
+                              ))(_v)
                           : ((other) => other)(_v))(f.stmt);
                       {
                         const next: {
@@ -1545,9 +1603,9 @@ const monomorphize$ = (
                 const $recur2: Map<string, LiftItem[]> = vals;
                 const $recur3: {
                   insts: Map<string, string>;
-                  errs: PErr[];
                   env: Map<string, Scheme>;
                   queue: MonoInst[];
+                  errs: PErr[];
                 } = st;
                 const $recur4: Ty[] = instTys;
                 $i = $recur0;
@@ -1572,10 +1630,10 @@ const monomorphize$ = (
                 const $recur2: Map<string, LiftItem[]> = vals;
                 const $recur3: {
                   insts: Map<string, string>;
-                  errs: PErr[];
                   env: Map<string, Scheme>;
                   queue: MonoInst[];
-                } = defaultInst(n, st);
+                  errs: PErr[];
+                } = defaultInst(n, false, st);
                 const $recur4: Ty[] = instTys;
                 $i = $recur0;
                 $items = $recur1;
@@ -1620,7 +1678,9 @@ const monomorphize$ = (
 /**
  * The statements to emit, each with its span table: every statement but the
  * generic functions, then one copy of a generic function per type instance.
- * An exported generic function stays, unwalked, for the emitter to report.
+ * An exported generic function stays, unwalked, for the emitter to report,
+ * unless it is generic only in its result: then it compiles once, under its
+ * own name, with those variables at unit (ADR 0188 item 6).
  * Every function of `lib` (`arrays.mochi`, `strings.mochi`) compiles the same
  * way, once per instance a use makes; a program's array and `Str` prelude
  * names resolve to it. Before the walk, each local binding that its uses fix

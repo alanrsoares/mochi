@@ -433,9 +433,6 @@ const capability: Record<string, string> = {
   "examples.spec/Map and Set resolve composite keys": "unsupported call to 'Map.set'",
   // Outside the subset: labeled parameters with defaults (ADR 0098).
   "examples.spec/labeled params with defaults": "unsupported parameter pattern in 'f'",
-  // gap: an exported function whose type is generic only in its result. The
-  // oracle reads `let r = Ok(…)`, a `Result<number, e>`, through one.
-  "examples.spec/let? dispatches Option and Result": "unsupported type of '__oracle_r'",
 };
 
 // --- the harness ------------------------------------------------------------
