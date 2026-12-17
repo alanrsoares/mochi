@@ -1971,30 +1971,53 @@ let recOf = (ctx: WasmCtx, rep) => switch rep {
 // with fewer fields, or required ones, stand for one with optional fields: a
 // field the value lacks is `None`, and a required one fills an optional
 // field's `Some`. Other values pass unchanged.
-let fitTo = (ctx: WasmCtx, g, target) => switch (recOf(ctx, g.rep), recOf(ctx, target)) {
-  | (Some(a), Some(b)) when g.rep != target => let slot = ctx.base + Array.length(
-      g.extra
-    ) in
-      allSome(
-        indexed(b.labels)
-          |> map(jl =>
-            let (j, l) = jl in
-              fitField(
-                ctx,
-                a,
-                slot,
-                l,
-                Array.get(j, b.fields) |> Option.unwrapOr(RNever)
-              ))
-      )
-        |> Option.mapOr(g, cs =>
-          {
-            code: g.code ++ [33] ++ uleb(slot) ++ flat(cs) ++ structNew(b.idx),
-            rep: target,
-            extra: g.extra ++ [g.rep]
-          })
-  | _ => g
-}
+let fitTo = (ctx: WasmCtx, g, target) =>
+  let slot = ctx.base + Array.length(g.extra) in
+    switch (recOf(ctx, g.rep), recOf(ctx, target)) {
+      | (Some(a), Some(b)) when g.rep != target => fitRec(
+          ctx,
+          g,
+          a,
+          b,
+          slot,
+          [33] ++ uleb(slot),
+          g.extra ++ [g.rep]
+        )
+      | (None, Some(b)) when g.rep == RI32 =>
+        // `f()` passes unit where a labeled group takes a record (ADR 0195):
+        // 0x1A drop it, and every field is absent.
+        fitRec(
+          ctx,
+          g,
+          { idx: 0, labels: [], fields: [] },
+          b,
+          slot,
+          [26],
+          g.extra
+        )
+      | _ => g
+    }
+
+// The struct `b` from the value of `g`, which `keep` stores as record `a`.
+let fitRec = (ctx: WasmCtx, g, a: WasmRec, b: WasmRec, slot, keep, extra: [WasmRep]) =>
+  allSome(
+    indexed(b.labels)
+      |> map(jl =>
+        let (j, l) = jl in
+          fitField(
+            ctx,
+            a,
+            slot,
+            l,
+            Array.get(j, b.fields) |> Option.unwrapOr(RNever)
+          ))
+  )
+    |> Option.mapOr(g, cs =>
+      {
+        code: g.code ++ keep ++ flat(cs) ++ structNew(b.idx),
+        rep: RRef(b.idx),
+        extra
+      })
 
 // The code for field `l` of type `want`, from the record `a` in `slot`.
 let fitField = (ctx: WasmCtx, a: WasmRec, slot, l, want) => switch fieldOf(a, l) {

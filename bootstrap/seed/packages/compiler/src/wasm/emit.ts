@@ -3402,8 +3402,9 @@ const recOf = (ctx: WasmCtx, rep: WasmRep): Option<WasmRec> => {
     }
   }
 };
-const fitTo = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen =>
-  ((_v) =>
+const fitTo = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen => {
+  const slot: number = ctx.base + length(g.extra);
+  return ((_v) =>
     _v[0]._tag === "Some" &&
     _v[1]._tag === "Some" &&
     (([{ value: a }, { value: b }]) => !eq(g.rep, target))(
@@ -3413,38 +3414,68 @@ const fitTo = (ctx: WasmCtx, g: WasmGen, target: WasmRep): WasmGen =>
       ],
     )
       ? (([{ value: a }, { value: b }]) =>
-          ((slot: number) =>
-            _Option_mapOr(
-              g,
-              (cs: number[][]) => ({
-                code: concat(
-                  concat(concat(concat(g.code, [33]), uleb(slot)), flat(cs)),
-                  structNew(b.idx),
-                ),
-                rep: target,
-                extra: concat(g.extra, [g.rep]),
-              }),
-              allSome(
-                map(
-                  (jl: [number, string]) =>
-                    (([j, l]: [number, string]) =>
-                      fitField(
-                        ctx,
-                        a,
-                        slot,
-                        l,
-                        _Option_unwrapOr(RNever as WasmRep, _Array_get(j, b.fields)),
-                      ))(jl),
-                  indexed(b.labels),
-                ),
-              ),
-            ))(ctx.base + length(g.extra)))(
+          fitRec(ctx, g, a, b, slot, concat([33], uleb(slot)), concat(g.extra, [g.rep])))(
           _v as [
             Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,
             Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
           ],
         )
-      : g)(_tuple(recOf(ctx, g.rep), recOf(ctx, target)));
+      : _v[0]._tag === "None" &&
+          _v[1]._tag === "Some" &&
+          (([, { value: b }]) => g.rep._tag === "RI32")(
+            _v as [
+              Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "None" }>,
+              Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
+            ],
+          )
+        ? (([, { value: b }]) =>
+            fitRec(
+              ctx,
+              g,
+              { idx: 0, labels: [] as string[], fields: [] as WasmRep[] },
+              b,
+              slot,
+              [26],
+              g.extra,
+            ))(
+            _v as [
+              Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "None" }>,
+              Extract<[Option<WasmRec>, Option<WasmRec>][1], { _tag: "Some" }>,
+            ],
+          )
+        : g)(_tuple(recOf(ctx, g.rep), recOf(ctx, target)));
+};
+const fitRec = (
+  ctx: WasmCtx,
+  g: WasmGen,
+  a: WasmRec,
+  b: WasmRec,
+  slot: number,
+  keep: number[],
+  extra: WasmRep[],
+): WasmGen =>
+  _Option_mapOr(
+    g,
+    (cs: number[][]) => ({
+      code: concat(concat(concat(g.code, keep), flat(cs)), structNew(b.idx)),
+      rep: RRef(b.idx),
+      extra: extra,
+    }),
+    allSome(
+      map(
+        (jl: [number, string]) =>
+          (([j, l]: [number, string]) =>
+            fitField(
+              ctx,
+              a,
+              slot,
+              l,
+              _Option_unwrapOr(RNever as WasmRep, _Array_get(j, b.fields)),
+            ))(jl),
+        indexed(b.labels),
+      ),
+    ),
+  );
 const fitField = (
   ctx: WasmCtx,
   a: WasmRec,

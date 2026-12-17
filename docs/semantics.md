@@ -125,7 +125,10 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - A generic function behaves the same at every type it is used at
   ("generic functions agree with the JS backend").
 - A record parameter `({ a, b }) => …` binds the argument's fields `a` and
-  `b`. A tuple parameter `((a, b)) => …` binds its elements. `let (a, b) =
+  `b`. A tuple parameter `((a, b)) => …` binds its elements. A trailing
+  labeled group `(~a: T = d, ~b?: U)` is one record parameter: `a` is the
+  field, or `d` when the call leaves it out; `b` is an `Option<U>`. `f()`
+  leaves out every label ([ADR 0195](adr/0195-wasm-labeled-parameters.md)). `let (a, b) =
   e in body` is the same as `((a, b) => body)(e)` ("parameter patterns agree
   with the JS backend", [ADR 0183](adr/0183-wasm-parameter-patterns-are-switches.md)).
 

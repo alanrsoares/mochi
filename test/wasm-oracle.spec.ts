@@ -361,6 +361,17 @@ let d = f(~tone)`,
     ["a", "b", "c", "d"],
   ),
   inline(
+    "labeled params after positionals, required and in closures",
+    `let scale = (x: number, ~by: number, ~bias: number = x, ~tag?: string) =>
+  x * by + bias + switch tag { | Some(t) => Str.length(t) | None => 0 }
+let run = (n: number) =>
+  let g = (~k: number = n + 1) => k * 2 in
+    (g(), g(~k=10))
+let a = scale(2, ~by=3)
+let b = scale(2, ~by=3, ~bias=0, ~tag="abc")
+let out = (a, b, run(4))`,
+  ),
+  inline(
     "Map.fromEntries folds Map.set",
     `let m = Map.fromEntries([((1, 2), "a"), ((3, 4), "c"), ((1, 2), "b")])
 let out = (Map.size(m), Map.get((1, 2), m), Map.keys(m))`,
@@ -428,8 +439,6 @@ const capability: Record<string, string> = {
   "examples.spec/Set.empty is writable": "unsupported reference to 'Set'",
   "examples.spec/Map.fromEntries folds Map.set": "unsupported call to 'Map.fromEntries'",
   "examples.spec/Map and Set resolve composite keys": "unsupported call to 'Map.set'",
-  // Outside the subset: labeled parameters with defaults (ADR 0098).
-  "examples.spec/labeled params with defaults": "unsupported parameter pattern in 'f'",
 };
 
 // --- the harness ------------------------------------------------------------
