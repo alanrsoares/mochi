@@ -61,6 +61,7 @@ export const stringsSrc = _Str_join("\n", [
   "    loop (i = 0, j = 0, out = __wasm_new(count)) {",
   "      i >= n ? out : let e = __wasm_cpEnd(s, i, n) in recur(e, j + 1, __wasm_set(out, j, __wasm_strSub(s, i, e)))",
   "    }",
+  "let __wasm_capitalize = (s: string) => let n = __wasm_strLen(s) in n == 0 ? s : __wasm_hostToUpper(__wasm_strSub(s, 0, 1)) ++ __wasm_strSub(s, 1, n)",
   "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
   "let __wasm_show_string = s => __wasm_hostShowString(s)",
   'let __wasm_show_bool = b => b ? "true" : "false"',

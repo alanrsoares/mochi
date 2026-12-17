@@ -151,8 +151,9 @@ let canon = t => switch t {
 }
 
 // The most instances one program may make. Each level of generic calls can
-// double them, so a deep chain must stop with a diagnostic.
-let maxInsts = 1024
+// double them, so a deep chain must stop with a diagnostic. The compiler's
+// own module graphs need up to about 2,300 (ADR 0191).
+let maxInsts = 4096
 
 let fail = (st, message, sp: Ast.Span) =>
   { ...st, errs: st.errs ++ [{ message, start: sp.start, end: sp.end }] }
@@ -200,18 +201,34 @@ let eqable = t => switch widenLits(t) {
   | _ => false
 }
 
-// Whether `<` on the type is a wasm opcode or a string compare.
-let ordable = t => switch widenLits(t) {
-  | Types.TyCon(n, []) => n == "number" || n == "string"
-  | _ => false
+// Whether `==` on the type may have an eq function (ADR 0179), and an order a
+// compare function (ADR 0193): it holds no function, `Set` or `Map`. A
+// variant that holds a function has neither, and the emitter reports it.
+let eqDeep = t => switch widenLits(t) {
+  | Types.TyCon(n, args) => !Array.contains(
+      n,
+      ["Set", "Map", "Dict"]
+    ) && !(Array.find(a => !eqDeep(a), args) |> Option.isSome)
+  | Types.TyRecord(row) => rowEqDeep(row)
+  | Types.TyFn(_, _) => false
+  | _ => true
+}
+let rowEqDeep = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => eqDeep(t) && rowEqDeep(rest)
+  | _ => true
 }
 
 // Whether an `Array` member's helper takes the reference's type `ty`:
-// `contains` compares by `==`, `sort` and `sortBy` order by `<`.
+// `contains` compares by `==`; `sort` and `sortBy` order and `dedupe` and
+// `dedupeBy` compare elements or keys structurally (ADR 0193).
 let arrayOk = (m, ty) => switch (m, ty) {
   | ("contains", _) => eqArg(ty)
-  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => ordable(e)
-  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => ordable(k)
+  | ("dedupe", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
+  | ("dedupeBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
+  | ("dedupe", _) => false
+  | ("dedupeBy", _) => false
+  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
+  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
   | ("sort", _) => false
   | ("sortBy", _) => false
   | _ => true
@@ -402,14 +419,7 @@ let defaults = (tys: Map<string, Types.Ty>, keep) =>
       (acc, t) => Schemes.collect(t, acc),
       Schemes.emptyVarSets
     ) in
-  let s = {
-    tv: Set.toArray(free.tv)
-      |> Array.filter(v => !Set.has(v, keep.tv))
-      |> Array.reduce((m, v) => Map.set(v, Types.tUnit, m), #{}),
-    rv: Set.toArray(free.rv)
-      |> Array.filter(v => !Set.has(v, keep.rv))
-      |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
-  } in
+  let s = unitSubst(free, keep) in
     Map.size(s.tv) + Map.size(s.rv) == 0
       ? { tys, changed: [] }
       : let pairs = Map.keys(tys)
@@ -421,6 +431,166 @@ let defaults = (tys: Map<string, Types.Ty>, keep) =>
           ),
           changed: pairs
             |> Array.flatMap(p => let (_, t, t2) = p in t2 == t ? [] : [t2])
+        }
+
+// Each variable of `free` that is not in `keep` as unit, and each such row
+// closed.
+let unitSubst = (free, keep) =>
+  {
+    tv: Set.toArray(free.tv)
+      |> Array.filter(v => !Set.has(v, keep.tv))
+      |> Array.reduce((m, v) => Map.set(v, Types.tUnit, m), #{}),
+    rv: Set.toArray(free.rv)
+      |> Array.filter(v => !Set.has(v, keep.rv))
+      |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
+  }
+
+// Each `let … in` of an expression, outermost first.
+let localLets = e => localLetsIn(e, [])
+
+// Each `let … in` of `e`, outermost first. Adjacent local lambdas are one
+// recursive group, so an earlier member's value may use a later binding:
+// `pre` holds the members of the group before `e`. A binding's `pre` leaves
+// out each earlier member of its own name, whose uses are its own.
+let localLetsIn = (e, pre) => switch e {
+  | Ast.ELetIn(name, nsp, _, value, body, sp) => let lam = isLambda(value) in
+      [
+        {
+          name,
+          nsp,
+          body,
+          sp,
+          pre: lam
+            ? pre |> Array.filter(m => m.name != name) |> map(m => m.value)
+            : []
+        }
+      ]
+        ++ localLetsIn(value, [])
+        ++ localLetsIn(body, lam ? pre ++ [{ name, value }] : [])
+  | _ => Array.flatMap(c => localLetsIn(c, []), children(e))
+}
+
+// The substitution that the uses of one local binding fix, or None when two
+// uses need different types (ADR 0190). A use at the binding's own type is a
+// recursive one, and fixes nothing. Two uses agree when they differ only in
+// variables that no binding generalizes, which default to unit, and in
+// literal types.
+let pinOf = (l, tys: Map<string, Types.Ty>, lets) => switch Map.get(spanKey(l.nsp), tys) {
+  | None => Some(noSubst)
+  | Some(def) => let uses = freeRefs(l.body, Set.empty)
+      ++ Array.flatMap(v => freeRefs(v, Set.empty), l.pre)
+      |> Array.flatMap(r =>
+        let (n, rsp) = r in
+          n == l.name
+            ? Map.get(spanKey(rsp), tys)
+              |> Option.mapOr([], t => [widenLits(t)])
+            : [])
+      |> Array.filter(t => canon(t) != canon(def)) in
+    let keys = Set.fromArray(
+      uses
+        |> map(t => showType(canon(applyTy(unitSubst(freeInType(t), lets), t))))
+    ) in
+      switch uses {
+        | [] => Some(noSubst)
+        | [u, ..._] => Set.size(keys) == 1 ? matchTy(def, u, noSubst) : None
+      }
+}
+
+// The first index of the entries, sorted by start, that starts at `pos` or
+// later.
+let firstFrom = (entries: [Types.TypeAt], pos) =>
+  loop (lo = 0, hi = Array.length(entries)) {
+    lo >= hi
+      ? lo
+      : let mid = floor((lo + hi) / 2) in
+        (Array.get(mid, entries) |> Option.mapOr(pos, t => t.span.start)) < pos
+          ? recur(mid + 1, hi)
+          : recur(lo, mid)
+  }
+
+// One statement's local bindings pinned, innermost first, in the entries of
+// its span: the types they changed and the bindings left generic.
+let pinStmt = (entries: [Types.TypeAt], cands, lets) =>
+  cands
+    |> Array.reverse
+    |> Array.reduce(
+      (acc, c) => switch pinOf(c, acc.tys, lets) {
+        | Some(s) => {
+            ...acc,
+            tys: entries
+              |> Array.filter(t =>
+                t.span.start >= c.sp.start && t.span.end <= c.sp.end)
+              |> Array.reduce(
+                (m, t) =>
+                  let k = spanKey(t.span) in
+                    Map.set(k, applyTy(s, Map.getOr(t.ty, k, m)), m),
+                acc.tys
+              )
+          }
+        | None => { ...acc, failed: acc.failed ++ [c.nsp] }
+      },
+      {
+        tys: Map.fromEntries(entries |> map(t => (spanKey(t.span), t.ty))),
+        failed: []
+      }
+    )
+
+/// The span table with each local binding that its uses fix at one type
+/// pinned to that type (ADR 0190), the types this changed, and the variables
+/// of the bindings left generic, which must not default (ADR 0188). Inference
+/// generalizes a `let … in`, so its definition keeps type variables even
+/// when every use agrees. Each substitution applies to the spans of its own
+/// `let … in` only: no other span holds a variable it generalized.
+let pinLets = (stmts, typed: [Types.TypeAt]) =>
+  let tys0 = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
+  let lets = letVars(stmts, tys0) in
+  let work = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, v, _, _, sp) => let cands = localLets(v)
+          |> Array.filter(l =>
+            Map.get(spanKey(l.nsp), tys0)
+              |> Option.exists(t => !concrete(t))) in
+          Array.length(cands) == 0 ? [] : [{ sp, cands }]
+      | _ => []
+    }) in
+    Array.length(work) == 0
+      ? { typed, changed: [], keep: lets }
+      : let sorted = typed |> Array.sortBy(t => t.span.start) in
+      let done = work
+        |> Array.reduce(
+          (acc, w) =>
+            let lo = firstFrom(sorted, w.sp.start) in
+            let hi = firstFrom(sorted, w.sp.end) in
+            let entries = Array.take(hi - lo, Array.drop(lo, sorted))
+              |> Array.filter(t => t.span.end <= w.sp.end) in
+            let r = pinStmt(entries, w.cands, lets) in
+              {
+                tys: Map.keys(r.tys)
+                  |> Array.reduce(
+                    (m, k) => switch (Map.get(k, r.tys), Map.get(k, tys0)) {
+                      | (Some(t2), Some(t)) when t2 != t => Map.set(k, t2, m)
+                      | _ => m
+                    },
+                    acc.tys
+                  ),
+                failed: acc.failed ++ r.failed
+              },
+          { tys: #{}, failed: [] }
+        ) in
+        {
+          typed: typed
+            |> map(t =>
+              Map.get(spanKey(t.span), done.tys)
+                |> Option.mapOr(t, ty => { ...t, ty })),
+          changed: Map.values(done.tys),
+          keep: done.failed
+            |> Array.reduce(
+              (acc, sp) => switch Map.get(spanKey(sp), done.tys) |> Option.orElse(Map.get(spanKey(sp), tys0)) {
+                | Some(t) => Schemes.collect(t, acc)
+                | None => acc
+              },
+              Schemes.emptyVarSets
+            )
         }
 
 let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
@@ -449,25 +619,30 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 
 /// The statements to emit, each with its span table: every statement but the
 /// generic functions, then one copy of a generic function per type instance.
-/// An exported generic function stays, unwalked, for the emitter to report.
+/// An exported generic function stays, unwalked, for the emitter to report,
+/// unless it is generic only in its result: then it compiles once, under its
+/// own name, with those variables at unit (ADR 0188 item 6).
 /// Every function of `lib` (`arrays.mochi`, `strings.mochi`) compiles the same
 /// way, once per instance a use makes; a program's array and `Str` prelude
-/// names resolve to it.
+/// names resolve to it. Before the walk, each local binding that its uses fix
+/// at one type is pinned to it (ADR 0190).
 /// `env` gains each instance's scheme; `generic` names the generic functions,
 /// whose references that are left already have a diagnostic. `instTys` holds
-/// the types of the instances' span tables, which `typed` does not have.
+/// the types of the instances' span tables and of the pinned bindings, which
+/// `typed` does not have.
 export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
-  let spanTys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
-  let progKeep = letVars(stmts, spanTys) in
-  let libKeep = letVars(
-    lib.stmts,
-    Map.fromEntries(lib.typed |> map(t => (spanKey(t.span), t.ty)))
+  let pinned = pinLets(stmts, typed) in
+  let libPinned = pinLets(lib.stmts, lib.typed) in
+  let spanTys = Map.fromEntries(
+    pinned.typed |> map(t => (spanKey(t.span), t.ty))
   ) in
+  let progKeep = pinned.keep in
+  let libKeep = libPinned.keep in
   let rooted = defaults(spanTys, progKeep) in
   let rootTys = rooted.tys in
   let fns = Map.fromEntries(
-    fnsOf(stmts, env, typed, isGeneric)
-      ++ fnsOf(lib.stmts, lib.env, lib.typed, _ => true)
+    fnsOf(stmts, env, pinned.typed, isGeneric)
+      ++ fnsOf(lib.stmts, lib.env, libPinned.typed, _ => true)
   ) in
   let generic = Map.fromEntries(
     Map.keys(fns)
@@ -597,16 +772,32 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         ) && !(Map.keys(st.insts)
           |> Array.find(k => Str.startsWith("${n}:", k))
           |> Option.isSome)) in
+  // Whether no type variable of `n` is in the first `arity` parameters (at
+  // least one: a nullary function takes unit).
+  let resultOnly = (n, arity) => switch Map.get(n, env) {
+    | Some(sc) => let free = loop (i = 0, acc = Schemes.emptyVarSets) {
+        i >= (arity > 0 ? arity : 1)
+          ? acc
+          : recur(
+            i + 1,
+            argAt(i, sc.ty) |> Option.mapOr(acc, a => Schemes.collect(a, acc))
+          )
+      } in
+        !(Array.find(v => Set.has(v, free.tv), sc.vars)
+          |> Option.isSome) && !(Array.find(v => Set.has(v, free.rv), sc.rvars)
+          |> Option.isSome)
+    | None => false
+  } in
   // Queue an instance of `n` with each of its type variables at unit and each
-  // row closed, as ADR 0188 defaults them.
-  let defaultInst = (n, st) => switch Map.get(n, env) {
+  // row closed, as ADR 0188 defaults them. `own` names the instance `n`.
+  let defaultInst = (n, own, st) => switch Map.get(n, env) {
     | Some(sc) => let subst = {
         tv: sc.vars |> Array.reduce((m, v) => Map.set(v, Types.tUnit, m), #{}),
         rv: sc.rvars
           |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
       } in
       let t = applyTy(subst, sc.ty) in
-      let inst = "${n}#${show(Map.size(st.insts))}" in
+      let inst = own ? n : "${n}#${show(Map.size(st.insts))}" in
         {
           ...st,
           insts: Map.set("${n}:${showType(canon(t))}", inst, st.insts),
@@ -620,6 +811,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       (acc, s) =>
         let (items, st) = acc in
           switch s {
+            | Ast.SLet(name, _, _, Ast.ELambda(ps, _, _), true, _, _) when Map.has(name, generic) && resultOnly(name, Array.length(ps)) =>
+              // An export generic only in its result keeps its name, at its
+              // defaults: no value of such a variable reaches JS.
+              (items, defaultInst(name, true, st))
             | Ast.SLet(name, _, _, value, exported, _, _) when Map.has(name, generic) => exported || !isLambda(
                 value
               )
@@ -659,12 +854,12 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
               let keep = Set.has(q.generic, own) ? progKeep : libKeep in
               let tys = defaults(base, keep).tys in
               let unexported = switch f.stmt {
-                | Ast.SLet(n, ns, annot, value, _, doc, sp) => Ast.SLet(
+                | Ast.SLet(n, ns, annot, value, exported, doc, sp) => Ast.SLet(
                     n,
                     ns,
                     annot,
                     value,
-                    false,
+                    exported && q.name == q.generic,
                     doc,
                     sp
                   )
@@ -705,7 +900,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
             | Some(n) =>
               // An effectful value that no use fixes still runs its externs
               // once, as in JS: it gets one instance at its defaults.
-              recur(i, items, vals, defaultInst(n, st), instTys)
+              recur(i, items, vals, defaultInst(n, false, st), instTys)
             | None =>
               // A value's instances take its place, so values stay in source order
               // for the start function (ADR 0178).
@@ -723,7 +918,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 env: st.env,
                 errs: st.errs,
                 generic: Map.keys(generic),
-                instTys: instTys ++ rooted.changed
+                instTys: instTys
+                  ++ rooted.changed
+                  ++ pinned.changed
+                  ++ libPinned.changed
               }
           }
       }

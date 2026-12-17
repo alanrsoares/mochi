@@ -75,11 +75,11 @@ let chain = n =>
   }
 
 test("a chain that doubles its instances stops at the limit", () =>
-  monoOf(chain(11))
+  monoOf(chain(12))
     |> Option.mapOr(false, m =>
       Map.size(
         m.env
-      ) > 0 && Array.length(m.errs) > 0 && Array.length(m.items) <= 1024 + 12)
+      ) > 0 && Array.length(m.errs) > 0 && Array.length(m.items) <= 4096 + 13)
     |> ok)
 
 test("a prelude array name compiles its helper once per element type", () =>

@@ -15,8 +15,20 @@ export const arraysSrc = _Str_join("\n", [
   'extern __wasm_setElems : Set<a> -> [a] = "wasm" "setElems"',
   'extern __wasm_setKey : a -> a = "wasm" "setKey"',
   'extern __wasm_lt : a -> a -> bool = "wasm" "lt"',
+  'extern __wasm_eq : a -> a -> bool = "wasm" "eq"',
   'extern __wasm_mapOf : [(k, v)] -> Map<k, v> = "wasm" "mapOf"',
   'extern __wasm_mapEntries : Map<k, v> -> [(k, v)] = "wasm" "mapEntries"',
+  'extern __wasm_fsqrt : number -> number = "wasm" "fsqrt"',
+  'extern __wasm_fmin : number -> number -> number = "wasm" "fmin"',
+  'extern __wasm_fmax : number -> number -> number = "wasm" "fmax"',
+  "let __wasm_square = (x: number) => x * x",
+  "let __wasm_sqrt = (x: number) => __wasm_fsqrt(x)",
+  "let __wasm_add = (a: number, b: number) => a + b",
+  "let __wasm_sub = (a: number, b: number) => a - b",
+  "let __wasm_mul = (a: number, b: number) => a * b",
+  "let __wasm_min = (a: number, b: number) => __wasm_fmin(a, b)",
+  "let __wasm_max = (a: number, b: number) => __wasm_fmax(a, b)",
+  "let __wasm_negate = (x: number) => -x",
   "let __wasm_length = xs => __wasm_len(xs)",
   "let __wasm_slice = (from, to, xs) => let n = to > from ? to - from : 0 in __wasm_copy(__wasm_new(n), 0, xs, from, n)",
   "let __wasm_cut = (k, n) => let t = k != k ? 0 : k < 0 ? ceil(k) : floor(k) in t < 0 ? (n + t < 0 ? 0 : n + t) : (t > n ? n : t)",
@@ -78,6 +90,22 @@ export const arraysSrc = _Str_join("\n", [
   "    n < 2 ? xs : let h = floor(n / 2) in __wasm_mergeBy(before, __wasm_sortWith(before, __wasm_slice(0, h, xs)), __wasm_sortWith(before, __wasm_slice(h, n, xs)))",
   "let __wasm_sort = xs => __wasm_sortWith((a, b) => __wasm_lt(a, b), xs)",
   "let __wasm_sortBy = (f, xs) => __wasm_sortWith((a, b) => __wasm_lt(f(a), f(b)), xs)",
+  "let __wasm_seen = (x, xs, n) => loop (i = 0) { i == n ? false : __wasm_eq(__wasm_at(xs, i), x) ? true : recur(i + 1) }",
+  "let __wasm_dedupe = xs =>",
+  "  let n = __wasm_len(xs) in",
+  "    loop (i = 0, j = 0, out = __wasm_new(n)) {",
+  "      i == n",
+  "        ? __wasm_slice(0, j, out)",
+  "        : let x = __wasm_at(xs, i) in __wasm_eq(x, x) && !__wasm_seen(x, xs, i) ? recur(i + 1, j + 1, __wasm_set(out, j, x)) : recur(i + 1, j, out)",
+  "    }",
+  "let __wasm_dedupeBy = (f, xs) =>",
+  "  let n = __wasm_len(xs) in",
+  "    loop (i = 0, j = 0, out = __wasm_new(n), keys = __wasm_new(n)) {",
+  "      i == n",
+  "        ? __wasm_slice(0, j, out)",
+  "        : let x = __wasm_at(xs, i) in",
+  "          let k = f(x) in __wasm_seen(k, keys, j) ? recur(i + 1, j, out, keys) : recur(i + 1, j + 1, __wasm_set(out, j, x), __wasm_set(keys, j, k))",
+  "    }",
   "let __wasm_memberOf = (x, xs, n) =>",
   "  x != x",
   "    ? loop (i = 0) { i == n ? false : let y = __wasm_at(xs, i) in y != y ? true : recur(i + 1) }",
@@ -138,9 +166,24 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Result_isErr = r => switch r { | Ok(_) => false | Err(_) => true }",
 ]);
 /**
- * The unqualified prelude globals that resolve to a helper here.
+ * The unqualified prelude globals that resolve to a helper here, or in
+ * `strings.mochi` (`capitalize`).
  */
-export const globals = ["map", "filter", "reduce", "length"];
+export const globals = [
+  "map",
+  "filter",
+  "reduce",
+  "length",
+  "square",
+  "sqrt",
+  "add",
+  "sub",
+  "mul",
+  "min",
+  "max",
+  "negate",
+  "capitalize",
+];
 /**
  * The `Array.x` names that resolve to helper `__wasm_x`.
  */
@@ -163,6 +206,8 @@ export const members = [
   "contains",
   "sort",
   "sortBy",
+  "dedupe",
+  "dedupeBy",
 ];
 /**
  * The `Set.x` names that resolve to helper `__wasm_Set_x`: every function

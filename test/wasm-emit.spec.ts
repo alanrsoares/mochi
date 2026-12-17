@@ -260,7 +260,9 @@ type Num =
 let numOf = (m: Num) => switch m { | Whole(n) => n | Real(x) => x / 2 }
 export let aliases = n => numOf(Whole(n)) + numOf(Real(n))
 export let neverLeft = (n: number) => n > 0 ? n : (loop (x = n) { recur(x) }) + 1
-export let neverScrut = (b: bool) => b ? 1 : switch loop (x = 0) { recur(x) } { | 0 => 2 | _ => 3 }`;
+export let neverScrut = (b: bool) => b ? 1 : switch loop (x = 0) { recur(x) } { | 0 => 2 | _ => 3 }
+export let neverCtor = (b: bool) => b ? 1 : switch loop (x = Off) { recur(x) } { | On(v) => v ? 2 : 3 | Off => 4 }
+export let neverField = (b: bool) => b ? 1 : (loop (x = 0) { recur(x) }).k`;
 
 const VARIANT_NAMES = [
   "areaOf",
@@ -276,6 +278,8 @@ const VARIANT_NAMES = [
   "aliases",
   "neverLeft",
   "neverScrut",
+  "neverCtor",
+  "neverField",
 ];
 
 const wv = instantiate(bytesOf(variantSrc));
@@ -324,8 +328,11 @@ describe("variants and switch agree with the JS backend", () => {
       agree("aliases", n);
       agree("neverLeft", n);
     }
-    // Only the returning branch runs: the other one loops forever.
-    expect(wv.neverScrut?.(1)).toBe((jv.neverScrut as unknown as (b: boolean) => number)(true));
+    // Only the returning branch runs: the other one loops forever. Its
+    // constructor patterns and field access are dead code.
+    for (const name of ["neverScrut", "neverCtor", "neverField"]) {
+      expect(wv[name]?.(1), name).toBe((jv[name] as unknown as (b: boolean) => number)(true));
+    }
   });
 
   // The JS backend overflows here; return_call from a switch arm does not.
@@ -542,6 +549,34 @@ describe("generic functions agree with the JS backend", () => {
           expect(Object.is(wg[name]?.(a, b), jg[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
       }),
       { numRuns: 200 },
+    );
+  });
+});
+
+// ADR 0191: each level calls the one below at two record types, so `deep`
+// needs 2,047 instances, more than the old cap of 1024.
+const chainSrc = [
+  "let f0 = (n, x) => n",
+  ...Array.from(
+    { length: 10 },
+    (_, i) => `let f${i + 1} = (n, x) => f${i}(n + 1, { a: x }) + 0.5 * f${i}(n * 2, { b: x })`,
+  ),
+  "export let deep = (n: number) => f10(n, n)",
+].join("\n");
+
+describe("a program past 1024 generic instances agrees with the JS backend (ADR 0191)", () => {
+  const wc = instantiate(bytesOf(chainSrc));
+  const jc = compileAndEval(chainSrc.replaceAll("export let", "let"), "{ deep }") as Record<
+    string,
+    NumFn
+  >;
+
+  test("over any doubles", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(Object.is(wc.deep?.(n), jc.deep?.(n)), `deep(${n})`).toBe(true);
+      }),
+      { numRuns: 100 },
     );
   });
 });
@@ -1501,6 +1536,46 @@ describe("type variables no use fixes default to unit (ADR 0188)", () => {
   });
 });
 
+// An export generic only in its result compiles with those variables at unit
+// (ADR 0188 item 6). No value of them reaches JS.
+const resultOnlySrc = `let r = Ok(20)
+export let wrap = (n: number) => n > 0 ? Ok(n) : Ok(-n)
+export let empty = (n: number) => n > 0 ? [] : []
+export let pick = (n: number) => n > 0 ? (n, None) : (0, None)
+export let failed = () => Err("x")
+export let read = () => r`;
+
+describe("an export generic only in its result defaults to unit (ADR 0188)", () => {
+  const mod = wasmModule(bytesOf(resultOnlySrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    resultOnlySrc.replaceAll("export let", "let"),
+    "{ wrap, empty, pick, failed, read }",
+  ) as Record<string, AnyFn>;
+
+  test("over any number", () => {
+    fc.assert(
+      fc.property(fc.double(), (n) => {
+        expect(ex.wrap?.(n)).toEqual(js.wrap?.(n));
+        expect(ex.empty?.(n)).toEqual(js.empty?.(n));
+        expect(ex.pick?.(n)).toEqual(js.pick?.(n));
+      }),
+    );
+    expect(ex.failed?.()).toEqual(js.failed?.());
+    expect(ex.read?.()).toEqual(js.read?.());
+  });
+  test.each([
+    ["export let wrap = x => [x]", "unsupported type of 'wrap'"],
+    ["export let pair = () => (None, ())", "unit in the signature of exported 'pair'"],
+    [
+      "type Box<a> = | Box(value: unit) | Full(value: a)\nexport let f = (n: number) => Box(())",
+      "unit in the signature of exported 'f'",
+    ],
+  ])("other generic exports stay diagnostics: %s", (src, text) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
+  });
+});
+
 const orderSrc = `let nums = (a: number, b: number, c: number) => [a, b, c, a, -b, 0, -0]
 let strs = (s: string, t: string) => [s, t, "", s ++ t, "b", "a", t]
 export let lt = (s: string, t: string) => compare(s, t)
@@ -1547,6 +1622,283 @@ describe("compare, Array.sort, sortBy and contains agree with the JS backend (AD
   });
   test("surrogate pairs order by code units", () => {
     expect(ex.lt?.("\u{1F600}", "\uFFFF")).toBe(js.lt?.("\u{1F600}", "\uFFFF"));
+  });
+});
+
+// `Array.dedupe` and `dedupeBy` keep the first representative by `==`, as the
+// JS runtime does (ADR 0189 item 4).
+const dedupeSrc = `type Tag = | Num(number) | Word(string) | Pair(number, number)
+let nums = (a: number, b: number, c: number) => [a, b, c, a, -b, 0, -0, c]
+export let plain = (a: number, b: number, c: number) => Array.dedupe(nums(a, b, c))
+export let strs = (s: string, t: string) => Array.dedupe([s, t, "", s ++ t, t, s])
+export let byRec = (a: number, b: number, c: number) => Array.dedupeBy(x => { k: x, odd: x % 2 == 1 }, nums(a, b, c))
+export let byTuple = (a: number, b: number) => Array.dedupeBy(p => (p.x, p.y), [{ x: a, y: b, i: 1 }, { x: b, y: a, i: 2 }, { x: a, y: b, i: 3 }, { x: a, y: a, i: 4 }])
+export let tags = (a: number, b: number, s: string) => Array.dedupe([Num(a), Word(s), Pair(a, b), Num(b), Word(s), Pair(a, b), Num(a)])
+export let byArr = (a: number, b: number) => Array.dedupeBy(x => [x, a], [b, a, b, 0])
+export let byStr = (s: string, t: string) => Array.dedupeBy(x => Str.length(x), [s, t, s ++ t, "", t])`;
+
+describe("Array.dedupe and dedupeBy agree with the JS backend (ADR 0189)", () => {
+  const mod = wasmModule(bytesOf(dedupeSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    dedupeSrc.replaceAll("export let", "let"),
+    "{ plain, strs, byRec, byTuple, tags, byArr, byStr }",
+  ) as Record<string, AnyFn>;
+  const num = fc.oneof(fc.double(), fc.integer({ min: -2, max: 2 }), fc.constantFrom(0, -0, NaN));
+  const str = fc.string({ maxLength: 2 });
+  const same = (a: unknown, b: unknown) => Bun.deepEquals(a, b, true);
+
+  test("over any numbers, NaN and -0 included, and strings", () => {
+    fc.assert(
+      fc.property(num, num, num, str, str, (a, b, c, s, t) => {
+        expect(same(ex.plain?.(a, b, c), js.plain?.(a, b, c)), `plain(${a}, ${b}, ${c})`).toBe(
+          true,
+        );
+        expect(ex.strs?.(s, t)).toEqual(js.strs?.(s, t));
+        expect(same(ex.byRec?.(a, b, c), js.byRec?.(a, b, c)), `byRec(${a}, ${b}, ${c})`).toBe(
+          true,
+        );
+        expect(same(ex.byTuple?.(a, b), js.byTuple?.(a, b)), `byTuple(${a}, ${b})`).toBe(true);
+        expect(same(ex.tags?.(a, b, s), js.tags?.(a, b, s)), `tags(${a}, ${b})`).toBe(true);
+        expect(same(ex.byArr?.(a, b), js.byArr?.(a, b)), `byArr(${a}, ${b})`).toBe(true);
+        expect(ex.byStr?.(s, t)).toEqual(js.byStr?.(s, t));
+      }),
+      { numRuns: 300 },
+    );
+  });
+  test("a key that holds a function stays a diagnostic", () => {
+    expect(
+      JSON.stringify(
+        compileWasmSyncWith(
+          "export let f = (n: number) => Array.length(Array.dedupeBy(x => (y: number) => x, [n]))",
+          opts,
+        ),
+      ),
+    ).toContain("unsupported call to 'Array.dedupeBy'");
+  });
+});
+
+// Structural `compare`, `Array.sort` and `sortBy` order as the JS `_compare`
+// does (ADR 0193): records by label, tuples by position, variants by JS tag
+// and then payload, arrays element by element and then by length.
+const structOrderSrc = `type T = | Zed(number) | Alpha(string, number) | Mid(b: number, a: string) | Nil
+type R = { z: number, b: string, a: bool }
+let ts = (x: number, y: number, s: string) => [Zed(x), Alpha(s, y), Mid(y, s), Nil, Zed(y), Alpha(s, x), Mid(x, ""), Alpha("", x)]
+let rs = (x: number, y: number, s: string) => [{ z: x, b: s, a: true }, { z: y, b: "", a: false }, { z: x, b: s, a: false }, { z: y, b: s, a: true }]
+let code = (xs, f) => Array.reduce((acc, x) => acc * 9 + f(x), 0, xs)
+export let cmpT = (x: number, y: number, s: string) => Array.flatMap(a => Array.map(b => compare(a, b), ts(x, y, s)), ts(x, y, s))
+export let cmpR = (x: number, y: number, s: string) => Array.flatMap(a => Array.map(b => compare(a, b), rs(x, y, s)), rs(x, y, s))
+export let sortT = (x: number, y: number, s: string) => Array.sort(ts(x, y, s))
+export let sortR = (x: number, y: number, s: string) => Array.sort(rs(x, y, s))
+export let tuples = (x: number, y: number) => Array.sort([(x, y), (y, x), (x, x), (y, 0), (0, y)])
+export let wide = (x: number, y: number) => compare((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, x, 0), (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, y, 0)) * 10 + compare((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, x), (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, y))
+export let arrays = (x: number, y: number) => Array.sort([[x, y], [y], [], [x], [y, x, x], [x, y]])
+export let options = (x: number, y: number) => Array.sort([Some(x), None, Some(y), Ok(x) == Ok(y) ? None : Some(0)])
+export let results = (x: number, s: string) => Array.sort([Ok(x), Err(s), Ok(0), Err("")])
+export let byKey = (x: number, y: number, s: string) => Array.sortBy(r => (r.b, r.z), rs(x, y, s))
+export let bools = (x: number, y: number) => [compare(x > y, y > x), compare(true, false), compare(false, false)]
+export let nested = (x: number, y: number) => Array.sort([{ item: { v: [x] } }, { item: { v: [y, x] } }, { item: { v: [] } }])`;
+
+describe("structural compare, Array.sort and sortBy agree with the JS backend (ADR 0193)", () => {
+  const mod = wasmModule(bytesOf(structOrderSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const names = [
+    "cmpT",
+    "cmpR",
+    "sortT",
+    "sortR",
+    "tuples",
+    "wide",
+    "arrays",
+    "options",
+    "results",
+    "byKey",
+    "bools",
+    "nested",
+  ] as const;
+  const js = compileAndEval(
+    structOrderSrc.replaceAll("export let", "let"),
+    `{ ${names.join(", ")} }`,
+  ) as Record<string, AnyFn>;
+  // An order between NaN and another number is not specified, as in JS.
+  const num = fc.oneof(
+    fc.double({ noNaN: true }),
+    fc.integer({ min: -2, max: 2 }),
+    fc.constantFrom(0, -0),
+  );
+  const str = fc.string({ maxLength: 2 });
+  const same = (a: unknown, b: unknown) => Bun.deepEquals(a, b, true);
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(num, num, str, (x, y, s) => {
+        for (const n of names) {
+          const args = n === "results" ? [x, s] : [x, y, s];
+          expect(same(ex[n]?.(...args), js[n]?.(...args)), `${n}(${x}, ${y}, ${s})`).toBe(true);
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+  test("NaN compares as 0 inside a record", () => {
+    const src = "export let f = (x: number) => compare({ a: x, b: 1 }, { a: 0 / 0, b: 2 })";
+    const m = wasmModule(bytesOf(src));
+    const e = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    const j = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
+    for (const x of [0, Number.NaN, 5]) expect(e.f?.(x)).toBe(j(x));
+  });
+  test.each([
+    // A string `_tag` orders first, as `_compareRecords` reads it.
+    'export let f = (x: number, y: number, s: string) => compare({ _0: x, _tag: s }, { _0: y, _tag: "a" })',
+    // `B`'s string payload needs the string imports though no node is a string.
+    "type Choice = | A | B(string) | C\nexport let f = (x: number, y: number) => compare(x > y ? A : C, C)",
+    // The piped record keeps its type on the placeholder.
+    "export let f = (x: number, y: number, s: string) => { x } |> compare(_, { x: y })",
+  ])("agrees: %s", (src) => {
+    const m = wasmModule(bytesOf(src));
+    const e = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    const j = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
+    fc.assert(
+      fc.property(num, num, str, (x, y, s) => {
+        expect(e.f?.(x, y, s)).toBe(j(x, y, s));
+      }),
+    );
+  });
+  test("a failed scrutinee adds no compare diagnostic", () => {
+    const src =
+      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(1, #{ 1: n })) { | x => compare(x, 0) }";
+    const out = JSON.stringify(compileWasmSyncWith(src, opts));
+    expect(out).toContain("map literal with entries");
+    expect(out).not.toContain("call to 'compare'");
+  });
+  test.each([
+    [
+      "export let f = (n: number) => Array.length(Array.sort([(y: number) => n]))",
+      "unsupported call to 'Array.sort'",
+    ],
+    [
+      "export let f = (n: number) => compare(Set.fromArray([n]), Set.fromArray([n]))",
+      "unsupported call to 'compare'",
+    ],
+  ])("other types stay diagnostics: %s", (src, text) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
+  });
+});
+
+const pinSrc = `export let dedup = (a: number, b: number, c: number) =>
+  let distinct = xs => Array.reduce((acc, x) => Array.contains(x, acc) ? acc : acc ++ [x], [], xs) in
+    Array.reduce((s, x) => s * 7 + x, 0, distinct([a, b, c, a])) + Array.length(distinct([c, c]))
+export let rows = (a: number, b: number) =>
+  let sum = cs => switch cs { | [] => 0 | [c, ...rest] => c.tag * 3 + sum(rest) } in
+    sum([{ tag: a, idx: 1 }, { tag: b, idx: 2 }])
+export let nested = (n: number) =>
+  let f = x => x in
+  let g = y => f(y) + 1 in
+    g(n) * 2
+export let value = (n: number) =>
+  let none = None in
+    switch none { | Some(v) => v + n | None => n - 1 }
+export let unused = (n: number) => let k = x => x in n + 3
+export let strs = (s: string, t: string) =>
+  let twice = x => x ++ x in twice(s) ++ twice("ab") ++ twice(t)
+export let forward = (n: number) =>
+  let f = x => g(x) * 2 in
+  let g = y => y + 1 in
+    f(n)`;
+
+describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () => {
+  const mod = wasmModule(bytesOf(pinSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    pinSrc.replaceAll("export let", "let"),
+    "{ dedup, rows, nested, value, unused, strs, forward }",
+  ) as Record<string, AnyFn>;
+  const num = fc.oneof(fc.double(), fc.integer({ min: -3, max: 3 }));
+
+  test("over any numbers and strings", () => {
+    fc.assert(
+      fc.property(
+        num,
+        num,
+        num,
+        fc.string({ maxLength: 4 }),
+        fc.string({ maxLength: 4 }),
+        (a, b, c, s, t) => {
+          expect(
+            Object.is(ex.dedup?.(a, b, c), js.dedup?.(a, b, c)),
+            `dedup(${a}, ${b}, ${c})`,
+          ).toBe(true);
+          expect(Object.is(ex.rows?.(a, b), js.rows?.(a, b)), `rows(${a}, ${b})`).toBe(true);
+          expect(Object.is(ex.nested?.(a), js.nested?.(a)), `nested(${a})`).toBe(true);
+          expect(Object.is(ex.value?.(a), js.value?.(a)), `value(${a})`).toBe(true);
+          expect(Object.is(ex.unused?.(a), js.unused?.(a)), `unused(${a})`).toBe(true);
+          expect(Object.is(ex.forward?.(a), js.forward?.(a)), `forward(${a})`).toBe(true);
+          expect(ex.strs?.(s, t)).toBe(js.strs?.(s, t));
+        },
+      ),
+    );
+  });
+  test.each([
+    ['export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))', "g#lam0"],
+    [
+      "export let g = (n: number) => let pair = x => [x] in Array.length(pair(n)) + Array.length(pair(true))",
+      "g#lam0",
+    ],
+  ])("uses at two types stay a diagnostic: %s", (src, name) => {
+    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
+      `unsupported type of '${name}'`,
+    );
+  });
+});
+
+// Gaps that the differential oracle found (ADR 0192).
+const oracleGapSrc = `let f3 = (a, b, c) => a * 100 + b * 10 + c
+let r = { n: 1, next: () => 7 }
+export let math = (a: number, b: number) => [square(a), sqrt(a), add(a, b), sub(a, b), mul(a, b), min(a, b), max(a, b), negate(a), [a, b] |> reduce(max, 0 - 1 / 0), add(a)(b)]
+export let holes = (a: number, b: number) => [a |> f3(1, _, 3), a -> f3(_, b, 3), (a + b) |> f3(_, _, 0), f3(a, b, 0) |> f3(_, _, _)]
+export let fieldCall = (n: number) => r.next() + n`;
+
+describe("prelude number functions, pipe placeholders and field calls (ADR 0192)", () => {
+  const mod = wasmModule(bytesOf(oracleGapSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    oracleGapSrc.replaceAll("export let", "let"),
+    "{ math, holes, fieldCall }",
+  ) as Record<string, AnyFn>;
+
+  test("agree with the JS backend over any doubles, -0 and NaN included", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        expect(ex.math?.(a, b)).toEqual(js.math?.(a, b));
+        expect(ex.holes?.(a, b)).toEqual(js.holes?.(a, b));
+        expect(Object.is(ex.fieldCall?.(a), js.fieldCall?.(a))).toBe(true);
+      }),
+    );
+  });
+});
+
+// The prelude's `pi` and `capitalize` (ADR 0192).
+const preludeValSrc = `export let area = (r: number) => pi * square(r)
+export let cap = (s: string) => capitalize(s)
+export let shadowed = (n: number) => let pi = n in pi + 1`;
+
+describe("prelude pi and capitalize agree with the JS backend (ADR 0192)", () => {
+  const mod = wasmModule(bytesOf(preludeValSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    preludeValSrc.replaceAll("export let", "let"),
+    "{ area, cap, shadowed }",
+  ) as Record<string, AnyFn>;
+
+  test("over any number and string", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.string({ unit: "binary", maxLength: 4 }), (n, s) => {
+        expect(Object.is(ex.area?.(n), js.area?.(n)), `area(${n})`).toBe(true);
+        expect(ex.cap?.(s)).toBe(js.cap?.(s));
+        expect(Object.is(ex.shadowed?.(n), js.shadowed?.(n))).toBe(true);
+      }),
+    );
+    for (const s of ["", "ßa", "\u{1F600}x", "éa", "\uD800"]) expect(ex.cap?.(s)).toBe(js.cap?.(s));
   });
 });
 
@@ -1602,6 +1954,29 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       86,
     ],
     ["export let f = (n: number) => show([n])", "show of this type", 30],
+    // A failed scrutinee or value takes any type: its arms and uses add none.
+    [
+      "export let f = (n: number) => switch Map.get(1, #{ 1: n }) { | Some(x) => x | None => 0 }",
+      "map literal with entries",
+      48,
+    ],
+    [
+      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ 1: { a: n } })) in r.a",
+      "map literal with entries",
+      75,
+    ],
+    // An array rest in a dead arm binds too, and a math call on a failed
+    // value is dead code.
+    [
+      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(1, #{ 1: Box([n]) })) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
+      "map literal with entries",
+      106,
+    ],
+    [
+      "export let f = (n: number) => switch Map.get(1, #{ 1: n }) { | Some(x) => abs(x) + floor(x) | None => 0 }",
+      "map literal with entries",
+      48,
+    ],
     [
       'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
       "curried extern 'add'",
@@ -1693,7 +2068,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "operator 'eq' on this type",
       30,
     ],
-    ["export let f = (n: number) => let id = x => x in id(n)", "type of 'f#lam0'", 39],
+    [
+      'export let f = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      "type of 'f#lam0'",
+      39,
+    ],
     [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
       "operator 'eq'",

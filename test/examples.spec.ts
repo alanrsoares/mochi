@@ -303,8 +303,11 @@ let run = n => loop (i = 0, a = 1, b = 2, c = 3, read = () => 0) {
     | false => recur(i + 1, b, c, a, () => i) }
 }`;
   const run = compileAndEval(source, "run") as (n: number) => number[];
-  expect(run(2)).toEqual([3, 1, 2, 2, 30]);
+  // `() => i` keeps the `i` of its own iteration (1), not the final one (2):
+  // a lambda captures by value (docs/semantics.md, ADR 0192).
+  expect(run(2)).toEqual([3, 1, 2, 1, 30]);
   expect(compileJs(source)).toContain("const $loopMatch$$ =");
+  expect(compileJs(source)).toContain("const i = $i,");
 });
 
 test.each([

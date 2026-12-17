@@ -1141,15 +1141,137 @@ let genDoLoopTail = (ctx: GCtx, exprs, params) => switch exprs {
   | [] => "return undefined;"
 }
 
+// Does a closure inside `e` name one of `names`? `inLam` is true under a
+// lambda, a `let?`/`let!` body or a lazy `List` element. Coarse: a shadowed
+// name counts too, which only costs a snapshot.
+let capturesAny = (names, inLam, e) => switch e {
+  | Ast.ERef(n, _) => inLam && Array.contains(n, names)
+  | Ast.ELambda(ps, body, _) => capturesAny(
+      names,
+      true,
+      body
+    ) || someOf(p => defaultCaptures(names, p), ps)
+  | Ast.ELetBind(_, _, _, value, body, _) => capturesAny(
+      names,
+      inLam,
+      value
+    ) || capturesAny(names, true, body)
+  | Ast.ELoop(ps, body, _) => someOf(
+      p => capturesAny(names, inLam, p.init),
+      ps
+    ) || capturesAny(names, inLam, body)
+  | Ast.ERecur(args, _) => someOf(x => capturesAny(names, inLam, x), args)
+  | Ast.EInterp(parts, _) => someOf(
+      p => switch p {
+        | Ast.IPExpr(x) => capturesAny(names, inLam, x)
+        | Ast.IPLit(_) => false
+      },
+      parts
+    )
+  | Ast.ECall(fn, args, _, _) => capturesAny(
+      names,
+      inLam,
+      fn
+    ) || someOf(x => capturesAny(names, inLam, x), args)
+  | Ast.ELetIn(_, _, _, value, body, _) => capturesAny(
+      names,
+      inLam,
+      value
+    ) || capturesAny(names, inLam, body)
+  | Ast.EPipe(left, right, _, _) => capturesAny(
+      names,
+      inLam,
+      left
+    ) || capturesAny(names, inLam, right)
+  | Ast.EDo(exprs, _) => someOf(x => capturesAny(names, inLam, x), exprs)
+  | Ast.ETernary(cond, thenE, elseE, _) => capturesAny(
+      names,
+      inLam,
+      cond
+    ) || (capturesAny(names, inLam, thenE) || capturesAny(names, inLam, elseE))
+  | Ast.EMatch(scrutinee, arms, _) => capturesAny(
+      names,
+      inLam,
+      scrutinee
+    ) || someOf(
+      a =>
+        switch a.guard {
+          | Some(g) => capturesAny(names, inLam, g)
+          | None => false
+        } || capturesAny(names, inLam, a.body),
+      arms
+    )
+  | Ast.ERecord(fields, spread, _) => switch spread {
+      | Some(sp) => capturesAny(names, inLam, sp)
+      | None => false
+    } || someOf(f => capturesAny(names, inLam, f.value), fields)
+  | Ast.EField(target, _, _, _) => capturesAny(names, inLam, target)
+  | Ast.ETuple(elements, _) => someOf(
+      x => capturesAny(names, inLam, x),
+      elements
+    )
+  | Ast.EArr(elements, _) => someOf(
+      el => capturesAny(names, inLam, seqElemExpr(el)),
+      elements
+    )
+  | Ast.EList(elements, _) => someOf(
+      el => capturesAny(names, true, seqElemExpr(el)),
+      elements
+    )
+  | Ast.ESet(elements, _) => someOf(
+      el => capturesAny(names, inLam, seqElemExpr(el)),
+      elements
+    )
+  | Ast.EMap(entries, _) => someOf(
+      en =>
+        capturesAny(
+          names,
+          inLam,
+          en.key
+        ) || capturesAny(names, inLam, en.value),
+      entries
+    )
+  | _ => false
+}
+
+// A labeled default is evaluated inside the closure (`genLabeledFill`).
+let defaultCaptures = (names, p) => switch p {
+  | Ast.LPSpanned(inner, _) => defaultCaptures(names, inner)
+  | Ast.LPLabeled(_, _, _, Some(d)) => capturesAny(names, true, d)
+  | _ => false
+}
+
 // The statement body of a lowered loop: param `let`s + `while (true)`.
+// A JS closure captures a binding, not its value, and the loop assigns its
+// parameters. So when a closure in the body names a parameter, the `let`s
+// take synthetic names and each iteration binds the parameters as `const`s:
+// the closure keeps the value of its own iteration (docs/semantics.md).
 let genLoopBlock = (ctx: GCtx, params, body) =>
+  let snap = capturesAny(params |> map(p => p.name), false, body) in
+  let state = snap
+    ? params |> map(p => { ...p, name: ctx->tempName("$${p.name}") })
+    : params in
+  // Reserve the state names so tail temporaries (`$recur0`, `$loopMatch`,
+  // `$optional`) cannot shadow them.
+  let tailCtx = snap
+    ? {
+      ...ctx,
+      userNames: Set.union(
+        ctx.userNames,
+        Set.fromArray(state |> map(p => p.name))
+      )
+    }
+    : ctx in
   let decls = Str.join(
     " ",
-    params
+    state
       |> map(p =>
         "let ${suffixOr(p.name, hook1(ctx.annotateLetin, p.init))} = ${ctx->genExpr(p.init)};")
   ) in
-    "${decls} while (true) { ${ctx->genLoopTail(body, params)} }"
+  let binds = snap
+    ? "const ${Str.join(", ", params |> map(p => "${p.name} = ${ctx->tempName("$${p.name}")}"))}; "
+    : "" in
+    "${decls} while (true) { ${binds}${tailCtx->genLoopTail(body, state)} }"
 
 let loopParamFree = (params, i, seen) => switch Array.get(i, params) {
   | None => true

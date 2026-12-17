@@ -8,6 +8,13 @@ This document grows one wasm slice at a time
 ([ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md)). A rule
 that is not here yet is whatever the JS backend does.
 
+The differential oracle, `test/wasm-oracle.spec.ts`
+([ADR 0192](adr/0192-wasm-differential-oracle.md)), backs the rules as a whole.
+It runs the runtime cases of `test/conformance/` and the programs of
+`test/examples.spec.ts` on both backends and compares the values they compute.
+A case that wasm does not compile yet is in its allowlist, with the diagnostic
+it gets.
+
 ## Numbers
 
 Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
@@ -25,6 +32,7 @@ Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
   `false`.
 - `==` on numbers is `===`: `0 == -0` is `true`, and `NaN == NaN` is `false`.
   `!=` is its negation.
+- The prelude's `pi` is JS `Math.PI`. A binding named `pi` shadows it.
 
 ## Booleans and evaluation order
 
@@ -102,7 +110,9 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   `let g = f(a) in g(b)` are the same. Applied to more, its result is applied
   to the rest.
 - A lambda captures the locals it uses by value, when it is evaluated. Since
-  bindings never change, a capture always equals the local.
+  bindings never change, a capture always equals the local. This holds in a
+  `loop` too: a lambda made in one iteration keeps that iteration's parameters,
+  after `recur` binds new ones (`test/examples.spec.ts`, the oracle).
 - Arguments evaluate left to right, after the callee.
 - A call in tail position does not grow the stack, also through a closure.
 - A generic function behaves the same at every type it is used at
@@ -147,13 +157,29 @@ contains agree with the JS backend") and
 
 - `compare(a, b)` on two numbers or two strings is `-1`, `0` or `1`. Strings
   order by UTF-16 code units, so `"\u{1F600}"` is before `"\uFFFF"`.
-  `compare` with `NaN` is `0`, and `0` and `-0` compare equal. Other types
-  are a diagnostic.
+  `compare` with `NaN` is `0`, and `0` and `-0` compare equal. `false` is
+  before `true`.
+- `compare` on records, tuples, variants and arrays is structural
+  ([ADR 0193](adr/0193-wasm-structural-compare-and-sort.md)). A record
+  compares its fields by label, in code-unit order. A tuple compares its
+  positions in order. A variant compares its constructors' tags as strings,
+  not their declaration order, so `Err(…)` is before `Ok(…)` and `None` is
+  before `Some(…)`. Then it compares the payload: positional fields in order,
+  then named fields by label. An array compares element by element, then by
+  length, so `[1]` is before `[1, 0]`. A value that holds a function, a
+  `Set` or a `Map` is a diagnostic, and so is a variant with a custom tag
+  key.
 - `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
-  elements or of their keys, which are numbers or strings. Where a key is
-  `NaN`, the order is not specified, as in JS.
+  elements or of their keys. Where a key is `NaN`, the order is not
+  specified, as in JS.
 - `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
   `NaN` is never contained.
+- `Array.dedupe(xs)` keeps each element that `==` finds equal to itself and
+  to no earlier element, so it drops every `NaN`. `Array.dedupeBy(f, xs)`
+  keeps each element whose key `==` finds equal to no kept key, so a `NaN`
+  key is always kept. Records, tuples, variants and arrays compare
+  structurally. A key that holds a function, a `Set` or a `Map` is a
+  diagnostic.
 
 Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 [ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).
@@ -230,6 +256,9 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
   surrogate after it stay together.
 - `Str.toNumber(s)` is `None` when JS `Number(s)` is `NaN`, and `Some` of it
   otherwise. `Str.toUpper`, `Str.toLower` and `Str.trim` are the JS methods.
+- `capitalize(s)` upper-cases the first code unit of `s` with JS
+  `toUpperCase`, so `capitalize("ßa")` is `"SSa"`, and keeps the rest
+  ([ADR 0192](adr/0192-wasm-differential-oracle.md)).
 
 ## Modules
 
@@ -263,8 +292,14 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - A type variable that nothing fixes, such as the element type of `[]` in
   `Array.length([])`, is unit, and such an open record row is closed
   ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
-  operation reads a value of it. A variable that a `let … in` may
-  generalize is not defaulted, so a generic local lambda stays a diagnostic.
+  operation reads a value of it. This includes an exported function whose
+  type variables are only in its result, such as `() => Ok(20)`. An export
+  with a type variable in a parameter is a diagnostic.
+- A `let … in` whose uses all need one type has that type, as if it were
+  annotated ([ADR 0190](adr/0190-wasm-local-lets-pinned-to-their-use.md)). A
+  binding with no use has its variables at unit. A `let … in` that two uses
+  need at different types, such as `id(n)` and `id("ab")`, is not defaulted,
+  so it stays a diagnostic.
 - A generic value, such as `let none = None`, has one copy per type that its
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
   copy is evaluated in the value's place.
@@ -273,6 +308,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   function, such as `let alias = mk`, counts as a call of what it names. A
   generic value that reaches an extern and has no use still gets one copy,
   with its type variables at unit, so its externs run once, as in JS.
+- A program may make at most 4,096 instances of generic functions. The use
+  that would make the next one is a diagnostic
+  ([ADR 0191](adr/0191-wasm-instance-cap-4096.md)).
 
 ## Equality
 

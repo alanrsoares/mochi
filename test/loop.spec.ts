@@ -100,11 +100,31 @@ describe("semantics", () => {
     expect(seen).toEqual([2, 3, 3, 5]);
   });
 
-  it("preserves closures over the mutable loop parameters", () => {
+  // A lambda captures by value (docs/semantics.md): `() => i` keeps the `i` of
+  // the iteration that made it, not the value `recur` binds next.
+  it("closures keep the loop parameters of their own iteration", () => {
     const src = `let out = loop (i = 0, read = () => 0) {
       i >= 2 ? read() : recur(i + 1, () => i)
     }`;
-    expect(evalJs(src, "out")).toBe(2);
+    expect(evalJs(src, "out")).toBe(1);
+  });
+
+  it("closures keep the loop parameters named only in a labeled default", () => {
+    const src = `let out = loop (i = 0, read = (~x = 0) => x) {
+      i >= 2 ? read() : recur(i + 1, (~x = i) => x)
+    }`;
+    expect(evalJs(src, "out")).toBe(1);
+  });
+
+  it.each([
+    ["recur0", "recur0 >= 2 ? read() : recur(recur0 + 1, () => recur0)"],
+    [
+      "loopMatch",
+      "switch loopMatch >= 2 { | true => read() | false => recur(loopMatch + 1, () => loopMatch) }",
+    ],
+  ])("snapshot state for %s does not collide with tail temporaries", (name, body) => {
+    const src = `let out = loop (${name} = 0, read = () => 0) { ${body} }`;
+    expect(evalJs(src, "out")).toBe(1);
   });
 
   it("avoids temporary collisions with user bindings and loop parameters", () => {

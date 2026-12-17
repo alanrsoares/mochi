@@ -4,7 +4,9 @@
 // The emitter types this source with `arrays.mochi` as one program and
 // monomorphizes it with the user's, so a program gets only the helpers it
 // uses. A program's `Str.x` in `members` resolves to helper `__wasm_Str_x`,
-// and its `show` on a number, bool or string to `__wasm_show_<type>`.
+// and its `show` on a number, bool or string to `__wasm_show_<type>`. The
+// prelude's `capitalize` resolves to `__wasm_capitalize`, which upper-cases the
+// first UTF-16 code unit, as `s.charAt(0).toUpperCase() + s.slice(1)` does.
 // The `"wasm"` externs are intrinsics the emitter writes as calls to the
 // imported `wasm:js-string` builtins. The `"mochi:host"` externs are imports
 // like a program's own externs; `wasmImports` (`host.ts`) supplies them.
@@ -71,6 +73,7 @@ export let stringsSrc = Str.join(
     "    loop (i = 0, j = 0, out = __wasm_new(count)) {",
     "      i >= n ? out : let e = __wasm_cpEnd(s, i, n) in recur(e, j + 1, __wasm_set(out, j, __wasm_strSub(s, i, e)))",
     "    }",
+    "let __wasm_capitalize = (s: string) => let n = __wasm_strLen(s) in n == 0 ? s : __wasm_hostToUpper(__wasm_strSub(s, 0, 1)) ++ __wasm_strSub(s, 1, n)",
     "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
     "let __wasm_show_string = s => __wasm_hostShowString(s)",
     "let __wasm_show_bool = b => b ? \"true\" : \"false\""
