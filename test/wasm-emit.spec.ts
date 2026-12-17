@@ -1533,7 +1533,44 @@ export let mine = x => sq(x)`,
     expect(dep.slice(e?.start, e?.end)).toBe("let k = None");
   });
 
-  test("two modules may not declare one type name", () => {
+  test("two modules may declare one constructor name (ADR 0181)", () => {
+    const c = graphExports(
+      {
+        "a.mochi": `export type T = | Lit(number) | Neg(T)
+export let ev = t => switch t { | Lit(n) => n | Neg(u) => 0 - ev(u) }
+export let lit = (n: number) => Lit(n)`,
+        "b.mochi": `import * as A from "./a.mochi"
+import { Neg } from "./a.mochi"
+export type U = | Lit(number, number)
+export let sum = u => switch u { | Lit(x, y) => x + y }
+export let wrap = (n: number) => A.ev(Neg(A.Lit(n)))
+export let isLit = (n: number) => switch A.lit(n) { | A.Lit(_) => 1 | A.Neg(_) => 0 }`,
+        "main.mochi": `import * as B from "./b.mochi"
+type V = | Lit(bool)
+let truth = v => switch v { | Lit(b) => b ? 1 : 0 }
+export let f = (n: number) => B.sum(B.Lit(n, 1)) + B.wrap(n) + B.isLit(n) + truth(Lit(true))`,
+      },
+      "main.mochi",
+    );
+    expect(c.f?.(5)).toBe(6 - 5 + 1 + 1);
+  });
+
+  test("two modules may declare one record type name (ADR 0181)", () => {
+    const c = graphExports(
+      {
+        "a.mochi": `export type P = { x: number }
+export let px = (p: P) => p.x`,
+        "main.mochi": `import { px } from "./a.mochi"
+type P = { y: number }
+let py = (p: P) => p.y
+export let f = (n: number) => px({ x: n }) + py({ y: 1 })`,
+      },
+      "main.mochi",
+    );
+    expect(c.f?.(5)).toBe(6);
+  });
+
+  test("two modules may not declare one variant type name", () => {
     const r = buildGraph(
       {
         "a.mochi":

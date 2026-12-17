@@ -22,7 +22,6 @@ export type LinkErr = { message: string; start: number; end: number };
 export type Linked = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
 export type LinkState = {
   names: Map<string, Map<string, string>>;
-  ctors: Map<string, string[]>;
   decls: Map<string, string>;
   stmts: Stmt[];
   env: Map<string, Scheme>;
@@ -81,57 +80,82 @@ const errAt = (message: string, sp: SpanAt): StageErr => ({
   start: sp.start,
   end: sp.end,
 });
-const unqualPat: (p: Pattern) => Pattern = (p: Pattern) => {
+const unqualPat = (p: Pattern, scope: Map<string, string>): Pattern => {
   const $match = p;
   switch ($match._tag) {
     case "PCtor": {
-      const { ctor: c, args, span: sp } = $match;
-      return Ast.PCtor(c, map(unqualPat, args), None as Option<string>, sp);
+      const { ctor: c, args, ns, span: sp } = $match;
+      return Ast.PCtor(
+        _Option_unwrapOr(
+          c,
+          _Map_get(
+            _Option_mapOr(c, (a: string) => `${a}.${c}`, ns),
+            scope,
+          ),
+        ),
+        map((q: Pattern) => unqualPat(q, scope), args),
+        None as Option<string>,
+        sp,
+      );
     }
     case "PAs": {
       const { pat: q, name: n, nameSpan: nsp, span: sp } = $match;
-      return Ast.PAs(unqualPat(q), n, nsp, sp);
+      return Ast.PAs(unqualPat(q, scope), n, nsp, sp);
     }
     case "PTuple": {
       const { elems: ps, span: sp } = $match;
-      return Ast.PTuple(map(unqualPat, ps), sp);
+      return Ast.PTuple(
+        map((q: Pattern) => unqualPat(q, scope), ps),
+        sp,
+      );
     }
     case "PRecord": {
       const { fields: fs, span: sp } = $match;
       return Ast.PRecord(
-        map((f: PatField) => ({ ...f, pat: unqualPat(f.pat) }), fs),
+        map((f: PatField) => ({ ...f, pat: unqualPat(f.pat, scope) }), fs),
         sp,
       );
     }
     case "PArr": {
       const { elems: ps, rest, span: sp } = $match;
-      return Ast.PArr(map(unqualPat, ps), _Option_map(unqualPat, rest), sp);
+      return Ast.PArr(
+        map((q: Pattern) => unqualPat(q, scope), ps),
+        _Option_map((q: Pattern) => unqualPat(q, scope), rest),
+        sp,
+      );
     }
     case "PList": {
       const { elems: ps, rest, span: sp } = $match;
-      return Ast.PList(map(unqualPat, ps), _Option_map(unqualPat, rest), sp);
+      return Ast.PList(
+        map((q: Pattern) => unqualPat(q, scope), ps),
+        _Option_map((q: Pattern) => unqualPat(q, scope), rest),
+        sp,
+      );
     }
     case "POr": {
       const { alts: ps, span: sp } = $match;
-      return Ast.POr(map(unqualPat, ps), sp);
+      return Ast.POr(
+        map((q: Pattern) => unqualPat(q, scope), ps),
+        sp,
+      );
     }
     default: {
       return p;
     }
   }
 };
-const unqual: (e: Expr) => Expr = (e: Expr) => {
+const unqual = (e: Expr, scope: Map<string, string>): Expr => {
   const $match = e;
   switch ($match._tag) {
     case "EMatch": {
       const { scrutinee: scrut, arms, span: sp } = $match;
       return Ast.EMatch(
-        unqual(scrut),
+        unqual(scrut, scope),
         map(
           (a: MatchArm) => ({
-            pattern: unqualPat(a.pattern),
-            guard: _Option_map(unqual, a.guard),
-            body: unqual(a.body),
+            pattern: unqualPat(a.pattern, scope),
+            guard: _Option_map((g: Expr) => unqual(g, scope), a.guard),
+            body: unqual(a.body, scope),
           }),
           arms,
         ),
@@ -139,7 +163,7 @@ const unqual: (e: Expr) => Expr = (e: Expr) => {
       );
     }
     default: {
-      return mapChildren(e, unqual);
+      return mapChildren(e, (x: Expr) => unqual(x, scope));
     }
   }
 };
@@ -173,7 +197,7 @@ const scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState): Map<st
             new Map<string, string>(),
             _Map_get(path, st.names),
           );
-          const withValues: Map<string, string> = reduce(
+          return reduce(
             _curry(2, (acc: Map<string, string>, n: string) =>
               _Option_mapOr(
                 acc,
@@ -183,13 +207,6 @@ const scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState): Map<st
             ),
             scope,
             _Map_keys(values),
-          );
-          return reduce(
-            _curry(2, (acc: Map<string, string>, c: string) =>
-              _Map_set(`${alias.name}.${c}`, c, acc),
-            ),
-            withValues,
-            _Option_unwrapOr([] as string[], _Map_get(path, st.ctors)),
           );
         }
         default: {
@@ -222,7 +239,7 @@ const linkValue = (value: Expr, scope: Map<string, string>): [Expr, StageErr[]] 
             : ([] as StageErr[]))(_Map_get(g, scope)))(r),
     freeRefs(linked, new Set<string>()),
   );
-  return _tuple(unqual(linked), left);
+  return _tuple(unqual(linked, scope), left);
 };
 const declare = (m: LinkModule, st: LinkState): LinkState =>
   reduce(
@@ -234,7 +251,7 @@ const declare = (m: LinkModule, st: LinkState): LinkState =>
                 ...acc,
                 errs: concat(acc.errs, [
                   errAt(
-                    `wasm: '${n}' is declared in both '${p}' and '${m.path}' (types and constructors have one name across a program)`,
+                    `wasm: '${n}' is declared in both '${p}' and '${m.path}' (variant types have one name across a program)`,
                     sp,
                   ),
                 ]),
@@ -242,21 +259,16 @@ const declare = (m: LinkModule, st: LinkState): LinkState =>
             : { ...acc, decls: _Map_set(n, m.path, acc.decls) })(_Map_get(n, acc.decls)))(d),
     ),
     st,
-    _Array_flatMap((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SType": {
-          const { name, nameSpan: nsp, ctors } = $match;
-          return concat(
-            [_tuple(name, nsp)],
-            map((c: Ctor) => _tuple(c.name, c.span), ctors),
-          );
-        }
-        default: {
-          return [] as [string, SpanAt][];
-        }
-      }
-    }, m.stmts),
+    _Array_flatMap(
+      (s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SType" && _v.ctors.length >= 1
+            ? (({ name, nameSpan: nsp }) => [_tuple(name, nsp)])(
+                _v as Extract<Stmt, { _tag: "SType" }>,
+              )
+            : ([] as [string, SpanAt][]))(s),
+      m.stmts,
+    ),
   );
 const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => LinkState = _curry(
   4,
@@ -273,6 +285,10 @@ const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => Lin
           case "SExtern": {
             const { name: n } = $match;
             return [_tuple(n, `${prefix}${n}`)];
+          }
+          case "SType": {
+            const { ctors: cs } = $match;
+            return map((c: Ctor) => _tuple(c.name, `${prefix}${c.name}`), cs);
           }
           default: {
             return [] as [string, string][];
@@ -333,6 +349,38 @@ const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => Lin
             ),
           ];
         }
+        case "SType": {
+          const {
+            name: n,
+            nameSpan: nsp,
+            params: ps,
+            ctors: cs,
+            alias: al,
+            aliasType: at,
+            exported,
+            doc,
+            span: sp,
+          } = $match;
+          return [
+            _tuple(
+              Ast.SType(
+                n,
+                nsp,
+                ps,
+                map(
+                  (c: Ctor) => ({ ...c, name: _Option_unwrapOr(c.name, _Map_get(c.name, own)) }),
+                  cs,
+                ),
+                al,
+                at,
+                exported,
+                doc,
+                sp,
+              ),
+              [] as StageErr[],
+            ),
+          ];
+        }
         case "SImport": {
           return [] as [Stmt, StageErr[]][];
         }
@@ -345,22 +393,9 @@ const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => Lin
         }
       }
     }, m.stmts);
-    const ctors: string[] = _Array_flatMap((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SType": {
-          const { ctors: cs } = $match;
-          return map((c: Ctor) => c.name, cs);
-        }
-        default: {
-          return [] as string[];
-        }
-      }
-    }, m.stmts);
     return {
       ...declared,
       names: _Map_set(m.path, own, declared.names),
-      ctors: _Map_set(m.path, ctors, declared.ctors),
       stmts: concat(
         declared.stmts,
         map((se: [Stmt, StageErr[]]) => (([s, ,]: [Stmt, StageErr[]]) => s)(se), linked),
@@ -379,10 +414,7 @@ const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => Lin
                 : env)(_tuple(x, _Map_get(n, m.env))))(nx),
         ),
         declared.env,
-        concat(
-          map((n: string) => _tuple(n, _Map_get(n, own)), _Map_keys(own)),
-          map((c: string) => _tuple(c, Some(c) as Option<string>), ctors),
-        ),
+        map((n: string) => _tuple(n, _Map_get(n, own)), _Map_keys(own)),
       ),
       typed: concat(declared.typed, m.typed),
       errs: concat(
@@ -423,7 +455,6 @@ export const linkModules: (mods: LinkModule[]) => Result<MonoLib, StageErr[]> = 
       _tuple(
         {
           names: new Map<string, Map<string, string>>(),
-          ctors: new Map<string, string[]>(),
           decls: new Map<string, string>(),
           stmts: [] as Stmt[],
           env: env0,
