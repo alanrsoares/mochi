@@ -188,8 +188,10 @@ the JS backend") and [ADR 0186](adr/0186-wasm-unit-and-nullary-functions.md).
   a record field, a payload such as `Ok(())` and a parameter.
 - `() => b` is a function of one unit parameter, and `f()` passes it `()`.
   `(a) => () => b` takes `a`, then `()`, so `f(a)()` calls it.
-- An export takes unit only as a parameter. JS calls such an export with no
-  arguments.
+- An export takes unit only as a parameter. JS can leave out a trailing unit
+  argument, so it calls a nullary export such as `() => 42` with no
+  arguments. JS must still pass each argument before a unit one: for
+  `(n: number, u: unit) => n + 1`, it calls `f(2)`, not `f()`.
 
 ## Strings
 
@@ -267,7 +269,10 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
   copy is evaluated in the value's place.
   A generic value that reaches an extern through the functions it calls may
-  have one type only: JS would call the extern once.
+  have one type only: JS would call the extern once. A value that holds a
+  function, such as `let alias = mk`, counts as a call of what it names. A
+  generic value that reaches an extern and has no use still gets one copy,
+  with its type variables at unit, so its externs run once, as in JS.
 
 ## Equality
 

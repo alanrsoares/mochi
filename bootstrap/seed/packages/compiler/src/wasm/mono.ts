@@ -505,6 +505,37 @@ const mapKey = (m: string, t: Option<Ty>): Option<Ty> => {
     t,
   );
 };
+const holdsFn: (t: Ty) => boolean = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyFn": {
+      return true;
+    }
+    case "TyCon": {
+      const { args } = $match;
+      return _Option_isSome(_Array_find(holdsFn, args));
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowHoldsFn(row);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const rowHoldsFn: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return holdsFn(t) || rowHoldsFn(rest);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const scheme: (ty: Ty) => Scheme = (ty: Ty) => ({
   vars: [] as number[],
   rvars: [] as number[],
@@ -997,7 +1028,11 @@ const monomorphize$ = (
                   value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
                 },
               )
-            : ([] as [string, string[]][]))(s),
+            : _v._tag === "SLet" &&
+                (({ name: n, value: v }) =>
+                  _Option_exists((sc: Scheme) => holdsFn(sc.ty), _Map_get(n, env)))(_v)
+              ? (({ name: n, value: v }) => [_tuple(n, names(freeRefs(v, new Set<string>())))])(_v)
+              : ([] as [string, string[]][]))(s),
       stmts,
     ),
   );
@@ -1053,6 +1088,51 @@ const monomorphize$ = (
       stmts,
     ),
   );
+  const unmade: (
+    a: Map<string, LiftItem[]>,
+    b: { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
+  ) => Option<string> = _curry(2, (vals, st) =>
+    _Array_find(
+      (n: string) =>
+        !_Map_has(n, vals) &&
+        !_Option_isSome(
+          _Array_find((k: string) => _Str_startsWith(`${n}:`, k), _Map_keys(st.insts)),
+        ),
+      _Set_toArray(effectful),
+    ),
+  );
+  const defaultInst: (
+    a: string,
+    b: { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] },
+  ) => { insts: Map<string, string>; env: Map<string, Scheme>; queue: MonoInst[]; errs: PErr[] } =
+    _curry(2, (n: string, st) =>
+      _Option_match(
+        _Map_get(n, env),
+        () => st,
+        (sc) => {
+          const subst: Subst = {
+            tv: reduce(
+              _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
+              new Map<number, Ty>(),
+              sc.vars,
+            ),
+            rv: reduce(
+              _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
+              new Map<number, Row>(),
+              sc.rvars,
+            ),
+          };
+          const t: Ty = applyTy$(subst, sc.ty);
+          const inst: string = `${n}#${show(_Map_size(st.insts))}`;
+          return {
+            ...st,
+            insts: _Map_set(`${n}:${showType(canon(t))}`, inst, st.insts),
+            queue: concat(st.queue, [{ name: inst, generic: n, subst: subst }]),
+            env: _Map_set(inst, scheme(t), st.env),
+          };
+        },
+      ),
+    );
   const roots: [
     LiftItem[],
     { insts: Map<string, string>; errs: PErr[]; env: Map<string, Scheme>; queue: MonoInst[] },
@@ -1207,25 +1287,52 @@ const monomorphize$ = (
           }
         }
         if ($loopMatch._tag === "None") {
-          return {
-            items: concat(
-              _Array_flatMap(
-                (it: LiftItem) =>
-                  ((_v) =>
-                    _v._tag === "SLet" &&
-                    _v.exported === false &&
-                    (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v))(_v)
-                      ? (({ name: n, value: v }) => _Map_getOr([] as LiftItem[], n, vals))(_v)
-                      : [it])(it.stmt),
-                items0,
-              ),
-              items,
-            ),
-            env: st.env,
-            errs: st.errs,
-            generic: _Map_keys(generic),
-            instTys: concat(instTys, rooted.changed),
-          };
+          {
+            const $loopMatch = unmade(vals, st);
+            if ($loopMatch._tag === "Some") {
+              const { value: n } = $loopMatch;
+              {
+                const $recur0: number = i;
+                const $recur1: LiftItem[] = items;
+                const $recur2: Map<string, LiftItem[]> = vals;
+                const $recur3: {
+                  insts: Map<string, string>;
+                  errs: PErr[];
+                  env: Map<string, Scheme>;
+                  queue: MonoInst[];
+                } = defaultInst(n, st);
+                const $recur4: Ty[] = instTys;
+                i = $recur0;
+                items = $recur1;
+                vals = $recur2;
+                st = $recur3;
+                instTys = $recur4;
+                continue;
+              }
+            }
+            if ($loopMatch._tag === "None") {
+              return {
+                items: concat(
+                  _Array_flatMap(
+                    (it: LiftItem) =>
+                      ((_v) =>
+                        _v._tag === "SLet" &&
+                        _v.exported === false &&
+                        (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v))(_v)
+                          ? (({ name: n, value: v }) => _Map_getOr([] as LiftItem[], n, vals))(_v)
+                          : [it])(it.stmt),
+                    items0,
+                  ),
+                  items,
+                ),
+                env: st.env,
+                errs: st.errs,
+                generic: _Map_keys(generic),
+                instTys: concat(instTys, rooted.changed),
+              };
+            }
+            throw new Error("non-exhaustive match");
+          }
         }
         throw new Error("non-exhaustive match");
       }

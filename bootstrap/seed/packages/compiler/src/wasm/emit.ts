@@ -246,6 +246,7 @@ import {
   _Set_add,
   _Set_fromArray,
   _Set_has,
+  _Set_size,
   _Set_toArray,
   _Str_chars,
   _Str_codeAt,
@@ -813,7 +814,12 @@ const rowArrs = (row: Row, bases: Map<string, number>): [string, Ty][] => {
     }
   }
 };
-const unitPastParams = (ty: Ty, arity: number): boolean =>
+const unitPastParams = (
+  ty: Ty,
+  arity: number,
+  units: Set<string>,
+  bases: Map<string, number>,
+): boolean =>
   ((_v) =>
     _v._tag === "TyFn" &&
     _v.from._tag === "TyCon" &&
@@ -824,36 +830,56 @@ const unitPastParams = (ty: Ty, arity: number): boolean =>
         from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyCon" }>;
       },
     )
-      ? (({ to: b }) => unitPastParams(b, arity - 1))(
+      ? (({ to: b }) => unitPastParams(b, arity - 1, units, bases))(
           _v as Extract<Ty, { _tag: "TyFn" }> & {
             from: Extract<Extract<Ty, { _tag: "TyFn" }>["from"], { _tag: "TyCon" }>;
           },
         )
       : _v._tag === "TyFn" && (({ from: a, to: b }) => arity > 0)(_v)
-        ? (({ from: a, to: b }) => hasUnit(a) || unitPastParams(b, arity - 1))(_v)
-        : ((t) => hasUnit(t))(_v))(ty);
-const hasUnit: (ty: Ty) => boolean = (ty: Ty) =>
+        ? (({ from: a, to: b }) =>
+            hasUnit(a, units, bases) || unitPastParams(b, arity - 1, units, bases))(_v)
+        : ((t) => hasUnit(t, units, bases))(_v))(ty);
+const hasUnit = (ty: Ty, units: Set<string>, bases: Map<string, number>): boolean =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "unit" && _v.args.length === 0
       ? true
       : _v._tag === "TyCon"
-        ? (({ args }) => _Option_isSome(_Array_find(hasUnit, args)))(_v)
+        ? (({ args }) =>
+            _Option_isSome(_Array_find((a: Ty) => hasUnit(a, units, bases), args)) ||
+            _Option_exists((k: string) => _Set_has(k, units), tyKey(ty, bases)))(_v)
         : _v._tag === "TyFn"
-          ? (({ from: a, to: b }) => hasUnit(a) || hasUnit(b))(_v)
+          ? (({ from: a, to: b }) => hasUnit(a, units, bases) || hasUnit(b, units, bases))(_v)
           : _v._tag === "TyRecord"
-            ? (({ row }) => rowHasUnit(row))(_v)
+            ? (({ row }) => rowHasUnit(row, units, bases))(_v)
             : false)(ty);
-const rowHasUnit: (row: Row) => boolean = (row: Row) => {
+const rowHasUnit = (row: Row, units: Set<string>, bases: Map<string, number>): boolean => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType: t, rest } = $match;
-      return hasUnit(t) || rowHasUnit(rest);
+      return hasUnit(t, units, bases) || rowHasUnit(rest, units, bases);
     }
     default: {
       return false;
     }
   }
+};
+const unitVariants = (
+  variants: WasmVariant[],
+  bases: Map<string, number>,
+  acc: Set<string>,
+): Set<string> => {
+  const next: Set<string> = reduce(
+    _curry(2, (s: Set<string>, v: WasmVariant) =>
+      !_Set_has(v.key, s) &&
+      _Option_isSome(_Array_find((t: Ty) => hasUnit(t, s, bases), payloadsOf(v)))
+        ? _Set_add(v.key, s)
+        : s,
+    ),
+    acc,
+    variants,
+  );
+  return _Set_size(next) === _Set_size(acc) ? acc : unitVariants(variants, bases, next);
 };
 const sigOf = (ty: Ty, arity: number, bases: Map<string, number>): Option<WasmSig> =>
   arity === 0
@@ -1159,6 +1185,7 @@ const collectTypes$ = (
   errs: PErr[];
   capped: boolean;
   payloads: Ty[];
+  units: Set<string>;
 } => {
   const plain = _Array_flatMap(
     (s: Stmt) =>
@@ -1475,6 +1502,7 @@ const collectTypes$ = (
         ),
         capped: length(errs) > 0,
         payloads: ctorTys,
+        units: unitVariants(variants, bases, new Set<string>()),
       };
     })(
       (() => {
@@ -1581,6 +1609,7 @@ export const collectTypes: _Curry<
     errs: PErr[];
     capped: boolean;
     payloads: Ty[];
+    units: Set<string>;
   }
 > = _curry(4, collectTypes$);
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
@@ -1651,6 +1680,7 @@ const fnOf = (
   index: number,
   env: Map<string, Scheme>,
   bases: Map<string, number>,
+  units: Set<string>,
   tys: Map<string, Ty>,
   convertible: Set<string>,
   sp: SpanAt,
@@ -1668,7 +1698,7 @@ const fnOf = (
           exported &&
           _Option_mapOr(
             false,
-            (s: Scheme) => unitPastParams(s.ty, length(names)),
+            (s: Scheme) => unitPastParams(s.ty, length(names), units, bases),
             _Map_get(name, env),
           )
             ? (unsupported(
@@ -1738,15 +1768,17 @@ const collectFns: <A>(
   items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
   env: Map<string, Scheme>,
   bases: Map<string, number>,
+  units: Set<string>,
   first: number,
   exportable: boolean,
   convertible: Set<string>,
 ) => { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } = _curry(
-  6,
+  7,
   <A>(
     items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
     env: Map<string, Scheme>,
     bases: Map<string, number>,
+    units: Set<string>,
     first: number,
     exportable: boolean,
     convertible: Set<string>,
@@ -1770,6 +1802,7 @@ const collectFns: <A>(
                       first + length(acc.fns),
                       env,
                       bases,
+                      units,
                       item.tys,
                       convertible,
                       sp,
@@ -6085,6 +6118,7 @@ const emitWasm$ = (
     errs: PErr[];
     capped: boolean;
     payloads: Ty[];
+    units: Set<string>;
   } = collectTypes$(stmts, progEnv, lib.env, allTys);
   const setKeys: Set<string> = _Set_fromArray(
     _Array_flatMap((t: Ty) => setKeysIn(t, tys.bases), concat(allTys, tys.payloads)),
@@ -6252,6 +6286,7 @@ const emitWasm$ = (
     progItems,
     progEnv,
     tys.bases,
+    tys.units,
     k,
     true,
     convertible,
@@ -6261,6 +6296,7 @@ const emitWasm$ = (
       map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
       rtEnv,
       new Map<string, number>(),
+      new Set<string>(),
       k + length(user.fns),
       false,
       new Set<string>(),

@@ -30,11 +30,17 @@ merged `(a) => () => b` into `(a) => b`, so `f(a)()` called a number.
    the `i32` rep, so the field value reps cannot tell `{ s: () }` from
    `{ s: true }`. The literal's inferred type comes first, and the value reps
    are the fallback.
-4. **An export takes unit only as a parameter.** JS calls such an export with
-   no arguments, and the missing `i32` is 0. A unit result or a unit inside
-   another type would reach JS as 0, not `undefined`, so it is a diagnostic.
+4. **An export takes unit only as a parameter.** JS can leave out a trailing
+   unit argument, and the missing `i32` is 0. So JS calls a nullary export
+   with no arguments, but it must still pass each argument before a unit
+   one. A unit result or a unit inside another type would reach JS as 0, not
+   `undefined`, so it is a diagnostic. That includes a unit in a variant's
+   payload, as in `Wrap(())` of `type Box = Wrap(value: unit)`, directly or
+   through another variant. A unit payload that stays inside the module is
+   allowed.
 5. **`collapseLambda` stops at a nullary lambda.** The JS and TS backends
-   emit `(a) => () => b`, so `f(a)()` agrees with the wasm backend.
+   emit `(a) => () => b`, so `f(a)()` agrees with the wasm backend. The TS
+   annotations stop at the same arrow, so the return type is `() => b`.
 
 ## Consequences
 

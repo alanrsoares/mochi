@@ -259,6 +259,18 @@ let mapKey = (m, t) =>
           ? keyOf(resultAfter(arity, ty))
           : argAt(arity - 1, ty) |> Option.flatMap(keyOf))
 
+// Whether a type holds a function anywhere: a value of it may be called.
+let holdsFn = t => switch t {
+  | Types.TyFn(_, _) => true
+  | Types.TyCon(_, args) => Array.find(holdsFn, args) |> Option.isSome
+  | Types.TyRecord(row) => rowHoldsFn(row)
+  | _ => false
+}
+let rowHoldsFn = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => holdsFn(t) || rowHoldsFn(rest)
+  | _ => false
+}
+
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
@@ -532,13 +544,18 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 : None)
         ) in
   // The generic values that reach an extern, through the functions they name.
-  // Another value is a global read: its externs ran when it was set.
+  // A value that holds a function may call what its initializer names, as
+  // `let alias = mk` does. Another value is a global read: its externs ran
+  // when it was set.
   let names = rs => rs |> map(r => let (g, _) = r in g) in
   let refsOf = Map.fromEntries(
     stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(n, _, _, Ast.ELambda(ps, b, _), _, _, _) => [
             (n, names(freeRefs(b, Set.fromArray(paramNames(ps)))))
+          ]
+        | Ast.SLet(n, _, _, v, _, _, _) when Map.get(n, env) |> Option.exists(sc => holdsFn(sc.ty)) => [
+            (n, names(freeRefs(v, Set.empty)))
           ]
         | _ => []
       })
@@ -570,6 +587,34 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
         | _ => []
       })
   ) in
+  // The first effectful value with no instance yet.
+  let unmade = (vals, st) =>
+    Set.toArray(effectful)
+      |> Array.find(n =>
+        !Map.has(
+          n,
+          vals
+        ) && !(Map.keys(st.insts)
+          |> Array.find(k => Str.startsWith("${n}:", k))
+          |> Option.isSome)) in
+  // Queue an instance of `n` with each of its type variables at unit and each
+  // row closed, as ADR 0188 defaults them.
+  let defaultInst = (n, st) => switch Map.get(n, env) {
+    | Some(sc) => let subst = {
+        tv: sc.vars |> Array.reduce((m, v) => Map.set(v, Types.tUnit, m), #{}),
+        rv: sc.rvars
+          |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
+      } in
+      let t = applyTy(subst, sc.ty) in
+      let inst = "${n}#${show(Map.size(st.insts))}" in
+        {
+          ...st,
+          insts: Map.set("${n}:${showType(canon(t))}", inst, st.insts),
+          queue: st.queue ++ [{ name: inst, generic: n, subst }],
+          env: Map.set(inst, scheme(t), st.env)
+        }
+    | None => st
+  } in
   let roots = stmts
     |> Array.reduce(
       (acc, s) =>
@@ -656,24 +701,30 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
                 }
             | None => recur(i + 1, items, vals, st, instTys)
           }
-        | None =>
-          // A value's instances take its place, so values stay in source order
-          // for the start function (ADR 0178).
-          {
-            items: (items0
-              |> Array.flatMap(it => switch it.stmt {
-                | Ast.SLet(n, _, _, v, false, _, _) when Map.has(n, generic) && !isLambda(v) => Map.getOr(
-                    [],
-                    n,
-                    vals
-                  )
-                | _ => [it]
-              }))
-              ++ items,
-            env: st.env,
-            errs: st.errs,
-            generic: Map.keys(generic),
-            instTys: instTys ++ rooted.changed
+        | None => switch unmade(vals, st) {
+            | Some(n) =>
+              // An effectful value that no use fixes still runs its externs
+              // once, as in JS: it gets one instance at its defaults.
+              recur(i, items, vals, defaultInst(n, st), instTys)
+            | None =>
+              // A value's instances take its place, so values stay in source order
+              // for the start function (ADR 0178).
+              {
+                items: (items0
+                  |> Array.flatMap(it => switch it.stmt {
+                    | Ast.SLet(n, _, _, v, false, _, _) when Map.has(n, generic) && !isLambda(v) => Map.getOr(
+                        [],
+                        n,
+                        vals
+                      )
+                    | _ => [it]
+                  }))
+                  ++ items,
+                env: st.env,
+                errs: st.errs,
+                generic: Map.keys(generic),
+                instTys: instTys ++ rooted.changed
+              }
           }
       }
     }

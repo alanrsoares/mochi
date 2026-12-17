@@ -1121,6 +1121,28 @@ export let g = (s: string) => Array.length(Array.append(s, p.xs))`;
       "generic value 'p' at a second type (it reaches an extern)",
     );
     expect(compileWasmSyncWith(src.replace(/\nexport let g.*/, ""), opts)._tag).toBe("Ok");
+    // A value that holds a function calls what its initializer names.
+    const viaAlias = src.replace("let p = { a: mk(1)", "let alias = mk\nlet p = { a: alias(1)");
+    expect(JSON.stringify(compileWasmSyncWith(viaAlias, opts))).toContain(
+      "generic value 'p' at a second type (it reaches an extern)",
+    );
+  });
+
+  test("an unused generic value still runs its externs once (ADR 0187)", () => {
+    const m = new WebAssembly.Module(
+      bytesOf(`extern note : number -> number = "app:log" "note"
+let p = { a: note(1), xs: [] }
+export let f = (n: number) => n`),
+    );
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+      return n;
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    expect(calls).toEqual([1]);
+    expect(fx.f?.(2)).toBe(2);
   });
 
   test("a value named like a nullary constructor shadows it", () => {
@@ -1396,6 +1418,9 @@ export let f = (s: string) => Result.unwrapOr(-1, (let? a = addK(s) in let? b = 
 const unitSrc = `let orElse = (o: Option<number>, f: () -> number) => switch o { | Some(v) => v | None => f() }
 let lazyAdd = (a: number) => () => a + 1
 let unitOk = (n: number) => n > 0 ? Ok(()) : Err(n)
+let inc = (n: number) => n + 1
+type Box = Wrap(value: unit)
+export let piped = (n: number) => n -> inc() + switch Wrap(()) { | Wrap(u) => u == () ? 1 : 0 }
 export let recs = (n: number) => let r = { s: (), b: n > 0, n } in r.s == () && r.b ? r.n : 0
 export let thunks = (n: number) => orElse(n > 0 ? Some(n) : None, () => n * 2) + lazyAdd(n)()
 export let units = (n: number) => switch unitOk(n) { | Ok(u) => u == () ? 1 : 2 | Err(e) => e }
@@ -1406,7 +1431,7 @@ describe("unit and nullary functions agree with the JS backend (ADR 0186)", () =
   const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
   const js = compileAndEval(
     unitSrc.replaceAll("export let", "let"),
-    "{ recs, thunks, units, main }",
+    "{ recs, thunks, units, piped, main }",
   ) as Record<string, AnyFn>;
 
   test("over any numbers", () => {
@@ -1415,6 +1440,7 @@ describe("unit and nullary functions agree with the JS backend (ADR 0186)", () =
         expect(ex.thunks?.(n)).toEqual(js.thunks?.(n));
         expect(ex.units?.(n)).toEqual(js.units?.(n));
         expect(ex.recs?.(n)).toEqual(js.recs?.(n));
+        expect(ex.piped?.(n)).toEqual(js.piped?.(n));
       }),
     );
     expect(ex.main?.()).toBe(42);
@@ -1422,6 +1448,18 @@ describe("unit and nullary functions agree with the JS backend (ADR 0186)", () =
   test.each([
     ["export let f = (n: number) => ()", "unit in the signature of exported 'f'"],
     ["export let f = (g: () -> number) => g()", "unit in the signature of exported 'f'"],
+    [
+      "type Box = Wrap(value: unit)\nexport let f = (n: number) => Wrap(())",
+      "unit in the signature of exported 'f'",
+    ],
+    [
+      "type L = | Nil | Cons(L, unit)\ntype Top = Top(L)\nexport let f = (n: number) => Top(Nil)",
+      "unit in the signature of exported 'f'",
+    ],
+    [
+      "type Pair<a> = Pair(a, unit)\nexport let f = (n: number) => Pair(n, ())",
+      "unit in the signature of exported 'f'",
+    ],
   ])("%s is a diagnostic", (src, msg) => {
     expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(msg);
   });

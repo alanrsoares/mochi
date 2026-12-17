@@ -475,28 +475,57 @@ let rowArrs = (row, bases: Map<string, number>) => switch row {
 }
 
 // Whether unit appears in a type other than as one of its first `arity`
-// parameters. JS reads a unit export result as 0, not `undefined`.
-let unitPastParams = (ty, arity) => switch ty {
+// parameters. JS reads a unit export result as 0, not `undefined`. `units`
+// holds the keys of the variants whose payloads hold unit.
+let unitPastParams = (ty, arity, units: Set<string>, bases: Map<string, number>) => switch ty {
   | Types.TyFn(Types.TyCon("unit", []), b) when arity > 0 => unitPastParams(
       b,
-      arity - 1
+      arity - 1,
+      units,
+      bases
     )
   | Types.TyFn(a, b) when arity > 0 => hasUnit(
-      a
-    ) || unitPastParams(b, arity - 1)
-  | t => hasUnit(t)
+      a,
+      units,
+      bases
+    ) || unitPastParams(b, arity - 1, units, bases)
+  | t => hasUnit(t, units, bases)
 }
-let hasUnit = ty => switch ty {
+// Whether unit appears in a type, in a variant's payload too.
+let hasUnit = (ty, units: Set<string>, bases: Map<string, number>) => switch ty {
   | Types.TyCon("unit", []) => true
-  | Types.TyCon(_, args) => Array.find(hasUnit, args) |> Option.isSome
-  | Types.TyFn(a, b) => hasUnit(a) || hasUnit(b)
-  | Types.TyRecord(row) => rowHasUnit(row)
+  | Types.TyCon(_, args) => (Array.find(a => hasUnit(a, units, bases), args)
+      |> Option.isSome) || (tyKey(ty, bases)
+      |> Option.exists(k => Set.has(k, units)))
+  | Types.TyFn(a, b) => hasUnit(a, units, bases) || hasUnit(b, units, bases)
+  | Types.TyRecord(row) => rowHasUnit(row, units, bases)
   | _ => false
 }
-let rowHasUnit = row => switch row {
-  | Types.RowExtend(_, t, _, rest) => hasUnit(t) || rowHasUnit(rest)
+let rowHasUnit = (row, units: Set<string>, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, t, _, rest) => hasUnit(
+      t,
+      units,
+      bases
+    ) || rowHasUnit(rest, units, bases)
   | _ => false
 }
+// The keys of the variants whose payloads hold unit, directly or through
+// another variant. It grows until no variant joins, so a recursive variant
+// ends.
+let unitVariants = (variants: [WasmVariant], bases: Map<string, number>, acc: Set<string>) =>
+  let next = variants
+    |> Array.reduce(
+      (s, v) =>
+        !Set.has(
+          v.key,
+          s
+        ) && (Array.find(t => hasUnit(t, s, bases), payloadsOf(v))
+          |> Option.isSome)
+          ? Set.add(v.key, s)
+          : s,
+      acc
+    ) in
+    Set.size(next) == Set.size(acc) ? acc : unitVariants(variants, bases, next)
 
 // A curried arrow of `arity` parameters to a result, each a number, a bool or
 // one of the module's variants.
@@ -953,7 +982,8 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
         ++ (arrList |> map(arrType)),
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
       capped: Array.length(errs) > 0,
-      payloads: ctorTys
+      payloads: ctorTys,
+      units: unitVariants(variants, bases, Set.empty)
     }
 
 let paramName = p => switch p {
@@ -982,7 +1012,7 @@ let exprKind = e => switch e {
   | _ => "expression"
 }
 
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, units: Set<string>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -990,7 +1020,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
-        | Some(_) when exported && (Map.get(name, env) |> Option.mapOr(false, s => unitPastParams(s.ty, Array.length(names)))) => unsupported(
+        | Some(_) when exported && (Map.get(name, env) |> Option.mapOr(false, s => unitPastParams(s.ty, Array.length(names), units, bases))) => unsupported(
             "unit in the signature of exported '${name}' (only as a parameter)",
             sp
           )
@@ -1025,11 +1055,11 @@ let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: M
 // Every function and top-level value a module declares, each with its span
 // table, functions indexed from `first`, plus a diagnostic per statement
 // outside the slice and the names of those that failed.
-let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, first, exportable, convertible: Set<string>) =>
+let collectFns = (items, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, units: Set<string>, first, exportable, convertible: Set<string>) =>
   items
     |> Array.reduce(
       (acc, item) => switch item.stmt {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, item.tys, convertible, sp) {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, bases, units, item.tys, convertible, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -3244,11 +3274,20 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
     ++ (Array.length(bndIdxs) > 0 ? bndImports : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
-  let user = collectFns(progItems, progEnv, tys.bases, k, true, convertible) in
+  let user = collectFns(
+    progItems,
+    progEnv,
+    tys.bases,
+    tys.units,
+    k,
+    true,
+    convertible
+  ) in
   let helpers = collectFns(
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     #{},
+    Set.empty,
     k + Array.length(user.fns),
     false,
     Set.empty

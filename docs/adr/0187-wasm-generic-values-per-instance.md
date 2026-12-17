@@ -21,7 +21,10 @@ did every function that read it.
    treats a top-level value with a generic scheme as it treats a generic
    function (ADR 0168 item 1). Each use renames the reference to the instance
    of the type the use fixes. The instance's span table is the value's,
-   under the substitution. A value with no use emits nothing.
+   under the substitution. A value with no use emits nothing, unless it
+   reaches an extern (item 3). Then it gets one instance with its type
+   variables at unit and its rows closed (ADR 0188), so its externs run once,
+   as in JS.
 2. **The instances take the value's place.** The start function sets values
    in source order (ADR 0178 item 2), and the read-before-set check uses that
    order. So a value's instances replace it in the statement list, where a
@@ -30,7 +33,9 @@ did every function that read it.
    the value once, and each wasm instance evaluates it again. A second
    instance of a value whose expression reaches an extern, through the
    functions it names, is a diagnostic. A read of another value does not
-   count: its externs ran when that value was set.
+   count: its externs ran when that value was set. A value whose type holds a
+   function, such as `let alias = mk`, does count: a use may call it, so the
+   check follows what its expression names.
 4. **Exported generic values stay diagnostics** (ADR 0178 item 5's export
    rule). A use that leaves a type variable open stays a diagnostic, as for
    functions.
@@ -41,7 +46,8 @@ did every function that read it.
   checks `None` and a record with an empty array at two types each, against
   the JS backend. It also checks that the instances are set in the value's
   place, through an extern that records its calls, and checks the extern
-  rule.
+  rule, through a function-valued alias too. It checks that a value with
+  no use still calls its extern once.
 - Distinct diagnostics over the compiler's modules drop from 604 to 585.
 - A value is evaluated once per instance. That is invisible without externs,
   since values do not change.
