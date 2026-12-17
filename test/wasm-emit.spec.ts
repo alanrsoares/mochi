@@ -1163,20 +1163,21 @@ export let inVariant = (a: number, b: number) => switch Some((a, b)) { | Some((x
 export let big = (a: number, b: number) => switch (a, 1, 2, 3, 4, 5, 6, 7, 8, 9, b, 11) { | (x, _, _, _, _, _, _, _, _, _, k, l) => x * k + l }
 export let mkPair = (n: number) => (n, "k")
 export let unPair = (p: (number, string)) => switch p { | (n, s) => n + Str.length(s) }
-export let pairs = (n: number) => [(n, true), (n + 1, false)]`;
+export let pairs = (n: number) => [(n, true), (n + 1, false)]
+export let lamIn = (a: number, b: number) => switch ([a] |> map(f => f * b), (x => x + a)(b)) { | (xs, y) => Array.length(xs) + y }`;
 
 describe("tuples agree with the JS backend (ADR 0182)", () => {
   const mod = wasmModule(bytesOf(tupleSrc));
   const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
   const js = compileAndEval(
     tupleSrc.replaceAll("export let", "let"),
-    "{ sumPair, nested, tupEq, inVariant, big, mkPair, unPair, pairs }",
+    "{ sumPair, nested, tupEq, inVariant, big, mkPair, unPair, pairs, lamIn }",
   ) as Record<string, AnyFn>;
 
   test("literals, patterns and == over any doubles", () => {
     fc.assert(
       fc.property(fc.double(), fc.double(), (a, b) => {
-        for (const name of ["sumPair", "nested", "inVariant", "big"]) {
+        for (const name of ["sumPair", "nested", "inVariant", "big", "lamIn"]) {
           expect(Object.is(ex[name]?.(a, b), js[name]?.(a, b)), `${name}(${a}, ${b})`).toBe(true);
         }
         expect(ex.tupEq?.(a, b)).toBe(Number(js.tupEq?.(a, b)));
@@ -1230,6 +1231,56 @@ describe("parameter patterns agree with the JS backend (ADR 0183)", () => {
       "main.mochi",
     );
     expect(g.f?.(5)).toBe(105);
+  });
+});
+
+const letBindSrc = `let len = (s: string) => s == "" ? Err("empty") : Ok(Str.length(s))
+let half = (n: number) => n > 2 ? Ok(n / 2) : Err(n)
+export let both = (a: string, b: string) => let? x = len(a) in let? y = len(b) in Ok(x * 10 + y)
+export let pair = (a: string) => let? (n, k) = Result.map(n => (n, n * 2), len(a)) in Result.mapErr(e => e > 1 ? "big" : "small", half(n + k))
+export let rec = (a: string) => let? { v } = Result.map(v => { v }, len(a)) in Ok(v + 1)
+export let opt = (a: number) => let? x = (a > 0 ? Some(a) : None) in let? y = (x > 5 ? Some(x) : None) in Some(x + y)
+export let chain = (a: string) => Result.flatMap(n => n > 1 ? Ok(n * 3) : Err("one"), len(a))
+export let flags = (a: string) => (Result.isOk(len(a)) ? 1 : 0) + (Result.isErr(len(a)) ? 10 : 0) + Result.unwrapOr(100, len(a))
+export let piped = (a: string) => let? x = len(a) in len(Str.toUpper(a)) |> Result.map(y => x + y)`;
+
+describe("let? and Result agree with the JS backend (ADR 0184)", () => {
+  const mod = wasmModule(bytesOf(letBindSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    letBindSrc.replaceAll("export let", "let"),
+    "{ both, pair, rec, opt, chain, flags, piped }",
+  ) as Record<string, AnyFn>;
+
+  test("over any strings and numbers", () => {
+    const str = fc.string({ maxLength: 4 });
+    fc.assert(
+      fc.property(str, str, fc.double(), (a, b, n) => {
+        expect(ex.both?.(a, b)).toEqual(js.both?.(a, b));
+        for (const name of ["pair", "rec", "chain", "flags", "piped"]) {
+          expect(ex[name]?.(a), `${name}(${JSON.stringify(a)})`).toEqual(js[name]?.(a));
+        }
+        expect(ex.opt?.(n)).toEqual(js.opt?.(n));
+      }),
+    );
+  });
+  test("a let? links its references to another module", () => {
+    const built = buildGraph(
+      {
+        "dep.mochi": `export let len = (s: string) => s == "" ? Err(0) : Ok(Str.length(s))
+let k = 7
+export let addK = (s: string) => let? n = len(s) in Ok(n + k)`,
+        "main.mochi": `import { len, addK } from "./dep.mochi"
+let k = 1000
+export let f = (s: string) => Result.unwrapOr(-1, (let? a = addK(s) in let? b = len(s) in Ok(a * b + k)))`,
+      },
+      "main.mochi",
+    );
+    if (built._tag === "Err") throw new Error(JSON.stringify(built.error));
+    const gm = wasmModule(built.value);
+    const g = new WebAssembly.Instance(gm, wasmImports(gm)).exports as Record<string, AnyFn>;
+    expect(g.f?.("abc")).toBe((3 + 7) * 3 + 1000);
+    expect(g.f?.("")).toBe(-1);
   });
 });
 

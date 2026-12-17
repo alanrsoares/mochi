@@ -141,6 +141,18 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   then `b`'s new ones. `Set.intersect` and `Set.diff` keep `a`'s order.
 - `Option.contains(x, o)` compares by `==`, so `NaN` is never contained.
 
+## `let?` and `Result`
+
+Backed by `test/wasm-emit.spec.ts` ("let? and Result agree with the JS
+backend") and [ADR 0184](adr/0184-wasm-let-bind-and-result.md).
+
+- `let? p = v in b` on an `Option` is `b` with `p` bound to the payload when
+  `v` is `Some`, and `None` when `v` is `None`. On a `Result` it is `b` when
+  `v` is `Ok`, and `v`'s `Err` when `v` is `Err`. `p` is a name, a tuple
+  pattern or a record pattern. `v` is evaluated once, before `b`.
+- `Result.map`, `mapErr`, `flatMap`, `unwrapOr`, `isOk` and `isErr` behave as
+  in the JS backend. An `Err` that `map` or `flatMap` passes on is unchanged.
+
 ## Strings
 
 Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and

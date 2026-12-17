@@ -25,7 +25,7 @@ export type Lifted = { name: string; stmt: Stmt; ty: Ty; tys: Map<string, Ty> };
 export type LiftItem = { stmt: Stmt; tys: Map<string, Ty> };
 export type LiftSt = { next: number; out: Lifted[] };
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
@@ -194,75 +194,122 @@ const spannedPat = (p: LamParam, at: SpanAt): Option<Pattern> => {
     }
   }
 };
+const bindPat = (p: LamParam, psp: SpanAt): Pattern =>
+  ((_v) =>
+    _v._tag === "LPSpanned" && _v.param._tag === "LPName"
+      ? (({ param: { name: n }, nameSpans: spans }) =>
+          Ast.PBind(n, _Option_unwrapOr(psp, _Array_head(spans))))(
+          _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
+            param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
+          },
+        )
+      : _v._tag === "LPName"
+        ? (({ name: n }) => Ast.PBind(n, psp))(_v)
+        : ((other) => _Option_unwrapOr(Ast.PWild(psp), spannedPat(other, psp)))(_v))(p);
 /**
  * unpattern : Expr -> Expr
  * Each lambda's record and tuple parameters become fresh `$p` names, and
  * its body a `switch` on each with the parameter's pattern (ADR 0183). The
  * lambda keeps its span, so its type still types the new parameters. The
  * new nodes take an empty span, which the span table has no type at.
+ * `let? p = v in b` becomes `switch v { | Some(p) => b | None => None }`
+ * or `switch v { | Ok(p) => b | Err($e) => Err($e) }` (ADR 0184). The new
+ * `None` and `Err($e)` take the `let?`'s span, which has their type.
  */
-export const unpattern: (e: Expr) => Expr = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELambda": {
-      const { params, body, span: sp } = $match;
-      const at: SpanAt = { start: sp.start, end: sp.start };
-      const parts: [LamParam, Option<[string, Pattern]>][] = map(
-        (ip: [number, LamParam]) =>
-          (([i, p]: [number, LamParam]) =>
-            _Option_match(
-              spannedPat(p, at),
-              () => _tuple(p, None as Option<[string, Pattern]>),
-              (pat) => {
-                const n: string = `$p${show(sp.start)}_${show(i)}`;
-                return _tuple(
-                  Ast.LPName(n, None as Option<TypeExpr>),
-                  Some(_tuple(n, pat)) as Option<[string, Pattern]>,
-                );
-              },
-            ))(ip),
-        indexed(params),
-      );
-      const body2: Expr = reduce(
-        _curry(2, (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) =>
-          ((_v) =>
-            _v[1]._tag === "Some"
-              ? (([
-                  ,
-                  {
-                    value: [n, pat],
-                  },
-                ]) =>
-                  Ast.EMatch(
-                    Ast.ERef(n, at),
-                    [{ pattern: pat, guard: None as Option<Expr>, body: acc }],
-                    at,
+export const unpattern: (e: Expr) => Expr = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ELetBind" &&
+    (({ param, paramSpan: psp, monad, value, body, span: sp }) =>
+      monad === "Option" || monad === "Result")(_v)
+      ? (({ param, paramSpan: psp, monad, value, body, span: sp }) =>
+          ((at: SpanAt) =>
+            ((ok: MatchArm) =>
+              ((e: string) =>
+                ((fail: MatchArm) => Ast.EMatch(unpattern(value), [ok, fail], sp))(
+                  monad === "Option"
+                    ? {
+                        pattern: Ast.PCtor("None", [] as Pattern[], None as Option<string>, at),
+                        guard: None,
+                        body: Ast.ERef("None", sp),
+                      }
+                    : {
+                        pattern: Ast.PCtor("Err", [Ast.PBind(e, at)], None as Option<string>, at),
+                        guard: None,
+                        body: Ast.ECall(
+                          Ast.ERef("Err", at),
+                          [Ast.ERef(e, at)],
+                          None as Option<string>,
+                          sp,
+                        ),
+                      },
+                ))(`$e${show(sp.start)}`))({
+              pattern: Ast.PCtor(
+                monad === "Option" ? "Some" : "Ok",
+                [bindPat(param, psp)],
+                None as Option<string>,
+                psp,
+              ),
+              guard: None,
+              body: unpattern(body),
+            }))({ start: sp.start, end: sp.start }))(_v)
+      : _v._tag === "ELambda"
+        ? (({ params, body, span: sp }) =>
+            ((at: SpanAt) =>
+              ((parts: [LamParam, Option<[string, Pattern]>][]) =>
+                ((body2: Expr) =>
+                  Ast.ELambda(
+                    map(
+                      (part: [LamParam, Option<[string, Pattern]>]) =>
+                        (([p, ,]: [LamParam, Option<[string, Pattern]>]) => p)(part),
+                      parts,
+                    ),
+                    body2,
+                    sp,
                   ))(
-                  _v as [
-                    [LamParam, Option<[string, Pattern]>][0],
-                    Extract<[LamParam, Option<[string, Pattern]>][1], { _tag: "Some" }>,
-                  ],
-                )
-              : acc)(part),
-        ),
-        unpattern(body),
-        _Array_reverse(parts),
-      );
-      return Ast.ELambda(
-        map(
-          (part: [LamParam, Option<[string, Pattern]>]) =>
-            (([p, ,]: [LamParam, Option<[string, Pattern]>]) => p)(part),
-          parts,
-        ),
-        body2,
-        sp,
-      );
-    }
-    default: {
-      return mapChildren$(e, unpattern);
-    }
-  }
-};
+                  reduce(
+                    _curry(2, (acc: Expr, part: [LamParam, Option<[string, Pattern]>]) =>
+                      ((_v) =>
+                        _v[1]._tag === "Some"
+                          ? (([
+                              ,
+                              {
+                                value: [n, pat],
+                              },
+                            ]) =>
+                              Ast.EMatch(
+                                Ast.ERef(n, at),
+                                [{ pattern: pat, guard: None as Option<Expr>, body: acc }],
+                                at,
+                              ))(
+                              _v as [
+                                [LamParam, Option<[string, Pattern]>][0],
+                                Extract<[LamParam, Option<[string, Pattern]>][1], { _tag: "Some" }>,
+                              ],
+                            )
+                          : acc)(part),
+                    ),
+                    unpattern(body),
+                    _Array_reverse(parts),
+                  ),
+                ))(
+                map(
+                  (ip: [number, LamParam]) =>
+                    (([i, p]: [number, LamParam]) =>
+                      _Option_match(
+                        spannedPat(p, at),
+                        () => _tuple(p, None as Option<[string, Pattern]>),
+                        (pat) => {
+                          const n: string = `$p${show(sp.start)}_${show(i)}`;
+                          return _tuple(
+                            Ast.LPName(n, None as Option<TypeExpr>),
+                            Some(_tuple(n, pat)) as Option<[string, Pattern]>,
+                          );
+                        },
+                      ))(ip),
+                  indexed(params),
+                ),
+              ))({ start: sp.start, end: sp.start }))(_v)
+        : mapChildren$(e, unpattern))(e);
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),
@@ -442,6 +489,10 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
         ),
       );
     }
+    case "ELetBind": {
+      const { param, value, body } = $match;
+      return concat(freeRefs$(value, bound), freeRefs$(body, addAll(paramBinds(param), bound)));
+    }
     case "ERecur": {
       const { args } = $match;
       return _Array_flatMap((a: Expr) => freeRefs$(a, bound), args);
@@ -581,6 +632,10 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     case "ELetIn": {
       const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
       return Ast.ELetIn(name, ns, annot, f(value), f(body), sp);
+    }
+    case "ELetBind": {
+      const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
+      return Ast.ELetBind(param, psp, monad, f(value), f(body), sp);
     }
     case "EPipe": {
       const { left, right, fast, span: sp } = $match;
@@ -1188,40 +1243,45 @@ const lift = (
                               (([args2, s]: [Expr[], LiftSt]) => _tuple(Ast.ERecur(args2, sp), s))(
                                 liftAll(args, locals, owner, tys, st),
                               ))(_v)
-                          : _v._tag === "EArr"
-                            ? (({ elements: elems, span: sp }) =>
-                                (([xs, s]: [Expr[], LiftSt]) =>
-                                  _tuple(
-                                    Ast.EArr(
-                                      zipWith(
-                                        _curry(2, (el: SeqElem, x: Expr) => {
-                                          const $match = el;
-                                          switch ($match._tag) {
-                                            case "SEExpr": {
-                                              return Ast.SEExpr(x);
-                                            }
-                                            case "SESpread": {
-                                              return Ast.SESpread(x);
-                                            }
-                                            default: {
-                                              throw new Error("non-exhaustive match");
-                                            }
-                                          }
-                                        }),
-                                        elems,
-                                        xs,
-                                      ),
-                                      sp,
-                                    ),
-                                    s,
-                                  ))(liftAll(elemExprs(elems), locals, owner, tys, st)))(_v)
-                            : _v._tag === "EInterp"
-                              ? (({ parts, span: sp }) =>
+                          : _v._tag === "ETuple"
+                            ? (({ elements: es, span: sp }) =>
+                                (([es2, s]: [Expr[], LiftSt]) => _tuple(Ast.ETuple(es2, sp), s))(
+                                  liftAll(es, locals, owner, tys, st),
+                                ))(_v)
+                            : _v._tag === "EArr"
+                              ? (({ elements: elems, span: sp }) =>
                                   (([xs, s]: [Expr[], LiftSt]) =>
-                                    _tuple(Ast.EInterp(withInterpExprs(parts, xs), sp), s))(
-                                    liftAll(interpExprs(parts), locals, owner, tys, st),
-                                  ))(_v)
-                              : _tuple(e, st))(e);
+                                    _tuple(
+                                      Ast.EArr(
+                                        zipWith(
+                                          _curry(2, (el: SeqElem, x: Expr) => {
+                                            const $match = el;
+                                            switch ($match._tag) {
+                                              case "SEExpr": {
+                                                return Ast.SEExpr(x);
+                                              }
+                                              case "SESpread": {
+                                                return Ast.SESpread(x);
+                                              }
+                                              default: {
+                                                throw new Error("non-exhaustive match");
+                                              }
+                                            }
+                                          }),
+                                          elems,
+                                          xs,
+                                        ),
+                                        sp,
+                                      ),
+                                      s,
+                                    ))(liftAll(elemExprs(elems), locals, owner, tys, st)))(_v)
+                              : _v._tag === "EInterp"
+                                ? (({ parts, span: sp }) =>
+                                    (([xs, s]: [Expr[], LiftSt]) =>
+                                      _tuple(Ast.EInterp(withInterpExprs(parts, xs), sp), s))(
+                                      liftAll(interpExprs(parts), locals, owner, tys, st),
+                                    ))(_v)
+                                : _tuple(e, st))(e);
 /**
  * The program with every inner lambda of a top-level function or value
  * lifted, and the lifted functions, in order. Each statement comes with its

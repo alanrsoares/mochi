@@ -1,5 +1,5 @@
-// packages/compiler/src/wasm/arrays.mochi — the wasm backend's array, `Set`
-// and `Option` helpers, as Mochi source (ADR 0169, 0176).
+// packages/compiler/src/wasm/arrays.mochi — the wasm backend's array, `Set`,
+// `Option` and `Result` helpers, as Mochi source (ADR 0169, 0176, 0184).
 //
 // The emitter types this source on its own and monomorphizes it with the
 // program, so a program gets one copy of a helper per element type it uses,
@@ -18,7 +18,9 @@
 // and `__wasm_setKey` stores `-0` as `0`.
 // A program's `Set.x` resolves to `__wasm_Set_x` and `Option.x` to
 // `__wasm_Option_x`, and `mono.mochi` resolves them only where `==` is a
-// wasm opcode or a builtin call (number, bool, string).
+// wasm opcode or a builtin call (number, bool, string). `Result.x` resolves
+// to `__wasm_Result_x` (ADR 0184). A helper rebuilds an `Err` it passes on,
+// because `Result<a, e>` and `Result<b, e>` are two struct types.
 
 /// The array helpers' source. A function here may use only the wasm slice.
 export let arraysSrc = Str.join(
@@ -103,7 +105,13 @@ export let arraysSrc = Str.join(
     "let __wasm_Option_unwrapOr = (d, o) => switch o { | Some(x) => x | None => d }",
     "let __wasm_Option_orElse = (fb, o) => switch o { | Some(_) => o | None => fb }",
     "let __wasm_Option_isSome = o => switch o { | Some(_) => true | None => false }",
-    "let __wasm_Option_isNone = o => switch o { | Some(_) => false | None => true }"
+    "let __wasm_Option_isNone = o => switch o { | Some(_) => false | None => true }",
+    "let __wasm_Result_map = (f, r) => switch r { | Ok(x) => Ok(f(x)) | Err(e) => Err(e) }",
+    "let __wasm_Result_mapErr = (f, r) => switch r { | Ok(x) => Ok(x) | Err(e) => Err(f(e)) }",
+    "let __wasm_Result_flatMap = (f, r) => switch r { | Ok(x) => f(x) | Err(e) => Err(e) }",
+    "let __wasm_Result_unwrapOr = (d, r) => switch r { | Ok(x) => x | Err(_) => d }",
+    "let __wasm_Result_isOk = r => switch r { | Ok(_) => true | Err(_) => false }",
+    "let __wasm_Result_isErr = r => switch r { | Ok(_) => false | Err(_) => true }"
   ]
 )
 
@@ -155,4 +163,15 @@ export let optionMembers = [
   "orElse",
   "isSome",
   "isNone"
+]
+
+/// The `Result.x` names that resolve to helper `__wasm_Result_x`: all of
+/// `Result`.
+export let resultMembers = [
+  "map",
+  "mapErr",
+  "flatMap",
+  "unwrapOr",
+  "isOk",
+  "isErr"
 ]
