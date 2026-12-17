@@ -163,6 +163,12 @@ contains agree with the JS backend") and
   `NaN`, the order is not specified, as in JS.
 - `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
   `NaN` is never contained.
+- `Array.dedupe(xs)` keeps each element that `==` finds equal to itself and
+  to no earlier element, so it drops every `NaN`. `Array.dedupeBy(f, xs)`
+  keeps each element whose key `==` finds equal to no kept key, so a `NaN`
+  key is always kept. Records, tuples, variants and arrays compare
+  structurally. A key that holds a function, a `Set` or a `Map` is a
+  diagnostic.
 
 Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 [ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).

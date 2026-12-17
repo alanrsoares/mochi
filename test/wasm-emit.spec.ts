@@ -1621,6 +1621,59 @@ describe("compare, Array.sort, sortBy and contains agree with the JS backend (AD
   });
 });
 
+// `Array.dedupe` and `dedupeBy` keep the first representative by `==`, as the
+// JS runtime does (ADR 0189 item 4).
+const dedupeSrc = `type Tag = | Num(number) | Word(string) | Pair(number, number)
+let nums = (a: number, b: number, c: number) => [a, b, c, a, -b, 0, -0, c]
+export let plain = (a: number, b: number, c: number) => Array.dedupe(nums(a, b, c))
+export let strs = (s: string, t: string) => Array.dedupe([s, t, "", s ++ t, t, s])
+export let byRec = (a: number, b: number, c: number) => Array.dedupeBy(x => { k: x, odd: x % 2 == 1 }, nums(a, b, c))
+export let byTuple = (a: number, b: number) => Array.dedupeBy(p => (p.x, p.y), [{ x: a, y: b, i: 1 }, { x: b, y: a, i: 2 }, { x: a, y: b, i: 3 }, { x: a, y: a, i: 4 }])
+export let tags = (a: number, b: number, s: string) => Array.dedupe([Num(a), Word(s), Pair(a, b), Num(b), Word(s), Pair(a, b), Num(a)])
+export let byArr = (a: number, b: number) => Array.dedupeBy(x => [x, a], [b, a, b, 0])
+export let byStr = (s: string, t: string) => Array.dedupeBy(x => Str.length(x), [s, t, s ++ t, "", t])`;
+
+describe("Array.dedupe and dedupeBy agree with the JS backend (ADR 0189)", () => {
+  const mod = wasmModule(bytesOf(dedupeSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    dedupeSrc.replaceAll("export let", "let"),
+    "{ plain, strs, byRec, byTuple, tags, byArr, byStr }",
+  ) as Record<string, AnyFn>;
+  const num = fc.oneof(fc.double(), fc.integer({ min: -2, max: 2 }), fc.constantFrom(0, -0, NaN));
+  const str = fc.string({ maxLength: 2 });
+  const same = (a: unknown, b: unknown) => Bun.deepEquals(a, b, true);
+
+  test("over any numbers, NaN and -0 included, and strings", () => {
+    fc.assert(
+      fc.property(num, num, num, str, str, (a, b, c, s, t) => {
+        expect(same(ex.plain?.(a, b, c), js.plain?.(a, b, c)), `plain(${a}, ${b}, ${c})`).toBe(
+          true,
+        );
+        expect(ex.strs?.(s, t)).toEqual(js.strs?.(s, t));
+        expect(same(ex.byRec?.(a, b, c), js.byRec?.(a, b, c)), `byRec(${a}, ${b}, ${c})`).toBe(
+          true,
+        );
+        expect(same(ex.byTuple?.(a, b), js.byTuple?.(a, b)), `byTuple(${a}, ${b})`).toBe(true);
+        expect(same(ex.tags?.(a, b, s), js.tags?.(a, b, s)), `tags(${a}, ${b})`).toBe(true);
+        expect(same(ex.byArr?.(a, b), js.byArr?.(a, b)), `byArr(${a}, ${b})`).toBe(true);
+        expect(ex.byStr?.(s, t)).toEqual(js.byStr?.(s, t));
+      }),
+      { numRuns: 300 },
+    );
+  });
+  test("a key that holds a function stays a diagnostic", () => {
+    expect(
+      JSON.stringify(
+        compileWasmSyncWith(
+          "export let f = (n: number) => Array.length(Array.dedupeBy(x => (y: number) => x, [n]))",
+          opts,
+        ),
+      ),
+    ).toContain("unsupported call to 'Array.dedupeBy'");
+  });
+});
+
 const pinSrc = `export let dedup = (a: number, b: number, c: number) =>
   let distinct = xs => Array.reduce((acc, x) => Array.contains(x, acc) ? acc : acc ++ [x], [], xs) in
     Array.reduce((s, x) => s * 7 + x, 0, distinct([a, b, c, a])) + Array.length(distinct([c, c]))

@@ -377,6 +377,40 @@ const eqable: (t: Ty) => boolean = (t: Ty) =>
           _v as Extract<Ty, { _tag: "TyCon" }>,
         )
       : false)(widenLits(t));
+const eqDeep: (t: Ty) => boolean = (t: Ty) => {
+  const $match = widenLits(t);
+  switch ($match._tag) {
+    case "TyCon": {
+      const { name: n, args } = $match;
+      return (
+        !_Array_contains(n, ["Set", "Map", "Dict"]) &&
+        !_Option_isSome(_Array_find((a: Ty) => !eqDeep(a), args))
+      );
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return rowEqDeep(row);
+    }
+    case "TyFn": {
+      return false;
+    }
+    default: {
+      return true;
+    }
+  }
+};
+const rowEqDeep: (row: Row) => boolean = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { fieldType: t, rest } = $match;
+      return eqDeep(t) && rowEqDeep(rest);
+    }
+    default: {
+      return true;
+    }
+  }
+};
 const ordable: (t: Ty) => boolean = (t: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.args.length === 0
@@ -386,7 +420,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
   ((_v) =>
     _v[0] === "contains"
       ? eqArg(ty)
-      : _v[0] === "sort" &&
+      : _v[0] === "dedupe" &&
           _v[1]._tag === "Some" &&
           _v[1].value._tag === "TyFn" &&
           _v[1].value.from._tag === "TyCon" &&
@@ -401,7 +435,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                 },
               },
             },
-          ]) => ordable(e))(
+          ]) => eqDeep(e))(
             _v as [
               [string, Option<Ty>][0],
               Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -420,7 +454,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
               },
             ],
           )
-        : _v[0] === "sortBy" &&
+        : _v[0] === "dedupeBy" &&
             _v[1]._tag === "Some" &&
             _v[1].value._tag === "TyFn" &&
             _v[1].value.from._tag === "TyFn"
@@ -431,7 +465,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                   from: { to: k },
                 },
               },
-            ]) => ordable(k))(
+            ]) => eqDeep(k))(
               _v as [
                 [string, Option<Ty>][0],
                 Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -450,11 +484,79 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                 },
               ],
             )
-          : _v[0] === "sort"
+          : _v[0] === "dedupe"
             ? false
-            : _v[0] === "sortBy"
+            : _v[0] === "dedupeBy"
               ? false
-              : true)(_tuple(m, ty));
+              : _v[0] === "sort" &&
+                  _v[1]._tag === "Some" &&
+                  _v[1].value._tag === "TyFn" &&
+                  _v[1].value.from._tag === "TyCon" &&
+                  _v[1].value.from.name === "Array" &&
+                  _v[1].value.from.args.length === 1
+                ? (([
+                    ,
+                    {
+                      value: {
+                        from: {
+                          args: [e],
+                        },
+                      },
+                    },
+                  ]) => ordable(e))(
+                    _v as [
+                      [string, Option<Ty>][0],
+                      Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                          { _tag: "TyFn" }
+                        > & {
+                          from: Extract<
+                            Extract<
+                              Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                              { _tag: "TyFn" }
+                            >["from"],
+                            { _tag: "TyCon" }
+                          >;
+                        };
+                      },
+                    ],
+                  )
+                : _v[0] === "sortBy" &&
+                    _v[1]._tag === "Some" &&
+                    _v[1].value._tag === "TyFn" &&
+                    _v[1].value.from._tag === "TyFn"
+                  ? (([
+                      ,
+                      {
+                        value: {
+                          from: { to: k },
+                        },
+                      },
+                    ]) => ordable(k))(
+                      _v as [
+                        [string, Option<Ty>][0],
+                        Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
+                          value: Extract<
+                            Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                            { _tag: "TyFn" }
+                          > & {
+                            from: Extract<
+                              Extract<
+                                Extract<[string, Option<Ty>][1], { _tag: "Some" }>["value"],
+                                { _tag: "TyFn" }
+                              >["from"],
+                              { _tag: "TyFn" }
+                            >;
+                          };
+                        },
+                      ],
+                    )
+                  : _v[0] === "sort"
+                    ? false
+                    : _v[0] === "sortBy"
+                      ? false
+                      : true)(_tuple(m, ty));
 const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "TyFn"

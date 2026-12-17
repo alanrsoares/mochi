@@ -1321,6 +1321,28 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
               sp
             )
         }
+      | ("__wasm_eq", [a, b], _) =>
+        // `a == b` by the operands' rep, as `==` compiles (ADR 0179): a lib
+        // helper does not depend on the span table, which a graph can lose.
+        switch s.reps |> Array.reduce(join, RNever) {
+          | RF64 => Ok({ code: a ++ b ++ [97], rep: RI32, extra: s.extra })
+          | RStr => strCall(ctx, "equals", a ++ b, [], RI32, s.extra, sp)
+          | RRef(i) when Map.has(i, ctx.eqs) => Ok(
+              {
+                code: a
+                  ++ b
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.eqs) |> Option.unwrapOr(0)),
+                rep: RI32,
+                extra: s.extra
+              }
+            )
+          | RRef(_) => unsupported(
+              "equality on this type (not on functions, or a type that may hold a Set or a Map)",
+              sp
+            )
+          | _ => Ok({ code: a ++ b ++ [70], rep: RI32, extra: s.extra })
+        }
       | ("__wasm_setKey", [x], _) =>
         // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
         // number (0x44 f64.const 0, 0xa0 f64.add).
@@ -2648,6 +2670,27 @@ let eqReach = (tys, setKeys: Set<string>, root) =>
     }
   }
 
+// Whether `e` names `name`, as a lib helper names an intrinsic.
+let calls = (name, e) =>
+  freeRefs(e, Set.empty)
+    |> Array.find(r => let (n, _) = r in n == name)
+    |> Option.isSome
+
+// Every struct type in a type: the roots of an intrinsic in a lib helper,
+// read from the helper instance's signature, not from its span table.
+let tyRoots = (ty, bases: Map<string, number>) =>
+  switch repOf(ty, bases) { | Some(RRef(i)) => [i] | _ => [] }
+    ++ switch Schemes.widenLits(ty) {
+      | Types.TyCon(_, args) => Array.flatMap(a => tyRoots(a, bases), args)
+      | Types.TyFn(a, b) => tyRoots(a, bases) ++ tyRoots(b, bases)
+      | Types.TyRecord(row) => rowRoots(row, bases)
+      | _ => []
+    }
+let rowRoots = (row, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, t, _, rest) => tyRoots(t, bases) ++ rowRoots(rest, bases)
+  | _ => []
+}
+
 // The struct types that a `==` in `e` compares, from the span table.
 let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
   | Ast.ECall(Ast.ERef("eq", _), args, Some("op"), _) => let rep = args
@@ -3360,6 +3403,11 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
   let eqIdxs = (user.fns
     |> Array.flatMap(f => eqRoots(f.body, f.tys, tys.bases)))
     ++ (globals |> Array.flatMap(g => eqRoots(g.body, g.tys, tys.bases)))
+    ++ (user.fns
+      |> Array.filter(f => calls("__wasm_eq", f.body))
+      |> Array.flatMap(f =>
+        Map.get(f.name, progEnv)
+          |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
     |> distinct
     |> Array.flatMap(root =>
       let reach = eqReach(tys, setKeys, root) in

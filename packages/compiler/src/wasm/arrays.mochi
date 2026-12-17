@@ -13,6 +13,12 @@
 // into their first argument and return it: a helper uses them only on an
 // array it made and has not yet returned, so no program sees a change.
 // `head` and `find` return an `Option` (ADR 0170).
+// `dedupe` keeps each element that `==` finds equal to itself and to no
+// earlier element, as the JS `_Array_dedupe` does, so it drops every NaN.
+// `dedupeBy` keeps each element whose key `==` finds equal to no kept key,
+// as `_Array_dedupeBy` does, so a NaN key is always kept. Both compare by the
+// intrinsic `__wasm_eq`, which the emitter compiles by the operands' rep
+// (ADR 0179).
 // `take` and `drop` cut like JS `slice`: a count is truncated, NaN is 0, and a
 // negative count is from the end.
 // A `Set` is an array of distinct elements in insertion order, so it shares
@@ -43,6 +49,7 @@ export let arraysSrc = Str.join(
     "extern __wasm_setElems : Set<a> -> [a] = \"wasm\" \"setElems\"",
     "extern __wasm_setKey : a -> a = \"wasm\" \"setKey\"",
     "extern __wasm_lt : a -> a -> bool = \"wasm\" \"lt\"",
+    "extern __wasm_eq : a -> a -> bool = \"wasm\" \"eq\"",
     "extern __wasm_mapOf : [(k, v)] -> Map<k, v> = \"wasm\" \"mapOf\"",
     "extern __wasm_mapEntries : Map<k, v> -> [(k, v)] = \"wasm\" \"mapEntries\"",
     "extern __wasm_fsqrt : number -> number = \"wasm\" \"fsqrt\"",
@@ -117,6 +124,22 @@ export let arraysSrc = Str.join(
     "    n < 2 ? xs : let h = floor(n / 2) in __wasm_mergeBy(before, __wasm_sortWith(before, __wasm_slice(0, h, xs)), __wasm_sortWith(before, __wasm_slice(h, n, xs)))",
     "let __wasm_sort = xs => __wasm_sortWith((a, b) => __wasm_lt(a, b), xs)",
     "let __wasm_sortBy = (f, xs) => __wasm_sortWith((a, b) => __wasm_lt(f(a), f(b)), xs)",
+    "let __wasm_seen = (x, xs, n) => loop (i = 0) { i == n ? false : __wasm_eq(__wasm_at(xs, i), x) ? true : recur(i + 1) }",
+    "let __wasm_dedupe = xs =>",
+    "  let n = __wasm_len(xs) in",
+    "    loop (i = 0, j = 0, out = __wasm_new(n)) {",
+    "      i == n",
+    "        ? __wasm_slice(0, j, out)",
+    "        : let x = __wasm_at(xs, i) in __wasm_eq(x, x) && !__wasm_seen(x, xs, i) ? recur(i + 1, j + 1, __wasm_set(out, j, x)) : recur(i + 1, j, out)",
+    "    }",
+    "let __wasm_dedupeBy = (f, xs) =>",
+    "  let n = __wasm_len(xs) in",
+    "    loop (i = 0, j = 0, out = __wasm_new(n), keys = __wasm_new(n)) {",
+    "      i == n",
+    "        ? __wasm_slice(0, j, out)",
+    "        : let x = __wasm_at(xs, i) in",
+    "          let k = f(x) in __wasm_seen(k, keys, j) ? recur(i + 1, j, out, keys) : recur(i + 1, j + 1, __wasm_set(out, j, x), __wasm_set(keys, j, k))",
+    "    }",
     "let __wasm_memberOf = (x, xs, n) =>",
     "  x != x",
     "    ? loop (i = 0) { i == n ? false : let y = __wasm_at(xs, i) in y != y ? true : recur(i + 1) }",
@@ -213,7 +236,9 @@ export let members = [
   "get",
   "contains",
   "sort",
-  "sortBy"
+  "sortBy",
+  "dedupe",
+  "dedupeBy"
 ]
 
 /// The `Set.x` names that resolve to helper `__wasm_Set_x`: every function

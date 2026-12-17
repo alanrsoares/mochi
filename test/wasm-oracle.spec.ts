@@ -413,8 +413,6 @@ const capability: Record<string, string> = {
   // gap: `compare` and `Array.sort` on records and variants.
   "examples.spec/compiled sorting compares payloads structurally":
     "unsupported call to 'compare' (only on numbers and strings)",
-  // gap: `Array.dedupeBy` (and `Array.dedupe`).
-  "examples.spec/dedupeBy keeps first representatives": "unsupported call to 'Array.dedupeBy'",
   ...Object.fromEntries(
     Object.keys(optionalArms).map((label) => [
       `examples.spec/optional field match: ${label}`,

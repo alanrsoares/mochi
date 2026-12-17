@@ -201,6 +201,23 @@ let eqable = t => switch widenLits(t) {
   | _ => false
 }
 
+// Whether `==` on the type may have an eq function (ADR 0179): it holds no
+// function, `Set` or `Map`. A variant that holds a function has none, and
+// the emitter reports it.
+let eqDeep = t => switch widenLits(t) {
+  | Types.TyCon(n, args) => !Array.contains(
+      n,
+      ["Set", "Map", "Dict"]
+    ) && !(Array.find(a => !eqDeep(a), args) |> Option.isSome)
+  | Types.TyRecord(row) => rowEqDeep(row)
+  | Types.TyFn(_, _) => false
+  | _ => true
+}
+let rowEqDeep = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => eqDeep(t) && rowEqDeep(rest)
+  | _ => true
+}
+
 // Whether `<` on the type is a wasm opcode or a string compare.
 let ordable = t => switch widenLits(t) {
   | Types.TyCon(n, []) => n == "number" || n == "string"
@@ -208,9 +225,14 @@ let ordable = t => switch widenLits(t) {
 }
 
 // Whether an `Array` member's helper takes the reference's type `ty`:
-// `contains` compares by `==`, `sort` and `sortBy` order by `<`.
+// `contains` compares by `==`, `sort` and `sortBy` order by `<`, and
+// `dedupe` and `dedupeBy` compare elements or keys structurally.
 let arrayOk = (m, ty) => switch (m, ty) {
   | ("contains", _) => eqArg(ty)
+  | ("dedupe", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
+  | ("dedupeBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
+  | ("dedupe", _) => false
+  | ("dedupeBy", _) => false
   | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => ordable(e)
   | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => ordable(k)
   | ("sort", _) => false
