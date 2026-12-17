@@ -229,6 +229,7 @@ What else was on the table and why not.
 | [0195](0195-wasm-labeled-parameters.md) | Wasm: labeled parameters | Accepted |
 | [0196](0196-wasm-map-set-keys-and-literals.md) | Wasm: `Map` and `Set` keys, `empty` and literals | Accepted |
 | [0197](0197-wasm-complete-tree-walks.md) | Wasm: complete tree walks and local groups | Accepted |
+| [0198](0198-wasm-prelude-name-hygiene.md) | Wasm: prelude name hygiene | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

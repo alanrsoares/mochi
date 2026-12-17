@@ -43,6 +43,7 @@ import {
   _List_concat,
   _Map_fromEntries,
   _Map_get,
+  _Map_has,
   _Map_keys,
   _Map_set,
   _Map_size,
@@ -69,7 +70,7 @@ import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { freeRefs, mapChildren } from "./lift";
-import { refKey, rename } from "./mono";
+import { preludeRenames, refKey, rename } from "./mono";
 
 const stemOf: (path: string) => string = (path: string) => {
   const base: string = _Option_unwrapOr(path, _Array_head(_Array_reverse(_Str_split("/", path))));
@@ -217,16 +218,19 @@ const scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState): Map<st
     own,
     m.stmts,
   );
-const linkValue = (value: Expr, scope: Map<string, string>): [Expr, StageErr[]] => {
+const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Expr, StageErr[]] => {
   const renames: Map<string, string> = _Map_fromEntries(
-    _Array_flatMap(
-      (r: [string, SpanAt]) =>
-        (([g, sp]: [string, SpanAt]) =>
-          ((_v) =>
-            _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
-              ? (({ value: x }) => [_tuple(refKey(g, sp), x)])(_v)
-              : ([] as [string, string][]))(_Map_get(g, scope)))(r),
-      freeRefs(value, new Set<string>()),
+    concat(
+      _Array_flatMap(
+        (r: [string, SpanAt]) =>
+          (([g, sp]: [string, SpanAt]) =>
+            ((_v) =>
+              _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
+                ? (({ value: x }) => [_tuple(refKey(g, sp), x)])(_v)
+                : ([] as [string, string][]))(_Map_get(g, scope)))(r),
+        freeRefs(value, new Set<string>()),
+      ),
+      entry ? ([] as [string, string][]) : preludeRenames(value, (n: string) => _Map_has(n, scope)),
     ),
   );
   const linked: Expr = _Map_size(renames) === 0 ? value : rename(value, renames);
@@ -316,7 +320,7 @@ const linkModule: <A>(st: LinkState, i: A, m: LinkModule, entry: boolean) => Lin
               ),
               errs,
             ),
-          ])(linkValue(value, scope));
+          ])(linkValue(value, scope, entry));
         }
         case "SExtern": {
           const {

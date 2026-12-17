@@ -2315,6 +2315,54 @@ export let f = (n: number) => id(n) + Array.length(Array.append(n, geometry.xs))
     expect(fx.f?.(4)).toBe(5);
   });
 
+  test("an entry name does not bind a dependency's prelude names (ADR 0198)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `export let twice = (xs: [number]) => map(x => x * 2, xs)
+export let count = (xs: [number]) => length(xs) + Array.length(filter(x => x > 1, xs))
+export let shown = (n: number) => Str.length(show(n))`,
+        "main.mochi": `import { twice, count, shown } from "./dep.mochi"
+let map = (f: number -> number, xs: [number]) => [0]
+let length = (xs: [number]) => 99
+let filter = (p: number -> bool, xs: [number]) => xs
+let show = (n: number) => "user"
+export let a = (n: number) => Array.get(1, twice([1, n])) |> Option.unwrapOr(-1)
+export let b = (n: number) => count([1, n])
+export let c = (n: number) => shown(n)
+export let d = (n: number) => length([n]) + Str.length(show(n))`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect([x.a?.(5), x.b?.(5), x.c?.(5), x.d?.(5)]).toEqual([10, 3, 1, 103]);
+  });
+
+  test("an entry name does not bind a dependency's compare, pi or math (ADR 0198)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `export let cmp = (n: number) => compare({ a: n, b: "x" }, { a: 2, b: "y" })
+export let area = (r: number) => pi * r * r
+export let fl = (x: number) => floor(x) + ceil(x) + abs(x)`,
+        "main.mochi": `import { cmp, area, fl } from "./dep.mochi"
+let compare = (a: number, b: number) => 42
+let pi = 3
+let floor = (x: number) => 100
+let ceil = (x: number) => 100
+let abs = (x: number) => 100
+export let f = (n: number) => cmp(n) * 1000 + fl(n) + compare(n, n) + pi
+export let g = (n: number) => area(n)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(-1.5)).toBe(-1000 + (-2 - 1 + 1.5) + 42 + 3);
+    expect(x.g?.(1)).toBe(Math.PI);
+  });
+
   test("two modules may not declare one variant type name", () => {
     const r = buildGraph(
       {

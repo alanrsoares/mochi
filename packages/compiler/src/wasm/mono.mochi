@@ -179,6 +179,44 @@ export let rename = (e, renames: Map<string, string>) => switch e {
   | _ => mapChildren(e, x => rename(x, renames))
 }
 
+/// The prelude spelling of a name. No identifier can spell `prelude:`, so no
+/// program name binds it: a reference in this spelling always means the
+/// prelude's name (ADR 0198).
+export let preludeRef = n => "prelude:${n}"
+
+/// The name that a reference in the prelude spelling means.
+export let unprelude = n =>
+  Str.startsWith("prelude:", n) ? Some(Str.slice(8, Str.length(n), n)) : None
+
+/// The renames that give each free reference of `value` its prelude
+/// spelling: a bare name that `inScope` does not bind and that is not the
+/// namespace of a member reference, such as `Array` in `Array.length`.
+export let preludeRenames = (value, inScope) =>
+  let refs = freeRefs(value, Set.empty) in
+  let spaces = Set.fromArray(
+    refs
+      |> Array.flatMap(r =>
+        let (g, _) = r in
+          Str.contains(".", g)
+            ? Str.split(".", g) |> Array.head |> Option.mapOr([], ns => [ns])
+            : [])
+  ) in
+    refs
+      |> Array.flatMap(r =>
+        let (g, sp) = r in
+          Str.contains(
+            ".",
+            g
+          ) || Set.has(g, spaces) || inScope(g) || Option.isSome(unprelude(g))
+            ? []
+            : [(refKey(g, sp), preludeRef(g))])
+
+// `value` with each free reference that `own` does not bind in the prelude
+// spelling.
+let markPrelude = (value, own: Set<string>) =>
+  let renames = Map.fromEntries(preludeRenames(value, n => Set.has(n, own))) in
+    Map.size(renames) == 0 ? value : rename(value, renames)
+
 // The span table of one instance of a function whose lambda is at `lsp`.
 let instTable = (typed: [Types.TypeAt], lsp: Ast.Span, s: Subst) =>
   Map.fromEntries(
@@ -645,8 +683,31 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 /// the types of the instances' span tables and of the pinned bindings, which
 /// `typed` does not have.
 export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
+  // A helper's reference to a name it does not define, such as `floor` or
+  // `Some`, is the prelude's, whatever the program defines (ADR 0198).
+  let libOwn = Set.fromArray(
+    lib.stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
+        | _ => []
+      })
+  ) in
+  let libStmts = lib.stmts
+    |> map(s => switch s {
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
+          n,
+          nsp,
+          annot,
+          markPrelude(value, libOwn),
+          exported,
+          doc,
+          sp
+        )
+      | other => other
+    }) in
   let pinned = pinLets(stmts, typed) in
-  let libPinned = pinLets(lib.stmts, lib.typed) in
+  let libPinned = pinLets(libStmts, lib.typed) in
   let spanTys = Map.fromEntries(
     pinned.typed |> map(t => (spanKey(t.span), t.ty))
   ) in
@@ -656,7 +717,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   let rootTys = rooted.tys in
   let fns = Map.fromEntries(
     fnsOf(stmts, env, pinned.typed, isGeneric)
-      ++ fnsOf(lib.stmts, lib.env, libPinned.typed, _ => true)
+      ++ fnsOf(libStmts, lib.env, libPinned.typed, _ => true)
   ) in
   let generic = Map.fromEntries(
     Map.keys(fns)
@@ -679,6 +740,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
           ++ freeRefs(value, own)
       | _ => []
     })
+    |> map(r => let (n, rsp) = r in (unprelude(n) |> Option.unwrapOr(n), rsp))
     |> Array.filter(r => let (n, _) = r in Str.startsWith("__wasm_", n))
     |> Array.reduce(
       (st, r) =>
@@ -686,15 +748,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
           fail(st, "wasm: the name '${n}' is reserved (prefix '__wasm_')", rsp),
       { insts: #{}, made: #{}, queue: [], env, errs: [] }
     ) in
-  // A reference's function: a generic one, or the helper a prelude name
-  // resolves to, unless the program defines that name itself. `show`
-  // resolves by the type of its argument, at the reference's type `ty`.
-  let resolve = (g, ty) =>
-    Map.has(g, generic)
-      ? Some(g)
-      : Set.has(g, own)
-      ? None
-      : Array.contains(g, globals)
+  // The helper a prelude name resolves to. `show` resolves by the type of
+  // its argument, at the reference's type `ty`.
+  let builtin = (g, ty) =>
+    Array.contains(g, globals)
       ? Some("__wasm_${g}")
       : g == "show"
       ? switch ty |> Option.map(widenLits) {
@@ -736,6 +793,17 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   // A value that holds a function may call what its initializer names, as
   // `let alias = mk` does. Another value is a global read: its externs ran
   // when it was set.
+  // A reference's function: a generic one, or the helper a prelude name
+  // resolves to, unless the program defines that name itself. A name in the
+  // prelude spelling resolves only to a helper (ADR 0198).
+  let resolve = (g, ty) => switch unprelude(g) {
+    | Some(p) => builtin(p, ty)
+    | None => Map.has(g, generic)
+        ? Some(g)
+        : Set.has(g, own)
+        ? None
+        : builtin(g, ty)
+  } in
   let names = rs => rs |> map(r => let (g, _) = r in g) in
   let refsOf = Map.fromEntries(
     stmts

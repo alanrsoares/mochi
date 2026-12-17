@@ -255,7 +255,8 @@ const bindPat = (p: LamParam, psp: SpanAt): Pattern =>
  * new nodes take an empty span, which the span table has no type at.
  * `let? p = v in b` becomes `switch v { | Some(p) => b | None => None }`
  * or `switch v { | Ok(p) => b | Err($e) => Err($e) }` (ADR 0184). The new
- * `None` and `Err($e)` take the `let?`'s span, which has their type.
+ * `None` and `Err($e)` take the `let?`'s span, which has their type, and
+ * the prelude spelling, so no program name binds them (ADR 0198).
  * A pipe into a call with a placeholder, `a |> f(x, _)`, becomes `f(x, a)`
  * (ADR 0153), with `a` bound first by a `let` unless it is a name or a literal.
  */
@@ -273,13 +274,13 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                     ? {
                         pattern: Ast.PCtor("None", [] as Pattern[], None as Option<string>, at),
                         guard: None,
-                        body: Ast.ERef("None", sp),
+                        body: Ast.ERef("prelude:None", sp),
                       }
                     : {
                         pattern: Ast.PCtor("Err", [Ast.PBind(e, at)], None as Option<string>, at),
                         guard: None,
                         body: Ast.ECall(
-                          Ast.ERef("Err", at),
+                          Ast.ERef("prelude:Err", at),
                           [Ast.ERef(e, at)],
                           None as Option<string>,
                           sp,

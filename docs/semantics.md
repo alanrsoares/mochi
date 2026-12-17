@@ -296,6 +296,10 @@ module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md),
 - A module that two modules import is one module: its functions and types
   exist once.
 - A program's exports are the exports of its entry module.
+- A name that a module does not bind is the prelude's. A binding of the
+  same name in another module, the entry too, does not change it. The
+  backend's own helpers use the prelude's names in the same way
+  ([ADR 0198](adr/0198-wasm-prelude-name-hygiene.md)).
 
 ## Top-level values
 

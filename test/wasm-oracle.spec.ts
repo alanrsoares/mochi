@@ -442,6 +442,16 @@ let out = (Map.get("a", m), Map.get("b", m), Map.get("c", m))`,
 let out = run(3)`,
   ),
   inline(
+    "a program's floor does not change the array helpers",
+    `let floor = (x: number) => x + 0.5
+let out = (floor(1), Array.sort([3, 1, 2]), Array.take(2.7, [1, 2, 3, 4]), Array.drop(1.5, [1, 2, 3]))`,
+  ),
+  inline(
+    "a program's ceil does not change the array helpers",
+    `let ceil = (x: number) => x * 10
+let out = (ceil(1), Array.take(-1.5, [1, 2, 3, 4]), Array.drop(-1.5, [1, 2, 3, 4]))`,
+  ),
+  inline(
     "pipe placeholder",
     `let f3 = (a, b, c) => a * 100 + b * 10 + c
 let out = [5 |> f3(1, _, 3), 5 -> f3(1, _, 3), 5 |> f3(_, 2, 3), 5 |> f3(_, _, 3), (2 + 3) |> f3(_, _, 0)]`,

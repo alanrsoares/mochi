@@ -33,7 +33,13 @@ import {
   spanKey,
   uses
 } from "./lift.mochi"
-import { applyTy, matchTy, monomorphize, noSubst } from "./mono.mochi"
+import {
+  applyTy,
+  matchTy,
+  monomorphize,
+  noSubst,
+  unprelude
+} from "./mono.mochi"
 import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`,
@@ -1720,18 +1726,23 @@ let argsRep = (ctx: WasmCtx, args) =>
 // A saturated call to a top-level function the module defines, or a
 // saturated constructor. A binding shadows a constructor of the same name, as
 // in inference. A call to a function that already failed adds no second
-// diagnostic.
-let genCall = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
+// diagnostic. A name in the prelude spelling is the prelude's, and no
+// binding or extern shadows it (ADR 0198).
+let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
   let s = genSeq(ctx, args, extra) in
-  let bound = Map.has(
+  let prelude = unprelude(spelled) in
+  let name = prelude |> Option.unwrapOr(spelled) in
+  let bound = Option.isNone(
+    prelude
+  ) && (Map.has(
     name,
     ctx.scope
   ) || Map.has(
     name,
     ctx.fns
-  ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed) in
+  ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed)) in
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
-      | None when !bound && Map.has(name, ctx.externs) => s
+      | None when !bound && Option.isNone(prelude) && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
       | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
 // locals; on strings the import, by UTF-16 code units as JS orders; on
@@ -2575,6 +2586,41 @@ let genInterp = (ctx: WasmCtx, parts, extra: [WasmRep], sp) =>
       | _ => unsupported("interpolation (import missing)", sp)
     }
 
+// A reference: a local (0x20 local.get), a nullary constructor, a top-level
+// function or value, or the prelude's `pi`.
+let genRef = (ctx: WasmCtx, name, extra: [WasmRep], sp) => switch (Map.get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))) {
+  | (Some(l), _) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
+  | (None, Some(c)) when // A top-level binding of a constructor's name shadows it, as in JS.
+Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) => Ok(
+      newCtor(c, [], extra)
+    )
+  | _ => switch (Map.get(name, ctx.fns), Map.get(name, ctx.globals)) {
+      | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
+      | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
+      | _ when Set.has(name, ctx.failed) => Err([])
+      | _ when name == "pi" && !Map.has(name, ctx.externs) => preludePi(extra)
+      | _ => unrefd(name, sp)
+    }
+}
+
+// A reference in the prelude spelling: a nullary constructor or `pi`, which
+// no binding shadows (ADR 0198).
+let genPreludeRef = (ctx: WasmCtx, name, extra: [WasmRep], sp) => switch ctorAt(ctx, name, repAt(ctx, sp)) {
+  | Some(c) when Array.length(c.fields) == 0 => Ok(newCtor(c, [], extra))
+  | _ when name == "pi" => preludePi(extra)
+  | _ => unrefd(name, sp)
+}
+
+// The prelude's `pi`, `Math.PI` (0x44 f64.const).
+let preludePi = (extra: [WasmRep]) =>
+  Ok({ code: [68] ++ f64Bytes(pi), rep: RF64, extra })
+
+let unrefd = (name, sp: Ast.Span) =>
+  unsupported(
+    "reference to '${name}' (only locals, top-level names of the program and nullary constructors)",
+    sp
+  )
+
 let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.ENum(v, _, _) =>
     // 0x44 f64.const
@@ -2586,26 +2632,9 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       | None => unsupported("string literal (import missing)", sp)
     }
   | Ast.EInterp(parts, sp) => genInterp(ctx, parts, extra, sp)
-  | Ast.ERef(name, sp) =>
-    // 0x20 local.get
-    switch (Map.get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))) {
-      | (Some(l), _) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
-      | (None, Some(c)) when // A top-level binding of a constructor's name shadows it, as in JS.
-Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) => Ok(
-          newCtor(c, [], extra)
-        )
-      | _ => switch (Map.get(name, ctx.fns), Map.get(name, ctx.globals)) {
-          | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
-          | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
-          | _ when Set.has(name, ctx.failed) => Err([])
-          | _ when name == "pi" && !Map.has(name, ctx.externs) =>
-            // The prelude's `pi`, `Math.PI` (0x44 f64.const).
-            Ok({ code: [68] ++ f64Bytes(pi), rep: RF64, extra })
-          | _ => unsupported(
-              "reference to '${name}' (only locals, top-level names of the program and nullary constructors)",
-              sp
-            )
-        }
+  | Ast.ERef(spelled, sp) => switch unprelude(spelled) {
+      | Some(name) => genPreludeRef(ctx, name, extra, sp)
+      | None => genRef(ctx, spelled, extra, sp)
     }
   | Ast.ECall(Ast.ERef(op, _), args, Some("op"), sp) => genOp(
       ctx,
@@ -2945,9 +2974,10 @@ let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => swi
   | _ => Array.flatMap(c => eqRoots(c, tys, bases), children(e))
 }
 
-// The struct types that a `compare` in `e` orders, from the span table.
+// The struct types that a `compare` in `e` orders, from the span table. A
+// dependency's `compare` has the prelude spelling (ADR 0198).
 let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef("compare", _), [a, b], _, _) => (Map.get(
+  | Ast.ECall(Ast.ERef(f, _), [a, b], _, _) when f == "compare" || f == "prelude:compare" => (Map.get(
       spanKey(exprSpan(a)),
       tys
     )
@@ -3976,6 +4006,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.Ty
             {
               ...shared,
               fns: shared.rt,
+              externs: #{},
               ctors: #{},
               recs: #{},
               names: #{},
