@@ -1287,6 +1287,17 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_mapEntries", [xs], Some(a)) => Ok(
           { code: xs, rep: RRef(a.idx), extra: s.extra }
         )
+      | ("__wasm_fsqrt", [x], _) =>
+        // The prelude's `sqrt`, `min` and `max`: f64.sqrt 0x9F, f64.min 0xA4 and
+        // f64.max 0xA5, which treat NaN and -0 as `Math.sqrt`, `Math.min` and
+        // `Math.max` do.
+        Ok({ code: x ++ [159], rep: RF64, extra: s.extra })
+      | ("__wasm_fmin", [a, b], _) => Ok(
+          { code: a ++ b ++ [164], rep: RF64, extra: s.extra }
+        )
+      | ("__wasm_fmax", [a, b], _) => Ok(
+          { code: a ++ b ++ [165], rep: RF64, extra: s.extra }
+        )
       | ("__wasm_lt", [a, b], _) =>
         // `a < b` on numbers, or on strings by `compare` (ADR 0189).
         switch s.reps {
@@ -2360,7 +2371,8 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
       extra,
       sp
     )
-  | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when !Map.has(ns, ctx.scope) => unsupported(
+  | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when // A local or a top-level value is a record whose field is called.
+!Map.has(ns, ctx.scope) && !Map.has(ns, ctx.globals) => unsupported(
       "call to '${ns}.${name}' (prelude namespaces)",
       sp
     )

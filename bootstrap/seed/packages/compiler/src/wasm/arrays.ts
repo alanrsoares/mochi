@@ -17,6 +17,17 @@ export const arraysSrc = _Str_join("\n", [
   'extern __wasm_lt : a -> a -> bool = "wasm" "lt"',
   'extern __wasm_mapOf : [(k, v)] -> Map<k, v> = "wasm" "mapOf"',
   'extern __wasm_mapEntries : Map<k, v> -> [(k, v)] = "wasm" "mapEntries"',
+  'extern __wasm_fsqrt : number -> number = "wasm" "fsqrt"',
+  'extern __wasm_fmin : number -> number -> number = "wasm" "fmin"',
+  'extern __wasm_fmax : number -> number -> number = "wasm" "fmax"',
+  "let __wasm_square = (x: number) => x * x",
+  "let __wasm_sqrt = (x: number) => __wasm_fsqrt(x)",
+  "let __wasm_add = (a: number, b: number) => a + b",
+  "let __wasm_sub = (a: number, b: number) => a - b",
+  "let __wasm_mul = (a: number, b: number) => a * b",
+  "let __wasm_min = (a: number, b: number) => __wasm_fmin(a, b)",
+  "let __wasm_max = (a: number, b: number) => __wasm_fmax(a, b)",
+  "let __wasm_negate = (x: number) => -x",
   "let __wasm_length = xs => __wasm_len(xs)",
   "let __wasm_slice = (from, to, xs) => let n = to > from ? to - from : 0 in __wasm_copy(__wasm_new(n), 0, xs, from, n)",
   "let __wasm_cut = (k, n) => let t = k != k ? 0 : k < 0 ? ceil(k) : floor(k) in t < 0 ? (n + t < 0 ? 0 : n + t) : (t > n ? n : t)",
@@ -140,7 +151,20 @@ export const arraysSrc = _Str_join("\n", [
 /**
  * The unqualified prelude globals that resolve to a helper here.
  */
-export const globals = ["map", "filter", "reduce", "length"];
+export const globals = [
+  "map",
+  "filter",
+  "reduce",
+  "length",
+  "square",
+  "sqrt",
+  "add",
+  "sub",
+  "mul",
+  "min",
+  "max",
+  "negate",
+];
 /**
  * The `Array.x` names that resolve to helper `__wasm_x`.
  */

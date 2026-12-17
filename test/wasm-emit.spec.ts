@@ -1646,6 +1646,32 @@ describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () =
   });
 });
 
+// Gaps that the differential oracle found (ADR 0192).
+const oracleGapSrc = `let f3 = (a, b, c) => a * 100 + b * 10 + c
+let r = { n: 1, next: () => 7 }
+export let math = (a: number, b: number) => [square(a), sqrt(a), add(a, b), sub(a, b), mul(a, b), min(a, b), max(a, b), negate(a), [a, b] |> reduce(max, 0 - 1 / 0), add(a)(b)]
+export let holes = (a: number, b: number) => [a |> f3(1, _, 3), a -> f3(_, b, 3), (a + b) |> f3(_, _, 0), f3(a, b, 0) |> f3(_, _, _)]
+export let fieldCall = (n: number) => r.next() + n`;
+
+describe("prelude number functions, pipe placeholders and field calls (ADR 0192)", () => {
+  const mod = wasmModule(bytesOf(oracleGapSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    oracleGapSrc.replaceAll("export let", "let"),
+    "{ math, holes, fieldCall }",
+  ) as Record<string, AnyFn>;
+
+  test("agree with the JS backend over any doubles, -0 and NaN included", () => {
+    fc.assert(
+      fc.property(fc.double(), fc.double(), (a, b) => {
+        expect(ex.math?.(a, b)).toEqual(js.math?.(a, b));
+        expect(ex.holes?.(a, b)).toEqual(js.holes?.(a, b));
+        expect(Object.is(ex.fieldCall?.(a), js.fieldCall?.(a))).toBe(true);
+      }),
+    );
+  });
+});
+
 describe("externs are imported functions (ADR 0175)", () => {
   const externSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 extern shout : string -> string = "app:util" "shout"

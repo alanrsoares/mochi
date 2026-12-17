@@ -89,6 +89,17 @@ let spannedPat = (p, at: Ast.Span) => switch p {
   | _ => paramPat(p, [], at)
 }
 
+// A pipe placeholder `_` (ADR 0153), and a piped value that may be copied
+// into each one.
+let isPipeHole = a => switch a { | Ast.ERef("_", _) => true | _ => false }
+let isPipeAtom = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
 // A `let?` binder as a pattern.
 let bindPat = (p, psp: Ast.Span) => switch p {
   | Ast.LPSpanned(Ast.LPName(n, _), spans) => Ast.PBind(
@@ -107,6 +118,8 @@ let bindPat = (p, psp: Ast.Span) => switch p {
 /// `let? p = v in b` becomes `switch v { | Some(p) => b | None => None }`
 /// or `switch v { | Ok(p) => b | Err($e) => Err($e) }` (ADR 0184). The new
 /// `None` and `Err($e)` take the `let?`'s span, which has their type.
+/// A pipe into a call with a placeholder, `a |> f(x, _)`, becomes `f(x, a)`
+/// (ADR 0153), with `a` bound first by a `let` unless it is a name or a literal.
 export let unpattern = e => switch e {
   | Ast.ELetBind(param, psp, monad, value, body, sp) when monad == "Option" || monad == "Result" => let at = {
       start: sp.start,
@@ -139,6 +152,20 @@ export let unpattern = e => switch e {
     // A nullary lambda takes one unit parameter, as its type says, and a call
     // with no arguments passes `()` (ADR 0186).
     Ast.ELambda([Ast.LPName("$u${show(sp.start)}", None)], unpattern(body), sp)
+  | Ast.EPipe(left, Ast.ECall(fn, args, origin, _), _, sp) when Option.isSome(Array.find(isPipeHole, args)) =>
+    // `a |> f(x, _, y)` is `f(x, a, y)` (ADR 0153), for `->` too. A `left`
+    // that is not a name or a literal is bound once, before the arguments.
+    let atom = isPipeAtom(left) in
+    let at = { start: sp.start, end: sp.start } in
+    let name = "$pipe@${show(sp.start)}" in
+    let v = atom ? unpattern(left) : Ast.ERef(name, at) in
+    let call = Ast.ECall(
+      unpattern(fn),
+      args |> map(a => isPipeHole(a) ? v : unpattern(a)),
+      origin,
+      sp
+    ) in
+      atom ? call : Ast.ELetIn(name, at, None, unpattern(left), call, sp)
   | Ast.EPipe(left, Ast.ECall(fn, [], origin, csp), fast, sp) when fast == true =>
     // `a -> f()` is `f(a)`, not a nullary call: the pipe fills the argument.
     Ast.EPipe(
