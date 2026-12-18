@@ -15,6 +15,11 @@ export type MonoFn = { stmt: Stmt; ty: Ty; typed: TypeAt[] };
  * A typed program: the array helpers (`arrays.mochi`).
  */
 export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
+/**
+ * A moved local lambda: its top-level name and statement, and its type.
+ */
+export type Hoisted = { name: string; stmt: Stmt; ty: Ty };
+export type HoistCtx = { owner: string; global: Set<string>; tys: Map<string, Ty> };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -27,6 +32,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_range,
   _Array_reverse,
   _Array_sortBy,
   _Array_take,
@@ -106,12 +112,25 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
-import { children, freeRefs, mapChildren, paramNames, spanKey } from "./lift";
+import {
+  children,
+  freeRefs,
+  groupLambda,
+  localGroup,
+  mapChildren,
+  paramNames,
+  spanKey,
+  withGroup,
+} from "./lift";
 import {
   globals,
   renamedGlobals,
   inlineArity,
   arrayMembers,
+  dictMembers,
+  listGlobals,
+  listMembers,
+  listTy,
   mapMembers,
   members,
   optionMembers,
@@ -445,6 +464,24 @@ const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
       filter((t: TypeAt) => t.span.start >= lsp.start && t.span.end <= lsp.end, typed),
     ),
   );
+const listFn: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "TyFn" && _v.value.from._tag === "TyCon"
+      ? (({
+          value: {
+            from: { name: n },
+          },
+        }) => n === listTy)(
+          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }> & {
+              from: Extract<
+                Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>["from"],
+                { _tag: "TyCon" }
+              >;
+            };
+          },
+        )
+      : false)(ty);
 const memberOf = (ns: string, names: string[], g: string): Option<string> => {
   const p: string = `${ns}.`;
   return _Str_startsWith(p, g)
@@ -1361,6 +1398,390 @@ const isLambda: (e: Expr) => boolean = (e: Expr) => {
     }
   }
 };
+
+const hoistName = (owner: string, lsp: SpanAt): string => `${owner}#loc${show(lsp.start)}`;
+const isGlobalRef = (c: HoistCtx, moved: Hoisted[], r: [string, SpanAt]): boolean =>
+  (([n, rsp]: [string, SpanAt]) =>
+    _Set_has(refKey$(n, rsp), c.global) ||
+    _Option_isSome(_Array_find((h: Hoisted) => h.name === n, moved)))(r);
+const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
+  ((_v) =>
+    _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+      ? (([group, rest]: [
+          {
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            sp: SpanAt;
+          }[],
+          Expr,
+        ]) => {
+          const inner: [Expr, Hoisted[]][] = map(
+            (g: {
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            }) => hoistIn(groupLambda(g), c),
+            group,
+          );
+          return (([rest2, restOut]: [Expr, Hoisted[]]) => {
+            const below: Hoisted[] = concat(
+              _Array_flatMap((r: [Expr, Hoisted[]]) => (([, o]: [Expr, Hoisted[]]) => o)(r), inner),
+              restOut,
+            );
+            const lams: Expr[] = map(
+              (r: [Expr, Hoisted[]]) => (([l, ,]: [Expr, Hoisted[]]) => l)(r),
+              inner,
+            );
+            const names: string[] = map(
+              (g: {
+                name: string;
+                ns: SpanAt;
+                annot: Option<TypeExpr>;
+                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                sp: SpanAt;
+              }) => g.name,
+              group,
+            );
+            const moves: [
+              {
+                fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                name: string;
+                ns: SpanAt;
+                annot: Option<TypeExpr>;
+                sp: SpanAt;
+              },
+              Expr,
+            ][] = filter(
+              (
+                gl: [
+                  {
+                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ],
+              ) =>
+                (([g, l]: [
+                  {
+                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ]) =>
+                  _Option_exists((t: Ty) => !concrete(t), _Map_get(spanKey(g.fn.sp), c.tys)) &&
+                  !_Option_isSome(
+                    _Array_find(
+                      (r: [string, SpanAt]) => !isGlobalRef(c, below, r),
+                      freeRefs(l, _Set_fromArray([g.name])),
+                    ),
+                  ))(gl),
+              zipPairs(group, lams),
+            );
+            const movedNames: string[] = map(
+              (
+                gl: [
+                  {
+                    name: string;
+                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ],
+              ) =>
+                (([g, ,]: [
+                  {
+                    name: string;
+                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ]) => g.name)(gl),
+              moves,
+            );
+            const renames: Map<string, string> = _Map_fromEntries(
+              _Array_flatMap(
+                (
+                  gl: [
+                    {
+                      name: string;
+                      fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      sp: SpanAt;
+                    },
+                    Expr,
+                  ],
+                ) =>
+                  (([g, ,]: [
+                    {
+                      name: string;
+                      fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      sp: SpanAt;
+                    },
+                    Expr,
+                  ]) => {
+                    const bound: Set<string> = _Set_fromArray(
+                      filter((n: string) => n !== g.name, names),
+                    );
+                    return map(
+                      (r: [string, SpanAt]) =>
+                        (([n, rsp]: [string, SpanAt]) =>
+                          _tuple(refKey$(n, rsp), hoistName(c.owner, g.fn.sp)))(r),
+                      filter(
+                        (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n === g.name)(r),
+                        _Array_flatMap((x: Expr) => freeRefs(x, bound), concat(lams, [rest2])),
+                      ),
+                    );
+                  })(gl),
+                moves,
+              ),
+            );
+            const kept: [
+              {
+                name: string;
+                ns: SpanAt;
+                annot: Option<TypeExpr>;
+                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                sp: SpanAt;
+              },
+              Expr,
+            ][] = filter(
+              (
+                gl: [
+                  {
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ],
+              ) =>
+                (([g, ,]: [
+                  {
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ]) => !_Array_contains(g.name, movedNames))(gl),
+              zipPairs(group, lams),
+            );
+            const out: Hoisted[] = map(
+              (
+                gl: [
+                  {
+                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    ns: SpanAt;
+                    name: string;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ],
+              ) =>
+                (([g, l]: [
+                  {
+                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    ns: SpanAt;
+                    name: string;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  },
+                  Expr,
+                ]) => {
+                  const name: string = hoistName(c.owner, g.fn.sp);
+                  return {
+                    name: name,
+                    stmt: Ast.SLet(
+                      name,
+                      g.ns,
+                      None as Option<TypeExpr>,
+                      rename$(l, renames),
+                      false,
+                      None as Option<string>,
+                      g.fn.sp,
+                    ),
+                    ty: _Option_unwrapOr(Types.tUnit, _Map_get(spanKey(g.fn.sp), c.tys)),
+                  };
+                })(gl),
+              moves,
+            );
+            return _tuple(
+              withGroup(
+                map(
+                  (
+                    gl: [
+                      {
+                        name: string;
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                        sp: SpanAt;
+                      },
+                      Expr,
+                    ],
+                  ) =>
+                    (([g, ,]: [
+                      {
+                        name: string;
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                        sp: SpanAt;
+                      },
+                      Expr,
+                    ]) => g)(gl),
+                  kept,
+                ),
+                map(
+                  (
+                    gl: [
+                      {
+                        name: string;
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                        sp: SpanAt;
+                      },
+                      Expr,
+                    ],
+                  ) =>
+                    (([, l]: [
+                      {
+                        name: string;
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                        sp: SpanAt;
+                      },
+                      Expr,
+                    ]) => rename$(l, renames))(gl),
+                  kept,
+                ),
+                rename$(rest2, renames),
+              ),
+              concat(below, out),
+            );
+          })(hoistIn(rest, c));
+        })(localGroup(e))
+      : ((rs: { orig: Expr; expr: Expr; out: Hoisted[] }[]) =>
+          _tuple(
+            mapChildren(e, (ch: Expr) =>
+              _Option_mapOr(
+                ch,
+                (r: { expr: Expr; orig: Expr; out: Hoisted[] }) => r.expr,
+                _Array_find((r: { orig: Expr; expr: Expr; out: Hoisted[] }) => eq(r.orig, ch), rs),
+              ),
+            ),
+            _Array_flatMap((r: { out: Hoisted[]; orig: Expr; expr: Expr }) => r.out, rs),
+          ))(
+          map(
+            (ch: Expr) =>
+              (([x2, o]: [Expr, Hoisted[]]) => ({ orig: ch, expr: x2, out: o }))(hoistIn(ch, c)),
+            children(e),
+          ),
+        ))(e);
+const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[], ys: B[]) =>
+  _Array_flatMap(
+    (i: number) =>
+      ((_v) =>
+        _v[0]._tag === "Some" && _v[1]._tag === "Some"
+          ? (([{ value: x }, { value: y }]) => [_tuple(x, y)])(
+              _v as [
+                Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
+                Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
+              ],
+            )
+          : ([] as [A, B][]))(_tuple(_Array_get(i, xs), _Array_get(i, ys))),
+    _Array_range(0, length(xs)),
+  ),
+);
+/**
+ * The program with each local lambda that is generic and captures no local
+ * moved to a top-level function before its owner, and `env` with its scheme
+ * (ADR 0210). Mono then compiles one copy per type that its uses need, as
+ * for any generic function, where a span table holds one type per span.
+ */
+const hoistLocals = (
+  stmts: Stmt[],
+  env: Map<string, Scheme>,
+  typed: TypeAt[],
+): { env: Map<string, Scheme>; stmts: Stmt[] } => {
+  const tys: Map<string, Ty> = _Map_fromEntries(
+    map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
+  );
+  return reduce(
+    _curry(2, (acc: { env: Map<string, Scheme>; stmts: Stmt[] }, s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+          const global: Set<string> = _Set_fromArray(
+            map(
+              (r: [string, SpanAt]) => (([g, rsp]: [string, SpanAt]) => refKey$(g, rsp))(r),
+              freeRefs(value, new Set<string>()),
+            ),
+          );
+          return (([value2, out]: [Expr, Hoisted[]]) => ({
+            stmts: concat(
+              concat(
+                acc.stmts,
+                map((h: Hoisted) => h.stmt, out),
+              ),
+              [Ast.SLet(n, nsp, annot, value2, exported, doc, sp)],
+            ),
+            env: reduce(
+              _curry(2, (m: Map<string, Scheme>, h: Hoisted) => {
+                const free: VarSets = freeInType(h.ty);
+                return _Map_set(
+                  h.name,
+                  {
+                    vars: _Set_toArray(free.tv),
+                    rvars: _Set_toArray(free.rv),
+                    ty: h.ty,
+                    eq: [] as number[],
+                    ord: [] as number[],
+                    eqRows: [] as number[],
+                    ordRows: [] as number[],
+                  },
+                  m,
+                );
+              }),
+              acc.env,
+              out,
+            ),
+          }))(hoistIn(value, { owner: n, global: global, tys: tys }));
+        }
+        default: {
+          const other = $match;
+          return { ...acc, stmts: concat(acc.stmts, [other]) };
+        }
+      }
+    }),
+    { stmts: [] as Stmt[], env: env },
+    stmts,
+  );
+};
 const isGeneric: (sc: Scheme) => boolean = (sc: Scheme) => length(sc.vars) + length(sc.rvars) > 0;
 const fnsOf = (
   stmts: Stmt[],
@@ -1391,8 +1812,8 @@ const fnsOf = (
     stmts,
   );
 const monomorphize$ = (
-  stmts: Stmt[],
-  env: Map<string, Scheme>,
+  stmts0: Stmt[],
+  env0: Map<string, Scheme>,
   typed: TypeAt[],
   lib: MonoLib,
 ): {
@@ -1402,6 +1823,9 @@ const monomorphize$ = (
   generic: string[];
   instTys: Ty[];
 } => {
+  const hoisted: { env: Map<string, Scheme>; stmts: Stmt[] } = hoistLocals(stmts0, env0, typed);
+  const stmts: Stmt[] = hoisted.stmts;
+  const env: Map<string, Scheme> = hoisted.env;
   const libOwn: Set<string> = _Set_fromArray(
     _Array_flatMap((s: Stmt) => {
       const $match = s;
@@ -1508,41 +1932,25 @@ const monomorphize$ = (
   const builtin: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,
     (g: string, ty: Option<Ty>) =>
-      _Array_contains(g, globals)
-        ? (Some(`__wasm_${g}`) as Option<string>)
-        : _Map_has(g, renamedGlobals)
-          ? _Map_get(g, renamedGlobals)
-          : g === "show"
-            ? ((_v) =>
-                _v._tag === "Some" &&
-                _v.value._tag === "TyFn" &&
-                _v.value.from._tag === "TyCon" &&
-                _v.value.from.args.length === 0 &&
-                (({
-                  value: {
-                    from: { name: t },
-                  },
-                }) => _Array_contains(t, Strings.shown))(
-                  _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                      { _tag: "TyFn" }
-                    > & {
-                      from: Extract<
-                        Extract<
-                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                          { _tag: "TyFn" }
-                        >["from"],
-                        { _tag: "TyCon" }
-                      >;
-                    };
-                  },
-                )
-                  ? (({
+      _Array_contains(g, listGlobals)
+        ? (Some(`__wasm_List_${g}`) as Option<string>)
+        : g === "concat" && listFn(ty)
+          ? (Some("__wasm_List_concat") as Option<string>)
+          : _Array_contains(g, globals)
+            ? (Some(`__wasm_${g}`) as Option<string>)
+            : _Map_has(g, renamedGlobals)
+              ? _Map_get(g, renamedGlobals)
+              : g === "show"
+                ? ((_v) =>
+                    _v._tag === "Some" &&
+                    _v.value._tag === "TyFn" &&
+                    _v.value.from._tag === "TyCon" &&
+                    _v.value.from.args.length === 0 &&
+                    (({
                       value: {
                         from: { name: t },
                       },
-                    }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                    }) => _Array_contains(t, Strings.shown))(
                       _v as Extract<Option<Ty>, { _tag: "Some" }> & {
                         value: Extract<
                           Extract<Option<Ty>, { _tag: "Some" }>["value"],
@@ -1558,59 +1966,91 @@ const monomorphize$ = (
                         };
                       },
                     )
-                  : (None as Option<string>))(_Option_map(widenLits, ty))
-            : _Option_orElse(
-                _Option_flatMap(
-                  (m: string) =>
-                    _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
-                      ? (Some(`__wasm_Set_${m}`) as Option<string>)
-                      : (None as Option<string>),
-                  memberOf("Set", setMembers, g),
-                ),
-                _Option_orElse(
-                  _Option_flatMap(
-                    (m: string) =>
-                      _Option_exists(eqDeep, mapKey(m, ty))
-                        ? (Some(`__wasm_Map_${m}`) as Option<string>)
-                        : (None as Option<string>),
-                    memberOf("Map", mapMembers, g),
-                  ),
-                  _Option_orElse(
-                    _Option_map(
-                      (m: string) => `__wasm_Result_${m}`,
-                      memberOf("Result", resultMembers, g),
+                      ? (({
+                          value: {
+                            from: { name: t },
+                          },
+                        }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                            value: Extract<
+                              Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                              { _tag: "TyFn" }
+                            > & {
+                              from: Extract<
+                                Extract<
+                                  Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                                  { _tag: "TyFn" }
+                                >["from"],
+                                { _tag: "TyCon" }
+                              >;
+                            };
+                          },
+                        )
+                      : (None as Option<string>))(_Option_map(widenLits, ty))
+                : _Option_orElse(
+                    _Option_flatMap(
+                      (m: string) =>
+                        _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
+                          ? (Some(`__wasm_Set_${m}`) as Option<string>)
+                          : (None as Option<string>),
+                      memberOf("Set", setMembers, g),
                     ),
                     _Option_orElse(
-                      _Option_flatMap(
-                        (m: string) =>
-                          m !== "contains" || eqArg(ty)
-                            ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                            : (None as Option<string>),
-                        memberOf("Option", optionMembers, g),
+                      _Option_map(
+                        (m: string) => `__wasm_Dict_${m}`,
+                        memberOf("Dict", dictMembers, g),
                       ),
                       _Option_orElse(
                         _Option_map(
-                          (m: string) => `__wasm_Str_${m}`,
-                          memberOf("Str", Strings.members, g),
+                          (m: string) => `__wasm_List_${m}`,
+                          memberOf("List", listMembers, g),
                         ),
                         _Option_orElse(
-                          _Option_map(
-                            (m: string) => `__wasm_Array_${m}`,
-                            memberOf("Array", arrayMembers, g),
-                          ),
                           _Option_flatMap(
                             (m: string) =>
-                              arrayOk(m, ty)
-                                ? (Some(`__wasm_${m}`) as Option<string>)
+                              _Option_exists(eqDeep, mapKey(m, ty))
+                                ? (Some(`__wasm_Map_${m}`) as Option<string>)
                                 : (None as Option<string>),
-                            memberOf("Array", members, g),
+                            memberOf("Map", mapMembers, g),
+                          ),
+                          _Option_orElse(
+                            _Option_map(
+                              (m: string) => `__wasm_Result_${m}`,
+                              memberOf("Result", resultMembers, g),
+                            ),
+                            _Option_orElse(
+                              _Option_flatMap(
+                                (m: string) =>
+                                  m !== "contains" || eqArg(ty)
+                                    ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                                    : (None as Option<string>),
+                                memberOf("Option", optionMembers, g),
+                              ),
+                              _Option_orElse(
+                                _Option_map(
+                                  (m: string) => `__wasm_Str_${m}`,
+                                  memberOf("Str", Strings.members, g),
+                                ),
+                                _Option_orElse(
+                                  _Option_map(
+                                    (m: string) => `__wasm_Array_${m}`,
+                                    memberOf("Array", arrayMembers, g),
+                                  ),
+                                  _Option_flatMap(
+                                    (m: string) =>
+                                      arrayOk(m, ty)
+                                        ? (Some(`__wasm_${m}`) as Option<string>)
+                                        : (None as Option<string>),
+                                    memberOf("Array", members, g),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
   );
   const resolve: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,
@@ -2075,6 +2515,6 @@ const monomorphize$ = (
  * `typed` does not have.
  */
 export const monomorphize: _Curry<
-  [stmts: Stmt[], env: Map<string, Scheme>, typed: TypeAt[], lib: MonoLib],
+  [stmts0: Stmt[], env0: Map<string, Scheme>, typed: TypeAt[], lib: MonoLib],
   { items: LiftItem[]; env: Map<string, Scheme>; errs: PErr[]; generic: string[]; instTys: Ty[] }
 > = _curry(4, monomorphize$);

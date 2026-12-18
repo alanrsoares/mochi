@@ -10,6 +10,8 @@
 // a Cloudflare Worker that imports a precompiled module, gets the same values
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
+import { show } from "../prelude/runtime.ts";
+
 /** `WebAssembly.Module` options that turn on the builtins and the literals. */
 export const wasmCompileOptions = {
   builtins: ["js-string"],
@@ -61,6 +63,8 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
     "mochi:host": {
       showNumber: (n: number) => String(n),
       showString: (s: string) => JSON.stringify(s),
+      // `show` on a compound value, converted as an export's (ADR 0209).
+      show,
       toUpper: (s: string) => s.toUpperCase(),
       toLower: (s: string) => s.toLowerCase(),
       trim: (s: string) => s.trim(),

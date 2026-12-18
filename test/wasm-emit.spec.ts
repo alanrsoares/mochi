@@ -1584,12 +1584,22 @@ describe("type variables no use fixes default to unit (ADR 0188)", () => {
       }),
     );
   });
-  test("a generic local lambda stays a diagnostic", () => {
+  test("a generic local lambda that captures a local stays a diagnostic", () => {
     const r = compileWasmSyncWith(
-      'export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      'export let g = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
       opts,
     );
     expect(JSON.stringify(r)).toContain("unsupported type of 'g#lam0'");
+  });
+  test("a generic local lambda that captures nothing compiles per type (ADR 0210)", () => {
+    const src = `export let g = (n: number) =>
+  let id = x => x in
+  let len = xs => switch xs { | [] => 0 | [_, ...r] => 1 + len(r) } in
+  id(n) + Str.length(id("ab")) + len([n]) + len(["a", "b"]) + Array.length(Array.map(id, [true]))`;
+    const mod = wasmModule(bytesOf(src));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const js = compileAndEval(src.replace("export let", "let"), "{ g }") as Record<string, AnyFn>;
+    for (const n of [1, -0, 2.5]) expect(ex.g?.(n)).toBe(js.g?.(n));
   });
 });
 
@@ -1896,12 +1906,15 @@ describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () =
     );
   });
   test.each([
-    ['export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))', "g#lam0"],
     [
-      "export let g = (n: number) => let pair = x => [x] in Array.length(pair(n)) + Array.length(pair(true))",
+      'export let g = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
       "g#lam0",
     ],
-  ])("uses at two types stay a diagnostic: %s", (src, name) => {
+    [
+      "export let g = (n: number) => let pair = x => (x, n) in let (a, _) = pair(n) in let (b, _) = pair(true) in b ? a : 0",
+      "g#lam0",
+    ],
+  ])("uses at two types of a lambda that captures stay a diagnostic: %s", (src, name) => {
     expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
       `unsupported type of '${name}'`,
     );
@@ -2010,7 +2023,7 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       "partial application of extern 'g'",
       86,
     ],
-    ["export let f = (n: number) => show([n])", "show of this type", 30],
+    ["export let f = (n: number) => show({ a: n, b: n })", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
       "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => x | None => 0 }",
@@ -2264,7 +2277,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     ["export let id = x => x", "type of 'id'", 0],
-    ["export let f = (n: number) => do { n }", "do block", 30],
     [
       "export let f = (n: number) => (x: number) => x + n",
       "function, Set, Map or optional record field in the signature of exported 'f'",
@@ -2276,9 +2288,9 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       43,
     ],
     [
-      'export let f = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      'export let f = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
       "type of 'f#lam0'",
-      39,
+      38,
     ],
     [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
@@ -2290,7 +2302,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "generic variant 'T' that holds itself",
       0,
     ],
-    ["type T = | S(List<number>)", "payload of 'S'", 11],
+    ["type T = | S(Task<number, string>)", "payload of 'S'", 11],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
       "function, Set, Map or optional record field in the signature of exported 'f'",
@@ -2420,7 +2432,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = (n: number) => do { n }\n";
+    const dep = "export let ok = x => x\nlet k = (n: number) => show({ a: n, b: n })\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -2430,8 +2442,8 @@ export let mine = x => sq(x)`,
     );
     expect(r._tag).toBe("Err");
     const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("dep.mochi'")) : undefined;
-    expect(e?.message).toContain("dep.mochi': wasm: unsupported do block");
-    expect(dep.slice(e?.start, e?.end)).toBe("do { n }");
+    expect(e?.message).toContain("dep.mochi': wasm: unsupported show of this type");
+    expect(dep.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
   });
 
   test("two modules may declare one constructor name (ADR 0181)", () => {
@@ -2683,5 +2695,92 @@ console.log(JSON.stringify([e.fact(10), e.rem(5.5, 0.1), e.collatz(27), e.sumTo(
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("do blocks, constructors as values and show agree with the JS backend (ADR 0209)", () => {
+  const cases: readonly (readonly [string, string])[] = [
+    [
+      "do drops each statement",
+      "export let f = (n: number) => do { ignore(n); Array.map(x => x + n, [1]) }",
+    ],
+    [
+      "do keeps the tail call",
+      "let go = (n, acc) => do { ignore(acc); n == 0 ? acc : go(n - 1, acc + n) }\nexport let f = (n: number) => go(n * 100000, 0)",
+    ],
+    [
+      "a constructor is a function",
+      "type Box = | Box(number)\nlet unbox = b => switch b { | Box(n) => n }\nexport let f = (n: number) => Array.map(unbox, Array.map(Box, [n, 2]))",
+    ],
+    [
+      "a generic constructor is a function",
+      "let get = o => switch o { | Some(x) => x | None => 0 }\nlet wrap = xs => Array.map(Some, xs)\nexport let f = (n: number) => Array.map(get, wrap([n]))",
+    ],
+    [
+      "a two-field constructor is a function",
+      "type P = | P(number, number)\nlet mk = P\nexport let f = (n: number) => switch mk(n, 2) { | P(a, b) => a + b }",
+    ],
+    [
+      "show prints arrays, tuples and variants",
+      'type T = | A(number, string) | B | C(bool)\nexport let f = (n: number) => show([A(n, "x"), B, C(true)]) ++ show((n, "a")) ++ show([[n], []]) ++ show(Some(n))',
+    ],
+    [
+      "show prints unit and a one-field record",
+      "export let f = (n: number) => show(()) ++ show({ a: [n] })",
+    ],
+  ];
+  test.each(cases)("%s", (_, src) => {
+    const mod = wasmModule(bytesOf(src));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const js = compileAndEval(src.replaceAll("export let", "let"), "{ f }") as Record<
+      string,
+      AnyFn
+    >;
+    for (const n of [1, -0, 2.5]) expect(ex.f?.(n)).toEqual(js.f?.(n));
+  });
+});
+
+describe("Dict is a Map with string keys in JS own-key order (ADR 0211)", () => {
+  const src = `export let f = (a: string, b: string) =>
+  let d = Dict.empty |> Dict.set(a, 1) |> Dict.set(b, 2) |> Dict.set("7", 3) |> Dict.set("x", 4) in
+  Str.join(",", Dict.keys(d)) ++ show(Dict.values(Dict.map(n => n * 10, Dict.remove(b, d))))`;
+  const mod = wasmModule(bytesOf(src));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(src.replace("export let", "let"), "{ f }") as Record<string, AnyFn>;
+  test("keys, values and map agree for any two keys", () => {
+    const key = fc.oneof(
+      fc.string({ maxLength: 3 }),
+      fc.nat({ max: 20 }).map(String),
+      fc.constantFrom("0", "00", "01", "4294967294", "4294967295", "-1", "1.5", "__proto__"),
+    );
+    fc.assert(
+      fc.property(key, key, (a, b) => {
+        expect(ex.f?.(a, b)).toBe(js.f?.(a, b));
+      }),
+    );
+  });
+});
+
+describe("lazy List agrees with the JS backend (ADR 0212)", () => {
+  const src = `export let f = (n: number, k: number) =>
+  let xs = @{n, ...range(0, k), n * 2} in
+  let shape = l => switch l {
+    | @{} => 0
+    | @{0, ...rest} => 1 + Array.length(toArray(rest))
+    | @{only} => only
+    | @{a, b, ...t} => a + b + Array.length(toArray(take(2, t)))
+  } in
+  let ys = iterate(x => x + 3, n) |> List.filter(x => x % 2 == 0) |> List.map(x => x * k) in
+    show(toArray(take(k, ys))) ++ show(shape(xs)) ++ show(shape(drop(k, xs) ++ xs))
+      ++ show(toArray(List.flatMap(x => @{x, x}, take(k, xs))))`;
+  const mod = wasmModule(bytesOf(src));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(src.replace("export let", "let"), "{ f }") as Record<string, AnyFn>;
+  test("literals, switches, transformers and ++ agree for any start and count", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -5, max: 5 }), fc.integer({ min: 0, max: 6 }), (n, k) => {
+        expect(ex.f?.(n, k)).toBe(js.f?.(n, k));
+      }),
+    );
   });
 });

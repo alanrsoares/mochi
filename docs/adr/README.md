@@ -240,6 +240,10 @@ What else was on the table and why not.
 | [0206](0206-wasm-externs-convert-at-the-boundary.md) | Wasm: externs convert records, variants, arrays and bools at the boundary | Accepted |
 | [0207](0207-compiler-builds-to-wasm.md) | The compiler builds to wasm, guarded by a differential north-star | Accepted |
 | [0208](0208-wasm-prelude-functions-inline.md) | Wasm: prelude functions work as values, and their calls are inline | Accepted |
+| [0209](0209-wasm-show-through-the-runtime.md) | Wasm: `show` on a compound value runs the runtime's `show` | Accepted |
+| [0210](0210-wasm-generic-local-lambdas-move-to-top-level.md) | Wasm: a generic local lambda that captures nothing moves to top level | Accepted |
+| [0211](0211-wasm-dict-is-a-string-keyed-map.md) | Wasm: a `Dict` is a `Map` with string keys, in JS own-key order | Accepted |
+| [0212](0212-wasm-lazy-list-as-a-variant-of-thunks.md) | Wasm: a lazy `List` is a variant of thunks, and its literals and switches lower to helpers | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

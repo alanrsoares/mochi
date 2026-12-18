@@ -76,7 +76,8 @@ export let stringsSrc = Str.join(
     "let __wasm_capitalize = (s: string) => let n = __wasm_strLen(s) in n == 0 ? s : __wasm_hostToUpper(__wasm_strSub(s, 0, 1)) ++ __wasm_strSub(s, 1, n)",
     "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
     "let __wasm_show_string = s => __wasm_hostShowString(s)",
-    "let __wasm_show_bool = b => b ? \"true\" : \"false\""
+    "let __wasm_show_bool = b => b ? \"true\" : \"false\"",
+    "let __wasm_show_unit = (u: ()) => \"undefined\""
   ]
 )
 
@@ -102,4 +103,4 @@ export let members = [
 ]
 
 /// The types `show` takes, each with helper `__wasm_show_<type>`.
-export let shown = ["number", "string", "bool"]
+export let shown = ["number", "string", "bool", "unit"]

@@ -4,8 +4,10 @@ import * as Types from "../infer/types.mochi"
 import { typedProgram } from "../compile/compile.mochi"
 import { monomorphize } from "./mono.mochi"
 import { arraysSrc } from "./arrays.mochi"
+import { stringsSrc } from "./strings.mochi"
 
-let monoOf = src => switch (typedProgram(src), typedProgram(arraysSrc)) {
+// The helpers as `compile.mochi` types them: arrays and strings together.
+let monoOf = src => switch (typedProgram(src), typedProgram("${arraysSrc}\n${stringsSrc}")) {
   | (Ok((stmts, r)), Ok((libStmts, lib))) => Some(
       monomorphize(
         stmts,
