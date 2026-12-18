@@ -933,8 +933,7 @@ const withComments = (cts: Ctx, kind: string, sp: SpanAt, doc: Doc): Doc => {
   const trail: Doc[] = trailingDocs(cts, kind, sp);
   return length(lead) === 0 && length(trail) === 0 ? doc : cat([...lead, doc, ...trail]);
 };
-import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
-import { preludeJsDefs } from "../prelude/prelude.gen.mjs";
+import { namespaceRuntime, preludeJsDefs } from "../prelude/prelude.gen";
 /**
  * Digits of the leading `_curry(N,` in an emitted definition, or None.
  */

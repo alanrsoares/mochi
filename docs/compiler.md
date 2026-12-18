@@ -152,9 +152,10 @@ Every other construct is an `unsupported` diagnostic
 The compiler is authored in mochi under `packages/compiler/src/` (`lexer/lexer.mochi`,
 `parser/parser.mochi`, `check/check.mochi`, `infer/infer.mochi`,
 `codegen/codegen.mochi`, `module/module.mochi`, …).
-The graph retains `.mjs` host seams: hand-written `host.mjs` (IO/resolver shims)
-and generated, checked prelude/plugin tables. Compiler passes are compiled from
-the `.mochi` sources.
+The graph retains one `.mjs` host seam: hand-written `host.mjs` (IO/resolver
+shims). The prelude and JSX schema tables are generated, checked Mochi modules
+(`prelude.gen.mochi`, `jsx-schema.gen.mochi`; ADR 0205), so every backend can
+compile them. Compiler passes are compiled from the `.mochi` sources.
 
 The self-hosted graph implements the JSX-as-plugin seam (Wave 8 / ADR 0011 §6): parse +
 inferCall live in `packages/compiler/src/extensions/plugins/jsx.mochi`, registered through

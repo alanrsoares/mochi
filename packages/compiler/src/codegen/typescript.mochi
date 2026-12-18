@@ -1359,8 +1359,8 @@ export let emitTsModule = (stmts, env, types, letParams, aliases: Map<string, Sc
 
 // ---- extern host declarations (ADR 0026 / 0064) ----------------------------
 //
-// A graph module `extern`s bindings out of real JS hosts (`host.mjs`,
-// `prelude.gen.mjs`). Those hosts carry no mochi-visible declaration, so an
+// A graph module `extern`s bindings out of real JS hosts (`host.mjs`).
+// Those hosts carry no mochi-visible declaration, so an
 // emitted `.ts` importing one is a tsc TS2307 "cannot find module" unless a
 // sidecar `.d.ts` / `.d.mts` is emitted beside it. Ports src/dts/dts.ts's
 // `externModuleDts` / `curriedHostType`.

@@ -39,11 +39,13 @@ import { linkModules } from "../wasm/link.mochi"
 
 // Prelude tables from the generated shim (as in compile.mochi). Threaded opaquely
 // into inferProgramImports / codegen; module.mochi never inspects them.
-extern builtins : Map<string, a> = "../prelude/prelude.gen.mjs" "builtins"
-extern namespaces : Map<string, Map<string, a>> = "../prelude/prelude.gen.mjs" "namespaces"
-extern namespaceRuntime : Map<string, Map<string, string>> = "../prelude/prelude.gen.mjs" "namespaceRuntime"
-extern preludeJsDefs : Map<string, string> = "../prelude/prelude.gen.mjs" "preludeJsDefs"
-extern runtimeDeps : Map<string, [string]> = "../prelude/prelude.gen.mjs" "runtimeDeps"
+import {
+  builtins,
+  namespaces,
+  namespaceRuntime,
+  preludeJsDefs,
+  runtimeDeps
+} from "../prelude/prelude.gen.mochi"
 
 // Stmt/Pattern ctors via namespace import (ADR 0002) — only SImport/SImportNs are
 // destructured here; other stmts flow opaquely to the passes.

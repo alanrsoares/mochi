@@ -28,14 +28,14 @@ import { runtimeSrc } from "../wasm/runtime.mochi"
 import { arraysSrc } from "../wasm/arrays.mochi"
 import { stringsSrc } from "../wasm/strings.mochi"
 
-// Prelude tables from the standalone shim. builtins/namespaces carry the
-// inferrer's Ty; compile never inspects them, so a polymorphic `a` lets them
-// unify with whatever inferProgram expects (the opaque threading of 0002).
-extern builtins : Map<string, a> = "../prelude/prelude.gen.mjs" "builtins"
-extern namespaces : Map<string, Map<string, a>> = "../prelude/prelude.gen.mjs" "namespaces"
-extern namespaceRuntime : Map<string, Map<string, string>> = "../prelude/prelude.gen.mjs" "namespaceRuntime"
-extern preludeJsDefs : Map<string, string> = "../prelude/prelude.gen.mjs" "preludeJsDefs"
-extern runtimeDeps : Map<string, [string]> = "../prelude/prelude.gen.mjs" "runtimeDeps"
+// Prelude tables, generated as Mochi data from prelude.ts (ADR 0205).
+import {
+  builtins,
+  namespaces,
+  namespaceRuntime,
+  preludeJsDefs,
+  runtimeDeps
+} from "../prelude/prelude.gen.mochi"
 
 /// Runtime annotation from the same prelude signatures and printer as host FFI.
 export let runtimeAnnotation = (name, arity) =>

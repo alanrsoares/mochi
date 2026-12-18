@@ -148,11 +148,13 @@ import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { openMode } from "../compile/compile";
 import { linkModules } from "../wasm/link";
-import { builtins } from "../prelude/prelude.gen.mjs";
-import { namespaces } from "../prelude/prelude.gen.mjs";
-import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
-import { preludeJsDefs } from "../prelude/prelude.gen.mjs";
-import { runtimeDeps } from "../prelude/prelude.gen.mjs";
+import {
+  builtins,
+  namespaces,
+  namespaceRuntime,
+  preludeJsDefs,
+  runtimeDeps,
+} from "../prelude/prelude.gen";
 import * as Ast from "../ast/ast";
 const emitDts$ = (src: string, runtimeImport: string): Result<string, Stamped[]> =>
   emitDtsText(src, runtimeImport);

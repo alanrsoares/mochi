@@ -72,6 +72,7 @@ import {
 import { closestName } from "../../errors/suggest";
 import * as Fmt from "../../format/format-api";
 import { cat, group, indent, line, softline, txt } from "../../doc/doc";
+import { intrinsicElements } from "./jsx-schema.gen";
 import * as Lexer from "../../lexer/lexer";
 import {
   TLet,
@@ -965,7 +966,6 @@ const jsxPropsWithSynthesizedChildren = (
       }
     },
   );
-import { intrinsicElements as jsxIntrinsicElements } from "./jsx-schema.gen.mjs";
 /**
  * A kind string from the generated schema as an HM type. `event` and `any` are
  * SHAPE checks rather than unifications, so they carry no expected type here.
@@ -1271,7 +1271,7 @@ const inferFragmentFields: <A, B, C, D>(
 const unknownTagErr: <A>(tagName: string, sp: SpanAt) => Result<A, BoundErr> = _curry(
   2,
   <A>(tagName: string, sp: SpanAt) => {
-    const hint: Option<string> = closestName(tagName, _Map_keys(jsxIntrinsicElements));
+    const hint: Option<string> = closestName(tagName, _Map_keys(intrinsicElements));
     const did: string = _Option_match(
       hint,
       () => "",
@@ -1304,7 +1304,7 @@ const inferStringTag: <A>(
     tagName === "Fragment"
       ? inferFragmentFields(fields, st, api)
       : _Option_match(
-          _Map_get(tagName, jsxIntrinsicElements),
+          _Map_get(tagName, intrinsicElements),
           () =>
             _Str_contains("-", tagName)
               ? inferIntrinsicFields(tagName, fields, st, api, None as Option<Map<string, string>>)

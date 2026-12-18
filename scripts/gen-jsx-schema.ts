@@ -1,43 +1,44 @@
-// Generate `packages/compiler/src/extensions/plugins/jsx-schema.gen.mjs` — the self-hosted plugin's view
-// of the intrinsic JSX element schema (ADR 0097). The SOURCE OF TRUTH is
-// `packages/compiler/src/extensions/plugins/jsx-schema.ts`, which `@mochi/dx`
-// reads directly and the self-hosted plugin consumes through the generated shim.
+// Generate `packages/compiler/src/extensions/plugins/jsx-schema.gen.mochi` — the
+// self-hosted plugin's view of the intrinsic JSX element schema (ADR 0097). The
+// SOURCE OF TRUTH is `packages/compiler/src/extensions/plugins/jsx-schema.ts`,
+// which `@mochi/dx` reads directly.
 //
-// The self-host reaches it through the host seam rather than as a compiled
-// module, exactly as `prelude.gen.mjs` carries the prelude tables (ADR 0075):
-// the schema is data the plugin looks things up in, never something it pattern
-// matches over, so keeping it out of the graph costs nothing and keeps the
-// reviewed `bootstrap/seed/` snapshot from carrying 600 lines of table.
+// The tables are Mochi data in the compiler graph, like the prelude tables
+// (ADR 0205): an extern would keep the graph off the wasm backend.
 //
-// Attribute kinds cross the seam as strings. An enum-valued attribute becomes
-// `enum:a,b,c`, which `jsx.mochi` splits — one flat `Map<string, string>` per
-// element beats mirroring a variant type across the boundary.
+// Attribute kinds are strings. An enum-valued attribute becomes `enum:a,b,c`,
+// which `jsx.mochi` splits — one flat `Map<string, string>` per element beats
+// mirroring a variant type.
 //
 // Regenerate with `bun run gen:jsx-schema`; `--check` verifies the checked-in
 // file matches (also guarded by `test/jsx-schema.spec.ts`).
+
+import { format } from "@mochi/dx/format";
+import { isErr, unwrapOk } from "@onrails/result";
 import {
   type ElementSchema,
   INTRINSIC_ELEMENTS,
   type IntrinsicAttrType,
-  JSX_MISMATCH_HINTS,
 } from "../packages/compiler/src/extensions/plugins/jsx-schema";
+import { mochiStr } from "./gen-prelude";
 import { repoPath, syncGeneratedFile } from "./lib";
 
 export const SCHEMA_PATH = "packages/compiler/src/extensions/plugins/jsx-schema.ts";
-export const GEN_PATH = "packages/compiler/src/extensions/plugins/jsx-schema.gen.mjs";
+export const GEN_PATH = "packages/compiler/src/extensions/plugins/jsx-schema.gen.mochi";
 
 /** One attribute's kind as the seam spells it. */
 const kindOf = (attr: IntrinsicAttrType): string =>
   typeof attr === "string" ? attr : `enum:${attr.join(",")}`;
 
-/** `new Map([[k, v], …])`, keys sorted so the output is stable across runs. */
-const mapLiteral = (entries: readonly (readonly [string, string])[], indent: string): string => {
-  const body = [...entries]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${indent}  [${JSON.stringify(k)}, ${JSON.stringify(v)}],`)
-    .join("\n");
-  return `new Map([\n${body}\n${indent}])`;
-};
+const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]): number =>
+  a < b ? -1 : a > b ? 1 : 0;
+
+/** `#{k: v, …}`, keys sorted so the output is stable across runs. */
+const mapLiteral = (entries: readonly (readonly [string, string])[]): string =>
+  `#{${[...entries]
+    .sort(byKey)
+    .map(([k, v]) => `${mochiStr(k)}: ${v}`)
+    .join(", ")}}`;
 
 /**
  * Most tags share one attribute table by reference (`div`, `span`, … are all
@@ -46,15 +47,17 @@ const mapLiteral = (entries: readonly (readonly [string, string])[], indent: str
  * instead of a reviewable artifact.
  */
 const tableConsts = (): { readonly decls: string; readonly nameOf: Map<string, string> } => {
-  const nameOf = new Map<string, string>(); // serialized table -> const name
+  const nameOf = new Map<string, string>(); // serialized table -> binding name
   const decls: string[] = [];
   for (const schema of Object.values(INTRINSIC_ELEMENTS)) {
     const attrs = Object.entries(schema).map(([name, t]) => [name, kindOf(t)] as const);
-    const key = JSON.stringify([...attrs].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    const key = JSON.stringify([...attrs].sort(byKey));
     if (nameOf.has(key)) continue;
-    const name = `_t${nameOf.size}`;
+    const name = `jsxAttrs${nameOf.size}`;
     nameOf.set(key, name);
-    decls.push(`const ${name} = ${mapLiteral(attrs, "")};`);
+    decls.push(
+      `let ${name} : Map<string, string> = ${mapLiteral(attrs.map(([k, v]) => [k, mochiStr(v)]))}`,
+    );
   }
   return { decls: decls.join("\n\n"), nameOf };
 };
@@ -63,34 +66,35 @@ const tableKey = (schema: ElementSchema): string =>
   JSON.stringify(
     Object.entries(schema)
       .map(([name, t]) => [name, kindOf(t)] as const)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+      .sort(byKey),
   );
 
 export const buildSchemaSource = (): string => {
   const { decls, nameOf } = tableConsts();
-  const elements = Object.entries(INTRINSIC_ELEMENTS)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([tag, schema]) => `  [${JSON.stringify(tag)}, ${nameOf.get(tableKey(schema))}],`)
-    .join("\n");
-  const hints = mapLiteral(Object.entries(JSX_MISMATCH_HINTS), "");
-  return [
+  const elements = mapLiteral(
+    Object.entries(INTRINSIC_ELEMENTS).map(
+      ([tag, schema]) => [tag, nameOf.get(tableKey(schema)) as string] as const,
+    ),
+  );
+  const src = [
     "// GENERATED by `bun run gen:jsx-schema` — do not edit.",
-    `// Source of truth: ${SCHEMA_PATH} (ADR 0096 data, ADR 0097 seam).`,
+    `// Source of truth: ${SCHEMA_PATH} (ADR 0096 data, ADR 0097 seam, ADR 0205).`,
     "//",
     "// `intrinsicElements`: tag -> (attribute -> kind), where kind is one of",
     '// "string" | "number" | "bool" | "string|number" | "string|bool" | "event"',
-    '// | "any" | "enum:a,b,c". Tags sharing an attribute table share its const.',
+    '// | "any" | "enum:a,b,c". Tags sharing an attribute table share its binding.',
     "",
     decls,
     "",
-    "export const intrinsicElements = new Map([",
-    elements,
-    "]);",
-    "",
-    "/** Attribute spellings that are a known JSX migration trap, with their advice. */",
-    `export const jsxMismatchHints = ${hints};`,
+    `export let intrinsicElements : Map<string, Map<string, string>> = ${elements}`,
     "",
   ].join("\n");
+  const formatted = format(src, { plugins: [] });
+  if (isErr(formatted))
+    throw new Error(
+      `gen-jsx-schema: format failed: ${formatted.error.map((e) => e.message).join("; ")}`,
+    );
+  return unwrapOk(formatted);
 };
 
 if (import.meta.main) {

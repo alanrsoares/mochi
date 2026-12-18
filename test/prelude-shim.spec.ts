@@ -16,13 +16,23 @@ import { repoRoot } from "@mochi/test-support";
 import { BOOTSTRAP_BUILD_HOOK_MS, bootstrapModuleJs } from "@mochi/test-support/bootstrap";
 import { match } from "@onrails/pattern";
 import { unwrapOk } from "@onrails/result";
-import { buildShimSource, SHIM_PATH } from "../scripts/gen-prelude";
+import {
+  buildMochiShimSource,
+  buildShimSource,
+  MOCHI_SHIM_PATH,
+  SHIM_PATH,
+} from "../scripts/gen-prelude";
 
 const root = repoRoot(import.meta.url);
 
 test("prelude shim is up to date (regenerate matches checked-in file)", () => {
   const onDisk = readFileSync(join(root, SHIM_PATH), "utf8");
   expect(buildShimSource()).toEqual(onDisk);
+});
+
+test("Mochi prelude tables are up to date (ADR 0205)", () => {
+  const onDisk = readFileSync(join(root, MOCHI_SHIM_PATH), "utf8");
+  expect(buildMochiShimSource()).toEqual(onDisk);
 });
 
 // --- compile + eval a bootstrap module, wiring in the shim by name ---
