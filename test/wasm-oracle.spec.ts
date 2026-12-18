@@ -666,8 +666,6 @@ const capability: Record<string, string> = {
   "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
-  // Outside the subset: `Dict` (Stage 2).
-  "examples.spec/Dict is a string-keyed dictionary": "unsupported call to 'Dict.entries'",
 };
 
 // --- the harness ------------------------------------------------------------

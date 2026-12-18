@@ -583,7 +583,41 @@ const widenLits: (ty: Ty) => Ty = (ty: Ty) =>
                 collTy(mapLabel, Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])))(
                 _v as Extract<Ty, { _tag: "TyCon" }>,
               )
-            : ((t) => t)(_v))(ty);
+            : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
+              ? widenLits(dictAsMap(ty))
+              : ((t) => t)(_v))(ty);
+/**
+ * A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
+ * `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
+ */
+export const dictAsMap: (ty: Ty) => Ty = (ty: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
+      ? (({ args: [v] }) => Types.TyCon("Map", [Types.tPrim("string"), dictAsMap(v)]))(
+          _v as Extract<Ty, { _tag: "TyCon" }>,
+        )
+      : _v._tag === "TyCon"
+        ? (({ name: n, args }) => Types.TyCon(n, map(dictAsMap, args)))(_v)
+        : _v._tag === "TyFn"
+          ? (({ from: a, to: b }) => Types.TyFn(dictAsMap(a), dictAsMap(b)))(_v)
+          : _v._tag === "TyRecord"
+            ? (({ row }) => Types.TyRecord(dictRow(row)))(_v)
+            : _v._tag === "TyOneOf"
+              ? (({ members: ms }) => Types.TyOneOf(map(dictAsMap, ms)))(_v)
+              : ((t) => t)(_v))(ty);
+const dictRow: (row: Row) => Row = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowExtend": {
+      const { label: l, fieldType: t, optional: o, rest } = $match;
+      return Types.RowExtend(l, dictAsMap(t), o, dictRow(rest));
+    }
+    default: {
+      const r = $match;
+      return r;
+    }
+  }
+};
 const recKey: (fields: [string, Option<string>][]) => Option<string> = (
   fields: [string, Option<string>][],
 ) =>
@@ -8138,12 +8172,24 @@ const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) =>
       : _Array_flatMap(etaSpans, children(e)))(e);
 const emitWasm$ = (
   stmts: Stmt[],
-  env: Map<string, Scheme>,
-  typed0: TypeAt[],
+  env0: Map<string, Scheme>,
+  typedIn: TypeAt[],
   rtStmts: Stmt[],
   rtEnv: Map<string, Scheme>,
   lib: MonoLib,
 ): Result<number[], PErr[]> => {
+  const typed0: TypeAt[] = map((t: TypeAt) => ({ ...t, ty: dictAsMap(t.ty) }), typedIn);
+  const env: Map<string, Scheme> = _Map_fromEntries(
+    _Array_flatMap(
+      (n: string) =>
+        _Option_mapOr(
+          [] as [string, Scheme][],
+          (sc: Scheme) => [_tuple(n, { ...sc, ty: dictAsMap(sc.ty) })],
+          _Map_get(n, env0),
+        ),
+      _Map_keys(env0),
+    ),
+  );
   const typed1: TypeAt[] = withSetRefs(stmts, typed0);
   const tyAt: Map<string, Ty> = reduce(
     _curry(2, (m: Map<string, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
@@ -9097,8 +9143,8 @@ const emitWasm$ = (
 export const emitWasm: _Curry<
   [
     stmts: Stmt[],
-    env: Map<string, Scheme>,
-    typed0: TypeAt[],
+    env0: Map<string, Scheme>,
+    typedIn: TypeAt[],
     rtStmts: Stmt[],
     rtEnv: Map<string, Scheme>,
     lib: MonoLib,

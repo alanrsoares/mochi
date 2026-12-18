@@ -368,7 +368,31 @@ let widenLits = ty => switch ty {
       mapLabel,
       Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])
     )
+  | Types.TyCon("Dict", [_]) => widenLits(dictAsMap(ty))
   | t => t
+}
+
+/// A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
+/// `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
+export let dictAsMap = ty => switch ty {
+  | Types.TyCon("Dict", [v]) => Types.TyCon(
+      "Map",
+      [Types.tPrim("string"), dictAsMap(v)]
+    )
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(dictAsMap))
+  | Types.TyFn(a, b) => Types.TyFn(dictAsMap(a), dictAsMap(b))
+  | Types.TyRecord(row) => Types.TyRecord(dictRow(row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(dictAsMap))
+  | t => t
+}
+let dictRow = row => switch row {
+  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
+      l,
+      dictAsMap(t),
+      o,
+      dictRow(rest)
+    )
+  | r => r
 }
 
 // A record's key: its fields sorted by label, each with its type's key. Every
@@ -4198,7 +4222,15 @@ let etaSpans = e => switch e {
   | _ => Array.flatMap(etaSpans, children(e))
 }
 
-export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
+export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
+  // A `Dict` is a `Map` with string keys from here on (ADR 0211).
+  let typed0 = typedIn |> map(t => { ...t, ty: dictAsMap(t.ty) }) in
+  let env = Map.fromEntries(
+    Map.keys(env0)
+      |> Array.flatMap(n =>
+        Map.get(n, env0)
+          |> Option.mapOr([], sc => [(n, { ...sc, ty: dictAsMap(sc.ty) })]))
+  ) in
   let typed1 = withSetRefs(stmts, typed0) in
   let tyAt = typed1
     |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in

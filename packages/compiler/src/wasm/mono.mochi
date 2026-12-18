@@ -29,6 +29,7 @@ import {
   renamedGlobals,
   inlineArity,
   arrayMembers,
+  dictMembers,
   mapMembers,
   members,
   optionMembers,
@@ -966,6 +967,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
               mapKey(m, ty) |> Option.exists(eqDeep)
                 ? Some("__wasm_Map_${m}")
                 : None)
+        )
+        |> Option.orElse(
+          memberOf("Dict", dictMembers, g)
+            |> Option.map(m => "__wasm_Dict_${m}")
         )
         |> Option.orElse(
           memberOf("Set", setMembers, g)

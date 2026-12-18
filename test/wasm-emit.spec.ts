@@ -2739,3 +2739,24 @@ describe("do blocks, constructors as values and show agree with the JS backend (
     for (const n of [1, -0, 2.5]) expect(ex.f?.(n)).toEqual(js.f?.(n));
   });
 });
+
+describe("Dict is a Map with string keys in JS own-key order (ADR 0211)", () => {
+  const src = `export let f = (a: string, b: string) =>
+  let d = Dict.empty |> Dict.set(a, 1) |> Dict.set(b, 2) |> Dict.set("7", 3) |> Dict.set("x", 4) in
+  Str.join(",", Dict.keys(d)) ++ show(Dict.values(Dict.map(n => n * 10, Dict.remove(b, d))))`;
+  const mod = wasmModule(bytesOf(src));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(src.replace("export let", "let"), "{ f }") as Record<string, AnyFn>;
+  test("keys, values and map agree for any two keys", () => {
+    const key = fc.oneof(
+      fc.string({ maxLength: 3 }),
+      fc.nat({ max: 20 }).map(String),
+      fc.constantFrom("0", "00", "01", "4294967294", "4294967295", "-1", "1.5", "__proto__"),
+    );
+    fc.assert(
+      fc.property(key, key, (a, b) => {
+        expect(ex.f?.(a, b)).toBe(js.f?.(a, b));
+      }),
+    );
+  });
+});

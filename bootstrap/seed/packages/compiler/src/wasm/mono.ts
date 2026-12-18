@@ -127,6 +127,7 @@ import {
   renamedGlobals,
   inlineArity,
   arrayMembers,
+  dictMembers,
   mapMembers,
   members,
   optionMembers,
@@ -1970,42 +1971,45 @@ const monomorphize$ = (
                   memberOf("Set", setMembers, g),
                 ),
                 _Option_orElse(
-                  _Option_flatMap(
-                    (m: string) =>
-                      _Option_exists(eqDeep, mapKey(m, ty))
-                        ? (Some(`__wasm_Map_${m}`) as Option<string>)
-                        : (None as Option<string>),
-                    memberOf("Map", mapMembers, g),
-                  ),
+                  _Option_map((m: string) => `__wasm_Dict_${m}`, memberOf("Dict", dictMembers, g)),
                   _Option_orElse(
-                    _Option_map(
-                      (m: string) => `__wasm_Result_${m}`,
-                      memberOf("Result", resultMembers, g),
+                    _Option_flatMap(
+                      (m: string) =>
+                        _Option_exists(eqDeep, mapKey(m, ty))
+                          ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                          : (None as Option<string>),
+                      memberOf("Map", mapMembers, g),
                     ),
                     _Option_orElse(
-                      _Option_flatMap(
-                        (m: string) =>
-                          m !== "contains" || eqArg(ty)
-                            ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                            : (None as Option<string>),
-                        memberOf("Option", optionMembers, g),
+                      _Option_map(
+                        (m: string) => `__wasm_Result_${m}`,
+                        memberOf("Result", resultMembers, g),
                       ),
                       _Option_orElse(
-                        _Option_map(
-                          (m: string) => `__wasm_Str_${m}`,
-                          memberOf("Str", Strings.members, g),
+                        _Option_flatMap(
+                          (m: string) =>
+                            m !== "contains" || eqArg(ty)
+                              ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                              : (None as Option<string>),
+                          memberOf("Option", optionMembers, g),
                         ),
                         _Option_orElse(
                           _Option_map(
-                            (m: string) => `__wasm_Array_${m}`,
-                            memberOf("Array", arrayMembers, g),
+                            (m: string) => `__wasm_Str_${m}`,
+                            memberOf("Str", Strings.members, g),
                           ),
-                          _Option_flatMap(
-                            (m: string) =>
-                              arrayOk(m, ty)
-                                ? (Some(`__wasm_${m}`) as Option<string>)
-                                : (None as Option<string>),
-                            memberOf("Array", members, g),
+                          _Option_orElse(
+                            _Option_map(
+                              (m: string) => `__wasm_Array_${m}`,
+                              memberOf("Array", arrayMembers, g),
+                            ),
+                            _Option_flatMap(
+                              (m: string) =>
+                                arrayOk(m, ty)
+                                  ? (Some(`__wasm_${m}`) as Option<string>)
+                                  : (None as Option<string>),
+                              memberOf("Array", members, g),
+                            ),
                           ),
                         ),
                       ),

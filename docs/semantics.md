@@ -250,6 +250,10 @@ Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 - `Map.get(k, m)` is `Some` of `k`'s value when `m` has `k`, and `None`
   otherwise. `Map.getOr(d, k, m)` is that value, or `d`.
 - A map never changes. `Map.set` and `Map.delete` return a new map.
+- A `Dict<v>` is a `Map<string, v>` (ADR 0211). `Dict.keys`, `values`,
+  `entries` and `map` give the entries in JS own-key order: each key that is
+  the decimal form of an integer from `0` to `2^32 - 2` first, in numeric
+  order, then the other keys in the order they were first set.
 
 ## `let?` and `Result`
 

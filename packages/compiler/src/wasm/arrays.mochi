@@ -227,6 +227,28 @@ export let arraysSrc = Str.join(
     "let __wasm_Map_values = m => __wasm_map(e => __wasm_snd(e), __wasm_mapEntries(m))",
     "let __wasm_Map_empty = __wasm_mapOf(__wasm_new(0))",
     "let __wasm_Map_fromEntries = es => __wasm_reduce((m, e) => __wasm_Map_set(__wasm_fst(e), __wasm_snd(e), m), __wasm_mapOf(__wasm_new(0)), es)",
+    "let __wasm_dictIndex = (s: string) =>",
+    "  let n = __wasm_strLen(s) in",
+    "    n == 0 || n > 10 || (n > 1 && __wasm_strCode(s, 0) == 48)",
+    "      ? -1",
+    "      : loop (i = 0, v = 0) {",
+    "        i == n ? (v < 4294967295 ? v : -1) : let c = __wasm_strCode(s, i) in c >= 48 && c <= 57 ? recur(i + 1, v * 10 + c - 48) : -1",
+    "      }",
+    "let __wasm_dictEntries = m =>",
+    "  let es = __wasm_mapEntries(m) in",
+    "    __wasm_concat(__wasm_sortBy(e => __wasm_dictIndex(__wasm_fst(e)), __wasm_filter(e => __wasm_dictIndex(__wasm_fst(e)) >= 0, es)), __wasm_filter(e => __wasm_dictIndex(__wasm_fst(e)) < 0, es))",
+    "let __wasm_Dict_empty = __wasm_mapOf(__wasm_new(0))",
+    "let __wasm_Dict_has = (k, m) => __wasm_Map_has(k, m)",
+    "let __wasm_Dict_get = (k, m) => __wasm_Map_get(k, m)",
+    "let __wasm_Dict_getOr = (d, k, m) => __wasm_Map_getOr(d, k, m)",
+    "let __wasm_Dict_set = (k, v, m) => __wasm_Map_set(k, v, m)",
+    "let __wasm_Dict_remove = (k, m) => __wasm_Map_delete(k, m)",
+    "let __wasm_Dict_size = m => __wasm_Map_size(m)",
+    "let __wasm_Dict_keys = m => __wasm_map(e => __wasm_fst(e), __wasm_dictEntries(m))",
+    "let __wasm_Dict_values = m => __wasm_map(e => __wasm_snd(e), __wasm_dictEntries(m))",
+    "let __wasm_Dict_entries = m => __wasm_dictEntries(m)",
+    "let __wasm_Dict_fromEntries = es => __wasm_Map_fromEntries(es)",
+    "let __wasm_Dict_map = (f, m) => __wasm_mapOf(__wasm_map(e => (__wasm_fst(e), f(__wasm_snd(e))), __wasm_dictEntries(m)))",
     "let __wasm_Option_map = (f, o) => switch o { | Some(x) => Some(f(x)) | None => None }",
     "let __wasm_Option_flatMap = (f, o) => switch o { | Some(x) => f(x) | None => None }",
     "let __wasm_Option_mapOr = (d, f, o) => switch o { | Some(x) => f(x) | None => d }",
@@ -374,6 +396,25 @@ export let mapMembers = [
   "keys",
   "values",
   "fromEntries"
+]
+
+/// The `Dict.x` names that resolve to helper `__wasm_Dict_x`: all of
+/// `Dict`. A `Dict<v>` is a `Map<string, v>` (ADR 0211); `keys`, `values`,
+/// `entries` and `map` take JS own-key order: integer-like keys first, in
+/// numeric order, then the rest in insertion order.
+export let dictMembers = [
+  "empty",
+  "has",
+  "get",
+  "getOr",
+  "set",
+  "remove",
+  "size",
+  "keys",
+  "values",
+  "entries",
+  "fromEntries",
+  "map"
 ]
 
 /// The `Option.x` names that resolve to helper `__wasm_Option_x`: all of
