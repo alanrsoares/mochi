@@ -449,6 +449,14 @@ let m = #{ "a": id(1), "b": Array.length([1, 2]), "c": Array.length(map(x => x +
 let out = (Map.get("a", m), Map.get("b", m), Map.get("c", m))`,
   ),
   inline(
+    "a group call under a let that shadows a capture passes the capture",
+    `let run = (x: number) =>
+  let f = (y: number) => let x = y in g(y) in
+  let g = (k: number) => #{ "a": x, "b": x + k } in
+  (Map.get("a", f(9)), Map.get("b", f(9)))
+let out = run(7)`,
+  ),
+  inline(
     "a repeated local lambda name starts a new group",
     `let run = (n: number) =>
   let f = (x: number) => x <= 0 ? 0 : f(x - 1) + 1 in

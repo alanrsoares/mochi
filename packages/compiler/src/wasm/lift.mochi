@@ -657,6 +657,17 @@ let callLifted = (e, renames: Map<string, string>, caps) => switch e {
   | _ => mapChildren(e, x => callLifted(x, renames, caps))
 }
 
+// `e` with each reference in `at`, keyed by name and span, renamed.
+let renameAt = (e, at: Map<string, string>) => switch e {
+  | Ast.ERef(n, sp) => Map.get("${n}@${spanKey(sp)}", at)
+      |> Option.mapOr(e, m => Ast.ERef(m, sp))
+  | _ => mapChildren(e, x => renameAt(x, at))
+}
+
+// The name a lifted function gives a capture. No identifier can spell it, so
+// a `let` in the body cannot shadow it.
+let capName = n => "${n}#cap"
+
 // Lift lambdas that may call each other by the names in `group` (empty for
 // a lone lambda). Each takes the captures of them all, in order of first use,
 // and a call of a member inside them calls its lifted function directly. The
@@ -670,7 +681,8 @@ let liftFns = (fns, group, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt
   )
     |> Array.filter(r => let (n, _) = r in Set.has(n, locals)) in
   let capNames = caps |> map(r => let (n, _) = r in n) in
-  let capRefs = caps |> map(r => let (n, s) = r in Ast.ERef(n, s)) in
+  let capParams = capNames |> map(capName) in
+  let capRefs = caps |> map(r => let (n, s) = r in Ast.ERef(capName(n), s)) in
   let capTys = caps
     |> Array.flatMap(r =>
       let (_, s) = r in
@@ -715,14 +727,22 @@ let liftFns = (fns, group, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt
           st: parts
             |> Array.reduce(
               (s, p) =>
+                let capsAt = Map.fromEntries(
+                  freeRefs(p.body, Set.fromArray(group ++ paramNames(p.params)))
+                    |> Array.flatMap(r =>
+                      let (n, sp) = r in
+                        Array.contains(n, capNames)
+                          ? [("${n}@${spanKey(sp)}", capName(n))]
+                          : [])
+                ) in
                 let body1 = callLifted(
-                  p.body,
+                  renameAt(p.body, capsAt),
                   without(paramNames(p.params), renames),
                   capRefs
                 ) in
                 let (body2, s2) = lift(
                   body1,
-                  Set.fromArray(capNames ++ paramNames(p.params)),
+                  Set.fromArray(capParams ++ paramNames(p.params)),
                   owner,
                   tys,
                   s
@@ -734,7 +754,7 @@ let liftFns = (fns, group, locals, owner, tys: Map<string, Types.Ty>, st: LiftSt
                   p.sp,
                   None,
                   Ast.ELambda(
-                    (capNames |> map(n => Ast.LPName(n, None))) ++ p.params,
+                    (capParams |> map(n => Ast.LPName(n, None))) ++ p.params,
                     body2,
                     p.sp
                   ),

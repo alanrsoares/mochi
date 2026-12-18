@@ -31,6 +31,7 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_contains,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -1330,6 +1331,19 @@ const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr =
                         sp,
                       ))(_v)
                   : mapChildren$(e, (x: Expr) => callLifted(x, renames, caps)))(e);
+const renameAt = (e: Expr, at: Map<string, string>): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return _Option_mapOr(e, (m: string) => Ast.ERef(m, sp), _Map_get(`${n}@${spanKey(sp)}`, at));
+    }
+    default: {
+      return mapChildren$(e, (x: Expr) => renameAt(x, at));
+    }
+  }
+};
+const capName: (n: string) => string = (n: string) => `${n}#cap`;
 const liftFns = (
   fns: { body: Expr; params: LamParam[]; sp: SpanAt }[],
   group: string[],
@@ -1352,8 +1366,9 @@ const liftFns = (
     (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
     caps,
   );
+  const capParams: string[] = map(capName, capNames);
   const capRefs: Expr[] = map(
-    (r: [string, SpanAt]) => (([n, s]: [string, SpanAt]) => Ast.ERef(n, s))(r),
+    (r: [string, SpanAt]) => (([n, s]: [string, SpanAt]) => Ast.ERef(capName(n), s))(r),
     caps,
   );
   const capTys: Ty[] = _Array_flatMap(
@@ -1424,8 +1439,18 @@ const liftFns = (
               s: LiftSt,
               p: { body: Expr; params: LamParam[]; ty: Ty; name: string; sp: SpanAt },
             ) => {
+              const capsAt: Map<string, string> = _Map_fromEntries(
+                _Array_flatMap(
+                  (r: [string, SpanAt]) =>
+                    (([n, sp]: [string, SpanAt]) =>
+                      _Array_contains(n, capNames)
+                        ? [_tuple(`${n}@${spanKey(sp)}`, capName(n))]
+                        : ([] as [string, string][]))(r),
+                  freeRefs$(p.body, _Set_fromArray(concat(group, paramNames(p.params)))),
+                ),
+              );
               const body1: Expr = callLifted(
-                p.body,
+                renameAt(p.body, capsAt),
                 without(paramNames(p.params), renames),
                 capRefs,
               );
@@ -1441,7 +1466,7 @@ const liftFns = (
                   None as Option<TypeExpr>,
                   Ast.ELambda(
                     concat(
-                      map((n: string) => Ast.LPName(n, None as Option<TypeExpr>), capNames),
+                      map((n: string) => Ast.LPName(n, None as Option<TypeExpr>), capParams),
                       p.params,
                     ),
                     body2,
@@ -1456,7 +1481,7 @@ const liftFns = (
                   out: concat(s2.out, [{ name: p.name, stmt: stmt, ty: ty, tys: tys }]),
                 };
               })(
-                lift(body1, _Set_fromArray(concat(capNames, paramNames(p.params))), owner, tys, s),
+                lift(body1, _Set_fromArray(concat(capParams, paramNames(p.params))), owner, tys, s),
               );
             },
           ),
