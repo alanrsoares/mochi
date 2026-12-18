@@ -728,21 +728,26 @@ describe("wasm differential oracle (ADR 0192)", () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
   });
 
-  test.each(cases.map((c) => [c.id, c] as const))("%s", async (_, c) => {
-    const outcome = await run(c);
-    const pinned = capability[c.id];
-    if (pinned === undefined) {
-      expect(outcome).toEqual({ class: "agree" });
-      return;
-    }
-    if (outcome.class !== "capability") {
-      // A pinned case that now agrees must leave the allowlist.
-      expect(outcome as Outcome).toEqual({ class: "capability", messages: [pinned] });
-      return;
-    }
-    expect(
-      outcome.messages.some((m) => m.includes(pinned)),
-      `no diagnostic contains ${JSON.stringify(pinned)}: ${outcome.messages.join("; ")}`,
-    ).toBe(true);
-  });
+  // 30s: the 10,001-element literal case runs past 5s on loaded CI runners.
+  test.each(cases.map((c) => [c.id, c] as const))(
+    "%s",
+    async (_, c) => {
+      const outcome = await run(c);
+      const pinned = capability[c.id];
+      if (pinned === undefined) {
+        expect(outcome).toEqual({ class: "agree" });
+        return;
+      }
+      if (outcome.class !== "capability") {
+        // A pinned case that now agrees must leave the allowlist.
+        expect(outcome as Outcome).toEqual({ class: "capability", messages: [pinned] });
+        return;
+      }
+      expect(
+        outcome.messages.some((m) => m.includes(pinned)),
+        `no diagnostic contains ${JSON.stringify(pinned)}: ${outcome.messages.join("; ")}`,
+      ).toBe(true);
+    },
+    30_000,
+  );
 });
