@@ -1138,6 +1138,19 @@ describe("top-level values agree with the JS backend (ADR 0178)", () => {
     expect(ex.main?.(1)).toBe(jx.main?.(1));
   }, 60_000);
 
+  test("a value that would push its init function past the locals limit starts a new one", () => {
+    // g0 takes 200 locals, g1 49,806: each fits one function, both do not.
+    const row = (n: number) => Array.from({ length: n }, (_, i) => `compare(${i}, 1)`).join(", ");
+    const src = `let g0 = [0, ${row(100)}]
+let g1 = [Array.length(g0), ${row(24_900)}]
+export let main = (x: number) => Array.length(g1) + x`;
+    const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(src))).exports as Record<
+      string,
+      AnyFn
+    >;
+    expect(ex.main?.(1)).toBe(24_902);
+  }, 60_000);
+
   test("a generic value compiles once per type instance, in its place (ADR 0187)", () => {
     const src = `extern note : number -> number = "app:log" "note"
 let a = note(1)

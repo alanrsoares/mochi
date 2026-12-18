@@ -5954,6 +5954,7 @@ const fnBody: <A>(
   },
 );
 const maxInitLocals: number = 10000;
+const maxLocals: number = 50000;
 const initParts: <A>(
   shared: {
     cmps: Map<number, number>;
@@ -6000,6 +6001,9 @@ const initParts: <A>(
     reduce(
       _curry(2, (acc: Result<WasmGen[], PErr[]>, g: WasmGlobal) => {
         const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
+        const fresh = { code: [], rep: RNever as WasmRep, extra: [] };
+        const genIn = (cur) =>
+          _Result_map((b: WasmGen) => fitTo(ctx, b, g.rep), gen(ctx, g.body, cur.extra));
         const parts: WasmGen[] = _Result_match(
           acc,
           () => [] as WasmGen[],
@@ -6011,23 +6015,26 @@ const initParts: <A>(
           last,
         );
         const prev: WasmGen[] = full ? parts : _Array_take(length(parts) - 1, parts);
-        const cur: WasmGen = full
-          ? { code: [] as number[], rep: RNever as WasmRep, extra: [] as WasmRep[] }
-          : _Option_unwrapOr(
-              { code: [] as number[], rep: RNever as WasmRep, extra: [] as WasmRep[] },
-              last,
-            );
+        const cur: WasmGen = full ? fresh : _Option_unwrapOr(fresh, last);
+        const placed: Result<[WasmGen[], WasmGen, WasmGen], PErr[]> = _Result_flatMap(
+          (b: WasmGen) =>
+            length(b.extra) > maxLocals && length(cur.code) > 0
+              ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn(fresh))
+              : (Ok(_tuple(prev, cur, b)) as Result<[WasmGen[], WasmGen, WasmGen], PErr[]>),
+          genIn(cur),
+        );
         return both(
           acc,
-          _Result_map((b: WasmGen) => fitTo(ctx, b, g.rep), gen(ctx, g.body, cur.extra)),
-          _curry(2, (_: WasmGen[], b: WasmGen) =>
-            concat(prev, [
-              {
-                code: concat(concat(concat(cur.code, b.code), [36]), uleb(g.index)),
-                rep: RNever as WasmRep,
-                extra: b.extra,
-              },
-            ]),
+          placed,
+          _curry(2, (_: WasmGen[], p: [WasmGen[], WasmGen, WasmGen]) =>
+            (([before, into, b]: [WasmGen[], WasmGen, WasmGen]) =>
+              concat(before, [
+                {
+                  code: concat(concat(concat(into.code, b.code), [36]), uleb(g.index)),
+                  rep: RNever as WasmRep,
+                  extra: b.extra,
+                },
+              ]))(p),
           ),
         );
       }),
