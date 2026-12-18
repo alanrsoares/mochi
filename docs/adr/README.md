@@ -234,6 +234,7 @@ What else was on the table and why not.
 | [0200](0200-js-backend-agrees-with-wasm.md) | The JS backend agrees with wasm | Accepted |
 | [0201](0201-wasm-set-map-struct-types.md) | Wasm: `Set` and `Map` have struct types of their own | Accepted |
 | [0202](0202-js-self-tail-calls-are-loops.md) | JS: a self tail call is a loop | Accepted |
+| [0203](0203-eager-array-range.md) | `Array.range`: an eager range | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

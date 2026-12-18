@@ -237,6 +237,7 @@ import {
   _Array_get,
   _Array_head,
   _Array_prepend,
+  _Array_range,
   _Array_reverse,
   _Array_sort,
   _Array_sortBy,
@@ -317,11 +318,9 @@ import {
   mod,
   negate,
   pi,
-  range,
   reduce,
   show,
   sub,
-  toArray,
 } from "@mochi/compiler/runtime";
 
 import { match } from "@onrails/pattern";
@@ -528,7 +527,7 @@ const utf8: (s: string) => Option<number[]> = (s: string) => {
               ? [-1]
               : [224 + floor(c / 4096), 128 + mod(floor(c / 64), 64), 128 + mod(c, 64)];
   };
-  const bytes: number[] = _Array_flatMap(unit, toArray(range(0, _Str_length(s))));
+  const bytes: number[] = _Array_flatMap(unit, _Array_range(0, _Str_length(s)));
   return _Array_contains(-1, bytes)
     ? (None as Option<number[]>)
     : (Some(bytes) as Option<number[]>);
@@ -1093,27 +1092,11 @@ const sigOf = (ty: Ty, arity: number, bases: Map<string, number>): Option<WasmSi
                 repOf(from, bases),
               ))(_v)
           : (None as Option<WasmSig>))(ty);
-const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) => {
-  let i: number = 0;
-  let acc = [] as [number, A][];
-  while (true) {
-    {
-      const $loopMatch = _Array_get(i, xs);
-      if ($loopMatch._tag === "Some") {
-        const { value: x } = $loopMatch;
-        const $recur0: number = i + 1;
-        const $recur1 = concat(acc, [_tuple(i, x)]);
-        i = $recur0;
-        acc = $recur1;
-        continue;
-      }
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) =>
+  _Array_flatMap(
+    (i: number) => _Option_mapOr([] as [number, A][], (x: A) => [_tuple(i, x)], _Array_get(i, xs)),
+    _Array_range(0, length(xs)),
+  );
 const paramTys = (ty: Ty, n: number): Option<Ty[]> =>
   n === 0
     ? (Some([] as Ty[]) as Option<Ty[]>)
@@ -1418,20 +1401,22 @@ const collectTypes$ = (
   payloads: Ty[];
   units: Set<string>;
 } => {
-  const plain = _Array_flatMap(
+  const plain: WasmVariant[] = _Array_flatMap(
     (s: Stmt) =>
       ((_v) =>
         _v._tag === "SType" &&
         _v.params.length === 0 &&
         _v.alias._tag === "None" &&
         _v.aliasType._tag === "None"
-          ? (({ name, ctors }) => [{ key: name, ctors: ctors, inst: None, env: env }])(
+          ? (({ name, ctors }) => [
+              { key: name, ctors: ctors, inst: None as Option<Ty>, env: env },
+            ])(
               _v as Extract<Stmt, { _tag: "SType" }> & {
                 alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
                 aliasType: Extract<Extract<Stmt, { _tag: "SType" }>["aliasType"], { _tag: "None" }>;
               },
             )
-          : [])(s),
+          : ([] as WasmVariant[]))(s),
     stmts,
   );
   const gens: Map<string, WasmGeneric> = _Map_fromEntries(
@@ -1483,7 +1468,7 @@ const collectTypes$ = (
     _Map_fromEntries(map((k) => _tuple(k, -1), ks));
   const keys0: Map<string, number> = keySet(
     concat(
-      map((v) => v.key, plain),
+      map((v: WasmVariant) => v.key, plain),
       _Map_keys(gens),
     ),
   );
@@ -6012,7 +5997,7 @@ const eqShape: <A, B, C>(
                                       (x: WasmCtor) => [x],
                                       _Array_find((x: WasmCtor) => x.tag === t, cs),
                                     ),
-                                  toArray(range(0, c.siblings)),
+                                  _Array_range(0, c.siblings),
                                 ),
                               ),
                           ))(filter((c: WasmCtor) => c.base === i, _Map_values(tys.ctors)))
@@ -7353,21 +7338,7 @@ const nameSection: (entries: [number, string][]) => number[] = (entries: [number
   );
   return section(0, concat(concat(concat(nameBytes("name"), [1]), uleb(length(names))), names));
 };
-const upTo: (n: number) => number[] = (n: number) => {
-  let i: number = 0;
-  let acc: number[] = [] as number[];
-  while (true) {
-    if (i >= n) {
-      return acc;
-    } else {
-      const $recur0: number = i + 1;
-      const $recur1: number[] = concat(acc, [i]);
-      i = $recur0;
-      acc = $recur1;
-      continue;
-    }
-  }
-};
+const upTo: (a: number) => number[] = _Array_range(0);
 const dropParams = (ty: Ty, k: number): Option<Ty> => {
   while (true) {
     if (k === 0) {

@@ -1248,6 +1248,33 @@ const _namespaces = {
         ],
       },
     },
+    range: {
+      _tag: "TyFn",
+      from: {
+        _tag: "TyCon",
+        name: "number",
+        args: [],
+      },
+      to: {
+        _tag: "TyFn",
+        from: {
+          _tag: "TyCon",
+          name: "number",
+          args: [],
+        },
+        to: {
+          _tag: "TyCon",
+          name: "Array",
+          args: [
+            {
+              _tag: "TyCon",
+              name: "number",
+              args: [],
+            },
+          ],
+        },
+      },
+    },
     concat: {
       _tag: "TyFn",
       from: {
@@ -4288,6 +4315,7 @@ const _namespaceRuntime = {
     forEach: "_Array_forEach",
     find: "_Array_find",
     reverse: "_Array_reverse",
+    range: "_Array_range",
     concat: "_Array_concat",
     append: "_Array_append",
     prepend: "_Array_prepend",
@@ -4602,6 +4630,8 @@ const _preludeJsDefs = {
   _Array_find:
     "const _Array_find = _curry(2, (p, xs) => {\n  for (const x of xs)\n    if (p(x))\n      return Some(x);\n  return None;\n});",
   _Array_reverse: "const _Array_reverse = (xs) => [...xs].reverse();",
+  _Array_range:
+    "const _Array_range = _curry(2, (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi; i++)\n    out.push(i);\n  return out;\n});",
   _Array_concat: "const _Array_concat = _curry(2, (xs, ys) => xs.concat(ys));",
   _Array_append: "const _Array_append = _curry(2, (x, xs) => [...xs, x]);",
   _Array_prepend: "const _Array_prepend = _curry(2, (x, xs) => [x, ...xs]);",
@@ -4768,6 +4798,7 @@ const _runtimeDeps = {
   _Array_forEach: ["_curry"],
   _Array_get: ["_curry", "Some", "None"],
   _Array_find: ["_curry", "Some", "None"],
+  _Array_range: ["_curry"],
   _Array_concat: ["_curry"],
   _Array_append: ["_curry"],
   _Array_prepend: ["_curry"],

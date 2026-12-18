@@ -1100,6 +1100,15 @@ export const _Array_find: {
   return None;
 });
 export const _Array_reverse: <A>(a: A[]) => A[] = (xs: any) => [...xs].reverse();
+// The eager `range` (ADR 0203): the same values, by the same `+ 1` steps.
+export const _Array_range: {
+  (a: number): (b: number) => number[];
+  (a: number, b: number): number[];
+} = _curry(2, (lo: number, hi: number) => {
+  const out: number[] = [];
+  for (let i = lo; i < hi; i++) out.push(i);
+  return out;
+});
 export const _Array_concat: { <A>(a: A[]): (b: A[]) => A[]; <A>(a: A[], b: A[]): A[] } = _curry(
   2,
   (xs: any, ys: any) => xs.concat(ys),

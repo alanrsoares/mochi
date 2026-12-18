@@ -158,6 +158,7 @@ export const preludeNamespaces: Record<string, Record<string, Type>> = {
     forEach: tArrow(tArrow(a, tUnit), tArrow(arr(a), tUnit)), // (a -> unit) -> [a] -> unit — effect iteration (ADR 0056)
     find: tArrow(tArrow(a, tBool), tArrow(arr(a), opt(a))), // (a -> bool) -> [a] -> Option a
     reverse: tArrow(arr(a), arr(a)), // [a] -> [a]
+    range: tArrow(tNumber, tArrow(tNumber, arr(tNumber))), // number -> number -> [number] (eager `range`, ADR 0203)
     concat: tArrow(arr(a), tArrow(arr(a), arr(a))), // [a] -> [a] -> [a]
     append: tArrow(a, tArrow(arr(a), arr(a))), // a -> [a] -> [a]
     prepend: tArrow(a, tArrow(arr(a), arr(a))), // a -> [a] -> [a]  (cons)
@@ -305,6 +306,7 @@ export const namespaceRuntime: Record<string, Record<string, string>> = {
     forEach: "_Array_forEach",
     find: "_Array_find",
     reverse: "_Array_reverse",
+    range: "_Array_range",
     concat: "_Array_concat",
     append: "_Array_append",
     prepend: "_Array_prepend",

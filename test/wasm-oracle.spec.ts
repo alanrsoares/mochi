@@ -218,6 +218,10 @@ let out = run(2)`,
 let out = run(3)`,
   ),
   inline(
+    "Array.range (ADR 0203)",
+    `let out = (Array.range(0, 4), Array.range(2, 2), Array.range(3, 1), Array.range(0.5, 3), Array.range(-2, 0.5), Array.range(0, 0 / 0), Array.range(0, 3) |> map(i => i * i))`,
+  ),
+  inline(
     "deep self tail calls (ADR 0202)",
     `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
 let sum = (k: number) =>

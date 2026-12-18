@@ -170,6 +170,10 @@ Backed by `test/wasm-emit.spec.ts` ("arrays agree with the JS backend") and
   length, and binds `rest` to the elements after the listed ones.
 - `map`, `filter`, `reduce` and `flatMap` call their function once per
   element, first to last. `reduce(f, init, xs)` is `f(…f(init, x1)…, xn)`.
+- `Array.range(lo, hi)` is `lo`, `lo + 1`, `lo + 1 + 1`, … while the value is
+  below `hi`: the values of the lazy `range(lo, hi)`, in an array. It is
+  empty when `hi <= lo` or a bound is `NaN`
+  ([ADR 0203](adr/0203-eager-array-range.md)).
 - `Array.take(n, xs)` and `Array.drop(n, xs)` cut like JS `slice`: `n` is
   truncated toward zero, `NaN` is `0`, and a negative `n` counts from the end.
   `Array.tail([])` is `[]`.

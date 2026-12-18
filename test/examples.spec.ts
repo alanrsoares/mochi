@@ -535,6 +535,16 @@ let result = [fact(5, 1), fact(5)(1), sub3(10, 3, 2), sub3(10)(3, 2), 1->sub3(1,
   expect(compileAndEval(src, "result")).toEqual([120, 120, 5, 5, -1, 8]);
 });
 
+test("Array.range is the lazy range as an array (ADR 0203)", () => {
+  const src = `let lazy = (lo: number, hi: number) => range(lo, hi) |> toArray
+let pairs = [(0, 4), (2, 2), (3, 1), (0.5, 3), (-2, 0.5), (0, 0 / 0)]
+let result = (pairs |> map(p => let (lo, hi) = p in Array.range(lo, hi)), pairs |> map(p => let (lo, hi) = p in Array.range(lo, hi) == lazy(lo, hi)))`;
+  expect(compileAndEval(src, "result")).toEqual([
+    [[0, 1, 2, 3], [], [], [0.5, 1.5, 2.5], [-2, -1, 0], []],
+    [true, true, true, true, true, true],
+  ]);
+});
+
 test("a self tail call does not grow the stack on JS (ADR 0202)", () => {
   const src = `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
 let local = (k: number) =>

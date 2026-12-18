@@ -314,7 +314,7 @@ let utf8 = s =>
         : [224 + floor(c / 4096), 128 + floor(c / 64) % 64, 128 + c % 64] in
   // One chunk per code unit, flattened once: `acc ++` per unit is quadratic.
   // A low surrogate after a high one is already encoded; -1 marks a lone one.
-  let bytes = range(0, Str.length(s)) |> toArray |> Array.flatMap(unit) in
+  let bytes = Array.range(0, Str.length(s)) |> Array.flatMap(unit) in
     Array.contains(-1, bytes) ? None : Some(bytes)
 
 // An optional field `l?: T` holds an `Option<T>`, `None` when absent
@@ -628,12 +628,8 @@ let sigOf = (ty, arity, bases: Map<string, number>) =>
 
 // Each element with its index.
 let indexed = xs =>
-  loop (i = 0, acc = []) {
-    switch Array.get(i, xs) {
-      | Some(x) => recur(i + 1, acc ++ [(i, x)])
-      | None => acc
-    }
-  }
+  Array.range(0, Array.length(xs))
+    |> Array.flatMap(i => Array.get(i, xs) |> Option.mapOr([], x => [(i, x)]))
 
 // The first `n` parameter types of a curried arrow.
 let paramTys = (ty, n) =>
@@ -842,7 +838,7 @@ let rowMentionsAt = (name, args, row) => switch row {
 /// key or record key and the reverse, the encoded struct types in index
 /// order, the diagnostics, and whether the instances passed a cap.
 export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
-  let plain = stmts
+  let plain : [WasmVariant] = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [
           { key: name, ctors, inst: None, env }
@@ -3032,8 +3028,7 @@ let eqShape = (tys, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
           switch Array.head(cs) {
             | Some(c) => EqVariant(
                 i,
-                range(0, c.siblings)
-                  |> toArray
+                Array.range(0, c.siblings)
                   |> Array.flatMap(t =>
                     Array.find(x => x.tag == t, cs)
                       |> Option.mapOr([], x => [x]))
@@ -3795,8 +3790,7 @@ let nameSection = entries =>
     section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)
 
 // 0, 1, …, n - 1.
-let upTo = n =>
-  loop (i = 0, acc = []) { i >= n ? acc : recur(i + 1, acc ++ [i]) }
+let upTo = Array.range(0)
 
 // A curried arrow without its first `k` parameters.
 let dropParams = (ty, k) =>
