@@ -1014,52 +1014,30 @@ const flatParamsFrom = (
   acc: string[],
   top: boolean,
 ): [string[], string] => {
-  let $t = t;
-  let $value = value;
-  let $env = env;
-  let $n = n;
-  let $acc = acc;
-  let $top = top;
-  while (true) {
-    const t = $t,
-      value = $value,
-      env = $env,
-      n = $n,
-      acc = $acc,
-      top = $top;
-    {
-      const $loopMatch = value;
-      if ($loopMatch._tag === "ELambda") {
-        const { params, body } = $loopMatch;
-        if (length(params) === 0) {
-          if (top) {
-            {
-              const next: Ty = ((_v) =>
+  const $match = value;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body } = $match;
+      return length(params) === 0
+        ? top
+          ? ((next: Ty) =>
+              ((_v) =>
+                _v._tag === "ELambda" && (({ params: ps2 }) => length(ps2) > 0)(_v)
+                  ? (({ params: ps2 }) =>
+                      (([p2, r2]: [string[], string]) => _tuple(acc, curriedFnType$(p2, r2)))(
+                        flatParamsFrom(next, body, env, n, [] as string[], false),
+                      ))(_v)
+                  : flatParamsFrom(next, body, env, n, acc, false))(body))(
+              ((_v) =>
                 _v._tag === "TyFn" && (({ from: fromT, to: toT }) => isUnit(fromT))(_v)
                   ? (({ from: fromT, to: toT }) => toT)(_v)
-                  : t)(t);
-              const $recur0 = next;
-              const $recur1 = body;
-              const $recur2 = env;
-              const $recur3 = n;
-              const $recur4 = acc;
-              const $recur5 = false;
-              $t = $recur0;
-              $value = $recur1;
-              $env = $recur2;
-              $n = $recur3;
-              $acc = $recur4;
-              $top = $recur5;
-              continue;
-            }
-          } else {
-            return _tuple(acc, tsOf(t, env));
-          }
-        } else {
-          return (([t1, n1, acc1]: [Ty, number, string[]]) =>
+                  : t)(t),
+            )
+          : _tuple(acc, tsOf(t, env))
+        : (([t1, n1, acc1]: [Ty, number, string[]]) =>
             flatParamsFrom(t1, body, env, n1, acc1, false))(takeParams(t, params, env, 0, n, acc));
-        }
-      }
+    }
+    default: {
       return _tuple(acc, tsOf(t, env));
     }
   }

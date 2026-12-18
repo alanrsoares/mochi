@@ -129,7 +129,10 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   to the rest. This holds when the result is a function that the body makes,
   and through a callee whose arity the call does not know ("over-application
   applies the result" in the oracle,
-  [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+  [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)). The TypeScript
+  backend applies the rest only when the call knows the callee's arity.
+  An effect in the body before it returns a function can run before or
+  after the extra arguments: do not depend on that order.
 - A lambda captures the locals it uses by value, when it is evaluated. Since
   bindings never change, a capture always equals the local. This holds in a
   `loop` too: a lambda made in one iteration keeps that iteration's parameters,
@@ -138,8 +141,9 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - On wasm, a call in tail position does not grow the stack, also through a
   closure. On JS, a function's call to itself in tail position does not
   grow the stack, and other tail calls can: the engine may not eliminate
-  them. Only `loop`/`recur` and self tail calls are stack-safe on every
-  backend ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md),
+  them. Only `loop`/`recur`, and self tail calls that the rewrite takes,
+  are stack-safe on every backend. A `switch` with a guarded arm keeps the
+  recursive call ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md),
   [ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
 - A `loop`'s inits evaluate left to right, in the scope outside the loop. In
   `loop (n = n + 1, acc = n)`, both inits read the outer `n`.
@@ -375,7 +379,8 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   array argument converts to the JS value, and a bool argument is a JS
   boolean. A record, a variant or an array result converts back
   ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
-  `Map` or a closure that an extern takes or returns is a diagnostic.
+  `Map`, a closure or a record with an optional field, also one nested in a
+  parameter or result, that an extern takes or returns is a diagnostic.
 - A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
   as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
   makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).

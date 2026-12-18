@@ -671,12 +671,26 @@ let curries = (ctx: GCtx, arity, sp) =>
 /// the unit argument.
 let callLevel = arity => arity < 1 ? 1 : arity
 
+/// Whether a nullary callee's call level gets the `()` literal: it passes
+/// none, since TS types the callee `() => …`. Any other unit argument still
+/// evaluates.
+let nullaryUnit = (arity, args) =>
+  arity == Some(
+    0
+  ) && switch Array.head(args) { | Some(Ast.EUnit(_)) => true | _ => false }
+
 /// A call with more arguments than its top-level callee takes (ADR 0200):
 /// the callee gets its own arguments, and each one left applies the result,
 /// one at a time, so a result of any arity sees all of them.
 let overApplied = (ctx: GCtx, fn, args, origin) => switch (fn, origin) {
-  | (Ast.ERef(name, _), None) => switch Map.get(name, ctx.arity) {
-      | Some(n) when Array.length(args) > n => let first = "${ctx->genCalleeFor(fn, n)}(${Str.join(", ", Array.take(n, args) |> map(a => ctx->genExpr(a)))})" in
+  | (Ast.ERef(name, _), None) => switch Map.get(name, ctx.arity) |> Option.map(callLevel) {
+      | Some(n) when Array.length(args) > n => let own = nullaryUnit(
+          Map.get(name, ctx.arity),
+          args
+        )
+          ? ""
+          : Str.join(", ", Array.take(n, args) |> map(a => ctx->genExpr(a))) in
+        let first = "${ctx->genCalleeFor(fn, n)}(${own})" in
           Some(
             Array.drop(n, args)
               |> Array.reduce((acc, a) => "${acc}(${ctx->genExpr(a)})", first)
@@ -1045,9 +1059,10 @@ let genLoopMatchArms = (ctx: GCtx, arms, i, root, params) => switch Array.get(i,
   | None => "throw new Error(\"non-exhaustive match\");"
   | Some(a) => let slot = ctx.keys->patSlot(a.pattern) in
     let bind = slot == "" ? "" : "const ${slot} = ${root}; " in
-    let body = "{ ${bind}${ctx->genLoopTail(a.body, params)} }" in
+    let tail = ctx->genLoopTail(a.body, params) in
+    let body = "{ ${bind}${tail} }" in
       isCatchAll(a.pattern)
-        ? bind == "" ? ctx->genLoopTail(a.body, params) : body
+        ? bind == "" ? tail : body
         : let conds = ctx.keys->patConds(a.pattern, root) in
           "if (${Str.join(" && ", conds)}) ${body} ${ctx->genLoopMatchArms(arms, i + 1, root, params)}"
 }
@@ -1421,11 +1436,15 @@ let tailLoops = stmts =>
       | other => other
     })
 
-// Whether each init is its own parameter's name: a self tail call's loop
-// (ADR 0202), whose state is the arrow's parameters.
+// Whether each init is its own parameter's name at the name's own span: a
+// self tail call's loop (ADR 0202), whose state is the arrow's parameters.
+// A written `loop (n = n)` reads an outer `n` at another span.
 let identityLoop = params =>
   allOf(
-    p => switch p.init { | Ast.ERef(n, _) => n == p.name | _ => false },
+    p => switch p.init {
+      | Ast.ERef(n, sp) => n == p.name && sp == p.nameSpan
+      | _ => false
+    },
     params
   )
 
@@ -2496,19 +2515,26 @@ let rawArityOf = (locals, s) => switch s {
 /// over-application (ADR 0200): a call with more arguments applies the
 /// result to the rest. Same rule as `rawArityOf`, but every arity counts, and
 /// a nullary function takes one argument, the unit.
+// A top-level alias `let g = f` takes `f`'s arity, so `g(a, b)` splits as
+// `f(a, b)` does (ADR 0200).
 let arityTable = (locals, stmts) =>
-  Map.fromEntries(
+  Array.reduce(
+    (acc, s) => switch s {
+      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
+          params,
+          body
+        ) in
+          Array.length(fills) == 0
+            ? Map.set(name, Array.length(cparams), acc)
+            : acc
+      | Ast.SLet(name, _, _, Ast.ERef(target, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => switch Map.get(target, acc) {
+          | Some(n) => Map.set(name, n, acc)
+          | None => acc
+        }
+      | _ => acc
+    },
+    #{},
     stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when !Str.startsWith("$", name) && !Set.has(name, locals) => let (cparams, _, fills) = collapseLambda(
-            params,
-            body
-          ) in
-            Array.length(fills) == 0
-              ? [(name, callLevel(Array.length(cparams)))]
-              : []
-        | _ => []
-      })
   )
 
 /// The backend may decline a twin: the JS backend has no `annotateRaw` hook

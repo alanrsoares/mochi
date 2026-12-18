@@ -1429,11 +1429,11 @@ export const preludeJsDefs = new Map([
   ["_Set_has", "const _Set_has = _curry(2, (x, s) => s.has(_keyOf(s, x)));"],
   [
     "_Set_add",
-    "const _Set_add = _curry(2, (x, s) => {\n  if (s instanceof _PSet)\n    return _pPut(s, x, true);\n  const k = _keyOf(s, x);\n  if (s.has(k))\n    return s;\n  return s.size >= _P_MIN ? _pPut(_pFrom(_PSet, [...s].map((y) => [y, true])), k, true) : new Set(s).add(k);\n});",
+    "const _Set_add = _curry(2, (x, s) => {\n  if (s._pPersistent === true)\n    return _pPut(s, x, true);\n  const k = _keyOf(s, x);\n  if (s.has(k))\n    return s;\n  return s.size >= _P_MIN ? _pPut(_pFrom(_PSet, [...s].map((y) => [y, true])), k, true) : new Set(s).add(k);\n});",
   ],
   [
     "_Set_delete",
-    "const _Set_delete = _curry(2, (x, s) => {\n  if (s instanceof _PSet)\n    return _pDrop(s, x, (ls) => new Set(ls.map((l) => l.k)));\n  const n = new Set(s);\n  n.delete(_keyOf(s, x));\n  return n;\n});",
+    "const _Set_delete = _curry(2, (x, s) => {\n  if (s._pPersistent === true)\n    return _pDrop(s, x, (ls) => new Set(ls.map((l) => l.k)));\n  const n = new Set(s);\n  n.delete(_keyOf(s, x));\n  return n;\n});",
   ],
   ["_Set_size", "const _Set_size = (s) => s.size;"],
   ["_Set_toArray", "const _Set_toArray = (s) => [...s];"],
@@ -1460,11 +1460,11 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_Map_set",
-    "const _Map_set = _curry(3, (k, v, m) => {\n  if (m instanceof _PMap)\n    return _pPut(m, k, v);\n  const key = _keyOf(m, k);\n  if (m.has(key) && Object.is(m.get(key), v))\n    return m;\n  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);\n});",
+    "const _Map_set = _curry(3, (k, v, m) => {\n  if (m._pPersistent === true)\n    return _pPut(m, k, v);\n  const key = _keyOf(m, k);\n  if (m.has(key) && Object.is(m.get(key), v))\n    return m;\n  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);\n});",
   ],
   [
     "_Map_delete",
-    "const _Map_delete = _curry(2, (k, m) => {\n  if (m instanceof _PMap)\n    return _pDrop(m, k, (ls) => new Map(ls.map((l) => [l.k, l.v])));\n  const n = new Map(m);\n  n.delete(_keyOf(m, k));\n  return n;\n});",
+    "const _Map_delete = _curry(2, (k, m) => {\n  if (m._pPersistent === true)\n    return _pDrop(m, k, (ls) => new Map(ls.map((l) => [l.k, l.v])));\n  const n = new Map(m);\n  n.delete(_keyOf(m, k));\n  return n;\n});",
   ],
   [
     "_Map_fromEntries",
@@ -1565,7 +1565,7 @@ export const preludeJsDefs = new Map([
   ["_Array_reverse", "const _Array_reverse = (xs) => [...xs].reverse();"],
   [
     "_Array_range",
-    "const _Array_range = _curry(2, (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi; i++)\n    out.push(i);\n  return out;\n});",
+    "const _Array_range = _curry(2, (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi && i + 1 !== i; i++)\n    out.push(i);\n  return out;\n});",
   ],
   ["_Array_concat", "const _Array_concat = _curry(2, (xs, ys) => xs.concat(ys));"],
   ["_Array_append", "const _Array_append = _curry(2, (x, xs) => [...xs, x]);"],
@@ -1590,7 +1590,7 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_eqHash",
-    'const _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case "number":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case "string":\n      return _hashStr(x) ^ 23505;\n    case "boolean":\n      return x ? 10 : 11;\n    case "undefined":\n      return 12;\n    case "bigint":\n      return _hashStr(String(x)) + 13;\n    case "symbol":\n      return 14;\n    case "function":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      if (!(i in x))\n        return;\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === "function")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};',
+    'const _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case "number":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case "string":\n      return _hashStr(x) ^ 23505;\n    case "boolean":\n      return x ? 10 : 11;\n    case "undefined":\n      return 12;\n    case "bigint":\n      return _hashStr(String(x)) + 13;\n    case "symbol":\n      return 14;\n    case "function":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d === undefined || d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === "function")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};',
   ],
   [
     "_Array_dedupeBy",
@@ -1745,7 +1745,7 @@ export const runtimeDeps = new Map([
   ["_setAdd", ["_keyOf"]],
   ["_Set_has", ["_curry", "_keyOf"]],
   ["_Set_add", ["_curry", "_P_MIN", "_pPut", "_pFrom", "_PSet", "_keyOf"]],
-  ["_Set_delete", ["_curry", "_pDrop", "_PSet", "_keyOf"]],
+  ["_Set_delete", ["_curry", "_pDrop", "_keyOf"]],
   ["_Set_fromArray", ["_setAdd"]],
   ["_Set_union", ["_curry", "_setAdd"]],
   ["_Set_intersect", ["_curry", "_keyOf"]],
@@ -1753,7 +1753,7 @@ export const runtimeDeps = new Map([
   ["_Map_has", ["_curry", "_keyOf"]],
   ["_Map_getOr", ["_curry", "_keyOf"]],
   ["_Map_set", ["_curry", "_P_MIN", "_pPut", "_pFrom", "_PMap", "_keyOf"]],
-  ["_Map_delete", ["_curry", "_pDrop", "_PMap", "_keyOf"]],
+  ["_Map_delete", ["_curry", "_pDrop", "_keyOf"]],
   ["_Map_fromEntries", ["_keyOf"]],
   ["_Map_get", ["_curry", "Some", "None", "_keyOf"]],
   ["_Dict_has", ["_curry", "_dictHas"]],

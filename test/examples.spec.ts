@@ -491,18 +491,20 @@ let ap = (f: number -> number -> number) => f(1, 2)
 let id = x => x
 let mk = () => (x: number) => x + 1
 let run = (n: number) => let g = (x: number) => let z = x + n in (y: number) => z + y in g(1, 2)
-let out = (k(1, 2), pick(true, 5), ap(x => let z = x in y => z + y), id((x: number) => x + 1, 5), mk()(2), mk((), 3), run(3))`;
+let alias = id
+let out = (k(1, 2), pick(true, 5), ap(x => let z = x in y => z + y), id((x: number) => x + 1, 5), mk()(2), mk((), 3), run(3), alias((x: number) => x + 1, 1))`;
 
 test("over-application applies the result to the extra arguments", () => {
-  expect(compileAndEval(overApplication, "out")).toEqual([12, 6, 3, 6, 3, 4, 6]);
+  expect(compileAndEval(overApplication, "out")).toEqual([12, 6, 3, 6, 3, 4, 6, 2]);
 });
 
 const loopInitScope = `let run = (n: number) => loop (n = n + 1, acc = n) { n >= 5 ? acc : recur(n + 1, acc + n) }
 let a = 10
-let out = (run(1), loop (a = 1, b = a) { a >= 3 ? (a, b) : recur(a + 1, b + a) })`;
+let n = 0
+let out = (run(1), loop (a = 1, b = a) { a >= 3 ? (a, b) : recur(a + 1, b + a) }, loop (n = n) { n < 1 ? recur(n + 1) : n }, n)`;
 
 test("loop inits read the scope outside the loop", () => {
-  expect(compileAndEval(loopInitScope, "out")).toEqual([10, [3, 13]]);
+  expect(compileAndEval(loopInitScope, "out")).toEqual([10, [3, 13], 1, 0]);
 });
 
 const tupleAlias = `let f = (p: (number, number)) => switch p { | (a, b) as t when a > 0 => (a + b, t) | (a, b) as t => (a - b, t) }
@@ -900,6 +902,21 @@ export type Point = { x: number, y: number }`;
   expect(targets.ts).toContain("/**\n * Point in 2D space.\n */\nexport type Point =");
   expect(targets.dts).toContain("/**\n * Add two integers.\n */\nexport declare const addInt");
   expect(targets.dts).toContain("/**\n * Point in 2D space.\n */\nexport type Point =");
+});
+
+test("a trie from another module's runtime takes structural writes (ADR 0159)", () => {
+  // Each compile inlines its own runtime, as each JS module does.
+  const big = compileAndEval(
+    `let m = Array.reduce((acc, i) => Map.set({ x: i }, i, acc), #{}, Array.range(0, 600))
+let s = Array.reduce((acc, i) => Set.add({ x: i }, acc), Set.empty, Array.range(0, 600))`,
+    "[m, s]",
+  ) as unknown[];
+  const write = compileAndEval(
+    `let f = (m, s) =>
+  (Map.size(Map.delete({ x: 1 }, m)), Map.size(Map.set({ x: 2 }, 9, m)), Set.size(Set.delete({ x: 1 }, s)))`,
+    "f",
+  ) as (m: unknown, s: unknown) => unknown;
+  expect(write(big[0], big[1])).toEqual([599, 600, 599]);
 });
 
 test("Map.fromEntries builds like folding Map.set (ADR 0159)", () => {

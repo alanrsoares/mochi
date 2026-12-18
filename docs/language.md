@@ -237,10 +237,14 @@ Four literal forms, each a distinct type:
 | `Map.fromEntries([(k, v)])` | `Map<K, V>` | native JS `Map`, built without a copy per entry (linear for primitive keys; object keys keep the O(N) `eq` scan); same result as folding `Map.set` (ADR 0159) |
 | `Dict.fromEntries([("a", 1)])` | `Dict<A>` (TS `Record<string, A>`) | null-prototype plain object (ADR 0150) |
 
-`Map.set`, `Map.delete`, `Set.add` and `Set.delete` return a new value. Below 512
-entries the new value is a copy of the native collection. From 512 entries it is
-a persistent hash trie that subclasses `Map` or `Set`, so a write is O(log N) and
-a fold of N writes is O(N log N). Iteration keeps insertion order. A persistent
+`Map.set`, `Map.delete`, `Set.add` and `Set.delete` return a new value. A write
+to a native collection copies it. An insert into a native collection that already
+has 512 entries promotes the result to a persistent hash trie that subclasses
+`Map` or `Set`. A delete from a persistent collection demotes it to a native one
+below 256 entries. A write that changes nothing can return its input. On a
+persistent collection a write is O(log N) for hashable keys, and a fold of N
+writes is O(N log N); a key that has no hash, such as one with a getter, uses a
+scan. Iteration keeps insertion order. A persistent
 collection throws on the native mutators (`set`, `add`, `delete`, `clear`)
 ([ADR 0159](adr/0159-persistent-map-set.md)).
 
@@ -289,8 +293,10 @@ enclosing loop. For iteration purely for effect, use
 `Array.forEach : (a -> unit) -> [a] -> unit` with `ignore` (ADR 0054).
 
 A function that calls itself in tail position with all of its arguments
-emits the same `while` loop, so it does not grow the stack on JS either
-([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
+usually emits the same `while` loop, so it does not grow the stack on JS
+either. The rewrite does not apply in every case, for example a `switch`
+with a guarded arm. Use `loop`/`recur` when stack safety must not depend
+on it ([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
 
 ## Prelude highlights
 

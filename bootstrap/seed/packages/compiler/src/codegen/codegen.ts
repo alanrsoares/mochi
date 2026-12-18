@@ -139,6 +139,7 @@ import {
   _Option_exists,
   _Option_isNone,
   _Option_isSome,
+  _Option_map,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
@@ -1165,6 +1166,14 @@ const curries = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
  */
 const callLevel: (arity: number) => number = (arity: number) => (arity < 1 ? 1 : arity);
 /**
+ * Whether a nullary callee's call level gets the `()` literal: it passes
+ * none, since TS types the callee `() => …`. Any other unit argument still
+ * evaluates.
+ */
+const nullaryUnit = (arity: Option<number>, args: Expr[]): boolean =>
+  eq(arity, Some(0) as Option<number>) &&
+  ((_v) => (_v._tag === "Some" && _v.value._tag === "EUnit" ? true : false))(_Array_head(args));
+/**
  * A call with more arguments than its top-level callee takes (ADR 0200):
  * the callee gets its own arguments, and each one left applies the result,
  * one at a time, so a result of any arity sees all of them.
@@ -1176,20 +1185,23 @@ const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>):
           ((_v) =>
             _v._tag === "Some" && (({ value: n }) => length(args) > n)(_v)
               ? (({ value: n }) =>
-                  ((first: string) =>
-                    Some(
-                      reduce(
-                        _curry(2, (acc: string, a: Expr) => `${acc}(${genExpr(ctx, a)})`),
-                        first,
-                        _Array_drop(n, args),
-                      ),
-                    ) as Option<string>)(
-                    `${genCalleeFor(ctx, fn, n)}(${_Str_join(
-                      ", ",
-                      map((a: Expr) => genExpr(ctx, a), _Array_take(n, args)),
-                    )})`,
+                  ((own: string) =>
+                    ((first: string) =>
+                      Some(
+                        reduce(
+                          _curry(2, (acc: string, a: Expr) => `${acc}(${genExpr(ctx, a)})`),
+                          first,
+                          _Array_drop(n, args),
+                        ),
+                      ) as Option<string>)(`${genCalleeFor(ctx, fn, n)}(${own})`))(
+                    nullaryUnit(_Map_get(name, ctx.arity), args)
+                      ? ""
+                      : _Str_join(
+                          ", ",
+                          map((a: Expr) => genExpr(ctx, a), _Array_take(n, args)),
+                        ),
                   ))(_v)
-              : (None as Option<string>))(_Map_get(name, ctx.arity)))(
+              : (None as Option<string>))(_Option_map(callLevel, _Map_get(name, ctx.arity))))(
           _v as [
             Extract<[Expr, Option<string>][0], { _tag: "ERef" }>,
             Extract<[Expr, Option<string>][1], { _tag: "None" }>,
@@ -1875,10 +1887,11 @@ const genLoopMatchArms = (
     (a) => {
       const slot: string = patSlot(ctx.keys, a.pattern);
       const bind: string = slot === "" ? "" : `const ${slot} = ${root}; `;
-      const body: string = `{ ${bind}${genLoopTail(ctx, a.body, params)} }`;
+      const tail: string = genLoopTail(ctx, a.body, params);
+      const body: string = `{ ${bind}${tail} }`;
       return isCatchAll(a.pattern)
         ? bind === ""
-          ? genLoopTail(ctx, a.body, params)
+          ? tail
           : body
         : ((conds: string[]) =>
             `if (${_Str_join(" && ", conds)}) ${body} ${genLoopMatchArms(ctx, arms, i + 1, root, params)}`)(
@@ -2470,21 +2483,20 @@ const tailLoops: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
       }
     }
   }, stmts);
-const identityLoop: <A>(params: ({ init: Expr; name: string } & A)[]) => boolean = <A>(
-  params: ({ init: Expr; name: string } & A)[],
-) =>
-  allOf((p: { init: Expr; name: string } & A) => {
-    const $match = p.init;
-    switch ($match._tag) {
-      case "ERef": {
-        const { name: n } = $match;
-        return n === p.name;
+const identityLoop: <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) => boolean =
+  <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) =>
+    allOf((p: { init: Expr; name: string; nameSpan: SpanAt } & A) => {
+      const $match = p.init;
+      switch ($match._tag) {
+        case "ERef": {
+          const { name: n, span: sp } = $match;
+          return n === p.name && eq(sp, p.nameSpan);
+        }
+        default: {
+          return false;
+        }
       }
-      default: {
-        return false;
-      }
-    }
-  }, params);
+    }, params);
 const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
   const snap: boolean = capturesAny(
     map((p: LoopParam) => p.name, params),
@@ -4179,41 +4191,49 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> =>
           },
         )
       : (None as Option<number>))(s);
-/**
- * The JS arity of each top-level function no local binder shadows, for
- * over-application (ADR 0200): a call with more arguments applies the
- * result to the rest. Same rule as `rawArityOf`, but every arity counts, and
- * a nullary function takes one argument, the unit.
- */
 const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
-  _Map_fromEntries(
-    _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SLet" &&
-          _v.value._tag === "ELambda" &&
-          (({ name, value: { params, body } }) =>
-            !_Str_startsWith("$", name) && !_Set_has(name, locals))(
-            _v as Extract<Stmt, { _tag: "SLet" }> & {
-              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-            },
-          )
-            ? (({ name, value: { params, body } }) =>
-                (([cparams, , fills]: [
-                  LamParam[],
-                  Expr,
-                  { labVar: string; labs: LamParam[] }[],
-                ]) =>
-                  length(fills) === 0
-                    ? [_tuple(name, callLevel(length(cparams)))]
-                    : ([] as [string, number][]))(collapseLambda(params, body)))(
+  reduce(
+    _curry(2, (acc: Map<string, number>, s: Stmt) =>
+      ((_v) =>
+        _v._tag === "SLet" &&
+        _v.value._tag === "ELambda" &&
+        (({ name, value: { params, body } }) =>
+          !_Str_startsWith("$", name) && !_Set_has(name, locals))(
+          _v as Extract<Stmt, { _tag: "SLet" }> & {
+            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+          },
+        )
+          ? (({ name, value: { params, body } }) =>
+              (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+                length(fills) === 0 ? _Map_set(name, length(cparams), acc) : acc)(
+                collapseLambda(params, body),
+              ))(
+              _v as Extract<Stmt, { _tag: "SLet" }> & {
+                value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+              },
+            )
+          : _v._tag === "SLet" &&
+              _v.value._tag === "ERef" &&
+              (({ name, value: { name: target } }) =>
+                !_Str_startsWith("$", name) && !_Set_has(name, locals))(
                 _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
                 },
               )
-            : ([] as [string, number][]))(s),
-      stmts,
+            ? (({ name, value: { name: target } }) =>
+                _Option_match(
+                  _Map_get(target, acc),
+                  () => acc,
+                  (n) => _Map_set(name, n, acc),
+                ))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+                },
+              )
+            : acc)(s),
     ),
+    new Map<string, number>(),
+    stmts,
   );
 /**
  * The backend may decline a twin: the JS backend has no `annotateRaw` hook

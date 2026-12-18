@@ -47,8 +47,10 @@ and the engine optimizes it as one function body.
 
 ## Consequences
 
-- A self tail call is stack-safe on JS and on wasm. Mutual recursion
-  is stack-safe on wasm only.
+- A self tail call that the rewrite takes is stack-safe on JS and on
+  wasm. A call that it leaves, such as one in a `switch` with a guarded
+  arm, can still exhaust the JS stack: use `loop`/`recur` there. Mutual
+  recursion is stack-safe on wasm only.
 - A lambda made in an iteration keeps that iteration's parameters, as
   in a written `loop` (ADR 0200).
 - The rewrite is in codegen, after the checker. The checker rule that

@@ -14,6 +14,11 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // A nullary level stays in the annotation: `() => (x: number) => number`.
+  nullaryThenLambda: `
+export let mk = () => (x: number) => x + 1
+export let r = mk()(3)
+export let s = mk((), 3)`,
   // ADR 0171: a branch narrows a bool to \`true\` / \`false\`, so \`===\` fails (TS2367).
   narrowedBoolEq: `
 export let f = (lhs: bool, rhs: bool) => lhs ? (rhs ? true : lhs == rhs) : false

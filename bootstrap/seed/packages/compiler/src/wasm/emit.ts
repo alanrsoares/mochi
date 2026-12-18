@@ -2920,6 +2920,7 @@ const externOf: <A, B>(
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
     ctors: Map<A, WasmCtor>;
+    units: Set<string>;
   } & B,
   sp: SpanAt,
 ) => Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]> = _curry(
@@ -2935,6 +2936,7 @@ const externOf: <A, B>(
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
       ctors: Map<A, WasmCtor>;
+      units: Set<string>;
     } & B,
     sp: SpanAt,
   ) => {
@@ -2959,9 +2961,14 @@ const externOf: <A, B>(
           ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)
         : ((_v) =>
             _v._tag === "Some" &&
-            (({ value: x }) => length(x.params) > 0 && x.result._tag !== "RNever" && converts(x))(
-              _v,
-            )
+            (({ value: x }) =>
+              length(x.params) > 0 &&
+              x.result._tag !== "RNever" &&
+              converts(x) &&
+              !_Option_exists(
+                (sc: Scheme) => hasUnit(sc.ty, tys.units, tys.bases),
+                _Map_get(name, env),
+              ))(_v)
               ? (({ value: x }) =>
                   Ok({
                     name: name,
@@ -3392,11 +3399,18 @@ const genCall = (
                         errsOf(s),
                       ),
                     ) as Result<WasmGen, PErr[]>)
-                  : _v._tag === "None"
-                    ? genFnCall(ctx, name, args, s, sp)
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(bound ? (None as Option<WasmCtor>) : ctorAt(ctx, name, repAt(ctx, sp)));
+                  : _v._tag === "None" && _Option_isSome(prelude)
+                    ? (Err(concat(unsupportedAt(`call to '${name}'`, sp), errsOf(s))) as Result<
+                        WasmGen,
+                        PErr[]
+                      >)
+                    : _v._tag === "None"
+                      ? genFnCall(ctx, name, args, s, sp)
+                      : (() => {
+                          throw new Error("non-exhaustive match");
+                        })())(
+    bound ? (None as Option<WasmCtor>) : ctorAt(ctx, name, repAt(ctx, sp)),
+  );
 };
 const genFnCall: <A, B>(
   ctx: WasmCtx,

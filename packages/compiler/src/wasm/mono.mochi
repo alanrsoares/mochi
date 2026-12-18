@@ -187,9 +187,15 @@ export let rename = (e, renames: Map<string, string>) => switch e {
 /// prelude's name (ADR 0198).
 export let preludeRef = n => "prelude:${n}"
 
-/// The name that a reference in the prelude spelling means.
+/// The name that a reference in the prelude spelling means. The linker names
+/// a binding of module `prelude.mochi` `prelude:<index>.name`, and no prelude
+/// name starts with a digit.
 export let unprelude = n =>
-  Str.startsWith("prelude:", n) ? Some(Str.slice(8, Str.length(n), n)) : None
+  let rest = Str.slice(8, Str.length(n), n) in
+  let c = Str.slice(0, 1, rest) in
+    Str.startsWith("prelude:", n) && !(c != "" && Str.contains(c, "0123456789"))
+      ? Some(rest)
+      : None
 
 /// The renames that give each free reference of `value` its prelude
 /// spelling: a bare name that `inScope` does not bind and that is not the

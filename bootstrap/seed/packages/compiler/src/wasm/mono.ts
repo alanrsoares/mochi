@@ -391,12 +391,17 @@ export const rename: _Curry<[e: Expr, renames: Map<string, string>], Expr> = _cu
  */
 export const preludeRef: (n: string) => string = (n: string) => `prelude:${n}`;
 /**
- * The name that a reference in the prelude spelling means.
+ * The name that a reference in the prelude spelling means. The linker names
+ * a binding of module `prelude.mochi` `prelude:<index>.name`, and no prelude
+ * name starts with a digit.
  */
-export const unprelude: (n: string) => Option<string> = (n: string) =>
-  _Str_startsWith("prelude:", n)
-    ? (Some(_Str_slice(8, _Str_length(n), n)) as Option<string>)
+export const unprelude: (n: string) => Option<string> = (n: string) => {
+  const rest: string = _Str_slice(8, _Str_length(n), n);
+  const c: string = _Str_slice(0, 1, rest);
+  return _Str_startsWith("prelude:", n) && !(c !== "" && _Str_contains(c, "0123456789"))
+    ? (Some(rest) as Option<string>)
     : (None as Option<string>);
+};
 const preludeRenames$ = (value: Expr, inScope: (a: string) => boolean): [string, string][] => {
   const refs: [string, SpanAt][] = freeRefs(value, new Set<string>());
   const spaces: Set<string> = _Set_fromArray(

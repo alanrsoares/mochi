@@ -862,6 +862,8 @@ export const _PSet = (() => {
   });
   return PSet;
 })();
+// A trie is detected by its `_pPersistent` marker, not `instanceof`: each JS
+// module inlines its own runtime, so an imported trie has another class.
 // Structural keys (ADR 0152): primitives keep native SameValueZero lookup; an
 // object key resolves to the stored key it `eq`s (linear scan), else itself.
 export const _keyOf = (c: any, k: any): any => {
@@ -878,7 +880,7 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
   // Sets are persistent values, so an add that changes nothing can hand back
   // the same set instead of copying it (accumulators mostly re-add members).
   (x: any, s: any) => {
-    if (s instanceof _PSet) return _pPut(s, x, true);
+    if (s._pPersistent === true) return _pPut(s, x, true);
     const k = _keyOf(s, x);
     if (s.has(k)) return s;
     return s.size >= _P_MIN
@@ -895,7 +897,8 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
 );
 export const _Set_delete: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } =
   _curry(2, (x: any, s: any) => {
-    if (s instanceof _PSet) return _pDrop(s, x, (ls: any[]) => new Set(ls.map((l: any) => l.k)));
+    if (s._pPersistent === true)
+      return _pDrop(s, x, (ls: any[]) => new Set(ls.map((l: any) => l.k)));
     const n = new Set(s);
     n.delete(_keyOf(s, x));
     return n;
@@ -942,7 +945,7 @@ export const _Map_set: {
   <A, B>(a: A, b: B): (c: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: B, c: Map<A, B>): Map<A, B>;
 } = _curry(3, (k: any, v: any, m: any) => {
-  if (m instanceof _PMap) return _pPut(m, k, v);
+  if (m._pPersistent === true) return _pPut(m, k, v);
   const key = _keyOf(m, k);
   if (m.has(key) && Object.is(m.get(key), v)) return m;
   return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);
@@ -951,7 +954,7 @@ export const _Map_delete: {
   <A, B>(a: A): (b: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: Map<A, B>): Map<A, B>;
 } = _curry(2, (k: any, m: any) => {
-  if (m instanceof _PMap)
+  if (m._pPersistent === true)
     return _pDrop(m, k, (ls: any[]) => new Map(ls.map((l: any) => [l.k, l.v])));
   const n = new Map(m);
   n.delete(_keyOf(m, k));
@@ -1106,7 +1109,8 @@ export const _Array_range: {
   (a: number, b: number): number[];
 } = _curry(2, (lo: number, hi: number) => {
   const out: number[] = [];
-  for (let i = lo; i < hi; i++) out.push(i);
+  // A step that cannot advance (`i + 1 === i` past 2^53) ends the range.
+  for (let i = lo; i < hi && i + 1 !== i; i++) out.push(i);
   return out;
 });
 export const _Array_concat: { <A>(a: A[]): (b: A[]) => A[]; <A>(a: A[], b: A[]): A[] } = _curry(
@@ -1179,9 +1183,9 @@ export const _eqHash = (x: any, depth: number): number | undefined => {
   if (Array.isArray(x)) {
     let h = 3 + x.length * 7;
     for (let i = 0; i < x.length; i++) {
-      if (!(i in x)) return undefined;
-      const d = Object.getOwnPropertyDescriptor(x, i)!;
-      if (d.get || d.set) return undefined;
+      // An inherited index has no own descriptor: no hash, so `eq` decides.
+      const d = Object.getOwnPropertyDescriptor(x, i);
+      if (d === undefined || d.get || d.set) return undefined;
       const v = _eqHash(d.value, depth - 1);
       if (v === undefined) return undefined;
       h = (Math.imul(h, 31) + v) | 0;

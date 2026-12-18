@@ -1634,7 +1634,8 @@ let jsParam = r => r == RI32 || isRef(r) ? RStr : r
 
 // An extern as an imported function, or why it cannot be one. A struct
 // parameter or result converts at the boundary when every struct type it
-// reaches converts (ADR 0180, ADR 0206).
+// reaches converts (ADR 0180, ADR 0206). Unit has the bool's rep, so JS
+// would get `false` where the JS backend passes `undefined`: no unit.
 let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
   let sig = Map.get(name, env)
     |> Option.flatMap(sc => sigOf(sc.ty, arity(sc.ty), tys.bases)) in
@@ -1661,7 +1662,7 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, 
         sp
       )
       : switch sig {
-        | Some(x) when Array.length(x.params) > 0 && x.result != RNever && converts(x) => Ok(
+        | Some(x) when Array.length(x.params) > 0 && x.result != RNever && converts(x) && !(Map.get(name, env) |> Option.exists(sc => hasUnit(sc.ty, tys.units, tys.bases))) => Ok(
             {
               name,
               sig: x,
@@ -1977,6 +1978,10 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
       | Some(_) => Err(
           unsupportedAt("partial application of constructor '${name}'", sp)
             ++ errsOf(s)
+        )
+      | None when // A prelude name with no wasm form never means a program's binding.
+Option.isSome(prelude) => Err(
+          unsupportedAt("call to '${name}'", sp) ++ errsOf(s)
         )
       | None => genFnCall(ctx, name, args, s, sp)
     }

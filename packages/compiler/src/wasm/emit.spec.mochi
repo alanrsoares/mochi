@@ -33,8 +33,8 @@ let tys = [
 
 test("scanTy's key is tyKey's", () =>
   assertEq(
-    tys |> map(t => scanTy(t, bases).key),
-    tys |> map(t => tyKey(t, bases))
+    tys |> map(t => tyKey(t, bases)),
+    tys |> map(t => scanTy(t, bases).key)
   ))
 
 test("scanTy lists the records, arrows and arrays in walk order", () =>
@@ -47,13 +47,13 @@ test("scanTy lists the records, arrows and arrays in walk order", () =>
   ) in
     assertEq(
       (
-        s.recs |> map(r => let (k, _) = r in k),
-        s.arrows |> map(a => a.key),
-        s.arrs |> map(a => let (k, _) = a in k)
-      ),
-      (
         ["{x:number}"],
         ["([{x:number}]->(number->number))", "(number->number)"],
         ["[{x:number}]"]
+      ),
+      (
+        s.recs |> map(r => let (k, _) = r in k),
+        s.arrows |> map(a => a.key),
+        s.arrs |> map(a => let (k, _) = a in k)
       )
     ))

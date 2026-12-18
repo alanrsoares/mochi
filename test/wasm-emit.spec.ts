@@ -2102,10 +2102,57 @@ describe("prelude functions agree as calls and as values (ADR 0208)", () => {
     for (const n of args) expect(Object.is(f(n), js(n))).toBe(true);
   });
 
-  test("a saturated call to add is f64.add, not a call", () => {
-    const calls = (body: string) =>
-      [...bytesOf(`export let f = (n: number) => ${body}`)].filter((x) => x === 0x10).length;
-    expect(calls("add(n, 1) + abs(n)")).toBe(calls("n + 1 + n"));
+  test("a saturated call to add or abs is an instruction, not a call", () => {
+    const fBody = (body: string) => {
+      const b = bytesOf(`export let f = (n: number) => ${body}`);
+      let i = 8;
+      const u = () => {
+        let r = 0;
+        let sh = 0;
+        let x = 0;
+        do {
+          x = b[i++] as number;
+          r |= (x & 127) << sh;
+          sh += 7;
+        } while (x & 128);
+        return r;
+      };
+      const imports = WebAssembly.Module.imports(new WebAssembly.Module(b)).filter(
+        (m) => m.kind === "function",
+      ).length;
+      let fIdx = -1;
+      let out: Uint8Array = new Uint8Array();
+      while (i < b.length) {
+        const id = b[i++];
+        const end = u() + i;
+        if (id === 7) {
+          const n = u();
+          for (let k = 0; k < n; k++) {
+            const len = u();
+            const name = new TextDecoder().decode(b.slice(i, i + len));
+            i += len;
+            const kind = b[i++];
+            const idx = u();
+            if (name === "f" && kind === 0) fIdx = idx - imports;
+          }
+        }
+        if (id === 10) {
+          const n = u();
+          for (let k = 0; k < n; k++) {
+            const sz = u();
+            if (k === fIdx) out = b.slice(i, i + sz);
+            i += sz;
+          }
+        }
+        i = end;
+      }
+      return [...out];
+    };
+    // No locals; local.get 0; f64.abs or f64.const 1, f64.add; end.
+    expect(fBody("abs(n)")).toEqual([0x00, 0x20, 0x00, 0x99, 0x0b]);
+    expect(fBody("add(n, 1)")).toEqual([
+      0x00, 0x20, 0x00, 0x44, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f, 0xa0, 0x0b,
+    ]);
   });
 });
 
@@ -2457,6 +2504,35 @@ export let d = (n: number) => length([n]) + Str.length(show(n))`,
     const m = new WebAssembly.Module(r.value);
     const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
     expect([x.a?.(5), x.b?.(5), x.c?.(5), x.d?.(5)]).toEqual([10, 3, 1, 103]);
+  });
+
+  test("a dependency's identity is the prelude's, and prelude.mochi is a module", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": "export let viaDep = (n: number) => identity(n)",
+        "prelude.mochi": "export let inc = (n: number) => n + 1",
+        "main.mochi": `import { viaDep } from "./dep.mochi"
+import { inc } from "./prelude.mochi"
+let identity = (n: number) => n + 100
+export let f = (n: number) => viaDep(n) + inc(n) + Array.reduce((a, g) => a + g(n), 0, [inc]) + identity(0)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(1)).toBe(1 + 2 + 2 + 100);
+  });
+
+  test("an extern that takes or returns unit is a diagnostic", () => {
+    expect(
+      JSON.stringify(
+        compileWasmSyncWith(
+          'extern inspect : unit -> number = "host" "inspect"\nexport let f = (n: number) => inspect(()) + n',
+          opts,
+        ),
+      ),
+    ).toContain("unsupported type of extern 'inspect'");
   });
 
   test("an entry name does not bind a dependency's compare, pi or math (ADR 0198)", () => {
