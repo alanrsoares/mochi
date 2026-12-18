@@ -1439,6 +1439,15 @@ describe("parameter patterns agree with the JS backend (ADR 0183)", () => {
     expect(g.f?.(5)).toBe(105);
   });
 
+  test("a labeled default reads the enclosing scope, not an earlier label", () => {
+    const ex = instantiate(
+      bytesOf(`let a = 10
+let pick = (~a: number, ~b: number = a) => a * 100 + b
+export let f = (n: number) => pick(~a=n)`),
+    );
+    expect(ex.f?.(1)).toBe(110);
+  });
+
   test("a set literal in a labeled default builds its set", () => {
     const ex = instantiate(
       bytesOf(`let pick = (~xs: Set<number> = #{1}) => Set.size(xs)

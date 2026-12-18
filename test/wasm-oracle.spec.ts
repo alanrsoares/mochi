@@ -388,6 +388,15 @@ let b = scale(2, ~by=3, ~bias=0, ~tag="abc")
 let out = (a, b, run(4))`,
   ),
   inline(
+    "a labeled default reads the enclosing scope",
+    `let a = 10
+let x = 5
+let label = (~a: number, ~b: number = a) => a * 100 + b
+let body = (~b: number = x) => let x = 1 in x + b
+let curried = (~a: number) => (~b: number = a) => a + b
+let out = (label(~a=1), body(), curried(~a=2)({}))`,
+  ),
+  inline(
     "labeled record default and a labeled pipe placeholder",
     `type O = { n?: number }
 let f = (~o: O = { n: 3 }) => switch o.n { | Some(v) => v | None => 0 }

@@ -225,10 +225,22 @@ export let unpattern = e => switch e {
       end: sp.start
     } in
     // A trailing labeled group is one record parameter (ADR 0098, ADR 0195):
-    // each label reads its field, and a default fills an absent one.
+    // each label reads its field, and a default fills an absent one. Every
+    // value binds to a temp before any label does, so a default reads the
+    // enclosing scope, as inference types it.
     let lab = "$lab${show(sp.start)}" in
-    let body2 = params
-      |> Array.flatMap(p => labelOf(p) |> Option.mapOr([], l => [l]))
+    let labels = params
+      |> Array.flatMap(p => labelOf(p) |> Option.mapOr([], l => [l])) in
+    let temp = name => "$lab${show(sp.start)}.${name}" in
+    let named = labels
+      |> Array.reverse
+      |> Array.reduce(
+        (acc, l) =>
+          let (name, _, _) = l in
+            Ast.ELetIn(name, at, None, Ast.ERef(temp(name), at), acc, at),
+        body
+      ) in
+    let body2 = labels
       |> Array.reverse
       |> Array.reduce(
         (acc, l) =>
@@ -254,8 +266,8 @@ export let unpattern = e => switch e {
               )
             | None => field
           } in
-            Ast.ELetIn(name, at, None, value, acc, at),
-        body
+            Ast.ELetIn(temp(name), at, None, value, acc, at),
+        named
       ) in
       unpattern(
         Ast.ELambda(

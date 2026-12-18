@@ -1148,8 +1148,11 @@ const genArrow = (
       paramNameSet(cparams, 0, _Set_fromArray([] as string[])),
     );
     const annots: ParamAnnots = paramAnnotsFor(ctx.annotateParams, sp, length(cparams));
+    const bodyJs: string = hoistsDefaults(ctx, fills, cbody)
+      ? genHoistedBody(ctx, fills, cbody, bound, "")
+      : genLambdaBodyIn(ctx, cbody, bound, genFillDecls(ctx, fills));
     return _tuple(
-      `${annots.generics}(${_Str_join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${genLambdaBodyIn(ctx, cbody, bound, genFillDecls(ctx, fills))}`,
+      `${annots.generics}(${_Str_join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${bodyJs}`,
       length(cparams),
     );
   })(collapseLambda(params, body));
@@ -2614,12 +2617,12 @@ const paramNames: (p: LamParam) => string[] = (p: LamParam) => {
     }
   }
 };
-const genLabeledFill = (ctx: GCtx, labVar: string, lab: LamParam): string => {
+const genLabeledFill = (ctx: GCtx, labVar: string, hoist: boolean, lab: LamParam): string => {
   const $match = lab;
   switch ($match._tag) {
     case "LPSpanned": {
       const { param: inner } = $match;
-      return genLabeledFill(ctx, labVar, inner);
+      return genLabeledFill(ctx, labVar, hoist, inner);
     }
     case "LPLabeled": {
       const { name, optional, defaultValue } = $match;
@@ -2630,7 +2633,10 @@ const genLabeledFill = (ctx: GCtx, labVar: string, lab: LamParam): string => {
           optional
             ? `const ${name} = ${access} != null ? { _tag: "Some", value: ${access} } : { _tag: "None" };`
             : `const ${name} = ${access};`,
-        (d) => `const ${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`,
+        (d) =>
+          hoist
+            ? `const ${name} = ${labVar}_${name};`
+            : `const ${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`,
       );
     }
     default: {
@@ -2648,11 +2654,108 @@ const genFillDecls = (ctx: GCtx, fills: { labVar: string; labs: LamParam[] }[]):
             (g: { labVar: string; labs: LamParam[] }) =>
               _Str_join(
                 " ",
-                map((lab: LamParam) => genLabeledFill(ctx, g.labVar, lab), g.labs),
+                map((lab: LamParam) => genLabeledFill(ctx, g.labVar, false, lab), g.labs),
               ),
             fills,
           ),
         )} `)(fills);
+const genHoistedDefault = (ctx: GCtx, labVar: string, lab: LamParam): string =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => genHoistedDefault(ctx, labVar, inner))(_v)
+      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+        ? (({ name, defaultValue: { value: d } }) =>
+            ((access: string) =>
+              `const ${labVar}_${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`)(
+              `(${labVar} ?? {}).${name}`,
+            ))(
+            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+              defaultValue: Extract<
+                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                { _tag: "Some" }
+              >;
+            },
+          )
+        : "")(lab);
+const blockNames = (e: Expr, acc: Set<string>): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = _Set_add(name, acc);
+        e = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params } = $loopMatch;
+        return reduce(
+          _curry(2, (s: Set<string>, p: LoopParam) => _Set_add(p.name, s)),
+          acc,
+          params,
+        );
+      }
+      return acc;
+    }
+  }
+};
+const labelDefaults: (lab: LamParam) => Expr[] = (lab: LamParam) =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => labelDefaults(inner))(_v)
+      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+        ? (({ defaultValue: { value: d } }) => [d])(
+            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+              defaultValue: Extract<
+                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                { _tag: "Some" }
+              >;
+            },
+          )
+        : ([] as Expr[]))(lab);
+const hoistsDefaults: <A>(ctx: GCtx, fills: ({ labs: LamParam[] } & A)[], body: Expr) => boolean =
+  _curry(3, <A>(ctx: GCtx, fills: ({ labs: LamParam[] } & A)[], body: Expr) => {
+    const declared: Set<string> = fillNames(
+      fills,
+      blockNames(body, _Set_fromArray([] as string[])),
+    );
+    const refs: Set<string> = reduce(
+      _curry(2, (s: Set<string>, d: Expr) => exprRefs(ctx, d, s)),
+      _Set_fromArray([] as string[]),
+      _Array_flatMap((g: { labs: LamParam[] } & A) => _Array_flatMap(labelDefaults, g.labs), fills),
+    );
+    return someOf((n: string) => _Set_has(n, declared), _Set_toArray(refs));
+  });
+const genHoistedBody = (
+  ctx: GCtx,
+  fills: { labVar: string; labs: LamParam[] }[],
+  body: Expr,
+  bound: Set<string>,
+  prefix: string,
+): string =>
+  ((_v) =>
+    _v.length === 0
+      ? genLambdaBodyIn(ctx, body, bound, prefix)
+      : _v.length >= 1
+        ? (([g, ...rest]) =>
+            ((defaults: string) =>
+              ((labels: string) =>
+                `{ ${prefix}${defaults} ${genHoistedBody(ctx, rest, body, bound, `${labels} `)} }`)(
+                _Str_join(
+                  " ",
+                  map((lab: LamParam) => genLabeledFill(ctx, g.labVar, true, lab), g.labs),
+                ),
+              ))(
+              _Str_join(
+                " ",
+                map((lab: LamParam) => genHoistedDefault(ctx, g.labVar, lab), g.labs),
+              ),
+            ))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(fills);
 const fillNames: <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) => Set<string> = _curry(
   2,
   <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) =>

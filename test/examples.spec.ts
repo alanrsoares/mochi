@@ -900,6 +900,20 @@ let d = f(~tone)`;
   });
 });
 
+test("a labeled default reads the enclosing scope, not labels or body lets (ADR 0098 §2)", () => {
+  // Inference scopes a default without the lambda's labels or body; the
+  // emitted JS must too, else it reads a label or hits a let's TDZ.
+  const src = `let a = 10
+let x = 5
+let label = (~a: number, ~b: number = a) => a * 100 + b
+let body = (~b: number = x) => let x = 1 in x + b
+let looped = (~n: number, ~b: number = x) => loop (x = n) { x > 3 ? x + b : recur(x + 1) }
+let curried = (~a: number) => (~b: number = a) => a + b
+let out = (label(~a=1), body(), looped(~n=0), curried(~a=2)({}))`;
+  expect(isErr(compile(src))).toBe(false);
+  expect(compileAndEval(src, "out")).toEqual([110, 6, 9, 4]);
+});
+
 test("docstrings are retained across JS, TS, and .d.ts targets (ADR 0094)", () => {
   const src = `/// Add two integers.
 export let addInt = (a, b) => add(a, b)

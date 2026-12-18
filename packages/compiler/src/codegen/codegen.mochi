@@ -662,8 +662,11 @@ let genArrow = (ctx: GCtx, params, body, sp, ret) =>
   // it per collapsed param. A generic binding's value lambda also scopes its
   // letters on the arrow here (ADR 0032) so its params can name them.
   let annots = paramAnnotsFor(ctx.annotateParams, sp, Array.length(cparams)) in
+  let bodyJs = ctx->hoistsDefaults(fills, cbody)
+    ? ctx->genHoistedBody(fills, cbody, bound, "")
+    : ctx->genLambdaBodyIn(cbody, bound, ctx->genFillDecls(fills)) in
     (
-      "${annots.generics}(${Str.join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${ctx->genLambdaBodyIn(cbody, bound, ctx->genFillDecls(fills))}",
+      "${annots.generics}(${Str.join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${bodyJs}",
       Array.length(cparams)
     )
 
@@ -1520,11 +1523,14 @@ let paramNames = p => switch p {
 // One `const` per label, reading the collapsed `$lab` record. A default is
 // filled HERE, in the callee, so `f()` and a plain record argument both work;
 // `~x?` with no default surfaces as `Option` to match the inferred type.
-let genLabeledFill = (ctx: GCtx, labVar, lab) => switch lab {
-  | Ast.LPSpanned(inner, _) => ctx->genLabeledFill(labVar, inner)
+// With `hoist`, a defaulted label reads the value `genHoistedDefault` bound.
+let genLabeledFill = (ctx: GCtx, labVar, hoist, lab) => switch lab {
+  | Ast.LPSpanned(inner, _) => ctx->genLabeledFill(labVar, hoist, inner)
   | Ast.LPLabeled(name, _, optional, defaultValue) => let access = "(${labVar} ?? {}).${name}" in
       switch defaultValue {
-        | Some(d) => "const ${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+        | Some(d) => hoist
+            ? "const ${name} = ${labVar}_${name};"
+            : "const ${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
         | None => optional
             ? "const ${name} = ${access} != null ? { _tag: \"Some\", value: ${access} } : { _tag: \"None\" };"
             : "const ${name} = ${access};"
@@ -1534,7 +1540,59 @@ let genLabeledFill = (ctx: GCtx, labVar, lab) => switch lab {
 
 let genFillDecls = (ctx: GCtx, fills) => switch fills {
   | [] => ""
-  | _ => "${Str.join(" ", fills |> map(g => Str.join(" ", g.labs |> map(lab => ctx->genLabeledFill(g.labVar, lab)))))} "
+  | _ => "${Str.join(" ", fills |> map(g => Str.join(" ", g.labs |> map(lab => ctx->genLabeledFill(g.labVar, false, lab)))))} "
+}
+
+// A defaulted label's filled value, bound under `${labVar}_${name}` before
+// any label name is in scope.
+let genHoistedDefault = (ctx: GCtx, labVar, lab) => switch lab {
+  | Ast.LPSpanned(inner, _) => ctx->genHoistedDefault(labVar, inner)
+  | Ast.LPLabeled(name, _, _, Some(d)) => let access = "(${labVar} ?? {}).${name}" in
+      "const ${labVar}_${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+  | _ => ""
+}
+
+// Names the arrow's block declares besides the labels: the `let` chain and
+// a loop's parameters, which `genLambdaBodyIn` lowers into it.
+let blockNames = (e, acc) => switch e {
+  | Ast.ELetIn(name, _, _, _, body, _) => blockNames(body, Set.add(name, acc))
+  | Ast.ELoop(params, _, _) => Array.reduce(
+      (s, p) => Set.add(p.name, s),
+      acc,
+      params
+    )
+  | _ => acc
+}
+
+let labelDefaults = lab => switch lab {
+  | Ast.LPSpanned(inner, _) => labelDefaults(inner)
+  | Ast.LPLabeled(_, _, _, Some(d)) => [d]
+  | _ => []
+}
+
+// Does a default name something the arrow's block declares? Inference types
+// a default in the enclosing scope (ADR 0098 §2), so the block must not
+// shadow it: a label would win, and a later `const` is in its TDZ.
+let hoistsDefaults = (ctx: GCtx, fills, body) =>
+  let declared = fillNames(fills, blockNames(body, Set.fromArray([]))) in
+  let refs = fills
+    |> Array.flatMap(g => Array.flatMap(labelDefaults, g.labs))
+    |> Array.reduce((s, d) => ctx->exprRefs(d, s), Set.fromArray([])) in
+    someOf(n => Set.has(n, declared), Set.toArray(refs))
+
+// The arrow's block with each group's defaults bound before its labels, one
+// nested block per group: `{ d0 { labels0 d1 { labels1 body } } }`.
+let genHoistedBody = (ctx: GCtx, fills, body, bound, prefix) => switch fills {
+  | [] => ctx->genLambdaBodyIn(body, bound, prefix)
+  | [g, ...rest] => let defaults = Str.join(
+      " ",
+      g.labs |> map(lab => ctx->genHoistedDefault(g.labVar, lab))
+    ) in
+    let labels = Str.join(
+      " ",
+      g.labs |> map(lab => ctx->genLabeledFill(g.labVar, true, lab))
+    ) in
+      "{ ${prefix}${defaults} ${ctx->genHoistedBody(rest, body, bound, "${labels} ")} }"
 }
 
 let fillNames = (fills, acc) => switch fills {

@@ -442,80 +442,103 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
                   ? (({ params, body, span: sp }) =>
                       ((at: SpanAt) =>
                         ((lab: string) =>
-                          ((body2: Expr) =>
-                            unpattern(
-                              Ast.ELambda(
-                                concat(
-                                  filter((p: LamParam) => !isLabeled(p), params),
-                                  [Ast.LPName(lab, None as Option<TypeExpr>)],
-                                ),
-                                body2,
-                                sp,
-                              ),
-                            ))(
-                            reduce(
-                              _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) =>
-                                (([name, optional, dflt]: [string, boolean, Option<Expr>]) => {
-                                  const field: Expr = Ast.EField(
-                                    Ast.ERef(lab, at),
-                                    name,
-                                    optional,
-                                    at,
-                                  );
-                                  const v: string = `$v${show(sp.start)}`;
-                                  const value: Expr = _Option_match(
-                                    dflt,
-                                    () => field,
-                                    (d) =>
-                                      Ast.EMatch(
-                                        field,
-                                        [
-                                          {
-                                            pattern: Ast.PCtor(
-                                              "Some",
-                                              [Ast.PBind(v, at)],
-                                              None as Option<string>,
-                                              at,
-                                            ),
-                                            guard: None as Option<Expr>,
-                                            body: Ast.ERef(v, at),
-                                          },
-                                          {
-                                            pattern: Ast.PCtor(
-                                              "None",
-                                              [] as Pattern[],
-                                              None as Option<string>,
-                                              at,
-                                            ),
-                                            guard: None as Option<Expr>,
-                                            body: d,
-                                          },
-                                        ],
-                                        at,
+                          ((labels: [string, boolean, Option<Expr>][]) =>
+                            ((temp: (a: string) => string) =>
+                              ((named: Expr) =>
+                                ((body2: Expr) =>
+                                  unpattern(
+                                    Ast.ELambda(
+                                      concat(
+                                        filter((p: LamParam) => !isLabeled(p), params),
+                                        [Ast.LPName(lab, None as Option<TypeExpr>)],
                                       ),
-                                  );
-                                  return Ast.ELetIn(
-                                    name,
-                                    at,
-                                    None as Option<TypeExpr>,
-                                    value,
-                                    acc,
-                                    at,
-                                  );
-                                })(l),
-                              ),
-                              body,
-                              _Array_reverse(
-                                _Array_flatMap(
-                                  (p: LamParam) =>
-                                    _Option_mapOr(
-                                      [] as [string, boolean, Option<Expr>][],
-                                      (l: [string, boolean, Option<Expr>]) => [l],
-                                      labelOf(p),
+                                      body2,
+                                      sp,
                                     ),
-                                  params,
+                                  ))(
+                                  reduce(
+                                    _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) =>
+                                      (([name, optional, dflt]: [
+                                        string,
+                                        boolean,
+                                        Option<Expr>,
+                                      ]) => {
+                                        const field: Expr = Ast.EField(
+                                          Ast.ERef(lab, at),
+                                          name,
+                                          optional,
+                                          at,
+                                        );
+                                        const v: string = `$v${show(sp.start)}`;
+                                        const value: Expr = _Option_match(
+                                          dflt,
+                                          () => field,
+                                          (d) =>
+                                            Ast.EMatch(
+                                              field,
+                                              [
+                                                {
+                                                  pattern: Ast.PCtor(
+                                                    "Some",
+                                                    [Ast.PBind(v, at)],
+                                                    None as Option<string>,
+                                                    at,
+                                                  ),
+                                                  guard: None as Option<Expr>,
+                                                  body: Ast.ERef(v, at),
+                                                },
+                                                {
+                                                  pattern: Ast.PCtor(
+                                                    "None",
+                                                    [] as Pattern[],
+                                                    None as Option<string>,
+                                                    at,
+                                                  ),
+                                                  guard: None as Option<Expr>,
+                                                  body: d,
+                                                },
+                                              ],
+                                              at,
+                                            ),
+                                        );
+                                        return Ast.ELetIn(
+                                          temp(name),
+                                          at,
+                                          None as Option<TypeExpr>,
+                                          value,
+                                          acc,
+                                          at,
+                                        );
+                                      })(l),
+                                    ),
+                                    named,
+                                    _Array_reverse(labels),
+                                  ),
+                                ))(
+                                reduce(
+                                  _curry(2, (acc: Expr, l: [string, boolean, Option<Expr>]) =>
+                                    (([name, , ,]: [string, boolean, Option<Expr>]) =>
+                                      Ast.ELetIn(
+                                        name,
+                                        at,
+                                        None as Option<TypeExpr>,
+                                        Ast.ERef(temp(name), at),
+                                        acc,
+                                        at,
+                                      ))(l),
+                                  ),
+                                  body,
+                                  _Array_reverse(labels),
                                 ),
-                              ),
+                              ))((name: string) => `$lab${show(sp.start)}.${name}`))(
+                            _Array_flatMap(
+                              (p: LamParam) =>
+                                _Option_mapOr(
+                                  [] as [string, boolean, Option<Expr>][],
+                                  (l: [string, boolean, Option<Expr>]) => [l],
+                                  labelOf(p),
+                                ),
+                              params,
                             ),
                           ))(`$lab${show(sp.start)}`))({ start: sp.start, end: sp.start }))(_v)
                   : _v._tag === "ELambda"
