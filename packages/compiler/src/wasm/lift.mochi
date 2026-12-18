@@ -67,6 +67,26 @@ let labelOf = p => switch p {
   | _ => None
 }
 
+// The defaults of a lambda's labeled parameters, in order.
+let paramDefaults = params =>
+  params
+    |> Array.flatMap(p => switch labelOf(p) {
+      | Some((_, _, Some(d))) => [d]
+      | _ => []
+    })
+
+// A parameter with `f` applied to its default.
+let mapDefault = (p, f) => switch p {
+  | Ast.LPLabeled(name, annot, optional, Some(d)) => Ast.LPLabeled(
+      name,
+      annot,
+      optional,
+      Some(f(d))
+    )
+  | Ast.LPSpanned(inner, sps) => Ast.LPSpanned(mapDefault(inner, f), sps)
+  | _ => p
+}
+
 // A record or tuple parameter as a pattern, each name bound at its span.
 let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
   let bind = (i, n) =>
@@ -347,10 +367,15 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
   | Ast.EStr(_, _) => []
   | Ast.ECall(fn, args, origin, _) => (isOp(origin) ? [] : freeRefs(fn, bound))
       ++ Array.flatMap(a => freeRefs(a, bound), args)
-  | Ast.ELambda(params, body, _) => freeRefs(
-      body,
-      addAll(Array.flatMap(paramBinds, params), bound)
-    )
+  | Ast.ELambda(params, body, _) =>
+    // A default sees the positional parameters, not the labels (as inference
+    // scopes it).
+    let positional = params |> Array.filter(p => !isLabeled(p)) in
+      Array.flatMap(
+        d => freeRefs(d, addAll(Array.flatMap(paramBinds, positional), bound)),
+        paramDefaults(params)
+      )
+        ++ freeRefs(body, addAll(Array.flatMap(paramBinds, params), bound))
   | Ast.ELetIn(name, _, _, value, body, _) => switch value {
       | Ast.ELambda(_, _, _) =>
         // A local lambda sees its whole adjacent group, itself included.
@@ -478,7 +503,11 @@ export let mapChildren = (e, f) => switch e {
       origin,
       sp
     )
-  | Ast.ELambda(params, body, sp) => Ast.ELambda(params, f(body), sp)
+  | Ast.ELambda(params, body, sp) => Ast.ELambda(
+      params |> map(p => mapDefault(p, f)),
+      f(body),
+      sp
+    )
   | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
       name,
       ns,
@@ -1013,7 +1042,7 @@ export let children = e => switch e {
   | Ast.EBool(_, _) => []
   | Ast.EStr(_, _) => []
   | Ast.ECall(fn, args, origin, _) => (isOp(origin) ? [] : [fn]) ++ args
-  | Ast.ELambda(_, body, _) => [body]
+  | Ast.ELambda(params, body, _) => paramDefaults(params) ++ [body]
   | Ast.ELetIn(_, _, _, value, body, _) => [value, body]
   | Ast.ELetBind(_, _, _, value, body, _) => [value, body]
   | Ast.EPipe(left, right, _, _) => [left, right]

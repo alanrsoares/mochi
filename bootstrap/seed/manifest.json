@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "854eeeb9f150cf3a8e14fcc9e21498c69a1b4d6c",
+  "sourceRevision": "39e988cd8d776d05145a2c1f2df76b157973e20d",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -41,7 +41,7 @@
     "packages/compiler/src/prelude/prelude.gen.ts": "54ad9a5a8c567c15b9e9f3c2236a4d51070da15e1ca3756f30966e41095bad2d",
     "packages/compiler/src/wasm/arrays.ts": "d46d0375caf304e775982f23af3de135d851305541dced84d04c473d43fe9623",
     "packages/compiler/src/wasm/emit.ts": "e8b4b37a915bd734714b85bb36e052366e3c848edb3133065f5b1e74082ee2cc",
-    "packages/compiler/src/wasm/lift.ts": "e786e6f267104e1e00b14fe4e7834e288d5489010d206170116a544a2a2f99e6",
+    "packages/compiler/src/wasm/lift.ts": "4f491f684ce50b5a03b875759e491b9ce4db17e7fe29f3791b39f885dd4944a2",
     "packages/compiler/src/wasm/link.ts": "3ebe9df7ba5d0a4ce3da33c2775256c0079af13294c8ba8ed2c97431e8aadf98",
     "packages/compiler/src/wasm/mono.ts": "78809de60f695abbe6045f69c3db7f50920c9af7c76d39d8a6796969af15eb03",
     "packages/compiler/src/wasm/runtime.ts": "0c5b61c633580a148321d5aaa0feb94892e44b7c8b30d08f62ebc31176128627",
@@ -89,7 +89,7 @@
     "packages/compiler/src/prelude/prelude.gen.ts": "72dbdf826ba98b0710c0ab3746e4ceee13851d71e47487f6e79433250e796564",
     "packages/compiler/src/wasm/arrays.ts": "4a0d3897a65996d868f0bed8313373b395b2f73cdf96c594c6a052fb7f1fc518",
     "packages/compiler/src/wasm/emit.ts": "06c7db86290c9e793057c18bb732a559c077b4a7d2f6337ac60ee0c92bad9b55",
-    "packages/compiler/src/wasm/lift.ts": "03267c948f0355991317a6d87ee2b76160968e1db096e86f96f1c173021b6f3a",
+    "packages/compiler/src/wasm/lift.ts": "e4b67def533d99990e7ce9cdcb14688bae573dd3ad22f6533175c8b265b50b4a",
     "packages/compiler/src/wasm/link.ts": "9455afd8d0de6be8f59bf2a9b5e1c0fc95ad54c472d0579dafc5c44c71c311ee",
     "packages/compiler/src/wasm/mono.ts": "af6bd85abe3404e19ac9a8f0873f2e812455aa39dca9411828a274d15d9c041d",
     "packages/compiler/src/wasm/runtime.ts": "7a882560ae0dda3ad71812461fce0ec4039b2d61702ceb4d2f5bb428cbbf6c0c",

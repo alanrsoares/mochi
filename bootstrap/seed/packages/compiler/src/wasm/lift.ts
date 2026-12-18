@@ -181,6 +181,41 @@ const labelOf: (p: LamParam) => Option<[string, boolean, Option<Expr>]> = (p: La
     }
   }
 };
+const paramDefaults: (params: LamParam[]) => Expr[] = (params: LamParam[]) =>
+  _Array_flatMap(
+    (p: LamParam) =>
+      ((_v) =>
+        _v._tag === "Some" && _v.value[2]._tag === "Some"
+          ? (({ value: [, , { value: d }] }) => [d])(
+              _v as Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }> & {
+                value: [
+                  Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][0],
+                  Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][1],
+                  Extract<
+                    Extract<Option<[string, boolean, Option<Expr>]>, { _tag: "Some" }>["value"][2],
+                    { _tag: "Some" }
+                  >,
+                ];
+              },
+            )
+          : ([] as Expr[]))(labelOf(p)),
+    params,
+  );
+const mapDefault = (p: LamParam, f: (a: Expr) => Expr): LamParam =>
+  ((_v) =>
+    _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+      ? (({ name, annot, optional, defaultValue: { value: d } }) =>
+          Ast.LPLabeled(name, annot, optional, Some(f(d)) as Option<Expr>))(
+          _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+            defaultValue: Extract<
+              Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+              { _tag: "Some" }
+            >;
+          },
+        )
+      : _v._tag === "LPSpanned"
+        ? (({ param: inner, nameSpans: sps }) => Ast.LPSpanned(mapDefault(inner, f), sps))(_v)
+        : p)(p);
 const paramPat = (p: LamParam, spans: SpanAt[], at: SpanAt): Option<Pattern> => {
   const bind: (a: number, b: string) => Pattern = _curry(2, (i: number, n: string) =>
     Ast.PBind(n, _Option_unwrapOr(at, _Array_get(i, spans))),
@@ -691,11 +726,14 @@ const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
       }
       if ($loopMatch._tag === "ELambda") {
         const { params, body } = $loopMatch;
-        const $recur0 = body;
-        const $recur1 = addAll(_Array_flatMap(paramBinds, params), bound);
-        $e = $recur0;
-        $bound = $recur1;
-        continue;
+        return ((positional: LamParam[]) =>
+          concat(
+            _Array_flatMap(
+              (d: Expr) => freeRefs$(d, addAll(_Array_flatMap(paramBinds, positional), bound)),
+              paramDefaults(params),
+            ),
+            freeRefs$(body, addAll(_Array_flatMap(paramBinds, params), bound)),
+          ))(filter((p: LamParam) => !isLabeled(p), params));
       }
       if ($loopMatch._tag === "ELetIn") {
         const { name, value, body } = $loopMatch;
@@ -969,7 +1007,11 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     }
     case "ELambda": {
       const { params, body, span: sp } = $match;
-      return Ast.ELambda(params, f(body), sp);
+      return Ast.ELambda(
+        map((p: LamParam) => mapDefault(p, f), params),
+        f(body),
+        sp,
+      );
     }
     case "ELetIn": {
       const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
@@ -1850,8 +1892,8 @@ export const children: (e: Expr) => Expr[] = (e: Expr) => {
       return concat(isOp(origin) ? ([] as Expr[]) : [fn], args);
     }
     case "ELambda": {
-      const { body } = $match;
-      return [body];
+      const { params, body } = $match;
+      return concat(paramDefaults(params), [body]);
     }
     case "ELetIn": {
       const { value, body } = $match;

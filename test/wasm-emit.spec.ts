@@ -1425,6 +1425,14 @@ describe("parameter patterns agree with the JS backend (ADR 0183)", () => {
     );
     expect(g.f?.(5)).toBe(105);
   });
+
+  test("a set literal in a labeled default builds its set", () => {
+    const ex = instantiate(
+      bytesOf(`let pick = (~xs: Set<number> = #{1}) => Set.size(xs)
+export let f = (n: number) => pick() + n`),
+    );
+    expect(ex.f?.(2)).toBe(3);
+  });
 });
 
 const letBindSrc = `let len = (s: string) => s == "" ? Err("empty") : Ok(Str.length(s))
@@ -2557,6 +2565,24 @@ export let g = (n: number) => area(n)`,
     const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
     expect(x.f?.(-1.5)).toBe(-1000 + (-2 - 1 + 1.5) + 42 + 3);
     expect(x.g?.(1)).toBe(Math.PI);
+  });
+
+  test("a dependency's labeled default keeps its prelude names (ADR 0198)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `let n = 100
+let pick = (n: number, ~x: number = floor(n)) => x
+export let viaDefault = (n: number) => pick(n)()`,
+        "main.mochi": `import { viaDefault } from "./dep.mochi"
+let floor = (n: number) => n + 10
+export let f = (n: number) => viaDefault(n) + floor(0)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(1.9)).toBe(1 + 10);
   });
 
   test("two modules may not declare one variant type name", () => {
