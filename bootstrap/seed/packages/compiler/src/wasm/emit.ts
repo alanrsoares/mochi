@@ -6001,9 +6001,9 @@ const initParts: <A>(
     reduce(
       _curry(2, (acc: Result<WasmGen[], PErr[]>, g: WasmGlobal) => {
         const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
-        const fresh = { code: [], rep: RNever as WasmRep, extra: [] };
-        const genIn = (cur) =>
-          _Result_map((b: WasmGen) => fitTo(ctx, b, g.rep), gen(ctx, g.body, cur.extra));
+        const fresh: WasmGen = { code: [], rep: RNever as WasmRep, extra: [] };
+        const genIn: (a: WasmRep[]) => Result<WasmGen, PErr[]> = (extra: WasmRep[]) =>
+          _Result_map((b: WasmGen) => fitTo(ctx, b, g.rep), gen(ctx, g.body, extra));
         const parts: WasmGen[] = _Result_match(
           acc,
           () => [] as WasmGen[],
@@ -6019,9 +6019,9 @@ const initParts: <A>(
         const placed: Result<[WasmGen[], WasmGen, WasmGen], PErr[]> = _Result_flatMap(
           (b: WasmGen) =>
             length(b.extra) > maxLocals && length(cur.code) > 0
-              ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn(fresh))
+              ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn([] as WasmRep[]))
               : (Ok(_tuple(prev, cur, b)) as Result<[WasmGen[], WasmGen, WasmGen], PErr[]>),
-          genIn(cur),
+          genIn(cur.extra),
         );
         return both(
           acc,

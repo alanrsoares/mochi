@@ -3031,19 +3031,18 @@ let initParts = (shared, globals: [WasmGlobal]) =>
       (acc, g: WasmGlobal) =>
         let ctx = ctxOf(shared, g.tys, #{}, 0, false) in
         let fresh = { code: [], rep: RNever, extra: [] } in
-        let genIn = cur =>
-          gen(ctx, g.body, cur.extra)
-            |> Result.map(b => fitTo(ctx, b, g.rep)) in
+        let genIn = (extra: [WasmRep]) =>
+          gen(ctx, g.body, extra) |> Result.map(b => fitTo(ctx, b, g.rep)) in
         let parts = switch acc { | Ok(ps) => ps | Err(_) => [] } in
         let last = Array.get(Array.length(parts) - 1, parts) in
         let full = last
           |> Option.exists(p => Array.length(p.extra) >= maxInitLocals) in
         let prev = full ? parts : Array.take(Array.length(parts) - 1, parts) in
         let cur = full ? fresh : last |> Option.unwrapOr(fresh) in
-        let placed = genIn(cur)
+        let placed = genIn(cur.extra)
           |> Result.flatMap(b =>
             Array.length(b.extra) > maxLocals && Array.length(cur.code) > 0
-              ? genIn(fresh) |> Result.map(b2 => (parts, fresh, b2))
+              ? genIn([]) |> Result.map(b2 => (parts, fresh, b2))
               : Ok((prev, cur, b))) in
           both(acc, placed, (_, p) =>
             let (before, into, b) = p in
