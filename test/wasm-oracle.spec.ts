@@ -647,6 +647,14 @@ let out = (
   (len([1, 2, 3]), len(["a"]), even(10), local(1))
 )`,
   ),
+  inline(
+    "a name arm of a lazy List switch binds the whole list",
+    `let f = l => switch l {
+  | @{a, b, ...r} => a + b
+  | other => Array.length(toArray(other))
+}
+let out = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`,
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];
@@ -657,9 +665,6 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-  // Outside the subset: lazy `List`, `Map` literals. The file also calls
-  // `Array.contains` on records.
-  "examples/example.mochi": "unsupported call to 'List.filter'",
   // Outside the subset: user FFI (get, set and new externs; ADR 0175).
   "examples/interop": "unsupported extern 'getName'",
   // Outside the subset: `Task` and FFI.

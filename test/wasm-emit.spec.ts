@@ -2302,7 +2302,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "generic variant 'T' that holds itself",
       0,
     ],
-    ["type T = | S(List<number>)", "payload of 'S'", 11],
+    ["type T = | S(Task<number, string>)", "payload of 'S'", 11],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
       "function, Set, Map or optional record field in the signature of exported 'f'",
@@ -2756,6 +2756,30 @@ describe("Dict is a Map with string keys in JS own-key order (ADR 0211)", () => 
     fc.assert(
       fc.property(key, key, (a, b) => {
         expect(ex.f?.(a, b)).toBe(js.f?.(a, b));
+      }),
+    );
+  });
+});
+
+describe("lazy List agrees with the JS backend (ADR 0212)", () => {
+  const src = `export let f = (n: number, k: number) =>
+  let xs = @{n, ...range(0, k), n * 2} in
+  let shape = l => switch l {
+    | @{} => 0
+    | @{0, ...rest} => 1 + Array.length(toArray(rest))
+    | @{only} => only
+    | @{a, b, ...t} => a + b + Array.length(toArray(take(2, t)))
+  } in
+  let ys = iterate(x => x + 3, n) |> List.filter(x => x % 2 == 0) |> List.map(x => x * k) in
+    show(toArray(take(k, ys))) ++ show(shape(xs)) ++ show(shape(drop(k, xs) ++ xs))
+      ++ show(toArray(List.flatMap(x => @{x, x}, take(k, xs))))`;
+  const mod = wasmModule(bytesOf(src));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(src.replace("export let", "let"), "{ f }") as Record<string, AnyFn>;
+  test("literals, switches, transformers and ++ agree for any start and count", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -5, max: 5 }), fc.integer({ min: 0, max: 6 }), (n, k) => {
+        expect(ex.f?.(n, k)).toBe(js.f?.(n, k));
       }),
     );
   });

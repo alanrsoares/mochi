@@ -1922,6 +1922,9 @@ let listMatchLoop = (ctx: GCtx, arms, i) => switch Array.get(i, arms) {
       : isCatchAll(a.pattern)
       ? let restName = switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(name, _)), _) => Some(name)
+        | Ast.PBind(name, _) =>
+          // A name arm binds the whole list: the pulled elements, then the rest.
+          Some(name)
         | _ => None
       } in
       let fallback = switch restName {

@@ -557,6 +557,15 @@ let result = (pairs |> map(p => let (lo, hi) = p in Array.range(lo, hi)), pairs 
   ]);
 });
 
+test("a name arm of a lazy List switch binds the whole list", () => {
+  const src = `let f = l => switch l {
+  | @{a, b, ...r} => a + b
+  | other => Array.length(toArray(other))
+}
+let result = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`;
+  expect(compileAndEval(src, "result")).toEqual([3, 1, 0]);
+});
+
 test("a self tail call does not grow the stack on JS (ADR 0202)", () => {
   const src = `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
 let local = (k: number) =>

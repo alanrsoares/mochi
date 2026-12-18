@@ -226,6 +226,25 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Result_unwrapOr = (d, r) => switch r { | Ok(x) => x | Err(_) => d }",
   "let __wasm_Result_isOk = r => switch r { | Ok(_) => true | Err(_) => false }",
   "let __wasm_Result_isErr = r => switch r { | Ok(_) => false | Err(_) => true }",
+  "type WasmList_<a> = | WasmNil_ | WasmCons_(a, WasmList_<a>) | WasmLazy_(() -> WasmList_<a>)",
+  "let __wasm_lforce = l => switch l { | WasmLazy_(t) => __wasm_lforce(t()) | _ => l }",
+  "let __wasm_List_empty = WasmNil_",
+  "let __wasm_List_lcons = (t, rest) => WasmLazy_(() => WasmCons_(t(), rest))",
+  "let __wasm_List_lpull = (n, l) => loop (c = __wasm_lforce(l), k = 0, out = __wasm_new(n)) { k == n ? out : switch c { | WasmCons_(x, r) => recur(__wasm_lforce(r), k + 1, __wasm_set(out, k, x)) | _ => __wasm_slice(0, k, out) } }",
+  "let __wasm_List_map = (f, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => WasmCons_(f(x), __wasm_List_map(f, r)) | _ => WasmNil_ })",
+  "let __wasm_List_filter = (p, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => p(x) ? WasmCons_(x, __wasm_List_filter(p, r)) : __wasm_List_filter(p, r) | _ => WasmNil_ })",
+  "let __wasm_List_concat = (a, b) => WasmLazy_(() => switch __wasm_lforce(a) { | WasmCons_(x, r) => WasmCons_(x, __wasm_List_concat(r, b)) | _ => b })",
+  "let __wasm_List_flatMap = (f, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => __wasm_List_concat(f(x), __wasm_List_flatMap(f, r)) | _ => WasmNil_ })",
+  "let __wasm_List_head = l => switch __wasm_lforce(l) { | WasmCons_(x, _) => Some(x) | _ => None }",
+  "let __wasm_List_range = (lo: number, hi: number) => WasmLazy_(() => lo < hi ? WasmCons_(lo, __wasm_List_range(lo + 1, hi)) : WasmNil_)",
+  "let __wasm_List_iterate = (f, x) => WasmLazy_(() => WasmCons_(x, WasmLazy_(() => __wasm_List_iterate(f, f(x)))))",
+  "let __wasm_List_repeat = x => WasmLazy_(() => WasmCons_(x, __wasm_List_repeat(x)))",
+  "let __wasm_List_take = (n: number, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => 0 >= n ? WasmNil_ : WasmCons_(x, __wasm_List_take(n - 1, r)) | _ => WasmNil_ })",
+  "let __wasm_List_takeWhile = (p, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => p(x) ? WasmCons_(x, __wasm_List_takeWhile(p, r)) : WasmNil_ | _ => WasmNil_ })",
+  "let __wasm_List_drop = (n: number, l) => WasmLazy_(() => loop (m = n, c = __wasm_lforce(l)) { switch c { | WasmCons_(_, r) => 0 < m ? recur(m - 1, __wasm_lforce(r)) : c | _ => c } })",
+  "let __wasm_lfrom = (i, xs) => WasmLazy_(() => i < __wasm_len(xs) ? WasmCons_(__wasm_at(xs, i), __wasm_lfrom(i + 1, xs)) : WasmNil_)",
+  "let __wasm_List_fromArray = xs => __wasm_lfrom(0, xs)",
+  "let __wasm_List_toArray = l => loop (c = __wasm_lforce(l), n = 0, buf = __wasm_new(8)) { switch c { | WasmCons_(x, r) => let b = n < __wasm_len(buf) ? buf : __wasm_copy(__wasm_new(n * 2), 0, buf, 0, n) in recur(__wasm_lforce(r), n + 1, __wasm_set(b, n, x)) | _ => __wasm_slice(0, n, buf) } }",
 ]);
 /**
  * The unqualified prelude globals that resolve to helper `__wasm_x` here,
@@ -384,6 +403,41 @@ export const dictMembers = [
   "entries",
   "fromEntries",
   "map",
+];
+/**
+ * The variant a `List<a>` is (ADR 0212). `WasmLazy_` holds a thunk that
+ * gives the rest, so nothing computes until a pull forces it, as with the
+ * JS generators. A thunk gives a list that may be lazy again, and
+ * `__wasm_lforce` forces in a loop, so a long chain needs no stack.
+ */
+export const listTy = "WasmList_";
+/**
+ * The `List.x` names that resolve to helper `__wasm_List_x`: all of `List`.
+ * `lcons` and `lpull` are no program's names: a `List` literal and a lazy
+ * `List` switch lower to them (ADR 0212).
+ */
+export const listMembers = [
+  "empty",
+  "map",
+  "filter",
+  "concat",
+  "flatMap",
+  "head",
+  "lcons",
+  "lpull",
+];
+/**
+ * The unqualified prelude globals that resolve to helper `__wasm_List_x`.
+ */
+export const listGlobals = [
+  "range",
+  "iterate",
+  "repeat",
+  "take",
+  "takeWhile",
+  "drop",
+  "fromArray",
+  "toArray",
 ];
 /**
  * The `Option.x` names that resolve to helper `__wasm_Option_x`: all of

@@ -3319,7 +3319,9 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
                         };
                       },
                     )
-                  : (None as Option<string>))(a.pattern),
+                  : _v._tag === "PBind"
+                    ? (({ name }) => Some(name) as Option<string>)(_v)
+                    : (None as Option<string>))(a.pattern),
             )
           : listMatchLoop(ctx, arms, i + 1),
   );

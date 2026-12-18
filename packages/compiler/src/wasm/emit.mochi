@@ -33,6 +33,9 @@ import {
   setRefSpan,
   ctorCallSpan,
   etaCtors,
+  lazySwitch,
+  lowerLists,
+  synSpan,
   spanKey,
   uses
 } from "./lift.mochi"
@@ -44,6 +47,7 @@ import {
   unprelude
 } from "./mono.mochi"
 import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
+import { listTy } from "./arrays.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`,
 /// externref for `string` (a JS string, ADR 0173), and `(ref $t)` for a
@@ -368,29 +372,32 @@ let widenLits = ty => switch ty {
       mapLabel,
       Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])
     )
-  | Types.TyCon("Dict", [_]) => widenLits(dictAsMap(ty))
+  | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
+  | Types.TyCon("List", [_]) => aliasTys(ty)
   | t => t
 }
 
 /// A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
 /// `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
-export let dictAsMap = ty => switch ty {
+/// Each `List<a>` is the helpers' variant `WasmList_<a>` (ADR 0212).
+export let aliasTys = ty => switch ty {
   | Types.TyCon("Dict", [v]) => Types.TyCon(
       "Map",
-      [Types.tPrim("string"), dictAsMap(v)]
+      [Types.tPrim("string"), aliasTys(v)]
     )
-  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(dictAsMap))
-  | Types.TyFn(a, b) => Types.TyFn(dictAsMap(a), dictAsMap(b))
-  | Types.TyRecord(row) => Types.TyRecord(dictRow(row))
-  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(dictAsMap))
+  | Types.TyCon("List", [a]) => Types.TyCon(listTy, [aliasTys(a)])
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(aliasTys))
+  | Types.TyFn(a, b) => Types.TyFn(aliasTys(a), aliasTys(b))
+  | Types.TyRecord(row) => Types.TyRecord(aliasRow(row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(aliasTys))
   | t => t
 }
-let dictRow = row => switch row {
+let aliasRow = row => switch row {
   | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
       l,
-      dictAsMap(t),
+      aliasTys(t),
       o,
-      dictRow(rest)
+      aliasRow(rest)
     )
   | r => r
 }
@@ -873,7 +880,7 @@ let rowMentionsAt = (name, args, row) => switch row {
 /// as `Some@Option<number>`), records by key, struct type indices by variant
 /// key or record key and the reverse, the encoded struct types in index
 /// order, the diagnostics, and whether the instances passed a cap.
-export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
+export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
   let plain : [WasmVariant] = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [
@@ -895,6 +902,13 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
             d.name,
             { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }
           )))
+      ++ (libStmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SType(name, _, [_, ..._], ctors, None, None, _, _, sp) => [
+              (name, { ctors, span: sp, env: builtinEnv })
+            ]
+          | _ => []
+        }))
   ) in
   let nests = Set.fromArray(
     Map.keys(gens)
@@ -4211,6 +4225,64 @@ let ctorCalls = (stmts, tyAt: Map<string, Types.Ty>) =>
       | None => []
     })
 
+// Whether the type at `sp` is a `List` (ADR 0212).
+let isListAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) {
+  | Some(Types.TyCon(n, _)) => n == listTy
+  | _ => false
+}
+
+// The types of the nodes that `lowerLists` makes (ADR 0212), from the type
+// of each `List` literal and each lazy switch's scrutinee.
+let listTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let at = (sp, ty) => { span: sp, ty, sym: None } in
+  let fn2 = (a, b, c) => Types.TyFn(a, Types.TyFn(b, c)) in
+  let num = Types.tPrim("number") in
+  let mine = switch e {
+    | Ast.EList(elems, sp) => switch Map.get(spanKey(sp), tyAt) {
+        | Some(Types.TyCon(n, [a])) when n == listTy => let l = Types.TyCon(
+            n,
+            [a]
+          ) in
+          let thunk = Types.TyFn(Types.tPrim("unit"), a) in
+            [at(synSpan(sp, 0), l)]
+              ++ (Array.range(0, Array.length(elems))
+                |> Array.flatMap(i => switch Array.get(i, elems) {
+                  | Some(Ast.SEExpr(_)) => [
+                      at(synSpan(sp, 3 * i + 1), fn2(thunk, l, l)),
+                      at(synSpan(sp, 3 * i + 2), thunk),
+                      at(synSpan(sp, 3 * i + 3), l)
+                    ]
+                  | _ => [
+                      at(synSpan(sp, 3 * i + 1), fn2(l, l, l)),
+                      at(synSpan(sp, 3 * i + 3), l)
+                    ]
+                }))
+        | _ => []
+      }
+    | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => switch Map.get(spanKey(exprSpan(scrut)), tyAt) {
+        | Some(Types.TyCon(n, [a])) when n == listTy => let l = Types.TyCon(
+            n,
+            [a]
+          ) in
+          let arr = Types.TyCon("Array", [a]) in
+            Array.range(0, Array.length(arms))
+              |> Array.flatMap(i =>
+                let b = 10 * i in
+                  [
+                    at(synSpan(sp, b + 1), fn2(num, l, arr)),
+                    at(synSpan(sp, b + 2), num),
+                    at(synSpan(sp, b + 3), arr),
+                    at(synSpan(sp, b + 4), fn2(num, l, l)),
+                    at(synSpan(sp, b + 5), num),
+                    at(synSpan(sp, b + 6), arr),
+                    at(synSpan(sp, b + 7), l)
+                  ])
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => listTys(c, tyAt), children(e))
+
 // The result type past every arrow.
 let resultOf = ty => switch ty { | Types.TyFn(_, to) => resultOf(to) | _ => ty }
 
@@ -4222,14 +4294,32 @@ let etaSpans = e => switch e {
   | _ => Array.flatMap(etaSpans, children(e))
 }
 
-export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
-  // A `Dict` is a `Map` with string keys from here on (ADR 0211).
-  let typed0 = typedIn |> map(t => { ...t, ty: dictAsMap(t.ty) }) in
+export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib0) =>
+  // The helpers' nullary lambdas and calls take a unit, as a program's do.
+  let lib = {
+    ...lib0,
+    stmts: lib0.stmts
+      |> map(s => switch s {
+        | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
+            n,
+            nsp,
+            annot,
+            unpattern(value),
+            exported,
+            doc,
+            sp
+          )
+        | other => other
+      })
+  } in
+  // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
+  // `List` the helpers' variant (ADR 0212).
+  let typed0 = typedIn |> map(t => { ...t, ty: aliasTys(t.ty) }) in
   let env = Map.fromEntries(
     Map.keys(env0)
       |> Array.flatMap(n =>
         Map.get(n, env0)
-          |> Option.mapOr([], sc => [(n, { ...sc, ty: dictAsMap(sc.ty) })]))
+          |> Option.mapOr([], sc => [(n, { ...sc, ty: aliasTys(sc.ty) })]))
   ) in
   let typed1 = withSetRefs(stmts, typed0) in
   let tyAt = typed1
@@ -4240,14 +4330,25 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
           n,
           nsp,
           annot,
-          etaCtors(unpattern(value), ctorArity(tyAt)),
+          etaCtors(
+            unpattern(
+              lowerLists(value, (lsp: Ast.Span) => isListAt(tyAt, lsp))
+            ),
+            ctorArity(tyAt)
+          ),
           exported,
           doc,
           sp
         )
       | other => other
     }) in
-  let typed = typed1 ++ ctorCalls(plain, tyAt) in
+  let typed = typed1
+    ++ ctorCalls(plain, tyAt)
+    ++ (stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
+        | _ => []
+      })) in
   let mono = monomorphize(plain, env, typed, lib) in
   let lifted = liftProgram(mono.items) in
   let progItems = zipItems(lifted.stmts, mono.items)
@@ -4276,7 +4377,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))
   ) in
-  let tys = collectTypes(stmts, progEnv, lib.env, allTys) in
+  let tys = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys) in
   let distinct = Array.dedupe in
   // Each extern a function calls, other than the `"wasm"` intrinsics, is an
   // imported function (ADR 0175): a program's own, and the `"mochi:host"`

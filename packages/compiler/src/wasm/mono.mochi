@@ -30,6 +30,9 @@ import {
   inlineArity,
   arrayMembers,
   dictMembers,
+  listGlobals,
+  listMembers,
+  listTy,
   mapMembers,
   members,
   optionMembers,
@@ -237,6 +240,13 @@ let instTable = (typed: [Types.TypeAt], lsp: Ast.Span, s: Subst) =>
       |> Array.filter(t => t.span.start >= lsp.start && t.span.end <= lsp.end)
       |> map(t => (spanKey(t.span), applyTy(s, t.ty)))
   )
+
+// Whether a function type takes a `List` first (ADR 0212): `concat` and `++`
+// on lists.
+let listFn = ty => switch ty {
+  | Some(Types.TyFn(Types.TyCon(n, _), _)) => n == listTy
+  | _ => false
+}
 
 // The member `x` when `g` is `ns.x` and `names` has `x`.
 let memberOf = (ns, names, g) =>
@@ -931,7 +941,11 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
   // The helper a prelude name resolves to. `show` resolves by the type of
   // its argument, at the reference's type `ty`.
   let builtin = (g, ty) =>
-    Array.contains(g, globals)
+    Array.contains(g, listGlobals)
+      ? Some("__wasm_List_${g}")
+      : g == "concat" && listFn(ty)
+      ? Some("__wasm_List_concat")
+      : Array.contains(g, globals)
       ? Some("__wasm_${g}")
       : Map.has(g, renamedGlobals)
       ? Map.get(g, renamedGlobals)
@@ -967,6 +981,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
               mapKey(m, ty) |> Option.exists(eqDeep)
                 ? Some("__wasm_Map_${m}")
                 : None)
+        )
+        |> Option.orElse(
+          memberOf("List", listMembers, g)
+            |> Option.map(m => "__wasm_List_${m}")
         )
         |> Option.orElse(
           memberOf("Dict", dictMembers, g)

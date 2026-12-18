@@ -255,6 +255,24 @@ Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
   the decimal form of an integer from `0` to `2^32 - 2` first, in numeric
   order, then the other keys in the order they were first set.
 
+## Lazy `List`
+
+Backed by `test/wasm-emit.spec.ts` ("lazy List agrees with the JS backend")
+and [ADR 0212](adr/0212-wasm-lazy-list-as-a-variant-of-thunks.md).
+
+- A `List` computes nothing until a pull reaches it. An element of `@{...}`
+  computes when a pull reaches it, and each read of a list computes its
+  elements again, as a JS generator does.
+- `take(n, l)` pulls one element past the `n`th before it stops, as the JS
+  loop does. A count that is not a whole number, or is `NaN`, counts as the
+  JS loop counts: `take(2.5, l)` gives 3 elements and `take(NaN, l)` all.
+- A lazy switch tries its arms in order. `@{p, q, ...r}` pulls 2 elements
+  and `@{p, q}` pulls 3, to know the list has only 2.
+- Difference: on JS a switch's rest reads its source once. Past the elements
+  the switch pulled, a second read of the rest gives nothing. On wasm each
+  read of the rest gives all of it.
+- `==`, `compare`, `show` and the boundary on a `List` are diagnostics.
+
 ## `let?` and `Result`
 
 Backed by `test/wasm-emit.spec.ts` ("let? and Result agree with the JS

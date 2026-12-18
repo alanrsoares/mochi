@@ -128,6 +128,9 @@ import {
   inlineArity,
   arrayMembers,
   dictMembers,
+  listGlobals,
+  listMembers,
+  listTy,
   mapMembers,
   members,
   optionMembers,
@@ -461,6 +464,24 @@ const instTable = (typed: TypeAt[], lsp: SpanAt, s: Subst): Map<string, Ty> =>
       filter((t: TypeAt) => t.span.start >= lsp.start && t.span.end <= lsp.end, typed),
     ),
   );
+const listFn: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "TyFn" && _v.value.from._tag === "TyCon"
+      ? (({
+          value: {
+            from: { name: n },
+          },
+        }) => n === listTy)(
+          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }> & {
+              from: Extract<
+                Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>["from"],
+                { _tag: "TyCon" }
+              >;
+            };
+          },
+        )
+      : false)(ty);
 const memberOf = (ns: string, names: string[], g: string): Option<string> => {
   const p: string = `${ns}.`;
   return _Str_startsWith(p, g)
@@ -1911,41 +1932,25 @@ const monomorphize$ = (
   const builtin: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,
     (g: string, ty: Option<Ty>) =>
-      _Array_contains(g, globals)
-        ? (Some(`__wasm_${g}`) as Option<string>)
-        : _Map_has(g, renamedGlobals)
-          ? _Map_get(g, renamedGlobals)
-          : g === "show"
-            ? ((_v) =>
-                _v._tag === "Some" &&
-                _v.value._tag === "TyFn" &&
-                _v.value.from._tag === "TyCon" &&
-                _v.value.from.args.length === 0 &&
-                (({
-                  value: {
-                    from: { name: t },
-                  },
-                }) => _Array_contains(t, Strings.shown))(
-                  _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                      { _tag: "TyFn" }
-                    > & {
-                      from: Extract<
-                        Extract<
-                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                          { _tag: "TyFn" }
-                        >["from"],
-                        { _tag: "TyCon" }
-                      >;
-                    };
-                  },
-                )
-                  ? (({
+      _Array_contains(g, listGlobals)
+        ? (Some(`__wasm_List_${g}`) as Option<string>)
+        : g === "concat" && listFn(ty)
+          ? (Some("__wasm_List_concat") as Option<string>)
+          : _Array_contains(g, globals)
+            ? (Some(`__wasm_${g}`) as Option<string>)
+            : _Map_has(g, renamedGlobals)
+              ? _Map_get(g, renamedGlobals)
+              : g === "show"
+                ? ((_v) =>
+                    _v._tag === "Some" &&
+                    _v.value._tag === "TyFn" &&
+                    _v.value.from._tag === "TyCon" &&
+                    _v.value.from.args.length === 0 &&
+                    (({
                       value: {
                         from: { name: t },
                       },
-                    }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                    }) => _Array_contains(t, Strings.shown))(
                       _v as Extract<Option<Ty>, { _tag: "Some" }> & {
                         value: Extract<
                           Extract<Option<Ty>, { _tag: "Some" }>["value"],
@@ -1961,62 +1966,91 @@ const monomorphize$ = (
                         };
                       },
                     )
-                  : (None as Option<string>))(_Option_map(widenLits, ty))
-            : _Option_orElse(
-                _Option_flatMap(
-                  (m: string) =>
-                    _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
-                      ? (Some(`__wasm_Set_${m}`) as Option<string>)
-                      : (None as Option<string>),
-                  memberOf("Set", setMembers, g),
-                ),
-                _Option_orElse(
-                  _Option_map((m: string) => `__wasm_Dict_${m}`, memberOf("Dict", dictMembers, g)),
-                  _Option_orElse(
+                      ? (({
+                          value: {
+                            from: { name: t },
+                          },
+                        }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                            value: Extract<
+                              Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                              { _tag: "TyFn" }
+                            > & {
+                              from: Extract<
+                                Extract<
+                                  Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                                  { _tag: "TyFn" }
+                                >["from"],
+                                { _tag: "TyCon" }
+                              >;
+                            };
+                          },
+                        )
+                      : (None as Option<string>))(_Option_map(widenLits, ty))
+                : _Option_orElse(
                     _Option_flatMap(
                       (m: string) =>
-                        _Option_exists(eqDeep, mapKey(m, ty))
-                          ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                        _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
+                          ? (Some(`__wasm_Set_${m}`) as Option<string>)
                           : (None as Option<string>),
-                      memberOf("Map", mapMembers, g),
+                      memberOf("Set", setMembers, g),
                     ),
                     _Option_orElse(
                       _Option_map(
-                        (m: string) => `__wasm_Result_${m}`,
-                        memberOf("Result", resultMembers, g),
+                        (m: string) => `__wasm_Dict_${m}`,
+                        memberOf("Dict", dictMembers, g),
                       ),
                       _Option_orElse(
-                        _Option_flatMap(
-                          (m: string) =>
-                            m !== "contains" || eqArg(ty)
-                              ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                              : (None as Option<string>),
-                          memberOf("Option", optionMembers, g),
+                        _Option_map(
+                          (m: string) => `__wasm_List_${m}`,
+                          memberOf("List", listMembers, g),
                         ),
                         _Option_orElse(
-                          _Option_map(
-                            (m: string) => `__wasm_Str_${m}`,
-                            memberOf("Str", Strings.members, g),
+                          _Option_flatMap(
+                            (m: string) =>
+                              _Option_exists(eqDeep, mapKey(m, ty))
+                                ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                                : (None as Option<string>),
+                            memberOf("Map", mapMembers, g),
                           ),
                           _Option_orElse(
                             _Option_map(
-                              (m: string) => `__wasm_Array_${m}`,
-                              memberOf("Array", arrayMembers, g),
+                              (m: string) => `__wasm_Result_${m}`,
+                              memberOf("Result", resultMembers, g),
                             ),
-                            _Option_flatMap(
-                              (m: string) =>
-                                arrayOk(m, ty)
-                                  ? (Some(`__wasm_${m}`) as Option<string>)
-                                  : (None as Option<string>),
-                              memberOf("Array", members, g),
+                            _Option_orElse(
+                              _Option_flatMap(
+                                (m: string) =>
+                                  m !== "contains" || eqArg(ty)
+                                    ? (Some(`__wasm_Option_${m}`) as Option<string>)
+                                    : (None as Option<string>),
+                                memberOf("Option", optionMembers, g),
+                              ),
+                              _Option_orElse(
+                                _Option_map(
+                                  (m: string) => `__wasm_Str_${m}`,
+                                  memberOf("Str", Strings.members, g),
+                                ),
+                                _Option_orElse(
+                                  _Option_map(
+                                    (m: string) => `__wasm_Array_${m}`,
+                                    memberOf("Array", arrayMembers, g),
+                                  ),
+                                  _Option_flatMap(
+                                    (m: string) =>
+                                      arrayOk(m, ty)
+                                        ? (Some(`__wasm_${m}`) as Option<string>)
+                                        : (None as Option<string>),
+                                    memberOf("Array", members, g),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              ),
   );
   const resolve: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,

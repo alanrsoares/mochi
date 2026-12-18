@@ -344,11 +344,15 @@ import {
   setRefSpan,
   ctorCallSpan,
   etaCtors,
+  lazySwitch,
+  lowerLists,
+  synSpan,
   spanKey,
   uses,
 } from "./lift";
 import { applyTy, matchTy, monomorphize, noSubst, unprelude } from "./mono";
 import { builtinDeclsFor, keysOf } from "../ast/ctors";
+import { listTy } from "./arrays";
 export const RF64: WasmRep = { _tag: "RF64" };
 export const RI32: WasmRep = { _tag: "RI32" };
 export const RStr: WasmRep = { _tag: "RStr" };
@@ -584,33 +588,40 @@ const widenLits: (ty: Ty) => Ty = (ty: Ty) =>
                 _v as Extract<Ty, { _tag: "TyCon" }>,
               )
             : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-              ? widenLits(dictAsMap(ty))
-              : ((t) => t)(_v))(ty);
+              ? widenLits(aliasTys(ty))
+              : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
+                ? aliasTys(ty)
+                : ((t) => t)(_v))(ty);
 /**
  * A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
  * `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
+ * Each `List<a>` is the helpers' variant `WasmList_<a>` (ADR 0212).
  */
-export const dictAsMap: (ty: Ty) => Ty = (ty: Ty) =>
+export const aliasTys: (ty: Ty) => Ty = (ty: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-      ? (({ args: [v] }) => Types.TyCon("Map", [Types.tPrim("string"), dictAsMap(v)]))(
+      ? (({ args: [v] }) => Types.TyCon("Map", [Types.tPrim("string"), aliasTys(v)]))(
           _v as Extract<Ty, { _tag: "TyCon" }>,
         )
-      : _v._tag === "TyCon"
-        ? (({ name: n, args }) => Types.TyCon(n, map(dictAsMap, args)))(_v)
-        : _v._tag === "TyFn"
-          ? (({ from: a, to: b }) => Types.TyFn(dictAsMap(a), dictAsMap(b)))(_v)
-          : _v._tag === "TyRecord"
-            ? (({ row }) => Types.TyRecord(dictRow(row)))(_v)
-            : _v._tag === "TyOneOf"
-              ? (({ members: ms }) => Types.TyOneOf(map(dictAsMap, ms)))(_v)
-              : ((t) => t)(_v))(ty);
-const dictRow: (row: Row) => Row = (row: Row) => {
+      : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
+        ? (({ args: [a] }) => Types.TyCon(listTy, [aliasTys(a)]))(
+            _v as Extract<Ty, { _tag: "TyCon" }>,
+          )
+        : _v._tag === "TyCon"
+          ? (({ name: n, args }) => Types.TyCon(n, map(aliasTys, args)))(_v)
+          : _v._tag === "TyFn"
+            ? (({ from: a, to: b }) => Types.TyFn(aliasTys(a), aliasTys(b)))(_v)
+            : _v._tag === "TyRecord"
+              ? (({ row }) => Types.TyRecord(aliasRow(row)))(_v)
+              : _v._tag === "TyOneOf"
+                ? (({ members: ms }) => Types.TyOneOf(map(aliasTys, ms)))(_v)
+                : ((t) => t)(_v))(ty);
+const aliasRow: (row: Row) => Row = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { label: l, fieldType: t, optional: o, rest } = $match;
-      return Types.RowExtend(l, dictAsMap(t), o, dictRow(rest));
+      return Types.RowExtend(l, aliasTys(t), o, aliasRow(rest));
     }
     default: {
       const r = $match;
@@ -1426,6 +1437,7 @@ const rowMentionsAt = (name: string, args: Ty[], row: Row): boolean => {
 };
 const collectTypes$ = (
   stmts: Stmt[],
+  libStmts: Stmt[],
   env: Map<string, Scheme>,
   builtinEnv: Map<string, Scheme>,
   types: Ty[],
@@ -1462,6 +1474,34 @@ const collectTypes$ = (
   );
   const gens: Map<string, WasmGeneric> = _Map_fromEntries(
     concat(
+      concat(
+        _Array_flatMap(
+          (s: Stmt) =>
+            ((_v) =>
+              _v._tag === "SType" &&
+              _v.params.length >= 1 &&
+              _v.alias._tag === "None" &&
+              _v.aliasType._tag === "None"
+                ? (({ name, ctors, span: sp }) => [
+                    _tuple(name, { ctors: ctors, span: sp, env: env }),
+                  ])(
+                    _v as Extract<Stmt, { _tag: "SType" }> & {
+                      alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+                      aliasType: Extract<
+                        Extract<Stmt, { _tag: "SType" }>["aliasType"],
+                        { _tag: "None" }
+                      >;
+                    },
+                  )
+                : ([] as [string, WasmGeneric][]))(s),
+          stmts,
+        ),
+        map(
+          (d: { name: string; ctors: Ctor[]; params: string[] }) =>
+            _tuple(d.name, { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }),
+          builtinDeclsFor(stmts),
+        ),
+      ),
       _Array_flatMap(
         (s: Stmt) =>
           ((_v) =>
@@ -1470,7 +1510,7 @@ const collectTypes$ = (
             _v.alias._tag === "None" &&
             _v.aliasType._tag === "None"
               ? (({ name, ctors, span: sp }) => [
-                  _tuple(name, { ctors: ctors, span: sp, env: env }),
+                  _tuple(name, { ctors: ctors, span: sp, env: builtinEnv }),
                 ])(
                   _v as Extract<Stmt, { _tag: "SType" }> & {
                     alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
@@ -1481,12 +1521,7 @@ const collectTypes$ = (
                   },
                 )
               : ([] as [string, WasmGeneric][]))(s),
-        stmts,
-      ),
-      map(
-        (d: { name: string; ctors: Ctor[]; params: string[] }) =>
-          _tuple(d.name, { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }),
-        builtinDeclsFor(stmts),
+        libStmts,
       ),
     ),
   );
@@ -1835,7 +1870,13 @@ const collectTypes$ = (
  * order, the diagnostics, and whether the instances passed a cap.
  */
 export const collectTypes: _Curry<
-  [stmts: Stmt[], env: Map<string, Scheme>, builtinEnv: Map<string, Scheme>, types: Ty[]],
+  [
+    stmts: Stmt[],
+    libStmts: Stmt[],
+    env: Map<string, Scheme>,
+    builtinEnv: Map<string, Scheme>,
+    types: Ty[],
+  ],
   {
     ctors: Map<string, WasmCtor>;
     recs: Map<string, WasmRec>;
@@ -1849,7 +1890,7 @@ export const collectTypes: _Curry<
     payloads: Ty[];
     units: Set<string>;
   }
-> = _curry(4, collectTypes$);
+> = _curry(5, collectTypes$);
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
   while (true) {
     {
@@ -8110,6 +8151,125 @@ const ctorCalls = (stmts: Stmt[], tyAt: Map<string, Ty>): TypeAt[] =>
       }
     }, stmts),
   );
+const isListAt = (tyAt: Map<string, Ty>, sp: SpanAt): boolean =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "TyCon"
+      ? (({ value: { name: n } }) => n === listTy)(
+          _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+          },
+        )
+      : false)(_Map_get(spanKey(sp), tyAt));
+const listTys = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
+  const at = _curry(2, (sp, ty) => ({ span: sp, ty: ty, sym: None }));
+  const fn2: (a: Ty, b: Ty, c: Ty) => Ty = _curry(3, (a: Ty, b: Ty, c: Ty) =>
+    Types.TyFn(a, Types.TyFn(b, c)),
+  );
+  const num: Ty = Types.tPrim("number");
+  const mine = ((_v) =>
+    _v._tag === "EList"
+      ? (({ elements: elems, span: sp }) =>
+          ((_v) =>
+            _v._tag === "Some" &&
+            _v.value._tag === "TyCon" &&
+            _v.value.args.length === 1 &&
+            (({
+              value: {
+                name: n,
+                args: [a],
+              },
+            }) => n === listTy)(
+              _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+              },
+            )
+              ? (({
+                  value: {
+                    name: n,
+                    args: [a],
+                  },
+                }) =>
+                  ((l: Ty) =>
+                    ((thunk: Ty) =>
+                      concat(
+                        [at(synSpan(sp, 0), l)],
+                        _Array_flatMap(
+                          (i: number) =>
+                            ((_v) =>
+                              _v._tag === "Some" && _v.value._tag === "SEExpr"
+                                ? [
+                                    at(synSpan(sp, 3 * i + 1), fn2(thunk, l, l)),
+                                    at(synSpan(sp, 3 * i + 2), thunk),
+                                    at(synSpan(sp, 3 * i + 3), l),
+                                  ]
+                                : [
+                                    at(synSpan(sp, 3 * i + 1), fn2(l, l, l)),
+                                    at(synSpan(sp, 3 * i + 3), l),
+                                  ])(_Array_get(i, elems)),
+                          _Array_range(0, length(elems)),
+                        ),
+                      ))(Types.TyFn(Types.tPrim("unit"), a)))(Types.TyCon(n, [a])))(
+                  _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                    value: Extract<
+                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                      { _tag: "TyCon" }
+                    >;
+                  },
+                )
+              : [])(_Map_get(spanKey(sp), tyAt)))(_v)
+      : _v._tag === "EMatch" && (({ scrutinee: scrut, arms, span: sp }) => lazySwitch(arms))(_v)
+        ? (({ scrutinee: scrut, arms, span: sp }) =>
+            ((_v) =>
+              _v._tag === "Some" &&
+              _v.value._tag === "TyCon" &&
+              _v.value.args.length === 1 &&
+              (({
+                value: {
+                  name: n,
+                  args: [a],
+                },
+              }) => n === listTy)(
+                _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                  value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyCon" }>;
+                },
+              )
+                ? (({
+                    value: {
+                      name: n,
+                      args: [a],
+                    },
+                  }) =>
+                    ((l: Ty) =>
+                      ((arr: Ty) =>
+                        _Array_flatMap(
+                          (i: number) => {
+                            const b: number = 10 * i;
+                            return [
+                              at(synSpan(sp, b + 1), fn2(num, l, arr)),
+                              at(synSpan(sp, b + 2), num),
+                              at(synSpan(sp, b + 3), arr),
+                              at(synSpan(sp, b + 4), fn2(num, l, l)),
+                              at(synSpan(sp, b + 5), num),
+                              at(synSpan(sp, b + 6), arr),
+                              at(synSpan(sp, b + 7), l),
+                            ];
+                          },
+                          _Array_range(0, length(arms)),
+                        ))(Types.TyCon("Array", [a])))(Types.TyCon(n, [a])))(
+                    _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                        { _tag: "TyCon" }
+                      >;
+                    },
+                  )
+                : [])(_Map_get(spanKey(exprSpan(scrut)), tyAt)))(_v)
+        : [])(e);
+  return concat(
+    mine,
+    _Array_flatMap((c: Expr) => listTys(c, tyAt) as TypeAt[], children(e)),
+  );
+};
 const resultOf: (ty: Ty) => Ty = (ty: Ty) => {
   while (true) {
     {
@@ -8176,15 +8336,31 @@ const emitWasm$ = (
   typedIn: TypeAt[],
   rtStmts: Stmt[],
   rtEnv: Map<string, Scheme>,
-  lib: MonoLib,
+  lib0: MonoLib,
 ): Result<number[], PErr[]> => {
-  const typed0: TypeAt[] = map((t: TypeAt) => ({ ...t, ty: dictAsMap(t.ty) }), typedIn);
+  const lib: MonoLib = {
+    ...lib0,
+    stmts: map((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+          return Ast.SLet(n, nsp, annot, unpattern(value), exported, doc, sp);
+        }
+        default: {
+          const other = $match;
+          return other;
+        }
+      }
+    }, lib0.stmts),
+  };
+  const typed0: TypeAt[] = map((t: TypeAt) => ({ ...t, ty: aliasTys(t.ty) }), typedIn);
   const env: Map<string, Scheme> = _Map_fromEntries(
     _Array_flatMap(
       (n: string) =>
         _Option_mapOr(
           [] as [string, Scheme][],
-          (sc: Scheme) => [_tuple(n, { ...sc, ty: dictAsMap(sc.ty) })],
+          (sc: Scheme) => [_tuple(n, { ...sc, ty: aliasTys(sc.ty) })],
           _Map_get(n, env0),
         ),
       _Map_keys(env0),
@@ -8205,7 +8381,10 @@ const emitWasm$ = (
           n,
           nsp,
           annot,
-          etaCtors(unpattern(value), ctorArity(tyAt)),
+          etaCtors(
+            unpattern(lowerLists(value, (lsp: SpanAt) => isListAt(tyAt, lsp))),
+            ctorArity(tyAt),
+          ),
           exported,
           doc,
           sp,
@@ -8217,7 +8396,21 @@ const emitWasm$ = (
       }
     }
   }, stmts);
-  const typed: TypeAt[] = concat(typed1, ctorCalls(plain, tyAt) as TypeAt[]);
+  const typed: TypeAt[] = concat(
+    concat(typed1, ctorCalls(plain, tyAt) as TypeAt[]),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value } = $match;
+          return listTys(value, tyAt) as TypeAt[];
+        }
+        default: {
+          return [] as TypeAt[];
+        }
+      }
+    }, stmts),
+  );
   const mono: {
     items: LiftItem[];
     env: Map<string, Scheme>;
@@ -8270,7 +8463,7 @@ const emitWasm$ = (
     capped: boolean;
     payloads: Ty[];
     units: Set<string>;
-  } = collectTypes$(stmts, progEnv, lib.env, allTys);
+  } = collectTypes$(stmts, lib.stmts, progEnv, lib.env, allTys);
   const distinct: (a: number[]) => number[] = _Array_dedupe;
   const called: Set<string> = _Set_fromArray(
     _Array_flatMap(
@@ -9147,7 +9340,7 @@ export const emitWasm: _Curry<
     typedIn: TypeAt[],
     rtStmts: Stmt[],
     rtEnv: Map<string, Scheme>,
-    lib: MonoLib,
+    lib0: MonoLib,
   ],
   Result<number[], PErr[]>
 > = _curry(6, emitWasm$);
