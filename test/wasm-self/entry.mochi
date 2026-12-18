@@ -1,0 +1,10 @@
+// The single-file compiler as a wasm export (ADR 0207). A diagnostic is its
+// message and span, so the JS build's errors compare as text too.
+import { compile } from "../../packages/compiler/src/compile/compile.mochi"
+
+let diag = e => "${e.message}@${show(e.start)}-${show(e.end)}"
+
+export let compileJs = (src: string) => switch compile(src) {
+  | Ok(js) => js
+  | Err(es) => "error: ${Str.join("; ", es |> map(diag))}"
+}

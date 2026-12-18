@@ -157,6 +157,11 @@ shims). The prelude and JSX schema tables are generated, checked Mochi modules
 (`prelude.gen.mochi`, `jsx-schema.gen.mochi`; ADR 0205), so every backend can
 compile them. Compiler passes are compiled from the `.mochi` sources.
 
+The single-file compiler also builds with the wasm backend. The north-star
+`test/bootstrap-wasm.spec.ts` builds `test/wasm-self/entry.mochi` and checks
+that the wasm compiler gives the JS build's output for every corpus source
+(ADR 0207).
+
 The self-hosted graph implements the JSX-as-plugin seam (Wave 8 / ADR 0011 §6): parse +
 inferCall live in `packages/compiler/src/extensions/plugins/jsx.mochi`, registered through
 `packages/compiler/src/extensions/extensions.mochi` (`resolvePlugins` — same opt-in/opt-out rule as
