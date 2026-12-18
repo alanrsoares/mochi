@@ -350,13 +350,11 @@ export const sleb: (n: number) => number[] = (n: number) => {
     if (rest < 64) {
       return concat(acc, [rest]);
     } else {
-      {
-        const $recur0: number = floor(rest / 128);
-        const $recur1: number[] = concat(acc, [mod(rest, 128) + 128]);
-        rest = $recur0;
-        acc = $recur1;
-        continue;
-      }
+      const $recur0: number = floor(rest / 128);
+      const $recur1: number[] = concat(acc, [mod(rest, 128) + 128]);
+      rest = $recur0;
+      acc = $recur1;
+      continue;
     }
   }
 };
@@ -413,13 +411,11 @@ export const uleb: (n: number) => number[] = (n: number) => {
     if (rest < 128) {
       return concat(acc, [rest]);
     } else {
-      {
-        const $recur0: number = floor(rest / 128);
-        const $recur1: number[] = concat(acc, [mod(rest, 128) + 128]);
-        rest = $recur0;
-        acc = $recur1;
-        continue;
-      }
+      const $recur0: number = floor(rest / 128);
+      const $recur1: number[] = concat(acc, [mod(rest, 128) + 128]);
+      rest = $recur0;
+      acc = $recur1;
+      continue;
     }
   }
 };
@@ -435,22 +431,18 @@ const expFrac: (a: number) => [number, number] = (a: number) =>
       let e: number = 0;
       while (true) {
         if (m >= 2) {
-          {
-            const $recur0: number = m / 2;
-            const $recur1: number = e + 1;
+          const $recur0: number = m / 2;
+          const $recur1: number = e + 1;
+          m = $recur0;
+          e = $recur1;
+          continue;
+        } else {
+          if (m < 1 && e > -1022) {
+            const $recur0: number = m * 2;
+            const $recur1: number = e - 1;
             m = $recur0;
             e = $recur1;
             continue;
-          }
-        } else {
-          if (m < 1 && e > -1022) {
-            {
-              const $recur0: number = m * 2;
-              const $recur1: number = e - 1;
-              m = $recur0;
-              e = $recur1;
-              continue;
-            }
           } else {
             return _tuple(m, e);
           }
@@ -787,16 +779,17 @@ const rowAll: (row: Row) => [string, Ty, boolean][] = (row: Row) => {
   }
 };
 const rowClosed: (row: Row) => boolean = (row: Row) => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { rest } = $match;
-      return rowClosed(rest);
-    }
-    case "RowEmpty": {
-      return true;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { rest } = $loopMatch;
+        row = rest;
+        continue;
+      }
+      if ($loopMatch._tag === "RowEmpty") {
+        return true;
+      }
       return false;
     }
   }
@@ -1034,17 +1027,37 @@ const unitVariants = (
   bases: Map<string, number>,
   acc: Set<string>,
 ): Set<string> => {
-  const next: Set<string> = reduce(
-    _curry(2, (s: Set<string>, v: WasmVariant) =>
-      !_Set_has(v.key, s) &&
-      _Option_isSome(_Array_find((t: Ty) => hasUnit(t, s, bases), payloadsOf(v)))
-        ? _Set_add(v.key, s)
-        : s,
-    ),
-    acc,
-    variants,
-  );
-  return _Set_size(next) === _Set_size(acc) ? acc : unitVariants(variants, bases, next);
+  let $variants = variants;
+  let $bases = bases;
+  let $acc = acc;
+  while (true) {
+    const variants = $variants,
+      bases = $bases,
+      acc = $acc;
+    {
+      const next: Set<string> = reduce(
+        _curry(2, (s: Set<string>, v: WasmVariant) =>
+          !_Set_has(v.key, s) &&
+          _Option_isSome(_Array_find((t: Ty) => hasUnit(t, s, bases), payloadsOf(v)))
+            ? _Set_add(v.key, s)
+            : s,
+        ),
+        acc,
+        variants,
+      );
+      if (_Set_size(next) === _Set_size(acc)) {
+        return acc;
+      } else {
+        const $recur0 = variants;
+        const $recur1 = bases;
+        const $recur2 = next;
+        $variants = $recur0;
+        $bases = $recur1;
+        $acc = $recur2;
+        continue;
+      }
+    }
+  }
 };
 const sigOf = (ty: Ty, arity: number, bases: Map<string, number>): Option<WasmSig> =>
   arity === 0
@@ -1072,13 +1085,11 @@ const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) => {
       const $loopMatch = _Array_get(i, xs);
       if ($loopMatch._tag === "Some") {
         const { value: x } = $loopMatch;
-        {
-          const $recur0: number = i + 1;
-          const $recur1 = concat(acc, [_tuple(i, x)]);
-          i = $recur0;
-          acc = $recur1;
-          continue;
-        }
+        const $recur0: number = i + 1;
+        const $recur1 = concat(acc, [_tuple(i, x)]);
+        i = $recur0;
+        acc = $recur1;
+        continue;
       }
       if ($loopMatch._tag === "None") {
         return acc;
@@ -1182,30 +1193,61 @@ const ctorType: (c: WasmCtor) => number[] = (c: WasmCtor) =>
 
 const maxVariantInsts: number = 1024;
 const maxTyNodes: number = 4096;
-const tyBudget = (ty: Ty, budget: number): number =>
-  budget < 1
-    ? budget
-    : ((_v) =>
-        _v._tag === "TyCon"
-          ? (({ args: xs }) =>
-              reduce(
-                _curry(2, (b: number, x: Ty) => tyBudget(x, b)),
-                budget - 1,
-                xs,
-              ))(_v)
-          : _v._tag === "TyFn"
-            ? (({ from: a, to: b }) => tyBudget(b, tyBudget(a, budget - 1)))(_v)
-            : _v._tag === "TyRecord"
-              ? (({ row }) => rowBudget(row, budget - 1))(_v)
-              : budget - 1)(ty);
-const rowBudget = (row: Row, budget: number): number =>
-  budget < 1
-    ? budget
-    : ((_v) =>
-        _v._tag === "RowExtend"
-          ? (({ fieldType: ft, optional: fo, rest }) =>
-              ((ty: Ty) => rowBudget(rest, tyBudget(ty, budget)))(optTy(ft, fo)))(_v)
-          : budget)(row);
+const tyBudget = (ty: Ty, budget: number): number => {
+  while (true) {
+    if (budget < 1) {
+      return budget;
+    } else {
+      {
+        const $loopMatch = ty;
+        if ($loopMatch._tag === "TyCon") {
+          const { args: xs } = $loopMatch;
+          return reduce(
+            _curry(2, (b: number, x: Ty) => tyBudget(x, b)),
+            budget - 1,
+            xs,
+          );
+        }
+        if ($loopMatch._tag === "TyFn") {
+          const { from: a, to: b } = $loopMatch;
+          const $recur0 = b;
+          const $recur1 = tyBudget(a, budget - 1);
+          ty = $recur0;
+          budget = $recur1;
+          continue;
+        }
+        if ($loopMatch._tag === "TyRecord") {
+          const { row } = $loopMatch;
+          return rowBudget(row, budget - 1);
+        }
+        return budget - 1;
+      }
+    }
+  }
+};
+const rowBudget = (row: Row, budget: number): number => {
+  while (true) {
+    if (budget < 1) {
+      return budget;
+    } else {
+      {
+        const $loopMatch = row;
+        if ($loopMatch._tag === "RowExtend") {
+          const { fieldType: ft, optional: fo, rest } = $loopMatch;
+          {
+            const ty: Ty = optTy(ft, fo);
+            const $recur0 = rest;
+            const $recur1 = tyBudget(ty, budget);
+            row = $recur0;
+            budget = $recur1;
+            continue;
+          }
+        }
+        return budget;
+      }
+    }
+  }
+};
 const instsIn = (
   ty: Ty,
   gens: Map<string, WasmGeneric>,
@@ -1670,15 +1712,13 @@ const collectTypes$ = (
               const $loopMatch = _Array_get(i, variants);
               if ($loopMatch._tag === "Some") {
                 const { value: v } = $loopMatch;
-                {
-                  const $recur0: number = i + 1;
-                  const $recur1: number = next + 1 + length(v.ctors);
-                  const $recur2: [string, number][] = _Array_prepend(_tuple(v.key, next), acc);
-                  i = $recur0;
-                  next = $recur1;
-                  acc = $recur2;
-                  continue;
-                }
+                const $recur0: number = i + 1;
+                const $recur1: number = next + 1 + length(v.ctors);
+                const $recur2: [string, number][] = _Array_prepend(_tuple(v.key, next), acc);
+                i = $recur0;
+                next = $recur1;
+                acc = $recur2;
+                continue;
               }
               if ($loopMatch._tag === "None") {
                 return _tuple(_Array_reverse(acc), next);
@@ -1716,20 +1756,18 @@ const collectTypes$ = (
                   if (_Option_isSome(_Array_find((t: Ty) => tyBudget(t, maxTyNodes) < 1, next))) {
                     return _tuple(concat(acc, fresh), true);
                   } else {
-                    {
-                      const $recur0: Ty[] = next;
-                      const $recur1: Map<string, number> = keySet(
-                        concat(
-                          _Map_keys(keys),
-                          map((v: WasmVariant) => v.key, fresh),
-                        ),
-                      );
-                      const $recur2: WasmVariant[] = concat(acc, fresh);
-                      $pool = $recur0;
-                      $keys = $recur1;
-                      $acc = $recur2;
-                      continue;
-                    }
+                    const $recur0: Ty[] = next;
+                    const $recur1: Map<string, number> = keySet(
+                      concat(
+                        _Map_keys(keys),
+                        map((v: WasmVariant) => v.key, fresh),
+                      ),
+                    );
+                    const $recur2: WasmVariant[] = concat(acc, fresh);
+                    $pool = $recur0;
+                    $keys = $recur1;
+                    $acc = $recur2;
+                    continue;
                   }
                 }
               }
@@ -1771,17 +1809,18 @@ export const collectTypes: _Curry<
   }
 > = _curry(4, collectTypes$);
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPName": {
-      const { name } = $match;
-      return Some(name) as Option<string>;
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return paramName(inner);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return Some(name) as Option<string>;
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
       return None as Option<string>;
     }
   }
@@ -4487,47 +4526,75 @@ const patPlan = (
                                   PErr[]
                                 >)(_v))(p);
 const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PCtor": {
-      const { ctor: name } = $match;
-      return _Option_mapOr(false, (c: WasmCtor) => c.tag === t, ctorAt(ctx, name, rep));
-    }
-    case "PWild": {
-      return true;
-    }
-    case "PBind": {
-      return true;
-    }
-    case "PAs": {
-      const { pat: inner } = $match;
-      return canMatch(ctx, inner, rep, t);
-    }
-    case "POr": {
-      const { alts } = $match;
-      return length(filter((a: Pattern) => canMatch(ctx, a, rep, t), alts)) > 0;
-    }
-    default: {
+  let $ctx = ctx;
+  let $p = p;
+  let $rep = rep;
+  let $t = t;
+  while (true) {
+    const ctx = $ctx,
+      p = $p,
+      rep = $rep,
+      t = $t;
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PCtor") {
+        const { ctor: name } = $loopMatch;
+        return _Option_mapOr(false, (c: WasmCtor) => c.tag === t, ctorAt(ctx, name, rep));
+      }
+      if ($loopMatch._tag === "PWild") {
+        return true;
+      }
+      if ($loopMatch._tag === "PBind") {
+        return true;
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat: inner } = $loopMatch;
+        const $recur0 = ctx;
+        const $recur1 = inner;
+        const $recur2 = rep;
+        const $recur3 = t;
+        $ctx = $recur0;
+        $p = $recur1;
+        $rep = $recur2;
+        $t = $recur3;
+        continue;
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return length(filter((a: Pattern) => canMatch(ctx, a, rep, t), alts)) > 0;
+      }
       return false;
     }
   }
 };
 const headCount = (ctx: WasmCtx, p: Pattern, rep: WasmRep): number[] => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PCtor": {
-      const { ctor: name } = $match;
-      return _Option_mapOr([] as number[], (c: WasmCtor) => [c.siblings], ctorAt(ctx, name, rep));
-    }
-    case "PAs": {
-      const { pat: inner } = $match;
-      return headCount(ctx, inner, rep);
-    }
-    case "POr": {
-      const { alts } = $match;
-      return _Array_flatMap((a: Pattern) => headCount(ctx, a, rep), alts);
-    }
-    default: {
+  let $ctx = ctx;
+  let $p = p;
+  let $rep = rep;
+  while (true) {
+    const ctx = $ctx,
+      p = $p,
+      rep = $rep;
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PCtor") {
+        const { ctor: name } = $loopMatch;
+        return _Option_mapOr([] as number[], (c: WasmCtor) => [c.siblings], ctorAt(ctx, name, rep));
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat: inner } = $loopMatch;
+        const $recur0 = ctx;
+        const $recur1 = inner;
+        const $recur2 = rep;
+        $ctx = $recur0;
+        $p = $recur1;
+        $rep = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return _Array_flatMap((a: Pattern) => headCount(ctx, a, rep), alts);
+      }
       return [] as number[];
     }
   }
@@ -4560,13 +4627,11 @@ const dispatch: <A>(
                     if (t === count) {
                       return acc;
                     } else {
-                      {
-                        const $recur0: number = t + 1;
-                        const $recur1: number[][] = concat(acc, [uleb(firstArm(t))]);
-                        t = $recur0;
-                        acc = $recur1;
-                        continue;
-                      }
+                      const $recur0: number = t + 1;
+                      const $recur1: number[][] = concat(acc, [uleb(firstArm(t))]);
+                      t = $recur0;
+                      acc = $recur1;
+                      continue;
                     }
                   }
                 })(),
@@ -7279,21 +7344,34 @@ const upTo: (n: number) => number[] = (n: number) => {
     if (i >= n) {
       return acc;
     } else {
+      const $recur0: number = i + 1;
+      const $recur1: number[] = concat(acc, [i]);
+      i = $recur0;
+      acc = $recur1;
+      continue;
+    }
+  }
+};
+const dropParams = (ty: Ty, k: number): Option<Ty> => {
+  while (true) {
+    if (k === 0) {
+      return Some(ty) as Option<Ty>;
+    } else {
       {
-        const $recur0: number = i + 1;
-        const $recur1: number[] = concat(acc, [i]);
-        i = $recur0;
-        acc = $recur1;
-        continue;
+        const $loopMatch = ty;
+        if ($loopMatch._tag === "TyFn") {
+          const { to: b } = $loopMatch;
+          const $recur0 = b;
+          const $recur1 = k - 1;
+          ty = $recur0;
+          k = $recur1;
+          continue;
+        }
+        return None as Option<Ty>;
       }
     }
   }
 };
-const dropParams = (ty: Ty, k: number): Option<Ty> =>
-  k === 0
-    ? (Some(ty) as Option<Ty>)
-    : ((_v) =>
-        _v._tag === "TyFn" ? (({ to: b }) => dropParams(b, k - 1))(_v) : (None as Option<Ty>))(ty);
 
 const envType: (s: WasmStub) => number[] = (s: WasmStub) =>
   concat(
@@ -7426,47 +7504,48 @@ const recOfArrowIn = (arrows: Map<number, WasmArrow>, rep: WasmRep): Option<Wasm
   }
 };
 const patStrs: (p: Pattern) => [string, SpanAt][] = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PStr": {
-      const { value: v, span: sp } = $match;
-      return [_tuple(v, sp)];
-    }
-    case "PAs": {
-      const { pat: inner } = $match;
-      return patStrs(inner);
-    }
-    case "PTuple": {
-      const { elems: ps } = $match;
-      return _Array_flatMap(patStrs, ps);
-    }
-    case "PRecord": {
-      const { fields: fs } = $match;
-      return _Array_flatMap((f: PatField) => patStrs(f.pat), fs);
-    }
-    case "PCtor": {
-      const { args: ps } = $match;
-      return _Array_flatMap(patStrs, ps);
-    }
-    case "PArr": {
-      const { elems: ps, rest } = $match;
-      return concat(
-        _Array_flatMap(patStrs, ps),
-        _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
-      );
-    }
-    case "PList": {
-      const { elems: ps, rest } = $match;
-      return concat(
-        _Array_flatMap(patStrs, ps),
-        _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
-      );
-    }
-    case "POr": {
-      const { alts } = $match;
-      return _Array_flatMap(patStrs, alts);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PStr") {
+        const { value: v, span: sp } = $loopMatch;
+        return [_tuple(v, sp)];
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems: ps } = $loopMatch;
+        return _Array_flatMap(patStrs, ps);
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields: fs } = $loopMatch;
+        return _Array_flatMap((f: PatField) => patStrs(f.pat), fs);
+      }
+      if ($loopMatch._tag === "PCtor") {
+        const { args: ps } = $loopMatch;
+        return _Array_flatMap(patStrs, ps);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems: ps, rest } = $loopMatch;
+        return concat(
+          _Array_flatMap(patStrs, ps),
+          _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
+        );
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems: ps, rest } = $loopMatch;
+        return concat(
+          _Array_flatMap(patStrs, ps),
+          _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
+        );
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return _Array_flatMap(patStrs, alts);
+      }
       return [] as [string, SpanAt][];
     }
   }

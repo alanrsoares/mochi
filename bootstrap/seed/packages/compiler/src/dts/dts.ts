@@ -100,43 +100,55 @@ const writtenQualsIn = (
   local: Set<string>,
   acc: Map<string, string>,
 ): Map<string, string> => {
-  const $match = te;
-  switch ($match._tag) {
-    case "TyName": {
-      return acc;
-    }
-    case "TyLit": {
-      return acc;
-    }
-    case "TyArrow": {
-      const { from, to } = $match;
-      return writtenQualsIn(to, local, writtenQualsIn(from, local, acc));
-    }
-    case "TyApp": {
-      const { args } = $match;
-      return writtenQualsInAll(args, local, acc, 0);
-    }
-    case "TyTuple": {
-      const { elems } = $match;
-      return writtenQualsInAll(elems, local, acc, 0);
-    }
-    case "TyList": {
-      const { elem } = $match;
-      return writtenQualsIn(elem, local, acc);
-    }
-    case "TyUnion": {
-      const { members } = $match;
-      return writtenQualsInAll(members, local, acc, 0);
-    }
-    case "TyQual": {
-      const { alias, name, args } = $match;
-      const acc1: Map<string, string> =
-        _Set_has(name, local) || _Map_has(name, acc)
-          ? acc
-          : _Map_set(name, `${alias}.${name}`, acc);
-      return writtenQualsInAll(args, local, acc1, 0);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = te;
+      if ($loopMatch._tag === "TyName") {
+        return acc;
+      }
+      if ($loopMatch._tag === "TyLit") {
+        return acc;
+      }
+      if ($loopMatch._tag === "TyArrow") {
+        const { from, to } = $loopMatch;
+        const $recur0 = to;
+        const $recur1 = local;
+        const $recur2 = writtenQualsIn(from, local, acc);
+        te = $recur0;
+        local = $recur1;
+        acc = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "TyApp") {
+        const { args } = $loopMatch;
+        return writtenQualsInAll(args, local, acc, 0);
+      }
+      if ($loopMatch._tag === "TyTuple") {
+        const { elems } = $loopMatch;
+        return writtenQualsInAll(elems, local, acc, 0);
+      }
+      if ($loopMatch._tag === "TyList") {
+        const { elem } = $loopMatch;
+        const $recur0 = elem;
+        const $recur1 = local;
+        const $recur2 = acc;
+        te = $recur0;
+        local = $recur1;
+        acc = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "TyUnion") {
+        const { members } = $loopMatch;
+        return writtenQualsInAll(members, local, acc, 0);
+      }
+      if ($loopMatch._tag === "TyQual") {
+        const { alias, name, args } = $loopMatch;
+        return ((acc1: Map<string, string>) => writtenQualsInAll(args, local, acc1, 0))(
+          _Set_has(name, local) || _Map_has(name, acc)
+            ? acc
+            : _Map_set(name, `${alias}.${name}`, acc),
+        );
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -146,34 +158,62 @@ const writtenQualsInAll = (
   local: Set<string>,
   acc: Map<string, string>,
   i: number,
-): Map<string, string> =>
-  _Option_match(
-    _Array_get(i, tes),
-    () => acc,
-    (te) => writtenQualsInAll(tes, local, writtenQualsIn(te, local, acc), i + 1),
-  );
+): Map<string, string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, tes);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: te } = $loopMatch;
+        const $recur0 = tes;
+        const $recur1 = local;
+        const $recur2 = writtenQualsIn(te, local, acc);
+        const $recur3 = i + 1;
+        tes = $recur0;
+        local = $recur1;
+        acc = $recur2;
+        i = $recur3;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const ctorQualsFrom = (
   ctors: Ctor[],
   local: Set<string>,
   acc: Map<string, string>,
   i: number,
-): Map<string, string> =>
-  _Option_match(
-    _Array_get(i, ctors),
-    () => acc,
-    (c) =>
-      ctorQualsFrom(
-        ctors,
-        local,
-        writtenQualsInAll(
+): Map<string, string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, ctors);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: c } = $loopMatch;
+        const $recur0 = ctors;
+        const $recur1 = local;
+        const $recur2 = writtenQualsInAll(
           map((f: CtorField) => f.fieldType, c.fields),
           local,
           acc,
           0,
-        ),
-        i + 1,
-      ),
-  );
+        );
+        const $recur3 = i + 1;
+        ctors = $recur0;
+        local = $recur1;
+        acc = $recur2;
+        i = $recur3;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const writtenQualsFrom = (
   stmts: Stmt[],
   local: Set<string>,
@@ -715,23 +755,47 @@ const blankNonLocal: <A>(
   i: number,
 ) => Map<A, string> = _curry(
   4,
-  <A>(keys: A[], recs: Map<A, string>, locals: Set<string>, i: number) =>
-    _Option_match(
-      _Array_get(i, keys),
-      () => recs,
-      (k) =>
-        _Option_match(
-          _Map_get(k, recs),
-          () => blankNonLocal(keys, recs, locals, i + 1),
-          (name) =>
-            blankNonLocal(
-              keys,
-              name !== "" && !_Set_has(name, locals) ? _Map_set(k, "", recs) : recs,
-              locals,
-              i + 1,
-            ),
-        ),
-    ),
+  <A>(keys: A[], recs: Map<A, string>, locals: Set<string>, i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, keys);
+        if ($loopMatch._tag === "None") {
+          return recs;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: k } = $loopMatch;
+          {
+            const $loopMatch = _Map_get(k, recs);
+            if ($loopMatch._tag === "None") {
+              const $recur0 = keys;
+              const $recur1 = recs;
+              const $recur2 = locals;
+              const $recur3 = i + 1;
+              keys = $recur0;
+              recs = $recur1;
+              locals = $recur2;
+              i = $recur3;
+              continue;
+            }
+            if ($loopMatch._tag === "Some") {
+              const { value: name } = $loopMatch;
+              const $recur0 = keys;
+              const $recur1 = name !== "" && !_Set_has(name, locals) ? _Map_set(k, "", recs) : recs;
+              const $recur2 = locals;
+              const $recur3 = i + 1;
+              keys = $recur0;
+              recs = $recur1;
+              locals = $recur2;
+              i = $recur3;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const declarationRecs$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string, string> => {
   const locals: Set<string> = nullaryLocalNames(stmts, 0, _Set_fromArray([] as string[]));
@@ -768,16 +832,19 @@ const qualConRecs: <A, B, C, D, E>(
     aliases: Map<B, { expr: Option<C>; fields: D[] } & E>,
     recs: Map<A, B>,
     i: number,
-  ) =>
-    _Option_match(
-      _Array_get(i, keys),
-      () => recs,
-      (name) =>
-        qualConRecs(
-          keys,
-          qualify,
-          aliases,
-          _Option_match(
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, keys);
+        if ($loopMatch._tag === "None") {
+          return recs;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: name } = $loopMatch;
+          const $recur0 = keys;
+          const $recur1 = qualify;
+          const $recur2 = aliases;
+          const $recur3 = _Option_match(
             _Map_get(name, qualify),
             () => recs,
             (qual) =>
@@ -794,10 +861,19 @@ const qualConRecs: <A, B, C, D, E>(
                     () => recs,
                   ),
               ),
-          ),
-          i + 1,
-        ),
-    ),
+          );
+          const $recur4 = i + 1;
+          keys = $recur0;
+          qualify = $recur1;
+          aliases = $recur2;
+          recs = $recur3;
+          i = $recur4;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * Host spellings use the same nominal-name index as namespace qualifications.
@@ -916,21 +992,34 @@ const addQuals = (
   local: Set<string>,
   acc: Map<string, string>,
   i: number,
-): Map<string, string> =>
-  _Option_match(
-    _Array_get(i, names),
-    () => acc,
-    (name) =>
-      addQuals(
-        alias,
-        names,
-        local,
-        _Set_has(name, local) || _Map_has(name, acc)
-          ? acc
-          : _Map_set(name, `${alias}.${name}`, acc),
-        i + 1,
-      ),
-  );
+): Map<string, string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, names);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: name } = $loopMatch;
+        const $recur0 = alias;
+        const $recur1 = names;
+        const $recur2 = local;
+        const $recur3 =
+          _Set_has(name, local) || _Map_has(name, acc)
+            ? acc
+            : _Map_set(name, `${alias}.${name}`, acc);
+        const $recur4 = i + 1;
+        alias = $recur0;
+        names = $recur1;
+        local = $recur2;
+        acc = $recur3;
+        i = $recur4;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const qualsFromAliases: <A>(
   aliases: string[],
   quals: Map<string, { types: Set<string> } & A>,
@@ -945,24 +1034,51 @@ const qualsFromAliases: <A>(
     local: Set<string>,
     acc: Map<string, string>,
     i: number,
-  ) =>
-    _Option_match(
-      _Array_get(i, aliases),
-      () => acc,
-      (alias) =>
-        _Option_match(
-          _Map_get(alias, quals),
-          () => qualsFromAliases(aliases, quals, local, acc, i + 1),
-          (scope) =>
-            qualsFromAliases(
-              aliases,
-              quals,
-              local,
-              addQuals(alias, _Set_toArray(scope.types), local, acc, 0),
-              i + 1,
-            ),
-        ),
-    ),
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, aliases);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: alias } = $loopMatch;
+          {
+            const $loopMatch = _Map_get(alias, quals);
+            if ($loopMatch._tag === "None") {
+              const $recur0 = aliases;
+              const $recur1 = quals;
+              const $recur2 = local;
+              const $recur3 = acc;
+              const $recur4 = i + 1;
+              aliases = $recur0;
+              quals = $recur1;
+              local = $recur2;
+              acc = $recur3;
+              i = $recur4;
+              continue;
+            }
+            if ($loopMatch._tag === "Some") {
+              const { value: scope } = $loopMatch;
+              const $recur0 = aliases;
+              const $recur1 = quals;
+              const $recur2 = local;
+              const $recur3 = addQuals(alias, _Set_toArray(scope.types), local, acc, 0);
+              const $recur4 = i + 1;
+              aliases = $recur0;
+              quals = $recur1;
+              local = $recur2;
+              acc = $recur3;
+              i = $recur4;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * The graph's contribution to the qualify map: what each namespace alias

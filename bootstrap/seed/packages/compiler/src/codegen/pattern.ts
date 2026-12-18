@@ -32,12 +32,31 @@ import { jsStringLit, litValue } from "./literals";
 import { tagOf, ctorKeyOf } from "../ast/ctors";
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
-  <A>(f: (a: A) => boolean, xs: A[], i: number) =>
-    _Option_match(
-      _Array_get(i, xs),
-      () => false,
-      (x) => (f(x) ? true : someOfFrom(f, xs, i + 1)),
-    ),
+  <A>(f: (a: A) => boolean, xs: A[], i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return false;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            return true;
+          } else {
+            const $recur0 = f;
+            const $recur1 = xs;
+            const $recur2 = i + 1;
+            f = $recur0;
+            xs = $recur1;
+            i = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,

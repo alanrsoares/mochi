@@ -73,17 +73,18 @@ import { exprSpan } from "../infer/infer";
  */
 export const spanKey: (sp: SpanAt) => string = (sp: SpanAt) => `${show(sp.start)}:${show(sp.end)}`;
 const paramName: (p: LamParam) => Option<string> = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPName": {
-      const { name } = $match;
-      return Some(name) as Option<string>;
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return paramName(inner);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return Some(name) as Option<string>;
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
       return None as Option<string>;
     }
   }
@@ -101,13 +102,11 @@ const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) => {
       const $loopMatch = _Array_get(i, xs);
       if ($loopMatch._tag === "Some") {
         const { value: x } = $loopMatch;
-        {
-          const $recur0: number = i + 1;
-          const $recur1 = concat(acc, [_tuple(i, x)]);
-          i = $recur0;
-          acc = $recur1;
-          continue;
-        }
+        const $recur0: number = i + 1;
+        const $recur1 = concat(acc, [_tuple(i, x)]);
+        i = $recur0;
+        acc = $recur1;
+        continue;
       }
       if ($loopMatch._tag === "None") {
         return acc;
@@ -117,46 +116,48 @@ const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) => {
   }
 };
 const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPName": {
-      const { name } = $match;
-      return [name];
-    }
-    case "LPLabeled": {
-      const { name } = $match;
-      return [name];
-    }
-    case "LPRecord": {
-      const { fields } = $match;
-      return fields;
-    }
-    case "LPTuple": {
-      const { names } = $match;
-      return names;
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return paramBinds(inner);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return [name];
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name } = $loopMatch;
+        return [name];
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields } = $loopMatch;
+        return fields;
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return names;
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
       throw new Error("non-exhaustive match");
     }
   }
 };
 const isLabeled: (p: LamParam) => boolean = (p: LamParam) => _Option_isSome(labelOf(p));
 const labelOf: (p: LamParam) => Option<[string, boolean, Option<Expr>]> = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPLabeled": {
-      const { name, optional, defaultValue: dflt } = $match;
-      return Some(_tuple(name, optional, dflt)) as Option<[string, boolean, Option<Expr>]>;
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return labelOf(inner);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name, optional, defaultValue: dflt } = $loopMatch;
+        return Some(_tuple(name, optional, dflt)) as Option<[string, boolean, Option<Expr>]>;
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
       return None as Option<[string, boolean, Option<Expr>]>;
     }
   }
@@ -639,179 +640,184 @@ const withInterpExprs = (parts: InterpPart[], xs: Expr[]): InterpPart[] =>
 const isOp: (origin: Option<string>) => boolean = (origin: Option<string>) =>
   ((_v) => (_v._tag === "Some" && _v.value === "op" ? true : false))(origin);
 const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name, span: sp } = $match;
-      return _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)];
-    }
-    case "ENum": {
-      return [] as [string, SpanAt][];
-    }
-    case "EUnit": {
-      return [] as [string, SpanAt][];
-    }
-    case "EBool": {
-      return [] as [string, SpanAt][];
-    }
-    case "EStr": {
-      return [] as [string, SpanAt][];
-    }
-    case "ECall": {
-      const { fn, args, origin } = $match;
-      return concat(
-        isOp(origin) ? ([] as [string, SpanAt][]) : freeRefs$(fn, bound),
-        _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
-      );
-    }
-    case "ELambda": {
-      const { params, body } = $match;
-      return freeRefs$(body, addAll(_Array_flatMap(paramBinds, params), bound));
-    }
-    case "ELetIn": {
-      const { name, value, body } = $match;
-      const $match$ = value;
-      switch ($match$._tag) {
-        case "ELambda": {
-          return (([group, rest]: [
-            {
-              name: string;
-              ns: SpanAt;
-              annot: Option<TypeExpr>;
-              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-              sp: SpanAt;
-            }[],
-            Expr,
-          ]) => {
-            const inner: Set<string> = addAll(
-              map(
-                (g: {
+  let $e = e;
+  let $bound = bound;
+  while (true) {
+    const e = $e,
+      bound = $bound;
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERef") {
+        const { name, span: sp } = $loopMatch;
+        return _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)];
+      }
+      if ($loopMatch._tag === "ENum") {
+        return [] as [string, SpanAt][];
+      }
+      if ($loopMatch._tag === "EUnit") {
+        return [] as [string, SpanAt][];
+      }
+      if ($loopMatch._tag === "EBool") {
+        return [] as [string, SpanAt][];
+      }
+      if ($loopMatch._tag === "EStr") {
+        return [] as [string, SpanAt][];
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args, origin } = $loopMatch;
+        return concat(
+          isOp(origin) ? ([] as [string, SpanAt][]) : freeRefs$(fn, bound),
+          _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
+        );
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { params, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = addAll(_Array_flatMap(paramBinds, params), bound);
+        $e = $recur0;
+        $bound = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, value, body } = $loopMatch;
+        return ((_v) =>
+          _v._tag === "ELambda"
+            ? (([group, rest]: [
+                {
                   name: string;
                   ns: SpanAt;
                   annot: Option<TypeExpr>;
                   fn: { params: LamParam[]; body: Expr; sp: SpanAt };
                   sp: SpanAt;
-                }) => g.name,
-                group,
-              ),
-              bound,
-            );
+                }[],
+                Expr,
+              ]) => {
+                const inner: Set<string> = addAll(
+                  map(
+                    (g: {
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                      sp: SpanAt;
+                    }) => g.name,
+                    group,
+                  ),
+                  bound,
+                );
+                return concat(
+                  _Array_flatMap(
+                    (g: {
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      sp: SpanAt;
+                    }) => freeRefs$(groupLambda(g), inner),
+                    group,
+                  ),
+                  freeRefs$(rest, inner),
+                );
+              })(localGroup(e))
+            : concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound))))(value);
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return concat(freeRefs$(left, bound), freeRefs$(right, bound));
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond: c, thenE: t, elseE: f } = $loopMatch;
+        return concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound));
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee: scrut, arms } = $loopMatch;
+        return concat(
+          freeRefs$(scrut, bound),
+          _Array_flatMap((arm: MatchArm) => {
+            const inner: Set<string> = addAll(patNames(arm.pattern), bound);
             return concat(
-              _Array_flatMap(
-                (g: {
-                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                  name: string;
-                  ns: SpanAt;
-                  annot: Option<TypeExpr>;
-                  sp: SpanAt;
-                }) => freeRefs$(groupLambda(g), inner),
-                group,
-              ),
-              freeRefs$(rest, inner),
+              _Option_mapOr([] as [string, SpanAt][], (g: Expr) => freeRefs$(g, inner), arm.guard),
+              freeRefs$(arm.body, inner),
             );
-          })(localGroup(e));
-        }
-        default: {
-          return concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound)));
+          }, arms),
+        );
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return concat(
+          _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
+          _Option_mapOr([] as [string, SpanAt][], (s: Expr) => freeRefs$(s, bound), spread),
+        );
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target, name, span: sp } = $loopMatch;
+        {
+          const $loopMatch = target;
+          if ($loopMatch._tag === "ERef") {
+            const { name: ns, span: nsp } = $loopMatch;
+            return _Set_has(ns, bound)
+              ? ([] as [string, SpanAt][])
+              : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)];
+          }
+          const $recur0 = target;
+          const $recur1 = bound;
+          $e = $recur0;
+          $bound = $recur1;
+          continue;
         }
       }
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return concat(freeRefs$(left, bound), freeRefs$(right, bound));
-    }
-    case "ETernary": {
-      const { cond: c, thenE: t, elseE: f } = $match;
-      return concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound));
-    }
-    case "EMatch": {
-      const { scrutinee: scrut, arms } = $match;
-      return concat(
-        freeRefs$(scrut, bound),
-        _Array_flatMap((arm: MatchArm) => {
-          const inner: Set<string> = addAll(patNames(arm.pattern), bound);
-          return concat(
-            _Option_mapOr([] as [string, SpanAt][], (g: Expr) => freeRefs$(g, inner), arm.guard),
-            freeRefs$(arm.body, inner),
-          );
-        }, arms),
-      );
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return concat(
-        _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
-        _Option_mapOr([] as [string, SpanAt][], (s: Expr) => freeRefs$(s, bound), spread),
-      );
-    }
-    case "EField": {
-      const { target, name, span: sp } = $match;
-      const $match$ = target;
-      switch ($match$._tag) {
-        case "ERef": {
-          const { name: ns, span: nsp } = $match$;
-          return _Set_has(ns, bound)
-            ? ([] as [string, SpanAt][])
-            : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)];
-        }
-        default: {
-          return freeRefs$(target, bound);
-        }
+      if ($loopMatch._tag === "EArr") {
+        const { elements: elems } = $loopMatch;
+        return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
       }
-    }
-    case "EArr": {
-      const { elements: elems } = $match;
-      return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
-    }
-    case "EList": {
-      const { elements: elems } = $match;
-      return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
-    }
-    case "ESet": {
-      const { elements: elems } = $match;
-      return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return _Array_flatMap(
-        (x: MapEntry) => concat(freeRefs$(x.key, bound), freeRefs$(x.value, bound)),
-        entries,
-      );
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return concat(
-        _Array_flatMap((p: LoopParam) => freeRefs$(p.init, bound), params),
-        freeRefs$(
-          body,
-          addAll(
-            map((p: LoopParam) => p.name, params),
-            bound,
+      if ($loopMatch._tag === "EList") {
+        const { elements: elems } = $loopMatch;
+        return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements: elems } = $loopMatch;
+        return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return _Array_flatMap(
+          (x: MapEntry) => concat(freeRefs$(x.key, bound), freeRefs$(x.value, bound)),
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return concat(
+          _Array_flatMap((p: LoopParam) => freeRefs$(p.init, bound), params),
+          freeRefs$(
+            body,
+            addAll(
+              map((p: LoopParam) => p.name, params),
+              bound,
+            ),
           ),
-        ),
-      );
-    }
-    case "ELetBind": {
-      const { param, value, body } = $match;
-      return concat(freeRefs$(value, bound), freeRefs$(body, addAll(paramBinds(param), bound)));
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), args);
-    }
-    case "ETuple": {
-      const { elements: es } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
-    }
-    case "EDo": {
-      const { exprs: es } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return _Array_flatMap((a: Expr) => freeRefs$(a, bound), interpExprs(parts));
-    }
-    default: {
+        );
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { param, value, body } = $loopMatch;
+        return concat(freeRefs$(value, bound), freeRefs$(body, addAll(paramBinds(param), bound)));
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), args);
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements: es } = $loopMatch;
+        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs: es } = $loopMatch;
+        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), interpExprs(parts));
+      }
       throw new Error("non-exhaustive match");
     }
   }

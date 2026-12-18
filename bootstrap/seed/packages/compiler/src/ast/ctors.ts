@@ -145,20 +145,34 @@ const seedRegDeclsFrom: <C, D, E>(
     decls: ({ name: string; ctors: ({ name: string; fields: C[] } & D)[] } & E)[],
     i: number,
     reg: Registry,
-  ) =>
-    _Option_match(
-      _Array_get(i, decls),
-      () => reg,
-      (bt) =>
-        seedRegDeclsFrom(decls, i + 1, {
-          ctors: seedRegCtorsFrom(bt.ctors, 0, bt.name, reg.ctors),
-          types: _Map_set(
-            bt.name,
-            map((c: { name: string; fields: C[] } & D) => c.name, bt.ctors),
-            reg.types,
-          ),
-        }),
-    ),
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, decls);
+        if ($loopMatch._tag === "None") {
+          return reg;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: bt } = $loopMatch;
+          const $recur0 = decls;
+          const $recur1 = i + 1;
+          const $recur2 = {
+            ctors: seedRegCtorsFrom(bt.ctors, 0, bt.name, reg.ctors),
+            types: _Map_set(
+              bt.name,
+              map((c: { name: string; fields: C[] } & D) => c.name, bt.ctors),
+              reg.types,
+            ),
+          };
+          decls = $recur0;
+          i = $recur1;
+          reg = $recur2;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const ctorErr: <A, B, C, D>(
   message: A,

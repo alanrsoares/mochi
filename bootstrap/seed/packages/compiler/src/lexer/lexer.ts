@@ -418,16 +418,31 @@ const spliceHoleToks: <A>(
     holeToks: ({ tok: Tok; doc: Option<string>; end: number; start: number } & A)[],
     by: number,
     toks: LocTok[][],
-  ) =>
-    _Option_match(
-      _Array_head(holeToks),
-      () => toks,
-      (ht) => {
-        const toks2: LocTok[][] =
-          ht.tok._tag === "TEof" ? toks : pushTok(offsetLocTok(ht, by), toks);
-        return spliceHoleToks(_Array_tail(holeToks), by, toks2);
-      },
-    ),
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_head(holeToks);
+        if ($loopMatch._tag === "None") {
+          return toks;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: ht } = $loopMatch;
+          {
+            const toks2: LocTok[][] =
+              ht.tok._tag === "TEof" ? toks : pushTok(offsetLocTok(ht, by), toks);
+            const $recur0 = _Array_tail(holeToks);
+            const $recur1 = by;
+            const $recur2 = toks2;
+            holeToks = $recur0;
+            by = $recur1;
+            toks = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const spliceHole = (
   src: string,
@@ -457,42 +472,81 @@ const lexParts = (
   wholeEnd: number,
   doc: string[],
   toks: LocTok[][],
-): Result<LocTok[][], { end: number; start: number; message: string }> =>
-  _Option_match(
-    _Array_head(parts),
-    () => Ok(toks) as Result<LocTok[][], { end: number; start: number; message: string }>,
-    (part) => {
-      const $match = part;
-      switch ($match._tag) {
-        case "PLit": {
-          const { value } = $match;
-          const t: LocTok = mkTok(literalTok(idx, total, value), wholeStart, wholeEnd, doc);
-          return lexParts(
-            src,
-            _Array_tail(parts),
-            idx + 1,
-            total,
-            wholeStart,
-            wholeEnd,
-            [] as string[],
-            pushTok(t, toks),
-          );
-        }
-        case "PHole": {
-          const { start: hs, end: he } = $match;
-          return _Result_match(
-            spliceHole(src, hs, he, toks),
-            (e) => Err(e) as Result<LocTok[][], { message: string; start: number; end: number }>,
-            (toks2) =>
-              lexParts(src, _Array_tail(parts), idx + 1, total, wholeStart, wholeEnd, doc, toks2),
-          );
-        }
-        default: {
+): Result<LocTok[][], { end: number; start: number; message: string }> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_head(parts);
+      if ($loopMatch._tag === "None") {
+        return Ok(toks) as Result<LocTok[][], { end: number; start: number; message: string }>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: part } = $loopMatch;
+        {
+          const $loopMatch = part;
+          if ($loopMatch._tag === "PLit") {
+            const { value } = $loopMatch;
+            {
+              const t: LocTok = mkTok(literalTok(idx, total, value), wholeStart, wholeEnd, doc);
+              const $recur0 = src;
+              const $recur1 = _Array_tail(parts);
+              const $recur2 = idx + 1;
+              const $recur3 = total;
+              const $recur4 = wholeStart;
+              const $recur5 = wholeEnd;
+              const $recur6 = [] as string[];
+              const $recur7 = pushTok(t, toks);
+              src = $recur0;
+              parts = $recur1;
+              idx = $recur2;
+              total = $recur3;
+              wholeStart = $recur4;
+              wholeEnd = $recur5;
+              doc = $recur6;
+              toks = $recur7;
+              continue;
+            }
+          }
+          if ($loopMatch._tag === "PHole") {
+            const { start: hs, end: he } = $loopMatch;
+            {
+              const $loopMatch = spliceHole(src, hs, he, toks);
+              if ($loopMatch._tag === "Err") {
+                const { error: e } = $loopMatch;
+                return Err(e) as Result<
+                  LocTok[][],
+                  { message: string; start: number; end: number }
+                >;
+              }
+              if ($loopMatch._tag === "Ok") {
+                const { value: toks2 } = $loopMatch;
+                const $recur0 = src;
+                const $recur1 = _Array_tail(parts);
+                const $recur2 = idx + 1;
+                const $recur3 = total;
+                const $recur4 = wholeStart;
+                const $recur5 = wholeEnd;
+                const $recur6 = doc;
+                const $recur7 = toks2;
+                src = $recur0;
+                parts = $recur1;
+                idx = $recur2;
+                total = $recur3;
+                wholeStart = $recur4;
+                wholeEnd = $recur5;
+                doc = $recur6;
+                toks = $recur7;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
+            }
+          }
           throw new Error("non-exhaustive match");
         }
       }
-    },
-  );
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const emit = (
   src: string,
   tok: Tok,

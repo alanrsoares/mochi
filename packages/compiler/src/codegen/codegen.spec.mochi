@@ -459,10 +459,52 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
   },
   {
     label: "a recursive call inside the twin is saturated",
-    src: "let go = (n, acc) => n == 0 ? acc : go(n - 1, acc * n)",
+    src: "let go = (n, acc) => n == 0 ? acc : n * go(n - 1, acc)",
     want: "go((n - 1)"
   }
 ], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
+
+testEach("a self tail call is a loop (ADR 0202)", [
+  {
+    label: "a top-level function",
+    src: "let go = (n: number, acc: number) => n == 0 ? acc : go(n - 1, acc + 1)",
+    loops: true
+  },
+  {
+    label: "a local function",
+    src: "let f = (k: number) =>\n  let go = (i: number) => i > k ? i : go(i + 1) in\n    go(0)",
+    loops: true
+  },
+  {
+    label: "a call in a switch arm",
+    src: "let go = (xs: [number], acc: number) => switch Array.head(xs) {\n  | Some(x) => go(Array.tail(xs), acc + x)\n  | None => acc\n}",
+    loops: true
+  },
+  {
+    label: "a call that is not in tail position",
+    src: "let go = (n: number) => n == 0 ? 0 : 1 + go(n - 1)",
+    loops: false
+  },
+  {
+    label: "a call with fewer arguments than parameters",
+    src: "let go = (n: number, m: number) => n == 0 ? (x => x) : go(n - 1)",
+    loops: false
+  },
+  {
+    label: "a call to a name a pattern rebinds",
+    src: "let go = (f: number -> number, o: Option<number -> number>) => switch o {\n  | Some(go) => go(1)\n  | None => f(0)\n}",
+    loops: false
+  },
+  {
+    label: "a switch arm with a guard, which needs the step protocol",
+    src: "let go = (n: number) => switch n {\n  | m when m > 3 => m\n  | m => go(m + 1)\n}",
+    loops: false
+  }
+], row =>
+  assertEq(
+    row.loops,
+    emitted(jsGenOpts, row.src) |> Str.contains("while (true)")
+  ))
 
 testEach("over-application, loop inits and aliases (ADR 0200)", [
   {

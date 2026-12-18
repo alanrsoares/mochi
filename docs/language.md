@@ -281,6 +281,10 @@ a lambda boundary is a check error; `recur` always targets the *nearest*
 enclosing loop. For iteration purely for effect, use
 `Array.forEach : (a -> unit) -> [a] -> unit` with `ignore` (ADR 0054).
 
+A function that calls itself in tail position with all of its arguments
+emits the same `while` loop, so it does not grow the stack on JS either
+([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
+
 ## Prelude highlights
 
 - Math ops unqualified (`add`, `mul`, `mod` = true modulo …); strings under `Str.*`.

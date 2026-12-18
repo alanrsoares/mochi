@@ -161,12 +161,26 @@ const paramNamesFrom: <A>(params: A[], i: number) => Map<number, string> = _curr
  */
 const genericHead: <A>(params: A[], i: number, acc: string[]) => string = _curry(
   3,
-  <A>(params: A[], i: number, acc: string[]) =>
-    _Option_match(
-      _Array_get(i, params),
-      () => (length(acc) === 0 ? "" : `<${_Str_join(", ", acc)}>`),
-      () => genericHead(params, i + 1, _Array_append(letterAt(i), acc)),
-    ),
+  <A>(params: A[], i: number, acc: string[]) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, params);
+        if ($loopMatch._tag === "None") {
+          return length(acc) === 0 ? "" : `<${_Str_join(", ", acc)}>`;
+        }
+        if ($loopMatch._tag === "Some") {
+          const $recur0 = params;
+          const $recur1 = i + 1;
+          const $recur2 = _Array_append(letterAt(i), acc);
+          params = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * A ctor field's type is a full TypeExpr (ADR 0015). Lower it to a Ty first —
@@ -267,18 +281,41 @@ const aliasFieldsFrom = (
   aliases: Map<string, AliasInfo>,
   recs: Map<string, string>,
   i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, fields),
-    () => [] as string[],
-    (f) =>
-      f.spread || _Array_contains(f.name, laterSpreadLabelsFrom(fields, params, aliases, i + 1))
-        ? aliasFieldsFrom(fields, params, aliases, recs, i + 1)
-        : _Array_prepend(
+): string[] => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, fields);
+      if ($loopMatch._tag === "None") {
+        return [] as string[];
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: f } = $loopMatch;
+        if (
+          f.spread ||
+          _Array_contains(f.name, laterSpreadLabelsFrom(fields, params, aliases, i + 1))
+        ) {
+          const $recur0 = fields;
+          const $recur1 = params;
+          const $recur2 = aliases;
+          const $recur3 = recs;
+          const $recur4 = i + 1;
+          fields = $recur0;
+          params = $recur1;
+          aliases = $recur2;
+          recs = $recur3;
+          i = $recur4;
+          continue;
+        } else {
+          return _Array_prepend(
             `${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, params, aliases, recs)}`,
             aliasFieldsFrom(fields, params, aliases, recs, i + 1),
-          ),
-  );
+          );
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Labels a `...A` spread brings in — its record row's, as inference sees them.
  */
@@ -308,13 +345,17 @@ const spreadLabelsOf = (
     ),
   );
 const rowLabelsOf = (row: Row, acc: string[]): string[] => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { label: l, rest } = $match;
-      return rowLabelsOf(rest, _Array_append(l, acc));
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { label: l, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = _Array_append(l, acc);
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
       return acc;
     }
   }
@@ -459,22 +500,33 @@ export type ${name} = { readonly [${name}]: never };`;
  */
 const mergeInto: <A, B>(keys: A[], src: Map<A, B>, acc: Map<A, B>, i: number) => Map<A, B> = _curry(
   4,
-  <A, B>(keys: A[], src: Map<A, B>, acc: Map<A, B>, i: number) =>
-    _Option_match(
-      _Array_get(i, keys),
-      () => acc,
-      (k) =>
-        mergeInto(
-          keys,
-          src,
-          _Option_match(
+  <A, B>(keys: A[], src: Map<A, B>, acc: Map<A, B>, i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, keys);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: k } = $loopMatch;
+          const $recur0 = keys;
+          const $recur1 = src;
+          const $recur2 = _Option_match(
             _Map_get(k, src),
             () => acc,
             (v) => _Map_set(k, v, acc),
-          ),
-          i + 1,
-        ),
-    ),
+          );
+          const $recur3 = i + 1;
+          keys = $recur0;
+          src = $recur1;
+          acc = $recur2;
+          i = $recur3;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const unionNamesFrom: <A, B>(
   schemes: ({ vars: A[]; rvars: A[] } & B)[],
@@ -482,15 +534,30 @@ const unionNamesFrom: <A, B>(
   acc: Map<A, string>,
 ) => Map<A, string> = _curry(
   3,
-  <A, B>(schemes: ({ vars: A[]; rvars: A[] } & B)[], i: number, acc: Map<A, string>) =>
-    _Option_match(
-      _Array_get(i, schemes),
-      () => acc,
-      (sc) => {
-        const names = genericNames(sc);
-        return unionNamesFrom(schemes, i + 1, mergeInto(_Map_keys(names), names, acc, 0));
-      },
-    ),
+  <A, B>(schemes: ({ vars: A[]; rvars: A[] } & B)[], i: number, acc: Map<A, string>) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, schemes);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: sc } = $loopMatch;
+          {
+            const names = genericNames(sc);
+            const $recur0 = schemes;
+            const $recur1 = i + 1;
+            const $recur2 = mergeInto(_Map_keys(names), names, acc, 0);
+            schemes = $recur0;
+            i = $recur1;
+            acc = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 export const unionGenericNames: <A, B>(
   schemes: ({ vars: A[]; rvars: A[] } & B)[],
@@ -626,25 +693,44 @@ export const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number
   _curry(2, <A>(sc: { ty: Ty; vars: number[] } & A, n: number) =>
     phantomFrom(sc.ty, n, _Set_fromArray(sc.vars), _Set_fromArray([] as number[])),
   );
-const phantomFrom = (t: Ty, n: number, quantified: Set<number>, seen: Set<number>): boolean =>
-  n > 0
-    ? ((_v) =>
-        _v._tag === "TyFn"
-          ? (({ from: fromT, to: toT }) =>
-              phantomFrom(
-                toT,
-                n - 1,
-                quantified,
-                _Set_union(seen, collect(fromT, emptyVarSets).tv),
-              ))(_v)
-          : false)(t)
-    : ((_v) =>
+const phantomFrom = (t: Ty, n: number, quantified: Set<number>, seen: Set<number>): boolean => {
+  let $t = t;
+  let $n = n;
+  let $quantified = quantified;
+  let $seen = seen;
+  while (true) {
+    const t = $t,
+      n = $n,
+      quantified = $quantified,
+      seen = $seen;
+    if (n > 0) {
+      {
+        const $loopMatch = t;
+        if ($loopMatch._tag === "TyFn") {
+          const { from: fromT, to: toT } = $loopMatch;
+          const $recur0 = toT;
+          const $recur1 = n - 1;
+          const $recur2 = quantified;
+          const $recur3 = _Set_union(seen, collect(fromT, emptyVarSets).tv);
+          $t = $recur0;
+          $n = $recur1;
+          $quantified = $recur2;
+          $seen = $recur3;
+          continue;
+        }
+        return false;
+      }
+    } else {
+      return ((_v) =>
         _v._tag === "TyFn"
           ? false
           : anyOf(
               (v: number) => _Set_has(v, quantified) && !_Set_has(v, seen),
               _Set_toArray(collect(t, emptyVarSets).tv),
             ))(t);
+    }
+  }
+};
 /**
  * Peel one arrow per collapsed lambda param, annotating each (ADR 0028).
  * A param whose vars are ALL in scope renders with those letters (ADR 0042);
@@ -719,12 +805,26 @@ export const genericLambdaParams: <A>(
  */
 const neverArgs: <A>(params: A[], i: number, acc: string[]) => string[] = _curry(
   3,
-  <A>(params: A[], i: number, acc: string[]) =>
-    _Option_match(
-      _Array_get(i, params),
-      () => acc,
-      () => neverArgs(params, i + 1, _Array_append("never", acc)),
-    ),
+  <A>(params: A[], i: number, acc: string[]) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, params);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const $recur0 = params;
+          const $recur1 = i + 1;
+          const $recur2 = _Array_append("never", acc);
+          params = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const ctorParamTypes = (
   fields: CtorField[],
@@ -773,20 +873,24 @@ export const ctorFactoryTs: _Curry<
  * placeholder — the type is what matters here, not the binder shape).
  */
 const paramDeclName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i: A) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return paramDeclName(inner, i);
-    }
-    case "LPName": {
-      const { name } = $match;
-      return name;
-    }
-    case "LPLabeled": {
-      return "$lab";
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        const $recur0 = inner;
+        const $recur1 = i;
+        p = $recur0;
+        i = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return name;
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        return "$lab";
+      }
       return `_${show(i)}`;
     }
   }
@@ -820,14 +924,21 @@ const sliceGroups: <A>(params: A[], groups: number[], i: number, at: number) => 
 /**
  * Fold the trailing groups into a curried tail: `(c) => (d) => R`.
  */
-const curriedTail = (slices: string[][], i: number, acc: string): string =>
-  i < 1
-    ? acc
-    : curriedTail(
-        slices,
-        i - 1,
-        `(${_Str_join(", ", _Option_unwrapOr([] as string[], _Array_get(i, slices)))}) => ${acc}`,
-      );
+const curriedTail = (slices: string[][], i: number, acc: string): string => {
+  while (true) {
+    if (i < 1) {
+      return acc;
+    } else {
+      const $recur0 = slices;
+      const $recur1 = i - 1;
+      const $recur2 = `(${_Str_join(", ", _Option_unwrapOr([] as string[], _Array_get(i, slices)))}) => ${acc}`;
+      slices = $recur0;
+      i = $recur1;
+      acc = $recur2;
+      continue;
+    }
+  }
+};
 const overloadSig$ = (head: string, params: string[], ret: string, groups: number[]): string => {
   const slices: string[][] = sliceGroups(params, groups, 0, 0);
   const tail: string = curriedTail(slices, length(slices) - 1, ret);
@@ -885,23 +996,52 @@ const flatParamsFrom = (
   acc: string[],
   top: boolean,
 ): [string[], string] => {
-  const $match = value;
-  switch ($match._tag) {
-    case "ELambda": {
-      const { params, body } = $match;
-      return length(params) === 0
-        ? top
-          ? ((next: Ty) => flatParamsFrom(next, body, env, n, acc, false))(
-              ((_v) =>
+  let $t = t;
+  let $value = value;
+  let $env = env;
+  let $n = n;
+  let $acc = acc;
+  let $top = top;
+  while (true) {
+    const t = $t,
+      value = $value,
+      env = $env,
+      n = $n,
+      acc = $acc,
+      top = $top;
+    {
+      const $loopMatch = value;
+      if ($loopMatch._tag === "ELambda") {
+        const { params, body } = $loopMatch;
+        if (length(params) === 0) {
+          if (top) {
+            {
+              const next: Ty = ((_v) =>
                 _v._tag === "TyFn" && (({ from: fromT, to: toT }) => isUnit(fromT))(_v)
                   ? (({ from: fromT, to: toT }) => toT)(_v)
-                  : t)(t),
-            )
-          : _tuple(acc, tsOf(t, env))
-        : (([t1, n1, acc1]: [Ty, number, string[]]) =>
+                  : t)(t);
+              const $recur0 = next;
+              const $recur1 = body;
+              const $recur2 = env;
+              const $recur3 = n;
+              const $recur4 = acc;
+              const $recur5 = false;
+              $t = $recur0;
+              $value = $recur1;
+              $env = $recur2;
+              $n = $recur3;
+              $acc = $recur4;
+              $top = $recur5;
+              continue;
+            }
+          } else {
+            return _tuple(acc, tsOf(t, env));
+          }
+        } else {
+          return (([t1, n1, acc1]: [Ty, number, string[]]) =>
             flatParamsFrom(t1, body, env, n1, acc1, false))(takeParams(t, params, env, 0, n, acc));
-    }
-    default: {
+        }
+      }
       return _tuple(acc, tsOf(t, env));
     }
   }
@@ -913,30 +1053,40 @@ const takeParams = (
   i: number,
   n: number,
   acc: string[],
-): [Ty, number, string[]] =>
-  _Option_match(
-    _Array_get(i, params),
-    () => _tuple(t, n, acc),
-    (p) => {
-      const $match = t;
-      switch ($match._tag) {
-        case "TyFn": {
-          const { from: fromT, to: toT } = $match;
-          return takeParams(
-            toT,
-            params,
-            env,
-            i + 1,
-            n + 1,
-            _Array_append(`${paramDeclName(p, n)}: ${tsOf(fromT, env)}`, acc),
-          );
-        }
-        default: {
+): [Ty, number, string[]] => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, params);
+      if ($loopMatch._tag === "None") {
+        return _tuple(t, n, acc);
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: p } = $loopMatch;
+        {
+          const $loopMatch = t;
+          if ($loopMatch._tag === "TyFn") {
+            const { from: fromT, to: toT } = $loopMatch;
+            const $recur0 = toT;
+            const $recur1 = params;
+            const $recur2 = env;
+            const $recur3 = i + 1;
+            const $recur4 = n + 1;
+            const $recur5 = _Array_append(`${paramDeclName(p, n)}: ${tsOf(fromT, env)}`, acc);
+            t = $recur0;
+            params = $recur1;
+            env = $recur2;
+            i = $recur3;
+            n = $recur4;
+            acc = $recur5;
+            continue;
+          }
           return _tuple(t, n, acc);
         }
       }
-    },
-  );
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Arity-aware nested form: one arrow peeled per param, recursing into the body
  * so a curried definition keeps its shape.
@@ -1082,20 +1232,39 @@ const consInTy = (t: Ty, acc: Set<string>): Set<string> =>
             : _v._tag === "TyOneOf"
               ? (({ members }) => consInAll(members, acc, 0))(_v)
               : acc)(t);
-const consInAll = (ts: Ty[], acc: Set<string>, i: number): Set<string> =>
-  _Option_match(
-    _Array_get(i, ts),
-    () => acc,
-    (t) => consInAll(ts, consInTy(t, acc), i + 1),
-  );
-const consInRow = (row: Row, acc: Set<string>): Set<string> => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { fieldType, rest } = $match;
-      return consInRow(rest, consInTy(fieldType, acc));
+const consInAll = (ts: Ty[], acc: Set<string>, i: number): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, ts);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: t } = $loopMatch;
+        const $recur0 = ts;
+        const $recur1 = consInTy(t, acc);
+        const $recur2 = i + 1;
+        ts = $recur0;
+        acc = $recur1;
+        i = $recur2;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
     }
-    default: {
+  }
+};
+const consInRow = (row: Row, acc: Set<string>): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = consInTy(fieldType, acc);
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
       return acc;
     }
   }
@@ -1312,13 +1481,29 @@ const recordAliasIndexFrom = (
   aliases: Map<string, AliasInfo>,
   i: number,
   acc: Map<string, string>,
-): Map<string, string> =>
-  _Option_match(
-    _Array_get(i, keys),
-    () => acc,
-    (key) =>
-      recordAliasIndexFrom(keys, aliases, i + 1, indexAlias(key, bareName(key), aliases, acc)),
-  );
+): Map<string, string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, keys);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: key } = $loopMatch;
+        const $recur0 = keys;
+        const $recur1 = aliases;
+        const $recur2 = i + 1;
+        const $recur3 = indexAlias(key, bareName(key), aliases, acc);
+        keys = $recur0;
+        aliases = $recur1;
+        i = $recur2;
+        acc = $recur3;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 export const recordAliasIndex: (aliases: Map<string, AliasInfo>) => Map<string, string> = (
   aliases: Map<string, AliasInfo>,
 ) => recordAliasIndexFrom(_Array_sort(_Map_keys(aliases)), aliases, 0, new Map<string, string>());
@@ -1331,23 +1516,47 @@ const parameterizedBares = (
   aliases: Map<string, AliasInfo>,
   i: number,
   acc: Set<string>,
-): Set<string> =>
-  _Option_match(
-    _Array_get(i, keys),
-    () => acc,
-    (key) =>
-      _Option_match(
-        _Map_get(key, aliases),
-        () => parameterizedBares(keys, aliases, i + 1, acc),
-        (info) =>
-          parameterizedBares(
-            keys,
-            aliases,
-            i + 1,
-            length(info.params) > 0 ? _Set_add(bareName(key), acc) : acc,
-          ),
-      ),
-  );
+): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, keys);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: key } = $loopMatch;
+        {
+          const $loopMatch = _Map_get(key, aliases);
+          if ($loopMatch._tag === "Some") {
+            const { value: info } = $loopMatch;
+            const $recur0 = keys;
+            const $recur1 = aliases;
+            const $recur2 = i + 1;
+            const $recur3 = length(info.params) > 0 ? _Set_add(bareName(key), acc) : acc;
+            keys = $recur0;
+            aliases = $recur1;
+            i = $recur2;
+            acc = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "None") {
+            const $recur0 = keys;
+            const $recur1 = aliases;
+            const $recur2 = i + 1;
+            const $recur3 = acc;
+            keys = $recur0;
+            aliases = $recur1;
+            i = $recur2;
+            acc = $recur3;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Last nullary alias of `shape` whose bare name is safe to print, or `""`
  * when every owner is ambiguous. Keys are sorted, so a later qualified copy
@@ -1360,38 +1569,69 @@ const printableName = (
   bad: Set<string>,
   acc: string,
   i: number,
-): string =>
-  _Option_match(
-    _Array_get(i, keys),
-    () => acc,
-    (key) => {
-      const bare: string = bareName(key);
-      return _Option_match(
-        _Map_get(key, aliases),
-        () => printableName(keys, shape, aliases, bad, acc, i + 1),
-        (info) =>
-          printableName(
-            keys,
-            shape,
-            aliases,
-            bad,
-            _Option_match(
-              info.expr,
-              () =>
-                _Set_has(bare, bad) || length(info.params) !== 0 || length(info.fields) === 0
-                  ? acc
-                  : _Option_match(
-                      aliasShapeKey(info.fields, aliases),
-                      () => acc,
-                      (k) => (k === shape ? bare : acc),
-                    ),
-              () => acc,
-            ),
-            i + 1,
-          ),
-      );
-    },
-  );
+): string => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, keys);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: key } = $loopMatch;
+        {
+          const bare: string = bareName(key);
+          {
+            const $loopMatch = _Map_get(key, aliases);
+            if ($loopMatch._tag === "None") {
+              const $recur0 = keys;
+              const $recur1 = shape;
+              const $recur2 = aliases;
+              const $recur3 = bad;
+              const $recur4 = acc;
+              const $recur5 = i + 1;
+              keys = $recur0;
+              shape = $recur1;
+              aliases = $recur2;
+              bad = $recur3;
+              acc = $recur4;
+              i = $recur5;
+              continue;
+            }
+            if ($loopMatch._tag === "Some") {
+              const { value: info } = $loopMatch;
+              const $recur0 = keys;
+              const $recur1 = shape;
+              const $recur2 = aliases;
+              const $recur3 = bad;
+              const $recur4 = _Option_match(
+                info.expr,
+                () =>
+                  _Set_has(bare, bad) || length(info.params) !== 0 || length(info.fields) === 0
+                    ? acc
+                    : _Option_match(
+                        aliasShapeKey(info.fields, aliases),
+                        () => acc,
+                        (k) => (k === shape ? bare : acc),
+                      ),
+                () => acc,
+              );
+              const $recur5 = i + 1;
+              keys = $recur0;
+              shape = $recur1;
+              aliases = $recur2;
+              bad = $recur3;
+              acc = $recur4;
+              i = $recur5;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const dropAmbiguous = (
   keys: string[],
   recs: Map<string, string>,
@@ -1400,28 +1640,62 @@ const dropAmbiguous = (
   localNames: Set<string>,
   aliasKeys: string[],
   i: number,
-): Map<string, string> =>
-  _Option_match(
-    _Array_get(i, keys),
-    () => recs,
-    (k) =>
-      _Option_match(
-        _Map_get(k, recs),
-        () => dropAmbiguous(keys, recs, aliases, bad, localNames, aliasKeys, i + 1),
-        (name) =>
-          dropAmbiguous(
-            keys,
-            _Set_has(name, bad) && !_Set_has(name, localNames)
-              ? _Map_set(k, printableName(aliasKeys, k, aliases, bad, "", 0), recs)
-              : recs,
-            aliases,
-            bad,
-            localNames,
-            aliasKeys,
-            i + 1,
-          ),
-      ),
-  );
+): Map<string, string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, keys);
+      if ($loopMatch._tag === "None") {
+        return recs;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: k } = $loopMatch;
+        {
+          const $loopMatch = _Map_get(k, recs);
+          if ($loopMatch._tag === "Some") {
+            const { value: name } = $loopMatch;
+            const $recur0 = keys;
+            const $recur1 =
+              _Set_has(name, bad) && !_Set_has(name, localNames)
+                ? _Map_set(k, printableName(aliasKeys, k, aliases, bad, "", 0), recs)
+                : recs;
+            const $recur2 = aliases;
+            const $recur3 = bad;
+            const $recur4 = localNames;
+            const $recur5 = aliasKeys;
+            const $recur6 = i + 1;
+            keys = $recur0;
+            recs = $recur1;
+            aliases = $recur2;
+            bad = $recur3;
+            localNames = $recur4;
+            aliasKeys = $recur5;
+            i = $recur6;
+            continue;
+          }
+          if ($loopMatch._tag === "None") {
+            const $recur0 = keys;
+            const $recur1 = recs;
+            const $recur2 = aliases;
+            const $recur3 = bad;
+            const $recur4 = localNames;
+            const $recur5 = aliasKeys;
+            const $recur6 = i + 1;
+            keys = $recur0;
+            recs = $recur1;
+            aliases = $recur2;
+            bad = $recur3;
+            localNames = $recur4;
+            aliasKeys = $recur5;
+            i = $recur6;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const withoutAmbiguousAlias$ = (
   recs: Map<string, string>,
   aliases: Map<string, AliasInfo>,
@@ -1800,12 +2074,29 @@ const scopedNamesAt: <A, B, C, D>(
   acc: Map<string, C>,
 ) => Map<string, C> = _curry(
   4,
-  <A, B, C, D>(spans: ({ start: A; end: B } & D)[], i: number, names: C, acc: Map<string, C>) =>
-    _Option_match(
-      _Array_get(i, spans),
-      () => acc,
-      (sp) => scopedNamesAt(spans, i + 1, names, _Map_set(spanKey(sp), names, acc)),
-    ),
+  <A, B, C, D>(spans: ({ start: A; end: B } & D)[], i: number, names: C, acc: Map<string, C>) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, spans);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: sp } = $loopMatch;
+          const $recur0 = spans;
+          const $recur1 = i + 1;
+          const $recur2 = names;
+          const $recur3 = _Map_set(spanKey(sp), names, acc);
+          spans = $recur0;
+          i = $recur1;
+          names = $recur2;
+          acc = $recur3;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * Each annotatable node nested in a GENERIC binding's value body -> that
@@ -2409,12 +2700,27 @@ const freeIdsInRow = (row: Row, acc: number[]): number[] => {
  */
 const lettersFor: <A>(ids: A[], i: number, acc: Map<A, string>) => Map<A, string> = _curry(
   3,
-  <A>(ids: A[], i: number, acc: Map<A, string>) =>
-    _Option_match(
-      _Array_get(i, ids),
-      () => acc,
-      (id) => lettersFor(ids, i + 1, _Map_set(id, letterAt(i), acc)),
-    ),
+  <A>(ids: A[], i: number, acc: Map<A, string>) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, ids);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: id } = $loopMatch;
+          const $recur0 = ids;
+          const $recur1 = i + 1;
+          const $recur2 = _Map_set(id, letterAt(i), acc);
+          ids = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * id -> `any`. A VALUE extern is a const: it has no generic head to bind its
@@ -2461,10 +2767,28 @@ const hostParams = (t: Ty, arity: number, names: Map<number, string>, i: number)
                 hostParams(toT, arity, names, i + 1),
               ))(_v)
           : ([] as string[]))(t);
-const hostReturn = (t: Ty, arity: number, i: number): Ty =>
-  i >= arity
-    ? t
-    : ((_v) => (_v._tag === "TyFn" ? (({ to: toT }) => hostReturn(toT, arity, i + 1))(_v) : t))(t);
+const hostReturn = (t: Ty, arity: number, i: number): Ty => {
+  while (true) {
+    if (i >= arity) {
+      return t;
+    } else {
+      {
+        const $loopMatch = t;
+        if ($loopMatch._tag === "TyFn") {
+          const { to: toT } = $loopMatch;
+          const $recur0 = toT;
+          const $recur1 = arity;
+          const $recur2 = i + 1;
+          t = $recur0;
+          arity = $recur1;
+          i = $recur2;
+          continue;
+        }
+        return t;
+      }
+    }
+  }
+};
 /**
  * `(a: A) => (b: B) => R` — a CURRIED host's own shape (ADR 0064). Unlike
  * `flatHostType` there are no partial-application overloads to offer: `_curry`

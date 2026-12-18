@@ -141,59 +141,82 @@ const diffVarSets: <C, D>(
   ) => ({ tv: _Set_diff(a.tv, b.tv), rv: _Set_diff(a.rv, b.rv) }),
 );
 const collect$ = (t: Ty, acc: VarSets): VarSets => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyVar": {
-      const { id } = $match;
-      return { tv: _Set_add(id, acc.tv), rv: acc.rv };
-    }
-    case "TyCon": {
-      const { args } = $match;
-      return collectArgs(args, acc);
-    }
-    case "TyFn": {
-      const { from: fromT, to: toT } = $match;
-      return collect$(toT, collect$(fromT, acc));
-    }
-    case "TyRecord": {
-      const { row } = $match;
-      return collectRow(row, acc);
-    }
-    case "TySingleton": {
-      return acc;
-    }
-    case "TyOneOf": {
-      const { members } = $match;
-      return collectArgs(members, acc);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyVar") {
+        const { id } = $loopMatch;
+        return { tv: _Set_add(id, acc.tv), rv: acc.rv };
+      }
+      if ($loopMatch._tag === "TyCon") {
+        const { args } = $loopMatch;
+        return collectArgs(args, acc);
+      }
+      if ($loopMatch._tag === "TyFn") {
+        const { from: fromT, to: toT } = $loopMatch;
+        const $recur0 = toT;
+        const $recur1 = collect$(fromT, acc);
+        t = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "TyRecord") {
+        const { row } = $loopMatch;
+        return collectRow(row, acc);
+      }
+      if ($loopMatch._tag === "TySingleton") {
+        return acc;
+      }
+      if ($loopMatch._tag === "TyOneOf") {
+        const { members } = $loopMatch;
+        return collectArgs(members, acc);
+      }
       throw new Error("non-exhaustive match");
     }
   }
 };
 export const collect: _Curry<[t: Ty, acc: VarSets], VarSets> = _curry(2, collect$);
 const collectArgs = (args: Ty[], acc: VarSets): VarSets => collectArgsFrom(args, 0, acc);
-const collectArgsFrom = (args: Ty[], i: number, acc: VarSets): VarSets =>
-  _Option_match(
-    _Array_get(i, args),
-    () => acc,
-    (a) => collectArgsFrom(args, i + 1, collect$(a, acc)),
-  );
+const collectArgsFrom = (args: Ty[], i: number, acc: VarSets): VarSets => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, args);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: a } = $loopMatch;
+        const $recur0 = args;
+        const $recur1 = i + 1;
+        const $recur2 = collect$(a, acc);
+        args = $recur0;
+        i = $recur1;
+        acc = $recur2;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const collectRow = (row: Row, acc: VarSets): VarSets => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowVar": {
-      const { id } = $match;
-      return { tv: acc.tv, rv: _Set_add(id, acc.rv) };
-    }
-    case "RowExtend": {
-      const { fieldType, rest } = $match;
-      return collectRow(rest, collect$(fieldType, acc));
-    }
-    case "RowEmpty": {
-      return acc;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowVar") {
+        const { id } = $loopMatch;
+        return { tv: acc.tv, rv: _Set_add(id, acc.rv) };
+      }
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = collect$(fieldType, acc);
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "RowEmpty") {
+        return acc;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -209,38 +232,62 @@ export const freeInType: (t: Ty) => VarSets = (t: Ty) => collect$(t, emptyVarSet
  * quantified var can collide with a subst key.
  */
 const collectFree = (t: Ty, bound: VarSets, st: St, acc: VarSets): VarSets => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyVar": {
-      const { id } = $match;
-      return _Set_has(id, bound.tv)
-        ? acc
-        : _Option_match(
-            idGet(id, st.tv),
-            () => ({ tv: _Set_add(id, acc.tv), rv: acc.rv }),
-            (next) => collectFree(next, bound, st, acc),
-          );
-    }
-    case "TyCon": {
-      const { args } = $match;
-      return collectFreeArgs(args, bound, st, acc);
-    }
-    case "TyFn": {
-      const { from: fromT, to: toT } = $match;
-      return collectFree(toT, bound, st, collectFree(fromT, bound, st, acc));
-    }
-    case "TyRecord": {
-      const { row } = $match;
-      return collectFreeRow(row, bound, st, acc);
-    }
-    case "TySingleton": {
-      return acc;
-    }
-    case "TyOneOf": {
-      const { members } = $match;
-      return collectFreeArgs(members, bound, st, acc);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyVar") {
+        const { id } = $loopMatch;
+        if (_Set_has(id, bound.tv)) {
+          return acc;
+        } else {
+          {
+            const $loopMatch = idGet(id, st.tv);
+            if ($loopMatch._tag === "Some") {
+              const { value: next } = $loopMatch;
+              const $recur0 = next;
+              const $recur1 = bound;
+              const $recur2 = st;
+              const $recur3 = acc;
+              t = $recur0;
+              bound = $recur1;
+              st = $recur2;
+              acc = $recur3;
+              continue;
+            }
+            if ($loopMatch._tag === "None") {
+              return { tv: _Set_add(id, acc.tv), rv: acc.rv };
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      if ($loopMatch._tag === "TyCon") {
+        const { args } = $loopMatch;
+        return collectFreeArgs(args, bound, st, acc);
+      }
+      if ($loopMatch._tag === "TyFn") {
+        const { from: fromT, to: toT } = $loopMatch;
+        const $recur0 = toT;
+        const $recur1 = bound;
+        const $recur2 = st;
+        const $recur3 = collectFree(fromT, bound, st, acc);
+        t = $recur0;
+        bound = $recur1;
+        st = $recur2;
+        acc = $recur3;
+        continue;
+      }
+      if ($loopMatch._tag === "TyRecord") {
+        const { row } = $loopMatch;
+        return collectFreeRow(row, bound, st, acc);
+      }
+      if ($loopMatch._tag === "TySingleton") {
+        return acc;
+      }
+      if ($loopMatch._tag === "TyOneOf") {
+        const { members } = $loopMatch;
+        return collectFreeArgs(members, bound, st, acc);
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -253,33 +300,76 @@ const collectFreeArgsFrom = (
   bound: VarSets,
   st: St,
   acc: VarSets,
-): VarSets =>
-  _Option_match(
-    _Array_get(i, args),
-    () => acc,
-    (a) => collectFreeArgsFrom(args, i + 1, bound, st, collectFree(a, bound, st, acc)),
-  );
+): VarSets => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, args);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: a } = $loopMatch;
+        const $recur0 = args;
+        const $recur1 = i + 1;
+        const $recur2 = bound;
+        const $recur3 = st;
+        const $recur4 = collectFree(a, bound, st, acc);
+        args = $recur0;
+        i = $recur1;
+        bound = $recur2;
+        st = $recur3;
+        acc = $recur4;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const collectFreeRow = (row: Row, bound: VarSets, st: St, acc: VarSets): VarSets => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowVar": {
-      const { id } = $match;
-      return _Set_has(id, bound.rv)
-        ? acc
-        : _Option_match(
-            idGet(id, st.rv),
-            () => ({ tv: acc.tv, rv: _Set_add(id, acc.rv) }),
-            (next) => collectFreeRow(next, bound, st, acc),
-          );
-    }
-    case "RowExtend": {
-      const { fieldType, rest } = $match;
-      return collectFreeRow(rest, bound, st, collectFree(fieldType, bound, st, acc));
-    }
-    case "RowEmpty": {
-      return acc;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowVar") {
+        const { id } = $loopMatch;
+        if (_Set_has(id, bound.rv)) {
+          return acc;
+        } else {
+          {
+            const $loopMatch = idGet(id, st.rv);
+            if ($loopMatch._tag === "Some") {
+              const { value: next } = $loopMatch;
+              const $recur0 = next;
+              const $recur1 = bound;
+              const $recur2 = st;
+              const $recur3 = acc;
+              row = $recur0;
+              bound = $recur1;
+              st = $recur2;
+              acc = $recur3;
+              continue;
+            }
+            if ($loopMatch._tag === "None") {
+              return { tv: acc.tv, rv: _Set_add(id, acc.rv) };
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = bound;
+        const $recur2 = st;
+        const $recur3 = collectFree(fieldType, bound, st, acc);
+        row = $recur0;
+        bound = $recur1;
+        st = $recur2;
+        acc = $recur3;
+        continue;
+      }
+      if ($loopMatch._tag === "RowEmpty") {
+        return acc;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -305,12 +395,29 @@ const freeInEnvFrom: <A>(
     i: number,
     st: St,
     acc: VarSets,
-  ) =>
-    _Option_match(
-      _Array_get(i, schemes),
-      () => acc,
-      (sc) => freeInEnvFrom(schemes, i + 1, st, freeInScheme(sc, st, acc)),
-    ),
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, schemes);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: sc } = $loopMatch;
+          const $recur0 = schemes;
+          const $recur1 = i + 1;
+          const $recur2 = st;
+          const $recur3 = freeInScheme(sc, st, acc);
+          schemes = $recur0;
+          i = $recur1;
+          st = $recur2;
+          acc = $recur3;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const freeInEnv: <A, B>(
   env: Map<A, { ty: Ty; rvars: number[]; vars: number[] } & B>,
@@ -334,23 +441,35 @@ const freeInNamedFrom: <A, B>(
     env: Map<A, { ty: Ty; rvars: number[]; vars: number[] } & B>,
     st: St,
     acc: VarSets,
-  ) =>
-    _Option_match(
-      _Array_get(i, names),
-      () => acc,
-      (n) =>
-        freeInNamedFrom(
-          names,
-          i + 1,
-          env,
-          st,
-          _Option_match(
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, names);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: n } = $loopMatch;
+          const $recur0 = names;
+          const $recur1 = i + 1;
+          const $recur2 = env;
+          const $recur3 = st;
+          const $recur4 = _Option_match(
             _Map_get(n, env),
             () => acc,
             (sc) => freeInScheme(sc, st, acc),
-          ),
-        ),
-    ),
+          );
+          names = $recur0;
+          i = $recur1;
+          env = $recur2;
+          st = $recur3;
+          acc = $recur4;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const keepFlagged: <A>(ids: A[], flags: Set<A>) => A[] = _curry(2, <A>(ids: A[], flags: Set<A>) =>
   filter((id: A) => _Set_has(id, flags), ids),
@@ -853,15 +972,21 @@ const spreadRowInto$ = (spread: Ty, rest: Row): Row => {
  */
 export const spreadRowInto: _Curry<[spread: Ty, rest: Row], Row> = _curry(2, spreadRowInto$);
 const spreadFieldsInto = (row: Row, rest: Row): Row => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { label: l, fieldType: t, optional: o, rest: tail } = $match;
-      return rowHasLabel$(l, rest)
-        ? spreadFieldsInto(tail, rest)
-        : RowExtend(l, t, o, spreadFieldsInto(tail, rest));
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { label: l, fieldType: t, optional: o, rest: tail } = $loopMatch;
+        if (rowHasLabel$(l, rest)) {
+          const $recur0 = tail;
+          const $recur1 = rest;
+          row = $recur0;
+          rest = $recur1;
+          continue;
+        } else {
+          return RowExtend(l, t, o, spreadFieldsInto(tail, rest));
+        }
+      }
       return rest;
     }
   }
@@ -1107,22 +1232,26 @@ const closedFieldsOf = (
   row: Row,
   acc: { label: string; fieldType: Ty; optional: boolean }[],
 ): Option<{ label: string; fieldType: Ty; optional: boolean }[]> => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowEmpty": {
-      return Some(acc) as Option<{ label: string; fieldType: Ty; optional: boolean }[]>;
-    }
-    case "RowVar": {
-      return None as Option<{ label: string; fieldType: Ty; optional: boolean }[]>;
-    }
-    case "RowExtend": {
-      const { label, fieldType, optional, rest } = $match;
-      return closedFieldsOf(
-        rest,
-        _Array_append({ label: label, fieldType: fieldType, optional: optional }, acc),
-      );
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowEmpty") {
+        return Some(acc) as Option<{ label: string; fieldType: Ty; optional: boolean }[]>;
+      }
+      if ($loopMatch._tag === "RowVar") {
+        return None as Option<{ label: string; fieldType: Ty; optional: boolean }[]>;
+      }
+      if ($loopMatch._tag === "RowExtend") {
+        const { label, fieldType, optional, rest } = $loopMatch;
+        const $recur0 = rest;
+        const $recur1 = _Array_append(
+          { label: label, fieldType: fieldType, optional: optional },
+          acc,
+        );
+        row = $recur0;
+        acc = $recur1;
+        continue;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -1367,59 +1496,121 @@ const foldTemplatesFrom = (
   aliases: Map<string, AliasInfo>,
   i: number,
   acc: FoldTemplate[],
-): FoldTemplate[] =>
-  _Option_match(
-    _Array_get(i, keys),
-    () => acc,
-    (key) =>
-      _Option_match(
-        _Map_get(key, aliases),
-        () => foldTemplatesFrom(keys, aliases, i + 1, acc),
-        (info) =>
-          (([_vars, ids]: [Map<string, Ty>, number[]]) => {
-            const name: string = bareAliasName(key);
-            return (([tpl, _st]: [Ty, St]) =>
-              foldTemplatesFrom(
-                keys,
-                aliases,
-                i + 1,
-                _Array_append({ name: name, ids: ids, tpl: tpl }, acc),
-              ))(
-              aliasRow$(
-                name,
-                info,
-                map((id: number) => TyVar(id), ids),
-                Types.mkSt(0),
-                aliases,
-                _Set_fromArray([] as string[]),
-              ),
-            );
-          })(templateVars(info.params)),
-      ),
-  );
+): FoldTemplate[] => {
+  let $keys = keys;
+  let $aliases = aliases;
+  let $i = i;
+  let $acc = acc;
+  while (true) {
+    const keys = $keys,
+      aliases = $aliases,
+      i = $i,
+      acc = $acc;
+    {
+      const $loopMatch = _Array_get(i, keys);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: key } = $loopMatch;
+        {
+          const $loopMatch = _Map_get(key, aliases);
+          if ($loopMatch._tag === "None") {
+            const $recur0 = keys;
+            const $recur1 = aliases;
+            const $recur2 = i + 1;
+            const $recur3 = acc;
+            $keys = $recur0;
+            $aliases = $recur1;
+            $i = $recur2;
+            $acc = $recur3;
+            continue;
+          }
+          if ($loopMatch._tag === "Some") {
+            const { value: info } = $loopMatch;
+            return (([_vars, ids]: [Map<string, Ty>, number[]]) => {
+              const name: string = bareAliasName(key);
+              return (([tpl, _st]: [Ty, St]) =>
+                foldTemplatesFrom(
+                  keys,
+                  aliases,
+                  i + 1,
+                  _Array_append({ name: name, ids: ids, tpl: tpl }, acc),
+                ))(
+                aliasRow$(
+                  name,
+                  info,
+                  map((id: number) => TyVar(id), ids),
+                  Types.mkSt(0),
+                  aliases,
+                  _Set_fromArray([] as string[]),
+                ),
+              );
+            })(templateVars(info.params));
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * The first template (declaration order) `t` fits, as the alias name and its
  * arguments. A phantom param cannot be read off `t`, so that alias is skipped.
  */
-const foldHeadFrom = (t: Ty, tpls: FoldTemplate[], i: number): Option<[string, Ty[]]> =>
-  _Option_match(
-    _Array_get(i, tpls),
-    () => None as Option<[string, Ty[]]>,
-    (a) =>
-      _Option_match(
-        matchTy(a.tpl, t, _Set_fromArray(a.ids), new Map<number, Ty>()),
-        () => foldHeadFrom(t, tpls, i + 1),
-        (binds) =>
-          allBound(a.ids, binds)
-            ? (Some(
+const foldHeadFrom = (t: Ty, tpls: FoldTemplate[], i: number): Option<[string, Ty[]]> => {
+  let $t = t;
+  let $tpls = tpls;
+  let $i = i;
+  while (true) {
+    const t = $t,
+      tpls = $tpls,
+      i = $i;
+    {
+      const $loopMatch = _Array_get(i, tpls);
+      if ($loopMatch._tag === "None") {
+        return None as Option<[string, Ty[]]>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: a } = $loopMatch;
+        {
+          const $loopMatch = matchTy(a.tpl, t, _Set_fromArray(a.ids), new Map<number, Ty>());
+          if ($loopMatch._tag === "Some") {
+            const { value: binds } = $loopMatch;
+            if (allBound(a.ids, binds)) {
+              return Some(
                 _tuple(
                   a.name,
                   map((id: number) => _Map_getOr(t, id, binds), a.ids),
                 ),
-              ) as Option<[string, Ty[]]>)
-            : foldHeadFrom(t, tpls, i + 1),
-      ),
-  );
+              ) as Option<[string, Ty[]]>;
+            } else {
+              const $recur0 = t;
+              const $recur1 = tpls;
+              const $recur2 = i + 1;
+              $t = $recur0;
+              $tpls = $recur1;
+              $i = $recur2;
+              continue;
+            }
+          }
+          if ($loopMatch._tag === "None") {
+            const $recur0 = t;
+            const $recur1 = tpls;
+            const $recur2 = i + 1;
+            $t = $recur0;
+            $tpls = $recur1;
+            $i = $recur2;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Top-down: a node is tried whole first, then its children fold too.
  */

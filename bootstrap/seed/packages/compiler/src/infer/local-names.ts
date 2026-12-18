@@ -65,56 +65,60 @@ const patternNamesFields = (fields: PatField[], out: Set<string>): Set<string> =
             throw new Error("non-exhaustive match");
           })())(fields);
 const patternNames = (p: Pattern, out: Set<string>): Set<string> => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat, name } = $match;
-      return patternNames(pat, _Set_add(name, out));
-    }
-    case "PBind": {
-      const { name } = $match;
-      return _Set_add(name, out);
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return patternNamesAll(elems, out);
-    }
-    case "PRecord": {
-      const { fields } = $match;
-      return patternNamesFields(fields, out);
-    }
-    case "PCtor": {
-      const { args } = $match;
-      return patternNamesAll(args, out);
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      return patternNamesOpt(rest, patternNamesAll(elems, out));
-    }
-    case "PList": {
-      const { elems, rest } = $match;
-      return patternNamesOpt(rest, patternNamesAll(elems, out));
-    }
-    case "POr": {
-      const { alts } = $match;
-      return patternNamesAll(alts, out);
-    }
-    case "PWild": {
-      return out;
-    }
-    case "PUnit": {
-      return out;
-    }
-    case "PLit": {
-      return out;
-    }
-    case "PBool": {
-      return out;
-    }
-    case "PStr": {
-      return out;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat, name } = $loopMatch;
+        const $recur0 = pat;
+        const $recur1 = _Set_add(name, out);
+        p = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "PBind") {
+        const { name } = $loopMatch;
+        return _Set_add(name, out);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return patternNamesAll(elems, out);
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields } = $loopMatch;
+        return patternNamesFields(fields, out);
+      }
+      if ($loopMatch._tag === "PCtor") {
+        const { args } = $loopMatch;
+        return patternNamesAll(args, out);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return patternNamesOpt(rest, patternNamesAll(elems, out));
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return patternNamesOpt(rest, patternNamesAll(elems, out));
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return patternNamesAll(alts, out);
+      }
+      if ($loopMatch._tag === "PWild") {
+        return out;
+      }
+      if ($loopMatch._tag === "PUnit") {
+        return out;
+      }
+      if ($loopMatch._tag === "PLit") {
+        return out;
+      }
+      if ($loopMatch._tag === "PBool") {
+        return out;
+      }
+      if ($loopMatch._tag === "PStr") {
+        return out;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -205,29 +209,33 @@ const loopBinderNames = (params: LoopParam[], out: Set<string>): Set<string> =>
             throw new Error("non-exhaustive match");
           })())(params);
 const paramBinderNames = (p: LamParam, out: Set<string>): Set<string> => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return paramBinderNames(inner, out);
-    }
-    case "LPName": {
-      const { name } = $match;
-      return _Set_add(name, out);
-    }
-    case "LPTuple": {
-      const { names } = $match;
-      return addBinderNames(names, out);
-    }
-    case "LPRecord": {
-      const { fields } = $match;
-      return addBinderNames(fields, out);
-    }
-    case "LPLabeled": {
-      const { name, defaultValue } = $match;
-      return exprNamesOpt(defaultValue, _Set_add(name, out));
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        const $recur0 = inner;
+        const $recur1 = out;
+        p = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return _Set_add(name, out);
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return addBinderNames(names, out);
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields } = $loopMatch;
+        return addBinderNames(fields, out);
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name, defaultValue } = $loopMatch;
+        return exprNamesOpt(defaultValue, _Set_add(name, out));
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -242,96 +250,124 @@ const paramNamesAll = (params: LamParam[], out: Set<string>): Set<string> =>
             throw new Error("non-exhaustive match");
           })())(params);
 const exprNames = (e: Expr, out: Set<string>): Set<string> => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return out;
-    }
-    case "EUnit": {
-      return out;
-    }
-    case "EBool": {
-      return out;
-    }
-    case "EStr": {
-      return out;
-    }
-    case "ERef": {
-      return out;
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return interpNames(parts, out);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return exprNamesAll(args, exprNames(fn, out));
-    }
-    case "ELambda": {
-      const { params, body } = $match;
-      return exprNames(body, paramNamesAll(params, out));
-    }
-    case "ELetIn": {
-      const { name, value, body } = $match;
-      return exprNames(body, exprNames(value, _Set_add(name, out)));
-    }
-    case "ELetBind": {
-      const { param, value, body } = $match;
-      return exprNames(body, paramBinderNames(param, exprNames(value, out)));
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return exprNames(right, exprNames(left, out));
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return exprNamesAll(exprs, out);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return exprNames(elseE, exprNames(thenE, exprNames(cond, out)));
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return armNames(arms, exprNames(scrutinee, out));
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return fieldNames(fields, exprNamesOpt(spread, out));
-    }
-    case "EField": {
-      const { target } = $match;
-      return exprNames(target, out);
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return exprNames(body, loopBinderNames(params, out));
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return exprNamesAll(args, out);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return exprNamesAll(elements, out);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return seqNames(elements, out);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return seqNames(elements, out);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return seqNames(elements, out);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return entryNames(entries, out);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ENum") {
+        return out;
+      }
+      if ($loopMatch._tag === "EUnit") {
+        return out;
+      }
+      if ($loopMatch._tag === "EBool") {
+        return out;
+      }
+      if ($loopMatch._tag === "EStr") {
+        return out;
+      }
+      if ($loopMatch._tag === "ERef") {
+        return out;
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return interpNames(parts, out);
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return exprNamesAll(args, exprNames(fn, out));
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { params, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = paramNamesAll(params, out);
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, value, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = exprNames(value, _Set_add(name, out));
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { param, value, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = paramBinderNames(param, exprNames(value, out));
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        const $recur0 = right;
+        const $recur1 = exprNames(left, out);
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return exprNamesAll(exprs, out);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        const $recur0 = elseE;
+        const $recur1 = exprNames(thenE, exprNames(cond, out));
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return armNames(arms, exprNames(scrutinee, out));
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return fieldNames(fields, exprNamesOpt(spread, out));
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        const $recur0 = target;
+        const $recur1 = out;
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = loopBinderNames(params, out);
+        e = $recur0;
+        out = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return exprNamesAll(args, out);
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return exprNamesAll(elements, out);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return seqNames(elements, out);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return seqNames(elements, out);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return seqNames(elements, out);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return entryNames(entries, out);
+      }
       throw new Error("non-exhaustive match");
     }
   }

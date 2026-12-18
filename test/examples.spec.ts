@@ -521,18 +521,32 @@ test("an as-name on a tuple pattern binds the whole value", () => {
 });
 
 test("saturated calls take the raw twin and evaluate like the curried path", () => {
-  const src = `let fact = (n, acc) => n == 0 ? acc : fact(n - 1, acc * n)
+  const src = `let fact = (n, acc) => n == 0 ? acc : n * fact(n - 1, acc)
 let sub3 = (a, b, c) => a - b - c
 let shadowed = (sub3, x) => sub3(x, x)
 let result = [fact(5, 1), fact(5)(1), sub3(10, 3, 2), sub3(10)(3, 2), 1->sub3(1, 1), shadowed((p, q) => p + q, 4)]`;
   const js = compileJs(src);
   expect(js).toContain("const fact$ = (n, acc) =>");
   expect(js).toContain("const fact = _curry(2, fact$);");
-  expect(js).toContain("fact$((n - 1), (acc * n))");
+  expect(js).toContain("fact$((n - 1), acc)");
   expect(js).toContain("fact$(5, 1)");
   expect(js).toContain("fact(5)(1)");
   expect(js).not.toContain("sub3$");
   expect(compileAndEval(src, "result")).toEqual([120, 120, 5, 5, -1, 8]);
+});
+
+test("a self tail call does not grow the stack on JS (ADR 0202)", () => {
+  const src = `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
+let local = (k: number) =>
+  let go = (i: number, acc: number) => i > k ? acc : go(i + 1, acc + i) in
+    go(0, 0)
+let snap = (n: number, fs: [() -> number]) => n == 0 ? fs : snap(n - 1, [...fs, () => n])
+let shadow = (xs: [number], acc: number) => switch Array.head(xs) {
+  | Some(x) => let xs = Array.drop(1, xs) in shadow(xs, acc + x)
+  | None => acc
+}
+let result = (count(1000000, 0), local(1000000), snap(3, []) |> map(f => f()), shadow([1, 2, 3], 0))`;
+  expect(compileAndEval(src, "result")).toEqual([1000000, 500000500000, [3, 2, 1], 6]);
 });
 
 test("single-key styled-cva variants remain precise through component bindings", () => {

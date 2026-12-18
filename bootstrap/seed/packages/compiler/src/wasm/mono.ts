@@ -161,15 +161,13 @@ const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], R
       const $loopMatch = r;
       if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType: ty, optional, rest } = $loopMatch;
-        {
-          const $recur0: Row = rest;
-          const $recur1: { label: string; ty: Ty; optional: boolean }[] = concat(acc, [
-            { label: label, ty: ty, optional: optional },
-          ]);
-          r = $recur0;
-          acc = $recur1;
-          continue;
-        }
+        const $recur0: Row = rest;
+        const $recur1: { label: string; ty: Ty; optional: boolean }[] = concat(acc, [
+          { label: label, ty: ty, optional: optional },
+        ]);
+        r = $recur0;
+        acc = $recur1;
+        continue;
       }
       {
         const tail = $loopMatch;
@@ -614,13 +612,21 @@ const setElem: (t: Ty) => Option<Ty> = (t: Ty) =>
         ? (({ from: a, to: b }) => _Option_orElse(setElem(b), setElem(a)))(_v)
         : (None as Option<Ty>))(t);
 const argAt = (i: number, t: Ty): Option<Ty> => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyFn": {
-      const { from: a, to: b } = $match;
-      return i === 0 ? (Some(a) as Option<Ty>) : argAt(i - 1, b);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyFn") {
+        const { from: a, to: b } = $loopMatch;
+        if (i === 0) {
+          return Some(a) as Option<Ty>;
+        } else {
+          const $recur0 = i - 1;
+          const $recur1 = b;
+          i = $recur0;
+          t = $recur1;
+          continue;
+        }
+      }
       return None as Option<Ty>;
     }
   }
@@ -1095,21 +1101,17 @@ const firstFrom = (entries: TypeAt[], pos: number): number => {
       {
         const mid: number = floor((lo + hi) / 2);
         if (_Option_mapOr(pos, (t: TypeAt) => t.span.start, _Array_get(mid, entries)) < pos) {
-          {
-            const $recur0: number = mid + 1;
-            const $recur1: number = hi;
-            lo = $recur0;
-            hi = $recur1;
-            continue;
-          }
+          const $recur0: number = mid + 1;
+          const $recur1: number = hi;
+          lo = $recur0;
+          hi = $recur1;
+          continue;
         } else {
-          {
-            const $recur0: number = lo;
-            const $recur1: number = mid;
-            lo = $recur0;
-            hi = $recur1;
-            continue;
-          }
+          const $recur0: number = lo;
+          const $recur1: number = mid;
+          lo = $recur0;
+          hi = $recur1;
+          continue;
         }
       }
     }
@@ -1666,17 +1668,15 @@ const monomorphize$ = (
             if (i >= (arity > 0 ? arity : 1)) {
               return acc;
             } else {
-              {
-                const $recur0: number = i + 1;
-                const $recur1: VarSets = _Option_mapOr(
-                  acc,
-                  (a: Ty) => Schemes.collect(a, acc),
-                  argAt(i, sc.ty),
-                );
-                $i = $recur0;
-                $acc = $recur1;
-                continue;
-              }
+              const $recur0: number = i + 1;
+              const $recur1: VarSets = _Option_mapOr(
+                acc,
+                (a: Ty) => Schemes.collect(a, acc),
+                argAt(i, sc.ty),
+              );
+              $i = $recur0;
+              $acc = $recur1;
+              continue;
             }
           }
         })();
@@ -1917,25 +1917,23 @@ const monomorphize$ = (
               }
             }
             if ($loopMatch._tag === "None") {
-              {
-                const $recur0: number = i + 1;
-                const $recur1: LiftItem[] = items;
-                const $recur2: Map<string, LiftItem[]> = vals;
-                const $recur3: {
-                  insts: Map<string, string>;
-                  env: Map<string, Scheme>;
-                  queue: MonoInst[];
-                  made: Map<string, string[]>;
-                  errs: PErr[];
-                } = st;
-                const $recur4: Ty[] = instTys;
-                $i = $recur0;
-                $items = $recur1;
-                $vals = $recur2;
-                $st = $recur3;
-                $instTys = $recur4;
-                continue;
-              }
+              const $recur0: number = i + 1;
+              const $recur1: LiftItem[] = items;
+              const $recur2: Map<string, LiftItem[]> = vals;
+              const $recur3: {
+                insts: Map<string, string>;
+                env: Map<string, Scheme>;
+                queue: MonoInst[];
+                made: Map<string, string[]>;
+                errs: PErr[];
+              } = st;
+              const $recur4: Ty[] = instTys;
+              $i = $recur0;
+              $items = $recur1;
+              $vals = $recur2;
+              $st = $recur3;
+              $instTys = $recur4;
+              continue;
             }
             throw new Error("non-exhaustive match");
           }
@@ -1945,25 +1943,23 @@ const monomorphize$ = (
             const $loopMatch = unmade(vals, st);
             if ($loopMatch._tag === "Some") {
               const { value: n } = $loopMatch;
-              {
-                const $recur0: number = i;
-                const $recur1: LiftItem[] = items;
-                const $recur2: Map<string, LiftItem[]> = vals;
-                const $recur3: {
-                  insts: Map<string, string>;
-                  env: Map<string, Scheme>;
-                  queue: MonoInst[];
-                  made: Map<string, string[]>;
-                  errs: PErr[];
-                } = defaultInst(n, false, st);
-                const $recur4: Ty[] = instTys;
-                $i = $recur0;
-                $items = $recur1;
-                $vals = $recur2;
-                $st = $recur3;
-                $instTys = $recur4;
-                continue;
-              }
+              const $recur0: number = i;
+              const $recur1: LiftItem[] = items;
+              const $recur2: Map<string, LiftItem[]> = vals;
+              const $recur3: {
+                insts: Map<string, string>;
+                env: Map<string, Scheme>;
+                queue: MonoInst[];
+                made: Map<string, string[]>;
+                errs: PErr[];
+              } = defaultInst(n, false, st);
+              const $recur4: Ty[] = instTys;
+              $i = $recur0;
+              $items = $recur1;
+              $vals = $recur2;
+              $st = $recur3;
+              $instTys = $recur4;
+              continue;
             }
             if ($loopMatch._tag === "None") {
               return {

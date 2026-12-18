@@ -245,27 +245,50 @@ const parseModule = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[],
         (stmts) => Ok(stmts) as Result<Stmt[], MErr>,
       ),
   );
-const importFromsFrom = (stmts: Stmt[], i: number, acc: string[]): string[] =>
-  _Option_match(
-    _Array_get(i, stmts),
-    () => acc,
-    (s) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SImport": {
-          const { from } = $match;
-          return importFromsFrom(stmts, i + 1, _Array_append(from, acc));
-        }
-        case "SImportNs": {
-          const { from } = $match;
-          return importFromsFrom(stmts, i + 1, _Array_append(from, acc));
-        }
-        default: {
-          return importFromsFrom(stmts, i + 1, acc);
+const importFromsFrom = (stmts: Stmt[], i: number, acc: string[]): string[] => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, stmts);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: s } = $loopMatch;
+        {
+          const $loopMatch = s;
+          if ($loopMatch._tag === "SImport") {
+            const { from } = $loopMatch;
+            const $recur0 = stmts;
+            const $recur1 = i + 1;
+            const $recur2 = _Array_append(from, acc);
+            stmts = $recur0;
+            i = $recur1;
+            acc = $recur2;
+            continue;
+          }
+          if ($loopMatch._tag === "SImportNs") {
+            const { from } = $loopMatch;
+            const $recur0 = stmts;
+            const $recur1 = i + 1;
+            const $recur2 = _Array_append(from, acc);
+            stmts = $recur0;
+            i = $recur1;
+            acc = $recur2;
+            continue;
+          }
+          const $recur0 = stmts;
+          const $recur1 = i + 1;
+          const $recur2 = acc;
+          stmts = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
         }
       }
-    },
-  );
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const importFroms: (stmts: Stmt[]) => string[] = (stmts: Stmt[]) =>
   importFromsFrom(stmts, 0, [] as string[]);
 
@@ -1326,12 +1349,29 @@ export const recoverModuleWith: _Curry<
 > = _curry(4, recoverModuleWith$);
 const keepOnly: <A, B>(key: A, keys: A[], i: number, m: Map<A, B>) => Map<A, B> = _curry(
   4,
-  <A, B>(key: A, keys: A[], i: number, m: Map<A, B>) =>
-    _Option_match(
-      _Array_get(i, keys),
-      () => m,
-      (k) => keepOnly(key, keys, i + 1, eq(k, key) ? m : _Map_delete(k, m)),
-    ),
+  <A, B>(key: A, keys: A[], i: number, m: Map<A, B>) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, keys);
+        if ($loopMatch._tag === "None") {
+          return m;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: k } = $loopMatch;
+          const $recur0 = key;
+          const $recur1 = keys;
+          const $recur2 = i + 1;
+          const $recur3 = eq(k, key) ? m : _Map_delete(k, m);
+          key = $recur0;
+          keys = $recur1;
+          i = $recur2;
+          m = $recur3;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const onlyAt: <A, B>(key: A, m: Map<A, B>) => Map<A, B> = _curry(2, <A, B>(key: A, m: Map<A, B>) =>
   keepOnly(key, _Map_keys(m), 0, m),
@@ -2137,15 +2177,32 @@ const endsAtBoundary: (part: string) => boolean = (part: string) =>
     : !isIdentChar(_Option_unwrapOr("", _Str_get(_Str_length(part) - 1, part)));
 const startsAtBoundary: (part: string) => boolean = (part: string) =>
   _Str_length(part) === 0 ? true : !isIdentChar(_Option_unwrapOr("", _Str_get(0, part)));
-const occursAsWordFrom = (parts: string[], i: number): boolean =>
-  _Option_match(
-    _Array_get(i, parts),
-    () => false,
-    (after) =>
-      _Option_mapOr(false, endsAtBoundary, _Array_get(i - 1, parts)) && startsAtBoundary(after)
-        ? true
-        : occursAsWordFrom(parts, i + 1),
-  );
+const occursAsWordFrom = (parts: string[], i: number): boolean => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, parts);
+      if ($loopMatch._tag === "None") {
+        return false;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: after } = $loopMatch;
+        if (
+          _Option_mapOr(false, endsAtBoundary, _Array_get(i - 1, parts)) &&
+          startsAtBoundary(after)
+        ) {
+          return true;
+        } else {
+          const $recur0 = parts;
+          const $recur1 = i + 1;
+          parts = $recur0;
+          i = $recur1;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const occursAsWord = (name: string, text: string): boolean =>
   occursAsWordFrom(_Str_split(name, text), 1);
 const importedBinding: (spec: string) => string = (spec: string) => {
@@ -2257,15 +2314,18 @@ const addDupMarkers: <A, B, E>(
     local: Map<string, { params: A[]; fields: B[] } & E>,
     acc: Map<string, AliasInfo>,
     i: number,
-  ) =>
-    _Option_match(
-      _Array_get(i, names),
-      () => acc,
-      (name) =>
-        addDupMarkers(
-          names,
-          local,
-          nullaryDeclared(name, local)
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, names);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: name } = $loopMatch;
+          const $recur0 = names;
+          const $recur1 = local;
+          const $recur2 = nullaryDeclared(name, local)
             ? acc
             : _Map_set(
                 `dup.${name}`,
@@ -2281,10 +2341,18 @@ const addDupMarkers: <A, B, E>(
                   expr: None,
                 },
                 acc,
-              ),
-          i + 1,
-        ),
-    ),
+              );
+          const $recur3 = i + 1;
+          names = $recur0;
+          local = $recur1;
+          acc = $recur2;
+          i = $recur3;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const aliasesForTs: <C, D, E>(
   merged: Map<string, AliasInfo>,
@@ -3048,15 +3116,13 @@ const spaces: (n: number) => string = (n: number) => {
     if (k <= 0) {
       return s;
     } else {
-      {
-        const $recur0: string = mod(k, 2) === 1 ? `${s}${b}` : s;
-        const $recur1: string = `${b}${b}`;
-        const $recur2: number = (k - mod(k, 2)) / 2;
-        s = $recur0;
-        b = $recur1;
-        k = $recur2;
-        continue;
-      }
+      const $recur0: string = mod(k, 2) === 1 ? `${s}${b}` : s;
+      const $recur1: string = `${b}${b}`;
+      const $recur2: number = (k - mod(k, 2)) / 2;
+      s = $recur0;
+      b = $recur1;
+      k = $recur2;
+      continue;
     }
   }
 };

@@ -1004,19 +1004,19 @@ let hasRecur = e => switch e {
 
 // Will this loop body need the _recur/_done step protocol? Only when a switch
 // sits in tail position with a recur inside.
-let loopNeedsStep = (ctx: GCtx, e, params) => switch e {
-  | Ast.ETernary(_, thenE, elseE, _) => ctx->loopNeedsStep(
+let loopNeedsStep = (e, params) => switch e {
+  | Ast.ETernary(_, thenE, elseE, _) => loopNeedsStep(
       thenE,
       params
-    ) || ctx->loopNeedsStep(elseE, params)
-  | Ast.ELetIn(_, _, _, _, body, _) => ctx->loopNeedsStep(body, params)
-  | Ast.EDo(exprs, _) => ctx->loopNeedsStep(lastDoExpr(exprs), params)
+    ) || loopNeedsStep(elseE, params)
+  | Ast.ELetIn(_, _, _, _, body, _) => loopNeedsStep(body, params)
+  | Ast.EDo(exprs, _) => loopNeedsStep(lastDoExpr(exprs), params)
   | Ast.EMatch(_, arms, _) => hasRecur(
       e
     ) && (!canStatementMatch(
       arms,
       params
-    ) || someOf(a => ctx->loopNeedsStep(a.body, params), arms))
+    ) || someOf(a => loopNeedsStep(a.body, params), arms))
   | _ => false
 }
 
@@ -1047,7 +1047,7 @@ let genLoopMatchArms = (ctx: GCtx, arms, i, root, params) => switch Array.get(i,
     let bind = slot == "" ? "" : "const ${slot} = ${root}; " in
     let body = "{ ${bind}${ctx->genLoopTail(a.body, params)} }" in
       isCatchAll(a.pattern)
-        ? body
+        ? bind == "" ? ctx->genLoopTail(a.body, params) : body
         : let conds = ctx.keys->patConds(a.pattern, root) in
           "if (${Str.join(" && ", conds)}) ${body} ${ctx->genLoopMatchArms(arms, i + 1, root, params)}"
 }
@@ -1157,7 +1157,9 @@ let genRecurAssignments = (ctx: GCtx, params, i) => switch Array.get(i, params) 
 let genLoopTail = (ctx: GCtx, e, params) => switch e {
   | Ast.ERecur(args, _) => switch (params, args) {
       | ([p], [a]) => "${p.name} = ${ctx->genExpr(a)}; continue;"
-      | (_, _) => "{ ${ctx->genRecurTemps(args, params, 0)}${ctx->genRecurAssignments(params, 0)}continue; }"
+      | (_, _) =>
+        // Every loop tail sits in a block of its own, so the temps need none.
+        "${ctx->genRecurTemps(args, params, 0)}${ctx->genRecurAssignments(params, 0)}continue;"
     }
   | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(e)
       ? "if (${ctx->genExpr(cond)}) { ${ctx->genLoopTail(thenE, params)} } else { ${ctx->genLoopTail(elseE, params)} }"
@@ -1299,6 +1301,216 @@ let defaultCaptures = (names, p) => switch p {
 // parameters. So when a closure in the body names a parameter, the `let`s
 // take synthetic names and each iteration binds the parameters as `const`s:
 // the closure keeps the value of its own iteration (docs/semantics.md).
+// ---- self tail calls (ADR 0202) ----
+// A named function's call to itself in tail position, with one plain argument
+// per plain parameter, becomes `recur` of a `loop` whose inits are the
+// parameters. The loop emits as `while (true)` over the arrow's own
+// parameters, so the call does not grow the stack, as on wasm.
+
+// A plain parameter's name and binder span. The span carries the
+// parameter's type, which the TS backend reads for the loop's temporaries.
+let plainParam = p => switch p {
+  | Ast.LPSpanned(Ast.LPName(name, _), [nsp]) => Some((name, nsp))
+  | _ => None
+}
+let plainParams = ps =>
+  let named = ps
+    |> Array.flatMap(p => plainParam(p) |> Option.mapOr([], n => [n])) in
+    Array.length(named) == Array.length(ps) ? Some(named) : None
+
+// `e` with each self tail call to `f` of `n` arguments as a `recur`, and
+// whether it had one. A binding of `f` hides the function from its scope.
+// `ps` is the parameter names. A tail call under a binder that shadows `f` or
+// a parameter stays a call: `recur` would assign the inner binding.
+let toRecur = (f, ps, e) => switch e {
+  | Ast.ECall(Ast.ERef(g, _), args, None, sp) when g == f && Array.length(args) == Array.length(ps) => (
+      Ast.ERecur(args, sp),
+      true
+    )
+  | Ast.ETernary(c, t, x, sp) => let (t2, a) = toRecur(f, ps, t) in
+    let (x2, b) = toRecur(f, ps, x) in (Ast.ETernary(c, t2, x2, sp), a || b)
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => name == f || Array.contains(
+      name,
+      ps
+    )
+      ? (e, false)
+      : let (b2, a) = toRecur(f, ps, body) in
+        (Ast.ELetIn(name, ns, annot, value, b2, sp), a)
+  | Ast.EDo(es, sp) => let last = Array.length(es) - 1 in
+      switch Array.get(last, es) {
+        | Some(x) => let (x2, a) = toRecur(f, ps, x) in
+            (Ast.EDo(Array.take(last, es) ++ [x2], sp), a)
+        | None => (e, false)
+      }
+  | Ast.EMatch(scrut, arms, sp) => let done = arms
+      |> map(arm =>
+        someOf(nm => nm == f || Array.contains(nm, ps), boundIn(arm.pattern))
+          ? (arm, false)
+          : let (b2, a) = toRecur(f, ps, arm.body) in
+            ({ ...arm, body: b2 }, a)) in
+      (
+        Ast.EMatch(scrut, done |> map(d => let (arm, _) = d in arm), sp),
+        someOf(d => let (_, a) = d in a, done)
+      )
+  | _ => (e, false)
+}
+
+// The names a pattern binds. Kept here, not shared: the bootstrap sandbox
+// links only the pipeline modules.
+let boundIn = p => switch p {
+  | Ast.PBind(name, _) => [name]
+  | Ast.PAs(inner, name, _, _) => [name] ++ boundIn(inner)
+  | Ast.PTuple(ps, _) => Array.flatMap(boundIn, ps)
+  | Ast.PRecord(fs, _) => Array.flatMap(f => boundIn(f.pat), fs)
+  | Ast.PCtor(_, ps, _, _) => Array.flatMap(boundIn, ps)
+  | Ast.PArr(ps, rest, _) => Array.flatMap(boundIn, ps)
+      ++ Option.mapOr([], boundIn, rest)
+  | Ast.PList(ps, rest, _) => Array.flatMap(boundIn, ps)
+      ++ Option.mapOr([], boundIn, rest)
+  | Ast.POr(alts, _) => Array.head(alts) |> Option.mapOr([], boundIn)
+  | _ => []
+}
+
+let mapSeq = (elems, f) =>
+  elems
+    |> map(el => switch el {
+      | Ast.SEExpr(x) => Ast.SEExpr(f(x))
+      | Ast.SESpread(x) => Ast.SESpread(f(x))
+    })
+
+// An expression with `f` applied to each direct subexpression. One arm per
+// node kind, so a new kind is a compile error here.
+let mapKids = (e, f) => switch e {
+  | Ast.ERef(_, _) => e
+  | Ast.ENum(_, _, _) => e
+  | Ast.EUnit(_) => e
+  | Ast.EBool(_, _) => e
+  | Ast.EStr(_, _) => e
+  | Ast.ECall(fn, args, origin, sp) => Ast.ECall(
+      f(fn),
+      args |> map(f),
+      origin,
+      sp
+    )
+  | Ast.ELambda(params, body, sp) => Ast.ELambda(params, f(body), sp)
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
+      name,
+      ns,
+      annot,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      monad,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.EPipe(left, right, fast, sp) => Ast.EPipe(f(left), f(right), fast, sp)
+  | Ast.ETernary(c, t, x, sp) => Ast.ETernary(f(c), f(t), f(x), sp)
+  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
+      f(scrut),
+      arms
+        |> map(a => { ...a, guard: Option.map(f, a.guard), body: f(a.body) }),
+      sp
+    )
+  | Ast.ERecord(fields, spread, sp) => Ast.ERecord(
+      fields |> map(x => { ...x, value: f(x.value) }),
+      Option.map(f, spread),
+      sp
+    )
+  | Ast.EField(target, name, optional, sp) => Ast.EField(
+      f(target),
+      name,
+      optional,
+      sp
+    )
+  | Ast.ELoop(params, body, sp) => Ast.ELoop(
+      params |> map(p => { ...p, init: f(p.init) }),
+      f(body),
+      sp
+    )
+  | Ast.ERecur(args, sp) => Ast.ERecur(args |> map(f), sp)
+  | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
+  | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
+  | Ast.EArr(elems, sp) => Ast.EArr(mapSeq(elems, f), sp)
+  | Ast.EList(elems, sp) => Ast.EList(mapSeq(elems, f), sp)
+  | Ast.ESet(elems, sp) => Ast.ESet(mapSeq(elems, f), sp)
+  | Ast.EMap(entries, sp) => Ast.EMap(
+      entries |> map(x => { key: f(x.key), value: f(x.value) }),
+      sp
+    )
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      parts
+        |> map(p => switch p {
+          | Ast.IPExpr(x) => Ast.IPExpr(f(x))
+          | lit => lit
+        }),
+      sp
+    )
+}
+
+// The lambda named `f` with its self tail calls as a loop, or unchanged.
+let tailLoop = (f, lam) => switch lam {
+  | Ast.ELambda(ps, body, sp) => switch plainParams(ps) {
+      | Some(named) when !someOf(nn => let (nm, _) = nn in nm == f, named) => let (b2, found) = toRecur(
+          f,
+          named |> map(nn => let (nm, _) = nn in nm),
+          body
+        ) in
+        let params = named
+          |> map(nn =>
+            let (nm, nsp) = nn in
+              { name: nm, nameSpan: nsp, init: Ast.ERef(nm, nsp) }) in
+          // The step protocol allocates per iteration and nests closures,
+          // so a loop that needs it would cost more than the call it saves.
+          found && !loopNeedsStep(b2, params)
+            ? Ast.ELambda(ps, Ast.ELoop(params, b2, sp), sp)
+            : lam
+      | _ => lam
+    }
+  | _ => lam
+}
+
+let tailLoopsIn = e => switch mapKids(e, tailLoopsIn) {
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
+      name,
+      ns,
+      annot,
+      tailLoop(name, value),
+      body,
+      sp
+    )
+  | other => other
+}
+
+let tailLoops = stmts =>
+  stmts
+    |> map(s => switch s {
+      | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
+          name,
+          ns,
+          annot,
+          tailLoop(name, tailLoopsIn(value)),
+          exported,
+          doc,
+          sp
+        )
+      | Ast.SExpr(value, sp) => Ast.SExpr(tailLoopsIn(value), sp)
+      | other => other
+    })
+
+// Whether each init is its own parameter's name: a self tail call's loop
+// (ADR 0202), whose state is the arrow's parameters.
+let identityLoop = params =>
+  allOf(
+    p => switch p.init { | Ast.ERef(n, _) => n == p.name | _ => false },
+    params
+  )
+
 let genLoopBlock = (ctx: GCtx, params, body) =>
   let snap = capturesAny(params |> map(p => p.name), false, body) in
   let state = snap
@@ -1318,15 +1530,21 @@ let genLoopBlock = (ctx: GCtx, params, body) =>
   // Every init reads the scope outside the loop. When one names a parameter,
   // a `let` would read the new binding (TDZ or the new value), so the inits
   // become the arguments of an arrow whose parameters are the state (ADR 0200).
-  let outer = !snap && someOf(
+  let same = identityLoop(params) in
+  let outer = !snap && !same && someOf(
     p => capturesAny(params |> map(q => q.name), true, p.init),
     params
   ) in
-  let typed = p => suffixOr(p.name, hook1(ctx.annotateLetin, p.init)) in
-  let decls = Str.join(
-    " ",
-    state |> map(p => "let ${typed(p)} = ${ctx->genExpr(p.init)};")
-  ) in
+  // An identity loop's state is the arrow's parameters; a snapshot copy
+  // takes their declared types.
+  let typed = p =>
+    same ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, p.init)) in
+  let decls = same && !snap
+    ? ""
+    : Str.join(
+      " ",
+      state |> map(p => "let ${typed(p)} = ${ctx->genExpr(p.init)};")
+    ) in
   let binds = snap
     ? "const ${Str.join(", ", params |> map(p => "${p.name} = ${ctx->tempName("$${p.name}")}"))}; "
     : "" in
@@ -1444,7 +1662,7 @@ let genLambdaBodyIn = (ctx: GCtx, e, bound, prefix) =>
           // A loop directly under a lambda emits as the arrow's block body — no
           // IIFE. Param names clashing with the arrow's own params would be a JS
           // redeclaration, so those fall through to the IIFE form (ADR 0056).
-          loopParamFree(params, 0, bound)
+          loopParamFree(params, 0, bound) || identityLoop(params)
             ? "{ ${prefix}${ctx->genLoopBlock(params, body)} }"
             : prefix == ""
             ? ctx->genLambdaBody(e)
@@ -2722,7 +2940,7 @@ ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
     }
   | Ast.ELoop(params, body, _) =>
     // A switch in tail position with a recur lowers via the step protocol.
-    let acc1 = ctx->loopNeedsStep(body, params)
+    let acc1 = loopNeedsStep(body, params)
       ? Set.add("_recur", Set.add("_done", acc))
       : acc in
     let acc2 = ctx->loopInitRefsFrom(params, 0, acc1) in
@@ -2942,7 +3160,8 @@ let genStmtAllFrom = (ctx: GCtx, stmts, i) => switch Array.get(i, stmts) {
 /// Emit one program under explicit backend options. The JS backend calls
 /// `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
 /// the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
-export let codegenWith = (stmts, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
+export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
+  let stmts = tailLoops(stmts0) in
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = seedBuiltinCtorKeys(stmts, keys0) in
   let userNames0 = Set.union(
@@ -3075,7 +3294,9 @@ let opDepCtx = (stmts, imported, ns, jsDefs) =>
 /// The runtime helpers a program references, for the TS backend's
 /// `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
 /// does, so the two agree on ctor keys and namespace ids.
-export let runtimeDepNames = (stmts, imported, ns, jsDefs, runtimeDeps) =>
+export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
+  // The helpers of the code that codegen emits, after its rewrites.
+  let stmts = tailLoops(stmts0) in
   let ctx = opDepCtx(stmts, imported, ns, jsDefs) in
     // `helper as alias` for each aliased operator call: the import renames the
     // runtime's own helper, so no module name can reach it.

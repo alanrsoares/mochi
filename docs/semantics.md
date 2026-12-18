@@ -136,9 +136,11 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   after `recur` binds new ones (`test/examples.spec.ts`, the oracle).
 - Arguments evaluate left to right, after the callee.
 - On wasm, a call in tail position does not grow the stack, also through a
-  closure. On JS it can: the engine may not eliminate tail calls. Only
-  `loop`/`recur` is stack-safe on every backend
-  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+  closure. On JS, a function's call to itself in tail position does not
+  grow the stack, and other tail calls can: the engine may not eliminate
+  them. Only `loop`/`recur` and self tail calls are stack-safe on every
+  backend ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md),
+  [ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
 - A `loop`'s inits evaluate left to right, in the scope outside the loop. In
   `loop (n = n + 1, acc = n)`, both inits read the outer `n`.
 - A generic function behaves the same at every type it is used at

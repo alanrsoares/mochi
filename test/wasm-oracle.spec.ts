@@ -217,6 +217,18 @@ let out = run(2)`,
   } }
 let out = run(3)`,
   ),
+  inline(
+    "deep self tail calls (ADR 0202)",
+    `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
+let sum = (k: number) =>
+  let go = (i: number, acc: number) => i > k ? acc : go(i + 1, acc + i) in
+    go(0, 0)
+let walk = (xs: [number], acc: number) => switch Array.head(xs) {
+  | Some(x) => walk(Array.drop(1, xs), acc + x)
+  | None => acc
+}
+let out = (count(1000000, 0), sum(1000000), walk([1, 2, 3], 0))`,
+  ),
   ...Object.entries(optionalArms).map(([label, arms]) =>
     inline(
       `optional field match: ${label}`,
