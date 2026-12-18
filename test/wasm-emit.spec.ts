@@ -8,6 +8,7 @@ import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildWasmWith } from "@mochi/compiler/module";
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
+import { match } from "@onrails/pattern";
 import fc from "fast-check";
 
 type NumFn = (...args: number[]) => number;
@@ -1965,7 +1966,7 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
 
   test.each([
     [
-      'extern g : bool -> number = "m" "g"\nexport let f = (n: number) => g(n > 1)',
+      'extern g : Set<number> -> number = "m" "g"\nexport let f = (n: number) => g(Set.fromArray([n]))',
       "type of extern 'g'",
       0,
     ],
@@ -2021,6 +2022,48 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       expect(result.error[0]?.message).toStartWith(`wasm: unsupported ${what}`);
       expect(result.error[0]?.start).toBe(start);
     }
+  });
+});
+
+describe("externs convert records, variants, arrays and bools (ADR 0206)", () => {
+  const src = `type Pt = { x: number, y: number }
+extern readIt : string -> Result<string, string> = "app" "readIt"
+extern norm : Pt -> Pt = "app" "norm"
+extern total : [number] -> Option<number> = "app" "total"
+extern flag : bool -> number = "app" "flag"
+export let read = (s: string) => switch readIt(s) { | Ok(v) => "ok:\${v}" | Err(e) => "err:\${e}" }
+export let half = (x: number) => norm({ x, y: 2 }).x
+export let sum = (n: number) => Option.unwrapOr(-1, total(Array.range(0, n)))
+export let bit = (n: number) => flag(n > 1)`;
+  type Pt = { readonly x: number; readonly y: number };
+  const app = {
+    readIt: (s: string) =>
+      s === "" ? { _tag: "Err", error: "empty" } : { _tag: "Ok", value: s.toUpperCase() },
+    norm: (p: Pt): Pt => ({ x: p.x / p.y, y: 1 }),
+    total: (xs: number[]) =>
+      xs.length === 0 ? { _tag: "None" } : { _tag: "Some", value: xs.reduce((a, b) => a + b) },
+    flag: (b: unknown) => (b === true ? 1 : b === false ? 0 : -1),
+  };
+  const mod = new WebAssembly.Module(bytesOf(src));
+  const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), app }).exports as Record<
+    string,
+    AnyFn
+  >;
+  const js = compileAndEval(src.replaceAll("export let", "let"), "{ read, half, sum, bit }", {
+    match,
+    ...app,
+  }) as Record<string, AnyFn>;
+
+  test.each([
+    ["read", "hi"],
+    ["read", ""],
+    ["half", 9],
+    ["sum", 4],
+    ["sum", 0],
+    ["bit", 2],
+    ["bit", 0],
+  ] as const)("%s(%p) agrees with the JS backend", (name, arg) => {
+    expect(ex[name]?.(arg)).toEqual(js[name]?.(arg));
   });
 });
 

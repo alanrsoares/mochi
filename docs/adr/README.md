@@ -237,6 +237,7 @@ What else was on the table and why not.
 | [0203](0203-eager-array-range.md) | `Array.range`: an eager range | Accepted |
 | [0204](0204-inference-returns-marked-ast.md) | Inference returns the marked AST; it does not mutate it | Accepted |
 | [0205](0205-prelude-tables-as-mochi-data.md) | The prelude and JSX schema tables are generated Mochi data | Accepted |
+| [0206](0206-wasm-externs-convert-at-the-boundary.md) | Wasm: externs convert records, variants, arrays and bools at the boundary | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

@@ -371,6 +371,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   function, such as `let alias = mk`, counts as a call of what it names. A
   generic value that reaches an extern and has no use still gets one copy,
   with its type variables at unit, so its externs run once, as in JS.
+- An extern call passes the JS backend's values. A record, a variant or an
+  array argument converts to the JS value, and a bool argument is a JS
+  boolean. A record, a variant or an array result converts back
+  ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
+  `Map` or a closure that an extern takes or returns is a diagnostic.
 - A program may make at most 4,096 instances of generic functions. The use
   that would make the next one is a diagnostic
   ([ADR 0191](adr/0191-wasm-instance-cap-4096.md)).

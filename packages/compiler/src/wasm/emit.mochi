@@ -76,7 +76,15 @@ type WasmGlobal = {
   sp: Ast.Span
 }
 /// An extern the module imports as a function (ADR 0175): its index and type.
-type WasmExtern = { index: number, sig: WasmSig }
+/// An imported extern: its function index, its signature, the code that
+/// converts each argument to a JS value, and the code that converts its
+/// result back (ADR 0206).
+type WasmExtern = {
+  index: number,
+  sig: WasmSig,
+  args: [[number]],
+  back: [number]
+}
 /// A constructor's struct subtype: its tag (its index in the variant), its
 /// type index, its variant's base type index and constructor count, its
 /// payload's value types, and the JS backend's tag key, tag and field keys.
@@ -1596,11 +1604,20 @@ let strCall = (ctx: WasmCtx, name, code, after, rep, extra: [WasmRep], sp) => sw
   | None => unsupported("string operation '${name}' (import missing)", sp)
 }
 
-// A saturated call to an imported extern.
+// A saturated call to an imported extern, each value converted at the
+// boundary (ADR 0206).
 let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ctx.externs) {
   | Some(x) when Array.length(s.codes) == Array.length(x.sig.params) => Ok(
       {
-        code: flat(s.codes) ++ [16] ++ uleb(x.index),
+        code: flat(
+          indexed(s.codes)
+            |> map(jc =>
+              let (j, c) = jc in
+                c ++ (Array.get(j, x.args) |> Option.unwrapOr([])))
+        )
+          ++ [16]
+          ++ uleb(x.index)
+          ++ x.back,
         rep: x.sig.result,
         extra: s.extra
       }
@@ -1611,12 +1628,22 @@ let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ct
 // The number of parameters of a curried arrow.
 let arity = ty => switch ty { | Types.TyFn(_, b) => 1 + arity(b) | _ => 0 }
 
-// An extern as an imported function, or why it cannot be one. It takes
-// numbers and strings, since a bool would reach JS as 0 or 1, and returns a
-// number, bool or string.
-let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, bases: Map<string, number>, sp) =>
+// An extern's parameter type on the JS side: a bool or a struct crosses as
+// a JS value (ADR 0206).
+let jsParam = r => r == RI32 || isRef(r) ? RStr : r
+
+// An extern as an imported function, or why it cannot be one. A struct
+// parameter or result converts at the boundary when every struct type it
+// reaches converts (ADR 0180, ADR 0206).
+let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
   let sig = Map.get(name, env)
-    |> Option.flatMap(sc => sigOf(sc.ty, arity(sc.ty), bases)) in
+    |> Option.flatMap(sc => sigOf(sc.ty, arity(sc.ty), tys.bases)) in
+  let converts = (x: WasmSig) =>
+    !isRef(
+      x.result
+    ) && Option.isNone(
+      Array.find(isRef, x.params)
+    ) || Option.isSome(bndReach(tys, x)) in
     Str.startsWith(
       "mochi:get:",
       modName
@@ -1634,7 +1661,7 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, bases
         sp
       )
       : switch sig {
-        | Some(x) when Array.length(x.params) > 0 && Array.length(Array.filter(r => r != RF64 && r != RStr, x.params)) == 0 && x.result != RNever && !isRef(x.result) => Ok(
+        | Some(x) when Array.length(x.params) > 0 && x.result != RNever && converts(x) => Ok(
             {
               name,
               sig: x,
@@ -1642,14 +1669,14 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, bases
                 name: imported,
                 module: modName,
                 ty: [96]
-                  ++ vec(x.params |> map(valType))
+                  ++ vec(x.params |> map(r => valType(jsParam(r))))
                   ++ [1]
-                  ++ valType(x.result)
+                  ++ valType(outerRep(x.result))
               }
             }
           )
         | _ => unsupported(
-            "type of extern '${name}' (number and string parameters, a number, bool or string result)",
+            "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
             sp
           )
       }
@@ -4031,6 +4058,37 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
   ) in
   let tys = collectTypes(stmts, progEnv, lib.env, allTys) in
   let distinct = Array.dedupe in
+  // Each extern a function calls, other than the `"wasm"` intrinsics, is an
+  // imported function (ADR 0175): a program's own, and the `"mochi:host"`
+  // helpers of `strings.mochi`.
+  let called = Set.fromArray(
+    progItems
+      |> Array.flatMap(it => switch it.stmt {
+        | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => freeRefs(
+            body,
+            Set.fromArray(paramNames(params))
+          )
+            |> map(r => let (n, _) = r in n)
+        | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
+            |> map(r => let (n, _) = r in n)
+        | _ => []
+      })
+  ) in
+  let externs = (stmts |> map(st => (st, env)))
+    ++ (lib.stmts |> map(st => (st, lib.env)))
+    |> Array.flatMap(se =>
+      let (st, e) = se in
+        switch st {
+          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+              (
+                name,
+                curried
+                  ? unsupported("curried extern '${name}'", sp)
+                  : externOf(name, modName, imported, e, tys, sp)
+              )
+            ]
+          | _ => []
+        }) in
   // An exported function whose signature holds a struct type is exported
   // through a wrapper that converts its values (ADR 0180), when every struct
   // type it reaches is a record, a variant or an array.
@@ -4047,8 +4105,20 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
   let convertible = Set.fromArray(
     bndRoots |> map(nr => let (n, _) = nr in n)
   ) in
-  let bndIdxs = bndRoots
-    |> Array.flatMap(nr => let (_, r) = nr in r)
+  // An extern's struct values convert the same way (ADR 0206).
+  let externReach = externs
+    |> Array.flatMap(nr => switch nr {
+      | (_, Ok(x)) => bndReach(tys, x.sig) |> Option.unwrapOr([])
+      | _ => []
+    }) in
+  let externBool = externs
+    |> Array.find(nr => switch nr {
+      | (_, Ok(x)) => Array.contains(RI32, x.sig.params)
+      | _ => false
+    })
+    |> Option.isSome in
+  let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
+    ++ externReach
     |> distinct in
   let bndLits = bndIdxs
     |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
@@ -4084,37 +4154,6 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
   let usesStr = Array.length(
     lits
   ) > 0 || (Array.find(hasStr, allTys) |> Option.isSome) || structStr in
-  // Each extern a function calls, other than the `"wasm"` intrinsics, is an
-  // imported function (ADR 0175): a program's own, and the `"mochi:host"`
-  // helpers of `strings.mochi`.
-  let called = Set.fromArray(
-    progItems
-      |> Array.flatMap(it => switch it.stmt {
-        | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => freeRefs(
-            body,
-            Set.fromArray(paramNames(params))
-          )
-            |> map(r => let (n, _) = r in n)
-        | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
-            |> map(r => let (n, _) = r in n)
-        | _ => []
-      })
-  ) in
-  let externs = (stmts |> map(st => (st, env)))
-    ++ (lib.stmts |> map(st => (st, lib.env)))
-    |> Array.flatMap(se =>
-      let (st, e) = se in
-        switch st {
-          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
-              (
-                name,
-                curried
-                  ? unsupported("curried extern '${name}'", sp)
-                  : externOf(name, modName, imported, e, tys.bases, sp)
-              )
-            ]
-          | _ => []
-        }) in
   let externOk = externs
     |> Array.flatMap(nr =>
       let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }) in
@@ -4124,7 +4163,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     |> Array.flatMap(nr =>
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
-    ++ (Array.length(bndIdxs) > 0 ? bndImports : []) in
+    ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
   let user = collectFns(
@@ -4230,6 +4269,23 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
           }
         ))
   ) in
+  // Two converters per struct type an export or an extern reaches, after
+  // the compare functions (ADR 0180, ADR 0206).
+  let cvFirst = cmpFirst + Array.length(cmpIdxs) in
+  let bnd = {
+    imports: Map.fromEntries(
+      indexed(strImported) |> map(im => let (i, m) = im in (m.name, i))
+    ),
+    strs: Map.fromEntries(
+      indexed(litNames) |> map(iv => let (i, v) = iv in (v, i))
+    ),
+    toJs: Map.fromEntries(
+      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j))
+    ),
+    fromJs: Map.fromEntries(
+      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j + 1))
+    )
+  } in
   let shared = {
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
@@ -4241,17 +4297,24 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     arrs: tys.arrs,
     paps,
     failed: Set.fromArray(user.failed ++ mono.generic ++ externFailed),
-    strs: Map.fromEntries(
-      indexed(litNames) |> map(iv => let (i, v) = iv in (v, i))
-    ),
-    imports: Map.fromEntries(
-      indexed(strImported) |> map(im => let (i, m) = im in (m.name, i))
-    ),
+    strs: bnd.strs,
+    imports: bnd.imports,
     externs: Map.fromEntries(
       indexed(externOk)
         |> map(ix =>
           let (i, x) = ix in
-            (x.name, { index: Array.length(strImported) + i, sig: x.sig }))
+            (
+              x.name,
+              {
+                index: Array.length(strImported) + i,
+                sig: x.sig,
+                args: x.sig.params
+                  |> map(r => jsParam(r) == r ? [] : toJsVal(bnd, r, [])),
+                back: isRef(x.sig.result)
+                  ? fromJsVal(bnd, x.sig.result, [])
+                  : []
+              }
+            ))
     ),
     globals: Map.fromEntries(globals |> map(g => (g.name, g))),
     eqs,
@@ -4301,7 +4364,6 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
   // After the eq functions: two converters per struct type an export
   // reaches, to JS and from JS, then one exported wrapper per converted
   // export (ADR 0180). Each is its name, its type and its body.
-  let cvFirst = cmpFirst + Array.length(cmpIdxs) in
   let strCmp = Map.get("compare", shared.imports) |> Option.unwrapOr(0) in
   let cmpFns = cmpIdxs
     |> map(i =>
@@ -4310,16 +4372,6 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
         [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127],
         cmpBody(eqShape(tys, i), cmps, strCmp)
       )) in
-  let bnd = {
-    imports: shared.imports,
-    strs: shared.strs,
-    toJs: Map.fromEntries(
-      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j))
-    ),
-    fromJs: Map.fromEntries(
-      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j + 1))
-    )
-  } in
   let wrapped = user.fns
     |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
   let extraFns0 = cmpFns

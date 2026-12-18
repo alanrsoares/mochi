@@ -55,8 +55,11 @@ export type WasmGlobal = {
 };
 /**
  * An extern the module imports as a function (ADR 0175): its index and type.
+ * An imported extern: its function index, its signature, the code that
+ * converts each argument to a JS value, and the code that converts its
+ * result back (ADR 0206).
  */
-export type WasmExtern = { index: number; sig: WasmSig };
+export type WasmExtern = { index: number; sig: WasmSig; args: number[][]; back: number[] };
 /**
  * A constructor's struct subtype: its tag (its index in the variant), its
  * type index, its variant's base type index and constructor count, its
@@ -2868,7 +2871,23 @@ const externCall = (ctx: WasmCtx, name: string, s: WasmSeq, sp: SpanAt): Result<
     _v._tag === "Some" && (({ value: x }) => length(s.codes) === length(x.sig.params))(_v)
       ? (({ value: x }) =>
           Ok({
-            code: concat(concat(flat(s.codes), [16]), uleb(x.index)),
+            code: concat(
+              concat(
+                concat(
+                  flat(
+                    map(
+                      (jc: [number, number[]]) =>
+                        (([j, c]: [number, number[]]) =>
+                          concat(c, _Option_unwrapOr([] as number[], _Array_get(j, x.args))))(jc),
+                      indexed(s.codes),
+                    ),
+                  ),
+                  [16],
+                ),
+                uleb(x.index),
+              ),
+              x.back,
+            ),
             rep: x.sig.result,
             extra: s.extra,
           }) as Result<WasmGen, PErr[]>)(_v)
@@ -2887,56 +2906,83 @@ const arity: (ty: Ty) => number = (ty: Ty) => {
     }
   }
 };
-const externOf = (
+const jsParam: (r: WasmRep) => WasmRep = (r: WasmRep) =>
+  r._tag === "RI32" || isRef(r) ? (RStr as WasmRep) : r;
+const externOf: <A, B>(
   name: string,
   modName: string,
   imported: string,
   env: Map<string, Scheme>,
-  bases: Map<string, number>,
+  tys: {
+    bases: Map<string, number>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    ctors: Map<A, WasmCtor>;
+  } & B,
   sp: SpanAt,
-): Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]> => {
-  const sig: Option<WasmSig> = _Option_flatMap(
-    (sc: Scheme) => sigOf(sc.ty, arity(sc.ty), bases),
-    _Map_get(name, env),
-  );
-  return _Str_startsWith("mochi:get:", modName) ||
-    _Str_startsWith("mochi:set:", modName) ||
-    _Str_startsWith("mochi:new:", modName)
-    ? (unsupported(`extern '${name}' (only functions, not get, set or new)`, sp) as Result<
-        { name: string; sig: WasmSig; imp: WasmImport },
-        PErr[]
-      >)
-    : _Option_isNone(utf8(modName)) || _Option_isNone(utf8(imported))
-      ? (unsupported(`extern '${name}' with a lone surrogate in its module or name`, sp) as Result<
+) => Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]> = _curry(
+  6,
+  <A, B>(
+    name: string,
+    modName: string,
+    imported: string,
+    env: Map<string, Scheme>,
+    tys: {
+      bases: Map<string, number>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      ctors: Map<A, WasmCtor>;
+    } & B,
+    sp: SpanAt,
+  ) => {
+    const sig: Option<WasmSig> = _Option_flatMap(
+      (sc: Scheme) => sigOf(sc.ty, arity(sc.ty), tys.bases),
+      _Map_get(name, env),
+    );
+    const converts: (a: WasmSig) => boolean = (x: WasmSig) =>
+      (!isRef(x.result) && _Option_isNone(_Array_find(isRef, x.params))) ||
+      _Option_isSome(bndReach(tys, x));
+    return _Str_startsWith("mochi:get:", modName) ||
+      _Str_startsWith("mochi:set:", modName) ||
+      _Str_startsWith("mochi:new:", modName)
+      ? (unsupported(`extern '${name}' (only functions, not get, set or new)`, sp) as Result<
           { name: string; sig: WasmSig; imp: WasmImport },
           PErr[]
         >)
-      : ((_v) =>
-          _v._tag === "Some" &&
-          (({ value: x }) =>
-            length(x.params) > 0 &&
-            length(filter((r: WasmRep) => r._tag !== "RF64" && r._tag !== "RStr", x.params)) ===
-              0 &&
-            x.result._tag !== "RNever" &&
-            !isRef(x.result))(_v)
-            ? (({ value: x }) =>
-                Ok({
-                  name: name,
-                  sig: x,
-                  imp: {
-                    name: imported,
-                    module: modName,
-                    ty: concat(
-                      concat(concat([96], vec(map(valType, x.params))), [1]),
-                      valType(x.result),
-                    ),
-                  },
-                }) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)(_v)
-            : (unsupported(
-                `type of extern '${name}' (number and string parameters, a number, bool or string result)`,
-                sp,
-              ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>))(sig);
-};
+      : _Option_isNone(utf8(modName)) || _Option_isNone(utf8(imported))
+        ? (unsupported(
+            `extern '${name}' with a lone surrogate in its module or name`,
+            sp,
+          ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)
+        : ((_v) =>
+            _v._tag === "Some" &&
+            (({ value: x }) => length(x.params) > 0 && x.result._tag !== "RNever" && converts(x))(
+              _v,
+            )
+              ? (({ value: x }) =>
+                  Ok({
+                    name: name,
+                    sig: x,
+                    imp: {
+                      name: imported,
+                      module: modName,
+                      ty: concat(
+                        concat(
+                          concat([96], vec(map((r: WasmRep) => valType(jsParam(r)), x.params))),
+                          [1],
+                        ),
+                        valType(outerRep(x.result)),
+                      ),
+                    },
+                  }) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>)(_v)
+              : (unsupported(
+                  `type of extern '${name}' (a function whose records, variants and arrays convert to JS values)`,
+                  sp,
+                ) as Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>))(sig);
+  },
+);
 const strName: (v: string) => number[] = (v: string) =>
   vec(map((b: number) => [b], _Option_unwrapOr([] as number[], utf8(v))));
 const strConst = (ctx: WasmCtx, v: string): Option<number[]> =>
@@ -5552,7 +5598,15 @@ const ctxOf: <T>(
         tys: Map<string, Ty>;
       }
     >;
-    externs: Map<string, { index: number; sig: { params: WasmRep[]; result: WasmRep } }>;
+    externs: Map<
+      string,
+      {
+        args: number[][];
+        back: number[];
+        index: number;
+        sig: { params: WasmRep[]; result: WasmRep };
+      }
+    >;
     imports: Map<string, number>;
     strs: Map<string, number>;
     failed: Set<string>;
@@ -5621,7 +5675,15 @@ const ctxOf: <T>(
           tys: Map<string, Ty>;
         }
       >;
-      externs: Map<string, { index: number; sig: { params: WasmRep[]; result: WasmRep } }>;
+      externs: Map<
+        string,
+        {
+          args: number[][];
+          back: number[];
+          index: number;
+          sig: { params: WasmRep[]; result: WasmRep };
+        }
+      >;
       imports: Map<string, number>;
       strs: Map<string, number>;
       failed: Set<string>;
@@ -7735,6 +7797,58 @@ const emitWasm$ = (
     units: Set<string>;
   } = collectTypes$(stmts, progEnv, lib.env, allTys);
   const distinct: (a: number[]) => number[] = _Array_dedupe;
+  const called: Set<string> = _Set_fromArray(
+    _Array_flatMap(
+      (it: LiftItem) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.value._tag === "ELambda"
+            ? (({ value: { params, body } }) =>
+                map(
+                  (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+                  freeRefs(body, _Set_fromArray(paramNames(params))),
+                ))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : _v._tag === "SLet"
+              ? (({ value }) =>
+                  map(
+                    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+                    freeRefs(value, new Set<string>()),
+                  ))(_v)
+              : ([] as string[]))(it.stmt),
+      progItems,
+    ),
+  );
+  const externs: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>][] =
+    _Array_flatMap(
+      (se: [Stmt, Map<string, Scheme>]) =>
+        (([st, e]: [Stmt, Map<string, Scheme>]) =>
+          ((_v) =>
+            _v._tag === "SExtern" &&
+            (({ name, module: modName, imported, curried, span: sp }) =>
+              modName !== "wasm" && _Set_has(name, called))(_v)
+              ? (({ name, module: modName, imported, curried, span: sp }) => [
+                  _tuple(
+                    name,
+                    curried
+                      ? (unsupported(`curried extern '${name}'`, sp) as Result<
+                          { name: string; sig: WasmSig; imp: WasmImport },
+                          PErr[]
+                        >)
+                      : externOf(name, modName, imported, e, tys, sp),
+                  ),
+                ])(_v)
+              : ([] as [
+                  string,
+                  Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>,
+                ][]))(st))(se),
+      concat(
+        map((st: Stmt) => _tuple(st, env), stmts),
+        map((st: Stmt) => _tuple(st, lib.env), lib.stmts),
+      ),
+    );
   const bndRoots: [string, number[]][] = _Array_flatMap(
     (it: LiftItem) =>
       ((_v) =>
@@ -7761,8 +7875,45 @@ const emitWasm$ = (
   const convertible: Set<string> = _Set_fromArray(
     map((nr: [string, number[]]) => (([n, ,]: [string, number[]]) => n)(nr), bndRoots),
   );
+  const externReach: number[] = _Array_flatMap(
+    (nr: [string, Result<{ sig: WasmSig; name: string; imp: WasmImport }, PErr[]>]) =>
+      ((_v) =>
+        _v[1]._tag === "Ok"
+          ? (([, { value: x }]) => _Option_unwrapOr([] as number[], bndReach(tys, x.sig)))(
+              _v as [
+                [string, Result<{ sig: WasmSig; name: string; imp: WasmImport }, PErr[]>][0],
+                Extract<
+                  [string, Result<{ sig: WasmSig; name: string; imp: WasmImport }, PErr[]>][1],
+                  { _tag: "Ok" }
+                >,
+              ],
+            )
+          : ([] as number[]))(nr),
+    externs,
+  );
+  const externBool: boolean = _Option_isSome(
+    _Array_find(
+      (nr: [string, Result<{ sig: WasmSig; name: string; imp: WasmImport }, PErr[]>]) =>
+        ((_v) =>
+          _v[1]._tag === "Ok"
+            ? (([, { value: x }]) => _Array_contains(RI32 as WasmRep, x.sig.params))(
+                _v as [
+                  [string, Result<{ sig: WasmSig; name: string; imp: WasmImport }, PErr[]>][0],
+                  Extract<
+                    [string, Result<{ sig: WasmSig; name: string; imp: WasmImport }, PErr[]>][1],
+                    { _tag: "Ok" }
+                  >,
+                ],
+              )
+            : false)(nr),
+      externs,
+    ),
+  );
   const bndIdxs: number[] = distinct(
-    _Array_flatMap((nr: [string, number[]]) => (([, r]: [string, number[]]) => r)(nr), bndRoots),
+    concat(
+      _Array_flatMap((nr: [string, number[]]) => (([, r]: [string, number[]]) => r)(nr), bndRoots),
+      externReach,
+    ),
   );
   const bndLits: [string, SpanAt][] = map(
     (k: string) => _tuple(k, { start: 0, end: 0 }),
@@ -7823,58 +7974,6 @@ const emitWasm$ = (
   );
   const usesStr: boolean =
     length(lits) > 0 || _Option_isSome(_Array_find(hasStr, allTys)) || structStr;
-  const called: Set<string> = _Set_fromArray(
-    _Array_flatMap(
-      (it: LiftItem) =>
-        ((_v) =>
-          _v._tag === "SLet" && _v.value._tag === "ELambda"
-            ? (({ value: { params, body } }) =>
-                map(
-                  (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                  freeRefs(body, _Set_fromArray(paramNames(params))),
-                ))(
-                _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                },
-              )
-            : _v._tag === "SLet"
-              ? (({ value }) =>
-                  map(
-                    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                    freeRefs(value, new Set<string>()),
-                  ))(_v)
-              : ([] as string[]))(it.stmt),
-      progItems,
-    ),
-  );
-  const externs: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>][] =
-    _Array_flatMap(
-      (se: [Stmt, Map<string, Scheme>]) =>
-        (([st, e]: [Stmt, Map<string, Scheme>]) =>
-          ((_v) =>
-            _v._tag === "SExtern" &&
-            (({ name, module: modName, imported, curried, span: sp }) =>
-              modName !== "wasm" && _Set_has(name, called))(_v)
-              ? (({ name, module: modName, imported, curried, span: sp }) => [
-                  _tuple(
-                    name,
-                    curried
-                      ? (unsupported(`curried extern '${name}'`, sp) as Result<
-                          { name: string; sig: WasmSig; imp: WasmImport },
-                          PErr[]
-                        >)
-                      : externOf(name, modName, imported, e, tys.bases, sp),
-                  ),
-                ])(_v)
-              : ([] as [
-                  string,
-                  Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>,
-                ][]))(st))(se),
-      concat(
-        map((st: Stmt) => _tuple(st, env), stmts),
-        map((st: Stmt) => _tuple(st, lib.env), lib.stmts),
-      ),
-    );
   const externOk: { name: string; sig: WasmSig; imp: WasmImport }[] = _Array_flatMap(
     (nr: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
       (([, r]: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>]) =>
@@ -7903,7 +8002,7 @@ const emitWasm$ = (
   );
   const strImported: WasmImport[] = concat(
     usesStr ? strImports : ([] as WasmImport[]),
-    length(bndIdxs) > 0 ? bndImports : ([] as WasmImport[]),
+    length(bndIdxs) > 0 || externBool ? bndImports : ([] as WasmImport[]),
   );
   const imported: WasmImport[] = concat(
     strImported,
@@ -8040,6 +8139,34 @@ const emitWasm$ = (
       filter((st: WasmStub) => st.k === 0, stubs),
     ),
   );
+  const cvFirst: number = cmpFirst + length(cmpIdxs);
+  const bnd: WasmBnd = {
+    imports: _Map_fromEntries(
+      map(
+        (im: [number, WasmImport]) => (([i, m]: [number, WasmImport]) => _tuple(m.name, i))(im),
+        indexed(strImported),
+      ),
+    ),
+    strs: _Map_fromEntries(
+      map(
+        (iv: [number, string]) => (([i, v]: [number, string]) => _tuple(v, i))(iv),
+        indexed(litNames),
+      ),
+    ),
+    toJs: _Map_fromEntries(
+      map(
+        (ji: [number, number]) => (([j, i]: [number, number]) => _tuple(i, cvFirst + 2 * j))(ji),
+        indexed(bndIdxs),
+      ),
+    ),
+    fromJs: _Map_fromEntries(
+      map(
+        (ji: [number, number]) =>
+          (([j, i]: [number, number]) => _tuple(i, cvFirst + 2 * j + 1))(ji),
+        indexed(bndIdxs),
+      ),
+    ),
+  };
   const shared: {
     fns: Map<string, WasmFn>;
     rt: Map<string, WasmFn>;
@@ -8068,23 +8195,24 @@ const emitWasm$ = (
     arrs: tys.arrs,
     paps: paps,
     failed: _Set_fromArray(concat(concat(user.failed, mono.generic), externFailed)),
-    strs: _Map_fromEntries(
-      map(
-        (iv: [number, string]) => (([i, v]: [number, string]) => _tuple(v, i))(iv),
-        indexed(litNames),
-      ),
-    ),
-    imports: _Map_fromEntries(
-      map(
-        (im: [number, WasmImport]) => (([i, m]: [number, WasmImport]) => _tuple(m.name, i))(im),
-        indexed(strImported),
-      ),
-    ),
+    strs: bnd.strs,
+    imports: bnd.imports,
     externs: _Map_fromEntries(
       map(
         (ix: [number, { name: string; sig: WasmSig; imp: WasmImport }]) =>
           (([i, x]: [number, { name: string; sig: WasmSig; imp: WasmImport }]) =>
-            _tuple(x.name, { index: length(strImported) + i, sig: x.sig }))(ix),
+            _tuple(x.name, {
+              index: length(strImported) + i,
+              sig: x.sig,
+              args: map(
+                (r: WasmRep) =>
+                  eq(jsParam(r), r) ? ([] as number[]) : toJsVal(bnd, r, [] as number[]),
+                x.sig.params,
+              ),
+              back: isRef(x.sig.result)
+                ? fromJsVal(bnd, x.sig.result, [] as number[])
+                : ([] as number[]),
+            }))(ix),
         indexed(externOk),
       ),
     ),
@@ -8143,7 +8271,6 @@ const emitWasm$ = (
   );
   const equals: number = _Option_unwrapOr(0, _Map_get("equals", shared.imports));
   const eqBodies: number[][] = map((i: number) => eqBody(eqShape(tys, i), eqs, equals), eqIdxs);
-  const cvFirst: number = cmpFirst + length(cmpIdxs);
   const strCmp: number = _Option_unwrapOr(0, _Map_get("compare", shared.imports));
   const cmpFns: [string, number[], number[]][] = map(
     (i: number) =>
@@ -8154,23 +8281,6 @@ const emitWasm$ = (
       ),
     cmpIdxs,
   );
-  const bnd: WasmBnd = {
-    imports: shared.imports,
-    strs: shared.strs,
-    toJs: _Map_fromEntries(
-      map(
-        (ji: [number, number]) => (([j, i]: [number, number]) => _tuple(i, cvFirst + 2 * j))(ji),
-        indexed(bndIdxs),
-      ),
-    ),
-    fromJs: _Map_fromEntries(
-      map(
-        (ji: [number, number]) =>
-          (([j, i]: [number, number]) => _tuple(i, cvFirst + 2 * j + 1))(ji),
-        indexed(bndIdxs),
-      ),
-    ),
-  };
   const wrapped: WasmFn[] = filter(
     (f: WasmFn) => f.exported && _Set_has(f.name, convertible),
     user.fns,
