@@ -233,48 +233,49 @@ let memberOf = (ns, names, g) =>
         Array.contains(m, names) ? Some(m) : None
       : None
 
-// Whether `==` on the type is a wasm opcode or a builtin call (ADR 0176).
-let eqable = t => switch widenLits(t) {
-  | Types.TyCon(n, []) => Array.contains(n, ["number", "bool", "string"])
-  | _ => false
-}
+// Whether `==` on the type may have an eq function (ADR 0179): it holds no
+// function or `Dict`. A `Set` and a `Map` compare without order (ADR 0201).
+// A variant that holds a function has none, and the emitter reports it.
+let eqDeep = t => deep(["Dict"], t)
 
-// Whether `==` on the type may have an eq function (ADR 0179), and an order a
-// compare function (ADR 0193): it holds no function, `Set` or `Map`. A
-// variant that holds a function has neither, and the emitter reports it.
-let eqDeep = t => switch widenLits(t) {
+// Whether the type may have a compare function (ADR 0193): it holds no
+// function, `Set`, `Map` or `Dict`.
+let ordDeep = t => deep(["Set", "Map", "Dict"], t)
+
+// Whether the type holds no function and none of the named types.
+let deep = (no, t) => switch widenLits(t) {
   | Types.TyCon(n, args) => !Array.contains(
       n,
-      ["Set", "Map", "Dict"]
-    ) && !(Array.find(a => !eqDeep(a), args) |> Option.isSome)
-  | Types.TyRecord(row) => rowEqDeep(row)
+      no
+    ) && !(Array.find(a => !deep(no, a), args) |> Option.isSome)
+  | Types.TyRecord(row) => rowDeep(no, row)
   | Types.TyFn(_, _) => false
   | _ => true
 }
-let rowEqDeep = row => switch row {
-  | Types.RowExtend(_, t, _, rest) => eqDeep(t) && rowEqDeep(rest)
+let rowDeep = (no, row) => switch row {
+  | Types.RowExtend(_, t, _, rest) => deep(no, t) && rowDeep(no, rest)
   | _ => true
 }
 
 // Whether an `Array` member's helper takes the reference's type `ty`:
-// `contains` compares by `==`; `sort` and `sortBy` order and `dedupe` and
-// `dedupeBy` compare elements or keys structurally (ADR 0193).
+// `contains`, `dedupe` and `dedupeBy` compare elements or keys structurally,
+// and `sort` and `sortBy` order them (ADR 0193, 0201).
 let arrayOk = (m, ty) => switch (m, ty) {
   | ("contains", _) => eqArg(ty)
   | ("dedupe", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
   | ("dedupeBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
   | ("dedupe", _) => false
   | ("dedupeBy", _) => false
-  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
-  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
+  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => ordDeep(e)
+  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => ordDeep(k)
   | ("sort", _) => false
   | ("sortBy", _) => false
   | _ => true
 }
 
-// Whether the first parameter of a reference's type is `eqable`.
+// Whether `==` can compare the first parameter of a reference's type.
 let eqArg = ty => switch ty {
-  | Some(Types.TyFn(a, _)) => eqable(a)
+  | Some(Types.TyFn(a, _)) => eqDeep(a)
   | _ => false
 }
 

@@ -548,6 +548,59 @@ let out = (f((1, 2)), f((0, 2)), g(Some((3, 4))), h(((1, 2), 3)), loop (p = (1, 
 let xs = [nan]
 let out = (xs == Array.sort(xs), xs == [...xs], Array.sort([]) == [])`,
   ),
+  // A Set and a Map have struct types of their own (ADR 0201), so `==`,
+  // `sort` and export of `[T]` work next to a `Set<T>` or a `Map`.
+  inline(
+    "a Set does not block == and sort on its array type",
+    `let n = Set.size(Set.fromArray([1]))
+let out = [1, 2] == [1, 2]
+let out2 = Array.sort([[2], [1]])`,
+    ["n", "out", "out2"],
+  ),
+  inline("Set.toArray is an exported array", "let out = Set.toArray(Set.fromArray([1, 2, 1]))"),
+  inline(
+    "a Map does not block == and export of its entry array",
+    `let m = Map.fromEntries([(1, "a")])
+let out = ([(1, "a")] == [(1, "a")], Map.size(m), Map.keys(m))
+let out2 = [(1, "a")]`,
+    ["out", "out2"],
+  ),
+  inline(
+    "== on a Set or a Map ignores insertion order",
+    `let nan = 0 / 0
+let s = Set.fromArray(["a", "b"])
+let out = (
+  Set.fromArray([1, 2, 3]) == Set.fromArray([3, 1, 2]),
+  Set.fromArray([1, 2]) == Set.fromArray([1, 3]),
+  #{1, 2} == #{2, 1, 2},
+  s == Set.add("a", s),
+  Set.fromArray([nan, -0]) == Set.fromArray([0, nan]),
+  Set.fromArray([{ a: 1, b: "x" }, { a: 2, b: "y" }]) == Set.fromArray([{ a: 2, b: "y" }, { a: 1, b: "x" }]),
+  #{ 1: "a", 2: "b" } == #{ 2: "b", 1: "a" },
+  Map.fromEntries([(1, "a")]) == Map.fromEntries([(1, "b")]),
+  Map.fromEntries([(1, "a")]) == Map.fromEntries([(1, "a"), (2, "b")]),
+  Map.fromEntries([(1, nan)]) == Map.fromEntries([(1, nan)]),
+  { s: #{1}, n: 2 } == { s: #{1}, n: 2 },
+  #{ "x": #{1, 2} } == #{ "x": #{2, 1} }
+)`,
+  ),
+  inline(
+    "a Set is a Map key and a dedupe element",
+    `let m = Map.empty |> Map.set(#{1, 2}, "a") |> Map.set(#{2, 1}, "b")
+let out = (Map.size(m), Map.get(#{2, 1}, m), Array.dedupe([#{1}, #{1}, #{2}]) |> map(Set.size), Set.toArray(#{...#{1, 2}, 3, 1}))`,
+  ),
+  inline(
+    "contains compares records and arrays structurally",
+    `let r = { a: 1, b: "x" }
+let out = (
+  Array.contains(r, [r]),
+  Array.contains({ a: 1, b: "x" }, [{ a: 2, b: "x" }]),
+  Array.contains([1], [[2], [1]]),
+  Array.contains(0 / 0, [0 / 0]),
+  Option.contains({ a: 1 }, Some({ a: 1 })),
+  Option.contains((1, "a"), Some((1, "b")))
+)`,
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];

@@ -219,14 +219,14 @@ contains agree with the JS backend") and
 - `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
   elements or of their keys. Where a key is `NaN`, the order is not
   specified, as in JS.
-- `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
-  `NaN` is never contained.
+- `Array.contains(x, xs)` and `Option.contains(x, o)` compare by `==`, so
+  `NaN` is never contained. Records, tuples, variants, arrays, sets and maps
+  compare structurally ([ADR 0201](adr/0201-wasm-set-map-struct-types.md)).
 - `Array.dedupe(xs)` keeps each element that `==` finds equal to itself and
   to no earlier element, so it drops every `NaN`. `Array.dedupeBy(f, xs)`
   keeps each element whose key `==` finds equal to no kept key, so a `NaN`
-  key is always kept. Records, tuples, variants and arrays compare
-  structurally. A key that holds a function, a `Set` or a `Map` is a
-  diagnostic.
+  key is always kept. Records, tuples, variants, arrays, sets and maps
+  compare structurally. A key that holds a function is a diagnostic.
 
 Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 [ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).
@@ -388,8 +388,15 @@ backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
   `let?`, and the `Result` and `Option` helpers that pass a value on. The
   array helpers and `[...xs]` always copy
   ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
-- `==` on a function, or on a type that may hold a `Set`, is not in the
-  wasm slice.
+- `==` on two sets or two maps ignores insertion order, as the JS `eq` does
+  ([ADR 0201](adr/0201-wasm-set-map-struct-types.md)). Two sets are equal
+  when they have the same size and each member of one is a member of the
+  other, by SameValueZero on numbers, so `#{NaN}` equals `#{NaN}`. Two maps
+  are equal when they have the same size, and for each key of one the
+  other has the key and the two values are `==`. A set or a map is equal to
+  itself first.
+- `==` on a function, or on a type that may hold one or a `Dict`, is not in
+  the wasm slice.
 
 ## Exports
 
@@ -406,5 +413,5 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
 - Each call converts its arguments and its result. The result is a new JS
   value: a nullary constructor is a new object each time.
 - A value with a tag that no constructor of its type has traps.
-- An export that takes or returns a function, a `Set`, or a record with an
-  optional field is not in the wasm slice.
+- An export that takes or returns a function, a `Set`, a `Map`, or a record
+  with an optional field is not in the wasm slice.

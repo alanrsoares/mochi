@@ -9,8 +9,8 @@
 // operators, structural `==` on records, variants and arrays, short-circuit
 // `&&`/`||`, constructors, `switch`, record literals,
 // spreads, field access and record patterns, arrays (literals, `++`, array
-// patterns and `arrays.mochi`'s helpers, with `Set` as an array of distinct
-// elements and `Option`'s functions), strings (literals, `==`, `++`,
+// patterns and `arrays.mochi`'s helpers, with `Set` as a struct that holds an
+// array of distinct elements and `Option`'s functions), strings (literals, `==`, `++`,
 // interpolation, string patterns and `strings.mochi`'s `Str` helpers, through
 // imported JS String Builtins), direct calls, as `return_call`
 // in tail position, top-level values as globals that a start function
@@ -337,14 +337,22 @@ let allSome = os =>
     ? Some(os |> Array.flatMap(o => Option.mapOr([], x => [x], o)))
     : None
 
-// A type with its literal types widened, a `Set` as the array of its
-// elements (ADR 0176) and a `Map` as the array of its `(key, value)` entries
-// (ADR 0185). Every type switch here starts with this.
+// The one label of a `Set`'s and a `Map`'s record (ADR 0201).
+let setLabel = "#set"
+let mapLabel = "#map"
+let collTy = (label, arr) =>
+  Types.TyRecord(Types.RowExtend(label, arr, false, Types.RowEmpty))
+
+// A type with its literal types widened. A `Set` is a record whose one field
+// is the array of its elements (ADR 0176), and a `Map` a record whose one
+// field is the array of its `(key, value)` entries (ADR 0185). No identifier
+// can spell the labels, so each is a struct type of its own (ADR 0201).
+// Every type switch here starts with this.
 let widenLits = ty => switch Schemes.widenLits(ty) {
-  | Types.TyCon("Set", args) => Types.TyCon("Array", args)
-  | Types.TyCon("Map", [k, v]) => Types.TyCon(
-      "Array",
-      [Types.TyCon("tuple", [k, v])]
+  | Types.TyCon("Set", [t]) => collTy(setLabel, Types.TyCon("Array", [t]))
+  | Types.TyCon("Map", [k, v]) => collTy(
+      mapLabel,
+      Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])
     )
   | t => t
 }
@@ -1220,11 +1228,42 @@ let arrOf = (ctx: WasmCtx, rep) => switch rep {
   | _ => None
 }
 
-// The array type a node's inferred type names.
+// The array type a node's inferred type names. A set literal's array and a
+// map literal's array of entries have the type of the `Set` or `Map` they
+// make, so they take the array that it holds (ADR 0201).
 let arrAt = (ctx: WasmCtx, sp: Ast.Span) =>
   Map.get(spanKey(sp), ctx.tys)
     |> Option.flatMap(t => repOf(t, ctx.bases))
-    |> Option.flatMap(r => arrOf(ctx, r))
+    |> Option.flatMap(r =>
+      arrOf(ctx, r)
+        |> Option.orElse(
+          collOf(ctx, r)
+            |> Option.flatMap(c => Array.head(c.fields))
+            |> Option.flatMap(f => arrOf(ctx, f))
+        ))
+
+// A value type's `Set` or `Map` record (ADR 0201).
+let collOf = (ctx: WasmCtx, rep) =>
+  recOf(ctx, rep) |> Option.flatMap(r => isColl(r) ? Some(r) : None)
+let isColl = (r: WasmRec) => r.labels == [setLabel] || r.labels == [mapLabel]
+
+// An array in the `Set` or `Map` record that holds it (0xFB 0 struct.new).
+let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, extra: [WasmRep], sp) => switch Map.get(a.idx, ctx.names) |> Option.flatMap(k => Map.get("{${label}:${k}}", ctx.recs)) {
+  | Some(r) => Ok({ code: code ++ structNew(r.idx), rep: RRef(r.idx), extra })
+  | None => unsupported("type of this Set or Map", sp)
+}
+
+// The array that a `Set` or `Map` holds (0xFB 2 struct.get).
+let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Array.head(reps) |> Option.flatMap(r => collOf(ctx, r)) {
+  | Some(r) => Ok(
+      {
+        code: code ++ structGet(r.idx, 0),
+        rep: Array.head(r.fields) |> Option.unwrapOr(RNever),
+        extra
+      }
+    )
+  | None => unsupported("type of this Set or Map", sp)
+}
 
 // `a ++ b` on arrays: both into fresh locals, then a new array of the summed
 // length that each is copied into (0x6A i32.add).
@@ -1283,6 +1322,13 @@ let genArr = (ctx: WasmCtx, elems, extra: [WasmRep], sp) => switch arrAt(ctx, sp
         []
       ) in
     let inner = { ...ctx, tail: false } in
+    // A set literal spreads a `Set`: its array (ADR 0201).
+    let spread = (x, ex) =>
+      let? g = gen(inner, x, ex) in
+        switch collOf(ctx, g.rep) {
+          | Some(_) => unwrapColl(ctx, [g.rep], g.code, g.extra, sp)
+          | None => Ok(g)
+        } in
     let one = (part, ex) => switch part {
       | Ok(xs) => genSeq(inner, xs, ex)
           |> Result.map(q =>
@@ -1291,14 +1337,14 @@ let genArr = (ctx: WasmCtx, elems, extra: [WasmRep], sp) => switch arrAt(ctx, sp
               rep: RRef(a.idx),
               extra: q.extra
             })
-      | Err(x) => gen(inner, x, ex)
+      | Err(x) => spread(x, ex)
     } in
       switch parts {
         | [] => Ok({ code: arrNewFixed(a.idx, 0), rep: RRef(a.idx), extra })
         | [Err(x)] =>
           // `[...xs]` is a new array, as on JS: it copies, so `==` never sees
           // the same array (ADR 0200).
-          let? g = gen(inner, x, extra) in
+          let? g = spread(x, extra) in
             Ok(concatArrs(ctx, a, g.code, arrNewFixed(a.idx, 0), g.extra))
         | [first, ...rest] => let? g0 = one(first, extra) in
             rest
@@ -1328,16 +1374,24 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
           { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
         )
       | ("__wasm_setOf", [xs], Some(a)) =>
-        // A `Set` is its array (ADR 0176), so these only change the type.
-        Ok({ code: xs, rep: RRef(a.idx), extra: s.extra })
-      | ("__wasm_setElems", [xs], Some(a)) => Ok(
-          { code: xs, rep: RRef(a.idx), extra: s.extra }
+        // A `Set` is a struct that holds its array, and a `Map` one that holds
+        // its array of entries (ADR 0201): these wrap and unwrap it.
+        wrapColl(ctx, setLabel, a, xs, s.extra, sp)
+      | ("__wasm_mapOf", [xs], Some(a)) => wrapColl(
+          ctx,
+          mapLabel,
+          a,
+          xs,
+          s.extra,
+          sp
         )
-      | ("__wasm_mapOf", [xs], Some(a)) =>
-        // A `Map` is its array of entries (ADR 0185).
-        Ok({ code: xs, rep: RRef(a.idx), extra: s.extra })
-      | ("__wasm_mapEntries", [xs], Some(a)) => Ok(
-          { code: xs, rep: RRef(a.idx), extra: s.extra }
+      | ("__wasm_setElems", [xs], _) => unwrapColl(ctx, s.reps, xs, s.extra, sp)
+      | ("__wasm_mapEntries", [xs], _) => unwrapColl(
+          ctx,
+          s.reps,
+          xs,
+          s.extra,
+          sp
         )
       | ("__wasm_fsqrt", [x], _) =>
         // The prelude's `sqrt`, `min` and `max`: f64.sqrt 0x9F, f64.min 0xA4 and
@@ -1403,7 +1457,7 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
               }
             )
           | RRef(_) => unsupported(
-              "equality on this type (not on functions, or a type that may hold a Set or a Map)",
+              "equality on this type (not on functions, or a type that may hold one)",
               sp
             )
           | _ => Ok({ code: a ++ b ++ [70], rep: RI32, extra: s.extra })
@@ -1714,7 +1768,7 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
             }
           )
         | _ => unsupported(
-            "operator 'eq' on this type (not on functions, or a type that may hold a Set or a Map)",
+            "operator 'eq' on this type (not on functions, or a type that may hold one)",
             sp
           )
       }
@@ -2771,8 +2825,8 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
   | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
   | Ast.EArr(elems, sp) => genArr(ctx, elems, extra, sp)
   | Ast.EMap(entries, sp) when distinctLitKeys(entries) =>
-    // A map is its array of entries (ADR 0185). Distinct literal keys need
-    // no lookup: the literal is that array (ADR 0196).
+    // A map holds its array of entries (ADR 0185, 0201). Distinct literal
+    // keys need no lookup: the literal holds that array (ADR 0196).
     // The entries take an empty span, typed here as the entry tuple: unit
     // and bool share the i32 rep, so the values cannot tell the tuple type.
     let at = { start: sp.start, end: sp.start } in
@@ -2783,12 +2837,16 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     let ctx2 = entryTy
       |> Option.mapOr(ctx, t =>
         { ...ctx, tys: Map.set(spanKey(at), t, ctx.tys) }) in
-      genArr(
-        ctx2,
-        entries |> map(e => Ast.SEExpr(Ast.ETuple([e.key, e.value], at))),
-        extra,
-        sp
-      )
+    let? g = genArr(
+      ctx2,
+      entries |> map(e => Ast.SEExpr(Ast.ETuple([e.key, e.value], at))),
+      extra,
+      sp
+    ) in
+      switch arrOf(ctx, g.rep) {
+        | Some(a) => wrapColl(ctx, mapLabel, a, g.code, g.extra, sp)
+        | None => Ok(g)
+      }
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.
     switch ctx.loopAt {
@@ -2920,39 +2978,39 @@ let globalInit = rep => switch rep {
 
 /// How `==` compares two values of one struct type (ADR 0179): a record by
 /// its fields, an array by its elements, a variant by its tag and then its
-/// payload. A closure, or an array that may be a `Set`, has no structural
-/// `==` in the slice.
+/// payload. A `Set` and a `Map` ignore order (ADR 0201): `arr` is the array
+/// that the struct holds, and a `Map`'s `entry` is its entry tuple. A
+/// closure has no structural `==` in the slice.
 type WasmEqShape =
   | EqRecord(r: WasmRec)
   | EqArray(a: WasmArr)
   | EqVariant(base: number, ctors: [WasmCtor])
+  | EqSet(r: WasmRec, arr: WasmArr)
+  | EqMap(r: WasmRec, arr: WasmArr, entry: WasmRec)
   | EqOpaque
 
-// The array keys that a `Set` or a `Map` in a type is read as: each shares
-// one struct type with an array, but `==` on it ignores order.
-let setKeysIn = (ty, bases: Map<string, number>) => switch Schemes.widenLits(ty) {
-  | Types.TyCon("Set", [t]) => (tyKey(Types.TyCon("Array", [t]), bases)
-      |> Option.mapOr([], k => [k]))
-      ++ setKeysIn(t, bases)
-  | Types.TyCon("Map", [k, v]) => (tyKey(Types.TyCon("Map", [k, v]), bases)
-      |> Option.mapOr([], key => [key]))
-      ++ setKeysIn(k, bases)
-      ++ setKeysIn(v, bases)
-  | Types.TyCon(_, args) => Array.flatMap(a => setKeysIn(a, bases), args)
-  | Types.TyFn(a, b) => setKeysIn(a, bases) ++ setKeysIn(b, bases)
-  | Types.TyRecord(row) => rowSetKeys(row, bases)
-  | _ => []
-}
-let rowSetKeys = (row, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
-      setKeysIn(ty, bases) ++ rowSetKeys(rest, bases)
-  | _ => []
-}
+// The shape of a `Set` or `Map` record `r`, from the array it holds.
+let collShape = (tys, r: WasmRec) =>
+  let arr = switch r.fields {
+    | [RRef(j)] => Map.get(j, tys.arrs)
+    | _ => None
+  } in
+  let entry = arr
+    |> Option.flatMap(a => switch a.elem {
+      | RRef(t) => Map.get(t, tys.names)
+          |> Option.flatMap(k => Map.get(k, tys.recs))
+      | _ => None
+    }) in
+    switch (r.labels == [setLabel], arr, entry) {
+      | (true, Some(a), _) => EqSet(r, a)
+      | (false, Some(a), Some(e)) => EqMap(r, a, e)
+      | _ => EqOpaque
+    }
 
-let eqShape = (tys, setKeys: Set<string>, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
-  | (Some(a), Some(k)) when !Set.has(k, setKeys) => EqArray(a)
-  | (Some(_), _) => EqOpaque
+let eqShape = (tys, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
+  | (Some(a), _) => EqArray(a)
   | (None, Some(k)) => switch Map.get(k, tys.recs) {
+      | Some(r) when isColl(r) => collShape(tys, r)
       | Some(r) => EqRecord(r)
       | None => let cs = Map.values(tys.ctors)
           |> Array.filter(c => c.base == i) in
@@ -2976,6 +3034,8 @@ let eqParts = shape => switch shape {
   | EqRecord(r) => r.fields
   | EqArray(a) => [a.elem]
   | EqVariant(_, cs) => Array.flatMap(c => c.fields, cs)
+  | EqSet(_, a) => [a.elem]
+  | EqMap(_, _, e) => e.fields
   | EqOpaque => []
 }
 
@@ -2985,14 +3045,14 @@ let eqLocal = (shape, strs) =>
   shape != EqOpaque && (strs || !Array.contains(RStr, eqParts(shape)))
 
 // Every struct type that `==` on struct type `root` compares, `root` first.
-let eqReach = (tys, setKeys: Set<string>, root) =>
+let eqReach = (tys, root) =>
   loop (todo = [root], seen = []) {
     switch todo {
       | [] => seen
       | [i, ...rest] when Array.contains(i, seen) => recur(rest, seen)
       | [i, ...rest] => recur(
           rest
-            ++ (eqParts(eqShape(tys, setKeys, i))
+            ++ (eqParts(eqShape(tys, i))
               |> Array.flatMap(r => switch r { | RRef(j) => [j] | _ => [] })),
           seen ++ [i]
         )
@@ -3050,7 +3110,8 @@ let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => sw
 
 // Whether a compare function of the shape agrees with the JS `_compare`: a
 // variant must use the `_tag` key, which `_compareRecords` reads as a tag,
-// and have each constructor in the shape.
+// and have each constructor in the shape. A `Set` or a `Map` has no order in
+// the slice: JS sorts its members first (ADR 0201).
 let cmpLocal = (shape, strs) =>
   eqLocal(
     shape,
@@ -3059,6 +3120,8 @@ let cmpLocal = (shape, strs) =>
     | EqVariant(_, cs) => !(Array.find(c => c.tagKey != "_tag", cs)
         |> Option.isSome) && (Array.head(cs)
         |> Option.mapOr(false, c => c.siblings == Array.length(cs)))
+    | EqSet(_, _) => false
+    | EqMap(_, _, _) => false
     | _ => true
   }
 
@@ -3241,6 +3304,8 @@ let cmpBody = (shape, cmps: Map<number, number>, strCmp) => switch shape {
           ++ set(3)
           ++ [12, 2, 11, 11, 11]
       )
+  | EqSet(_, _) => entry([], [65, 0])
+  | EqMap(_, _, _) => entry([], [65, 0])
   | EqOpaque => entry([], [65, 0])
 }
 
@@ -3321,8 +3386,74 @@ let eqBody = (shape, eqs: Map<number, number>, equals) =>
               ++ get(3)
               ++ [65, 1, 106, 33, 3, 12, 2, 5, 65, 0, 11, 11, 11, 11, 11]
           )
+      | EqSet(r, a) => let at = (s, j) =>
+          get(s) ++ structGet(r.idx, 0) ++ get(j) ++ arrGet(a) in
+          unordered(
+            r,
+            keyCmp(a.elem, at(0, 3), at(1, 4), eqs, equals),
+            [65, 1],
+            same
+          )
+      | EqMap(r, a, e) => let at = (s, j, f) =>
+          get(s)
+            ++ structGet(r.idx, 0)
+            ++ get(j)
+            ++ arrGet(a)
+            ++ structGet(e.idx, f) in
+        let rep = f => Array.get(f, e.fields) |> Option.unwrapOr(RF64) in
+          unordered(
+            r,
+            keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, equals),
+            eqCmp(rep(1), at(0, 3, 1), at(1, 4, 1), eqs, equals),
+            same
+          )
       | EqOpaque => entry([], [65, 0])
     }
+
+// A `Set` or a `Map` key, as `__wasm_keyEq` finds it (ADR 0196): on numbers
+// SameValueZero, `a == b` or both NaN (0x61 f64.eq, 0x62 f64.ne, 0x71
+// i32.and, 0x72 i32.or). Each load is pure, so it runs twice.
+let keyCmp = (rep, ca, cb, eqs: Map<number, number>, equals) => switch rep {
+  | RF64 => ca ++ cb ++ [97] ++ ca ++ ca ++ [98] ++ cb ++ cb ++ [98, 113, 114]
+  | _ => eqCmp(rep, ca, cb, eqs, equals)
+}
+
+// The eq function of a `Set` or `Map` record `r`, as the JS `eq` compares
+// them (ADR 0201): the same size, then each member `i` of the first (local 3)
+// has a member `j` of the second (local 4) that `hit` finds equal. `found`
+// tests the pair `(i, j)`; a `Set` hits there, and a `Map` compares the two
+// values, since keys are distinct. Local 2 holds the size. 0x4F i32.ge_u
+// ends each loop; 0x0C br 2 takes the next `j`, or the next `i`.
+let unordered = (r: WasmRec, found, hit, same) =>
+  let size = s => get(s) ++ structGet(r.idx, 0) ++ arrLen in
+    entry(
+      [RI32, RI32, RI32],
+      same
+        ++ size(0)
+        ++ tee(2)
+        ++ size(1)
+        ++ [71, 4, 127, 65, 0, 5, 3, 127]
+        ++ get(3)
+        ++ get(2)
+        ++ [79, 4, 127, 65, 1, 5, 65, 0]
+        ++ set(4)
+        ++ [3, 127]
+        ++ get(4)
+        ++ get(2)
+        ++ [79, 4, 127, 65, 0, 5]
+        ++ found
+        ++ [4, 127]
+        ++ hit
+        ++ [5]
+        ++ get(4)
+        ++ [65, 1, 106]
+        ++ set(4)
+        ++ [12, 2, 11, 11, 11, 4, 127]
+        ++ get(3)
+        ++ [65, 1, 106]
+        ++ set(3)
+        ++ [12, 2, 5, 65, 0, 11, 11, 11, 11, 11]
+    )
 
 /// A function that a module imports when an export converts its values
 /// (ADR 0180): JS objects and arrays, and numbers and bools as JS values.
@@ -3451,6 +3582,8 @@ let toJsBody = (shape, b: WasmBnd) =>
             )
             ++ get(1)
         )
+      | EqSet(_, _) => entry([], [0])
+      | EqMap(_, _, _) => entry([], [0])
       | EqOpaque => entry([], [0])
     }
 
@@ -3521,30 +3654,39 @@ let fromJsBody = (shape, b: WasmBnd) => switch shape {
         )
         ++ get(1)
     )
+  | EqSet(_, _) => entry([], [0])
+  | EqMap(_, _, _) => entry([], [0])
   | EqOpaque => entry([], [0])
 }
 
 // The struct types that the values of an export's signature reach, when
-// there is one and each converts: a closure or a `Set` does not.
-let bndReach = (tys, setKeys: Set<string>, sig: WasmSig) =>
+// there is one and each converts: a closure, a `Set` or a `Map` does not.
+let bndReach = (tys, sig: WasmSig) =>
   let reach = [sig.result] ++ sig.params
     |> Array.flatMap(r => switch r {
-      | RRef(i) => eqReach(tys, setKeys, i)
+      | RRef(i) => eqReach(tys, i)
       | _ => []
     }) in
   // shortcut: an optional field (`?:` in its key) does not convert yet; JS
   // leaves it out when absent, so it needs a skip in both converters.
   let opaque = Array.find(
     i =>
-      eqShape(
-        tys,
-        setKeys,
-        i
-      ) == EqOpaque || (Map.get(i, tys.names)
-        |> Option.mapOr(false, Str.contains("?:"))),
+      !converts(
+        eqShape(tys, i)
+      ) || (Map.get(i, tys.names) |> Option.mapOr(false, Str.contains("?:"))),
     reach
   ) in
     Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
+
+// Whether an export converts a struct type of the shape (ADR 0180).
+let converts = shape => switch shape {
+  | EqRecord(_) => true
+  | EqArray(_) => true
+  | EqVariant(_, _) => true
+  | EqSet(_, _) => false
+  | EqMap(_, _, _) => false
+  | EqOpaque => false
+}
 
 // An export's value type on the JS side: a struct crosses as a JS value.
 let outerRep = r => isRef(r) ? RStr : r
@@ -3874,9 +4016,6 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     ++ mono.instTys
     ++ (lifted.lifted |> map(l => l.ty)) in
   let tys = collectTypes(stmts, progEnv, lib.env, allTys) in
-  let setKeys = Set.fromArray(
-    allTys ++ tys.payloads |> Array.flatMap(t => setKeysIn(t, tys.bases))
-  ) in
   let distinct = xs =>
     xs
       |> Array.reduce(
@@ -3892,7 +4031,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
           ? Map.get(name, progEnv)
           : None)
           |> Option.flatMap(s => sigOf(s.ty, Array.length(params), tys.bases))
-          |> Option.flatMap(sig => bndReach(tys, setKeys, sig))
+          |> Option.flatMap(sig => bndReach(tys, sig))
           |> Option.mapOr([], reach => [(name, reach)])
       | _ => []
     }) in
@@ -3903,7 +4042,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     |> Array.flatMap(nr => let (_, r) = nr in r)
     |> distinct in
   let bndLits = bndIdxs
-    |> Array.flatMap(i => bndKeys(eqShape(tys, setKeys, i)))
+    |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
     |> map(k => (k, { start: 0, end: 0 })) in
   // A module that uses strings imports the string functions and one global
   // per distinct literal (ADR 0173); any other module imports nothing.
@@ -3934,9 +4073,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
       | _ => []
     })
     |> distinct
-    |> Array.flatMap(i => eqReach(tys, Set.empty, i))
-    |> Array.find(i =>
-      Array.contains(RStr, eqParts(eqShape(tys, Set.empty, i))))
+    |> Array.flatMap(i => eqReach(tys, i))
+    |> Array.find(i => Array.contains(RStr, eqParts(eqShape(tys, i))))
     |> Option.isSome in
   let usesStr = Array.length(
     lits
@@ -4022,7 +4160,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
   let hasInit = !tys.capped && Array.length(globals) > 0 in
   // Each struct type a `==` compares gets an eq function after the start
   // function, with every struct type it reaches (ADR 0179). A `==` that
-  // reaches a closure or a `Set` gets none, so it stays a diagnostic.
+  // reaches a closure gets none, so it stays a diagnostic. A `Set` and a
+  // `Map` compare without order (ADR 0201).
   let eqIdxs = (user.fns
     |> Array.flatMap(f => eqRoots(f.body, f.tys, tys.bases)))
     ++ (globals |> Array.flatMap(g => eqRoots(g.body, g.tys, tys.bases)))
@@ -4034,8 +4173,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
           |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
     |> distinct
     |> Array.flatMap(root =>
-      let reach = eqReach(tys, setKeys, root) in
-        Array.find(i => !eqLocal(eqShape(tys, setKeys, i), usesStr), reach)
+      let reach = eqReach(tys, root) in
+        Array.find(i => !eqLocal(eqShape(tys, i), usesStr), reach)
           |> Option.isSome
           ? []
           : reach)
@@ -4059,8 +4198,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
           |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
     |> distinct
     |> Array.flatMap(root =>
-      let reach = eqReach(tys, setKeys, root) in
-        Array.find(i => !cmpLocal(eqShape(tys, setKeys, i), usesStr), reach)
+      let reach = eqReach(tys, root) in
+        Array.find(i => !cmpLocal(eqShape(tys, i), usesStr), reach)
           |> Option.isSome
           ? []
           : reach)
@@ -4153,8 +4292,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     | Err(_) => []
   } in
   let equals = Map.get("equals", shared.imports) |> Option.unwrapOr(0) in
-  let eqBodies = eqIdxs
-    |> map(i => eqBody(eqShape(tys, setKeys, i), eqs, equals)) in
+  let eqBodies = eqIdxs |> map(i => eqBody(eqShape(tys, i), eqs, equals)) in
   // After the eq functions: two converters per struct type an export
   // reaches, to JS and from JS, then one exported wrapper per converted
   // export (ADR 0180). Each is its name, its type and its body.
@@ -4165,7 +4303,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
       (
         "__cmp@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
         [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127],
-        cmpBody(eqShape(tys, setKeys, i), cmps, strCmp)
+        cmpBody(eqShape(tys, i), cmps, strCmp)
       )) in
   let bnd = {
     imports: shared.imports,
@@ -4183,7 +4321,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     ++ (bndIdxs
       |> Array.flatMap(i =>
         let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
-        let shape = eqShape(tys, setKeys, i) in
+        let shape = eqShape(tys, i) in
           [
             (
               "__toJs@${key}",

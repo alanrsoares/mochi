@@ -2061,8 +2061,8 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     [
-      "export let f = (n: number) => Map.set(1, n, #{}) == Map.set(1, n, #{}) ? 1 : 0",
-      "operator 'eq' on this type",
+      "export let f = (n: number) => compare(Map.set(1, n, #{}), Map.set(1, n, #{}))",
+      "call to 'compare'",
       30,
     ],
     [
@@ -2071,7 +2071,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       30,
     ],
     [
-      "export let f = (x: number) => Option.contains({ x }, None) ? x : 0",
+      "export let f = (x: number) => Option.contains(() => x, None) ? x : 0",
       "call to 'Option.contains'",
       30,
     ],
@@ -2109,9 +2109,9 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     [
-      "export let f = (n: number) => Set.fromArray([n]) == Set.fromArray([n]) ? 1 : 0",
-      "operator 'eq' on this type",
-      30,
+      "export let f = (n: number) => Array.length(Array.sort([Set.fromArray([n])]))",
+      "call to 'Array.sort'",
+      43,
     ],
     [
       'export let f = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',

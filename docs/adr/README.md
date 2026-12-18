@@ -232,6 +232,7 @@ What else was on the table and why not.
 | [0198](0198-wasm-prelude-name-hygiene.md) | Wasm: prelude name hygiene | Accepted |
 | [0199](0199-wasm-emit-validity.md) | Wasm: emit validity | Accepted |
 | [0200](0200-js-backend-agrees-with-wasm.md) | The JS backend agrees with wasm | Accepted |
+| [0201](0201-wasm-set-map-struct-types.md) | Wasm: `Set` and `Map` have struct types of their own | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

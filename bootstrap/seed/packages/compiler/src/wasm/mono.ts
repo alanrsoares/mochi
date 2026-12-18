@@ -423,26 +423,18 @@ const memberOf = (ns: string, names: string[], g: string): Option<string> => {
       )
     : (None as Option<string>);
 };
-const eqable: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.args.length === 0
-      ? (({ name: n }) => _Array_contains(n, ["number", "bool", "string"]))(
-          _v as Extract<Ty, { _tag: "TyCon" }>,
-        )
-      : false)(widenLits(t));
-const eqDeep: (t: Ty) => boolean = (t: Ty) => {
+const eqDeep: (t: Ty) => boolean = (t: Ty) => deep(["Dict"], t);
+const ordDeep: (t: Ty) => boolean = (t: Ty) => deep(["Set", "Map", "Dict"], t);
+const deep = (no: string[], t: Ty): boolean => {
   const $match = widenLits(t);
   switch ($match._tag) {
     case "TyCon": {
       const { name: n, args } = $match;
-      return (
-        !_Array_contains(n, ["Set", "Map", "Dict"]) &&
-        !_Option_isSome(_Array_find((a: Ty) => !eqDeep(a), args))
-      );
+      return !_Array_contains(n, no) && !_Option_isSome(_Array_find((a: Ty) => !deep(no, a), args));
     }
     case "TyRecord": {
       const { row } = $match;
-      return rowEqDeep(row);
+      return rowDeep(no, row);
     }
     case "TyFn": {
       return false;
@@ -452,12 +444,12 @@ const eqDeep: (t: Ty) => boolean = (t: Ty) => {
     }
   }
 };
-const rowEqDeep: (row: Row) => boolean = (row: Row) => {
+const rowDeep = (no: string[], row: Row): boolean => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType: t, rest } = $match;
-      return eqDeep(t) && rowEqDeep(rest);
+      return deep(no, t) && rowDeep(no, rest);
     }
     default: {
       return true;
@@ -551,7 +543,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                         },
                       },
                     },
-                  ]) => eqDeep(e))(
+                  ]) => ordDeep(e))(
                     _v as [
                       [string, Option<Ty>][0],
                       Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -581,7 +573,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                           from: { to: k },
                         },
                       },
-                    ]) => eqDeep(k))(
+                    ]) => ordDeep(k))(
                       _v as [
                         [string, Option<Ty>][0],
                         Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -608,7 +600,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
 const eqArg: (ty: Option<Ty>) => boolean = (ty: Option<Ty>) =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "TyFn"
-      ? (({ value: { from: a } }) => eqable(a))(
+      ? (({ value: { from: a } }) => eqDeep(a))(
           _v as Extract<Option<Ty>, { _tag: "Some" }> & {
             value: Extract<Extract<Option<Ty>, { _tag: "Some" }>["value"], { _tag: "TyFn" }>;
           },

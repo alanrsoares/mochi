@@ -1,6 +1,6 @@
 // packages/compiler/src/wasm/arrays.mochi — the wasm backend's array, `Set`,
 // `Map`, `Option` and `Result` helpers, as Mochi source (ADR 0169, 0176,
-// 0184, 0185).
+// 0184, 0185, 0201).
 //
 // The emitter types this source on its own and monomorphizes it with the
 // program, so a program gets one copy of a helper per element type it uses,
@@ -21,22 +21,24 @@
 // (ADR 0179).
 // `take` and `drop` cut like JS `slice`: a count is truncated, NaN is 0, and a
 // negative count is from the end.
-// A `Set` is an array of distinct elements in insertion order, so it shares
-// the array's wasm type: `__wasm_setOf` and `__wasm_setElems` only change the
-// type. Members compare like a JS `Set`: `__wasm_keyEq` is SameValueZero on
-// a number, so NaN is a member, and `==` on a struct type, as `_keyOf` finds
-// a composite key (ADR 0196). `__wasm_setKey` stores `-0` as `0`.
+// A `Set` is a struct that holds an array of distinct elements in insertion
+// order, so it has a wasm type of its own (ADR 0201): `__wasm_setOf` wraps
+// the array and `__wasm_setElems` unwraps it. Members compare like a JS
+// `Set`: `__wasm_keyEq` is SameValueZero on a number, so NaN is a member, and
+// `==` on a struct type, as `_keyOf` finds a composite key (ADR 0196).
+// `__wasm_setKey` stores `-0` as `0`.
 // A program's `Set.x` resolves to `__wasm_Set_x` where `==` can compare the
-// members (no function, `Set` or `Map` in them). `Option.x` resolves to
-// `__wasm_Option_x`, and `Option.contains` only where `==` is a wasm opcode
-// or a builtin call (number, bool, string). `Result.x` resolves
-// to `__wasm_Result_x` (ADR 0184). A helper rebuilds an `Err` it passes on,
-// because `Result<a, e>` and `Result<b, e>` are two struct types.
-// A `Map` is the array of its `(key, value)` entries in insertion order
-// (ADR 0185): `__wasm_mapOf` and `__wasm_mapEntries` only change the type.
-// Keys compare like a `Set`'s members, and `set` on a key that is there keeps
-// its position. `Map.x` resolves to `__wasm_Map_x` where `==` can compare
-// the keys, as for `Set`.
+// members (no function or `Dict` in them). `Array.contains` and
+// `Option.contains` compare by `__wasm_eq`, so they resolve where `==` can
+// compare the value. `Option.x` resolves to `__wasm_Option_x`. `Result.x`
+// resolves to `__wasm_Result_x` (ADR 0184). A helper rebuilds an `Err` it
+// passes on, because `Result<a, e>` and `Result<b, e>` are two struct types.
+// A `Map` is a struct that holds the array of its `(key, value)` entries in
+// insertion order (ADR 0185, 0201): `__wasm_mapOf` wraps the array and
+// `__wasm_mapEntries` unwraps it. Keys compare like a `Set`'s members, and
+// `set` on a key that is there keeps its position. `Map.x` resolves to
+// `__wasm_Map_x` where `==` can compare the keys, as for `Set`. A lookup is a
+// linear scan: the struct is the place for a hashed representation later.
 
 /// The array helpers' source. A function here may use only the wasm slice.
 export let arraysSrc = Str.join(
@@ -111,7 +113,7 @@ export let arraysSrc = Str.join(
     "let __wasm_get = (i, xs) => i >= 0 && i < __wasm_len(xs) && floor(i) == i ? Some(__wasm_at(xs, i)) : None",
     "let __wasm_contains = (v, xs) =>",
     "  let n = __wasm_len(xs) in",
-    "    loop (i = 0) { i == n ? false : __wasm_at(xs, i) == v ? true : recur(i + 1) }",
+    "    loop (i = 0) { i == n ? false : __wasm_eq(__wasm_at(xs, i), v) ? true : recur(i + 1) }",
     "let __wasm_mergeBy = (before, a, b) =>",
     "  let m = __wasm_len(a) in",
     "  let n = __wasm_len(b) in",
@@ -196,7 +198,7 @@ export let arraysSrc = Str.join(
     "let __wasm_Option_flatMap = (f, o) => switch o { | Some(x) => f(x) | None => None }",
     "let __wasm_Option_mapOr = (d, f, o) => switch o { | Some(x) => f(x) | None => d }",
     "let __wasm_Option_exists = (p, o) => switch o { | Some(x) => p(x) | None => false }",
-    "let __wasm_Option_contains = (v, o) => switch o { | Some(x) => x == v | None => false }",
+    "let __wasm_Option_contains = (v, o) => switch o { | Some(x) => __wasm_eq(x, v) | None => false }",
     "let __wasm_Option_unwrapOr = (d, o) => switch o { | Some(x) => x | None => d }",
     "let __wasm_Option_orElse = (fb, o) => switch o { | Some(_) => o | None => fb }",
     "let __wasm_Option_isSome = o => switch o { | Some(_) => true | None => false }",
