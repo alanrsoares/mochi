@@ -186,6 +186,7 @@ export type WasmVariant = {
  * environment that holds its constructors' schemes.
  */
 export type WasmGeneric = { ctors: Ctor[]; span: SpanAt; env: Map<string, Scheme> };
+export type Inline = { _tag: "InlineOp"; op: string } | { _tag: "InlineCall"; to: string };
 /**
  * How `==` compares two values of one struct type (ADR 0179): a record by
  * its fields, an array by its elements, a variant by its tag and then its
@@ -3027,6 +3028,36 @@ const newCtor = (c: WasmCtor, payload: number[], extra: WasmRep[]): WasmGen => (
   extra: extra,
 });
 const callOp = (ctx: WasmCtx, f: WasmFn): number[] => concat([ctx.tail ? 18 : 16], uleb(f.index));
+const InlineOp = (op: string): Inline => ({ _tag: "InlineOp", op });
+const InlineCall = (to: string): Inline => ({ _tag: "InlineCall", to });
+const helperStem: (name: string) => string = (name: string) =>
+  _Str_startsWith("__wasm_", name)
+    ? _Option_unwrapOr(name, _Array_head(_Str_split("#", name)))
+    : name;
+const inlineCalls: Map<string, [number, Inline]> = new Map([
+  ["__wasm_add", _tuple(2, InlineOp("add"))],
+  ["__wasm_sub", _tuple(2, InlineOp("sub"))],
+  ["__wasm_mul", _tuple(2, InlineOp("mul"))],
+  ["__wasm_div", _tuple(2, InlineOp("div"))],
+  ["__wasm_mod", _tuple(2, InlineOp("mod"))],
+  ["__wasm_ltv", _tuple(2, InlineOp("lt"))],
+  ["__wasm_gt", _tuple(2, InlineOp("gt"))],
+  ["__wasm_lte", _tuple(2, InlineOp("lte"))],
+  ["__wasm_gte", _tuple(2, InlineOp("gte"))],
+  ["__wasm_eqv", _tuple(2, InlineOp("eq"))],
+  ["__wasm_concatv", _tuple(2, InlineOp("concat"))],
+  ["__wasm_negate", _tuple(1, InlineOp("negate"))],
+  ["__wasm_not", _tuple(1, InlineOp("not"))],
+  ["__wasm_sqrt", _tuple(1, InlineCall("__wasm_fsqrt"))],
+  ["__wasm_min", _tuple(2, InlineCall("__wasm_fmin"))],
+  ["__wasm_max", _tuple(2, InlineCall("__wasm_fmax"))],
+  ["__wasm_pow", _tuple(2, InlineCall("__wasm_fpow"))],
+  ["__wasm_hypot", _tuple(2, InlineCall("__wasm_fhypot"))],
+  ["__wasm_abs", _tuple(1, InlineCall("prelude:abs"))],
+  ["__wasm_floor", _tuple(1, InlineCall("prelude:floor"))],
+  ["__wasm_ceil", _tuple(1, InlineCall("prelude:ceil"))],
+  ["__wasm_compare", _tuple(2, InlineCall("prelude:compare"))],
+]);
 const genOp = (
   ctx: WasmCtx,
   op: string,
@@ -5145,7 +5176,81 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                       },
                     )
                   : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
-                    ? (({ fn: { name }, args, span: sp }) => genCall(ctx, name, args, extra, sp))(
+                    ? (({ fn: { name, span: rsp }, args, span: sp }) =>
+                        ((_v) =>
+                          _v._tag === "Some" &&
+                          _v.value[1]._tag === "InlineOp" &&
+                          (({ value: [n, { op }] }) =>
+                            n === length(args) && !_Map_has(name, ctx.scope))(
+                            _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                              value: [
+                                Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][0],
+                                Extract<
+                                  Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][1],
+                                  { _tag: "InlineOp" }
+                                >,
+                              ];
+                            },
+                          )
+                            ? (({ value: [n, { op }] }) => genOp(ctx, op, args, extra, sp))(
+                                _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                  value: [
+                                    Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][0],
+                                    Extract<
+                                      Extract<
+                                        Option<[number, Inline]>,
+                                        { _tag: "Some" }
+                                      >["value"][1],
+                                      { _tag: "InlineOp" }
+                                    >,
+                                  ];
+                                },
+                              )
+                            : _v._tag === "Some" &&
+                                _v.value[1]._tag === "InlineCall" &&
+                                (({ value: [n, { to }] }) =>
+                                  n === length(args) && !_Map_has(name, ctx.scope))(
+                                  _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                    value: [
+                                      Extract<
+                                        Option<[number, Inline]>,
+                                        { _tag: "Some" }
+                                      >["value"][0],
+                                      Extract<
+                                        Extract<
+                                          Option<[number, Inline]>,
+                                          { _tag: "Some" }
+                                        >["value"][1],
+                                        { _tag: "InlineCall" }
+                                      >,
+                                    ];
+                                  },
+                                )
+                              ? (({ value: [n, { to }] }) =>
+                                  gen(
+                                    ctx,
+                                    Ast.ECall(Ast.ERef(to, rsp), args, None as Option<string>, sp),
+                                    extra,
+                                  ))(
+                                  _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                    value: [
+                                      Extract<
+                                        Option<[number, Inline]>,
+                                        { _tag: "Some" }
+                                      >["value"][0],
+                                      Extract<
+                                        Extract<
+                                          Option<[number, Inline]>,
+                                          { _tag: "Some" }
+                                        >["value"][1],
+                                        { _tag: "InlineCall" }
+                                      >,
+                                    ];
+                                  },
+                                )
+                              : genCall(ctx, name, args, extra, sp))(
+                          _Map_get(helperStem(name), inlineCalls),
+                        ))(
                         _v as Extract<Expr, { _tag: "ECall" }> & {
                           fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                           origin: Extract<
@@ -6210,10 +6315,14 @@ const eqRoots = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): num
   ((_v) =>
     _v._tag === "ECall" &&
     _v.fn._tag === "ERef" &&
-    _v.fn.name === "eq" &&
-    _v.origin._tag === "Some" &&
-    _v.origin.value === "op"
-      ? (({ args }) =>
+    (({ fn: { name: f }, args, origin }) =>
+      (f === "eq" && eq(origin, Some("op") as Option<string>)) ||
+      (helperStem(f) === "__wasm_eqv" && length(args) === 2))(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      },
+    )
+      ? (({ fn: { name: f }, args, origin }) =>
           ((rep: WasmRep) =>
             concat(
               ((_v) => (_v._tag === "RRef" ? (({ base: i }) => [i])(_v) : ([] as number[])))(rep),
@@ -6237,7 +6346,6 @@ const eqRoots = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): num
           ))(
           _v as Extract<Expr, { _tag: "ECall" }> & {
             fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
           },
         )
       : _Array_flatMap((c: Expr) => eqRoots(c, tys, bases), children(e)))(e);
@@ -6246,7 +6354,8 @@ const cmpRoots = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): nu
     _v._tag === "ECall" &&
     _v.fn._tag === "ERef" &&
     _v.args.length === 2 &&
-    (({ fn: { name: f }, args: [a, b] }) => f === "compare" || f === "prelude:compare")(
+    (({ fn: { name: f }, args: [a, b] }) =>
+      f === "compare" || f === "prelude:compare" || helperStem(f) === "__wasm_compare")(
       _v as Extract<Expr, { _tag: "ECall" }> & {
         fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
       },
@@ -7799,26 +7908,43 @@ const emitWasm$ = (
   const distinct: (a: number[]) => number[] = _Array_dedupe;
   const called: Set<string> = _Set_fromArray(
     _Array_flatMap(
-      (it: LiftItem) =>
+      (n: string) =>
         ((_v) =>
-          _v._tag === "SLet" && _v.value._tag === "ELambda"
-            ? (({ value: { params, body } }) =>
-                map(
-                  (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                  freeRefs(body, _Set_fromArray(paramNames(params))),
-                ))(
-                _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+          _v._tag === "Some" && _v.value[1]._tag === "InlineCall"
+            ? (({ value: [, { to }] }) => [n, to])(
+                _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                  value: [
+                    Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][0],
+                    Extract<
+                      Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][1],
+                      { _tag: "InlineCall" }
+                    >,
+                  ];
                 },
               )
-            : _v._tag === "SLet"
-              ? (({ value }) =>
+            : [n])(_Map_get(helperStem(n), inlineCalls)),
+      _Array_flatMap(
+        (it: LiftItem) =>
+          ((_v) =>
+            _v._tag === "SLet" && _v.value._tag === "ELambda"
+              ? (({ value: { params, body } }) =>
                   map(
                     (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                    freeRefs(value, new Set<string>()),
-                  ))(_v)
-              : ([] as string[]))(it.stmt),
-      progItems,
+                    freeRefs(body, _Set_fromArray(paramNames(params))),
+                  ))(
+                  _v as Extract<Stmt, { _tag: "SLet" }> & {
+                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                  },
+                )
+              : _v._tag === "SLet"
+                ? (({ value }) =>
+                    map(
+                      (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
+                      freeRefs(value, new Set<string>()),
+                    ))(_v)
+                : ([] as string[]))(it.stmt),
+        progItems,
+      ),
     ),
   );
   const externs: [string, Result<{ name: string; sig: WasmSig; imp: WasmImport }, PErr[]>][] =

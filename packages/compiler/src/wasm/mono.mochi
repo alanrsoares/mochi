@@ -23,6 +23,9 @@ import {
 } from "./lift.mochi"
 import {
   globals,
+  renamedGlobals,
+  inlineArity,
+  arrayMembers,
   mapMembers,
   members,
   optionMembers,
@@ -344,13 +347,25 @@ let addInst = (st, f, key, q: MonoInst, t) =>
     env: Map.set(q.name, scheme(t), st.env)
   }
 
+// The callee spans of the calls in `e`, each with its argument count.
+let callHeads = e => switch e {
+  | Ast.ECall(Ast.ERef(_, rsp), args, None, _) => [
+      (spanKey(rsp), Array.length(args))
+    ]
+      ++ Array.flatMap(callHeads, args)
+  | _ => Array.flatMap(callHeads, children(e))
+}
+
 // One function or top-level value: rename its references to generic
-// functions, and make each new instance they name.
+// functions, and make each new instance they name. A saturated call to a
+// helper that the emitter writes inline names the helper and makes no
+// instance (ADR 0208).
 let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, effectful: Set<string>, resolve, st) => switch stmt {
   | Ast.SLet(_, ns, _, value, exported, doc, sp) => let (params, body) = switch value {
       | Ast.ELambda(ps, b, _) => (ps, b)
       | v => ([], v)
     } in
+    let heads = Map.fromEntries(callHeads(body)) in
     let found = freeRefs(body, Set.fromArray(paramNames(params)))
       |> Array.flatMap(r =>
         let (g, rsp) = r in
@@ -360,6 +375,10 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
         (acc, r) =>
           let (g, f, rsp) = r in
             switch Map.get(spanKey(rsp), tys) |> Option.map(widenLits) {
+              | _ when Option.isSome(Map.get(f, inlineArity)) && Map.get(f, inlineArity) == Map.get(spanKey(rsp), heads) => {
+                  ...acc,
+                  renames: Map.set(refKey(g, rsp), f, acc.renames)
+                }
               | Some(t) when concrete(t) => let key = "${f}:${showType(canon(t))}" in
                   switch Map.get(key, acc.st.insts) {
                     | Some(inst) => {
@@ -754,6 +773,8 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   let builtin = (g, ty) =>
     Array.contains(g, globals)
       ? Some("__wasm_${g}")
+      : Map.has(g, renamedGlobals)
+      ? Map.get(g, renamedGlobals)
       : g == "show"
       ? switch ty |> Option.map(widenLits) {
         | Some(Types.TyFn(Types.TyCon(t, []), _)) when Array.contains(t, Strings.shown) => Some(
@@ -763,6 +784,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       }
       : memberOf("Array", members, g)
         |> Option.flatMap(m => arrayOk(m, ty) ? Some("__wasm_${m}") : None)
+        |> Option.orElse(
+          memberOf("Array", arrayMembers, g)
+            |> Option.map(m => "__wasm_Array_${m}")
+        )
         |> Option.orElse(
           memberOf("Str", Strings.members, g)
             |> Option.map(m => "__wasm_Str_${m}")

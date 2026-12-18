@@ -107,7 +107,17 @@ import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
 import { children, freeRefs, mapChildren, paramNames, spanKey } from "./lift";
-import { globals, mapMembers, members, optionMembers, resultMembers, setMembers } from "./arrays";
+import {
+  globals,
+  renamedGlobals,
+  inlineArity,
+  arrayMembers,
+  mapMembers,
+  members,
+  optionMembers,
+  resultMembers,
+  setMembers,
+} from "./arrays";
 import * as Strings from "./strings";
 
 export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
@@ -744,6 +754,17 @@ const addInst: <H, I, J>(
       env: _Map_set(q.name, scheme(t), st.env),
     }),
   );
+const callHeads: (e: Expr) => [string, number][] = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
+      ? (({ fn: { span: rsp }, args }) =>
+          concat([_tuple(spanKey(rsp), length(args))], _Array_flatMap(callHeads, args)))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+          },
+        )
+      : _Array_flatMap(callHeads, children(e)))(e);
 const walk: <G>(
   stmt: Stmt,
   name: string,
@@ -789,11 +810,13 @@ const walk: <G>(
       case "SLet": {
         const { nameSpan: ns, value, exported, doc, span: sp } = $match;
         return (([params, body]: [LamParam[], Expr]) => {
+          const heads: Map<string, number> = _Map_fromEntries(callHeads(body));
           const found = reduce(
             _curry(
               2,
               (
                 acc: {
+                  renames: Map<string, string>;
                   st: {
                     insts: Map<string, string>;
                     made: Map<string, string[]>;
@@ -801,80 +824,86 @@ const walk: <G>(
                     env: Map<string, Scheme>;
                     queue: MonoInst[];
                   } & G;
-                  renames: Map<string, string>;
                 },
                 r: [string, string, SpanAt],
               ) =>
                 (([g, f, rsp]: [string, string, SpanAt]) =>
                   ((_v) =>
-                    _v._tag === "Some" && (({ value: t }) => concrete(t))(_v)
-                      ? (({ value: t }) =>
-                          ((key: string) =>
-                            ((_v) =>
-                              _v._tag === "Some"
-                                ? (({ value: inst }) => ({
-                                    ...acc,
-                                    renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
-                                  }))(_v)
-                                : _v._tag === "None" &&
-                                    _Set_has(f, effectful) &&
-                                    _Map_has(f, acc.st.made)
-                                  ? {
+                    _Option_isSome(_Map_get(f, inlineArity)) &&
+                    eq(_Map_get(f, inlineArity), _Map_get(spanKey(rsp), heads))
+                      ? { ...acc, renames: _Map_set(refKey$(g, rsp), f, acc.renames) }
+                      : _v._tag === "Some" && (({ value: t }) => concrete(t))(_v)
+                        ? (({ value: t }) =>
+                            ((key: string) =>
+                              ((_v) =>
+                                _v._tag === "Some"
+                                  ? (({ value: inst }) => ({
                                       ...acc,
-                                      st: fail(
-                                        acc.st,
-                                        `wasm: unsupported generic value '${f}' at a second type (it reaches an extern)`,
-                                        rsp,
-                                      ),
-                                    }
-                                  : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
+                                      renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
+                                    }))(_v)
+                                  : _v._tag === "None" &&
+                                      _Set_has(f, effectful) &&
+                                      _Map_has(f, acc.st.made)
                                     ? {
                                         ...acc,
                                         st: fail(
                                           acc.st,
-                                          `wasm: more than ${show(maxInsts)} instances of generic functions`,
+                                          `wasm: unsupported generic value '${f}' at a second type (it reaches an extern)`,
                                           rsp,
                                         ),
                                       }
-                                    : _v._tag === "None"
-                                      ? ((inst: string) =>
-                                          _Option_match(
-                                            _Option_flatMap(
-                                              (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
-                                              _Map_get(f, generic),
-                                            ),
-                                            () => ({
-                                              ...acc,
-                                              st: fail(
-                                                acc.st,
-                                                `wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${_Option_mapOr("(none)", showType, _Map_get(f, generic))}`,
-                                                rsp,
+                                    : _v._tag === "None" && _Map_size(acc.st.insts) >= maxInsts
+                                      ? {
+                                          ...acc,
+                                          st: fail(
+                                            acc.st,
+                                            `wasm: more than ${show(maxInsts)} instances of generic functions`,
+                                            rsp,
+                                          ),
+                                        }
+                                      : _v._tag === "None"
+                                        ? ((inst: string) =>
+                                            _Option_match(
+                                              _Option_flatMap(
+                                                (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
+                                                _Map_get(f, generic),
                                               ),
-                                            }),
-                                            (subst) => ({
-                                              renames: _Map_set(refKey$(g, rsp), inst, acc.renames),
-                                              st: addInst(
-                                                acc.st,
-                                                f,
-                                                key,
-                                                { name: inst, generic: f, subst: subst },
-                                                t,
-                                              ),
-                                            }),
-                                          ))(`${f}#${show(_Map_size(acc.st.insts))}`)
-                                      : (() => {
-                                          throw new Error("non-exhaustive match");
-                                        })())(_Map_get(key, acc.st.insts)))(
-                            `${f}:${showType(canon(t))}`,
-                          ))(_v)
-                      : {
-                          ...acc,
-                          st: fail(
-                            acc.st,
-                            `wasm: unsupported type of '${g}' here (its uses must fix every type variable)`,
-                            rsp,
-                          ),
-                        })(_Option_map(widenLits, _Map_get(spanKey(rsp), tys))))(r),
+                                              () => ({
+                                                ...acc,
+                                                st: fail(
+                                                  acc.st,
+                                                  `wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${_Option_mapOr("(none)", showType, _Map_get(f, generic))}`,
+                                                  rsp,
+                                                ),
+                                              }),
+                                              (subst) => ({
+                                                renames: _Map_set(
+                                                  refKey$(g, rsp),
+                                                  inst,
+                                                  acc.renames,
+                                                ),
+                                                st: addInst(
+                                                  acc.st,
+                                                  f,
+                                                  key,
+                                                  { name: inst, generic: f, subst: subst },
+                                                  t,
+                                                ),
+                                              }),
+                                            ))(`${f}#${show(_Map_size(acc.st.insts))}`)
+                                        : (() => {
+                                            throw new Error("non-exhaustive match");
+                                          })())(_Map_get(key, acc.st.insts)))(
+                              `${f}:${showType(canon(t))}`,
+                            ))(_v)
+                        : {
+                            ...acc,
+                            st: fail(
+                              acc.st,
+                              `wasm: unsupported type of '${g}' here (its uses must fix every type variable)`,
+                              rsp,
+                            ),
+                          })(_Option_map(widenLits, _Map_get(spanKey(rsp), tys))))(r),
             ),
             { renames: new Map<string, string>(), st: st },
             _Array_flatMap(
@@ -1476,99 +1505,107 @@ const monomorphize$ = (
     (g: string, ty: Option<Ty>) =>
       _Array_contains(g, globals)
         ? (Some(`__wasm_${g}`) as Option<string>)
-        : g === "show"
-          ? ((_v) =>
-              _v._tag === "Some" &&
-              _v.value._tag === "TyFn" &&
-              _v.value.from._tag === "TyCon" &&
-              _v.value.from.args.length === 0 &&
-              (({
-                value: {
-                  from: { name: t },
-                },
-              }) => _Array_contains(t, Strings.shown))(
-                _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                    { _tag: "TyFn" }
-                  > & {
-                    from: Extract<
-                      Extract<
-                        Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                        { _tag: "TyFn" }
-                      >["from"],
-                      { _tag: "TyCon" }
-                    >;
-                  };
-                },
-              )
-                ? (({
-                    value: {
-                      from: { name: t },
-                    },
-                  }) => Some(`__wasm_show_${t}`) as Option<string>)(
-                    _v as Extract<Option<Ty>, { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                        { _tag: "TyFn" }
-                      > & {
-                        from: Extract<
-                          Extract<
-                            Extract<Option<Ty>, { _tag: "Some" }>["value"],
-                            { _tag: "TyFn" }
-                          >["from"],
-                          { _tag: "TyCon" }
-                        >;
-                      };
-                    },
-                  )
-                : (None as Option<string>))(_Option_map(widenLits, ty))
-          : _Option_orElse(
-              _Option_flatMap(
-                (m: string) =>
-                  _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
-                    ? (Some(`__wasm_Set_${m}`) as Option<string>)
-                    : (None as Option<string>),
-                memberOf("Set", setMembers, g),
-              ),
-              _Option_orElse(
+        : _Map_has(g, renamedGlobals)
+          ? _Map_get(g, renamedGlobals)
+          : g === "show"
+            ? ((_v) =>
+                _v._tag === "Some" &&
+                _v.value._tag === "TyFn" &&
+                _v.value.from._tag === "TyCon" &&
+                _v.value.from.args.length === 0 &&
+                (({
+                  value: {
+                    from: { name: t },
+                  },
+                }) => _Array_contains(t, Strings.shown))(
+                  _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                    value: Extract<
+                      Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                      { _tag: "TyFn" }
+                    > & {
+                      from: Extract<
+                        Extract<
+                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                          { _tag: "TyFn" }
+                        >["from"],
+                        { _tag: "TyCon" }
+                      >;
+                    };
+                  },
+                )
+                  ? (({
+                      value: {
+                        from: { name: t },
+                      },
+                    }) => Some(`__wasm_show_${t}`) as Option<string>)(
+                      _v as Extract<Option<Ty>, { _tag: "Some" }> & {
+                        value: Extract<
+                          Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                          { _tag: "TyFn" }
+                        > & {
+                          from: Extract<
+                            Extract<
+                              Extract<Option<Ty>, { _tag: "Some" }>["value"],
+                              { _tag: "TyFn" }
+                            >["from"],
+                            { _tag: "TyCon" }
+                          >;
+                        };
+                      },
+                    )
+                  : (None as Option<string>))(_Option_map(widenLits, ty))
+            : _Option_orElse(
                 _Option_flatMap(
                   (m: string) =>
-                    _Option_exists(eqDeep, mapKey(m, ty))
-                      ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                    _Option_exists(eqDeep, _Option_flatMap(setElem, ty))
+                      ? (Some(`__wasm_Set_${m}`) as Option<string>)
                       : (None as Option<string>),
-                  memberOf("Map", mapMembers, g),
+                  memberOf("Set", setMembers, g),
                 ),
                 _Option_orElse(
-                  _Option_map(
-                    (m: string) => `__wasm_Result_${m}`,
-                    memberOf("Result", resultMembers, g),
+                  _Option_flatMap(
+                    (m: string) =>
+                      _Option_exists(eqDeep, mapKey(m, ty))
+                        ? (Some(`__wasm_Map_${m}`) as Option<string>)
+                        : (None as Option<string>),
+                    memberOf("Map", mapMembers, g),
                   ),
                   _Option_orElse(
-                    _Option_flatMap(
-                      (m: string) =>
-                        m !== "contains" || eqArg(ty)
-                          ? (Some(`__wasm_Option_${m}`) as Option<string>)
-                          : (None as Option<string>),
-                      memberOf("Option", optionMembers, g),
+                    _Option_map(
+                      (m: string) => `__wasm_Result_${m}`,
+                      memberOf("Result", resultMembers, g),
                     ),
                     _Option_orElse(
-                      _Option_map(
-                        (m: string) => `__wasm_Str_${m}`,
-                        memberOf("Str", Strings.members, g),
-                      ),
                       _Option_flatMap(
                         (m: string) =>
-                          arrayOk(m, ty)
-                            ? (Some(`__wasm_${m}`) as Option<string>)
+                          m !== "contains" || eqArg(ty)
+                            ? (Some(`__wasm_Option_${m}`) as Option<string>)
                             : (None as Option<string>),
-                        memberOf("Array", members, g),
+                        memberOf("Option", optionMembers, g),
+                      ),
+                      _Option_orElse(
+                        _Option_map(
+                          (m: string) => `__wasm_Str_${m}`,
+                          memberOf("Str", Strings.members, g),
+                        ),
+                        _Option_orElse(
+                          _Option_map(
+                            (m: string) => `__wasm_Array_${m}`,
+                            memberOf("Array", arrayMembers, g),
+                          ),
+                          _Option_flatMap(
+                            (m: string) =>
+                              arrayOk(m, ty)
+                                ? (Some(`__wasm_${m}`) as Option<string>)
+                                : (None as Option<string>),
+                            memberOf("Array", members, g),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
   );
   const resolve: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,

@@ -376,6 +376,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   boolean. A record, a variant or an array result converts back
   ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
   `Map` or a closure that an extern takes or returns is a diagnostic.
+- A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
+  as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
+  makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).
 - A program may make at most 4,096 instances of generic functions. The use
   that would make the next one is a diagnostic
   ([ADR 0191](adr/0191-wasm-instance-cap-4096.md)).

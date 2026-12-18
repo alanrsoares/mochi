@@ -1728,6 +1728,46 @@ let newCtor = (c: WasmCtor, payload, extra: [WasmRep]) =>
 // 0x10 call, or 0x12 return_call when the call's value is the function's.
 let callOp = (ctx: WasmCtx, f: WasmFn) => [ctx.tail ? 18 : 16] ++ uleb(f.index)
 
+// What a saturated call to a prelude helper is instead (ADR 0208): an
+// operator, or a call that the emitter writes inline. `add` and `abs` as
+// values are the helpers `__wasm_add` and `__wasm_abs`, but `add(a, b)` is
+// f64.add and `abs(x)` f64.abs. `and` and `or` are not here: the helpers are
+// eager, and the operators short-circuit.
+type Inline =
+  | InlineOp(op: string)
+  | InlineCall(to: string)
+
+// A helper's name without its instance suffix: `__wasm_add#0` is `__wasm_add`.
+let helperStem = name =>
+  Str.startsWith("__wasm_", name)
+    ? Str.split("#", name) |> Array.head |> Option.unwrapOr(name)
+    : name
+
+let inlineCalls : Map<string, (number, Inline)> = #{
+  "__wasm_add": (2, InlineOp("add")),
+  "__wasm_sub": (2, InlineOp("sub")),
+  "__wasm_mul": (2, InlineOp("mul")),
+  "__wasm_div": (2, InlineOp("div")),
+  "__wasm_mod": (2, InlineOp("mod")),
+  "__wasm_ltv": (2, InlineOp("lt")),
+  "__wasm_gt": (2, InlineOp("gt")),
+  "__wasm_lte": (2, InlineOp("lte")),
+  "__wasm_gte": (2, InlineOp("gte")),
+  "__wasm_eqv": (2, InlineOp("eq")),
+  "__wasm_concatv": (2, InlineOp("concat")),
+  "__wasm_negate": (1, InlineOp("negate")),
+  "__wasm_not": (1, InlineOp("not")),
+  "__wasm_sqrt": (1, InlineCall("__wasm_fsqrt")),
+  "__wasm_min": (2, InlineCall("__wasm_fmin")),
+  "__wasm_max": (2, InlineCall("__wasm_fmax")),
+  "__wasm_pow": (2, InlineCall("__wasm_fpow")),
+  "__wasm_hypot": (2, InlineCall("__wasm_fhypot")),
+  "__wasm_abs": (1, InlineCall("prelude:abs")),
+  "__wasm_floor": (1, InlineCall("prelude:floor")),
+  "__wasm_ceil": (1, InlineCall("prelude:ceil")),
+  "__wasm_compare": (2, InlineCall("prelude:compare"))
+}
+
 // `a && b` is `if a then b else false`; `a || b` is `if a then true else b`.
 // 0x04 if, 0x05 else, 0x0B end; 0x41 i32.const.
 let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) {
@@ -2769,13 +2809,21 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       extra,
       sp
     )
-  | Ast.ECall(Ast.ERef(name, _), args, None, sp) => genCall(
-      ctx,
-      name,
-      args,
-      extra,
-      sp
-    )
+  | Ast.ECall(Ast.ERef(name, rsp), args, None, sp) => switch Map.get(helperStem(name), inlineCalls) {
+      | Some((n, InlineOp(op))) when n == Array.length(args) && !Map.has(name, ctx.scope) => genOp(
+          ctx,
+          op,
+          args,
+          extra,
+          sp
+        )
+      | Some((n, InlineCall(to))) when n == Array.length(args) && !Map.has(name, ctx.scope) => gen(
+          ctx,
+          Ast.ECall(Ast.ERef(to, rsp), args, None, sp),
+          extra
+        )
+      | _ => genCall(ctx, name, args, extra, sp)
+    }
   | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when // A local or a top-level value is a record whose field is called.
 !Map.has(ns, ctx.scope) && !Map.has(ns, ctx.globals) => unsupported(
       "call to '${ns}.${name}' (prelude namespaces)",
@@ -3118,9 +3166,10 @@ let rowRoots = (row, bases: Map<string, number>) => switch row {
   | _ => []
 }
 
-// The struct types that a `==` in `e` compares, from the span table.
+// The struct types that a `==` in `e` compares, from the span table. A
+// saturated `eq(a, b)` is a `==` too (ADR 0208).
 let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef("eq", _), args, Some("op"), _) => let rep = args
+  | Ast.ECall(Ast.ERef(f, _), args, origin, _) when f == "eq" && origin == Some("op") || (helperStem(f) == "__wasm_eqv" && Array.length(args) == 2) => let rep = args
       |> map(a =>
         Map.get(spanKey(exprSpan(a)), tys)
           |> Option.flatMap(t => repOf(t, bases))
@@ -3132,9 +3181,10 @@ let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => swi
 }
 
 // The struct types that a `compare` in `e` orders, from the span table. A
-// dependency's `compare` has the prelude spelling (ADR 0198).
+// dependency's `compare` has the prelude spelling (ADR 0198), and a
+// saturated call to the helper is a `compare` too (ADR 0208).
 let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef(f, _), [a, b], _, _) when f == "compare" || f == "prelude:compare" => (Map.get(
+  | Ast.ECall(Ast.ERef(f, _), [a, b], _, _) when f == "compare" || f == "prelude:compare" || helperStem(f) == "__wasm_compare" => (Map.get(
       spanKey(exprSpan(a)),
       tys
     )
@@ -4072,6 +4122,11 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
         | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
             |> map(r => let (n, _) = r in n)
         | _ => []
+      })
+      |> // An inline helper call calls its target (ADR 0208).
+      Array.flatMap(n => switch Map.get(helperStem(n), inlineCalls) {
+        | Some((_, InlineCall(to))) => [n, to]
+        | _ => [n]
       })
   ) in
   let externs = (stmts |> map(st => (st, env)))

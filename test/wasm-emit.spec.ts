@@ -2067,6 +2067,48 @@ export let bit = (n: number) => flag(n > 1)`;
   });
 });
 
+describe("prelude functions agree as calls and as values (ADR 0208)", () => {
+  const cases: readonly (readonly [string, readonly number[]])[] = [
+    ["round(n)", [2.5, -2.5, -0.5, 0.49999999999999994, 4503599627370497, Number.NaN, -0, 1e300]],
+    ["sign(n)", [3, -3, 0, -0, Number.NaN]],
+    ["pow(n, 0.5) + pow(2, n)", [4, 2.5, -1]],
+    ["Array.reduce(add, 0, Array.map(pow(n), [1, 2, 3]))", [2, 3]],
+    ["hypot(n, 4)", [3, 1e200]],
+    ["mod(n, 3) + div(n, 4)", [-7, 7.5]],
+    ["Array.reduce(add, 0, Array.map(abs, [n, -n, floor(n), ceil(n)]))", [-2.5, 3.2]],
+    ["Array.length(Array.filter(eq(n), [n, 1, n]))", [1, 2]],
+    ["eq({ a: n }, { a: 1 }) ? 1 : 0", [1, 2]],
+    ['compare({ a: n, b: "x" }, { a: 1, b: "y" })', [0, 1, 2]],
+    ["Array.length(Array.filter(lt(n), [0, 1, 2, 3]))", [1, 2]],
+    ["Array.reduce(add, 0, Array.map(compare(n), [0, 1, 2]))", [1, Number.NaN]],
+    ["not(and(n > 1, or(n > 5, n < 3))) ? 1 : 0", [0, 2, 4, 6]],
+    ['compose(x => x + 1, identity)(always(n, "x"))', [1]],
+    ["let _ = ignore(n) in n", [7]],
+    ['Str.length(concat("ab", show(n))) + Array.length(concat([n], [n]))', [12]],
+    ["Option.unwrapOr(-1, Array.max([n, 2, 9])) + Option.unwrapOr(-1, Array.min([n, 2]))", [1, 10]],
+    [
+      "Option.unwrapOr(-1, Array.maxBy(x => 0 - x, [n, 2, 9])) + Option.unwrapOr(-1, Array.minBy(x => x * x, [n, -2]))",
+      [1, 10],
+    ],
+    ["let _ = Array.forEach(x => ignore(x), [n]) in n", [3]],
+    ['Str.length(Option.unwrapOr("", Array.max(["b", show(n), "a"])))', [5, 100]],
+  ];
+  test.each(cases)("%s", (body, args) => {
+    const src = `export let f = (n: number) => ${body}`;
+    const mod = new WebAssembly.Module(bytesOf(src));
+    const f = (new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>)
+      .f as AnyFn;
+    const js = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
+    for (const n of args) expect(Object.is(f(n), js(n))).toBe(true);
+  });
+
+  test("a saturated call to add is f64.add, not a call", () => {
+    const calls = (body: string) =>
+      [...bytesOf(`export let f = (n: number) => ${body}`)].filter((x) => x === 0x10).length;
+    expect(calls("add(n, 1) + abs(n)")).toBe(calls("n + 1 + n"));
+  });
+});
+
 describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
   test.each([
     [
