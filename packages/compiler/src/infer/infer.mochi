@@ -2146,28 +2146,36 @@ let letsOfFrom = stmts => switch stmts {
 // Convert an adjacent lambda-local chain to the same lightweight SLet shape
 // top-level SCC inference already consumes. `ELetIn` has no `export`/doc, but
 // its annotation rides along so the group pins the declared type (ADR 0044).
+// A repeated name ends the chain: it starts the next group, as in the wasm
+// lift and the JS output (ADR 0197).
 let localLetsFrom = e =>
   // Dogfood ADR 0067: this private collector recurses without becoming a
   // bootstrap module binding. Its lambda RHS makes `collect` self-scoped.
-  let collect = (current, acc) => switch current {
+  let collect = (current, acc, seen) => switch current {
     | Ast.ELetIn(name, nameSpan, annot, value, body, span) => switch value {
-        | Ast.ELambda(_, _, _) => collect(
+        | Ast.ELambda(_, _, _) when !Set.has(name, seen) => collect(
             body,
             Array.append(
               Ast.SLet(name, nameSpan, annot, value, false, None, span),
               acc
-            )
+            ),
+            Set.add(name, seen)
           )
         | _ => acc
       }
     | _ => acc
   } in
-    collect(e, [])
+    collect(e, [], Set.fromArray([]))
 
-let localTail = e => switch e {
-  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), body, _) => localTail(body)
+// The expression after the chain `localLetsFrom` collects.
+let localTailFrom = (e, seen) => switch e {
+  | Ast.ELetIn(name, _, _, Ast.ELambda(_, _, _), body, _) when !Set.has(name, seen) => localTailFrom(
+      body,
+      Set.add(name, seen)
+    )
   | _ => e
 }
+let localTail = e => localTailFrom(e, Set.fromArray([]))
 
 let idxOfFrom = (lets, i0, acc0) =>
   loop (i = i0, acc = acc0) {

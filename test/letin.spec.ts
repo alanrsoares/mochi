@@ -80,6 +80,18 @@ test("adjacent lambda-valued local lets are mutually recursive", () => {
   expect(typechecks(src)).toBe(true);
 });
 
+test("a repeated local lambda name starts a new group (ADR 0197)", () => {
+  // `g` cannot see the `h` past the repeated `g`, as in lift and the JS output.
+  const cross =
+    "let f = n => let g = a => add(h(a), 1) in let k = a => a in let g = a => k(a) in let h = a => a in g(n)\nlet r = f(1)";
+  expect(typechecks(cross)).toBe(false);
+  // Each group still sees its earlier groups.
+  const later =
+    "let f = n => let g = a => add(a, 1) in let k = a => g(a) in let g = a => mul(k(a), 2) in g(n)\nlet r = f(1)";
+  expect(run(later)).toBe(4);
+  expect(typechecks(later)).toBe(true);
+});
+
 test("a non-lambda shadow-rebind still reads the outer local binding", () => {
   expect(run("let f = _ => let x = 1 in let x = add(x, 10) in x\nlet r = f(0)")).toBe(11);
 });

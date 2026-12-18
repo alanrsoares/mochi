@@ -4806,42 +4806,49 @@ const letsOfFrom: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
             throw new Error("non-exhaustive match");
           })())(stmts);
 const localLetsFrom: (e: Expr) => Stmt[] = (e: Expr) => {
-  const collect: (a: Expr, b: Stmt[]) => Stmt[] = _curry(2, (current: Expr, acc: Stmt[]) => {
-    while (true) {
-      {
-        const $loopMatch = current;
-        if ($loopMatch._tag === "ELetIn") {
-          const { name, nameSpan, annot, value, body, span } = $loopMatch;
-          {
-            const $loopMatch = value;
-            if ($loopMatch._tag === "ELambda") {
-              const $recur0 = body;
-              const $recur1 = _Array_append(
-                Ast.SLet(name, nameSpan, annot, value, false, None as Option<string>, span),
-                acc,
-              );
-              current = $recur0;
-              acc = $recur1;
-              continue;
-            }
-            return acc;
-          }
+  const collect: (a: Expr, b: Stmt[], c: Set<string>) => Stmt[] = _curry(
+    3,
+    (current: Expr, acc: Stmt[], seen: Set<string>) => {
+      const $match = current;
+      switch ($match._tag) {
+        case "ELetIn": {
+          const { name, nameSpan, annot, value, body, span } = $match;
+          return ((_v) =>
+            _v._tag === "ELambda" && !_Set_has(name, seen)
+              ? collect(
+                  body,
+                  _Array_append(
+                    Ast.SLet(name, nameSpan, annot, value, false, None as Option<string>, span),
+                    acc,
+                  ),
+                  _Set_add(name, seen),
+                )
+              : acc)(value);
         }
-        return acc;
+        default: {
+          return acc;
+        }
       }
-    }
-  });
-  return collect(e, [] as Stmt[]);
+    },
+  );
+  return collect(e, [] as Stmt[], _Set_fromArray([] as string[]));
 };
-const localTail: (e: Expr) => Expr = (e: Expr) =>
+const localTailFrom = (e: Expr, seen: Set<string>): Expr =>
   ((_v) =>
-    _v._tag === "ELetIn" && _v.value._tag === "ELambda"
-      ? (({ body }) => localTail(body))(
+    _v._tag === "ELetIn" &&
+    _v.value._tag === "ELambda" &&
+    (({ name, body }) => !_Set_has(name, seen))(
+      _v as Extract<Expr, { _tag: "ELetIn" }> & {
+        value: Extract<Extract<Expr, { _tag: "ELetIn" }>["value"], { _tag: "ELambda" }>;
+      },
+    )
+      ? (({ name, body }) => localTailFrom(body, _Set_add(name, seen)))(
           _v as Extract<Expr, { _tag: "ELetIn" }> & {
             value: Extract<Extract<Expr, { _tag: "ELetIn" }>["value"], { _tag: "ELambda" }>;
           },
         )
       : e)(e);
+const localTail: (e: Expr) => Expr = (e: Expr) => localTailFrom(e, _Set_fromArray([] as string[]));
 const idxOfFrom = (lets: Stmt[], i0: number, acc0: Map<string, number>): Map<string, number> => {
   let i: number = i0;
   let acc: Map<string, number> = acc0;

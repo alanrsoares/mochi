@@ -61,5 +61,8 @@ dropped the reference without a diagnostic.
 - A local lambda that repeats a name in its group calls itself, as ADR
   0067 says. The JS backend emits such a lambda in an IIFE, where its name
   is the earlier binding. A program that depends on this difference does
-  not agree. Inference also groups the two lambdas as one. Those are JS and
-  inference issues, outside this ADR.
+  not agree. That is a JS issue, outside this ADR.
+- Inference uses the same rule: a repeated name ends the chain that it
+  infers as one group. A lambda cannot call a lambda past the repeated name,
+  which lift and the JS output cannot do either. Such a call is now a type
+  error, or it names an outer binding.
