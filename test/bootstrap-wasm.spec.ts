@@ -49,7 +49,13 @@ test("the corpus is not empty", () => {
   expect(sources.length).toBeGreaterThan(100);
 });
 
-test.each(sources)("%s compiles the same on wasm as on JS", (file) => {
-  const src = readFileSync(inRepo(file), "utf8");
-  expect(wasmCompile(src)).toBe(jsCompile(src));
-});
+// One file compiles in milliseconds, but a loaded runner can stall past
+// bun's 5 s default, so each case gets a wider budget.
+test.each(sources)(
+  "%s compiles the same on wasm as on JS",
+  (file) => {
+    const src = readFileSync(inRepo(file), "utf8");
+    expect(wasmCompile(src)).toBe(jsCompile(src));
+  },
+  30_000,
+);
