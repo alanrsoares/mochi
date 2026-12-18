@@ -914,6 +914,25 @@ let out = (label(~a=1), body(), looped(~n=0), curried(~a=2)({}))`;
   expect(compileAndEval(src, "out")).toEqual([110, 6, 9, 4]);
 });
 
+test("codegen temps do not capture `$`-named user bindings", () => {
+  // `$` is an identifier char (ADR 0047), so a temp must avoid user names.
+  const src = `let a = 1
+let $lab_a = 5
+let f = (~a: number = a) => a + $lab_a
+let g = ($arr: number, xs: [number]) => switch xs {
+  | [n as t, ...tail] => $arr + t + n
+  | _ => 0
+}
+let out = (f(~a=3), g(9, [7]))`;
+  expect(compileAndEval(src, "out")).toEqual([8, 23]);
+});
+
+test("Array.range keeps a start whose step cannot advance (ADR 0203)", () => {
+  expect(
+    compileAndEval("let out = Array.range(9007199254740992, 9007199254740994)", "out"),
+  ).toEqual([9007199254740992]);
+});
+
 test("docstrings are retained across JS, TS, and .d.ts targets (ADR 0094)", () => {
   const src = `/// Add two integers.
 export let addInt = (a, b) => add(a, b)

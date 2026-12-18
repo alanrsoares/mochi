@@ -1565,7 +1565,7 @@ export const preludeJsDefs = new Map([
   ["_Array_reverse", "const _Array_reverse = (xs) => [...xs].reverse();"],
   [
     "_Array_range",
-    "const _Array_range = _curry(2, (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi && i + 1 !== i; i++)\n    out.push(i);\n  return out;\n});",
+    "const _Array_range = _curry(2, (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi; i++) {\n    out.push(i);\n    if (i + 1 === i)\n      break;\n  }\n  return out;\n});",
   ],
   ["_Array_concat", "const _Array_concat = _curry(2, (xs, ys) => xs.concat(ys));"],
   ["_Array_append", "const _Array_append = _curry(2, (x, xs) => [...xs, x]);"],

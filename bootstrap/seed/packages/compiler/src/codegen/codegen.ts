@@ -201,7 +201,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patSlot, patReads, patConds, patTarget, splitOrArms } from "./pattern";
+import { arrTempKey, patSlot, patReads, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
 import { exprSpan, mapKids } from "../infer/infer";
@@ -2635,7 +2635,7 @@ const genLabeledFill = (ctx: GCtx, labVar: string, hoist: boolean, lab: LamParam
             : `const ${name} = ${access};`,
         (d) =>
           hoist
-            ? `const ${name} = ${labVar}_${name};`
+            ? `const ${name} = ${tempName(ctx, `${labVar}_${name}`)};`
             : `const ${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`,
       );
     }
@@ -2666,7 +2666,7 @@ const genHoistedDefault = (ctx: GCtx, labVar: string, lab: LamParam): string =>
       : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
         ? (({ name, defaultValue: { value: d } }) =>
             ((access: string) =>
-              `const ${labVar}_${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`)(
+              `const ${tempName(ctx, `${labVar}_${name}`)} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`)(
               `(${labVar} ?? {}).${name}`,
             ))(
             _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
@@ -5447,8 +5447,9 @@ export const codegenWith: <A>(
       boundNames(valueRefs, stmts),
       localBinderNames(stmts),
     );
+    const named: GCtx = { ...ctx0, valueRefs: valueRefs, userNames: userNames };
     const ctx1: GCtx = withRawTwins(
-      { ...ctx0, valueRefs: valueRefs, userNames: userNames },
+      { ...named, keys: _Map_set(arrTempKey, [tempName(named, "$arr")], keys) },
       localBinderNames(stmts),
       stmts,
       0,

@@ -5,6 +5,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import {
+  arrTempKey,
   patSlot,
   patReads,
   patConds,
@@ -1529,7 +1530,7 @@ let genLabeledFill = (ctx: GCtx, labVar, hoist, lab) => switch lab {
   | Ast.LPLabeled(name, _, optional, defaultValue) => let access = "(${labVar} ?? {}).${name}" in
       switch defaultValue {
         | Some(d) => hoist
-            ? "const ${name} = ${labVar}_${name};"
+            ? "const ${name} = ${ctx->tempName("${labVar}_${name}")};"
             : "const ${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
         | None => optional
             ? "const ${name} = ${access} != null ? { _tag: \"Some\", value: ${access} } : { _tag: \"None\" };"
@@ -1543,12 +1544,12 @@ let genFillDecls = (ctx: GCtx, fills) => switch fills {
   | _ => "${Str.join(" ", fills |> map(g => Str.join(" ", g.labs |> map(lab => ctx->genLabeledFill(g.labVar, false, lab)))))} "
 }
 
-// A defaulted label's filled value, bound under `${labVar}_${name}` before
-// any label name is in scope.
+// A defaulted label's filled value, bound under a temp named for
+// `${labVar}_${name}` before any label name is in scope.
 let genHoistedDefault = (ctx: GCtx, labVar, lab) => switch lab {
   | Ast.LPSpanned(inner, _) => ctx->genHoistedDefault(labVar, inner)
   | Ast.LPLabeled(name, _, _, Some(d)) => let access = "(${labVar} ?? {}).${name}" in
-      "const ${labVar}_${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+      "const ${ctx->tempName("${labVar}_${name}")} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
   | _ => ""
 }
 
@@ -3203,10 +3204,10 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     boundNames(valueRefs, stmts),
     localBinderNames(stmts)
   ) in
+  let named = { ...ctx0, valueRefs, userNames } in
   let ctx1 = {
-    ...ctx0,
-    valueRefs,
-    userNames
+    ...named,
+    keys: Map.set(arrTempKey, [named->tempName("$arr")], keys)
   }->withRawTwins(localBinderNames(stmts), stmts, 0) in
   let publicRefs = ctx1->collectValueRefs(stmts, 0, Set.fromArray([])) in
   let exportedNames = Array.reduce(

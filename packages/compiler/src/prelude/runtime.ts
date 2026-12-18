@@ -1109,8 +1109,12 @@ export const _Array_range: {
   (a: number, b: number): number[];
 } = _curry(2, (lo: number, hi: number) => {
   const out: number[] = [];
-  // A step that cannot advance (`i + 1 === i` past 2^53) ends the range.
-  for (let i = lo; i < hi && i + 1 !== i; i++) out.push(i);
+  // A step that cannot advance (`i + 1 === i` past 2^53) ends the range
+  // after its current value.
+  for (let i = lo; i < hi; i++) {
+    out.push(i);
+    if (i + 1 === i) break;
+  }
   return out;
 });
 export const _Array_concat: { <A>(a: A[]): (b: A[]) => A[]; <A>(a: A[], b: A[]): A[] } = _curry(

@@ -12,6 +12,7 @@ import {
   _Array_prepend,
   _List_concat,
   _Map_get,
+  _Option_flatMap,
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
@@ -64,6 +65,9 @@ const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
   <A>(f: (a: A) => boolean, xs: A[]) => someOfFrom(f, xs, 0),
 );
+export const arrTempKey: string = " arr";
+const arrTemp: (ctorKeys: Map<string, string[]>) => string = (ctorKeys: Map<string, string[]>) =>
+  _Option_unwrapOr("$arr", _Option_flatMap(_Array_head, _Map_get(arrTempKey, ctorKeys)));
 const patternKeyAt = (ctorKeys: Map<string, string[]>, ctor: string, i: number): string =>
   _Option_match(
     _Map_get(ctor, ctorKeys),
@@ -250,7 +254,7 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
       const { elems, rest } = $match;
       return ((_v) =>
         _v[1]._tag === "Some"
-          ? (([, { value: reads }]) => readsSlot("$arr", reads))(
+          ? (([, { value: reads }]) => readsSlot(arrTemp(ctorKeys), reads))(
               _v as [
                 [Option<Pattern>, Option<string[]>][0],
                 Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,

@@ -12,6 +12,14 @@ let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
 }
 let someOf = (f, xs) => someOfFrom(f, xs, 0)
 
+// A key no constructor can spell. Codegen maps it to the module's free name
+// for the array temp, since `$` is an identifier char (ADR 0047).
+export let arrTempKey = " arr"
+let arrTemp = (ctorKeys: Map<string, [string]>) =>
+  Map.get(arrTempKey, ctorKeys)
+    |> Option.flatMap(Array.head)
+    |> Option.unwrapOr("$arr")
+
 let patternKeyAt = (ctorKeys: Map<string, [string]>, ctor, i) => switch Map.get(ctor, ctorKeys) {
   | Some(ks) => Option.unwrapOr("_${show(i)}", Array.get(i, ks))
   | None => "_${show(i)}"
@@ -139,7 +147,7 @@ export let patSlot = (ctorKeys: Map<string, [string]>, p) => switch p {
       | (_, Some(reads)) =>
         // A top-level slot has no container to read the array twice, so a
         // synthetic name holds it.
-        readsSlot("$arr", reads)
+        readsSlot(arrTemp(ctorKeys), reads)
       | (Some(Ast.PBind(name, _)), None) => let slots = elems
           |> map(el => ctorKeys->elemSlot(el)) in
           "[${Str.join(", ", Array.append("...${name}", slots))}]"

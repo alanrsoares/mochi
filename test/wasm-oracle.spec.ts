@@ -219,7 +219,7 @@ let out = run(3)`,
   ),
   inline(
     "Array.range (ADR 0203)",
-    `let out = (Array.range(0, 4), Array.range(2, 2), Array.range(3, 1), Array.range(0.5, 3), Array.range(-2, 0.5), Array.range(0, 0 / 0), Array.range(0, 3) |> map(i => i * i))`,
+    `let out = (Array.range(0, 4), Array.range(2, 2), Array.range(3, 1), Array.range(0.5, 3), Array.range(-2, 0.5), Array.range(0, 0 / 0), Array.range(0, 3) |> map(i => i * i), Array.range(9007199254740992, 9007199254740994))`,
   ),
   inline(
     "deep self tail calls (ADR 0202)",
