@@ -4,6 +4,7 @@
 // that matter: currying, structural eq, collection ops, Option ctors.
 import { expect, test } from "bun:test";
 import {
+  _Array_dedupe,
   _Array_dedupeBy,
   _curry,
   _Dict_empty,
@@ -241,6 +242,22 @@ test("dedupeBy preserves the previous equality model for mixed keys", () => {
       });
     }),
     { numRuns: 200 },
+  );
+});
+
+test("dedupe keeps the elements the quadratic definition keeps", () => {
+  const value = fc.oneof(fc.jsonValue(), fc.constant(undefined), fc.constant(NaN), fc.constant(-0));
+  const withNaN = fc.oneof(value, fc.array(value, { maxLength: 3 }), fc.record({ a: value }));
+  fc.assert(
+    fc.property(fc.array(withNaN, { maxLength: 30 }), (xs) => {
+      const expected = xs.filter((x, i) => xs.findIndex((y) => eq(x, y)) === i);
+      const actual = _Array_dedupe(xs);
+      expect(actual.length).toBe(expected.length);
+      actual.forEach((x, i) => {
+        expect(Object.is(x, expected[i])).toBe(true);
+      });
+    }),
+    { numRuns: 300 },
   );
 });
 

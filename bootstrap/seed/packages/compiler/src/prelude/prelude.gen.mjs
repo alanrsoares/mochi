@@ -4582,7 +4582,7 @@ const _preludeJsDefs = {
   _Array_sortBy:
     "const _Array_sortBy = _curry(2, (f, xs) => [...xs].sort((a, b) => compare(f(a), f(b))));",
   _Array_dedupe:
-    "const _Array_dedupe = (xs) => xs.filter((x, i) => xs.findIndex((y) => eq(x, y)) === i);",
+    "const _Array_dedupe = (xs) => _Array_dedupeBy((x) => x, xs.filter((x) => eq(x, x)));",
   _hashStr:
     "const _hashStr = (s) => {\n  let h = 5381;\n  for (let i = 0;i < s.length; i++)\n    h = Math.imul(h, 33) ^ s.charCodeAt(i);\n  return h | 0;\n};",
   _eqHash:
@@ -4733,7 +4733,7 @@ const _runtimeDeps = {
   _Array_contains: ["_curry", "eq"],
   _Array_sort: ["compare"],
   _Array_sortBy: ["_curry", "compare"],
-  _Array_dedupe: ["eq"],
+  _Array_dedupe: ["eq", "_Array_dedupeBy"],
   _eqHash: ["_hashStr"],
   _Array_dedupeBy: ["_curry", "eq", "_eqHash"],
   _Array_max: ["Some", "None", "compare"],

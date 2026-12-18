@@ -830,8 +830,14 @@ export const _Array_sortBy: {
   <A, B>(a: (a: A) => B): (b: A[]) => A[];
   <A, B>(a: (a: A) => B, b: A[]): A[];
 } = _curry(2, (f: any, xs: any) => [...xs].sort((a: any, b: any) => compare(f(a), f(b))));
+// Keeps each element that `eq` finds equal to itself and to no earlier one, so
+// every NaN goes. Dropping those first leaves the hashed `dedupeBy`: linear,
+// where a `findIndex` per element is quadratic.
 export const _Array_dedupe: <A>(a: A[]) => A[] = (xs: any) =>
-  xs.filter((x: any, i: any) => xs.findIndex((y: any) => eq(x, y)) === i);
+  _Array_dedupeBy(
+    (x: any) => x,
+    xs.filter((x: any) => eq(x, x)),
+  );
 export const _hashStr = (s: string): number => {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = Math.imul(h, 33) ^ s.charCodeAt(i);
