@@ -19,7 +19,9 @@ import {
   _curry,
   _keyOf,
   _list,
+  _tuple,
   concat,
+  filter,
   length,
   map,
   reduce,
@@ -69,19 +71,8 @@ const patternKeyAt = (ctorKeys: Map<string, string[]>, ctor: string, i: number):
     (ks) => _Option_unwrapOr(`_${show(i)}`, _Array_get(i, ks)),
   );
 const keyedSlot = (key: string, sub: string): string => (sub === key ? key : `${key}: ${sub}`);
-const entrySlots = (ctorKeys: Map<string, string[]>, key: string, p: Pattern): string[] => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat, name } = $match;
-      return concat(entrySlots(ctorKeys, key, pat), [keyedSlot(key, name)]);
-    }
-    default: {
-      const s: string = patSlot$(ctorKeys, p);
-      return s === "" ? ([] as string[]) : [keyedSlot(key, s)];
-    }
-  }
-};
+const entrySlots = (ctorKeys: Map<string, string[]>, key: string, p: Pattern): string[] =>
+  map((s: string) => keyedSlot(key, s), patReads$(ctorKeys, p));
 const pctorEntries = (
   ctorKeys: Map<string, string[]>,
   ctor: string,
@@ -111,7 +102,21 @@ const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) =>
         ? false
         : _v._tag === "PAs"
           ? true
-          : false)(p);
+          : _v._tag === "PArr" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
+            ? (({ elems }) => someOf(aliasDestructure, elems))(
+                _v as Extract<Pattern, { _tag: "PArr" }> & {
+                  rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
+                    value: Extract<
+                      Extract<
+                        Extract<Pattern, { _tag: "PArr" }>["rest"],
+                        { _tag: "Some" }
+                      >["value"],
+                      { _tag: "PBind" }
+                    >;
+                  };
+                },
+              )
+            : false)(p);
 const elemEntries = (ctorKeys: Map<string, string[]>, elems: Pattern[], i: number): string[] =>
   _Option_match(
     _Array_get(i, elems),
@@ -139,13 +144,71 @@ const elemsSlot = (ctorKeys: Map<string, string[]>, elems: Pattern[]): string =>
         someOf((s: string) => s !== "", slots) ? `[${_Str_join(", ", slots)}]` : "")(
         map((el: Pattern) => elemSlot(ctorKeys, el), elems),
       );
+const restReads = (ctorKeys: Map<string, string[]>, p: Pattern): Option<string[]> =>
+  ((_v) =>
+    _v._tag === "PArr" && _v.rest._tag === "Some" && _v.rest.value._tag === "PBind"
+      ? (({
+          elems,
+          rest: {
+            value: { name },
+          },
+        }) =>
+          aliasDestructure(p)
+            ? (Some([
+                elemsSlot(ctorKeys, elems),
+                `[${_Str_join(
+                  "",
+                  map((_: Pattern) => ",", elems),
+                )} ...${name}]`,
+              ]) as Option<string[]>)
+            : (None as Option<string[]>))(
+          _v as Extract<Pattern, { _tag: "PArr" }> & {
+            rest: Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }> & {
+              value: Extract<
+                Extract<Extract<Pattern, { _tag: "PArr" }>["rest"], { _tag: "Some" }>["value"],
+                { _tag: "PBind" }
+              >;
+            };
+          },
+        )
+      : (None as Option<string[]>))(p);
+const patReads$ = (ctorKeys: Map<string, string[]>, p: Pattern): string[] => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PAs": {
+      const { pat, name } = $match;
+      return concat(patReads$(ctorKeys, pat), [name]);
+    }
+    default: {
+      return _Option_match(
+        restReads(ctorKeys, p),
+        () => {
+          const s: string = patSlot$(ctorKeys, p);
+          return s === "" ? ([] as string[]) : [s];
+        },
+        (reads) => filter((s: string) => s !== "", reads),
+      );
+    }
+  }
+};
+export const patReads: _Curry<[ctorKeys: Map<string, string[]>, p: Pattern], string[]> = _curry(
+  2,
+  patReads$,
+);
+const readsSlot = (first: string, reads: string[]): string =>
+  _Str_join(
+    ", ",
+    _Array_prepend(
+      first,
+      map((s: string) => `${s} = ${first}`, reads),
+    ),
+  );
 const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
   const $match = p;
   switch ($match._tag) {
     case "PAs": {
       const { pat, name } = $match;
-      const inner: string = patSlot$(ctorKeys, pat);
-      return inner === "" ? name : `${name}, ${inner} = ${name}`;
+      return readsSlot(name, patReads$(ctorKeys, pat));
     }
     case "PBind": {
       const { name } = $match;
@@ -186,19 +249,33 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
     case "PArr": {
       const { elems, rest } = $match;
       return ((_v) =>
-        _v._tag === "Some" && _v.value._tag === "PBind"
-          ? (({ value: { name } }) =>
-              ((slots: string[]) => `[${_Str_join(", ", _Array_append(`...${name}`, slots))}]`)(
-                map((el: Pattern) => elemSlot(ctorKeys, el), elems),
-              ))(
-              _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
-                value: Extract<
-                  Extract<Option<Pattern>, { _tag: "Some" }>["value"],
-                  { _tag: "PBind" }
-                >;
-              },
+        _v[1]._tag === "Some"
+          ? (([, { value: reads }]) => readsSlot("$arr", reads))(
+              _v as [
+                [Option<Pattern>, Option<string[]>][0],
+                Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "Some" }>,
+              ],
             )
-          : elemsSlot(ctorKeys, elems))(rest);
+          : _v[0]._tag === "Some" && _v[0].value._tag === "PBind" && _v[1]._tag === "None"
+            ? (([
+                {
+                  value: { name },
+                },
+              ]) =>
+                ((slots: string[]) => `[${_Str_join(", ", _Array_append(`...${name}`, slots))}]`)(
+                  map((el: Pattern) => elemSlot(ctorKeys, el), elems),
+                ))(
+                _v as [
+                  Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }> & {
+                    value: Extract<
+                      Extract<[Option<Pattern>, Option<string[]>][0], { _tag: "Some" }>["value"],
+                      { _tag: "PBind" }
+                    >;
+                  },
+                  Extract<[Option<Pattern>, Option<string[]>][1], { _tag: "None" }>,
+                ],
+              )
+            : elemsSlot(ctorKeys, elems))(_tuple(rest, restReads(ctorKeys, p)));
     }
     case "POr": {
       const { alts } = $match;

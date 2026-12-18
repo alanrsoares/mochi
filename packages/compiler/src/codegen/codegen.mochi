@@ -4,7 +4,13 @@
 // conformance snapshots, and fixpoint pin its output (ADR 0131 / 0135).
 
 import * as Ast from "../ast/ast.mochi"
-import { patSlot, patConds, patTarget, splitOrArms } from "./pattern.mochi"
+import {
+  patSlot,
+  patReads,
+  patConds,
+  patTarget,
+  splitOrArms
+} from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
 import { exprSpan, mapKids } from "../infer/infer.mochi"
@@ -1791,19 +1797,10 @@ let listArmGuards = (ctx: GCtx, elems, i) => switch Array.get(i, elems) {
 let listArmBinds = (ctx: GCtx, elems, i) => switch Array.get(i, elems) {
   | None => ([], [])
   | Some(el) => let (restParams, restArgs) = ctx->listArmBinds(elems, i + 1) in
-    let at = "_b[${show(i)}]" in
-      switch el {
-        | Ast.PAs(pat, name, _, _) =>
-          // An alias takes the element twice: as itself, then destructured.
-          let inner = ctx.keys->patSlot(pat) in
-            inner == ""
-              ? (Array.prepend(name, restParams), Array.prepend(at, restArgs))
-              : ([name, inner] ++ restParams, [at, at] ++ restArgs)
-        | _ => let slot = ctx.keys->patSlot(el) in
-            slot == ""
-              ? (restParams, restArgs)
-              : (Array.prepend(slot, restParams), Array.prepend(at, restArgs))
-      }
+    // An element that needs more than one read (an alias) takes one
+    // argument per read.
+    let reads = ctx.keys->patReads(el) in
+      (reads ++ restParams, (reads |> map(_ => "_b[${show(i)}]")) ++ restArgs)
 }
 
 // One narrowing lazy-List arm -> an `if (cond) return call;`. A fixed arm

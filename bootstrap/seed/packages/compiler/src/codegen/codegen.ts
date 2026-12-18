@@ -201,7 +201,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
+import { patSlot, patReads, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
 import { exprSpan, mapKids } from "../infer/infer";
@@ -3062,23 +3062,14 @@ const listArmBinds = (ctx: GCtx, elems: Pattern[], i: number): [string[], string
     () => _tuple([] as string[], [] as string[]),
     (el) =>
       (([restParams, restArgs]: [string[], string[]]) => {
-        const at: string = `_b[${show(i)}]`;
-        const $match = el;
-        switch ($match._tag) {
-          case "PAs": {
-            const { pat, name } = $match;
-            const inner: string = patSlot(ctx.keys, pat);
-            return inner === ""
-              ? _tuple(_Array_prepend(name, restParams), _Array_prepend(at, restArgs))
-              : _tuple(concat([name, inner], restParams), concat([at, at], restArgs));
-          }
-          default: {
-            const slot: string = patSlot(ctx.keys, el);
-            return slot === ""
-              ? _tuple(restParams, restArgs)
-              : _tuple(_Array_prepend(slot, restParams), _Array_prepend(at, restArgs));
-          }
-        }
+        const reads: string[] = patReads(ctx.keys, el);
+        return _tuple(
+          concat(reads, restParams),
+          concat(
+            map((_: string) => `_b[${show(i)}]`, reads),
+            restArgs,
+          ),
+        );
       })(listArmBinds(ctx, elems, i + 1)),
   );
 const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {

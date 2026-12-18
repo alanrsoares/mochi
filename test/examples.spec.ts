@@ -522,6 +522,16 @@ test("an as-name on a tuple pattern binds the whole value", () => {
   ]);
 });
 
+const restAlias = `let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
+let g = (xs: [[number]]) => switch xs { | [[a, b] as t, ...tail] when a > 0 => a + b + Array.length(t) + Array.length(tail) | _ => 0 }
+let h = (p: Option<[number]>) => switch p { | Some([n as t, ...tail] as all) => n + t + Array.length(tail) + Array.length(all) | _ => 0 }
+let k = (p: ([number], number)) => switch p { | ([n as t, ...tail], c) => n + t + c + Array.length(tail) | _ => 0 }
+let out = (f([7, 1]), g([[1, 2], [3]]), h(Some([5, 1, 1])), k(([4], 1)))`;
+
+test("an as-name on an element before a rest binds both names", () => {
+  expect(compileAndEval(restAlias, "out")).toEqual([15, 6, 15, 9]);
+});
+
 test("saturated calls take the raw twin and evaluate like the curried path", () => {
   const src = `let fact = (n, acc) => n == 0 ? acc : n * fact(n - 1, acc)
 let sub3 = (a, b, c) => a - b - c

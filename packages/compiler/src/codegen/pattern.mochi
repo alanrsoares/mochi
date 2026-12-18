@@ -33,11 +33,8 @@ let keyedSlot = (key, sub) => sub == key ? key : "${key}: ${sub}"
 // The entries that bind the sub-pattern at `key`. An alias with a nested
 // destructure names the key twice, `{ key: [a, b], key: t }`: a JS object
 // pattern may read one key more than once (ADR 0200).
-let entrySlots = (ctorKeys: Map<string, [string]>, key, p) => switch p {
-  | Ast.PAs(pat, name, _, _) => ctorKeys->entrySlots(key, pat)
-      ++ [keyedSlot(key, name)]
-  | _ => let s = ctorKeys->patSlot(p) in s == "" ? [] : [keyedSlot(key, s)]
-}
+let entrySlots = (ctorKeys: Map<string, [string]>, key, p) =>
+  ctorKeys->patReads(p) |> map(s => keyedSlot(key, s))
 
 let pctorEntries = (ctorKeys: Map<string, [string]>, ctor, args, i) => switch Array.get(i, args) {
   | None => []
@@ -53,10 +50,12 @@ let precordEntries = (ctorKeys: Map<string, [string]>, fields, i) => switch Arra
 
 // An element that is an alias over a destructure: its position needs two
 // bindings, so the array pattern becomes an object pattern on the indexes.
+// So does an array pattern with a rest over such an element (see `restReads`).
 let aliasDestructure = p => switch p {
   | Ast.PAs(Ast.PBind(_, _), _, _, _) => true
   | Ast.PAs(Ast.PWild(_), _, _, _) => false
   | Ast.PAs(_, _, _, _) => true
+  | Ast.PArr(elems, Some(Ast.PBind(_, _)), _) => someOf(aliasDestructure, elems)
   | _ => false
 }
 
@@ -66,9 +65,7 @@ let elemEntries = (ctorKeys: Map<string, [string]>, elems, i) => switch Array.ge
       ++ ctorKeys->elemEntries(elems, i + 1)
 }
 
-// The slot of an element inside an array pattern. An alias over a
-// destructure cannot bind both here, so it binds the alias only; only an
-// array pattern with a rest reaches this (see `elemsSlot`).
+// The slot of an element inside an array pattern: `t` for `_ as t`.
 let elemSlot = (ctorKeys: Map<string, [string]>, el) => switch el {
   | Ast.PAs(_, name, _, _) => name
   | _ => ctorKeys->patSlot(el)
@@ -83,13 +80,42 @@ let elemsSlot = (ctorKeys: Map<string, [string]>, elems) =>
     : let slots = elems |> map(el => ctorKeys->elemSlot(el)) in
       someOf(s => s != "", slots) ? "[${Str.join(", ", slots)}]" : ""
 
+// An array pattern with a rest over an element that needs two bindings: no
+// array pattern binds one element twice, and an object pattern cannot take a
+// rest, so the array is read twice — by index, then for the rest:
+// `[n as t, ...tail]` reads `{ 0: n, 0: t }` and `[, ...tail]`.
+let restReads = (ctorKeys: Map<string, [string]>, p) => switch p {
+  | Ast.PArr(elems, Some(Ast.PBind(name, _)), _) => aliasDestructure(p)
+      ? Some(
+        [
+          ctorKeys->elemsSlot(elems),
+          "[${Str.join("", elems |> map(_ => ","))} ...${name}]"
+        ]
+      )
+      : None
+  | _ => None
+}
+
+// The destructuring targets that together bind `p`, each reading the whole
+// value; most patterns need one, an alias or a `restReads` array more.
+export let patReads = (ctorKeys: Map<string, [string]>, p) => switch p {
+  | Ast.PAs(pat, name, _, _) => ctorKeys->patReads(pat) ++ [name]
+  | _ => switch ctorKeys->restReads(p) {
+      | Some(reads) => reads |> filter(s => s != "")
+      | None => let s = ctorKeys->patSlot(p) in s == "" ? [] : [s]
+    }
+}
+
+// The slots after the first take the value from a default that reads the
+// first, so one argument binds them all (`(t, [a, b] = t) => …`).
+let readsSlot = (first, reads) =>
+  Str.join(", ", Array.prepend(first, reads |> map(s => "${s} = ${first}")))
+
 export let patSlot = (ctorKeys: Map<string, [string]>, p) => switch p {
   | Ast.PAs(pat, name, _, _) =>
     // A whole-value alias: the name, then the destructure as a default that
-    // reads it, so one argument binds both (`(t, [a, b] = t) => …`, or
-    // `const t = v, [a, b] = t;`).
-    let inner = ctorKeys->patSlot(pat) in
-      inner == "" ? name : "${name}, ${inner} = ${name}"
+    // reads it.
+    readsSlot(name, ctorKeys->patReads(pat))
   | Ast.PBind(name, _) => name
   | Ast.PWild(_) => ""
   | Ast.PUnit(_) => ""
@@ -109,8 +135,12 @@ export let patSlot = (ctorKeys: Map<string, [string]>, p) => switch p {
     ) in
       Array.length(entries) == 0 ? "" : "{ ${Str.join(", ", entries)} }"
   | Ast.PTuple(elems, _) => ctorKeys->elemsSlot(elems)
-  | Ast.PArr(elems, rest, _) => switch rest {
-      | Some(Ast.PBind(name, _)) => let slots = elems
+  | Ast.PArr(elems, rest, _) => switch (rest, ctorKeys->restReads(p)) {
+      | (_, Some(reads)) =>
+        // A top-level slot has no container to read the array twice, so a
+        // synthetic name holds it.
+        readsSlot("$arr", reads)
+      | (Some(Ast.PBind(name, _)), None) => let slots = elems
           |> map(el => ctorKeys->elemSlot(el)) in
           "[${Str.join(", ", Array.append("...${name}", slots))}]"
       | _ => ctorKeys->elemsSlot(elems)

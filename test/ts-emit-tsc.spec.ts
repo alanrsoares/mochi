@@ -14,6 +14,10 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // An aliased element before a rest reads the array twice (`$arr` defaults).
+  restAlias: `
+export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
+export let h = (p: Option<[number]>) => switch p { | Some([n as t, ...tail] as all) => n + t + Array.length(tail) + Array.length(all) | _ => 0 }`,
   // A nullary level stays in the annotation: `() => (x: number) => number`.
   nullaryThenLambda: `
 export let mk = () => (x: number) => x + 1
