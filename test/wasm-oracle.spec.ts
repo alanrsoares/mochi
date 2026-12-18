@@ -634,6 +634,19 @@ let out = (
   Option.contains((1, "a"), Some((1, "b")))
 )`,
   ),
+  inline(
+    "a local lambda in a top-level value sees itself and its group",
+    `let local = (n: number) =>
+  let id = x => x in
+  let pair = x => (x, n) in
+  id(n) + Str.length(id("ab")) + Array.length(Array.map(id, ["a"]))
+let out = (
+  let len = xs => switch xs { | [] => 0 | [_, ...r] => 1 + len(r) } in
+  let even = n => n == 0 ? true : odd(n - 1) in
+  let odd = n => n == 0 ? false : even(n - 1) in
+  (len([1, 2, 3]), len(["a"]), even(10), local(1))
+)`,
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];

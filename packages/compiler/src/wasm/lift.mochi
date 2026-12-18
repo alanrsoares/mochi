@@ -620,7 +620,7 @@ export let mapChildren = (e, f) => switch e {
 // Adjacent local lambdas, which may call each other (ADR 0067), and the
 // expression after them. A lambda whose name is already in the group starts
 // the next group (ADR 0197): each name in a group means one lambda.
-let localGroup = e =>
+export let localGroup = e =>
   loop (cur = e, acc = []) {
     switch cur {
       | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => Array.find(
@@ -638,10 +638,10 @@ let localGroup = e =>
   }
 
 // A group member's lambda.
-let groupLambda = g => Ast.ELambda(g.fn.params, g.fn.body, g.fn.sp)
+export let groupLambda = g => Ast.ELambda(g.fn.params, g.fn.body, g.fn.sp)
 
 // A group rebuilt around `rest`, with each lambda replaced by `values`.
-let withGroup = (group, values, rest) =>
+export let withGroup = (group, values, rest) =>
   zipWith((g, v) => (g, v), group, values)
     |> Array.reverse
     |> Array.reduce(

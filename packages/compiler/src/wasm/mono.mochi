@@ -17,9 +17,12 @@ import { showType } from "../infer/types.mochi"
 import {
   children,
   freeRefs,
+  groupLambda,
+  localGroup,
   mapChildren,
   paramNames,
-  spanKey
+  spanKey,
+  withGroup
 } from "./lift.mochi"
 import {
   globals,
@@ -673,6 +676,153 @@ let pinLets = (stmts, typed: [Types.TypeAt]) =>
 
 let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
 
+/// A moved local lambda: its top-level name and statement, and its type.
+type Hoisted = { name: string, stmt: Ast.Stmt, ty: Types.Ty }
+
+type HoistCtx = {
+  owner: string,
+  global: Set<string>,
+  tys: Map<string, Types.Ty>
+}
+
+// The name of a local lambda at `lsp` that `hoistLocals` moves. A lifted
+// name has a `#` and takes its owner's place (ADR 0200).
+let hoistName = (owner, lsp: Ast.Span) => "${owner}#loc${show(lsp.start)}"
+
+// Whether `r` names a top-level binding or the prelude: `global` holds
+// the owner's free references, and a moved lambda is top-level too.
+let isGlobalRef = (c: HoistCtx, moved: [Hoisted], r) =>
+  let (n, rsp) = r in
+    Set.has(
+      refKey(n, rsp),
+      c.global
+    ) || (Array.find(h => h.name == n, moved) |> Option.isSome)
+
+// `e` with each generic local lambda that captures no local moved out, and
+// the moved lambdas (ADR 0210).
+let hoistIn = (e, c: HoistCtx) => switch e {
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+      e
+    ) in
+    let inner = group |> map(g => hoistIn(groupLambda(g), c)) in
+    let (rest2, restOut) = hoistIn(rest, c) in
+    let below = (inner |> Array.flatMap(r => let (_, o) = r in o)) ++ restOut in
+    let lams = inner |> map(r => let (l, _) = r in l) in
+    let names = group |> map(g => g.name) in
+    // A member moves when its type is generic and it names no local but
+    // itself: no sibling, no capture.
+    let moves = zipPairs(group, lams)
+      |> Array.filter(gl =>
+        let (g, l) = gl in
+          (Map.get(spanKey(g.fn.sp), c.tys)
+            |> Option.exists(t =>
+              !concrete(
+                t
+              ))) && !(freeRefs(l, Set.fromArray([g.name]))
+            |> Array.find(r => !isGlobalRef(c, below, r))
+            |> Option.isSome)) in
+    let movedNames = moves |> map(gl => let (g, _) = gl in g.name) in
+    let renames = Map.fromEntries(
+      moves
+        |> Array.flatMap(gl =>
+          let (g, _) = gl in
+          let bound = Set.fromArray(names |> Array.filter(n => n != g.name)) in
+            lams ++ [rest2]
+              |> Array.flatMap(x => freeRefs(x, bound))
+              |> Array.filter(r => let (n, _) = r in n == g.name)
+              |> map(r =>
+                let (n, rsp) = r in
+                  (refKey(n, rsp), hoistName(c.owner, g.fn.sp))))
+    ) in
+    let kept = zipPairs(group, lams)
+      |> Array.filter(gl =>
+        let (g, _) = gl in !Array.contains(g.name, movedNames)) in
+    let out = moves
+      |> map(gl =>
+        let (g, l) = gl in
+        let name = hoistName(c.owner, g.fn.sp) in
+          {
+            name,
+            stmt: Ast.SLet(
+              name,
+              g.ns,
+              None,
+              rename(l, renames),
+              false,
+              None,
+              g.fn.sp
+            ),
+            ty: Map.get(spanKey(g.fn.sp), c.tys) |> Option.unwrapOr(Types.tUnit)
+          }) in
+      (
+        withGroup(
+          kept |> map(gl => let (g, _) = gl in g),
+          kept |> map(gl => let (_, l) = gl in rename(l, renames)),
+          rename(rest2, renames)
+        ),
+        below ++ out
+      )
+  | _ => let rs = children(e)
+      |> map(ch =>
+        let (x2, o) = hoistIn(ch, c) in { orig: ch, expr: x2, out: o }) in
+      (
+        mapChildren(e, ch =>
+          Array.find(r => r.orig == ch, rs) |> Option.mapOr(ch, r => r.expr)),
+        rs |> Array.flatMap(r => r.out)
+      )
+}
+
+// Pairs of the elements at each index of `xs` and `ys`.
+let zipPairs = (xs, ys) =>
+  Array.range(0, Array.length(xs))
+    |> Array.flatMap(i => switch (Array.get(i, xs), Array.get(i, ys)) {
+      | (Some(x), Some(y)) => [(x, y)]
+      | _ => []
+    })
+
+/// The program with each local lambda that is generic and captures no local
+/// moved to a top-level function before its owner, and `env` with its scheme
+/// (ADR 0210). Mono then compiles one copy per type that its uses need, as
+/// for any generic function, where a span table holds one type per span.
+let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt]) =>
+  let tys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
+    stmts
+      |> Array.reduce(
+        (acc, s) => switch s {
+          | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let global = Set.fromArray(
+              freeRefs(value, Set.empty)
+                |> map(r => let (g, rsp) = r in refKey(g, rsp))
+            ) in
+            let (value2, out) = hoistIn(value, { owner: n, global, tys }) in
+              {
+                stmts: acc.stmts
+                  ++ (out |> map(h => h.stmt))
+                  ++ [Ast.SLet(n, nsp, annot, value2, exported, doc, sp)],
+                env: out
+                  |> Array.reduce(
+                    (m, h) =>
+                      let free = freeInType(h.ty) in
+                        Map.set(
+                          h.name,
+                          {
+                            vars: Set.toArray(free.tv),
+                            rvars: Set.toArray(free.rv),
+                            ty: h.ty,
+                            eq: [],
+                            ord: [],
+                            eqRows: [],
+                            ordRows: []
+                          },
+                          m
+                        ),
+                    acc.env
+                  )
+              }
+          | other => { ...acc, stmts: acc.stmts ++ [other] }
+        },
+        { stmts: [], env }
+      )
+
 let isGeneric = (sc: Schemes.Scheme) =>
   Array.length(sc.vars) + Array.length(sc.rvars) > 0
 
@@ -708,7 +858,10 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 /// whose references that are left already have a diagnostic. `instTys` holds
 /// the types of the instances' span tables and of the pinned bindings, which
 /// `typed` does not have.
-export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
+export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
+  let hoisted = hoistLocals(stmts0, env0, typed) in
+  let stmts = hoisted.stmts in
+  let env = hoisted.env in
   // A helper's reference to a name it does not define, such as `floor` or
   // `Some`, is the prelude's, whatever the program defines (ADR 0198).
   let libOwn = Set.fromArray(

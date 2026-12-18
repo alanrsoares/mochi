@@ -1584,12 +1584,22 @@ describe("type variables no use fixes default to unit (ADR 0188)", () => {
       }),
     );
   });
-  test("a generic local lambda stays a diagnostic", () => {
+  test("a generic local lambda that captures a local stays a diagnostic", () => {
     const r = compileWasmSyncWith(
-      'export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      'export let g = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
       opts,
     );
     expect(JSON.stringify(r)).toContain("unsupported type of 'g#lam0'");
+  });
+  test("a generic local lambda that captures nothing compiles per type (ADR 0210)", () => {
+    const src = `export let g = (n: number) =>
+  let id = x => x in
+  let len = xs => switch xs { | [] => 0 | [_, ...r] => 1 + len(r) } in
+  id(n) + Str.length(id("ab")) + len([n]) + len(["a", "b"]) + Array.length(Array.map(id, [true]))`;
+    const mod = wasmModule(bytesOf(src));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const js = compileAndEval(src.replace("export let", "let"), "{ g }") as Record<string, AnyFn>;
+    for (const n of [1, -0, 2.5]) expect(ex.g?.(n)).toBe(js.g?.(n));
   });
 });
 
@@ -1896,12 +1906,15 @@ describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () =
     );
   });
   test.each([
-    ['export let g = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))', "g#lam0"],
     [
-      "export let g = (n: number) => let pair = x => [x] in Array.length(pair(n)) + Array.length(pair(true))",
+      'export let g = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
       "g#lam0",
     ],
-  ])("uses at two types stay a diagnostic: %s", (src, name) => {
+    [
+      "export let g = (n: number) => let pair = x => (x, n) in let (a, _) = pair(n) in let (b, _) = pair(true) in b ? a : 0",
+      "g#lam0",
+    ],
+  ])("uses at two types of a lambda that captures stay a diagnostic: %s", (src, name) => {
     expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
       `unsupported type of '${name}'`,
     );
@@ -2275,9 +2288,9 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       43,
     ],
     [
-      'export let f = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
+      'export let f = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
       "type of 'f#lam0'",
-      39,
+      38,
     ],
     [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",

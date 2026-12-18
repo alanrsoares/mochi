@@ -369,9 +369,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   with a type variable in a parameter is a diagnostic.
 - A `let … in` whose uses all need one type has that type, as if it were
   annotated ([ADR 0190](adr/0190-wasm-local-lets-pinned-to-their-use.md)). A
-  binding with no use has its variables at unit. A `let … in` that two uses
-  need at different types, such as `id(n)` and `id("ab")`, is not defaulted,
-  so it stays a diagnostic.
+  binding with no use has its variables at unit. A local lambda that two
+  uses need at different types, such as `id(n)` and `id("ab")`, moves to a
+  top-level function when it names no local but itself, and has one copy per
+  type ([ADR 0210](adr/0210-wasm-generic-local-lambdas-move-to-top-level.md)).
+  One that captures a local stays a diagnostic.
 - A generic value, such as `let none = None`, has one copy per type that its
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
   copy is evaluated in the value's place.

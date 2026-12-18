@@ -1185,7 +1185,7 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
   }
 };
 export const mapChildren: _Curry<[e: Expr, f: (a: Expr) => Expr], Expr> = _curry(2, mapChildren$);
-const localGroup: (e: Expr) => [
+export const localGroup: (e: Expr) => [
   {
     name: string;
     ns: SpanAt;
@@ -1257,11 +1257,11 @@ const localGroup: (e: Expr) => [
     return _step.value;
   }
 };
-const groupLambda: <A, B>(
+export const groupLambda: <A, B>(
   g: { fn: { params: LamParam[]; body: Expr; sp: SpanAt } & A } & B,
 ) => Expr = <A, B>(g: { fn: { params: LamParam[]; body: Expr; sp: SpanAt } & A } & B) =>
   Ast.ELambda(g.fn.params, g.fn.body, g.fn.sp);
-const withGroup: <A>(
+export const withGroup: <A>(
   group: ({ name: string; ns: SpanAt; annot: Option<TypeExpr>; sp: SpanAt } & A)[],
   values: Expr[],
   rest: Expr,
