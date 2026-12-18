@@ -179,7 +179,8 @@ export let typedProgramWith = (src, opts: Opts) =>
       openMode(src, stmts, opts.open),
       opts.plugins
     )
-      |> Result.map(r => (stmts, r))
+      |> // Inference returns the program with its decisions on the nodes.
+      Result.map(r => (r.stmts, r))
       |> Result.mapErr(es => es |> map(stampType))
 
 export let typedProgram = src => src->typedProgramWith(defaultOpts)
@@ -307,7 +308,7 @@ export let compileTsWith = (src, runtimeImport, opts: Opts) =>
       opts.plugins
     )
       |> Result.map(r =>
-        stmts->emitTsWith(r, runtimeImport, opts)->withDirectives(src, stmts))
+        r.stmts->emitTsWith(r, runtimeImport, opts)->withDirectives(src, stmts))
       |> Result.mapErr(es => es |> map(stampType))
 
 export let compileTs = (src, runtimeImport) =>

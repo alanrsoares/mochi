@@ -260,7 +260,8 @@ export type St = {
   ordVars: Set<number>,
   eqRows: Set<number>,
   ordRows: Set<number>,
-  variants: Map<string, VariantInfo>
+  variants: Map<string, VariantInfo>,
+  marks: Map<string, string>
 }
 /// Type vars that must stay eligible for `==` (ADR 0138). Not a dictionary:
 /// the runtime walk is unchanged; unifying one of these with a `List` the
@@ -269,6 +270,9 @@ export type St = {
 /// the walk also enters `Map` keys and `Set` elements.
 /// Variant payloads keyed by type name, so a `List` buried in a constructor
 /// is visible even when it is not a type argument.
+/// What inference decides about an AST node, by its span (`spanMark`): a
+/// `let?` node's monad (`Option` or `Result`), or `optional` for a field
+/// read of an optional row field. Inference returns the marked AST (ADR 0204).
 export type TypeErr = { message: string }
 
 export let mkSt : number -> St = start =>
@@ -283,7 +287,8 @@ export let mkSt : number -> St = start =>
     ordVars: Set.fromArray([]),
     eqRows: Set.fromArray([]),
     ordRows: Set.fromArray([]),
-    variants: #{}
+    variants: #{},
+    marks: #{}
   }
 
 let ID_CHUNK = 64

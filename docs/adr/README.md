@@ -235,6 +235,7 @@ What else was on the table and why not.
 | [0201](0201-wasm-set-map-struct-types.md) | Wasm: `Set` and `Map` have struct types of their own | Accepted |
 | [0202](0202-js-self-tail-calls-are-loops.md) | JS: a self tail call is a loop | Accepted |
 | [0203](0203-eager-array-range.md) | `Array.range`: an eager range | Accepted |
+| [0204](0204-inference-returns-marked-ast.md) | Inference returns the marked AST; it does not mutate it | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

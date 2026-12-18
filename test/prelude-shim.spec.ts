@@ -30,8 +30,17 @@ type AlResult = { _tag: "Ok"; value: unknown } | { _tag: "Err"; error: { message
 
 const compileAl = bootstrapModuleJs;
 
-const evalNames = <T extends Record<string, unknown>>(js: string, names: string[]): T =>
-  new Function("match", `"use strict";\n${js}\nreturn { ${names.join(", ")} };`)(match) as T;
+const evalNames = <T extends Record<string, unknown>>(
+  js: string,
+  names: string[],
+  extra: Record<string, unknown> = {},
+): T => {
+  const keys = ["match", ...Object.keys(extra)];
+  const vals = [match, ...Object.values(extra)];
+  return new Function(...keys, `"use strict";\n${js}\nreturn { ${names.join(", ")} };`)(
+    ...vals,
+  ) as T;
+};
 
 test(
   "shim tables drive the compiled inferrer and codegen",
@@ -46,14 +55,20 @@ test(
       compileAl("packages/compiler/src/parser/parser.mochi"),
       ["parse"],
     );
-    const { inferProgram } = evalNames<{
+    const { inferProgram, exprSpan, mapKids } = evalNames<{
       inferProgram: (
         stmts: unknown,
         builtins: Map<string, unknown>,
         namespaces: Map<string, Map<string, unknown>>,
         openMode: boolean,
       ) => AlResult;
-    }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgram"]);
+      exprSpan: unknown;
+      mapKids: unknown;
+    }>(compileAl("packages/compiler/src/infer/infer.mochi"), [
+      "inferProgram",
+      "exprSpan",
+      "mapKids",
+    ]);
     const { codegen } = evalNames<{
       codegen: (
         stmts: unknown,
@@ -63,7 +78,10 @@ test(
         jsDefs: Map<string, string>,
         deps: Map<string, string[]>,
       ) => string;
-    }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegen"]);
+    }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegen"], {
+      exprSpan,
+      mapKids,
+    });
 
     const lr = lex("let twice = n => mul(n, 2)\n");
     const pr = parse(unwrapOk(lr as never));

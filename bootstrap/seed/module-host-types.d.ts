@@ -178,6 +178,7 @@ export type St = {
   eqRows: Set<number>;
   ordRows: Set<number>;
   variants: Map<string, VariantInfo>;
+  marks: Map<string, string>;
 };
 export type Ty =
   | { _tag: "TyVar"; id: number }

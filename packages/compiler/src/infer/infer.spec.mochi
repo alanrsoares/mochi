@@ -1,4 +1,5 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
 import { check } from "../check/check.mochi"
 import {
   inferProgram,
@@ -296,3 +297,33 @@ testEach("a string literal's scheme widens only when unannotated", [
   ("let m : \"hi\" = \"hi\"", "m", "\"hi\""),
   ("let w = \"hi\"", "w", "string")
 ], ((src, name, want)) => assertEq(want, schemeOf(src, name)))
+
+// ---- inference marks a copy of the program (ADR 0204) ----
+
+let bodyOf = (i, stmts) => switch Array.get(i, stmts) {
+  | Some(Ast.SLet(_, _, _, Ast.ELambda(_, body, _), _, _, _)) => Some(body)
+  | _ => None
+}
+
+let marksOf = stmts =>
+  (
+    switch bodyOf(0, stmts) {
+      | Some(Ast.ELetBind(_, _, monad, _, _, _)) => monad
+      | _ => "<none>"
+    },
+    switch bodyOf(2, stmts) {
+      | Some(Ast.EField(_, _, optional, _)) => optional
+      | _ => false
+    }
+  )
+
+test("inference returns the marked program and leaves its input alone", () => switch lex("let f = (o: Option<number>) => let? x = o in Some(x + 1)\ntype R = { a?: number }\nlet g = (r: R) => r.a") |> Result.flatMap(parse) |> Result.flatMap(check) {
+  | Ok(stmts) => switch inferProgramTypes(stmts, builtins, namespaces, false) {
+      | Ok(r) => assertEq(
+          (("Result", false), ("Option", true)),
+          (marksOf(stmts), marksOf(r.stmts))
+        )
+      | Err(_) => false |> ok
+    }
+  | Err(_) => false |> ok
+})

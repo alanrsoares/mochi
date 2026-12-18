@@ -218,6 +218,7 @@ export type St = {
   eqRows: Set<number>;
   ordRows: Set<number>;
   variants: Map<string, VariantInfo>;
+  marks: Map<string, string>;
 };
 export type Recorded = { cur: TypeAt[]; full: TypeAt[][] };
 export type VariantInfo = { arms: VariantArm[] };

@@ -45,15 +45,21 @@ beforeAll(async () => {
     compileAl("packages/compiler/src/check/check.mochi"),
     ["checkAll"],
   );
-  const { inferProgramTypesWith, exprSpan } = evalNames<{
+  const { inferProgramTypesWith, exprSpan, mapKids } = evalNames<{
     inferProgramTypesWith: unknown;
     exprSpan: unknown;
-  }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgramTypesWith", "exprSpan"]);
+    mapKids: unknown;
+  }>(compileAl("packages/compiler/src/infer/infer.mochi"), [
+    "inferProgramTypesWith",
+    "exprSpan",
+    "mapKids",
+  ]);
   const { codegenWith, typedJsGenOpts } = evalNames<{
     codegenWith: unknown;
     typedJsGenOpts: unknown;
   }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegenWith", "typedJsGenOpts"], {
     exprSpan,
+    mapKids,
   });
   alCompile = evalNames<{ compile: (s: string) => AlResult }>(
     compileAl("packages/compiler/src/compile/compile.mochi"),

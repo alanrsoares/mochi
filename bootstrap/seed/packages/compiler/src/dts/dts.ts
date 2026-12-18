@@ -1205,6 +1205,7 @@ const emitDtsTextWith$ = (
       {
         env: Map<string, Scheme>;
         aliases: Map<string, AliasInfo>;
+        stmts: Stmt[];
         types: TypeAt[];
         letParams: TypeAt[];
         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -1318,6 +1319,7 @@ const compileTargetsWith$ = (
         aliases: Map<string, AliasInfo>;
         types: TypeAt[];
         letParams: TypeAt[];
+        stmts: Stmt[];
         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
       },
     ]) => ({
@@ -1339,6 +1341,7 @@ const compileTargetsWith$ = (
       ([stmts, r]: [
         Stmt[],
         {
+          stmts: Stmt[];
           env: Map<string, Scheme>;
           types: TypeAt[];
           aliases: Map<string, AliasInfo>;
@@ -1352,6 +1355,7 @@ const compileTargetsWith$ = (
                 [
                   Stmt[],
                   {
+                    stmts: Stmt[];
                     env: Map<string, Scheme>;
                     types: TypeAt[];
                     aliases: Map<string, AliasInfo>;
@@ -1366,6 +1370,7 @@ const compileTargetsWith$ = (
                   [
                     Stmt[],
                     {
+                      stmts: Stmt[];
                       env: Map<string, Scheme>;
                       types: TypeAt[];
                       aliases: Map<string, AliasInfo>;

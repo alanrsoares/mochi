@@ -252,6 +252,7 @@ const typedProgramWith$ = (
   [
     Stmt[],
     {
+      stmts: Stmt[];
       env: Map<string, Scheme>;
       types: TypeAt[];
       aliases: Map<string, AliasInfo>;
@@ -267,12 +268,13 @@ const typedProgramWith$ = (
         (es: IErr[]) => map(stampType, es),
         _Result_map(
           (r: {
+            stmts: Stmt[];
             env: Map<string, Scheme>;
             types: TypeAt[];
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-          }) => _tuple(stmts, r),
+          }) => _tuple(r.stmts, r),
           inferProgramTypesWith(
             stmts,
             builtins,
@@ -295,6 +297,7 @@ export const typedProgramWith: _Curry<
     [
       Stmt[],
       {
+        stmts: Stmt[];
         env: Map<string, Scheme>;
         types: TypeAt[];
         aliases: Map<string, AliasInfo>;
@@ -309,6 +312,7 @@ export const typedProgram: (src: string) => Result<
   [
     Stmt[],
     {
+      stmts: Stmt[];
       env: Map<string, Scheme>;
       types: TypeAt[];
       aliases: Map<string, AliasInfo>;
@@ -339,6 +343,7 @@ const typedQuery = (
         aliases: Map<string, AliasInfo>;
         types: TypeAt[];
         env: Map<string, Scheme>;
+        stmts: Stmt[];
         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
       }) => ({
         env: r.env,
@@ -600,12 +605,13 @@ const compileTsWith$ = (
         (es: IErr[]) => map(stampType, es),
         _Result_map(
           (r: {
+            stmts: Stmt[];
             env: Map<string, Scheme>;
             types: TypeAt[];
             letParams: TypeAt[];
             aliases: Map<string, AliasInfo>;
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-          }) => withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts),
+          }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
           inferProgramTypesWith(
             stmts,
             builtins,

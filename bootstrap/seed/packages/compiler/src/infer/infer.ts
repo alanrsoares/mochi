@@ -171,6 +171,7 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Map_size,
   _Option_map,
   _Option_match,
   _Option_unwrapOr,
@@ -217,6 +218,7 @@ import {
   length,
   map,
   reduce,
+  show,
 } from "@mochi/compiler/runtime";
 
 import {
@@ -258,12 +260,6 @@ import { localBinderNames } from "./local-names";
 import { closestName } from "../errors/suggest";
 import * as Types from "./types";
 import * as Lexer from "../lexer/lexer";
-const setLetBindMonad = _curry(2, ($receiver, $value) => ($receiver["monad"] = $value));
-/**
- * Inference discovers that `p.field` reads an optional row field; preserve
- * that runtime fact on the AST so JS codegen wraps it as `Option<T>`.
- */
-const setFieldOptional = _curry(2, ($receiver, $value) => ($receiver["optional"] = $value));
 import {
   inferCallHooksOf,
   resolvePluginsDefault,
@@ -2097,6 +2093,223 @@ const inferTwoSlotBind = (
           ),
         u(ctx, valT, tCon(ctor, [payloadT, errT]), st2, exprSpan(value)),
       ))(freshVar(st1)))(freshVar(st));
+const markKey: (sp: SpanAt) => string = (sp: SpanAt) => `${show(sp.start)}:${show(sp.end)}`;
+const mark = (e: Expr, value: string, st: St): St => ({
+  ...st,
+  marks: _Map_set(markKey(exprSpan(e)), value, st.marks),
+});
+const mapSeq = (elems: SeqElem[], f: (a: Expr) => Expr): SeqElem[] =>
+  map((el: SeqElem) => {
+    const $match = el;
+    switch ($match._tag) {
+      case "SEExpr": {
+        const { expr: x } = $match;
+        return Ast.SEExpr(f(x));
+      }
+      case "SESpread": {
+        const { expr: x } = $match;
+        return Ast.SESpread(f(x));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, elems);
+const mapParam = (p: LamParam, f: (a: Expr) => Expr): LamParam => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPLabeled": {
+      const { name, annot, optional, defaultValue: dv } = $match;
+      return Ast.LPLabeled(name, annot, optional, _Option_map(f, dv));
+    }
+    case "LPSpanned": {
+      const { param: inner, nameSpans: spans } = $match;
+      return Ast.LPSpanned(mapParam(inner, f), spans);
+    }
+    default: {
+      const other = $match;
+      return other;
+    }
+  }
+};
+const mapKids$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      return e;
+    }
+    case "ENum": {
+      return e;
+    }
+    case "EUnit": {
+      return e;
+    }
+    case "EBool": {
+      return e;
+    }
+    case "EStr": {
+      return e;
+    }
+    case "ECall": {
+      const { fn, args, origin, span: sp } = $match;
+      return Ast.ECall(f(fn), map(f, args), origin, sp);
+    }
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      return Ast.ELambda(
+        map((p: LamParam) => mapParam(p, f), params),
+        f(body),
+        sp,
+      );
+    }
+    case "ELetIn": {
+      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+      return Ast.ELetIn(name, ns, annot, f(value), f(body), sp);
+    }
+    case "ELetBind": {
+      const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
+      return Ast.ELetBind(param, psp, monad, f(value), f(body), sp);
+    }
+    case "EPipe": {
+      const { left, right, fast, span: sp } = $match;
+      return Ast.EPipe(f(left), f(right), fast, sp);
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: x, span: sp } = $match;
+      return Ast.ETernary(f(c), f(t), f(x), sp);
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms, span: sp } = $match;
+      return Ast.EMatch(
+        f(scrut),
+        map((a: MatchArm) => ({ ...a, guard: _Option_map(f, a.guard), body: f(a.body) }), arms),
+        sp,
+      );
+    }
+    case "ERecord": {
+      const { fields, spread, span: sp } = $match;
+      return Ast.ERecord(
+        map((x: Field) => ({ ...x, value: f(x.value) }), fields),
+        _Option_map(f, spread),
+        sp,
+      );
+    }
+    case "EField": {
+      const { target, name, optional, span: sp } = $match;
+      return Ast.EField(f(target), name, optional, sp);
+    }
+    case "ELoop": {
+      const { params, body, span: sp } = $match;
+      return Ast.ELoop(
+        map((p: LoopParam) => ({ ...p, init: f(p.init) }), params),
+        f(body),
+        sp,
+      );
+    }
+    case "ERecur": {
+      const { args, span: sp } = $match;
+      return Ast.ERecur(map(f, args), sp);
+    }
+    case "ETuple": {
+      const { elements: es, span: sp } = $match;
+      return Ast.ETuple(map(f, es), sp);
+    }
+    case "EDo": {
+      const { exprs: es, span: sp } = $match;
+      return Ast.EDo(map(f, es), sp);
+    }
+    case "EArr": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.EArr(mapSeq(elems, f), sp);
+    }
+    case "EList": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.EList(mapSeq(elems, f), sp);
+    }
+    case "ESet": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.ESet(mapSeq(elems, f), sp);
+    }
+    case "EMap": {
+      const { entries, span: sp } = $match;
+      return Ast.EMap(
+        map((x: MapEntry) => ({ key: f(x.key), value: f(x.value) }), entries),
+        sp,
+      );
+    }
+    case "EInterp": {
+      const { parts, span: sp } = $match;
+      return Ast.EInterp(
+        map((p: InterpPart) => {
+          const $match$ = p;
+          switch ($match$._tag) {
+            case "IPExpr": {
+              const { expr: x } = $match$;
+              return Ast.IPExpr(f(x));
+            }
+            default: {
+              const lit = $match$;
+              return lit;
+            }
+          }
+        }, parts),
+        sp,
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * An expression with `f` applied to each direct subexpression. One arm per
+ * node kind, so a new kind is a compile error here.
+ */
+export const mapKids: _Curry<[e: Expr, f: (a: Expr) => Expr], Expr> = _curry(2, mapKids$);
+const withMarks = (marks: Map<string, string>, e: Expr): Expr => {
+  const $match = mapKids$(e, (x: Expr) => withMarks(marks, x));
+  switch ($match._tag) {
+    case "ELetBind": {
+      const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
+      return Ast.ELetBind(
+        param,
+        psp,
+        _Option_unwrapOr(monad, _Map_get(markKey(sp), marks)),
+        value,
+        body,
+        sp,
+      );
+    }
+    case "EField": {
+      const { target, name, optional, span: sp } = $match;
+      return Ast.EField(target, name, optional || _Map_has(markKey(sp), marks), sp);
+    }
+    default: {
+      const other = $match;
+      return other;
+    }
+  }
+};
+const applyMarks = (stmts: Stmt[], marks: Map<string, string>): Stmt[] =>
+  _Map_size(marks) === 0
+    ? stmts
+    : map((st: Stmt) => {
+        const $match = st;
+        switch ($match._tag) {
+          case "SLet": {
+            const { name, nameSpan: ns, annot, value, exported, doc, span: sp } = $match;
+            return Ast.SLet(name, ns, annot, withMarks(marks, value), exported, doc, sp);
+          }
+          case "SExpr": {
+            const { value, span: sp } = $match;
+            return Ast.SExpr(withMarks(marks, value), sp);
+          }
+          default: {
+            const other = $match;
+            return other;
+          }
+        }
+      }, stmts);
 const inferQuestionBind = (
   ctx: {
     env: Map<string, Scheme>;
@@ -2121,31 +2334,44 @@ const inferQuestionBind = (
   const $match = resolve(valT, st);
   switch ($match._tag) {
     case "TyVar": {
-      const $written = setLetBindMonad(bind, "Result");
-      return inferTwoSlotBind(ctx, param, paramSpan, value, body, valT, "Result", st);
+      return inferTwoSlotBind(
+        ctx,
+        param,
+        paramSpan,
+        value,
+        body,
+        valT,
+        "Result",
+        mark(bind, "Result", st),
+      );
     }
     case "TyCon": {
       const { name } = $match;
       return name === "Option"
-        ? (($written) =>
-            (([payloadT, st1]: [Ty, St]) =>
-              _Result_flatMap(
-                (st2) =>
-                  inferBindBody(
-                    ctx,
-                    param,
-                    paramSpan,
-                    body,
-                    payloadT,
-                    (resT: Ty) => tCon("Option", [resT]),
-                    st2,
-                  ),
-                u(ctx, valT, tCon("Option", [payloadT]), st1, exprSpan(value)),
-              ))(freshVar(st)))(setLetBindMonad(bind, "Option"))
+        ? (([payloadT, st1]: [Ty, St]) =>
+            _Result_flatMap(
+              (st2) =>
+                inferBindBody(
+                  ctx,
+                  param,
+                  paramSpan,
+                  body,
+                  payloadT,
+                  (resT: Ty) => tCon("Option", [resT]),
+                  st2,
+                ),
+              u(ctx, valT, tCon("Option", [payloadT]), st1, exprSpan(value)),
+            ))(freshVar(mark(bind, "Option", st)))
         : name === "Result"
-          ? (($written) =>
-              inferTwoSlotBind(ctx, param, paramSpan, value, body, valT, "Result", st))(
-              setLetBindMonad(bind, "Result"),
+          ? inferTwoSlotBind(
+              ctx,
+              param,
+              paramSpan,
+              value,
+              body,
+              valT,
+              "Result",
+              mark(bind, "Result", st),
             )
           : (Err(
               typeErr(
@@ -2309,10 +2535,9 @@ const inferFieldAccess = (
                   _v._tag === "Some"
                     ? (({ value: [ft, optional] }) =>
                         optional
-                          ? (($written) =>
-                              Ok(_tuple(tCon("Option", [ft]), st1)) as Result<[Ty, St], IErr>)(
-                              setFieldOptional(field, true),
-                            )
+                          ? (Ok(
+                              _tuple(tCon("Option", [ft]), mark(field, "optional", st1)),
+                            ) as Result<[Ty, St], IErr>)
                           : (Ok(_tuple(ft, st1)) as Result<[Ty, St], IErr>))(
                         _v as Extract<Option<[Ty, boolean]>, { _tag: "Some" }>,
                       )
@@ -5332,6 +5557,7 @@ const runInferImports: <A, B>(
   {
     env: Map<string, Scheme>;
     types: TypeAt[];
+    stmts: Stmt[];
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
     variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5425,6 +5651,7 @@ const runInferImports: <A, B>(
                   ? (Ok({
                       env: finalCtx.env,
                       types: zonkRecorded(st5),
+                      stmts: applyMarks(stmts, st5.marks),
                       aliases: aliasMap,
                       letParams: resolveLetParams(st5),
                       variants: st5.variants,
@@ -5432,6 +5659,7 @@ const runInferImports: <A, B>(
                       {
                         env: Map<string, Scheme>;
                         types: TypeAt[];
+                        stmts: Stmt[];
                         aliases: Map<string, AliasInfo>;
                         letParams: TypeAt[];
                         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5442,6 +5670,7 @@ const runInferImports: <A, B>(
                       {
                         env: Map<string, Scheme>;
                         types: TypeAt[];
+                        stmts: Stmt[];
                         aliases: Map<string, AliasInfo>;
                         letParams: TypeAt[];
                         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5545,6 +5774,7 @@ export const inferProgramImports: <A, B>(
       (r: {
         env: Map<string, Scheme>;
         types: TypeAt[];
+        stmts: Stmt[];
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5623,6 +5853,7 @@ export const inferProgramImportsTypes: <A, B>(
   {
     env: Map<string, Scheme>;
     types: TypeAt[];
+    stmts: Stmt[];
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
     variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5670,6 +5901,7 @@ const inferProgramTypes$ = (
   {
     env: Map<string, Scheme>;
     types: TypeAt[];
+    stmts: Stmt[];
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
     variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5702,6 +5934,7 @@ export const inferProgramTypes: _Curry<
     {
       env: Map<string, Scheme>;
       types: TypeAt[];
+      stmts: Stmt[];
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5719,6 +5952,7 @@ const inferProgramTypesWith$ = (
   {
     env: Map<string, Scheme>;
     types: TypeAt[];
+    stmts: Stmt[];
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
     variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -5751,6 +5985,7 @@ export const inferProgramTypesWith: _Curry<
     {
       env: Map<string, Scheme>;
       types: TypeAt[];
+      stmts: Stmt[];
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
       variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;

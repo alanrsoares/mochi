@@ -139,7 +139,6 @@ import {
   _Option_exists,
   _Option_isNone,
   _Option_isSome,
-  _Option_map,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
@@ -204,7 +203,7 @@ import * as Ast from "../ast/ast";
 import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
-import { exprSpan } from "../infer/infer";
+import { exprSpan, mapKids } from "../infer/infer";
 import { TyCon, TyFn, TySingleton, TyOneOf } from "../infer/types";
 import { keysOf, ctorKeysFromStmts, tagOf, ctorKeyOf, seedBuiltinCtorKeys } from "../ast/ctors";
 
@@ -2398,148 +2397,6 @@ const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
     }
     default: {
       return [] as string[];
-    }
-  }
-};
-const mapSeq = (elems: SeqElem[], f: (a: Expr) => Expr): SeqElem[] =>
-  map((el: SeqElem) => {
-    const $match = el;
-    switch ($match._tag) {
-      case "SEExpr": {
-        const { expr: x } = $match;
-        return Ast.SEExpr(f(x));
-      }
-      case "SESpread": {
-        const { expr: x } = $match;
-        return Ast.SESpread(f(x));
-      }
-      default: {
-        throw new Error("non-exhaustive match");
-      }
-    }
-  }, elems);
-const mapKids = (e: Expr, f: (a: Expr) => Expr): Expr => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      return e;
-    }
-    case "ENum": {
-      return e;
-    }
-    case "EUnit": {
-      return e;
-    }
-    case "EBool": {
-      return e;
-    }
-    case "EStr": {
-      return e;
-    }
-    case "ECall": {
-      const { fn, args, origin, span: sp } = $match;
-      return Ast.ECall(f(fn), map(f, args), origin, sp);
-    }
-    case "ELambda": {
-      const { params, body, span: sp } = $match;
-      return Ast.ELambda(params, f(body), sp);
-    }
-    case "ELetIn": {
-      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
-      return Ast.ELetIn(name, ns, annot, f(value), f(body), sp);
-    }
-    case "ELetBind": {
-      const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
-      return Ast.ELetBind(param, psp, monad, f(value), f(body), sp);
-    }
-    case "EPipe": {
-      const { left, right, fast, span: sp } = $match;
-      return Ast.EPipe(f(left), f(right), fast, sp);
-    }
-    case "ETernary": {
-      const { cond: c, thenE: t, elseE: x, span: sp } = $match;
-      return Ast.ETernary(f(c), f(t), f(x), sp);
-    }
-    case "EMatch": {
-      const { scrutinee: scrut, arms, span: sp } = $match;
-      return Ast.EMatch(
-        f(scrut),
-        map((a: MatchArm) => ({ ...a, guard: _Option_map(f, a.guard), body: f(a.body) }), arms),
-        sp,
-      );
-    }
-    case "ERecord": {
-      const { fields, spread, span: sp } = $match;
-      return Ast.ERecord(
-        map((x: Field) => ({ ...x, value: f(x.value) }), fields),
-        _Option_map(f, spread),
-        sp,
-      );
-    }
-    case "EField": {
-      const { target, name, optional, span: sp } = $match;
-      return Ast.EField(f(target), name, optional, sp);
-    }
-    case "ELoop": {
-      const { params, body, span: sp } = $match;
-      return Ast.ELoop(
-        map((p: LoopParam) => ({ ...p, init: f(p.init) }), params),
-        f(body),
-        sp,
-      );
-    }
-    case "ERecur": {
-      const { args, span: sp } = $match;
-      return Ast.ERecur(map(f, args), sp);
-    }
-    case "ETuple": {
-      const { elements: es, span: sp } = $match;
-      return Ast.ETuple(map(f, es), sp);
-    }
-    case "EDo": {
-      const { exprs: es, span: sp } = $match;
-      return Ast.EDo(map(f, es), sp);
-    }
-    case "EArr": {
-      const { elements: elems, span: sp } = $match;
-      return Ast.EArr(mapSeq(elems, f), sp);
-    }
-    case "EList": {
-      const { elements: elems, span: sp } = $match;
-      return Ast.EList(mapSeq(elems, f), sp);
-    }
-    case "ESet": {
-      const { elements: elems, span: sp } = $match;
-      return Ast.ESet(mapSeq(elems, f), sp);
-    }
-    case "EMap": {
-      const { entries, span: sp } = $match;
-      return Ast.EMap(
-        map((x: MapEntry) => ({ key: f(x.key), value: f(x.value) }), entries),
-        sp,
-      );
-    }
-    case "EInterp": {
-      const { parts, span: sp } = $match;
-      return Ast.EInterp(
-        map((p: InterpPart) => {
-          const $match$ = p;
-          switch ($match$._tag) {
-            case "IPExpr": {
-              const { expr: x } = $match$;
-              return Ast.IPExpr(f(x));
-            }
-            default: {
-              const lit = $match$;
-              return lit;
-            }
-          }
-        }, parts),
-        sp,
-      );
-    }
-    default: {
-      throw new Error("non-exhaustive match");
     }
   }
 };

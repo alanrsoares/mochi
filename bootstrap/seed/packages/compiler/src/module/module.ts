@@ -1100,7 +1100,7 @@ const compileOne: <A>(
                             ],
                           }) as Result<RecoveryCtx, MErr[]>)(
                           codegenWith(
-                            loaded.stmts,
+                            r.stmts,
                             res.keys,
                             opts.runtime,
                             namespaceRuntime,
@@ -1487,6 +1487,7 @@ const inferModule: <A, B>(
     };
     env: Map<string, Scheme>;
     types: TypeAt[];
+    stmts: Stmt[];
   },
   MErr
 > = _curry(
@@ -1546,6 +1547,7 @@ const inferModule: <A, B>(
             };
             env: Map<string, Scheme>;
             types: TypeAt[];
+            stmts: Stmt[];
           },
           MErr
         >,
@@ -1572,6 +1574,7 @@ const inferModule: <A, B>(
                 };
                 env: Map<string, Scheme>;
                 types: TypeAt[];
+                stmts: Stmt[];
               },
               MErr
             >,
@@ -1608,6 +1611,7 @@ const inferModule: <A, B>(
                     };
                     env: Map<string, Scheme>;
                     types: TypeAt[];
+                    stmts: Stmt[];
                   },
                   MErr
                 >,
@@ -1653,6 +1657,7 @@ const inferModule: <A, B>(
                   },
                   env: r.env,
                   types: r.types,
+                  stmts: r.stmts,
                 }) as Result<
                   {
                     ctx: {
@@ -1672,6 +1677,7 @@ const inferModule: <A, B>(
                     };
                     env: Map<string, Scheme>;
                     types: TypeAt[];
+                    stmts: Stmt[];
                   },
                   MErr
                 >,
@@ -1754,6 +1760,7 @@ const inferOne: <A, B>(
         };
         env: Map<string, Scheme>;
         types: TypeAt[];
+        stmts: Stmt[];
       }) => x.ctx,
       inferModule(ctx, loaded, opts),
     ),
@@ -2648,7 +2655,7 @@ const compileOneTs: <A, B>(
                 >,
               (r) => {
                 const body: string = emitTsModuleWith(
-                  loaded.stmts,
+                  r.stmts,
                   r.env,
                   r.types,
                   r.letParams,
@@ -2982,7 +2989,7 @@ const dtsOne: <A, B>(
                   dts:
                     loaded.path === ctx.target
                       ? emitDtsFromTypedWith(
-                          loaded.stmts,
+                          r.stmts,
                           r.env,
                           mergeMap(r.aliases, ctx.aliases),
                           qualifierMapOf(res.quals, localTypeNames(loaded.stmts)),
@@ -3299,7 +3306,7 @@ const inferPlaced = (placed: WasmPlaced[], opts: Opts): Result<LinkModule[], MEr
                             importFroms(p.stmts),
                           ),
                         ),
-                        stmts: p.stmts,
+                        stmts: x.stmts,
                         env: x.env,
                         typed: x.types,
                       },

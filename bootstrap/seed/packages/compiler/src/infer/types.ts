@@ -71,6 +71,7 @@ export type St = {
   eqRows: Set<number>;
   ordRows: Set<number>;
   variants: Map<string, VariantInfo>;
+  marks: Map<string, string>;
 };
 /**
  * Type vars that must stay eligible for `==` (ADR 0138). Not a dictionary:
@@ -80,6 +81,9 @@ export type St = {
  * the walk also enters `Map` keys and `Set` elements.
  * Variant payloads keyed by type name, so a `List` buried in a constructor
  * is visible even when it is not a type argument.
+ * What inference decides about an AST node, by its span (`spanMark`): a
+ * `let?` node's monad (`Option` or `Result`), or `optional` for a field
+ * read of an optional row field. Inference returns the marked AST (ADR 0204).
  */
 export type TypeErr = { message: string };
 
@@ -551,6 +555,7 @@ export const mkSt: (start: number) => St = (start: number) => ({
   eqRows: _Set_fromArray([] as number[]),
   ordRows: _Set_fromArray([] as number[]),
   variants: new Map<string, VariantInfo>(),
+  marks: new Map<string, string>(),
 });
 const ID_CHUNK: number = 64;
 /**

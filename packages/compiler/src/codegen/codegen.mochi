@@ -7,7 +7,7 @@ import * as Ast from "../ast/ast.mochi"
 import { patSlot, patConds, patTarget, splitOrArms } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
-import { exprSpan } from "../infer/infer.mochi"
+import { exprSpan, mapKids } from "../infer/infer.mochi"
 import { TyCon, TyFn, TySingleton, TyOneOf } from "../infer/types.mochi"
 
 import {
@@ -1369,88 +1369,6 @@ let boundIn = p => switch p {
       ++ Option.mapOr([], boundIn, rest)
   | Ast.POr(alts, _) => Array.head(alts) |> Option.mapOr([], boundIn)
   | _ => []
-}
-
-let mapSeq = (elems, f) =>
-  elems
-    |> map(el => switch el {
-      | Ast.SEExpr(x) => Ast.SEExpr(f(x))
-      | Ast.SESpread(x) => Ast.SESpread(f(x))
-    })
-
-// An expression with `f` applied to each direct subexpression. One arm per
-// node kind, so a new kind is a compile error here.
-let mapKids = (e, f) => switch e {
-  | Ast.ERef(_, _) => e
-  | Ast.ENum(_, _, _) => e
-  | Ast.EUnit(_) => e
-  | Ast.EBool(_, _) => e
-  | Ast.EStr(_, _) => e
-  | Ast.ECall(fn, args, origin, sp) => Ast.ECall(
-      f(fn),
-      args |> map(f),
-      origin,
-      sp
-    )
-  | Ast.ELambda(params, body, sp) => Ast.ELambda(params, f(body), sp)
-  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
-      name,
-      ns,
-      annot,
-      f(value),
-      f(body),
-      sp
-    )
-  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
-      param,
-      psp,
-      monad,
-      f(value),
-      f(body),
-      sp
-    )
-  | Ast.EPipe(left, right, fast, sp) => Ast.EPipe(f(left), f(right), fast, sp)
-  | Ast.ETernary(c, t, x, sp) => Ast.ETernary(f(c), f(t), f(x), sp)
-  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
-      f(scrut),
-      arms
-        |> map(a => { ...a, guard: Option.map(f, a.guard), body: f(a.body) }),
-      sp
-    )
-  | Ast.ERecord(fields, spread, sp) => Ast.ERecord(
-      fields |> map(x => { ...x, value: f(x.value) }),
-      Option.map(f, spread),
-      sp
-    )
-  | Ast.EField(target, name, optional, sp) => Ast.EField(
-      f(target),
-      name,
-      optional,
-      sp
-    )
-  | Ast.ELoop(params, body, sp) => Ast.ELoop(
-      params |> map(p => { ...p, init: f(p.init) }),
-      f(body),
-      sp
-    )
-  | Ast.ERecur(args, sp) => Ast.ERecur(args |> map(f), sp)
-  | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
-  | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
-  | Ast.EArr(elems, sp) => Ast.EArr(mapSeq(elems, f), sp)
-  | Ast.EList(elems, sp) => Ast.EList(mapSeq(elems, f), sp)
-  | Ast.ESet(elems, sp) => Ast.ESet(mapSeq(elems, f), sp)
-  | Ast.EMap(entries, sp) => Ast.EMap(
-      entries |> map(x => { key: f(x.key), value: f(x.value) }),
-      sp
-    )
-  | Ast.EInterp(parts, sp) => Ast.EInterp(
-      parts
-        |> map(p => switch p {
-          | Ast.IPExpr(x) => Ast.IPExpr(f(x))
-          | lit => lit
-        }),
-      sp
-    )
 }
 
 // The lambda named `f` with its self tail calls as a loop, or unchanged.
