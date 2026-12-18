@@ -5,7 +5,9 @@
 // constructors of each dependency get the prefix `stem:index.`, which no
 // identifier can spell, and each reference to one, plain or `Alias.x`, in an
 // expression or a pattern, is renamed to it (ADR 0181). The entry keeps its
-// names, so its exports keep theirs. A constructor keeps its JS tag in
+// names, so its exports keep theirs. A dependency's reference to a prelude
+// name gets the spelling `prelude:x`, so an entry name `x` cannot bind it
+// (ADR 0198). A constructor keeps its JS tag in
 // `tagLit`. A record type name is expanded by inference, so only a variant
 // type name must be unique across the graph. module.mochi parses each module
 // at its own offset, so spans are unique across the graph and the span tables
@@ -14,7 +16,7 @@ import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { freeRefs, mapChildren } from "./lift.mochi"
-import { refKey, rename } from "./mono.mochi"
+import { preludeRenames, refKey, rename } from "./mono.mochi"
 
 /// One inferred module of the graph, in dependency order, the entry last.
 /// `deps` maps each import's `from` to the path of its module.
@@ -138,16 +140,19 @@ let scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState) =>
 
 // A top-level value with each reference renamed to its linked name. A
 // reference that stays unrenamed is an error, not a call to another module's
-// function of the same name.
-let linkValue = (value, scope: Map<string, string>) =>
+// function of the same name. In a dependency, a name out of scope is the
+// prelude's, so it gets the prelude spelling: an entry name of the same
+// spelling cannot bind it (ADR 0198).
+let linkValue = (value, scope: Map<string, string>, entry) =>
   let renames = Map.fromEntries(
-    freeRefs(value, Set.empty)
+    (freeRefs(value, Set.empty)
       |> Array.flatMap(r =>
         let (g, sp) = r in
           switch Map.get(g, scope) {
             | Some(x) when x != g => [(refKey(g, sp), x)]
             | _ => []
-          })
+          }))
+      ++ (entry ? [] : preludeRenames(value, n => Map.has(n, scope)))
   ) in
   let linked = Map.size(renames) == 0 ? value : rename(value, renames) in
   let left = freeRefs(linked, Set.empty)
@@ -206,7 +211,8 @@ let linkModule = (st: LinkState, i, m: LinkModule, entry) =>
     |> Array.flatMap(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let (v, errs) = linkValue(
           value,
-          scope
+          scope,
+          entry
         ) in
           [
             (

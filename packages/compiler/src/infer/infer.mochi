@@ -84,13 +84,6 @@ import { closestName } from "../errors/suggest.mochi"
 import * as Types from "./types.mochi"
 import * as Lexer from "../lexer/lexer.mochi"
 
-// Record the selected `let?` helper on the AST node so codegen can lower
-// without a separate type table (ADR 0079). Parser tags `let?` as Result;
-// infer rewrites Option when the value's head constructor is Option.
-extern setLetBindMonad : a -> string -> () = set "monad"
-/// Inference discovers that `p.field` reads an optional row field; preserve
-/// that runtime fact on the AST so JS codegen wraps it as `Option<T>`.
-extern setFieldOptional : a -> bool -> () = set "optional"
 import {
   inferCallHooksOf,
   resolvePluginsDefault,
@@ -865,14 +858,165 @@ let inferTwoSlotBind = (ctx: Ctx<a>, param, paramSpan, value, body, valT, ctor, 
       st3
     )
 
+// The key of a node in `St.marks`: its span.
+let markKey = (sp: Ast.Span) => "${show(sp.start)}:${show(sp.end)}"
+
+// `st` with a decision about node `e` (ADR 0204). The parser tags `let?` as
+// Result; inference marks Option when the value's head constructor is Option.
+// A field read of an optional row field is marked `optional`, so codegen
+// wraps it as `Option<T>`.
+let mark = (e, value, st: Types.St) =>
+  { ...st, marks: Map.set(markKey(exprSpan(e)), value, st.marks) }
+
+let mapSeq = (elems, f) =>
+  elems
+    |> map(el => switch el {
+      | Ast.SEExpr(x) => Ast.SEExpr(f(x))
+      | Ast.SESpread(x) => Ast.SESpread(f(x))
+    })
+
+let mapParam = (p, f) => switch p {
+  | Ast.LPLabeled(name, annot, optional, dv) => Ast.LPLabeled(
+      name,
+      annot,
+      optional,
+      Option.map(f, dv)
+    )
+  | Ast.LPSpanned(inner, spans) => Ast.LPSpanned(mapParam(inner, f), spans)
+  | other => other
+}
+
+/// An expression with `f` applied to each direct subexpression. One arm per
+/// node kind, so a new kind is a compile error here.
+export let mapKids = (e, f) => switch e {
+  | Ast.ERef(_, _) => e
+  | Ast.ENum(_, _, _) => e
+  | Ast.EUnit(_) => e
+  | Ast.EBool(_, _) => e
+  | Ast.EStr(_, _) => e
+  | Ast.ECall(fn, args, origin, sp) => Ast.ECall(
+      f(fn),
+      args |> map(f),
+      origin,
+      sp
+    )
+  | Ast.ELambda(params, body, sp) => Ast.ELambda(
+      params |> map(p => mapParam(p, f)),
+      f(body),
+      sp
+    )
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
+      name,
+      ns,
+      annot,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      monad,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.EPipe(left, right, fast, sp) => Ast.EPipe(f(left), f(right), fast, sp)
+  | Ast.ETernary(c, t, x, sp) => Ast.ETernary(f(c), f(t), f(x), sp)
+  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
+      f(scrut),
+      arms
+        |> map(a => { ...a, guard: Option.map(f, a.guard), body: f(a.body) }),
+      sp
+    )
+  | Ast.ERecord(fields, spread, sp) => Ast.ERecord(
+      fields |> map(x => { ...x, value: f(x.value) }),
+      Option.map(f, spread),
+      sp
+    )
+  | Ast.EField(target, name, optional, sp) => Ast.EField(
+      f(target),
+      name,
+      optional,
+      sp
+    )
+  | Ast.ELoop(params, body, sp) => Ast.ELoop(
+      params |> map(p => { ...p, init: f(p.init) }),
+      f(body),
+      sp
+    )
+  | Ast.ERecur(args, sp) => Ast.ERecur(args |> map(f), sp)
+  | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
+  | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
+  | Ast.EArr(elems, sp) => Ast.EArr(mapSeq(elems, f), sp)
+  | Ast.EList(elems, sp) => Ast.EList(mapSeq(elems, f), sp)
+  | Ast.ESet(elems, sp) => Ast.ESet(mapSeq(elems, f), sp)
+  | Ast.EMap(entries, sp) => Ast.EMap(
+      entries |> map(x => { key: f(x.key), value: f(x.value) }),
+      sp
+    )
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      parts
+        |> map(p => switch p {
+          | Ast.IPExpr(x) => Ast.IPExpr(f(x))
+          | lit => lit
+        }),
+      sp
+    )
+}
+
+// `e` with the decisions of `marks` on its nodes.
+let withMarks = (marks, e) => switch mapKids(e, x => withMarks(marks, x)) {
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      Map.get(markKey(sp), marks) |> Option.unwrapOr(monad),
+      value,
+      body,
+      sp
+    )
+  | Ast.EField(target, name, optional, sp) => Ast.EField(
+      target,
+      name,
+      optional || Map.has(markKey(sp), marks),
+      sp
+    )
+  | other => other
+}
+
+// `stmts` with the decisions of `marks` on their nodes. No marks, no walk.
+let applyMarks = (stmts, marks) =>
+  Map.size(marks) == 0
+    ? stmts
+    : stmts
+      |> map(st => switch st {
+        | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
+            name,
+            ns,
+            annot,
+            withMarks(marks, value),
+            exported,
+            doc,
+            sp
+          )
+        | Ast.SExpr(value, sp) => Ast.SExpr(withMarks(marks, value), sp)
+        | other => other
+      })
+
 // `let?` dispatches Option vs Result from the resolved head of `value`
 // (ADR 0079). Unresolved tyvar defaults to Result. `let!` stays Task-only.
 let inferQuestionBind = (ctx: Ctx<a>, bind, param, paramSpan, value, body, valT, st: Types.St) => switch resolve(valT, st) {
-  | TyVar(_) => let $written = setLetBindMonad(bind, "Result") in
-      ctx->inferTwoSlotBind(param, paramSpan, value, body, valT, "Result", st)
+  | TyVar(_) => ctx->inferTwoSlotBind(
+      param,
+      paramSpan,
+      value,
+      body,
+      valT,
+      "Result",
+      mark(bind, "Result", st)
+    )
   | TyCon(name, _) => name == "Option"
-      ? let $written = setLetBindMonad(bind, "Option") in
-      let (payloadT, st1) = freshVar(st) in
+      ? let (payloadT, st1) = freshVar(mark(bind, "Option", st)) in
       let? st2 = ctx->u(
         valT,
         tCon("Option", [payloadT]),
@@ -888,8 +1032,15 @@ let inferQuestionBind = (ctx: Ctx<a>, bind, param, paramSpan, value, body, valT,
           st2
         )
       : name == "Result"
-      ? let $written = setLetBindMonad(bind, "Result") in
-        ctx->inferTwoSlotBind(param, paramSpan, value, body, valT, "Result", st)
+      ? ctx->inferTwoSlotBind(
+        param,
+        paramSpan,
+        value,
+        body,
+        valT,
+        "Result",
+        mark(bind, "Result", st)
+      )
       : Err(
         typeErr(
           "let? requires Option or Result, got ${showType(zonk(valT, st))}",
@@ -960,8 +1111,7 @@ let inferFieldAccess = (ctx: Ctx<a>, field, target, name, sp, st: Types.St) =>
     switch zonked {
       | TyRecord(row) => switch lookupField(row, name) {
           | Some((ft, optional)) => optional
-              ? let $written = setFieldOptional(field, true) in
-                Ok((tCon("Option", [ft]), st1))
+              ? Ok((tCon("Option", [ft]), mark(field, "optional", st1)))
               : Ok((ft, st1))
           | None => rowEndsEmpty(row)
               ? Err(typeErr("record missing field '${name}'", sp))
@@ -1996,28 +2146,36 @@ let letsOfFrom = stmts => switch stmts {
 // Convert an adjacent lambda-local chain to the same lightweight SLet shape
 // top-level SCC inference already consumes. `ELetIn` has no `export`/doc, but
 // its annotation rides along so the group pins the declared type (ADR 0044).
+// A repeated name ends the chain: it starts the next group, as in the wasm
+// lift and the JS output (ADR 0197).
 let localLetsFrom = e =>
   // Dogfood ADR 0067: this private collector recurses without becoming a
   // bootstrap module binding. Its lambda RHS makes `collect` self-scoped.
-  let collect = (current, acc) => switch current {
+  let collect = (current, acc, seen) => switch current {
     | Ast.ELetIn(name, nameSpan, annot, value, body, span) => switch value {
-        | Ast.ELambda(_, _, _) => collect(
+        | Ast.ELambda(_, _, _) when !Set.has(name, seen) => collect(
             body,
             Array.append(
               Ast.SLet(name, nameSpan, annot, value, false, None, span),
               acc
-            )
+            ),
+            Set.add(name, seen)
           )
         | _ => acc
       }
     | _ => acc
   } in
-    collect(e, [])
+    collect(e, [], Set.fromArray([]))
 
-let localTail = e => switch e {
-  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), body, _) => localTail(body)
+// The expression after the chain `localLetsFrom` collects.
+let localTailFrom = (e, seen) => switch e {
+  | Ast.ELetIn(name, _, _, Ast.ELambda(_, _, _), body, _) when !Set.has(name, seen) => localTailFrom(
+      body,
+      Set.add(name, seen)
+    )
   | _ => e
 }
+let localTail = e => localTailFrom(e, Set.fromArray([]))
 
 let idxOfFrom = (lets, i0, acc0) =>
   loop (i = i0, acc = acc0) {
@@ -2473,6 +2631,7 @@ let runInferImports = (stmts, builtins, namespaces, openMode, imports, nsImports
           {
             env: finalCtx.env,
             types: zonkRecorded(st5),
+            stmts: applyMarks(stmts, st5.marks),
             aliases: aliasMap,
             letParams: resolveLetParams(st5),
             variants: st5.variants

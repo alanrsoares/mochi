@@ -71,6 +71,7 @@ export type St = {
   eqRows: Set<number>;
   ordRows: Set<number>;
   variants: Map<string, VariantInfo>;
+  marks: Map<string, string>;
 };
 /**
  * Type vars that must stay eligible for `==` (ADR 0138). Not a dictionary:
@@ -80,6 +81,9 @@ export type St = {
  * the walk also enters `Map` keys and `Set` elements.
  * Variant payloads keyed by type name, so a `List` buried in a constructor
  * is visible even when it is not a type argument.
+ * What inference decides about an AST node, by its span (`spanMark`): a
+ * `let?` node's monad (`Option` or `Result`), or `optional` for a field
+ * read of an optional row field. Inference returns the marked AST (ADR 0204).
  */
 export type TypeErr = { message: string };
 
@@ -103,6 +107,9 @@ import {
   _Map_set,
   _Map_values,
   _Option_match,
+  _PMap,
+  _PSet,
+  _P_MIN,
   _Result_flatMap,
   _Result_map,
   _Result_match,
@@ -111,9 +118,24 @@ import {
   _Set_has,
   _Str_join,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
   _setAdd,
   _tuple,
+  add,
   eq,
   floor,
   length,
@@ -251,12 +273,31 @@ const typeEqList = (as_: Ty[], bs: Ty[], i: number): boolean =>
         (b) => typeEq(a, b) && typeEqList(as_, bs, i + 1),
       ),
   );
-const memberEqIn = (t: Ty, xs: Ty[], i: number): boolean =>
-  _Option_match(
-    _Array_get(i, xs),
-    () => false,
-    (x) => (typeEq(t, x) ? true : memberEqIn(t, xs, i + 1)),
-  );
+const memberEqIn = (t: Ty, xs: Ty[], i: number): boolean => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, xs);
+      if ($loopMatch._tag === "None") {
+        return false;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: x } = $loopMatch;
+        if (typeEq(t, x)) {
+          return true;
+        } else {
+          const $recur0 = t;
+          const $recur1 = xs;
+          const $recur2 = i + 1;
+          t = $recur0;
+          xs = $recur1;
+          i = $recur2;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const allMembersIn = (am: Ty[], bm: Ty[], i: number): boolean =>
   _Option_match(
     _Array_get(i, am),
@@ -308,27 +349,40 @@ const rowEq = (a: Row, b: Row): boolean => {
     }
   }
 };
-const flattenUnionFrom = (members: Ty[], acc: Ty[], i: number): Ty[] =>
-  _Option_match(
-    _Array_get(i, members),
-    () => acc,
-    (t) => {
-      const $match = t;
-      switch ($match._tag) {
-        case "TyOneOf": {
-          const { members: ms } = $match;
-          return flattenUnionFrom(members, flattenUnionFrom(ms, acc, 0), i + 1);
-        }
-        default: {
-          return flattenUnionFrom(
-            members,
-            memberEqIn(t, acc, 0) ? acc : _Array_append(t, acc),
-            i + 1,
-          );
+const flattenUnionFrom = (members: Ty[], acc: Ty[], i: number): Ty[] => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, members);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: t } = $loopMatch;
+        {
+          const $loopMatch = t;
+          if ($loopMatch._tag === "TyOneOf") {
+            const { members: ms } = $loopMatch;
+            const $recur0 = members;
+            const $recur1 = flattenUnionFrom(ms, acc, 0);
+            const $recur2 = i + 1;
+            members = $recur0;
+            acc = $recur1;
+            i = $recur2;
+            continue;
+          }
+          const $recur0 = members;
+          const $recur1 = memberEqIn(t, acc, 0) ? acc : _Array_append(t, acc);
+          const $recur2 = i + 1;
+          members = $recur0;
+          acc = $recur1;
+          i = $recur2;
+          continue;
         }
       }
-    },
-  );
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Finite union. Keep singleton literal unions precise through generalization.
  */
@@ -458,12 +512,31 @@ const showRow: (row: Row) => string = (row: Row) =>
   })(showRowFields(row));
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
-  <A>(f: (a: A) => boolean, xs: A[], i: number) =>
-    _Option_match(
-      _Array_get(i, xs),
-      () => false,
-      (x) => (f(x) ? true : someOfFrom(f, xs, i + 1)),
-    ),
+  <A>(f: (a: A) => boolean, xs: A[], i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return false;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            return true;
+          } else {
+            const $recur0 = f;
+            const $recur1 = xs;
+            const $recur2 = i + 1;
+            f = $recur0;
+            xs = $recur1;
+            i = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
@@ -482,6 +555,7 @@ export const mkSt: (start: number) => St = (start: number) => ({
   eqRows: _Set_fromArray([] as number[]),
   ordRows: _Set_fromArray([] as number[]),
   variants: new Map<string, VariantInfo>(),
+  marks: new Map<string, string>(),
 });
 const ID_CHUNK: number = 64;
 /**
@@ -598,34 +672,54 @@ export const freshRowVar: <A>(st: { next: number } & A) => [Row, { next: number 
   st: { next: number } & A,
 ) => _tuple(rVar(st.next), { ...st, next: st.next + 1 });
 const resolve$ = (t: Ty, st: St): Ty => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyVar": {
-      const { id } = $match;
-      return _Option_match(
-        idGet(id, st.tv),
-        () => t,
-        (next) => resolve$(next, st),
-      );
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyVar") {
+        const { id } = $loopMatch;
+        {
+          const $loopMatch = idGet(id, st.tv);
+          if ($loopMatch._tag === "Some") {
+            const { value: next } = $loopMatch;
+            const $recur0 = next;
+            const $recur1 = st;
+            t = $recur0;
+            st = $recur1;
+            continue;
+          }
+          if ($loopMatch._tag === "None") {
+            return t;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
       return t;
     }
   }
 };
 export const resolve: _Curry<[t: Ty, st: St], Ty> = _curry(2, resolve$);
 const resolveRow = (r: Row, st: St): Row => {
-  const $match = r;
-  switch ($match._tag) {
-    case "RowVar": {
-      const { id } = $match;
-      return _Option_match(
-        idGet(id, st.rv),
-        () => r,
-        (next) => resolveRow(next, st),
-      );
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = r;
+      if ($loopMatch._tag === "RowVar") {
+        const { id } = $loopMatch;
+        {
+          const $loopMatch = idGet(id, st.rv);
+          if ($loopMatch._tag === "Some") {
+            const { value: next } = $loopMatch;
+            const $recur0 = next;
+            const $recur1 = st;
+            r = $recur0;
+            st = $recur1;
+            continue;
+          }
+          if ($loopMatch._tag === "None") {
+            return r;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
       return r;
     }
   }
@@ -872,79 +966,160 @@ const isLitOnlyUnion: (members: Ty[]) => boolean = (members: Ty[]) =>
  * Walks `ids` by index: a `[id, ...rest]` walk copies the rest of the array at
  * every step, and `ids` is every bound variable.
  */
-const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St =>
-  _Option_match(
-    _Array_get(i, ids),
-    () => st,
-    (id) =>
-      _Option_match(
-        idGet(id, st.tv),
-        () => widenLitBindingsFrom(ids, i + 1, lit, st),
-        (t) => {
-          const $match = resolve$(t, st);
-          switch ($match._tag) {
-            case "TySingleton": {
-              const { base, value } = $match;
-              const $match$ = lit;
-              switch ($match$._tag) {
-                case "TySingleton": {
-                  const { base: lbase, value: lvalue } = $match$;
-                  return base === lbase && value === lvalue
-                    ? widenLitBindingsFrom(ids, i + 1, lit, {
-                        ...st,
-                        tv: idSet(id, tPrim(base), st.tv),
-                      })
-                    : widenLitBindingsFrom(ids, i + 1, lit, st);
-                }
-                default: {
-                  return widenLitBindingsFrom(ids, i + 1, lit, st);
+const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, ids);
+      if ($loopMatch._tag === "None") {
+        return st;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: id } = $loopMatch;
+        {
+          const $loopMatch = idGet(id, st.tv);
+          if ($loopMatch._tag === "Some") {
+            const { value: t } = $loopMatch;
+            {
+              const $loopMatch = resolve$(t, st);
+              if ($loopMatch._tag === "TySingleton") {
+                const { base, value } = $loopMatch;
+                {
+                  const $loopMatch = lit;
+                  if ($loopMatch._tag === "TySingleton") {
+                    const { base: lbase, value: lvalue } = $loopMatch;
+                    if (base === lbase && value === lvalue) {
+                      const $recur0 = ids;
+                      const $recur1 = i + 1;
+                      const $recur2 = lit;
+                      const $recur3 = { ...st, tv: idSet(id, tPrim(base), st.tv) };
+                      ids = $recur0;
+                      i = $recur1;
+                      lit = $recur2;
+                      st = $recur3;
+                      continue;
+                    } else {
+                      const $recur0 = ids;
+                      const $recur1 = i + 1;
+                      const $recur2 = lit;
+                      const $recur3 = st;
+                      ids = $recur0;
+                      i = $recur1;
+                      lit = $recur2;
+                      st = $recur3;
+                      continue;
+                    }
+                  }
+                  const $recur0 = ids;
+                  const $recur1 = i + 1;
+                  const $recur2 = lit;
+                  const $recur3 = st;
+                  ids = $recur0;
+                  i = $recur1;
+                  lit = $recur2;
+                  st = $recur3;
+                  continue;
                 }
               }
-            }
-            default: {
-              return widenLitBindingsFrom(ids, i + 1, lit, st);
-            }
-          }
-        },
-      ),
-  );
-const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(idKeys(st.tv), 0, lit, st);
-const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, members),
-    () =>
-      fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`) as Result<
-        St,
-        TypeErr
-      >,
-    (m) => {
-      const $match = m;
-      switch ($match._tag) {
-        case "TySingleton": {
-          const { base, value } = $match;
-          const $match$ = lit;
-          switch ($match$._tag) {
-            case "TySingleton": {
-              const { base: lbase, value: lvalue } = $match$;
-              return base === lbase && value === lvalue
-                ? (Ok(st) as Result<St, TypeErr>)
-                : litInUnionFrom(lit, members, i + 1, st);
-            }
-            default: {
-              return litInUnionFrom(lit, members, i + 1, st);
+              const $recur0 = ids;
+              const $recur1 = i + 1;
+              const $recur2 = lit;
+              const $recur3 = st;
+              ids = $recur0;
+              i = $recur1;
+              lit = $recur2;
+              st = $recur3;
+              continue;
             }
           }
-        }
-        default: {
-          return _Result_match(
-            unify$(lit, m, st),
-            () => litInUnionFrom(lit, members, i + 1, st),
-            (st1) => Ok(st1) as Result<St, TypeErr>,
-          );
+          if ($loopMatch._tag === "None") {
+            const $recur0 = ids;
+            const $recur1 = i + 1;
+            const $recur2 = lit;
+            const $recur3 = st;
+            ids = $recur0;
+            i = $recur1;
+            lit = $recur2;
+            st = $recur3;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
         }
       }
-    },
-  );
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(idKeys(st.tv), 0, lit, st);
+const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, TypeErr> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, members);
+      if ($loopMatch._tag === "None") {
+        return fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`) as Result<
+          St,
+          TypeErr
+        >;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: m } = $loopMatch;
+        {
+          const $loopMatch = m;
+          if ($loopMatch._tag === "TySingleton") {
+            const { base, value } = $loopMatch;
+            {
+              const $loopMatch = lit;
+              if ($loopMatch._tag === "TySingleton") {
+                const { base: lbase, value: lvalue } = $loopMatch;
+                if (base === lbase && value === lvalue) {
+                  return Ok(st) as Result<St, TypeErr>;
+                } else {
+                  const $recur0 = lit;
+                  const $recur1 = members;
+                  const $recur2 = i + 1;
+                  const $recur3 = st;
+                  lit = $recur0;
+                  members = $recur1;
+                  i = $recur2;
+                  st = $recur3;
+                  continue;
+                }
+              }
+              const $recur0 = lit;
+              const $recur1 = members;
+              const $recur2 = i + 1;
+              const $recur3 = st;
+              lit = $recur0;
+              members = $recur1;
+              i = $recur2;
+              st = $recur3;
+              continue;
+            }
+          }
+          {
+            const $loopMatch = unify$(lit, m, st);
+            if ($loopMatch._tag === "Ok") {
+              const { value: st1 } = $loopMatch;
+              return Ok(st1) as Result<St, TypeErr>;
+            }
+            if ($loopMatch._tag === "Err") {
+              const $recur0 = lit;
+              const $recur1 = members;
+              const $recur2 = i + 1;
+              const $recur3 = st;
+              lit = $recur0;
+              members = $recur1;
+              i = $recur2;
+              st = $recur3;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const unifyMemberAgainstUnionFrom = (
   member: Ty,
   members: Ty[],
@@ -969,21 +1144,41 @@ const unifyConcreteAgainstUnionFrom = (
   members: Ty[],
   i: number,
   st: St,
-): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, members),
-    () =>
-      fail(`cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`) as Result<
-        St,
-        TypeErr
-      >,
-    (m) =>
-      _Result_match(
-        unify$(member, m, st),
-        () => unifyConcreteAgainstUnionFrom(member, members, i + 1, st),
-        (st1) => Ok(st1) as Result<St, TypeErr>,
-      ),
-  );
+): Result<St, TypeErr> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, members);
+      if ($loopMatch._tag === "None") {
+        return fail(
+          `cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`,
+        ) as Result<St, TypeErr>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: m } = $loopMatch;
+        {
+          const $loopMatch = unify$(member, m, st);
+          if ($loopMatch._tag === "Ok") {
+            const { value: st1 } = $loopMatch;
+            return Ok(st1) as Result<St, TypeErr>;
+          }
+          if ($loopMatch._tag === "Err") {
+            const $recur0 = member;
+            const $recur1 = members;
+            const $recur2 = i + 1;
+            const $recur3 = st;
+            member = $recur0;
+            members = $recur1;
+            i = $recur2;
+            st = $recur3;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const unifyUnionMembersFrom = (members: Ty[], u: Ty, i: number, st: St): Result<St, TypeErr> =>
   _Option_match(
     _Array_get(i, members),
@@ -1276,17 +1471,44 @@ const imposeArgsFrom = (
   i: number,
   seen: Set<string>,
   st: St,
-): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, args),
-    () => Ok(st) as Result<St, TypeErr>,
-    (a) =>
-      _Result_match(
-        impose(wantEq, wantOrd, a, seen, st),
-        (e) => Err(e) as Result<St, TypeErr>,
-        (st1) => imposeArgsFrom(wantEq, wantOrd, args, i + 1, seen, st1),
-      ),
-  );
+): Result<St, TypeErr> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, args);
+      if ($loopMatch._tag === "None") {
+        return Ok(st) as Result<St, TypeErr>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: a } = $loopMatch;
+        {
+          const $loopMatch = impose(wantEq, wantOrd, a, seen, st);
+          if ($loopMatch._tag === "Ok") {
+            const { value: st1 } = $loopMatch;
+            const $recur0 = wantEq;
+            const $recur1 = wantOrd;
+            const $recur2 = args;
+            const $recur3 = i + 1;
+            const $recur4 = seen;
+            const $recur5 = st1;
+            wantEq = $recur0;
+            wantOrd = $recur1;
+            args = $recur2;
+            i = $recur3;
+            seen = $recur4;
+            st = $recur5;
+            continue;
+          }
+          if ($loopMatch._tag === "Err") {
+            const { error: e } = $loopMatch;
+            return Err(e) as Result<St, TypeErr>;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const substTy = (t: Ty, tmap: Map<number, Ty>): Ty => {
   const $match = t;
   switch ($match._tag) {
@@ -1367,17 +1589,44 @@ const imposeArmFields = (
   i: number,
   seen: Set<string>,
   st: St,
-): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, fields),
-    () => Ok(st) as Result<St, TypeErr>,
-    (f) =>
-      _Result_match(
-        impose(wantEq, wantOrd, f, seen, st),
-        (e) => Err(e) as Result<St, TypeErr>,
-        (st1) => imposeArmFields(wantEq, wantOrd, fields, i + 1, seen, st1),
-      ),
-  );
+): Result<St, TypeErr> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, fields);
+      if ($loopMatch._tag === "None") {
+        return Ok(st) as Result<St, TypeErr>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: f } = $loopMatch;
+        {
+          const $loopMatch = impose(wantEq, wantOrd, f, seen, st);
+          if ($loopMatch._tag === "Ok") {
+            const { value: st1 } = $loopMatch;
+            const $recur0 = wantEq;
+            const $recur1 = wantOrd;
+            const $recur2 = fields;
+            const $recur3 = i + 1;
+            const $recur4 = seen;
+            const $recur5 = st1;
+            wantEq = $recur0;
+            wantOrd = $recur1;
+            fields = $recur2;
+            i = $recur3;
+            seen = $recur4;
+            st = $recur5;
+            continue;
+          }
+          if ($loopMatch._tag === "Err") {
+            const { error: e } = $loopMatch;
+            return Err(e) as Result<St, TypeErr>;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const imposeArmsFrom = (
   wantEq: boolean,
   wantOrd: boolean,
@@ -1386,14 +1635,32 @@ const imposeArmsFrom = (
   i: number,
   seen: Set<string>,
   st: St,
-): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, arms),
-    () => Ok(st) as Result<St, TypeErr>,
-    (arm) =>
-      length(arm.params) === length(args)
-        ? _Result_match(
-            imposeArmFields(
+): Result<St, TypeErr> => {
+  let $wantEq = wantEq;
+  let $wantOrd = wantOrd;
+  let $arms = arms;
+  let $args = args;
+  let $i = i;
+  let $seen = seen;
+  let $st = st;
+  while (true) {
+    const wantEq = $wantEq,
+      wantOrd = $wantOrd,
+      arms = $arms,
+      args = $args,
+      i = $i,
+      seen = $seen,
+      st = $st;
+    {
+      const $loopMatch = _Array_get(i, arms);
+      if ($loopMatch._tag === "None") {
+        return Ok(st) as Result<St, TypeErr>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: arm } = $loopMatch;
+        if (length(arm.params) === length(args)) {
+          {
+            const $loopMatch = imposeArmFields(
               wantEq,
               wantOrd,
               map(
@@ -1403,12 +1670,53 @@ const imposeArmsFrom = (
               0,
               seen,
               st,
-            ),
-            (e) => Err(e) as Result<St, TypeErr>,
-            (st1) => imposeArmsFrom(wantEq, wantOrd, arms, args, i + 1, seen, st1),
-          )
-        : imposeArmsFrom(wantEq, wantOrd, arms, args, i + 1, seen, st),
-  );
+            );
+            if ($loopMatch._tag === "Ok") {
+              const { value: st1 } = $loopMatch;
+              const $recur0 = wantEq;
+              const $recur1 = wantOrd;
+              const $recur2 = arms;
+              const $recur3 = args;
+              const $recur4 = i + 1;
+              const $recur5 = seen;
+              const $recur6 = st1;
+              $wantEq = $recur0;
+              $wantOrd = $recur1;
+              $arms = $recur2;
+              $args = $recur3;
+              $i = $recur4;
+              $seen = $recur5;
+              $st = $recur6;
+              continue;
+            }
+            if ($loopMatch._tag === "Err") {
+              const { error: e } = $loopMatch;
+              return Err(e) as Result<St, TypeErr>;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        } else {
+          const $recur0 = wantEq;
+          const $recur1 = wantOrd;
+          const $recur2 = arms;
+          const $recur3 = args;
+          const $recur4 = i + 1;
+          const $recur5 = seen;
+          const $recur6 = st;
+          $wantEq = $recur0;
+          $wantOrd = $recur1;
+          $arms = $recur2;
+          $args = $recur3;
+          $i = $recur4;
+          $seen = $recur5;
+          $st = $recur6;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const imposeVariant = (
   wantEq: boolean,
   wantOrd: boolean,
@@ -1465,24 +1773,41 @@ const imposeRow = (
   seen: Set<string>,
   st: St,
 ): Result<St, TypeErr> => {
-  const $match = resolveRow(row, st);
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { fieldType, rest } = $match;
-      return _Result_match(
-        impose(wantEq, wantOrd, fieldType, seen, st),
-        (e) => Err(e) as Result<St, TypeErr>,
-        (st1) => imposeRow(wantEq, wantOrd, rest, seen, st1),
-      );
-    }
-    case "RowVar": {
-      const { id } = $match;
-      return Ok(obligateRow$(id, wantEq, wantOrd, st)) as Result<St, TypeErr>;
-    }
-    case "RowEmpty": {
-      return Ok(st) as Result<St, TypeErr>;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = resolveRow(row, st);
+      if ($loopMatch._tag === "RowExtend") {
+        const { fieldType, rest } = $loopMatch;
+        {
+          const $loopMatch = impose(wantEq, wantOrd, fieldType, seen, st);
+          if ($loopMatch._tag === "Ok") {
+            const { value: st1 } = $loopMatch;
+            const $recur0 = wantEq;
+            const $recur1 = wantOrd;
+            const $recur2 = rest;
+            const $recur3 = seen;
+            const $recur4 = st1;
+            wantEq = $recur0;
+            wantOrd = $recur1;
+            row = $recur2;
+            seen = $recur3;
+            st = $recur4;
+            continue;
+          }
+          if ($loopMatch._tag === "Err") {
+            const { error: e } = $loopMatch;
+            return Err(e) as Result<St, TypeErr>;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      if ($loopMatch._tag === "RowVar") {
+        const { id } = $loopMatch;
+        return Ok(obligateRow$(id, wantEq, wantOrd, st)) as Result<St, TypeErr>;
+      }
+      if ($loopMatch._tag === "RowEmpty") {
+        return Ok(st) as Result<St, TypeErr>;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -1685,56 +2010,68 @@ export const fits: _Curry<[actual: Ty, expected: Ty, st: St], Result<St, TypeErr
   fits$,
 );
 const fitsRows = (actual: Row, expected: Row, st: St): Result<St, TypeErr> => {
-  const exp: Row = resolveRow(expected, st);
-  const act: Row = resolveRow(actual, st);
-  const $match = exp;
-  switch ($match._tag) {
-    case "RowVar": {
-      const { id: eid } = $match;
-      return bindRowVar(eid, act, st);
-    }
-    case "RowEmpty": {
-      const $match$ = act;
-      switch ($match$._tag) {
-        case "RowEmpty": {
-          return Ok(st) as Result<St, TypeErr>;
-        }
-        case "RowVar": {
-          const { id: aid } = $match$;
-          return bindRowVar(aid, exp, st);
-        }
-        case "RowExtend": {
-          const { label } = $match$;
-          return fail(`record has extra field '${label}'`) as Result<St, TypeErr>;
-        }
-        default: {
+  while (true) {
+    {
+      const exp: Row = resolveRow(expected, st);
+      {
+        const act: Row = resolveRow(actual, st);
+        {
+          const $loopMatch = exp;
+          if ($loopMatch._tag === "RowVar") {
+            const { id: eid } = $loopMatch;
+            return bindRowVar(eid, act, st);
+          }
+          if ($loopMatch._tag === "RowEmpty") {
+            return ((_v) =>
+              _v._tag === "RowEmpty"
+                ? (Ok(st) as Result<St, TypeErr>)
+                : _v._tag === "RowVar"
+                  ? (({ id: aid }) => bindRowVar(aid, exp, st))(_v)
+                  : _v._tag === "RowExtend"
+                    ? (({ label }) =>
+                        fail(`record has extra field '${label}'`) as Result<St, TypeErr>)(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(act);
+          }
+          if ($loopMatch._tag === "RowExtend") {
+            const { label: elabel, fieldType: etype, optional: eopt, rest: erest } = $loopMatch;
+            {
+              const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(act, elabel, st);
+              {
+                const $loopMatch = rw;
+                if ($loopMatch._tag === "Err") {
+                  if (eopt) {
+                    const $recur0 = act;
+                    const $recur1 = erest;
+                    const $recur2 = st;
+                    actual = $recur0;
+                    expected = $recur1;
+                    st = $recur2;
+                    continue;
+                  } else {
+                    return fail(`record missing field '${elabel}'`) as Result<St, TypeErr>;
+                  }
+                }
+                if ($loopMatch._tag === "Ok") {
+                  const { value: hit } = $loopMatch;
+                  return (([htype, hopt, hrest, s1]: [Ty, boolean, Row, St]) =>
+                    hopt && !eopt
+                      ? (fail(
+                          `record field '${elabel}' is required but missing or optional`,
+                        ) as Result<St, TypeErr>)
+                      : _Result_flatMap(
+                          (s2: St) => fitsRows(hrest, erest, s2),
+                          unify$(htype, etype, s1),
+                        ))(hit);
+                }
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
           throw new Error("non-exhaustive match");
         }
       }
-    }
-    case "RowExtend": {
-      const { label: elabel, fieldType: etype, optional: eopt, rest: erest } = $match;
-      const rw: Result<[Ty, boolean, Row, St], TypeErr> = rewriteRow(act, elabel, st);
-      return _Result_match(
-        rw,
-        () =>
-          eopt
-            ? fitsRows(act, erest, st)
-            : (fail(`record missing field '${elabel}'`) as Result<St, TypeErr>),
-        (hit) =>
-          (([htype, hopt, hrest, s1]: [Ty, boolean, Row, St]) =>
-            hopt && !eopt
-              ? (fail(`record field '${elabel}' is required but missing or optional`) as Result<
-                  St,
-                  TypeErr
-                >)
-              : _Result_flatMap((s2: St) => fitsRows(hrest, erest, s2), unify$(htype, etype, s1)))(
-            hit,
-          ),
-      );
-    }
-    default: {
-      throw new Error("non-exhaustive match");
     }
   }
 };

@@ -84,23 +84,25 @@ import { emitWasm } from "../wasm/emit";
 import { runtimeSrc } from "../wasm/runtime";
 import { arraysSrc } from "../wasm/arrays";
 import { stringsSrc } from "../wasm/strings";
-import { builtins } from "../prelude/prelude.gen.mjs";
-import { namespaces } from "../prelude/prelude.gen.mjs";
-import { namespaceRuntime } from "../prelude/prelude.gen.mjs";
-import { preludeJsDefs } from "../prelude/prelude.gen.mjs";
-import { runtimeDeps } from "../prelude/prelude.gen.mjs";
+import {
+  builtins,
+  namespaces,
+  namespaceRuntime,
+  preludeJsDefs,
+  runtimeDeps,
+} from "../prelude/prelude.gen";
 const runtimeAnnotation$ = (name: string, arity: number): Option<string> => {
   const ty: Option<Ty> = _Option_match(
     _Map_get(name, builtins),
     () =>
       reduce(
-        _curry(2, (found, ns: string) => {
+        _curry(2, (found: Option<Ty>, ns: string) => {
           const members: Map<string, string> = _Option_unwrapOr(
             new Map<string, string>(),
             _Map_get(ns, namespaceRuntime),
           );
           return reduce(
-            _curry(2, (acc, key: string) =>
+            _curry(2, (acc: Option<Ty>, key: string) =>
               eq(_Map_get(key, members), Some(name) as Option<string>)
                 ? _Option_flatMap(_Map_get(key), _Map_get(ns, namespaces))
                 : acc,
@@ -109,10 +111,10 @@ const runtimeAnnotation$ = (name: string, arity: number): Option<string> => {
             _Map_keys(members),
           );
         }),
-        None,
+        None as Option<Ty>,
         _Map_keys(namespaceRuntime),
       ),
-    (t) => Some(t),
+    (t) => Some(t) as Option<Ty>,
   );
   return _Option_map((t: Ty) => flatHostType(t, arity), ty);
 };
@@ -252,6 +254,7 @@ const typedProgramWith$ = (
   [
     Stmt[],
     {
+      stmts: Stmt[];
       env: Map<string, Scheme>;
       types: TypeAt[];
       aliases: Map<string, AliasInfo>;
@@ -267,12 +270,13 @@ const typedProgramWith$ = (
         (es: IErr[]) => map(stampType, es),
         _Result_map(
           (r: {
+            stmts: Stmt[];
             env: Map<string, Scheme>;
             types: TypeAt[];
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-          }) => _tuple(stmts, r),
+          }) => _tuple(r.stmts, r),
           inferProgramTypesWith(
             stmts,
             builtins,
@@ -295,6 +299,7 @@ export const typedProgramWith: _Curry<
     [
       Stmt[],
       {
+        stmts: Stmt[];
         env: Map<string, Scheme>;
         types: TypeAt[];
         aliases: Map<string, AliasInfo>;
@@ -309,6 +314,7 @@ export const typedProgram: (src: string) => Result<
   [
     Stmt[],
     {
+      stmts: Stmt[];
       env: Map<string, Scheme>;
       types: TypeAt[];
       aliases: Map<string, AliasInfo>;
@@ -339,6 +345,7 @@ const typedQuery = (
         aliases: Map<string, AliasInfo>;
         types: TypeAt[];
         env: Map<string, Scheme>;
+        stmts: Stmt[];
         variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
       }) => ({
         env: r.env,
@@ -600,12 +607,13 @@ const compileTsWith$ = (
         (es: IErr[]) => map(stampType, es),
         _Result_map(
           (r: {
+            stmts: Stmt[];
             env: Map<string, Scheme>;
             types: TypeAt[];
             letParams: TypeAt[];
             aliases: Map<string, AliasInfo>;
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-          }) => withDirectives$(emitTsWith(stmts, r, runtimeImport, opts), src, stmts),
+          }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
           inferProgramTypesWith(
             stmts,
             builtins,

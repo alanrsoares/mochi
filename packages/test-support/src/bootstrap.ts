@@ -178,11 +178,7 @@ const buildGraph = (): string => {
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, output.js);
     }
-    for (const rel of [
-      "packages/compiler/src/module/host.mjs",
-      "packages/compiler/src/prelude/prelude.gen.mjs",
-      "packages/compiler/src/extensions/plugins/jsx-schema.gen.mjs",
-    ]) {
+    for (const rel of ["packages/compiler/src/module/host.mjs"]) {
       mkdirSync(dirname(join(tmp, rel)), { recursive: true });
       cpSync(join(root, rel), join(tmp, rel));
     }
@@ -361,27 +357,16 @@ const importRel = (spec: string): string => basename(spec).replace(/\.(js|mochi)
 // imports the CompilerPlugin seam.
 const PLUGIN_SEAM = ["plugins/jsx", "plugins/preact", "extensions"];
 
-// Generated host-seam shims the plugin reaches through `extern`. Module wiring
-// is stripped for the sandbox, so inline the shim's own defs and bind the
-// extern's local name to the export it aliases — otherwise
-// `jsxIntrinsicElements` is simply undefined and every JSX corpus case dies on a
-// ReferenceError rather than producing a verdict (ADR 0097).
-//
-// Keyed by the LOCAL name the extern introduces, not by the import line: the
-// import statements are already gone by the time the body is assembled.
-const HOST_SHIMS: Readonly<Record<string, { readonly rel: string; readonly exported: string }>> = {
-  jsxIntrinsicElements: {
-    rel: "packages/compiler/src/extensions/plugins/jsx-schema.gen.mjs",
-    exported: "intrinsicElements",
-  },
+// Generated data modules (ADR 0205). Module wiring is stripped for the
+// sandbox, so inline the compiled module whenever the assembled body names its
+// export — otherwise every JSX corpus case dies on a ReferenceError for
+// `intrinsicElements` rather than producing a verdict (ADR 0097).
+const DATA_MODULES: Readonly<Record<string, string>> = {
+  intrinsicElements: "jsx-schema.gen",
 };
 
 const shimDefs = (body: string): string[] =>
-  Object.entries(HOST_SHIMS).flatMap(([local, { rel, exported }]) => {
-    if (!body.includes(local)) return [];
-    const defs = readFileSync(join(root, rel), "utf8").replace(/^export (const|let|var) /gm, "$1 ");
-    return [`${defs}\nconst ${local} = ${exported};`];
-  });
+  Object.entries(DATA_MODULES).flatMap(([name, id]) => (body.includes(name) ? [stripped(id)] : []));
 
 // The compiled JS of one bootstrap module, ready to eval in isolation.
 // Accepts either a bare name ("check") or a repo path ("packages/compiler/src/check/check.mochi").

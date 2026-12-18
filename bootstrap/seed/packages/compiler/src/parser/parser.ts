@@ -554,21 +554,41 @@ const listUntilH: <B, C, D>(
  * `(…) =>` needs unbounded lookahead: scan to the matching rparen.
  */
 const scanLambdaDepth = (toks: LocTok[], k: number, depth: number): boolean => {
-  const $match = tokAt(toks, k).tok;
-  switch ($match._tag) {
-    case "TLparen": {
-      return scanLambdaDepth(toks, k + 1, depth + 1);
-    }
-    case "TRparen": {
-      return depth === 1
-        ? tokAt(toks, k + 1).tok._tag === "TArrow"
-        : scanLambdaDepth(toks, k + 1, depth - 1);
-    }
-    case "TEof": {
-      return false;
-    }
-    default: {
-      return scanLambdaDepth(toks, k + 1, depth);
+  while (true) {
+    {
+      const $loopMatch = tokAt(toks, k).tok;
+      if ($loopMatch._tag === "TLparen") {
+        const $recur0 = toks;
+        const $recur1 = k + 1;
+        const $recur2 = depth + 1;
+        toks = $recur0;
+        k = $recur1;
+        depth = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "TRparen") {
+        if (depth === 1) {
+          return tokAt(toks, k + 1).tok._tag === "TArrow";
+        } else {
+          const $recur0 = toks;
+          const $recur1 = k + 1;
+          const $recur2 = depth - 1;
+          toks = $recur0;
+          k = $recur1;
+          depth = $recur2;
+          continue;
+        }
+      }
+      if ($loopMatch._tag === "TEof") {
+        return false;
+      }
+      const $recur0 = toks;
+      const $recur1 = k + 1;
+      const $recur2 = depth;
+      toks = $recur0;
+      k = $recur1;
+      depth = $recur2;
+      continue;
     }
   }
 };
@@ -882,16 +902,17 @@ const parseLamParam: _Curry<
   Result<[LamParam, number], PErr>
 > = _curry(3, parseLamParam$);
 const isLabeledParam: (p: LamParam) => boolean = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPLabeled": {
-      return true;
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return isLabeledParam(inner);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPLabeled") {
+        return true;
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
       return false;
     }
   }
@@ -993,22 +1014,44 @@ const parseLambdaBody = (
     ? parseDoBlock(toks, pos, hooks)
     : parseExpr$(toks, pos, hooks);
 const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean => {
-  const $match = tokAt(toks, pos).tok;
-  switch ($match._tag) {
-    case "TLbrace": {
-      return arrowBodyIsDoBlock(toks, pos + 1, depth + 1);
-    }
-    case "TRbrace": {
-      return depth === 1 ? false : arrowBodyIsDoBlock(toks, pos + 1, depth - 1);
-    }
-    case "TSemi": {
-      return depth === 1 || arrowBodyIsDoBlock(toks, pos + 1, depth);
-    }
-    case "TEof": {
-      return false;
-    }
-    default: {
-      return arrowBodyIsDoBlock(toks, pos + 1, depth);
+  while (true) {
+    {
+      const $loopMatch = tokAt(toks, pos).tok;
+      if ($loopMatch._tag === "TLbrace") {
+        const $recur0 = toks;
+        const $recur1 = pos + 1;
+        const $recur2 = depth + 1;
+        toks = $recur0;
+        pos = $recur1;
+        depth = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "TRbrace") {
+        if (depth === 1) {
+          return false;
+        } else {
+          const $recur0 = toks;
+          const $recur1 = pos + 1;
+          const $recur2 = depth - 1;
+          toks = $recur0;
+          pos = $recur1;
+          depth = $recur2;
+          continue;
+        }
+      }
+      if ($loopMatch._tag === "TSemi") {
+        return depth === 1 || arrowBodyIsDoBlock(toks, pos + 1, depth);
+      }
+      if ($loopMatch._tag === "TEof") {
+        return false;
+      }
+      const $recur0 = toks;
+      const $recur1 = pos + 1;
+      const $recur2 = depth;
+      toks = $recur0;
+      pos = $recur1;
+      depth = $recur2;
+      continue;
     }
   }
 };
@@ -3374,16 +3417,19 @@ const typeParamsLoop: <B>(
   pos: number,
   acc: string[],
 ) => Result<[string[], number], B> = _curry(3, <B>(toks: LocTok[], pos: number, acc: string[]) => {
-  const $match = tokAt(toks, pos).tok;
-  switch ($match._tag) {
-    case "TId": {
-      const { value: name } = $match;
-      return typeParamsLoop(toks, pos + 1, _Array_append(name, acc)) as Result<
-        [string[], number],
-        B
-      >;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = tokAt(toks, pos).tok;
+      if ($loopMatch._tag === "TId") {
+        const { value: name } = $loopMatch;
+        const $recur0 = toks;
+        const $recur1 = pos + 1;
+        const $recur2 = _Array_append(name, acc);
+        toks = $recur0;
+        pos = $recur1;
+        acc = $recur2;
+        continue;
+      }
       return Ok(_tuple(acc, pos)) as Result<[string[], number], B>;
     }
   }

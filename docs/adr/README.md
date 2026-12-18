@@ -228,6 +228,18 @@ What else was on the table and why not.
 | [0194](0194-wasm-optional-record-fields.md) | Wasm: optional record fields | Accepted |
 | [0195](0195-wasm-labeled-parameters.md) | Wasm: labeled parameters | Accepted |
 | [0196](0196-wasm-map-set-keys-and-literals.md) | Wasm: `Map` and `Set` keys, `empty` and literals | Accepted |
+| [0197](0197-wasm-complete-tree-walks.md) | Wasm: complete tree walks and local groups | Accepted |
+| [0198](0198-wasm-prelude-name-hygiene.md) | Wasm: prelude name hygiene | Accepted |
+| [0199](0199-wasm-emit-validity.md) | Wasm: emit validity | Accepted |
+| [0200](0200-js-backend-agrees-with-wasm.md) | The JS backend agrees with wasm | Accepted |
+| [0201](0201-wasm-set-map-struct-types.md) | Wasm: `Set` and `Map` have struct types of their own | Accepted |
+| [0202](0202-js-self-tail-calls-are-loops.md) | JS: a self tail call is a loop | Accepted |
+| [0203](0203-eager-array-range.md) | `Array.range`: an eager range | Accepted |
+| [0204](0204-inference-returns-marked-ast.md) | Inference returns the marked AST; it does not mutate it | Accepted |
+| [0205](0205-prelude-tables-as-mochi-data.md) | The prelude and JSX schema tables are generated Mochi data | Accepted |
+| [0206](0206-wasm-externs-convert-at-the-boundary.md) | Wasm: externs convert records, variants, arrays and bools at the boundary | Accepted |
+| [0207](0207-compiler-builds-to-wasm.md) | The compiler builds to wasm, guarded by a differential north-star | Accepted |
+| [0208](0208-wasm-prelude-functions-inline.md) | Wasm: prelude functions work as values, and their calls are inline | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

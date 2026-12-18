@@ -151,6 +151,9 @@
             "noExplicitAny": "off",
             "noSelfCompare": "off"
           },
+          "style": {
+            "noParameterAssign": "off"
+          },
           "correctness": {
             "noUnusedImports": "off",
             "noUnusedVariables": "off",

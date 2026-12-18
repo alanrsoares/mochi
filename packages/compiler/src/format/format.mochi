@@ -613,9 +613,7 @@ let withComments = (cts: Ctx, kind, sp, doc) =>
 // runtime actually accepts, which `unit` domains and callback results make
 // differ from the HM signature.
 
-extern namespaceRuntime : Map<string, Map<string, string>> = "../prelude/prelude.gen.mjs" "namespaceRuntime"
-
-extern preludeJsDefs : Map<string, string> = "../prelude/prelude.gen.mjs" "preludeJsDefs"
+import { namespaceRuntime, preludeJsDefs } from "../prelude/prelude.gen.mochi"
 
 /// Digits of the leading `_curry(N,` in an emitted definition, or None.
 let curryArityFrom = (def, i, acc) => switch Str.codeAt(i, def) {

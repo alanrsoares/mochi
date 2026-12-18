@@ -64,6 +64,8 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
   // several times slower.
   const apply = (a: any[]): any => {
     switch (a.length) {
+      case 1:
+        return f(a[0]);
       case 2:
         return f(a[0], a[1]);
       case 3:
@@ -83,6 +85,9 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
     if (a.length < n) return (...b: any[]) => c(...a, ...b);
     return a.slice(n).reduce((g: any, x: any) => g(x), apply(a.slice(0, n)));
   }
+  // Arity 1 wraps a function whose result is a function (ADR 0200). A call
+  // with no argument is `f(undefined)`, the unit argument, never a partial.
+  if (n === 1) return (...a: any[]): any => (a.length <= 1 ? f(a[0]) : c(...a));
   // Saturated calls and one-short partials are the common cases for the two
   // commonest arities, so they skip the generic path's spreads.
   if (n === 2)
@@ -242,6 +247,41 @@ export const _compareFirstKey: (keys: readonly string[], tagged: boolean) => str
   }
   return first;
 };
+// Two records with different key sets, field by field in sorted key order.
+export const _compareKeyUnion: (
+  x: any,
+  y: any,
+  fieldsX: readonly string[],
+  fieldsY: readonly string[],
+  tagged: boolean,
+) => number = (x, y, fieldsX, fieldsY, tagged) => {
+  const kx = _compareSortedKeys(fieldsX, tagged),
+    ky = _compareSortedKeys(fieldsY, tagged);
+  let i = 0,
+    j = 0;
+  while (i < kx.length || j < ky.length) {
+    const order =
+      i === kx.length
+        ? 1
+        : j === ky.length
+          ? -1
+          : tagged
+            ? _compareFieldNames(kx[i]!, ky[j]!)
+            : kx[i]! < ky[j]!
+              ? -1
+              : kx[i]! > ky[j]!
+                ? 1
+                : 0;
+    // A key only `x` has: `y` lacks it, so `x` is greater; and the reverse.
+    if (order < 0) return 1;
+    if (order > 0) return -1;
+    const value = _compare(x[kx[i]!], y[ky[j]!]);
+    if (value !== 0) return value;
+    i++;
+    j++;
+  }
+  return 0;
+};
 export const _compareRecords: (a: object, b: object) => number = (x: any, y: any) => {
   const keysX = Object.keys(x),
     keysY = Object.keys(y);
@@ -262,6 +302,11 @@ export const _compareRecords: (a: object, b: object) => number = (x: any, y: any
   for (let i = 0; sameKeys && i < fieldsX.length; i++) {
     if (fieldsX[i] !== fieldsY[i]) sameKeys = false;
   }
+  // A record that lacks an optional field reads it as `None`, which orders
+  // before any `Some` (ADR 0199): walk the sorted union of the keys, with an
+  // absent key before a present one. A `Dict` orders the same way, so the
+  // order stays transitive when a `Dict` and a record have the same keys.
+  if (!sameKeys) return _compareKeyUnion(x, y, fieldsX, fieldsY, tagged);
   const firstX = _compareFirstKey(fieldsX, tagged),
     firstY = sameKeys ? firstX : _compareFirstKey(fieldsY, tagged);
   if (firstX !== firstY)
@@ -531,10 +576,299 @@ export const _List_flatMap: {
     for (const x of xs) yield* f(x);
   }),
 );
+// Persistent Map/Set (ADR 0159). A collection of `_P_MIN` or more entries is a
+// hash trie under the native `Map`/`Set` interface, so a write copies a path,
+// not the whole collection. A leaf is `{ t: 0, h, k, v, s }`: `s` is its
+// insertion number, which gives the iteration order. A key without an `eq`
+// hash (`_eqHash` is undefined) is kept in the list `u` and scanned.
+export const _P_MIN = 512;
+export const _pMix = (x: number): number => {
+  let h = x ^ (x >>> 16);
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return (h ^ (h >>> 16)) | 0;
+};
+export const _pHash = (k: any): number | undefined => {
+  const h = _eqHash(k, 3);
+  return h === undefined ? undefined : _pMix(h);
+};
+// The key equality of `_keyOf`: SameValueZero, and `eq` for two objects.
+export const _pSame = (a: any, b: any): boolean =>
+  a === b ||
+  (Number.isNaN(a) && Number.isNaN(b)) ||
+  (a !== null && b !== null && typeof a === "object" && typeof b === "object" && eq(a, b));
+export const _pBits = (n: number): number => {
+  const a = n - ((n >>> 1) & 0x55555555);
+  const b = (a & 0x33333333) + ((a >>> 2) & 0x33333333);
+  return Math.imul((b + (b >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+};
+// A node is `{ t: 1, bm, a }`; a full-hash collision is `{ t: 2, h, ls }`.
+export const _pEmpty: any = { t: 1, bm: 0, a: [] };
+export const _pFindIn = (root: any, h: number, k: any): any => {
+  let n = root;
+  for (let sh = 0; ; sh += 5) {
+    const bit = 1 << ((h >>> sh) & 31);
+    if (!(n.bm & bit)) return undefined;
+    const c = n.a[_pBits(n.bm & (bit - 1))];
+    if (c.t === 0) return c.h === h && _pSame(c.k, k) ? c : undefined;
+    if (c.t === 2) return c.h === h ? c.ls.find((l: any) => _pSame(l.k, k)) : undefined;
+    n = c;
+  }
+};
+// `l` replaces the leaf with the same key, or is added.
+export const _pIns = (n: any, l: any, sh: number): any => {
+  const bit = 1 << ((l.h >>> sh) & 31);
+  const i = _pBits(n.bm & (bit - 1));
+  const a = n.a.slice();
+  if (!(n.bm & bit)) {
+    a.splice(i, 0, l);
+    return { t: 1, bm: n.bm | bit, a };
+  }
+  const c = n.a[i];
+  a[i] =
+    c.t === 1
+      ? _pIns(c, l, sh + 5)
+      : c.h !== l.h
+        ? _pIns(_pIns(_pEmpty, c, sh + 5), l, sh + 5)
+        : c.t === 0
+          ? _pSame(c.k, l.k)
+            ? l
+            : { t: 2, h: l.h, ls: [c, l] }
+          : { t: 2, h: l.h, ls: [...c.ls.filter((x: any) => !_pSame(x.k, l.k)), l] };
+  return { t: 1, bm: n.bm, a };
+};
+// Collision nodes keep a two-leaf replacement order-free: lookups scan `ls`.
+// `_pIns` above appends the replacing leaf, which only moves it inside `ls`.
+export const _pDel = (n: any, h: number, k: any, sh: number): any => {
+  const bit = 1 << ((h >>> sh) & 31);
+  if (!(n.bm & bit)) return n;
+  const i = _pBits(n.bm & (bit - 1));
+  const c = n.a[i];
+  const r =
+    c.t === 1
+      ? _pDel(c, h, k, sh + 5)
+      : c.t === 0
+        ? c.h === h && _pSame(c.k, k)
+          ? undefined
+          : c
+        : c.h !== h
+          ? c
+          : ((ls: any[]) => (ls.length === 1 ? ls[0] : { t: 2, h, ls }))(
+              c.ls.filter((x: any) => !_pSame(x.k, k)),
+            );
+  if (r === c) return n;
+  const a = n.a.slice();
+  if (r === undefined || (r.t === 1 && r.bm === 0)) {
+    a.splice(i, 1);
+    return { t: 1, bm: n.bm & ~bit, a };
+  }
+  a[i] = r;
+  return { t: 1, bm: n.bm, a };
+};
+export const _pLeaves = (n: any, out: any[]): void => {
+  for (const c of n.a)
+    if (c.t === 0) out[c.s] = c;
+    else if (c.t === 1) _pLeaves(c, out);
+    else for (const l of c.ls) out[l.s] = l;
+};
+// The leaves in insertion order, built once per value: values never change.
+export const _pOrder = (p: any): any[] => {
+  if (p.o) return p.o;
+  const out = new Array(p.q);
+  _pLeaves(p.r, out);
+  for (const l of p.u) out[l.s] = l;
+  p.o = out.filter((l: any) => l !== undefined);
+  return p.o;
+};
+export const _pFind = (p: any, k: any): any => {
+  const h = _pHash(k);
+  if (h === undefined) return _pOrder(p).find((l: any) => _pSame(l.k, k));
+  const l = _pFindIn(p.r, h, k);
+  return l !== undefined || p.u.length === 0 || k === null || typeof k !== "object"
+    ? l
+    : p.u.find((x: any) => _pSame(x.k, k));
+};
+// `p` with key `k` set to `v`. A new key goes last; an old key keeps its place.
+export const _pPut = (p: any, k: any, v: any): any => {
+  const old = _pFind(p, k);
+  if (old !== undefined && Object.is(old.v, v)) return p;
+  const l = old
+    ? { t: 0, h: old.h, k: old.k, v, s: old.s }
+    : { t: 0, h: _pHash(k), k: k === 0 ? 0 : k, v, s: p.q };
+  const make = p.constructor;
+  const n = old ? p.n : p.n + 1;
+  const q = old ? p.q : p.q + 1;
+  return l.h === undefined
+    ? new make(p.r, n, q, old ? p.u.map((x: any) => (x === old ? l : x)) : [...p.u, l])
+    : new make(_pIns(p.r, l, 0), n, q, p.u);
+};
+// The entries of `es` (`[key, value]` pairs). A repeated key keeps its first
+// place and takes the last value, as a fold of `Map.set` does.
+export const _pFrom = (make: any, es: Iterable<any>): any => {
+  let r = _pEmpty;
+  const u: any[] = [];
+  let q = 0;
+  for (const [k, v] of es) {
+    const h = _pHash(k);
+    const old = h === undefined ? u.find((x: any) => _pSame(x.k, k)) : _pFindIn(r, h, k);
+    // A native Map stores a `-0` key as `0`.
+    const l = { t: 0, h, k: old ? old.k : k === 0 ? 0 : k, v, s: old ? old.s : q++ };
+    if (h !== undefined) r = _pIns(r, l, 0);
+    else if (old) u[u.indexOf(old)] = l;
+    else u.push(l);
+  }
+  return new make(r, q, q, u);
+};
+// `p` without key `k`. Below half of `_P_MIN` it is native again; when deleted
+// insertion numbers outnumber the entries, they are renumbered.
+export const _pDrop = (p: any, k: any, native: (ls: any[]) => any): any => {
+  const old = _pFind(p, k);
+  if (old === undefined) return p;
+  const make = p.constructor;
+  const next =
+    old.h === undefined
+      ? new make(
+          p.r,
+          p.n - 1,
+          p.q,
+          p.u.filter((x: any) => x !== old),
+        )
+      : new make(_pDel(p.r, old.h, old.k, 0), p.n - 1, p.q, p.u);
+  if (next.n < _P_MIN / 2) return native(_pOrder(next));
+  return next.q > 2 * next.n + 64
+    ? _pFrom(
+        make,
+        _pOrder(next).map((l: any) => [l.k, l.v]),
+      )
+    : next;
+};
+export const _PMap = (() => {
+  class PMap extends Map<any, any> {
+    r: any;
+    n: number;
+    q: number;
+    u: any[];
+    o: any[] | undefined;
+    constructor(r: any, n: number, q: number, u: any[]) {
+      super();
+      this.r = r;
+      this.n = n;
+      this.q = q;
+      this.u = u;
+      this.o = undefined;
+    }
+    override has(k: any): boolean {
+      return _pFind(this, k) !== undefined;
+    }
+    override get(k: any): any {
+      return _pFind(this, k)?.v;
+    }
+    override set(): never {
+      throw new TypeError("a Mochi Map is persistent: use Map.set");
+    }
+    override delete(): never {
+      throw new TypeError("a Mochi Map is persistent: use Map.delete");
+    }
+    override clear(): never {
+      throw new TypeError("a Mochi Map is persistent");
+    }
+    override forEach(f: (v: any, k: any, m: Map<any, any>) => void, self?: any): void {
+      for (const l of _pOrder(this)) f.call(self, l.v, l.k, this);
+    }
+    override entries(): any {
+      return _pOrder(this)
+        .map((l: any) => [l.k, l.v])
+        .values();
+    }
+    override keys(): any {
+      return _pOrder(this)
+        .map((l: any) => l.k)
+        .values();
+    }
+    override values(): any {
+      return _pOrder(this)
+        .map((l: any) => l.v)
+        .values();
+    }
+    override [Symbol.iterator](): any {
+      return this.entries();
+    }
+  }
+  Object.defineProperties(PMap.prototype, {
+    size: {
+      get(this: PMap) {
+        return this.n;
+      },
+    },
+    _pPersistent: { value: true },
+  });
+  return PMap;
+})();
+export const _PSet = (() => {
+  class PSet extends Set<any> {
+    r: any;
+    n: number;
+    q: number;
+    u: any[];
+    o: any[] | undefined;
+    constructor(r: any, n: number, q: number, u: any[]) {
+      super();
+      this.r = r;
+      this.n = n;
+      this.q = q;
+      this.u = u;
+      this.o = undefined;
+    }
+    override has(k: any): boolean {
+      return _pFind(this, k) !== undefined;
+    }
+    override add(): never {
+      throw new TypeError("a Mochi Set is persistent: use Set.add");
+    }
+    override delete(): never {
+      throw new TypeError("a Mochi Set is persistent: use Set.delete");
+    }
+    override clear(): never {
+      throw new TypeError("a Mochi Set is persistent");
+    }
+    override forEach(f: (v: any, k: any, s: Set<any>) => void, self?: any): void {
+      for (const l of _pOrder(this)) f.call(self, l.k, l.k, this);
+    }
+    override values(): any {
+      return _pOrder(this)
+        .map((l: any) => l.k)
+        .values();
+    }
+    override keys(): any {
+      return this.values();
+    }
+    override entries(): any {
+      return _pOrder(this)
+        .map((l: any) => [l.k, l.k])
+        .values();
+    }
+    override [Symbol.iterator](): any {
+      return this.values();
+    }
+  }
+  Object.defineProperties(PSet.prototype, {
+    size: {
+      get(this: PSet) {
+        return this.n;
+      },
+    },
+    _pPersistent: { value: true },
+  });
+  return PSet;
+})();
+// A trie is detected by its `_pPersistent` marker, not `instanceof`: each JS
+// module inlines its own runtime, so an imported trie has another class.
 // Structural keys (ADR 0152): primitives keep native SameValueZero lookup; an
 // object key resolves to the stored key it `eq`s (linear scan), else itself.
 export const _keyOf = (c: any, k: any): any => {
-  if (k === null || typeof k !== "object" || c.has(k)) return k;
+  // A persistent collection's `has` already compares by `eq` (`_pPersistent`).
+  if (k === null || typeof k !== "object" || c._pPersistent || c.has(k)) return k;
   for (const x of c.keys()) if (eq(k, x)) return x;
   return k;
 };
@@ -546,12 +880,25 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
   // Sets are persistent values, so an add that changes nothing can hand back
   // the same set instead of copying it (accumulators mostly re-add members).
   (x: any, s: any) => {
+    if (s._pPersistent === true) return _pPut(s, x, true);
     const k = _keyOf(s, x);
-    return s.has(k) ? s : new Set(s).add(k);
+    if (s.has(k)) return s;
+    return s.size >= _P_MIN
+      ? _pPut(
+          _pFrom(
+            _PSet,
+            [...s].map((y: any) => [y, true]),
+          ),
+          k,
+          true,
+        )
+      : new Set(s).add(k);
   },
 );
 export const _Set_delete: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } =
   _curry(2, (x: any, s: any) => {
+    if (s._pPersistent === true)
+      return _pDrop(s, x, (ls: any[]) => new Set(ls.map((l: any) => l.k)));
     const n = new Set(s);
     n.delete(_keyOf(s, x));
     return n;
@@ -598,14 +945,17 @@ export const _Map_set: {
   <A, B>(a: A, b: B): (c: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: B, c: Map<A, B>): Map<A, B>;
 } = _curry(3, (k: any, v: any, m: any) => {
+  if (m._pPersistent === true) return _pPut(m, k, v);
   const key = _keyOf(m, k);
   if (m.has(key) && Object.is(m.get(key), v)) return m;
-  return new Map(m).set(key, v);
+  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);
 });
 export const _Map_delete: {
   <A, B>(a: A): (b: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: Map<A, B>): Map<A, B>;
 } = _curry(2, (k: any, m: any) => {
+  if (m._pPersistent === true)
+    return _pDrop(m, k, (ls: any[]) => new Map(ls.map((l: any) => [l.k, l.v])));
   const n = new Map(m);
   n.delete(_keyOf(m, k));
   return n;
@@ -742,7 +1092,9 @@ export const _Array_forEach: {
 export const _Array_get: {
   <A>(a: number): (b: A[]) => Option<A>;
   <A>(a: number, b: A[]): Option<A>;
-} = _curry(2, (i: any, xs: any) => (i >= 0 && i < xs.length ? Some(xs[i]) : None));
+} = _curry(2, (i: any, xs: any) =>
+  Number.isInteger(i) && i >= 0 && i < xs.length ? Some(xs[i]) : None,
+);
 export const _Array_find: {
   <A>(a: (a: A) => boolean): (b: A[]) => Option<A>;
   <A>(a: (a: A) => boolean, b: A[]): Option<A>;
@@ -751,6 +1103,20 @@ export const _Array_find: {
   return None;
 });
 export const _Array_reverse: <A>(a: A[]) => A[] = (xs: any) => [...xs].reverse();
+// The eager `range` (ADR 0203): the same values, by the same `+ 1` steps.
+export const _Array_range: {
+  (a: number): (b: number) => number[];
+  (a: number, b: number): number[];
+} = _curry(2, (lo: number, hi: number) => {
+  const out: number[] = [];
+  // A step that cannot advance (`i + 1 === i` past 2^53) ends the range
+  // after its current value.
+  for (let i = lo; i < hi; i++) {
+    out.push(i);
+    if (i + 1 === i) break;
+  }
+  return out;
+});
 export const _Array_concat: { <A>(a: A[]): (b: A[]) => A[]; <A>(a: A[], b: A[]): A[] } = _curry(
   2,
   (xs: any, ys: any) => xs.concat(ys),
@@ -783,8 +1149,14 @@ export const _Array_sortBy: {
   <A, B>(a: (a: A) => B): (b: A[]) => A[];
   <A, B>(a: (a: A) => B, b: A[]): A[];
 } = _curry(2, (f: any, xs: any) => [...xs].sort((a: any, b: any) => compare(f(a), f(b))));
+// Keeps each element that `eq` finds equal to itself and to no earlier one, so
+// every NaN goes. Dropping those first leaves the hashed `dedupeBy`: linear,
+// where a `findIndex` per element is quadratic.
 export const _Array_dedupe: <A>(a: A[]) => A[] = (xs: any) =>
-  xs.filter((x: any, i: any) => xs.findIndex((y: any) => eq(x, y)) === i);
+  _Array_dedupeBy(
+    (x: any) => x,
+    xs.filter((x: any) => eq(x, x)),
+  );
 export const _hashStr = (s: string): number => {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = Math.imul(h, 33) ^ s.charCodeAt(i);
@@ -815,9 +1187,9 @@ export const _eqHash = (x: any, depth: number): number | undefined => {
   if (Array.isArray(x)) {
     let h = 3 + x.length * 7;
     for (let i = 0; i < x.length; i++) {
-      if (!(i in x)) return undefined;
-      const d = Object.getOwnPropertyDescriptor(x, i)!;
-      if (d.get || d.set) return undefined;
+      // An inherited index has no own descriptor: no hash, so `eq` decides.
+      const d = Object.getOwnPropertyDescriptor(x, i);
+      if (d === undefined || d.get || d.set) return undefined;
       const v = _eqHash(d.value, depth - 1);
       if (v === undefined) return undefined;
       h = (Math.imul(h, 31) + v) | 0;
@@ -940,11 +1312,15 @@ export const _Str_replace: {
 export const _Str_get: {
   (a: number): (b: string) => Option<string>;
   (a: number, b: string): Option<string>;
-} = _curry(2, (i: any, s: any) => (i >= 0 && i < s.length ? Some(s[i]) : None));
+} = _curry(2, (i: any, s: any) =>
+  Number.isInteger(i) && i >= 0 && i < s.length ? Some(s[i]) : None,
+);
 export const _Str_codeAt: {
   (a: number): (b: string) => Option<number>;
   (a: number, b: string): Option<number>;
-} = _curry(2, (i: any, s: any) => (i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None));
+} = _curry(2, (i: any, s: any) =>
+  Number.isInteger(i) && i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None,
+);
 export const _Str_fromCode: (a: number) => string = (n: any) => String.fromCharCode(n);
 export const _Str_chars: (a: string) => string[] = (s: any) => [...s];
 export const _Str_toNumber: (a: string) => Option<number> = (s: any) => {

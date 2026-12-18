@@ -62,6 +62,7 @@ export type GenOpts = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   docs: boolean;
 };
@@ -90,9 +91,11 @@ export type GCtx = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   rawNames: Map<string, string>;
   rawArity: Map<string, number>;
+  arity: Map<string, number>;
   valueRefs: Set<string>;
   publicRefs: Set<string>;
   userNames: Set<string>;
@@ -117,11 +120,14 @@ import {
   _Array_append,
   _Array_concat,
   _Array_contains,
+  _Array_drop,
   _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_head,
   _Array_prepend,
   _Array_sort,
+  _Array_take,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -133,8 +139,13 @@ import {
   _Option_exists,
   _Option_isNone,
   _Option_isSome,
+  _Option_map,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
+  _PMap,
+  _PSet,
+  _P_MIN,
   _Set_add,
   _Set_fromArray,
   _Set_has,
@@ -154,15 +165,31 @@ import {
   _compare,
   _compareFieldNames,
   _compareFirstKey,
+  _compareKeyUnion,
   _compareRecords,
   _compareSortedKeys,
   _curry,
   _done,
+  _eqHash,
+  _hashStr,
   _keyOf,
   _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
   _recur,
   _setAdd,
   _tuple,
+  add,
   compare,
   concat,
   eq,
@@ -174,11 +201,11 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patSlot, patConds, patTarget, splitOrArms } from "./pattern";
+import { arrTempKey, patSlot, patReads, patConds, patTarget, splitOrArms } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { localBinderNames } from "../infer/local-names";
-import { exprSpan } from "../infer/infer";
-import { TyCon, TySingleton, TyOneOf } from "../infer/types";
+import { exprSpan, mapKids } from "../infer/infer";
+import { TyCon, TyFn, TySingleton, TyOneOf } from "../infer/types";
 import { keysOf, ctorKeysFromStmts, tagOf, ctorKeyOf, seedBuiltinCtorKeys } from "../ast/ctors";
 
 /**
@@ -200,6 +227,7 @@ export const jsGenOpts: GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
+  fnResult: None as Option<(a: SpanAt) => boolean>,
   moduleExt: ".js",
   docs: true,
 };
@@ -281,6 +309,31 @@ export const primOperandAt: <A, B, C, D, E>(
   },
 );
 /**
+ * The `fnResult` hook (ADR 0200): does inference type the lambda at this
+ * span as a function whose result is a function? Such a lambda with one JS
+ * parameter is wrapped in `_curry(1, …)`, so a call with more arguments
+ * applies the result to the rest.
+ */
+export const fnResultAt: <A, B, C, D, E, F, G>(
+  types: ({ ty: Ty; span: { start: A; end: B } & E } & F)[],
+) => Option<(a: { start: C; end: D } & G) => boolean> = <A, B, C, D, E, F, G>(
+  types: ({ ty: Ty; span: { start: A; end: B } & E } & F)[],
+) => {
+  const keys: Set<string> = _Set_fromArray(
+    map(
+      (r: { span: { start: A; end: B } & E; ty: Ty } & F) => spanKey(r.span),
+      filter(
+        (r: { ty: Ty; span: { start: A; end: B } & E } & F) =>
+          ((_v) => (_v._tag === "TyFn" && _v.to._tag === "TyFn" ? true : false))(r.ty),
+        types,
+      ),
+    ),
+  );
+  return Some((sp: { start: C; end: D } & G) => _Set_has(spanKey(sp), keys)) as Option<
+    (a: { start: C; end: D } & G) => boolean
+  >;
+};
+/**
  * The JS backend's options, with `==` on proven strings, numbers and bools
  * lowered to `===` from the module's inferred `types` (ADR 0171).
  */
@@ -289,6 +342,7 @@ export const typedJsGenOpts: <A, B, C, D>(
 ) => GenOpts = <A, B, C, D>(types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[]) => ({
   ...jsGenOpts,
   primOperand: primOperandAt(isPrimTy, types),
+  fnResult: fnResultAt(types) as Option<(a: SpanAt) => boolean>,
 });
 /**
  * Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
@@ -420,12 +474,31 @@ const bindRuntime: (monad: string) => string = (monad: string) =>
   monad === "Option" ? "_Option_flatMap" : monad === "Result" ? "_Result_flatMap" : "_Task_andThen";
 const allOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
-  <A>(f: (a: A) => boolean, xs: A[], i: number) =>
-    _Option_match(
-      _Array_get(i, xs),
-      () => true,
-      (x) => (f(x) ? allOfFrom(f, xs, i + 1) : false),
-    ),
+  <A>(f: (a: A) => boolean, xs: A[], i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return true;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            const $recur0 = f;
+            const $recur1 = xs;
+            const $recur2 = i + 1;
+            f = $recur0;
+            xs = $recur1;
+            i = $recur2;
+            continue;
+          } else {
+            return false;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const allOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
@@ -433,12 +506,31 @@ const allOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
 );
 const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
   3,
-  <A>(f: (a: A) => boolean, xs: A[], i: number) =>
-    _Option_match(
-      _Array_get(i, xs),
-      () => false,
-      (x) => (f(x) ? true : someOfFrom(f, xs, i + 1)),
-    ),
+  <A>(f: (a: A) => boolean, xs: A[], i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return false;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            return true;
+          } else {
+            const $recur0 = f;
+            const $recur1 = xs;
+            const $recur2 = i + 1;
+            f = $recur0;
+            xs = $recur1;
+            i = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
@@ -521,16 +613,17 @@ const emptyNsEmit = (target: Expr, name: string, ann: Option<string>): Option<st
   }
 };
 const isLabeledParam: (p: LamParam) => boolean = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPLabeled": {
-      return true;
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return isLabeledParam(inner);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPLabeled") {
+        return true;
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
       return false;
     }
   }
@@ -578,7 +671,8 @@ const collapseLambdaFrom = (
 ): [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]] =>
   (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) =>
     ((_v) =>
-      _v._tag === "ELambda" && (({ params: params2, body: body2 }) => length(params2) > 0)(_v)
+      _v._tag === "ELambda" &&
+      (({ params: params2, body: body2 }) => length(params) > 0 && length(params2) > 0)(_v)
         ? (({ params: params2, body: body2 }) =>
             collapseLambdaFrom(params2, body2, acc1, fills1, labN1))(_v)
         : _tuple(acc1, body, fills1))(body))(absorbParams(params, acc, fills, labN));
@@ -888,8 +982,24 @@ const freshName: <A>(
 ) => string = _curry(
   4,
   <A>(taken: Set<string>, jsDefs: Map<string, A>, base: string, k: number) => {
-    const n: string = k === 1 ? base : `${base}_${show(k)}`;
-    return _Set_has(n, taken) || _Map_has(n, jsDefs) ? freshName(taken, jsDefs, base, k + 1) : n;
+    while (true) {
+      {
+        const n: string = k === 1 ? base : `${base}_${show(k)}`;
+        if (_Set_has(n, taken) || _Map_has(n, jsDefs)) {
+          const $recur0 = taken;
+          const $recur1 = jsDefs;
+          const $recur2 = base;
+          const $recur3 = k + 1;
+          taken = $recur0;
+          jsDefs = $recur1;
+          base = $recur2;
+          k = $recur3;
+          continue;
+        } else {
+          return n;
+        }
+      }
+    }
   },
 );
 /**
@@ -1038,11 +1148,69 @@ const genArrow = (
       paramNameSet(cparams, 0, _Set_fromArray([] as string[])),
     );
     const annots: ParamAnnots = paramAnnotsFor(ctx.annotateParams, sp, length(cparams));
+    const bodyJs: string = hoistsDefaults(ctx, fills, cbody)
+      ? genHoistedBody(ctx, fills, cbody, bound, "")
+      : genLambdaBodyIn(ctx, cbody, bound, genFillDecls(ctx, fills));
     return _tuple(
-      `${annots.generics}(${_Str_join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${genLambdaBodyIn(ctx, cbody, bound, genFillDecls(ctx, fills))}`,
+      `${annots.generics}(${_Str_join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${bodyJs}`,
       length(cparams),
     );
   })(collapseLambda(params, body));
+/**
+ * Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
+ * arity 0 or 1 when its result is a function, so an over-application through
+ * an unknown callee still applies the result (ADR 0200).
+ */
+const curries = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
+  arity >= 2 || (arity <= 1 && _Option_exists((f: (a: SpanAt) => boolean) => f(sp), ctx.fnResult));
+/**
+ * The arguments one call level of a function takes: a nullary function takes
+ * the unit argument.
+ */
+const callLevel: (arity: number) => number = (arity: number) => (arity < 1 ? 1 : arity);
+/**
+ * Whether a nullary callee's call level gets the `()` literal: it passes
+ * none, since TS types the callee `() => …`. Any other unit argument still
+ * evaluates.
+ */
+const nullaryUnit = (arity: Option<number>, args: Expr[]): boolean =>
+  eq(arity, Some(0) as Option<number>) &&
+  ((_v) => (_v._tag === "Some" && _v.value._tag === "EUnit" ? true : false))(_Array_head(args));
+/**
+ * A call with more arguments than its top-level callee takes (ADR 0200):
+ * the callee gets its own arguments, and each one left applies the result,
+ * one at a time, so a result of any arity sees all of them.
+ */
+const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
+  ((_v) =>
+    _v[0]._tag === "ERef" && _v[1]._tag === "None"
+      ? (([{ name }]) =>
+          ((_v) =>
+            _v._tag === "Some" && (({ value: n }) => length(args) > n)(_v)
+              ? (({ value: n }) =>
+                  ((own: string) =>
+                    ((first: string) =>
+                      Some(
+                        reduce(
+                          _curry(2, (acc: string, a: Expr) => `${acc}(${genExpr(ctx, a)})`),
+                          first,
+                          _Array_drop(n, args),
+                        ),
+                      ) as Option<string>)(`${genCalleeFor(ctx, fn, n)}(${own})`))(
+                    nullaryUnit(_Map_get(name, ctx.arity), args)
+                      ? ""
+                      : _Str_join(
+                          ", ",
+                          map((a: Expr) => genExpr(ctx, a), _Array_take(n, args)),
+                        ),
+                  ))(_v)
+              : (None as Option<string>))(_Option_map(callLevel, _Map_get(name, ctx.arity))))(
+          _v as [
+            Extract<[Expr, Option<string>][0], { _tag: "ERef" }>,
+            Extract<[Expr, Option<string>][1], { _tag: "None" }>,
+          ],
+        )
+      : (None as Option<string>))(_tuple(fn, origin));
 /**
  * The callee text for a call with `argc` arguments: the raw twin when the
  * callee is a top-level function of exactly that arity (ADR 0149), else the
@@ -1165,19 +1333,24 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
             () =>
               _Option_match(
                 nativeInfix(ctx, fn, args, origin),
-                () => {
-                  const callee: string = eq(origin, Some("op") as Option<string>)
-                    ? opCallee(ctx, fn)
-                    : genCalleeFor(ctx, fn, length(args));
-                  const inner: string = `${callee}(${_Str_join(
-                    ", ",
-                    map((a: Expr) => genExpr(ctx, a), args),
-                  )})`;
-                  return castOr(
-                    inner,
-                    isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
-                  );
-                },
+                () =>
+                  _Option_match(
+                    overApplied(ctx, fn, args, origin),
+                    () => {
+                      const callee: string = eq(origin, Some("op") as Option<string>)
+                        ? opCallee(ctx, fn)
+                        : genCalleeFor(ctx, fn, length(args));
+                      const inner: string = `${callee}(${_Str_join(
+                        ", ",
+                        map((a: Expr) => genExpr(ctx, a), args),
+                      )})`;
+                      return castOr(
+                        inner,
+                        isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
+                      );
+                    },
+                    (split) => split,
+                  ),
                 (infix) => infix,
               ),
             (logic) => logic,
@@ -1188,7 +1361,7 @@ const genExpr = (ctx: GCtx, e: Expr): string => {
     case "ELambda": {
       const { params, body, span: sp } = $match;
       return (([arrow, arity]: [string, number]) =>
-        arity >= 2 ? `_curry(${show(arity)}, ${arrow})` : arrow)(
+        curries(ctx, arity, sp) ? `_curry(${show(callLevel(arity))}, ${arrow})` : arrow)(
         genArrow(ctx, params, body, sp, ""),
       );
     }
@@ -1402,36 +1575,40 @@ const genList = (ctx: GCtx, elements: SeqElem[]): string => {
   return `_list(function* () {${yields === "" ? "" : ` ${yields} `}})`;
 };
 const genParam: (p: LamParam) => string = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return genParam(inner);
-    }
-    case "LPName": {
-      const { name } = $match;
-      return name;
-    }
-    case "LPTuple": {
-      const { names } = $match;
-      const slots: string = _Str_join(
-        ", ",
-        map((name: string) => (name === "_" ? "" : name), names),
-      );
-      const tail: string = ((_v) => (_v._tag === "Some" && _v.value === "_" ? "," : ""))(
-        _Array_get(length(names) - 1, names),
-      );
-      return `[${slots}${tail}]`;
-    }
-    case "LPRecord": {
-      const { fields } = $match;
-      return `{ ${_Str_join(", ", fields)} }`;
-    }
-    case "LPLabeled": {
-      const { name } = $match;
-      return name;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return name;
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return ((slots: string) =>
+          ((tail: string) => `[${slots}${tail}]`)(
+            ((_v) => (_v._tag === "Some" && _v.value === "_" ? "," : ""))(
+              _Array_get(length(names) - 1, names),
+            ),
+          ))(
+          _Str_join(
+            ", ",
+            map((name: string) => (name === "_" ? "" : name), names),
+          ),
+        );
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields } = $loopMatch;
+        return `{ ${_Str_join(", ", fields)} }`;
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name } = $loopMatch;
+        return name;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -1478,138 +1655,151 @@ const seqElemExpr: (el: SeqElem) => Expr = (el: SeqElem) => {
   }
 };
 const hasRecur: (e: Expr) => boolean = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERecur": {
-      return true;
-    }
-    case "ELoop": {
-      return false;
-    }
-    case "ELambda": {
-      return false;
-    }
-    case "ELetBind": {
-      return false;
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return someOf((p: InterpPart) => {
-        const $match$ = p;
-        switch ($match$._tag) {
-          case "IPExpr": {
-            const { expr: x } = $match$;
-            return hasRecur(x);
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERecur") {
+        return true;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        return false;
+      }
+      if ($loopMatch._tag === "ELambda") {
+        return false;
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        return false;
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return someOf((p: InterpPart) => {
+          const $match = p;
+          switch ($match._tag) {
+            case "IPExpr": {
+              const { expr: x } = $match;
+              return hasRecur(x);
+            }
+            case "IPLit": {
+              return false;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "IPLit": {
-            return false;
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return hasRecur(fn) || someOf(hasRecur, args);
-    }
-    case "ELetIn": {
-      const { value, body } = $match;
-      return hasRecur(value) || hasRecur(body);
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return hasRecur(left) || hasRecur(right);
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return someOf(hasRecur, exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return hasRecur(cond) || hasRecur(thenE) || hasRecur(elseE);
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return (
-        hasRecur(scrutinee) ||
-        someOf(
-          (a: MatchArm) =>
-            _Option_match(
-              a.guard,
-              () => false,
-              (g) => hasRecur(g),
-            ) || hasRecur(a.body),
-          arms,
-        )
-      );
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return (
-        _Option_match(
-          spread,
-          () => false,
-          (sp) => hasRecur(sp),
-        ) || someOf((f: Field) => hasRecur(f.value), fields)
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return hasRecur(target);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return someOf(hasRecur, elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return someOf((en: MapEntry) => hasRecur(en.key) || hasRecur(en.value), entries);
-    }
-    default: {
+        }, parts);
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return hasRecur(fn) || someOf(hasRecur, args);
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { value, body } = $loopMatch;
+        return hasRecur(value) || hasRecur(body);
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return hasRecur(left) || hasRecur(right);
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return someOf(hasRecur, exprs);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return hasRecur(cond) || hasRecur(thenE) || hasRecur(elseE);
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return (
+          hasRecur(scrutinee) ||
+          someOf(
+            (a: MatchArm) =>
+              _Option_match(
+                a.guard,
+                () => false,
+                (g) => hasRecur(g),
+              ) || hasRecur(a.body),
+            arms,
+          )
+        );
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return (
+          _Option_match(
+            spread,
+            () => false,
+            (sp) => hasRecur(sp),
+          ) || someOf((f: Field) => hasRecur(f.value), fields)
+        );
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        e = target;
+        continue;
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return someOf(hasRecur, elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return someOf((en: MapEntry) => hasRecur(en.key) || hasRecur(en.value), entries);
+      }
       return false;
     }
   }
 };
-const loopNeedsStep: <A>(ctx: GCtx, e: Expr, params: ({ name: string } & A)[]) => boolean = _curry(
-  3,
-  <A>(ctx: GCtx, e: Expr, params: ({ name: string } & A)[]) => {
-    const $match = e;
-    switch ($match._tag) {
-      case "ETernary": {
-        const { thenE, elseE } = $match;
-        return loopNeedsStep(ctx, thenE, params) || loopNeedsStep(ctx, elseE, params);
-      }
-      case "ELetIn": {
-        const { body } = $match;
-        return loopNeedsStep(ctx, body, params);
-      }
-      case "EDo": {
-        const { exprs } = $match;
-        return loopNeedsStep(ctx, lastDoExpr(exprs), params);
-      }
-      case "EMatch": {
-        const { arms } = $match;
-        return (
-          hasRecur(e) &&
-          (!canStatementMatch(arms, params) ||
-            someOf((a: MatchArm) => loopNeedsStep(ctx, a.body, params), arms))
-        );
-      }
-      default: {
+const loopNeedsStep: <A>(e: Expr, params: ({ name: string } & A)[]) => boolean = _curry(
+  2,
+  <A>(e: Expr, params: ({ name: string } & A)[]) => {
+    let $e = e;
+    let $params = params;
+    while (true) {
+      const e = $e,
+        params = $params;
+      {
+        const $loopMatch = e;
+        if ($loopMatch._tag === "ETernary") {
+          const { thenE, elseE } = $loopMatch;
+          return loopNeedsStep(thenE, params) || loopNeedsStep(elseE, params);
+        }
+        if ($loopMatch._tag === "ELetIn") {
+          const { body } = $loopMatch;
+          const $recur0 = body;
+          const $recur1 = params;
+          $e = $recur0;
+          $params = $recur1;
+          continue;
+        }
+        if ($loopMatch._tag === "EDo") {
+          const { exprs } = $loopMatch;
+          const $recur0 = lastDoExpr(exprs);
+          const $recur1 = params;
+          $e = $recur0;
+          $params = $recur1;
+          continue;
+        }
+        if ($loopMatch._tag === "EMatch") {
+          const { arms } = $loopMatch;
+          return (
+            hasRecur(e) &&
+            (!canStatementMatch(arms, params) ||
+              someOf((a: MatchArm) => loopNeedsStep(a.body, params), arms))
+          );
+        }
         return false;
       }
     }
@@ -1700,9 +1890,12 @@ const genLoopMatchArms = (
     (a) => {
       const slot: string = patSlot(ctx.keys, a.pattern);
       const bind: string = slot === "" ? "" : `const ${slot} = ${root}; `;
-      const body: string = `{ ${bind}${genLoopTail(ctx, a.body, params)} }`;
+      const tail: string = genLoopTail(ctx, a.body, params);
+      const body: string = `{ ${bind}${tail} }`;
       return isCatchAll(a.pattern)
-        ? body
+        ? bind === ""
+          ? tail
+          : body
         : ((conds: string[]) =>
             `if (${_Str_join(" && ", conds)}) ${body} ${genLoopMatchArms(ctx, arms, i + 1, root, params)}`)(
             patConds(ctx.keys, a.pattern, root),
@@ -1750,28 +1943,30 @@ const genOptionalLoopMatch = (
           ))(_v)
       : (None as Option<string>))(scrutinee);
 const alwaysRecur: (e: Expr) => boolean = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERecur": {
-      return true;
-    }
-    case "ETernary": {
-      const { thenE: a, elseE: b } = $match;
-      return alwaysRecur(a) && alwaysRecur(b);
-    }
-    case "ELetIn": {
-      const { body } = $match;
-      return alwaysRecur(body);
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return alwaysRecur(lastDoExpr(exprs));
-    }
-    case "EMatch": {
-      const { arms } = $match;
-      return length(arms) > 0 && allOf((a: MatchArm) => alwaysRecur(a.body), arms);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERecur") {
+        return true;
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { thenE: a, elseE: b } = $loopMatch;
+        return alwaysRecur(a) && alwaysRecur(b);
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { body } = $loopMatch;
+        e = body;
+        continue;
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        e = lastDoExpr(exprs);
+        continue;
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { arms } = $loopMatch;
+        return length(arms) > 0 && allOf((a: MatchArm) => alwaysRecur(a.body), arms);
+      }
       return false;
     }
   }
@@ -1876,7 +2071,7 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
       return ((_v) =>
         _v[0].length === 1 && _v[1].length === 1
           ? (([[p], [a]]) => `${p.name} = ${genExpr(ctx, a)}; continue;`)(_v)
-          : `{ ${genRecurTemps(ctx, args, params, 0)}${genRecurAssignments(ctx, params, 0)}continue; }`)(
+          : `${genRecurTemps(ctx, args, params, 0)}${genRecurAssignments(ctx, params, 0)}continue;`)(
         _tuple(params, args),
       );
     }
@@ -1932,130 +2127,143 @@ const genDoLoopTail = (ctx: GCtx, exprs: Expr[], params: LoopParam[]): string =>
               throw new Error("non-exhaustive match");
             })())(exprs);
 const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name: n } = $match;
-      return inLam && _Array_contains(n, names);
-    }
-    case "ELambda": {
-      const { params: ps, body } = $match;
-      return (
-        capturesAny(names, true, body) || someOf((p: LamParam) => defaultCaptures(names, p), ps)
-      );
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return capturesAny(names, inLam, value) || capturesAny(names, true, body);
-    }
-    case "ELoop": {
-      const { params: ps, body } = $match;
-      return (
-        someOf((p: LoopParam) => capturesAny(names, inLam, p.init), ps) ||
-        capturesAny(names, inLam, body)
-      );
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return someOf((x: Expr) => capturesAny(names, inLam, x), args);
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return someOf((p: InterpPart) => {
-        const $match$ = p;
-        switch ($match$._tag) {
-          case "IPExpr": {
-            const { expr: x } = $match$;
-            return capturesAny(names, inLam, x);
+  let $names = names;
+  let $inLam = inLam;
+  let $e = e;
+  while (true) {
+    const names = $names,
+      inLam = $inLam,
+      e = $e;
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERef") {
+        const { name: n } = $loopMatch;
+        return inLam && _Array_contains(n, names);
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { params: ps, body } = $loopMatch;
+        return (
+          capturesAny(names, true, body) || someOf((p: LamParam) => defaultCaptures(names, p), ps)
+        );
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { value, body } = $loopMatch;
+        return capturesAny(names, inLam, value) || capturesAny(names, true, body);
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params: ps, body } = $loopMatch;
+        return (
+          someOf((p: LoopParam) => capturesAny(names, inLam, p.init), ps) ||
+          capturesAny(names, inLam, body)
+        );
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return someOf((x: Expr) => capturesAny(names, inLam, x), args);
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return someOf((p: InterpPart) => {
+          const $match = p;
+          switch ($match._tag) {
+            case "IPExpr": {
+              const { expr: x } = $match;
+              return capturesAny(names, inLam, x);
+            }
+            case "IPLit": {
+              return false;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "IPLit": {
-            return false;
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return (
-        capturesAny(names, inLam, fn) || someOf((x: Expr) => capturesAny(names, inLam, x), args)
-      );
-    }
-    case "ELetIn": {
-      const { value, body } = $match;
-      return capturesAny(names, inLam, value) || capturesAny(names, inLam, body);
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return capturesAny(names, inLam, left) || capturesAny(names, inLam, right);
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return someOf((x: Expr) => capturesAny(names, inLam, x), exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return (
-        capturesAny(names, inLam, cond) ||
-        capturesAny(names, inLam, thenE) ||
-        capturesAny(names, inLam, elseE)
-      );
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return (
-        capturesAny(names, inLam, scrutinee) ||
-        someOf(
-          (a: MatchArm) =>
-            _Option_match(
-              a.guard,
-              () => false,
-              (g) => capturesAny(names, inLam, g),
-            ) || capturesAny(names, inLam, a.body),
-          arms,
-        )
-      );
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return (
-        _Option_match(
-          spread,
-          () => false,
-          (sp) => capturesAny(names, inLam, sp),
-        ) || someOf((f: Field) => capturesAny(names, inLam, f.value), fields)
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return capturesAny(names, inLam, target);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return someOf((x: Expr) => capturesAny(names, inLam, x), elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return someOf((el: SeqElem) => capturesAny(names, true, seqElemExpr(el)), elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return someOf(
-        (en: MapEntry) => capturesAny(names, inLam, en.key) || capturesAny(names, inLam, en.value),
-        entries,
-      );
-    }
-    default: {
+        }, parts);
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return (
+          capturesAny(names, inLam, fn) || someOf((x: Expr) => capturesAny(names, inLam, x), args)
+        );
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { value, body } = $loopMatch;
+        return capturesAny(names, inLam, value) || capturesAny(names, inLam, body);
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return capturesAny(names, inLam, left) || capturesAny(names, inLam, right);
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return someOf((x: Expr) => capturesAny(names, inLam, x), exprs);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return (
+          capturesAny(names, inLam, cond) ||
+          capturesAny(names, inLam, thenE) ||
+          capturesAny(names, inLam, elseE)
+        );
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return (
+          capturesAny(names, inLam, scrutinee) ||
+          someOf(
+            (a: MatchArm) =>
+              _Option_match(
+                a.guard,
+                () => false,
+                (g) => capturesAny(names, inLam, g),
+              ) || capturesAny(names, inLam, a.body),
+            arms,
+          )
+        );
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return (
+          _Option_match(
+            spread,
+            () => false,
+            (sp) => capturesAny(names, inLam, sp),
+          ) || someOf((f: Field) => capturesAny(names, inLam, f.value), fields)
+        );
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        const $recur0 = names;
+        const $recur1 = inLam;
+        const $recur2 = target;
+        $names = $recur0;
+        $inLam = $recur1;
+        $e = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return someOf((x: Expr) => capturesAny(names, inLam, x), elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return someOf((el: SeqElem) => capturesAny(names, true, seqElemExpr(el)), elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return someOf(
+          (en: MapEntry) =>
+            capturesAny(names, inLam, en.key) || capturesAny(names, inLam, en.value),
+          entries,
+        );
+      }
       return false;
     }
   }
@@ -2074,6 +2282,224 @@ const defaultCaptures = (names: string[], p: LamParam): boolean =>
             },
           )
         : false)(p);
+const plainParam: (p: LamParam) => Option<[string, SpanAt]> = (p: LamParam) =>
+  ((_v) =>
+    _v._tag === "LPSpanned" && _v.param._tag === "LPName" && _v.nameSpans.length === 1
+      ? (({ param: { name }, nameSpans: [nsp] }) =>
+          Some(_tuple(name, nsp)) as Option<[string, SpanAt]>)(
+          _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
+            param: Extract<Extract<LamParam, { _tag: "LPSpanned" }>["param"], { _tag: "LPName" }>;
+          },
+        )
+      : (None as Option<[string, SpanAt]>))(p);
+const plainParams: (ps: LamParam[]) => Option<[string, SpanAt][]> = (ps: LamParam[]) => {
+  const named: [string, SpanAt][] = _Array_flatMap(
+    (p: LamParam) =>
+      _Option_mapOr([] as [string, SpanAt][], (n: [string, SpanAt]) => [n], plainParam(p)),
+    ps,
+  );
+  return length(named) === length(ps)
+    ? (Some(named) as Option<[string, SpanAt][]>)
+    : (None as Option<[string, SpanAt][]>);
+};
+const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] =>
+  ((_v) =>
+    _v._tag === "ECall" &&
+    _v.fn._tag === "ERef" &&
+    _v.origin._tag === "None" &&
+    (({ fn: { name: g }, args, span: sp }) => g === f && length(args) === length(ps))(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+        origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+      },
+    )
+      ? (({ fn: { name: g }, args, span: sp }) => _tuple(Ast.ERecur(args, sp), true))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+          },
+        )
+      : _v._tag === "ETernary"
+        ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
+            (([t2, a]: [Expr, boolean]) =>
+              (([x2, b]: [Expr, boolean]) => _tuple(Ast.ETernary(c, t2, x2, sp), a || b))(
+                toRecur(f, ps, x),
+              ))(toRecur(f, ps, t)))(_v)
+        : _v._tag === "ELetIn"
+          ? (({ name, nameSpan: ns, annot, value, body, span: sp }) =>
+              name === f || _Array_contains(name, ps)
+                ? _tuple(e, false)
+                : (([b2, a]: [Expr, boolean]) =>
+                    _tuple(Ast.ELetIn(name, ns, annot, value, b2, sp), a))(toRecur(f, ps, body)))(
+              _v,
+            )
+          : _v._tag === "EDo"
+            ? (({ exprs: es, span: sp }) =>
+                ((last: number) =>
+                  _Option_match(
+                    _Array_get(last, es),
+                    () => _tuple(e, false),
+                    (x) =>
+                      (([x2, a]: [Expr, boolean]) =>
+                        _tuple(Ast.EDo(concat(_Array_take(last, es), [x2]), sp), a))(
+                        toRecur(f, ps, x),
+                      ),
+                  ))(length(es) - 1))(_v)
+            : _v._tag === "EMatch"
+              ? (({ scrutinee: scrut, arms, span: sp }) =>
+                  ((done: [MatchArm, boolean][]) =>
+                    _tuple(
+                      Ast.EMatch(
+                        scrut,
+                        map(
+                          (d: [MatchArm, boolean]) => (([arm, ,]: [MatchArm, boolean]) => arm)(d),
+                          done,
+                        ),
+                        sp,
+                      ),
+                      someOf(
+                        (d: [MatchArm, boolean]) => (([, a]: [MatchArm, boolean]) => a)(d),
+                        done,
+                      ),
+                    ))(
+                    map(
+                      (arm: MatchArm) =>
+                        someOf(
+                          (nm: string) => nm === f || _Array_contains(nm, ps),
+                          boundIn(arm.pattern),
+                        )
+                          ? _tuple(arm, false)
+                          : (([b2, a]: [Expr, boolean]) => _tuple({ ...arm, body: b2 }, a))(
+                              toRecur(f, ps, arm.body),
+                            ),
+                      arms,
+                    ),
+                  ))(_v)
+              : _tuple(e, false))(e);
+const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PBind": {
+      const { name } = $match;
+      return [name];
+    }
+    case "PAs": {
+      const { pat: inner, name } = $match;
+      return concat([name], boundIn(inner));
+    }
+    case "PTuple": {
+      const { elems: ps } = $match;
+      return _Array_flatMap(boundIn, ps);
+    }
+    case "PRecord": {
+      const { fields: fs } = $match;
+      return _Array_flatMap((f: PatField) => boundIn(f.pat), fs);
+    }
+    case "PCtor": {
+      const { args: ps } = $match;
+      return _Array_flatMap(boundIn, ps);
+    }
+    case "PArr": {
+      const { elems: ps, rest } = $match;
+      return concat(_Array_flatMap(boundIn, ps), _Option_mapOr([] as string[], boundIn, rest));
+    }
+    case "PList": {
+      const { elems: ps, rest } = $match;
+      return concat(_Array_flatMap(boundIn, ps), _Option_mapOr([] as string[], boundIn, rest));
+    }
+    case "POr": {
+      const { alts } = $match;
+      return _Option_mapOr([] as string[], boundIn, _Array_head(alts));
+    }
+    default: {
+      return [] as string[];
+    }
+  }
+};
+const tailLoop = (f: string, lam: Expr): Expr => {
+  const $match = lam;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params: ps, body, span: sp } = $match;
+      return ((_v) =>
+        _v._tag === "Some" &&
+        (({ value: named }) =>
+          !someOf((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm === f)(nn), named))(
+          _v,
+        )
+          ? (({ value: named }) =>
+              (([b2, found]: [Expr, boolean]) => {
+                const params: LoopParam[] = map(
+                  (nn: [string, SpanAt]) =>
+                    (([nm, nsp]: [string, SpanAt]) => ({
+                      name: nm,
+                      nameSpan: nsp,
+                      init: Ast.ERef(nm, nsp),
+                    }))(nn),
+                  named,
+                );
+                return found && !loopNeedsStep(b2, params)
+                  ? Ast.ELambda(ps, Ast.ELoop(params, b2, sp), sp)
+                  : lam;
+              })(
+                toRecur(
+                  f,
+                  map((nn: [string, SpanAt]) => (([nm, ,]: [string, SpanAt]) => nm)(nn), named),
+                  body,
+                ),
+              ))(_v)
+          : lam)(plainParams(ps));
+    }
+    default: {
+      return lam;
+    }
+  }
+};
+const tailLoopsIn: (e: Expr) => Expr = (e: Expr) => {
+  const $match = mapKids(e, tailLoopsIn);
+  switch ($match._tag) {
+    case "ELetIn": {
+      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+      return Ast.ELetIn(name, ns, annot, tailLoop(name, value), body, sp);
+    }
+    default: {
+      const other = $match;
+      return other;
+    }
+  }
+};
+const tailLoops: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
+  map((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name, nameSpan: ns, annot, value, exported, doc, span: sp } = $match;
+        return Ast.SLet(name, ns, annot, tailLoop(name, tailLoopsIn(value)), exported, doc, sp);
+      }
+      case "SExpr": {
+        const { value, span: sp } = $match;
+        return Ast.SExpr(tailLoopsIn(value), sp);
+      }
+      default: {
+        const other = $match;
+        return other;
+      }
+    }
+  }, stmts);
+const identityLoop: <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) => boolean =
+  <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) =>
+    allOf((p: { init: Expr; name: string; nameSpan: SpanAt } & A) => {
+      const $match = p.init;
+      switch ($match._tag) {
+        case "ERef": {
+          const { name: n, span: sp } = $match;
+          return n === p.name && eq(sp, p.nameSpan);
+        }
+        default: {
+          return false;
+        }
+      }
+    }, params);
 const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
   const snap: boolean = capturesAny(
     map((p: LoopParam) => p.name, params),
@@ -2089,30 +2515,68 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
         userNames: _Set_union(ctx.userNames, _Set_fromArray(map((p: LoopParam) => p.name, state))),
       }
     : ctx;
-  const decls: string = _Str_join(
-    " ",
-    map(
+  const same: boolean = identityLoop(params);
+  const outer: boolean =
+    !snap &&
+    !same &&
+    someOf(
       (p: LoopParam) =>
-        `let ${suffixOr(p.name, hook1(ctx.annotateLetin, p.init))} = ${genExpr(ctx, p.init)};`,
-      state,
-    ),
-  );
+        capturesAny(
+          map((q: LoopParam) => q.name, params),
+          true,
+          p.init,
+        ),
+      params,
+    );
+  const typed: (a: LoopParam) => string = (p) =>
+    same ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, p.init));
+  const decls: string =
+    same && !snap
+      ? ""
+      : _Str_join(
+          " ",
+          map((p: LoopParam) => `let ${typed(p)} = ${genExpr(ctx, p.init)};`, state),
+        );
   const binds: string = snap
     ? `const ${_Str_join(
         ", ",
         map((p: LoopParam) => `${p.name} = ${tempName(ctx, `$${p.name}`)}`, params),
       )}; `
     : "";
-  return `${decls} while (true) { ${binds}${genLoopTail(tailCtx, body, state)} }`;
+  const run: string = `while (true) { ${binds}${genLoopTail(tailCtx, body, state)} }`;
+  return outer
+    ? `return ((${_Str_join(", ", map(typed, state))}) => { ${run} })(${_Str_join(
+        ", ",
+        map((p: LoopParam) => genExpr(ctx, p.init), state),
+      )});`
+    : `${decls} ${run}`;
 };
 const loopParamFree: <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) => boolean =
-  _curry(3, <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) =>
-    _Option_match(
-      _Array_get(i, params),
-      () => true,
-      (p) => (_Set_has(p.name, seen) ? false : loopParamFree(params, i + 1, seen)),
-    ),
-  );
+  _curry(3, <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, params);
+        if ($loopMatch._tag === "None") {
+          return true;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: p } = $loopMatch;
+          if (_Set_has(p.name, seen)) {
+            return false;
+          } else {
+            const $recur0 = params;
+            const $recur1 = i + 1;
+            const $recur2 = seen;
+            params = $recur0;
+            i = $recur1;
+            seen = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
 const genLambdaBody = (ctx: GCtx, e: Expr): string => {
   const $match = e;
   switch ($match._tag) {
@@ -2125,39 +2589,40 @@ const genLambdaBody = (ctx: GCtx, e: Expr): string => {
   }
 };
 const paramNames: (p: LamParam) => string[] = (p: LamParam) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return paramNames(inner);
-    }
-    case "LPName": {
-      const { name } = $match;
-      return [name];
-    }
-    case "LPTuple": {
-      const { names } = $match;
-      return names;
-    }
-    case "LPRecord": {
-      const { fields } = $match;
-      return fields;
-    }
-    case "LPLabeled": {
-      const { name } = $match;
-      return [name];
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return [name];
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return names;
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields } = $loopMatch;
+        return fields;
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name } = $loopMatch;
+        return [name];
+      }
       throw new Error("non-exhaustive match");
     }
   }
 };
-const genLabeledFill = (ctx: GCtx, labVar: string, lab: LamParam): string => {
+const genLabeledFill = (ctx: GCtx, labVar: string, hoist: boolean, lab: LamParam): string => {
   const $match = lab;
   switch ($match._tag) {
     case "LPSpanned": {
       const { param: inner } = $match;
-      return genLabeledFill(ctx, labVar, inner);
+      return genLabeledFill(ctx, labVar, hoist, inner);
     }
     case "LPLabeled": {
       const { name, optional, defaultValue } = $match;
@@ -2168,7 +2633,10 @@ const genLabeledFill = (ctx: GCtx, labVar: string, lab: LamParam): string => {
           optional
             ? `const ${name} = ${access} != null ? { _tag: "Some", value: ${access} } : { _tag: "None" };`
             : `const ${name} = ${access};`,
-        (d) => `const ${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`,
+        (d) =>
+          hoist
+            ? `const ${name} = ${tempName(ctx, `${labVar}_${name}`)};`
+            : `const ${name} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`,
       );
     }
     default: {
@@ -2186,11 +2654,108 @@ const genFillDecls = (ctx: GCtx, fills: { labVar: string; labs: LamParam[] }[]):
             (g: { labVar: string; labs: LamParam[] }) =>
               _Str_join(
                 " ",
-                map((lab: LamParam) => genLabeledFill(ctx, g.labVar, lab), g.labs),
+                map((lab: LamParam) => genLabeledFill(ctx, g.labVar, false, lab), g.labs),
               ),
             fills,
           ),
         )} `)(fills);
+const genHoistedDefault = (ctx: GCtx, labVar: string, lab: LamParam): string =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => genHoistedDefault(ctx, labVar, inner))(_v)
+      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+        ? (({ name, defaultValue: { value: d } }) =>
+            ((access: string) =>
+              `const ${tempName(ctx, `${labVar}_${name}`)} = ${access} != null ? ${access} : ${genExpr(ctx, d)};`)(
+              `(${labVar} ?? {}).${name}`,
+            ))(
+            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+              defaultValue: Extract<
+                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                { _tag: "Some" }
+              >;
+            },
+          )
+        : "")(lab);
+const blockNames = (e: Expr, acc: Set<string>): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = _Set_add(name, acc);
+        e = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params } = $loopMatch;
+        return reduce(
+          _curry(2, (s: Set<string>, p: LoopParam) => _Set_add(p.name, s)),
+          acc,
+          params,
+        );
+      }
+      return acc;
+    }
+  }
+};
+const labelDefaults: (lab: LamParam) => Expr[] = (lab: LamParam) =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => labelDefaults(inner))(_v)
+      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+        ? (({ defaultValue: { value: d } }) => [d])(
+            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+              defaultValue: Extract<
+                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                { _tag: "Some" }
+              >;
+            },
+          )
+        : ([] as Expr[]))(lab);
+const hoistsDefaults: <A>(ctx: GCtx, fills: ({ labs: LamParam[] } & A)[], body: Expr) => boolean =
+  _curry(3, <A>(ctx: GCtx, fills: ({ labs: LamParam[] } & A)[], body: Expr) => {
+    const declared: Set<string> = fillNames(
+      fills,
+      blockNames(body, _Set_fromArray([] as string[])),
+    );
+    const refs: Set<string> = reduce(
+      _curry(2, (s: Set<string>, d: Expr) => exprRefs(ctx, d, s)),
+      _Set_fromArray([] as string[]),
+      _Array_flatMap((g: { labs: LamParam[] } & A) => _Array_flatMap(labelDefaults, g.labs), fills),
+    );
+    return someOf((n: string) => _Set_has(n, declared), _Set_toArray(refs));
+  });
+const genHoistedBody = (
+  ctx: GCtx,
+  fills: { labVar: string; labs: LamParam[] }[],
+  body: Expr,
+  bound: Set<string>,
+  prefix: string,
+): string =>
+  ((_v) =>
+    _v.length === 0
+      ? genLambdaBodyIn(ctx, body, bound, prefix)
+      : _v.length >= 1
+        ? (([g, ...rest]) =>
+            ((defaults: string) =>
+              ((labels: string) =>
+                `{ ${prefix}${defaults} ${genHoistedBody(ctx, rest, body, bound, `${labels} `)} }`)(
+                _Str_join(
+                  " ",
+                  map((lab: LamParam) => genLabeledFill(ctx, g.labVar, true, lab), g.labs),
+                ),
+              ))(
+              _Str_join(
+                " ",
+                map((lab: LamParam) => genHoistedDefault(ctx, g.labVar, lab), g.labs),
+              ),
+            ))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(fills);
 const fillNames: <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) => Set<string> = _curry(
   2,
   <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) =>
@@ -2237,19 +2802,49 @@ const fillNames: <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) => S
 );
 const addNames: <A>(names: A[], i: number, acc: Set<A>) => Set<A> = _curry(
   3,
-  <A>(names: A[], i: number, acc: Set<A>) =>
-    _Option_match(
-      _Array_get(i, names),
-      () => acc,
-      (n) => addNames(names, i + 1, _Set_add(n, acc)),
-    ),
+  <A>(names: A[], i: number, acc: Set<A>) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, names);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: n } = $loopMatch;
+          const $recur0 = names;
+          const $recur1 = i + 1;
+          const $recur2 = _Set_add(n, acc);
+          names = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
-const paramNameSet = (params: LamParam[], i: number, acc: Set<string>): Set<string> =>
-  _Option_match(
-    _Array_get(i, params),
-    () => acc,
-    (p) => paramNameSet(params, i + 1, addNames(paramNames(p), 0, acc)),
-  );
+const paramNameSet = (params: LamParam[], i: number, acc: Set<string>): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, params);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: p } = $loopMatch;
+        const $recur0 = params;
+        const $recur1 = i + 1;
+        const $recur2 = addNames(paramNames(p), 0, acc);
+        params = $recur0;
+        i = $recur1;
+        acc = $recur2;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const letBlockLoop = (
   ctx: GCtx,
   e: Expr,
@@ -2287,7 +2882,7 @@ const genLambdaBodyIn = (ctx: GCtx, e: Expr, bound: Set<string>, prefix: string)
       ? ((_v) =>
           _v._tag === "ELoop"
             ? (({ params, body }) =>
-                loopParamFree(params, 0, bound)
+                loopParamFree(params, 0, bound) || identityLoop(params)
                   ? `{ ${prefix}${genLoopBlock(ctx, params, body)} }`
                   : prefix === ""
                     ? genLambdaBody(ctx, e)
@@ -2461,38 +3056,39 @@ const genFunctionMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string 
   return `const ${root} = ${genExpr(ctx, scrutinee)}; switch (${root}.${switchKey(ctx, arms)}) { ${genFunctionCases(nestedCtx, arms, root)} ${fallback} }`;
 };
 const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat } = $match;
-      return isCatchAll(pat);
-    }
-    case "PWild": {
-      return true;
-    }
-    case "PUnit": {
-      return true;
-    }
-    case "PBind": {
-      return true;
-    }
-    case "PRecord": {
-      const { fields } = $match;
-      return allOf((f: PatField) => isCatchAll(f.pat), fields);
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return allOf(isCatchAll, elems);
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      return length(elems) === 0 && _Option_isSome(rest);
-    }
-    case "PList": {
-      const { elems, rest } = $match;
-      return length(elems) === 0 && _Option_isSome(rest);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PWild") {
+        return true;
+      }
+      if ($loopMatch._tag === "PUnit") {
+        return true;
+      }
+      if ($loopMatch._tag === "PBind") {
+        return true;
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields } = $loopMatch;
+        return allOf((f: PatField) => isCatchAll(f.pat), fields);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return allOf(isCatchAll, elems);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return length(elems) === 0 && _Option_isSome(rest);
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return length(elems) === 0 && _Option_isSome(rest);
+      }
       return false;
     }
   }
@@ -2569,10 +3165,14 @@ const listArmBinds = (ctx: GCtx, elems: Pattern[], i: number): [string[], string
     () => _tuple([] as string[], [] as string[]),
     (el) =>
       (([restParams, restArgs]: [string[], string[]]) => {
-        const slot: string = patSlot(ctx.keys, el);
-        return slot === ""
-          ? _tuple(restParams, restArgs)
-          : _tuple(_Array_prepend(slot, restParams), _Array_prepend(`_b[${show(i)}]`, restArgs));
+        const reads: string[] = patReads(ctx.keys, el);
+        return _tuple(
+          concat(reads, restParams),
+          concat(
+            map((_: string) => `_b[${show(i)}]`, reads),
+            restArgs,
+          ),
+        );
       })(listArmBinds(ctx, elems, i + 1)),
   );
 const genListArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
@@ -3493,13 +4093,11 @@ const externArgs: (n: number) => string = (n: number) => {
     if (i >= n) {
       return acc;
     } else {
-      {
-        const $recur0: number = i + 1;
-        const $recur1: string = acc === "" ? `$a${show(i)}` : `${acc}, $a${show(i)}`;
-        i = $recur0;
-        acc = $recur1;
-        continue;
-      }
+      const $recur0: number = i + 1;
+      const $recur1: string = acc === "" ? `$a${show(i)}` : `${acc}, $a${show(i)}`;
+      i = $recur0;
+      acc = $recur1;
+      continue;
     }
   }
 };
@@ -3513,13 +4111,11 @@ const externApplied: (n: number) => string = (n: number) => {
     if (i >= n) {
       return acc;
     } else {
-      {
-        const $recur0: number = i + 1;
-        const $recur1: string = `${acc}($a${show(i)})`;
-        i = $recur0;
-        acc = $recur1;
-        continue;
-      }
+      const $recur0: number = i + 1;
+      const $recur1: string = `${acc}($a${show(i)})`;
+      i = $recur0;
+      acc = $recur1;
+      continue;
     }
   }
 };
@@ -3689,6 +4285,50 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> =>
           },
         )
       : (None as Option<number>))(s);
+const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
+  reduce(
+    _curry(2, (acc: Map<string, number>, s: Stmt) =>
+      ((_v) =>
+        _v._tag === "SLet" &&
+        _v.value._tag === "ELambda" &&
+        (({ name, value: { params, body } }) =>
+          !_Str_startsWith("$", name) && !_Set_has(name, locals))(
+          _v as Extract<Stmt, { _tag: "SLet" }> & {
+            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+          },
+        )
+          ? (({ name, value: { params, body } }) =>
+              (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
+                length(fills) === 0 ? _Map_set(name, length(cparams), acc) : acc)(
+                collapseLambda(params, body),
+              ))(
+              _v as Extract<Stmt, { _tag: "SLet" }> & {
+                value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+              },
+            )
+          : _v._tag === "SLet" &&
+              _v.value._tag === "ERef" &&
+              (({ name, value: { name: target } }) =>
+                !_Str_startsWith("$", name) && !_Set_has(name, locals))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+                },
+              )
+            ? (({ name, value: { name: target } }) =>
+                _Option_match(
+                  _Map_get(target, acc),
+                  () => acc,
+                  (n) => _Map_set(name, n, acc),
+                ))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+                },
+              )
+            : acc)(s),
+    ),
+    new Map<string, number>(),
+    stmts,
+  );
 /**
  * The backend may decline a twin: the JS backend has no `annotateRaw` hook
  * and takes every eligible function; the TS backend's hook answers `None` for
@@ -4117,14 +4757,15 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                             ? exprRefsListFrom(ctx, args, 0, acc)
                             : exprRefsListFrom(ctx, args, 0, exprRefs(ctx, fn, acc)))(_v)
                       : _v._tag === "ELambda"
-                        ? (({ params, body }) =>
+                        ? (({ params, body, span: lsp }) =>
                             (([cparams, cbody, fills]: [
                               LamParam[],
                               Expr,
                               { labVar: string; labs: LamParam[] }[],
                             ]) => {
-                              const acc2: Set<string> =
-                                length(cparams) >= 2 ? _Set_add("_curry", acc) : acc;
+                              const acc2: Set<string> = curries(ctx, length(cparams), lsp)
+                                ? _Set_add("_curry", acc)
+                                : acc;
                               const acc3: Set<string> = reduce(
                                 _curry(
                                   2,
@@ -4293,7 +4934,7 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                 ((acc2: Set<string>) => exprRefs(ctx, body, acc2))(
                                                   loopInitRefsFrom(ctx, params, 0, acc1),
                                                 ))(
-                                                loopNeedsStep(ctx, body, params)
+                                                loopNeedsStep(body, params)
                                                   ? _Set_add("_recur", _Set_add("_done", acc))
                                                   : acc,
                                               ))(_v)
@@ -4401,16 +5042,27 @@ const boundNamesFrom = (
   stmts: Stmt[],
   i: number,
   acc: Set<string>,
-): Set<string> =>
-  _Option_match(
-    _Array_get(i, stmts),
-    () => acc,
-    (s) =>
-      boundNamesFrom(
-        valueRefs,
-        stmts,
-        i + 1,
-        ((_v) =>
+): Set<string> => {
+  let $valueRefs = valueRefs;
+  let $stmts = stmts;
+  let $i = i;
+  let $acc = acc;
+  while (true) {
+    const valueRefs = $valueRefs,
+      stmts = $stmts,
+      i = $i,
+      acc = $acc;
+    {
+      const $loopMatch = _Array_get(i, stmts);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: s } = $loopMatch;
+        const $recur0 = valueRefs;
+        const $recur1 = stmts;
+        const $recur2 = i + 1;
+        const $recur3 = ((_v) =>
           _v._tag === "SLet"
             ? (({ name }) => _Set_add(name, acc))(_v)
             : _v._tag === "SExtern"
@@ -4437,9 +5089,17 @@ const boundNamesFrom = (
                         ? acc
                         : (() => {
                             throw new Error("non-exhaustive match");
-                          })())(s),
-      ),
-  );
+                          })())(s);
+        $valueRefs = $recur0;
+        $stmts = $recur1;
+        $i = $recur2;
+        $acc = $recur3;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const boundNames = (valueRefs: Set<string>, stmts: Stmt[]): Set<string> =>
   boundNamesFrom(valueRefs, stmts, 0, _Set_fromArray([] as string[]));
 /**
@@ -4507,15 +5167,41 @@ const collectRefsFrom = (ctx: GCtx, stmts: Stmt[], i: number, acc: Set<string>):
   );
 const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A>, A[]] = _curry(
   4,
-  <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) =>
-    _Option_match(
-      _Array_get(j, deps),
-      () => _tuple(refs, queue),
-      (d) =>
-        _Set_has(d, refs)
-          ? addDepsFrom(deps, j + 1, refs, queue)
-          : addDepsFrom(deps, j + 1, _Set_add(d, refs), _Array_append(d, queue)),
-    ),
+  <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(j, deps);
+        if ($loopMatch._tag === "None") {
+          return _tuple(refs, queue);
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: d } = $loopMatch;
+          if (_Set_has(d, refs)) {
+            const $recur0 = deps;
+            const $recur1 = j + 1;
+            const $recur2 = refs;
+            const $recur3 = queue;
+            deps = $recur0;
+            j = $recur1;
+            refs = $recur2;
+            queue = $recur3;
+            continue;
+          } else {
+            const $recur0 = deps;
+            const $recur1 = j + 1;
+            const $recur2 = _Set_add(d, refs);
+            const $recur3 = _Array_append(d, queue);
+            deps = $recur0;
+            j = $recur1;
+            refs = $recur2;
+            queue = $recur3;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) => Set<A> =
   _curry(4, <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) =>
@@ -4663,7 +5349,7 @@ const genStmtAllFrom = (ctx: GCtx, stmts: Stmt[], i: number): string[] =>
  * the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
  */
 export const codegenWith: <A>(
-  stmts: Stmt[],
+  stmts0: Stmt[],
   imported: Map<string, string[]>,
   useRuntime: boolean,
   ns: Map<string, Map<string, string>>,
@@ -4672,6 +5358,7 @@ export const codegenWith: <A>(
   opts: {
     docs: boolean;
     moduleExt: string;
+    fnResult: Option<(a: SpanAt) => boolean>;
     primOperand: Option<(a: Expr) => boolean>;
     preserveJsx: boolean;
     preserveInfix: boolean;
@@ -4689,7 +5376,7 @@ export const codegenWith: <A>(
 ) => string = _curry(
   7,
   <A>(
-    stmts: Stmt[],
+    stmts0: Stmt[],
     imported: Map<string, string[]>,
     useRuntime: boolean,
     ns: Map<string, Map<string, string>>,
@@ -4698,6 +5385,7 @@ export const codegenWith: <A>(
     opts: {
       docs: boolean;
       moduleExt: string;
+      fnResult: Option<(a: SpanAt) => boolean>;
       primOperand: Option<(a: Expr) => boolean>;
       preserveJsx: boolean;
       preserveInfix: boolean;
@@ -4713,6 +5401,7 @@ export const codegenWith: <A>(
       annotateLet: Option<(a: string, b: Expr) => Option<string>>;
     } & A,
   ) => {
+    const stmts: Stmt[] = tailLoops(stmts0);
     const keys0: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
     const keys: Map<string, string[]> = seedBuiltinCtorKeys(stmts, keys0);
     const userNames0: Set<string> = _Set_union(
@@ -4737,9 +5426,11 @@ export const codegenWith: <A>(
         preserveInfix: opts.preserveInfix,
         preserveJsx: opts.preserveJsx,
         primOperand: opts.primOperand,
+        fnResult: opts.fnResult,
         moduleExt: opts.moduleExt,
         rawNames: new Map<string, string>(),
         rawArity: new Map<string, number>(),
+        arity: arityTable(localBinderNames(stmts), stmts),
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
@@ -4756,8 +5447,9 @@ export const codegenWith: <A>(
       boundNames(valueRefs, stmts),
       localBinderNames(stmts),
     );
+    const named: GCtx = { ...ctx0, valueRefs: valueRefs, userNames: userNames };
     const ctx1: GCtx = withRawTwins(
-      { ...ctx0, valueRefs: valueRefs, userNames: userNames },
+      { ...named, keys: _Map_set(arrTempKey, [tempName(named, "$arr")], keys) },
       localBinderNames(stmts),
       stmts,
       0,
@@ -4856,9 +5548,11 @@ const opDepCtx: <A>(
         preserveInfix: false,
         preserveJsx: false,
         primOperand: None as Option<(a: Expr) => boolean>,
+        fnResult: None as Option<(a: SpanAt) => boolean>,
         moduleExt: ".js",
         rawNames: new Map<string, string>(),
         rawArity: new Map<string, number>(),
+        arity: new Map<string, number>(),
         valueRefs: _Set_fromArray([] as string[]),
         publicRefs: _Set_fromArray([] as string[]),
         userNames: userNames0,
@@ -4880,7 +5574,7 @@ const opDepCtx: <A>(
  * does, so the two agree on ctor keys and namespace ids.
  */
 export const runtimeDepNames: <A>(
-  stmts: Stmt[],
+  stmts0: Stmt[],
   imported: Map<string, string[]>,
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
@@ -4888,12 +5582,13 @@ export const runtimeDepNames: <A>(
 ) => string[] = _curry(
   5,
   <A>(
-    stmts: Stmt[],
+    stmts0: Stmt[],
     imported: Map<string, string[]>,
     ns: Map<string, Map<string, string>>,
     jsDefs: Map<string, A>,
     runtimeDeps: Map<string, string[]>,
   ) => {
+    const stmts: Stmt[] = tailLoops(stmts0);
     const ctx: GCtx = opDepCtx(stmts, imported, ns, jsDefs);
     return _Array_concat(
       runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),

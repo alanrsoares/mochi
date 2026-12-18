@@ -23,6 +23,9 @@ import {
 import { closestName } from "../../errors/suggest.mochi"
 import * as Fmt from "../../format/format-api.mochi"
 import { cat, group, indent, line, softline, txt } from "../../doc/doc.mochi"
+// The intrinsic element schema, generated as Mochi data from `jsx-schema.ts`
+// (ADR 0097, ADR 0205). The plugin only looks attributes up.
+import { intrinsicElements } from "./jsx-schema.gen.mochi"
 import * as Lexer from "../../lexer/lexer.mochi"
 import {
   TLet,
@@ -423,13 +426,6 @@ let jsxPropsWithSynthesizedChildren = (propsT, propsExpr, expectedRow, restArgs)
     }
 }
 
-// The intrinsic element schema crosses the host seam as DATA, generated from
-// `packages/compiler/src/extensions/plugins/jsx-schema.ts` (ADR 0097) — the same
-// arrangement `prelude.gen.mjs` uses for the prelude tables (ADR 0075). The
-// plugin only looks attributes up, never matches over the schema's shape, so a
-// flat `Map` per element is enough and the graph stays free of 600 lines of table.
-extern jsxIntrinsicElements : Map<string, Map<string, string>> = "./jsx-schema.gen.mjs" "intrinsicElements"
-
 /// A kind string from the generated schema as an HM type. `event` and `any` are
 /// SHAPE checks rather than unifications, so they carry no expected type here.
 let attrKindType = kind =>
@@ -620,7 +616,7 @@ let inferFragmentFields = (fields, st, api) => switch fields {
 }
 
 let unknownTagErr = (tagName, sp) =>
-  let hint = closestName(tagName, Map.keys(jsxIntrinsicElements)) in
+  let hint = closestName(tagName, Map.keys(intrinsicElements)) in
   let did = switch hint {
     | Some(s) => " Did you mean '<${s}>'?"
     | None => ""
@@ -630,7 +626,7 @@ let unknownTagErr = (tagName, sp) =>
 let inferStringTag = (tagName, tagExpr, fields, st, api) =>
   tagName == "Fragment"
     ? inferFragmentFields(fields, st, api)
-    : switch Map.get(tagName, jsxIntrinsicElements) {
+    : switch Map.get(tagName, intrinsicElements) {
       | Some(schema) => inferIntrinsicFields(
           tagName,
           fields,

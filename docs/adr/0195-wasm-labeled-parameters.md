@@ -22,10 +22,15 @@ With optional fields in wasm (ADR 0194), the group needs no new machinery.
 
 1. **`unpattern` lowers the group.** The labeled parameters become one
    parameter `$lab<start>`, after the positional ones. The body starts with
-   one `let` per label, in source order:
+   one `let` per label, in source order, each bound to a temp
+   `$lab<start>.x`. The temps all come first, so no label is in scope of a
+   default:
    - `~x` and `~x?` read the field `$lab.x`. For `~x?` that is an `Option`.
    - `~x = d` is `switch $lab.x { | Some(v) => v | None => d }`. The default
-     is in scope of the positional parameters, as in inference.
+     is in scope of the positional parameters, as in inference. It does not
+     see a label, so `(~a, ~b = a)` reads an outer `a`. The JS backend
+     matches: when a default names a label or a `let` in the arrow's block,
+     the default binds first and the labels and body go in a nested block.
 2. **A labeled call is an ordinary call.** `unpattern` drops the call's
    `Some("labeled")` origin, which only the formatter reads.
 3. **`f()` fits unit to the record.** A nullary call passes unit

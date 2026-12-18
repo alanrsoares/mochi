@@ -45,13 +45,11 @@ const initRow: (n: number) => number[] = (n: number) => {
     if (j > n) {
       return row;
     } else {
-      {
-        const $recur0: number = j + 1;
-        const $recur1: number[] = _Array_append(j, row);
-        j = $recur0;
-        row = $recur1;
-        continue;
-      }
+      const $recur0: number = j + 1;
+      const $recur1: number[] = _Array_append(j, row);
+      j = $recur0;
+      row = $recur1;
+      continue;
     }
   }
 };
@@ -73,13 +71,11 @@ const fillRow = (a: string, b: string, i: number, prev: number[], n: number): nu
     if (j > n) {
       return cur;
     } else {
-      {
-        const $recur0: number = j + 1;
-        const $recur1: number[] = _Array_append(cellAt(a, b, i, j, prev, cur), cur);
-        j = $recur0;
-        cur = $recur1;
-        continue;
-      }
+      const $recur0: number = j + 1;
+      const $recur1: number[] = _Array_append(cellAt(a, b, i, j, prev, cur), cur);
+      j = $recur0;
+      cur = $recur1;
+      continue;
     }
   }
 };
@@ -90,13 +86,11 @@ const levFrom = (a: string, b: string, m: number, n: number): number => {
     if (i > m) {
       return at(prev, n, n);
     } else {
-      {
-        const $recur0: number = i + 1;
-        const $recur1: number[] = fillRow(a, b, i, prev, n);
-        i = $recur0;
-        prev = $recur1;
-        continue;
-      }
+      const $recur0: number = i + 1;
+      const $recur1: number[] = fillRow(a, b, i, prev, n);
+      i = $recur0;
+      prev = $recur1;
+      continue;
     }
   }
 };

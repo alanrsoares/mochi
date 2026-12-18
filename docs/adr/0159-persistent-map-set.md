@@ -1,6 +1,6 @@
 # 0159 — Persistent `Map`/`Set` for large collections
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-18; stage 2 and 3 as in *Implementation*)
 - **Date:** 2026-10-07
 - **Source:** issue #163 (item 3), `scripts/bench-persistent-map.ts`
 - **Extends:** ADR 0150, ADR 0152 (native `Map`/`Set`, structural keys). No change to `==`, `compare`, `show` or the surface.
@@ -54,3 +54,45 @@ Options 4 then 5, staged, each stage gated on evidence:
 
 - **Baker rerooting (diff chains over one native map):** live version is fast and native, but undoing a delete re-inserts at the end, breaking insertion order, and reads of old versions mutate shared state.
 - **Linear-ownership in-place mutation:** needs uniqueness analysis the language does not have.
+
+## Implementation (2026-12-18)
+
+Stage 0 found two workloads. Type inference of a module with 4,000 top-level
+functions spent most of its time copying `Map`s. The wasm emitter's type
+collection folded `Map.set` over thousands of types. So stages 2 and 3 are
+done:
+
+1. **Threshold.** `_P_MIN = 512`. `Map.set` or `Set.add` on a native
+   collection of 512 or more entries promotes it (O(N), once). A delete that
+   leaves fewer than 256 entries makes it native again.
+2. **Representation.** One hash trie (`_PMap`, `_PSet`). A leaf holds the hash,
+   the stored key, the value and an insertion number. Iteration order comes
+   from placing each leaf at its insertion number. That is O(N), and it is
+   cached on the value, because values do not change. There is no second
+   sequence structure. When insertion numbers outnumber the entries by more
+   than two to one (plus 64), a delete renumbers them.
+3. **Keys.** The hash is `_eqHash` (ADR 0158), mixed. Key equality is
+   SameValueZero, or `eq` for two objects, as in `_keyOf`. A key whose hash
+   is undefined (a `Set` or `Map` key, an accessor) goes in a scanned list.
+   A `-0` key is stored as `0`, as a native `Map` does.
+4. **Bridge.** The classes subclass `Map` and `Set` and override `has`, `get`,
+   `size`, `forEach`, `keys`, `values`, `entries` and the iterator. `set`,
+   `add`, `delete` and `clear` throw a `TypeError`. `_keyOf` does not
+   reference the classes. It reads a prototype marker, so a program that uses
+   only `eq` does not inline the trie.
+5. **Tests.** `runtime.spec.ts` compares the trie with the copy-on-write
+   reference over random branching histories. The keys include integers, two
+   strings with one hash, `NaN`, `-0`, records, arrays and `Set`s. Another
+   test covers demotion and renumbering after churn.
+
+Bun, string keys, warmed:
+
+| entries | fold `Map.set`, before | after | `Map.get` of every key, after |
+|--:|--:|--:|--:|
+| 1,000 | 1.6 ms | 1.0 ms | 0.14 ms |
+| 5,000 | 48 ms | 2.3 ms | 0.47 ms |
+| 20,000 | 862 ms | 7.4 ms | 1.8 ms |
+| 100,000 | — | 45 ms | 21 ms |
+
+`compileSync` of a module with N one-line functions: 4,000 went from 682 ms
+to 451 ms, and 8,000 from 2,168 ms to 1,033 ms.

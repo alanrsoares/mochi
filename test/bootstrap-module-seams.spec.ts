@@ -55,7 +55,7 @@ beforeAll(async () => {
   ({ check, checkWith } = await import(bs("check", "check.js")));
   ({ exportedRegistry, exportedCtorKeys } = await import(bs("ast", "ctors.js")));
   ({ inferProgram, inferProgramImports } = await import(bs("infer", "infer.js")));
-  ({ builtins, namespaces } = await import(bs("prelude", "prelude.gen.mjs")));
+  ({ builtins, namespaces } = await import(bs("prelude", "prelude.gen.js")));
 }, BOOTSTRAP_BUILD_HOOK_MS);
 
 // ---- exportedRegistry ------------------------------------------------------

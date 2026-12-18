@@ -117,11 +117,27 @@ import {
   _Map_set,
   _Map_size,
   _Option_match,
+  _PMap,
+  _P_MIN,
   _Str_codeAt,
   _Str_length,
   _Str_startsWith,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
   _tuple,
   eq,
   filter,
@@ -345,40 +361,47 @@ const walkTypes = (env: SymEnv, types: TypeExpr[], i: number): SymOccurrence[] =
     (t) => _Array_concat(walkType(env, t), walkTypes(env, types, i + 1)),
   );
 const walkType = (env: SymEnv, t: TypeExpr): SymOccurrence[] => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyName": {
-      const { name, span } = $match;
-      return upperStart(name) ? use(env, "type", name, span) : ([] as SymOccurrence[]);
-    }
-    case "TyArrow": {
-      const { from, to } = $match;
-      return _Array_concat(walkType(env, from), walkType(env, to));
-    }
-    case "TyApp": {
-      const { ctor, args, span } = $match;
-      return _Array_concat(use(env, "type", ctor, span), walkTypes(env, args, 0));
-    }
-    case "TyTuple": {
-      const { elems } = $match;
-      return walkTypes(env, elems, 0);
-    }
-    case "TyList": {
-      const { elem } = $match;
-      return walkType(env, elem);
-    }
-    case "TyQual": {
-      const { alias, name, nameSpan, args } = $match;
-      return _Array_concat(use(env, "type", `${alias}.${name}`, nameSpan), walkTypes(env, args, 0));
-    }
-    case "TyLit": {
-      return [] as SymOccurrence[];
-    }
-    case "TyUnion": {
-      const { members } = $match;
-      return walkTypes(env, members, 0);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyName") {
+        const { name, span } = $loopMatch;
+        return upperStart(name) ? use(env, "type", name, span) : ([] as SymOccurrence[]);
+      }
+      if ($loopMatch._tag === "TyArrow") {
+        const { from, to } = $loopMatch;
+        return _Array_concat(walkType(env, from), walkType(env, to));
+      }
+      if ($loopMatch._tag === "TyApp") {
+        const { ctor, args, span } = $loopMatch;
+        return _Array_concat(use(env, "type", ctor, span), walkTypes(env, args, 0));
+      }
+      if ($loopMatch._tag === "TyTuple") {
+        const { elems } = $loopMatch;
+        return walkTypes(env, elems, 0);
+      }
+      if ($loopMatch._tag === "TyList") {
+        const { elem } = $loopMatch;
+        const $recur0 = env;
+        const $recur1 = elem;
+        env = $recur0;
+        t = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "TyQual") {
+        const { alias, name, nameSpan, args } = $loopMatch;
+        return _Array_concat(
+          use(env, "type", `${alias}.${name}`, nameSpan),
+          walkTypes(env, args, 0),
+        );
+      }
+      if ($loopMatch._tag === "TyLit") {
+        return [] as SymOccurrence[];
+      }
+      if ($loopMatch._tag === "TyUnion") {
+        const { members } = $loopMatch;
+        return walkTypes(env, members, 0);
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -620,41 +643,53 @@ const walkPatFieldUses = (
  * A pattern walk that records uses (ctors, fields) but binds nothing.
  */
 const walkPatUses = (env: SymEnv, pat: Pattern, fields: Map<string, Loc>): Walked => {
-  const $match = pat;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat: inner } = $match;
-      return walkPatUses(env, inner, fields);
-    }
-    case "PCtor": {
-      const { ctor, args, span } = $match;
-      return prefixed(use(env, "ctor", ctor, span), walkPatUsesList(env, args, 0, fields));
-    }
-    case "PRecord": {
-      const { fields: pfs } = $match;
-      return walkPatFieldUses(env, pfs, 0, fields);
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return walkPatUsesList(env, elems, 0, fields);
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      return andThen(walkPatUsesList(env, elems, 0, fields), (fs: Map<string, Loc>) =>
-        walkPatUsesOpt(env, rest, fs),
-      );
-    }
-    case "PList": {
-      const { elems, rest } = $match;
-      return andThen(walkPatUsesList(env, elems, 0, fields), (fs: Map<string, Loc>) =>
-        walkPatUsesOpt(env, rest, fs),
-      );
-    }
-    case "POr": {
-      const { alts } = $match;
-      return walkPatUsesList(env, alts, 0, fields);
-    }
-    default: {
+  let $env = env;
+  let $pat = pat;
+  let $fields = fields;
+  while (true) {
+    const env = $env,
+      pat = $pat,
+      fields = $fields;
+    {
+      const $loopMatch = pat;
+      if ($loopMatch._tag === "PAs") {
+        const { pat: inner } = $loopMatch;
+        const $recur0 = env;
+        const $recur1 = inner;
+        const $recur2 = fields;
+        $env = $recur0;
+        $pat = $recur1;
+        $fields = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "PCtor") {
+        const { ctor, args, span } = $loopMatch;
+        return prefixed(use(env, "ctor", ctor, span), walkPatUsesList(env, args, 0, fields));
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields: pfs } = $loopMatch;
+        return walkPatFieldUses(env, pfs, 0, fields);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return walkPatUsesList(env, elems, 0, fields);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return andThen(walkPatUsesList(env, elems, 0, fields), (fs: Map<string, Loc>) =>
+          walkPatUsesOpt(env, rest, fs),
+        );
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return andThen(walkPatUsesList(env, elems, 0, fields), (fs: Map<string, Loc>) =>
+          walkPatUsesOpt(env, rest, fs),
+        );
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return walkPatUsesList(env, alts, 0, fields);
+      }
       return none(fields);
     }
   }
@@ -811,21 +846,23 @@ const bindLoopParams: <A>(
 );
 
 const letRun = (e: Expr, acc: [string, SpanAt, Option<TypeExpr>, Expr][]): LetRun => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELetIn": {
-      const { name, nameSpan, annot, value, body } = $match;
-      const $match$ = value;
-      switch ($match$._tag) {
-        case "ELambda": {
-          return letRun(body, _Array_append(_tuple(name, nameSpan, annot, value), acc));
-        }
-        default: {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, nameSpan, annot, value, body } = $loopMatch;
+        {
+          const $loopMatch = value;
+          if ($loopMatch._tag === "ELambda") {
+            const $recur0 = body;
+            const $recur1 = _Array_append(_tuple(name, nameSpan, annot, value), acc);
+            e = $recur0;
+            acc = $recur1;
+            continue;
+          }
           return { binders: acc, tail: e };
         }
       }
-    }
-    default: {
       return { binders: acc, tail: e };
     }
   }
@@ -1174,41 +1211,89 @@ const bindImports: <A>(
     acc: TopScope,
     names: ({ name: string; span: SpanAt } & A)[],
     i: number,
-  ) =>
-    _Option_match(
-      _Array_get(i, names),
-      () => acc,
-      (n) => bindImports(env, origins, bindImport(env, origins, acc, n.name, n.span), names, i + 1),
-    ),
+  ) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, names);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: n } = $loopMatch;
+          const $recur0 = env;
+          const $recur1 = origins;
+          const $recur2 = bindImport(env, origins, acc, n.name, n.span);
+          const $recur3 = names;
+          const $recur4 = i + 1;
+          env = $recur0;
+          origins = $recur1;
+          acc = $recur2;
+          names = $recur3;
+          i = $recur4;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
-const bindCtors = (env: SymEnv, acc: TopScope, ctors: Ctor[], i: number): TopScope =>
-  _Option_match(
-    _Array_get(i, ctors),
-    () => acc,
-    (c) => {
-      const def: Loc = locOf(env, c.span);
-      return bindCtors(
-        env,
-        topThen(
-          acc,
-          [occ(c.name, "ctor", def, c.span, "def")],
-          withCtor(acc.top, c.name, def),
-          acc.fields,
-        ),
-        ctors,
-        i + 1,
-      );
-    },
-  );
-const touchAliasFields = (env: SymEnv, acc: TopScope, afs: AliasField[], i: number): TopScope =>
-  _Option_match(
-    _Array_get(i, afs),
-    () => acc,
-    (f) => {
-      const w: Walked = touchField(env, f.name, f.nameSpan, acc.fields);
-      return touchAliasFields(env, topThen(acc, w.occs, acc.top, w.fields), afs, i + 1);
-    },
-  );
+const bindCtors = (env: SymEnv, acc: TopScope, ctors: Ctor[], i: number): TopScope => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, ctors);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: c } = $loopMatch;
+        {
+          const def: Loc = locOf(env, c.span);
+          const $recur0 = env;
+          const $recur1 = topThen(
+            acc,
+            [occ(c.name, "ctor", def, c.span, "def")],
+            withCtor(acc.top, c.name, def),
+            acc.fields,
+          );
+          const $recur2 = ctors;
+          const $recur3 = i + 1;
+          env = $recur0;
+          acc = $recur1;
+          ctors = $recur2;
+          i = $recur3;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const touchAliasFields = (env: SymEnv, acc: TopScope, afs: AliasField[], i: number): TopScope => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, afs);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: f } = $loopMatch;
+        {
+          const w: Walked = touchField(env, f.name, f.nameSpan, acc.fields);
+          const $recur0 = env;
+          const $recur1 = topThen(acc, w.occs, acc.top, w.fields);
+          const $recur2 = afs;
+          const $recur3 = i + 1;
+          env = $recur0;
+          acc = $recur1;
+          afs = $recur2;
+          i = $recur3;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const bindTopValue = (env: SymEnv, acc: TopScope, name: string, span: SpanAt): TopScope => {
   const def: Loc = locOf(env, span);
   return topThen(
@@ -1224,17 +1309,20 @@ const bindTopLevels = (
   stmts: Stmt[],
   i: number,
   acc: TopScope,
-): TopScope =>
-  _Option_match(
-    _Array_get(i, stmts),
-    () => acc,
-    (stmt) =>
-      bindTopLevels(
-        env,
-        origins,
-        stmts,
-        i + 1,
-        ((_v) =>
+): TopScope => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, stmts);
+      if ($loopMatch._tag === "None") {
+        return acc;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: stmt } = $loopMatch;
+        const $recur0 = env;
+        const $recur1 = origins;
+        const $recur2 = stmts;
+        const $recur3 = i + 1;
+        const $recur4 = ((_v) =>
           _v._tag === "SImportNs"
             ? (({ alias }) => bindTopValue(env, acc, alias.name, alias.span))(_v)
             : _v._tag === "SImport"
@@ -1265,9 +1353,18 @@ const bindTopLevels = (
                       parked(name) ? acc : bindTopValue(env, acc, name, nameSpan))(_v)
                   : _v._tag === "SExtern"
                     ? (({ name, nameSpan }) => bindTopValue(env, acc, name, nameSpan))(_v)
-                    : acc)(stmt),
-      ),
-  );
+                    : acc)(stmt);
+        env = $recur0;
+        origins = $recur1;
+        stmts = $recur2;
+        i = $recur3;
+        acc = $recur4;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const ctorFieldTypes: (ctors: Ctor[]) => TypeExpr[] = (ctors: Ctor[]) =>
   _Array_flatMap((c: Ctor) => map((f: CtorField) => f.fieldType, c.fields), ctors);
 const walkStmt = (env: SymEnv, stmt: Stmt, fields: Map<string, Loc>): Walked => {

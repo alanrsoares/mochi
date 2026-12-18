@@ -63,7 +63,24 @@ testEach("structural pattern plans", [
     label: "whole-value alias retains nested slot",
     pat: Ast.PAs(some(bind("n")), "whole", span, span),
     conds: ["root._tag === \"Some\""],
-    slot: "{ value: n }, whole"
+    slot: "whole, { value: n } = whole"
+  },
+  {
+    label: "nested alias reads its key twice",
+    pat: some(
+      Ast.PAs(Ast.PTuple([bind("a"), bind("b")], span), "t", span, span)
+    ),
+    conds: ["root._tag === \"Some\""],
+    slot: "{ value: [a, b], value: t }"
+  },
+  {
+    label: "tuple element alias uses an index pattern",
+    pat: Ast.PTuple(
+      [Ast.PAs(some(bind("n")), "t", span, span), bind("c")],
+      span
+    ),
+    conds: ["root[0]._tag === \"Some\""],
+    slot: "{ 0: { value: n }, 0: t, 1: c }"
   },
   {
     label: "decoded strings are escaped",

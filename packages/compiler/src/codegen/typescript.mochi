@@ -507,7 +507,20 @@ let flatParamsFrom = (t, value, env, n, acc, top) => switch value {
           | TyFn(fromT, toT) when isUnit(fromT) => toT
           | _ => t
         } in
-          flatParamsFrom(next, body, env, n, acc, false)
+          switch body {
+            | Ast.ELambda(ps2, _, _) when // `() => (x) => …` keeps its nullary level (`collapseLambda`):
+// `mk()(3)`, so the type is `() => (x: T) => R`.
+Array.length(ps2) > 0 => let (p2, r2) = flatParamsFrom(
+                next,
+                body,
+                env,
+                n,
+                [],
+                false
+              ) in
+                (acc, curriedFnType(p2, r2))
+            | _ => flatParamsFrom(next, body, env, n, acc, false)
+          }
         : (acc, tsOf(t, env))
       : let (t1, n1, acc1) = takeParams(t, params, env, 0, n, acc) in
         flatParamsFrom(t1, body, env, n1, acc1, false)
@@ -1359,8 +1372,8 @@ export let emitTsModule = (stmts, env, types, letParams, aliases: Map<string, Sc
 
 // ---- extern host declarations (ADR 0026 / 0064) ----------------------------
 //
-// A graph module `extern`s bindings out of real JS hosts (`host.mjs`,
-// `prelude.gen.mjs`). Those hosts carry no mochi-visible declaration, so an
+// A graph module `extern`s bindings out of real JS hosts (`host.mjs`).
+// Those hosts carry no mochi-visible declaration, so an
 // emitted `.ts` importing one is a tsc TS2307 "cannot find module" unless a
 // sidecar `.d.ts` / `.d.mts` is emitted beside it. Ports src/dts/dts.ts's
 // `externModuleDts` / `curriedHostType`.

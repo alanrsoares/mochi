@@ -23,6 +23,9 @@ import {
 } from "./lift.mochi"
 import {
   globals,
+  renamedGlobals,
+  inlineArity,
+  arrayMembers,
   mapMembers,
   members,
   optionMembers,
@@ -179,6 +182,50 @@ export let rename = (e, renames: Map<string, string>) => switch e {
   | _ => mapChildren(e, x => rename(x, renames))
 }
 
+/// The prelude spelling of a name. No identifier can spell `prelude:`, so no
+/// program name binds it: a reference in this spelling always means the
+/// prelude's name (ADR 0198).
+export let preludeRef = n => "prelude:${n}"
+
+/// The name that a reference in the prelude spelling means. The linker names
+/// a binding of module `prelude.mochi` `prelude:<index>.name`, and no prelude
+/// name starts with a digit.
+export let unprelude = n =>
+  let rest = Str.slice(8, Str.length(n), n) in
+  let c = Str.slice(0, 1, rest) in
+    Str.startsWith("prelude:", n) && !(c != "" && Str.contains(c, "0123456789"))
+      ? Some(rest)
+      : None
+
+/// The renames that give each free reference of `value` its prelude
+/// spelling: a bare name that `inScope` does not bind and that is not the
+/// namespace of a member reference, such as `Array` in `Array.length`.
+export let preludeRenames = (value, inScope) =>
+  let refs = freeRefs(value, Set.empty) in
+  let spaces = Set.fromArray(
+    refs
+      |> Array.flatMap(r =>
+        let (g, _) = r in
+          Str.contains(".", g)
+            ? Str.split(".", g) |> Array.head |> Option.mapOr([], ns => [ns])
+            : [])
+  ) in
+    refs
+      |> Array.flatMap(r =>
+        let (g, sp) = r in
+          Str.contains(
+            ".",
+            g
+          ) || Set.has(g, spaces) || inScope(g) || Option.isSome(unprelude(g))
+            ? []
+            : [(refKey(g, sp), preludeRef(g))])
+
+// `value` with each free reference that `own` does not bind in the prelude
+// spelling.
+let markPrelude = (value, own: Set<string>) =>
+  let renames = Map.fromEntries(preludeRenames(value, n => Set.has(n, own))) in
+    Map.size(renames) == 0 ? value : rename(value, renames)
+
 // The span table of one instance of a function whose lambda is at `lsp`.
 let instTable = (typed: [Types.TypeAt], lsp: Ast.Span, s: Subst) =>
   Map.fromEntries(
@@ -195,48 +242,49 @@ let memberOf = (ns, names, g) =>
         Array.contains(m, names) ? Some(m) : None
       : None
 
-// Whether `==` on the type is a wasm opcode or a builtin call (ADR 0176).
-let eqable = t => switch widenLits(t) {
-  | Types.TyCon(n, []) => Array.contains(n, ["number", "bool", "string"])
-  | _ => false
-}
+// Whether `==` on the type may have an eq function (ADR 0179): it holds no
+// function or `Dict`. A `Set` and a `Map` compare without order (ADR 0201).
+// A variant that holds a function has none, and the emitter reports it.
+let eqDeep = t => deep(["Dict"], t)
 
-// Whether `==` on the type may have an eq function (ADR 0179), and an order a
-// compare function (ADR 0193): it holds no function, `Set` or `Map`. A
-// variant that holds a function has neither, and the emitter reports it.
-let eqDeep = t => switch widenLits(t) {
+// Whether the type may have a compare function (ADR 0193): it holds no
+// function, `Set`, `Map` or `Dict`.
+let ordDeep = t => deep(["Set", "Map", "Dict"], t)
+
+// Whether the type holds no function and none of the named types.
+let deep = (no, t) => switch widenLits(t) {
   | Types.TyCon(n, args) => !Array.contains(
       n,
-      ["Set", "Map", "Dict"]
-    ) && !(Array.find(a => !eqDeep(a), args) |> Option.isSome)
-  | Types.TyRecord(row) => rowEqDeep(row)
+      no
+    ) && !(Array.find(a => !deep(no, a), args) |> Option.isSome)
+  | Types.TyRecord(row) => rowDeep(no, row)
   | Types.TyFn(_, _) => false
   | _ => true
 }
-let rowEqDeep = row => switch row {
-  | Types.RowExtend(_, t, _, rest) => eqDeep(t) && rowEqDeep(rest)
+let rowDeep = (no, row) => switch row {
+  | Types.RowExtend(_, t, _, rest) => deep(no, t) && rowDeep(no, rest)
   | _ => true
 }
 
 // Whether an `Array` member's helper takes the reference's type `ty`:
-// `contains` compares by `==`; `sort` and `sortBy` order and `dedupe` and
-// `dedupeBy` compare elements or keys structurally (ADR 0193).
+// `contains`, `dedupe` and `dedupeBy` compare elements or keys structurally,
+// and `sort` and `sortBy` order them (ADR 0193, 0201).
 let arrayOk = (m, ty) => switch (m, ty) {
   | ("contains", _) => eqArg(ty)
   | ("dedupe", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
   | ("dedupeBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
   | ("dedupe", _) => false
   | ("dedupeBy", _) => false
-  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
-  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
+  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => ordDeep(e)
+  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => ordDeep(k)
   | ("sort", _) => false
   | ("sortBy", _) => false
   | _ => true
 }
 
-// Whether the first parameter of a reference's type is `eqable`.
+// Whether `==` can compare the first parameter of a reference's type.
 let eqArg = ty => switch ty {
-  | Some(Types.TyFn(a, _)) => eqable(a)
+  | Some(Types.TyFn(a, _)) => eqDeep(a)
   | _ => false
 }
 
@@ -293,13 +341,37 @@ let rowHoldsFn = row => switch row {
 let scheme = ty =>
   { vars: [], rvars: [], ty, eq: [], ord: [], eqRows: [], ordRows: [] }
 
+// `st` with a new instance of the generic `f` at type `t`, under `key`.
+// `made` maps each generic name to its instance keys: a key's text cannot
+// tell `f` from a linked name that starts with `f:` (ADR 0197).
+let addInst = (st, f, key, q: MonoInst, t) =>
+  {
+    ...st,
+    insts: Map.set(key, q.name, st.insts),
+    made: Map.set(f, Map.getOr([], f, st.made) ++ [key], st.made),
+    queue: st.queue ++ [q],
+    env: Map.set(q.name, scheme(t), st.env)
+  }
+
+// The callee spans of the calls in `e`, each with its argument count.
+let callHeads = e => switch e {
+  | Ast.ECall(Ast.ERef(_, rsp), args, None, _) => [
+      (spanKey(rsp), Array.length(args))
+    ]
+      ++ Array.flatMap(callHeads, args)
+  | _ => Array.flatMap(callHeads, children(e))
+}
+
 // One function or top-level value: rename its references to generic
-// functions, and make each new instance they name.
+// functions, and make each new instance they name. A saturated call to a
+// helper that the emitter writes inline names the helper and makes no
+// instance (ADR 0208).
 let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.Ty>, effectful: Set<string>, resolve, st) => switch stmt {
   | Ast.SLet(_, ns, _, value, exported, doc, sp) => let (params, body) = switch value {
       | Ast.ELambda(ps, b, _) => (ps, b)
       | v => ([], v)
     } in
+    let heads = Map.fromEntries(callHeads(body)) in
     let found = freeRefs(body, Set.fromArray(paramNames(params)))
       |> Array.flatMap(r =>
         let (g, rsp) = r in
@@ -309,6 +381,10 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
         (acc, r) =>
           let (g, f, rsp) = r in
             switch Map.get(spanKey(rsp), tys) |> Option.map(widenLits) {
+              | _ when Option.isSome(Map.get(f, inlineArity)) && Map.get(f, inlineArity) == Map.get(spanKey(rsp), heads) => {
+                  ...acc,
+                  renames: Map.set(refKey(g, rsp), f, acc.renames)
+                }
               | Some(t) when concrete(t) => let key = "${f}:${showType(canon(t))}" in
                   switch Map.get(key, acc.st.insts) {
                     | Some(inst) => {
@@ -317,7 +393,7 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                       }
                     | None when // JS evaluates a value once: a second instance would
 // call its externs again.
-Set.has(f, effectful) && (Map.keys(acc.st.insts) |> Array.find(k => Str.startsWith("${f}:", k)) |> Option.isSome) => {
+Set.has(f, effectful) && Map.has(f, acc.st.made) => {
                         ...acc,
                         st: fail(
                           acc.st,
@@ -341,15 +417,22 @@ Set.has(f, effectful) && (Map.keys(acc.st.insts) |> Array.find(k => Str.startsWi
                                 inst,
                                 acc.renames
                               ),
-                              st: {
-                                ...acc.st,
-                                insts: Map.set(key, inst, acc.st.insts),
-                                queue: acc.st.queue
-                                  ++ [{ name: inst, generic: f, subst }],
-                                env: Map.set(inst, scheme(t), acc.st.env)
-                              }
+                              st: addInst(
+                                acc.st,
+                                f,
+                                key,
+                                { name: inst, generic: f, subst },
+                                t
+                              )
                             }
-                          | None => acc
+                          | None => {
+                              ...acc,
+                              st: fail(
+                                acc.st,
+                                "wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${Map.get(f, generic) |> Option.mapOr("(none)", showType)}",
+                                rsp
+                              )
+                            }
                         }
                   }
               | _ => {
@@ -452,23 +535,16 @@ let localLets = e => localLetsIn(e, [])
 
 // Each `let … in` of `e`, outermost first. Adjacent local lambdas are one
 // recursive group, so an earlier member's value may use a later binding:
-// `pre` holds the members of the group before `e`. A binding's `pre` leaves
-// out each earlier member of its own name, whose uses are its own.
+// `pre` holds the members of the group before `e`. A lambda whose name is
+// already in the group starts the next group, as `localGroup` does (ADR 0197).
 let localLetsIn = (e, pre) => switch e {
   | Ast.ELetIn(name, nsp, _, value, body, sp) => let lam = isLambda(value) in
-      [
-        {
-          name,
-          nsp,
-          body,
-          sp,
-          pre: lam
-            ? pre |> Array.filter(m => m.name != name) |> map(m => m.value)
-            : []
-        }
-      ]
+    let pre2 = Array.find(m => m.name == name, pre) |> Option.isSome
+      ? []
+      : pre in
+      [{ name, nsp, body, sp, pre: lam ? pre2 |> map(m => m.value) : [] }]
         ++ localLetsIn(value, [])
-        ++ localLetsIn(body, lam ? pre ++ [{ name, value }] : [])
+        ++ localLetsIn(body, lam ? pre2 ++ [{ name, value }] : [])
   | _ => Array.flatMap(c => localLetsIn(c, []), children(e))
 }
 
@@ -633,8 +709,31 @@ let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], kee
 /// the types of the instances' span tables and of the pinned bindings, which
 /// `typed` does not have.
 export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], lib: MonoLib) =>
+  // A helper's reference to a name it does not define, such as `floor` or
+  // `Some`, is the prelude's, whatever the program defines (ADR 0198).
+  let libOwn = Set.fromArray(
+    lib.stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, _, _, _, _) => [name]
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
+        | _ => []
+      })
+  ) in
+  let libStmts = lib.stmts
+    |> map(s => switch s {
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
+          n,
+          nsp,
+          annot,
+          markPrelude(value, libOwn),
+          exported,
+          doc,
+          sp
+        )
+      | other => other
+    }) in
   let pinned = pinLets(stmts, typed) in
-  let libPinned = pinLets(lib.stmts, lib.typed) in
+  let libPinned = pinLets(libStmts, lib.typed) in
   let spanTys = Map.fromEntries(
     pinned.typed |> map(t => (spanKey(t.span), t.ty))
   ) in
@@ -644,7 +743,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   let rootTys = rooted.tys in
   let fns = Map.fromEntries(
     fnsOf(stmts, env, pinned.typed, isGeneric)
-      ++ fnsOf(lib.stmts, lib.env, libPinned.typed, _ => true)
+      ++ fnsOf(libStmts, lib.env, libPinned.typed, _ => true)
   ) in
   let generic = Map.fromEntries(
     Map.keys(fns)
@@ -667,23 +766,21 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
           ++ freeRefs(value, own)
       | _ => []
     })
+    |> map(r => let (n, rsp) = r in (unprelude(n) |> Option.unwrapOr(n), rsp))
     |> Array.filter(r => let (n, _) = r in Str.startsWith("__wasm_", n))
     |> Array.reduce(
       (st, r) =>
         let (n, rsp) = r in
           fail(st, "wasm: the name '${n}' is reserved (prefix '__wasm_')", rsp),
-      { insts: #{}, queue: [], env, errs: [] }
+      { insts: #{}, made: #{}, queue: [], env, errs: [] }
     ) in
-  // A reference's function: a generic one, or the helper a prelude name
-  // resolves to, unless the program defines that name itself. `show`
-  // resolves by the type of its argument, at the reference's type `ty`.
-  let resolve = (g, ty) =>
-    Map.has(g, generic)
-      ? Some(g)
-      : Set.has(g, own)
-      ? None
-      : Array.contains(g, globals)
+  // The helper a prelude name resolves to. `show` resolves by the type of
+  // its argument, at the reference's type `ty`.
+  let builtin = (g, ty) =>
+    Array.contains(g, globals)
       ? Some("__wasm_${g}")
+      : Map.has(g, renamedGlobals)
+      ? Map.get(g, renamedGlobals)
       : g == "show"
       ? switch ty |> Option.map(widenLits) {
         | Some(Types.TyFn(Types.TyCon(t, []), _)) when Array.contains(t, Strings.shown) => Some(
@@ -693,6 +790,10 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       }
       : memberOf("Array", members, g)
         |> Option.flatMap(m => arrayOk(m, ty) ? Some("__wasm_${m}") : None)
+        |> Option.orElse(
+          memberOf("Array", arrayMembers, g)
+            |> Option.map(m => "__wasm_Array_${m}")
+        )
         |> Option.orElse(
           memberOf("Str", Strings.members, g)
             |> Option.map(m => "__wasm_Str_${m}")
@@ -724,6 +825,17 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   // A value that holds a function may call what its initializer names, as
   // `let alias = mk` does. Another value is a global read: its externs ran
   // when it was set.
+  // A reference's function: a generic one, or the helper a prelude name
+  // resolves to, unless the program defines that name itself. A name in the
+  // prelude spelling resolves only to a helper (ADR 0198).
+  let resolve = (g, ty) => switch unprelude(g) {
+    | Some(p) => builtin(p, ty)
+    | None => Map.has(g, generic)
+        ? Some(g)
+        : Set.has(g, own)
+        ? None
+        : builtin(g, ty)
+  } in
   let names = rs => rs |> map(r => let (g, _) = r in g) in
   let refsOf = Map.fromEntries(
     stmts
@@ -767,13 +879,7 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
   // The first effectful value with no instance yet.
   let unmade = (vals, st) =>
     Set.toArray(effectful)
-      |> Array.find(n =>
-        !Map.has(
-          n,
-          vals
-        ) && !(Map.keys(st.insts)
-          |> Array.find(k => Str.startsWith("${n}:", k))
-          |> Option.isSome)) in
+      |> Array.find(n => !Map.has(n, vals) && !Map.has(n, st.made)) in
   // Whether no type variable of `n` is in the first `arity` parameters (at
   // least one: a nullary function takes unit).
   let resultOnly = (n, arity) => switch Map.get(n, env) {
@@ -800,12 +906,13 @@ export let monomorphize = (stmts, env: Map<string, Schemes.Scheme>, typed: [Type
       } in
       let t = applyTy(subst, sc.ty) in
       let inst = own ? n : "${n}#${show(Map.size(st.insts))}" in
-        {
-          ...st,
-          insts: Map.set("${n}:${showType(canon(t))}", inst, st.insts),
-          queue: st.queue ++ [{ name: inst, generic: n, subst }],
-          env: Map.set(inst, scheme(t), st.env)
-        }
+        addInst(
+          st,
+          n,
+          "${n}:${showType(canon(t))}",
+          { name: inst, generic: n, subst },
+          t
+        )
     | None => st
   } in
   let roots = stmts

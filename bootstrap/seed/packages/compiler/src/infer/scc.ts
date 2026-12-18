@@ -20,15 +20,33 @@ import {
   _Map_has,
   _Map_set,
   _Option_match,
+  _PMap,
+  _PSet,
+  _P_MIN,
   _Set_add,
   _Set_diff,
   _Set_fromArray,
   _Set_has,
   _curry,
   _done,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
   _recur,
   _setAdd,
+  add,
   eq,
   length,
   min,
@@ -135,13 +153,11 @@ const connectAllFrom = (i: number, n: number, adj: number[][], st: TSt): TSt => 
     if (j >= n) {
       return current;
     } else {
-      {
-        const $recur0: number = j + 1;
-        const $recur1: TSt = hasIndex(j, current) ? current : connect(j, adj, current);
-        j = $recur0;
-        current = $recur1;
-        continue;
-      }
+      const $recur0: number = j + 1;
+      const $recur1: TSt = hasIndex(j, current) ? current : connect(j, adj, current);
+      j = $recur0;
+      current = $recur1;
+      continue;
     }
   }
 };

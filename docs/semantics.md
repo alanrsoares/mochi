@@ -62,7 +62,9 @@ backend") and `test/wasm-workerd.spec.ts`.
 - A constructor pattern matches a value of that constructor whose payload
   matches the sub-patterns, left to right. `_` matches anything, a variable
   matches anything and binds it, and `p as x` matches what `p` matches and
-  binds the whole value to `x`.
+  binds the whole value to `x`. This holds for any `p`, a tuple pattern too,
+  and inside another pattern ("an as-name on a tuple pattern binds the whole
+  value" in the oracle, [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - An or-pattern `p | q` matches when any alternative matches.
 - A number literal pattern matches with `===`: `0` matches `-0`, and no
   pattern matches `NaN`. `true` and `false` match only themselves.
@@ -92,10 +94,19 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
 - An optional field `a?: T` reads as `Option<T>`: `Some(v)` when the record
   has it, `None` when it does not. A record without the field, or with it as
   a required `T`, may stand for one with it optional, where inference allows
-  it (an annotation, or a call whose parameter has an optional field). `==`
-  and `compare` treat an absent field as `None` ("optional fields fit through
-  closures, results, spreads and globals" in `test/wasm-oracle.spec.ts`,
-  [ADR 0194](adr/0194-wasm-optional-record-fields.md)).
+  it (an annotation, or a call whose parameter has an optional field), and a
+  constructor's payload and the operands of `==` and `compare` fit the same
+  way. `==` and `compare` treat an absent field as `None` ("optional fields
+  fit through closures, results, spreads and globals" in
+  `test/wasm-oracle.spec.ts`, [ADR 0194](adr/0194-wasm-optional-record-fields.md)).
+- `compare` on two records compares the fields in label order. An absent
+  field is `None`, which orders before any `Some` ("compare reads an absent
+  optional field as None" in `test/wasm-oracle.spec.ts`,
+  [ADR 0199](adr/0199-wasm-emit-validity.md)).
+- Known JS difference: an optional field of type `unit` that a record has
+  reads as `None` on JS, because JS stores `()` as `undefined`. Wasm reads
+  `Some(())`. The oracle has no such case
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 
 ## Tuples
 
@@ -115,13 +126,27 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
 - A function of `n` parameters applied to `n` arguments runs its body. Applied
   to fewer, it is a function of the rest: `f(a, b)`, `f(a)(b)` and
   `let g = f(a) in g(b)` are the same. Applied to more, its result is applied
-  to the rest.
+  to the rest. This holds when the result is a function that the body makes,
+  and through a callee whose arity the call does not know ("over-application
+  applies the result" in the oracle,
+  [ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)). The TypeScript
+  backend applies the rest only when the call knows the callee's arity.
+  An effect in the body before it returns a function can run before or
+  after the extra arguments: do not depend on that order.
 - A lambda captures the locals it uses by value, when it is evaluated. Since
   bindings never change, a capture always equals the local. This holds in a
   `loop` too: a lambda made in one iteration keeps that iteration's parameters,
   after `recur` binds new ones (`test/examples.spec.ts`, the oracle).
 - Arguments evaluate left to right, after the callee.
-- A call in tail position does not grow the stack, also through a closure.
+- On wasm, a call in tail position does not grow the stack, also through a
+  closure. On JS, a function's call to itself in tail position does not
+  grow the stack, and other tail calls can: the engine may not eliminate
+  them. Only `loop`/`recur`, and self tail calls that the rewrite takes,
+  are stack-safe on every backend. A `switch` with a guarded arm keeps the
+  recursive call ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md),
+  [ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
+- A `loop`'s inits evaluate left to right, in the scope outside the loop. In
+  `loop (n = n + 1, acc = n)`, both inits read the outer `n`.
 - A generic function behaves the same at every type it is used at
   ("generic functions agree with the JS backend").
 - A record parameter `({ a, b }) => …` binds the argument's fields `a` and
@@ -131,6 +156,9 @@ Backed by `test/wasm-emit.spec.ts` ("closures agree with the JS backend").
   leaves out every label ([ADR 0195](adr/0195-wasm-labeled-parameters.md)). `let (a, b) =
   e in body` is the same as `((a, b) => body)(e)` ("parameter patterns agree
   with the JS backend", [ADR 0183](adr/0183-wasm-parameter-patterns-are-switches.md)).
+- Adjacent local lambdas may call each other (ADR 0067). A local lambda whose
+  name is already in its run starts a new run, so each name in a run means
+  one lambda ([ADR 0197](adr/0197-wasm-complete-tree-walks.md)).
 
 ## Arrays
 
@@ -146,6 +174,11 @@ Backed by `test/wasm-emit.spec.ts` ("arrays agree with the JS backend") and
   length, and binds `rest` to the elements after the listed ones.
 - `map`, `filter`, `reduce` and `flatMap` call their function once per
   element, first to last. `reduce(f, init, xs)` is `f(…f(init, x1)…, xn)`.
+- `Array.range(lo, hi)` is `lo`, `lo + 1`, `lo + 1 + 1`, … while the value is
+  below `hi`: the values of the lazy `range(lo, hi)`, in an array. It is
+  empty when `hi <= lo` or a bound is `NaN`. Past 2^53, where `+ 1` cannot
+  advance the value, it ends after that value
+  ([ADR 0203](adr/0203-eager-array-range.md)).
 - `Array.take(n, xs)` and `Array.drop(n, xs)` cut like JS `slice`: `n` is
   truncated toward zero, `NaN` is `0`, and a negative `n` counts from the end.
   `Array.tail([])` is `[]`.
@@ -154,7 +187,10 @@ Backed by `test/wasm-emit.spec.ts` ("Set, Option and Array.get agree with the
 JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
 
 - `Array.get(i, xs)` is `Some` of the element at integer index `i`, when
-  `0 <= i < length(xs)`, and `None` otherwise.
+  `0 <= i < length(xs)`, and `None` otherwise. A fractional `i` gives `None`
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+- `Array.sort` and `[...xs]` return a new array, also for an array of
+  fewer than two elements.
 - A set's members compare by SameValueZero: `NaN` is a member of a set that
   holds it, and `0` and `-0` are one member, stored as `0`. `Set.toArray` gives the members
   in the order they were first added. `Set.union(a, b)` is `a`'s members,
@@ -166,6 +202,12 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   `Set.empty` and `Map.empty` are the empty set and map. A map literal
   `#{ k: v }` compiles when its keys are distinct number, string or bool
   literals.
+- A set literal `#{a, ...s, b}` is `Set.fromArray([a, ...s, b])`: its
+  distinct members in the order they first appear. A spread adds the
+  members of a set ("set literals keep distinct elements in order" in
+  `test/wasm-oracle.spec.ts`, [ADR 0199](adr/0199-wasm-emit-validity.md)).
+  The JS backend builds a set literal with `new Set`, so it does not yet
+  find a record or array member by `==` there.
 
 Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
 contains agree with the JS backend") and
@@ -188,14 +230,14 @@ contains agree with the JS backend") and
 - `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
   elements or of their keys. Where a key is `NaN`, the order is not
   specified, as in JS.
-- `Array.contains(x, xs)` compares by `==` on numbers, bools and strings, so
-  `NaN` is never contained.
+- `Array.contains(x, xs)` and `Option.contains(x, o)` compare by `==`, so
+  `NaN` is never contained. Records, tuples, variants, arrays, sets and maps
+  compare structurally ([ADR 0201](adr/0201-wasm-set-map-struct-types.md)).
 - `Array.dedupe(xs)` keeps each element that `==` finds equal to itself and
   to no earlier element, so it drops every `NaN`. `Array.dedupeBy(f, xs)`
   keeps each element whose key `==` finds equal to no kept key, so a `NaN`
-  key is always kept. Records, tuples, variants and arrays compare
-  structurally. A key that holds a function, a `Set` or a `Map` is a
-  diagnostic.
+  key is always kept. Records, tuples, variants, arrays, sets and maps
+  compare structurally. A key that holds a function is a diagnostic.
 
 Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 [ADR 0185](adr/0185-wasm-map-as-array-of-entries.md).
@@ -248,8 +290,9 @@ Backed by `test/wasm-emit.spec.ts` ("strings agree with the JS backend") and
 - An interpolation `"…${e}…"` evaluates its holes left to right and joins
   them with its literal text. Every hole is a string (ADR 0023).
 - `Str.length(s)` is the number of code units.
-- `Str.codeAt(i, s)` is `Some` of the code unit at `i` truncated toward zero,
-  when `0 <= i < Str.length(s)`, and `None` otherwise. `NaN` gives `None`.
+- `Str.codeAt(i, s)` is `Some` of the code unit at integer index `i`, when
+  `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` and `NaN`
+  give `None` ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - `Str.slice(a, b, s)` cuts like JS `slice`: `a` and `b` are truncated toward
   zero, `NaN` is `0`, and a negative index counts from the end. When `b` is
   not after `a`, the result is `""`.
@@ -262,7 +305,8 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 - `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
   and of a bool `"true"` or `"false"`.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
-  `0 <= i < Str.length(s)`, and `None` otherwise.
+  `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` gives
+  `None`.
 - `Str.split(sep, s)` is JS `split`: an empty `sep` gives each code unit, and
   an empty `s` with a non-empty `sep` gives `[""]`. `Str.join(sep, xs)` is JS
   `join`.
@@ -293,6 +337,10 @@ module") and [ADR 0177](adr/0177-wasm-modules-link-into-one-module.md),
 - A module that two modules import is one module: its functions and types
   exist once.
 - A program's exports are the exports of its entry module.
+- A name that a module does not bind is the prelude's. A binding of the
+  same name in another module, the entry too, does not change it. The
+  backend's own helpers use the prelude's names in the same way
+  ([ADR 0198](adr/0198-wasm-prelude-name-hygiene.md)).
 
 ## Top-level values
 
@@ -304,7 +352,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - Values are evaluated in source order. A module's values are evaluated
   before those of the modules that import it.
 - A value may not read itself or a later value while it is evaluated, also
-  through a function it calls. JS throws there; wasm rejects the program.
+  through a function it calls. It may not reach a function declared after it
+  either, because JS has not defined that function yet. JS throws there;
+  wasm rejects the program. Wasm also rejects a reference in a lambda that
+  the value does not call while it is evaluated
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
 - A type variable that nothing fixes, such as the element type of `[]` in
   `Array.length([])`, is unit, and such an open record row is closed
   ([ADR 0188](adr/0188-wasm-unfixed-type-variables-default-to-unit.md)). No
@@ -324,6 +376,15 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   function, such as `let alias = mk`, counts as a call of what it names. A
   generic value that reaches an extern and has no use still gets one copy,
   with its type variables at unit, so its externs run once, as in JS.
+- An extern call passes the JS backend's values. A record, a variant or an
+  array argument converts to the JS value, and a bool argument is a JS
+  boolean. A record, a variant or an array result converts back
+  ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
+  `Map`, a closure or a record with an optional field, also one nested in a
+  parameter or result, that an extern takes or returns is a diagnostic.
+- A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
+  as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
+  makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).
 - A program may make at most 4,096 instances of generic functions. The use
   that would make the next one is a diagnostic
   ([ADR 0191](adr/0191-wasm-instance-cap-4096.md)).
@@ -340,12 +401,22 @@ backend") and [ADR 0179](adr/0179-wasm-structural-equality.md).
   field is equal. Two variant values are equal when they have the same
   constructor and each payload field is equal. Two arrays are equal when
   they have the same length and each element is equal.
-- A record converted to a type with optional fields (ADR 0194), at a call,
-  a result or an annotated `let`, is a new value in wasm. Two conversions of
-  one record are not the same value, so where a field holds `NaN`, `==` is
-  `false` in wasm and `true` in JS. Known gap: fix it when a case needs it.
-- `==` on a function, or on a type that may hold a `Set`, is not in the
-  wasm slice.
+- Because a value is equal to itself first, `==` on a value that holds
+  `NaN` depends on identity. It is not specified whether an operation
+  returns its argument or a copy of it, so `x == f(x)` may differ between
+  backends when `x` holds `NaN`. Examples are a record that a fit copies,
+  `let?`, and the `Result` and `Option` helpers that pass a value on. The
+  array helpers and `[...xs]` always copy
+  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+- `==` on two sets or two maps ignores insertion order, as the JS `eq` does
+  ([ADR 0201](adr/0201-wasm-set-map-struct-types.md)). Two sets are equal
+  when they have the same size and each member of one is a member of the
+  other, by SameValueZero on numbers, so `#{NaN}` equals `#{NaN}`. Two maps
+  are equal when they have the same size, and for each key of one the
+  other has the key and the two values are `==`. A set or a map is equal to
+  itself first.
+- `==` on a function, or on a type that may hold one or a `Dict`, is not in
+  the wasm slice.
 
 ## Exports
 
@@ -354,11 +425,13 @@ backend's values") and [ADR 0180](adr/0180-wasm-exports-convert-js-values.md).
 
 - An export that takes or returns a record, a variant or an array takes and
   returns the JS backend's value of it. A record is a plain object of its
-  labels. A variant value is an object of its tag key (`_tag` unless
+  labels, with its keys in label order. A JS record keeps the order of its
+  literal, so `Object.keys` can differ; deep equality does not see key
+  order ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)). A variant value is an object of its tag key (`_tag` unless
   `@tag` changes it), its tag, and its field keys (`_0`, `_1`, … for a
   positional field). An array is a JS array.
 - Each call converts its arguments and its result. The result is a new JS
   value: a nullary constructor is a new object each time.
 - A value with a tag that no constructor of its type has traps.
-- An export that takes or returns a function, a `Set`, or a record with an
-  optional field is not in the wasm slice.
+- An export that takes or returns a function, a `Set`, a `Map`, or a record
+  with an optional field is not in the wasm slice.

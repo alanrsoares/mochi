@@ -39,11 +39,13 @@ import { linkModules } from "../wasm/link.mochi"
 
 // Prelude tables from the generated shim (as in compile.mochi). Threaded opaquely
 // into inferProgramImports / codegen; module.mochi never inspects them.
-extern builtins : Map<string, a> = "../prelude/prelude.gen.mjs" "builtins"
-extern namespaces : Map<string, Map<string, a>> = "../prelude/prelude.gen.mjs" "namespaces"
-extern namespaceRuntime : Map<string, Map<string, string>> = "../prelude/prelude.gen.mjs" "namespaceRuntime"
-extern preludeJsDefs : Map<string, string> = "../prelude/prelude.gen.mjs" "preludeJsDefs"
-extern runtimeDeps : Map<string, [string]> = "../prelude/prelude.gen.mjs" "runtimeDeps"
+import {
+  builtins,
+  namespaces,
+  namespaceRuntime,
+  preludeJsDefs,
+  runtimeDeps
+} from "../prelude/prelude.gen.mochi"
 
 // Stmt/Pattern ctors via namespace import (ADR 0002) — only SImport/SImportNs are
 // destructured here; other stmts flow opaquely to the passes.
@@ -512,7 +514,7 @@ let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) 
                 |> map(e => atPath("type", loaded.path, e))
             )
           | Ok(r) => let js = codegenWith(
-              loaded.stmts,
+              r.stmts,
               res.keys,
               opts.runtime,
               namespaceRuntime,
@@ -862,7 +864,8 @@ let inferModule = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImport
                   ]
                 },
                 env: r.env,
-                types: r.types
+                types: r.types,
+                stmts: r.stmts
               }
             )
         }
@@ -1167,7 +1170,7 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
       | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => let body = emitTsModuleWith(
-              loaded.stmts,
+              r.stmts,
               r.env,
               r.types,
               r.letParams,
@@ -1338,7 +1341,7 @@ let dtsOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom
                 target: ctx.target,
                 dts: loaded.path == ctx.target
                   ? emitDtsFromTypedWith(
-                    loaded.stmts,
+                    r.stmts,
                     r.env,
                     // Dependency aliases stay in scope for the same reason the
                     // `.ts` backend keeps them: inference expands record aliases
@@ -1504,7 +1507,7 @@ let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
                           importFroms(p.stmts)
                             |> map(f => (f, resolveImport(p.path, f)))
                         ),
-                        stmts: p.stmts,
+                        stmts: x.stmts,
                         env: x.env,
                         typed: x.types
                       }

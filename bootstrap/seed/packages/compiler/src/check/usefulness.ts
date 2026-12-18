@@ -117,82 +117,84 @@ const isWildMP: (mp: MP) => boolean = (mp: MP) => {
  * Split top-level or-patterns into separate rows — each alt is its own row.
  */
 export const explodePat: (p: Pattern) => Pattern[] = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat } = $match;
-      return explodePat(pat);
-    }
-    case "POr": {
-      const { alts } = $match;
-      return _Array_flatMap(explodePat, alts);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "POr") {
+        const { alts } = $loopMatch;
+        return _Array_flatMap(explodePat, alts);
+      }
       return [p];
     }
   }
 };
 const toMP: (p: Pattern) => MP = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PAs": {
-      const { pat } = $match;
-      return toMP(pat);
-    }
-    case "PWild": {
-      return MWild as MP;
-    }
-    case "PUnit": {
-      return MWild as MP;
-    }
-    case "PBind": {
-      return MWild as MP;
-    }
-    case "PLit": {
-      const { value: v } = $match;
-      return MNum(v);
-    }
-    case "PBool": {
-      const { value: v } = $match;
-      return MBool(v);
-    }
-    case "PStr": {
-      const { value: v } = $match;
-      return MStr(v);
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return MTuple(map(toMP, elems));
-    }
-    case "PCtor": {
-      const { ctor: name, args, ns } = $match;
-      return MCtor(
-        _Option_match(
-          ns,
-          () => name,
-          (alias) => `${alias}.${name}`,
-        ),
-        map(toMP, args),
-      );
-    }
-    case "PRecord": {
-      const { fields } = $match;
-      return MRecord(
-        map((f: PatField) => f.label, fields),
-        map((f: PatField) => toMP(f.pat), fields),
-      );
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      return MArr(map(toMP, elems), _Option_isSome(rest));
-    }
-    case "PList": {
-      return MOpaque as MP;
-    }
-    case "POr": {
-      return MOpaque as MP;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PWild") {
+        return MWild as MP;
+      }
+      if ($loopMatch._tag === "PUnit") {
+        return MWild as MP;
+      }
+      if ($loopMatch._tag === "PBind") {
+        return MWild as MP;
+      }
+      if ($loopMatch._tag === "PLit") {
+        const { value: v } = $loopMatch;
+        return MNum(v);
+      }
+      if ($loopMatch._tag === "PBool") {
+        const { value: v } = $loopMatch;
+        return MBool(v);
+      }
+      if ($loopMatch._tag === "PStr") {
+        const { value: v } = $loopMatch;
+        return MStr(v);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return MTuple(map(toMP, elems));
+      }
+      if ($loopMatch._tag === "PCtor") {
+        const { ctor: name, args, ns } = $loopMatch;
+        return MCtor(
+          _Option_match(
+            ns,
+            () => name,
+            (alias) => `${alias}.${name}`,
+          ),
+          map(toMP, args),
+        );
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields } = $loopMatch;
+        return MRecord(
+          map((f: PatField) => f.label, fields),
+          map((f: PatField) => toMP(f.pat), fields),
+        );
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return MArr(map(toMP, elems), _Option_isSome(rest));
+      }
+      if ($loopMatch._tag === "PList") {
+        return MOpaque as MP;
+      }
+      if ($loopMatch._tag === "POr") {
+        return MOpaque as MP;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -278,12 +280,31 @@ const recordLabelsOf: (col: MP[]) => string[] = (col: MP[]) =>
   reduce(labelsOfMP, [] as string[], col);
 const indexOfLabel: <A>(l: A, labels: A[], i: number) => number = _curry(
   3,
-  <A>(l: A, labels: A[], i: number) =>
-    _Option_match(
-      _Array_get(i, labels),
-      () => 0 - 1,
-      (x) => (eq(x, l) ? i : indexOfLabel(l, labels, i + 1)),
-    ),
+  <A>(l: A, labels: A[], i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, labels);
+        if ($loopMatch._tag === "None") {
+          return 0 - 1;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (eq(x, l)) {
+            return i;
+          } else {
+            const $recur0 = l;
+            const $recur1 = labels;
+            const $recur2 = i + 1;
+            l = $recur0;
+            labels = $recur1;
+            i = $recur2;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const fieldOf: <A>(l: A, labels: A[], pats: MP[]) => MP = _curry(
   3,
@@ -337,15 +358,28 @@ const arrComplete: <A>(shape: { restFrom: Option<number>; fixed: number[] } & A)
 const arrMissingLen: <A>(
   shape: { fixed: number[]; restFrom: Option<number> } & A,
   n: number,
-) => number = _curry(2, <A>(shape: { fixed: number[]; restFrom: Option<number> } & A, n: number) =>
-  !_Array_contains(n, shape.fixed) &&
-  _Option_match(
-    shape.restFrom,
-    () => true,
-    (r) => n < r,
-  )
-    ? n
-    : arrMissingLen(shape, n + 1),
+) => number = _curry(
+  2,
+  <A>(shape: { fixed: number[]; restFrom: Option<number> } & A, n: number) => {
+    while (true) {
+      if (
+        !_Array_contains(n, shape.fixed) &&
+        _Option_match(
+          shape.restFrom,
+          () => true,
+          (r) => n < r,
+        )
+      ) {
+        return n;
+      } else {
+        const $recur0 = shape;
+        const $recur1 = n + 1;
+        shape = $recur0;
+        n = $recur1;
+        continue;
+      }
+    }
+  },
 );
 const rangeArr = (i: number, top: number): number[] =>
   i > top ? ([] as number[]) : _Array_prepend(i, rangeArr(i + 1, top));
@@ -536,8 +570,19 @@ const takenNums: (heads: MHead[]) => number[] = (heads: MHead[]) =>
       }
     }
   }, heads);
-const freshNum = (taken: number[], i: number): number =>
-  _Array_contains(i, taken) ? freshNum(taken, i + 1) : i;
+const freshNum = (taken: number[], i: number): number => {
+  while (true) {
+    if (_Array_contains(i, taken)) {
+      const $recur0 = taken;
+      const $recur1 = i + 1;
+      taken = $recur0;
+      i = $recur1;
+      continue;
+    } else {
+      return i;
+    }
+  }
+};
 const takenStrs: (heads: MHead[]) => string[] = (heads: MHead[]) =>
   _Array_flatMap((h: MHead) => {
     const $match = h;
@@ -554,8 +599,20 @@ const takenStrs: (heads: MHead[]) => string[] = (heads: MHead[]) =>
 const starsOf: (n: number) => string = (n: number) =>
   n <= 0 ? "" : _Str_concat("*", starsOf(n - 1));
 const freshStr = (taken: string[], i: number): string => {
-  const s: string = starsOf(i);
-  return _Array_contains(s, taken) ? freshStr(taken, i + 1) : s;
+  while (true) {
+    {
+      const s: string = starsOf(i);
+      if (_Array_contains(s, taken)) {
+        const $recur0 = taken;
+        const $recur1 = i + 1;
+        taken = $recur0;
+        i = $recur1;
+        continue;
+      } else {
+        return s;
+      }
+    }
+  }
 };
 const ctorNames: (heads: MHead[]) => string[] = (heads: MHead[]) =>
   _Array_flatMap((h: MHead) => {
@@ -690,34 +747,65 @@ const tryHeads = (
   reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
   fuel: number,
   i: number,
-): URes =>
-  _Option_match(
-    _Array_get(i, heads),
-    () => UNone(fuel),
-    (h) => {
-      const arity: number = _Option_unwrapOr(0, _Array_get(i, arities));
-      const $match = useful(specializeM(m, h, arity, labels), arity + width - 1, reg, fuel);
-      switch ($match._tag) {
-        case "UFuel": {
-          return UFuel as URes;
-        }
-        case "UNone": {
-          const { fuel: f2 } = $match;
-          return tryHeads(m, heads, arities, labels, width, reg, f2, i + 1);
-        }
-        case "USome": {
-          const { row, fuel: f2 } = $match;
-          return USome(
-            _Array_prepend(rebuild(h, _Array_take(arity, row), labels), _Array_drop(arity, row)),
-            f2,
-          );
-        }
-        default: {
-          throw new Error("non-exhaustive match");
+): URes => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, heads);
+      if ($loopMatch._tag === "None") {
+        return UNone(fuel);
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: h } = $loopMatch;
+        {
+          const arity: number = _Option_unwrapOr(0, _Array_get(i, arities));
+          {
+            const $loopMatch = useful(
+              specializeM(m, h, arity, labels),
+              arity + width - 1,
+              reg,
+              fuel,
+            );
+            if ($loopMatch._tag === "UFuel") {
+              return UFuel as URes;
+            }
+            if ($loopMatch._tag === "UNone") {
+              const { fuel: f2 } = $loopMatch;
+              const $recur0 = m;
+              const $recur1 = heads;
+              const $recur2 = arities;
+              const $recur3 = labels;
+              const $recur4 = width;
+              const $recur5 = reg;
+              const $recur6 = f2;
+              const $recur7 = i + 1;
+              m = $recur0;
+              heads = $recur1;
+              arities = $recur2;
+              labels = $recur3;
+              width = $recur4;
+              reg = $recur5;
+              fuel = $recur6;
+              i = $recur7;
+              continue;
+            }
+            if ($loopMatch._tag === "USome") {
+              const { row, fuel: f2 } = $loopMatch;
+              return USome(
+                _Array_prepend(
+                  rebuild(h, _Array_take(arity, row), labels),
+                  _Array_drop(arity, row),
+                ),
+                f2,
+              );
+            }
+            throw new Error("non-exhaustive match");
+          }
         }
       }
-    },
-  );
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const usefulHead = (
   m: MP[][],
   col: MP[],

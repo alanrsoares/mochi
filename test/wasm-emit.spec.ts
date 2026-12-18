@@ -8,6 +8,7 @@ import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildWasmWith } from "@mochi/compiler/module";
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
+import { match } from "@onrails/pattern";
 import fc from "fast-check";
 
 type NumFn = (...args: number[]) => number;
@@ -1117,6 +1118,39 @@ describe("top-level values agree with the JS backend (ADR 0178)", () => {
     );
   });
 
+  test("values past one function's locals run in order from more init functions (ADR 0199)", () => {
+    // 260 values of 100 `compare` calls take 52,000 locals; an engine
+    // accepts 50,000 in one function. Each value reads the one before it.
+    const row = Array.from({ length: 100 }, (_, i) => `compare(${i}, 1)`).join(", ");
+    const vals = Array.from(
+      { length: 260 },
+      (_, i) => `let g${i} = [${i === 0 ? "0" : `Array.length(g${i - 1})`}, ${row}]`,
+    ).join("\n");
+    const src = `${vals}\nexport let main = (x: number) => Array.length(g259) + x`;
+    const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(src))).exports as Record<
+      string,
+      AnyFn
+    >;
+    const jx = compileAndEval(src.replace("export let", "let"), "{ main }") as Record<
+      string,
+      AnyFn
+    >;
+    expect(ex.main?.(1)).toBe(jx.main?.(1));
+  }, 60_000);
+
+  test("a value that would push its init function past the locals limit starts a new one", () => {
+    // g0 takes 200 locals, g1 49,806: each fits one function, both do not.
+    const row = (n: number) => Array.from({ length: n }, (_, i) => `compare(${i}, 1)`).join(", ");
+    const src = `let g0 = [0, ${row(100)}]
+let g1 = [Array.length(g0), ${row(24_900)}]
+export let main = (x: number) => Array.length(g1) + x`;
+    const ex = new WebAssembly.Instance(new WebAssembly.Module(bytesOf(src))).exports as Record<
+      string,
+      AnyFn
+    >;
+    expect(ex.main?.(1)).toBe(24_902);
+  }, 60_000);
+
   test("a generic value compiles once per type instance, in its place (ADR 0187)", () => {
     const src = `extern note : number -> number = "app:log" "note"
 let a = note(1)
@@ -1403,6 +1437,23 @@ describe("parameter patterns agree with the JS backend (ADR 0183)", () => {
       "main.mochi",
     );
     expect(g.f?.(5)).toBe(105);
+  });
+
+  test("a labeled default reads the enclosing scope, not an earlier label", () => {
+    const ex = instantiate(
+      bytesOf(`let a = 10
+let pick = (~a: number, ~b: number = a) => a * 100 + b
+export let f = (n: number) => pick(~a=n)`),
+    );
+    expect(ex.f?.(1)).toBe(110);
+  });
+
+  test("a set literal in a labeled default builds its set", () => {
+    const ex = instantiate(
+      bytesOf(`let pick = (~xs: Set<number> = #{1}) => Set.size(xs)
+export let f = (n: number) => pick() + n`),
+    );
+    expect(ex.f?.(2)).toBe(3);
   });
 });
 
@@ -1945,7 +1996,7 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
 
   test.each([
     [
-      'extern g : bool -> number = "m" "g"\nexport let f = (n: number) => g(n > 1)',
+      'extern g : Set<number> -> number = "m" "g"\nexport let f = (n: number) => g(Set.fromArray([n]))',
       "type of extern 'g'",
       0,
     ],
@@ -2004,6 +2055,137 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
   });
 });
 
+describe("externs convert records, variants, arrays and bools (ADR 0206)", () => {
+  const src = `type Pt = { x: number, y: number }
+extern readIt : string -> Result<string, string> = "app" "readIt"
+extern norm : Pt -> Pt = "app" "norm"
+extern total : [number] -> Option<number> = "app" "total"
+extern flag : bool -> number = "app" "flag"
+export let read = (s: string) => switch readIt(s) { | Ok(v) => "ok:\${v}" | Err(e) => "err:\${e}" }
+export let half = (x: number) => norm({ x, y: 2 }).x
+export let sum = (n: number) => Option.unwrapOr(-1, total(Array.range(0, n)))
+export let bit = (n: number) => flag(n > 1)`;
+  type Pt = { readonly x: number; readonly y: number };
+  const app = {
+    readIt: (s: string) =>
+      s === "" ? { _tag: "Err", error: "empty" } : { _tag: "Ok", value: s.toUpperCase() },
+    norm: (p: Pt): Pt => ({ x: p.x / p.y, y: 1 }),
+    total: (xs: number[]) =>
+      xs.length === 0 ? { _tag: "None" } : { _tag: "Some", value: xs.reduce((a, b) => a + b) },
+    flag: (b: unknown) => (b === true ? 1 : b === false ? 0 : -1),
+  };
+  const mod = new WebAssembly.Module(bytesOf(src));
+  const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), app }).exports as Record<
+    string,
+    AnyFn
+  >;
+  const js = compileAndEval(src.replaceAll("export let", "let"), "{ read, half, sum, bit }", {
+    match,
+    ...app,
+  }) as Record<string, AnyFn>;
+
+  test.each([
+    ["read", "hi"],
+    ["read", ""],
+    ["half", 9],
+    ["sum", 4],
+    ["sum", 0],
+    ["bit", 2],
+    ["bit", 0],
+  ] as const)("%s(%p) agrees with the JS backend", (name, arg) => {
+    expect(ex[name]?.(arg)).toEqual(js[name]?.(arg));
+  });
+});
+
+describe("prelude functions agree as calls and as values (ADR 0208)", () => {
+  const cases: readonly (readonly [string, readonly number[]])[] = [
+    ["round(n)", [2.5, -2.5, -0.5, 0.49999999999999994, 4503599627370497, Number.NaN, -0, 1e300]],
+    ["sign(n)", [3, -3, 0, -0, Number.NaN]],
+    ["pow(n, 0.5) + pow(2, n)", [4, 2.5, -1]],
+    ["Array.reduce(add, 0, Array.map(pow(n), [1, 2, 3]))", [2, 3]],
+    ["hypot(n, 4)", [3, 1e200]],
+    ["mod(n, 3) + div(n, 4)", [-7, 7.5]],
+    ["Array.reduce(add, 0, Array.map(abs, [n, -n, floor(n), ceil(n)]))", [-2.5, 3.2]],
+    ["Array.length(Array.filter(eq(n), [n, 1, n]))", [1, 2]],
+    ["eq({ a: n }, { a: 1 }) ? 1 : 0", [1, 2]],
+    ['compare({ a: n, b: "x" }, { a: 1, b: "y" })', [0, 1, 2]],
+    ["Array.length(Array.filter(lt(n), [0, 1, 2, 3]))", [1, 2]],
+    ["Array.reduce(add, 0, Array.map(compare(n), [0, 1, 2]))", [1, Number.NaN]],
+    ["not(and(n > 1, or(n > 5, n < 3))) ? 1 : 0", [0, 2, 4, 6]],
+    ['compose(x => x + 1, identity)(always(n, "x"))', [1]],
+    ["let _ = ignore(n) in n", [7]],
+    ['Str.length(concat("ab", show(n))) + Array.length(concat([n], [n]))', [12]],
+    ["Option.unwrapOr(-1, Array.max([n, 2, 9])) + Option.unwrapOr(-1, Array.min([n, 2]))", [1, 10]],
+    [
+      "Option.unwrapOr(-1, Array.maxBy(x => 0 - x, [n, 2, 9])) + Option.unwrapOr(-1, Array.minBy(x => x * x, [n, -2]))",
+      [1, 10],
+    ],
+    ["let _ = Array.forEach(x => ignore(x), [n]) in n", [3]],
+    ['Str.length(Option.unwrapOr("", Array.max(["b", show(n), "a"])))', [5, 100]],
+  ];
+  test.each(cases)("%s", (body, args) => {
+    const src = `export let f = (n: number) => ${body}`;
+    const mod = new WebAssembly.Module(bytesOf(src));
+    const f = (new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>)
+      .f as AnyFn;
+    const js = compileAndEval(src.replace("export let", "let"), "f") as AnyFn;
+    for (const n of args) expect(Object.is(f(n), js(n))).toBe(true);
+  });
+
+  test("a saturated call to add or abs is an instruction, not a call", () => {
+    const fBody = (body: string) => {
+      const b = bytesOf(`export let f = (n: number) => ${body}`);
+      let i = 8;
+      const u = () => {
+        let r = 0;
+        let sh = 0;
+        let x = 0;
+        do {
+          x = b[i++] as number;
+          r |= (x & 127) << sh;
+          sh += 7;
+        } while (x & 128);
+        return r;
+      };
+      const imports = WebAssembly.Module.imports(new WebAssembly.Module(b)).filter(
+        (m) => m.kind === "function",
+      ).length;
+      let fIdx = -1;
+      let out: Uint8Array = new Uint8Array();
+      while (i < b.length) {
+        const id = b[i++];
+        const end = u() + i;
+        if (id === 7) {
+          const n = u();
+          for (let k = 0; k < n; k++) {
+            const len = u();
+            const name = new TextDecoder().decode(b.slice(i, i + len));
+            i += len;
+            const kind = b[i++];
+            const idx = u();
+            if (name === "f" && kind === 0) fIdx = idx - imports;
+          }
+        }
+        if (id === 10) {
+          const n = u();
+          for (let k = 0; k < n; k++) {
+            const sz = u();
+            if (k === fIdx) out = b.slice(i, i + sz);
+            i += sz;
+          }
+        }
+        i = end;
+      }
+      return [...out];
+    };
+    // No locals; local.get 0; f64.abs or f64.const 1, f64.add; end.
+    expect(fBody("abs(n)")).toEqual([0x00, 0x20, 0x00, 0x99, 0x0b]);
+    expect(fBody("add(n, 1)")).toEqual([
+      0x00, 0x20, 0x00, 0x44, 0, 0, 0, 0, 0, 0, 0xf0, 0x3f, 0xa0, 0x0b,
+    ]);
+  });
+});
+
 describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
   test.each([
     [
@@ -2041,8 +2223,8 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     [
-      "export let f = (n: number) => Map.set(1, n, #{}) == Map.set(1, n, #{}) ? 1 : 0",
-      "operator 'eq' on this type",
+      "export let f = (n: number) => compare(Map.set(1, n, #{}), Map.set(1, n, #{}))",
+      "call to 'compare'",
       30,
     ],
     [
@@ -2051,7 +2233,7 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       30,
     ],
     [
-      "export let f = (x: number) => Option.contains({ x }, None) ? x : 0",
+      "export let f = (x: number) => Option.contains(() => x, None) ? x : 0",
       "call to 'Option.contains'",
       30,
     ],
@@ -2066,6 +2248,21 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "top-level value 'a' that reads 'b' before it is set",
       29,
     ],
+    [
+      "let a = f(1)\nlet f = (n: number) => n + 1\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reaches 'f' before it is defined",
+      0,
+    ],
+    [
+      "let h = (n: number) => f(n)\nlet a = h(1)\nlet f = (n: number) => n + 1\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reaches 'f' before it is defined",
+      28,
+    ],
+    [
+      "let a = id(1)\nlet id = x => x\nexport let g = (n: number) => a + n",
+      "top-level value 'a' that reaches 'id' before it is defined",
+      0,
+    ],
     ["export let id = x => x", "type of 'id'", 0],
     ["export let f = (n: number) => do { n }", "do block", 30],
     [
@@ -2074,9 +2271,9 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     [
-      "export let f = (n: number) => Set.fromArray([n]) == Set.fromArray([n]) ? 1 : 0",
-      "operator 'eq' on this type",
-      30,
+      "export let f = (n: number) => Array.length(Array.sort([Set.fromArray([n])]))",
+      "call to 'Array.sort'",
+      43,
     ],
     [
       'export let f = (n: number) => let id = x => x in id(n) + Str.length(id("ab"))',
@@ -2272,6 +2469,142 @@ export let f = (n: number) => px({ x: n }) + py({ y: 1 })`,
       "main.mochi",
     );
     expect(c.f?.(5)).toBe(6);
+  });
+
+  test("a labeled call and a map literal link their references (ADR 0197)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `let k = 2
+let scale = (x: number, ~by: number) => x * by
+export let viaLabel = (n: number) => scale(n, ~by=k)
+export let viaMap = (n: number) => Map.getOr(0, "a", #{ "a": k + n })`,
+        "main.mochi": `import { viaLabel, viaMap } from "./dep.mochi"
+let k = 1000
+let scale = (x: number, ~by: number) => x + by
+export let f = (n: number) => viaLabel(n) + viaMap(n) + scale(n, ~by=1)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const c = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(c.f?.(5)).toBe(10 + 7 + 6);
+  });
+
+  test("a value named like a dependency stem keeps one instance (ADR 0197)", () => {
+    const r = buildGraph(
+      {
+        "geometry.mochi": "export let id = x => x",
+        "main.mochi": `import { id } from "./geometry.mochi"
+extern note : number -> number = "app:log" "note"
+let mk = (n: number) => note(n)
+let geometry = { a: mk(1), xs: [] }
+export let f = (n: number) => id(n) + Array.length(Array.append(n, geometry.xs))`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const fx = new WebAssembly.Instance(m, {
+      ...wasmImports(m),
+      "app:log": { note: (n: number) => n },
+    }).exports as Record<string, NumFn>;
+    expect(fx.f?.(4)).toBe(5);
+  });
+
+  test("an entry name does not bind a dependency's prelude names (ADR 0198)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `export let twice = (xs: [number]) => map(x => x * 2, xs)
+export let count = (xs: [number]) => length(xs) + Array.length(filter(x => x > 1, xs))
+export let shown = (n: number) => Str.length(show(n))`,
+        "main.mochi": `import { twice, count, shown } from "./dep.mochi"
+let map = (f: number -> number, xs: [number]) => [0]
+let length = (xs: [number]) => 99
+let filter = (p: number -> bool, xs: [number]) => xs
+let show = (n: number) => "user"
+export let a = (n: number) => Array.get(1, twice([1, n])) |> Option.unwrapOr(-1)
+export let b = (n: number) => count([1, n])
+export let c = (n: number) => shown(n)
+export let d = (n: number) => length([n]) + Str.length(show(n))`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect([x.a?.(5), x.b?.(5), x.c?.(5), x.d?.(5)]).toEqual([10, 3, 1, 103]);
+  });
+
+  test("a dependency's identity is the prelude's, and prelude.mochi is a module", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": "export let viaDep = (n: number) => identity(n)",
+        "prelude.mochi": "export let inc = (n: number) => n + 1",
+        "main.mochi": `import { viaDep } from "./dep.mochi"
+import { inc } from "./prelude.mochi"
+let identity = (n: number) => n + 100
+export let f = (n: number) => viaDep(n) + inc(n) + Array.reduce((a, g) => a + g(n), 0, [inc]) + identity(0)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(1)).toBe(1 + 2 + 2 + 100);
+  });
+
+  test("an extern that takes or returns unit is a diagnostic", () => {
+    expect(
+      JSON.stringify(
+        compileWasmSyncWith(
+          'extern inspect : unit -> number = "host" "inspect"\nexport let f = (n: number) => inspect(()) + n',
+          opts,
+        ),
+      ),
+    ).toContain("unsupported type of extern 'inspect'");
+  });
+
+  test("an entry name does not bind a dependency's compare, pi or math (ADR 0198)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `export let cmp = (n: number) => compare({ a: n, b: "x" }, { a: 2, b: "y" })
+export let area = (r: number) => pi * r * r
+export let fl = (x: number) => floor(x) + ceil(x) + abs(x)`,
+        "main.mochi": `import { cmp, area, fl } from "./dep.mochi"
+let compare = (a: number, b: number) => 42
+let pi = 3
+let floor = (x: number) => 100
+let ceil = (x: number) => 100
+let abs = (x: number) => 100
+export let f = (n: number) => cmp(n) * 1000 + fl(n) + compare(n, n) + pi
+export let g = (n: number) => area(n)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(-1.5)).toBe(-1000 + (-2 - 1 + 1.5) + 42 + 3);
+    expect(x.g?.(1)).toBe(Math.PI);
+  });
+
+  test("a dependency's labeled default keeps its prelude names (ADR 0198)", () => {
+    const r = buildGraph(
+      {
+        "dep.mochi": `let n = 100
+let pick = (n: number, ~x: number = floor(n)) => x
+export let viaDefault = (n: number) => pick(n)()`,
+        "main.mochi": `import { viaDefault } from "./dep.mochi"
+let floor = (n: number) => n + 10
+export let f = (n: number) => viaDefault(n) + floor(0)`,
+      },
+      "main.mochi",
+    );
+    if (r._tag === "Err") throw new Error(JSON.stringify(r.error));
+    const m = new WebAssembly.Module(r.value);
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.f?.(1.9)).toBe(1 + 10);
   });
 
   test("two modules may not declare one variant type name", () => {

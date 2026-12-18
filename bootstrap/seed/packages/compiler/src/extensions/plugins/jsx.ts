@@ -72,6 +72,7 @@ import {
 import { closestName } from "../../errors/suggest";
 import * as Fmt from "../../format/format-api";
 import { cat, group, indent, line, softline, txt } from "../../doc/doc";
+import { intrinsicElements } from "./jsx-schema.gen";
 import * as Lexer from "../../lexer/lexer";
 import {
   TLet,
@@ -526,125 +527,171 @@ const parseJsxChildren = (
     b: number,
   ) => Result<[Expr, number], { message: string; start: number; end: number }>,
 ): Result<[SeqElem[], number], { message: string; start: number; end: number }> => {
-  const lt = jxTokAt(toks, pos);
-  const nxt = jxTokAt(toks, pos + 1);
-  return lt.tok._tag === "TEof"
-    ? (jxErrAt(expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag", lt) as Result<
-        [SeqElem[], number],
-        { message: string; start: number; end: number }
-      >)
-    : lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash"
-      ? expectedTag === ""
-        ? _Result_flatMap(
-            (p1) =>
-              Ok(_tuple(acc, p1)) as Result<
-                [SeqElem[], number],
-                { message: string; start: number; end: number }
-              >,
-            jxExpectTok(TGt as Tok, toks, pos + 2),
-          )
-        : _Result_flatMap(
-            ([closingId, p1]) =>
-              _Result_flatMap(
-                (p2) =>
-                  closingId.name === expectedTag
-                    ? (Ok(_tuple(acc, p2)) as Result<
-                        [SeqElem[], number],
-                        { message: string; start: number; end: number }
-                      >)
-                    : (jxErrAt("mismatched JSX closing tag", lt) as Result<
-                        [SeqElem[], number],
-                        { message: string; start: number; end: number }
-                      >),
-                jxExpectTok(TGt as Tok, toks, p1),
-              ),
-            jxExpectId(toks, pos + 2),
-          )
-      : lt.tok._tag === "TLt"
-        ? _Result_flatMap(
-            ([childJsx, p1]: [Expr, number]) =>
-              parseJsxChildren(
-                expectedTag,
-                toks,
-                p1,
-                _Array_append(Ast.SEExpr(childJsx), acc),
-                parseExpr,
-              ),
-            parseJsx(toks, pos, parseExpr),
-          )
-        : lt.tok._tag === "TLbrace"
-          ? nxt.tok._tag === "TSpread"
-            ? _Result_flatMap(
-                ([spChild, p1]: [Expr, number]) =>
-                  _Result_flatMap(
-                    (p2) =>
-                      parseJsxChildren(
-                        expectedTag,
-                        toks,
-                        p2,
-                        _Array_append(Ast.SESpread(spChild), acc),
-                        parseExpr,
-                      ),
-                    jxExpectTok(TRbrace as Tok, toks, p1),
+  let $expectedTag = expectedTag;
+  let $toks = toks;
+  let $pos = pos;
+  let $acc = acc;
+  let $parseExpr = parseExpr;
+  while (true) {
+    const expectedTag = $expectedTag,
+      toks = $toks,
+      pos = $pos,
+      acc = $acc,
+      parseExpr = $parseExpr;
+    {
+      const lt = jxTokAt(toks, pos);
+      {
+        const nxt = jxTokAt(toks, pos + 1);
+        if (lt.tok._tag === "TEof") {
+          return jxErrAt(
+            expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag",
+            lt,
+          ) as Result<[SeqElem[], number], { message: string; start: number; end: number }>;
+        } else {
+          if (lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash") {
+            return expectedTag === ""
+              ? _Result_flatMap(
+                  (p1) =>
+                    Ok(_tuple(acc, p1)) as Result<
+                      [SeqElem[], number],
+                      { message: string; start: number; end: number }
+                    >,
+                  jxExpectTok(TGt as Tok, toks, pos + 2),
+                )
+              : _Result_flatMap(
+                  ([closingId, p1]) =>
+                    _Result_flatMap(
+                      (p2) =>
+                        closingId.name === expectedTag
+                          ? (Ok(_tuple(acc, p2)) as Result<
+                              [SeqElem[], number],
+                              { message: string; start: number; end: number }
+                            >)
+                          : (jxErrAt("mismatched JSX closing tag", lt) as Result<
+                              [SeqElem[], number],
+                              { message: string; start: number; end: number }
+                            >),
+                      jxExpectTok(TGt as Tok, toks, p1),
+                    ),
+                  jxExpectId(toks, pos + 2),
+                );
+          } else {
+            if (lt.tok._tag === "TLt") {
+              return _Result_flatMap(
+                ([childJsx, p1]: [Expr, number]) =>
+                  parseJsxChildren(
+                    expectedTag,
+                    toks,
+                    p1,
+                    _Array_append(Ast.SEExpr(childJsx), acc),
+                    parseExpr,
                   ),
-                parseExpr(toks, pos + 2),
-              )
-            : _Result_flatMap(
-                ([childExpr, p1]: [Expr, number]) =>
-                  _Result_flatMap(
-                    (p2) =>
-                      parseJsxChildren(
-                        expectedTag,
-                        toks,
-                        p2,
-                        _Array_append(Ast.SEExpr(childExpr), acc),
-                        parseExpr,
-                      ),
-                    jxExpectTok(TRbrace as Tok, toks, p1),
-                  ),
-                parseExpr(toks, pos + 1),
-              )
-          : ((_v) =>
-              _v._tag === "TStr"
-                ? (({ value: v }) =>
-                    parseJsxChildren(
-                      expectedTag,
-                      toks,
-                      pos + 1,
-                      _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc),
-                      parseExpr,
-                    ))(_v)
-                : _v._tag === "TNum"
-                  ? (({ value: v, raw }) =>
-                      parseJsxChildren(
-                        expectedTag,
-                        toks,
-                        pos + 1,
-                        _Array_append(Ast.SEExpr(Ast.ENum(v, raw, jxSpanOf(lt))), acc),
-                        parseExpr,
-                      ))(_v)
-                  : _v._tag === "TBool"
-                    ? (({ value: v }) =>
-                        parseJsxChildren(
-                          expectedTag,
-                          toks,
-                          pos + 1,
-                          _Array_append(Ast.SEExpr(Ast.EBool(v, jxSpanOf(lt))), acc),
-                          parseExpr,
-                        ))(_v)
-                    : _v._tag === "TId"
-                      ? (({ value: v }) =>
-                          parseJsxChildren(
-                            expectedTag,
-                            toks,
-                            pos + 1,
-                            _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc),
-                            parseExpr,
-                          ))(_v)
-                      : (jxErrAt("unexpected token in JSX children", lt) as Result<
-                          [SeqElem[], number],
-                          { message: string; start: number; end: number }
-                        >))(lt.tok);
+                parseJsx(toks, pos, parseExpr),
+              );
+            } else {
+              if (lt.tok._tag === "TLbrace") {
+                return nxt.tok._tag === "TSpread"
+                  ? _Result_flatMap(
+                      ([spChild, p1]: [Expr, number]) =>
+                        _Result_flatMap(
+                          (p2) =>
+                            parseJsxChildren(
+                              expectedTag,
+                              toks,
+                              p2,
+                              _Array_append(Ast.SESpread(spChild), acc),
+                              parseExpr,
+                            ),
+                          jxExpectTok(TRbrace as Tok, toks, p1),
+                        ),
+                      parseExpr(toks, pos + 2),
+                    )
+                  : _Result_flatMap(
+                      ([childExpr, p1]: [Expr, number]) =>
+                        _Result_flatMap(
+                          (p2) =>
+                            parseJsxChildren(
+                              expectedTag,
+                              toks,
+                              p2,
+                              _Array_append(Ast.SEExpr(childExpr), acc),
+                              parseExpr,
+                            ),
+                          jxExpectTok(TRbrace as Tok, toks, p1),
+                        ),
+                      parseExpr(toks, pos + 1),
+                    );
+              } else {
+                {
+                  const $loopMatch = lt.tok;
+                  if ($loopMatch._tag === "TStr") {
+                    const { value: v } = $loopMatch;
+                    const $recur0 = expectedTag;
+                    const $recur1 = toks;
+                    const $recur2 = pos + 1;
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc);
+                    const $recur4 = parseExpr;
+                    $expectedTag = $recur0;
+                    $toks = $recur1;
+                    $pos = $recur2;
+                    $acc = $recur3;
+                    $parseExpr = $recur4;
+                    continue;
+                  }
+                  if ($loopMatch._tag === "TNum") {
+                    const { value: v, raw } = $loopMatch;
+                    const $recur0 = expectedTag;
+                    const $recur1 = toks;
+                    const $recur2 = pos + 1;
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.ENum(v, raw, jxSpanOf(lt))), acc);
+                    const $recur4 = parseExpr;
+                    $expectedTag = $recur0;
+                    $toks = $recur1;
+                    $pos = $recur2;
+                    $acc = $recur3;
+                    $parseExpr = $recur4;
+                    continue;
+                  }
+                  if ($loopMatch._tag === "TBool") {
+                    const { value: v } = $loopMatch;
+                    const $recur0 = expectedTag;
+                    const $recur1 = toks;
+                    const $recur2 = pos + 1;
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EBool(v, jxSpanOf(lt))), acc);
+                    const $recur4 = parseExpr;
+                    $expectedTag = $recur0;
+                    $toks = $recur1;
+                    $pos = $recur2;
+                    $acc = $recur3;
+                    $parseExpr = $recur4;
+                    continue;
+                  }
+                  if ($loopMatch._tag === "TId") {
+                    const { value: v } = $loopMatch;
+                    const $recur0 = expectedTag;
+                    const $recur1 = toks;
+                    const $recur2 = pos + 1;
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc);
+                    const $recur4 = parseExpr;
+                    $expectedTag = $recur0;
+                    $toks = $recur1;
+                    $pos = $recur2;
+                    $acc = $recur3;
+                    $parseExpr = $recur4;
+                    continue;
+                  }
+                  return jxErrAt("unexpected token in JSX children", lt) as Result<
+                    [SeqElem[], number],
+                    { message: string; start: number; end: number }
+                  >;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 };
 const parseJsx = (
   toks: LocTok[],
@@ -834,19 +881,27 @@ const inferJsxChildren: <A, B, C>(
  * Walk a row for `label`; open tails / missing labels → None.
  */
 const rowField = (row: Row, label: string): Option<Ty> => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { label: l, fieldType, rest } = $match;
-      return l === label ? (Some(fieldType) as Option<Ty>) : rowField(rest, label);
-    }
-    case "RowEmpty": {
-      return None as Option<Ty>;
-    }
-    case "RowVar": {
-      return None as Option<Ty>;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = row;
+      if ($loopMatch._tag === "RowExtend") {
+        const { label: l, fieldType, rest } = $loopMatch;
+        if (l === label) {
+          return Some(fieldType) as Option<Ty>;
+        } else {
+          const $recur0 = rest;
+          const $recur1 = label;
+          row = $recur0;
+          label = $recur1;
+          continue;
+        }
+      }
+      if ($loopMatch._tag === "RowEmpty") {
+        return None as Option<Ty>;
+      }
+      if ($loopMatch._tag === "RowVar") {
+        return None as Option<Ty>;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -911,7 +966,6 @@ const jsxPropsWithSynthesizedChildren = (
       }
     },
   );
-import { intrinsicElements as jsxIntrinsicElements } from "./jsx-schema.gen.mjs";
 /**
  * A kind string from the generated schema as an HM type. `event` and `any` are
  * SHAPE checks rather than unifications, so they carry no expected type here.
@@ -1217,7 +1271,7 @@ const inferFragmentFields: <A, B, C, D>(
 const unknownTagErr: <A>(tagName: string, sp: SpanAt) => Result<A, BoundErr> = _curry(
   2,
   <A>(tagName: string, sp: SpanAt) => {
-    const hint: Option<string> = closestName(tagName, _Map_keys(jsxIntrinsicElements));
+    const hint: Option<string> = closestName(tagName, _Map_keys(intrinsicElements));
     const did: string = _Option_match(
       hint,
       () => "",
@@ -1250,7 +1304,7 @@ const inferStringTag: <A>(
     tagName === "Fragment"
       ? inferFragmentFields(fields, st, api)
       : _Option_match(
-          _Map_get(tagName, jsxIntrinsicElements),
+          _Map_get(tagName, intrinsicElements),
           () =>
             _Str_contains("-", tagName)
               ? inferIntrinsicFields(tagName, fields, st, api, None as Option<Map<string, string>>)
@@ -1494,20 +1548,25 @@ const propFieldsFrom: <A>(
 ) => [string[], boolean] = _curry(
   3,
   <A>(row: Row, api: { tsType: (a: Ty) => string } & A, acc: string[]) => {
-    const $match = row;
-    switch ($match._tag) {
-      case "RowExtend": {
-        const { label, fieldType, rest } = $match;
-        return propFieldsFrom(
-          rest,
-          api,
-          _Array_append(`${label}: ${componentPropFieldTs(label, fieldType, api)}`, acc),
-        );
-      }
-      case "RowVar": {
-        return _tuple(acc, true);
-      }
-      default: {
+    while (true) {
+      {
+        const $loopMatch = row;
+        if ($loopMatch._tag === "RowExtend") {
+          const { label, fieldType, rest } = $loopMatch;
+          const $recur0 = rest;
+          const $recur1 = api;
+          const $recur2 = _Array_append(
+            `${label}: ${componentPropFieldTs(label, fieldType, api)}`,
+            acc,
+          );
+          row = $recur0;
+          api = $recur1;
+          acc = $recur2;
+          continue;
+        }
+        if ($loopMatch._tag === "RowVar") {
+          return _tuple(acc, true);
+        }
         return _tuple(acc, false);
       }
     }
@@ -1578,18 +1637,21 @@ const extraParamsFrom: <A>(
 ) => string[] = _curry(
   4,
   <A>(t: Ty, api: { tsType: (a: Ty) => string } & A, i: number, acc: string[]) => {
-    const $match = t;
-    switch ($match._tag) {
-      case "TyFn": {
-        const { from: fromT, to: toT } = $match;
-        return extraParamsFrom(
-          toT,
-          api,
-          i + 1,
-          _Array_append(`_${show(i)}: ${extraParamTs(fromT, api)}`, acc),
-        );
-      }
-      default: {
+    while (true) {
+      {
+        const $loopMatch = t;
+        if ($loopMatch._tag === "TyFn") {
+          const { from: fromT, to: toT } = $loopMatch;
+          const $recur0 = toT;
+          const $recur1 = api;
+          const $recur2 = i + 1;
+          const $recur3 = _Array_append(`_${show(i)}: ${extraParamTs(fromT, api)}`, acc);
+          t = $recur0;
+          api = $recur1;
+          i = $recur2;
+          acc = $recur3;
+          continue;
+        }
         return acc;
       }
     }

@@ -47,6 +47,9 @@ import {
   _Option_match,
   _Option_orElse,
   _Option_unwrapOr,
+  _PMap,
+  _PSet,
+  _P_MIN,
   _Result_flatMap,
   _Result_match,
   _Set_add,
@@ -60,9 +63,24 @@ import {
   _Str_toLower,
   _Str_toUpper,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
   _setAdd,
   _tuple,
+  add,
   eq,
   filter,
   length,
@@ -340,38 +358,39 @@ const patSpan: (p: Pattern) => SpanAt = (p: Pattern) => {
   }
 };
 const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PWild": {
-      return true;
-    }
-    case "PUnit": {
-      return true;
-    }
-    case "PBind": {
-      return true;
-    }
-    case "PAs": {
-      const { pat } = $match;
-      return isCatchAll(pat);
-    }
-    case "PRecord": {
-      const { fields } = $match;
-      return allOf((f: PatField) => isCatchAll(f.pat), fields);
-    }
-    case "PTuple": {
-      const { elems } = $match;
-      return allOf(isCatchAll, elems);
-    }
-    case "PArr": {
-      const { elems, rest } = $match;
-      return length(elems) === 0 && _Option_isSome(rest);
-    }
-    case "PList": {
-      const { elems, rest } = $match;
-      return length(elems) === 0 && _Option_isSome(rest);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PWild") {
+        return true;
+      }
+      if ($loopMatch._tag === "PUnit") {
+        return true;
+      }
+      if ($loopMatch._tag === "PBind") {
+        return true;
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields } = $loopMatch;
+        return allOf((f: PatField) => isCatchAll(f.pat), fields);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return allOf(isCatchAll, elems);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return length(elems) === 0 && _Option_isSome(rest);
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return length(elems) === 0 && _Option_isSome(rest);
+      }
       return false;
     }
   }
@@ -439,71 +458,83 @@ const checkPattern: <A, B>(
 ) => Option<PErr> = _curry(
   3,
   <A, B>(p: Pattern, reg: { ctors: Map<string, { arity: number } & A> } & B, top: boolean) => {
-    const $match = p;
-    switch ($match._tag) {
-      case "PAs": {
-        const { pat } = $match;
-        return checkPattern(pat, reg, top);
-      }
-      case "PCtor": {
-        const { ctor, args, ns, span: sp } = $match;
-        const key: string = patCtorKey(ctor, ns);
-        return _Option_match(
-          _Map_get(key, reg.ctors),
-          () => Some(checkErr(`unknown constructor '${key}'`, sp)) as Option<PErr>,
-          (info) =>
-            length(args) === info.arity
-              ? firstSome((a: Pattern) => checkPattern(a, reg, false), args)
-              : (Some(
-                  checkErr(
-                    `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
-                    sp,
-                  ),
-                ) as Option<PErr>),
-        );
-      }
-      case "PRecord": {
-        const { fields } = $match;
-        return firstSome((f: PatField) => checkPattern(f.pat, reg, false), fields);
-      }
-      case "PTuple": {
-        const { elems } = $match;
-        return firstSome((el: Pattern) => checkPattern(el, reg, false), elems);
-      }
-      case "PArr": {
-        const { elems, rest } = $match;
-        return _Option_orElse(
-          _Option_match(
-            rest,
-            () => None as Option<PErr>,
-            (r) => checkPattern(r, reg, false),
-          ),
-          firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
-        );
-      }
-      case "PList": {
-        const { elems, rest, span: sp } = $match;
-        return top
-          ? _Option_orElse(
-              _Option_match(
-                rest,
-                () => None as Option<PErr>,
-                (r) => checkPattern(r, reg, false),
-              ),
-              firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
-            )
-          : (Some(
-              checkErr(
-                "lazy-List pattern cannot nest inside another pattern (matching pulls from the sequence)",
-                sp,
-              ),
-            ) as Option<PErr>);
-      }
-      case "POr": {
-        const { alts, span: sp } = $match;
-        return checkOrPattern(alts, sp, reg);
-      }
-      default: {
+    let $p = p;
+    let $reg = reg;
+    let $top = top;
+    while (true) {
+      const p = $p,
+        reg = $reg,
+        top = $top;
+      {
+        const $loopMatch = p;
+        if ($loopMatch._tag === "PAs") {
+          const { pat } = $loopMatch;
+          const $recur0 = pat;
+          const $recur1 = reg;
+          const $recur2 = top;
+          $p = $recur0;
+          $reg = $recur1;
+          $top = $recur2;
+          continue;
+        }
+        if ($loopMatch._tag === "PCtor") {
+          const { ctor, args, ns, span: sp } = $loopMatch;
+          return ((key: string) =>
+            _Option_match(
+              _Map_get(key, reg.ctors),
+              () => Some(checkErr(`unknown constructor '${key}'`, sp)) as Option<PErr>,
+              (info) =>
+                length(args) === info.arity
+                  ? firstSome((a: Pattern) => checkPattern(a, reg, false), args)
+                  : (Some(
+                      checkErr(
+                        `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
+                        sp,
+                      ),
+                    ) as Option<PErr>),
+            ))(patCtorKey(ctor, ns));
+        }
+        if ($loopMatch._tag === "PRecord") {
+          const { fields } = $loopMatch;
+          return firstSome((f: PatField) => checkPattern(f.pat, reg, false), fields);
+        }
+        if ($loopMatch._tag === "PTuple") {
+          const { elems } = $loopMatch;
+          return firstSome((el: Pattern) => checkPattern(el, reg, false), elems);
+        }
+        if ($loopMatch._tag === "PArr") {
+          const { elems, rest } = $loopMatch;
+          return _Option_orElse(
+            _Option_match(
+              rest,
+              () => None as Option<PErr>,
+              (r) => checkPattern(r, reg, false),
+            ),
+            firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
+          );
+        }
+        if ($loopMatch._tag === "PList") {
+          const { elems, rest, span: sp } = $loopMatch;
+          return top
+            ? _Option_orElse(
+                _Option_match(
+                  rest,
+                  () => None as Option<PErr>,
+                  (r) => checkPattern(r, reg, false),
+                ),
+                firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
+              )
+            : (Some(
+                checkErr(
+                  "lazy-List pattern cannot nest inside another pattern (matching pulls from the sequence)",
+                  sp,
+                ),
+              ) as Option<PErr>);
+        }
+        if ($loopMatch._tag === "POr") {
+          const { alts, span: sp } = $loopMatch;
+          return checkOrPattern(alts, sp, reg);
+        }
         return None as Option<PErr>;
       }
     }
@@ -1082,188 +1113,200 @@ const checkExpr = (
   e: Expr,
   reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
 ): Option<PErr> => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return None as Option<PErr>;
-    }
-    case "EUnit": {
-      return None as Option<PErr>;
-    }
-    case "EBool": {
-      return None as Option<PErr>;
-    }
-    case "EStr": {
-      return None as Option<PErr>;
-    }
-    case "ERef": {
-      return None as Option<PErr>;
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return _Option_orElse(
-        firstSome((a: Expr) => checkExpr(a, reg), args),
-        checkExpr(fn, reg),
-      );
-    }
-    case "ELambda": {
-      const { body } = $match;
-      return checkExpr(body, reg);
-    }
-    case "ELetIn": {
-      const { value, body } = $match;
-      return _Option_orElse(checkExpr(body, reg), checkExpr(value, reg));
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return _Option_orElse(checkExpr(body, reg), checkExpr(value, reg));
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return _Option_orElse(checkExpr(right, reg), checkExpr(left, reg));
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return firstSome((x: Expr) => checkExpr(x, reg), exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return _Option_orElse(
-        checkExpr(elseE, reg),
-        _Option_orElse(checkExpr(thenE, reg), checkExpr(cond, reg)),
-      );
-    }
-    case "EMatch": {
-      const { scrutinee, arms, span: sp } = $match;
-      return _Option_orElse(
-        checkMatch(arms, sp, reg),
-        _Option_orElse(
-          firstSome(
-            (a: MatchArm) =>
-              _Option_orElse(
-                checkExpr(a.body, reg),
-                _Option_match(
-                  a.guard,
-                  () => None as Option<PErr>,
-                  (g) => checkExpr(g, reg),
+  let $e = e;
+  let $reg = reg;
+  while (true) {
+    const e = $e,
+      reg = $reg;
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ENum") {
+        return None as Option<PErr>;
+      }
+      if ($loopMatch._tag === "EUnit") {
+        return None as Option<PErr>;
+      }
+      if ($loopMatch._tag === "EBool") {
+        return None as Option<PErr>;
+      }
+      if ($loopMatch._tag === "EStr") {
+        return None as Option<PErr>;
+      }
+      if ($loopMatch._tag === "ERef") {
+        return None as Option<PErr>;
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return _Option_orElse(
+          firstSome((a: Expr) => checkExpr(a, reg), args),
+          checkExpr(fn, reg),
+        );
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = reg;
+        $e = $recur0;
+        $reg = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { value, body } = $loopMatch;
+        return _Option_orElse(checkExpr(body, reg), checkExpr(value, reg));
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { value, body } = $loopMatch;
+        return _Option_orElse(checkExpr(body, reg), checkExpr(value, reg));
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return _Option_orElse(checkExpr(right, reg), checkExpr(left, reg));
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return firstSome((x: Expr) => checkExpr(x, reg), exprs);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return _Option_orElse(
+          checkExpr(elseE, reg),
+          _Option_orElse(checkExpr(thenE, reg), checkExpr(cond, reg)),
+        );
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms, span: sp } = $loopMatch;
+        return _Option_orElse(
+          checkMatch(arms, sp, reg),
+          _Option_orElse(
+            firstSome(
+              (a: MatchArm) =>
+                _Option_orElse(
+                  checkExpr(a.body, reg),
+                  _Option_match(
+                    a.guard,
+                    () => None as Option<PErr>,
+                    (g) => checkExpr(g, reg),
+                  ),
                 ),
-              ),
-            arms,
+              arms,
+            ),
+            checkExpr(scrutinee, reg),
           ),
-          checkExpr(scrutinee, reg),
-        ),
-      );
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return _Option_orElse(
-        firstSome((f: Field) => checkExpr(f.value, reg), fields),
-        _Option_match(
-          spread,
-          () => None as Option<PErr>,
-          (s) => checkExpr(s, reg),
-        ),
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return checkExpr(target, reg);
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return _Option_orElse(
-        checkExpr(body, reg),
-        firstSome((p: LoopParam) => checkExpr(p.init, reg), params),
-      );
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return firstSome((a: Expr) => checkExpr(a, reg), args);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return firstSome((el: Expr) => checkExpr(el, reg), elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return firstSome(
-        (el: SeqElem) =>
-          checkExpr(
-            ((_v) =>
-              _v._tag === "SEExpr"
-                ? (({ expr: e }) => e)(_v)
-                : _v._tag === "SESpread"
+        );
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return _Option_orElse(
+          firstSome((f: Field) => checkExpr(f.value, reg), fields),
+          _Option_match(
+            spread,
+            () => None as Option<PErr>,
+            (s) => checkExpr(s, reg),
+          ),
+        );
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        const $recur0 = target;
+        const $recur1 = reg;
+        $e = $recur0;
+        $reg = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return _Option_orElse(
+          checkExpr(body, reg),
+          firstSome((p: LoopParam) => checkExpr(p.init, reg), params),
+        );
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return firstSome((a: Expr) => checkExpr(a, reg), args);
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return firstSome((el: Expr) => checkExpr(el, reg), elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return firstSome(
+          (el: SeqElem) =>
+            checkExpr(
+              ((_v) =>
+                _v._tag === "SEExpr"
                   ? (({ expr: e }) => e)(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(el),
-            reg,
-          ),
-        elements,
-      );
-    }
-    case "EList": {
-      const { elements } = $match;
-      return firstSome(
-        (el: SeqElem) =>
-          checkExpr(
-            ((_v) =>
-              _v._tag === "SEExpr"
-                ? (({ expr: e }) => e)(_v)
-                : _v._tag === "SESpread"
+                  : _v._tag === "SESpread"
+                    ? (({ expr: e }) => e)(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(el),
+              reg,
+            ),
+          elements,
+        );
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return firstSome(
+          (el: SeqElem) =>
+            checkExpr(
+              ((_v) =>
+                _v._tag === "SEExpr"
                   ? (({ expr: e }) => e)(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(el),
-            reg,
-          ),
-        elements,
-      );
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return firstSome(
-        (el: SeqElem) =>
-          checkExpr(
-            ((_v) =>
-              _v._tag === "SEExpr"
-                ? (({ expr: e }) => e)(_v)
-                : _v._tag === "SESpread"
+                  : _v._tag === "SESpread"
+                    ? (({ expr: e }) => e)(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(el),
+              reg,
+            ),
+          elements,
+        );
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return firstSome(
+          (el: SeqElem) =>
+            checkExpr(
+              ((_v) =>
+                _v._tag === "SEExpr"
                   ? (({ expr: e }) => e)(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(el),
-            reg,
-          ),
-        elements,
-      );
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return firstSome(
-        (en: MapEntry) => _Option_orElse(checkExpr(en.value, reg), checkExpr(en.key, reg)),
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return firstSome((p: InterpPart) => {
-        const $match$ = p;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return None as Option<PErr>;
+                  : _v._tag === "SESpread"
+                    ? (({ expr: e }) => e)(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(el),
+              reg,
+            ),
+          elements,
+        );
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return firstSome(
+          (en: MapEntry) => _Option_orElse(checkExpr(en.value, reg), checkExpr(en.key, reg)),
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return firstSome((p: InterpPart) => {
+          const $match = p;
+          switch ($match._tag) {
+            case "IPLit": {
+              return None as Option<PErr>;
+            }
+            case "IPExpr": {
+              const { expr: ex } = $match;
+              return checkExpr(ex, reg);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "IPExpr": {
-            const { expr: ex } = $match$;
-            return checkExpr(ex, reg);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    default: {
+        }, parts);
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -1272,186 +1315,198 @@ const checkExprs = (
   e: Expr,
   reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
 ): PErr[] => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return [] as PErr[];
-    }
-    case "EUnit": {
-      return [] as PErr[];
-    }
-    case "EBool": {
-      return [] as PErr[];
-    }
-    case "EStr": {
-      return [] as PErr[];
-    }
-    case "ERef": {
-      return [] as PErr[];
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return [...checkExprs(fn, reg), ..._Array_flatMap((a: Expr) => checkExprs(a, reg), args)];
-    }
-    case "ELambda": {
-      const { body } = $match;
-      return checkExprs(body, reg);
-    }
-    case "ELetIn": {
-      const { value, body } = $match;
-      return [...checkExprs(value, reg), ...checkExprs(body, reg)];
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return [...checkExprs(value, reg), ...checkExprs(body, reg)];
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return [...checkExprs(left, reg), ...checkExprs(right, reg)];
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return _Array_flatMap((x: Expr) => checkExprs(x, reg), exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return [...checkExprs(cond, reg), ...checkExprs(thenE, reg), ...checkExprs(elseE, reg)];
-    }
-    case "EMatch": {
-      const { scrutinee, arms, span: sp } = $match;
-      return [
-        ...checkExprs(scrutinee, reg),
-        ..._Array_flatMap(
-          (a: MatchArm) => [
-            ..._Option_match(
-              a.guard,
-              () => [] as PErr[],
-              (g) => checkExprs(g, reg),
-            ),
-            ...checkExprs(a.body, reg),
-          ],
-          arms,
-        ),
-        ..._Option_match(
-          checkMatch(arms, sp, reg),
-          () => [] as PErr[],
-          (e) => [e],
-        ),
-      ];
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return [
-        ..._Option_match(
-          spread,
-          () => [] as PErr[],
-          (s) => checkExprs(s, reg),
-        ),
-        ..._Array_flatMap((f: Field) => checkExprs(f.value, reg), fields),
-      ];
-    }
-    case "EField": {
-      const { target } = $match;
-      return checkExprs(target, reg);
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return [
-        ..._Array_flatMap((p: LoopParam) => checkExprs(p.init, reg), params),
-        ...checkExprs(body, reg),
-      ];
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return _Array_flatMap((a: Expr) => checkExprs(a, reg), args);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return _Array_flatMap((el: Expr) => checkExprs(el, reg), elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return _Array_flatMap((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
+  let $e = e;
+  let $reg = reg;
+  while (true) {
+    const e = $e,
+      reg = $reg;
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ENum") {
+        return [] as PErr[];
+      }
+      if ($loopMatch._tag === "EUnit") {
+        return [] as PErr[];
+      }
+      if ($loopMatch._tag === "EBool") {
+        return [] as PErr[];
+      }
+      if ($loopMatch._tag === "EStr") {
+        return [] as PErr[];
+      }
+      if ($loopMatch._tag === "ERef") {
+        return [] as PErr[];
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return [...checkExprs(fn, reg), ..._Array_flatMap((a: Expr) => checkExprs(a, reg), args)];
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = reg;
+        $e = $recur0;
+        $reg = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { value, body } = $loopMatch;
+        return [...checkExprs(value, reg), ...checkExprs(body, reg)];
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { value, body } = $loopMatch;
+        return [...checkExprs(value, reg), ...checkExprs(body, reg)];
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return [...checkExprs(left, reg), ...checkExprs(right, reg)];
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return _Array_flatMap((x: Expr) => checkExprs(x, reg), exprs);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return [...checkExprs(cond, reg), ...checkExprs(thenE, reg), ...checkExprs(elseE, reg)];
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms, span: sp } = $loopMatch;
+        return [
+          ...checkExprs(scrutinee, reg),
+          ..._Array_flatMap(
+            (a: MatchArm) => [
+              ..._Option_match(
+                a.guard,
+                () => [] as PErr[],
+                (g) => checkExprs(g, reg),
+              ),
+              ...checkExprs(a.body, reg),
+            ],
+            arms,
+          ),
+          ..._Option_match(
+            checkMatch(arms, sp, reg),
+            () => [] as PErr[],
+            (e) => [e],
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return [
+          ..._Option_match(
+            spread,
+            () => [] as PErr[],
+            (s) => checkExprs(s, reg),
+          ),
+          ..._Array_flatMap((f: Field) => checkExprs(f.value, reg), fields),
+        ];
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        const $recur0 = target;
+        const $recur1 = reg;
+        $e = $recur0;
+        $reg = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return [
+          ..._Array_flatMap((p: LoopParam) => checkExprs(p.init, reg), params),
+          ...checkExprs(body, reg),
+        ];
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return _Array_flatMap((a: Expr) => checkExprs(a, reg), args);
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: Expr) => checkExprs(el, reg), elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
+        }, elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          default: {
-            throw new Error("non-exhaustive match");
+        }, elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-        }
-      }, elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return _Array_flatMap((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
+        }, elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return _Array_flatMap(
+          (entry: MapEntry) => [...checkExprs(entry.key, reg), ...checkExprs(entry.value, reg)],
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return _Array_flatMap((part: InterpPart) => {
+          const $match = part;
+          switch ($match._tag) {
+            case "IPLit": {
+              return [] as PErr[];
+            }
+            case "IPExpr": {
+              const { expr: value } = $match;
+              return checkExprs(value, reg);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return _Array_flatMap((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
-          }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return _Array_flatMap(
-        (entry: MapEntry) => [...checkExprs(entry.key, reg), ...checkExprs(entry.value, reg)],
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return _Array_flatMap((part: InterpPart) => {
-        const $match$ = part;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return [] as PErr[];
-          }
-          case "IPExpr": {
-            const { expr: value } = $match$;
-            return checkExprs(value, reg);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    default: {
+        }, parts);
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -1688,36 +1743,44 @@ const typeExprSpan: (te: TypeExpr) => SpanAt = (te: TypeExpr) => {
   }
 };
 const checkReservedParam = (param: LamParam, sp: SpanAt): PErr[] => {
-  const $match = param;
-  switch ($match._tag) {
-    case "LPName": {
-      const { name } = $match;
-      return reservedWord(name, sp);
-    }
-    case "LPRecord": {
-      const { fields } = $match;
-      return _Array_flatMap((name: string) => reservedWord(name, sp), fields);
-    }
-    case "LPTuple": {
-      const { names } = $match;
-      return _Array_flatMap((name: string) => reservedWord(name, sp), names);
-    }
-    case "LPLabeled": {
-      const { name, defaultValue } = $match;
-      return [
-        ...reservedWord(name, sp),
-        ..._Option_match(
-          defaultValue,
-          () => [] as PErr[],
-          (value) => checkReservedExpr(value),
-        ),
-      ];
-    }
-    case "LPSpanned": {
-      const { param: inner } = $match;
-      return checkReservedParam(inner, sp);
-    }
-    default: {
+  let $param = param;
+  let $sp = sp;
+  while (true) {
+    const param = $param,
+      sp = $sp;
+    {
+      const $loopMatch = param;
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return reservedWord(name, sp);
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields } = $loopMatch;
+        return _Array_flatMap((name: string) => reservedWord(name, sp), fields);
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return _Array_flatMap((name: string) => reservedWord(name, sp), names);
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        const { name, defaultValue } = $loopMatch;
+        return [
+          ...reservedWord(name, sp),
+          ..._Option_match(
+            defaultValue,
+            () => [] as PErr[],
+            (value) => checkReservedExpr(value),
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        const $recur0 = inner;
+        const $recur1 = sp;
+        $param = $recur0;
+        $sp = $recur1;
+        continue;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -1793,134 +1856,139 @@ const checkReservedSeqElem: (el: SeqElem) => PErr[] = (el: SeqElem) => {
   }
 };
 const checkReservedExpr: (expr: Expr) => PErr[] = (expr: Expr) => {
-  const $match = expr;
-  switch ($match._tag) {
-    case "ECall": {
-      const { fn, args } = $match;
-      return [...checkReservedExpr(fn), ..._Array_flatMap(checkReservedExpr, args)];
-    }
-    case "ELambda": {
-      const { params, body, span: sp } = $match;
-      return [
-        ..._Array_flatMap((param: LamParam) => checkReservedParam(param, sp), params),
-        ...checkReservedExpr(body),
-      ];
-    }
-    case "ELetIn": {
-      const { name, nameSpan: nameSp, value, body } = $match;
-      return [
-        ...reservedWord(name, nameSp),
-        ...checkReservedExpr(value),
-        ...checkReservedExpr(body),
-      ];
-    }
-    case "ELetBind": {
-      const { param, paramSpan: paramSp, value, body } = $match;
-      return [
-        ...checkReservedParam(param, paramSp),
-        ...checkReservedExpr(value),
-        ...checkReservedExpr(body),
-      ];
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return [...checkReservedExpr(left), ...checkReservedExpr(right)];
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return _Array_flatMap(checkReservedExpr, exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return [...checkReservedExpr(cond), ...checkReservedExpr(thenE), ...checkReservedExpr(elseE)];
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return [
-        ...checkReservedExpr(scrutinee),
-        ..._Array_flatMap(
-          (arm: MatchArm) => [
-            ...checkReservedPattern(arm.pattern),
-            ..._Option_match(
-              arm.guard,
-              () => [] as PErr[],
-              (guard) => checkReservedExpr(guard),
-            ),
-            ...checkReservedExpr(arm.body),
-          ],
-          arms,
-        ),
-      ];
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return [
-        ..._Option_match(
-          spread,
-          () => [] as PErr[],
-          (value) => checkReservedExpr(value),
-        ),
-        ..._Array_flatMap((field: Field) => checkReservedExpr(field.value), fields),
-      ];
-    }
-    case "EField": {
-      const { target } = $match;
-      return checkReservedExpr(target);
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return [
-        ..._Array_flatMap((param: LoopParam) => reservedWord(param.name, param.nameSpan), params),
-        ..._Array_flatMap((param: LoopParam) => checkReservedExpr(param.init), params),
-        ...checkReservedExpr(body),
-      ];
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return _Array_flatMap(checkReservedExpr, args);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return _Array_flatMap(checkReservedExpr, elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return _Array_flatMap(checkReservedSeqElem, elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return _Array_flatMap(checkReservedSeqElem, elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return _Array_flatMap(checkReservedSeqElem, elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return _Array_flatMap(
-        (entry: MapEntry) => [...checkReservedExpr(entry.key), ...checkReservedExpr(entry.value)],
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return _Array_flatMap((part: InterpPart) => {
-        const $match$ = part;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return [] as PErr[];
+  while (true) {
+    {
+      const $loopMatch = expr;
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return [...checkReservedExpr(fn), ..._Array_flatMap(checkReservedExpr, args)];
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { params, body, span: sp } = $loopMatch;
+        return [
+          ..._Array_flatMap((param: LamParam) => checkReservedParam(param, sp), params),
+          ...checkReservedExpr(body),
+        ];
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, nameSpan: nameSp, value, body } = $loopMatch;
+        return [
+          ...reservedWord(name, nameSp),
+          ...checkReservedExpr(value),
+          ...checkReservedExpr(body),
+        ];
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { param, paramSpan: paramSp, value, body } = $loopMatch;
+        return [
+          ...checkReservedParam(param, paramSp),
+          ...checkReservedExpr(value),
+          ...checkReservedExpr(body),
+        ];
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return [...checkReservedExpr(left), ...checkReservedExpr(right)];
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return _Array_flatMap(checkReservedExpr, exprs);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return [
+          ...checkReservedExpr(cond),
+          ...checkReservedExpr(thenE),
+          ...checkReservedExpr(elseE),
+        ];
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return [
+          ...checkReservedExpr(scrutinee),
+          ..._Array_flatMap(
+            (arm: MatchArm) => [
+              ...checkReservedPattern(arm.pattern),
+              ..._Option_match(
+                arm.guard,
+                () => [] as PErr[],
+                (guard) => checkReservedExpr(guard),
+              ),
+              ...checkReservedExpr(arm.body),
+            ],
+            arms,
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return [
+          ..._Option_match(
+            spread,
+            () => [] as PErr[],
+            (value) => checkReservedExpr(value),
+          ),
+          ..._Array_flatMap((field: Field) => checkReservedExpr(field.value), fields),
+        ];
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        expr = target;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return [
+          ..._Array_flatMap((param: LoopParam) => reservedWord(param.name, param.nameSpan), params),
+          ..._Array_flatMap((param: LoopParam) => checkReservedExpr(param.init), params),
+          ...checkReservedExpr(body),
+        ];
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return _Array_flatMap(checkReservedExpr, args);
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(checkReservedExpr, elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(checkReservedSeqElem, elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(checkReservedSeqElem, elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(checkReservedSeqElem, elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return _Array_flatMap(
+          (entry: MapEntry) => [...checkReservedExpr(entry.key), ...checkReservedExpr(entry.value)],
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return _Array_flatMap((part: InterpPart) => {
+          const $match = part;
+          switch ($match._tag) {
+            case "IPLit": {
+              return [] as PErr[];
+            }
+            case "IPExpr": {
+              const { expr: value } = $match;
+              return checkReservedExpr(value);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "IPExpr": {
-            const { expr: value } = $match$;
-            return checkReservedExpr(value);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    default: {
+        }, parts);
+      }
       return [] as PErr[];
     }
   }
@@ -2247,30 +2315,26 @@ const checkDuplicateNamesAll: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
         {
           const $loopMatch = _Map_get(n.name, seen);
           if ($loopMatch._tag === "None") {
-            {
-              const $recur0: number = i + 1;
-              const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
-              const $recur2: PErr[] = errors;
-              i = $recur0;
-              seen = $recur1;
-              errors = $recur2;
-              continue;
-            }
+            const $recur0: number = i + 1;
+            const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
+            const $recur2: PErr[] = errors;
+            i = $recur0;
+            seen = $recur1;
+            errors = $recur2;
+            continue;
           }
           if ($loopMatch._tag === "Some") {
             const { value: prevCtor } = $loopMatch;
-            {
-              const $recur0: number = i + 1;
-              const $recur1: Map<string, boolean> = seen;
-              const $recur2: PErr[] =
-                prevCtor && n.ctor
-                  ? errors
-                  : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
-              i = $recur0;
-              seen = $recur1;
-              errors = $recur2;
-              continue;
-            }
+            const $recur0: number = i + 1;
+            const $recur1: Map<string, boolean> = seen;
+            const $recur2: PErr[] =
+              prevCtor && n.ctor
+                ? errors
+                : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
+            i = $recur0;
+            seen = $recur1;
+            errors = $recur2;
+            continue;
           }
           throw new Error("non-exhaustive match");
         }
@@ -2284,225 +2348,227 @@ const checkDuplicateNames: (stmts: Stmt[]) => Option<PErr> = (stmts: Stmt[]) =>
 const qualRefsFrom: (
   te: TypeExpr,
 ) => { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[] = (te: TypeExpr) => {
-  const $match = te;
-  switch ($match._tag) {
-    case "TyName": {
-      return [] as { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[];
-    }
-    case "TyArrow": {
-      const { from, to } = $match;
-      return [...qualRefsFrom(from), ...qualRefsFrom(to)];
-    }
-    case "TyApp": {
-      const { args } = $match;
-      return _Array_flatMap(qualRefsFrom, args);
-    }
-    case "TyTuple": {
-      const { elems } = $match;
-      return _Array_flatMap(qualRefsFrom, elems);
-    }
-    case "TyList": {
-      const { elem } = $match;
-      return qualRefsFrom(elem);
-    }
-    case "TyQual": {
-      const { alias, name, nameSpan, args, span: sp } = $match;
-      return [
-        { alias: alias, name: name, nameSpan: nameSpan, qualSpan: sp },
-        ..._Array_flatMap(qualRefsFrom, args),
-      ];
-    }
-    case "TyLit": {
-      return [] as { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[];
-    }
-    case "TyUnion": {
-      const { members } = $match;
-      return _Array_flatMap(qualRefsFrom, members);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = te;
+      if ($loopMatch._tag === "TyName") {
+        return [] as { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[];
+      }
+      if ($loopMatch._tag === "TyArrow") {
+        const { from, to } = $loopMatch;
+        return [...qualRefsFrom(from), ...qualRefsFrom(to)];
+      }
+      if ($loopMatch._tag === "TyApp") {
+        const { args } = $loopMatch;
+        return _Array_flatMap(qualRefsFrom, args);
+      }
+      if ($loopMatch._tag === "TyTuple") {
+        const { elems } = $loopMatch;
+        return _Array_flatMap(qualRefsFrom, elems);
+      }
+      if ($loopMatch._tag === "TyList") {
+        const { elem } = $loopMatch;
+        te = elem;
+        continue;
+      }
+      if ($loopMatch._tag === "TyQual") {
+        const { alias, name, nameSpan, args, span: sp } = $loopMatch;
+        return [
+          { alias: alias, name: name, nameSpan: nameSpan, qualSpan: sp },
+          ..._Array_flatMap(qualRefsFrom, args),
+        ];
+      }
+      if ($loopMatch._tag === "TyLit") {
+        return [] as { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[];
+      }
+      if ($loopMatch._tag === "TyUnion") {
+        const { members } = $loopMatch;
+        return _Array_flatMap(qualRefsFrom, members);
+      }
       throw new Error("non-exhaustive match");
     }
   }
 };
 const letInAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return [] as TypeExpr[];
-    }
-    case "EUnit": {
-      return [] as TypeExpr[];
-    }
-    case "EBool": {
-      return [] as TypeExpr[];
-    }
-    case "EStr": {
-      return [] as TypeExpr[];
-    }
-    case "ERef": {
-      return [] as TypeExpr[];
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return [...letInAnnots(fn), ..._Array_flatMap(letInAnnots, args)];
-    }
-    case "ELambda": {
-      const { params, body } = $match;
-      return [
-        ...letInAnnots(body),
-        ..._Array_flatMap(
-          (p: LamParam) =>
-            ((_v) =>
-              _v._tag === "LPSpanned" &&
-              _v.param._tag === "LPLabeled" &&
-              _v.param.defaultValue._tag === "Some"
-                ? (({
-                    param: {
-                      defaultValue: { value: d },
-                    },
-                  }) => letInAnnots(d))(
-                    _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
-                      param: Extract<
-                        Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                        { _tag: "LPLabeled" }
-                      > & {
-                        defaultValue: Extract<
-                          Extract<
-                            Extract<LamParam, { _tag: "LPSpanned" }>["param"],
-                            { _tag: "LPLabeled" }
-                          >["defaultValue"],
-                          { _tag: "Some" }
-                        >;
-                      };
-                    },
-                  )
-                : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-                  ? (({ defaultValue: { value: d } }) => letInAnnots(d))(
-                      _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-                        defaultValue: Extract<
-                          Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-                          { _tag: "Some" }
-                        >;
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ENum") {
+        return [] as TypeExpr[];
+      }
+      if ($loopMatch._tag === "EUnit") {
+        return [] as TypeExpr[];
+      }
+      if ($loopMatch._tag === "EBool") {
+        return [] as TypeExpr[];
+      }
+      if ($loopMatch._tag === "EStr") {
+        return [] as TypeExpr[];
+      }
+      if ($loopMatch._tag === "ERef") {
+        return [] as TypeExpr[];
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return [...letInAnnots(fn), ..._Array_flatMap(letInAnnots, args)];
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { params, body } = $loopMatch;
+        return [
+          ...letInAnnots(body),
+          ..._Array_flatMap(
+            (p: LamParam) =>
+              ((_v) =>
+                _v._tag === "LPSpanned" &&
+                _v.param._tag === "LPLabeled" &&
+                _v.param.defaultValue._tag === "Some"
+                  ? (({
+                      param: {
+                        defaultValue: { value: d },
+                      },
+                    }) => letInAnnots(d))(
+                      _v as Extract<LamParam, { _tag: "LPSpanned" }> & {
+                        param: Extract<
+                          Extract<LamParam, { _tag: "LPSpanned" }>["param"],
+                          { _tag: "LPLabeled" }
+                        > & {
+                          defaultValue: Extract<
+                            Extract<
+                              Extract<LamParam, { _tag: "LPSpanned" }>["param"],
+                              { _tag: "LPLabeled" }
+                            >["defaultValue"],
+                            { _tag: "Some" }
+                          >;
+                        };
                       },
                     )
-                  : ([] as TypeExpr[]))(p),
-          params,
-        ),
-      ];
-    }
-    case "ELetIn": {
-      const { annot, value, body } = $match;
-      return [
-        ...letInAnnots(value),
-        ...letInAnnots(body),
-        ..._Option_match(
-          annot,
-          () => [] as TypeExpr[],
-          (te) => [te],
-        ),
-      ];
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return [...letInAnnots(value), ...letInAnnots(body)];
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return [...letInAnnots(left), ...letInAnnots(right)];
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return _Array_flatMap(letInAnnots, exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return [...letInAnnots(cond), ...letInAnnots(thenE), ...letInAnnots(elseE)];
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return [
-        ...letInAnnots(scrutinee),
-        ..._Array_flatMap(
-          (a: MatchArm) => [
-            ..._Option_match(
-              a.guard,
-              () => [] as TypeExpr[],
-              (g) => letInAnnots(g),
-            ),
-            ...letInAnnots(a.body),
-          ],
-          arms,
-        ),
-      ];
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return [
-        ..._Option_match(
-          spread,
-          () => [] as TypeExpr[],
-          (sp) => letInAnnots(sp),
-        ),
-        ..._Array_flatMap((f: Field) => letInAnnots(f.value), fields),
-      ];
-    }
-    case "EField": {
-      const { target } = $match;
-      return letInAnnots(target);
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return [
-        ..._Array_flatMap((prm: LoopParam) => letInAnnots(prm.init), params),
-        ...letInAnnots(body),
-      ];
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return _Array_flatMap(letInAnnots, args);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return _Array_flatMap(letInAnnots, elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return _Array_flatMap(seqElemAnnots, elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return _Array_flatMap(seqElemAnnots, elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return _Array_flatMap(seqElemAnnots, elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return _Array_flatMap(
-        (en: MapEntry) => [...letInAnnots(en.key), ...letInAnnots(en.value)],
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return _Array_flatMap((prt: InterpPart) => {
-        const $match$ = prt;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return [] as TypeExpr[];
+                  : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
+                    ? (({ defaultValue: { value: d } }) => letInAnnots(d))(
+                        _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+                          defaultValue: Extract<
+                            Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                            { _tag: "Some" }
+                          >;
+                        },
+                      )
+                    : ([] as TypeExpr[]))(p),
+            params,
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { annot, value, body } = $loopMatch;
+        return [
+          ...letInAnnots(value),
+          ...letInAnnots(body),
+          ..._Option_match(
+            annot,
+            () => [] as TypeExpr[],
+            (te) => [te],
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { value, body } = $loopMatch;
+        return [...letInAnnots(value), ...letInAnnots(body)];
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return [...letInAnnots(left), ...letInAnnots(right)];
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return _Array_flatMap(letInAnnots, exprs);
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return [...letInAnnots(cond), ...letInAnnots(thenE), ...letInAnnots(elseE)];
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return [
+          ...letInAnnots(scrutinee),
+          ..._Array_flatMap(
+            (a: MatchArm) => [
+              ..._Option_match(
+                a.guard,
+                () => [] as TypeExpr[],
+                (g) => letInAnnots(g),
+              ),
+              ...letInAnnots(a.body),
+            ],
+            arms,
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return [
+          ..._Option_match(
+            spread,
+            () => [] as TypeExpr[],
+            (sp) => letInAnnots(sp),
+          ),
+          ..._Array_flatMap((f: Field) => letInAnnots(f.value), fields),
+        ];
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        e = target;
+        continue;
+      }
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return [
+          ..._Array_flatMap((prm: LoopParam) => letInAnnots(prm.init), params),
+          ...letInAnnots(body),
+        ];
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args } = $loopMatch;
+        return _Array_flatMap(letInAnnots, args);
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(letInAnnots, elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(seqElemAnnots, elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(seqElemAnnots, elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap(seqElemAnnots, elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return _Array_flatMap(
+          (en: MapEntry) => [...letInAnnots(en.key), ...letInAnnots(en.value)],
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return _Array_flatMap((prt: InterpPart) => {
+          const $match = prt;
+          switch ($match._tag) {
+            case "IPLit": {
+              return [] as TypeExpr[];
+            }
+            case "IPExpr": {
+              const { expr: ex } = $match;
+              return letInAnnots(ex);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "IPExpr": {
-            const { expr: ex } = $match$;
-            return letInAnnots(ex);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    default: {
+        }, parts);
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -2677,13 +2743,11 @@ const duplicateLoopParam: <C, D>(
         if (_Set_has(p.name, seen)) {
           return Some(checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)) as Option<PErr>;
         } else {
-          {
-            const $recur0: number = i + 1;
-            const $recur1: Set<string> = _Set_add(p.name, seen);
-            i = $recur0;
-            seen = $recur1;
-            continue;
-          }
+          const $recur0: number = i + 1;
+          const $recur1: Set<string> = _Set_add(p.name, seen);
+          i = $recur0;
+          seen = $recur1;
+          continue;
         }
       }
       throw new Error("non-exhaustive match");
@@ -2722,222 +2786,243 @@ const checkLoopDo = (exprs: Expr[], frame: Option<LoopFrame>, tail: boolean): Op
   }
 };
 const checkLoopExpr = (e: Expr, frame: Option<LoopFrame>, tail: boolean): Option<PErr> => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELoop": {
-      const { params, body } = $match;
-      return _Option_orElse(
-        checkLoopExpr(
-          body,
-          Some({
-            arity: length(params),
-            names: _Set_fromArray(map((p: LoopParam) => p.name, params)),
-          }) as Option<LoopFrame>,
-          true,
-        ),
-        _Option_orElse(
-          firstSome((p: LoopParam) => checkLoopExpr(p.init, frame, false), params),
-          duplicateLoopParam(params),
-        ),
-      );
-    }
-    case "ERecur": {
-      const { args, span: sp } = $match;
-      return _Option_match(
-        frame,
-        () => Some(checkErr("'recur' is only legal inside a loop body", sp)) as Option<PErr>,
-        (current) =>
-          !tail
-            ? (Some(
-                checkErr("'recur' must be in tail position of its enclosing loop", sp),
-              ) as Option<PErr>)
-            : length(args) !== current.arity
-              ? (Some(
-                  checkErr(
-                    `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
-                    sp,
-                  ),
-                ) as Option<PErr>)
-              : firstSome((a: Expr) => checkLoopExpr(a, frame, false), args),
-      );
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return _Option_orElse(
-        checkLoopExpr(elseE, frame, tail),
-        _Option_orElse(checkLoopExpr(thenE, frame, tail), checkLoopExpr(cond, frame, false)),
-      );
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return _Option_orElse(
-        firstSome(
-          (arm: MatchArm) =>
-            _Option_match(
-              arm.guard,
-              () => checkLoopExpr(arm.body, frame, tail),
-              (guard) =>
-                _Option_orElse(
-                  checkLoopExpr(arm.body, frame, tail),
-                  checkLoopExpr(guard, frame, false),
-                ),
-            ),
-          arms,
-        ),
-        checkLoopExpr(scrutinee, frame, false),
-      );
-    }
-    case "ELetIn": {
-      const { name, nameSpan: nameSp, value, body } = $match;
-      return _Option_orElse(
-        checkLoopExpr(body, frame, tail),
-        _Option_orElse(
-          ((_v) =>
-            _v._tag === "Some" && (({ value: current }) => _Set_has(name, current.names))(_v)
-              ? (({ value: current }) =>
-                  Some(
-                    checkErr(
-                      `'${name}' shadows a loop param inside the loop body; rename it`,
-                      nameSp,
-                    ),
-                  ) as Option<PErr>)(_v)
-              : (None as Option<PErr>))(frame),
-          checkLoopExpr(value, frame, false),
-        ),
-      );
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return _Option_orElse(
-        checkLoopExpr(body, None as Option<LoopFrame>, false),
-        checkLoopExpr(value, frame, false),
-      );
-    }
-    case "ELambda": {
-      const { body } = $match;
-      return checkLoopExpr(body, None as Option<LoopFrame>, false);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return _Option_orElse(
-        firstSome((a: Expr) => checkLoopExpr(a, frame, false), args),
-        checkLoopExpr(fn, frame, false),
-      );
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return _Option_orElse(checkLoopExpr(right, frame, false), checkLoopExpr(left, frame, false));
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return checkLoopDo(exprs, frame, tail);
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return _Option_orElse(
-        firstSome((field: Field) => checkLoopExpr(field.value, frame, false), fields),
-        _Option_match(
-          spread,
-          () => None as Option<PErr>,
-          (value) => checkLoopExpr(value, frame, false),
-        ),
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return checkLoopExpr(target, frame, false);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return firstSome((el: Expr) => checkLoopExpr(el, frame, false), elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return firstSome((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
-          }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return firstSome((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
-          }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return firstSome((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
-          }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return firstSome(
-        (entry: MapEntry) =>
-          _Option_orElse(
-            checkLoopExpr(entry.value, frame, false),
-            checkLoopExpr(entry.key, frame, false),
+  let $e = e;
+  let $frame = frame;
+  let $tail = tail;
+  while (true) {
+    const e = $e,
+      frame = $frame,
+      tail = $tail;
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return _Option_orElse(
+          checkLoopExpr(
+            body,
+            Some({
+              arity: length(params),
+              names: _Set_fromArray(map((p: LoopParam) => p.name, params)),
+            }) as Option<LoopFrame>,
+            true,
           ),
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return firstSome((part: InterpPart) => {
-        const $match$ = part;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return None as Option<PErr>;
+          _Option_orElse(
+            firstSome((p: LoopParam) => checkLoopExpr(p.init, frame, false), params),
+            duplicateLoopParam(params),
+          ),
+        );
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args, span: sp } = $loopMatch;
+        return _Option_match(
+          frame,
+          () => Some(checkErr("'recur' is only legal inside a loop body", sp)) as Option<PErr>,
+          (current) =>
+            !tail
+              ? (Some(
+                  checkErr("'recur' must be in tail position of its enclosing loop", sp),
+                ) as Option<PErr>)
+              : length(args) !== current.arity
+                ? (Some(
+                    checkErr(
+                      `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
+                      sp,
+                    ),
+                  ) as Option<PErr>)
+                : firstSome((a: Expr) => checkLoopExpr(a, frame, false), args),
+        );
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return _Option_orElse(
+          checkLoopExpr(elseE, frame, tail),
+          _Option_orElse(checkLoopExpr(thenE, frame, tail), checkLoopExpr(cond, frame, false)),
+        );
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return _Option_orElse(
+          firstSome(
+            (arm: MatchArm) =>
+              _Option_match(
+                arm.guard,
+                () => checkLoopExpr(arm.body, frame, tail),
+                (guard) =>
+                  _Option_orElse(
+                    checkLoopExpr(arm.body, frame, tail),
+                    checkLoopExpr(guard, frame, false),
+                  ),
+              ),
+            arms,
+          ),
+          checkLoopExpr(scrutinee, frame, false),
+        );
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, nameSpan: nameSp, value, body } = $loopMatch;
+        return _Option_orElse(
+          checkLoopExpr(body, frame, tail),
+          _Option_orElse(
+            ((_v) =>
+              _v._tag === "Some" && (({ value: current }) => _Set_has(name, current.names))(_v)
+                ? (({ value: current }) =>
+                    Some(
+                      checkErr(
+                        `'${name}' shadows a loop param inside the loop body; rename it`,
+                        nameSp,
+                      ),
+                    ) as Option<PErr>)(_v)
+                : (None as Option<PErr>))(frame),
+            checkLoopExpr(value, frame, false),
+          ),
+        );
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { value, body } = $loopMatch;
+        return _Option_orElse(
+          checkLoopExpr(body, None as Option<LoopFrame>, false),
+          checkLoopExpr(value, frame, false),
+        );
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = None as Option<LoopFrame>;
+        const $recur2 = false;
+        $e = $recur0;
+        $frame = $recur1;
+        $tail = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return _Option_orElse(
+          firstSome((a: Expr) => checkLoopExpr(a, frame, false), args),
+          checkLoopExpr(fn, frame, false),
+        );
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return _Option_orElse(
+          checkLoopExpr(right, frame, false),
+          checkLoopExpr(left, frame, false),
+        );
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return checkLoopDo(exprs, frame, tail);
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return _Option_orElse(
+          firstSome((field: Field) => checkLoopExpr(field.value, frame, false), fields),
+          _Option_match(
+            spread,
+            () => None as Option<PErr>,
+            (value) => checkLoopExpr(value, frame, false),
+          ),
+        );
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        const $recur0 = target;
+        const $recur1 = frame;
+        const $recur2 = false;
+        $e = $recur0;
+        $frame = $recur1;
+        $tail = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return firstSome((el: Expr) => checkLoopExpr(el, frame, false), elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return firstSome((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "IPExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExpr(value, frame, false);
+        }, elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return firstSome((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          default: {
-            throw new Error("non-exhaustive match");
+        }, elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return firstSome((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-        }
-      }, parts);
-    }
-    default: {
+        }, elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return firstSome(
+          (entry: MapEntry) =>
+            _Option_orElse(
+              checkLoopExpr(entry.value, frame, false),
+              checkLoopExpr(entry.key, frame, false),
+            ),
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return firstSome((part: InterpPart) => {
+          const $match = part;
+          switch ($match._tag) {
+            case "IPLit": {
+              return None as Option<PErr>;
+            }
+            case "IPExpr": {
+              const { expr: value } = $match;
+              return checkLoopExpr(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, parts);
+      }
       return None as Option<PErr>;
     }
   }
@@ -2975,17 +3060,15 @@ const loopParamErrors: <C, D>(
       }
       if ($loopMatch._tag === "Some") {
         const { value: p } = $loopMatch;
-        {
-          const $recur0: number = i + 1;
-          const $recur1: Set<string> = _Set_add(p.name, seen);
-          const $recur2 = _Set_has(p.name, seen)
-            ? [...errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)]
-            : errors;
-          i = $recur0;
-          seen = $recur1;
-          errors = $recur2;
-          continue;
-        }
+        const $recur0: number = i + 1;
+        const $recur1: Set<string> = _Set_add(p.name, seen);
+        const $recur2 = _Set_has(p.name, seen)
+          ? [...errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)]
+          : errors;
+        i = $recur0;
+        seen = $recur1;
+        errors = $recur2;
+        continue;
       }
       throw new Error("non-exhaustive match");
     }
@@ -3004,16 +3087,14 @@ const checkLoopDoAll = (exprs: Expr[], frame: Option<LoopFrame>, tail: boolean):
         const { value: expr } = $loopMatch;
         {
           const isLast: boolean = _Option_isNone(_Array_get(i + 1, exprs));
-          {
-            const $recur0: number = i + 1;
-            const $recur1: PErr[] = [
-              ...errors,
-              ...checkLoopExprs(expr, frame, isLast ? tail : false),
-            ];
-            i = $recur0;
-            errors = $recur1;
-            continue;
-          }
+          const $recur0: number = i + 1;
+          const $recur1: PErr[] = [
+            ...errors,
+            ...checkLoopExprs(expr, frame, isLast ? tail : false),
+          ];
+          i = $recur0;
+          errors = $recur1;
+          continue;
         }
       }
       throw new Error("non-exhaustive match");
@@ -3021,213 +3102,238 @@ const checkLoopDoAll = (exprs: Expr[], frame: Option<LoopFrame>, tail: boolean):
   }
 };
 const checkLoopExprs = (e: Expr, frame: Option<LoopFrame>, tail: boolean): PErr[] => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELoop": {
-      const { params, body } = $match;
-      return [
-        ...loopParamErrors(params),
-        ..._Array_flatMap((p: LoopParam) => checkLoopExprs(p.init, frame, false), params),
-        ...checkLoopExprs(
-          body,
-          Some({
-            arity: length(params),
-            names: _Set_fromArray(map((p: LoopParam) => p.name, params)),
-          }) as Option<LoopFrame>,
-          true,
-        ),
-      ];
-    }
-    case "ERecur": {
-      const { args, span: sp } = $match;
-      const siteErrors: PErr[] = _Option_match(
-        frame,
-        () => [checkErr("'recur' is only legal inside a loop body", sp)],
-        (current) => [
-          ...(!tail
-            ? [checkErr("'recur' must be in tail position of its enclosing loop", sp)]
-            : ([] as PErr[])),
-          ...(length(args) !== current.arity
-            ? [
-                checkErr(
-                  `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
-                  sp,
-                ),
-              ]
-            : ([] as PErr[])),
-        ],
-      );
-      return [...siteErrors, ..._Array_flatMap((a: Expr) => checkLoopExprs(a, frame, false), args)];
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return [
-        ...checkLoopExprs(cond, frame, false),
-        ...checkLoopExprs(thenE, frame, tail),
-        ...checkLoopExprs(elseE, frame, tail),
-      ];
-    }
-    case "EMatch": {
-      const { scrutinee, arms } = $match;
-      return [
-        ...checkLoopExprs(scrutinee, frame, false),
-        ..._Array_flatMap(
-          (arm: MatchArm) => [
-            ..._Option_match(
-              arm.guard,
-              () => [] as PErr[],
-              (guard) => checkLoopExprs(guard, frame, false),
-            ),
-            ...checkLoopExprs(arm.body, frame, tail),
+  let $e = e;
+  let $frame = frame;
+  let $tail = tail;
+  while (true) {
+    const e = $e,
+      frame = $frame,
+      tail = $tail;
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELoop") {
+        const { params, body } = $loopMatch;
+        return [
+          ...loopParamErrors(params),
+          ..._Array_flatMap((p: LoopParam) => checkLoopExprs(p.init, frame, false), params),
+          ...checkLoopExprs(
+            body,
+            Some({
+              arity: length(params),
+              names: _Set_fromArray(map((p: LoopParam) => p.name, params)),
+            }) as Option<LoopFrame>,
+            true,
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ERecur") {
+        const { args, span: sp } = $loopMatch;
+        return ((siteErrors: PErr[]) => [
+          ...siteErrors,
+          ..._Array_flatMap((a: Expr) => checkLoopExprs(a, frame, false), args),
+        ])(
+          _Option_match(
+            frame,
+            () => [checkErr("'recur' is only legal inside a loop body", sp)],
+            (current) => [
+              ...(!tail
+                ? [checkErr("'recur' must be in tail position of its enclosing loop", sp)]
+                : ([] as PErr[])),
+              ...(length(args) !== current.arity
+                ? [
+                    checkErr(
+                      `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
+                      sp,
+                    ),
+                  ]
+                : ([] as PErr[])),
+            ],
+          ),
+        );
+      }
+      if ($loopMatch._tag === "ETernary") {
+        const { cond, thenE, elseE } = $loopMatch;
+        return [
+          ...checkLoopExprs(cond, frame, false),
+          ...checkLoopExprs(thenE, frame, tail),
+          ...checkLoopExprs(elseE, frame, tail),
+        ];
+      }
+      if ($loopMatch._tag === "EMatch") {
+        const { scrutinee, arms } = $loopMatch;
+        return [
+          ...checkLoopExprs(scrutinee, frame, false),
+          ..._Array_flatMap(
+            (arm: MatchArm) => [
+              ..._Option_match(
+                arm.guard,
+                () => [] as PErr[],
+                (guard) => checkLoopExprs(guard, frame, false),
+              ),
+              ...checkLoopExprs(arm.body, frame, tail),
+            ],
+            arms,
+          ),
+        ];
+      }
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, nameSpan: nameSp, value, body } = $loopMatch;
+        return [
+          ...((_v) =>
+            _v._tag === "Some" && (({ value: current }) => _Set_has(name, current.names))(_v)
+              ? (({ value: current }) => [
+                  checkErr(
+                    `'${name}' shadows a loop param inside the loop body; rename it`,
+                    nameSp,
+                  ),
+                ])(_v)
+              : ([] as PErr[]))(frame),
+          ...checkLoopExprs(value, frame, false),
+          ...checkLoopExprs(body, frame, tail),
+        ];
+      }
+      if ($loopMatch._tag === "ELetBind") {
+        const { value, body } = $loopMatch;
+        return [
+          ...checkLoopExprs(value, frame, false),
+          ...checkLoopExprs(body, None as Option<LoopFrame>, false),
+        ];
+      }
+      if ($loopMatch._tag === "ELambda") {
+        const { body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = None as Option<LoopFrame>;
+        const $recur2 = false;
+        $e = $recur0;
+        $frame = $recur1;
+        $tail = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "ECall") {
+        const { fn, args } = $loopMatch;
+        return [
+          ...checkLoopExprs(fn, frame, false),
+          ..._Array_flatMap((a: Expr) => checkLoopExprs(a, frame, false), args),
+        ];
+      }
+      if ($loopMatch._tag === "EPipe") {
+        const { left, right } = $loopMatch;
+        return [...checkLoopExprs(left, frame, false), ...checkLoopExprs(right, frame, false)];
+      }
+      if ($loopMatch._tag === "EDo") {
+        const { exprs } = $loopMatch;
+        return checkLoopDoAll(exprs, frame, tail);
+      }
+      if ($loopMatch._tag === "ERecord") {
+        const { fields, spread } = $loopMatch;
+        return [
+          ..._Option_match(
+            spread,
+            () => [] as PErr[],
+            (value) => checkLoopExprs(value, frame, false),
+          ),
+          ..._Array_flatMap((field: Field) => checkLoopExprs(field.value, frame, false), fields),
+        ];
+      }
+      if ($loopMatch._tag === "EField") {
+        const { target } = $loopMatch;
+        const $recur0 = target;
+        const $recur1 = frame;
+        const $recur2 = false;
+        $e = $recur0;
+        $frame = $recur1;
+        $tail = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "ETuple") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: Expr) => checkLoopExprs(el, frame, false), elements);
+      }
+      if ($loopMatch._tag === "EArr") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, elements);
+      }
+      if ($loopMatch._tag === "EList") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, elements);
+      }
+      if ($loopMatch._tag === "ESet") {
+        const { elements } = $loopMatch;
+        return _Array_flatMap((el: SeqElem) => {
+          const $match = el;
+          switch ($match._tag) {
+            case "SEExpr": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            case "SESpread": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, elements);
+      }
+      if ($loopMatch._tag === "EMap") {
+        const { entries } = $loopMatch;
+        return _Array_flatMap(
+          (entry: MapEntry) => [
+            ...checkLoopExprs(entry.key, frame, false),
+            ...checkLoopExprs(entry.value, frame, false),
           ],
-          arms,
-        ),
-      ];
-    }
-    case "ELetIn": {
-      const { name, nameSpan: nameSp, value, body } = $match;
-      return [
-        ...((_v) =>
-          _v._tag === "Some" && (({ value: current }) => _Set_has(name, current.names))(_v)
-            ? (({ value: current }) => [
-                checkErr(`'${name}' shadows a loop param inside the loop body; rename it`, nameSp),
-              ])(_v)
-            : ([] as PErr[]))(frame),
-        ...checkLoopExprs(value, frame, false),
-        ...checkLoopExprs(body, frame, tail),
-      ];
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return [
-        ...checkLoopExprs(value, frame, false),
-        ...checkLoopExprs(body, None as Option<LoopFrame>, false),
-      ];
-    }
-    case "ELambda": {
-      const { body } = $match;
-      return checkLoopExprs(body, None as Option<LoopFrame>, false);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return [
-        ...checkLoopExprs(fn, frame, false),
-        ..._Array_flatMap((a: Expr) => checkLoopExprs(a, frame, false), args),
-      ];
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return [...checkLoopExprs(left, frame, false), ...checkLoopExprs(right, frame, false)];
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return checkLoopDoAll(exprs, frame, tail);
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return [
-        ..._Option_match(
-          spread,
-          () => [] as PErr[],
-          (value) => checkLoopExprs(value, frame, false),
-        ),
-        ..._Array_flatMap((field: Field) => checkLoopExprs(field.value, frame, false), fields),
-      ];
-    }
-    case "EField": {
-      const { target } = $match;
-      return checkLoopExprs(target, frame, false);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return _Array_flatMap((el: Expr) => checkLoopExprs(el, frame, false), elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return _Array_flatMap((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
+          entries,
+        );
+      }
+      if ($loopMatch._tag === "EInterp") {
+        const { parts } = $loopMatch;
+        return _Array_flatMap((part: InterpPart) => {
+          const $match = part;
+          switch ($match._tag) {
+            case "IPLit": {
+              return [] as PErr[];
+            }
+            case "IPExpr": {
+              const { expr: value } = $match;
+              return checkLoopExprs(value, frame, false);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
           }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "EList": {
-      const { elements } = $match;
-      return _Array_flatMap((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
-          }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return _Array_flatMap((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
-          }
-          case "SESpread": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, elements);
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return _Array_flatMap(
-        (entry: MapEntry) => [
-          ...checkLoopExprs(entry.key, frame, false),
-          ...checkLoopExprs(entry.value, frame, false),
-        ],
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return _Array_flatMap((part: InterpPart) => {
-        const $match$ = part;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return [] as PErr[];
-          }
-          case "IPExpr": {
-            const { expr: value } = $match$;
-            return checkLoopExprs(value, frame, false);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    default: {
+        }, parts);
+      }
       return [] as PErr[];
     }
   }

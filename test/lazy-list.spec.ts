@@ -160,3 +160,12 @@ test("fixed-length + multi-head + literal lazy patterns round-trip", () => {
   const src = "let f = xs => switch xs { | @{0, ...t} => t | @{a, b} => xs | @{...all} => all }\n";
   expect(unwrapOk(format(src))).toBe(src);
 });
+
+test("a lazy head that is an array with an aliased element binds every name", () => {
+  const src = `let f = (l: List<[number]>) => switch l {
+  | @{} => 0
+  | @{[n as t, ...r], ...rest} => n + t + Array.length(r)
+}
+let a = f(@{[5, 1], [2]})`;
+  expect(run(src, "a")).toEqual(11);
+});

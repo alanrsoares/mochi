@@ -62,18 +62,30 @@ export const group: (doc: Doc) => Doc = (doc: Doc) => DGroup(doc, forcesBreak(do
 export const lineSuffix: (doc: Doc) => Doc = (doc: Doc) => DLineSuffix(doc);
 const joinFrom: <A>(sep: A, parts: A[], i: number, acc: A[]) => A[] = _curry(
   4,
-  <A>(sep: A, parts: A[], i: number, acc: A[]) =>
-    _Option_match(
-      _Array_get(i, parts),
-      () => acc,
-      (p) =>
-        joinFrom(
-          sep,
-          parts,
-          i + 1,
-          i === 0 ? _Array_append(p, acc) : _Array_append(p, _Array_append(sep, acc)),
-        ),
-    ),
+  <A>(sep: A, parts: A[], i: number, acc: A[]) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, parts);
+        if ($loopMatch._tag === "None") {
+          return acc;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: p } = $loopMatch;
+          const $recur0 = sep;
+          const $recur1 = parts;
+          const $recur2 = i + 1;
+          const $recur3 =
+            i === 0 ? _Array_append(p, acc) : _Array_append(p, _Array_append(sep, acc));
+          sep = $recur0;
+          parts = $recur1;
+          i = $recur2;
+          acc = $recur3;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const join$ = (sep: Doc, parts: Doc[]): Doc => DCat(joinFrom(sep, parts, 0, [] as Doc[]));
 export const join: _Curry<[sep: Doc, parts: Doc[]], Doc> = _curry(2, join$);
@@ -100,13 +112,11 @@ const consParts = (parts: Doc[], i: number, m: string, tail: Work): Work => {
         }
         if ($loopMatch._tag === "Some") {
           const { value: d } = $loopMatch;
-          {
-            const $recur0: number = k - 1;
-            const $recur1: Work = WCons({ i: i, m: m, d: d }, w);
-            k = $recur0;
-            w = $recur1;
-            continue;
-          }
+          const $recur0: number = k - 1;
+          const $recur1: Work = WCons({ i: i, m: m, d: d }, w);
+          k = $recur0;
+          w = $recur1;
+          continue;
         }
         throw new Error("non-exhaustive match");
       }
@@ -180,37 +190,38 @@ const anyForcesBreak = (parts: Doc[], i: number): boolean =>
  * A nested group already knows its own answer, so the walk stops there.
  */
 const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
-  const $match = d;
-  switch ($match._tag) {
-    case "DBreakParent": {
-      return true;
-    }
-    case "DVerbatim": {
-      return true;
-    }
-    case "DLine": {
-      const { hard } = $match;
-      return hard;
-    }
-    case "DCat": {
-      const { parts } = $match;
-      return anyForcesBreak(parts, 0);
-    }
-    case "DIndent": {
-      const { doc: inner } = $match;
-      return forcesBreak(inner);
-    }
-    case "DGroup": {
-      const { breaks } = $match;
-      return breaks;
-    }
-    case "DLineSuffix": {
-      return false;
-    }
-    case "DText": {
-      return false;
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = d;
+      if ($loopMatch._tag === "DBreakParent") {
+        return true;
+      }
+      if ($loopMatch._tag === "DVerbatim") {
+        return true;
+      }
+      if ($loopMatch._tag === "DLine") {
+        const { hard } = $loopMatch;
+        return hard;
+      }
+      if ($loopMatch._tag === "DCat") {
+        const { parts } = $loopMatch;
+        return anyForcesBreak(parts, 0);
+      }
+      if ($loopMatch._tag === "DIndent") {
+        const { doc: inner } = $loopMatch;
+        d = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "DGroup") {
+        const { breaks } = $loopMatch;
+        return breaks;
+      }
+      if ($loopMatch._tag === "DLineSuffix") {
+        return false;
+      }
+      if ($loopMatch._tag === "DText") {
+        return false;
+      }
       throw new Error("non-exhaustive match");
     }
   }
@@ -222,13 +233,11 @@ const spaces: (n: number) => string = (n: number) => {
     if (k <= 0) {
       return acc;
     } else {
-      {
-        const $recur0: number = k - 1;
-        const $recur1: string = `${acc} `;
-        k = $recur0;
-        acc = $recur1;
-        continue;
-      }
+      const $recur0: number = k - 1;
+      const $recur1: string = `${acc} `;
+      k = $recur0;
+      acc = $recur1;
+      continue;
     }
   }
 };
@@ -258,13 +267,11 @@ const consItems = (items: Item[], tail: Work): Work => {
         }
         if ($loopMatch._tag === "Some") {
           const { value: it } = $loopMatch;
-          {
-            const $recur0: number = k - 1;
-            const $recur1: Work = WCons(it, w);
-            k = $recur0;
-            w = $recur1;
-            continue;
-          }
+          const $recur0: number = k - 1;
+          const $recur1: Work = WCons(it, w);
+          k = $recur0;
+          w = $recur1;
+          continue;
         }
         throw new Error("non-exhaustive match");
       }

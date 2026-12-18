@@ -30,6 +30,36 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_min = (a: number, b: number) => __wasm_fmin(a, b)",
   "let __wasm_max = (a: number, b: number) => __wasm_fmax(a, b)",
   "let __wasm_negate = (x: number) => -x",
+  'extern __wasm_fpow : number -> number -> number = global "Math" "pow"',
+  'extern __wasm_fhypot : number -> number -> number = global "Math" "hypot"',
+  "let __wasm_div = (a: number, b: number) => a / b",
+  "let __wasm_mod = (a: number, b: number) => a % b",
+  "let __wasm_pow = (a: number, b: number) => __wasm_fpow(a, b)",
+  "let __wasm_hypot = (a: number, b: number) => __wasm_fhypot(a, b)",
+  "let __wasm_abs = (x: number) => abs(x)",
+  "let __wasm_floor = (x: number) => floor(x)",
+  "let __wasm_ceil = (x: number) => ceil(x)",
+  "let __wasm_round = (x: number) => let r = floor(x) in let y = x - r >= 0.5 ? r + 1 : r in y == 0 && x < 0 ? x * 0 : y",
+  "let __wasm_sign = (x: number) => x > 0 ? 1 : x < 0 ? -1 : x",
+  "let __wasm_ltv = (a: number, b: number) => a < b",
+  "let __wasm_gt = (a: number, b: number) => a > b",
+  "let __wasm_lte = (a: number, b: number) => a <= b",
+  "let __wasm_gte = (a: number, b: number) => a >= b",
+  "let __wasm_not = (b: bool) => !b",
+  "let __wasm_and = (a: bool, b: bool) => a && b",
+  "let __wasm_or = (a: bool, b: bool) => a || b",
+  "let __wasm_eqv = (a, b) => a == b",
+  "let __wasm_compare = (a, b) => compare(a, b)",
+  "let __wasm_concatv = (a, b) => a ++ b",
+  "let __wasm_identity = x => x",
+  "let __wasm_always = (x, _y) => x",
+  "let __wasm_compose = (f, g, x) => f(g(x))",
+  "let __wasm_ignore = _x => ()",
+  "let __wasm_Array_forEach = (f, xs) => loop (i = 0) { i >= __wasm_len(xs) ? () : let _ = f(__wasm_at(xs, i)) in recur(i + 1) }",
+  "let __wasm_Array_max = xs => __wasm_len(xs) == 0 ? None : Some(loop (i = 1, a = __wasm_at(xs, 0)) { i >= __wasm_len(xs) ? a : let b = __wasm_at(xs, i) in recur(i + 1, compare(a, b) >= 0 ? a : b) })",
+  "let __wasm_Array_min = xs => __wasm_len(xs) == 0 ? None : Some(loop (i = 1, a = __wasm_at(xs, 0)) { i >= __wasm_len(xs) ? a : let b = __wasm_at(xs, i) in recur(i + 1, compare(a, b) <= 0 ? a : b) })",
+  "let __wasm_Array_maxBy = (f, xs) => __wasm_len(xs) == 0 ? None : Some(loop (i = 1, a = __wasm_at(xs, 0)) { i >= __wasm_len(xs) ? a : let b = __wasm_at(xs, i) in recur(i + 1, compare(f(a), f(b)) >= 0 ? a : b) })",
+  "let __wasm_Array_minBy = (f, xs) => __wasm_len(xs) == 0 ? None : Some(loop (i = 1, a = __wasm_at(xs, 0)) { i >= __wasm_len(xs) ? a : let b = __wasm_at(xs, i) in recur(i + 1, compare(f(a), f(b)) <= 0 ? a : b) })",
   "let __wasm_length = xs => __wasm_len(xs)",
   "let __wasm_slice = (from, to, xs) => let n = to > from ? to - from : 0 in __wasm_copy(__wasm_new(n), 0, xs, from, n)",
   "let __wasm_cut = (k, n) => let t = k != k ? 0 : k < 0 ? ceil(k) : floor(k) in t < 0 ? (n + t < 0 ? 0 : n + t) : (t > n ? n : t)",
@@ -63,6 +93,9 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_reverse = xs =>",
   "  let n = __wasm_len(xs) in",
   "    loop (i = 0, out = __wasm_new(n)) { i == n ? out : recur(i + 1, __wasm_set(out, i, __wasm_at(xs, n - 1 - i))) }",
+  "let __wasm_range = (lo: number, hi: number) =>",
+  "  let n = loop (i = lo, k = 0) { i < hi ? (i + 1 == i ? k + 1 : recur(i + 1, k + 1)) : k } in",
+  "    loop (i = lo, k = 0, out = __wasm_new(n)) { k == n ? out : recur(i + 1, k + 1, __wasm_set(out, k, i)) }",
   "let __wasm_append = (x, xs) => let n = __wasm_len(xs) in __wasm_set(__wasm_copy(__wasm_new(n + 1), 0, xs, 0, n), n, x)",
   "let __wasm_prepend = (x, xs) => let n = __wasm_len(xs) in __wasm_set(__wasm_copy(__wasm_new(n + 1), 1, xs, 0, n), 0, x)",
   "let __wasm_take = (k, xs) => let n = __wasm_len(xs) in __wasm_slice(0, __wasm_cut(k, n), xs)",
@@ -72,10 +105,10 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_find = (p, xs) =>",
   "  let n = __wasm_len(xs) in",
   "    loop (i = 0) { i == n ? None : let x = __wasm_at(xs, i) in p(x) ? Some(x) : recur(i + 1) }",
-  "let __wasm_get = (i, xs) => i >= 0 && i < __wasm_len(xs) ? Some(__wasm_at(xs, i)) : None",
+  "let __wasm_get = (i, xs) => i >= 0 && i < __wasm_len(xs) && floor(i) == i ? Some(__wasm_at(xs, i)) : None",
   "let __wasm_contains = (v, xs) =>",
   "  let n = __wasm_len(xs) in",
-  "    loop (i = 0) { i == n ? false : __wasm_at(xs, i) == v ? true : recur(i + 1) }",
+  "    loop (i = 0) { i == n ? false : __wasm_eq(__wasm_at(xs, i), v) ? true : recur(i + 1) }",
   "let __wasm_mergeBy = (before, a, b) =>",
   "  let m = __wasm_len(a) in",
   "  let n = __wasm_len(b) in",
@@ -88,7 +121,7 @@ export const arraysSrc = _Str_join("\n", [
   "    }",
   "let __wasm_sortWith = (before, xs) =>",
   "  let n = __wasm_len(xs) in",
-  "    n < 2 ? xs : let h = floor(n / 2) in __wasm_mergeBy(before, __wasm_sortWith(before, __wasm_slice(0, h, xs)), __wasm_sortWith(before, __wasm_slice(h, n, xs)))",
+  "    n < 2 ? __wasm_slice(0, n, xs) : let h = floor(n / 2) in __wasm_mergeBy(before, __wasm_sortWith(before, __wasm_slice(0, h, xs)), __wasm_sortWith(before, __wasm_slice(h, n, xs)))",
   "let __wasm_sort = xs => __wasm_sortWith((a, b) => __wasm_lt(a, b), xs)",
   "let __wasm_sortBy = (f, xs) => __wasm_sortWith((a, b) => __wasm_lt(f(a), f(b)), xs)",
   "let __wasm_seen = (x, xs, n) => loop (i = 0) { i == n ? false : __wasm_eq(__wasm_at(xs, i), x) ? true : recur(i + 1) }",
@@ -160,7 +193,7 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Option_flatMap = (f, o) => switch o { | Some(x) => f(x) | None => None }",
   "let __wasm_Option_mapOr = (d, f, o) => switch o { | Some(x) => f(x) | None => d }",
   "let __wasm_Option_exists = (p, o) => switch o { | Some(x) => p(x) | None => false }",
-  "let __wasm_Option_contains = (v, o) => switch o { | Some(x) => x == v | None => false }",
+  "let __wasm_Option_contains = (v, o) => switch o { | Some(x) => __wasm_eq(x, v) | None => false }",
   "let __wasm_Option_unwrapOr = (d, o) => switch o { | Some(x) => x | None => d }",
   "let __wasm_Option_orElse = (fb, o) => switch o { | Some(_) => o | None => fb }",
   "let __wasm_Option_isSome = o => switch o { | Some(_) => true | None => false }",
@@ -173,8 +206,9 @@ export const arraysSrc = _Str_join("\n", [
   "let __wasm_Result_isErr = r => switch r { | Ok(_) => false | Err(_) => true }",
 ]);
 /**
- * The unqualified prelude globals that resolve to a helper here, or in
- * `strings.mochi` (`capitalize`).
+ * The unqualified prelude globals that resolve to helper `__wasm_x` here,
+ * or in `strings.mochi` (`capitalize`). A saturated call to one that an
+ * instruction or an operator does is inline (ADR 0208).
  */
 export const globals = [
   "map",
@@ -186,11 +220,73 @@ export const globals = [
   "add",
   "sub",
   "mul",
+  "div",
+  "mod",
+  "pow",
+  "hypot",
   "min",
   "max",
   "negate",
+  "abs",
+  "floor",
+  "ceil",
+  "round",
+  "sign",
+  "gt",
+  "lte",
+  "gte",
+  "not",
+  "and",
+  "or",
+  "compare",
+  "identity",
+  "always",
+  "compose",
+  "ignore",
   "capitalize",
 ];
+/**
+ * The prelude globals whose helper has another name, since `__wasm_x` is
+ * an intrinsic or an `Array` helper.
+ */
+export const renamedGlobals = new Map([
+  ["eq", "__wasm_eqv"],
+  ["lt", "__wasm_ltv"],
+  ["concat", "__wasm_concatv"],
+]);
+/**
+ * The helpers whose saturated call the emitter writes inline, by arity
+ * (ADR 0208). Such a call makes no instance of the helper.
+ */
+export const inlineArity = new Map([
+  ["__wasm_add", 2],
+  ["__wasm_sub", 2],
+  ["__wasm_mul", 2],
+  ["__wasm_div", 2],
+  ["__wasm_mod", 2],
+  ["__wasm_ltv", 2],
+  ["__wasm_gt", 2],
+  ["__wasm_lte", 2],
+  ["__wasm_gte", 2],
+  ["__wasm_eqv", 2],
+  ["__wasm_concatv", 2],
+  ["__wasm_negate", 1],
+  ["__wasm_not", 1],
+  ["__wasm_sqrt", 1],
+  ["__wasm_min", 2],
+  ["__wasm_max", 2],
+  ["__wasm_pow", 2],
+  ["__wasm_hypot", 2],
+  ["__wasm_abs", 1],
+  ["__wasm_floor", 1],
+  ["__wasm_ceil", 1],
+  ["__wasm_compare", 2],
+]);
+/**
+ * The `Array.x` names that resolve to helper `__wasm_Array_x`, since
+ * `__wasm_x` is a number helper.
+ */
+export const arrayMembers = ["max", "min", "maxBy", "minBy", "forEach"];
 /**
  * The `Array.x` names that resolve to helper `__wasm_x`.
  */
@@ -202,6 +298,7 @@ export const members = [
   "concat",
   "flatMap",
   "reverse",
+  "range",
   "append",
   "prepend",
   "take",

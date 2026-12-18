@@ -438,9 +438,9 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
     want: "const r = f(1);"
   },
   {
-    label: "an over-applied call stays curried",
+    label: "an over-applied call takes the twin, then applies the result",
     src: "${rawFn}let r = f(1, 2, 3)",
-    want: "const r = f(1, 2, 3);"
+    want: "const r = f$(1, 2)(3);"
   },
   {
     label: "a regrouped call stays curried",
@@ -459,8 +459,74 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
   },
   {
     label: "a recursive call inside the twin is saturated",
-    src: "let go = (n, acc) => n == 0 ? acc : go(n - 1, acc * n)",
+    src: "let go = (n, acc) => n == 0 ? acc : n * go(n - 1, acc)",
     want: "go((n - 1)"
+  }
+], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
+
+testEach("a self tail call is a loop (ADR 0202)", [
+  {
+    label: "a top-level function",
+    src: "let go = (n: number, acc: number) => n == 0 ? acc : go(n - 1, acc + 1)",
+    loops: true
+  },
+  {
+    label: "a local function",
+    src: "let f = (k: number) =>\n  let go = (i: number) => i > k ? i : go(i + 1) in\n    go(0)",
+    loops: true
+  },
+  {
+    label: "a call in a switch arm",
+    src: "let go = (xs: [number], acc: number) => switch Array.head(xs) {\n  | Some(x) => go(Array.tail(xs), acc + x)\n  | None => acc\n}",
+    loops: true
+  },
+  {
+    label: "a call that is not in tail position",
+    src: "let go = (n: number) => n == 0 ? 0 : 1 + go(n - 1)",
+    loops: false
+  },
+  {
+    label: "a call with fewer arguments than parameters",
+    src: "let go = (n: number, m: number) => n == 0 ? (x => x) : go(n - 1)",
+    loops: false
+  },
+  {
+    label: "a call to a name a pattern rebinds",
+    src: "let go = (f: number -> number, o: Option<number -> number>) => switch o {\n  | Some(go) => go(1)\n  | None => f(0)\n}",
+    loops: false
+  },
+  {
+    label: "a switch arm with a guard, which needs the step protocol",
+    src: "let go = (n: number) => switch n {\n  | m when m > 3 => m\n  | m => go(m + 1)\n}",
+    loops: false
+  }
+], row =>
+  // A fixture that does not parse fails: `Err` is never `Ok(false)`.
+  assertEq(
+    Ok(row.loops),
+    genWith(jsGenOpts, row.src) |> Result.map(Str.contains("while (true)"))
+  ))
+
+testEach("over-application, loop inits and aliases (ADR 0200)", [
+  {
+    label: "an over-applied arity-1 function applies its result",
+    src: "let k = x => let z = x in y => z + y\nlet r = k(1, 2, 3)",
+    want: "const r = k(1)(2)(3);"
+  },
+  {
+    label: "a nullary function takes the unit argument and passes none",
+    src: "let mk = () => x => x\nlet r = mk((), 2)",
+    want: "const r = mk()(2);"
+  },
+  {
+    label: "a loop init that names a parameter reads the outer scope",
+    src: "let run = n => loop (n = n + 1) { n > 3 ? n : recur(n + 1) }",
+    want: "return ((n) => { while (true)"
+  },
+  {
+    label: "a tuple alias binds the whole value",
+    src: "let f = p => switch p { | (a, b) as t => (a, t) }",
+    want: "(t, [a, b] = t) =>"
   }
 ], row => emitted(jsGenOpts, row.src) |> Str.contains(row.want) |> ok)
 

@@ -217,6 +217,22 @@ let out = run(2)`,
   } }
 let out = run(3)`,
   ),
+  inline(
+    "Array.range (ADR 0203)",
+    `let out = (Array.range(0, 4), Array.range(2, 2), Array.range(3, 1), Array.range(0.5, 3), Array.range(-2, 0.5), Array.range(0, 0 / 0), Array.range(0, 3) |> map(i => i * i), Array.range(9007199254740992, 9007199254740994))`,
+  ),
+  inline(
+    "deep self tail calls (ADR 0202)",
+    `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
+let sum = (k: number) =>
+  let go = (i: number, acc: number) => i > k ? acc : go(i + 1, acc + i) in
+    go(0, 0)
+let walk = (xs: [number], acc: number) => switch Array.head(xs) {
+  | Some(x) => walk(Array.drop(1, xs), acc + x)
+  | None => acc
+}
+let out = (count(1000000, 0), sum(1000000), walk([1, 2, 3], 0))`,
+  ),
   ...Object.entries(optionalArms).map(([label, arms]) =>
     inline(
       `optional field match: ${label}`,
@@ -372,6 +388,15 @@ let b = scale(2, ~by=3, ~bias=0, ~tag="abc")
 let out = (a, b, run(4))`,
   ),
   inline(
+    "a labeled default reads the enclosing scope",
+    `let a = 10
+let x = 5
+let label = (~a: number, ~b: number = a) => a * 100 + b
+let body = (~b: number = x) => let x = 1 in x + b
+let curried = (~a: number) => (~b: number = a) => a + b
+let out = (label(~a=1), body(), curried(~a=2)({}))`,
+  ),
+  inline(
     "labeled record default and a labeled pipe placeholder",
     `type O = { n?: number }
 let f = (~o: O = { n: 3 }) => switch o.n { | Some(v) => v | None => 0 }
@@ -420,6 +445,46 @@ let out = (
 )`,
   ),
   inline(
+    "a map literal in a closure captures its locals",
+    `let run = (n: number) =>
+  let f = (k: number) => #{ "a": n + k, "b": n } in
+  (Map.get("a", f(1)), Map.get("b", f(2)))
+let out = run(3)`,
+  ),
+  inline(
+    "a map literal calls generic and prelude functions",
+    `let id = x => x
+let m = #{ "a": id(1), "b": Array.length([1, 2]), "c": Array.length(map(x => x + 1, [1, 2])) }
+let out = (Map.get("a", m), Map.get("b", m), Map.get("c", m))`,
+  ),
+  inline(
+    "a group call under a let that shadows a capture passes the capture",
+    `let run = (x: number) =>
+  let f = (y: number) => let x = y in g(y) in
+  let g = (k: number) => #{ "a": x, "b": x + k } in
+  (Map.get("a", f(9)), Map.get("b", f(9)))
+let out = run(7)`,
+  ),
+  inline(
+    "a repeated local lambda name starts a new group",
+    `let run = (n: number) =>
+  let f = (x: number) => x <= 0 ? 0 : f(x - 1) + 1 in
+  let g = (x: number) => f(x) * 2 in
+  let f = (x: number) => g(x) + 100 in
+  (f(n), g(n))
+let out = run(3)`,
+  ),
+  inline(
+    "a program's floor does not change the array helpers",
+    `let floor = (x: number) => x + 0.5
+let out = (floor(1), Array.sort([3, 1, 2]), Array.take(2.7, [1, 2, 3, 4]), Array.drop(1.5, [1, 2, 3]))`,
+  ),
+  inline(
+    "a program's ceil does not change the array helpers",
+    `let ceil = (x: number) => x * 10
+let out = (ceil(1), Array.take(-1.5, [1, 2, 3, 4]), Array.drop(-1.5, [1, 2, 3, 4]))`,
+  ),
+  inline(
     "pipe placeholder",
     `let f3 = (a, b, c) => a * 100 + b * 10 + c
 let out = [5 |> f3(1, _, 3), 5 -> f3(1, _, 3), 5 |> f3(_, 2, 3), 5 |> f3(_, _, 3), (2 + 3) |> f3(_, _, 0)]`,
@@ -441,6 +506,133 @@ let out = (b.id, b.extra, c.name, q.v, q.n)`,
     `let lazyAdd = (a: number) => () => a + 1
 let run = (n: number) => lazyAdd(n)()
 let out = run(2)`,
+  ),
+  inline(
+    "a record argument fits a constructor's payload",
+    `type Opts = { a: number, b?: number }
+type W = | Wrap(o: Opts)
+let get = (w: W) => switch w { | Wrap(o) => o.a + Option.unwrapOr(7, o.b) }
+let out = (get(Wrap({ a: 1 })), get(Wrap({ a: 1, b: 2 })))`,
+  ),
+  inline(
+    "== fits a record to the other operand's type",
+    `type Opts = { a: number, b?: number }
+let p : Opts = { a: 1 }
+let out = (p == { a: 1 }, p == { a: 1, b: 2 }, p != { a: 2 })`,
+  ),
+  inline(
+    "compare fits a record to the other operand's type",
+    `type Opts = { a: number, b?: number }
+let p : Opts = { a: 1 }
+let out = (compare(p, { a: 1 }), compare(p, { a: 1, b: 2 }), compare(p, { a: 0 }))`,
+  ),
+  inline(
+    "compare reads an absent optional field as None",
+    `type R = { a?: number, b: number }
+let x : R = { b: 5 }
+let y : R = { a: 1, b: 5 }
+let z : R = { a: 9, b: 1 }
+let w : R = { b: 0 }
+let out = (compare(x, y), compare(y, x), compare(z, w), Array.sort([y, x, z, w]) |> map(r => r.b))`,
+  ),
+  inline(
+    "an array literal of more than 10,000 elements",
+    `let xs = [${Array.from({ length: 10001 }, (_, i) => i).join(", ")}]
+let out = (Array.length(xs), Array.get(10000, xs), Array.get(0, xs))`,
+  ),
+  inline(
+    "set literals keep distinct elements in order",
+    `let s = #{1, 2, 1}
+let t = #{...s, 5, 2}
+let f = x => #{x, x}
+let out = (Set.size(s), Set.size(t), Set.has(5, t), Set.size(#{"a", "b", "a"}), Set.size(f(3)), Set.size(f("a")))`,
+  ),
+  inline("a map literal with unit values", `let out = Map.size(#{ 1: (), 2: () })`),
+  inline(
+    "over-application applies the result",
+    `let k = (x: number) => let z = x * 10 in (y: number) => z + y
+let pick = (b: bool) => b ? (x: number) => x + 1 : (x: number) => x + 2
+let ap = (f: number -> number -> number) => f(1, 2)
+let id = x => x
+let mk = () => (x: number) => x + 1
+let run = (n: number) => let g = (x: number) => let z = x + n in (y: number) => z + y in g(1, 2)
+let out = (k(1, 2), pick(true, 5), ap(x => let z = x in y => z + y), id((x: number) => x + 1, 5), mk()(2), mk((), 3), run(3))`,
+  ),
+  inline(
+    "loop inits read the scope outside the loop",
+    `let run = (n: number) => loop (n = n + 1, acc = n) { n >= 5 ? acc : recur(n + 1, acc + n) }
+let a = 10
+let out = (run(1), loop (a = 1, b = a) { a >= 3 ? (a, b) : recur(a + 1, b + a) })`,
+  ),
+  inline(
+    "an as-name on a tuple pattern binds the whole value",
+    `let f = (p: (number, number)) => switch p { | (a, b) as t when a > 0 => (a + b, t) | (a, b) as t => (a - b, t) }
+let g = (p: Option<(number, number)>) => switch p { | Some((a, b) as t) => (a + b, t) | None => (0, (0, 0)) }
+let h = (p: ((number, number), number)) => switch p { | ((a, b) as t, c) => (a + b + c, t) }
+let out = (f((1, 2)), f((0, 2)), g(Some((3, 4))), h(((1, 2), 3)), loop (p = (1, 2), n = 0) { switch p { | (a, b) as t => n > 2 ? t : recur((b, a + b), n + 1) } })`,
+  ),
+  inline(
+    "a fractional index reads nothing",
+    `let out = (Array.get(1.5, [1, 2, 3]), Str.get(0.5, "abc"), Str.codeAt(1.5, "abc"), Array.get(-0.5, [1]), Array.get(1, [1, 2]), Str.get(2, "abc"))`,
+  ),
+  inline(
+    "sort and a lone spread copy the array",
+    `let nan = 0 / 0
+let xs = [nan]
+let out = (xs == Array.sort(xs), xs == [...xs], Array.sort([]) == [])`,
+  ),
+  // A Set and a Map have struct types of their own (ADR 0201), so `==`,
+  // `sort` and export of `[T]` work next to a `Set<T>` or a `Map`.
+  inline(
+    "a Set does not block == and sort on its array type",
+    `let n = Set.size(Set.fromArray([1]))
+let out = [1, 2] == [1, 2]
+let out2 = Array.sort([[2], [1]])`,
+    ["n", "out", "out2"],
+  ),
+  inline("Set.toArray is an exported array", "let out = Set.toArray(Set.fromArray([1, 2, 1]))"),
+  inline(
+    "a Map does not block == and export of its entry array",
+    `let m = Map.fromEntries([(1, "a")])
+let out = ([(1, "a")] == [(1, "a")], Map.size(m), Map.keys(m))
+let out2 = [(1, "a")]`,
+    ["out", "out2"],
+  ),
+  inline(
+    "== on a Set or a Map ignores insertion order",
+    `let nan = 0 / 0
+let s = Set.fromArray(["a", "b"])
+let out = (
+  Set.fromArray([1, 2, 3]) == Set.fromArray([3, 1, 2]),
+  Set.fromArray([1, 2]) == Set.fromArray([1, 3]),
+  #{1, 2} == #{2, 1, 2},
+  s == Set.add("a", s),
+  Set.fromArray([nan, -0]) == Set.fromArray([0, nan]),
+  Set.fromArray([{ a: 1, b: "x" }, { a: 2, b: "y" }]) == Set.fromArray([{ a: 2, b: "y" }, { a: 1, b: "x" }]),
+  #{ 1: "a", 2: "b" } == #{ 2: "b", 1: "a" },
+  Map.fromEntries([(1, "a")]) == Map.fromEntries([(1, "b")]),
+  Map.fromEntries([(1, "a")]) == Map.fromEntries([(1, "a"), (2, "b")]),
+  Map.fromEntries([(1, nan)]) == Map.fromEntries([(1, nan)]),
+  { s: #{1}, n: 2 } == { s: #{1}, n: 2 },
+  #{ "x": #{1, 2} } == #{ "x": #{2, 1} }
+)`,
+  ),
+  inline(
+    "a Set is a Map key and a dedupe element",
+    `let m = Map.empty |> Map.set(#{1, 2}, "a") |> Map.set(#{2, 1}, "b")
+let out = (Map.size(m), Map.get(#{2, 1}, m), Array.dedupe([#{1}, #{1}, #{2}]) |> map(Set.size), Set.toArray(#{...#{1, 2}, 3, 1}))`,
+  ),
+  inline(
+    "contains compares records and arrays structurally",
+    `let r = { a: 1, b: "x" }
+let out = (
+  Array.contains(r, [r]),
+  Array.contains({ a: 1, b: "x" }, [{ a: 2, b: "x" }]),
+  Array.contains([1], [[2], [1]]),
+  Array.contains(0 / 0, [0 / 0]),
+  Option.contains({ a: 1 }, Some({ a: 1 })),
+  Option.contains((1, "a"), Some((1, "b")))
+)`,
   ),
 ];
 
@@ -569,21 +761,26 @@ describe("wasm differential oracle (ADR 0192)", () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
   });
 
-  test.each(cases.map((c) => [c.id, c] as const))("%s", async (_, c) => {
-    const outcome = await run(c);
-    const pinned = capability[c.id];
-    if (pinned === undefined) {
-      expect(outcome).toEqual({ class: "agree" });
-      return;
-    }
-    if (outcome.class !== "capability") {
-      // A pinned case that now agrees must leave the allowlist.
-      expect(outcome as Outcome).toEqual({ class: "capability", messages: [pinned] });
-      return;
-    }
-    expect(
-      outcome.messages.some((m) => m.includes(pinned)),
-      `no diagnostic contains ${JSON.stringify(pinned)}: ${outcome.messages.join("; ")}`,
-    ).toBe(true);
-  });
+  // 30s: the 10,001-element literal case runs past 5s on loaded CI runners.
+  test.each(cases.map((c) => [c.id, c] as const))(
+    "%s",
+    async (_, c) => {
+      const outcome = await run(c);
+      const pinned = capability[c.id];
+      if (pinned === undefined) {
+        expect(outcome).toEqual({ class: "agree" });
+        return;
+      }
+      if (outcome.class !== "capability") {
+        // A pinned case that now agrees must leave the allowlist.
+        expect(outcome as Outcome).toEqual({ class: "capability", messages: [pinned] });
+        return;
+      }
+      expect(
+        outcome.messages.some((m) => m.includes(pinned)),
+        `no diagnostic contains ${JSON.stringify(pinned)}: ${outcome.messages.join("; ")}`,
+      ).toBe(true);
+    },
+    30_000,
+  );
 });

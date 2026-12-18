@@ -484,19 +484,91 @@ let viaLet = let (${names}) = (10, 20, 30) in ${value}`;
   }
 });
 
+// ADR 0200: the JS backend agrees with the wasm oracle on these programs.
+const overApplication = `let k = (x: number) => let z = x * 10 in (y: number) => z + y
+let pick = (b: bool) => b ? (x: number) => x + 1 : (x: number) => x + 2
+let ap = (f: number -> number -> number) => f(1, 2)
+let id = x => x
+let mk = () => (x: number) => x + 1
+let run = (n: number) => let g = (x: number) => let z = x + n in (y: number) => z + y in g(1, 2)
+let alias = id
+let out = (k(1, 2), pick(true, 5), ap(x => let z = x in y => z + y), id((x: number) => x + 1, 5), mk()(2), mk((), 3), run(3), alias((x: number) => x + 1, 1))`;
+
+test("over-application applies the result to the extra arguments", () => {
+  expect(compileAndEval(overApplication, "out")).toEqual([12, 6, 3, 6, 3, 4, 6, 2]);
+});
+
+const loopInitScope = `let run = (n: number) => loop (n = n + 1, acc = n) { n >= 5 ? acc : recur(n + 1, acc + n) }
+let a = 10
+let n = 0
+let out = (run(1), loop (a = 1, b = a) { a >= 3 ? (a, b) : recur(a + 1, b + a) }, loop (n = n) { n < 1 ? recur(n + 1) : n }, n)`;
+
+test("loop inits read the scope outside the loop", () => {
+  expect(compileAndEval(loopInitScope, "out")).toEqual([10, [3, 13], 1, 0]);
+});
+
+const tupleAlias = `let f = (p: (number, number)) => switch p { | (a, b) as t when a > 0 => (a + b, t) | (a, b) as t => (a - b, t) }
+let g = (p: Option<(number, number)>) => switch p { | Some((a, b) as t) => (a + b, t) | None => (0, (0, 0)) }
+let h = (p: ((number, number), number)) => switch p { | ((a, b) as t, c) => (a + b + c, t) }
+let out = (f((1, 2)), f((0, 2)), g(Some((3, 4))), h(((1, 2), 3)), loop (p = (1, 2), n = 0) { switch p { | (a, b) as t => n > 2 ? t : recur((b, a + b), n + 1) } })`;
+
+test("an as-name on a tuple pattern binds the whole value", () => {
+  expect(compileAndEval(tupleAlias, "out")).toEqual([
+    [3, [1, 2]],
+    [-2, [0, 2]],
+    [7, [3, 4]],
+    [6, [1, 2]],
+    [5, 8],
+  ]);
+});
+
+const restAlias = `let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
+let g = (xs: [[number]]) => switch xs { | [[a, b] as t, ...tail] when a > 0 => a + b + Array.length(t) + Array.length(tail) | _ => 0 }
+let h = (p: Option<[number]>) => switch p { | Some([n as t, ...tail] as all) => n + t + Array.length(tail) + Array.length(all) | _ => 0 }
+let k = (p: ([number], number)) => switch p { | ([n as t, ...tail], c) => n + t + c + Array.length(tail) | _ => 0 }
+let out = (f([7, 1]), g([[1, 2], [3]]), h(Some([5, 1, 1])), k(([4], 1)))`;
+
+test("an as-name on an element before a rest binds both names", () => {
+  expect(compileAndEval(restAlias, "out")).toEqual([15, 6, 15, 9]);
+});
+
 test("saturated calls take the raw twin and evaluate like the curried path", () => {
-  const src = `let fact = (n, acc) => n == 0 ? acc : fact(n - 1, acc * n)
+  const src = `let fact = (n, acc) => n == 0 ? acc : n * fact(n - 1, acc)
 let sub3 = (a, b, c) => a - b - c
 let shadowed = (sub3, x) => sub3(x, x)
 let result = [fact(5, 1), fact(5)(1), sub3(10, 3, 2), sub3(10)(3, 2), 1->sub3(1, 1), shadowed((p, q) => p + q, 4)]`;
   const js = compileJs(src);
   expect(js).toContain("const fact$ = (n, acc) =>");
   expect(js).toContain("const fact = _curry(2, fact$);");
-  expect(js).toContain("fact$((n - 1), (acc * n))");
+  expect(js).toContain("fact$((n - 1), acc)");
   expect(js).toContain("fact$(5, 1)");
   expect(js).toContain("fact(5)(1)");
   expect(js).not.toContain("sub3$");
   expect(compileAndEval(src, "result")).toEqual([120, 120, 5, 5, -1, 8]);
+});
+
+test("Array.range is the lazy range as an array (ADR 0203)", () => {
+  const src = `let lazy = (lo: number, hi: number) => range(lo, hi) |> toArray
+let pairs = [(0, 4), (2, 2), (3, 1), (0.5, 3), (-2, 0.5), (0, 0 / 0)]
+let result = (pairs |> map(p => let (lo, hi) = p in Array.range(lo, hi)), pairs |> map(p => let (lo, hi) = p in Array.range(lo, hi) == lazy(lo, hi)))`;
+  expect(compileAndEval(src, "result")).toEqual([
+    [[0, 1, 2, 3], [], [], [0.5, 1.5, 2.5], [-2, -1, 0], []],
+    [true, true, true, true, true, true],
+  ]);
+});
+
+test("a self tail call does not grow the stack on JS (ADR 0202)", () => {
+  const src = `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
+let local = (k: number) =>
+  let go = (i: number, acc: number) => i > k ? acc : go(i + 1, acc + i) in
+    go(0, 0)
+let snap = (n: number, fs: [() -> number]) => n == 0 ? fs : snap(n - 1, [...fs, () => n])
+let shadow = (xs: [number], acc: number) => switch Array.head(xs) {
+  | Some(x) => let xs = Array.drop(1, xs) in shadow(xs, acc + x)
+  | None => acc
+}
+let result = (count(1000000, 0), local(1000000), snap(3, []) |> map(f => f()), shadow([1, 2, 3], 0))`;
+  expect(compileAndEval(src, "result")).toEqual([1000000, 500000500000, [3, 2, 1], 6]);
 });
 
 test("single-key styled-cva variants remain precise through component bindings", () => {
@@ -828,6 +900,39 @@ let d = f(~tone)`;
   });
 });
 
+test("a labeled default reads the enclosing scope, not labels or body lets (ADR 0098 §2)", () => {
+  // Inference scopes a default without the lambda's labels or body; the
+  // emitted JS must too, else it reads a label or hits a let's TDZ.
+  const src = `let a = 10
+let x = 5
+let label = (~a: number, ~b: number = a) => a * 100 + b
+let body = (~b: number = x) => let x = 1 in x + b
+let looped = (~n: number, ~b: number = x) => loop (x = n) { x > 3 ? x + b : recur(x + 1) }
+let curried = (~a: number) => (~b: number = a) => a + b
+let out = (label(~a=1), body(), looped(~n=0), curried(~a=2)({}))`;
+  expect(isErr(compile(src))).toBe(false);
+  expect(compileAndEval(src, "out")).toEqual([110, 6, 9, 4]);
+});
+
+test("codegen temps do not capture `$`-named user bindings", () => {
+  // `$` is an identifier char (ADR 0047), so a temp must avoid user names.
+  const src = `let a = 1
+let $lab_a = 5
+let f = (~a: number = a) => a + $lab_a
+let g = ($arr: number, xs: [number]) => switch xs {
+  | [n as t, ...tail] => $arr + t + n
+  | _ => 0
+}
+let out = (f(~a=3), g(9, [7]))`;
+  expect(compileAndEval(src, "out")).toEqual([8, 23]);
+});
+
+test("Array.range keeps a start whose step cannot advance (ADR 0203)", () => {
+  expect(
+    compileAndEval("let out = Array.range(9007199254740992, 9007199254740994)", "out"),
+  ).toEqual([9007199254740992]);
+});
+
 test("docstrings are retained across JS, TS, and .d.ts targets (ADR 0094)", () => {
   const src = `/// Add two integers.
 export let addInt = (a, b) => add(a, b)
@@ -840,6 +945,21 @@ export type Point = { x: number, y: number }`;
   expect(targets.ts).toContain("/**\n * Point in 2D space.\n */\nexport type Point =");
   expect(targets.dts).toContain("/**\n * Add two integers.\n */\nexport declare const addInt");
   expect(targets.dts).toContain("/**\n * Point in 2D space.\n */\nexport type Point =");
+});
+
+test("a trie from another module's runtime takes structural writes (ADR 0159)", () => {
+  // Each compile inlines its own runtime, as each JS module does.
+  const big = compileAndEval(
+    `let m = Array.reduce((acc, i) => Map.set({ x: i }, i, acc), #{}, Array.range(0, 600))
+let s = Array.reduce((acc, i) => Set.add({ x: i }, acc), Set.empty, Array.range(0, 600))`,
+    "[m, s]",
+  ) as unknown[];
+  const write = compileAndEval(
+    `let f = (m, s) =>
+  (Map.size(Map.delete({ x: 1 }, m)), Map.size(Map.set({ x: 2 }, 9, m)), Set.size(Set.delete({ x: 1 }, s)))`,
+    "f",
+  ) as (m: unknown, s: unknown) => unknown;
+  expect(write(big[0], big[1])).toEqual([599, 600, 599]);
 });
 
 test("Map.fromEntries builds like folding Map.set (ADR 0159)", () => {
