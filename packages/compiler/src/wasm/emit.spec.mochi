@@ -1,0 +1,59 @@
+import { assertEq, test } from "@mochi/test"
+import * as Types from "../infer/types.mochi"
+import { scanTy, tyKey } from "./emit.mochi"
+
+let num = Types.TyCon("number", [])
+let str = Types.TyCon("string", [])
+let rec = fs =>
+  Types.TyRecord(
+    Array.reduce(
+      (row, f) => let (l, t, o) = f in Types.RowExtend(l, t, o, row),
+      Types.RowEmpty,
+      Array.reverse(fs)
+    )
+  )
+let open = Types.TyRecord(Types.RowExtend("a", num, false, Types.RowVar(1)))
+let bases = Map.fromEntries([("T", 0), ("Option", -1)])
+let tys = [
+  num,
+  Types.TySingleton("string", "x"),
+  Types.TyCon("T", []),
+  Types.TyCon("U", []),
+  Types.TyCon("Array", [Types.TyCon("Array", [num])]),
+  Types.TyCon("tuple", [num, str, Types.TyCon("tuple", [])]),
+  Types.TyCon("Option", [rec([("b", num, false), ("a", str, true)])]),
+  Types.TyCon("Other", [num]),
+  Types.TyCon("Set", [str]),
+  Types.TyCon("Map", [str, num]),
+  Types.TyFn(num, Types.TyFn(rec([("f", Types.TyFn(str, num), false)]), str)),
+  open,
+  Types.TyFn(open, num),
+  Types.TyVar(3)
+]
+
+test("scanTy's key is tyKey's", () =>
+  assertEq(
+    tys |> map(t => scanTy(t, bases).key),
+    tys |> map(t => tyKey(t, bases))
+  ))
+
+test("scanTy lists the records, arrows and arrays in walk order", () =>
+  let s = scanTy(
+    Types.TyFn(
+      Types.TyCon("Array", [rec([("x", num, false)])]),
+      Types.TyFn(num, num)
+    ),
+    bases
+  ) in
+    assertEq(
+      (
+        s.recs |> map(r => let (k, _) = r in k),
+        s.arrows |> map(a => a.key),
+        s.arrs |> map(a => let (k, _) = a in k)
+      ),
+      (
+        ["{x:number}"],
+        ["([{x:number}]->(number->number))", "(number->number)"],
+        ["[{x:number}]"]
+      )
+    ))
