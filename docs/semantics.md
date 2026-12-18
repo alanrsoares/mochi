@@ -304,6 +304,10 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 
 - `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
   and of a bool `"true"` or `"false"`.
+- `show(())` is `"undefined"`. `show` of an array, a tuple, a variant or a
+  record with one field is the JS `show` of the value's JS form (ADR 0209).
+  A record with two or more fields, or a type that holds unit, is a
+  diagnostic: JS prints fields in build order, and unit converts as a bool.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
   `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` gives
   `None`.

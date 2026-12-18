@@ -2010,7 +2010,7 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       "partial application of extern 'g'",
       86,
     ],
-    ["export let f = (n: number) => show([n])", "show of this type", 30],
+    ["export let f = (n: number) => show({ a: n, b: n })", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
       "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => x | None => 0 }",
@@ -2264,7 +2264,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     ["export let id = x => x", "type of 'id'", 0],
-    ["export let f = (n: number) => do { n }", "do block", 30],
     [
       "export let f = (n: number) => (x: number) => x + n",
       "function, Set, Map or optional record field in the signature of exported 'f'",
@@ -2420,7 +2419,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = (n: number) => do { n }\n";
+    const dep = "export let ok = x => x\nlet k = (n: number) => show({ a: n, b: n })\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -2430,8 +2429,8 @@ export let mine = x => sq(x)`,
     );
     expect(r._tag).toBe("Err");
     const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("dep.mochi'")) : undefined;
-    expect(e?.message).toContain("dep.mochi': wasm: unsupported do block");
-    expect(dep.slice(e?.start, e?.end)).toBe("do { n }");
+    expect(e?.message).toContain("dep.mochi': wasm: unsupported show of this type");
+    expect(dep.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
   });
 
   test("two modules may declare one constructor name (ADR 0181)", () => {
@@ -2683,5 +2682,47 @@ console.log(JSON.stringify([e.fact(10), e.rem(5.5, 0.1), e.collatz(27), e.sumTo(
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("do blocks, constructors as values and show agree with the JS backend (ADR 0209)", () => {
+  const cases: readonly (readonly [string, string])[] = [
+    [
+      "do drops each statement",
+      "export let f = (n: number) => do { ignore(n); Array.map(x => x + n, [1]) }",
+    ],
+    [
+      "do keeps the tail call",
+      "let go = (n, acc) => do { ignore(acc); n == 0 ? acc : go(n - 1, acc + n) }\nexport let f = (n: number) => go(n * 100000, 0)",
+    ],
+    [
+      "a constructor is a function",
+      "type Box = | Box(number)\nlet unbox = b => switch b { | Box(n) => n }\nexport let f = (n: number) => Array.map(unbox, Array.map(Box, [n, 2]))",
+    ],
+    [
+      "a generic constructor is a function",
+      "let get = o => switch o { | Some(x) => x | None => 0 }\nlet wrap = xs => Array.map(Some, xs)\nexport let f = (n: number) => Array.map(get, wrap([n]))",
+    ],
+    [
+      "a two-field constructor is a function",
+      "type P = | P(number, number)\nlet mk = P\nexport let f = (n: number) => switch mk(n, 2) { | P(a, b) => a + b }",
+    ],
+    [
+      "show prints arrays, tuples and variants",
+      'type T = | A(number, string) | B | C(bool)\nexport let f = (n: number) => show([A(n, "x"), B, C(true)]) ++ show((n, "a")) ++ show([[n], []]) ++ show(Some(n))',
+    ],
+    [
+      "show prints unit and a one-field record",
+      "export let f = (n: number) => show(()) ++ show({ a: [n] })",
+    ],
+  ];
+  test.each(cases)("%s", (_, src) => {
+    const mod = wasmModule(bytesOf(src));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+    const js = compileAndEval(src.replaceAll("export let", "let"), "{ f }") as Record<
+      string,
+      AnyFn
+    >;
+    for (const n of [1, -0, 2.5]) expect(ex.f?.(n)).toEqual(js.f?.(n));
   });
 });

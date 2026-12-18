@@ -321,6 +321,47 @@ export let unpattern = e => switch e {
 /// no other node ends with the literal's closing brace.
 export let setRefSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
 
+/// A constructor with fields used as a value, as in `Array.map(Some, xs)`,
+/// is the lambda `($c_0, …) => Some($c_0, …)`: the emitter builds a variant
+/// only in a saturated call. `arity(name, sp)` is the field count of a
+/// constructor reference, or `None`. The call takes `ctorCallSpan`, which
+/// the emitter types as the constructor's result.
+export let etaCtors = (e, arity) => switch e {
+  | Ast.ECall(Ast.ERef(c, csp), args, origin, sp) => Ast.ECall(
+      Ast.ERef(c, csp),
+      args |> map(a => etaCtors(a, arity)),
+      origin,
+      sp
+    )
+  | Ast.EPipe(left, Ast.ERef(c, csp), fast, sp) => Ast.EPipe(
+      etaCtors(left, arity),
+      Ast.ERef(c, csp),
+      fast,
+      sp
+    )
+  | Ast.ERef(c, sp) => switch arity(c, sp) {
+      | Some(n) => let at = ctorCallSpan(sp) in
+        let names = Array.range(0, n)
+          |> map(i => "$c${show(sp.start)}_${show(i)}") in
+          Ast.ELambda(
+            names |> map(x => Ast.LPName(x, None)),
+            Ast.ECall(
+              Ast.ERef(c, sp),
+              names |> map(x => Ast.ERef(x, at)),
+              None,
+              at
+            ),
+            sp
+          )
+      | None => e
+    }
+  | _ => mapChildren(e, x => etaCtors(x, arity))
+}
+
+/// The span of the call that `etaCtors` makes for a reference at `sp`:
+/// empty, at its end. No other node ends with a name and has an empty span.
+export let ctorCallSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+
 let addAll = (names, set) =>
   names |> Array.reduce((acc, n) => Set.add(n, acc), set)
 

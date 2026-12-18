@@ -31,6 +31,8 @@ import {
   unpattern,
   paramNames,
   setRefSpan,
+  ctorCallSpan,
+  etaCtors,
   spanKey,
   uses
 } from "./lift.mochi"
@@ -156,12 +158,14 @@ type WasmCtx = {
   globals: Map<string, WasmGlobal>,
   eqs: Map<number, number>,
   cmps: Map<number, number>,
+  shows: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
   loopAt: Option<WasmLoop>,
   tail: bool
 }
+// Per struct type that `show` takes, its converter to JS (ADR 0209).
 /// One expression's code, its value type, and every `let` local allocated so far.
 type WasmGen = { code: [number], rep: WasmRep, extra: [WasmRep] }
 type WasmSeq = { codes: [[number]], reps: [WasmRep], extra: [WasmRep] }
@@ -1074,7 +1078,6 @@ let exprKind = e => switch e {
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
   | Ast.ETuple(_, _) => "tuple"
-  | Ast.EDo(_, _) => "do block"
   | Ast.EMap(_, _) => "map literal (only with distinct number, string or bool literal keys)"
   | Ast.ESet(_, _) => "set literal"
   | _ => "expression"
@@ -1953,10 +1956,30 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
               )
           })
       | None when // `mono.mochi` resolves `show` on a number, bool or string.
-!bound && name == "show" => unsupported(
-          "show of this type (only number, bool and string)",
-          sp
-        )
+!bound && name == "show" => s
+          |> Result.flatMap(ok => switch ok.reps {
+            | [RRef(i)] when Map.has(i, ctx.shows) =>
+              // The JS value of the argument, then the runtime's `show` on it
+              // (ADR 0209).
+              Ok(
+                {
+                  code: flat(ok.codes)
+                    ++ [16]
+                    ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0))
+                    ++ [16]
+                    ++ uleb(Map.get("show", ctx.imports) |> Option.unwrapOr(0)),
+                  rep: RStr,
+                  extra: ok.extra
+                }
+              )
+            | [RNever] => Ok(
+                { code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra }
+              )
+            | _ => unsupported(
+                "show of this type (only number, bool, string, and arrays, tuples and variants of these; a record with one field)",
+                sp
+              )
+          })
       | None when !bound && Str.startsWith("__wasm_", name) => s
           |> Result.flatMap(ok => genIntrinsic(ctx, name, ok, sp))
       | None when !bound && Option.isSome(mathOp(name)) && Array.length(args) == 1 => s
@@ -2888,6 +2911,20 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
           rep: b.rep,
           extra: b.extra
         })
+  | Ast.EDo(es, sp) => switch Array.get(Array.length(es) - 1, es) {
+      | Some(last) =>
+        // Each statement runs and 0x1A drops its value; the last one is the
+        // block's value and keeps the tail position.
+        let gs = genSeq(ctx, Array.take(Array.length(es) - 1, es), extra) in
+        let gl = gen(ctx, last, extraOr(gs, extra)) in
+          both(gs, gl, (s, l) =>
+            {
+              code: (s.codes |> Array.flatMap(c => c ++ [26])) ++ l.code,
+              rep: l.rep,
+              extra: l.extra
+            })
+      | None => unsupported("empty do block", sp)
+    }
   | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
   | Ast.ERecord(fields, spread, sp) => genRecord(ctx, fields, spread, extra, sp)
   | Ast.ETuple(es, sp) => genRecord(
@@ -2995,6 +3032,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     globals: shared.globals,
     eqs: shared.eqs,
     cmps: shared.cmps,
+    shows: shared.shows,
     scope,
     base,
     depth: 0,
@@ -3567,6 +3605,49 @@ let bndImports = [
   { name: "unboxBool", module: "mochi:host", ty: [96, 1, 111, 1, 127] }
 ]
 
+// The runtime's `show` on a JS value (ADR 0209).
+let showImport = {
+  name: "show",
+  module: "mochi:host",
+  ty: [96, 1, 111, 1, 111]
+}
+
+// The struct types whose values a `show` in `e` takes, from the span table,
+// when the JS `show` of the converted value is the JS backend's: each type
+// it reaches converts, holds no unit (which converts as a bool) and no
+// optional field, and no record has two or more fields (JS prints a
+// record's fields in the order it was built, a struct in label order).
+let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
+      spanKey(exprSpan(a)),
+      tys
+    )
+      |> Option.flatMap(t =>
+        hasUnit(t, all.units, all.bases) ? None : repOf(t, all.bases))
+      |> Option.mapOr([], r => switch r {
+        | RRef(i) => let reach = eqReach(all, i) in
+            Array.find(j => !showable(all, j), reach) |> Option.isSome
+              ? []
+              : [i]
+        | _ => []
+      }))
+      ++ showRoots(a, tys, all)
+  | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
+}
+
+let showable = (all, i) =>
+  let shape = eqShape(all, i) in
+    converts(
+      shape
+    ) && !(Map.get(i, all.names)
+      |> Option.mapOr(
+        false,
+        Str.contains("?:")
+      )) && switch shape {
+      | EqRecord(r) => isTupleRec(r) || Array.length(r.labels) < 2
+      | _ => true
+    }
+
 // The strings that the conversion of a struct type needs as literals: a
 // record's labels, and each constructor's tag key, tag and field keys.
 let bndKeys = shape => switch shape {
@@ -4072,21 +4153,69 @@ let withSetRefs = (stmts, typed: [Types.TypeAt]) =>
             | _ => []
           }))
 
+// A constructor's field count from its type, `a -> b -> T`: the arrows
+// before the result. A constructor's result is never a function.
+let ctorFields = ty => switch ty {
+  | Types.TyFn(_, to) => 1 + ctorFields(to)
+  | _ => 0
+}
+
+// The field count of a constructor reference with fields at `sp`, for
+// `etaCtors`. Only a constructor's name starts upper case, after the
+// namespace or the prelude prefix.
+let ctorArity = (tyAt: Map<string, Types.Ty>) =>
+  (c, sp) =>
+    let parts = Str.split(".", unprelude(c) |> Option.unwrapOr(c)) in
+    let name = Array.get(Array.length(parts) - 1, parts)
+      |> Option.unwrapOr(c) in
+      Str.codeAt(0, name) |> Option.exists(n => n >= 65 && n <= 90)
+        ? Map.get(spanKey(sp), tyAt)
+          |> Option.flatMap(ty =>
+            ctorFields(ty) > 0 ? Some(ctorFields(ty)) : None)
+        : None
+
+// The span table entries for the calls that `etaCtors` makes: each is the
+// result of the constructor at its lambda's span.
+let ctorCalls = (stmts, tyAt: Map<string, Types.Ty>) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => etaSpans(value)
+      | _ => []
+    })
+    |> Array.flatMap(sp => switch Map.get(spanKey(sp), tyAt) {
+      | Some(ty) => [{ span: ctorCallSpan(sp), ty: resultOf(ty), sym: None }]
+      | None => []
+    })
+
+// The result type past every arrow.
+let resultOf = ty => switch ty { | Types.TyFn(_, to) => resultOf(to) | _ => ty }
+
+// The spans of the lambdas that `etaCtors` made.
+let etaSpans = e => switch e {
+  | Ast.ELambda(_, Ast.ECall(Ast.ERef(_, rsp), _, None, csp), sp) when spanKey(rsp) == spanKey(sp) && spanKey(csp) == spanKey(ctorCallSpan(sp)) => [
+      sp
+    ]
+  | _ => Array.flatMap(etaSpans, children(e))
+}
+
 export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
-  let typed = withSetRefs(stmts, typed0) in
+  let typed1 = withSetRefs(stmts, typed0) in
+  let tyAt = typed1
+    |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in
   let plain = stmts
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
           n,
           nsp,
           annot,
-          unpattern(value),
+          etaCtors(unpattern(value), ctorArity(tyAt)),
           exported,
           doc,
           sp
         )
       | other => other
     }) in
+  let typed = typed1 ++ ctorCalls(plain, tyAt) in
   let mono = monomorphize(plain, env, typed, lib) in
   let lifted = liftProgram(mono.items) in
   let progItems = zipItems(lifted.stmts, mono.items)
@@ -4181,8 +4310,17 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
       | _ => false
     })
     |> Option.isSome in
+  // A `show` on a struct type runs the runtime's `show` on its JS value
+  // (ADR 0209), so it converts as an export does.
+  let showIdxs = progItems
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
+      | _ => []
+    })
+    |> distinct in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
+    ++ (showIdxs |> Array.flatMap(i => eqReach(tys, i)))
     |> distinct in
   let bndLits = bndIdxs
     |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
@@ -4227,7 +4365,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     |> Array.flatMap(nr =>
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
-    ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : []) in
+    ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : [])
+    ++ (Array.length(showIdxs) > 0 ? [showImport] : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
   let user = collectFns(
@@ -4382,7 +4521,10 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     ),
     globals: Map.fromEntries(globals |> map(g => (g.name, g))),
     eqs,
-    cmps
+    cmps,
+    shows: Map.fromEntries(
+      showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+    )
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -4406,6 +4548,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
               globals: #{},
               eqs: #{},
               cmps: #{},
+              shows: #{},
               failed: Set.empty
             },
             f

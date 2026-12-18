@@ -36,6 +36,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_range,
   _Array_reverse,
   _List_concat,
   _Map_delete,
@@ -624,6 +625,68 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
  * no other node ends with the literal's closing brace.
  */
 export const setRefSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({ start: sp.end, end: sp.end });
+const etaCtors$ = (e: Expr, arity: (a: string, b: SpanAt) => Option<number>): Expr =>
+  ((_v) =>
+    _v._tag === "ECall" && _v.fn._tag === "ERef"
+      ? (({ fn: { name: c, span: csp }, args, origin, span: sp }) =>
+          Ast.ECall(
+            Ast.ERef(c, csp),
+            map((a: Expr) => etaCtors$(a, arity), args),
+            origin,
+            sp,
+          ))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          },
+        )
+      : _v._tag === "EPipe" && _v.right._tag === "ERef"
+        ? (({ left, right: { name: c, span: csp }, fast, span: sp }) =>
+            Ast.EPipe(etaCtors$(left, arity), Ast.ERef(c, csp), fast, sp))(
+            _v as Extract<Expr, { _tag: "EPipe" }> & {
+              right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+            },
+          )
+        : _v._tag === "ERef"
+          ? (({ name: c, span: sp }) =>
+              _Option_match(
+                arity(c, sp),
+                () => e,
+                (n) => {
+                  const at: SpanAt = ctorCallSpan(sp);
+                  const names: string[] = map(
+                    (i: number) => `$c${show(sp.start)}_${show(i)}`,
+                    _Array_range(0, n),
+                  );
+                  return Ast.ELambda(
+                    map((x: string) => Ast.LPName(x, None as Option<TypeExpr>), names),
+                    Ast.ECall(
+                      Ast.ERef(c, sp),
+                      map((x: string) => Ast.ERef(x, at), names),
+                      None as Option<string>,
+                      at,
+                    ),
+                    sp,
+                  );
+                },
+              ))(_v)
+          : mapChildren$(e, (x: Expr) => etaCtors$(x, arity)))(e);
+/**
+ * A constructor with fields used as a value, as in `Array.map(Some, xs)`,
+ * is the lambda `($c_0, …) => Some($c_0, …)`: the emitter builds a variant
+ * only in a saturated call. `arity(name, sp)` is the field count of a
+ * constructor reference, or `None`. The call takes `ctorCallSpan`, which
+ * the emitter types as the constructor's result.
+ */
+export const etaCtors: _Curry<[e: Expr, arity: (a: string, b: SpanAt) => Option<number>], Expr> =
+  _curry(2, etaCtors$);
+/**
+ * The span of the call that `etaCtors` makes for a reference at `sp`:
+ * empty, at its end. No other node ends with a name and has an empty span.
+ */
+export const ctorCallSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({
+  start: sp.end,
+  end: sp.end,
+});
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),
