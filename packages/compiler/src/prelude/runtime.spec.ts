@@ -14,12 +14,18 @@ import {
   _Dict_remove,
   _Dict_set,
   _Dict_size,
+  _Map_delete,
   _Map_fromEntries,
   _Map_get,
   _Map_set,
   _Option_match,
+  _PMap,
+  _PSet,
   _Result_match,
+  _Set_add,
+  _Set_delete,
   _Set_fromArray,
+  _Set_has,
   _Set_size,
   add,
   compare,
@@ -461,4 +467,125 @@ test("Map.fromEntries equals folding Map.set, including eq keys and key order", 
       expect<unknown[]>([...built.values()]).toEqual([...folded.values()]);
     }),
   );
+});
+
+type AnyMap = Map<unknown, unknown>;
+type AnySet = Set<unknown>;
+// ADR 0159: the reference is the copy-on-write native Map that `_Map_set` used
+// for every size before the trie: a key resolves by SameValueZero, then by `eq`.
+const refKey = (m: AnyMap | AnySet, k: unknown): unknown => {
+  if (k === null || typeof k !== "object" || m.has(k)) return k;
+  for (const x of m.keys()) if (eq(k, x)) return x;
+  return k;
+};
+const refSet = (m: AnyMap, k: unknown, v: unknown) => new Map(m).set(refKey(m, k), v);
+const refDel = (m: AnyMap, k: unknown) => {
+  const n = new Map(m);
+  n.delete(refKey(m, k));
+  return n;
+};
+const sameEntries = (m: AnyMap, ref: AnyMap) => {
+  const a = [...m.entries()];
+  const b = [...ref.entries()];
+  expect(m.size).toBe(ref.size);
+  expect(a.length).toBe(b.length);
+  a.forEach(([k, v], i) => {
+    expect(Object.is(k, b[i]?.[0]) && Object.is(v, b[i]?.[1])).toBe(true);
+  });
+};
+const bigMap = (n: number) => new Map(Array.from({ length: n }, (_, i) => [i, i] as const));
+// "aaB" and "aba" have the same `_hashStr`, so they share a collision node.
+const mapKey = fc.oneof(
+  fc.integer({ min: -4, max: 600 }),
+  fc.constantFrom("a", "b", "aaB", "aba", NaN, -0, 0, null, undefined, true),
+  fc.record({ a: fc.integer({ min: 0, max: 3 }) }),
+  fc.array(fc.integer({ min: 0, max: 2 }), { maxLength: 2 }),
+  fc.integer({ min: 0, max: 2 }).map((n) => new Set([n])),
+);
+type MapOp = {
+  readonly from: number;
+  readonly del: boolean;
+  readonly k: unknown;
+  readonly v: number;
+};
+
+test("a persistent Map agrees with the copy-on-write Map over branching histories", () => {
+  const op = fc.record({
+    from: fc.nat(),
+    del: fc.boolean(),
+    k: mapKey,
+    v: fc.integer({ min: 0, max: 3 }),
+  });
+  fc.assert(
+    fc.property(fc.array(op, { maxLength: 40 }), (ops: MapOp[]) => {
+      const mine: AnyMap[] = [bigMap(520)];
+      const refs: AnyMap[] = [bigMap(520)];
+      for (const o of ops) {
+        const i = o.from % mine.length;
+        const [m, r] = [mine[i]!, refs[i]!];
+        mine.push(o.del ? _Map_delete(o.k, m) : _Map_set(o.k, o.v, m));
+        refs.push(o.del ? refDel(r, o.k) : refSet(r, o.k, o.v));
+      }
+      mine.forEach((m, i) => {
+        const r = refs[i]!;
+        sameEntries(m, r);
+        for (const o of ops) {
+          expect(_Map_get(o.k, m)).toEqual(
+            r.has(refKey(r, o.k)) ? Some(r.get(refKey(r, o.k))) : None,
+          );
+        }
+        expect(eq(m, r)).toBe(true);
+      });
+    }),
+    { numRuns: 200 },
+  );
+});
+
+test("a persistent Map goes native below half the threshold and renumbers after churn", () => {
+  let m: AnyMap = bigMap(600);
+  let r: AnyMap = bigMap(600);
+  for (let i = 0; i < 800; i++) {
+    m = _Map_delete(i, _Map_set(1000 + i, i, m));
+    r = refDel(refSet(r, 1000 + i, i), i);
+  }
+  expect(m).toBeInstanceOf(_PMap);
+  expect((m as unknown as { q: number }).q).toBeLessThanOrEqual(2 * m.size + 64);
+  sameEntries(m, r);
+  for (let i = 1000; i < 1600; i++) m = _Map_delete(i, m);
+  for (let i = 1000; i < 1600; i++) r = refDel(r, i);
+  expect(m).not.toBeInstanceOf(_PMap);
+  sameEntries(m, r);
+});
+
+test("a persistent Set agrees with the copy-on-write Set", () => {
+  fc.assert(
+    fc.property(fc.array(fc.tuple(fc.boolean(), mapKey), { maxLength: 60 }), (ops) => {
+      let s: AnySet = new Set(Array.from({ length: 515 }, (_, i) => i));
+      let r: AnySet = new Set(s);
+      for (const [del, k] of ops) {
+        s = del ? _Set_delete(k, s) : _Set_add(k, s);
+        const key = refKey(r, k);
+        r = new Set(r);
+        if (del) r.delete(key);
+        else r.add(key);
+      }
+      expect(s.size).toBe(r.size);
+      const a = [...s];
+      const b = [...r];
+      a.forEach((x, i) => {
+        expect(Object.is(x, b[i])).toBe(true);
+      });
+      for (const [, k] of ops) expect(_Set_has(k, s)).toBe(r.has(refKey(r, k)));
+      expect(eq(s, r)).toBe(true);
+    }),
+    { numRuns: 200 },
+  );
+});
+
+test("a persistent Map refuses mutation", () => {
+  const m = _Map_set(-1, 0, bigMap(600));
+  expect(m).toBeInstanceOf(_PMap);
+  expect(_Set_add(-1, new Set(bigMap(600).keys()))).toBeInstanceOf(_PSet);
+  expect(() => m.set(1, 1)).toThrow(TypeError);
+  expect(show(_Map_set(-1, 0, bigMap(513)))).toBe(show(refSet(bigMap(513), -1, 0)));
 });

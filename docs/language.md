@@ -237,6 +237,13 @@ Four literal forms, each a distinct type:
 | `Map.fromEntries([(k, v)])` | `Map<K, V>` | native JS `Map`, built without a copy per entry (linear for primitive keys; object keys keep the O(N) `eq` scan); same result as folding `Map.set` (ADR 0159) |
 | `Dict.fromEntries([("a", 1)])` | `Dict<A>` (TS `Record<string, A>`) | null-prototype plain object (ADR 0150) |
 
+`Map.set`, `Map.delete`, `Set.add` and `Set.delete` return a new value. Below 512
+entries the new value is a copy of the native collection. From 512 entries it is
+a persistent hash trie that subclasses `Map` or `Set`, so a write is O(log N) and
+a fold of N writes is O(N log N). Iteration keeps insertion order. A persistent
+collection throws on the native mutators (`set`, `add`, `delete`, `clear`)
+([ADR 0159](adr/0159-persistent-map-set.md)).
+
 Array / List / Set literals may splice with `...` (`[a, ...xs]`, `@{a, ...xs}`,
 `#{a, ...s}` — ADR 0001). Each spread must be the **same** collection kind.
 Empty `#{}` is Map; `#{k: v}` is Map; `#{a, b}` (no colons) is Set.
