@@ -447,7 +447,9 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   name; a `new` from a package needs the host to give `newImports` of the
   package. A `get` or `set` on a record reads or writes the struct in place,
   so a `set` is seen through every reference, as on JS. An `extern type`
-  value is an `externref`. A unit parameter passes no JS argument, and a unit
+  value is an `externref`. An extern that is a value, such as
+  `extern pi : number`, is an imported global, read at each use. A unit
+  parameter passes no JS argument, and a unit
   result is unit. A type variable converts by the rep it has at each call; at
   a struct type it is a diagnostic
   ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)).

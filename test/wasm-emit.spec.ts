@@ -2923,11 +2923,19 @@ describe("user FFI externs (ADR 0216)", () => {
       calls.push(a.length);
     },
     id: (x: unknown) => x,
+    rate: 2.5,
+    on: true,
+    label: "abc",
+    origin: { x: 3, y: 4 },
   };
   const out = (src: string): unknown => {
     const mod = wasmModule(bytesOf(src));
-    const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), "app:host": host })
-      .exports as Record<string, AnyFn>;
+    // An externref global takes any JS value; TypeScript's `ImportValue` does not say so.
+    const imports = {
+      ...wasmImports(mod),
+      "app:host": host as unknown as WebAssembly.ModuleImports,
+    };
+    const ex = new WebAssembly.Instance(mod, imports).exports as Record<string, AnyFn>;
     return ex.out?.();
   };
   const cases: readonly (readonly [string, string, unknown])[] = [
@@ -2969,6 +2977,17 @@ export let out = () => max([3, 8, 1]) + at([4, 5], "1")`,
       `extern tick : () -> () = "app:host" "tick"
 export let out = () => let t = tick() in let u = tick() in t == u ? 1 : 0`,
       1,
+    ],
+    [
+      "a value extern of each rep reads the host's value",
+      `extern rate : number = "app:host" "rate"
+extern on : bool = "app:host" "on"
+extern label : string = "app:host" "label"
+type Pt = { x: number, y: number }
+extern origin : Pt = "app:host" "origin"
+extern max : number = global "Number" "MAX_SAFE_INTEGER"
+export let out = () => (on ? rate : 0) + Str.length(label) + origin.x + origin.y + (max > 1 ? 1 : 0)`,
+      2.5 + 3 + 7 + 1,
     ],
     [
       "a type variable converts by the rep at each call",

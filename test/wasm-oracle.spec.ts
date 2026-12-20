@@ -710,8 +710,6 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-  // Outside the subset: an extern that is a value, not a function.
-  "examples/modules": "unsupported type of extern 'geometry:0.pi'",
 };
 
 // --- the harness ------------------------------------------------------------

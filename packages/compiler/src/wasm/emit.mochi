@@ -1878,8 +1878,10 @@ let inlineOp = (modName, ps: [WasmXPos], r: WasmXPos, tys) =>
       | _ => None
     }
 
-// An extern as an imported function or a struct op, or why it cannot be
-// one. A struct parameter or result converts at the boundary when every
+// An extern as an imported function, an imported global or a struct op,
+// or why it cannot be one. A value extern (`extern pi : number`) is an
+// immutable global: `f64` for a number, else an `externref` that converts
+// at each read as a result does (ADR 0216). A struct parameter or result converts at the boundary when every
 // struct type it reaches converts (ADR 0180, ADR 0206). The host makes the
 // `get`, `set`, `send` and `new` imports from their module names.
 let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
@@ -1902,9 +1904,30 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, 
         sp
       )
       : switch pos {
+        | Some(([], XRep(r))) when r != RNever && converts(xSig([], XRep(r))) => Ok(
+            {
+              name,
+              params: [],
+              result: XRep(r),
+              sig: xSig([], XRep(r)),
+              imp: None,
+              op: [],
+              val: Some(
+                { name: imported, module: modName, ty: valType(jsParam(r)) }
+              )
+            }
+          )
         | Some((ps, r)) when n > 0 && r != XRep(RNever) => switch inlineOp(modName, ps, r, tys) {
             | Some(op) => Ok(
-                { name, params: ps, result: r, sig: xSig(ps, r), imp: None, op }
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: None,
+                  op,
+                  val: None
+                }
               )
             | None when converts(xSig(ps, r)) => Ok(
                 {
@@ -1932,7 +1955,8 @@ let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, 
                         }
                     }
                   ),
-                  op: []
+                  op: [],
+                  val: None
                 }
               )
             | None => unsupported(
@@ -3053,6 +3077,12 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
       | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
       | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
       | _ when Set.has(name, ctx.failed) => Err([])
+      | _ when Map.get(name, ctx.externs) |> Option.exists(x => x.params == []) => externCall(
+          ctx,
+          name,
+          { codes: [], reps: [], extra },
+          sp
+        )
       | _ when name == "pi" && !Map.has(name, ctx.externs) => preludePi(extra)
       | _ => unrefd(name, sp)
     }
@@ -4880,7 +4910,12 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | (_, Ok(x)) => Array.contains(
           RI32,
           x.sig.params
-        ) || Array.contains(XAny, x.params) || x.result == XAny
+        ) || Array.contains(
+          XAny,
+          x.params
+        ) || x.result == XAny || (Option.isSome(
+          x.val
+        ) && x.result == XRep(RI32))
       | _ => false
     })
     |> Option.isSome in
@@ -4963,6 +4998,9 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : [])
     ++ (Array.length(showIdxs) > 0 ? [showImport] : [])
     ++ (usesTask ? [taskImport] : []) in
+  // Each value extern, an imported global after the string literals.
+  let externVals = externOk
+    |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)])) in
   let externImps = externOk
     |> Array.flatMap(x => x.imp |> Option.mapOr([], i => [(x.name, i)])) in
   let imported = strImported
@@ -4992,7 +5030,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // Top-level values are globals after the imported string literals.
   let globals = indexed(user.globals)
     |> map(ig =>
-      let (i, g) = ig in { ...g, index: Array.length(litNames) + i }) in
+      let (i, g) = ig in
+        {
+          ...g,
+          index: Array.length(litNames) + Array.length(externVals) + i
+        }) in
   let made = stubsOf(
     user.fns,
     (user.fns |> Array.flatMap(f => uses(f.body)))
@@ -5109,10 +5151,19 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               let (_, ni) = ji in let (n, _) = ni in n == x.name)
             |> Option.map(ji =>
               let (j, _) = ji in Array.length(strImported) + j) in
+          let glob = indexed(externVals)
+            |> Array.find(ji =>
+              let (_, nv) = ji in let (n, _) = nv in n == x.name)
+            |> Option.map(ji =>
+              let (j, _) = ji in Array.length(litNames) + j) in
             (
               x.name,
               {
-                call: at |> Option.mapOr(x.op, i => [16] ++ uleb(i)),
+                call: switch (at, glob) {
+                  | (Some(i), _) => [16] ++ uleb(i)
+                  | (_, Some(g)) => [35] ++ uleb(g)
+                  | _ => x.op
+                },
                 params: x.params,
                 result: x.result,
                 args: x.params
@@ -5125,7 +5176,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                     | _ => []
                   }),
                 back: switch x.result {
-                  | XRep(r) when Option.isSome(at) && isRef(r) => fromJsVal(
+                  | XRep(RI32) when Option.isSome(glob) => hostCall(
+                      bnd,
+                      "unboxBool"
+                    )
+                  | XRep(r) when Option.isSome(at) || Option.isSome(glob) && isRef(r) => fromJsVal(
                       bnd,
                       r,
                       []
@@ -5286,7 +5341,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                   ++ (extraFns |> map(x => let (_, ty, _) = x in ty))
               )
             )
-            ++ (k == 0
+            ++ (k == 0 && Array.length(externVals) == 0
               ? []
               : section(
                 2,
@@ -5305,6 +5360,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                             utf8(v) |> Option.unwrapOr([]) |> map(b => [b])
                           )
                           ++ [3, 111, 0]))
+                    ++ (externVals
+                      |> map(nv =>
+                        let (_, v) = nv in
+                          strName(v.module)
+                            ++ strName(v.name)
+                            ++ [3]
+                            ++ v.ty
+                            ++ [0]))
                 )
               ))
             ++ section(

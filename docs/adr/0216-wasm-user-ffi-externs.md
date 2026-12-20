@@ -15,8 +15,9 @@ The JS backend has small calling conventions for externs (ADR 0059):
 `global`, `get`, `set`, `send`, `new`, `variadic`, `get_index` and
 `set_index`. The wasm backend imported only plain module functions
 (ADR 0175). A `get`, `set` or `new` extern, an `extern type`, a unit in a
-signature and a type variable in a signature were each a diagnostic. So
-`examples/interop` was a capability case in the oracle.
+signature, a type variable in a signature and an extern that is a value
+(`extern pi : number`) were each a diagnostic. So `examples/interop` and
+`examples/modules` were capability cases in the oracle.
 
 On JS, `set "name"` on a Mochi record writes the record object itself. On
 wasm a record is a struct, and an extern argument crosses to JS as a
@@ -48,11 +49,17 @@ converted copy (ADR 0206). A write to the copy is lost.
    bool box and unbox, a string passes, and a struct is a diagnostic. A
    unit at a result type variable ignores the JS value. A unit inside
    another type is still a diagnostic.
+5. **A value extern is an imported immutable global.** A number is an `f64`
+   global, so the host gives a plain JS number. A bool, a string and a struct
+   are an `externref` global, and each read converts it as an extern result
+   converts. The globals come after the string literals, before the
+   program's own globals.
 
 ## Consequences
 
-- `examples/interop` agrees with the JS backend in the oracle. The oracle
-  writes a `three` stub into the graph's copy for both backends.
+- `examples/interop` and `examples/modules` agree with the JS backend in
+  the oracle. The oracle writes a `three` stub into the graph's copy for
+  both backends.
 - `==`, `compare` and `show` on a value of an `extern type` call the string
   builtins, which trap on a value that is not a string. An `externref` rep of
   its own, whose `==` calls the runtime's `eq`, would lift this.
