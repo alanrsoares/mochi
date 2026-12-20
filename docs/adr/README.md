@@ -247,6 +247,7 @@ What else was on the table and why not.
 | [0213](0213-wasm-unique-local-names.md) | Wasm: every local `let` gets a unique name before any rewrite | Accepted |
 | [0214](0214-bun-1-5-and-the-qa-gate.md) | Bun 1.5: the gate is `qa`, and `bun check` type-checks | Accepted |
 | [0215](0215-wasm-task-through-jspi.md) | Wasm: a `Task` is a closure that suspends through JSPI | Accepted |
+| [0216](0216-wasm-user-ffi-externs.md) | Wasm: user FFI externs and `extern type` | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

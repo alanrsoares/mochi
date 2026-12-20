@@ -2014,11 +2014,6 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       0,
     ],
     [
-      'extern g : string -> number = get "length"\nexport let f = (s: string) => g(s)',
-      "extern 'g'",
-      0,
-    ],
-    [
       'extern g : number -> number -> number = "m" "g"\nexport let f = (n: number) => let h = g(n) in h(1)',
       "partial application of extern 'g'",
       86,
@@ -2565,11 +2560,11 @@ export let f = (n: number) => viaDep(n) + inc(n) + Array.reduce((a, g) => a + g(
     expect(x.f?.(1)).toBe(1 + 2 + 2 + 100);
   });
 
-  test("an extern that takes or returns unit is a diagnostic", () => {
+  test("an extern with a unit inside another type is a diagnostic", () => {
     expect(
       JSON.stringify(
         compileWasmSyncWith(
-          'extern inspect : unit -> number = "host" "inspect"\nexport let f = (n: number) => inspect(()) + n',
+          'extern inspect : Option<unit> -> number = "host" "inspect"\nexport let f = (n: number) => inspect(None) + n',
           opts,
         ),
       ),
@@ -2916,5 +2911,79 @@ describe("Task externs and conversions (PR #259 review)", () => {
     const messages = result._tag === "Err" ? result.error.map((d) => d.message) : [];
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain("wasm: unsupported show of this type");
+  });
+});
+
+describe("user FFI externs (ADR 0216)", () => {
+  // Each program runs on wasm with `host` as module "app:host", and its `out`
+  // export must equal `want`.
+  const calls: unknown[] = [];
+  const host = {
+    tick: (...a: unknown[]) => {
+      calls.push(a.length);
+    },
+    id: (x: unknown) => x,
+  };
+  const out = (src: string): unknown => {
+    const mod = wasmModule(bytesOf(src));
+    const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), "app:host": host })
+      .exports as Record<string, AnyFn>;
+    return ex.out?.();
+  };
+  const cases: readonly (readonly [string, string, unknown])[] = [
+    [
+      "get on a host value",
+      'extern len : string -> number = get "length"\nexport let out = () => len("abcd")',
+      4,
+    ],
+    [
+      "set on a record writes it in place, as JS does",
+      `type P = { name: string, n: number }
+extern setName : P -> string -> () = set "name"
+extern getName : P -> string = get "name"
+let p = { name: "a", n: 1 }
+let done = setName(p, "b")
+export let out = () => getName(p) ++ show(p.n)`,
+      "b1",
+    ],
+    [
+      "send with arguments and new on a global class",
+      `extern type Date
+extern date : number -> Date = new "Date"
+extern addMs : Date -> number -> number = send "setTime"
+extern time : Date -> number = send "getTime"
+let d = date(5)
+let moved = addMs(d, 9)
+export let out = () => time(d)`,
+      9,
+    ],
+    [
+      "variadic and get_index",
+      `extern max : [number] -> number = variadic "Math" "max"
+extern at : [number] -> string -> number = get_index
+export let out = () => max([3, 8, 1]) + at([4, 5], "1")`,
+      13,
+    ],
+    [
+      "a unit parameter is no JS argument and a unit result is unit",
+      `extern tick : () -> () = "app:host" "tick"
+export let out = () => let t = tick() in let u = tick() in t == u ? 1 : 0`,
+      1,
+    ],
+    [
+      "a type variable converts by the rep at each call",
+      `extern id<A> : A -> A = "app:host" "id"
+export let out = () => id(2) + Str.length(id("abc")) + (id(true) ? 10 : 0)`,
+      15,
+    ],
+  ];
+  test.each(cases)("%s", (_, src, want) => {
+    expect(out(src)).toEqual(want);
+  });
+
+  test("a unit argument does not reach the host", () => {
+    calls.length = 0;
+    out(`extern tick : () -> () = "app:host" "tick"\nexport let out = () => let t = tick() in 1`);
+    expect(calls).toEqual([0]);
   });
 });

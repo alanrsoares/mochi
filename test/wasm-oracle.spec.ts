@@ -36,14 +36,29 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildModulesWith, buildWasmWith } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { newImports, wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, readRepo, repoPath } from "@mochi/test-support";
 
 const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
 
 type SourceCase = { id: string; source: string; names: readonly string[] };
-/** A module graph: `dir` is copied, and `entry` gets the oracle exports. */
-type GraphCase = { id: string; dir: string; entry: string; names: readonly string[] };
+/**
+ * A module graph: `dir` is copied, and `entry` gets the oracle exports.
+ * `stubs` are packages the graph imports, each written as `index.js`.
+ */
+type GraphCase = {
+  id: string;
+  dir: string;
+  entry: string;
+  names: readonly string[];
+  stubs?: Record<string, string>;
+};
+
+// `three`'s `Vector3`, as far as examples/interop uses it.
+const vector3Stub = `export class Vector3 {
+  constructor(x, y, z) { this.x = x; this.y = y; this.z = z; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+}`;
 type Case = SourceCase | GraphCase;
 
 type Outcome =
@@ -84,6 +99,7 @@ const exampleCases: Case[] = [
     dir: "examples/interop",
     entry: "main.mochi",
     names: ["displayName", "renamed", "pointX"],
+    stubs: { three: vector3Stub },
   },
   {
     id: "examples/async",
@@ -694,8 +710,6 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-  // Outside the subset: user FFI (get, set and new externs; ADR 0175).
-  "examples/interop": "unsupported extern 'getName'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
 };
@@ -718,7 +732,8 @@ const settle = async (values: Observed): Promise<Observed> =>
 
 /**
  * Instantiate `bytes`, call each oracle export, and compare with `js()`. A
- * graph's own extern modules (`./runtime.mjs`) load from `dir`.
+ * graph's own extern modules (`./runtime.mjs`) load from `dir`, and a
+ * `new "pkg" "C"` extern's package resolves from `dir` (ADR 0216).
  */
 const compare = async (
   bytes: Uint8Array<ArrayBuffer>,
@@ -733,6 +748,10 @@ const compare = async (
     for (const imp of WebAssembly.Module.imports(mod))
       if (dir !== undefined && imp.module.startsWith("."))
         imports[imp.module] ??= (await import(join(dir, imp.module))) as WebAssembly.ModuleImports;
+      else if (dir !== undefined && imp.module.startsWith("mochi:new:") && imp.name !== "")
+        imports[imp.module] ??= newImports(
+          await import(Bun.resolveSync(imp.module.slice(10), dir)),
+        );
     const exports = new WebAssembly.Instance(mod, imports).exports as Record<string, () => unknown>;
     wasm = await settle(Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()])));
   } catch (e) {
@@ -781,6 +800,10 @@ const runGraph = async (c: GraphCase): Promise<Outcome> => {
   const dir = mkdtempSync(join(cache, "wasm-oracle-"));
   try {
     cpSync(repoPath(import.meta.url, c.dir), dir, { recursive: true });
+    for (const [pkg, source] of Object.entries(c.stubs ?? {})) {
+      mkdirSync(join(dir, "node_modules", pkg), { recursive: true });
+      writeFileSync(join(dir, "node_modules", pkg, "index.js"), source);
+    }
     const entry = join(dir, c.entry);
     const plain = readFileSync(entry, "utf8").replace(/^export let /gm, "let ");
     writeFileSync(entry, `${plain}\n${oracleExports(c.names)}`);

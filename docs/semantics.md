@@ -442,6 +442,17 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
   `Map`, a closure or a record with an optional field, also one nested in a
   parameter or result, that an extern takes or returns is a diagnostic.
+- The `get`, `set`, `send`, `new`, `variadic`, `get_index` and `set_index`
+  conventions behave as on JS. The host makes each import from its module
+  name; a `new` from a package needs the host to give `newImports` of the
+  package. A `get` or `set` on a record reads or writes the struct in place,
+  so a `set` is seen through every reference, as on JS. An `extern type`
+  value is an `externref`. A unit parameter passes no JS argument, and a unit
+  result is unit. A type variable converts by the rep it has at each call; at
+  a struct type it is a diagnostic
+  ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)).
+- Difference: `==`, `compare` and `show` on an `extern type` value trap,
+  because they call the string builtins.
 - A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
   as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
   makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).
