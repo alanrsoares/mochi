@@ -1685,15 +1685,23 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
           })(hoistIn(rest, c));
         })(localGroup(e))
       : ((rs: { orig: Expr; expr: Expr; out: Hoisted[] }[]) =>
-          _tuple(
-            mapChildren(e, (ch: Expr) =>
-              _Option_mapOr(
-                ch,
-                (r: { expr: Expr; orig: Expr; out: Hoisted[] }) => r.expr,
-                _Array_find((r: { orig: Expr; expr: Expr; out: Hoisted[] }) => eq(r.orig, ch), rs),
-              ),
-            ),
-            _Array_flatMap((r: { out: Hoisted[]; orig: Expr; expr: Expr }) => r.out, rs),
+          ((changed: { out: Hoisted[]; orig: Expr; expr: Expr }[]) =>
+            length(changed) === 0
+              ? _tuple(e, [] as Hoisted[])
+              : _tuple(
+                  mapChildren(e, (ch: Expr) =>
+                    _Option_mapOr(
+                      ch,
+                      (r: { expr: Expr; orig: Expr; out: Hoisted[] }) => r.expr,
+                      _Array_find(
+                        (r: { orig: Expr; out: Hoisted[]; expr: Expr }) => eq(r.orig, ch),
+                        changed,
+                      ),
+                    ),
+                  ),
+                  _Array_flatMap((r: { out: Hoisted[]; orig: Expr; expr: Expr }) => r.out, changed),
+                ))(
+            filter((r: { out: Hoisted[]; orig: Expr; expr: Expr }) => length(r.out) > 0, rs),
           ))(
           map(
             (ch: Expr) =>

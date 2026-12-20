@@ -776,11 +776,18 @@ let hoistIn = (e, c: HoistCtx) => switch e {
   | _ => let rs = children(e)
       |> map(ch =>
         let (x2, o) = hoistIn(ch, c) in { orig: ch, expr: x2, out: o }) in
-      (
-        mapChildren(e, ch =>
-          Array.find(r => r.orig == ch, rs) |> Option.mapOr(ch, r => r.expr)),
-        rs |> Array.flatMap(r => r.out)
-      )
+    // A child that moved nothing is unchanged. Search only the changed
+    // ones: `==` is structural, so a search of all is quadratic in deep
+    // compares on a wide node such as a long array literal.
+    let changed = rs |> Array.filter(r => Array.length(r.out) > 0) in
+      Array.length(changed) == 0
+        ? (e, [])
+        : (
+          mapChildren(e, ch =>
+            Array.find(r => r.orig == ch, changed)
+              |> Option.mapOr(ch, r => r.expr)),
+          changed |> Array.flatMap(r => r.out)
+        )
 }
 
 // Pairs of the elements at each index of `xs` and `ys`.
