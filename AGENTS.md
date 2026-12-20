@@ -16,9 +16,9 @@ Read this, then `CONTEXT.md` for vocabulary and `docs/` for the language, compil
 ## Commands
 
 ```bash
-bun run check                 # default gate = biome + tsc + workspace + fmt + tests (skip north-stars)
-bun run check:full            # CI / pre-push gate = check, check:north-star, test:mochi:coverage
-bun run check:north-star      # fixpoint + bootstrap:self-tsc + wasm self-host + seed:check (own CI job)
+bun run qa                    # default gate = biome + bun check + workspace + fmt + tests (skip north-stars)
+bun run qa:full               # CI / pre-push gate = qa, qa:north-star, test:mochi:coverage
+bun run qa:north-star         # fixpoint + bootstrap:self-tsc + wasm self-host + seed:check (own CI job)
 bun run mochi <file.mochi>       # compile one file to JS on stdout (also: ts, fmt, dts, build)
 bun packages/cli/src/cli.ts ts <file.mochi>   # emit typed TypeScript (build --emit=ts for the graph)
 bun run bootstrap:self-tsc    # north-star: self-hosted emitter emits itself with 0 tsc --strict errors
@@ -50,7 +50,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/module/module.mochi` | DFS load, cycle detection, compile graph; host façade returns `ResultAsync` |
 | `prelude/` | builtin HM signatures + namespace tables; `runtime.ts` is the runtime source of truth, `js-defs.gen.ts` its stripped JS view (ADR 0075) |
 | `packages/compiler/src/dts/dts.mochi` | `.d.ts` emit (TS backend shares printers) |
-| `packages/compiler/src/wasm/emit.mochi` | wasm backend: number/bool functions, module variants (generic ones per instance), closed records, tuples, closures, generic functions, arrays and strings → module bytes; `mono.mochi` monomorphization; `lift.mochi` closure conversion; `link.mochi` links a module graph into one module; top-level values are globals; `runtime.mochi` helpers; `arrays.mochi` (arrays, `Set`, `Map`, `Dict`, `List`, `Option`, `Result`) and `strings.mochi` helpers in Mochi; `host.ts` string, `mochi:host` and `global` extern imports (ADR 0163, 0166, 0167, 0168, 0169, 0170, 0172, 0173, 0175, 0176, 0177, 0178, 0179, 0180, 0181, 0182, 0183, 0184, 0185, 0186, 0187, 0188, 0189, 0190, 0191, 0192, 0193, 0194, 0195, 0196, 0197, 0198, 0199, 0200, 0201, 0206, 0207, 0208, 0209, 0210, 0211, 0212; `docs/semantics.md`; `test/wasm-oracle.spec.ts` is the differential oracle) |
+| `packages/compiler/src/wasm/emit.mochi` | wasm backend: number/bool functions, module variants (generic ones per instance), closed records, tuples, closures, generic functions, arrays and strings → module bytes; `mono.mochi` monomorphization; `lift.mochi` closure conversion; `link.mochi` links a module graph into one module; top-level values are globals; `runtime.mochi` helpers; `arrays.mochi` (arrays, `Set`, `Map`, `Dict`, `List`, `Option`, `Result`) and `strings.mochi` helpers in Mochi; `host.ts` string, `mochi:host` and `global` extern imports (ADR 0163, 0166, 0167, 0168, 0169, 0170, 0172, 0173, 0175, 0176, 0177, 0178, 0179, 0180, 0181, 0182, 0183, 0184, 0185, 0186, 0187, 0188, 0189, 0190, 0191, 0192, 0193, 0194, 0195, 0196, 0197, 0198, 0199, 0200, 0201, 0206, 0207, 0208, 0209, 0210, 0211, 0212, 0213; `docs/semantics.md`; `test/wasm-oracle.spec.ts` is the differential oracle) |
 | `packages/compiler/src/compile/compile.mochi` · `packages/compiler/src/compile/` | single-file railway and host compile/emit façades |
 | `@mochi/cli` | host CLI — composes compiler + `@mochi/dx` (`fmt`) + `@mochi/codemod` |
 | `@mochi/codemod` · `@mochi/dx` · `@mochi/lsp` · `@mochi/vite-plugin` | codemods; format + IDE queries; LSP adapter; Vite (ADR 0048) |
@@ -78,12 +78,12 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   **Enforced for every agent** via lefthook `prepare-commit-msg` (strip) +
   `commit-msg` (refuse if any remain). Enable with `bun install` → `prepare`
   (`scripts/setup-hooks.ts` → `lefthook install`). Also lefthook `pre-commit`
-  runs `bun run check`; `pre-push` runs `bun run check:full` (same as CI). Cursor
+  runs `bun run qa`; `pre-push` runs `bun run qa:full` (same as CI). Cursor
   users should also turn off **Settings → Agents → Attribution** (commit + PR).
 
 ## Definition of done
 
-1. `bun run check:full` green.
+1. `bun run qa:full` green.
 2. Language-visible change adds a guard: a case in `test/examples.spec.ts` and/or a
    `*.pbt.spec.ts` invariant (fast-check).
 3. A decision (not just an impl) gets an ADR in `docs/adr/`.

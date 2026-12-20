@@ -4,7 +4,7 @@
 //
 // Not part of `bun run lint` (biome, ~0.5s) — a graph resolve per file costs
 // seconds, and every `.mochi` file here is already type-checked by something in
-// `check:full`. This is the standalone sweep, and the shape a `mochi check`
+// `qa:full`. This is the standalone sweep, and the shape a `mochi check`
 // command would take.
 import { readFile } from "node:fs/promises";
 import { relative, resolve } from "node:path";

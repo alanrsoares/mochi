@@ -14,7 +14,7 @@
     "bench:codspeed": "bun scripts/build-codspeed.ts && node .cache/codspeed/bench.mjs",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "test": "bun test --parallel --timings .cache/test-timings.json --update-timings --path-ignore-patterns 'test/bootstrap-fixpoint-binary.spec.ts' --path-ignore-patterns 'test/bootstrap-seed-alias.spec.ts' --path-ignore-patterns 'test/bootstrap-self-tsc.spec.ts' --path-ignore-patterns 'test/bootstrap-wasm.spec.ts'",
     "test:full": "bun run test && bun run test:north-star",
     "test:north-star": "bun test --bail test/bootstrap-fixpoint-binary.spec.ts test/bootstrap-seed-alias.spec.ts test/bootstrap-self-tsc.spec.ts test/bootstrap-wasm.spec.ts",
@@ -49,9 +49,9 @@
     "docs:dev": "bun run --cwd apps/docs dev",
     "docs:build": "bun run --cwd apps/docs build",
     "docs:preview": "bun run --cwd apps/docs preview",
-    "check": "bun scripts/tui-runner.ts check",
-    "check:full": "bun run check && bun run check:north-star && bun run test:mochi:coverage",
-    "check:north-star": "bun scripts/tui-runner.ts check:north-star"
+    "qa": "bun scripts/tui-runner.ts qa",
+    "qa:full": "bun run qa && bun run qa:north-star && bun run test:mochi:coverage",
+    "qa:north-star": "bun scripts/tui-runner.ts qa:north-star"
   },
   "workspaces": {
     "packages": [
@@ -60,7 +60,7 @@
       "examples/snake"
     ],
     "catalog": {
-      "typescript": "^7.0.2",
+      "typescript": "^7.1.2",
       "vite": "^8.3.2"
     }
   },
@@ -88,7 +88,7 @@
     "tinybench": "^6"
   },
   "engines": {
-    "bun": ">=1.4.0"
+    "bun": ">=1.5.0"
   },
   "peerDependencies": {
     "typescript": "catalog:"

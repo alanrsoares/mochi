@@ -2835,6 +2835,28 @@ export let f = (n: number) => let g = (x: number) => mk(x) in let mk = Box in sw
       [],
     ],
     [
+      "a generic lambda that starts a second group still moves to top level",
+      `export let f = (n: number) =>
+  let id = (x: number) => x + 1 in
+  let g = (x: number) => id(x) in
+  let id = x => x in
+  g(n) + Str.length(id("ab")) + id(n)`,
+      3,
+      [],
+    ],
+    [
+      "a parameter, a pattern and a loop name hide a local of that name",
+      `export let f = (n: number) =>
+  let x = n * 10 in
+  let g = (x: number) => x + 1 in
+  let y = switch Some(2) { | Some(x) => x | None => x } in
+  let z = loop (x = 0) { x >= 3 ? x : recur(x + 1) } in
+  let x = x + 1 in
+  g(n) + y + z + x`,
+      4,
+      [],
+    ],
+    [
       "a lazy switch pulls only the cells an arm needs",
       "export let f = (n: number) => switch @{note(1), note(2)} { | @{a, ..._} => a + n | _ => 0 }",
       0,

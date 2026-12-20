@@ -191,7 +191,7 @@ Three invariants are enforced in CI-style scripts:
   `tsc --strict` errors. The north-star number is **0**; a ratchet fails the build if it
   regresses above 0.
 
-`check:full` runs these invariants alongside `seed:check`. The duplicate
+`qa:full` runs these invariants alongside `seed:check`. The duplicate
 TypeScript-oracle `bootstrap:tsc` ratchet was folded into `bootstrap:self-tsc`
 (ADR 0130).
 

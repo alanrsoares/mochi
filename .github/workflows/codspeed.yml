@@ -36,7 +36,7 @@ jobs:
       # same JSC build. Bump deliberately, and expect one step change.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
 
       - run: bun install --frozen-lockfile
 
@@ -58,7 +58,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.5.0
 
       - uses: actions/setup-node@v6
         with:

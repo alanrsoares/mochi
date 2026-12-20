@@ -195,8 +195,8 @@ is authored in Mochi; its generated seed and TypeScript host tooling run on
 [Bun](https://bun.sh). There is no hand-authored TypeScript compiler twin.
 
 ```bash
-bun run check        # lint + typecheck + tests
-bun run check:full   # + self-host north-stars (what CI runs)
+bun run qa           # lint + typecheck + tests
+bun run qa:full      # + self-host north-stars (what CI runs)
 ```
 
 ## Benchmarks

@@ -537,16 +537,6 @@ let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
 /// empty, at its end. No other node ends with a name and has an empty span.
 export let ctorCallSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
 
-// Whether a lambda at `lsp` with `body` is one that `etaCtors` made. Its
-// source was a constructor reference, not a lambda, so it joins no earlier
-// local group: a member that names it means an outer binding.
-let isEtaLambda = (body, lsp: Ast.Span) => switch body {
-  | Ast.ECall(Ast.ERef(_, rsp), _, None, csp) => spanKey(
-      rsp
-    ) == spanKey(lsp) && spanKey(csp) == spanKey(ctorCallSpan(lsp))
-  | _ => false
-}
-
 let addAll = (names, set) =>
   names |> Array.reduce((acc, n) => Set.add(n, acc), set)
 
@@ -682,6 +672,75 @@ export let freeRefs = (e, bound: Set<string>) => switch e {
     )
 }
 
+/// `e` with each `let … in` binder and its references renamed to
+/// `name$<binder start>`, which no other binder has. Scopes are inference's:
+/// a local lambda sees its adjacent group (ADR 0067, 0197), any other
+/// initializer does not see its own name, and a parameter, pattern or loop
+/// name hides an outer local. After this, a rewrite that moves a group
+/// boundary (eta-expansion, hoisting) cannot change what a name means.
+export let uniqueLocals = (e, scope: Map<string, string>) => switch e {
+  | Ast.ERef(n, sp) => Map.get(n, scope)
+      |> Option.mapOr(e, u => Ast.ERef(u, sp))
+  | Ast.ELambda(params, body, sp) =>
+    // A default sees the positional parameters, not the labels.
+    let positional = params |> Array.filter(p => !isLabeled(p)) in
+    let dscope = without(Array.flatMap(paramBinds, positional), scope) in
+      Ast.ELambda(
+        params |> map(p => mapDefault(p, d => uniqueLocals(d, dscope))),
+        uniqueLocals(body, without(Array.flatMap(paramBinds, params), scope)),
+        sp
+      )
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => switch value {
+      | Ast.ELambda(_, _, _) => let (group, rest) = localGroup(e) in
+        let inner = group
+          |> Array.reduce(
+            (m, g) => Map.set(g.name, uniqueName(g.name, g.ns), m),
+            scope
+          ) in
+          withGroup(
+            group |> map(g => { ...g, name: uniqueName(g.name, g.ns) }),
+            group |> map(g => uniqueLocals(groupLambda(g), inner)),
+            uniqueLocals(rest, inner)
+          )
+      | _ => Ast.ELetIn(
+          uniqueName(name, ns),
+          ns,
+          annot,
+          uniqueLocals(value, scope),
+          uniqueLocals(body, Map.set(name, uniqueName(name, ns), scope)),
+          sp
+        )
+    }
+  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
+      uniqueLocals(scrut, scope),
+      arms
+        |> map(a =>
+          let inner = without(patNames(a.pattern), scope) in
+            {
+              ...a,
+              guard: Option.map(g => uniqueLocals(g, inner), a.guard),
+              body: uniqueLocals(a.body, inner)
+            }),
+      sp
+    )
+  | Ast.ELoop(params, body, sp) => Ast.ELoop(
+      params |> map(p => { ...p, init: uniqueLocals(p.init, scope) }),
+      uniqueLocals(body, without(params |> map(p => p.name), scope)),
+      sp
+    )
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      monad,
+      uniqueLocals(value, scope),
+      uniqueLocals(body, without(paramBinds(param), scope)),
+      sp
+    )
+  | _ => mapChildren(e, x => uniqueLocals(x, scope))
+}
+
+let uniqueName = (name, ns: Ast.Span) => name ++ "$" ++ show(ns.start)
+
 // An array literal's element and spread expressions, in order.
 let elemExprs = elems =>
   elems |> map(el => switch el { | Ast.SEExpr(x) => x | Ast.SESpread(x) => x })
@@ -804,16 +863,15 @@ export let mapChildren = (e, f) => switch e {
 
 // Adjacent local lambdas, which may call each other (ADR 0067), and the
 // expression after them. A lambda whose name is already in the group starts
-// the next group (ADR 0197): each name in a group means one lambda. So does
-// a lambda that `etaCtors` made, as its source was no lambda.
+// the next group (ADR 0197): each name in a group means one lambda.
 export let localGroup = e =>
   loop (cur = e, acc = []) {
     switch cur {
-      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => (Array.find(
+      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => Array.find(
           g => g.name == name,
           acc
         )
-          |> Option.isSome) || (Array.length(acc) > 0 && isEtaLambda(body, lsp))
+          |> Option.isSome
           ? (acc, cur)
           : recur(
             rest,

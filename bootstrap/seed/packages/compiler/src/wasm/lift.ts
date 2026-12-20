@@ -42,12 +42,14 @@ import {
   _Map_delete,
   _Map_fromEntries,
   _Map_get,
+  _Map_set,
   _Option_isNone,
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
+  _PMap,
   _PSet,
   _P_MIN,
   _Set_add,
@@ -995,17 +997,6 @@ export const ctorCallSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({
   start: sp.end,
   end: sp.end,
 });
-const isEtaLambda = (body: Expr, lsp: SpanAt): boolean =>
-  ((_v) =>
-    _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
-      ? (({ fn: { span: rsp }, span: csp }) =>
-          spanKey(rsp) === spanKey(lsp) && spanKey(csp) === spanKey(ctorCallSpan(lsp)))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
-          },
-        )
-      : false)(body);
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),
@@ -1289,6 +1280,150 @@ export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, SpanAt][]>
   2,
   freeRefs$,
 );
+const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return _Option_mapOr(e, (u: string) => Ast.ERef(u, sp), _Map_get(n, scope));
+    }
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      const positional: LamParam[] = filter((p: LamParam) => !isLabeled(p), params);
+      const dscope: Map<string, string> = without(_Array_flatMap(paramBinds, positional), scope);
+      return Ast.ELambda(
+        map((p: LamParam) => mapDefault(p, (d: Expr) => uniqueLocals$(d, dscope)), params),
+        uniqueLocals$(body, without(_Array_flatMap(paramBinds, params), scope)),
+        sp,
+      );
+    }
+    case "ELetIn": {
+      const { name, nameSpan: ns, annot, value, body, span: sp } = $match;
+      const $match$ = value;
+      switch ($match$._tag) {
+        case "ELambda": {
+          return (([group, rest]: [
+            {
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              sp: SpanAt;
+            }[],
+            Expr,
+          ]) => {
+            const inner: Map<string, string> = reduce(
+              _curry(
+                2,
+                (
+                  m: Map<string, string>,
+                  g: {
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    sp: SpanAt;
+                  },
+                ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
+              ),
+              scope,
+              group,
+            );
+            return withGroup(
+              map(
+                (g: {
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  sp: SpanAt;
+                }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
+                group,
+              ),
+              map(
+                (g: {
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  sp: SpanAt;
+                }) => uniqueLocals$(groupLambda(g), inner),
+                group,
+              ),
+              uniqueLocals$(rest, inner),
+            );
+          })(localGroup(e));
+        }
+        default: {
+          return Ast.ELetIn(
+            uniqueName(name, ns),
+            ns,
+            annot,
+            uniqueLocals$(value, scope),
+            uniqueLocals$(body, _Map_set(name, uniqueName(name, ns), scope)),
+            sp,
+          );
+        }
+      }
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms, span: sp } = $match;
+      return Ast.EMatch(
+        uniqueLocals$(scrut, scope),
+        map((a: MatchArm) => {
+          const inner: Map<string, string> = without(patNames(a.pattern), scope);
+          return {
+            ...a,
+            guard: _Option_map((g: Expr) => uniqueLocals$(g, inner), a.guard),
+            body: uniqueLocals$(a.body, inner),
+          };
+        }, arms),
+        sp,
+      );
+    }
+    case "ELoop": {
+      const { params, body, span: sp } = $match;
+      return Ast.ELoop(
+        map((p: LoopParam) => ({ ...p, init: uniqueLocals$(p.init, scope) }), params),
+        uniqueLocals$(
+          body,
+          without(
+            map((p: LoopParam) => p.name, params),
+            scope,
+          ),
+        ),
+        sp,
+      );
+    }
+    case "ELetBind": {
+      const { param, paramSpan: psp, monad, value, body, span: sp } = $match;
+      return Ast.ELetBind(
+        param,
+        psp,
+        monad,
+        uniqueLocals$(value, scope),
+        uniqueLocals$(body, without(paramBinds(param), scope)),
+        sp,
+      );
+    }
+    default: {
+      return mapChildren$(e, (x: Expr) => uniqueLocals$(x, scope));
+    }
+  }
+};
+/**
+ * `e` with each `let … in` binder and its references renamed to
+ * `name$<binder start>`, which no other binder has. Scopes are inference's:
+ * a local lambda sees its adjacent group (ADR 0067, 0197), any other
+ * initializer does not see its own name, and a parameter, pattern or loop
+ * name hides an outer local. After this, a rewrite that moves a group
+ * boundary (eta-expansion, hoisting) cannot change what a name means.
+ */
+export const uniqueLocals: _Curry<[e: Expr, scope: Map<string, string>], Expr> = _curry(
+  2,
+  uniqueLocals$,
+);
+const uniqueName = (name: string, ns: SpanAt): string => concat(concat(name, "$"), show(ns.start));
 const elemExprs: (elems: SeqElem[]) => Expr[] = (elems: SeqElem[]) =>
   map((el: SeqElem) => {
     const $match = el;
@@ -1550,8 +1685,7 @@ export const localGroup: (e: Expr) => [
                 }) => g.name === name,
                 acc,
               ),
-            ) ||
-            (length(acc) > 0 && isEtaLambda(body, lsp))
+            )
               ? _done(_tuple(acc, cur))
               : _recur(
                   rest,

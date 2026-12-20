@@ -347,6 +347,7 @@ import {
   lazySwitch,
   lowerLists,
   synSpan,
+  uniqueLocals,
   spanKey,
   uses,
 } from "./lift";
@@ -8395,7 +8396,11 @@ const emitWasm$ = (
     switch ($match._tag) {
       case "SLet": {
         const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
-        const low: Expr = unpattern(lowerLists(value, (lsp: SpanAt) => isListAt(tyAt, lsp)));
+        const low: Expr = unpattern(
+          lowerLists(uniqueLocals(value, new Map<string, string>()), (lsp: SpanAt) =>
+            isListAt(tyAt, lsp),
+          ),
+        );
         const free: Set<string> = _Set_fromArray(
           map(
             (r: [string, SpanAt]) => (([f, rsp]: [string, SpanAt]) => refKey(f, rsp))(r),

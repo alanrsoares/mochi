@@ -690,12 +690,10 @@ let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
 /// A moved local lambda: its top-level name and statement, and its type.
 type Hoisted = { name: string, stmt: Ast.Stmt, ty: Types.Ty }
 
-// `afterGroup`: the expression directly follows a local lambda group.
 type HoistCtx = {
   owner: string,
   global: Set<string>,
-  tys: Map<string, Types.Ty>,
-  afterGroup: bool
+  tys: Map<string, Types.Ty>
 }
 
 // The name of a local lambda at `lsp` that `hoistLocals` moves. A lifted
@@ -717,23 +715,17 @@ let hoistIn = (e, c: HoistCtx) => switch e {
   | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
       e
     ) in
-    let inner = group
-      |> map(g => hoistIn(groupLambda(g), { ...c, afterGroup: false })) in
-    let (rest2, restOut) = hoistIn(rest, { ...c, afterGroup: true }) in
-    let first = Array.get(0, group) |> Option.mapOr("", g => g.name) in
+    let inner = group |> map(g => hoistIn(groupLambda(g), c)) in
+    let (rest2, restOut) = hoistIn(rest, c) in
     let below = (inner |> Array.flatMap(r => let (_, o) = r in o)) ++ restOut in
     let lams = inner |> map(r => let (l, _) = r in l) in
     let names = group |> map(g => g.name) in
     // A member moves when its type is generic and it names no local but
-    // itself: no sibling, no capture. The first member of a group that
-    // follows another group stays: it keeps the two groups apart.
+    // itself: no sibling, no capture.
     let moves = zipPairs(group, lams)
       |> Array.filter(gl =>
         let (g, l) = gl in
-          !(c.afterGroup && g.name == first) && (Map.get(
-            spanKey(g.fn.sp),
-            c.tys
-          )
+          (Map.get(spanKey(g.fn.sp), c.tys)
             |> Option.exists(t =>
               !concrete(
                 t
@@ -783,8 +775,7 @@ let hoistIn = (e, c: HoistCtx) => switch e {
       )
   | _ => let rs = children(e)
       |> map(ch =>
-        let (x2, o) = hoistIn(ch, { ...c, afterGroup: false }) in
-          { orig: ch, expr: x2, out: o }) in
+        let (x2, o) = hoistIn(ch, c) in { orig: ch, expr: x2, out: o }) in
     // A child that moved nothing is unchanged. Search only the changed
     // ones: `==` is structural, so a search of all is quadratic in deep
     // compares on a wide node such as a long array literal.
@@ -820,10 +811,7 @@ let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt
               freeRefs(value, Set.empty)
                 |> map(r => let (g, rsp) = r in refKey(g, rsp))
             ) in
-            let (value2, out) = hoistIn(
-              value,
-              { owner: n, global, tys, afterGroup: false }
-            ) in
+            let (value2, out) = hoistIn(value, { owner: n, global, tys }) in
               {
                 stmts: acc.stmts
                   ++ (out |> map(h => h.stmt))

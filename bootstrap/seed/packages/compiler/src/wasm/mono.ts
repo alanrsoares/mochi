@@ -19,12 +19,7 @@ export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[]
  * A moved local lambda: its top-level name and statement, and its type.
  */
 export type Hoisted = { name: string; stmt: Stmt; ty: Ty };
-export type HoistCtx = {
-  owner: string;
-  global: Set<string>;
-  tys: Map<string, Ty>;
-  afterGroup: boolean;
-};
+export type HoistCtx = { owner: string; global: Set<string>; tys: Map<string, Ty> };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -1429,21 +1424,10 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
               ns: SpanAt;
               annot: Option<TypeExpr>;
               sp: SpanAt;
-            }) => hoistIn(groupLambda(g), { ...c, afterGroup: false }),
+            }) => hoistIn(groupLambda(g), c),
             group,
           );
           return (([rest2, restOut]: [Expr, Hoisted[]]) => {
-            const first: string = _Option_mapOr(
-              "",
-              (g: {
-                name: string;
-                ns: SpanAt;
-                annot: Option<TypeExpr>;
-                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                sp: SpanAt;
-              }) => g.name,
-              _Array_get(0, group),
-            );
             const below: Hoisted[] = concat(
               _Array_flatMap((r: [Expr, Hoisted[]]) => (([, o]: [Expr, Hoisted[]]) => o)(r), inner),
               restOut,
@@ -1464,8 +1448,8 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
             );
             const moves: [
               {
-                name: string;
                 fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                name: string;
                 ns: SpanAt;
                 annot: Option<TypeExpr>;
                 sp: SpanAt;
@@ -1475,8 +1459,8 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
               (
                 gl: [
                   {
-                    name: string;
                     fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    name: string;
                     ns: SpanAt;
                     annot: Option<TypeExpr>;
                     sp: SpanAt;
@@ -1486,15 +1470,14 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
               ) =>
                 (([g, l]: [
                   {
-                    name: string;
                     fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                    name: string;
                     ns: SpanAt;
                     annot: Option<TypeExpr>;
                     sp: SpanAt;
                   },
                   Expr,
                 ]) =>
-                  !(c.afterGroup && g.name === first) &&
                   _Option_exists((t: Ty) => !concrete(t), _Map_get(spanKey(g.fn.sp), c.tys)) &&
                   !_Option_isSome(
                     _Array_find(
@@ -1699,7 +1682,7 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
               ),
               concat(below, out),
             );
-          })(hoistIn(rest, { ...c, afterGroup: true }));
+          })(hoistIn(rest, c));
         })(localGroup(e))
       : ((rs: { orig: Expr; expr: Expr; out: Hoisted[] }[]) =>
           ((changed: { out: Hoisted[]; orig: Expr; expr: Expr }[]) =>
@@ -1722,9 +1705,7 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
           ))(
           map(
             (ch: Expr) =>
-              (([x2, o]: [Expr, Hoisted[]]) => ({ orig: ch, expr: x2, out: o }))(
-                hoistIn(ch, { ...c, afterGroup: false }),
-              ),
+              (([x2, o]: [Expr, Hoisted[]]) => ({ orig: ch, expr: x2, out: o }))(hoistIn(ch, c)),
             children(e),
           ),
         ))(e);
@@ -1797,7 +1778,7 @@ const hoistLocals = (
               acc.env,
               out,
             ),
-          }))(hoistIn(value, { owner: n, global: global, tys: tys, afterGroup: false }));
+          }))(hoistIn(value, { owner: n, global: global, tys: tys }));
         }
         default: {
           const other = $match;

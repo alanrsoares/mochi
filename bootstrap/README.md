@@ -14,7 +14,7 @@ Refresh the seed after a compiler source change:
 
 ```bash
 bun run seed:freeze
-bun run check:full
+bun run qa:full
 ```
 
 The full gate checks frozen artifact freshness, strict TS self-emission,

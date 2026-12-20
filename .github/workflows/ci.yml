@@ -11,17 +11,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Three jobs on three runners, together `check:full`: `check` is the everyday
-  # gate, `check:north-star` the graph-sized north-star specs + seed:check, and
+  # Three jobs on three runners, together `qa:full`: `qa` is the everyday
+  # gate, `qa:north-star` the graph-sized north-star specs + seed:check, and
   # `test:mochi:coverage` the bootstrap Mochi coverage floor. Apart, none starves
   # another of the runner's four cores.
-  check:
+  qa:
     name: ${{ matrix.gate }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        gate: [check, "check:north-star", "test:mochi:coverage"]
+        gate: [qa, "qa:north-star", "test:mochi:coverage"]
     steps:
       - uses: actions/checkout@v4
 
@@ -46,9 +46,9 @@ jobs:
             .cache/bootstrap-ts-emit
           key: bootstrap-graph-${{ matrix.gate }}-${{ hashFiles('packages/compiler/src/**/*.mochi', 'packages/cli/src/**/*.mochi', 'packages/compiler/src/**/*.mjs', 'bootstrap/seed/**/*.ts', 'bootstrap/seed/**/*.mjs', 'bootstrap/seed/**/*.d.mts', 'packages/compiler/src/**/*.ts', 'packages/test-support/src/bootstrap.ts') }}
 
-      # `check`: biome + tsc --noEmit + workspace checks (docs vite build included
+      # `qa`: biome + bun check + workspace checks (docs vite build included
       # via @mochi/docs) + formatter dogfood + the parallel test suite.
-      # `check:north-star`: the tsc --strict-clean ratchets, the byte-exact
+      # `qa:north-star`: the tsc --strict-clean ratchets, the byte-exact
       # fixpoint reproduction, and the seed freshness diff.
       # `test:mochi:coverage`: every bootstrap/*.spec.mochi under --coverage.
       - run: bun run ${{ matrix.gate }}
