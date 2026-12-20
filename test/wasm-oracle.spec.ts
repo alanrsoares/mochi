@@ -655,6 +655,35 @@ let out = (
 }
 let out = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`,
   ),
+  inline(
+    "Task combinators run through JSPI (ADR 0215)",
+    `type ApiError = | NotFound(number) | Offline(string)
+let lookup = (id: number) =>
+  id == 7 ? Task.fail(NotFound(id)) : Task.delay(5, { id, name: "u\${show(id)}" })
+let names = ids => Task.traverse(id => lookup(id) |> Task.map(u => u.name), ids)
+let chained = let! a = lookup(1) in let! b = Task.delay(1, a.id + 1) in Task.of(b * 10)
+extern signalAfter : number -> AbortSignal = global "AbortSignal" "timeout"
+let everyone = Task.run(names([1, 2, 3]))
+let partial = Task.run(names([1, 7]))
+let matched = Task.run(lookup(7) |> Task.match(u => u.name, e => "err"))
+let recovered = Task.run(lookup(7) |> Task.recover(e => Task.of({ id: 0, name: "none" })))
+let fastest = Task.run(Task.race([Task.delay(50, "slow"), Task.delay(1, "quick")]))
+let lifted = Task.run(Task.fromResult(Err("bad")) |> Task.mapErr(e => "\${e}!"))
+let empty = Task.run(Task.all([]) |> Task.map(xs => Array.length(xs)))
+let bound = Task.run(chained)
+let signalled = Task.runWith(signalAfter(1000), lookup(2) |> Task.map(u => u.name))`,
+    [
+      "everyone",
+      "partial",
+      "matched",
+      "recovered",
+      "fastest",
+      "lifted",
+      "empty",
+      "bound",
+      "signalled",
+    ],
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];
@@ -667,8 +696,6 @@ const capability: Record<string, string> = {
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
   // Outside the subset: user FFI (get, set and new externs; ADR 0175).
   "examples/interop": "unsupported extern 'getName'",
-  // Outside the subset: `Task` and FFI.
-  "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
 };
@@ -685,24 +712,33 @@ const sameValue = (wasm: unknown, js: unknown): boolean =>
 
 type Observed = Record<string, unknown>;
 
-/** Instantiate `bytes`, call each oracle export, and compare with `js()`. */
-const compare = (
+/** Each value, with a promise (a `Task.run`) replaced by what it settles to. */
+const settle = async (values: Observed): Promise<Observed> =>
+  Object.fromEntries(await Promise.all(Object.entries(values).map(async ([k, v]) => [k, await v])));
+
+/**
+ * Instantiate `bytes`, call each oracle export, and compare with `js()`. A
+ * graph's own extern modules (`./runtime.mjs`) load from `dir`.
+ */
+const compare = async (
   bytes: Uint8Array<ArrayBuffer>,
   names: readonly string[],
   js: () => Observed,
-): Outcome => {
+  dir?: string,
+): Promise<Outcome> => {
   let wasm: Observed;
   try {
     const mod = wasmModule(bytes);
-    const exports = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<
-      string,
-      () => unknown
-    >;
-    wasm = Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()]));
+    const imports: WebAssembly.Imports = { ...wasmImports(mod) };
+    for (const imp of WebAssembly.Module.imports(mod))
+      if (dir !== undefined && imp.module.startsWith("."))
+        imports[imp.module] ??= (await import(join(dir, imp.module))) as WebAssembly.ModuleImports;
+    const exports = new WebAssembly.Instance(mod, imports).exports as Record<string, () => unknown>;
+    wasm = await settle(Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()])));
   } catch (e) {
     return { class: "mismatch", detail: `wasm crashed: ${String(e)}` };
   }
-  const expected = js();
+  const expected = await settle(js());
   const differs = names.filter((n) => !sameValue(wasm[n], expected[n]));
   return differs.length === 0
     ? { class: "agree" }
@@ -725,7 +761,7 @@ const failed = (errors: readonly Diagnostic[]): Outcome => {
     : { class: "mismatch", detail: `wasm compile failed: ${messages.join("; ")}` };
 };
 
-const runSource = (c: SourceCase): Outcome => {
+const runSource = (c: SourceCase): Promise<Outcome> | Outcome => {
   const built = compileWasmSyncWith(`${c.source}\n${oracleExports(c.names)}`, opts);
   if (built._tag === "Err") return failed(built.error);
   return compare(
@@ -759,7 +795,7 @@ const runGraph = async (c: GraphCase): Promise<Outcome> => {
     }
     const mod = (await import(entry.replace(/\.mochi$/, ".js"))) as Record<string, () => unknown>;
     const values = Object.fromEntries(c.names.map((n) => [n, mod[`__oracle_${n}`]?.()]));
-    return compare(built.value, c.names, () => values);
+    return await compare(built.value, c.names, () => values, dirname(entry));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

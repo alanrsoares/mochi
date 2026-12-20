@@ -287,7 +287,36 @@ export let arraysSrc = Str.join(
     "let __wasm_List_drop = (n: number, l) => WasmLazy_(() => loop (m = n, c = __wasm_lforce(l)) { switch c { | WasmCons_(_, r) => 0 < m ? recur(m - 1, __wasm_lforce(r)) : c | _ => c } })",
     "let __wasm_lfrom = (i, xs) => WasmLazy_(() => i < __wasm_len(xs) ? WasmCons_(__wasm_at(xs, i), __wasm_lfrom(i + 1, xs)) : WasmNil_)",
     "let __wasm_List_fromArray = xs => __wasm_lfrom(0, xs)",
-    "let __wasm_List_toArray = l => loop (c = __wasm_lforce(l), n = 0, buf = __wasm_new(8)) { switch c { | WasmCons_(x, r) => let b = n < __wasm_len(buf) ? buf : __wasm_copy(__wasm_new(n * 2), 0, buf, 0, n) in recur(__wasm_lforce(r), n + 1, __wasm_set(b, n, x)) | _ => __wasm_slice(0, n, buf) } }"
+    "let __wasm_List_toArray = l => loop (c = __wasm_lforce(l), n = 0, buf = __wasm_new(8)) { switch c { | WasmCons_(x, r) => let b = n < __wasm_len(buf) ? buf : __wasm_copy(__wasm_new(n * 2), 0, buf, 0, n) in recur(__wasm_lforce(r), n + 1, __wasm_set(b, n, x)) | _ => __wasm_slice(0, n, buf) } }",
+    "extern __wasm_toJs : a -> string = \"wasm\" \"toJs\"",
+    "extern __wasm_fromJs : string -> a = \"wasm\" \"fromJs\"",
+    "extern __wasm_jsTask : (string -> string) -> string = \"wasm\" \"jsTask\"",
+    "extern __wasm_hostAwait : string -> string -> string = \"mochi:host\" \"taskAwait\"",
+    "extern __wasm_hostRun : string -> string = \"mochi:host\" \"taskRun\"",
+    "extern __wasm_hostRunWith : string -> string -> string = \"mochi:host\" \"taskRunWith\"",
+    "extern __wasm_hostDelay : number -> string = \"mochi:host\" \"taskDelay\"",
+    "extern __wasm_hostTasks : number -> string = \"mochi:host\" \"tasksNew\"",
+    "extern __wasm_hostPush : string -> string -> string = \"mochi:host\" \"tasksPush\"",
+    "extern __wasm_hostAll : string -> string = \"mochi:host\" \"taskAll\"",
+    "extern __wasm_hostRace : string -> string = \"mochi:host\" \"taskRace\"",
+    "let __wasm_Task_of = x => (s: string) => Ok(x)",
+    "let __wasm_Task_fail = e => (s: string) => Err(e)",
+    "let __wasm_Task_map = (f, t) => (s: string) => switch t(s) { | Ok(x) => Ok(f(x)) | Err(e) => Err(e) }",
+    "let __wasm_Task_mapErr = (f, t) => (s: string) => switch t(s) { | Ok(x) => Ok(x) | Err(e) => Err(f(e)) }",
+    "let __wasm_Task_andThen = (f, t) => (s: string) => switch t(s) { | Ok(x) => f(x)(s) | Err(e) => Err(e) }",
+    "let __wasm_Task_recover = (f, t) => (s: string) => switch t(s) { | Ok(x) => Ok(x) | Err(e) => f(e)(s) }",
+    "let __wasm_Task_fromResult = r => (s: string) => r",
+    "let __wasm_Task_match = (f, g, t) => (s: string) => switch t(s) { | Ok(x) => Ok(f(x)) | Err(e) => Ok(g(e)) }",
+    "let __wasm_Task_delay = (ms, x) => (s: string) => let d = __wasm_hostAwait(__wasm_hostDelay(ms), s) in Ok(x)",
+    "let __wasm_Task_js = t => __wasm_jsTask((s: string) => __wasm_toJs(t(s)))",
+    "let __wasm_Task_run = t => __wasm_hostRun(__wasm_Task_js(t))",
+    "let __wasm_Task_runWith = (sg, t) => __wasm_hostRunWith(sg, __wasm_Task_js(t))",
+    "let __wasm_Task_await = (th, s: string) => __wasm_fromJs(__wasm_hostAwait(th, s))",
+    "let __wasm_Task_jsAll = ts => loop (i = 0, acc = __wasm_hostTasks(0)) { i == __wasm_len(ts) ? acc : recur(i + 1, __wasm_hostPush(acc, __wasm_Task_js(__wasm_at(ts, i)))) }",
+    "let __wasm_Task_all = ts => (s: string) => __wasm_Task_await(__wasm_hostAll(__wasm_Task_jsAll(ts)), s)",
+    "let __wasm_Task_race = ts => (s: string) => __wasm_Task_await(__wasm_hostRace(__wasm_Task_jsAll(ts)), s)",
+    "let __wasm_Task_traverse = (f, xs) => __wasm_Task_all(__wasm_map(f, xs))",
+    "let __wasm_Task_fromJs = th => (s: string) => __wasm_Task_await(th, s)"
   ]
 )
 
@@ -473,6 +502,29 @@ export let listGlobals = [
   "drop",
   "fromArray",
   "toArray"
+]
+
+/// The `Task.x` names that resolve to helper `__wasm_Task_x`: all of `Task`
+/// (ADR 0215). A `Task<a, e>` is a closure `string -> Result<a, e>`: it
+/// takes the JS `AbortSignal` and suspends on a host promise through JSPI.
+/// `fromJs` is no program's name: a call to an extern that returns a `Task`
+/// lowers to it.
+export let taskMembers = [
+  "of",
+  "fail",
+  "map",
+  "mapErr",
+  "andThen",
+  "recover",
+  "fromResult",
+  "match",
+  "delay",
+  "run",
+  "runWith",
+  "all",
+  "race",
+  "traverse",
+  "fromJs"
 ]
 
 /// The `Option.x` names that resolve to helper `__wasm_Option_x`: all of

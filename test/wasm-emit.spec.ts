@@ -2302,7 +2302,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "generic variant 'T' that holds itself",
       0,
     ],
-    ["type T = | S(Task<number, string>)", "payload of 'S'", 11],
     [
       "export let f = (s: Set<number>) => Set.size(s)",
       "function, Set, Map or optional record field in the signature of exported 'f'",

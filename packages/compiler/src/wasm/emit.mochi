@@ -26,6 +26,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import {
   children,
   freeRefs,
+  mapChildren,
   interpExprs,
   liftProgram,
   unpattern,
@@ -165,6 +166,7 @@ type WasmCtx = {
   eqs: Map<number, number>,
   cmps: Map<number, number>,
   shows: Map<number, number>,
+  froms: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -376,13 +378,26 @@ let widenLits = ty => switch ty {
     )
   | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
   | Types.TyCon("List", [_]) => aliasTys(ty)
+  | Types.TyCon("Task", [_, _]) => aliasTys(ty)
+  | Types.TyCon("Promise", [_]) => aliasTys(ty)
+  | Types.TyCon("AbortSignal", []) => aliasTys(ty)
   | t => t
 }
 
 /// A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
 /// `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
 /// Each `List<a>` is the helpers' variant `WasmList_<a>` (ADR 0212).
+/// A `Task<a, e>` is a closure `string -> Result<a, e>`, and a `Promise` or
+/// an `AbortSignal` a `string` (ADR 0215). shortcut: a JS value that is not
+/// a string travels as an `externref` typed `string`; a program cannot reach
+/// a string operation on it, since its own type stays opaque.
 export let aliasTys = ty => switch ty {
+  | Types.TyCon("Task", [a, e]) => Types.TyFn(
+      Types.tPrim("string"),
+      Types.TyCon("Result", [aliasTys(a), aliasTys(e)])
+    )
+  | Types.TyCon("Promise", [_]) => Types.tPrim("string")
+  | Types.TyCon("AbortSignal", []) => Types.tPrim("string")
   | Types.TyCon("Dict", [v]) => Types.TyCon(
       "Map",
       [Types.tPrim("string"), aliasTys(v)]
@@ -1455,6 +1470,58 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
           s.extra,
           sp
         )
+      | ("__wasm_toJs", [x], _) =>
+        // A `Task`'s `Result` as its JS value, and back (ADR 0215).
+        switch s.reps {
+          | [RRef(i)] when Map.has(i, ctx.shows) => Ok(
+              {
+                code: x
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0)),
+                rep: RStr,
+                extra: s.extra
+              }
+            )
+          | _ => unsupported("Task result that does not cross to JS", sp)
+        }
+      | ("__wasm_fromJs", [x], _) => switch repAt(ctx, sp) {
+          | RRef(i) when Map.has(i, ctx.froms) => Ok(
+              {
+                code: x
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.froms) |> Option.unwrapOr(0)),
+                rep: RRef(i),
+                extra: s.extra
+              }
+            )
+          | _ => unsupported("Task result that does not cross from JS", sp)
+        }
+      | ("__wasm_jsTask", [c], _) =>
+        // The host's `task` takes the closure's code (0x70 funcref) and the
+        // closure as an `externref` (0xFB 0x1B extern.convert_any), and gives
+        // a JS thunk that runs it through `WebAssembly.promising`.
+        switch (s.reps, Map.get("task", ctx.imports)) {
+          | ([RRef(i)], Some(imp)) => switch Map.get(i, ctx.arrows) {
+              | Some(a) => Ok(
+                  {
+                    code: c
+                      ++ [33]
+                      ++ uleb(slot)
+                      ++ [32]
+                      ++ uleb(slot)
+                      ++ structGet(a.clo, 0)
+                      ++ [32]
+                      ++ uleb(slot)
+                      ++ [251, 27, 16]
+                      ++ uleb(imp),
+                    rep: RStr,
+                    extra: s.extra ++ [RRef(i)]
+                  }
+                )
+              | None => unsupported("Task closure", sp)
+            }
+          | _ => unsupported("Task closure", sp)
+        }
       | ("__wasm_fsqrt", [x], _) =>
         // The prelude's `sqrt`, `min` and `max`: f64.sqrt 0x9F, f64.min 0xA4 and
         // f64.max 0xA5, which treat NaN and -0 as `Math.sqrt`, `Math.min` and
@@ -3067,6 +3134,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     eqs: shared.eqs,
     cmps: shared.cmps,
     shows: shared.shows,
+    froms: shared.froms,
     scope,
     base,
     depth: 0,
@@ -3640,6 +3708,30 @@ let bndImports = [
 ]
 
 // The runtime's `show` on a JS value (ADR 0209).
+// A wasm closure as a JS `Task` thunk (ADR 0215): its code, a `funcref`
+// (0x70), and the closure.
+let taskImport = {
+  name: "task",
+  module: "mochi:host",
+  ty: [96, 2, 112, 111, 1, 111]
+}
+
+// The `Result` types of the `Task`s a type holds: each `string -> Result`.
+let taskResults = ty => switch ty {
+  | Types.TyFn(Types.TyCon("string", []), Types.TyCon("Result", rs)) => [
+      Types.TyCon("Result", rs)
+    ]
+      ++ Array.flatMap(taskResults, rs)
+  | Types.TyFn(a, b) => taskResults(a) ++ taskResults(b)
+  | Types.TyCon(_, args) => Array.flatMap(taskResults, args)
+  | Types.TyRecord(row) => taskRowResults(row)
+  | _ => []
+}
+let taskRowResults = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => taskResults(t) ++ taskRowResults(rest)
+  | _ => []
+}
+
 let showImport = {
   name: "show",
   module: "mochi:host",
@@ -4308,6 +4400,95 @@ let listTys = (e, tyAt: Map<string, Types.Ty>) =>
   } in
     mine ++ Array.flatMap(c => listTys(c, tyAt), children(e))
 
+// The types of the nodes that `unpattern` makes for a `let!` (ADR 0215):
+// `Task.andThen` and the lambda, from the types of the value and the `let!`.
+let taskTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.ELetBind(_, _, monad, value, _, sp) when monad == "Task" => switch (Map.get(spanKey(exprSpan(value)), tyAt), Map.get(spanKey(sp), tyAt)) {
+        | (Some(Types.TyFn(sg, Types.TyCon(res, [a, e]))), Some(r)) => let vt = Types.TyFn(
+            sg,
+            Types.TyCon(res, [a, e])
+          ) in
+          let lam = Types.TyFn(a, r) in
+            [
+              {
+                span: synSpan(sp, 1),
+                ty: Types.TyFn(lam, Types.TyFn(vt, r)),
+                sym: None
+              },
+              { span: synSpan(sp, 2), ty: lam, sym: None }
+            ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => taskTys(c, tyAt), children(e))
+
+// An extern that returns a `Task` (ADR 0215): its arity, when its declared
+// type ends in one.
+let taskArity = ty =>
+  loop (t = ty, n = 0) {
+    switch t {
+      | Types.TyCon("Task", [_, _]) => Some(n)
+      | Types.TyFn(_, b) => recur(b, n + 1)
+      | _ => None
+    }
+  }
+
+// Its import's type: the JS thunk the host gives is a `string` (externref).
+let taskRaw = ty => switch ty {
+  | Types.TyFn(a, b) => Types.TyFn(a, taskRaw(b))
+  | _ => Types.tPrim("string")
+}
+
+// A call with all its arguments to an extern that returns a `Task` becomes
+// `Task.fromJs(raw(args))`: the host's thunk, awaited when the task runs.
+// The three new nodes take synthetic spans that `taskCallTys` types.
+let lowerTaskCalls = (e, exts: Map<string, number>) => switch e {
+  | Ast.ECall(Ast.ERef(n, _), args, origin, csp) when Map.get(n, exts) == Some(Array.length(args)) => Ast.ECall(
+      Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
+      [
+        Ast.ECall(
+          Ast.ERef(n, synSpan(csp, 3)),
+          args |> map(a => lowerTaskCalls(a, exts)),
+          origin,
+          synSpan(csp, 2)
+        )
+      ],
+      None,
+      csp
+    )
+  | _ => mapChildren(e, c => lowerTaskCalls(c, exts))
+}
+
+let taskCallTys = (e, exts: Map<string, number>, env0: Map<string, Schemes.Scheme>, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.ECall(Ast.ERef(n, _), args, _, csp) when Map.get(n, exts) == Some(Array.length(args)) => switch (Map.get(spanKey(csp), tyAt), Map.get(n, env0)) {
+        | (Some(task), Some(sc)) => let str = Types.tPrim("string") in
+            [
+              { span: synSpan(csp, 1), ty: Types.TyFn(str, task), sym: None },
+              { span: synSpan(csp, 2), ty: str, sym: None },
+              { span: synSpan(csp, 3), ty: aliasTys(taskRaw(sc.ty)), sym: None }
+            ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => taskCallTys(c, exts, env0, tyAt), children(e))
+
+// A reference to a `Task` extern other than such a call: a diagnostic.
+let bareTaskRefs = (e, exts: Map<string, number>) => switch e {
+  | Ast.ECall(Ast.ERef(n, _), args, _, _) when Map.get(n, exts) == Some(Array.length(args)) => Array.flatMap(
+      a => bareTaskRefs(a, exts),
+      args
+    )
+  | Ast.ERef(n, sp) when Map.has(n, exts) => unsupportedAt(
+      "extern '${n}' that returns a Task, other than called with all its arguments",
+      sp
+    )
+  | _ => Array.flatMap(c => bareTaskRefs(c, exts), children(e))
+}
+
 // The result type past every arrow.
 let resultOf = ty => switch ty { | Types.TyFn(_, to) => resultOf(to) | _ => ty }
 
@@ -4340,11 +4521,30 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
   // `List` the helpers' variant (ADR 0212).
   let typed0 = typedIn |> map(t => { ...t, ty: aliasTys(t.ty) }) in
+  // Each extern that returns a `Task`, and its arity (ADR 0215).
+  let taskExts = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.get(name, env0)
+            |> Option.flatMap(sc => taskArity(sc.ty))
+            |> Option.mapOr([], n => [(name, n)])
+        | _ => []
+      })
+  ) in
   let env = Map.fromEntries(
     Map.keys(env0)
       |> Array.flatMap(n =>
         Map.get(n, env0)
-          |> Option.mapOr([], sc => [(n, { ...sc, ty: aliasTys(sc.ty) })]))
+          |> Option.mapOr([], sc =>
+            [
+              (
+                n,
+                {
+                  ...sc,
+                  ty: aliasTys(Map.has(n, taskExts) ? taskRaw(sc.ty) : sc.ty)
+                }
+              )
+            ]))
   ) in
   let typed1 = withSetRefs(stmts, typed0) in
   let tyAt = typed1
@@ -4360,7 +4560,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
           lowerLists(uniqueLocals(
-            value,
+            lowerTaskCalls(value, taskExts),
             Map.empty
           ), (lsp: Ast.Span) => isListAt(tyAt, lsp))
         ) in
@@ -4384,6 +4584,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     ++ (stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
+            ++ taskTys(value, tyAt)
+            ++ taskCallTys(value, taskExts, env0, tyAt)
         | _ => []
       })) in
   let mono = monomorphize(plain, env, typed, lib) in
@@ -4488,9 +4690,21 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | _ => []
     })
     |> distinct in
+  // The `Result` of each `Task` crosses to JS and back (ADR 0215), when it
+  // converts as an export's value does.
+  let taskIdxs = allTys
+    |> Array.flatMap(taskResults)
+    |> Array.flatMap(t => switch repOf(t, tys.bases) {
+      | Some(RRef(i)) => bndReach(tys, { params: [], result: RRef(i) })
+          |> Option.unwrapOr([])
+      | _ => []
+    })
+    |> distinct in
+  let usesTask = Set.has("__wasm_jsTask", called) in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
     ++ (showIdxs |> Array.flatMap(i => eqReach(tys, i)))
+    ++ taskIdxs
     |> distinct in
   let bndLits = bndIdxs
     |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
@@ -4529,6 +4743,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let externOk = externs
     |> Array.flatMap(nr =>
       let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }) in
+  let taskRefErrs = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => bareTaskRefs(value, taskExts)
+      | _ => []
+    }) in
   let externErrs = externs
     |> Array.flatMap(nr => let (_, r) = nr in errsOf(r)) in
   let externFailed = externs
@@ -4536,7 +4755,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
     ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : [])
-    ++ (Array.length(showIdxs) > 0 ? [showImport] : []) in
+    ++ (Array.length(showIdxs) > 0 ? [showImport] : [])
+    ++ (usesTask ? [taskImport] : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
   let user = collectFns(
@@ -4693,7 +4913,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     eqs,
     cmps,
     shows: Map.fromEntries(
-      showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+      showIdxs ++ taskIdxs
+        |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+    ),
+    froms: Map.fromEntries(
+      taskIdxs |> map(i => (i, Map.get(i, bnd.fromJs) |> Option.unwrapOr(0)))
     )
   } in
   // Past the instance cap the dropped instances' constructors fail to
@@ -4719,6 +4943,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               eqs: #{},
               cmps: #{},
               shows: #{},
+              froms: #{},
               failed: Set.empty
             },
             f
@@ -4808,7 +5033,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ Array.flatMap(errsOf, init) {
+    switch mono.errs ++ tys.errs ++ litErrs ++ taskRefErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ Array.flatMap(errsOf, init) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(

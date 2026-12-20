@@ -285,6 +285,31 @@ backend") and [ADR 0184](adr/0184-wasm-let-bind-and-result.md).
 - `Result.map`, `mapErr`, `flatMap`, `unwrapOr`, `isOk` and `isErr` behave as
   in the JS backend. An `Err` that `map` or `flatMap` passes on is unchanged.
 
+## `Task`
+
+Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
+`examples/async`) and [ADR 0215](adr/0215-wasm-task-through-jspi.md).
+
+- A `Task` runs nothing until `Task.run` or `Task.runWith` starts it. Each
+  run starts it again, as on JS. `run` gives a JS `Promise` of the JS
+  backend's `Result`.
+- `let!`, `of`, `fail`, `map`, `mapErr`, `andThen`, `recover`, `fromResult`,
+  `match`, `delay`, `all`, `race` and `traverse` behave as on JS. `all` settles
+  `Err` on the first failure, keeps input order, and aborts the other
+  children's signal. `race` settles on the first task to settle.
+- An extern that returns a `Task` gives the JS backend's thunk. The task
+  calls it with the signal when it runs.
+- Difference: on JS each step settles in a later microtask. On wasm the steps
+  between two host promises run at once, on one wasm stack. Only the order of
+  host effects across two concurrent tasks can show it.
+- Each `Task` result crosses to JS and back, so its payload and error must
+  convert as an export's value does. A `Task` whose result holds a function, a
+  `Set` or a `Map` is a diagnostic. So is a `Task` extern that is not called
+  with all its arguments.
+- The host needs JSPI (`WebAssembly.Suspending` and `WebAssembly.promising`).
+  Bun 1.5 and Node 26 have it. Without it, a `Task` that waits on the host
+  throws when it runs.
+
 ## Unit and nullary functions
 
 Backed by `test/wasm-emit.spec.ts` ("unit and nullary functions agree with

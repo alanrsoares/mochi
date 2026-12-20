@@ -10,7 +10,14 @@
 // a Cloudflare Worker that imports a precompiled module, gets the same values
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
-import { show } from "../prelude/runtime.ts";
+import { _Task_all, _Task_race, Ok, show } from "../prelude/runtime.ts";
+
+// JSPI (ADR 0215): TypeScript's lib does not declare it yet.
+type Jspi = {
+  Suspending?: new (f: (...args: never[]) => unknown) => WebAssembly.ImportValue;
+  promising: (f: unknown) => (...args: unknown[]) => Promise<unknown>;
+};
+type JsTask = (signal?: AbortSignal) => Promise<unknown>;
 
 /** `WebAssembly.Module` options that turn on the builtins and the literals. */
 export const wasmCompileOptions = {
@@ -87,6 +94,40 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       unboxNum: (n: number) => n,
       boxBool: (b: number) => b !== 0,
       unboxBool: (b: unknown) => (b ? 1 : 0),
+      // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
+      // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
+      // wasm stack until a thunk's promise settles.
+      task: (code: unknown, clo: unknown): JsTask => {
+        const run = (WebAssembly as unknown as Jspi).promising(code);
+        return (signal) => run(clo, signal);
+      },
+      taskAwait: (() => {
+        const jspi = WebAssembly as unknown as Jspi;
+        const wait = (thunk: JsTask, signal?: AbortSignal) => thunk(signal);
+        return jspi.Suspending === undefined
+          ? () => {
+              throw new Error("wasm: a Task needs JSPI (WebAssembly.Suspending)");
+            }
+          : new jspi.Suspending(wait);
+      })(),
+      taskRun: (thunk: JsTask) => thunk(),
+      taskRunWith: (signal: AbortSignal, thunk: JsTask) => thunk(signal),
+      // An aborted delay never settles, as the JS backend's `Task.delay`.
+      taskDelay:
+        (ms: number): JsTask =>
+        (signal) =>
+          new Promise((res) => {
+            if (signal?.aborted) return;
+            const id = setTimeout(() => res(0), ms);
+            signal?.addEventListener("abort", () => clearTimeout(id), { once: true });
+          }),
+      tasksNew: (): JsTask[] => [],
+      tasksPush: (ts: JsTask[], t: JsTask) => {
+        ts.push(t);
+        return ts;
+      },
+      taskAll: (ts: JsTask[]) => _Task_all(ts as never),
+      taskRace: (ts: JsTask[]) => _Task_race(ts as never),
     },
   };
 };
@@ -97,5 +138,8 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
  */
 export const wasmImportsSource = `(() => {
   const show = ${show.toString()};
+  const Ok = ${Ok.toString()};
+  const _Task_all = ${_Task_all.toString()};
+  const _Task_race = ${_Task_race.toString()};
   return ${wasmImports.toString()};
 })()`;
