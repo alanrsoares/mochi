@@ -634,6 +634,27 @@ let out = (
   Option.contains((1, "a"), Some((1, "b")))
 )`,
   ),
+  inline(
+    "a local lambda in a top-level value sees itself and its group",
+    `let local = (n: number) =>
+  let id = x => x in
+  let pair = x => (x, n) in
+  id(n) + Str.length(id("ab")) + Array.length(Array.map(id, ["a"]))
+let out = (
+  let len = xs => switch xs { | [] => 0 | [_, ...r] => 1 + len(r) } in
+  let even = n => n == 0 ? true : odd(n - 1) in
+  let odd = n => n == 0 ? false : even(n - 1) in
+  (len([1, 2, 3]), len(["a"]), even(10), local(1))
+)`,
+  ),
+  inline(
+    "a name arm of a lazy List switch binds the whole list",
+    `let f = l => switch l {
+  | @{a, b, ...r} => a + b
+  | other => Array.length(toArray(other))
+}
+let out = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`,
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];
@@ -644,17 +665,12 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-  // Outside the subset: lazy `List`, `Map` literals. The file also calls
-  // `Array.contains` on records.
-  "examples/example.mochi": "unsupported call to 'List.filter'",
   // Outside the subset: user FFI (get, set and new externs; ADR 0175).
   "examples/interop": "unsupported extern 'getName'",
   // Outside the subset: `Task` and FFI.
   "examples/async": "unsupported type of extern 'fetchUser'",
   // Outside the subset: an extern that is a value, not a function.
   "examples/modules": "unsupported type of extern 'geometry:0.pi'",
-  // Outside the subset: `Dict` (Stage 2).
-  "examples.spec/Dict is a string-keyed dictionary": "unsupported call to 'Dict.entries'",
 };
 
 // --- the harness ------------------------------------------------------------

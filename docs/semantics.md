@@ -250,6 +250,28 @@ Backed by `test/wasm-emit.spec.ts` ("Map agrees with the JS backend") and
 - `Map.get(k, m)` is `Some` of `k`'s value when `m` has `k`, and `None`
   otherwise. `Map.getOr(d, k, m)` is that value, or `d`.
 - A map never changes. `Map.set` and `Map.delete` return a new map.
+- A `Dict<v>` is a `Map<string, v>` (ADR 0211). `Dict.keys`, `values`,
+  `entries` and `map` give the entries in JS own-key order: each key that is
+  the decimal form of an integer from `0` to `2^32 - 2` first, in numeric
+  order, then the other keys in the order they were first set.
+
+## Lazy `List`
+
+Backed by `test/wasm-emit.spec.ts` ("lazy List agrees with the JS backend")
+and [ADR 0212](adr/0212-wasm-lazy-list-as-a-variant-of-thunks.md).
+
+- A `List` computes nothing until a pull reaches it. An element of `@{...}`
+  computes when a pull reaches it, and each read of a list computes its
+  elements again, as a JS generator does.
+- `take(n, l)` pulls one element past the `n`th before it stops, as the JS
+  loop does. A count that is not a whole number, or is `NaN`, counts as the
+  JS loop counts: `take(2.5, l)` gives 3 elements and `take(NaN, l)` all.
+- A lazy switch tries its arms in order. `@{p, q, ...r}` pulls 2 elements
+  and `@{p, q}` pulls 3, to know the list has only 2.
+- Difference: on JS a switch's rest reads its source once. Past the elements
+  the switch pulled, a second read of the rest gives nothing. On wasm each
+  read of the rest gives all of it.
+- `==`, `compare`, `show` and the boundary on a `List` are diagnostics.
 
 ## `let?` and `Result`
 
@@ -304,6 +326,10 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 
 - `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
   and of a bool `"true"` or `"false"`.
+- `show(())` is `"undefined"`. `show` of an array, a tuple, a variant or a
+  record with one field is the JS `show` of the value's JS form (ADR 0209).
+  A record with two or more fields, or a type that holds unit, is a
+  diagnostic: JS prints fields in build order, and unit converts as a bool.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
   `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` gives
   `None`.
@@ -365,9 +391,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   with a type variable in a parameter is a diagnostic.
 - A `let … in` whose uses all need one type has that type, as if it were
   annotated ([ADR 0190](adr/0190-wasm-local-lets-pinned-to-their-use.md)). A
-  binding with no use has its variables at unit. A `let … in` that two uses
-  need at different types, such as `id(n)` and `id("ab")`, is not defaulted,
-  so it stays a diagnostic.
+  binding with no use has its variables at unit. A local lambda that two
+  uses need at different types, such as `id(n)` and `id("ab")`, moves to a
+  top-level function when it names no local but itself, and has one copy per
+  type ([ADR 0210](adr/0210-wasm-generic-local-lambdas-move-to-top-level.md)).
+  One that captures a local stays a diagnostic.
 - A generic value, such as `let none = None`, has one copy per type that its
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
   copy is evaluated in the value's place.

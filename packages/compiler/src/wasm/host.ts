@@ -10,6 +10,8 @@
 // a Cloudflare Worker that imports a precompiled module, gets the same values
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
+import { show } from "../prelude/runtime.ts";
+
 /** `WebAssembly.Module` options that turn on the builtins and the literals. */
 export const wasmCompileOptions = {
   builtins: ["js-string"],
@@ -28,8 +30,8 @@ export const wasmModule = (bytes: BufferSource): WebAssembly.Module =>
   new (WebAssembly.Module as unknown as ModuleWithOptions)(bytes, wasmCompileOptions);
 
 /**
- * The import object for `mod`. It has no free references, so a host that
- * runs elsewhere (a Worker) can embed its source with `wasmImports.toString()`.
+ * The import object for `mod`. Its one free reference is the runtime's
+ * `show`, so a host that runs elsewhere (a Worker) embeds `wasmImportsSource`.
  * A program's externs from other modules are the host's to add.
  */
 export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
@@ -61,6 +63,8 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
     "mochi:host": {
       showNumber: (n: number) => String(n),
       showString: (s: string) => JSON.stringify(s),
+      // `show` on a compound value, converted as an export's (ADR 0209).
+      show,
       toUpper: (s: string) => s.toUpperCase(),
       toLower: (s: string) => s.toLowerCase(),
       trim: (s: string) => s.trim(),
@@ -86,3 +90,12 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
     },
   };
 };
+
+/**
+ * `wasmImports` as one self-contained JS expression, with the runtime's `show`
+ * bound inside it, for a host that runs elsewhere (a Worker) to embed.
+ */
+export const wasmImportsSource = `(() => {
+  const show = ${show.toString()};
+  return ${wasmImports.toString()};
+})()`;

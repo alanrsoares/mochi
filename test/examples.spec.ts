@@ -557,6 +557,15 @@ let result = (pairs |> map(p => let (lo, hi) = p in Array.range(lo, hi)), pairs 
   ]);
 });
 
+test("a name arm of a lazy List switch binds the whole list", () => {
+  const src = `let f = l => switch l {
+  | @{a, b, ...r} => a + b
+  | other => Array.length(toArray(other))
+}
+let result = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`;
+  expect(compileAndEval(src, "result")).toEqual([3, 1, 0]);
+});
+
 test("a self tail call does not grow the stack on JS (ADR 0202)", () => {
   const src = `let count = (n: number, acc: number) => n == 0 ? acc : count(n - 1, acc + 1)
 let local = (k: number) =>
@@ -1051,4 +1060,22 @@ test("a nullary inner lambda keeps its own call level", () => {
 let run = (n: number) => lazyAdd(n)()`;
   const run = compileAndEval(source, "run") as (n: number) => number;
   expect(run(2)).toBe(3);
+});
+
+test("a local lambda in a top-level value sees itself and its group (ADR 0067)", () => {
+  expect(
+    compileAndEval(
+      `let local = (n: number) =>
+  let id = x => x in
+  let pair = x => (x, n) in
+  id(n) + Str.length(id("ab")) + Array.length(Array.map(id, ["a"]))
+let out = (
+  let len = xs => switch xs { | [] => 0 | [_, ...r] => 1 + len(r) } in
+  let even = n => n == 0 ? true : odd(n - 1) in
+  let odd = n => n == 0 ? false : even(n - 1) in
+  (len([1, 2, 3]), len(["a"]), even(10), local(1))
+)`,
+      "out",
+    ),
+  ).toEqual([3, 1, true, 4]);
 });

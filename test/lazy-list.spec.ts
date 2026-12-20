@@ -133,6 +133,14 @@ test("`@{...all}` is a catch-all binding the whole List", () => {
   ).toEqual([9, 8]);
 });
 
+test("a name arm of a lazy-List switch brings its `_list` helper", () => {
+  // Nothing else here needs `_list`, and a host array is the input.
+  const f = run("let f = l => switch l { | @{} => 0 | unused => 1 }", "f") as (
+    xs: readonly number[],
+  ) => number;
+  expect([f([]), f([1, 2])]).toEqual([0, 1]);
+});
+
 // ---- types -----------------------------------------------------------------
 
 test("a `@{...}` literal infers as List", () => {

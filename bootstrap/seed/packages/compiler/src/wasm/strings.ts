@@ -65,6 +65,7 @@ export const stringsSrc = _Str_join("\n", [
   "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
   "let __wasm_show_string = s => __wasm_hostShowString(s)",
   'let __wasm_show_bool = b => b ? "true" : "false"',
+  'let __wasm_show_unit = (u: ()) => "undefined"',
 ]);
 /**
  * The `Str.x` names that resolve to helper `__wasm_Str_x`: all of `Str`.
@@ -91,4 +92,4 @@ export const members = [
 /**
  * The types `show` takes, each with helper `__wasm_show_<type>`.
  */
-export const shown = ["number", "string", "bool"];
+export const shown = ["number", "string", "bool", "unit"];

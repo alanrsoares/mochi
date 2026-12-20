@@ -56,6 +56,14 @@ const CASES: Record<string, () => void | Promise<void>> = {
     ok("example", (await import("@mochi/compiler/compile/sync")).inferTypesSync(read(EXAMPLE))),
   "graph-compile:modules": graph("examples/modules/main.mochi"),
   "graph-compile:bootstrap-lexer": graph("packages/compiler/src/lexer/lexer.mochi"),
+  // A wide node: a pass that is quadratic in a node's children shows here.
+  "compile-wasm:wide-array": async () => {
+    const { compileWasmSyncWith } = await import("@mochi/compiler/compile/sync");
+    const row = Array.from({ length: 1_000 }, (_, i) => `compare(${i}, 1)`).join(", ");
+    const src = `let g = [0, ${row}]\nexport let main = (x: number) => Array.length(g) + x`;
+    const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
+    ok("wide-array", compileWasmSyncWith(src, opts));
+  },
   "fmt:bootstrap-parser": async () => {
     const { format } = await import("@mochi/dx/format");
     const { vendorPluginsFor } = await import("./lib/plugins");

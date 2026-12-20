@@ -31,6 +31,11 @@ import {
   unpattern,
   paramNames,
   setRefSpan,
+  ctorCallSpan,
+  etaCtors,
+  lazySwitch,
+  lowerLists,
+  synSpan,
   spanKey,
   uses
 } from "./lift.mochi"
@@ -39,9 +44,11 @@ import {
   matchTy,
   monomorphize,
   noSubst,
+  refKey,
   unprelude
 } from "./mono.mochi"
 import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
+import { listTy } from "./arrays.mochi"
 
 /// A wasm value type in the slice: f64 for `number`, i32 for `bool`,
 /// externref for `string` (a JS string, ADR 0173), and `(ref $t)` for a
@@ -156,12 +163,14 @@ type WasmCtx = {
   globals: Map<string, WasmGlobal>,
   eqs: Map<number, number>,
   cmps: Map<number, number>,
+  shows: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
   loopAt: Option<WasmLoop>,
   tail: bool
 }
+// Per struct type that `show` takes, its converter to JS (ADR 0209).
 /// One expression's code, its value type, and every `let` local allocated so far.
 type WasmGen = { code: [number], rep: WasmRep, extra: [WasmRep] }
 type WasmSeq = { codes: [[number]], reps: [WasmRep], extra: [WasmRep] }
@@ -364,7 +373,34 @@ let widenLits = ty => switch ty {
       mapLabel,
       Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])
     )
+  | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
+  | Types.TyCon("List", [_]) => aliasTys(ty)
   | t => t
+}
+
+/// A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
+/// `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
+/// Each `List<a>` is the helpers' variant `WasmList_<a>` (ADR 0212).
+export let aliasTys = ty => switch ty {
+  | Types.TyCon("Dict", [v]) => Types.TyCon(
+      "Map",
+      [Types.tPrim("string"), aliasTys(v)]
+    )
+  | Types.TyCon("List", [a]) => Types.TyCon(listTy, [aliasTys(a)])
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(aliasTys))
+  | Types.TyFn(a, b) => Types.TyFn(aliasTys(a), aliasTys(b))
+  | Types.TyRecord(row) => Types.TyRecord(aliasRow(row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(aliasTys))
+  | t => t
+}
+let aliasRow = row => switch row {
+  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
+      l,
+      aliasTys(t),
+      o,
+      aliasRow(rest)
+    )
+  | r => r
 }
 
 // A record's key: its fields sorted by label, each with its type's key. Every
@@ -845,7 +881,7 @@ let rowMentionsAt = (name, args, row) => switch row {
 /// as `Some@Option<number>`), records by key, struct type indices by variant
 /// key or record key and the reverse, the encoded struct types in index
 /// order, the diagnostics, and whether the instances passed a cap.
-export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
+export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
   let plain : [WasmVariant] = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [
@@ -867,6 +903,13 @@ export let collectTypes = (stmts, env: Map<string, Schemes.Scheme>, builtinEnv: 
             d.name,
             { ctors: d.ctors, span: { start: 0, end: 0 }, env: builtinEnv }
           )))
+      ++ (libStmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SType(name, _, [_, ..._], ctors, None, None, _, _, sp) => [
+              (name, { ctors, span: sp, env: builtinEnv })
+            ]
+          | _ => []
+        }))
   ) in
   let nests = Set.fromArray(
     Map.keys(gens)
@@ -1074,7 +1117,6 @@ let exprKind = e => switch e {
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
   | Ast.ETuple(_, _) => "tuple"
-  | Ast.EDo(_, _) => "do block"
   | Ast.EMap(_, _) => "map literal (only with distinct number, string or bool literal keys)"
   | Ast.ESet(_, _) => "set literal"
   | _ => "expression"
@@ -1953,10 +1995,30 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
               )
           })
       | None when // `mono.mochi` resolves `show` on a number, bool or string.
-!bound && name == "show" => unsupported(
-          "show of this type (only number, bool and string)",
-          sp
-        )
+!bound && name == "show" => s
+          |> Result.flatMap(ok => switch ok.reps {
+            | [RRef(i)] when Map.has(i, ctx.shows) =>
+              // The JS value of the argument, then the runtime's `show` on it
+              // (ADR 0209).
+              Ok(
+                {
+                  code: flat(ok.codes)
+                    ++ [16]
+                    ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0))
+                    ++ [16]
+                    ++ uleb(Map.get("show", ctx.imports) |> Option.unwrapOr(0)),
+                  rep: RStr,
+                  extra: ok.extra
+                }
+              )
+            | [RNever] => Ok(
+                { code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra }
+              )
+            | _ => unsupported(
+                "show of this type (only number, bool, string, and arrays, tuples and variants of these; a record with one field)",
+                sp
+              )
+          })
       | None when !bound && Str.startsWith("__wasm_", name) => s
           |> Result.flatMap(ok => genIntrinsic(ctx, name, ok, sp))
       | None when !bound && Option.isSome(mathOp(name)) && Array.length(args) == 1 => s
@@ -2841,17 +2903,11 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     ) in
     let? s = genSeq(ctx, args, gf.extra) in
       applyAll(ctx, gf.code, gf.rep, s, sp)
-  | Ast.EPipe(left, right, fast, sp) =>
-    // `a |> f(b)` is `f(b, a)`; `a -> f(b)` is `f(a, b)`; `a |> f` is `f(a)`.
-    switch right {
-      | Ast.ERef(_, _) => gen(ctx, Ast.ECall(right, [left], None, sp), extra)
-      | Ast.ECall(fn, args, origin, _) => gen(
-          ctx,
-          Ast.ECall(fn, fast ? [left] ++ args : args ++ [left], origin, sp),
-          extra
-        )
-      | _ => gen(ctx, Ast.ECall(right, [left], None, sp), extra)
-    }
+  | Ast.EPipe(left, right, fast, sp) => gen(
+      ctx,
+      pipeCall(left, right, fast, sp),
+      extra
+    )
   | Ast.ETernary(c, t, f, _) => let branch = { ...ctx, depth: ctx.depth + 1 } in
     let gc = gen({ ...ctx, tail: false }, c, extra) in
     let gt = gen(branch, t, extraOr(gc, extra)) in
@@ -2888,6 +2944,20 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
           rep: b.rep,
           extra: b.extra
         })
+  | Ast.EDo(es, sp) => switch Array.get(Array.length(es) - 1, es) {
+      | Some(last) =>
+        // Each statement runs and 0x1A drops its value; the last one is the
+        // block's value and keeps the tail position.
+        let gs = genSeq(ctx, Array.take(Array.length(es) - 1, es), extra) in
+        let gl = gen(ctx, last, extraOr(gs, extra)) in
+          both(gs, gl, (s, l) =>
+            {
+              code: (s.codes |> Array.flatMap(c => c ++ [26])) ++ l.code,
+              rep: l.rep,
+              extra: l.extra
+            })
+      | None => unsupported("empty do block", sp)
+    }
   | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
   | Ast.ERecord(fields, spread, sp) => genRecord(ctx, fields, spread, extra, sp)
   | Ast.ETuple(es, sp) => genRecord(
@@ -2995,6 +3065,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     globals: shared.globals,
     eqs: shared.eqs,
     cmps: shared.cmps,
+    shows: shared.shows,
     scope,
     base,
     depth: 0,
@@ -3567,6 +3638,66 @@ let bndImports = [
   { name: "unboxBool", module: "mochi:host", ty: [96, 1, 111, 1, 127] }
 ]
 
+// The runtime's `show` on a JS value (ADR 0209).
+let showImport = {
+  name: "show",
+  module: "mochi:host",
+  ty: [96, 1, 111, 1, 111]
+}
+
+// The call that a pipe is: `a |> f(b)` is `f(b, a)`; `a -> f(b)` is
+// `f(a, b)`; `a |> f` is `f(a)`.
+let pipeCall = (left, right, fast, sp) => switch right {
+  | Ast.ECall(fn, args, origin, _) => Ast.ECall(
+      fn,
+      fast ? [left] ++ args : args ++ [left],
+      origin,
+      sp
+    )
+  | _ => Ast.ECall(right, [left], None, sp)
+}
+
+// The struct types whose values a `show` in `e` takes, from the span table,
+// when the JS `show` of the converted value is the JS backend's: each type
+// it reaches converts, holds no unit (which converts as a bool) and no
+// optional field, and no record has two or more fields (JS prints a
+// record's fields in the order it was built, a struct in label order).
+let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
+      spanKey(exprSpan(a)),
+      tys
+    )
+      |> Option.flatMap(t =>
+        hasUnit(t, all.units, all.bases) ? None : repOf(t, all.bases))
+      |> Option.mapOr([], r => switch r {
+        | RRef(i) => let reach = eqReach(all, i) in
+            Array.find(j => !showable(all, j), reach) |> Option.isSome
+              ? []
+              : [i]
+        | _ => []
+      }))
+      ++ showRoots(a, tys, all)
+  | Ast.EPipe(left, right, fast, sp) => showRoots(
+      pipeCall(left, right, fast, sp),
+      tys,
+      all
+    )
+  | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
+}
+
+let showable = (all, i) =>
+  let shape = eqShape(all, i) in
+    converts(
+      shape
+    ) && !(Map.get(i, all.names)
+      |> Option.mapOr(
+        false,
+        Str.contains("?:")
+      )) && switch shape {
+      | EqRecord(r) => isTupleRec(r) || Array.length(r.labels) < 2
+      | _ => true
+    }
+
 // The strings that the conversion of a struct type needs as literals: a
 // record's labels, and each constructor's tag key, tag and field keys.
 let bndKeys = shape => switch shape {
@@ -4072,21 +4203,185 @@ let withSetRefs = (stmts, typed: [Types.TypeAt]) =>
             | _ => []
           }))
 
-export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib) =>
-  let typed = withSetRefs(stmts, typed0) in
+// A constructor's field count from its type, `a -> b -> T`: the arrows
+// before the result. A constructor's result is never a function.
+let ctorFields = ty => switch ty {
+  | Types.TyFn(_, to) => 1 + ctorFields(to)
+  | _ => 0
+}
+
+// The field count of a constructor reference with fields at `sp`, for
+// `etaCtors`. Only a constructor's name starts upper case, after the
+// namespace or the prelude prefix. A function's name may start upper case
+// too, so the reference must be free in `free` (keys of `refKey`) and name
+// no top-level `let` in `lets`.
+let ctorArity = (tyAt: Map<string, Types.Ty>, lets: Set<string>, free: Set<string>) =>
+  (c, sp) =>
+    let parts = Str.split(".", unprelude(c) |> Option.unwrapOr(c)) in
+    let name = Array.get(Array.length(parts) - 1, parts)
+      |> Option.unwrapOr(c) in
+      (Str.codeAt(0, name)
+        |> Option.exists(n =>
+          n >= 65 && n <= 90)) && Set.has(
+        refKey(c, sp),
+        free
+      ) && !Set.has(c, lets)
+        ? Map.get(spanKey(sp), tyAt)
+          |> Option.flatMap(ty =>
+            ctorFields(ty) > 0 ? Some(ctorFields(ty)) : None)
+        : None
+
+// The span table entries for the calls that `etaCtors` makes: each is the
+// result of the constructor at its lambda's span.
+let ctorCalls = (stmts, tyAt: Map<string, Types.Ty>) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => etaSpans(value)
+      | _ => []
+    })
+    |> Array.flatMap(sp => switch Map.get(spanKey(sp), tyAt) {
+      | Some(ty) => [{ span: ctorCallSpan(sp), ty: resultOf(ty), sym: None }]
+      | None => []
+    })
+
+// Whether the type at `sp` is a `List` (ADR 0212).
+let isListAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) {
+  | Some(Types.TyCon(n, _)) => n == listTy
+  | _ => false
+}
+
+// The types of the nodes that `lowerLists` makes (ADR 0212), from the type
+// of each `List` literal and each lazy switch's scrutinee.
+let listTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let at = (sp, ty) => { span: sp, ty, sym: None } in
+  let fn2 = (a, b, c) => Types.TyFn(a, Types.TyFn(b, c)) in
+  let num = Types.tPrim("number") in
+  let mine = switch e {
+    | Ast.EList(elems, sp) => switch Map.get(spanKey(sp), tyAt) {
+        | Some(Types.TyCon(n, [a])) when n == listTy => let l = Types.TyCon(
+            n,
+            [a]
+          ) in
+          let thunk = Types.TyFn(Types.tPrim("unit"), a) in
+            [at(synSpan(sp, 0), l)]
+              ++ (Array.range(0, Array.length(elems))
+                |> Array.flatMap(i => switch Array.get(i, elems) {
+                  | Some(Ast.SEExpr(_)) => [
+                      at(synSpan(sp, 3 * i + 1), fn2(thunk, l, l)),
+                      at(synSpan(sp, 3 * i + 2), thunk),
+                      at(synSpan(sp, 3 * i + 3), l)
+                    ]
+                  | _ => let lthunk = Types.TyFn(Types.tPrim("unit"), l) in
+                      [
+                        at(synSpan(sp, 3 * i + 1), fn2(lthunk, l, l)),
+                        at(synSpan(sp, 3 * i + 2), lthunk),
+                        at(synSpan(sp, 3 * i + 3), l)
+                      ]
+                }))
+        | _ => []
+      }
+    | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => switch Map.get(spanKey(exprSpan(scrut)), tyAt) {
+        | Some(Types.TyCon(n, [a])) when n == listTy => let l = Types.TyCon(
+            n,
+            [a]
+          ) in
+          let arr = Types.TyCon("Array", [a]) in
+            Array.range(0, Array.length(arms))
+              |> Array.flatMap(i =>
+                let b = 12 * i in
+                  [
+                    at(synSpan(sp, b + 1), fn2(num, l, arr)),
+                    at(synSpan(sp, b + 2), num),
+                    at(synSpan(sp, b + 3), arr),
+                    at(synSpan(sp, b + 4), fn2(num, l, l)),
+                    at(synSpan(sp, b + 5), num),
+                    at(synSpan(sp, b + 6), arr),
+                    at(synSpan(sp, b + 7), l),
+                    at(synSpan(sp, b + 8), fn2(num, l, l)),
+                    at(synSpan(sp, b + 9), num),
+                    at(synSpan(sp, b + 10), l)
+                  ])
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => listTys(c, tyAt), children(e))
+
+// The result type past every arrow.
+let resultOf = ty => switch ty { | Types.TyFn(_, to) => resultOf(to) | _ => ty }
+
+// The spans of the lambdas that `etaCtors` made.
+let etaSpans = e => switch e {
+  | Ast.ELambda(_, Ast.ECall(Ast.ERef(_, rsp), _, None, csp), sp) when spanKey(rsp) == spanKey(sp) && spanKey(csp) == spanKey(ctorCallSpan(sp)) => [
+      sp
+    ]
+  | _ => Array.flatMap(etaSpans, children(e))
+}
+
+export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib0) =>
+  // The helpers' nullary lambdas and calls take a unit, as a program's do.
+  let lib = {
+    ...lib0,
+    stmts: lib0.stmts
+      |> map(s => switch s {
+        | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
+            n,
+            nsp,
+            annot,
+            unpattern(value),
+            exported,
+            doc,
+            sp
+          )
+        | other => other
+      })
+  } in
+  // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
+  // `List` the helpers' variant (ADR 0212).
+  let typed0 = typedIn |> map(t => { ...t, ty: aliasTys(t.ty) }) in
+  let env = Map.fromEntries(
+    Map.keys(env0)
+      |> Array.flatMap(n =>
+        Map.get(n, env0)
+          |> Option.mapOr([], sc => [(n, { ...sc, ty: aliasTys(sc.ty) })]))
+  ) in
+  let typed1 = withSetRefs(stmts, typed0) in
+  let tyAt = typed1
+    |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in
+  let lets = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, _, _, _, _) => [n]
+        | _ => []
+      })
+  ) in
   let plain = stmts
     |> map(s => switch s {
-      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
-          n,
-          nsp,
-          annot,
-          unpattern(value),
-          exported,
-          doc,
-          sp
-        )
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
+          lowerLists(value, (lsp: Ast.Span) => isListAt(tyAt, lsp))
+        ) in
+        let free = Set.fromArray(
+          freeRefs(low, Set.empty)
+            |> map(r => let (f, rsp) = r in refKey(f, rsp))
+        ) in
+          Ast.SLet(
+            n,
+            nsp,
+            annot,
+            etaCtors(low, ctorArity(tyAt, lets, free)),
+            exported,
+            doc,
+            sp
+          )
       | other => other
     }) in
+  let typed = typed1
+    ++ ctorCalls(plain, tyAt)
+    ++ (stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
+        | _ => []
+      })) in
   let mono = monomorphize(plain, env, typed, lib) in
   let lifted = liftProgram(mono.items) in
   let progItems = zipItems(lifted.stmts, mono.items)
@@ -4115,7 +4410,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
       ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))
   ) in
-  let tys = collectTypes(stmts, progEnv, lib.env, allTys) in
+  let tys = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys) in
   let distinct = Array.dedupe in
   // Each extern a function calls, other than the `"wasm"` intrinsics, is an
   // imported function (ADR 0175): a program's own, and the `"mochi:host"`
@@ -4181,8 +4476,17 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
       | _ => false
     })
     |> Option.isSome in
+  // A `show` on a struct type runs the runtime's `show` on its JS value
+  // (ADR 0209), so it converts as an export does.
+  let showIdxs = progItems
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
+      | _ => []
+    })
+    |> distinct in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
+    ++ (showIdxs |> Array.flatMap(i => eqReach(tys, i)))
     |> distinct in
   let bndLits = bndIdxs
     |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
@@ -4227,7 +4531,8 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     |> Array.flatMap(nr =>
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
-    ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : []) in
+    ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : [])
+    ++ (Array.length(showIdxs) > 0 ? [showImport] : []) in
   let imported = strImported ++ (externOk |> map(x => x.imp)) in
   let k = Array.length(imported) in
   let user = collectFns(
@@ -4382,7 +4687,10 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
     ),
     globals: Map.fromEntries(globals |> map(g => (g.name, g))),
     eqs,
-    cmps
+    cmps,
+    shows: Map.fromEntries(
+      showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+    )
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -4406,6 +4714,7 @@ export let emitWasm = (stmts, env: Map<string, Schemes.Scheme>, typed0: [Types.T
               globals: #{},
               eqs: #{},
               cmps: #{},
+              shows: #{},
               failed: Set.empty
             },
             f

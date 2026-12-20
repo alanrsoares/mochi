@@ -96,6 +96,18 @@ test("a non-lambda shadow-rebind still reads the outer local binding", () => {
   expect(run("let f = _ => let x = 1 in let x = add(x, 10) in x\nlet r = f(0)")).toBe(11);
 });
 
+test("a later local never captures a name that an earlier value means outside", () => {
+  // `f` and `y` mean the top-level `x`: the local `x` after them must not
+  // join their `const` block, with or without a lambda group before it.
+  const outer = (body: string) => run(`let x = 10\nlet f = n => ${body}\nlet r = f(1)`);
+  expect(outer("let f = m => m + x in let x = 20 in f(n)")).toBe(11);
+  expect(outer("let a = m => m in let f = m => a(m) + x in let x = 20 in f(n)")).toBe(11);
+  expect(outer("let y = x + n in let x = 20 in y")).toBe(11);
+  expect(
+    run("let x = 10\nlet r = (let a = m => m in let f = m => a(m) + x in let x = 20 in f(1))"),
+  ).toBe(11);
+});
+
 test("round-trips through the formatter", () => {
   expect(unwrapOk(format("let r=let  x=add(1,2)in add(x,x)"))).toBe(
     "let r = let x = 1 + 2 in x + x\n",

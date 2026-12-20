@@ -805,6 +805,11 @@ let genExpr = (ctx: GCtx, e) => switch e {
       ctx->curries(arity, sp)
         ? "_curry(${show(callLevel(arity))}, ${arrow})"
         : arrow
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) when ctx->groupNamesItself(e) =>
+    // A local lambda sees its own name and its adjacent group (ADR 0067). An
+    // IIFE parameter is not in scope in its argument, so such a group binds
+    // as `const`s in a block, as under a lambda.
+    "(() => ${ctx->genLambdaBodyIn(e, Set.fromArray([]), "")})()"
   | Ast.ELetIn(name, _, _, value, body, _) =>
     // let x = v in b -> an IIFE binding x: `((x) => b)(v)`. Non-recursive, so
     // plain arg-application is enough; nested let-ins chain as curried IIFEs.
@@ -1625,28 +1630,69 @@ let paramNameSet = (params, i, acc) => switch Array.get(i, params) {
   | Some(p) => paramNameSet(params, i + 1, addNames(paramNames(p), 0, acc))
 }
 
+let isLambdaExpr = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
+
+// Whether a run of adjacent local lambdas names one of its own lambdas.
+let groupNamesItself = (ctx: GCtx, e) =>
+  loop (cur = e, names = [], values = []) {
+    switch cur {
+      | Ast.ELetIn(name, _, _, value, rest, _) when isLambdaExpr(value) && !Array.contains(name, names) => recur(
+          rest,
+          names ++ [name],
+          values ++ [value]
+        )
+      | _ => let refs = values
+          |> Array.reduce(
+            (acc, v) => ctx->exprRefs(v, acc),
+            Set.fromArray([])
+          ) in
+          Array.find(n => Set.has(n, refs), names) |> Option.isSome
+    }
+  }
+
 // Collect a `let x = v in ...` chain as sequential `const` declarations.
 // `let-in` is non-recursive and shadowing keeps the outer value, so the chain
 // stops at the first link a `const` would capture: one whose name is already
-// bound (by the arrow's params or an earlier link), or a non-lambda value whose
-// own name it mentions. Lambda values are locally recursive (ADR 0067).
-let letBlockLoop = (ctx: GCtx, e, seen, decls) => switch e {
-  | Ast.ELetIn(name, _, _, value, body, _) => Set.has(
-      name,
-      seen
-    ) || switch value {
-      | Ast.ELambda(_, _, _) => false
-      | _ => Set.has(name, ctx->exprRefs(value, Set.fromArray([])))
-    }
-      ? (decls, e, seen)
-      : ctx->letBlockLoop(
-        body,
-        Set.add(name, seen),
-        Array.append(
-          "const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};",
-          decls
+// bound (by the arrow's params or an earlier link), a non-lambda value whose
+// own name it mentions, or a name that an earlier value mentions, which
+// means the outer binding. Adjacent lambda values are one locally recursive
+// group (ADR 0067): a member may mention a later member of its group.
+let letBlockLoop = (ctx: GCtx, e, seen, decls) =>
+  ctx->letBlockGo(e, seen, decls, Set.fromArray([]), Set.fromArray([]), false)
+
+// `outer`: names that earlier values mention, outside the open group.
+// `group`: names that the open lambda group mentions; `inGroup` whether a
+// group is open.
+let letBlockGo = (ctx: GCtx, e, seen, decls, outer, group, inGroup) => switch e {
+  | Ast.ELetIn(name, _, _, value, body, _) => let isLam = switch value {
+      | Ast.ELambda(_, _, _) => true
+      | _ => false
+    } in
+    let joins = isLam && inGroup in
+    let refs = ctx->exprRefs(value, Set.fromArray([])) in
+      Set.has(
+        name,
+        seen
+      ) || Set.has(
+        name,
+        outer
+      ) || (!joins && Set.has(name, group)) || (!isLam && Set.has(name, refs))
+        ? (decls, e, seen)
+        : ctx->letBlockGo(
+          body,
+          Set.add(name, seen),
+          Array.append(
+            "const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};",
+            decls
+          ),
+          joins
+            ? outer
+            : isLam
+            ? Set.union(outer, group)
+            : Set.union(Set.union(outer, group), refs),
+          joins ? Set.union(group, refs) : isLam ? refs : Set.fromArray([]),
+          isLam
         )
-      )
   | _ => (decls, e, seen)
 }
 
@@ -1897,6 +1943,9 @@ let listMatchLoop = (ctx: GCtx, arms, i) => switch Array.get(i, arms) {
       : isCatchAll(a.pattern)
       ? let restName = switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(name, _)), _) => Some(name)
+        | Ast.PBind(name, _) =>
+          // A name arm binds the whole list: the pulled elements, then the rest.
+          Some(name)
         | _ => None
       } in
       let fallback = switch restName {
@@ -2903,9 +2952,11 @@ ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
         )
       | _ => ctx->exprRefs(scrutinee, acc)
     } in
+    // A rest binds a `_list`, and so does a name arm of a lazy-List switch.
     let acc2 = someOf(
       a => switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
+        | Ast.PBind(_, _) => isListMatch(arms)
         | _ => false
       },
       arms
