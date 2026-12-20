@@ -36,6 +36,7 @@ import {
   lazySwitch,
   lowerLists,
   synSpan,
+  uniqueLocals,
   spanKey,
   uses
 } from "./lift.mochi"
@@ -4358,7 +4359,10 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let plain = stmts
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
-          lowerLists(value, (lsp: Ast.Span) => isListAt(tyAt, lsp))
+          lowerLists(uniqueLocals(
+            value,
+            Map.empty
+          ), (lsp: Ast.Span) => isListAt(tyAt, lsp))
         ) in
         let free = Set.fromArray(
           freeRefs(low, Set.empty)
