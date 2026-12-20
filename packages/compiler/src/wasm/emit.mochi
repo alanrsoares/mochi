@@ -44,6 +44,7 @@ import {
   matchTy,
   monomorphize,
   noSubst,
+  refKey,
   unprelude
 } from "./mono.mochi"
 import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
@@ -2902,17 +2903,11 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     ) in
     let? s = genSeq(ctx, args, gf.extra) in
       applyAll(ctx, gf.code, gf.rep, s, sp)
-  | Ast.EPipe(left, right, fast, sp) =>
-    // `a |> f(b)` is `f(b, a)`; `a -> f(b)` is `f(a, b)`; `a |> f` is `f(a)`.
-    switch right {
-      | Ast.ERef(_, _) => gen(ctx, Ast.ECall(right, [left], None, sp), extra)
-      | Ast.ECall(fn, args, origin, _) => gen(
-          ctx,
-          Ast.ECall(fn, fast ? [left] ++ args : args ++ [left], origin, sp),
-          extra
-        )
-      | _ => gen(ctx, Ast.ECall(right, [left], None, sp), extra)
-    }
+  | Ast.EPipe(left, right, fast, sp) => gen(
+      ctx,
+      pipeCall(left, right, fast, sp),
+      extra
+    )
   | Ast.ETernary(c, t, f, _) => let branch = { ...ctx, depth: ctx.depth + 1 } in
     let gc = gen({ ...ctx, tail: false }, c, extra) in
     let gt = gen(branch, t, extraOr(gc, extra)) in
@@ -3650,6 +3645,18 @@ let showImport = {
   ty: [96, 1, 111, 1, 111]
 }
 
+// The call that a pipe is: `a |> f(b)` is `f(b, a)`; `a -> f(b)` is
+// `f(a, b)`; `a |> f` is `f(a)`.
+let pipeCall = (left, right, fast, sp) => switch right {
+  | Ast.ECall(fn, args, origin, _) => Ast.ECall(
+      fn,
+      fast ? [left] ++ args : args ++ [left],
+      origin,
+      sp
+    )
+  | _ => Ast.ECall(right, [left], None, sp)
+}
+
 // The struct types whose values a `show` in `e` takes, from the span table,
 // when the JS `show` of the converted value is the JS backend's: each type
 // it reaches converts, holds no unit (which converts as a bool) and no
@@ -3670,6 +3677,11 @@ let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
         | _ => []
       }))
       ++ showRoots(a, tys, all)
+  | Ast.EPipe(left, right, fast, sp) => showRoots(
+      pipeCall(left, right, fast, sp),
+      tys,
+      all
+    )
   | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
 }
 
@@ -4200,13 +4212,20 @@ let ctorFields = ty => switch ty {
 
 // The field count of a constructor reference with fields at `sp`, for
 // `etaCtors`. Only a constructor's name starts upper case, after the
-// namespace or the prelude prefix.
-let ctorArity = (tyAt: Map<string, Types.Ty>) =>
+// namespace or the prelude prefix. A function's name may start upper case
+// too, so the reference must be free in `free` (keys of `refKey`) and name
+// no top-level `let` in `lets`.
+let ctorArity = (tyAt: Map<string, Types.Ty>, lets: Set<string>, free: Set<string>) =>
   (c, sp) =>
     let parts = Str.split(".", unprelude(c) |> Option.unwrapOr(c)) in
     let name = Array.get(Array.length(parts) - 1, parts)
       |> Option.unwrapOr(c) in
-      Str.codeAt(0, name) |> Option.exists(n => n >= 65 && n <= 90)
+      (Str.codeAt(0, name)
+        |> Option.exists(n =>
+          n >= 65 && n <= 90)) && Set.has(
+        refKey(c, sp),
+        free
+      ) && !Set.has(c, lets)
         ? Map.get(spanKey(sp), tyAt)
           |> Option.flatMap(ty =>
             ctorFields(ty) > 0 ? Some(ctorFields(ty)) : None)
@@ -4252,10 +4271,12 @@ let listTys = (e, tyAt: Map<string, Types.Ty>) =>
                       at(synSpan(sp, 3 * i + 2), thunk),
                       at(synSpan(sp, 3 * i + 3), l)
                     ]
-                  | _ => [
-                      at(synSpan(sp, 3 * i + 1), fn2(l, l, l)),
-                      at(synSpan(sp, 3 * i + 3), l)
-                    ]
+                  | _ => let lthunk = Types.TyFn(Types.tPrim("unit"), l) in
+                      [
+                        at(synSpan(sp, 3 * i + 1), fn2(lthunk, l, l)),
+                        at(synSpan(sp, 3 * i + 2), lthunk),
+                        at(synSpan(sp, 3 * i + 3), l)
+                      ]
                 }))
         | _ => []
       }
@@ -4267,7 +4288,7 @@ let listTys = (e, tyAt: Map<string, Types.Ty>) =>
           let arr = Types.TyCon("Array", [a]) in
             Array.range(0, Array.length(arms))
               |> Array.flatMap(i =>
-                let b = 10 * i in
+                let b = 12 * i in
                   [
                     at(synSpan(sp, b + 1), fn2(num, l, arr)),
                     at(synSpan(sp, b + 2), num),
@@ -4275,7 +4296,10 @@ let listTys = (e, tyAt: Map<string, Types.Ty>) =>
                     at(synSpan(sp, b + 4), fn2(num, l, l)),
                     at(synSpan(sp, b + 5), num),
                     at(synSpan(sp, b + 6), arr),
-                    at(synSpan(sp, b + 7), l)
+                    at(synSpan(sp, b + 7), l),
+                    at(synSpan(sp, b + 8), fn2(num, l, l)),
+                    at(synSpan(sp, b + 9), num),
+                    at(synSpan(sp, b + 10), l)
                   ])
         | _ => []
       }
@@ -4324,22 +4348,31 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let typed1 = withSetRefs(stmts, typed0) in
   let tyAt = typed1
     |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in
+  let lets = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, _, _, _, _) => [n]
+        | _ => []
+      })
+  ) in
   let plain = stmts
     |> map(s => switch s {
-      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
-          n,
-          nsp,
-          annot,
-          etaCtors(
-            unpattern(
-              lowerLists(value, (lsp: Ast.Span) => isListAt(tyAt, lsp))
-            ),
-            ctorArity(tyAt)
-          ),
-          exported,
-          doc,
-          sp
-        )
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
+          lowerLists(value, (lsp: Ast.Span) => isListAt(tyAt, lsp))
+        ) in
+        let free = Set.fromArray(
+          freeRefs(low, Set.empty)
+            |> map(r => let (f, rsp) = r in refKey(f, rsp))
+        ) in
+          Ast.SLet(
+            n,
+            nsp,
+            annot,
+            etaCtors(low, ctorArity(tyAt, lets, free)),
+            exported,
+            doc,
+            sp
+          )
       | other => other
     }) in
   let typed = typed1

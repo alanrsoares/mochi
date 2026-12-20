@@ -385,11 +385,12 @@ export let lazySwitch = arms =>
   ) && Array.length(Array.filter(a => !lowerableArm(a), arms)) == 0
 
 /// lowerLists : Expr -> Expr
-/// A `List` literal `@{a, ...s}` is `List.lcons(() => a, List.concat(s,
-/// List.empty))`: each element computes when a pull reaches it. A lazy
-/// `List` switch binds its scrutinee once, then tries each arm in turn: arm
-/// `@{p, q, ...r}` matches `[p, q, ..._]` on `List.lpull(2, l)`, the first
-/// two elements, with `r` bound to `drop(2, l)`. An arm without a rest pulls
+/// A `List` literal `@{a, ...s}` is `List.lcons(() => a, List.lspread(() =>
+/// s, List.empty))`: each element and spread computes when a pull reaches
+/// it. A lazy `List` switch binds its scrutinee once, then tries each arm in
+/// turn: arm `@{p, q, ...r}` binds `l` to `List.lbuf(2, l)`, which forces the
+/// first two cells once, and matches `[p, q, ..._]` on `List.lpull(2, l)`,
+/// with `r` bound to `drop(2, l)`. An arm without a rest pulls
 /// one more, so `@{p}` matches only a list of one. `a ++ b` on lists, where
 /// `isList` holds at its span, is `List.concat(a, b)`. The new nodes take
 /// `synSpan`s of the literal or the switch; the emitter types them
@@ -440,8 +441,8 @@ let lowerListLit = (elems, sp: Ast.Span) =>
         | Some(Ast.SESpread(x)) => recur(
             i - 1,
             Ast.ECall(
-              Ast.ERef("prelude:List.concat", synSpan(sp, 3 * i + 1)),
-              [x, acc],
+              Ast.ERef("prelude:List.lspread", synSpan(sp, 3 * i + 1)),
+              [Ast.ELambda([], x, synSpan(sp, 3 * i + 2)), acc],
               None,
               at(i)
             )
@@ -450,14 +451,19 @@ let lowerListLit = (elems, sp: Ast.Span) =>
       }
     }
 
-// Arm `i` of a lowered lazy switch, and the arms after it.
-let lazyArm = (arms, i, ref, sp: Ast.Span) => switch Array.get(i, arms) {
+// Arm `i` of a lowered lazy switch, and the arms after it. Each list arm
+// first binds the list with its first cells forced once (`lbuf`), so a
+// later arm and the rest see the same elements and compute none again.
+let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
   | Some({ pattern: Ast.PList(ps, rest, _), body }) => let k = Array.length(
       ps
     ) in
     let want = Option.isSome(rest) ? k : k + 1 in
-    let b = 10 * i in
+    let b = 12 * i in
     let num = (x, j) => Ast.ENum(x, show(x), synSpan(sp, b + j)) in
+    let rsp = exprSpan(ref0) in
+    let v = "$lb${show(sp.start)}_${show(i)}" in
+    let ref = Ast.ERef(v, rsp) in
     let pull = Ast.ECall(
       Ast.ERef("prelude:List.lpull", synSpan(sp, b + 1)),
       [num(want, 2), ref],
@@ -489,35 +495,57 @@ let lazyArm = (arms, i, ref, sp: Ast.Span) => switch Array.get(i, arms) {
       guard: None,
       body: bound
     } in
-      Ast.EMatch(
-        pull,
-        i + 1 < Array.length(arms)
-          ? [
-            hit,
-            {
-              pattern: Ast.PWild(sp),
-              guard: None,
-              body: lazyArm(arms, i + 1, ref, sp)
-            }
-          ]
-          : [hit],
+      Ast.ELetIn(
+        v,
+        rsp,
+        None,
+        Ast.ECall(
+          Ast.ERef("prelude:List.lbuf", synSpan(sp, b + 8)),
+          [num(want, 9), ref0],
+          None,
+          synSpan(sp, b + 10)
+        ),
+        Ast.EMatch(
+          pull,
+          i + 1 < Array.length(arms)
+            ? [
+              hit,
+              {
+                pattern: Ast.PWild(sp),
+                guard: None,
+                body: lazyArm(arms, i + 1, ref, sp)
+              }
+            ]
+            : [hit],
+          sp
+        ),
         sp
       )
   | Some({ pattern: Ast.PBind(x, xsp), body }) => Ast.ELetIn(
       x,
       xsp,
       None,
-      ref,
+      ref0,
       body,
       sp
     )
   | Some({ body }) => body
-  | None => ref
+  | None => ref0
 }
 
 /// The span of the call that `etaCtors` makes for a reference at `sp`:
 /// empty, at its end. No other node ends with a name and has an empty span.
 export let ctorCallSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+
+// Whether a lambda at `lsp` with `body` is one that `etaCtors` made. Its
+// source was a constructor reference, not a lambda, so it joins no earlier
+// local group: a member that names it means an outer binding.
+let isEtaLambda = (body, lsp: Ast.Span) => switch body {
+  | Ast.ECall(Ast.ERef(_, rsp), _, None, csp) => spanKey(
+      rsp
+    ) == spanKey(lsp) && spanKey(csp) == spanKey(ctorCallSpan(lsp))
+  | _ => false
+}
 
 let addAll = (names, set) =>
   names |> Array.reduce((acc, n) => Set.add(n, acc), set)
@@ -776,15 +804,16 @@ export let mapChildren = (e, f) => switch e {
 
 // Adjacent local lambdas, which may call each other (ADR 0067), and the
 // expression after them. A lambda whose name is already in the group starts
-// the next group (ADR 0197): each name in a group means one lambda.
+// the next group (ADR 0197): each name in a group means one lambda. So does
+// a lambda that `etaCtors` made, as its source was no lambda.
 export let localGroup = e =>
   loop (cur = e, acc = []) {
     switch cur {
-      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => Array.find(
+      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => (Array.find(
           g => g.name == name,
           acc
         )
-          |> Option.isSome
+          |> Option.isSome) || (Array.length(acc) > 0 && isEtaLambda(body, lsp))
           ? (acc, cur)
           : recur(
             rest,

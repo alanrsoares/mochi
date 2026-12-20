@@ -271,7 +271,9 @@ export let arraysSrc = Str.join(
     "let __wasm_lforce = l => switch l { | WasmLazy_(t) => __wasm_lforce(t()) | _ => l }",
     "let __wasm_List_empty = WasmNil_",
     "let __wasm_List_lcons = (t, rest) => WasmLazy_(() => WasmCons_(t(), rest))",
-    "let __wasm_List_lpull = (n, l) => loop (c = __wasm_lforce(l), k = 0, out = __wasm_new(n)) { k == n ? out : switch c { | WasmCons_(x, r) => recur(__wasm_lforce(r), k + 1, __wasm_set(out, k, x)) | _ => __wasm_slice(0, k, out) } }",
+    "let __wasm_List_lspread = (t, rest) => WasmLazy_(() => __wasm_List_concat(t(), rest))",
+    "let __wasm_List_lbuf = (n, l) => n == 0 ? l : switch __wasm_lforce(l) { | WasmCons_(x, r) => WasmCons_(x, __wasm_List_lbuf(n - 1, r)) | _ => WasmNil_ }",
+    "let __wasm_List_lpull = (n, l) => loop (c = l, k = 0, out = __wasm_new(n)) { k == n ? out : switch __wasm_lforce(c) { | WasmCons_(x, r) => recur(r, k + 1, __wasm_set(out, k, x)) | _ => __wasm_slice(0, k, out) } }",
     "let __wasm_List_map = (f, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => WasmCons_(f(x), __wasm_List_map(f, r)) | _ => WasmNil_ })",
     "let __wasm_List_filter = (p, l) => WasmLazy_(() => switch __wasm_lforce(l) { | WasmCons_(x, r) => p(x) ? WasmCons_(x, __wasm_List_filter(p, r)) : __wasm_List_filter(p, r) | _ => WasmNil_ })",
     "let __wasm_List_concat = (a, b) => WasmLazy_(() => switch __wasm_lforce(a) { | WasmCons_(x, r) => WasmCons_(x, __wasm_List_concat(r, b)) | _ => b })",
@@ -446,8 +448,8 @@ export let dictMembers = [
 export let listTy = "WasmList_"
 
 /// The `List.x` names that resolve to helper `__wasm_List_x`: all of `List`.
-/// `lcons` and `lpull` are no program's names: a `List` literal and a lazy
-/// `List` switch lower to them (ADR 0212).
+/// `lcons`, `lspread`, `lbuf` and `lpull` are no program's names: a `List`
+/// literal and a lazy `List` switch lower to them (ADR 0212).
 export let listMembers = [
   "empty",
   "map",
@@ -456,6 +458,8 @@ export let listMembers = [
   "flatMap",
   "head",
   "lcons",
+  "lspread",
+  "lbuf",
   "lpull"
 ]
 

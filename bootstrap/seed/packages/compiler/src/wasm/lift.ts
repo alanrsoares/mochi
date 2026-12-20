@@ -774,11 +774,12 @@ const lowerLists$ = (e: Expr, isList: (a: SpanAt) => boolean): Expr =>
           : mapChildren$(e, (x: Expr) => lowerLists$(x, isList)))(e);
 /**
  * lowerLists : Expr -> Expr
- * A `List` literal `@{a, ...s}` is `List.lcons(() => a, List.concat(s,
- * List.empty))`: each element computes when a pull reaches it. A lazy
- * `List` switch binds its scrutinee once, then tries each arm in turn: arm
- * `@{p, q, ...r}` matches `[p, q, ..._]` on `List.lpull(2, l)`, the first
- * two elements, with `r` bound to `drop(2, l)`. An arm without a rest pulls
+ * A `List` literal `@{a, ...s}` is `List.lcons(() => a, List.lspread(() =>
+ * s, List.empty))`: each element and spread computes when a pull reaches
+ * it. A lazy `List` switch binds its scrutinee once, then tries each arm in
+ * turn: arm `@{p, q, ...r}` binds `l` to `List.lbuf(2, l)`, which forces the
+ * first two cells once, and matches `[p, q, ..._]` on `List.lpull(2, l)`,
+ * with `r` bound to `drop(2, l)`. An arm without a rest pulls
  * one more, so `@{p}` matches only a list of one. `a ++ b` on lists, where
  * `isList` holds at its span, is `List.concat(a, b)`. The new nodes take
  * `synSpan`s of the literal or the switch; the emitter types them
@@ -818,8 +819,8 @@ const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
               _recur(
                 i - 1,
                 Ast.ECall(
-                  Ast.ERef("prelude:List.concat", synSpan$(sp, 3 * i + 1)),
-                  [x, acc],
+                  Ast.ERef("prelude:List.lspread", synSpan$(sp, 3 * i + 1)),
+                  [Ast.ELambda([] as LamParam[], x, synSpan$(sp, 3 * i + 2)), acc],
                   None as Option<string>,
                   at(i),
                 ),
@@ -846,11 +847,11 @@ const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
 const lazyArm: <A>(
   arms: ({ body: Expr; pattern: Pattern } & A)[],
   i: number,
-  ref: Expr,
+  ref0: Expr,
   sp: SpanAt,
 ) => Expr = _curry(
   4,
-  <A>(arms: ({ body: Expr; pattern: Pattern } & A)[], i: number, ref: Expr, sp: SpanAt) =>
+  <A>(arms: ({ body: Expr; pattern: Pattern } & A)[], i: number, ref0: Expr, sp: SpanAt) =>
     ((_v) =>
       _v._tag === "Some" && _v.value.pattern._tag === "PList"
         ? (({
@@ -863,65 +864,82 @@ const lazyArm: <A>(
               ((want: number) =>
                 ((b: number) =>
                   ((num: (a: number, b: number) => Expr) =>
-                    ((pull: Expr) =>
-                      ((bound: Expr) =>
-                        ((hit: MatchArm) =>
-                          Ast.EMatch(
-                            pull,
-                            i + 1 < length(arms)
-                              ? [
-                                  hit,
-                                  {
-                                    pattern: Ast.PWild(sp),
-                                    guard: None as Option<Expr>,
-                                    body: lazyArm(arms, i + 1, ref, sp),
-                                  },
-                                ]
-                              : [hit],
-                            sp,
-                          ))({
-                          pattern: Ast.PArr(
-                            ps,
-                            _Option_map((_: Pattern) => Ast.PWild(sp), rest),
-                            synSpan$(sp, b + 6),
-                          ),
-                          guard: None,
-                          body: bound,
-                        }))(
-                        ((_v) =>
-                          _v._tag === "Some" && _v.value._tag === "PBind"
-                            ? (({ value: { name: r, span: rsp } }) =>
+                    ((rsp: SpanAt) =>
+                      ((v: string) =>
+                        ((ref: Expr) =>
+                          ((pull: Expr) =>
+                            ((bound: Expr) =>
+                              ((hit: MatchArm) =>
                                 Ast.ELetIn(
-                                  r,
+                                  v,
                                   rsp,
                                   None as Option<TypeExpr>,
                                   Ast.ECall(
-                                    Ast.ERef("prelude:drop", synSpan$(sp, b + 4)),
-                                    [num(k, 5), ref],
+                                    Ast.ERef("prelude:List.lbuf", synSpan$(sp, b + 8)),
+                                    [num(want, 9), ref0],
                                     None as Option<string>,
-                                    synSpan$(sp, b + 7),
+                                    synSpan$(sp, b + 10),
                                   ),
-                                  body,
+                                  Ast.EMatch(
+                                    pull,
+                                    i + 1 < length(arms)
+                                      ? [
+                                          hit,
+                                          {
+                                            pattern: Ast.PWild(sp),
+                                            guard: None as Option<Expr>,
+                                            body: lazyArm(arms, i + 1, ref, sp),
+                                          },
+                                        ]
+                                      : [hit],
+                                    sp,
+                                  ),
                                   sp,
-                                ))(
-                                _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
-                                  value: Extract<
-                                    Extract<Option<Pattern>, { _tag: "Some" }>["value"],
-                                    { _tag: "PBind" }
-                                  >;
-                                },
-                              )
-                            : body)(rest),
-                      ))(
-                      Ast.ECall(
-                        Ast.ERef("prelude:List.lpull", synSpan$(sp, b + 1)),
-                        [num(want, 2), ref],
-                        None as Option<string>,
-                        synSpan$(sp, b + 3),
-                      ),
+                                ))({
+                                pattern: Ast.PArr(
+                                  ps,
+                                  _Option_map((_: Pattern) => Ast.PWild(sp), rest),
+                                  synSpan$(sp, b + 6),
+                                ),
+                                guard: None,
+                                body: bound,
+                              }))(
+                              ((_v) =>
+                                _v._tag === "Some" && _v.value._tag === "PBind"
+                                  ? (({ value: { name: r, span: rsp } }) =>
+                                      Ast.ELetIn(
+                                        r,
+                                        rsp,
+                                        None as Option<TypeExpr>,
+                                        Ast.ECall(
+                                          Ast.ERef("prelude:drop", synSpan$(sp, b + 4)),
+                                          [num(k, 5), ref],
+                                          None as Option<string>,
+                                          synSpan$(sp, b + 7),
+                                        ),
+                                        body,
+                                        sp,
+                                      ))(
+                                      _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
+                                        value: Extract<
+                                          Extract<Option<Pattern>, { _tag: "Some" }>["value"],
+                                          { _tag: "PBind" }
+                                        >;
+                                      },
+                                    )
+                                  : body)(rest),
+                            ))(
+                            Ast.ECall(
+                              Ast.ERef("prelude:List.lpull", synSpan$(sp, b + 1)),
+                              [num(want, 2), ref],
+                              None as Option<string>,
+                              synSpan$(sp, b + 3),
+                            ),
+                          ))(Ast.ERef(v, rsp)))(`$lb${show(sp.start)}_${show(i)}`))(
+                      exprSpan(ref0),
                     ))(
                     _curry(2, (x: number, j: number) => Ast.ENum(x, show(x), synSpan$(sp, b + j))),
-                  ))(10 * i))(_Option_isSome(rest) ? k : k + 1))(length(ps)))(
+                  ))(12 * i))(_Option_isSome(rest) ? k : k + 1))(length(ps)))(
             _v as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
               value: Extract<
                 Option<{ body: Expr; pattern: Pattern } & A>,
@@ -943,7 +961,7 @@ const lazyArm: <A>(
                 pattern: { name: x, span: xsp },
                 body,
               },
-            }) => Ast.ELetIn(x, xsp, None as Option<TypeExpr>, ref, body, sp))(
+            }) => Ast.ELetIn(x, xsp, None as Option<TypeExpr>, ref0, body, sp))(
               _v as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }> & {
                 value: Extract<
                   Option<{ body: Expr; pattern: Pattern } & A>,
@@ -964,7 +982,7 @@ const lazyArm: <A>(
                 _v as Extract<Option<{ body: Expr; pattern: Pattern } & A>, { _tag: "Some" }>,
               )
             : _v._tag === "None"
-              ? ref
+              ? ref0
               : (() => {
                   throw new Error("non-exhaustive match");
                 })())(_Array_get(i, arms)),
@@ -977,6 +995,17 @@ export const ctorCallSpan: (sp: SpanAt) => SpanAt = (sp: SpanAt) => ({
   start: sp.end,
   end: sp.end,
 });
+const isEtaLambda = (body: Expr, lsp: SpanAt): boolean =>
+  ((_v) =>
+    _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
+      ? (({ fn: { span: rsp }, span: csp }) =>
+          spanKey(rsp) === spanKey(lsp) && spanKey(csp) === spanKey(ctorCallSpan(lsp)))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+          },
+        )
+      : false)(body);
 const addAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(2, <A>(names: A[], set: Set<A>) =>
   reduce(
     _curry(2, (acc: Set<A>, n: A) => _Set_add(n, acc)),
@@ -1521,7 +1550,8 @@ export const localGroup: (e: Expr) => [
                 }) => g.name === name,
                 acc,
               ),
-            )
+            ) ||
+            (length(acc) > 0 && isEtaLambda(body, lsp))
               ? _done(_tuple(acc, cur))
               : _recur(
                   rest,

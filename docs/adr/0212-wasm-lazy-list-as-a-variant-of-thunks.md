@@ -29,10 +29,14 @@ elements as an arm needs. Wasm has no generators.
    `__wasm_List_x`. `concat` and `++` on lists resolve to
    `__wasm_List_concat`.
 4. Before mono, `lowerLists` rewrites:
-   - `@{a, ...s}` to `List.lcons(() => a, List.concat(s, List.empty))`;
-   - a lazy switch to a `let` of its scrutinee, then one array switch per
-     arm on `List.lpull(n, l)`, the first `n` elements. `@{p, q, ...r}`
-     pulls 2, `@{p, q}` pulls 3, and `r` is `drop(2, l)`;
+   - `@{a, ...s}` to `List.lcons(() => a, List.lspread(() => s,
+     List.empty))`, so a spread computes when a pull reaches it;
+   - a lazy switch to a `let` of its scrutinee, then per arm a `let` of
+     `List.lbuf(n, l)`, the list with its first `n` cells forced once, and
+     an array switch on `List.lpull(n, l)`, the first `n` elements. A later
+     arm and the rest read the forced cells. `@{p, q, ...r}` pulls 2,
+     `@{p, q}` pulls 3, and `r` is `drop(2, l)`. A pull forces no cell past
+     the `n`th;
    - `a ++ b` on lists to `List.concat(a, b)`.
    The new nodes take spans that end before they start, inside the node's
    span. No source node has such a span, and a generic function's span
@@ -44,9 +48,9 @@ elements as an arm needs. Wasm has no generators.
 ## Consequences
 
 - `examples/example.mochi` agrees with the JS backend.
-- Each read of a list computes its elements again, as on JS. The rest of a
-  switch reads the list again from the start, so it computes the switch's
-  pulled elements twice.
+- Each read of a list computes its elements again, as on JS. One switch
+  computes each element that its arms pull once, as on JS, where the
+  switch buffers them (amended after the PR #257 review).
 - One difference stays: on JS a second read of a switch's rest gives only
   the elements that the switch pulled. On wasm it gives the whole rest.
 - `==`, `compare`, `show` and the boundary on a `List` are diagnostics: the

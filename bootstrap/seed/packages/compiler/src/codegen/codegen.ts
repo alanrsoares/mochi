@@ -2919,18 +2919,38 @@ const letBlockLoop = (
   e: Expr,
   seen: Set<string>,
   decls: string[],
+): [string[], Expr, Set<string>] =>
+  letBlockGo(
+    ctx,
+    e,
+    seen,
+    decls,
+    _Set_fromArray([] as string[]),
+    _Set_fromArray([] as string[]),
+    false,
+  );
+const letBlockGo = (
+  ctx: GCtx,
+  e: Expr,
+  seen: Set<string>,
+  decls: string[],
+  outer: Set<string>,
+  group: Set<string>,
+  inGroup: boolean,
 ): [string[], Expr, Set<string>] => {
   const $match = e;
   switch ($match._tag) {
     case "ELetIn": {
       const { name, value, body } = $match;
+      const isLam: boolean = ((_v) => (_v._tag === "ELambda" ? true : false))(value);
+      const joins: boolean = isLam && inGroup;
+      const refs: Set<string> = exprRefs(ctx, value, _Set_fromArray([] as string[]));
       return _Set_has(name, seen) ||
-        ((_v) =>
-          _v._tag === "ELambda"
-            ? false
-            : _Set_has(name, exprRefs(ctx, value, _Set_fromArray([] as string[]))))(value)
+        _Set_has(name, outer) ||
+        (!joins && _Set_has(name, group)) ||
+        (!isLam && _Set_has(name, refs))
         ? _tuple(decls, e, seen)
-        : letBlockLoop(
+        : letBlockGo(
             ctx,
             body,
             _Set_add(name, seen),
@@ -2938,6 +2958,13 @@ const letBlockLoop = (
               `const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${genExpr(ctx, value)};`,
               decls,
             ),
+            joins
+              ? outer
+              : isLam
+                ? _Set_union(outer, group)
+                : _Set_union(_Set_union(outer, group), refs),
+            joins ? _Set_union(group, refs) : isLam ? refs : _Set_fromArray([] as string[]),
+            isLam,
           );
     }
     default: {
@@ -4953,7 +4980,9 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                   _v.rest._tag === "Some" &&
                                                   _v.rest.value._tag === "PBind"
                                                     ? true
-                                                    : false)(a.pattern),
+                                                    : _v._tag === "PBind"
+                                                      ? isListMatch(arms)
+                                                      : false)(a.pattern),
                                               arms,
                                             )
                                               ? _Set_add("_list", acc1)

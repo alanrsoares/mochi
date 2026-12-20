@@ -2728,6 +2728,8 @@ describe("do blocks, constructors as values and show agree with the JS backend (
       "show prints unit and a one-field record",
       "export let f = (n: number) => show(()) ++ show({ a: [n] })",
     ],
+    // The only compound `show` is piped: discovery sees the call it lowers to.
+    ["show of a piped array", "export let f = (n: number) => [n] |> show"],
   ];
   test.each(cases)("%s", (_, src) => {
     const mod = wasmModule(bytesOf(src));
@@ -2782,5 +2784,82 @@ describe("lazy List agrees with the JS backend (ADR 0212)", () => {
         expect(ex.f?.(n, k)).toBe(js.f?.(n, k));
       }),
     );
+  });
+});
+
+describe("scopes and evaluation order agree with the JS backend (PR #257 review)", () => {
+  // `note` logs on the wasm side; on the JS side it is the identity. Each case
+  // checks the value against JS and the calls against the JS order.
+  const run = (src: string, n: number) => {
+    const mod = wasmModule(bytesOf(`extern note : number -> number = "app:log" "note"\n${src}`));
+    const calls: number[] = [];
+    const note = (x: number) => {
+      calls.push(x);
+      return x;
+    };
+    const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    const js = compileAndEval(
+      `let note = (x: number) => x\n${src.replaceAll("export let", "let")}`,
+      "{ f }",
+    ) as Record<string, AnyFn>;
+    return { wasm: ex.f?.(n), js: js.f?.(n), calls };
+  };
+  const cases: readonly (readonly [string, string, number, readonly number[]])[] = [
+    [
+      "an upper-case function value is no constructor: it runs at its call",
+      `let Make = (x: number) => let saved = note(x) in (y: number) => saved + y
+export let f = (n: number) => let alias = Make in let p = alias(n) in let i = note(0) in p(1) + i`,
+      5,
+      [5, 0],
+    ],
+    [
+      "a constructor value joins no earlier local group",
+      `type Box = | Box(number)
+let mk = (x: number) => Box(x + 1)
+export let f = (n: number) => let g = (x: number) => mk(x) in let mk = Box in switch g(n) { | Box(v) => v }`,
+      5,
+      [],
+    ],
+    [
+      "a moved generic lambda keeps two local groups apart",
+      `export let f = (n: number) =>
+  let step = (x: number) => x + 1 in
+  let v = n in
+  let id = (x: number) => x in
+  let g = (x: number) => step(id(x)) in
+  let id = x => x in
+  let step = (x: number) => x + 100 in
+  g(v) + id(v)`,
+      1,
+      [],
+    ],
+    [
+      "a lazy switch pulls only the cells an arm needs",
+      "export let f = (n: number) => switch @{note(1), note(2)} { | @{a, ..._} => a + n | _ => 0 }",
+      0,
+      [1],
+    ],
+    [
+      "a spread computes when a pull reaches it",
+      "export let f = (n: number) => let xs = @{1, ...fromArray([note(n)])} in n",
+      7,
+      [],
+    ],
+    [
+      "the arms and the rest of one lazy switch share its cells",
+      `export let f = (n: number) => switch @{note(n), note(n + 1), note(n + 2)} {
+  | @{0, ..._} => 0
+  | @{x, ...r} => x + Array.length(toArray(r))
+  | _ => -1
+}`,
+      7,
+      [7, 8, 9],
+    ],
+  ];
+  test.each(cases)("%s", (_, src, n, calls) => {
+    const got = run(src, n);
+    expect(got.wasm).toEqual(got.js);
+    expect(got.calls).toEqual([...calls]);
   });
 });

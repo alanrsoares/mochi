@@ -3,7 +3,7 @@
 // import, no run-time compile — and compute what the JS backend computes.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { wasmImports } from "@mochi/compiler/wasm/host";
+import { wasmImportsSource } from "@mochi/compiler/wasm/host";
 import { compileAndEval } from "@mochi/test-support";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
@@ -62,11 +62,13 @@ const show = (v: number): string => (Object.is(v, -0) ? "-0" : String(v));
 const strSrc = `extern hypot : number -> number -> number = global "Math" "hypot"
 export let ops = (s: string) => Str.join("|", Str.split(",", Str.toUpper(s))) ++ show(Str.contains("B", s)) ++ show(hypot(3, 4)) ++ show(s)
 export let greet = (a: string, b: string) => "héllo \${a}" ++ Str.slice(1, -1, b)
-export let kw = (s: string) => switch s { | "let" => 1 | _ => Str.length(s) }`;
+export let kw = (s: string) => switch s { | "let" => 1 | _ => Str.length(s) }
+export let pair = (s: string) => show([s, s])`;
 
 const STR_CALLS = [
   ["greet", ["🍡", "abcd"]],
   ["kw", ["let"]],
+  ["pair", ["a"]],
   ["kw", ["lets"]],
   ["ops", ['a,b,"c"']],
   ["ops", ["x😀"]],
@@ -75,7 +77,7 @@ const STR_CALLS = [
 const worker = `import mod from "./slice.wasm";
 import strMod from "./str.wasm";
 const show = ${show.toString()};
-const wasmImports = ${wasmImports.toString()};
+const wasmImports = ${wasmImportsSource};
 export default {
   async fetch(request) {
     const calls = await request.json();
@@ -146,7 +148,7 @@ describe("wasm slice on workerd (ADR 0165)", () => {
     });
     const strJs = compileAndEval(
       strSrc.replaceAll("export let", "let"),
-      "{ greet, kw, ops }",
+      "{ greet, kw, ops, pair }",
     ) as Record<string, (...args: string[]) => unknown>;
     expect(await res.json()).toEqual(STR_CALLS.map(([name, args]) => strJs[name]?.(...args)));
   }, 30_000);

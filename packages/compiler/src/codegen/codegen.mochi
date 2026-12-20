@@ -1653,25 +1653,46 @@ let groupNamesItself = (ctx: GCtx, e) =>
 // Collect a `let x = v in ...` chain as sequential `const` declarations.
 // `let-in` is non-recursive and shadowing keeps the outer value, so the chain
 // stops at the first link a `const` would capture: one whose name is already
-// bound (by the arrow's params or an earlier link), or a non-lambda value whose
-// own name it mentions. Lambda values are locally recursive (ADR 0067).
-let letBlockLoop = (ctx: GCtx, e, seen, decls) => switch e {
-  | Ast.ELetIn(name, _, _, value, body, _) => Set.has(
-      name,
-      seen
-    ) || switch value {
-      | Ast.ELambda(_, _, _) => false
-      | _ => Set.has(name, ctx->exprRefs(value, Set.fromArray([])))
-    }
-      ? (decls, e, seen)
-      : ctx->letBlockLoop(
-        body,
-        Set.add(name, seen),
-        Array.append(
-          "const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};",
-          decls
+// bound (by the arrow's params or an earlier link), a non-lambda value whose
+// own name it mentions, or a name that an earlier value mentions, which
+// means the outer binding. Adjacent lambda values are one locally recursive
+// group (ADR 0067): a member may mention a later member of its group.
+let letBlockLoop = (ctx: GCtx, e, seen, decls) =>
+  ctx->letBlockGo(e, seen, decls, Set.fromArray([]), Set.fromArray([]), false)
+
+// `outer`: names that earlier values mention, outside the open group.
+// `group`: names that the open lambda group mentions; `inGroup` whether a
+// group is open.
+let letBlockGo = (ctx: GCtx, e, seen, decls, outer, group, inGroup) => switch e {
+  | Ast.ELetIn(name, _, _, value, body, _) => let isLam = switch value {
+      | Ast.ELambda(_, _, _) => true
+      | _ => false
+    } in
+    let joins = isLam && inGroup in
+    let refs = ctx->exprRefs(value, Set.fromArray([])) in
+      Set.has(
+        name,
+        seen
+      ) || Set.has(
+        name,
+        outer
+      ) || (!joins && Set.has(name, group)) || (!isLam && Set.has(name, refs))
+        ? (decls, e, seen)
+        : ctx->letBlockGo(
+          body,
+          Set.add(name, seen),
+          Array.append(
+            "const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};",
+            decls
+          ),
+          joins
+            ? outer
+            : isLam
+            ? Set.union(outer, group)
+            : Set.union(Set.union(outer, group), refs),
+          joins ? Set.union(group, refs) : isLam ? refs : Set.fromArray([]),
+          isLam
         )
-      )
   | _ => (decls, e, seen)
 }
 
@@ -2931,9 +2952,11 @@ ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
         )
       | _ => ctx->exprRefs(scrutinee, acc)
     } in
+    // A rest binds a `_list`, and so does a name arm of a lazy-List switch.
     let acc2 = someOf(
       a => switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
+        | Ast.PBind(_, _) => isListMatch(arms)
         | _ => false
       },
       arms
