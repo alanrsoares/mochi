@@ -1,14 +1,14 @@
 /**
  * Runs the repo's quality gates concurrently — the same task set the sequential
- * `&&` chains in `check` / `check:north-star` held, minus the waiting.
- * `check:full` is those two in sequence, not one merged set: each phase runs a
+ * `&&` chains in `qa` / `qa:north-star` held, minus the waiting.
+ * `qa:full` is those two in sequence, not one merged set: each phase runs a
  * core-count-wide test suite, and two at once starve short property tests.
  *
  * The set is DERIVED, never duplicated: root gates are `bun run <script>` against
  * this package.json (so editing `lint`/`typecheck`/`test` there moves the gate),
  * and every workspace package declaring the target script contributes one task.
  *
- * Usage: bun scripts/tui-runner.ts [check | check:north-star | <script>]
+ * Usage: bun scripts/tui-runner.ts [qa | qa:north-star | <script>]
  *          [--filter <glob>] [--bail] [--timeout <ms>]
  *          [--jobs <n>] [--compact] [--tail <n>]
  *
@@ -77,7 +77,7 @@ const DEFAULT_JOBS = availableParallelism();
 const DEFAULT_TAIL_LINES = 40;
 
 const USAGE =
-  "usage: bun scripts/tui-runner.ts [check | check:north-star | <script>] " +
+  "usage: bun scripts/tui-runner.ts [qa | qa:north-star | <script>] " +
   "[--filter <glob>] [--bail] [--timeout <ms>] [--jobs <n>] [--compact] [--tail <n>]";
 
 /** `never` return, so the `Err` branch below needs no value of its own. */
@@ -113,7 +113,7 @@ const readOptions = (argv: readonly string[]): Options => {
   const tail = Number(values.tail ?? DEFAULT_TAIL_LINES);
   const jobs = Number(values.jobs ?? DEFAULT_JOBS);
   return {
-    target: positionals[0] ?? "check",
+    target: positionals[0] ?? "qa",
     filter: values.filter ?? null,
     bail: values.bail,
     timeout: Number.isFinite(timeout) && timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS,
@@ -476,7 +476,7 @@ const runTask = async (spec: TaskSpec, opts: Options): Promise<TaskResult> => {
 const ROOT_GATES = ["lint", "typecheck", "fmt:check", "test"] as const;
 
 /**
- * The graph-sized gates `check:full` adds over `check`, grouped because they
+ * The graph-sized gates `qa:full` adds over `qa`, grouped because they
  * share one cached typed-graph emit. CI runs them as their own job;
  * `test:mochi:coverage` gets a third runner so its workers do not starve the
  * single-threaded graph build. `bootstrap:self-tsc` and `bootstrap:conformance`
@@ -485,19 +485,13 @@ const ROOT_GATES = ["lint", "typecheck", "fmt:check", "test"] as const;
 const NORTH_STAR_GATES = ["test:north-star", "seed:check"] as const;
 
 const buildTasks = async (opts: Options): Promise<TaskSpec[]> => {
-  const isNorthStar = opts.target === "check:north-star";
-  const isCheck = opts.target === "check";
+  const isNorthStar = opts.target === "qa:north-star";
+  const isQa = opts.target === "qa";
   const script = opts.target;
 
   // `--filter` scopes to workspace packages, so the root gates step aside.
   const rootScripts =
-    opts.filter !== null
-      ? []
-      : isNorthStar
-        ? [...NORTH_STAR_GATES]
-        : isCheck
-          ? [...ROOT_GATES]
-          : [];
+    opts.filter !== null ? [] : isNorthStar ? [...NORTH_STAR_GATES] : isQa ? [...ROOT_GATES] : [];
 
   const scope = opts.filter === null ? null : new Bun.Glob(opts.filter);
   const members = (await findWorkspacePackages(REPO_ROOT))
@@ -520,7 +514,7 @@ const buildTasks = async (opts: Options): Promise<TaskSpec[]> => {
 /**
  * Start order, not priority — a long pole queued behind the short ones sets the
  * wall time of the whole gate. The `test*` suites are the longest, then
- * `seed:check`; package `check`s outrank the root one-liners.
+ * `seed:check`; package `qa`s outrank the root one-liners.
  */
 const startWeight = (name: string): number =>
   name.startsWith("test")

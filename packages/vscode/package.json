@@ -12,8 +12,8 @@
   "main": "./out/extension.js",
   "activationEvents": [],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "check": "tsc --noEmit"
+    "typecheck": "bun check",
+    "qa": "bun check"
   },
   "dependencies": {
     "@mochi/lsp": "workspace:*"

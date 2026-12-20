@@ -3,14 +3,14 @@
 
 pre-commit:
   jobs:
-    - name: check
-      run: bun run check
+    - name: qa
+      run: bun run qa
 
 pre-push:
   jobs:
-    - name: check:full
-      # check:full, spelled out so --bail reaches both phases.
-      run: bun run check -- --bail && bun run check:north-star -- --bail && bun run test:mochi:coverage
+    - name: qa:full
+      # qa:full, spelled out so --bail reaches both phases.
+      run: bun run qa -- --bail && bun run qa:north-star -- --bail && bun run test:mochi:coverage
 
 # The seed bundles are untracked (ADR 0174): rebuild them whenever the tracked
 # seed graph can change under the working tree.

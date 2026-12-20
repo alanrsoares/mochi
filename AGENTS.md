@@ -16,9 +16,9 @@ Read this, then `CONTEXT.md` for vocabulary and `docs/` for the language, compil
 ## Commands
 
 ```bash
-bun run check                 # default gate = biome + tsc + workspace + fmt + tests (skip north-stars)
-bun run check:full            # CI / pre-push gate = check, check:north-star, test:mochi:coverage
-bun run check:north-star      # fixpoint + bootstrap:self-tsc + wasm self-host + seed:check (own CI job)
+bun run qa                    # default gate = biome + bun check + workspace + fmt + tests (skip north-stars)
+bun run qa:full               # CI / pre-push gate = qa, qa:north-star, test:mochi:coverage
+bun run qa:north-star         # fixpoint + bootstrap:self-tsc + wasm self-host + seed:check (own CI job)
 bun run mochi <file.mochi>       # compile one file to JS on stdout (also: ts, fmt, dts, build)
 bun packages/cli/src/cli.ts ts <file.mochi>   # emit typed TypeScript (build --emit=ts for the graph)
 bun run bootstrap:self-tsc    # north-star: self-hosted emitter emits itself with 0 tsc --strict errors
@@ -78,12 +78,12 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   **Enforced for every agent** via lefthook `prepare-commit-msg` (strip) +
   `commit-msg` (refuse if any remain). Enable with `bun install` → `prepare`
   (`scripts/setup-hooks.ts` → `lefthook install`). Also lefthook `pre-commit`
-  runs `bun run check`; `pre-push` runs `bun run check:full` (same as CI). Cursor
+  runs `bun run qa`; `pre-push` runs `bun run qa:full` (same as CI). Cursor
   users should also turn off **Settings → Agents → Attribution** (commit + PR).
 
 ## Definition of done
 
-1. `bun run check:full` green.
+1. `bun run qa:full` green.
 2. Language-visible change adds a guard: a case in `test/examples.spec.ts` and/or a
    `*.pbt.spec.ts` invariant (fast-check).
 3. A decision (not just an impl) gets an ADR in `docs/adr/`.

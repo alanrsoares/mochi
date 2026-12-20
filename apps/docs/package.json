@@ -9,7 +9,7 @@
     "preview": "bunx --bun vite preview",
     "gen:emit": "bun ../../scripts/gen-docs-emit.ts",
     "gen:benchmarks": "bun ../../scripts/gen-benchmark-widget.ts",
-    "check": "bun ../../scripts/gen-benchmark-widget.ts --check && bun ../../scripts/gen-mochi-dts.ts && tsc --noEmit && bun test && bunx --bun vite build"
+    "qa": "bun ../../scripts/gen-benchmark-widget.ts --check && bun ../../scripts/gen-mochi-dts.ts && bun check && bun test && bunx --bun vite build"
   },
   "dependencies": {
     "@mochi/compiler": "workspace:*",

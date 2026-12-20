@@ -77,17 +77,17 @@ emit first in the JS and TS output, before every import. `"use open"` never emit
 ## QA gate
 
 ```bash
-bun run check          # biome + tsc + workspace + fmt + tests (skips north-stars)
-bun run check:full     # pre-push — check, check:north-star, test:mochi:coverage
-bun run check:north-star # north-star specs + seed:check (own CI job)
+bun run qa             # biome + bun check + workspace + fmt + tests (skips north-stars)
+bun run qa:full        # pre-push — qa, qa:north-star, test:mochi:coverage
+bun run qa:north-star  # north-star specs + seed:check (own CI job)
 bun run fixpoint       # self-host reproduces itself (stage2 ≡ stage3)
 bun run bootstrap:self-tsc  # count tsc --strict errors on the self-host (north-star: 0)
 ```
 
-`check` / `test` omit the three graph-sized north-star specs
+`qa` / `test` omit the three graph-sized north-star specs
 (`test/bootstrap-{fixpoint-binary,seed-alias,self-tsc}.spec.ts`);
-`test:north-star` runs only those, and `test:full` runs both. CI runs `check` and
-`check:north-star` and `test:mochi:coverage` as parallel jobs, so none shares
+`test:north-star` runs only those, and `test:full` runs both. CI runs `qa` and
+`qa:north-star` and `test:mochi:coverage` as parallel jobs, so none shares
 cores with another.
 
 ## Benchmarks
@@ -195,7 +195,7 @@ coverage floor and a 62% line coverage floor for `bootstrap/**/*.mochi`. Bun 1.4
 attributes line hits to comments, imports, and lines past EOF, so the line ratio sits
 about 2.7 points under the Bun 1.4.2 reading of the same sources; the function ratio
 does not move. Façade suites and non-bootstrap Mochi specs intentionally sit outside
-this scoped gate. `bun run check:full` runs the gate in CI.
+this scoped gate. `bun run qa:full` runs the gate in CI.
 
 `bun install` runs `prepare` → `scripts/setup-hooks.ts` →
 `lefthook install --reset-hooks-path` (see `lefthook.yml`):
@@ -204,8 +204,8 @@ this scoped gate. `bun run check:full` runs the gate in CI.
 |---|---|---|
 | `prepare-commit-msg` | every commit | strip tool/agent attribution trailers |
 | `commit-msg` | every commit | refuse if any attribution trailer remains |
-| `pre-commit` | every commit | `bun run check` (skip north-stars) |
-| `pre-push` | every push | `bun run check:full` (same as CI) |
+| `pre-commit` | every commit | `bun run qa` (skip north-stars) |
+| `pre-push` | every push | `bun run qa:full` (same as CI) |
 
 Escape hatch (rare): `LEFTHOOK=0` / `git commit --no-verify` / `git push --no-verify`.
 Full north-stars stay on push (+ CI), not every commit.
