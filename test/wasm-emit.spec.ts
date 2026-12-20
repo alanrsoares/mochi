@@ -3006,3 +3006,57 @@ export let out = () => id(2) + Str.length(id("abc")) + (id(true) ? 10 : 0)`,
     expect(calls).toEqual([0]);
   });
 });
+
+describe("mixed unions (ADR 0217)", () => {
+  // A union of more than one base type is a JS value: each member boxes into
+  // it, and it stands for a member as on JS.
+  const run = (code: string): unknown => {
+    const mod = wasmModule(bytesOf(code));
+    return (
+      new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>
+    ).out?.();
+  };
+  test.each([
+    [
+      "a closure and a number",
+      `let apply = (arg: number | (number -> number)) => 1\nexport let out = () => apply(x => x + 1) + apply(2)`,
+      2,
+    ],
+    [
+      "a number back out",
+      `let id = (x: number | string) => x\nlet n = (x: number) => x + 1\nexport let out = () => n(id(41))`,
+      42,
+    ],
+    [
+      "a bool as a JS value",
+      `let k = (x: number | bool) => x\nexport let out = () => k(true)`,
+      true,
+    ],
+    [
+      "a string as a JS value",
+      `let k = (x: number | string) => x\nexport let out = () => k("s")`,
+      "s",
+    ],
+    [
+      "a literal union is its base",
+      `type Tone = "a" | "b"\nlet f = (t: Tone) => t == "a" ? 1 : 2\nexport let out = () => f("b")`,
+      2,
+    ],
+  ])("%s", (_, code, want) => {
+    expect(run(code)).toBe(want);
+  });
+  test.each([
+    [
+      "eq",
+      `let h = (a: number | string, b: number | string) => a == b\nexport let out = () => h(1, 1) ? 1 : 0`,
+    ],
+    ["show", `let k = (x: number | string) => show(x)\nexport let out = () => k(1)`],
+  ])("'%s' on a mixed union is one diagnostic", (name, code) => {
+    const result = compileWasmSyncWith(code, opts);
+    expect(result._tag).toBe("Err");
+    if (result._tag === "Err") {
+      expect(result.error).toHaveLength(1);
+      expect(result.error[0]?.message).toContain(`'${name}' on a union of more than one base type`);
+    }
+  });
+});

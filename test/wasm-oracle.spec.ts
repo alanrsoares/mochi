@@ -707,10 +707,7 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 // --- allowlist: cases that end in a capability diagnostic --------------------
 // Each value is a substring of one of the case's wasm diagnostics.
 
-const capability: Record<string, string> = {
-  // Outside the subset: a union type with a function member.
-  "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-};
+const capability: Record<string, string> = {};
 
 // --- the harness ------------------------------------------------------------
 
