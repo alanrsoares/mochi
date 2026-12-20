@@ -300,12 +300,19 @@ Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
 - An extern that returns a `Task` gives the JS backend's thunk. The task
   calls it with the signal when it runs.
 - Difference: on JS each step settles in a later microtask. On wasm the steps
-  between two host promises run at once, on one wasm stack. Only the order of
-  host effects across two concurrent tasks can show it.
-- Each `Task` result crosses to JS and back, so its payload and error must
-  convert as an export's value does. A `Task` whose result holds a function, a
-  `Set` or a `Map` is a diagnostic. So is a `Task` extern that is not called
-  with all its arguments.
+  between two host promises run at once, on one wasm stack. The order of host
+  effects can show it: across two concurrent tasks, and against the
+  synchronous code around a `run`. On wasm a step can run a host effect before
+  `run` returns; on JS the code after `run` runs first.
+- A `Task` result crosses to JS and back at `run`, `all`, `race` and an extern
+  await, so there its payload and error must convert as an export's value
+  does. A result that crosses and holds a function, a `Set` or a `Map` is a
+  diagnostic. A result between two steps of one task does not cross. A unit
+  in a result that crosses to JS converts as `false`, where JS has
+  `undefined`: a type variable that nothing fixes defaults to unit (ADR
+  0188), so a diagnostic would reject `Task.of(1)`. A
+  `Task` extern that is not called with all its arguments, directly or by a
+  pipe, is a diagnostic.
 - The host needs JSPI (`WebAssembly.Suspending` and `WebAssembly.promising`).
   Bun 1.5 and Node 26 have it. Without it, a `Task` that waits on the host
   throws when it runs.

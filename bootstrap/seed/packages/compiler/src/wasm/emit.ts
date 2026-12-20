@@ -125,7 +125,9 @@ export type WasmLoop = { label: number; slots: number[] };
  * function to its index (ADR 0173), and `externs` each imported extern
  * (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
  * function that compares two values of a struct type (ADR 0179), `cmps` the
- * function that orders them (ADR 0193). `depth` counts
+ * function that orders them (ADR 0193), `shows` the converter a `show`
+ * calls (ADR 0209), and `tojs` and `froms` the converters a `Task` result
+ * crosses with (ADR 0215). `depth` counts
  * enclosing labels for `br`; `tail` marks a value the function returns.
  */
 export type WasmCtx = {
@@ -147,6 +149,7 @@ export type WasmCtx = {
   eqs: Map<number, number>;
   cmps: Map<number, number>;
   shows: Map<number, number>;
+  tojs: Map<number, number>;
   froms: Map<number, number>;
   scope: Map<string, WasmLocal>;
   base: number;
@@ -2632,14 +2635,14 @@ const genIntrinsic: <A>(
                         ((_v) =>
                           _v.length === 1 &&
                           _v[0]._tag === "RRef" &&
-                          (([{ base: i }]) => _Map_has(i, ctx.shows))(
+                          (([{ base: i }]) => _Map_has(i, ctx.tojs))(
                             _v as [Extract<WasmRep[][number], { _tag: "RRef" }>],
                           )
                             ? (([{ base: i }]) =>
                                 Ok({
                                   code: concat(
                                     concat(x, [16]),
-                                    uleb(_Option_unwrapOr(0, _Map_get(i, ctx.shows))),
+                                    uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs))),
                                   ),
                                   rep: RStr as WasmRep,
                                   extra: s.extra,
@@ -5964,9 +5967,10 @@ const entry: _Curry<[locals: WasmRep[], code: number[]], number[]> = _curry(
     return concat(uleb(length(body)), body);
   },
 );
-const ctxOf: <V>(
+const ctxOf: <W>(
   shared: {
     froms: Map<number, number>;
+    tojs: Map<number, number>;
     shows: Map<number, number>;
     cmps: Map<number, number>;
     eqs: Map<number, number>;
@@ -6036,16 +6040,17 @@ const ctxOf: <V>(
         tys: Map<string, Ty>;
       }
     >;
-  } & V,
+  } & W,
   tys: Map<string, Ty>,
   scope: Map<string, WasmLocal>,
   base: number,
   tail: boolean,
 ) => WasmCtx = _curry(
   5,
-  <V>(
+  <W>(
     shared: {
       froms: Map<number, number>;
+      tojs: Map<number, number>;
       shows: Map<number, number>;
       cmps: Map<number, number>;
       eqs: Map<number, number>;
@@ -6115,7 +6120,7 @@ const ctxOf: <V>(
           tys: Map<string, Ty>;
         }
       >;
-    } & V,
+    } & W,
     tys: Map<string, Ty>,
     scope: Map<string, WasmLocal>,
     base: number,
@@ -6139,6 +6144,7 @@ const ctxOf: <V>(
     eqs: shared.eqs,
     cmps: shared.cmps,
     shows: shared.shows,
+    tojs: shared.tojs,
     froms: shared.froms,
     scope: scope,
     base: base,
@@ -6150,6 +6156,7 @@ const ctxOf: <V>(
 const fnBody: <A>(
   shared: {
     froms: Map<number, number>;
+    tojs: Map<number, number>;
     shows: Map<number, number>;
     cmps: Map<number, number>;
     eqs: Map<number, number>;
@@ -6174,6 +6181,7 @@ const fnBody: <A>(
   <A>(
     shared: {
       froms: Map<number, number>;
+      tojs: Map<number, number>;
       shows: Map<number, number>;
       cmps: Map<number, number>;
       eqs: Map<number, number>;
@@ -6230,6 +6238,7 @@ const maxLocals: number = 50000;
 const initParts: <A>(
   shared: {
     froms: Map<number, number>;
+    tojs: Map<number, number>;
     shows: Map<number, number>;
     cmps: Map<number, number>;
     eqs: Map<number, number>;
@@ -6254,6 +6263,7 @@ const initParts: <A>(
   <A>(
     shared: {
       froms: Map<number, number>;
+      tojs: Map<number, number>;
       shows: Map<number, number>;
       cmps: Map<number, number>;
       eqs: Map<number, number>;
@@ -8543,23 +8553,52 @@ const taskRaw: (ty: Ty) => Ty = (ty: Ty) => {
     }
   }
 };
-const lowerTaskCalls = (e: Expr, exts: Map<string, number>): Expr =>
-  ((_v) =>
+const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<string>): Option<Expr> => {
+  const c: Expr = ((_v) =>
+    _v._tag === "EPipe"
+      ? (({ left, right, fast, span: sp }) => pipeCall(left, right, fast, sp))(_v)
+      : e)(e);
+  return ((_v) =>
     _v._tag === "ECall" &&
     _v.fn._tag === "ERef" &&
-    (({ fn: { name: n }, args, origin, span: csp }) =>
-      eq(_Map_get(n, exts), Some(length(args)) as Option<number>))(
+    (({ fn: { name: n, span: rsp }, args }) =>
+      _Set_has(spanKey(rsp), free) && eq(_Map_get(n, exts), Some(length(args)) as Option<number>))(
       _v as Extract<Expr, { _tag: "ECall" }> & {
         fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
       },
     )
-      ? (({ fn: { name: n }, args, origin, span: csp }) =>
+      ? (({ fn: { name: n, span: rsp }, args }) => Some(c) as Option<Expr>)(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          },
+        )
+      : (None as Option<Expr>))(c);
+};
+const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<string> =>
+  _Set_fromArray(
+    _Array_flatMap(
+      (r: [string, SpanAt]) =>
+        (([n, sp]: [string, SpanAt]) => (_Map_has(n, exts) ? [spanKey(sp)] : ([] as string[])))(r),
+      freeRefs(e, new Set<string>()),
+    ),
+  );
+const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<string>): Expr =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "ECall" && _v.value.fn._tag === "ERef"
+      ? (({
+          value: {
+            fn: { name: n },
+            args,
+            origin,
+            span: csp,
+          },
+        }) =>
           Ast.ECall(
             Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
             [
               Ast.ECall(
                 Ast.ERef(n, synSpan(csp, 3)),
-                map((a: Expr) => lowerTaskCalls(a, exts), args),
+                map((a: Expr) => lowerTaskCalls(a, exts, free), args),
                 origin,
                 synSpan(csp, 2),
               ),
@@ -8567,27 +8606,31 @@ const lowerTaskCalls = (e: Expr, exts: Map<string, number>): Expr =>
             None as Option<string>,
             csp,
           ))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }> & {
+              fn: Extract<
+                Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>["fn"],
+                { _tag: "ERef" }
+              >;
+            };
           },
         )
-      : mapChildren(e, (c: Expr) => lowerTaskCalls(c, exts)))(e);
+      : mapChildren(e, (c: Expr) => lowerTaskCalls(c, exts, free)))(asTaskCall(e, exts, free));
 const taskCallTys = (
   e: Expr,
   exts: Map<string, number>,
+  free: Set<string>,
   env0: Map<string, Scheme>,
   tyAt: Map<string, Ty>,
 ): TypeAt[] => {
   const mine = ((_v) =>
-    _v._tag === "ECall" &&
-    _v.fn._tag === "ERef" &&
-    (({ fn: { name: n }, args, span: csp }) =>
-      eq(_Map_get(n, exts), Some(length(args)) as Option<number>))(
-      _v as Extract<Expr, { _tag: "ECall" }> & {
-        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-      },
-    )
-      ? (({ fn: { name: n }, args, span: csp }) =>
+    _v._tag === "Some" && _v.value._tag === "ECall" && _v.value.fn._tag === "ERef"
+      ? (({
+          value: {
+            fn: { name: n },
+            span: csp,
+          },
+        }) =>
           ((_v) =>
             _v[0]._tag === "Some" && _v[1]._tag === "Some"
               ? (([{ value: task }, { value: sc }]) =>
@@ -8602,37 +8645,39 @@ const taskCallTys = (
                   ],
                 )
               : [])(_tuple(_Map_get(spanKey(csp), tyAt), _Map_get(n, env0))))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }> & {
+              fn: Extract<
+                Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>["fn"],
+                { _tag: "ERef" }
+              >;
+            };
           },
         )
-      : [])(e);
+      : [])(asTaskCall(e, exts, free));
   return concat(
     mine,
-    _Array_flatMap((c: Expr) => taskCallTys(c, exts, env0, tyAt) as TypeAt[], children(e)),
+    _Array_flatMap((c: Expr) => taskCallTys(c, exts, free, env0, tyAt) as TypeAt[], children(e)),
   );
 };
-const bareTaskRefs = (e: Expr, exts: Map<string, number>): PErr[] =>
+const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): PErr[] =>
   ((_v) =>
-    _v._tag === "ECall" &&
-    _v.fn._tag === "ERef" &&
-    (({ fn: { name: n }, args }) => eq(_Map_get(n, exts), Some(length(args)) as Option<number>))(
-      _v as Extract<Expr, { _tag: "ECall" }> & {
-        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-      },
-    )
-      ? (({ fn: { name: n }, args }) => _Array_flatMap((a: Expr) => bareTaskRefs(a, exts), args))(
-          _v as Extract<Expr, { _tag: "ECall" }> & {
-            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+    _v._tag === "Some" && _v.value._tag === "ECall"
+      ? (({ value: { args } }) => _Array_flatMap((a: Expr) => bareTaskRefs(a, exts, free), args))(
+          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
           },
         )
-      : _v._tag === "ERef" && (({ name: n, span: sp }) => _Map_has(n, exts))(_v)
-        ? (({ name: n, span: sp }) =>
-            unsupportedAt(
-              `extern '${n}' that returns a Task, other than called with all its arguments`,
-              sp,
-            ))(_v)
-        : _Array_flatMap((c: Expr) => bareTaskRefs(c, exts), children(e)))(e);
+      : ((_v) =>
+          _v._tag === "ERef" && (({ name: n, span: sp }) => _Set_has(spanKey(sp), free))(_v)
+            ? (({ name: n, span: sp }) =>
+                unsupportedAt(
+                  `extern '${n}' that returns a Task, other than called with all its arguments`,
+                  sp,
+                ))(_v)
+            : _Array_flatMap((c: Expr) => bareTaskRefs(c, exts, free), children(e)))(e))(
+    asTaskCall(e, exts, free),
+  );
 const resultOf: (ty: Ty) => Ty = (ty: Ty) => {
   while (true) {
     {
@@ -8776,7 +8821,10 @@ const emitWasm$ = (
         const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
         const low: Expr = unpattern(
           lowerLists(
-            uniqueLocals(lowerTaskCalls(value, taskExts), new Map<string, string>()),
+            uniqueLocals(
+              lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
+              new Map<string, string>(),
+            ),
             (lsp: SpanAt) => isListAt(tyAt, lsp),
           ),
         );
@@ -8811,7 +8859,7 @@ const emitWasm$ = (
           const { value } = $match;
           return concat(
             concat(listTys(value, tyAt) as TypeAt[], taskTys(value, tyAt) as TypeAt[]),
-            taskCallTys(value, taskExts, env0, tyAt) as TypeAt[],
+            taskCallTys(value, taskExts, taskRefSpans(value, taskExts), env0, tyAt) as TypeAt[],
           );
         }
         default: {
@@ -9128,7 +9176,7 @@ const emitWasm$ = (
     switch ($match._tag) {
       case "SLet": {
         const { value } = $match;
-        return bareTaskRefs(value, taskExts);
+        return bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts));
       }
       default: {
         return [] as PErr[];
@@ -9197,6 +9245,7 @@ const emitWasm$ = (
                                         eqs: Map<number, number>;
                                         cmps: Map<number, number>;
                                         shows: Map<number, number>;
+                                        tojs: Map<number, number>;
                                         froms: Map<number, number>;
                                       }) =>
                                         ((bodies: Result<number[], PErr[]>[]) =>
@@ -10218,6 +10267,7 @@ const emitWasm$ = (
                                                         eqs: new Map<number, number>(),
                                                         cmps: new Map<number, number>(),
                                                         shows: new Map<number, number>(),
+                                                        tojs: new Map<number, number>(),
                                                         froms: new Map<number, number>(),
                                                         failed: new Set<string>(),
                                                       },
@@ -10279,7 +10329,14 @@ const emitWasm$ = (
                                           map(
                                             (i: number) =>
                                               _tuple(i, _Option_unwrapOr(0, _Map_get(i, bnd.toJs))),
-                                            concat(showIdxs, taskIdxs),
+                                            showIdxs,
+                                          ),
+                                        ),
+                                        tojs: _Map_fromEntries(
+                                          map(
+                                            (i: number) =>
+                                              _tuple(i, _Option_unwrapOr(0, _Map_get(i, bnd.toJs))),
+                                            taskIdxs,
                                           ),
                                         ),
                                         froms: _Map_fromEntries(

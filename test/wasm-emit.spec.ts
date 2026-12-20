@@ -2884,3 +2884,37 @@ export let f = (n: number) => let g = (x: number) => mk(x) in let mk = Box in sw
     expect(got.calls).toEqual([...calls]);
   });
 });
+
+describe("Task externs and conversions (PR #259 review)", () => {
+  const fetchExt = `extern fetch : number -> Task<number, string> = "app:net" "fetch"\n`;
+  const run = async (src: string, name: string) => {
+    const mod = wasmModule(bytesOf(`${fetchExt}${src}`));
+    const fetch = (n: number) => async () => ({ _tag: "Ok", value: n * 10 });
+    const ex = new WebAssembly.Instance(mod, { ...wasmImports(mod), "app:net": { fetch } })
+      .exports as Record<string, AnyFn>;
+    return await ex[name]?.();
+  };
+
+  test("a pipe into a Task extern calls it", async () => {
+    expect(await run("export let t = () => 2 |> fetch |> Task.run", "t")).toEqual({
+      _tag: "Ok",
+      value: 20,
+    });
+  });
+
+  test("a parameter that shadows a Task extern is a plain local", async () => {
+    const src =
+      "export let f = (fetch: number) => fetch + 1\nexport let t = () => Task.run(fetch(3))";
+    expect(await run(src, "t")).toEqual({ _tag: "Ok", value: 30 });
+  });
+
+  test("a show the helpers reject stays a diagnostic next to a Task of its type", () => {
+    const result = compileWasmSyncWith(
+      "export let a = () => Task.run(Task.of({ a: 1, b: 2 }))\nexport let s = () => show({ a: 1, b: 2 })",
+      opts,
+    );
+    const messages = result._tag === "Err" ? result.error.map((d) => d.message) : [];
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("wasm: unsupported show of this type");
+  });
+});

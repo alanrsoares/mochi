@@ -118,8 +118,12 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
         (signal) =>
           new Promise((res) => {
             if (signal?.aborted) return;
-            const id = setTimeout(() => res(0), ms);
-            signal?.addEventListener("abort", () => clearTimeout(id), { once: true });
+            const stop = () => clearTimeout(id);
+            const id = setTimeout(() => {
+              signal?.removeEventListener("abort", stop);
+              res(0);
+            }, ms);
+            signal?.addEventListener("abort", stop, { once: true });
           }),
       tasksNew: (): JsTask[] => [],
       tasksPush: (ts: JsTask[], t: JsTask) => {

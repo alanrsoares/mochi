@@ -1406,8 +1406,13 @@ export const _Task_delay: {
     // An aborted delay never settles, like the abandoned arms it serves.
     new Promise((res: any) => {
       if (signal?.aborted) return;
-      const id = setTimeout(() => res(Ok(x)), ms);
-      signal?.addEventListener("abort", () => clearTimeout(id), { once: true });
+      const stop = () => clearTimeout(id);
+      // A settled delay drops its listener, so a long-lived signal keeps none.
+      const id = setTimeout(() => {
+        signal?.removeEventListener("abort", stop);
+        res(Ok(x));
+      }, ms);
+      signal?.addEventListener("abort", stop, { once: true });
     }),
 );
 export const _Task_run: <A, B>(a: () => Promise<Result<A, B>>) => Promise<Result<A, B>> = (
@@ -1420,7 +1425,6 @@ export const _Task_all: <A, B>(
     // Children run under a linked signal, aborted once the fan-out settles.
     const ctl = new AbortController();
     if (signal?.aborted) ctl.abort();
-    signal?.addEventListener("abort", () => ctl.abort(), { once: true });
     const out = new Array(ts.length);
     let left = ts.length;
     let settled = false;
@@ -1428,21 +1432,25 @@ export const _Task_all: <A, B>(
       res(Ok(out));
       return;
     }
+    // The fan-out drops its listener on the parent signal once it settles.
+    const fwd = () => ctl.abort();
+    const settle = (r: any) => {
+      settled = true;
+      signal?.removeEventListener("abort", fwd);
+      res(r);
+    };
+    signal?.addEventListener("abort", fwd, { once: true });
     ts.forEach((t: any, i: any) => {
       void t(ctl.signal).then((r: any) => {
         if (settled) return;
         if (r._tag === "Err") {
-          settled = true;
           ctl.abort();
-          res(r);
+          settle(r);
           return;
         }
         out[i] = r.value;
         left -= 1;
-        if (left === 0) {
-          settled = true;
-          res(Ok(out));
-        }
+        if (left === 0) settle(Ok(out));
       });
     });
   });
@@ -1451,12 +1459,14 @@ export const _Task_race: <A, B>(a: (() => Promise<Result<A, B>>)[]) => () => Pro
     new Promise((res: any) => {
       const ctl = new AbortController();
       if (signal?.aborted) ctl.abort();
-      signal?.addEventListener("abort", () => ctl.abort(), { once: true });
+      const fwd = () => ctl.abort();
+      signal?.addEventListener("abort", fwd, { once: true });
       let settled = false;
       ts.forEach((t: any) => {
         void t(ctl.signal).then((r: any) => {
           if (settled) return;
           settled = true;
+          signal?.removeEventListener("abort", fwd);
           ctl.abort();
           res(r);
         });

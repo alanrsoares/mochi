@@ -54,10 +54,16 @@ async import and resumed it with the value.
 - `examples/async` agrees with the JS backend in the oracle. The oracle
   awaits a value that is a promise, and loads a graph's own extern modules.
 - Between two host promises, the steps of a task run at once on one wasm
-  stack. On JS each step waits for a microtask. Only the order of host
-  effects across concurrent tasks shows the difference.
-- A result goes through JS and back at each `all`, `race` and extern await.
-  A result that holds a closure, a `Set` or a `Map` is a diagnostic.
+  stack. On JS each step waits for a microtask. So the order of host effects
+  can differ: across concurrent tasks, and against the synchronous code
+  around a `run`. On wasm a step can run a host effect before `run` returns;
+  on JS the code after `run` runs first.
+- A result goes through JS and back at each `run`, `all`, `race` and extern
+  await. A result that crosses there and holds a closure, a `Set` or a `Map`
+  is a diagnostic. A result between two steps of one task does not cross.
+- A unit in a result that crosses to JS converts as `false`, where the JS
+  backend has `undefined`. A type variable that nothing fixes defaults to
+  unit (ADR 0188), so a diagnostic would reject `Task.of(1) |> Task.run`.
 - A host without JSPI can load the module, but a task that waits on the host
   throws when it runs.
 - The CPS alternative stays open for a host without JSPI. It would change

@@ -145,7 +145,9 @@ type WasmLoop = { label: number, slots: [number] }
 /// function to its index (ADR 0173), and `externs` each imported extern
 /// (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
 /// function that compares two values of a struct type (ADR 0179), `cmps` the
-/// function that orders them (ADR 0193). `depth` counts
+/// function that orders them (ADR 0193), `shows` the converter a `show`
+/// calls (ADR 0209), and `tojs` and `froms` the converters a `Task` result
+/// crosses with (ADR 0215). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -166,6 +168,7 @@ type WasmCtx = {
   eqs: Map<number, number>,
   cmps: Map<number, number>,
   shows: Map<number, number>,
+  tojs: Map<number, number>,
   froms: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
@@ -1473,11 +1476,11 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_toJs", [x], _) =>
         // A `Task`'s `Result` as its JS value, and back (ADR 0215).
         switch s.reps {
-          | [RRef(i)] when Map.has(i, ctx.shows) => Ok(
+          | [RRef(i)] when Map.has(i, ctx.tojs) => Ok(
               {
                 code: x
                   ++ [16]
-                  ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0)),
+                  ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0)),
                 rep: RStr,
                 extra: s.extra
               }
@@ -3134,6 +3137,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     eqs: shared.eqs,
     cmps: shared.cmps,
     shows: shared.shows,
+    tojs: shared.tojs,
     froms: shared.froms,
     scope,
     base,
@@ -4441,16 +4445,39 @@ let taskRaw = ty => switch ty {
   | _ => Types.tPrim("string")
 }
 
-// A call with all its arguments to an extern that returns a `Task` becomes
-// `Task.fromJs(raw(args))`: the host's thunk, awaited when the task runs.
-// The three new nodes take synthetic spans that `taskCallTys` types.
-let lowerTaskCalls = (e, exts: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef(n, _), args, origin, csp) when Map.get(n, exts) == Some(Array.length(args)) => Ast.ECall(
+// A call with all its arguments to an extern that returns a `Task`, as a
+// call or a pipe. `free` holds the spans of the references to such externs
+// that no local binding shadows.
+let asTaskCall = (e, exts: Map<string, number>, free: Set<string>) =>
+  let c = switch e {
+    | Ast.EPipe(left, right, fast, sp) => pipeCall(left, right, fast, sp)
+    | _ => e
+  } in
+    switch c {
+      | Ast.ECall(Ast.ERef(n, rsp), args, _, _) when Set.has(spanKey(rsp), free) && Map.get(n, exts) == Some(Array.length(args)) => Some(
+          c
+        )
+      | _ => None
+    }
+
+// The spans of the references in `e` to an extern that returns a `Task`.
+let taskRefSpans = (e, exts: Map<string, number>) =>
+  Set.fromArray(
+    freeRefs(e, Set.empty)
+      |> Array.flatMap(r =>
+        let (n, sp) = r in Map.has(n, exts) ? [spanKey(sp)] : [])
+  )
+
+// Such a call becomes `Task.fromJs(raw(args))`: the host's thunk, awaited
+// when the task runs. The three new nodes take synthetic spans that
+// `taskCallTys` types.
+let lowerTaskCalls = (e, exts: Map<string, number>, free: Set<string>) => switch asTaskCall(e, exts, free) {
+  | Some(Ast.ECall(Ast.ERef(n, _), args, origin, csp)) => Ast.ECall(
       Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
       [
         Ast.ECall(
           Ast.ERef(n, synSpan(csp, 3)),
-          args |> map(a => lowerTaskCalls(a, exts)),
+          args |> map(a => lowerTaskCalls(a, exts, free)),
           origin,
           synSpan(csp, 2)
         )
@@ -4458,12 +4485,12 @@ let lowerTaskCalls = (e, exts: Map<string, number>) => switch e {
       None,
       csp
     )
-  | _ => mapChildren(e, c => lowerTaskCalls(c, exts))
+  | _ => mapChildren(e, c => lowerTaskCalls(c, exts, free))
 }
 
-let taskCallTys = (e, exts: Map<string, number>, env0: Map<string, Schemes.Scheme>, tyAt: Map<string, Types.Ty>) =>
-  let mine = switch e {
-    | Ast.ECall(Ast.ERef(n, _), args, _, csp) when Map.get(n, exts) == Some(Array.length(args)) => switch (Map.get(spanKey(csp), tyAt), Map.get(n, env0)) {
+let taskCallTys = (e, exts: Map<string, number>, free: Set<string>, env0: Map<string, Schemes.Scheme>, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch asTaskCall(e, exts, free) {
+    | Some(Ast.ECall(Ast.ERef(n, _), _, _, csp)) => switch (Map.get(spanKey(csp), tyAt), Map.get(n, env0)) {
         | (Some(task), Some(sc)) => let str = Types.tPrim("string") in
             [
               { span: synSpan(csp, 1), ty: Types.TyFn(str, task), sym: None },
@@ -4474,19 +4501,22 @@ let taskCallTys = (e, exts: Map<string, number>, env0: Map<string, Schemes.Schem
       }
     | _ => []
   } in
-    mine ++ Array.flatMap(c => taskCallTys(c, exts, env0, tyAt), children(e))
+    mine
+      ++ Array.flatMap(c => taskCallTys(c, exts, free, env0, tyAt), children(e))
 
 // A reference to a `Task` extern other than such a call: a diagnostic.
-let bareTaskRefs = (e, exts: Map<string, number>) => switch e {
-  | Ast.ECall(Ast.ERef(n, _), args, _, _) when Map.get(n, exts) == Some(Array.length(args)) => Array.flatMap(
-      a => bareTaskRefs(a, exts),
+let bareTaskRefs = (e, exts: Map<string, number>, free: Set<string>) => switch asTaskCall(e, exts, free) {
+  | Some(Ast.ECall(_, args, _, _)) => Array.flatMap(
+      a => bareTaskRefs(a, exts, free),
       args
     )
-  | Ast.ERef(n, sp) when Map.has(n, exts) => unsupportedAt(
-      "extern '${n}' that returns a Task, other than called with all its arguments",
-      sp
-    )
-  | _ => Array.flatMap(c => bareTaskRefs(c, exts), children(e))
+  | _ => switch e {
+      | Ast.ERef(n, sp) when Set.has(spanKey(sp), free) => unsupportedAt(
+          "extern '${n}' that returns a Task, other than called with all its arguments",
+          sp
+        )
+      | _ => Array.flatMap(c => bareTaskRefs(c, exts, free), children(e))
+    }
 }
 
 // The result type past every arrow.
@@ -4560,7 +4590,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
           lowerLists(uniqueLocals(
-            lowerTaskCalls(value, taskExts),
+            lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
             Map.empty
           ), (lsp: Ast.Span) => isListAt(tyAt, lsp))
         ) in
@@ -4585,7 +4615,13 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       |> Array.flatMap(s => switch s {
         | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
             ++ taskTys(value, tyAt)
-            ++ taskCallTys(value, taskExts, env0, tyAt)
+            ++ taskCallTys(
+              value,
+              taskExts,
+              taskRefSpans(value, taskExts),
+              env0,
+              tyAt
+            )
         | _ => []
       })) in
   let mono = monomorphize(plain, env, typed, lib) in
@@ -4745,7 +4781,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }) in
   let taskRefErrs = stmts
     |> Array.flatMap(s => switch s {
-      | Ast.SLet(_, _, _, value, _, _, _) => bareTaskRefs(value, taskExts)
+      | Ast.SLet(_, _, _, value, _, _, _) => bareTaskRefs(
+          value,
+          taskExts,
+          taskRefSpans(value, taskExts)
+        )
       | _ => []
     }) in
   let externErrs = externs
@@ -4913,8 +4953,10 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     eqs,
     cmps,
     shows: Map.fromEntries(
-      showIdxs ++ taskIdxs
-        |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+      showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+    ),
+    tojs: Map.fromEntries(
+      taskIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
     ),
     froms: Map.fromEntries(
       taskIdxs |> map(i => (i, Map.get(i, bnd.fromJs) |> Option.unwrapOr(0)))
@@ -4943,6 +4985,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               eqs: #{},
               cmps: #{},
               shows: #{},
+              tojs: #{},
               froms: #{},
               failed: Set.empty
             },
