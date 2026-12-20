@@ -285,6 +285,38 @@ backend") and [ADR 0184](adr/0184-wasm-let-bind-and-result.md).
 - `Result.map`, `mapErr`, `flatMap`, `unwrapOr`, `isOk` and `isErr` behave as
   in the JS backend. An `Err` that `map` or `flatMap` passes on is unchanged.
 
+## `Task`
+
+Backed by `test/wasm-oracle.spec.ts` ("Task combinators run through JSPI",
+`examples/async`) and [ADR 0215](adr/0215-wasm-task-through-jspi.md).
+
+- A `Task` runs nothing until `Task.run` or `Task.runWith` starts it. Each
+  run starts it again, as on JS. `run` gives a JS `Promise` of the JS
+  backend's `Result`.
+- `let!`, `of`, `fail`, `map`, `mapErr`, `andThen`, `recover`, `fromResult`,
+  `match`, `delay`, `all`, `race` and `traverse` behave as on JS. `all` settles
+  `Err` on the first failure, keeps input order, and aborts the other
+  children's signal. `race` settles on the first task to settle.
+- An extern that returns a `Task` gives the JS backend's thunk. The task
+  calls it with the signal when it runs.
+- Difference: on JS each step settles in a later microtask. On wasm the steps
+  between two host promises run at once, on one wasm stack. The order of host
+  effects can show it: across two concurrent tasks, and against the
+  synchronous code around a `run`. On wasm a step can run a host effect before
+  `run` returns; on JS the code after `run` runs first.
+- A `Task` result crosses to JS and back at `run`, `all`, `race` and an extern
+  await, so there its payload and error must convert as an export's value
+  does. A result that crosses and holds a function, a `Set` or a `Map` is a
+  diagnostic. A result between two steps of one task does not cross. A unit
+  in a result that crosses to JS converts as `false`, where JS has
+  `undefined`: a type variable that nothing fixes defaults to unit (ADR
+  0188), so a diagnostic would reject `Task.of(1)`. A
+  `Task` extern that is not called with all its arguments, directly or by a
+  pipe, is a diagnostic.
+- The host needs JSPI (`WebAssembly.Suspending` and `WebAssembly.promising`).
+  Bun 1.5 and Node 26 have it. Without it, a `Task` that waits on the host
+  throws when it runs.
+
 ## Unit and nullary functions
 
 Backed by `test/wasm-emit.spec.ts` ("unit and nullary functions agree with
@@ -410,6 +442,19 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   ([ADR 0206](adr/0206-wasm-externs-convert-at-the-boundary.md)). A `Set`, a
   `Map`, a closure or a record with an optional field, also one nested in a
   parameter or result, that an extern takes or returns is a diagnostic.
+- The `get`, `set`, `send`, `new`, `variadic`, `get_index` and `set_index`
+  conventions behave as on JS. The host makes each import from its module
+  name; a `new` from a package needs the host to give `newImports` of the
+  package. A `get` or `set` on a record reads or writes the struct in place,
+  so a `set` is seen through every reference, as on JS. An `extern type`
+  value is an `externref`. An extern that is a value, such as
+  `extern pi : number`, is an imported global, read at each use. A unit
+  parameter passes no JS argument, and a unit
+  result is unit. A type variable converts by the rep it has at each call; at
+  a struct type it is a diagnostic
+  ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)).
+- Difference: `==`, `compare` and `show` on an `extern type` value trap,
+  because they call the string builtins.
 - A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
   as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
   makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).

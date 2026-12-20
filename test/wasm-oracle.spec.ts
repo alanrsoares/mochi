@@ -36,14 +36,29 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
 import { buildModulesWith, buildWasmWith } from "@mochi/compiler/module";
-import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
+import { newImports, wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, readRepo, repoPath } from "@mochi/test-support";
 
 const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
 
 type SourceCase = { id: string; source: string; names: readonly string[] };
-/** A module graph: `dir` is copied, and `entry` gets the oracle exports. */
-type GraphCase = { id: string; dir: string; entry: string; names: readonly string[] };
+/**
+ * A module graph: `dir` is copied, and `entry` gets the oracle exports.
+ * `stubs` are packages the graph imports, each written as `index.js`.
+ */
+type GraphCase = {
+  id: string;
+  dir: string;
+  entry: string;
+  names: readonly string[];
+  stubs?: Record<string, string>;
+};
+
+// `three`'s `Vector3`, as far as examples/interop uses it.
+const vector3Stub = `export class Vector3 {
+  constructor(x, y, z) { this.x = x; this.y = y; this.z = z; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+}`;
 type Case = SourceCase | GraphCase;
 
 type Outcome =
@@ -84,6 +99,7 @@ const exampleCases: Case[] = [
     dir: "examples/interop",
     entry: "main.mochi",
     names: ["displayName", "renamed", "pointX"],
+    stubs: { three: vector3Stub },
   },
   {
     id: "examples/async",
@@ -655,6 +671,35 @@ let out = (
 }
 let out = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`,
   ),
+  inline(
+    "Task combinators run through JSPI (ADR 0215)",
+    `type ApiError = | NotFound(number) | Offline(string)
+let lookup = (id: number) =>
+  id == 7 ? Task.fail(NotFound(id)) : Task.delay(5, { id, name: "u\${show(id)}" })
+let names = ids => Task.traverse(id => lookup(id) |> Task.map(u => u.name), ids)
+let chained = let! a = lookup(1) in let! b = Task.delay(1, a.id + 1) in Task.of(b * 10)
+extern signalAfter : number -> AbortSignal = global "AbortSignal" "timeout"
+let everyone = Task.run(names([1, 2, 3]))
+let partial = Task.run(names([1, 7]))
+let matched = Task.run(lookup(7) |> Task.match(u => u.name, e => "err"))
+let recovered = Task.run(lookup(7) |> Task.recover(e => Task.of({ id: 0, name: "none" })))
+let fastest = Task.run(Task.race([Task.delay(50, "slow"), Task.delay(1, "quick")]))
+let lifted = Task.run(Task.fromResult(Err("bad")) |> Task.mapErr(e => "\${e}!"))
+let empty = Task.run(Task.all([]) |> Task.map(xs => Array.length(xs)))
+let bound = Task.run(chained)
+let signalled = Task.runWith(signalAfter(1000), lookup(2) |> Task.map(u => u.name))`,
+    [
+      "everyone",
+      "partial",
+      "matched",
+      "recovered",
+      "fastest",
+      "lifted",
+      "empty",
+      "bound",
+      "signalled",
+    ],
+  ),
 ];
 
 const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...examplesSpecCases];
@@ -665,12 +710,6 @@ const cases: readonly Case[] = [...conformanceCases, ...exampleCases, ...example
 const capability: Record<string, string> = {
   // Outside the subset: a union type with a function member.
   "conformance/runtime-tuple-let-union": "unsupported type of 'apply'",
-  // Outside the subset: user FFI (get, set and new externs; ADR 0175).
-  "examples/interop": "unsupported extern 'getName'",
-  // Outside the subset: `Task` and FFI.
-  "examples/async": "unsupported type of extern 'fetchUser'",
-  // Outside the subset: an extern that is a value, not a function.
-  "examples/modules": "unsupported type of extern 'geometry:0.pi'",
 };
 
 // --- the harness ------------------------------------------------------------
@@ -685,24 +724,38 @@ const sameValue = (wasm: unknown, js: unknown): boolean =>
 
 type Observed = Record<string, unknown>;
 
-/** Instantiate `bytes`, call each oracle export, and compare with `js()`. */
-const compare = (
+/** Each value, with a promise (a `Task.run`) replaced by what it settles to. */
+const settle = async (values: Observed): Promise<Observed> =>
+  Object.fromEntries(await Promise.all(Object.entries(values).map(async ([k, v]) => [k, await v])));
+
+/**
+ * Instantiate `bytes`, call each oracle export, and compare with `js()`. A
+ * graph's own extern modules (`./runtime.mjs`) load from `dir`, and a
+ * `new "pkg" "C"` extern's package resolves from `dir` (ADR 0216).
+ */
+const compare = async (
   bytes: Uint8Array<ArrayBuffer>,
   names: readonly string[],
   js: () => Observed,
-): Outcome => {
+  dir?: string,
+): Promise<Outcome> => {
   let wasm: Observed;
   try {
     const mod = wasmModule(bytes);
-    const exports = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<
-      string,
-      () => unknown
-    >;
-    wasm = Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()]));
+    const imports: WebAssembly.Imports = { ...wasmImports(mod) };
+    for (const imp of WebAssembly.Module.imports(mod))
+      if (dir !== undefined && imp.module.startsWith("."))
+        imports[imp.module] ??= (await import(join(dir, imp.module))) as WebAssembly.ModuleImports;
+      else if (dir !== undefined && imp.module.startsWith("mochi:new:") && imp.name !== "")
+        imports[imp.module] ??= newImports(
+          await import(Bun.resolveSync(imp.module.slice(10), dir)),
+        );
+    const exports = new WebAssembly.Instance(mod, imports).exports as Record<string, () => unknown>;
+    wasm = await settle(Object.fromEntries(names.map((n) => [n, exports[`__oracle_${n}`]?.()])));
   } catch (e) {
     return { class: "mismatch", detail: `wasm crashed: ${String(e)}` };
   }
-  const expected = js();
+  const expected = await settle(js());
   const differs = names.filter((n) => !sameValue(wasm[n], expected[n]));
   return differs.length === 0
     ? { class: "agree" }
@@ -725,7 +778,7 @@ const failed = (errors: readonly Diagnostic[]): Outcome => {
     : { class: "mismatch", detail: `wasm compile failed: ${messages.join("; ")}` };
 };
 
-const runSource = (c: SourceCase): Outcome => {
+const runSource = (c: SourceCase): Promise<Outcome> | Outcome => {
   const built = compileWasmSyncWith(`${c.source}\n${oracleExports(c.names)}`, opts);
   if (built._tag === "Err") return failed(built.error);
   return compare(
@@ -745,6 +798,10 @@ const runGraph = async (c: GraphCase): Promise<Outcome> => {
   const dir = mkdtempSync(join(cache, "wasm-oracle-"));
   try {
     cpSync(repoPath(import.meta.url, c.dir), dir, { recursive: true });
+    for (const [pkg, source] of Object.entries(c.stubs ?? {})) {
+      mkdirSync(join(dir, "node_modules", pkg), { recursive: true });
+      writeFileSync(join(dir, "node_modules", pkg, "index.js"), source);
+    }
     const entry = join(dir, c.entry);
     const plain = readFileSync(entry, "utf8").replace(/^export let /gm, "let ");
     writeFileSync(entry, `${plain}\n${oracleExports(c.names)}`);
@@ -759,7 +816,7 @@ const runGraph = async (c: GraphCase): Promise<Outcome> => {
     }
     const mod = (await import(entry.replace(/\.mochi$/, ".js"))) as Record<string, () => unknown>;
     const values = Object.fromEntries(c.names.map((n) => [n, mod[`__oracle_${n}`]?.()]));
-    return compare(built.value, c.names, () => values);
+    return await compare(built.value, c.names, () => values, dirname(entry));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

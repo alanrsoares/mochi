@@ -26,6 +26,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import {
   children,
   freeRefs,
+  mapChildren,
   interpExprs,
   liftProgram,
   unpattern,
@@ -83,13 +84,21 @@ type WasmGlobal = {
   tys: Map<string, Types.Ty>,
   sp: Ast.Span
 }
-/// An extern the module imports as a function (ADR 0175): its index and type.
-/// An imported extern: its function index, its signature, the code that
-/// converts each argument to a JS value, and the code that converts its
-/// result back (ADR 0206).
+/// A position in an extern's signature (ADR 0216): a value of one rep, a
+/// unit (JS gets no argument, and the result is ignored), or a type
+/// variable (any JS value, converted at each call by the rep it has there).
+type WasmXPos =
+  | XRep(rep: WasmRep)
+  | XUnit
+  | XAny
+/// An extern (ADR 0175): `call` is the 0x10 call of its import, or a
+/// `struct.get`/`struct.set` on a record receiver (ADR 0216). `args` is the
+/// code that converts each `XRep` argument to a JS value and `back` the code
+/// that converts an `XRep` result back (ADR 0206).
 type WasmExtern = {
-  index: number,
-  sig: WasmSig,
+  call: [number],
+  params: [WasmXPos],
+  result: WasmXPos,
   args: [[number]],
   back: [number]
 }
@@ -144,7 +153,9 @@ type WasmLoop = { label: number, slots: [number] }
 /// function to its index (ADR 0173), and `externs` each imported extern
 /// (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
 /// function that compares two values of a struct type (ADR 0179), `cmps` the
-/// function that orders them (ADR 0193). `depth` counts
+/// function that orders them (ADR 0193), `shows` the converter a `show`
+/// calls (ADR 0209), and `tojs` and `froms` the converters a `Task` result
+/// crosses with (ADR 0215). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
@@ -165,6 +176,8 @@ type WasmCtx = {
   eqs: Map<number, number>,
   cmps: Map<number, number>,
   shows: Map<number, number>,
+  tojs: Map<number, number>,
+  froms: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -376,13 +389,26 @@ let widenLits = ty => switch ty {
     )
   | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
   | Types.TyCon("List", [_]) => aliasTys(ty)
+  | Types.TyCon("Task", [_, _]) => aliasTys(ty)
+  | Types.TyCon("Promise", [_]) => aliasTys(ty)
+  | Types.TyCon("AbortSignal", []) => aliasTys(ty)
   | t => t
 }
 
 /// A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
 /// `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
 /// Each `List<a>` is the helpers' variant `WasmList_<a>` (ADR 0212).
+/// A `Task<a, e>` is a closure `string -> Result<a, e>`, and a `Promise` or
+/// an `AbortSignal` a `string` (ADR 0215). shortcut: a JS value that is not
+/// a string travels as an `externref` typed `string`; a program cannot reach
+/// a string operation on it, since its own type stays opaque.
 export let aliasTys = ty => switch ty {
+  | Types.TyCon("Task", [a, e]) => Types.TyFn(
+      Types.tPrim("string"),
+      Types.TyCon("Result", [aliasTys(a), aliasTys(e)])
+    )
+  | Types.TyCon("Promise", [_]) => Types.tPrim("string")
+  | Types.TyCon("AbortSignal", []) => Types.tPrim("string")
   | Types.TyCon("Dict", [v]) => Types.TyCon(
       "Map",
       [Types.tPrim("string"), aliasTys(v)]
@@ -394,6 +420,32 @@ export let aliasTys = ty => switch ty {
   | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(aliasTys))
   | t => t
 }
+/// A type with each name in `names`, an `extern type` (ADR 0216), as a
+/// `string`: a host value travels as an `externref`, as an `AbortSignal`
+/// does. shortcut: `==`, `compare` and `show` on one call the string
+/// builtins, which trap on a value that is not a string; an externref rep
+/// of its own that calls the runtime's `eq` would lift that.
+let opaqueTys = (names: Set<string>, ty) => switch ty {
+  | Types.TyCon(n, []) when Set.has(n, names) => Types.tPrim("string")
+  | Types.TyCon(n, args) => Types.TyCon(
+      n,
+      args |> map(a => opaqueTys(names, a))
+    )
+  | Types.TyFn(a, b) => Types.TyFn(opaqueTys(names, a), opaqueTys(names, b))
+  | Types.TyRecord(row) => Types.TyRecord(opaqueRow(names, row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(m => opaqueTys(names, m)))
+  | t => t
+}
+let opaqueRow = (names: Set<string>, row) => switch row {
+  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
+      l,
+      opaqueTys(names, t),
+      o,
+      opaqueRow(names, rest)
+    )
+  | r => r
+}
+
 let aliasRow = row => switch row {
   | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
       l,
@@ -724,9 +776,17 @@ let ctorOf = (c: Ast.Ctor, tag, base, siblings, payload: Option<[Types.Ty]>, bas
         c.span
       )
 
-// 0x5F struct: a record's fields, all immutable.
-let recType = (r: WasmRec) =>
-  [95] ++ vec(r.fields |> map(f => valType(f) ++ [0]))
+// 0x5F struct: a record's fields, immutable but for each `key.label` in
+// `muts` that a `set` extern writes (ADR 0216).
+let recType = (k, r: WasmRec, muts: Set<string>) =>
+  [95]
+    ++ vec(
+      indexed(r.fields)
+        |> map(jf =>
+          let (j, f) = jf in
+          let l = Array.get(j, r.labels) |> Option.unwrapOr("") in
+            valType(f) ++ [Set.has("${k}.${l}", muts) ? 1 : 0])
+    )
 
 // 0x60 func: the closure itself, then the argument, to the result.
 let codeType = (a: WasmArrow) =>
@@ -1031,6 +1091,22 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
           param: repOf(a.from, bases) |> Option.unwrapOr(RNever),
           result: repOf(a.to, bases) |> Option.unwrapOr(RNever)
         }) in
+  // Each record field a `set` extern writes, as `key.label` (ADR 0216).
+  let muts = Set.fromArray(
+    stmts
+      |> Array.flatMap(st => switch st {
+        | Ast.SExtern(name, _, _, _, modName, _, _, _, _, _) when Str.startsWith("mochi:set:", modName) => Map.get(
+            name,
+            env
+          )
+            |> Option.flatMap(sc => paramTys(sc.ty, 1))
+            |> Option.flatMap(Array.head)
+            |> Option.flatMap(t => tyKey(t, bases))
+            |> Option.mapOr([], k =>
+              ["${k}.${Str.slice(10, Str.length(modName), modName)}"])
+        | _ => []
+      })
+  ) in
   let recList = indexed(shapes)
     |> map(ik =>
       let (i, kf) = ik in
@@ -1089,7 +1165,7 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
               |> Array.flatMap(c =>
                 Map.get(ctorKey(v, c), ctors)
                   |> Option.mapOr([], x => [ctorType(x)])))))
-        ++ (recList |> map(kr => let (_, r) = kr in recType(r)))
+        ++ (recList |> map(kr => let (k, r) = kr in recType(k, r, muts)))
         ++ (arrowList |> Array.flatMap(a => [codeType(a), cloType(a)]))
         ++ (arrList |> map(arrType)),
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
@@ -1455,6 +1531,58 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
           s.extra,
           sp
         )
+      | ("__wasm_toJs", [x], _) =>
+        // A `Task`'s `Result` as its JS value, and back (ADR 0215).
+        switch s.reps {
+          | [RRef(i)] when Map.has(i, ctx.tojs) => Ok(
+              {
+                code: x
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0)),
+                rep: RStr,
+                extra: s.extra
+              }
+            )
+          | _ => unsupported("Task result that does not cross to JS", sp)
+        }
+      | ("__wasm_fromJs", [x], _) => switch repAt(ctx, sp) {
+          | RRef(i) when Map.has(i, ctx.froms) => Ok(
+              {
+                code: x
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.froms) |> Option.unwrapOr(0)),
+                rep: RRef(i),
+                extra: s.extra
+              }
+            )
+          | _ => unsupported("Task result that does not cross from JS", sp)
+        }
+      | ("__wasm_jsTask", [c], _) =>
+        // The host's `task` takes the closure's code (0x70 funcref) and the
+        // closure as an `externref` (0xFB 0x1B extern.convert_any), and gives
+        // a JS thunk that runs it through `WebAssembly.promising`.
+        switch (s.reps, Map.get("task", ctx.imports)) {
+          | ([RRef(i)], Some(imp)) => switch Map.get(i, ctx.arrows) {
+              | Some(a) => Ok(
+                  {
+                    code: c
+                      ++ [33]
+                      ++ uleb(slot)
+                      ++ [32]
+                      ++ uleb(slot)
+                      ++ structGet(a.clo, 0)
+                      ++ [32]
+                      ++ uleb(slot)
+                      ++ [251, 27, 16]
+                      ++ uleb(imp),
+                    rep: RStr,
+                    extra: s.extra ++ [RRef(i)]
+                  }
+                )
+              | None => unsupported("Task closure", sp)
+            }
+          | _ => unsupported("Task closure", sp)
+        }
       | ("__wasm_fsqrt", [x], _) =>
         // The prelude's `sqrt`, `min` and `max`: f64.sqrt 0x9F, f64.min 0xA4 and
         // f64.max 0xA5, which treat NaN and -0 as `Math.sqrt`, `Math.min` and
@@ -1647,24 +1775,55 @@ let strCall = (ctx: WasmCtx, name, code, after, rep, extra: [WasmRep], sp) => sw
   | None => unsupported("string operation '${name}' (import missing)", sp)
 }
 
-// A saturated call to an imported extern, each value converted at the
-// boundary (ADR 0206).
+// A saturated call to an extern, each value converted at the boundary
+// (ADR 0206). A unit argument is dropped and a unit result is 0; a type
+// variable converts by the rep its value has at the call (ADR 0216).
 let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ctx.externs) {
-  | Some(x) when Array.length(s.codes) == Array.length(x.sig.params) => Ok(
-      {
-        code: flat(
-          indexed(s.codes)
-            |> map(jc =>
-              let (j, c) = jc in
-                c ++ (Array.get(j, x.args) |> Option.unwrapOr([])))
+  | Some(x) when Array.length(s.codes) == Array.length(x.params) => let host = (n, code) => switch Map.get(n, ctx.imports) {
+      | Some(i) => Ok(code ++ [16] ++ uleb(i))
+      | None => unsupported("extern '${name}' (import '${n}' missing)", sp)
+    } in
+    let toJs = (r, c) => switch r {
+      | RF64 => host("boxNum", c)
+      | RI32 => host("boxBool", c)
+      | RStr => Ok(c)
+      | _ => unsupported(
+          "extern '${name}' with a type variable at a struct type",
+          sp
         )
-          ++ [16]
-          ++ uleb(x.index)
-          ++ x.back,
-        rep: x.sig.result,
-        extra: s.extra
-      }
-    )
+    } in
+    let? codes = allOk(
+      indexed(s.codes)
+        |> map(jc =>
+          let (j, c) = jc in
+            switch (Array.get(j, x.params), Array.get(j, s.reps)) {
+              | (Some(XUnit), _) => Ok(c ++ [26])
+              | (Some(XAny), Some(r)) => toJs(r, c)
+              | _ => Ok(c ++ (Array.get(j, x.args) |> Option.unwrapOr([])))
+            })
+    ) in
+    let call = flat(codes) ++ x.call in
+    let? out = switch x.result {
+      | XRep(r) => Ok({ code: call ++ x.back, rep: r })
+      | XUnit => Ok({ code: call ++ [65, 0], rep: RI32 })
+      | XAny => let isUnit = Map.get(spanKey(sp), ctx.tys)
+          |> Option.exists(t => widenLits(t) == Types.tPrim("unit")) in
+          switch repAt(ctx, sp) {
+            | RI32 when isUnit == true => Ok(
+                { code: call ++ [26, 65, 0], rep: RI32 }
+              )
+            | RF64 => host("unboxNum", call)
+                |> Result.map(c => { code: c, rep: RF64 })
+            | RI32 => host("unboxBool", call)
+                |> Result.map(c => { code: c, rep: RI32 })
+            | RStr => Ok({ code: call, rep: RStr })
+            | _ => unsupported(
+                "extern '${name}' with a type variable at a struct type",
+                sp
+              )
+          }
+    } in
+      Ok({ code: out.code, rep: out.rep, extra: s.extra })
   | _ => unsupported("partial application of extern '${name}'", sp)
 }
 
@@ -1675,50 +1834,136 @@ let arity = ty => switch ty { | Types.TyFn(_, b) => 1 + arity(b) | _ => 0 }
 // a JS value (ADR 0206).
 let jsParam = r => r == RI32 || isRef(r) ? RStr : r
 
-// An extern as an imported function, or why it cannot be one. A struct
-// parameter or result converts at the boundary when every struct type it
-// reaches converts (ADR 0180, ADR 0206). Unit has the bool's rep, so JS
-// would get `false` where the JS backend passes `undefined`: no unit.
+// An extern's position: a type variable, a unit, or a rep. A unit inside
+// another type has no JS value of its own: none.
+let xPos = (t, tys) => switch t {
+  | Types.TyVar(_) => Some(XAny)
+  | Types.TyCon("unit", []) => Some(XUnit)
+  | _ => hasUnit(t, tys.units, tys.bases)
+      ? None
+      : repOf(t, tys.bases) |> Option.map(r => XRep(r))
+}
+
+// The reps of an extern's `XRep` positions, as a signature.
+let xSig = (ps: [WasmXPos], r: WasmXPos) =>
+  let repOfX = p => switch p { | XRep(x) => [x] | _ => [] } in
+    {
+      params: Array.flatMap(repOfX, ps),
+      result: repOfX(r) |> Array.head |> Option.unwrapOr(RI32)
+    }
+
+// A `get` or `set` of field `label` on a record receiver of rep `r`: its
+// struct type and field index, when the field has rep `field`.
+let recField = (tys, r, label, field) => switch r {
+  | RRef(i) => Map.get(i, tys.names)
+      |> Option.flatMap(k => Map.get(k, tys.recs))
+      |> Option.flatMap(rec =>
+        indexed(rec.labels)
+          |> Array.find(jl =>
+            let (j, l) = jl in
+              l == label && Array.get(j, rec.fields) == Some(field))
+          |> Option.map(jl => let (j, _) = jl in (i, j)))
+  | _ => None
+}
+
+// A `get` or `set` extern on a record is a struct op in place (ADR 0216):
+// JS reads and writes the object itself, not a converted copy.
+let inlineOp = (modName, ps: [WasmXPos], r: WasmXPos, tys) =>
+  let label = Str.slice(10, Str.length(modName), modName) in
+    switch (Str.startsWith("mochi:get:", modName), Str.startsWith("mochi:set:", modName), ps, r) {
+      | (true, _, [XRep(rcv)], XRep(f)) => recField(tys, rcv, label, f)
+          |> Option.map(ij => let (i, j) = ij in structGet(i, j))
+      | (_, true, [XRep(rcv), XRep(f)], XUnit) => recField(tys, rcv, label, f)
+          |> Option.map(ij => let (i, j) = ij in [251, 5] ++ uleb(i) ++ uleb(j))
+      | _ => None
+    }
+
+// An extern as an imported function, an imported global or a struct op,
+// or why it cannot be one. A value extern (`extern pi : number`) is an
+// immutable global: `f64` for a number, else an `externref` that converts
+// at each read as a result does (ADR 0216). A struct parameter or result converts at the boundary when every
+// struct type it reaches converts (ADR 0180, ADR 0206). The host makes the
+// `get`, `set`, `send` and `new` imports from their module names.
 let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
-  let sig = Map.get(name, env)
-    |> Option.flatMap(sc => sigOf(sc.ty, arity(sc.ty), tys.bases)) in
+  let n = Map.get(name, env) |> Option.mapOr(0, sc => arity(sc.ty)) in
+  let pos = Map.get(name, env)
+    |> Option.flatMap(sc =>
+      paramTys(sc.ty, n)
+        |> Option.flatMap(ps => allSome(ps |> map(p => xPos(p, tys))))
+        |> Option.flatMap(ps =>
+          xPos(resultOf(sc.ty), tys) |> Option.map(r => (ps, r)))) in
   let converts = (x: WasmSig) =>
     !isRef(
       x.result
     ) && Option.isNone(
       Array.find(isRef, x.params)
     ) || Option.isSome(bndReach(tys, x)) in
-    Str.startsWith(
-      "mochi:get:",
-      modName
-    ) || Str.startsWith(
-      "mochi:set:",
-      modName
-    ) || Str.startsWith("mochi:new:", modName)
-      ? unsupported(
-        "extern '${name}' (only functions, not get, set or new)",
-        sp
-      )
-      : Option.isNone(utf8(modName)) || Option.isNone(utf8(imported))
+    Option.isNone(utf8(modName)) || Option.isNone(utf8(imported))
       ? unsupported(
         "extern '${name}' with a lone surrogate in its module or name",
         sp
       )
-      : switch sig {
-        | Some(x) when Array.length(x.params) > 0 && x.result != RNever && converts(x) && !(Map.get(name, env) |> Option.exists(sc => hasUnit(sc.ty, tys.units, tys.bases))) => Ok(
+      : switch pos {
+        | Some(([], XRep(r))) when r != RNever && converts(xSig([], XRep(r))) => Ok(
             {
               name,
-              sig: x,
-              imp: {
-                name: imported,
-                module: modName,
-                ty: [96]
-                  ++ vec(x.params |> map(r => valType(jsParam(r))))
-                  ++ [1]
-                  ++ valType(outerRep(x.result))
-              }
+              params: [],
+              result: XRep(r),
+              sig: xSig([], XRep(r)),
+              imp: None,
+              op: [],
+              val: Some(
+                { name: imported, module: modName, ty: valType(jsParam(r)) }
+              )
             }
           )
+        | Some((ps, r)) when n > 0 && r != XRep(RNever) => switch inlineOp(modName, ps, r, tys) {
+            | Some(op) => Ok(
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: None,
+                  op,
+                  val: None
+                }
+              )
+            | None when converts(xSig(ps, r)) => Ok(
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: Some(
+                    {
+                      name: imported,
+                      module: modName,
+                      ty: [96]
+                        ++ vec(
+                          ps
+                            |> Array.flatMap(p => switch p {
+                              | XRep(x) => [valType(jsParam(x))]
+                              | XUnit => []
+                              | XAny => [[111]]
+                            })
+                        )
+                        ++ switch r {
+                          | XRep(x) => [1] ++ valType(outerRep(x))
+                          | XUnit => [0]
+                          | XAny => [1, 111]
+                        }
+                    }
+                  ),
+                  op: [],
+                  val: None
+                }
+              )
+            | None => unsupported(
+                "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+                sp
+              )
+          }
         | _ => unsupported(
             "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
             sp
@@ -2832,6 +3077,12 @@ Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx
       | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
       | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
       | _ when Set.has(name, ctx.failed) => Err([])
+      | _ when Map.get(name, ctx.externs) |> Option.exists(x => x.params == []) => externCall(
+          ctx,
+          name,
+          { codes: [], reps: [], extra },
+          sp
+        )
       | _ when name == "pi" && !Map.has(name, ctx.externs) => preludePi(extra)
       | _ => unrefd(name, sp)
     }
@@ -3067,6 +3318,8 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     eqs: shared.eqs,
     cmps: shared.cmps,
     shows: shared.shows,
+    tojs: shared.tojs,
+    froms: shared.froms,
     scope,
     base,
     depth: 0,
@@ -3640,6 +3893,30 @@ let bndImports = [
 ]
 
 // The runtime's `show` on a JS value (ADR 0209).
+// A wasm closure as a JS `Task` thunk (ADR 0215): its code, a `funcref`
+// (0x70), and the closure.
+let taskImport = {
+  name: "task",
+  module: "mochi:host",
+  ty: [96, 2, 112, 111, 1, 111]
+}
+
+// The `Result` types of the `Task`s a type holds: each `string -> Result`.
+let taskResults = ty => switch ty {
+  | Types.TyFn(Types.TyCon("string", []), Types.TyCon("Result", rs)) => [
+      Types.TyCon("Result", rs)
+    ]
+      ++ Array.flatMap(taskResults, rs)
+  | Types.TyFn(a, b) => taskResults(a) ++ taskResults(b)
+  | Types.TyCon(_, args) => Array.flatMap(taskResults, args)
+  | Types.TyRecord(row) => taskRowResults(row)
+  | _ => []
+}
+let taskRowResults = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => taskResults(t) ++ taskRowResults(rest)
+  | _ => []
+}
+
 let showImport = {
   name: "show",
   module: "mochi:host",
@@ -4308,6 +4585,121 @@ let listTys = (e, tyAt: Map<string, Types.Ty>) =>
   } in
     mine ++ Array.flatMap(c => listTys(c, tyAt), children(e))
 
+// The types of the nodes that `unpattern` makes for a `let!` (ADR 0215):
+// `Task.andThen` and the lambda, from the types of the value and the `let!`.
+let taskTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.ELetBind(_, _, monad, value, _, sp) when monad == "Task" => switch (Map.get(spanKey(exprSpan(value)), tyAt), Map.get(spanKey(sp), tyAt)) {
+        | (Some(Types.TyFn(sg, Types.TyCon(res, [a, e]))), Some(r)) => let vt = Types.TyFn(
+            sg,
+            Types.TyCon(res, [a, e])
+          ) in
+          let lam = Types.TyFn(a, r) in
+            [
+              {
+                span: synSpan(sp, 1),
+                ty: Types.TyFn(lam, Types.TyFn(vt, r)),
+                sym: None
+              },
+              { span: synSpan(sp, 2), ty: lam, sym: None }
+            ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => taskTys(c, tyAt), children(e))
+
+// An extern that returns a `Task` (ADR 0215): its arity, when its declared
+// type ends in one.
+let taskArity = ty =>
+  loop (t = ty, n = 0) {
+    switch t {
+      | Types.TyCon("Task", [_, _]) => Some(n)
+      | Types.TyFn(_, b) => recur(b, n + 1)
+      | _ => None
+    }
+  }
+
+// Its import's type: the JS thunk the host gives is a `string` (externref).
+let taskRaw = ty => switch ty {
+  | Types.TyFn(a, b) => Types.TyFn(a, taskRaw(b))
+  | _ => Types.tPrim("string")
+}
+
+// A call with all its arguments to an extern that returns a `Task`, as a
+// call or a pipe. `free` holds the spans of the references to such externs
+// that no local binding shadows.
+let asTaskCall = (e, exts: Map<string, number>, free: Set<string>) =>
+  let c = switch e {
+    | Ast.EPipe(left, right, fast, sp) => pipeCall(left, right, fast, sp)
+    | _ => e
+  } in
+    switch c {
+      | Ast.ECall(Ast.ERef(n, rsp), args, _, _) when Set.has(spanKey(rsp), free) && Map.get(n, exts) == Some(Array.length(args)) => Some(
+          c
+        )
+      | _ => None
+    }
+
+// The spans of the references in `e` to an extern that returns a `Task`.
+let taskRefSpans = (e, exts: Map<string, number>) =>
+  Set.fromArray(
+    freeRefs(e, Set.empty)
+      |> Array.flatMap(r =>
+        let (n, sp) = r in Map.has(n, exts) ? [spanKey(sp)] : [])
+  )
+
+// Such a call becomes `Task.fromJs(raw(args))`: the host's thunk, awaited
+// when the task runs. The three new nodes take synthetic spans that
+// `taskCallTys` types.
+let lowerTaskCalls = (e, exts: Map<string, number>, free: Set<string>) => switch asTaskCall(e, exts, free) {
+  | Some(Ast.ECall(Ast.ERef(n, _), args, origin, csp)) => Ast.ECall(
+      Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
+      [
+        Ast.ECall(
+          Ast.ERef(n, synSpan(csp, 3)),
+          args |> map(a => lowerTaskCalls(a, exts, free)),
+          origin,
+          synSpan(csp, 2)
+        )
+      ],
+      None,
+      csp
+    )
+  | _ => mapChildren(e, c => lowerTaskCalls(c, exts, free))
+}
+
+let taskCallTys = (e, exts: Map<string, number>, free: Set<string>, env0: Map<string, Schemes.Scheme>, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch asTaskCall(e, exts, free) {
+    | Some(Ast.ECall(Ast.ERef(n, _), _, _, csp)) => switch (Map.get(spanKey(csp), tyAt), Map.get(n, env0)) {
+        | (Some(task), Some(sc)) => let str = Types.tPrim("string") in
+            [
+              { span: synSpan(csp, 1), ty: Types.TyFn(str, task), sym: None },
+              { span: synSpan(csp, 2), ty: str, sym: None },
+              { span: synSpan(csp, 3), ty: aliasTys(taskRaw(sc.ty)), sym: None }
+            ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine
+      ++ Array.flatMap(c => taskCallTys(c, exts, free, env0, tyAt), children(e))
+
+// A reference to a `Task` extern other than such a call: a diagnostic.
+let bareTaskRefs = (e, exts: Map<string, number>, free: Set<string>) => switch asTaskCall(e, exts, free) {
+  | Some(Ast.ECall(_, args, _, _)) => Array.flatMap(
+      a => bareTaskRefs(a, exts, free),
+      args
+    )
+  | _ => switch e {
+      | Ast.ERef(n, sp) when Set.has(spanKey(sp), free) => unsupportedAt(
+          "extern '${n}' that returns a Task, other than called with all its arguments",
+          sp
+        )
+      | _ => Array.flatMap(c => bareTaskRefs(c, exts, free), children(e))
+    }
+}
+
 // The result type past every arrow.
 let resultOf = ty => switch ty { | Types.TyFn(_, to) => resultOf(to) | _ => ty }
 
@@ -4339,12 +4731,43 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   } in
   // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
   // `List` the helpers' variant (ADR 0212).
-  let typed0 = typedIn |> map(t => { ...t, ty: aliasTys(t.ty) }) in
+  // Each `extern type`: a type with no constructors and no alias.
+  let opaque = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SType(n, _, [], [], None, None, _, _, _) => [n]
+        | _ => []
+      })
+  ) in
+  let typed0 = typedIn
+    |> map(t => { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) }) in
+  // Each extern that returns a `Task`, and its arity (ADR 0215).
+  let taskExts = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.get(name, env0)
+            |> Option.flatMap(sc => taskArity(sc.ty))
+            |> Option.mapOr([], n => [(name, n)])
+        | _ => []
+      })
+  ) in
   let env = Map.fromEntries(
     Map.keys(env0)
       |> Array.flatMap(n =>
         Map.get(n, env0)
-          |> Option.mapOr([], sc => [(n, { ...sc, ty: aliasTys(sc.ty) })]))
+          |> Option.mapOr([], sc =>
+            [
+              (
+                n,
+                {
+                  ...sc,
+                  ty: opaqueTys(
+                    opaque,
+                    aliasTys(Map.has(n, taskExts) ? taskRaw(sc.ty) : sc.ty)
+                  )
+                }
+              )
+            ]))
   ) in
   let typed1 = withSetRefs(stmts, typed0) in
   let tyAt = typed1
@@ -4360,7 +4783,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
           lowerLists(uniqueLocals(
-            value,
+            lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
             Map.empty
           ), (lsp: Ast.Span) => isListAt(tyAt, lsp))
         ) in
@@ -4384,6 +4807,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     ++ (stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
+            ++ taskTys(value, tyAt)
+            ++ taskCallTys(
+              value,
+              taskExts,
+              taskRefSpans(value, taskExts),
+              env0,
+              tyAt
+            )
         | _ => []
       })) in
   let mono = monomorphize(plain, env, typed, lib) in
@@ -4476,7 +4907,15 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     }) in
   let externBool = externs
     |> Array.find(nr => switch nr {
-      | (_, Ok(x)) => Array.contains(RI32, x.sig.params)
+      | (_, Ok(x)) => Array.contains(
+          RI32,
+          x.sig.params
+        ) || Array.contains(
+          XAny,
+          x.params
+        ) || x.result == XAny || (Option.isSome(
+          x.val
+        ) && x.result == XRep(RI32))
       | _ => false
     })
     |> Option.isSome in
@@ -4488,9 +4927,21 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | _ => []
     })
     |> distinct in
+  // The `Result` of each `Task` crosses to JS and back (ADR 0215), when it
+  // converts as an export's value does.
+  let taskIdxs = allTys
+    |> Array.flatMap(taskResults)
+    |> Array.flatMap(t => switch repOf(t, tys.bases) {
+      | Some(RRef(i)) => bndReach(tys, { params: [], result: RRef(i) })
+          |> Option.unwrapOr([])
+      | _ => []
+    })
+    |> distinct in
+  let usesTask = Set.has("__wasm_jsTask", called) in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
     ++ (showIdxs |> Array.flatMap(i => eqReach(tys, i)))
+    ++ taskIdxs
     |> distinct in
   let bndLits = bndIdxs
     |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
@@ -4529,6 +4980,15 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let externOk = externs
     |> Array.flatMap(nr =>
       let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }) in
+  let taskRefErrs = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => bareTaskRefs(
+          value,
+          taskExts,
+          taskRefSpans(value, taskExts)
+        )
+      | _ => []
+    }) in
   let externErrs = externs
     |> Array.flatMap(nr => let (_, r) = nr in errsOf(r)) in
   let externFailed = externs
@@ -4536,8 +4996,15 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
     ++ (Array.length(bndIdxs) > 0 || externBool ? bndImports : [])
-    ++ (Array.length(showIdxs) > 0 ? [showImport] : []) in
-  let imported = strImported ++ (externOk |> map(x => x.imp)) in
+    ++ (Array.length(showIdxs) > 0 ? [showImport] : [])
+    ++ (usesTask ? [taskImport] : []) in
+  // Each value extern, an imported global after the string literals.
+  let externVals = externOk
+    |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)])) in
+  let externImps = externOk
+    |> Array.flatMap(x => x.imp |> Option.mapOr([], i => [(x.name, i)])) in
+  let imported = strImported
+    ++ (externImps |> map(ni => let (_, i) = ni in i)) in
   let k = Array.length(imported) in
   let user = collectFns(
     progItems,
@@ -4563,7 +5030,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // Top-level values are globals after the imported string literals.
   let globals = indexed(user.globals)
     |> map(ig =>
-      let (i, g) = ig in { ...g, index: Array.length(litNames) + i }) in
+      let (i, g) = ig in
+        {
+          ...g,
+          index: Array.length(litNames) + Array.length(externVals) + i
+        }) in
   let made = stubsOf(
     user.fns,
     (user.fns |> Array.flatMap(f => uses(f.body)))
@@ -4673,19 +5144,49 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     strs: bnd.strs,
     imports: bnd.imports,
     externs: Map.fromEntries(
-      indexed(externOk)
-        |> map(ix =>
-          let (i, x) = ix in
+      externOk
+        |> map(x =>
+          let at = indexed(externImps)
+            |> Array.find(ji =>
+              let (_, ni) = ji in let (n, _) = ni in n == x.name)
+            |> Option.map(ji =>
+              let (j, _) = ji in Array.length(strImported) + j) in
+          let glob = indexed(externVals)
+            |> Array.find(ji =>
+              let (_, nv) = ji in let (n, _) = nv in n == x.name)
+            |> Option.map(ji =>
+              let (j, _) = ji in Array.length(litNames) + j) in
             (
               x.name,
               {
-                index: Array.length(strImported) + i,
-                sig: x.sig,
-                args: x.sig.params
-                  |> map(r => jsParam(r) == r ? [] : toJsVal(bnd, r, [])),
-                back: isRef(x.sig.result)
-                  ? fromJsVal(bnd, x.sig.result, [])
-                  : []
+                call: switch (at, glob) {
+                  | (Some(i), _) => [16] ++ uleb(i)
+                  | (_, Some(g)) => [35] ++ uleb(g)
+                  | _ => x.op
+                },
+                params: x.params,
+                result: x.result,
+                args: x.params
+                  |> map(p => switch p {
+                    | XRep(r) when Option.isSome(at) && jsParam(r) != r => toJsVal(
+                        bnd,
+                        r,
+                        []
+                      )
+                    | _ => []
+                  }),
+                back: switch x.result {
+                  | XRep(RI32) when Option.isSome(glob) => hostCall(
+                      bnd,
+                      "unboxBool"
+                    )
+                  | XRep(r) when Option.isSome(at) || Option.isSome(glob) && isRef(r) => fromJsVal(
+                      bnd,
+                      r,
+                      []
+                    )
+                  | _ => []
+                }
               }
             ))
     ),
@@ -4694,6 +5195,12 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     cmps,
     shows: Map.fromEntries(
       showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+    ),
+    tojs: Map.fromEntries(
+      taskIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+    ),
+    froms: Map.fromEntries(
+      taskIdxs |> map(i => (i, Map.get(i, bnd.fromJs) |> Option.unwrapOr(0)))
     )
   } in
   // Past the instance cap the dropped instances' constructors fail to
@@ -4719,6 +5226,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               eqs: #{},
               cmps: #{},
               shows: #{},
+              tojs: #{},
+              froms: #{},
               failed: Set.empty
             },
             f
@@ -4808,7 +5317,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let structTys = tys.types ++ (stubs |> map(envType)) in
   let structs = Array.length(structTys) in
   let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ litErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ Array.flatMap(errsOf, init) {
+    switch mono.errs ++ tys.errs ++ litErrs ++ taskRefErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ Array.flatMap(errsOf, init) {
       | [] => Ok(
           [0, 97, 115, 109, 1, 0, 0, 0]
             ++ section(
@@ -4832,7 +5341,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                   ++ (extraFns |> map(x => let (_, ty, _) = x in ty))
               )
             )
-            ++ (k == 0
+            ++ (k == 0 && Array.length(externVals) == 0
               ? []
               : section(
                 2,
@@ -4851,6 +5360,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                             utf8(v) |> Option.unwrapOr([]) |> map(b => [b])
                           )
                           ++ [3, 111, 0]))
+                    ++ (externVals
+                      |> map(nv =>
+                        let (_, v) = nv in
+                          strName(v.module)
+                            ++ strName(v.name)
+                            ++ [3]
+                            ++ v.ty
+                            ++ [0]))
                 )
               ))
             ++ section(

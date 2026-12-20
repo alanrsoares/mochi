@@ -183,6 +183,15 @@ export let unpattern = e => switch e {
         )
       } in
       Ast.EMatch(unpattern(value), [ok, fail], sp)
+  | Ast.ELetBind(param, _, monad, value, body, sp) when monad == "Task" =>
+    // `let! p = v in b` is `Task.andThen(p => b, v)` (ADR 0215). The new
+    // reference and lambda take synthetic spans that `taskTys` types.
+    Ast.ECall(
+      Ast.ERef("prelude:Task.andThen", synSpan(sp, 1)),
+      [unpattern(Ast.ELambda([param], body, synSpan(sp, 2))), unpattern(value)],
+      None,
+      sp
+    )
   | Ast.ELambda([], body, sp) =>
     // A nullary lambda takes one unit parameter, as its type says, and a call
     // with no arguments passes `()` (ADR 0186).

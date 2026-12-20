@@ -4,13 +4,24 @@
 // A module that uses strings imports the JS String Builtins (`wasm:js-string`)
 // and one global per string literal from the module named `'`. Its `show` and
 // the rest of `Str` import helpers from `mochi:host`, and an extern
-// `global "X" "y"` imports `y` from `mochi:global:X`.
+// `global "X" "y"` imports `y` from `mochi:global:X`. The other extern
+// conventions (ADR 0216) import from `mochi:<kind>:<target>`, and
+// `wasmImports` makes each from its module name, as the JS backend's
+// `genExtern` does. A `new "pkg" "C"` imports `C` from `mochi:new:pkg`: the
+// host loads `pkg` and gives `newImports` of it.
 // Bun and Node compile it with `wasmCompileOptions`, so the engine supplies the
 // builtins and the literals. A host that cannot pass compile options, such as
 // a Cloudflare Worker that imports a precompiled module, gets the same values
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
-import { show } from "../prelude/runtime.ts";
+import { _Task_all, _Task_race, Ok, show } from "../prelude/runtime.ts";
+
+// JSPI (ADR 0215): TypeScript's lib does not declare it yet.
+type Jspi = {
+  Suspending?: new (f: (...args: never[]) => unknown) => WebAssembly.ImportValue;
+  promising: (f: unknown) => (...args: unknown[]) => Promise<unknown>;
+};
+type JsTask = (signal?: AbortSignal) => Promise<unknown>;
 
 /** `WebAssembly.Module` options that turn on the builtins and the literals. */
 export const wasmCompileOptions = {
@@ -29,6 +40,52 @@ type ModuleWithOptions = new (
 export const wasmModule = (bytes: BufferSource): WebAssembly.Module =>
   new (WebAssembly.Module as unknown as ModuleWithOptions)(bytes, wasmCompileOptions);
 
+type AnyFn = (...args: unknown[]) => unknown;
+type AnyCtor = new (...args: unknown[]) => unknown;
+type Obj = Record<string, unknown>;
+
+/** The function for an extern import of `module`, as the JS backend's. */
+const externImport = (module: string, name: string): AnyFn | undefined => {
+  const at = module.indexOf(":", 6);
+  if (!module.startsWith("mochi:") || at < 0) return undefined;
+  const kind = module.slice(6, at);
+  const key = module.slice(at + 1);
+  const host = () => Reflect.get(globalThis, key) as Obj;
+  switch (kind) {
+    case "get":
+      return (r) => (r as Obj)[key];
+    case "set":
+      return (r, v) => {
+        (r as Obj)[key] = v;
+        return v;
+      };
+    case "send":
+      return (r, ...a) => ((r as Obj)[key] as AnyFn).apply(r, a);
+    case "new":
+      return name === "" ? (...a) => new (host() as unknown as AnyCtor)(...a) : undefined;
+    case "variadic":
+      return (a) =>
+        name === ""
+          ? (host() as unknown as AnyFn)(...(a as unknown[]))
+          : (host()[name] as AnyFn)(...(a as unknown[]));
+    case "get_index":
+      return (r, k) => (r as Obj)[k as string];
+    case "set_index":
+      return (r, k, v) => {
+        (r as Obj)[k as string] = v;
+        return v;
+      };
+    default:
+      return undefined;
+  }
+};
+
+/** The imports of `mochi:new:<pkg>` from `pkg`'s namespace: each class constructed. */
+export const newImports = (ns: object): WebAssembly.ModuleImports =>
+  Object.fromEntries(
+    Object.entries(ns).map(([k, C]) => [k, (...a: unknown[]) => new (C as AnyCtor)(...a)]),
+  );
+
 /**
  * The import object for `mod`. Its one free reference is the runtime's
  * `show`, so a host that runs elsewhere (a Worker) embeds `wasmImportsSource`.
@@ -38,6 +95,11 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
   const literals: WebAssembly.ModuleImports = Object.create(null);
   const globals: WebAssembly.Imports = Object.create(null);
   for (const imp of WebAssembly.Module.imports(mod)) {
+    const made = externImport(imp.module, imp.name);
+    if (made !== undefined) {
+      globals[imp.module] ??= Object.create(null);
+      (globals[imp.module] as WebAssembly.ModuleImports)[imp.name] = made;
+    }
     if (imp.module === "'")
       literals[imp.name] = new WebAssembly.Global({ value: "externref" }, imp.name);
     if (imp.module.startsWith("mochi:global:")) {
@@ -87,6 +149,44 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       unboxNum: (n: number) => n,
       boxBool: (b: number) => b !== 0,
       unboxBool: (b: unknown) => (b ? 1 : 0),
+      // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
+      // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
+      // wasm stack until a thunk's promise settles.
+      task: (code: unknown, clo: unknown): JsTask => {
+        const run = (WebAssembly as unknown as Jspi).promising(code);
+        return (signal) => run(clo, signal);
+      },
+      taskAwait: (() => {
+        const jspi = WebAssembly as unknown as Jspi;
+        const wait = (thunk: JsTask, signal?: AbortSignal) => thunk(signal);
+        return jspi.Suspending === undefined
+          ? () => {
+              throw new Error("wasm: a Task needs JSPI (WebAssembly.Suspending)");
+            }
+          : new jspi.Suspending(wait);
+      })(),
+      taskRun: (thunk: JsTask) => thunk(),
+      taskRunWith: (signal: AbortSignal, thunk: JsTask) => thunk(signal),
+      // An aborted delay never settles, as the JS backend's `Task.delay`.
+      taskDelay:
+        (ms: number): JsTask =>
+        (signal) =>
+          new Promise((res) => {
+            if (signal?.aborted) return;
+            const stop = () => clearTimeout(id);
+            const id = setTimeout(() => {
+              signal?.removeEventListener("abort", stop);
+              res(0);
+            }, ms);
+            signal?.addEventListener("abort", stop, { once: true });
+          }),
+      tasksNew: (): JsTask[] => [],
+      tasksPush: (ts: JsTask[], t: JsTask) => {
+        ts.push(t);
+        return ts;
+      },
+      taskAll: (ts: JsTask[]) => _Task_all(ts as never),
+      taskRace: (ts: JsTask[]) => _Task_race(ts as never),
     },
   };
 };
@@ -97,5 +197,9 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
  */
 export const wasmImportsSource = `(() => {
   const show = ${show.toString()};
+  const externImport = ${externImport.toString()};
+  const Ok = ${Ok.toString()};
+  const _Task_all = ${_Task_all.toString()};
+  const _Task_race = ${_Task_race.toString()};
   return ${wasmImports.toString()};
 })()`;

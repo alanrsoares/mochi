@@ -37,6 +37,7 @@ import {
   members,
   optionMembers,
   resultMembers,
+  taskMembers,
   setMembers
 } from "./arrays.mochi"
 import * as Strings from "./strings.mochi"
@@ -981,6 +982,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
         |> Option.orElse(
           memberOf("Result", resultMembers, g)
             |> Option.map(m => "__wasm_Result_${m}")
+        )
+        |> Option.orElse(
+          memberOf("Task", taskMembers, g)
+            |> Option.map(m => "__wasm_Task_${m}")
         )
         |> Option.orElse(
           memberOf("Map", mapMembers, g)

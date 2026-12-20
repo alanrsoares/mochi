@@ -27,6 +27,10 @@ import {
   _Set_fromArray,
   _Set_has,
   _Set_size,
+  _Task_all,
+  _Task_delay,
+  _Task_of,
+  _Task_race,
   add,
   compare,
   eq,
@@ -588,4 +592,25 @@ test("a persistent Map refuses mutation", () => {
   expect(_Set_add(-1, new Set(bigMap(600).keys()))).toBeInstanceOf(_PSet);
   expect(() => m.set(1, 1)).toThrow(TypeError);
   expect(show(_Map_set(-1, 0, bigMap(513)))).toBe(show(refSet(bigMap(513), -1, 0)));
+});
+
+// A signal that counts its abort listeners.
+const countingSignal = () => {
+  const live = new Set<unknown>();
+  return {
+    aborted: false,
+    live,
+    addEventListener: (_: string, f: unknown) => live.add(f),
+    removeEventListener: (_: string, f: unknown) => live.delete(f),
+  };
+};
+
+test("a settled delay, all or race leaves no listener on a long-lived signal", async () => {
+  const signal = countingSignal();
+  const run = (t: unknown) => (t as (s: unknown) => Promise<unknown>)(signal);
+  await run(_Task_delay(1, 1));
+  await run(_Task_all([_Task_delay(1, 1), _Task_of(2)]));
+  await run(_Task_all([]));
+  await run(_Task_race([_Task_delay(1, 1), _Task_of(2)]));
+  expect(signal.live.size).toBe(0);
 });
