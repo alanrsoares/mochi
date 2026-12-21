@@ -4,8 +4,9 @@
 // and without them (the `wasmImports` polyfill). The page reports whether
 // JSPI is present. It needs no `safaridriver`: the page posts its results
 // back to this script's server. Only the builtins mode sets the exit code:
-// Safari 27.2 cannot describe a non-null `(ref extern)` global import, so
-// `WebAssembly.Module.imports` throws for a module with string constants
+// Safari 27.2 cannot describe an import whose type mentions a non-null
+// `(ref extern)`, so `WebAssembly.Module.imports` throws for a module that
+// imports `wasm:js-string` `concat`, `substring` or `fromCharCode` and is
 // compiled without the options (docs/wasm/stage0-report.md).
 //
 //   bun scripts/wasm-probe-safari.ts [--browser Safari] [--timeout 90]

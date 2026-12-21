@@ -286,10 +286,14 @@ Safari 27.2 (macOS 27.2) runs all five with no flags:
   present, and a `Task` runs end to end (ADR 0215).
 - **Gap: a module compiled without the options.** Safari's
   `WebAssembly.Module.imports` throws ("unable to produce import
-  descriptors") for an imported global of type `(ref extern)` (non-null).
-  The string constants are such globals. So `wasmImports`, which reads
-  `Module.imports`, cannot give the polyfill for such a module. A nullable
-  `externref` global is described. Bun's JSC and V8 describe both. A
-  browser host must compile with `wasmCompileOptions` (`wasmModule`). Then
-  the engine supplies the constants and the problem does not occur.
+  descriptors") when the type of any import mentions a non-null
+  `(ref extern)`, as a global's type or as a function's parameter or result.
+  The `wasm:js-string` functions `substring`, `concat` and `fromCharCode`
+  return `(ref extern)`, as the builtins fix. So `wasmImports`, which reads
+  `Module.imports`, cannot give the polyfill for a module that imports one
+  of them. A nullable `externref` is described, so the string constants (an
+  `externref` global each) are not the cause. Bun's JSC and V8 describe
+  both. A browser host must compile with `wasmCompileOptions`
+  (`wasmModule`). Then the engine supplies the builtins and the problem does
+  not occur.
 
