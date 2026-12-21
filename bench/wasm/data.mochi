@@ -1,0 +1,64 @@
+// Strings, arrays, maps, sets, closures and sorts: what a program does
+// between its AST passes. `n` repeats the work and `d` is its size.
+let lcg = (x: number) => (x * 1103 + 12345) % 65521
+let seeded = (d: number) =>
+  loop (i = 0, x = 7, acc = []) {
+    i >= d ? acc : recur(i + 1, lcg(x), Array.append(x, acc))
+  }
+let rand = (d: number) => Array.range(0, d) |> map(i => lcg(i * 31 + 7))
+let times = (n: number, f) =>
+  loop (i = 0, sum = 0) { i >= n ? sum : recur(i + 1, sum + f(i)) }
+
+// A pipeline of closures over an array.
+export let pipeN = (n: number, d: number) =>
+  let xs = rand(d) in
+    times(n, k =>
+      xs
+        |> map(x => x + k)
+        |> filter(x => x > 1000)
+        |> reduce((a, x) => a + x, 0))
+
+// An array that grows by one element at a time.
+export let appendN = (n: number, d: number) =>
+  times(n, _ => Array.length(seeded(d)))
+
+export let sortN = (n: number, d: number) =>
+  let xs = rand(d) in
+    times(n, k =>
+      xs |> Array.sortBy(x => lcg(x + k)) |> Array.head |> Option.unwrapOr(0))
+
+// Word counts in a persistent map with string keys.
+export let countN = (n: number, d: number) =>
+  let words = rand(d) |> map(x => "w${show(x % 997)}") in
+    times(n, _ =>
+      words
+        |> reduce((m, w) => Map.set(w, Map.getOr(0, w, m) + 1, m), Map.empty)
+        |> Map.values
+        |> reduce((a, c) => a + c * c, 0))
+
+// A set of records, which join by `==`.
+export let pointsN = (n: number, d: number) =>
+  let ps = rand(d) |> map(x => { x: x % 50, y: x % 40 }) in
+    times(n, _ => Set.size(Set.fromArray(ps)))
+
+// A scan over the code units of a string.
+export let scanN = (n: number, d: number) =>
+  let s = rand(d) |> map(show) |> Str.join(" ") in
+    times(n, _ =>
+      loop (i = 0, spaces = 0) {
+        switch Str.codeAt(i, s) {
+          | None => spaces
+          | Some(32) => recur(i + 1, spaces + 1)
+          | Some(_) => recur(i + 1, spaces)
+        }
+      })
+
+// Text that is split, changed and joined.
+export let textN = (n: number, d: number) =>
+  let s = rand(d) |> map(show) |> Str.join(",") in
+    times(n, k =>
+      Str.split(",", s)
+        |> map(w => w ++ show(k))
+        |> filter(Str.contains("1"))
+        |> Str.join(";")
+        |> Str.length)

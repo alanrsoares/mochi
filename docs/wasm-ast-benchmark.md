@@ -73,6 +73,44 @@ in ms.
 The 2673-byte module instantiates in under 0.1 ms. Node was not re-measured
 for this step.
 
+## Collections, closures and strings
+
+`bench/wasm/data.mochi` covers what a program does between its AST passes.
+Measured on 2026-12-22, Bun 1.5. Best of 8 runs, in ms.
+
+| Kernel | Work | JS backend | TS backend | wasm | wasm vs TS |
+|---|---|---:|---:|---:|---:|
+| `pipeN` | `map`, `filter`, `reduce` with closures | 15.0 | 12.8 | 6.9 | 1.9x |
+| `appendN` | an array that grows by one | 17.2 | 16.8 | 8.0 | 2.1x |
+| `sortN` | `sortBy` a computed key | 62.8 | 69.9 | 14.8 | 4.7x |
+| `countN` | word counts in a `Map` | 13.9 | 13.6 | 4.6 | 3.0x |
+| `pointsN` | a `Set` of records | 10.3 | 13.1 | 0.2 | about 60x |
+| `scanN` | `Str.codeAt` over a string | 14.7 | 14.2 | 6.1 | 2.3x |
+| `textN` | split, append, filter and join | 4.4 | 4.5 | 6.1 | 0.7x |
+
+- `pointsN` is far apart because JS finds a record member by `==` against the
+  members so far. Wasm has a hash index (ADR 0221).
+- `textN` is the one kernel where wasm is slower. Each string operation is a
+  call to the host. `Str.split` now scans once and not twice, which took the
+  kernel from 7.9 ms to 6.1 ms.
+
+## Size
+
+In bytes, for the module and for the JS output with its runtime helpers.
+
+| Source | wasm | JS | wasm, gzip | JS, gzip |
+|---|---:|---:|---:|---:|
+| `bench/wasm/ast.mochi` | 3,275 | 5,877 | 1,264 | 1,315 |
+| `bench/wasm/records.mochi` | 3,260 | 5,265 | 1,422 | 1,362 |
+| `bench/wasm/data.mochi` | 20,250 | 19,824 | 8,377 | 5,653 |
+| `examples/pipelines.mochi` | 3,143 | 3,224 | 1,575 | 945 |
+| `examples/example.mochi` | 32,690 | 27,231 | 12,950 | 7,376 |
+
+In the two large modules, 25% to 29% is the type section and 12% to 15% is
+the function names for stack traces. Most types are closure types: each
+arrow in a curried signature gets one, also when no program part uses the
+function as a value. To drop the unused ones is the next size step.
+
 ## Pitfalls found while measuring
 
 - **`%` in wasm is slow.** The exact floored `%` (ADR 0163) is a runtime loop

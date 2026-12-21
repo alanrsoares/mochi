@@ -108,44 +108,46 @@ dispatch in both expression and function-tail positions ([ADR 0146](adr/0146-bui
 `match()` chain for a nested arm on a scrutinee type it cannot name
 ([ADR 0113](adr/0113-switch-lowers-to-ternaries.md)).
 
-A third backend is starting: `wasm/emit.mochi` writes WebAssembly module bytes
-for monomorphic `number`/`bool` functions, with tail calls and an exact `%` (`compileWasmWith`,
-`mochi build --emit=wasm`), for the module's own variants as WasmGC structs,
-matched by `switch` ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md)), and for
-closed records, one final struct per record type ([ADR 0167](adr/0167-wasm-records-slice.md)),
-and for closures: `wasm/lift.mochi` lifts inner lambdas to top-level functions, and every
-function value is a typed partial application called with `call_ref`, and for
-generic functions: `wasm/mono.mochi` compiles one copy per type instance
-([ADR 0168](adr/0168-wasm-closures-and-monomorphization.md)), and for arrays, one
-WasmGC array type per element type, whose helpers are Mochi in `wasm/arrays.mochi`
-([ADR 0169](adr/0169-wasm-arrays.md)), and for generic variants, `Option` and `Result`
-among them, one variant layout per type instance
-([ADR 0170](adr/0170-wasm-generic-variants.md)), and for strings, JS strings
-passed as `externref` through the imported JS String Builtins, with literals as
-imported constants and `Str` helpers in `wasm/strings.mochi`. A host without
-the builtins, such as a Worker, gets the same imports from `wasmImports`
-(`@mochi/compiler/wasm/host`) ([ADR 0173](adr/0173-wasm-strings-and-host-imports.md)).
-An `extern` is an imported function, and `show` and the rest of `Str` import
-their host helpers the same way, from `mochi:host`
-([ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md)).
-A `Set` is the array of its distinct elements, and `Set`, `Option` and
-`Array.get` are helpers in `wasm/arrays.mochi`
-([ADR 0176](adr/0176-wasm-set-option-and-array-get.md)).
-A module graph links into one wasm module: `wasm/link.mochi` renames each
-dependency's top-level names and their references, and only the entry's
-exports are exported ([ADR 0177](adr/0177-wasm-modules-link-into-one-module.md)).
-A top-level value is a mutable global, which a start function sets in source
-order at instantiation ([ADR 0178](adr/0178-wasm-top-level-values-are-globals.md)).
-`==` on records, variants and arrays calls one generated eq function per
-struct type ([ADR 0179](adr/0179-wasm-structural-equality.md)).
-An export whose signature holds a record, variant or array is a wrapper that
-converts its values to and from the JS backend's values
+## The WasmGC backend
+
+`mochi build --emit=wasm` writes one WebAssembly module for a module graph.
+[`wasm.md`](wasm.md) tells how to build and run one, what a host needs and what
+does not compile. [`semantics.md`](semantics.md) pins what a program computes.
+Unlike the other two backends, this one can fail: a construct that it does not
+have is an `unsupported` diagnostic with a source position
+([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)).
+
+The passes run in this order, all in `packages/compiler/src/wasm/`:
+
+| Pass | Module | Responsibility |
+|---|---|---|
+| link | `link.mochi` | renames each dependency's top-level names, so a graph is one program ([ADR 0177](adr/0177-wasm-modules-link-into-one-module.md)) |
+| monomorphize | `mono.mochi` | one copy of a generic function per type instance ([ADR 0168](adr/0168-wasm-closures-and-monomorphization.md)); moves generic local lambdas to the top level ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)) |
+| lift | `lift.mochi` | turns inner lambdas into top-level functions that take their captures |
+| emit | `emit.mochi` | lays out the types and writes the module's bytes |
+
+How values are stored:
+
+- A `number` is an `f64`, and a `bool` and `()` are an `i32`.
+- A record is a final struct ([ADR 0167](adr/0167-wasm-records-slice.md)). A
+  variant is a base struct with a tag, and one struct per constructor, laid out
+  per type instance ([ADR 0166](adr/0166-wasm-variants-and-switch-slice.md),
+  [ADR 0170](adr/0170-wasm-generic-variants.md)).
+- An array is a WasmGC array per element type ([ADR 0169](adr/0169-wasm-arrays.md)).
+  A `Set` and a `Map` are an array of members with a hash index
+  ([ADR 0221](adr/0221-wasm-map-set-hash-index.md)).
+- A string is a JS string in an `externref`
+  ([ADR 0173](adr/0173-wasm-strings-and-host-imports.md)).
+- A function value is a struct with its code and captures, called with
+  `call_ref`. A top-level value is a global that the start function sets
+  ([ADR 0178](adr/0178-wasm-top-level-values-are-globals.md)).
+
+The library helpers are Mochi source in `arrays.mochi` and `strings.mochi`,
+compiled with the program. `==`, `compare` and `show` are one generated function
+per struct type ([ADR 0179](adr/0179-wasm-structural-equality.md)). `host.ts`
+makes the imports of a JS host, and an export that holds a struct gets a wrapper
+that converts to and from the JS backend's values
 ([ADR 0180](adr/0180-wasm-exports-convert-js-values.md)).
-Every other construct is an `unsupported` diagnostic
-([ADR 0163](adr/0163-minimum-wasm-emit-slice.md)). The slices grow by
-[ADR 0165](adr/0165-wasm-general-purpose-on-bun-sliced-growth.md), each pinned in
-[`semantics.md`](semantics.md); the full WasmGC design is
-[ADR 0162](adr/0162-wasmgc-stage-1-design.md).
 
 ## Self-hosting
 

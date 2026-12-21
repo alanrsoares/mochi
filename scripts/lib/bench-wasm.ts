@@ -1,5 +1,5 @@
-// Wasm against the JS and TS backends on compiler-shaped work
-// (bench/wasm/*.mochi). The TS backend is the baseline that matters for the
+// Wasm against the JS and TS backends on compiler-shaped work and on the
+// collections and strings of the prelude (bench/wasm/*.mochi). The TS backend is the baseline that matters for the
 // compiler, which runs as the seed's TS output. The same source compiles to
 // all three; a kernel's results must agree before it is timed, so a miscompile
 // cannot pass as a speedup.
@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { compileTsSync, compileWasmSyncWith } from "@mochi/compiler/compile/sync";
+import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval } from "@mochi/test-support";
 import type { BenchCase } from "./bench-suites";
 
@@ -33,6 +34,18 @@ const FILES: readonly KernelFile[] = [
       { name: "shiftN", n: 100, d: 16 },
     ],
   },
+  {
+    file: "data",
+    kernels: [
+      { name: "pipeN", n: 200, d: 5000 },
+      { name: "appendN", n: 4, d: 3000 },
+      { name: "sortN", n: 20, d: 5000 },
+      { name: "countN", n: 10, d: 5000 },
+      { name: "pointsN", n: 1, d: 5000 },
+      { name: "scanN", n: 40, d: 5000 },
+      { name: "textN", n: 20, d: 5000 },
+    ],
+  },
 ];
 
 const wasmBytes = (src: string): Uint8Array<ArrayBuffer> => {
@@ -41,8 +54,10 @@ const wasmBytes = (src: string): Uint8Array<ArrayBuffer> => {
   return r.value;
 };
 
-const instantiate = (bytes: Uint8Array<ArrayBuffer>): Record<string, Kernel> =>
-  new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports as Record<string, Kernel>;
+const instantiate = (bytes: Uint8Array<ArrayBuffer>): Record<string, Kernel> => {
+  const mod = wasmModule(bytes);
+  return new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, Kernel>;
+};
 
 // The TS backend's module, written under .cache so its runtime import resolves.
 const importTs = async (
@@ -95,6 +110,14 @@ const fileCases = async (root: string, { file, kernels }: KernelFile): Promise<B
       ];
     }),
   ];
+};
+
+/** Compiles `bench/wasm/data.mochi` and runs each of its kernels once on wasm. */
+export const runDataKernels = (root: string): void => {
+  const w = instantiate(wasmBytes(readFileSync(join(root, "bench/wasm/data.mochi"), "utf8")));
+  for (const { name, n, d } of FILES.find((f) => f.file === "data")?.kernels ?? []) {
+    if (!Number.isFinite(w[name]?.(n, d))) throw new Error(`kernel '${name}' failed`);
+  }
 };
 
 /** The cases of every kernel file in `bench/wasm/`. */

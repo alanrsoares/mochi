@@ -1,9 +1,9 @@
 # mochi docs
 
 `mochi` is a small statically-typed functional language. It runs on [Bun](https://bun.sh)
-with a Mochi-authored core and TypeScript host tooling, and compiles a single surface language to **two** backends that
-share one codegen: readable JavaScript, and typed TypeScript that is clean under
-`tsc --strict`.
+with a Mochi-authored core and TypeScript host tooling, and compiles a single surface language to **three** backends:
+readable JavaScript and typed TypeScript that is clean under `tsc --strict`, which share
+one codegen, and [WebAssembly](wasm.md) with WasmGC.
 
 **Current state:**
 
@@ -22,8 +22,9 @@ share one codegen: readable JavaScript, and typed TypeScript that is clean under
 | Doc | What's in it |
 |---|---|
 | [`language.md`](language.md) | The surface language: types, variants, records, patterns, collections, `Task`, bindings — with examples. |
-| [`compiler.md`](compiler.md) | The pipeline, the two backends, and how self-hosting works. |
+| [`compiler.md`](compiler.md) | The pipeline, the three backends, and how self-hosting works. |
 | [`semantics.md`](semantics.md) | What a program computes, backend-independent; each rule backed by a differential test. |
+| [`wasm.md`](wasm.md) | The WasmGC backend: how to build and run a module, host requirements and known limits. |
 | [`tooling.md`](tooling.md) | The CLI, the LSP surfaces, the formatter, and `.d.ts` emission. |
 | [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Current Mochi versus handwritten JS: repeated runs, raw samples, fixtures and limits. |
 | [`structural-compare-benchmark.md`](structural-compare-benchmark.md) | Record and variant ordering versus the previous JSON fallback, with timing limits and raw samples. |
@@ -31,7 +32,7 @@ share one codegen: readable JavaScript, and typed TypeScript that is clean under
 | [`wasm-ast-benchmark.md`](wasm-ast-benchmark.md) | Wasm versus the JS and TS backends on an expression AST, with variants and span records: the first measure of a wasm-compiled compiler. |
 | [`dx-tracer-bullets.md`](dx-tracer-bullets.md) | Editor DX slices (rich diagnostics + navigation) — tracked as GitHub issues. |
 | [`docs-reframe.md`](docs-reframe.md) | Directed execution plan for reframing `apps/docs` content & positioning. |
-| [`adr/0053-path-to-wasm3.md`](adr/0053-path-to-wasm3.md) | Proposed: WasmGC as eventual third backend — no Rust rewrite, prerequisites, gates. (`PATH_TO_WASM3.md` stubs here.) |
+| [`adr/0053-path-to-wasm3.md`](adr/0053-path-to-wasm3.md) | The plan that led to the WasmGC backend: no Rust rewrite, prerequisites, gates. (`PATH_TO_WASM3.md` stubs here.) |
 | [`adr/0058-runtime-components.md`](adr/0058-runtime-components.md) | Accepted: opt-in runtime composition, separate from compiler plugins. |
 | [`adr/`](adr/) | Architectural Decision Records — one file per decision, going forward. |
 
