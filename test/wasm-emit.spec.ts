@@ -3042,21 +3042,47 @@ describe("mixed unions (ADR 0217)", () => {
       `type Tone = "a" | "b"\nlet f = (t: Tone) => t == "a" ? 1 : 2\nexport let out = () => f("b")`,
       2,
     ],
+    [
+      "a union as a condition unboxes",
+      `let f = (x: number | bool) => (x && true ? 1 : 0) + (x || false ? 10 : 0) + switch 0 { | _ when x && true => 100 | _ => 0 }\nexport let out = () => f(true)`,
+      111,
+    ],
+    [
+      "a call in tail position boxes its result",
+      `let n = (x: number) => x + 1\nlet k : number -> (number | string) = x => n(x)\nexport let out = () => k(1)`,
+      2,
+    ],
+    [
+      "a record as its JS value",
+      `type P = { a: number }\nlet keep = (x: number | P) => x\nlet p: P = { a: 1 }\nexport let out = () => keep(p)`,
+      { a: 1 },
+    ],
+    [
+      "a top-level function named compare",
+      `let id = (x: number | string) => x\nlet compare = (x: number | string) => 7\nexport let out = () => compare(id(1))`,
+      7,
+    ],
   ])("%s", (_, code, want) => {
-    expect(run(code)).toBe(want);
+    expect(run(code)).toEqual(want);
   });
   test.each([
     [
       "eq",
       `let h = (a: number | string, b: number | string) => a == b\nexport let out = () => h(1, 1) ? 1 : 0`,
+      "'eq' on",
     ],
-    ["show", `let k = (x: number | string) => show(x)\nexport let out = () => k(1)`],
-  ])("'%s' on a mixed union is one diagnostic", (name, code) => {
+    ["show", `let k = (x: number | string) => show(x)\nexport let out = () => k(1)`, "'show' on"],
+    [
+      "interpolation",
+      `let text = (x: number | string) => "v=\${x}"\nexport let out = () => text(1)`,
+      "interpolation of",
+    ],
+  ])("%s on a mixed union is one diagnostic", (_, code, what) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
     if (result._tag === "Err") {
       expect(result.error).toHaveLength(1);
-      expect(result.error[0]?.message).toContain(`'${name}' on a union of more than one base type`);
+      expect(result.error[0]?.message).toContain(`${what} a union of more than one base type`);
     }
   });
 });

@@ -27,12 +27,15 @@ was a diagnostic. The last capability case in the oracle,
    unchanged, as on JS.
 3. **The fit points box and unbox.** Where a member's value meets a union
    (an argument, an annotated `let`, a result, a switch arm), the host
-   boxes a number or a bool, and `extern.convert_any` makes a struct an
-   `externref`. Where a union meets a number or a bool, the host unboxes
-   it. A module that holds a mixed union imports the host's box functions.
-4. **An operator, `compare` and `show` on a mixed union are a diagnostic.**
-   They would reach a string builtin, which traps on a value that is not a
-   string.
+   boxes a number or a bool. A record, a variant or an array converts to
+   its JS value, as an export's value does (ADR 0180), and
+   `extern.convert_any` makes a closure an `externref`. Where a union meets
+   a number or a bool, such as a condition, the host unboxes it. A module
+   that holds a mixed union imports the host's box functions. A call whose
+   result must box is a plain call, not a tail call.
+4. **An operator, `compare`, `show` and an interpolation hole on a mixed
+   union are a diagnostic.** They would reach a string builtin, which traps
+   on a value that is not a string.
 
 ## Consequences
 
@@ -40,6 +43,6 @@ was a diagnostic. The last capability case in the oracle,
 - A closure in a union is an opaque `externref` on the JS side. JS cannot
   call it, and a union value that holds a closure cannot become a struct
   again.
-- `==`, `compare` and `show` on a mixed union are missing. A host `eq`,
+- `==`, `compare`, `show` and interpolation on a mixed union are missing. A host `eq`,
   `compare` and `show` on the JS value would add them, and the same import
   would serve an `extern type` (ADR 0216).

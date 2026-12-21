@@ -155,8 +155,10 @@ type WasmLoop = { label: number, slots: [number] }
 /// function that compares two values of a struct type (ADR 0179), `cmps` the
 /// function that orders them (ADR 0193), `shows` the converter a `show`
 /// calls (ADR 0209), and `tojs` and `froms` the converters a `Task` result
-/// crosses with (ADR 0215). `depth` counts
-/// enclosing labels for `br`; `tail` marks a value the function returns.
+/// crosses with (ADR 0215); `tojs` also boxes a struct into a mixed union
+/// (ADR 0217). `depth` counts
+/// enclosing labels for `br`; `tail` marks a value the function returns, and
+/// `ret` is the function's result.
 type WasmCtx = {
   fns: Map<string, WasmFn>,
   rt: Map<string, WasmFn>,
@@ -182,7 +184,8 @@ type WasmCtx = {
   base: number,
   depth: number,
   loopAt: Option<WasmLoop>,
-  tail: bool
+  tail: bool,
+  ret: WasmRep
 }
 // Per struct type that `show` takes, its converter to JS (ADR 0209).
 /// One expression's code, its value type, and every `let` local allocated so far.
@@ -377,15 +380,16 @@ let collTy = (label, arr) =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
-// Whether `ty` holds a union of members of more than one base (ADR 0217).
-let hasMixed = ty => switch ty {
+// The members of each union in `ty` of more than one base (ADR 0217).
+let mixedMembers = ty => switch ty {
   | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
-  | Types.TyCon(_, ts) => Array.find(hasMixed, ts) |> Option.isSome
-  | Types.TyFn(a, b) => hasMixed(a) || hasMixed(b)
+      ? ms ++ Array.flatMap(mixedMembers, ms)
+      : []
+  | Types.TyCon(_, ts) => Array.flatMap(mixedMembers, ts)
+  | Types.TyFn(a, b) => mixedMembers(a) ++ mixedMembers(b)
   | Types.TyRecord(row) => rowAll(row)
-      |> Array.find(f => let (_, t, _) = f in hasMixed(t))
-      |> Option.isSome
-  | _ => false
+      |> Array.flatMap(f => let (_, t, _) = f in mixedMembers(t))
+  | _ => []
 }
 
 // Every type switch here starts with this. It widens the root only: each walk
@@ -2031,7 +2035,13 @@ let newCtor = (c: WasmCtor, payload, extra: [WasmRep]) =>
   }
 
 // 0x10 call, or 0x12 return_call when the call's value is the function's.
-let callOp = (ctx: WasmCtx, f: WasmFn) => [ctx.tail ? 18 : 16] ++ uleb(f.index)
+let callOp = (ctx: WasmCtx, f: WasmFn) =>
+  [tailTo(ctx, f.sig.result) ? 18 : 16] ++ uleb(f.index)
+
+// Whether a call in tail position can be a tail call: a result that must
+// fit the function's, as a member boxes into a union, needs a plain call.
+let tailTo = (ctx: WasmCtx, rep) =>
+  ctx.tail && (rep == ctx.ret || rep == RNever)
 
 // What a saturated call to a prelude helper is instead (ADR 0208): an
 // operator, or a call that the emitter writes inline. `add` and `abs` as
@@ -2073,27 +2083,23 @@ let inlineCalls : Map<string, (number, Inline)> = #{
   "__wasm_compare": (2, InlineCall("prelude:compare"))
 }
 
+// A condition as an i32: a mixed union's JS value unboxes (ADR 0217).
+let genCond = (ctx: WasmCtx, c, extra: [WasmRep]) =>
+  gen({ ...ctx, tail: false }, c, extra) |> Result.map(g => fitTo(ctx, g, RI32))
+
 // `a && b` is `if a then b else false`; `a || b` is `if a then true else b`.
 // 0x04 if, 0x05 else, 0x0B end; 0x41 i32.const.
 let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) {
-  | ("and", [a, b]) => let ga = gen({ ...ctx, tail: false }, a, extra) in
-    let gb = gen(
-      { ...ctx, tail: false, depth: ctx.depth + 1 },
-      b,
-      extraOr(ga, extra)
-    ) in
+  | ("and", [a, b]) => let ga = genCond(ctx, a, extra) in
+    let gb = genCond({ ...ctx, depth: ctx.depth + 1 }, b, extraOr(ga, extra)) in
       both(ga, gb, (x, y) =>
         {
           code: x.code ++ [4, 127] ++ y.code ++ [5, 65, 0, 11],
           rep: RI32,
           extra: y.extra
         })
-  | ("or", [a, b]) => let ga = gen({ ...ctx, tail: false }, a, extra) in
-    let gb = gen(
-      { ...ctx, tail: false, depth: ctx.depth + 1 },
-      b,
-      extraOr(ga, extra)
-    ) in
+  | ("or", [a, b]) => let ga = genCond(ctx, a, extra) in
+    let gb = genCond({ ...ctx, depth: ctx.depth + 1 }, b, extraOr(ga, extra)) in
       both(ga, gb, (x, y) =>
         {
           code: x.code ++ [4, 127, 65, 1, 5] ++ y.code ++ [11],
@@ -2170,19 +2176,37 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
 // `equals` import instead of an opcode.
 // An operator, `compare` or `show` on a mixed union's JS value would reach
 // a string builtin, which traps on a number (ADR 0217).
+// A binding, an extern or a top-level function of that name is not the
+// prelude's, as `genCall` resolves it.
 let mixedUse = (ctx: WasmCtx, f, tag, args) =>
-  let name = unprelude(f) |> Option.unwrapOr(f) in
+  let prelude = unprelude(f) in
+  let name = prelude |> Option.unwrapOr(f) in
+  let builtin = Option.isSome(
+    prelude
+  ) || !(isBound(ctx, name) || Map.has(name, ctx.externs)) in
   let checked = tag == Some("op")
     ? name != "and" && name != "or"
-    : name == "compare" || name == "show" && !Map.has(f, ctx.scope) in
-    checked && (args
-      |> Array.find(a =>
-        Map.get(spanKey(exprSpan(a)), ctx.tys)
-          |> Option.exists(t => switch t {
-            | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
-            | _ => false
-          }))
-      |> Option.isSome)
+    : name == "compare" || name == "show" && builtin in
+    checked && (Array.find(a => mixedAt(ctx, a), args) |> Option.isSome)
+
+// Whether the value of `e` is a mixed union's JS value (ADR 0217).
+let mixedAt = (ctx: WasmCtx, e) =>
+  Map.get(spanKey(exprSpan(e)), ctx.tys)
+    |> Option.exists(t => switch t {
+      | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
+      | _ => false
+    })
+
+// Whether a name is a local, a top-level function or value, or a function
+// that already failed: each shadows a constructor and the prelude.
+let isBound = (ctx: WasmCtx, name) =>
+  Map.has(
+    name,
+    ctx.scope
+  ) || Map.has(
+    name,
+    ctx.fns
+  ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed)
 
 let argsRep = (ctx: WasmCtx, args) =>
   args |> map(a => repAt(ctx, exprSpan(a))) |> Array.reduce(join, RNever)
@@ -2196,15 +2220,7 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
   let s = genSeq(ctx, args, extra) in
   let prelude = unprelude(spelled) in
   let name = prelude |> Option.unwrapOr(spelled) in
-  let bound = Option.isNone(
-    prelude
-  ) && (Map.has(
-    name,
-    ctx.scope
-  ) || Map.has(
-    name,
-    ctx.fns
-  ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed)) in
+  let bound = Option.isNone(prelude) && isBound(ctx, name) in
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
       | None when !bound && Option.isNone(prelude) && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
@@ -2439,7 +2455,7 @@ let genApply = (ctx: WasmCtx, code, rep, args, extra: [WasmRep], sp) =>
                     ++ [32]
                     ++ uleb(slot)
                     ++ structGet(a.clo, 0)
-                    ++ [last && ctx.tail ? 21 : 20]
+                    ++ [last && tailTo(ctx, a.result) ? 21 : 20]
                     ++ uleb(a.code),
                   rep: a.result,
                   extra: acc.extra ++ [acc.rep]
@@ -2529,8 +2545,9 @@ let fitTo = (ctx: WasmCtx, g, target) =>
     }
 
 // A member's value as a mixed union's JS value, and back for a number or a
-// bool (ADR 0217): the host boxes it; a struct is `extern.convert_any`
-// (0xFB 0x1B). The checker lets a union stand for a member, as JS does.
+// bool (ADR 0217): the host boxes it; a data struct converts as an export's
+// value does, and a closure is `extern.convert_any` (0xFB 0x1B). The checker
+// lets a union stand for a member, as JS does.
 let fitUnion = (ctx: WasmCtx, g, target) =>
   let host = n =>
     Map.get(n, ctx.imports)
@@ -2539,7 +2556,12 @@ let fitUnion = (ctx: WasmCtx, g, target) =>
     switch (g.rep, target) {
       | (RF64, RStr) => host("boxNum")
       | (RI32, RStr) => host("boxBool")
-      | (RRef(_), RStr) => { ...g, code: g.code ++ [251, 27], rep: RStr }
+      | (RRef(i), RStr) => Map.get(i, ctx.tojs)
+          |> Option.mapOr({
+            ...g,
+            code: g.code ++ [251, 27],
+            rep: RStr
+          }, c => { ...g, code: g.code ++ [16] ++ uleb(c), rep: RStr })
       | (RStr, RF64) => host("unboxNum")
       | (RStr, RI32) => host("unboxBool")
       | _ => g
@@ -2991,7 +3013,7 @@ let genArm = (ctx: WasmCtx, arm, slot, srep, out, extra: [WasmRep]) =>
   let inner = { ...ctx, scope, depth: ctx.depth + 1 + out } in
   let ex = extra ++ (plan.binds |> map(b => b.rep)) in
   let gg = switch arm.guard {
-    | Some(g) => gen({ ...inner, tail: false }, g, ex)
+    | Some(g) => genCond(inner, g, ex)
         |> Result.map(x => { ...x, code: x.code ++ [69, 13, 0] })
     | None => Ok({ code: [], rep: RI32, extra: ex })
   } in
@@ -3165,6 +3187,10 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       | Some(c) => Ok({ code: c, rep: RStr, extra })
       | None => unsupported("string literal (import missing)", sp)
     }
+  | Ast.EInterp(parts, sp) when Array.find(e => mixedAt(ctx, e), interpExprs(parts)) |> Option.isSome => unsupported(
+      "interpolation of a union of more than one base type",
+      sp
+    )
   | Ast.EInterp(parts, sp) => genInterp(ctx, parts, extra, sp)
   | Ast.ERef(spelled, sp) => switch unprelude(spelled) {
       | Some(name) => genPreludeRef(ctx, name, extra, sp)
@@ -3214,7 +3240,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       extra
     )
   | Ast.ETernary(c, t, f, _) => let branch = { ...ctx, depth: ctx.depth + 1 } in
-    let gc = gen({ ...ctx, tail: false }, c, extra) in
+    let gc = genCond(ctx, c, extra) in
     let gt = gen(branch, t, extraOr(gc, extra)) in
     let gf = gen(branch, f, extraOr(gt, extraOr(gc, extra))) in
       switch (gc, gt, gf) {
@@ -3377,7 +3403,8 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     base,
     depth: 0,
     loopAt: None,
-    tail
+    tail,
+    ret: RNever
   }
 
 let fnBody = (shared, f: WasmFn) =>
@@ -3387,7 +3414,10 @@ let fnBody = (shared, f: WasmFn) =>
       | _ => acc
     }
   } in
-  let ctx = ctxOf(shared, f.tys, scope, Array.length(f.params), true) in
+  let ctx = {
+    ...ctxOf(shared, f.tys, scope, Array.length(f.params), true),
+    ret: f.sig.result
+  } in
     gen(ctx, f.body, [])
       |> Result.map(g =>
         let fit = fitTo(ctx, g, f.sig.result) in entry(fit.extra, fit.code))
@@ -4217,6 +4247,14 @@ let fromJsBody = (shape, b: WasmBnd) => switch shape {
   | EqOpaque => entry([], [0])
 }
 
+// The struct types that a value of type `t` reaches, when it is a struct
+// type and each converts.
+let valueReach = (tys, t) => switch repOf(t, tys.bases) {
+  | Some(RRef(i)) => bndReach(tys, { params: [], result: RRef(i) })
+      |> Option.unwrapOr([])
+  | _ => []
+}
+
 // The struct types that the values of an export's signature reach, when
 // there is one and each converts: a closure, a `Set` or a `Map` does not.
 let bndReach = (tys, sig: WasmSig) =>
@@ -4984,18 +5022,20 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // converts as an export's value does.
   let taskIdxs = allTys
     |> Array.flatMap(taskResults)
-    |> Array.flatMap(t => switch repOf(t, tys.bases) {
-      | Some(RRef(i)) => bndReach(tys, { params: [], result: RRef(i) })
-          |> Option.unwrapOr([])
-      | _ => []
-    })
+    |> Array.flatMap(t => valueReach(tys, t))
     |> distinct in
   let usesTask = Set.has("__wasm_jsTask", called) in
-  let usesUnion = allTys |> Array.find(hasMixed) |> Option.isSome in
+  // A data struct in a mixed union is its JS value (ADR 0217).
+  let unionMembers = allTys |> Array.flatMap(mixedMembers) in
+  let usesUnion = Array.length(unionMembers) > 0 in
+  let unionIdxs = unionMembers
+    |> Array.flatMap(t => valueReach(tys, t))
+    |> distinct in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
     ++ (showIdxs |> Array.flatMap(i => eqReach(tys, i)))
     ++ taskIdxs
+    ++ unionIdxs
     |> distinct in
   let bndLits = bndIdxs
     |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
@@ -5251,7 +5291,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
     ),
     tojs: Map.fromEntries(
-      taskIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
+      taskIdxs ++ unionIdxs
+        |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
     ),
     froms: Map.fromEntries(
       taskIdxs |> map(i => (i, Map.get(i, bnd.fromJs) |> Option.unwrapOr(0)))
