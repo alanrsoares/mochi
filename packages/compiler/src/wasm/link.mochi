@@ -2,7 +2,8 @@
 // backend (ADR 0177).
 //
 // A module graph compiles to one wasm module. The top-level names and the
-// constructors of each dependency get the prefix `stem:index.`, which no
+// constructors of each dependency get the prefix `<tail>:`, the shortest tail
+// of its path no other module ends with (ADR 0233), which no
 // identifier can spell, and each reference to one, plain or `Alias.x`, in an
 // expression or a pattern, is renamed to it (ADR 0181). The entry keeps its
 // names, so its exports keep theirs. A dependency's reference to a prelude
@@ -49,14 +50,33 @@ type LinkState = {
   errs: [LinkErr]
 }
 
-let stemOf = path =>
-  let base = Str.split("/", path)
+// The last `k` segments of `path`.
+let lastSegs = (k, path) =>
+  Str.split("/", path)
     |> Array.reverse
-    |> Array.head
-    |> Option.unwrapOr(path) in
-    Str.endsWith(".mochi", base)
-      ? Str.slice(0, Str.length(base) - 6, base)
-      : base
+    |> Array.take(k)
+    |> Array.reverse
+    |> Str.join("/")
+
+// Each path's shortest tail of segments that no other path of the graph
+// ends with: `dep.mochi`, or `bun/terminal.mochi` when two files share a
+// name. It depends on the graph's paths, not on their order.
+let tailsOf = (paths: [string]) =>
+  Map.fromEntries(
+    paths
+      |> map(p =>
+        (
+          p,
+          loop (k = 1) {
+            let t = lastSegs(k, p) in
+              Array.length(
+                Array.filter(q => q != p && lastSegs(k, q) == t, paths)
+              ) == 0 || t == p
+                ? t
+                : recur(k + 1)
+          }
+        ))
+  )
 
 let errAt = (message, sp: Ast.Span) => { message, start: sp.start, end: sp.end }
 
@@ -193,8 +213,10 @@ let declare = (m: LinkModule, st: LinkState) =>
       st
     )
 
-let linkModule = (st: LinkState, i, m: LinkModule, entry) =>
-  let prefix = entry ? "" : "${stemOf(m.path)}:${show(i)}." in
+// `tail` is the module's prefix (see `tailsOf`), None for the entry.
+let linkModule = (st: LinkState, m: LinkModule, tail: Option<string>) =>
+  let entry = Option.isNone(tail) in
+  let prefix = tail |> Option.mapOr("", t => "${t}:") in
   let own = Map.fromEntries(
     m.stmts
       |> Array.flatMap(s => switch s {
@@ -299,13 +321,15 @@ export let linkModules = (mods: [LinkModule]) =>
   let n = Array.length(mods) in
   let env0 = Array.get(n - 1, mods)
     |> Option.mapOr(#{}, (m: LinkModule) => m.env) in
-  let st = mods
+  let entry = Array.get(n - 1, mods)
+    |> Option.mapOr("", (m: LinkModule) => m.path) in
+  let tails = tailsOf(mods |> map((m: LinkModule) => m.path)) in
+  let done = mods
     |> Array.reduce(
-      (acc, m) =>
-        let (st, i) = acc in (linkModule(st, i, m, i == n - 1), i + 1),
-      ({ names: #{}, decls: #{}, stmts: [], env: env0, typed: [], errs: [] }, 0)
+      (st, m: LinkModule) =>
+        linkModule(st, m, m.path == entry ? None : Map.get(m.path, tails)),
+      { names: #{}, decls: #{}, stmts: [], env: env0, typed: [], errs: [] }
     ) in
-  let (done, _) = st in
     switch done.errs {
       | [] => Ok({ stmts: done.stmts, env: done.env, typed: done.typed })
       | errs => Err(errs)

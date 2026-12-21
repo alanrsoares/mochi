@@ -38,6 +38,23 @@ and elem indices are positions in the whole program. The helper instances,
    per-module objects that dedupe shared instances, and a cache of the
    objects. The output stays one wasm module, so the loader does not change.
 
+## Stable names
+
+The first static-linker slice names things by what they are, not by their
+place in the graph:
+
+- A dependency's prefix is the shortest tail of its path that no other
+  module of the graph ends with (`dep.mochi:f`, or `bun/terminal.mochi:f`
+  when two files share a name). It was `stem:index.`, which moved when a
+  module was added before it.
+- A generic instance is `f#<type>`, the printed type of its instance key. It
+  was `f#<count>`, which depended on the order mono found instances.
+- The `name` section shows an instance or lifted function as `f#<index>`,
+  so the longer names do not grow the module.
+
+The code sections do not change; only the `name` section and the linked
+names in diagnostics do.
+
 ## Consequences
 
 - Each slice ships alone, with a byte check on the self graph and on the

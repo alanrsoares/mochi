@@ -447,7 +447,7 @@ Set.has(f, effectful) && Map.has(f, acc.st.made) => {
                           rsp
                         )
                       }
-                    | None => let inst = "${f}#${show(Map.size(acc.st.insts))}" in
+                    | None => let inst = "${f}#${showType(canon(t))}" in
                         switch Map.get(f, generic) |> Option.flatMap(gt => matchTy(widenLits(gt), t, noSubst)) {
                           | Some(subst) => {
                               renames: Map.set(
@@ -1153,7 +1153,7 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
           |> Array.reduce((m, v) => Map.set(v, Types.RowEmpty, m), #{})
       } in
       let t = applyTy(subst, sc.ty) in
-      let inst = own ? n : "${n}#${show(Map.size(st.insts))}" in
+      let inst = own ? n : "${n}#${showType(canon(t))}" in
         addInst(
           st,
           n,

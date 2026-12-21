@@ -10366,7 +10366,15 @@ const nameSection: (entries: [number, string][]) => number[] = (entries: [number
   const names: number[] = vec(
     map(
       (e: [number, string]) =>
-        (([index, name]: [number, string]) => concat(uleb(index), nameBytes(name)))(e),
+        (([index, name]: [number, string]) =>
+          concat(
+            uleb(index),
+            nameBytes(
+              ((_v) => (_v.length >= 2 ? (([stem]) => `${stem}#${show(index)}`)(_v) : name))(
+                _Str_split("#", name),
+              ),
+            ),
+          ))(e),
       entries,
     ),
   );

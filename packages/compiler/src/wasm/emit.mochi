@@ -5206,7 +5206,7 @@ let wrapBody = (f: WasmFn, b: WasmBnd) =>
 // would throw there; a wasm global would give its initial value. A top-level
 // function declared after the value counts too: JS has not defined it yet
 // (ADR 0200). `order` is each top-level name's place in the program; an
-// instance `f#k` and a lifted lambda `f#lamN` take the place of `f`.
+// instance `f#<type>` and a lifted lambda `f#lamN` take the place of `f`.
 let earlyReads = (fns: [WasmFn], globals: [WasmGlobal], order: Map<string, number>) =>
   let placeOf = n =>
     Map.get(Str.split("#", n) |> Array.head |> Option.unwrapOr(n), order) in
@@ -5267,9 +5267,19 @@ let topOrder = stmts =>
   )
 
 // The custom `name` section (subsection 1, function names), for stack traces.
+// An instance or lifted name `f#…` shows as `f#<index>`: short, and unique.
 let nameSection = entries =>
   let names = vec(
-    entries |> map(e => let (index, name) = e in uleb(index) ++ nameBytes(name))
+    entries
+      |> map(e =>
+        let (index, name) = e in
+          uleb(index)
+            ++ nameBytes(
+              switch Str.split("#", name) {
+                | [stem, _, ..._] => "${stem}#${show(index)}"
+                | _ => name
+              }
+            ))
   ) in
     section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)
 

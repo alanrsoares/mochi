@@ -60,22 +60,55 @@ test("a dependency's constructor is declared under its linked name", () =>
       | Ast.SType(_, _, _, cs, _, _, _, _, _) => cs |> map(c => c.name)
       | _ => []
     })
-    |> assertEq(["a:0.Lit", "Lit"]))
+    |> assertEq(["a.mochi:Lit", "Lit"]))
 
 test("a constructor call uses the linked name", () =>
-  valueOf("a:0.mk")
+  valueOf("a.mochi:mk")
     |> Option.mapOr([], v =>
       freeRefs(v, Set.empty) |> map(r => let (n, _) = r in n))
-    |> assertEq(["a:0.Lit"]))
+    |> assertEq(["a.mochi:Lit"]))
 
 test("a constructor pattern uses the linked name, in each module", () =>
-  [valueOf("a:0.ev"), valueOf("f")]
+  [valueOf("a.mochi:ev"), valueOf("f")]
     |> map(Option.flatMap(firstPat))
-    |> assertEq([Some("a:0.Lit"), Some("Lit")]))
+    |> assertEq([Some("a.mochi:Lit"), Some("Lit")]))
 
 test("each constructor's scheme is under its linked name", () =>
   switch linked {
-    | Ok(l) => [Map.has("a:0.Lit", l.env), Map.has("Lit", l.env)]
+    | Ok(l) => [Map.has("a.mochi:Lit", l.env), Map.has("Lit", l.env)]
     | Err(_) => []
   }
     |> assertEq([true, true]))
+
+// Two dependencies with one file name get the shortest tails that differ
+// (ADR 0233); the prefixes do not depend on the graph order.
+let twoDeps = (first, second) => switch (typedProgram("export let k = (n: number) => n"), typedProgram(entrySrc)) {
+  | (Ok((ds, dr)), Ok((es, er))) => let dep = p =>
+      { path: p, deps: #{}, stmts: ds, env: dr.env, typed: dr.types } in
+      linkModules(
+        [
+          dep(first),
+          dep(second),
+          {
+            path: "/main.mochi",
+            deps: #{},
+            stmts: es,
+            env: er.env,
+            typed: er.types
+          }
+        ]
+      )
+        |> stmtsOr
+        |> Array.flatMap(s => switch s {
+          | Ast.SLet(n, _, _, _, _, _, _) => [n]
+          | _ => []
+        })
+        |> Array.sort
+  | _ => []
+}
+
+test("dependencies that share a file name link under their path tails", () =>
+  [twoDeps("/x/u.mochi", "/y/u.mochi"), twoDeps("/y/u.mochi", "/x/u.mochi")]
+    |> assertEq(
+      [["f", "x/u.mochi:k", "y/u.mochi:k"], ["f", "x/u.mochi:k", "y/u.mochi:k"]]
+    ))
