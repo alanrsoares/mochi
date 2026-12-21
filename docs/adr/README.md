@@ -260,6 +260,7 @@ What else was on the table and why not.
 | [0226](0226-wasm-native-show.md) | Wasm: `show` of a struct type is a wasm function | Accepted |
 | [0227](0227-wasm-map-set-reroot.md) | Wasm: the newest version of a `Map` or `Set` writes in place | Accepted |
 | [0228](0228-wasm-jsx-and-callbacks.md) | Wasm: JSX elements, records and closures cross to JS | Accepted |
+| [0229](0229-wasm-map-set-delete-holes.md) | Wasm: a `Map` or `Set` delete leaves a hole | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

@@ -59,4 +59,4 @@ version reads the array directly.
   on each read.
 - An undo keeps the old entry alive while an older version is reachable.
   The newest version holds no undos, so a fold keeps none.
-- Delete is still O(N).
+- Delete is still O(N). [ADR 0229](0229-wasm-map-set-delete-holes.md) makes it O(1).
