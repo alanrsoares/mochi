@@ -38,7 +38,9 @@ const resolveBiome = (options: OutputFormatOptions): BiomeInvocation | null => {
   ];
   try {
     const bin = fileURLToPath(import.meta.resolve("@biomejs/biome/bin/biome"));
-    if (existsSync(bin)) return { cmd: process.execPath, args: [bin, ...flags] };
+    // A standalone binary resolves into its embedded `$bunfs`, and its execPath is not Bun.
+    if (!bin.includes("$bunfs") && existsSync(bin))
+      return { cmd: process.execPath, args: [bin, ...flags] };
   } catch {}
   const onPath = Bun.which("biome");
   return onPath ? { cmd: onPath, args: flags } : null;
