@@ -14,7 +14,8 @@
 // a Cloudflare Worker that imports a precompiled module, gets the same values
 // from `wasmImports`. An engine with the builtins ignores those entries.
 
-import { _Task_all, _Task_race, Ok, show } from "../prelude/runtime.ts";
+import { preludeJsDefs, runtimeDeps } from "../prelude/js-defs.gen.ts";
+import { _compare, _Task_all, _Task_race, eq, Ok, show } from "../prelude/runtime.ts";
 
 // JSPI (ADR 0215): TypeScript's lib does not declare it yet.
 type Jspi = {
@@ -149,6 +150,10 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       unboxNum: (n: number) => n,
       boxBool: (b: number) => b !== 0,
       unboxBool: (b: unknown) => (b ? 1 : 0),
+      // A mixed union's JS value, as the JS backend runs it (ADR 0218).
+      eqAny: (a: unknown, b: unknown) => (eq(a, b) ? 1 : 0),
+      compareAny: (a: unknown, b: unknown) => _compare(a, b),
+      jsString: (v: unknown) => `${v}`,
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.
@@ -191,15 +196,27 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
   };
 };
 
+/** The runtime definitions `names` reach, in evaluation order. */
+const runtimeDefs = (names: readonly string[]): string => {
+  const seen = new Set<string>();
+  const visit = (n: string): void => {
+    if (seen.has(n)) return;
+    seen.add(n);
+    for (const d of runtimeDeps[n] ?? []) visit(d);
+  };
+  for (const n of names) visit(n);
+  return Object.entries(preludeJsDefs)
+    .filter(([n]) => seen.has(n))
+    .map(([, src]) => src)
+    .join("\n");
+};
+
 /**
- * `wasmImports` as one self-contained JS expression, with the runtime's `show`
- * bound inside it, for a host that runs elsewhere (a Worker) to embed.
+ * `wasmImports` as one self-contained JS expression, with the runtime
+ * definitions it uses bound inside it, for a host that runs elsewhere (a Worker) to embed.
  */
 export const wasmImportsSource = `(() => {
-  const show = ${show.toString()};
+  ${runtimeDefs(["show", "eq", "_compare", "Ok", "_Task_all", "_Task_race"])}
   const externImport = ${externImport.toString()};
-  const Ok = ${Ok.toString()};
-  const _Task_all = ${_Task_all.toString()};
-  const _Task_race = ${_Task_race.toString()};
   return ${wasmImports.toString()};
 })()`;

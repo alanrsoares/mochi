@@ -1,6 +1,6 @@
 # 0217 — Wasm: a mixed union is a JS value
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 4 superseded in part by [0218](0218-wasm-union-ops-run-the-runtime.md)
 - **Date:** 2026-12-21
 - **Refs:** [ADR 0081](0081-string-literal-unions.md),
   [ADR 0133](0133-preserve-singleton-literal-unions.md),
@@ -43,6 +43,6 @@ was a diagnostic. The last capability case in the oracle,
 - A closure in a union is an opaque `externref` on the JS side. JS cannot
   call it, and a union value that holds a closure cannot become a struct
   again.
-- `==`, `compare`, `show` and interpolation on a mixed union are missing. A host `eq`,
-  `compare` and `show` on the JS value would add them, and the same import
-  would serve an `extern type` (ADR 0216).
+- `==`, `compare`, `show` and interpolation on a mixed union were missing;
+  [ADR 0218](0218-wasm-union-ops-run-the-runtime.md) adds them with host
+  imports.

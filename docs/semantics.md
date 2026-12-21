@@ -458,8 +458,12 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
 - A union of one base, such as `"a" | "b"`, is that base. A union of more
   than one base, such as `number | (number -> number)`, is a JS value: a
   member's value boxes into it, and it unboxes where it stands for a number
-  or a bool, as on JS. An operator, `compare`, `show` or an interpolation
-  hole on it is a diagnostic ([ADR 0217](adr/0217-wasm-mixed-unions-are-js-values.md)).
+  or a bool, as on JS ([ADR 0217](adr/0217-wasm-mixed-unions-are-js-values.md)).
+  `==`, `compare`, `show` and an interpolation hole on it run the runtime's,
+  as on JS; another operator on it is a diagnostic
+  ([ADR 0218](adr/0218-wasm-union-ops-run-the-runtime.md)).
+- Difference: `show` on a closure in a mixed union is `{}`; on JS it is
+  the function's text.
 - A prelude function such as `add`, `abs`, `compare` or `pow` is a value,
   as in `Array.reduce(add, 0, xs)`. A saturated call to it is inline: it
   makes no function ([ADR 0208](adr/0208-wasm-prelude-functions-inline.md)).

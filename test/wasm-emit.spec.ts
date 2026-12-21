@@ -3067,22 +3067,42 @@ describe("mixed unions (ADR 0217)", () => {
   });
   test.each([
     [
-      "eq",
-      `let h = (a: number | string, b: number | string) => a == b\nexport let out = () => h(1, 1) ? 1 : 0`,
-      "'eq' on",
+      "== and != as the runtime's eq",
+      `let h = (a: number | string, b: number | string) => a == b\nlet n = (a: number | string, b: number | string) => a != b\nexport let out = () => [h(1, 1), h(1, "1"), h("a", "a"), n(1, 2)]`,
+      [true, false, true, true],
     ],
-    ["show", `let k = (x: number | string) => show(x)\nexport let out = () => k(1)`, "'show' on"],
     [
-      "interpolation",
-      `let text = (x: number | string) => "v=\${x}"\nexport let out = () => text(1)`,
-      "interpolation of",
+      "== on records as structural eq",
+      `type P = { a: number }\nlet h = (a: number | P, b: number | P) => a == b\nlet p: P = { a: 1 }\nlet q: P = { a: 1 }\nexport let out = () => h(p, q)`,
+      1,
     ],
-  ])("%s on a mixed union is one diagnostic", (_, code, what) => {
-    const result = compileWasmSyncWith(code, opts);
+    [
+      "compare as the runtime's compare",
+      `let c = (a: number | string, b: number | string) => compare(a, b)\nexport let out = () => [c(1, 2), c("b", "a"), c(3, 3)]`,
+      [-1, 1, 0],
+    ],
+    [
+      "show as the runtime's show",
+      `type P = { a: number }\nlet k = (x: number | string | bool | P) => show(x)\nlet p: P = { a: 1 }\nexport let out = () => [k(1), k("s"), k(true), k(p)]`,
+      ["1", '"s"', "true", "{ a: 1 }"],
+    ],
+    [
+      "an interpolation hole as a JS template's",
+      `let t = (x: number | string) => "v=\${x}!"\nexport let out = () => [t(1), t("s")]`,
+      ["v=1!", "v=s!"],
+    ],
+  ])("%s (ADR 0218)", (_, code, want) => {
+    expect(run(code)).toEqual(want);
+  });
+  test("an ordering operator on a mixed union is one diagnostic", () => {
+    const result = compileWasmSyncWith(
+      `let h = (a: number | string) => a < a\nexport let out = () => h(1)`,
+      opts,
+    );
     expect(result._tag).toBe("Err");
     if (result._tag === "Err") {
       expect(result.error).toHaveLength(1);
-      expect(result.error[0]?.message).toContain(`${what} a union of more than one base type`);
+      expect(result.error[0]?.message).toContain("'lt' on a union of more than one base type");
     }
   });
 });

@@ -2172,12 +2172,10 @@ let genOp = (ctx: WasmCtx, op, args, extra: [WasmRep], sp) => switch (op, args) 
   | _ => unsupported("operator '${op}'", sp)
 }
 
-// The operands' value type, from the span table: `==` on strings calls the
-// `equals` import instead of an opcode.
-// An operator, `compare` or `show` on a mixed union's JS value would reach
-// a string builtin, which traps on a number (ADR 0217).
-// A binding, an extern or a top-level function of that name is not the
-// prelude's, as `genCall` resolves it.
+// Whether an operator, `compare` or `show` takes a mixed union's JS value,
+// which a string builtin traps on (ADR 0217). A binding, an extern or a
+// top-level function of that name is not the prelude's, as `genCall`
+// resolves it.
 let mixedUse = (ctx: WasmCtx, f, tag, args) =>
   let prelude = unprelude(f) in
   let name = prelude |> Option.unwrapOr(f) in
@@ -2188,6 +2186,33 @@ let mixedUse = (ctx: WasmCtx, f, tag, args) =>
     ? name != "and" && name != "or"
     : name == "compare" || name == "show" && builtin in
     checked && (Array.find(a => mixedAt(ctx, a), args) |> Option.isSome)
+
+// `==`, `compare` and `show` on a mixed union run the runtime's on the JS
+// values, as the JS backend does: each operand boxes first (ADR 0218).
+// Another operator on one is a diagnostic.
+let genMixed = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
+  let host = (imp, rep) =>
+    let? s = genSeq(ctx, args, extra) in
+    let codes = indexed(s.codes)
+      |> map(ic =>
+        let (i, c) = ic in
+        let r = Array.get(i, s.reps) |> Option.unwrapOr(RStr) in
+          fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr).code) in
+      switch Map.get(imp, ctx.imports) {
+        | Some(i) => Ok(
+            { code: flat(codes) ++ [16] ++ uleb(i), rep, extra: s.extra }
+          )
+        | None => unsupported("'${name}' on a union (import missing)", sp)
+      } in
+    switch (name, args) {
+      | ("eq", [_, _]) => host("eqAny", RI32)
+      | ("compare", [_, _]) =>
+        // 0xB7 f64.convert_i32_s: `compare` is a number.
+        host("compareAny", RI32)
+          |> Result.map(g => { ...g, code: g.code ++ [183], rep: RF64 })
+      | ("show", [_]) => host("show", RStr)
+      | _ => unsupported("'${name}' on a union of more than one base type", sp)
+    }
 
 // Whether the value of `e` is a mixed union's JS value (ADR 0217).
 let mixedAt = (ctx: WasmCtx, e) =>
@@ -3096,7 +3121,8 @@ srep == RNever => Ok(
     }
 
 // An interpolation: its parts left to right, joined by the `concat` import.
-// Inference types every hole as a string (ADR 0023).
+// Inference types every hole as a string (ADR 0023); a mixed union's JS
+// value becomes one as a JS template does (ADR 0218).
 let genInterp = (ctx: WasmCtx, parts, extra: [WasmRep], sp) =>
   let? s = genSeq(ctx, interpExprs(parts), extra) in
   let (pieces, _) = parts
@@ -3116,8 +3142,17 @@ let genInterp = (ctx: WasmCtx, parts, extra: [WasmRep], sp) =>
                   ],
                 i
               )
-            | Ast.IPExpr(_) => (
-                done ++ [Ok(Array.get(i, s.codes) |> Option.unwrapOr([]))],
+            | Ast.IPExpr(e) => (
+                done
+                  ++ [
+                    Ok(
+                      (Array.get(i, s.codes) |> Option.unwrapOr([]))
+                        ++ (mixedAt(ctx, e)
+                          ? Map.get("jsString", ctx.imports)
+                            |> Option.mapOr([], j => [16] ++ uleb(j))
+                          : [])
+                    )
+                  ],
                 i + 1
               )
           },
@@ -3187,17 +3222,16 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       | Some(c) => Ok({ code: c, rep: RStr, extra })
       | None => unsupported("string literal (import missing)", sp)
     }
-  | Ast.EInterp(parts, sp) when Array.find(e => mixedAt(ctx, e), interpExprs(parts)) |> Option.isSome => unsupported(
-      "interpolation of a union of more than one base type",
-      sp
-    )
   | Ast.EInterp(parts, sp) => genInterp(ctx, parts, extra, sp)
   | Ast.ERef(spelled, sp) => switch unprelude(spelled) {
       | Some(name) => genPreludeRef(ctx, name, extra, sp)
       | None => genRef(ctx, spelled, extra, sp)
     }
-  | Ast.ECall(Ast.ERef(f, _), args, tag, sp) when mixedUse(ctx, f, tag, args) => unsupported(
-      "'${unprelude(f) |> Option.unwrapOr(f)}' on a union of more than one base type",
+  | Ast.ECall(Ast.ERef(f, _), args, tag, sp) when mixedUse(ctx, f, tag, args) => genMixed(
+      ctx,
+      unprelude(f) |> Option.unwrapOr(f),
+      args,
+      extra,
       sp
     )
   | Ast.ECall(Ast.ERef(op, _), args, Some("op"), sp) => genOp(
@@ -4005,6 +4039,14 @@ let showImport = {
   module: "mochi:host",
   ty: [96, 1, 111, 1, 111]
 }
+
+/// The runtime's `eq` and `compare` on two JS values, and a JS value as a
+/// string, as a template makes it: what a mixed union needs (ADR 0218).
+let unionImports = [
+  { name: "eqAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compareAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "jsString", module: "mochi:host", ty: [96, 1, 111, 1, 111] }
+]
 
 // The call that a pipe is: `a |> f(b)` is `f(b, a)`; `a -> f(b)` is
 // `f(a, b)`; `a |> f` is `f(a)`.
@@ -5090,7 +5132,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
     ++ (Array.length(bndIdxs) > 0 || externBool || usesUnion ? bndImports : [])
-    ++ (Array.length(showIdxs) > 0 ? [showImport] : [])
+    ++ (Array.length(showIdxs) > 0 || usesUnion ? [showImport] : [])
+    ++ (usesUnion ? unionImports : [])
     ++ (usesTask ? [taskImport] : []) in
   // Each value extern, an imported global after the string literals.
   let externVals = externOk
