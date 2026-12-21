@@ -1,0 +1,572 @@
+// The portable `mochi:host` (ADR 0225): Mochi versions of the string and
+// number helpers that `host.ts` gives in JS. `portableHost` (`portable.ts`)
+// compiles this file with the wasm backend, so it may use only the wasm slice
+// and only the string operations that import `wasm:js-string`.
+
+// ---- Big naturals: little-endian limbs in base 1e7, no zero top limb.
+
+let base = 10000000
+
+let limb = (i: number, a: [number]) => Array.get(i, a) |> Option.unwrapOr(0)
+
+let trimTop = (a: [number]) =>
+  loop (n = Array.length(a)) {
+    n > 0 && limb(n - 1, a) == 0 ? recur(n - 1) : Array.take(n, a)
+  }
+
+let natOf = (n: number) =>
+  loop (x = n, out = []) {
+    x == 0 ? out : recur(floor(x / base), Array.append(x % base, out))
+  }
+
+// a * k, for k < 9e8, so that a limb's product and carry stay exact.
+let natMul = (k: number, a: [number]) =>
+  loop (i = 0, carry = 0, out = []) {
+    i < Array.length(a)
+      ? let p = limb(i, a) * k + carry in
+        recur(i + 1, floor(p / base), Array.append(p % base, out))
+      : carry == 0
+      ? trimTop(out)
+      : recur(i, floor(carry / base), Array.append(carry % base, out))
+  }
+
+let natAdd = (a: [number], b: [number]) =>
+  let n = max(Array.length(a), Array.length(b)) in
+    loop (i = 0, carry = 0, out = []) {
+      i >= n && carry == 0
+        ? out
+        : let s = limb(i, a) + limb(i, b) + carry in
+          recur(
+            i + 1,
+            s >= base ? 1 : 0,
+            Array.append(s >= base ? s - base : s, out)
+          )
+    }
+
+// a - b, for a >= b.
+let natSub = (a: [number], b: [number]) =>
+  loop (i = 0, borrow = 0, out = []) {
+    i == Array.length(a)
+      ? trimTop(out)
+      : let s = limb(i, a) - limb(i, b) - borrow in
+        recur(i + 1, s < 0 ? 1 : 0, Array.append(s < 0 ? s + base : s, out))
+  }
+
+let natCmp = (a: [number], b: [number]) =>
+  let n = Array.length(a) in
+  let m = Array.length(b) in
+    n != m
+      ? n < m ? -1 : 1
+      : loop (i = n - 1) {
+        i < 0
+          ? 0
+          : limb(i, a) == limb(i, b)
+          ? recur(i - 1)
+          : limb(i, a) < limb(i, b)
+          ? -1
+          : 1
+      }
+
+let pow2 = (q: number) =>
+  loop (i = 0, v = 1) { i == q ? v : recur(i + 1, v * 2) }
+
+let pow2f = (q: number) =>
+  q >= 0
+    ? loop (i = 0, v = 1) { i == q ? v : recur(i + 1, v * 2) }
+    : loop (i = 0, v = 1) { i == -q ? v : recur(i + 1, v / 2) }
+
+let pow10 = (q: number) =>
+  loop (i = 0, v = 1) { i == q ? v : recur(i + 1, v * 10) }
+
+// a * 2^p.
+let natShl = (p: number, a: [number]) =>
+  loop (q = p, x = a) {
+    q == 0
+      ? x
+      : q >= 24
+      ? recur(q - 24, natMul(16777216, x))
+      : recur(0, natMul(pow2(q), x))
+  }
+
+// a * 10^p: whole limbs shift in, then the rest multiplies.
+let natTen = (p: number, a: [number]) =>
+  Array.length(a) == 0
+    ? a
+    : loop (i = 0, x = a) {
+      i == floor(p / 7)
+        ? natMul(pow10(p % 7), x)
+        : recur(i + 1, Array.prepend(0, x))
+    }
+
+// ---- A positive finite number as f * 2^e, with f an integer.
+
+type WasmPortFE = { f: number, e: number }
+
+let two52 = 4503599627370496
+
+let tiny = pow2f(-1022)
+
+let two537 = pow2(537)
+
+let two53 = two52 * 2
+
+let e22 = pow10(22)
+
+let decompose = (x: number) =>
+  x < tiny
+    ? { f: x * two537 * two537, e: -1074 }
+    : loop (v = x, k = 0) {
+      v >= 65536
+        ? recur(v / 65536, k + 16)
+        : v >= 2
+        ? recur(v / 2, k + 1)
+        : v * 65536 < 1
+        ? recur(v * 65536, k - 16)
+        : v < 1
+        ? recur(v * 2, k - 1)
+        : { f: v * two52, e: k - 52 }
+    }
+
+// ---- showNumber: ECMAScript Number::toString, with the shortest digits
+// that read back as the same number (Burger and Dybvig's free format).
+
+type WasmPortScaled = { r: [number], s: [number], mp: [number], mm: [number] }
+
+let digitStr = (ds: [number]) =>
+  loop (i = 0, out = "") {
+    i == Array.length(ds)
+      ? out
+      : recur(i + 1, out ++ Str.fromCode(48 + limb(i, ds)))
+  }
+
+let zeros = (n: number) =>
+  loop (i = 0, out = "") { i >= n ? out : recur(i + 1, out ++ "0") }
+
+let intStr = (x: number) =>
+  x == 0
+    ? "0"
+    : loop (v = x, out = "") {
+      v == 0 ? out : recur(floor(v / 10), Str.fromCode(48 + v % 10) ++ out)
+    }
+
+let scaleBy = (k: number, x: WasmPortScaled) =>
+  k >= 0
+    ? { ...x, s: natTen(k, x.s) }
+    : { r: natTen(-k, x.r), s: x.s, mp: natTen(-k, x.mp), mm: natTen(-k, x.mm) }
+
+// The digits d1 d2 … and the n of 0.d1d2… * 10^n.
+type WasmPortDigits = { ds: [number], n: number }
+
+let shortest = (x: number) =>
+  let fe = decompose(x) in
+  let f = fe.f in
+  let e = fe.e in
+  let even = f % 2 == 0 in
+  let p2 = f == two52 && e > -1074 in
+  let one = [1] in
+  let v0 = {
+    r: natShl(e >= 0 ? e + (p2 ? 2 : 1) : p2 ? 2 : 1, natOf(f)),
+    s: natShl(e >= 0 ? p2 ? 2 : 1 : p2 ? 2 - e : 1 - e, one),
+    mp: natShl(e >= 0 ? e + (p2 ? 1 : 0) : p2 ? 1 : 0, one),
+    mm: natShl(e >= 0 ? e : 0, one)
+  } in
+  // At scale k the high end reaches 1, so k is too small.
+  let high = k =>
+    let v = scaleBy(k, v0) in
+    let c = natCmp(natAdd(v.r, v.mp), v.s) in even ? c >= 0 : c > 0 in
+  let k = loop (k = floor((e + 52) * 0.30102999566398114)) {
+    high(k) ? recur(k + 1) : high(k - 1) ? k : recur(k - 1)
+  } in
+  let v = scaleBy(k, v0) in
+    loop (r = v.r, mp = v.mp, mm = v.mm, ds = []) {
+      let mp10 = natMul(10, mp) in
+      let mm10 = natMul(10, mm) in
+      let dr = loop (d = 0, rr = natMul(10, r)) {
+        natCmp(rr, v.s) >= 0 ? recur(d + 1, natSub(rr, v.s)) : { d, rr }
+      } in
+      let d = dr.d in
+      let rr = dr.rr in
+      let lo = natCmp(rr, mm10) in
+      let hi = natCmp(natAdd(rr, mp10), v.s) in
+      let tc1 = even ? lo <= 0 : lo < 0 in
+      let tc2 = even ? hi >= 0 : hi > 0 in
+        !tc1 && !tc2
+          ? recur(rr, mp10, mm10, Array.append(d, ds))
+          : let up = tc1 && tc2
+            ? let c = natCmp(natShl(1, rr), v.s) in
+              c > 0 || (c == 0 && d % 2 == 1)
+            : tc2 in
+            { ds: Array.append(up ? d + 1 : d, ds), n: k }
+    }
+
+let showDigits = (dn: WasmPortDigits) =>
+  let k = Array.length(dn.ds) in
+  let n = dn.n in
+  let str = digitStr(dn.ds) in
+    k <= n && n <= 21
+      ? str ++ zeros(n - k)
+      : 0 < n && n <= 21
+      ? Str.slice(0, n, str) ++ "." ++ Str.slice(n, k, str)
+      : -6 < n && n <= 0
+      ? "0." ++ zeros(-n) ++ str
+      : let ex = n - 1 in
+      let es = "e" ++ (ex >= 0 ? "+" : "-") ++ intStr(abs(ex)) in
+        k == 1
+          ? str ++ es
+          : Str.slice(0, 1, str) ++ "." ++ Str.slice(1, k, str) ++ es
+
+export let showNumber = (x: number) =>
+  x != x
+    ? "NaN"
+    : x == 0
+    ? "0"
+    : x < 0
+    ? "-"
+      ++ (x - x != 0
+        ? "Infinity"
+        : x > -two53 && floor(x) == x
+        ? intStr(-x)
+        : showDigits(shortest(-x)))
+    : x - x != 0
+    ? "Infinity"
+    : x < two53 && floor(x) == x
+    ? intStr(x)
+    : showDigits(shortest(x))
+
+// ---- showString: JSON.stringify of a string.
+
+let hexDigit = (d: number) => Str.fromCode(d < 10 ? 48 + d : 87 + d)
+
+let unicodeEsc = (c: number) =>
+  "\\u"
+    ++ hexDigit(floor(c / 4096))
+    ++ hexDigit(floor(c / 256) % 16)
+    ++ hexDigit(floor(c / 16) % 16)
+    ++ hexDigit(c % 16)
+
+let codeOr = (i: number, s: string) => Str.codeAt(i, s) |> Option.unwrapOr(-1)
+
+let isHigh = (c: number) => c >= 55296 && c < 56320
+
+let isLow = (c: number) => c >= 56320 && c < 57344
+
+let escape = (s: string, i: number) =>
+  let c = codeOr(i, s) in
+    c == 34
+      ? "\\\""
+      : c == 92
+      ? "\\\\"
+      : c == 8
+      ? "\\b"
+      : c == 12
+      ? "\\f"
+      : c == 10
+      ? "\\n"
+      : c == 13
+      ? "\\r"
+      : c == 9
+      ? "\\t"
+      : c < 32
+      ? unicodeEsc(c)
+      : isHigh(
+        c
+      ) && !isLow(codeOr(i + 1, s)) || (isLow(c) && !isHigh(codeOr(i - 1, s)))
+      ? unicodeEsc(c)
+      : Str.fromCode(c)
+
+export let showString = (s: string) =>
+  loop (i = 0, out = "\"") {
+    i == Str.length(s) ? out ++ "\"" : recur(i + 1, out ++ escape(s, i))
+  }
+
+// ---- toUpper and toLower.
+// shortcut: ASCII, Latin-1, basic Greek and Cyrillic only; other letters keep
+// their case. Upgrade with a generated Unicode case table.
+
+let upperOf = (c: number) =>
+  c == 223
+    ? "SS"
+    : Str.fromCode(
+      c >= 97 && c <= 122 || (c >= 224 && c <= 254 && c != 247) || (c >= 945 && c <= 969 && c != 962) || (c >= 1072 && c <= 1103)
+        ? c - 32
+        : c >= 1104 && c <= 1119
+        ? c - 80
+        : c == 255
+        ? 376
+        : c == 181
+        ? 924
+        : c == 962
+        ? 931
+        : c
+    )
+
+let lowerOf = (c: number) =>
+  c >= 65 && c <= 90 || (c >= 192 && c <= 222 && c != 215) || (c >= 913 && c <= 937 && c != 930) || (c >= 1040 && c <= 1071)
+    ? c + 32
+    : c >= 1024 && c <= 1039
+    ? c + 80
+    : c == 376
+    ? 255
+    : c
+
+export let toUpper = (s: string) =>
+  loop (i = 0, out = "") {
+    i == Str.length(s) ? out : recur(i + 1, out ++ upperOf(codeOr(i, s)))
+  }
+
+let isCased = (c: number) => lowerOf(c) != c || Str.fromCode(c) != upperOf(c)
+
+// shortcut: the common Case_Ignorable marks, not the full Unicode set.
+let isIgnorable = (c: number) =>
+  c == 39 || c == 46 || c == 58 || c == 94 || c == 96 || c == 168 || c == 173 || c == 175 || c == 180 || c == 183 || c == 184 || (c >= 688 && c <= 879) || c == 8217 || c == 8228 || c == 8231
+
+// The nearest code unit from i in steps of d that is not case-ignorable.
+let skipIgnorable = (s: string, i: number, d: number) =>
+  loop (j = i) { isIgnorable(codeOr(j, s)) ? recur(j + d) : codeOr(j, s) }
+
+// Σ ends a word, so lowers to ς, after a cased letter and before none
+// (Unicode's Final_Sigma).
+let lowerAt = (s: string, i: number) =>
+  let c = codeOr(i, s) in
+    c == 931 && isCased(
+      skipIgnorable(s, i - 1, -1)
+    ) && !isCased(skipIgnorable(s, i + 1, 1))
+      ? 962
+      : lowerOf(c)
+
+export let toLower = (s: string) =>
+  loop (i = 0, out = "") {
+    i == Str.length(s) ? out : recur(i + 1, out ++ Str.fromCode(lowerAt(s, i)))
+  }
+
+// ---- trim: ECMAScript WhiteSpace and LineTerminator.
+
+let isSpace = (c: number) =>
+  c >= 9 && c <= 13 || c == 32 || c == 160 || c == 5760 || (c >= 8192 && c <= 8202) || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288 || c == 65279
+
+export let trim = (s: string) =>
+  let n = Str.length(s) in
+  let a = loop (i = 0) { i < n && isSpace(codeOr(i, s)) ? recur(i + 1) : i } in
+  let b = loop (j = n) {
+    j > a && isSpace(codeOr(j - 1, s)) ? recur(j - 1) : j
+  } in
+    Str.slice(a, b, s)
+
+// ---- indexOf and replaceAll.
+
+let findFrom = (s: string, p: string, from: number) =>
+  let n = Str.length(s) in
+  let m = Str.length(p) in
+    loop (i = from) {
+      i + m > n ? -1 : Str.slice(i, i + m, s) == p ? i : recur(i + 1)
+    }
+
+export let indexOf = (s: string, p: string, from: number) =>
+  let n = Str.length(s) in
+  let f = from != from ? 0 : from < 0 ? ceil(from) : floor(from) in
+    findFrom(s, p, f < 0 ? 0 : f > n ? n : f)
+
+// The replacement for a match at i: `$$`, `$&`, "$`" and `$'` expand, as
+// String.prototype.replaceAll's GetSubstitution does with no captures.
+let substitute = (s: string, i: number, m: number, repl: string) =>
+  let k = Str.length(repl) in
+    loop (j = 0, out = "") {
+      j >= k
+        ? out
+        : let c = codeOr(j, repl) in
+        let d = codeOr(j + 1, repl) in
+          c != 36
+            ? recur(j + 1, out ++ Str.fromCode(c))
+            : d == 36
+            ? recur(j + 2, out ++ "$")
+            : d == 38
+            ? recur(j + 2, out ++ Str.slice(i, i + m, s))
+            : d == 96
+            ? recur(j + 2, out ++ Str.slice(0, i, s))
+            : d == 39
+            ? recur(j + 2, out ++ Str.slice(i + m, Str.length(s), s))
+            : recur(j + 1, out ++ "$")
+    }
+
+export let replaceAll = (s: string, find: string, repl: string) =>
+  let n = Str.length(s) in
+  let m = Str.length(find) in
+    m == 0
+      ? loop (i = 0, out = "") {
+        i == n
+          ? out ++ substitute(s, n, 0, repl)
+          : recur(
+            i + 1,
+            out ++ substitute(s, i, 0, repl) ++ Str.slice(i, i + 1, s)
+          )
+      }
+      : loop (at = 0, out = "") {
+        let i = findFrom(s, find, at) in
+          i < 0
+            ? out ++ Str.slice(at, n, s)
+            : recur(
+              i + m,
+              out ++ Str.slice(at, i, s) ++ substitute(s, i, m, repl)
+            )
+      }
+
+// ---- toNumber: ECMAScript Number(string), correctly rounded.
+
+let inf = 1 / 0
+
+let maxNum = (2 - pow2f(-52)) * pow2f(1023)
+
+let digitOf = (c: number, radix: number) =>
+  let d = c >= 48 && c <= 57
+    ? c - 48
+    : c >= 97 && c <= 122
+    ? c - 87
+    : c >= 65 && c <= 90
+    ? c - 55
+    : 99 in
+    d < radix ? d : -1
+
+// shortcut: past 2^53 this rounds at every digit, not once; exact only below.
+let radixNum = (t: string, radix: number) =>
+  let n = Str.length(t) in
+    n == 2
+      ? 0 / 0
+      : loop (i = 2, v = 0) {
+        i == n
+          ? v
+          : let d = digitOf(codeOr(i, t), radix) in
+            d < 0 ? 0 / 0 : recur(i + 1, v * radix + d)
+      }
+
+// x * 10^q in floats, close to the exact value.
+let scale10 = (x: number, q: number) =>
+  loop (v = x, k = q) {
+    k > 22
+      ? recur(v * e22, k - 22)
+      : k < -22
+      ? recur(v / e22, k + 22)
+      : k >= 0
+      ? v * pow10(k)
+      : v / pow10(-k)
+  }
+
+// The number nearest digits * 10^ex, ties to even: start from a float
+// estimate and step one unit at a time while a midpoint says it is wrong.
+let nearest = (digits: string, ex: number) =>
+  let len = Str.length(digits) in
+  let big = loop (i = 0, acc = []) {
+    i == len
+      ? acc
+      : recur(i + 1, natAdd(natMul(10, acc), natOf(codeOr(i, digits) - 48)))
+  } in
+  let num = natTen(ex > 0 ? ex : 0, big) in
+  // The sign of digits * 10^ex - a * 2^p.
+  let cmpAt = (a: [number], p: number) =>
+    natCmp(
+      natShl(p < 0 ? -p : 0, num),
+      natTen(ex < 0 ? -ex : 0, natShl(p > 0 ? p : 0, a))
+    ) in
+  let head = len > 17 ? 17 : len in
+  let lead = loop (i = 0, v = 0) {
+    i == head ? v : recur(i + 1, v * 10 + codeOr(i, digits) - 48)
+  } in
+  let est = scale10(lead, ex + len - head) in
+    loop (x = est == 0 ? pow2f(-1074) : est == inf ? maxNum : est) {
+      let fe = x == inf ? { f: two52, e: 972 } : decompose(x) in
+      let m = fe.f in
+      let q = fe.e in
+      let odd = m % 2 == 1 in
+      let twoM = natShl(1, natOf(m)) in
+      let cu = x == inf ? -1 : cmpAt(natAdd(twoM, [1]), q - 1) in
+        cu > 0 || (cu == 0 && odd)
+          ? recur(x + pow2f(q))
+          : let p2 = m == two52 && q > -1074 in
+          let cl = p2
+            ? cmpAt(natSub(natShl(1, twoM), [1]), q - 2)
+            : cmpAt(natSub(twoM, [1]), q - 1) in
+            !(cl < 0 || (cl == 0 && odd))
+              ? x
+              : x == inf
+              ? recur(maxNum)
+              : let y = x - (p2 ? pow2f(q - 1) : pow2f(q)) in
+                y == 0 ? 0 : recur(y)
+    }
+
+// A decimal literal's digits with no leading zeros, and its exponent.
+type WasmPortDec = { ok: bool, digits: string, ex: number }
+
+let decimal = (t: string) =>
+  let n = Str.length(t) in
+  let isDigit = (i: number) => let c = codeOr(i, t) in c >= 48 && c <= 57 in
+  let intEnd = loop (i = 0) { isDigit(i) ? recur(i + 1) : i } in
+  let hasDot = codeOr(intEnd, t) == 46 in
+  let fracEnd = hasDot
+    ? loop (i = intEnd + 1) { isDigit(i) ? recur(i + 1) : i }
+    : intEnd in
+  let mantDigits = intEnd + (hasDot ? fracEnd - intEnd - 1 : 0) in
+  let ec = codeOr(fracEnd, t) in
+  let hasExp = ec == 101 || ec == 69 in
+  let sc = codeOr(fracEnd + 1, t) in
+  let expSign = hasExp && sc == 45 ? -1 : 1 in
+  let expStart = hasExp
+    ? sc == 43 || sc == 45 ? fracEnd + 2 : fracEnd + 1
+    : fracEnd in
+  let expEnd = loop (i = expStart) { isDigit(i) ? recur(i + 1) : i } in
+  let expVal = loop (i = expStart, v = 0) {
+    i == expEnd ? v : recur(i + 1, v > 100000 ? v : v * 10 + codeOr(i, t) - 48)
+  } in
+  let all = Str.slice(0, intEnd, t)
+    ++ (hasDot ? Str.slice(intEnd + 1, fracEnd, t) : "") in
+  let lz = loop (i = 0) {
+    i < mantDigits && codeOr(i, all) == 48 ? recur(i + 1) : i
+  } in
+  let tz = loop (j = mantDigits) {
+    j > lz && codeOr(j - 1, all) == 48 ? recur(j - 1) : j
+  } in
+    {
+      ok: mantDigits > 0 && (!hasExp || expEnd > expStart) && expEnd == n,
+      digits: Str.slice(lz, tz, all),
+      ex: expSign * expVal - (hasDot
+        ? fracEnd - intEnd - 1
+        : 0) + (mantDigits - tz)
+    }
+
+let unsigned = (t: string) =>
+  t == "Infinity"
+    ? inf
+    : let d = decimal(t) in
+    let len = Str.length(d.digits) in
+      !d.ok
+        ? 0 / 0
+        : len == 0
+        ? 0
+        : len + d.ex > 310
+        ? inf
+        : len + d.ex < -330
+        ? 0
+        : len <= 15 && d.ex >= -22 && d.ex <= 22
+        ? scale10(
+          loop (i = 0, v = 0) {
+            i == len ? v : recur(i + 1, v * 10 + codeOr(i, d.digits) - 48)
+          },
+          d.ex
+        )
+        : nearest(d.digits, d.ex)
+
+export let toNumber = (s: string) =>
+  let t = trim(s) in
+  let c0 = codeOr(0, t) in
+  let c1 = codeOr(1, t) in
+    t == ""
+      ? 0
+      : c0 == 48 && (c1 == 120 || c1 == 88)
+      ? radixNum(t, 16)
+      : c0 == 48 && (c1 == 111 || c1 == 79)
+      ? radixNum(t, 8)
+      : c0 == 48 && (c1 == 98 || c1 == 66)
+      ? radixNum(t, 2)
+      : c0 == 45
+      ? -unsigned(Str.slice(1, Str.length(t), t))
+      : c0 == 43
+      ? unsigned(Str.slice(1, Str.length(t), t))
+      : unsigned(t)
