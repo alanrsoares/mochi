@@ -26,6 +26,8 @@ bun run mochi dts --write <file|dir>  # write X.d.mochi.ts beside each module (h
 bun run mochi build [--open] <entry.mochi> # compile a module graph, writing a .js beside each source
                                     #   build --emit=ts writes .ts for the whole graph
                                     #   build --emit=wasm writes one .wasm for the graph (ADR 0163, 0177)
+                                    #     --watch builds again after each change (ADR 0234)
+                                    #     --portable also writes the modules a host with no JS needs
 ```
 
 `extern` bindings name a host module by path (`extern log : … = "./host.mjs" "log"`);

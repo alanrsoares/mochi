@@ -17,6 +17,27 @@ const SEED_LOADER_PATH = resolve(REPO_ROOT, "packages/compiler/src/seed/loader.t
 const MODULE_SEED_PATH = resolve(REPO_ROOT, "bootstrap/seed/module.bundle.cjs");
 const MANIFEST_PATH = resolve(REPO_ROOT, "bootstrap/seed/manifest.json");
 
+const PORTABLE_SOURCE_PATH = resolve(REPO_ROOT, "packages/compiler/src/wasm/portable-source.ts");
+const PORTABLE_HOST_PATH = resolve(REPO_ROOT, "packages/compiler/src/wasm/portable-host.mochi");
+
+/** Embeds the portable wasm host's source, which the module reads from disk (ADR 0234). */
+const embedPortableHostPlugin: BunPlugin = {
+  name: "embed-mochi-portable-host",
+  setup(build) {
+    build.onLoad({ filter: /portable-source\.ts$/ }, (args) => {
+      if (resolve(args.path) !== PORTABLE_SOURCE_PATH) return;
+      return {
+        loader: "ts",
+        contents: `
+import source from ${JSON.stringify(PORTABLE_HOST_PATH)} with { type: "text" };
+
+export const portableHostSource = (): string => source;
+`,
+      };
+    });
+  },
+};
+
 /**
  * Replaces the filesystem-walking seed loader with static imports so
  * `bun build --compile` embeds the frozen compiler seed into the binary.
@@ -77,7 +98,7 @@ const main = async (): Promise<void> => {
     const result = await Bun.build({
       entrypoints: [bin.entry],
       compile: { outfile, ...(target ? { target } : {}), aot },
-      plugins: [embedSeedPlugin],
+      plugins: [embedSeedPlugin, embedPortableHostPlugin],
       minify: false,
       sourcemap: "none",
     });

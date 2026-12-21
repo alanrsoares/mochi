@@ -11,11 +11,11 @@
 // a compound value, export conversions, externs) have no portable version:
 // `portableGaps` names them.
 
-import { readFileSync } from "node:fs";
 import { err, ok, type Result } from "@onrails/result";
 import { compileWasmSyncWith } from "../compile/sync.ts";
 import { defaultOptions } from "../extensions/options.ts";
 import type { CompilerDiagnostic } from "../module/graph.ts";
+import { portableHostSource } from "./portable-source.ts";
 
 type Bytes = readonly number[];
 
@@ -385,10 +385,7 @@ export const portableHostNames: readonly string[] = [
 
 /** `portable-host.mochi` compiled to wasm: the portable `mochi:host`. */
 export const portableHost = (): Result<Uint8Array<ArrayBuffer>, CompilerDiagnostic[]> => {
-  const built = compileWasmSyncWith(
-    readFileSync(new URL("./portable-host.mochi", import.meta.url), "utf8"),
-    defaultOptions,
-  );
+  const built = compileWasmSyncWith(portableHostSource(), defaultOptions);
   if (built._tag === "Err") return built;
   const gaps = portableGaps(new WebAssembly.Module(built.value));
   return gaps.length === 0

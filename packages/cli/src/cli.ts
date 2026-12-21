@@ -20,9 +20,19 @@ import type { CompilerDiagnostic } from "@mochi/compiler/graph";
 import {
   buildModulesTsWith,
   buildModulesWith,
-  buildWasmWith,
+  buildWasmCached,
+  type CompilerOptions,
   emitDtsForFileWith,
+  emptyWasmCache,
+  graphFiles,
+  type WasmBuildCache,
 } from "@mochi/compiler/module";
+import {
+  portableGaps,
+  portableHost,
+  portableLiterals,
+  portableStrings,
+} from "@mochi/compiler/wasm/portable";
 import { format } from "@mochi/dx/format";
 import { match } from "@onrails/pattern";
 import { isErr } from "@onrails/result";
@@ -30,7 +40,7 @@ import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 
 const USAGE =
-  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>  |  mochi --version";
+  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>  |  mochi build --emit=wasm [--watch] [--portable] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>  |  mochi --version";
 
 const [cmd, ...rest] = process.argv.slice(2);
 
@@ -71,14 +81,92 @@ function die(es: Diagnostic | Diagnostic[], src?: string): never {
 }
 
 /** The self-hosted graph's compact diagnostic, rendered by its host-equivalent format. */
-function dieCompiler(path: string, src: string, errors: readonly CompilerDiagnostic[]): never {
+function printCompiler(path: string, src: string, errors: readonly CompilerDiagnostic[]): void {
   for (const error of errors) {
     const before = src.slice(0, error.start);
     const line = before.split("\n").length;
     const col = error.start - before.lastIndexOf("\n");
     console.error(`${path}:${line}:${col}: ${error.message}`);
   }
+}
+
+function dieCompiler(path: string, src: string, errors: readonly CompilerDiagnostic[]): never {
+  printCompiler(path, src, errors);
   process.exit(1);
+}
+
+/** The modules that give a `--portable` build its imports (ADR 0224, 0225), by file suffix. */
+type Companions = Readonly<Record<string, Uint8Array>>;
+
+/** The companions of `bytes`, or undefined after printing why there are none. */
+function companionsOf(entry: string, bytes: Uint8Array<ArrayBuffer>): Companions | undefined {
+  const module = new WebAssembly.Module(bytes);
+  const gaps = portableGaps(module);
+  if (gaps.length > 0) {
+    console.error(`${entry}: no portable version of: ${gaps.join(", ")}`);
+    return undefined;
+  }
+  const host = portableHost();
+  if (host._tag === "Err") {
+    printCompiler(entry, "", host.error);
+    return undefined;
+  }
+  return {
+    strings: portableStrings(),
+    literals: portableLiterals(module, new WebAssembly.Module(host.value)),
+    host: host.value,
+  };
+}
+
+/** Write `entry`'s wasm files; the cache for the next build, or undefined after a printed error. */
+async function writeWasm(
+  entry: string,
+  portable: boolean,
+  cache: WasmBuildCache,
+  opts: CompilerOptions,
+): Promise<WasmBuildCache | undefined> {
+  const start = performance.now();
+  const built = buildWasmCached(cache, entry, opts);
+  if (built._tag === "Err") {
+    const file = Bun.file(entry);
+    printCompiler(entry, (await file.exists()) ? await file.text() : "", built.error);
+    return undefined;
+  }
+  const { bytes, fresh } = built.value;
+  const companions = portable ? companionsOf(entry, bytes) : {};
+  if (companions === undefined) return undefined;
+  const stem = entry.replace(/\.mochi$/, "");
+  for (const [name, code] of Object.entries(companions)) {
+    await Bun.write(`${stem}.${name}.wasm`, code);
+    console.error(`  ${stem}.${name}.wasm`);
+  }
+  await Bun.write(`${stem}.wasm`, bytes);
+  const ms = Math.round(performance.now() - start);
+  console.error(`  ${stem}.wasm (modules inferred: ${fresh.length}, ${ms} ms)`);
+  if (portable)
+    console.error(
+      `  wasmtime run --preload "wasm:js-string=${stem}.strings.wasm" --preload "'=${stem}.literals.wasm" --preload "mochi:host=${stem}.host.wasm" --invoke <export> ${stem}.wasm <args>`,
+    );
+  return built.value.cache;
+}
+
+/** Each file's change stamp; a missing file has one too, so creating it is a change. */
+const stamps = (files: readonly string[]): string =>
+  files
+    .map((f) => statSync(f, { throwIfNoEntry: false }))
+    .map((s) => (s ? `${s.mtimeMs}:${s.size}` : "missing"))
+    .join();
+
+/** Build, then build again after each change to a file of the graph, until the process stops. */
+async function watchWasm(entry: string, portable: boolean, opts: CompilerOptions): Promise<never> {
+  let cache = emptyWasmCache;
+  for (;;) {
+    // Stamped before the build, so an edit during the build starts another.
+    const files = graphFiles(entry);
+    const before = stamps(files);
+    cache = (await writeWasm(entry, portable, cache, opts)) ?? cache;
+    while (stamps(files) === before) await Bun.sleep(150);
+  }
 }
 
 /**
@@ -193,35 +281,21 @@ await match(cmd)
       rest.find((a) => !a.startsWith("-")),
       `usage: mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>\n${USAGE}`,
     );
+    const opts = { open, runtime: true, docs, moduleExt: ".js", strictEntry: false };
+    const watch = rest.includes("--watch");
+    const portable = rest.includes("--portable");
     if (rest.includes("--emit=wasm")) {
-      const wasm = buildWasmWith(entry, {
-        open,
-        runtime: true,
-        docs,
-        moduleExt: ".js",
-        strictEntry: false,
-      });
-      if (wasm._tag === "Err") dieCompiler(entry, await Bun.file(entry).text(), wasm.error);
-      const out = entry.replace(/\.mochi$/, ".wasm");
-      await Bun.write(out, wasm.value);
-      console.error(`  ${out}`);
+      if (watch) return watchWasm(entry, portable, opts);
+      if (!(await writeWasm(entry, portable, emptyWasmCache, opts))) process.exit(1);
       return;
     }
+    if (watch || portable) {
+      console.error("--watch and --portable need --emit=wasm");
+      process.exit(1);
+    }
     const result = emitTs
-      ? buildModulesTsWith(entry, "@mochi/runtime", {
-          open,
-          runtime: true,
-          docs,
-          moduleExt: ".js",
-          strictEntry: false,
-        })
-      : buildModulesWith(entry, {
-          open,
-          runtime: true,
-          docs,
-          moduleExt: ".js",
-          strictEntry: false,
-        });
+      ? buildModulesTsWith(entry, "@mochi/runtime", opts)
+      : buildModulesWith(entry, opts);
     if (result._tag === "Err") {
       const src = await Bun.file(entry).text();
       dieCompiler(entry, src, result.error);
