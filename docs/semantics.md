@@ -460,9 +460,15 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   value is an `externref`. An extern that is a value, such as
   `extern pi : number`, is an imported global, read at each use. A unit
   parameter passes no JS argument, and a unit
-  result is unit. A type variable converts by the rep it has at each call; at
-  a struct type it is a diagnostic
-  ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)).
+  result is unit. A type variable converts by the rep it has at each call
+  ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)). A record, tuple or
+  variant there converts to a JS value, and a closure of one parameter to a
+  JS function ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).
+- A JSX element calls `h` with its children as a JS array, each child
+  converted by its type. `VNode` is a host value unless the program declares
+  it ([ADR 0228](adr/0228-wasm-jsx-and-callbacks.md)).
+- Difference: a record that crosses at a type variable is a copy; a JS
+  write to it is not seen by wasm.
 - `==`, `compare` and `show` on an `extern type` value run the runtime's,
   as on JS ([ADR 0219](adr/0219-wasm-extern-type-ops-run-the-runtime.md)).
 - A union of one base, such as `"a" | "b"`, is that base. A union of more

@@ -32,6 +32,7 @@ import {
   unpattern,
   paramNames,
   setRefSpan,
+  jsxPropsSpan,
   ctorCallSpan,
   etaCtors,
   lazySwitch,
@@ -181,6 +182,7 @@ type WasmCtx = {
   shows: Map<number, number>,
   tojs: Map<number, number>,
   froms: Map<number, number>,
+  cbs: Map<number, number>,
   scope: Map<string, WasmLocal>,
   base: number,
   depth: number,
@@ -1955,6 +1957,16 @@ let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ct
       | RF64 => host("boxNum", c)
       | RI32 => host("boxBool", c)
       | RStr => Ok(c)
+      | RRef(i) when Map.has(i, ctx.tojs) =>
+        // A struct type through its converter (ADR 0228).
+        Ok(c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0)))
+      | RRef(i) when Map.has(i, ctx.cbs) =>
+        // A closure as a JS function (ADR 0228): 0xFB 0x1B
+        // extern.convert_any, 0xD2 ref.func of its wrapper.
+        host(
+          "callback",
+          c ++ [251, 27, 210] ++ uleb(Map.get(i, ctx.cbs) |> Option.unwrapOr(0))
+        )
       | _ => unsupported(
           "extern '${name}' with a type variable at a struct type",
           sp
@@ -1994,6 +2006,47 @@ let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ct
       Ok({ code: out.code, rep: out.rep, extra: s.extra })
   | _ => unsupported("partial application of extern '${name}'", sp)
 }
+
+// A JSX element's children as a JS array (ADR 0228): 0x10 call `arrNew`,
+// then each child converted by its rep and pushed, in order.
+let genJsArr = (ctx: WasmCtx, kids, extra: [WasmRep], sp) =>
+  let host = n => Map.get(n, ctx.imports) |> Option.map(i => [16] ++ uleb(i)) in
+  let conv = (r, c) => switch r {
+    | RF64 => host("boxNum") |> Option.map(h => c ++ h)
+    | RI32 => host("boxBool") |> Option.map(h => c ++ h)
+    | RStr => Some(c)
+    | RRef(i) when Map.has(i, ctx.tojs) => Some(
+        c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0))
+      )
+    | RRef(i) when Map.has(i, ctx.cbs) => host("callback")
+        |> Option.map(h =>
+          c
+            ++ [251, 27, 210]
+            ++ uleb(Map.get(i, ctx.cbs) |> Option.unwrapOr(0))
+            ++ h)
+    | _ => None
+  } in
+  let? s = genSeq(ctx, kids, extra) in
+  let slot = ctx.base + Array.length(s.extra) in
+    switch (host("arrNew"), host("arrPush")) {
+      | (Some(fresh), Some(push)) => let? pushes = allOk(
+          indexed(s.codes)
+            |> map(jc =>
+              let (j, c) = jc in
+                switch conv(Array.get(j, s.reps) |> Option.unwrapOr(RNever), c) {
+                  | Some(x) => Ok(get(slot) ++ x ++ push)
+                  | None => unsupported("JSX child of this type", sp)
+                })
+        ) in
+          Ok(
+            {
+              code: fresh ++ set(slot) ++ flat(pushes) ++ get(slot),
+              rep: RStr,
+              extra: s.extra ++ [RStr]
+            }
+          )
+      | _ => unsupported("JSX children (import missing)", sp)
+    }
 
 // The number of parameters of a curried arrow.
 let arity = ty => switch ty { | Types.TyFn(_, b) => 1 + arity(b) | _ => 0 }
@@ -3453,6 +3506,12 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       extra,
       sp
     )
+  | Ast.ECall(Ast.ERef(name, _), kids, None, sp) when name == jsArrName => genJsArr(
+      ctx,
+      kids,
+      extra,
+      sp
+    )
   | Ast.ECall(Ast.ERef(name, rsp), args, None, sp) => switch Map.get(helperStem(name), inlineCalls) {
       | Some((n, InlineOp(op))) when n == Array.length(args) && !Map.has(name, ctx.scope) => genOp(
           ctx,
@@ -3607,6 +3666,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     shows: shared.shows,
     tojs: shared.tojs,
     froms: shared.froms,
+    cbs: shared.cbs,
     scope,
     base,
     depth: 0,
@@ -4354,6 +4414,34 @@ let taskImport = {
   ty: [96, 2, 112, 111, 1, 111]
 }
 
+// A wasm closure as a JS function (ADR 0228): the closure as an
+// `externref`, and its type's callback wrapper (0x70 funcref).
+let callbackImport = {
+  name: "callback",
+  module: "mochi:host",
+  ty: [96, 2, 111, 112, 1, 111]
+}
+
+// The callback wrapper of closure type `a` (ADR 0228): `(clo, x) -> y` on JS
+// values. It casts the closure back (0xFB 0x1A any.convert_extern, ref.cast)
+// into local 2, converts `x`, calls the closure's code (0x14 call_ref) and
+// converts the result.
+let callbackBody = (a: WasmArrow, b: WasmBnd) =>
+  entry(
+    [RRef(a.clo)],
+    get(0)
+      ++ [251, 26]
+      ++ refCast(a.clo)
+      ++ set(2)
+      ++ get(2)
+      ++ fromJsVal(b, a.param, get(1))
+      ++ toJsVal(
+        b,
+        a.result,
+        get(2) ++ structGet(a.clo, 0) ++ [20] ++ uleb(a.code)
+      )
+  )
+
 // The `Result` types of the `Task`s a type holds: each `string -> Result`.
 let taskResults = ty => switch ty {
   | Types.TyFn(Types.TyCon("string", []), Types.TyCon("Result", rs)) => [
@@ -4429,6 +4517,40 @@ let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
     )
   | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
 }
+
+// The types that an extern's type-variable parameters take at each call,
+// and the children of a JSX element (ADR 0228): each converts to JS by its
+// own type. `xs` maps an extern to the type-variable flag of each parameter.
+let anyTys = (e, tys: Map<string, Types.Ty>, xs: Map<string, [bool]>) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), args, _, _) when Map.has(f, xs) || f == jsArrName => let flags = Map.get(
+      f,
+      xs
+    )
+      |> Option.unwrapOr([]) in
+      (indexed(args)
+        |> Array.flatMap(ja =>
+          let (j, a) = ja in
+            f == jsArrName || Array.get(j, flags) == Some(true)
+              ? Map.get(spanKey(exprSpan(a)), tys) |> Option.mapOr([], t => [t])
+              : []))
+        ++ Array.flatMap(a => anyTys(a, tys, xs), args)
+  | Ast.EPipe(left, right, fast, sp) => anyTys(
+      pipeCall(left, right, fast, sp),
+      tys,
+      xs
+    )
+  | _ => Array.flatMap(c => anyTys(c, tys, xs), children(e))
+}
+
+// The struct types a value of type `t` at a type-variable position converts
+// through: a function's parameter and result, as a callback (ADR 0228).
+let anyReachOf = (all, t) => switch t {
+  | Types.TyFn(a, b) => valueReach(all, a) ++ valueReach(all, b)
+  | _ => valueReach(all, t)
+}
+
+// The intrinsic that a JSX element's children become: a JS array.
+let jsArrName = "$jsx"
 
 let showable = (all, i) =>
   let shape = eqShape(all, i) in
@@ -5088,6 +5210,56 @@ let withSetRefs = (stmts, typed: [Types.TypeAt]) =>
             | _ => []
           }))
 
+// Each JSX element's props record without a spread, with its span.
+let jsxPropLits = e => switch e {
+  | Ast.ECall(_, [_, Ast.ERecord(fields, None, _), _], Some("jsx"), sp) => [
+      (fields, sp)
+    ]
+      ++ Array.flatMap(jsxPropLits, children(e))
+  | _ => Array.flatMap(jsxPropLits, children(e))
+}
+
+// The span table with the type of each JSX props record at `jsxPropsSpan`
+// (ADR 0228): the closed record of its fields' types. The plugin types each
+// field but not the record.
+let withJsxProps = (stmts, typed: [Types.TypeAt]) =>
+  let lits = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => jsxPropLits(value)
+      | _ => []
+    }) in
+    Array.length(lits) == 0
+      ? typed
+      : let at = typed
+        |> Array.reduce(
+          (m, t) => Map.set(spanKey(t.span), t.ty, m),
+          Map.empty
+        ) in
+        typed
+          ++ (lits
+            |> Array.flatMap(fs =>
+              let (fields, sp) = fs in
+              let row = Array.reverse(fields)
+                |> Array.reduce(
+                  (acc, f) =>
+                    acc
+                      |> Option.flatMap(r =>
+                        Map.get(spanKey(exprSpan(f.value)), at)
+                          |> Option.map(t =>
+                            Types.RowExtend(f.name, t, false, r))),
+                  Some(Types.RowEmpty)
+                ) in
+                switch row {
+                  | Some(r) => [
+                      {
+                        span: jsxPropsSpan(sp),
+                        ty: Types.TyRecord(r),
+                        sym: None
+                      }
+                    ]
+                  | None => []
+                }))
+
 // A constructor's field count from its type, `a -> b -> T`: the arrows
 // before the result. A constructor's result is never a function.
 let ctorFields = ty => switch ty {
@@ -5377,12 +5549,20 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
   // `List` the helpers' variant (ADR 0212).
   // Each `extern type`: a type with no constructors and no alias.
+  // The JSX plugin's `VNode` is a host value too (ADR 0228), unless the
+  // program declares a type of that name.
+  let declared = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(n, _, _, _, _, _, _, _, _) => [n]
+      | _ => []
+    }) in
   let opaque = Set.fromArray(
-    stmts
+    (stmts
       |> Array.flatMap(s => switch s {
         | Ast.SType(n, _, [], [], None, None, _, _, _) => [n]
         | _ => []
-      })
+      }))
+      ++ (Array.contains("VNode", declared) ? [] : ["VNode"])
   ) in
   let typed0 = typedIn
     |> map(t => { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) }) in
@@ -5414,7 +5594,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               )
             ]))
   ) in
-  let typed1 = withSetRefs(stmts, typed0) in
+  let typed1 = withJsxProps(stmts, withSetRefs(stmts, typed0)) in
   let tyAt = typed1
     |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in
   let lets = Set.fromArray(
@@ -5592,8 +5772,37 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let unionIdxs = unionMembers
     |> Array.flatMap(t => valueReach(tys, t))
     |> distinct in
+  let anyFlags = Map.fromEntries(
+    externs
+      |> Array.flatMap(nr => switch nr {
+        | (n, Ok(x)) => Array.contains(XAny, x.params)
+            ? [(n, x.params |> map(p => p == XAny))]
+            : []
+        | _ => []
+      })
+  ) in
+  let anyAt = progItems
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, value, _, _, _) => anyTys(value, it.tys, anyFlags)
+      | _ => []
+    }) in
+  let anyReach = anyAt |> Array.flatMap(t => anyReachOf(tys, t)) |> distinct in
+  // Each closure type that crosses to JS as a callback, with one parameter
+  // and a result that convert (ADR 0228).
+  let cbIdxs = anyAt
+    |> Array.flatMap(t => switch (t, repOf(t, tys.bases)) {
+      | (Types.TyFn(a, b), Some(RRef(i))) when Map.has(i, tys.arrows) => let ok = u => switch repOf(u, tys.bases) {
+          | Some(RRef(_)) => Array.length(valueReach(tys, u)) > 0
+          | Some(_) => true
+          | None => false
+        } in
+          ok(a) && ok(b) ? [i] : []
+      | _ => []
+    })
+    |> distinct in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
+    ++ anyReach
     ++ taskIdxs
     ++ unionIdxs
     |> distinct in
@@ -5653,7 +5862,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     ++ (usesUnion ? [showImport] : [])
     ++ (Array.length(showIdxs) > 0 ? showImports : [])
     ++ (usesUnion ? unionImports : [])
-    ++ (usesTask ? [taskImport] : []) in
+    ++ (usesTask ? [taskImport] : [])
+    ++ (Array.length(cbIdxs) > 0 ? [callbackImport] : []) in
   // Each value extern, an imported global after the string literals.
   let externVals = externOk
     |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)])) in
@@ -5776,6 +5986,16 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     indexed(showIdxs) |> map(ji => let (j, i) = ji in (i, showFirst + j))
   ) in
   let cvFirst = showFirst + Array.length(showIdxs) in
+  // After the export wrappers: one callback wrapper per closure type that
+  // crosses to JS (ADR 0228).
+  let cbFirst = cvFirst + 2 * Array.length(
+    bndIdxs
+  ) + Array.length(
+    user.fns |> Array.filter(f => f.exported && Set.has(f.name, convertible))
+  ) in
+  let cbs = Map.fromEntries(
+    indexed(cbIdxs) |> map(ji => let (j, i) = ji in (i, cbFirst + j))
+  ) in
   let bnd = {
     imports: Map.fromEntries(
       indexed(strImported) |> map(im => let (i, m) = im in (m.name, i))
@@ -5855,12 +6075,13 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     cmps,
     shows,
     tojs: Map.fromEntries(
-      taskIdxs ++ unionIdxs
+      taskIdxs ++ unionIdxs ++ anyReach
         |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
     ),
     froms: Map.fromEntries(
       taskIdxs |> map(i => (i, Map.get(i, bnd.fromJs) |> Option.unwrapOr(0)))
-    )
+    ),
+    cbs
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
@@ -5887,6 +6108,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               shows: #{},
               tojs: #{},
               froms: #{},
+              cbs: #{},
               failed: Set.empty
             },
             f
@@ -5960,11 +6182,22 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
             ++ [1]
             ++ valType(outerRep(f.sig.result)),
           wrapBody(f, bnd)
-        ))) in
+        )))
+    ++ (cbIdxs
+      |> Array.flatMap(i => switch Map.get(i, tys.arrows) {
+        | Some(a) => [
+            (
+              "__callback@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
+              [96, 2, 111, 111, 1, 111],
+              callbackBody(a, bnd)
+            )
+          ]
+        | None => []
+      })) in
   let wrapFirst = cvFirst + 2 * Array.length(bndIdxs) in
   // After the wrappers: the init functions past the first, which the start
   // function calls in order (0x10 call).
-  let initFirst = wrapFirst + Array.length(wrapped) in
+  let initFirst = cbFirst + Array.length(cbIdxs) in
   let initFns = indexed(laterInits)
     |> map(jp =>
       let (j, p) = jp in
@@ -6092,11 +6325,20 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
               )
             )
             ++ (hasInit ? section(8, uleb(startFn)) : [])
-            ++ (Array.length(stubs) == 0
+            ++ (Array.length(stubs) + Array.length(cbIdxs) == 0
               ? []
               : section(
                 9,
-                vec([[3, 0] ++ vec(stubs |> map(st => uleb(st.index)))])
+                vec(
+                  [
+                    [3, 0]
+                      ++ vec(
+                        (stubs |> map(st => uleb(st.index)))
+                          ++ (indexed(cbIdxs)
+                            |> map(ji => let (j, _) = ji in uleb(cbFirst + j)))
+                      )
+                  ]
+                )
               ))
             ++ section(
               10,

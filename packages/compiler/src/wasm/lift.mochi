@@ -223,6 +223,25 @@ export let unpattern = e => switch e {
   | Ast.ECall(fn, args, Some("labeled"), sp) =>
     // `f(~x=e)` is `f({ x: e })`; the tag is for the formatter only.
     unpattern(Ast.ECall(fn, args, None, sp))
+  | Ast.ECall(fn, [tag, props, Ast.EArr(kids, asp)], Some("jsx"), sp) when Array.length(jsxKids(kids)) == Array.length(kids) =>
+    // `<t a={x}>c</t>` is `h(t, { a: x }, [c])`. Inference types each child
+    // but not the array, so the children become a JS array that converts
+    // each by its own type (ADR 0228); the tag is for the formatter only.
+    unpattern(
+      Ast.ECall(
+        fn,
+        [
+          tag,
+          jsxProps(props, sp),
+          Ast.ECall(Ast.ERef("$jsx", asp), jsxKids(kids), None, asp)
+        ],
+        None,
+        sp
+      )
+    )
+  | Ast.ECall(fn, args, Some("jsx"), sp) => unpattern(
+      Ast.ECall(fn, args, None, sp)
+    )
   | Ast.ECall(fn, [], None, sp) => Ast.ECall(
       unpattern(fn),
       [Ast.EUnit({ start: sp.end, end: sp.end })],
@@ -329,6 +348,18 @@ export let unpattern = e => switch e {
 /// literal at `sp`: empty, at its end. Inference records no empty span, and
 /// no other node ends with the literal's closing brace.
 export let setRefSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+
+/// Where a JSX element's props record has its type (ADR 0228): the plugin
+/// gives the record the element's span, which holds the element's type.
+export let jsxPropsSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+let jsxProps = (props, sp) => switch props {
+  | Ast.ERecord(fields, None, _) => Ast.ERecord(fields, None, jsxPropsSpan(sp))
+  | _ => props
+}
+
+// A JSX element's children, when none is a spread.
+let jsxKids = es =>
+  es |> Array.flatMap(e => switch e { | Ast.SEExpr(x) => [x] | _ => [] })
 
 /// A constructor with fields used as a value, as in `Array.map(Some, xs)`,
 /// is the lambda `($c_0, …) => Some($c_0, …)`: the emitter builds a variant

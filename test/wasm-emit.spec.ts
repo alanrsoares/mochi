@@ -2913,6 +2913,55 @@ describe("Task externs and conversions (PR #259 review)", () => {
   });
 });
 
+describe("JSX and callbacks cross to JS (ADR 0228)", () => {
+  // `h` renders a component by calling it, so a component tag crosses as a
+  // JS function and its props come back as a record.
+  const h = (t: unknown, p: unknown, c: unknown): unknown =>
+    typeof t === "function" ? (t as AnyFn)(p) : { t, p, c };
+  const run = (src: string, name: string, ...args: unknown[]): [unknown, unknown] => {
+    const mod = wasmModule(bytesOf(src));
+    const imports = {
+      ...wasmImports(mod),
+      preact: { h } as unknown as WebAssembly.ModuleImports,
+      "app:host": {
+        twice: (f: AnyFn, x: unknown) => `${String(f(x))}/${String(f(x))}`,
+      } as unknown as WebAssembly.ModuleImports,
+    };
+    const ex = new WebAssembly.Instance(mod, imports).exports as Record<string, AnyFn>;
+    const js = compileAndEval(src.replaceAll("export let", "let"), name, {
+      $h: h,
+      $twice: imports["app:host"].twice,
+    }) as AnyFn;
+    return [ex[name]?.(...args), js(...args)];
+  };
+  test("an element tree with a component, text and number children", () => {
+    const src = `extern type VNode
+extern h : a -> b -> c -> VNode = "preact" "h"
+type ButtonProps = { kind: string, label: string }
+let Button = (props: ButtonProps) =>
+  <button className={props.kind} disabled={props.kind == "off"}>{props.label}</button>
+export let app = (n: number) =>
+  <div className="card" tabIndex={n}>
+    <h1 className="title">{"Count \${show(n)}"}</h1>
+    <Button kind="primary" label="Click me" />
+    <Button kind="off" label="No" />
+    {n}
+  </div>`;
+    for (const n of [0, 3, -1.5]) {
+      const [wasm, js] = run(src, "app", n);
+      expect(wasm).toEqual(js);
+    }
+  });
+  test("a closure and a record at type-variable extern parameters", () => {
+    const src = `extern twice : a -> b -> string = "app:host" "twice"
+type P = { x: number, tag: string }
+export let out = (n: number) => twice((p: P) => p.x * 2, { x: n, tag: "t" }) ++ twice((s: string) => s ++ "!", "a")`;
+    const [wasm, js] = run(src, "out", 4);
+    expect(wasm).toBe("8/8a!/a!");
+    expect(js).toBe(wasm);
+  });
+});
+
 describe("user FFI externs (ADR 0216)", () => {
   // Each program runs on wasm with `host` as module "app:host", and its `out`
   // export must equal `want`.
