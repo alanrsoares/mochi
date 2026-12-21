@@ -3205,6 +3205,24 @@ export let kept = (n: number) =>
     expect(ex.kept?.(1000)).toBe(500 * 10000 + 500 + 0.75);
   }, 10000);
 
+  // "a" and "\u8061" differ by 0x8000, so the two keys share 15 hash bits
+  // and split three trie levels deep. A delete that empties a branch drops
+  // it, so churn does not leave dead branches for each delete to copy.
+  test("set-then-delete churn keeps a map's index small", () => {
+    const mod = wasmModule(
+      bytesOf(`let step = (m, j: number) =>
+  let a = "k\${show(j)}a" in
+  let b = "k\${show(j)}\u8061" in
+    Map.delete(b, Map.delete(a, Map.set(b, j, Map.set(a, j, m))))
+export let churn = (n: number) =>
+  let m = Array.range(0, n) |> Array.reduce(step, Map.empty) in
+    Map.size(m) * 100 + (Map.get("z", Map.set("z", 7, m)) |> Option.unwrapOr(0))`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    // Over 10 s here with dead branches kept, against well under 1 s.
+    expect(ex.churn?.(8000)).toBe(7);
+  }, 10000);
+
   // With the JS String Builtins, `length` traps on a value that is not a
   // string, and a host value or a mixed union's value has the string rep.
   test("a host value or a mixed union key does not trap the string hash", () => {
