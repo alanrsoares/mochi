@@ -257,5 +257,6 @@ Follow-up: ADR 0224 gives the string imports as two companion modules
 strings and literals now runs in wasmtime 51 with
 `--preload "wasm:js-string=strings.wasm" --preload "'=literals.wasm"`
 (`scripts/wasm-portable.ts`). ADR 0225 adds `host.wasm`, compiled from
-`portable-host.mochi`, for `show` of a number and the `Str` helpers. `show` of
-a compound value and export conversions are still gaps.
+`portable-host.mochi`, for `show` of a number and the `Str` helpers. ADR 0226
+builds `show` of a compound value in wasm. Export conversions and externs are
+still gaps.

@@ -366,7 +366,8 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 - `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
   and of a bool `"true"` or `"false"`.
 - `show(())` is `"undefined"`. `show` of an array, a tuple, a variant or a
-  record with one field is the JS `show` of the value's JS form (ADR 0209).
+  record with one field prints as the JS `show` of the value's JS form
+  would. A show function per struct type builds the text in wasm (ADR 0226).
   A record with two or more fields, or a type that holds unit, is a
   diagnostic: JS prints fields in build order, and unit converts as a bool.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when

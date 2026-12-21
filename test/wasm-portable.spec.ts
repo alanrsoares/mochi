@@ -10,6 +10,17 @@ import {
 import { compileAndEval } from "@mochi/test-support";
 import fc from "fast-check";
 
+// A portable string as a JS string.
+const rd = (x: unknown): string => {
+  const S = new WebAssembly.Instance(new WebAssembly.Module(portableStrings())).exports as Record<
+    string,
+    (...xs: unknown[]) => unknown
+  >;
+  return String.fromCharCode(
+    ...[...Array(Number(S.length?.(x))).keys()].map((i) => Number(S.charCodeAt?.(x, i))),
+  );
+};
+
 const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
 
 // The module compiles with no JS String Builtins: every string import comes
@@ -47,13 +58,18 @@ export let code = (n: number) => Str.codeAt(1, "a😀") |> Option.unwrapOr(-1)`;
     expect(ex[name]?.(0)).toEqual(typeof want === "boolean" ? Number(want) : want);
   });
 
-  test("a module that shows a record names its gap", () => {
-    const built = compileWasmSyncWith(
-      `export let f = (n: number) => Str.length(show({ a: n }))`,
-      opts,
-    );
+  test("show of a compound value needs no JS (ADR 0226)", () => {
+    const src = `type Shape = | Dot | Box(number, string) | Pair((number, bool), [Shape])
+export let f = (n: number) => show([Pair((n, true), [Dot, Box(n / 3, "a\\"b")]), Dot]) ++ show({ k: [n, -0] }) ++ show(Some((n, "x")))`;
+    const built = compileWasmSyncWith(src, opts);
     if (built._tag === "Err") throw new Error(JSON.stringify(built.error));
-    expect(portableGaps(new WebAssembly.Module(built.value))).toContain("mochi:host.show");
+    const mod = new WebAssembly.Module(built.value);
+    expect(portableGaps(mod)).toEqual([]);
+    const imports = portableImports(mod);
+    if (imports._tag === "Err") throw new Error(JSON.stringify(imports.error));
+    const f = new WebAssembly.Instance(mod, imports.value).exports.f as (n: number) => unknown;
+    const js = compileAndEval(src.replace("export let", "let"), "f") as (n: number) => string;
+    expect(rd(f(4))).toBe(js(4));
   });
 });
 
@@ -75,10 +91,6 @@ describe("the portable mochi:host agrees with host.ts (ADR 0225)", () => {
     [...Array(s.length).keys()].reduce(
       (acc, i) => S.concat?.(acc, S.fromCharCode?.(s.charCodeAt(i))),
       S.substring?.(S.fromCharCode?.(0), 0, 0),
-    );
-  const rd = (x: unknown) =>
-    String.fromCharCode(
-      ...[...Array(Number(S.length?.(x))).keys()].map((i) => Number(S.charCodeAt?.(x, i))),
     );
 
   const edges = [
