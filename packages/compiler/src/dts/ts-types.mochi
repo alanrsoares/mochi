@@ -460,18 +460,41 @@ let typesAgree = (useT, aliasT, subst) =>
 /// One alias explains this closed row. Two aliases (a `{ x: A, y: B }` that
 /// matches both a numeric point and a string point) explain nothing — folding
 /// either name would be a guess.
-let uniqueSubst = (useKey, keys, i, found) => switch Array.get(i, keys) {
+let uniqueSubst = (useFs, useLabel, keys, i, found) => switch Array.get(i, keys) {
   | None => found
-  | Some(k) => switch fieldsAgree(splitTop("; ", useKey), splitTop("; ", k), #{}) {
-      | None => uniqueSubst(useKey, keys, i + 1, found)
+  | Some(k) => switch keyAgrees(useFs, useLabel, k) {
+      | None => uniqueSubst(useFs, useLabel, keys, i + 1, found)
       | Some(subst) => switch found {
-          | None => uniqueSubst(useKey, keys, i + 1, Some(subst))
-          | Some(_) => uniqueSubst(useKey, keys, i + 1, Some(#{ "*": "" }))
+          | None => uniqueSubst(useFs, useLabel, keys, i + 1, Some(subst))
+          | Some(_) => uniqueSubst(
+              useFs,
+              useLabel,
+              keys,
+              i + 1,
+              Some(#{ "*": "" })
+            )
         }
     }
 }
 
-let substOf = (useKey, env) => switch uniqueSubst(useKey, Map.keys(env.recs), 0, None) {
+/// `fieldsAgree` needs the first labels to agree. Checking that first skips
+/// splitting most alias keys, which dominated typed emit (ADR 0231).
+let keyAgrees = (useFs, useLabel, k) =>
+  sameLabel(useLabel, firstLabel(k))
+    ? fieldsAgree(useFs, splitTop("; ", k), #{})
+    : None
+
+let firstLabel = s => switch findTop(":", s, 0, 0) {
+  | None => None
+  | Some(i) => Some(Str.trim(Str.slice(0, i, s)))
+}
+
+let sameLabel = (a, b) => switch a {
+  | None => true
+  | Some(x) => switch b { | None => true | Some(y) => x == y }
+}
+
+let substOf = (useKey, env) => switch uniqueSubst(splitTop("; ", useKey), firstLabel(useKey), Map.keys(env.recs), 0, None) {
   | None => None
   | Some(subst) => Map.has("*", subst) ? None : Some(subst)
 }

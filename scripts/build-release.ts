@@ -61,6 +61,9 @@ const main = async (): Promise<void> => {
   const ext =
     target?.includes("windows") || (!target && process.platform === "win32") ? ".exe" : "";
 
+  // AOT: faster start and far less memory than the JIT (ADR 0231). `--jit` is the escape hatch.
+  const aot = !args.includes("--jit");
+
   mkdirSync(outDir, { recursive: true });
 
   const selected = only ? BINARIES.filter((b) => b.name === only) : BINARIES;
@@ -73,7 +76,7 @@ const main = async (): Promise<void> => {
     const outfile = join(outDir, `${bin.name}${ext}`);
     const result = await Bun.build({
       entrypoints: [bin.entry],
-      compile: target ? { outfile, target } : { outfile },
+      compile: { outfile, ...(target ? { target } : {}), aot },
       plugins: [embedSeedPlugin],
       minify: false,
       sourcemap: "none",
