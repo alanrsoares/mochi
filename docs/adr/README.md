@@ -267,6 +267,7 @@ What else was on the table and why not.
 | [0233](0233-wasm-separate-compilation-route.md) | Wasm separate compilation: front-end caches, then a static linker | Accepted |
 | [0234](0234-wasm-cli-watch-and-portable.md) | CLI: `mochi build --emit=wasm` gets `--watch` and `--portable` | Accepted |
 | [0235](0235-qa-gate-runs-on-belt-fanout.md) | The QA gate runs on `belt-fanout` | Accepted |
+| [0236](0236-wasm-type-keys-by-text.md) | Wasm: look a type up by its text, do not walk it again | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
