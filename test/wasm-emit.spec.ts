@@ -3298,4 +3298,50 @@ export let eqs = (n: number) => let b = base(n) in (Map.set(3, 1, b) == Map.set(
     expect(ex.sets?.(9)).toBe(104);
     expect(ex.eqs?.(5)).toBe(1);
   });
+  test("writes on old versions agree with the JS backend (ADR 0227)", () => {
+    // Each step writes to a random earlier version, then reads it and the
+    // result, so in-place writes, undo chains and reroots all run.
+    const code = `let next = (s: number) => (s * 75 + 74) % 65537
+let mdig = m => Array.reduce((a, k) => (a * 31 + k * 7 + Map.getOr(0, k, m)) % 1000003, Map.size(m), Map.keys(m))
+let sdig = s => Array.reduce((a, k) => (a * 31 + k) % 1000003, Set.size(s), Set.toArray(s))
+export let maps = (seed: number, n: number) =>
+  loop (i = 0, s = seed, vs = [Map.empty], acc = 0) {
+    i == n
+      ? acc
+      : let s1 = next(s) in
+        let old = Array.get(s1 % Array.length(vs), vs) |> Option.unwrapOr(Map.empty) in
+        let s2 = next(s1) in
+        let s3 = next(s2) in
+        let m = s3 % 4 == 0 ? Map.delete(s2 % 7, old) : Map.set(s2 % 7, i, old) in
+          recur(i + 1, s3, vs ++ [m], (acc * 3 + mdig(old) + mdig(m) + (m == old ? 1 : 0)) % 1000003)
+  }
+export let sets = (seed: number, n: number) =>
+  loop (i = 0, s = seed, vs = [Set.empty], acc = 0) {
+    i == n
+      ? acc
+      : let s1 = next(s) in
+        let old = Array.get(s1 % Array.length(vs), vs) |> Option.unwrapOr(Set.empty) in
+        let s2 = next(s1) in
+        let s3 = next(s2) in
+        let t = s3 % 4 == 0 ? Set.delete(s2 % 9, old) : Set.add(s2 % 9, old) in
+          recur(i + 1, s3, vs ++ [t], (acc * 3 + sdig(old) + sdig(t) + (t == old ? 1 : 0)) % 1000003)
+  }`;
+    const mod = wasmModule(bytesOf(code));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    const js = compileAndEval(code.replaceAll("export let", "let"), "{ maps, sets }") as Record<
+      string,
+      NumFn
+    >;
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 65536 }),
+        fc.integer({ min: 0, max: 60 }),
+        (seed, n) => {
+          expect(ex.maps?.(seed, n)).toBe(js.maps?.(seed, n));
+          expect(ex.sets?.(seed, n)).toBe(js.sets?.(seed, n));
+        },
+      ),
+      { numRuns: 200 },
+    );
+  });
 });

@@ -1,6 +1,6 @@
 # 0223 — Wasm: a `Map` or `Set` appends in place when it owns the tail
 
-- **Status:** Accepted
+- **Status:** Superseded in part by [0227](0227-wasm-map-set-reroot.md) — the fill cell is gone; the newest version of an array appends in place
 - **Date:** 2026-12-21
 - **Refs:** [ADR 0221](0221-wasm-map-set-hash-index.md), issue #214
 
