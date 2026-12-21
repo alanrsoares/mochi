@@ -3598,9 +3598,15 @@ let genInterp = (ctx: WasmCtx, parts, extra: [WasmRep], sp) =>
 
 // A reference: a local (0x20 local.get), a nullary constructor, a top-level
 // function or value, or the prelude's `pi`.
-let genRef = (ctx: WasmCtx, name, extra: [WasmRep], sp) => switch (Map.get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))) {
-  | (Some(l), _) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
-  | (None, Some(c)) when // A top-level binding of a constructor's name shadows it, as in JS.
+// A local skips `repAt`: most references are locals, and the type key is the
+// cost of the lookup.
+let genRef = (ctx: WasmCtx, name, extra: [WasmRep], sp) => switch Map.get(name, ctx.scope) {
+  | Some(l) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
+  | None => genTopRef(ctx, name, extra, sp)
+}
+
+let genTopRef = (ctx: WasmCtx, name, extra: [WasmRep], sp) => switch ctorAt(ctx, name, repAt(ctx, sp)) {
+  | Some(c) when // A top-level binding of a constructor's name shadows it, as in JS.
 Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) => Ok(
       newCtor(c, [], extra)
     )

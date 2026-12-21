@@ -6947,70 +6947,57 @@ const genRef = (
   extra: WasmRep[],
   sp: SpanAt,
 ): Result<WasmGen, PErr[]> =>
+  _Option_match(
+    _Map_get(name, ctx.scope),
+    () => genTopRef(ctx, name, extra, sp),
+    (l) =>
+      Ok({ code: concat([32], uleb(l.slot)), rep: l.rep, extra: extra }) as Result<WasmGen, PErr[]>,
+  );
+const genTopRef = (
+  ctx: WasmCtx,
+  name: string,
+  extra: WasmRep[],
+  sp: SpanAt,
+): Result<WasmGen, PErr[]> =>
   ((_v) =>
-    _v[0]._tag === "Some"
-      ? (([{ value: l }]) =>
-          Ok({ code: concat([32], uleb(l.slot)), rep: l.rep, extra: extra }) as Result<
-            WasmGen,
-            PErr[]
-          >)(
-          _v as [
-            Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "Some" }>,
-            [Option<WasmLocal>, Option<WasmCtor>][1],
-          ],
-        )
-      : _v[0]._tag === "None" &&
-          _v[1]._tag === "Some" &&
-          (([, { value: c }]) =>
-            length(c.fields) === 0 && !_Map_has(name, ctx.globals) && !_Map_has(name, ctx.fns))(
-            _v as [
-              Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
-              Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
-            ],
-          )
-        ? (([, { value: c }]) => Ok(newCtor(c, [] as number[], extra)) as Result<WasmGen, PErr[]>)(
-            _v as [
-              Extract<[Option<WasmLocal>, Option<WasmCtor>][0], { _tag: "None" }>,
-              Extract<[Option<WasmLocal>, Option<WasmCtor>][1], { _tag: "Some" }>,
-            ],
-          )
-        : ((_v) =>
-            _v[0]._tag === "Some"
-              ? (([{ value: f }]) =>
-                  genPap(ctx, f, { codes: [] as number[][], reps: [], extra: extra }, sp))(
+    _v._tag === "Some" &&
+    (({ value: c }) =>
+      length(c.fields) === 0 && !_Map_has(name, ctx.globals) && !_Map_has(name, ctx.fns))(_v)
+      ? (({ value: c }) => Ok(newCtor(c, [] as number[], extra)) as Result<WasmGen, PErr[]>)(_v)
+      : ((_v) =>
+          _v[0]._tag === "Some"
+            ? (([{ value: f }]) =>
+                genPap(ctx, f, { codes: [] as number[][], reps: [], extra: extra }, sp))(
+                _v as [
+                  Extract<[Option<WasmFn>, Option<WasmGlobal>][0], { _tag: "Some" }>,
+                  [Option<WasmFn>, Option<WasmGlobal>][1],
+                ],
+              )
+            : _v[0]._tag === "None" && _v[1]._tag === "Some"
+              ? (([, { value: g }]) =>
+                  Ok({ code: globalGet(g), rep: g.rep, extra: extra }) as Result<WasmGen, PErr[]>)(
                   _v as [
-                    Extract<[Option<WasmFn>, Option<WasmGlobal>][0], { _tag: "Some" }>,
-                    [Option<WasmFn>, Option<WasmGlobal>][1],
+                    Extract<[Option<WasmFn>, Option<WasmGlobal>][0], { _tag: "None" }>,
+                    Extract<[Option<WasmFn>, Option<WasmGlobal>][1], { _tag: "Some" }>,
                   ],
                 )
-              : _v[0]._tag === "None" && _v[1]._tag === "Some"
-                ? (([, { value: g }]) =>
-                    Ok({ code: globalGet(g), rep: g.rep, extra: extra }) as Result<
-                      WasmGen,
-                      PErr[]
-                    >)(
-                    _v as [
-                      Extract<[Option<WasmFn>, Option<WasmGlobal>][0], { _tag: "None" }>,
-                      Extract<[Option<WasmFn>, Option<WasmGlobal>][1], { _tag: "Some" }>,
-                    ],
-                  )
-                : _Set_has(name, ctx.failed)
-                  ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
-                  : _Option_exists(
-                        (x: WasmExtern) => eq(x.params, [] as WasmXPos[]),
-                        _Map_get(name, ctx.externs),
-                      )
-                    ? externCall(
-                        ctx,
-                        name,
-                        { codes: [] as number[][], reps: [] as WasmRep[], extra: extra },
-                        sp,
-                      )
-                    : name === "pi" && !_Map_has(name, ctx.externs)
-                      ? (preludePi(extra) as Result<WasmGen, PErr[]>)
-                      : (unrefd(name, sp) as Result<WasmGen, PErr[]>))(
-            _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals)),
-          ))(_tuple(_Map_get(name, ctx.scope), ctorAt(ctx, name, repAt(ctx, sp))));
+              : _Set_has(name, ctx.failed)
+                ? (Err([] as PErr[]) as Result<WasmGen, PErr[]>)
+                : _Option_exists(
+                      (x: WasmExtern) => eq(x.params, [] as WasmXPos[]),
+                      _Map_get(name, ctx.externs),
+                    )
+                  ? externCall(
+                      ctx,
+                      name,
+                      { codes: [] as number[][], reps: [] as WasmRep[], extra: extra },
+                      sp,
+                    )
+                  : name === "pi" && !_Map_has(name, ctx.externs)
+                    ? (preludePi(extra) as Result<WasmGen, PErr[]>)
+                    : (unrefd(name, sp) as Result<WasmGen, PErr[]>))(
+          _tuple(_Map_get(name, ctx.fns), _Map_get(name, ctx.globals)),
+        ))(ctorAt(ctx, name, repAt(ctx, sp)));
 const genPreludeRef = (
   ctx: WasmCtx,
   name: string,
