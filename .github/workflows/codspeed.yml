@@ -54,6 +54,12 @@ jobs:
           yq '.benchmarks |= [to_entries | .[] | select(.key % 4 == env(SHARD) - 1) | .value]' codspeed.yml > codspeed.shard.yml
           yq -e '.benchmarks[].name' codspeed.shard.yml
 
+      # Bun caches transpiled files on disk. Without this, the first case of each
+      # shard also pays to transpile the seed bundle (about +25% on `dts`).
+      - name: Warm Bun's transpiler cache
+        run: |
+          for c in $(bun scripts/bench-case.ts --list); do bun scripts/bench-case.ts "$c"; done
+
       - name: Run the benchmarks
         uses: CodSpeedHQ/action@v5
         with:
