@@ -207,6 +207,8 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   A record or tuple key hashes its number, bool and string fields, a variant
   its tag, and an array its length; a nested field adds nothing (ADR 0222).
   A host value or a mixed union's value that is not a string hashes to 0.
+- Adding a new key or member costs amortized O(1) plus an index path
+  (ADR 0223). Changing a key's value and deleting copy the entries.
 - A set literal `#{a, ...s, b}` is `Set.fromArray([a, ...s, b])`: its
   distinct members in the order they first appear. A spread adds the
   members of a set ("set literals keep distinct elements in order" in

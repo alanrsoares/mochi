@@ -254,6 +254,7 @@ What else was on the table and why not.
 | [0220](0220-playground-wasm-view.md) | Playground: a WebAssembly view | Accepted |
 | [0221](0221-wasm-map-set-hash-index.md) | Wasm: a `Map` or `Set` keeps a hash index | Accepted |
 | [0222](0222-wasm-shallow-struct-hash.md) | Wasm: a struct key hashes its scalar fields | Accepted |
+| [0223](0223-wasm-map-set-append-in-place.md) | Wasm: a `Map` or `Set` appends in place when it owns the tail | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
