@@ -200,8 +200,11 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   key is found by SameValueZero, and a record, tuple, variant or array key
   by `==` ([ADR 0196](adr/0196-wasm-map-set-keys-and-literals.md)).
   `Set.empty` and `Map.empty` are the empty set and map. A map literal
-  `#{ k: v }` compiles when its keys are distinct number, string or bool
-  literals.
+  `#{ k: v, ... }` is `Map.fromEntries([(k, v), ...])`: a repeated key keeps
+  its first position and its last value ([ADR 0221](adr/0221-wasm-map-set-hash-index.md)).
+- A lookup walks a hash index, then compares by the rules above. A number,
+  bool or string key hashes; a record, tuple, variant or array key does not,
+  so its lookups scan (ADR 0221).
 - A set literal `#{a, ...s, b}` is `Set.fromArray([a, ...s, b])`: its
   distinct members in the order they first appear. A spread adds the
   members of a set ("set literals keep distinct elements in order" in

@@ -1833,9 +1833,9 @@ describe("structural compare, Array.sort and sortBy agree with the JS backend (A
   });
   test("a failed scrutinee adds no compare diagnostic", () => {
     const src =
-      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(1, #{ n: n })) { | x => compare(x, 0) }";
+      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(() => n, Map.empty)) { | x => compare(x, 0) }";
     const out = JSON.stringify(compileWasmSyncWith(src, opts));
-    expect(out).toContain("map literal (only with distinct");
+    expect(out).toContain("call to 'Map.get'");
     expect(out).not.toContain("call to 'compare'");
   });
   test.each([
@@ -2021,26 +2021,26 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
     ["export let f = (n: number) => show({ a: n, b: n })", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
-      "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => x | None => 0 }",
-      "map literal (only with distinct",
-      48,
+      "export let f = (n: number) => switch Map.get(() => n, Map.empty) { | Some(x) => x | None => 0 }",
+      "call to 'Map.get'",
+      37,
     ],
     [
-      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ n: { a: n } })) in r.a",
-      "map literal (only with distinct",
-      75,
+      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(() => n, Map.empty)) in r.a",
+      "call to 'Map.get'",
+      64,
     ],
     // An array rest in a dead arm binds too, and a math call on a failed
     // value is dead code.
     [
-      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(1, #{ n: Box([n]) })) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
-      "map literal (only with distinct",
-      106,
+      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(() => n, Map.empty)) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
+      "call to 'Map.get'",
+      95,
     ],
     [
-      "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => abs(x) + floor(x) | None => 0 }",
-      "map literal (only with distinct",
-      48,
+      "export let f = (n: number) => switch Map.get(() => n, Map.empty) { | Some(x) => abs(x) + floor(x) | None => 0 }",
+      "call to 'Map.get'",
+      37,
     ],
     [
       'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
@@ -2224,7 +2224,6 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
     ["export let f = (x: number) => Map.has(() => x, #{}) ? x : 0", "call to 'Map.has'", 30],
-    ["export let f = (n: number) => Map.size(#{ n: n })", "map literal (only with distinct", 39],
     [
       "export let f = (m: Map<string, number>) => Map.size(m)",
       "function, Set, Map or optional record field in the signature of exported 'f'",
@@ -3151,5 +3150,26 @@ describe("mixed unions (ADR 0217)", () => {
       expect(result.error).toHaveLength(1);
       expect(result.error[0]?.message).toContain("'lt' on a union of more than one base type");
     }
+  });
+});
+
+describe("Map and Set look up through a hash index (ADR 0221)", () => {
+  test("large folds, computed and repeated literal keys, NaN and -0 agree", () => {
+    const mod = wasmModule(
+      bytesOf(`let big = (n: number) => Array.range(0, n) |> Array.reduce((m, i) => Map.set("k\${show(i)}", i, m), Map.empty)
+export let hit = (n: number) => Map.get("k\${show(n - 1)}", big(n)) |> Option.unwrapOr(-1)
+export let deleted = (n: number) => let m = Map.delete("k0", big(n)) in Map.size(m) * 10 + (Map.has("k0", m) ? 1 : 0) + (Map.has("k1", m) ? 2 : 0)
+export let lit = (n: number) => let m = #{n: 1, 2: 2, n: 3} in Map.size(m) * 10 + (Map.get(n, m) |> Option.unwrapOr(0))
+export let zero = (n: number) => Map.get(0, #{-0: n}) |> Option.unwrapOr(0)
+export let nan = (n: number) => Set.size(Set.fromArray([0 / 0, 0 / 0, n, n, (1, 2) == (1, 2) ? 1 : 0]))
+export let tuples = (n: number) => Map.size(Map.set((1, n), 1, Map.set((1, n), 2, Map.set((2, n), 3, Map.empty))))`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.hit?.(3000)).toBe(2999);
+    expect(ex.deleted?.(600)).toBe(5992);
+    expect(ex.lit?.(7)).toBe(23);
+    expect(ex.zero?.(5)).toBe(5);
+    expect(ex.nan?.(4)).toBe(3);
+    expect(ex.tuples?.(9)).toBe(2);
   });
 });

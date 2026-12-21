@@ -252,6 +252,7 @@ What else was on the table and why not.
 | [0218](0218-wasm-union-ops-run-the-runtime.md) | Wasm: `==`, `compare`, `show` on a mixed union run the runtime's | Accepted |
 | [0219](0219-wasm-extern-type-ops-run-the-runtime.md) | Wasm: an `extern type` keeps a host marker | Accepted |
 | [0220](0220-playground-wasm-view.md) | Playground: a WebAssembly view | Accepted |
+| [0221](0221-wasm-map-set-hash-index.md) | Wasm: a `Map` or `Set` keeps a hash index | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
