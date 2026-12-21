@@ -54,13 +54,15 @@ import {
 import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
 import { listTy } from "./arrays.mochi"
 
-/// A wasm value type in the slice: f64 for `number`, i32 for `bool`,
+/// A wasm value type in the slice: f64 for `number`, i32 for `bool`, the i32
+/// 0 for `unit` (ADR 0186), which JS reads as `undefined` (ADR 0238),
 /// externref for `string` (a JS string, ADR 0173), and `(ref $t)` for a
 /// variant (by its base struct's type index) or a record. `RNever` is a
 /// `recur`, which branches away and leaves no value.
 export type WasmRep =
   | RF64
   | RI32
+  | RUnit
   | RStr
   | RRef(base: number)
   | RNever
@@ -215,6 +217,7 @@ export let sleb = n =>
 let valType = r => switch r {
   | RF64 => [124]
   | RI32 => [127]
+  | RUnit => [127]
   | RStr => [111]
   | RRef(base) => [100] ++ sleb(base)
   | RNever => [127]
@@ -632,6 +635,7 @@ export let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
 let repKey = (rep, names: Map<number, string>) => switch rep {
   | RF64 => Some("number")
   | RI32 => Some("bool")
+  | RUnit => Some("unit")
   | RStr => Some("string")
   | RRef(i) => Map.get(i, names)
   | RNever => None
@@ -646,9 +650,7 @@ export let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon("string", []) => Some(RStr)
-  | Types.TyCon("unit", []) =>
-    // Unit is the i32 0 (ADR 0186).
-    Some(RI32)
+  | Types.TyCon("unit", []) => Some(RUnit)
   | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
   | Types.TyCon(_, [_, ..._]) => tyKey(ty, bases)
       |> Option.flatMap(k => Map.get(k, bases))
@@ -667,7 +669,7 @@ export let repOfKey = (key: string, bases: Map<string, number>) => switch key {
   | "number" => Some(RF64)
   | "bool" => Some(RI32)
   | "string" => Some(RStr)
-  | "unit" => Some(RI32)
+  | "unit" => Some(RUnit)
   | k => Map.get(k, bases) |> Option.map(b => RRef(b))
 }
 
@@ -920,77 +922,6 @@ export let scanTy = (ty, bases: Map<string, number>) =>
       arrows: s.arrows,
       arrs: s.arrs
     }
-
-// Whether unit appears in a type other than as one of its first `arity`
-// parameters. JS reads a unit export result as 0, not `undefined`. `units`
-// holds the keys of the variants whose payloads hold unit.
-let unitPastParams = (ty, arity, units: Set<string>, bases: Map<string, number>) => switch ty {
-  | Types.TyFn(Types.TyCon("unit", []), b) when arity > 0 => unitPastParams(
-      b,
-      arity - 1,
-      units,
-      bases
-    )
-  | Types.TyFn(a, b) when arity > 0 => hasUnit(
-      a,
-      units,
-      bases
-    ) || unitPastParams(b, arity - 1, units, bases)
-  | t => hasUnit(t, units, bases)
-}
-// Whether unit appears in a type, in a variant's payload too.
-let hasUnit = (ty, units: Set<string>, bases: Map<string, number>) => switch ty {
-  | Types.TyCon("unit", []) => true
-  | Types.TyCon(name, args) => (Array.find(a => hasUnit(a, units, bases), args)
-      |> Option.isSome) || (tyKey(ty, bases)
-      |> Option.exists(k =>
-        Set.has(k, units))) || (Array.length(args) > 0 && Set.has(name, units))
-  | Types.TyFn(a, b) => hasUnit(a, units, bases) || hasUnit(b, units, bases)
-  | Types.TyRecord(row) => rowHasUnit(row, units, bases)
-  | _ => false
-}
-let rowHasUnit = (row, units: Set<string>, bases: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ft, fo, rest) => let t = optTy(ft, fo) in
-      hasUnit(t, units, bases) || rowHasUnit(rest, units, bases)
-  | _ => false
-}
-// The keys of the variants whose payloads hold unit, and the names of the
-// generic variants that declare a unit field (`Box(value: unit)` in `Box<a>`).
-// A declared type variable is not unit, so `None` still counts as no unit.
-let unitKeys = (variants: [WasmVariant], gens: Map<string, WasmGeneric>, bases: Map<string, number>) =>
-  let found = unitVariants(variants, bases, Set.empty) in
-    Map.keys(gens)
-      |> Array.reduce(
-        (s, n) =>
-          Map.get(n, gens)
-            |> Option.exists(g =>
-              g.ctors
-                |> Array.flatMap(c =>
-                  payloadOf(c, None, g.env) |> Option.unwrapOr([]))
-                |> Array.find(t => hasUnit(t, found, bases))
-                |> Option.isSome)
-            ? Set.add(n, s)
-            : s,
-        found
-      )
-
-// The keys of the variants whose payloads hold unit, directly or through
-// another variant. It grows until no variant joins, so a recursive variant
-// ends.
-let unitVariants = (variants: [WasmVariant], bases: Map<string, number>, acc: Set<string>) =>
-  let next = variants
-    |> Array.reduce(
-      (s, v) =>
-        !Set.has(
-          v.key,
-          s
-        ) && (Array.find(t => hasUnit(t, s, bases), payloadsOf(v))
-          |> Option.isSome)
-          ? Set.add(v.key, s)
-          : s,
-      acc
-    ) in
-    Set.size(next) == Set.size(acc) ? acc : unitVariants(variants, bases, next)
 
 // A curried arrow of `arity` parameters to a result, each a number, a bool or
 // one of the module's variants.
@@ -1299,7 +1230,7 @@ let rowMentionsAt = (name, args, row) => switch row {
 /// as `Some@Option<number>`), records by key, struct type indices by variant
 /// key or record key and the reverse, the encoded struct types in index
 /// order, the diagnostics, and whether the instances passed a cap.
-export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty]) =>
+export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, builtinEnv: Map<string, Schemes.Scheme>, types: [Types.Ty], dicts) =>
   let plain : [WasmVariant] = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SType(name, _, [], ctors, None, None, _, _, _) => [
@@ -1565,7 +1496,7 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
       capped: Array.length(errs) > 0,
       payloads: ctorTys,
       roots,
-      units: unitKeys(variants, gens, bases)
+      dicts
     }
 
 let paramName = p => switch p {
@@ -1593,11 +1524,8 @@ let exprKind = e => switch e {
   | _ => "expression"
 }
 
-// `declared` holds the schemes before `mono.mochi`: an export generic only in
-// its result has its variables at unit in `env`, but no value of them reaches
-// JS, so the unit check reads the declared type. `sigFor` is `sigOf` or
-// `sigIn`: the runtime helpers have no scan to read.
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, declared: Map<string, Schemes.Scheme>, sigFor, bases: Map<string, number>, units: Set<string>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
+// `sigFor` is `sigOf` or `sigIn`: the runtime helpers have no scan to read.
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, sigFor, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
@@ -1605,10 +1533,6 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigFor(s.ty, Array.length(names))) {
-        | Some(_) when exported && (Map.get(name, declared) |> Option.orElse(Map.get(name, env)) |> Option.mapOr(false, s => unitPastParams(s.ty, Array.length(names), units, bases))) => unsupported(
-            "unit in the signature of exported '${name}' (only as a parameter)",
-            sp
-          )
         | Some(sig) when exported && !Set.has(name, convertible) && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
             "function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
             sp
@@ -1640,11 +1564,11 @@ let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: M
 // Every function and top-level value a module declares, each with its span
 // table, functions indexed from `first`, plus a diagnostic per statement
 // outside the slice and the names of those that failed.
-let collectFns = (items, env: Map<string, Schemes.Scheme>, declared: Map<string, Schemes.Scheme>, sigFor, bases: Map<string, number>, units: Set<string>, first, exportable, convertible: Set<string>) =>
+let collectFns = (items, env: Map<string, Schemes.Scheme>, sigFor, bases: Map<string, number>, first, exportable, convertible: Set<string>) =>
   items
     |> Array.reduce(
       (acc, item) => switch item.stmt {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, declared, sigFor, bases, units, item.tys, convertible, sp) {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, sigFor, item.tys, convertible, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -1725,6 +1649,7 @@ let binOp = (name, rep) => switch (name, rep) {
   | ("gte", RF64) => Some((102, RI32))
   | ("eq", RF64) => Some((97, RI32))
   | ("eq", RI32) => Some((70, RI32))
+  | ("eq", RUnit) => Some((70, RI32))
   | _ => None
 }
 
@@ -2116,6 +2041,9 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
               s.extra,
               sp
             )
+          | [RUnit, RUnit] => Ok(
+              { code: a ++ b ++ [73], rep: RI32, extra: s.extra }
+            )
           | [RI32, RI32] => Ok(
               { code: a ++ b ++ [73], rep: RI32, extra: s.extra }
             )
@@ -2131,7 +2059,7 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
               }
             )
           | _ => unsupported(
-              "order on this type (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
+              "order on this type (not on functions, or a type that may hold one)",
               sp
             )
         }
@@ -2291,6 +2219,7 @@ let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ct
     let toJs = (r, c) => switch r {
       | RF64 => host("boxNum", c)
       | RI32 => host("boxBool", c)
+      | RUnit => host("unit", c ++ [26])
       | RStr => Ok(c)
       | RRef(i) when Map.has(i, ctx.tojs) =>
         // A struct type through its converter (ADR 0228).
@@ -2320,23 +2249,19 @@ let externCall = (ctx: WasmCtx, name, s: WasmSeq, sp) => switch Map.get(name, ct
     let call = flat(codes) ++ x.call in
     let? out = switch x.result {
       | XRep(r) => Ok({ code: call ++ x.back, rep: r })
-      | XUnit => Ok({ code: call ++ [65, 0], rep: RI32 })
-      | XAny => let isUnit = Map.get(spanKey(sp), ctx.tys)
-          |> Option.exists(t => widenLits(t) == Types.tPrim("unit")) in
-          switch repAt(ctx, sp) {
-            | RI32 when isUnit == true => Ok(
-                { code: call ++ [26, 65, 0], rep: RI32 }
-              )
-            | RF64 => host("unboxNum", call)
-                |> Result.map(c => { code: c, rep: RF64 })
-            | RI32 => host("unboxBool", call)
-                |> Result.map(c => { code: c, rep: RI32 })
-            | RStr => Ok({ code: call, rep: RStr })
-            | _ => unsupported(
-                "extern '${name}' with a type variable at a struct type",
-                sp
-              )
-          }
+      | XUnit => Ok({ code: call ++ [65, 0], rep: RUnit })
+      | XAny => switch repAt(ctx, sp) {
+          | RUnit => Ok({ code: call ++ [26, 65, 0], rep: RUnit })
+          | RF64 => host("unboxNum", call)
+              |> Result.map(c => { code: c, rep: RF64 })
+          | RI32 => host("unboxBool", call)
+              |> Result.map(c => { code: c, rep: RI32 })
+          | RStr => Ok({ code: call, rep: RStr })
+          | _ => unsupported(
+              "extern '${name}' with a type variable at a struct type",
+              sp
+            )
+        }
     } in
       Ok({ code: out.code, rep: out.rep, extra: s.extra })
   | _ => unsupported("partial application of extern '${name}'", sp)
@@ -2349,6 +2274,7 @@ let genJsArr = (ctx: WasmCtx, kids, extra: [WasmRep], sp) =>
   let conv = (r, c) => switch r {
     | RF64 => host("boxNum") |> Option.map(h => c ++ h)
     | RI32 => host("boxBool") |> Option.map(h => c ++ h)
+    | RUnit => host("unit") |> Option.map(h => c ++ [26] ++ h)
     | RStr => Some(c)
     | RRef(i) when Map.has(i, ctx.tojs) => Some(
         c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0))
@@ -2390,14 +2316,11 @@ let arity = ty => switch ty { | Types.TyFn(_, b) => 1 + arity(b) | _ => 0 }
 // a JS value (ADR 0206).
 let jsParam = r => r == RI32 || isRef(r) ? RStr : r
 
-// An extern's position: a type variable, a unit, or a rep. A unit inside
-// another type has no JS value of its own: none.
+// An extern's position: a type variable, a unit, or a rep.
 let xPos = (t, tys) => switch t {
   | Types.TyVar(_) => Some(XAny)
   | Types.TyCon("unit", []) => Some(XUnit)
-  | _ => hasUnit(t, tys.units, tys.bases)
-      ? None
-      : repOf(t, tys.bases) |> Option.map(r => XRep(r))
+  | _ => repOf(t, tys.bases) |> Option.map(r => XRep(r))
 }
 
 // The reps of an extern's `XRep` positions, as a signature.
@@ -2843,6 +2766,15 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
                 ok.extra,
                 sp
               )
+            | [RUnit, RUnit] =>
+              // Two units are equal: drop both (0x1A), then 0.
+              Ok(
+                {
+                  code: flat(ok.codes) ++ [26, 26, 68] ++ f64Bytes(0),
+                  rep: RF64,
+                  extra: ok.extra
+                }
+              )
             | [RI32, RI32] => let slot = ctx.base + Array.length(ok.extra) in
               let both = get(slot) ++ get(slot + 1) in
                 Ok(
@@ -2872,7 +2804,7 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
               // A dead operand makes the call dead too, with no diagnostic.
               Ok({ code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra })
             | _ => unsupported(
-                "call to 'compare' (only on numbers, strings, bools, and records, tuples, variants and arrays of these)",
+                "call to 'compare' (not on functions, or a type that may hold one)",
                 sp
               )
           })
@@ -2894,7 +2826,7 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
                 { code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra }
               )
             | _ => unsupported(
-                "show of this type (only number, bool, string, and arrays, tuples and variants of these; a record with one field)",
+                "show of this type (not a function, or a record with two or more fields or an optional one)",
                 sp
               )
           })
@@ -3114,7 +3046,7 @@ let fitTo = (ctx: WasmCtx, g, target) =>
           [33] ++ uleb(slot),
           g.extra ++ [g.rep]
         )
-      | (None, Some(b)) when g.rep == RI32 =>
+      | (None, Some(b)) when g.rep == RUnit =>
         // `f()` passes unit where a labeled group takes a record (ADR 0195):
         // 0x1A drop it, and every field is absent.
         fitRec(
@@ -3141,6 +3073,9 @@ let fitUnion = (ctx: WasmCtx, g, target) =>
     switch (g.rep, target) {
       | (RF64, RStr) => host("boxNum")
       | (RI32, RStr) => host("boxBool")
+      | (RUnit, RStr) => Map.get("unit", ctx.imports)
+          |> Option.mapOr(g, i =>
+            { ...g, code: g.code ++ [26, 16] ++ uleb(i), rep: target })
       | (RRef(i), RStr) => Map.get(i, ctx.tojs)
           |> Option.mapOr({
             ...g,
@@ -3149,6 +3084,7 @@ let fitUnion = (ctx: WasmCtx, g, target) =>
           }, c => { ...g, code: g.code ++ [16] ++ uleb(c), rep: RStr })
       | (RStr, RF64) => host("unboxNum")
       | (RStr, RI32) => host("unboxBool")
+      | (RStr, RUnit) => { ...g, code: g.code ++ [26, 65, 0], rep: target }
       | _ => g
     }
 
@@ -3860,7 +3796,7 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     // 0x44 f64.const
     Ok({ code: [68] ++ f64Bytes(v), rep: RF64, extra })
   | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
-  | Ast.EUnit(_) => Ok({ code: [65, 0], rep: RI32, extra })
+  | Ast.EUnit(_) => Ok({ code: [65, 0], rep: RUnit, extra })
   | Ast.EStr(v, sp) => switch strConst(ctx, v) {
       | Some(c) => Ok({ code: c, rep: RStr, extra })
       | None => unsupported("string literal (import missing)", sp)
@@ -4137,6 +4073,7 @@ type WasmEqShape =
   | EqVariant(base: number, ctors: [WasmCtor])
   | EqSet(r: WasmRec, arr: WasmArr)
   | EqMap(r: WasmRec, arr: WasmArr, entry: WasmRec)
+  | EqList
   | EqOpaque
 
 // The shape of a `Set` or `Map` record `r`, from the array it holds.
@@ -4162,6 +4099,7 @@ let eqShape = (tys, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
   | (None, Some(k)) => switch Map.get(k, tys.recs) {
       | Some(r) when isColl(r) => collShape(tys, r)
       | Some(r) => EqRecord(r)
+      | None when Str.startsWith("${listTy}<", k) => EqList
       | None => switch Map.get(i, tys.byBase) {
           | Some(cs) => EqVariant(i, cs)
           | None => EqOpaque
@@ -4177,13 +4115,17 @@ let eqParts = shape => switch shape {
   | EqVariant(_, cs) => Array.flatMap(c => c.fields, cs)
   | EqSet(_, a) => [a.elem]
   | EqMap(_, _, e) => e.fields
+  | EqList => []
   | EqOpaque => []
 }
 
 // Whether `==` on the shape alone is in the slice: a string part needs the
 // `equals` import.
 let eqLocal = (shape, strs) =>
-  shape != EqOpaque && (strs || !Array.contains(RStr, eqParts(shape)))
+  shape != EqOpaque && shape != EqList && (strs || !Array.contains(
+    RStr,
+    eqParts(shape)
+  ))
 
 // Every struct type that `==` on struct type `root` compares, `root` first.
 let eqReach = (tys, root) =>
@@ -4252,21 +4194,71 @@ let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => sw
 }
 
 // Whether a compare function of the shape agrees with the JS `_compare`: a
-// variant must use the `_tag` key, which `_compareRecords` reads as a tag,
-// and have each constructor in the shape. A `Set` or a `Map` has no order in
-// the slice: JS sorts its members first (ADR 0201).
-let cmpLocal = (shape, strs) =>
-  eqLocal(
-    shape,
-    strs
-  ) && switch shape {
-    | EqVariant(_, cs) => !(Array.find(c => c.tagKey != "_tag", cs)
-        |> Option.isSome) && (Array.head(cs)
-        |> Option.mapOr(false, c => c.siblings == Array.length(cs)))
-    | EqSet(_, _) => false
-    | EqMap(_, _, _) => false
-    | _ => true
-  }
+// variant must have each constructor in the shape, and with its own tag key
+// each field name that two constructors share must have one value type.
+let cmpLocal = (tys, i, strs) =>
+  let shape = eqShape(tys, i) in
+    eqLocal(
+      shape,
+      strs
+    ) && !maybeDict(
+      tys,
+      shape
+    ) && switch shape {
+      | EqVariant(_, cs) => (Array.head(cs)
+          |> Option.mapOr(false, c =>
+            c.siblings == Array.length(
+              cs
+            ))) && (!ownTag(
+          cs
+        ) || (cs
+          |> Array.flatMap(c => cs |> map(d => tagOrder(c, d).typed))
+          |> Array.find(ok => !ok)
+          |> Option.isNone))
+      | _ => true
+    }
+
+// Whether a `Map` shape may hold a `Dict` (ADR 0211), which JS orders and
+// prints as a record. The two share a struct type, so in a program that names
+// `Dict`, a `Map` with string keys has no `compare` and no `show`.
+let maybeDict = (tys, shape) => switch shape {
+  | EqMap(_, _, e) => tys.dicts && Array.head(e.fields) == Some(RStr)
+  | _ => false
+}
+
+// Whether a variant has its own tag key (`@tag("kind")`).
+let ownTag = (cs: [WasmCtor]) =>
+  Array.find(c => c.tagKey != "_tag", cs) |> Option.isSome
+
+// How the JS `_compare` orders a value of `c` against one of `d` when the
+// tag key is not `_tag`: as two records, by the sorted union of their keys.
+// `same` lists the fields to compare first, as payload indices; `last` is the
+// order when they are equal, from the first key that only one has (the value
+// with the key is the greater) or from the tags.
+let tagOrder = (c: WasmCtor, d: WasmCtor) =>
+  let keyed = (x: WasmCtor) =>
+    [(x.tagKey, -1)]
+      ++ (indexed(x.keys) |> map(ik => let (i, k) = ik in (k, i)))
+      |> Array.sortBy(ki => let (k, _) = ki in k) in
+    loop (xs = keyed(c), ys = keyed(d), same = [], typed = true) {
+      switch (xs, ys) {
+        | ([(a, i), ...xr], [(b, j), ...yr]) => a != b
+            ? { same, last: compare(a, b) < 0 ? 1 : -1, typed }
+            : i >= 0 && j >= 0
+            ? recur(
+              xr,
+              yr,
+              same ++ [(i, j)],
+              typed && Array.get(i, c.fields) == Array.get(j, d.fields)
+            )
+            : c.tagLit == d.tagLit
+            ? recur(xr, yr, same, typed)
+            : { same, last: compare(c.tagLit, d.tagLit), typed }
+        | ([], []) => { same, last: 0, typed }
+        | ([], _) => { same, last: -1, typed }
+        | (_, []) => { same, last: 1, typed }
+      }
+    }
 
 // Two values of one value type, ordered as an i32 -1, 0 or 1, as the JS
 // `_compare` orders them: on numbers `(a > b) - (a < b)` (0x64 f64.gt, 0x63
@@ -4344,7 +4336,7 @@ let ctorOrder = (c: WasmCtor) =>
 // `recOrder`. A variant compares the ranks of its tags, its constructors
 // sorted by their JS tags, then the payload in `ctorOrder`. An array
 // compares its elements in a loop, then its lengths (0x72 i32.or).
-let cmpBody = (shape, cmps: Map<number, number>, strCmp) => switch shape {
+let cmpBody = (shape, cmps: Map<number, number>, strCmp, roots: Map<number, number>) => switch shape {
   | EqRecord(r) => entry(
       [RI32],
       firstNonzero(
@@ -4360,6 +4352,45 @@ let cmpBody = (shape, cmps: Map<number, number>, strCmp) => switch shape {
         2
       )
     )
+  | EqVariant(base, cs) when ownTag(cs) => let isTag = (s, c: WasmCtor) =>
+      get(s) ++ structGet(base, 0) ++ [65] ++ sleb(c.tag) ++ [70, 4, 64] in
+      // Each pair of constructors in its own branch, which returns (0x0F).
+      entry(
+        [RI32],
+        flat(
+          cs
+            |> map(c =>
+              isTag(0, c)
+                ++ flat(
+                  cs
+                    |> map(d =>
+                      let o = tagOrder(c, d) in
+                        isTag(1, d)
+                          ++ firstNonzero(
+                            (o.same
+                              |> map(ij =>
+                                let (i, j) = ij in
+                                  cmpVal(
+                                    Array.get(i, c.fields)
+                                      |> Option.unwrapOr(RF64),
+                                    get(0)
+                                      ++ refCast(c.idx)
+                                      ++ structGet(c.idx, i + 1),
+                                    get(1)
+                                      ++ refCast(d.idx)
+                                      ++ structGet(d.idx, j + 1),
+                                    cmps,
+                                    strCmp
+                                  )))
+                              ++ [[65, o.last < 0 ? 127 : o.last]],
+                            2
+                          )
+                          ++ [15, 11])
+                )
+                ++ [11])
+        )
+          ++ [0]
+      )
   | EqVariant(base, cs) => let tag = s => get(s) ++ structGet(base, 0) in
     let ranked = cs |> Array.sortBy(c => c.tagLit) |> map(c => c.tag) in
     let monotone = ranked == (cs |> map(c => c.tag)) in
@@ -4447,10 +4478,119 @@ let cmpBody = (shape, cmps: Map<number, number>, strCmp) => switch shape {
           ++ set(3)
           ++ [12, 2, 11, 11, 11]
       )
-  | EqSet(_, _) => entry([], [65, 0])
-  | EqMap(_, _, _) => entry([], [65, 0])
+  | EqSet(r, a) => cmpColl(r, a, [], [a.elem], cmps, strCmp, roots)
+  | EqMap(r, a, e) => cmpColl(
+      r,
+      a,
+      upTo(Array.length(e.fields)) |> map(j => structGet(e.idx, j)),
+      e.fields,
+      cmps,
+      strCmp,
+      roots
+    )
+  | EqList => entry([], [65, 0])
   | EqOpaque => entry([], [65, 0])
 }
+
+// The compare function of a `Set` or `Map` record: as JS does, the members in
+// sorted order, a `Map`'s entries by key with each value after its key, then
+// the sizes. `parts` loads each compared part of a member, of value type
+// `reps`; none is the member itself.
+// Locals: 2 and 3 are copies of the two arrays, 4 and 5 their sizes, 6 the
+// place, 7 a scan index, 8 the least member's index, 9 the order, 10 a member.
+// shortcut: it selects the next least member at each place, so two large
+// collections that share a long sorted prefix take quadratic time. Sort the
+// copies when a program needs more.
+let cmpColl = (r: WasmRec, a: WasmArr, parts, reps: [WasmRep], cmps: Map<number, number>, strCmp, roots: Map<number, number>) =>
+  let at = (arr, i, j) =>
+    get(arr)
+      ++ get(i)
+      ++ arrGet(a)
+      ++ (Array.get(j, parts) |> Option.unwrapOr([])) in
+  let keyRep = Array.head(reps) |> Option.unwrapOr(RF64) in
+  let inc = i => get(i) ++ [65, 1, 106] ++ set(i) in
+  // The copy's members and size, from the version that owns them.
+  let copy = (p, arr, n) =>
+    get(p)
+      ++ rootCall(roots, r.idx)
+      ++ tee(p)
+      ++ structGet(r.idx, 1)
+      ++ [171]
+      ++ tee(n)
+      ++ arrNewDefault(a.idx)
+      ++ tee(arr)
+      ++ [65, 0]
+      ++ get(p)
+      ++ structGet(r.idx, 0)
+      ++ [65, 0]
+      ++ get(n)
+      ++ arrCopy(a.idx) in
+  let least = (arr, n) =>
+    get(6)
+      ++ set(8)
+      ++ get(6)
+      ++ [65, 1, 106]
+      ++ set(7)
+      ++ [2, 64, 3, 64]
+      ++ get(7)
+      ++ get(n)
+      ++ [79, 13, 1]
+      ++ cmpVal(keyRep, at(arr, 7, 0), at(arr, 8, 0), cmps, strCmp)
+      ++ [65, 0, 72, 4, 64]
+      ++ get(7)
+      ++ set(8)
+      ++ [11]
+      ++ inc(7)
+      ++ [12, 0, 11, 11]
+      ++ get(arr)
+      ++ get(6)
+      ++ arrGet(a)
+      ++ set(10)
+      ++ get(arr)
+      ++ get(6)
+      ++ get(arr)
+      ++ get(8)
+      ++ arrGet(a)
+      ++ arrSet(a.idx)
+      ++ get(arr)
+      ++ get(8)
+      ++ get(10)
+      ++ arrSet(a.idx) in
+    entry(
+      [RRef(a.idx), RRef(a.idx), RI32, RI32, RI32, RI32, RI32, RI32, a.elem],
+      // The same value is equal first (0xD3 ref.eq, 0x0F return).
+      [32, 0, 32, 1, 211, 4, 64, 65, 0, 15, 11]
+        ++ copy(0, 2, 4)
+        ++ copy(1, 3, 5)
+        ++ [3, 127]
+        ++ get(6)
+        ++ get(4)
+        ++ [79]
+        ++ get(6)
+        ++ get(5)
+        ++ [79, 114, 4, 127]
+        ++ get(4)
+        ++ get(5)
+        ++ [75]
+        ++ get(4)
+        ++ get(5)
+        ++ [73, 107, 5]
+        ++ least(2, 4)
+        ++ least(3, 5)
+        ++ firstNonzero(
+          indexed(reps)
+            |> map(jr =>
+              let (j, rep) = jr in
+                cmpVal(rep, at(2, 6, j), at(3, 6, j), cmps, strCmp)),
+          9
+        )
+        ++ tee(9)
+        ++ [4, 127]
+        ++ get(9)
+        ++ [5]
+        ++ inc(6)
+        ++ [12, 2, 11, 11, 11]
+    )
 
 // Two values of one value type, as an i32: f64.eq 0x61 (`===` on numbers),
 // i32.eq 0x46, the `equals` import, or the struct type's own eq function.
@@ -4562,6 +4702,7 @@ let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number
             eqCmp(rep(1), at(0, 3, 1), at(1, 4, 1), eqs, equals),
             rooted(r)
           )
+      | EqList => entry([], [65, 0])
       | EqOpaque => entry([], [65, 0])
     }
 
@@ -4830,6 +4971,9 @@ let taskRowResults = row => switch row {
   | _ => []
 }
 
+// Unit's JS value, `undefined` (ADR 0238).
+let unitImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] }
+
 let showImport = {
   name: "show",
   module: "mochi:host",
@@ -4863,17 +5007,15 @@ let pipeCall = (left, right, fast, sp) => switch right {
 }
 
 // The struct types whose values a `show` in `e` takes, from the span table,
-// when the JS `show` of the converted value is the JS backend's: each type
-// it reaches converts, holds no unit (which converts as a bool) and no
-// optional field, and no record has two or more fields (JS prints a
-// record's fields in the order it was built, a struct in label order).
+// when each type it reaches prints as on the JS backend: none is a function
+// or has an optional field, and no record has two or more fields (JS prints
+// a record's fields in the order it was built, a struct in label order).
 let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
   | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
       spanKey(exprSpan(a)),
       tys
     )
-      |> Option.flatMap(t =>
-        hasUnit(t, all.units, all.bases) ? None : repOf(t, all.bases))
+      |> Option.flatMap(t => repOf(t, all.bases))
       |> Option.mapOr([], r => switch r {
         | RRef(i) => let reach = eqReach(all, i) in
             Array.find(j => !showable(all, j), reach) |> Option.isSome
@@ -4903,7 +5045,13 @@ let anyTys = (e, tys: Map<string, Types.Ty>, xs: Map<string, [bool]>) => switch 
         |> Array.flatMap(ja =>
           let (j, a) = ja in
             f == jsArrName || Array.get(j, flags) == Some(true)
-              ? Map.get(spanKey(exprSpan(a)), tys) |> Option.mapOr([], t => [t])
+              ? switch a {
+                | Ast.EUnit(_) =>
+                  // A childless element's `()` has no type entry.
+                  [Types.tPrim("unit")]
+                | _ => Map.get(spanKey(exprSpan(a)), tys)
+                    |> Option.mapOr([], t => [t])
+              }
               : []))
         ++ Array.flatMap(a => anyTys(a, tys, xs), args)
   | Ast.EPipe(left, right, fast, sp) => anyTys(
@@ -4926,7 +5074,8 @@ let jsArrName = "$jsx"
 
 let showable = (all, i) =>
   let shape = eqShape(all, i) in
-    converts(
+    shape != EqOpaque && !maybeDict(
+      all,
       shape
     ) && !(Map.get(i, all.names)
       |> Option.mapOr(
@@ -4966,12 +5115,14 @@ let fnCall = (m: Map<number, number>, i) =>
 let toJsVal = (b: WasmBnd, rep, code) => switch rep {
   | RF64 => code ++ hostCall(b, "boxNum")
   | RI32 => code ++ hostCall(b, "boxBool")
+  | RUnit => code ++ [26] ++ hostCall(b, "unit")
   | RRef(i) => code ++ fnCall(b.toJs, i)
   | _ => code
 }
 let fromJsVal = (b: WasmBnd, rep, code) => switch rep {
   | RF64 => code ++ hostCall(b, "unboxNum")
   | RI32 => code ++ hostCall(b, "unboxBool")
+  | RUnit => code ++ [26, 65, 0]
   | RRef(i) => code ++ fnCall(b.fromJs, i)
   | _ => code
 }
@@ -5050,6 +5201,7 @@ let toJsBody = (shape, b: WasmBnd) =>
         )
       | EqSet(_, _) => entry([], [0])
       | EqMap(_, _, _) => entry([], [0])
+      | EqList => entry([], [0])
       | EqOpaque => entry([], [0])
     }
 
@@ -5071,9 +5223,13 @@ let showText = shape =>
           |> Array.flatMap(c =>
             [ctorHead(c)] ++ (c.keys |> map(k => ", ${k}: "))))
     | EqArray(_) => ["[", ", ", "]"]
-    | _ => []
+    | EqSet(_, _) => ["#{", ", ", "}"]
+    | EqMap(_, _, _) => ["#{", ", ", ": ", "}"]
+    | EqList => ["<List>"]
+    | EqOpaque => []
   }
-    ++ ["true", "false"]
+    ++ (Array.contains(RI32, eqParts(shape)) ? ["true", "false"] : [])
+    ++ (Array.contains(RUnit, eqParts(shape)) ? ["undefined"] : [])
 let ctorHead = (c: WasmCtor) =>
   c.tagKey != "_tag"
     ? "{ ${c.tagKey}: ${show(c.tagLit)}"
@@ -5085,6 +5241,7 @@ let ctorHead = (c: WasmCtor) =>
 let showVal = (b: WasmBnd, shows: Map<number, number>, rep, code) => switch rep {
   | RF64 => code ++ hostCall(b, "showNumber")
   | RI32 => keyConst(b, "true") ++ keyConst(b, "false") ++ code ++ [28, 1, 111]
+  | RUnit => code ++ [26] ++ keyConst(b, "undefined")
   | RRef(i) => code ++ fnCall(shows, i)
   | _ => code ++ hostCall(b, "showString")
 }
@@ -5102,8 +5259,9 @@ let showEach = (b: WasmBnd, shows, head, sep, fields: [WasmRep], load) =>
     )
 
 // The `show` of a struct type (ADR 0226): param 0 is the value. An array
-// joins into local 1, with its length in local 2 and the index in local 3.
-let showBody = (shape, b: WasmBnd, shows: Map<number, number>) => switch shape {
+// joins into local 1, with its length in local 2 and the index in local 3. A
+// `Set` prints as `#{a, b}` and a `Map` as `#{k: v}`, in insertion order.
+let showBody = (shape, b: WasmBnd, shows: Map<number, number>, roots: Map<number, number>) => switch shape {
   | EqRecord(r) => let load = j => get(0) ++ structGet(r.idx, j) in
       isTupleRec(r)
         ? entry(
@@ -5164,26 +5322,83 @@ let showBody = (shape, b: WasmBnd, shows: Map<number, number>) => switch shape {
     )
   | EqArray(a) => entry(
       [RStr, RI32, RI32],
-      keyConst(b, "[")
-        ++ [33, 1]
-        ++ get(0)
+      get(0)
         ++ arrLen
         ++ [33, 2]
-        ++ eachIndex(
-          get(3)
-            ++ [4, 64]
-            ++ get(1)
-            ++ cat(b, keyConst(b, ", "))
-            ++ [33, 1, 11]
-            ++ get(1)
-            ++ cat(b, showVal(b, shows, a.elem, get(0) ++ get(3) ++ arrGet(a)))
-            ++ [33, 1]
+        ++ showItems(
+          b,
+          "[",
+          showVal(b, shows, a.elem, get(0) ++ get(3) ++ arrGet(a)),
+          "]"
         )
-        ++ get(1)
-        ++ cat(b, keyConst(b, "]"))
     )
-  | _ => entry([], [0])
+  | EqSet(r, a) => entry(
+      [RStr, RI32, RI32],
+      collStart(r, roots)
+        ++ showItems(
+          b,
+          "#{",
+          showVal(
+            b,
+            shows,
+            a.elem,
+            get(0) ++ structGet(r.idx, 0) ++ get(3) ++ arrGet(a)
+          ),
+          "}"
+        )
+    )
+  | EqMap(r, a, e) => let part = j =>
+      showVal(
+        b,
+        shows,
+        Array.get(j, e.fields) |> Option.unwrapOr(RF64),
+        get(0)
+          ++ structGet(r.idx, 0)
+          ++ get(3)
+          ++ arrGet(a)
+          ++ structGet(e.idx, j)
+      ) in
+      entry(
+        [RStr, RI32, RI32],
+        collStart(r, roots)
+          ++ showItems(
+            b,
+            "#{",
+            part(0) ++ cat(b, keyConst(b, ": ")) ++ cat(b, part(1)),
+            "}"
+          )
+      )
+  | EqList => entry([], keyConst(b, "<List>"))
+  | EqOpaque => entry([], [0])
 }
+
+// The `Set` or `Map` in param 0 as the version that owns its members, and
+// its size in local 2 (ADR 0227).
+let collStart = (r: WasmRec, roots: Map<number, number>) =>
+  get(0)
+    ++ rootCall(roots, r.idx)
+    ++ tee(0)
+    ++ structGet(r.idx, 1)
+    ++ [171]
+    ++ set(2)
+
+// `open`, each `item` with ", " between, then `close`: `item` is a string
+// that reads the index in local 3, and local 2 holds the count.
+let showItems = (b: WasmBnd, open, item, close) =>
+  keyConst(b, open)
+    ++ [33, 1]
+    ++ eachIndex(
+      get(3)
+        ++ [4, 64]
+        ++ get(1)
+        ++ cat(b, keyConst(b, ", "))
+        ++ [33, 1, 11]
+        ++ get(1)
+        ++ cat(b, item)
+        ++ [33, 1]
+    )
+    ++ get(1)
+    ++ cat(b, keyConst(b, close))
 
 // The converter of a JS value back to a struct type. A variant value whose
 // tag no constructor has traps (0x00 unreachable).
@@ -5254,6 +5469,7 @@ let fromJsBody = (shape, b: WasmBnd) => switch shape {
     )
   | EqSet(_, _) => entry([], [0])
   | EqMap(_, _, _) => entry([], [0])
+  | EqList => entry([], [0])
   | EqOpaque => entry([], [0])
 }
 
@@ -5291,6 +5507,7 @@ let converts = shape => switch shape {
   | EqVariant(_, _) => true
   | EqSet(_, _) => false
   | EqMap(_, _, _) => false
+  | EqList => false
   | EqOpaque => false
 }
 
@@ -5298,7 +5515,8 @@ let converts = shape => switch shape {
 let outerRep = r => isRef(r) ? RStr : r
 
 // The exported wrapper of `f`: it converts each struct argument from JS,
-// calls `f`, and converts a struct result to JS.
+// calls `f`, and converts a struct result to JS. A unit result is dropped: a
+// call of a function with no result is `undefined` in JS (ADR 0238).
 let wrapBody = (f: WasmFn, b: WasmBnd) =>
   let conv = (m, r, code) => switch r {
     | RRef(i) => code ++ fnCall(m, i)
@@ -5311,6 +5529,7 @@ let wrapBody = (f: WasmFn, b: WasmBnd) =>
           |> map(jr => let (j, r) = jr in conv(b.fromJs, r, get(j)))
       )
         ++ conv(b.toJs, f.sig.result, [16] ++ uleb(f.index))
+        ++ (f.sig.result == RUnit ? [26] : [])
     )
 
 // The top-level values each top-level value may read before it is set: those
@@ -6057,7 +6276,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))
   ) in
-  let tys = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys) in
+  let dictName = Set.fromArray(["Dict"]) in
+  let dicts = typedIn
+    |> Array.find(t => mentions(dictName, t.ty))
+    |> Option.isSome in
+  let tys = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys, dicts) in
   let distinct = Array.dedupe in
   // Each extern a function calls, other than the `"wasm"` intrinsics, is an
   // imported function (ADR 0175): a program's own, and the `"mochi:host"`
@@ -6104,7 +6327,10 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
           ? Map.get(name, progEnv)
           : None)
           |> Option.flatMap(s => sigIn(s.ty, Array.length(params), tys))
-          |> Option.flatMap(sig => bndReach(tys, sig))
+          |> Option.flatMap(sig =>
+            Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) == 0
+              ? sig.result == RUnit ? Some([]) : None
+              : bndReach(tys, sig))
           |> Option.mapOr([], reach => [(name, reach)])
       | _ => []
     }) in
@@ -6235,13 +6461,25 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let externFailed = externs
     |> Array.flatMap(nr =>
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
+  // A unit that crosses to JS inside another value, or at a type variable.
+  let unitJs = (Array.find(
+    i => Array.contains(RUnit, eqParts(eqShape(tys, i))),
+    bndIdxs
+  )
+    |> Option.isSome) || (anyAt ++ unionMembers
+    |> Array.find(t => switch t {
+      | Types.TyFn(_, u) => repOf(u, tys.bases) == Some(RUnit)
+      | u => repOf(u, tys.bases) == Some(RUnit)
+    })
+    |> Option.isSome) in
   let strImported = (usesStr ? strImports : [])
     ++ (Array.length(bndIdxs) > 0 || externBool || usesUnion ? bndImports : [])
     ++ (usesUnion ? [showImport] : [])
     ++ (Array.length(showIdxs) > 0 ? showImports : [])
     ++ (usesUnion ? unionImports : [])
     ++ (usesTask ? [taskImport] : [])
-    ++ (Array.length(cbIdxs) > 0 ? [callbackImport] : []) in
+    ++ (Array.length(cbIdxs) > 0 ? [callbackImport] : [])
+    ++ (unitJs ? [unitImport] : []) in
   // Each value extern, an imported global after the string literals.
   let externVals = externOk
     |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)])) in
@@ -6253,10 +6491,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let user = collectFns(
     progItems,
     progEnv,
-    env,
     (ty: Types.Ty, arity: number) => sigIn(ty, arity, tys),
     tys.bases,
-    tys.units,
     k,
     true,
     convertible
@@ -6264,10 +6500,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let helpers = collectFns(
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
-    #{},
     (ty: Types.Ty, arity: number) => sigOf(ty, arity, #{}),
     #{},
-    Set.empty,
     k + Array.length(user.fns),
     false,
     Set.empty
@@ -6334,8 +6568,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     |> distinct
     |> Array.flatMap(root =>
       let reach = eqReach(tys, root) in
-        Array.find(i => !cmpLocal(eqShape(tys, i), usesStr), reach)
-          |> Option.isSome
+        Array.find(i => !cmpLocal(tys, i, usesStr), reach) |> Option.isSome
           ? []
           : reach)
     |> distinct in
@@ -6528,7 +6761,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       (
         "__cmp@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
         [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127],
-        cmpBody(eqShape(tys, i), cmps, strCmp)
+        cmpBody(eqShape(tys, i), cmps, strCmp, roots)
       )) in
   let wrapped = user.fns
     |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
@@ -6538,7 +6771,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
         (
           "__show@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
           [96, 1] ++ valType(RRef(i)) ++ [1, 111],
-          showBody(eqShape(tys, i), bnd, shows)
+          showBody(eqShape(tys, i), bnd, shows, roots)
         )))
     ++ (bndIdxs
       |> Array.flatMap(i =>
@@ -6562,8 +6795,9 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
           "${f.name}@export",
           [96]
             ++ vec(f.sig.params |> map(r => valType(outerRep(r))))
-            ++ [1]
-            ++ valType(outerRep(f.sig.result)),
+            ++ (f.sig.result == RUnit
+              ? [0]
+              : [1] ++ valType(outerRep(f.sig.result))),
           wrapBody(f, bnd)
         )))
     ++ (cbIdxs

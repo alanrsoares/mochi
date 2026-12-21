@@ -19,7 +19,26 @@ export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[]
  * A moved local lambda: its top-level name and statement, and its type.
  */
 export type Hoisted = { name: string; stmt: Stmt; ty: Ty };
-export type HoistCtx = { owner: string; global: Set<string>; tys: Map<string, Ty> };
+/**
+ * `global` holds the owner's free references, and `moved` the names that
+ * moved lambdas have.
+ */
+export type HoistCtx = {
+  owner: string;
+  global: Set<string>;
+  moved: Set<string>;
+  tys: Map<string, Ty>;
+};
+/**
+ * An expression with its lambdas moved out, the moved lambdas, and the types
+ * of the nodes that the move made.
+ */
+export type HoistOut = { expr: Expr; out: Hoisted[]; typed: TypeAt[] };
+/**
+ * A lambda to move: its new name, its type, and the locals it captures, each
+ * with its type.
+ */
+export type HoistMove = { to: string; ty: Ty; caps: [string, Ty][] };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -28,6 +47,8 @@ import {
   Some,
   _Array_append,
   _Array_contains,
+  _Array_dedupe,
+  _Array_dedupeBy,
   _Array_drop,
   _Array_find,
   _Array_flatMap,
@@ -63,6 +84,7 @@ import {
   _Set_has,
   _Set_size,
   _Set_toArray,
+  _Set_union,
   _Str_contains,
   _Str_length,
   _Str_slice,
@@ -106,7 +128,10 @@ import {
   map,
   reduce,
   show,
+  sub,
 } from "@mochi/compiler/runtime";
+
+import { match } from "@onrails/pattern";
 
 import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";
@@ -121,6 +146,7 @@ import {
   mapChildren,
   paramNames,
   spanKey,
+  synSpan,
   withGroup,
 } from "./lift";
 import {
@@ -521,7 +547,6 @@ const memberOf = (ns: string, names: string[], g: string): Option<string> => {
     : (None as Option<string>);
 };
 const eqDeep: (t: Ty) => boolean = (t: Ty) => deep(["Dict"], t);
-const ordDeep: (t: Ty) => boolean = (t: Ty) => deep(["Set", "Map", "Dict"], t);
 const deep = (no: string[], t: Ty): boolean => {
   const $match = widenLits(t);
   switch ($match._tag) {
@@ -640,7 +665,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                         },
                       },
                     },
-                  ]) => ordDeep(e))(
+                  ]) => eqDeep(e))(
                     _v as [
                       [string, Option<Ty>][0],
                       Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -670,7 +695,7 @@ const arrayOk = (m: string, ty: Option<Ty>): boolean =>
                           from: { to: k },
                         },
                       },
-                    ]) => ordDeep(k))(
+                    ]) => eqDeep(k))(
                       _v as [
                         [string, Option<Ty>][0],
                         Extract<[string, Option<Ty>][1], { _tag: "Some" }> & {
@@ -1431,11 +1456,70 @@ const isLambda: (e: Expr) => boolean = (e: Expr) => {
 };
 
 const hoistName = (owner: string, lsp: SpanAt): string => `${owner}#loc${show(lsp.start)}`;
-const isGlobalRef = (c: HoistCtx, moved: Hoisted[], r: [string, SpanAt]): boolean =>
-  (([n, rsp]: [string, SpanAt]) =>
-    _Set_has(refKey$(n, rsp), c.global) ||
-    _Option_isSome(_Array_find((h: Hoisted) => h.name === n, moved)))(r);
-const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
+const moveSpan = (sp: SpanAt, k: number): SpanAt => synSpan(sp, 1000000 + k);
+const withCaps = (caps: [string, Ty][], ty: Ty): Ty =>
+  reduce(
+    _curry(2, (acc: Ty, c: [string, Ty]) => (([, t]: [string, Ty]) => Types.TyFn(t, acc))(c)),
+    ty,
+    _Array_reverse(caps),
+  );
+const applyMoves = (e: Expr, moves: Map<string, HoistMove>): Expr => {
+  const capRefs: (a: HoistMove, b: SpanAt) => Expr[] = _curry(2, (m: HoistMove, sp: SpanAt) =>
+    map(
+      (jc: [number, [string, Ty]]) =>
+        (([j, c]: [number, [string, Ty]]) =>
+          (([n, ,]: [string, Ty]) => Ast.ERef(n, moveSpan(sp, j + 1)))(c))(jc),
+      indexed(m.caps),
+    ),
+  );
+  return ((_v) =>
+    _v._tag === "ECall" &&
+    _v.fn._tag === "ERef" &&
+    _v.origin._tag === "None" &&
+    (({ fn: { name: n, span: nsp }, args, span: sp }) => _Map_has(refKey$(n, nsp), moves))(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+        origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+      },
+    )
+      ? (({ fn: { name: n, span: nsp }, args, span: sp }) =>
+          ((args2: Expr[]) =>
+            _Option_mapOr(
+              e,
+              (m: HoistMove) =>
+                length(m.caps) === 0
+                  ? Ast.ECall(Ast.ERef(m.to, nsp), args2, None as Option<string>, sp)
+                  : Ast.ECall(
+                      Ast.ERef(m.to, moveSpan(nsp, 0)),
+                      concat(capRefs(m, nsp), args2),
+                      None as Option<string>,
+                      sp,
+                    ),
+              _Map_get(refKey$(n, nsp), moves),
+            ))(map((a: Expr) => applyMoves(a, moves), args)))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+          },
+        )
+      : _v._tag === "ERef"
+        ? (({ name: n, span: sp }) =>
+            _Option_mapOr(
+              e,
+              (m: HoistMove) =>
+                length(m.caps) === 0
+                  ? Ast.ERef(m.to, sp)
+                  : Ast.ECall(
+                      Ast.ERef(m.to, moveSpan(sp, 0)),
+                      capRefs(m, sp),
+                      None as Option<string>,
+                      sp,
+                    ),
+              _Map_get(refKey$(n, sp), moves),
+            ))(_v)
+        : mapChildren(e, (x: Expr) => applyMoves(x, moves)))(e);
+};
+const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
   ((_v) =>
     _v._tag === "ELetIn" && _v.value._tag === "ELambda"
       ? (([group, rest]: [
@@ -1448,298 +1532,556 @@ const hoistIn = (e: Expr, c: HoistCtx): [Expr, Hoisted[]] =>
           }[],
           Expr,
         ]) => {
-          const inner: [Expr, Hoisted[]][] = map(
+          const names: string[] = map(
             (g: {
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
               fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              sp: SpanAt;
+            }) => g.name,
+            group,
+          );
+          const lams: Expr[] = map(groupLambda, group);
+          const tyAt: (a: SpanAt) => Option<Ty> = (sp: SpanAt) => _Map_get(spanKey(sp), c.tys);
+          const isGeneric: (a: {
+            fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => boolean = (g) => _Option_exists((t: Ty) => !concrete(t), tyAt(g.fn.sp));
+          const localRefs = (g) =>
+            filter(
+              (r: [string, SpanAt]) =>
+                (([n, rsp]: [string, SpanAt]) =>
+                  !_Set_has(refKey$(n, rsp), c.global) && !_Set_has(n, c.moved))(r),
+              freeRefs(groupLambda(g), new Set<string>()),
+            );
+          const nameOf = (r) => (([n, ,]) => n)(r);
+          const usesOf: (a: string) => [string, SpanAt][] = (n: string) => {
+            const bound: Set<string> = _Set_fromArray(filter((m: string) => m !== n, names));
+            return filter(
+              (r: [string, SpanAt]) => nameOf(r) === n,
+              _Array_flatMap((x: Expr) => freeRefs(x, bound), concat(lams, [rest])),
+            );
+          };
+          const selfOnly: (a: {
+            name: string;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => boolean = (g) =>
+            _Option_isNone(
+              _Array_find((r: [string, SpanAt]) => nameOf(r) !== g.name, localRefs(g)),
+            );
+          const manyTys: (a: {
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => boolean = (g) => {
+            const own: Set<string> = _Set_fromArray(
+              map(
+                (r: [string, SpanAt]) => (([, rsp]: [string, SpanAt]) => spanKey(rsp))(r),
+                freeRefs(groupLambda(g), new Set<string>()),
+              ),
+            );
+            const ts: Ty[] = _Array_dedupe(
+              _Array_flatMap(
+                (r: [string, SpanAt]) =>
+                  (([, rsp]: [string, SpanAt]) =>
+                    _Set_has(spanKey(rsp), own)
+                      ? ([] as Ty[])
+                      : _Option_mapOr([] as Ty[], (t: Ty) => [t], tyAt(rsp)))(r),
+                usesOf(g.name),
+              ),
+            );
+            return length(ts) > 1 || _Option_isSome(_Array_find((t: Ty) => !concrete(t), ts));
+          };
+          const plain: {
+            fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }[] = filter(
+            (g: {
+              fn: { sp: SpanAt; params: LamParam[]; body: Expr };
               name: string;
               ns: SpanAt;
               annot: Option<TypeExpr>;
               sp: SpanAt;
-            }) => hoistIn(groupLambda(g), c),
+            }) => isGeneric(g) && selfOnly(g),
             group,
           );
-          return (([rest2, restOut]: [Expr, Hoisted[]]) => {
-            const below: Hoisted[] = concat(
-              _Array_flatMap((r: [Expr, Hoisted[]]) => (([, o]: [Expr, Hoisted[]]) => o)(r), inner),
-              restOut,
-            );
-            const lams: Expr[] = map(
-              (r: [Expr, Hoisted[]]) => (([l, ,]: [Expr, Hoisted[]]) => l)(r),
-              inner,
-            );
-            const names: string[] = map(
+          const wanted: {
+            fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }[] = (() => {
+            let ms: {
+              fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            }[] = filter(
               (g: {
-                name: string;
-                ns: SpanAt;
-                annot: Option<TypeExpr>;
-                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                sp: SpanAt;
-              }) => g.name,
-              group,
-            );
-            const moves: [
-              {
                 fn: { sp: SpanAt; params: LamParam[]; body: Expr };
                 name: string;
                 ns: SpanAt;
                 annot: Option<TypeExpr>;
                 sp: SpanAt;
-              },
-              Expr,
-            ][] = filter(
-              (
-                gl: [
-                  {
-                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                    name: string;
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ],
-              ) =>
-                (([g, l]: [
-                  {
-                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                    name: string;
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ]) =>
-                  _Option_exists((t: Ty) => !concrete(t), _Map_get(spanKey(g.fn.sp), c.tys)) &&
-                  !_Option_isSome(
-                    _Array_find(
-                      (r: [string, SpanAt]) => !isGlobalRef(c, below, r),
-                      freeRefs(l, _Set_fromArray([g.name])),
-                    ),
-                  ))(gl),
-              zipPairs(group, lams),
+              }) => isGeneric(g) && (selfOnly(g) || manyTys(g)),
+              group,
             );
-            const movedNames: string[] = map(
-              (
-                gl: [
-                  {
-                    name: string;
-                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ],
-              ) =>
-                (([g, ,]: [
-                  {
-                    name: string;
-                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ]) => g.name)(gl),
-              moves,
-            );
-            const renames: Map<string, string> = _Map_fromEntries(
-              _Array_flatMap(
-                (
-                  gl: [
-                    {
+            while (true) {
+              {
+                const named: string[] = map(nameOf, _Array_flatMap(localRefs, ms));
+                {
+                  const have: string[] = map(
+                    (g: {
                       name: string;
                       fn: { sp: SpanAt; params: LamParam[]; body: Expr };
                       ns: SpanAt;
                       annot: Option<TypeExpr>;
                       sp: SpanAt;
+                    }) => g.name,
+                    ms,
+                  );
+                  {
+                    const more: {
+                      fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      sp: SpanAt;
+                    }[] = filter(
+                      (g: {
+                        fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                        name: string;
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        sp: SpanAt;
+                      }) =>
+                        isGeneric(g) &&
+                        _Array_contains(g.name, named) &&
+                        !_Array_contains(g.name, have),
+                      group,
+                    );
+                    if (length(more) === 0) {
+                      return ms;
+                    } else {
+                      ms = concat(ms, more);
+                      continue;
+                    }
+                  }
+                }
+              }
+            }
+          })();
+          const capsAll: (
+            a: {
+              name: string;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            }[],
+            b: {
+              name: string;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            },
+          ) => [string, Option<Ty>][] = _curry(2, (ms, g) => {
+            const inMoves = (n: string) => _Array_find((m) => m.name === n, ms);
+            const reach = (() => {
+              let todo = [g];
+              let seen = [];
+              while (true) {
+                const _step = match(todo)
+                  .with(
+                    (_v) => _v.length === 0,
+                    () => _done(seen),
+                  )
+                  .with(
+                    (_v) => _v.length >= 1,
+                    ([m, ...more]) =>
+                      _Array_contains(
+                        m.name,
+                        map((x) => x.name, seen),
+                      )
+                        ? _recur(more, seen)
+                        : _recur(
+                            concat(
+                              more,
+                              _Array_flatMap(
+                                (r: [string, SpanAt]) =>
+                                  _Option_mapOr([], (x) => [x], inMoves(nameOf(r))),
+                                localRefs(m),
+                              ),
+                            ),
+                            concat(seen, [m]),
+                          ),
+                  )
+                  .otherwise(() => {
+                    throw new Error("non-exhaustive match");
+                  });
+                if (_step._tag === "recur") {
+                  [todo, seen] = _step.args;
+                  continue;
+                }
+                return _step.value;
+              }
+            })();
+            return map(
+              (r: [string, SpanAt]) => (([n, rsp]: [string, SpanAt]) => _tuple(n, tyAt(rsp)))(r),
+              filter(
+                (r: [string, SpanAt]) => _Option_isNone(inMoves(nameOf(r))),
+                _Array_flatMap(localRefs, reach),
+              ),
+            );
+          });
+          const typable: boolean = _Option_isNone(
+            _Array_find(
+              (g: {
+                name: string;
+                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                ns: SpanAt;
+                annot: Option<TypeExpr>;
+                sp: SpanAt;
+              }) => {
+                const caps: [string, Option<Ty>][] = _Array_dedupe(capsAll(wanted, g));
+                return (
+                  length(caps) !== length(_Array_dedupe(map(nameOf, caps))) ||
+                  _Option_isSome(
+                    _Array_find(
+                      (ct: [string, Option<Ty>]) =>
+                        (([, t]: [string, Option<Ty>]) => _Option_isNone(t))(ct),
+                      caps,
+                    ),
+                  )
+                );
+              },
+              wanted,
+            ),
+          );
+          const picked: {
+            fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+            name: string;
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }[] = typable ? wanted : plain;
+          const pickedNames: string[] = map(
+            (g: {
+              name: string;
+              fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            }) => g.name,
+            picked,
+          );
+          const moveOf: (a: {
+            name: string;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => HoistMove = (g: {
+            name: string;
+            fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+            ns: SpanAt;
+            annot: Option<TypeExpr>;
+            sp: SpanAt;
+          }) => ({
+            to: hoistName(c.owner, g.fn.sp),
+            ty: _Option_unwrapOr(Types.tUnit, tyAt(g.fn.sp)),
+            caps: _Array_flatMap(
+              (ct: [string, Option<Ty>]) =>
+                (([n, t]: [string, Option<Ty>]) =>
+                  _Option_mapOr([] as [string, Ty][], (x: Ty) => [_tuple(n, x)], t))(ct),
+              _Array_dedupe(capsAll(picked, g)),
+            ),
+          });
+          const uses: [[string, SpanAt], HoistMove][] = _Array_flatMap(
+            (g: {
+              name: string;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              sp: SpanAt;
+            }) => {
+              const m: HoistMove = moveOf(g);
+              return map((r: [string, SpanAt]) => _tuple(r, m), usesOf(g.name));
+            },
+            picked,
+          );
+          const moves: Map<string, HoistMove> = _Map_fromEntries(
+            map(
+              (rm: [[string, SpanAt], HoistMove]) =>
+                (([r, m]: [[string, SpanAt], HoistMove]) =>
+                  (([n, rsp]: [string, SpanAt]) => _tuple(refKey$(n, rsp), m))(r))(rm),
+              uses,
+            ),
+          );
+          const typed = _Array_flatMap(
+            (rm: [[string, SpanAt], HoistMove]) =>
+              (([r, m]: [[string, SpanAt], HoistMove]) =>
+                (([, rsp]: [string, SpanAt]) =>
+                  length(m.caps) === 0
+                    ? []
+                    : _Option_mapOr(
+                        [],
+                        (t: Ty) => {
+                          const sub: Subst = _Option_unwrapOr(
+                            noSubst,
+                            matchTy$(widenLits(m.ty), widenLits(t), noSubst),
+                          );
+                          const caps: [string, Ty][] = map(
+                            (nt: [string, Ty]) =>
+                              (([n, ct]: [string, Ty]) => _tuple(n, applyTy$(sub, ct)))(nt),
+                            m.caps,
+                          );
+                          return concat(
+                            [{ span: moveSpan(rsp, 0), ty: withCaps(caps, t), sym: None }],
+                            map(
+                              (jc: [number, [string, Ty]]) =>
+                                (([j, nt]: [number, [string, Ty]]) =>
+                                  (([, ct]: [string, Ty]) => ({
+                                    span: moveSpan(rsp, j + 1),
+                                    ty: ct,
+                                    sym: None,
+                                  }))(nt))(jc),
+                              indexed(caps),
+                            ),
+                          );
+                        },
+                        tyAt(rsp),
+                      ))(r))(rm),
+            uses,
+          );
+          const c2: HoistCtx = {
+            ...c,
+            moved: _Set_union(
+              c.moved,
+              _Set_fromArray(
+                map(
+                  (g: {
+                    name: string;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    sp: SpanAt;
+                  }) => moveOf(g).to,
+                  picked,
+                ),
+              ),
+            ),
+            tys: reduce(
+              _curry(2, (m: Map<string, Ty>, t) => _Map_set(spanKey(t.span), t.ty, m)),
+              c.tys,
+              typed,
+            ),
+          };
+          const inner = map((l: Expr) => hoistIn(applyMoves(l, moves), c2), lams);
+          const after = hoistIn(applyMoves(rest, moves), c2);
+          const pairs = zipPairs(group, inner);
+          const kept = filter(
+            (
+              gl: [
+                {
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  sp: SpanAt;
+                },
+                HoistOut,
+              ],
+            ) =>
+              (([g, ,]: [
+                {
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  sp: SpanAt;
+                },
+                HoistOut,
+              ]) => !_Array_contains(g.name, pickedNames))(gl),
+            pairs,
+          );
+          const out: Hoisted[] = map(
+            (
+              gl: [
+                {
+                  name: string;
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  sp: SpanAt;
+                },
+                HoistOut,
+              ],
+            ) =>
+              (([g, l]: [
+                {
+                  name: string;
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  sp: SpanAt;
+                },
+                HoistOut,
+              ]) => {
+                const m: HoistMove = moveOf(g);
+                const params: LamParam[] = map(
+                  (nt: [string, Ty]) =>
+                    (([n, ,]: [string, Ty]) => Ast.LPName(n, None as Option<TypeExpr>))(nt),
+                  m.caps,
+                );
+                return {
+                  name: m.to,
+                  stmt: Ast.SLet(
+                    m.to,
+                    g.ns,
+                    None as Option<TypeExpr>,
+                    ((_v) =>
+                      _v._tag === "ELambda"
+                        ? (({ params: ps, body: b, span: lsp }) =>
+                            Ast.ELambda(concat(params, ps), b, lsp))(_v)
+                        : ((x) => x)(_v))(l.expr),
+                    false,
+                    None as Option<string>,
+                    g.fn.sp,
+                  ),
+                  ty: withCaps(m.caps, m.ty),
+                };
+              })(gl),
+            filter(
+              (
+                gl: [
+                  {
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    sp: SpanAt;
+                  },
+                  HoistOut,
+                ],
+              ) =>
+                (([g, ,]: [
+                  {
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    sp: SpanAt;
+                  },
+                  HoistOut,
+                ]) => _Array_contains(g.name, pickedNames))(gl),
+              pairs,
+            ),
+          );
+          return {
+            expr: withGroup(
+              map(
+                (
+                  gl: [
+                    {
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                      sp: SpanAt;
                     },
-                    Expr,
+                    HoistOut,
                   ],
                 ) =>
                   (([g, ,]: [
                     {
                       name: string;
-                      fn: { sp: SpanAt; params: LamParam[]; body: Expr };
                       ns: SpanAt;
                       annot: Option<TypeExpr>;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
                       sp: SpanAt;
                     },
-                    Expr,
-                  ]) => {
-                    const bound: Set<string> = _Set_fromArray(
-                      filter((n: string) => n !== g.name, names),
-                    );
-                    return map(
-                      (r: [string, SpanAt]) =>
-                        (([n, rsp]: [string, SpanAt]) =>
-                          _tuple(refKey$(n, rsp), hoistName(c.owner, g.fn.sp)))(r),
-                      filter(
-                        (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n === g.name)(r),
-                        _Array_flatMap((x: Expr) => freeRefs(x, bound), concat(lams, [rest2])),
-                      ),
-                    );
-                  })(gl),
-                moves,
+                    HoistOut,
+                  ]) => g)(gl),
+                kept,
               ),
-            );
-            const kept: [
-              {
-                name: string;
-                ns: SpanAt;
-                annot: Option<TypeExpr>;
-                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                sp: SpanAt;
-              },
-              Expr,
-            ][] = filter(
-              (
-                gl: [
-                  {
-                    name: string;
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ],
-              ) =>
-                (([g, ,]: [
-                  {
-                    name: string;
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ]) => !_Array_contains(g.name, movedNames))(gl),
-              zipPairs(group, lams),
-            );
-            const out: Hoisted[] = map(
-              (
-                gl: [
-                  {
-                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                    ns: SpanAt;
-                    name: string;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ],
-              ) =>
-                (([g, l]: [
-                  {
-                    fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                    ns: SpanAt;
-                    name: string;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  },
-                  Expr,
-                ]) => {
-                  const name: string = hoistName(c.owner, g.fn.sp);
-                  return {
-                    name: name,
-                    stmt: Ast.SLet(
-                      name,
-                      g.ns,
-                      None as Option<TypeExpr>,
-                      rename$(l, renames),
-                      false,
-                      None as Option<string>,
-                      g.fn.sp,
-                    ),
-                    ty: _Option_unwrapOr(Types.tUnit, _Map_get(spanKey(g.fn.sp), c.tys)),
-                  };
-                })(gl),
-              moves,
-            );
-            return _tuple(
-              withGroup(
-                map(
-                  (
-                    gl: [
-                      {
-                        name: string;
-                        ns: SpanAt;
-                        annot: Option<TypeExpr>;
-                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                        sp: SpanAt;
-                      },
-                      Expr,
-                    ],
-                  ) =>
-                    (([g, ,]: [
-                      {
-                        name: string;
-                        ns: SpanAt;
-                        annot: Option<TypeExpr>;
-                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                        sp: SpanAt;
-                      },
-                      Expr,
-                    ]) => g)(gl),
-                  kept,
-                ),
-                map(
-                  (
-                    gl: [
-                      {
-                        name: string;
-                        ns: SpanAt;
-                        annot: Option<TypeExpr>;
-                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                        sp: SpanAt;
-                      },
-                      Expr,
-                    ],
-                  ) =>
-                    (([, l]: [
-                      {
-                        name: string;
-                        ns: SpanAt;
-                        annot: Option<TypeExpr>;
-                        fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                        sp: SpanAt;
-                      },
-                      Expr,
-                    ]) => rename$(l, renames))(gl),
-                  kept,
-                ),
-                rename$(rest2, renames),
+              map(
+                (
+                  gl: [
+                    {
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                      sp: SpanAt;
+                    },
+                    HoistOut,
+                  ],
+                ) =>
+                  (([, l]: [
+                    {
+                      name: string;
+                      ns: SpanAt;
+                      annot: Option<TypeExpr>;
+                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                      sp: SpanAt;
+                    },
+                    HoistOut,
+                  ]) => l.expr)(gl),
+                kept,
               ),
-              concat(below, out),
-            );
-          })(hoistIn(rest, c));
+              after.expr,
+            ),
+            out: concat(
+              concat(
+                _Array_flatMap((x: HoistOut) => x.out, inner),
+                after.out,
+              ),
+              out,
+            ),
+            typed: concat(
+              concat(
+                typed,
+                _Array_flatMap((x: HoistOut) => x.typed, inner),
+              ),
+              after.typed,
+            ),
+          };
         })(localGroup(e))
-      : ((rs: { orig: Expr; expr: Expr; out: Hoisted[] }[]) =>
-          ((changed: { out: Hoisted[]; orig: Expr; expr: Expr }[]) =>
+      : ((rs) =>
+          ((changed) =>
             length(changed) === 0
-              ? _tuple(e, [] as Hoisted[])
-              : _tuple(
-                  mapChildren(e, (ch: Expr) =>
+              ? { expr: e, out: [] as Hoisted[], typed: [] as TypeAt[] }
+              : {
+                  expr: mapChildren(e, (ch: Expr) =>
                     _Option_mapOr(
                       ch,
-                      (r: { expr: Expr; orig: Expr; out: Hoisted[] }) => r.expr,
-                      _Array_find(
-                        (r: { orig: Expr; out: Hoisted[]; expr: Expr }) => eq(r.orig, ch),
-                        changed,
-                      ),
+                      (r: { res: HoistOut; orig: Expr }) => r.res.expr,
+                      _Array_find((r: { orig: Expr; res: HoistOut }) => eq(r.orig, ch), changed),
                     ),
                   ),
-                  _Array_flatMap((r: { out: Hoisted[]; orig: Expr; expr: Expr }) => r.out, changed),
-                ))(
-            filter((r: { out: Hoisted[]; orig: Expr; expr: Expr }) => length(r.out) > 0, rs),
-          ))(
-          map(
-            (ch: Expr) =>
-              (([x2, o]: [Expr, Hoisted[]]) => ({ orig: ch, expr: x2, out: o }))(hoistIn(ch, c)),
-            children(e),
-          ),
+                  out: _Array_flatMap((r: { res: HoistOut; orig: Expr }) => r.res.out, changed),
+                  typed: _Array_flatMap((r: { res: HoistOut; orig: Expr }) => r.res.typed, changed),
+                })(filter((r: { res: HoistOut; orig: Expr }) => length(r.res.out) > 0, rs)))(
+          map((ch: Expr) => ({ orig: ch, res: hoistIn(ch, c) }), children(e)),
         ))(e);
+const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) =>
+  zipPairs(_Array_range(0, length(xs)), xs);
 const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[], ys: B[]) =>
   _Array_flatMap(
     (i: number) =>
@@ -1756,21 +2098,21 @@ const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[],
   ),
 );
 /**
- * The program with each local lambda that is generic and captures no local
- * moved to a top-level function before its owner, and `env` with its scheme
- * (ADR 0210). Mono then compiles one copy per type that its uses need, as
+ * The program with the local lambdas that `hoistIn` moves as top-level
+ * functions before their owner, `env` with their schemes, and the types of
+ * the nodes that the moves made (ADR 0210, 0238). Mono then compiles one copy per type that its uses need, as
  * for any generic function, where a span table holds one type per span.
  */
 const hoistLocals = (
   stmts: Stmt[],
   env: Map<string, Scheme>,
   typed: TypeAt[],
-): { env: Map<string, Scheme>; stmts: Stmt[] } => {
+): { env: Map<string, Scheme>; stmts: Stmt[]; made: TypeAt[] } => {
   const tys: Map<string, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
   );
   return reduce(
-    _curry(2, (acc: { env: Map<string, Scheme>; stmts: Stmt[] }, s: Stmt) => {
+    _curry(2, (acc: { env: Map<string, Scheme>; stmts: Stmt[]; made: TypeAt[] }, s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
         case "SLet": {
@@ -1781,13 +2123,21 @@ const hoistLocals = (
               freeRefs(value, new Set<string>()),
             ),
           );
-          return (([value2, out]: [Expr, Hoisted[]]) => ({
+          const moved = hoistIn(value, {
+            owner: n,
+            global: global,
+            moved: new Set<string>(),
+            tys: tys,
+          });
+          const out: Hoisted[] = moved.out;
+          return {
+            made: concat(acc.made, moved.typed),
             stmts: concat(
               concat(
                 acc.stmts,
                 map((h: Hoisted) => h.stmt, out),
               ),
-              [Ast.SLet(n, nsp, annot, value2, exported, doc, sp)],
+              [Ast.SLet(n, nsp, annot, moved.expr, exported, doc, sp)],
             ),
             env: reduce(
               _curry(2, (m: Map<string, Scheme>, h: Hoisted) => {
@@ -1809,7 +2159,7 @@ const hoistLocals = (
               acc.env,
               out,
             ),
-          }))(hoistIn(value, { owner: n, global: global, tys: tys }));
+          };
         }
         default: {
           const other = $match;
@@ -1817,7 +2167,7 @@ const hoistLocals = (
         }
       }
     }),
-    { stmts: [] as Stmt[], env: env },
+    { stmts: [] as Stmt[], env: env, made: [] as TypeAt[] },
     stmts,
   );
 };
@@ -1899,7 +2249,7 @@ const monomorphize$ = (
   generic: string[];
   instTys: Ty[];
 } => {
-  const hoisted: { env: Map<string, Scheme>; stmts: Stmt[] } = hoistLocals(stmts0, env0, typed);
+  const hoisted = hoistLocals(stmts0, env0, typed);
   const stmts: Stmt[] = hoisted.stmts;
   const env: Map<string, Scheme> = hoisted.env;
   const libOwn: Set<string> = _Set_fromArray(
@@ -1933,7 +2283,10 @@ const monomorphize$ = (
       }
     }
   }, lib.stmts);
-  const pinned: { typed: TypeAt[]; changed: Ty[]; keep: VarSets } = pinLets(stmts, typed);
+  const pinned: { typed: TypeAt[]; changed: Ty[]; keep: VarSets } = pinLets(
+    stmts,
+    concat(typed, hoisted.made),
+  );
   const libPinned: { typed: TypeAt[]; changed: Ty[]; keep: VarSets } = pinLets(libStmts, lib.typed);
   const spanTys: Map<string, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), pinned.typed),
@@ -2428,7 +2781,7 @@ const monomorphize$ = (
       insts: Map<string, string>;
       errs: PErr[];
     } = st0;
-    let $instTys: Ty[][] = [] as Ty[][];
+    let $instTys: Ty[][] = [map((t) => t.ty, hoisted.made)];
     while (true) {
       const i = $i,
         items = $items,

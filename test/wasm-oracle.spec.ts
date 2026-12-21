@@ -713,6 +713,46 @@ let out = (
 )`,
   ),
   inline(
+    "local lambdas that capture work at two types",
+    `let f = n => let pair = x => (x, n) in (pair("a"), pair(1), [true, false] |> map(pair))
+let sib = (n: number) =>
+  let k = n + 1 in
+  let pair = x => (x, n) in
+  let both = y => (pair(y), pair(k)) in
+    (both("a"), both(true))
+let rec = (n: number) =>
+  let rep = (i, x) => i <= 0 ? [] : [(x, n), ...rep(i - 1, x)] in
+    (rep(2, "a"), rep(1, true))
+let nest = (n: number) =>
+  let outer = x => (let inner = y => (y, x, n) in (inner(1), inner("s"))) in
+    (outer("a"), outer(true))
+let out = (f(1), f("z"), sib(3), rec(7), nest(2))`,
+  ),
+  inline(
+    "unit is one value in arrays, options, records and at the boundary",
+    `type Box = Box(value: unit, n: number)
+let log = (_: number) => ()
+let out = (log(1), [(), log(2)], Some(()), Box((), 1), { u: () })
+let shown = (show([()]), show(Some(())), show(Box((), 1)), show({ u: () }))
+let same = (() == log(3), compare((), log(4)), [()] == [log(5)], Some(()) == None)`,
+    ["out", "shown", "same"],
+  ),
+  inline(
+    "compare and show read Set, Map and own-tag values",
+    `@tag("kind") type Ev = | Key(code: number) | Click(x: number, y: number) | Blur
+let evs = [Click(2, 1), Blur, Key(3), Click(1, 9), Key(1)]
+let m = Map.fromEntries([("b", 2), ("a", 1)])
+let out = (
+  Array.sort(evs) |> show,
+  Array.sort([#{3, 1}, #{2}, #{1}, Set.empty]) |> show,
+  compare(m, Map.set("a", 0, m)),
+  show(m),
+  show([Some(#{(1, true)}), None]),
+  show(@{1, 2}),
+  show(Set.delete(1, #{1, 2, 3}))
+)`,
+  ),
+  inline(
     "Task combinators run through JSPI (ADR 0215)",
     `type ApiError = | NotFound(number) | Offline(string)
 let lookup = (id: number) =>

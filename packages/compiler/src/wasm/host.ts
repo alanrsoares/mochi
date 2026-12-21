@@ -147,6 +147,7 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       },
       arrLen: (a: unknown[]) => a.length,
       arrAt: (a: unknown[], i: number) => a[i],
+      unit: () => undefined,
       boxNum: (n: number) => n,
       unboxNum: (n: number) => n,
       boxBool: (b: number) => b !== 0,
