@@ -165,6 +165,7 @@ type WasmCtx = {
   fns: Map<string, WasmFn>,
   rt: Map<string, WasmFn>,
   ctors: Map<string, WasmCtor>,
+  byBase: Map<number, [WasmCtor]>,
   recs: Map<string, WasmRec>,
   names: Map<number, string>,
   bases: Map<string, number>,
@@ -414,11 +415,26 @@ let collLabels = label =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
-// The distinct types, in first-use order. The key pairs each type with its
-// printed form, which equal types share: a type's hash stops at a shallow
-// depth, so without it most deep types share a bucket and `==` scans them.
-let distinctTys = (ts: [Types.Ty]) =>
-  Array.dedupeBy((t: Types.Ty) => (Types.showType(t), t), ts)
+// A type's text that two types share exactly when they are `==`: every
+// name and label carries its length, so no spelling can stand for another.
+// (`showType` prints `()` for both unit and the empty tuple.)
+export let tyRepr = t => switch t {
+  | Types.TyVar(id) => "v${show(id)}"
+  | Types.TyCon(name, args) => "c${show(Str.length(name))}:${name}(${Str.join(",", args |> map(tyRepr))})"
+  | Types.TyFn(a, b) => "f(${tyRepr(a)},${tyRepr(b)})"
+  | Types.TyRecord(row) => "r(${rowRepr(row)})"
+  | Types.TySingleton(base, value) => "s${show(Str.length(base))}:${base}${show(Str.length(value))}:${value}"
+  | Types.TyOneOf(ms) => "u(${Str.join(",", ms |> map(tyRepr))})"
+}
+let rowRepr = row => switch row {
+  | Types.RowEmpty => "e"
+  | Types.RowVar(id) => "w${show(id)}"
+  | Types.RowExtend(l, t, o, rest) => "x${show(Str.length(l))}:${l}${o ? "?" : "!"}${tyRepr(t)};${rowRepr(rest)}"
+}
+
+// The distinct types, in first-use order. A string key hashes in full, where
+// a type's hash stops at a shallow depth and `==` walks each repeat.
+let distinctTys = (ts: [Types.Ty]) => Array.dedupeBy(tyRepr, ts)
 
 // An `extern type`'s value: no identifier can spell the name (ADR 0219).
 let hostTy = Types.TyCon("$host", [])
@@ -1292,6 +1308,18 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   ) in
     {
       ctors,
+      byBase: // Each variant's constructors in tag order, by its struct type.
+      Map.fromEntries(
+        variants
+          |> Array.flatMap(v =>
+            let cs = v.ctors
+              |> Array.flatMap(c =>
+                Map.get(ctorKey(v, c), ctors) |> Option.mapOr([], x => [x])) in
+              switch (Map.get(v.key, bases), Array.head(cs)) {
+                | (Some(b), Some(_)) => [(b, cs)]
+                | _ => []
+              })
+      ),
       recs: Map.fromEntries(recList),
       arrows: Map.fromEntries(arrowList |> map(a => (a.clo, a))),
       arrs: Map.fromEntries(arrList |> map(a => (a.idx, a))),
@@ -3739,6 +3767,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     fns: shared.fns,
     rt: shared.rt,
     ctors: shared.ctors,
+    byBase: shared.byBase,
     recs: shared.recs,
     names: shared.names,
     bases: shared.bases,
@@ -3873,18 +3902,10 @@ let eqShape = (tys, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
   | (None, Some(k)) => switch Map.get(k, tys.recs) {
       | Some(r) when isColl(r) => collShape(tys, r)
       | Some(r) => EqRecord(r)
-      | None => let cs = Map.values(tys.ctors)
-          |> Array.filter(c => c.base == i) in
-          switch Array.head(cs) {
-            | Some(c) => EqVariant(
-                i,
-                Array.range(0, c.siblings)
-                  |> Array.flatMap(t =>
-                    Array.find(x => x.tag == t, cs)
-                      |> Option.mapOr([], x => [x]))
-              )
-            | None => EqOpaque
-          }
+      | None => switch Map.get(i, tys.byBase) {
+          | Some(cs) => EqVariant(i, cs)
+          | None => EqOpaque
+        }
     }
   | _ => EqOpaque
 }
@@ -6101,6 +6122,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
     ctors: tys.ctors,
+    byBase: tys.byBase,
     recs: tys.recs,
     names: tys.names,
     bases: tys.bases,

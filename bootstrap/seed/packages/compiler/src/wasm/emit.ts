@@ -147,6 +147,7 @@ export type WasmCtx = {
   fns: Map<string, WasmFn>;
   rt: Map<string, WasmFn>;
   ctors: Map<string, WasmCtor>;
+  byBase: Map<number, WasmCtor[]>;
   recs: Map<string, WasmRec>;
   names: Map<number, string>;
   bases: Map<string, number>;
@@ -633,8 +634,58 @@ const collLabels: (label: string) => string[] = (label: string) => [
   `${label}Log`,
 ];
 const unionBases: (ms: Ty[]) => Ty[] = (ms: Ty[]) => _Array_dedupe(map(Schemes.widenLits, ms));
-const distinctTys: (ts: Ty[]) => Ty[] = (ts: Ty[]) =>
-  _Array_dedupeBy((t: Ty) => _tuple(Types.showType(t), t), ts);
+export const tyRepr: (t: Ty) => string = (t: Ty) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyVar": {
+      const { id } = $match;
+      return `v${show(id)}`;
+    }
+    case "TyCon": {
+      const { name, args } = $match;
+      return `c${show(_Str_length(name))}:${name}(${_Str_join(",", map(tyRepr, args))})`;
+    }
+    case "TyFn": {
+      const { from: a, to: b } = $match;
+      return `f(${tyRepr(a)},${tyRepr(b)})`;
+    }
+    case "TyRecord": {
+      const { row } = $match;
+      return `r(${rowRepr(row)})`;
+    }
+    case "TySingleton": {
+      const { base, value } = $match;
+      return `s${show(_Str_length(base))}:${base}${show(_Str_length(value))}:${value}`;
+    }
+    case "TyOneOf": {
+      const { members: ms } = $match;
+      return `u(${_Str_join(",", map(tyRepr, ms))})`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const rowRepr: (row: Row) => string = (row: Row) => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowEmpty": {
+      return "e";
+    }
+    case "RowVar": {
+      const { id } = $match;
+      return `w${show(id)}`;
+    }
+    case "RowExtend": {
+      const { label: l, fieldType: t, optional: o, rest } = $match;
+      return `x${show(_Str_length(l))}:${l}${o ? "?" : "!"}${tyRepr(t)};${rowRepr(rest)}`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const distinctTys: (ts: Ty[]) => Ty[] = (ts: Ty[]) => _Array_dedupeBy(tyRepr, ts);
 const hostTy: Ty = Types.TyCon("$host", [] as Ty[]);
 const jsUnion: (ms: Ty[]) => boolean = (ms: Ty[]) =>
   ((_v) =>
@@ -1717,6 +1768,7 @@ const collectTypes$ = (
   types: Ty[],
 ): {
   ctors: Map<string, WasmCtor>;
+  byBase: Map<number, WasmCtor[]>;
   recs: Map<string, WasmRec>;
   arrows: Map<number, WasmArrow>;
   arrs: Map<number, WasmArr>;
@@ -2039,6 +2091,30 @@ const collectTypes$ = (
         );
         return {
           ctors: ctors,
+          byBase: _Map_fromEntries(
+            _Array_flatMap((v: WasmVariant) => {
+              const cs: WasmCtor[] = _Array_flatMap(
+                (c: Ctor) =>
+                  _Option_mapOr(
+                    [] as WasmCtor[],
+                    (x: WasmCtor) => [x],
+                    _Map_get(ctorKey(v, c), ctors),
+                  ),
+                v.ctors,
+              );
+              return ((_v) =>
+                _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                  ? (([{ value: b }]) => [_tuple(b, cs)])(
+                      _v as [
+                        Extract<[Option<number>, Option<WasmCtor>][0], { _tag: "Some" }>,
+                        Extract<[Option<number>, Option<WasmCtor>][1], { _tag: "Some" }>,
+                      ],
+                    )
+                  : ([] as [number, WasmCtor[]][]))(
+                _tuple(_Map_get(v.key, bases), _Array_head(cs)),
+              );
+            }, variants),
+          ),
           recs: _Map_fromEntries(recList),
           arrows: _Map_fromEntries(map((a: WasmArrow) => _tuple(a.clo, a), arrowList)),
           arrs: _Map_fromEntries(map((a: WasmArr) => _tuple(a.idx, a), arrList)),
@@ -2196,6 +2272,7 @@ export const collectTypes: _Curry<
   ],
   {
     ctors: Map<string, WasmCtor>;
+    byBase: Map<number, WasmCtor[]>;
     recs: Map<string, WasmRec>;
     arrows: Map<number, WasmArrow>;
     arrs: Map<number, WasmArr>;
@@ -4244,7 +4321,7 @@ const inlineOp: <A, B, C>(
     );
   },
 );
-const externOf: <A, B>(
+const externOf: <A>(
   name: string,
   modName: string,
   imported: string,
@@ -4255,8 +4332,8 @@ const externOf: <A, B>(
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
-    ctors: Map<A, WasmCtor>;
-  } & B,
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
   sp: SpanAt,
 ) => Result<
   {
@@ -4271,7 +4348,7 @@ const externOf: <A, B>(
   PErr[]
 > = _curry(
   6,
-  <A, B>(
+  <A>(
     name: string,
     modName: string,
     imported: string,
@@ -4282,8 +4359,8 @@ const externOf: <A, B>(
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
-      ctors: Map<A, WasmCtor>;
-    } & B,
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
     sp: SpanAt,
   ) => {
     const n: number = _Option_mapOr(0, (sc: Scheme) => arity(sc.ty), _Map_get(name, env));
@@ -7423,7 +7500,7 @@ const entry: _Curry<[locals: WasmRep[], code: number[]], number[]> = _curry(
     return concat(uleb(length(body)), body);
   },
 );
-const ctxOf: <X>(
+const ctxOf: <Y>(
   shared: {
     cbs: Map<number, number>;
     froms: Map<number, number>;
@@ -7455,6 +7532,19 @@ const ctxOf: <X>(
     bases: Map<string, number>;
     names: Map<number, string>;
     recs: Map<string, { fields: WasmRep[]; idx: number; labels: string[] }>;
+    byBase: Map<
+      number,
+      {
+        base: number;
+        fields: WasmRep[];
+        idx: number;
+        keys: string[];
+        siblings: number;
+        tag: number;
+        tagKey: string;
+        tagLit: string;
+      }[]
+    >;
     ctors: Map<
       string,
       {
@@ -7492,14 +7582,14 @@ const ctxOf: <X>(
         tys: Map<string, Ty>;
       }
     >;
-  } & X,
+  } & Y,
   tys: Map<string, Ty>,
   scope: Map<string, WasmLocal>,
   base: number,
   tail: boolean,
 ) => WasmCtx = _curry(
   5,
-  <X>(
+  <Y>(
     shared: {
       cbs: Map<number, number>;
       froms: Map<number, number>;
@@ -7531,6 +7621,19 @@ const ctxOf: <X>(
       bases: Map<string, number>;
       names: Map<number, string>;
       recs: Map<string, { fields: WasmRep[]; idx: number; labels: string[] }>;
+      byBase: Map<
+        number,
+        {
+          base: number;
+          fields: WasmRep[];
+          idx: number;
+          keys: string[];
+          siblings: number;
+          tag: number;
+          tagKey: string;
+          tagLit: string;
+        }[]
+      >;
       ctors: Map<
         string,
         {
@@ -7568,7 +7671,7 @@ const ctxOf: <X>(
           tys: Map<string, Ty>;
         }
       >;
-    } & X,
+    } & Y,
     tys: Map<string, Ty>,
     scope: Map<string, WasmLocal>,
     base: number,
@@ -7577,6 +7680,7 @@ const ctxOf: <X>(
     fns: shared.fns,
     rt: shared.rt,
     ctors: shared.ctors,
+    byBase: shared.byBase,
     recs: shared.recs,
     names: shared.names,
     bases: shared.bases,
@@ -7622,6 +7726,7 @@ const fnBody: <A>(
     bases: Map<string, number>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
     ctors: Map<string, WasmCtor>;
     rt: Map<string, WasmFn>;
     fns: Map<string, WasmFn>;
@@ -7648,6 +7753,7 @@ const fnBody: <A>(
       bases: Map<string, number>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
       ctors: Map<string, WasmCtor>;
       rt: Map<string, WasmFn>;
       fns: Map<string, WasmFn>;
@@ -7709,6 +7815,7 @@ const initParts: <A>(
     bases: Map<string, number>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
     ctors: Map<string, WasmCtor>;
     rt: Map<string, WasmFn>;
     fns: Map<string, WasmFn>;
@@ -7735,6 +7842,7 @@ const initParts: <A>(
       bases: Map<string, number>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
       ctors: Map<string, WasmCtor>;
       rt: Map<string, WasmFn>;
       fns: Map<string, WasmFn>;
@@ -7883,23 +7991,23 @@ const collShape: <A, B>(
     );
   },
 );
-const eqShape: <A, B, C>(
+const eqShape: <A, B>(
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, A>;
     recs: Map<A, WasmRec>;
-    ctors: Map<B, WasmCtor>;
-  } & C,
+    byBase: Map<number, WasmCtor[]>;
+  } & B,
   i: number,
 ) => WasmEqShape = _curry(
   2,
-  <A, B, C>(
+  <A, B>(
     tys: {
       arrs: Map<number, WasmArr>;
       names: Map<number, A>;
       recs: Map<A, WasmRec>;
-      ctors: Map<B, WasmCtor>;
-    } & C,
+      byBase: Map<number, WasmCtor[]>;
+    } & B,
     i: number,
   ) =>
     ((_v) =>
@@ -7918,24 +8026,11 @@ const eqShape: <A, B, C>(
                   : _v._tag === "Some"
                     ? (({ value: r }) => EqRecord(r))(_v)
                     : _v._tag === "None"
-                      ? ((cs: WasmCtor[]) =>
-                          _Option_match(
-                            _Array_head(cs),
-                            () => EqOpaque as WasmEqShape,
-                            (c) =>
-                              EqVariant(
-                                i,
-                                _Array_flatMap(
-                                  (t: number) =>
-                                    _Option_mapOr(
-                                      [] as WasmCtor[],
-                                      (x: WasmCtor) => [x],
-                                      _Array_find((x: WasmCtor) => x.tag === t, cs),
-                                    ),
-                                  _Array_range(0, c.siblings),
-                                ),
-                              ),
-                          ))(filter((c: WasmCtor) => c.base === i, _Map_values(tys.ctors)))
+                      ? _Option_match(
+                          _Map_get(i, tys.byBase),
+                          () => EqOpaque as WasmEqShape,
+                          (cs) => EqVariant(i, cs),
+                        )
                       : (() => {
                           throw new Error("non-exhaustive match");
                         })())(_Map_get(k, tys.recs)))(
@@ -7979,23 +8074,23 @@ const eqParts: (shape: WasmEqShape) => WasmRep[] = (shape: WasmEqShape) => {
 };
 const eqLocal = (shape: WasmEqShape, strs: boolean): boolean =>
   shape._tag !== "EqOpaque" && (strs || !_Array_contains(RStr as WasmRep, eqParts(shape)));
-const eqReach: <A, B, C>(
+const eqReach: <A, B>(
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, A>;
     recs: Map<A, WasmRec>;
-    ctors: Map<B, WasmCtor>;
-  } & C,
+    byBase: Map<number, WasmCtor[]>;
+  } & B,
   root: number,
 ) => number[] = _curry(
   2,
-  <A, B, C>(
+  <A, B>(
     tys: {
       arrs: Map<number, WasmArr>;
       names: Map<number, A>;
       recs: Map<A, WasmRec>;
-      ctors: Map<B, WasmCtor>;
-    } & C,
+      byBase: Map<number, WasmCtor[]>;
+    } & B,
     root: number,
   ) => {
     let todo: number[] = [root];
@@ -9120,30 +9215,30 @@ const pipeCall = (left: Expr, right: Expr, fast: boolean, sp: SpanAt): Expr => {
     }
   }
 };
-const showRoots: <A, B>(
+const showRoots: <A>(
   e: Expr,
   tys: Map<string, Ty>,
   all: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
-    ctors: Map<A, WasmCtor>;
+    byBase: Map<number, WasmCtor[]>;
     units: Set<string>;
     bases: Map<string, number>;
-  } & B,
+  } & A,
 ) => number[] = _curry(
   3,
-  <A, B>(
+  <A>(
     e: Expr,
     tys: Map<string, Ty>,
     all: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
-      ctors: Map<A, WasmCtor>;
+      byBase: Map<number, WasmCtor[]>;
       units: Set<string>;
       bases: Map<string, number>;
-    } & B,
+    } & A,
   ) =>
     ((_v) =>
       _v._tag === "ECall" &&
@@ -9227,25 +9322,25 @@ const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[]
             _v,
           )
         : _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e)))(e);
-const anyReachOf: <A, B>(
+const anyReachOf: <A>(
   all: {
     bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
-    ctors: Map<A, WasmCtor>;
-  } & B,
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
   t: Ty,
 ) => number[] = _curry(
   2,
-  <A, B>(
+  <A>(
     all: {
       bases: Map<string, number>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
-      ctors: Map<A, WasmCtor>;
-    } & B,
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
     t: Ty,
   ) => {
     const $match = t;
@@ -9261,23 +9356,23 @@ const anyReachOf: <A, B>(
   },
 );
 const jsArrName: string = "$jsx";
-const showable: <A, B>(
+const showable: <A>(
   all: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
-    ctors: Map<A, WasmCtor>;
-  } & B,
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
   i: number,
 ) => boolean = _curry(
   2,
-  <A, B>(
+  <A>(
     all: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
-      ctors: Map<A, WasmCtor>;
-    } & B,
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
     i: number,
   ) => {
     const shape: WasmEqShape = eqShape(all, i);
@@ -9819,25 +9914,25 @@ const fromJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
     }
   }
 };
-const valueReach: <A, B>(
+const valueReach: <A>(
   tys: {
     bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
-    ctors: Map<A, WasmCtor>;
-  } & B,
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
   t: Ty,
 ) => number[] = _curry(
   2,
-  <A, B>(
+  <A>(
     tys: {
       bases: Map<string, number>;
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
-      ctors: Map<A, WasmCtor>;
-    } & B,
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
     t: Ty,
   ) =>
     ((_v) =>
@@ -9853,23 +9948,23 @@ const valueReach: <A, B>(
           )
         : ([] as number[]))(repOf$(t, tys.bases)),
 );
-const bndReach: <A, B>(
+const bndReach: <A>(
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
     recs: Map<string, WasmRec>;
-    ctors: Map<A, WasmCtor>;
-  } & B,
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
   sig: WasmSig,
 ) => Option<number[]> = _curry(
   2,
-  <A, B>(
+  <A>(
     tys: {
       arrs: Map<number, WasmArr>;
       names: Map<number, string>;
       recs: Map<string, WasmRec>;
-      ctors: Map<A, WasmCtor>;
-    } & B,
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
     sig: WasmSig,
   ) => {
     const reach: number[] = _Array_flatMap(
@@ -11202,6 +11297,7 @@ const emitWasm$ = (
   );
   const tys: {
     ctors: Map<string, WasmCtor>;
+    byBase: Map<number, WasmCtor[]>;
     recs: Map<string, WasmRec>;
     arrows: Map<number, WasmArrow>;
     arrs: Map<number, WasmArr>;
@@ -11908,6 +12004,7 @@ const emitWasm$ = (
                                                 fns: Map<string, WasmFn>;
                                                 rt: Map<string, WasmFn>;
                                                 ctors: Map<string, WasmCtor>;
+                                                byBase: Map<number, WasmCtor[]>;
                                                 recs: Map<string, WasmRec>;
                                                 names: Map<number, string>;
                                                 bases: Map<string, number>;
@@ -13210,6 +13307,7 @@ const emitWasm$ = (
                                                 fns: tableOf(user.fns),
                                                 rt: tableOf(helpers.fns),
                                                 ctors: tys.ctors,
+                                                byBase: tys.byBase,
                                                 recs: tys.recs,
                                                 names: tys.names,
                                                 bases: tys.bases,
