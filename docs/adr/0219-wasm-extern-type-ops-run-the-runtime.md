@@ -18,9 +18,13 @@ host imports of ADR 0218 already run the runtime's `eq`, `compare` and
 1. **An `extern type` becomes `$host`, not `string`.** No identifier can
    spell the name. The root widen maps `$host` to `string`, so its rep and
    every type switch stay as before.
-2. **`$host` is a JS value, as a mixed union is.** `==`, `compare`, `show`
-   and an interpolation hole on one call the ADR 0218 imports, and a module
-   that holds one imports them.
+2. **`$host` is a JS value, as a mixed union is.** `==`, `compare` and
+   `show` on one call the ADR 0218 imports, and a module that holds one
+   imports them. An interpolation hole takes only a string (ADR 0023), so
+   a host value needs an explicit `show` there. A union whose one base is
+   `$host`, such as `A | B` of two `extern type`s, is a host value too.
+   `show` as a value at a host value or a mixed union is the helper
+   `__wasm_show_host`, which calls the same `show` import.
 3. **A struct's string fields compare through the runtime too,** when the
    module imports `eqAny` and `compareAny`: a string field may hold a host
    value or a mixed union's value, and its rep does not say which. On a

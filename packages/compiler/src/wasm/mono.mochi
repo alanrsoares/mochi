@@ -962,6 +962,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
         | Some(Types.TyFn(Types.TyCon(t, []), _)) when Array.contains(t, Strings.shown) => Some(
             "__wasm_show_${t}"
           )
+        | Some(Types.TyFn(Types.TyCon("$host", []), _)) =>
+          // A host value or a mixed union's runs the runtime's (ADR 0219).
+          Some("__wasm_show_host")
+        | Some(Types.TyFn(Types.TyOneOf(_), _)) => Some("__wasm_show_host")
         | _ => None
       }
       : memberOf("Array", members, g)

@@ -383,9 +383,16 @@ let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 // An `extern type`'s value: no identifier can spell the name (ADR 0219).
 let hostTy = Types.TyCon("$host", [])
 
-// The members of each union in `ty` of more than one base (ADR 0217).
+// Whether a union's value is a JS value: its members have more than one
+// base (ADR 0217), or their one base is a host value (ADR 0219).
+let jsUnion = ms => switch unionBases(ms) {
+  | [Types.TyCon("$host", [])] => true
+  | bs => Array.length(bs) > 1
+}
+
+// The members of each union in `ty` whose value is a JS value.
 let mixedMembers = ty => switch ty {
-  | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
+  | Types.TyOneOf(ms) => jsUnion(ms)
       ? ms ++ Array.flatMap(mixedMembers, ms)
       : []
   | Types.TyCon("$host", []) => [hostTy]
@@ -406,7 +413,10 @@ let widenLits = ty => switch ty {
   | Types.TyOneOf(ms) =>
     // A union of one base is that base; a mixed one is a JS value, an
     // `externref` as a string is (ADR 0217).
-    switch unionBases(ms) { | [w] => w | _ => Types.TyCon("string", []) }
+    switch unionBases(ms) {
+      | [w] => widenLits(w)
+      | _ => Types.TyCon("string", [])
+    }
   | Types.TyCon("Set", [t]) => collTy(setLabel, Types.TyCon("Array", [t]))
   | Types.TyCon("Map", [k, v]) => collTy(
       mapLabel,
@@ -2222,7 +2232,7 @@ let genMixed = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
 let mixedAt = (ctx: WasmCtx, e) =>
   Map.get(spanKey(exprSpan(e)), ctx.tys)
     |> Option.exists(t => switch t {
-      | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
+      | Types.TyOneOf(ms) => jsUnion(ms)
       | Types.TyCon("$host", []) => true
       | _ => false
     })

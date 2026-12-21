@@ -1995,7 +1995,17 @@ const monomorphize$ = (
                             };
                           },
                         )
-                      : (None as Option<string>))(_Option_map(widenLits, ty))
+                      : _v._tag === "Some" &&
+                          _v.value._tag === "TyFn" &&
+                          _v.value.from._tag === "TyCon" &&
+                          _v.value.from.name === "$host" &&
+                          _v.value.from.args.length === 0
+                        ? (Some("__wasm_show_host") as Option<string>)
+                        : _v._tag === "Some" &&
+                            _v.value._tag === "TyFn" &&
+                            _v.value.from._tag === "TyOneOf"
+                          ? (Some("__wasm_show_host") as Option<string>)
+                          : (None as Option<string>))(_Option_map(widenLits, ty))
                 : _Option_orElse(
                     _Option_flatMap(
                       (m: string) =>

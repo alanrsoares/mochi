@@ -599,13 +599,16 @@ const collTy = (label: string, arr: Ty): Ty =>
   Types.TyRecord(Types.RowExtend(label, arr, false, Types.RowEmpty));
 const unionBases: (ms: Ty[]) => Ty[] = (ms: Ty[]) => _Array_dedupe(map(Schemes.widenLits, ms));
 const hostTy: Ty = Types.TyCon("$host", [] as Ty[]);
+const jsUnion: (ms: Ty[]) => boolean = (ms: Ty[]) =>
+  ((_v) =>
+    _v.length === 1 && _v[0]._tag === "TyCon" && _v[0].name === "$host" && _v[0].args.length === 0
+      ? true
+      : ((bs) => length(bs) > 1)(_v))(unionBases(ms));
 const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) =>
   ((_v) =>
     _v._tag === "TyOneOf"
       ? (({ members: ms }) =>
-          length(unionBases(ms)) > 1 ? concat(ms, _Array_flatMap(mixedMembers, ms)) : ([] as Ty[]))(
-          _v,
-        )
+          jsUnion(ms) ? concat(ms, _Array_flatMap(mixedMembers, ms)) : ([] as Ty[]))(_v)
       : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
         ? [hostTy]
         : _v._tag === "TyCon"
@@ -628,7 +631,8 @@ const widenLits: (ty: Ty) => Ty = (ty: Ty) =>
         ? Types.TyCon("string", [] as Ty[])
         : _v._tag === "TyOneOf"
           ? (({ members: ms }) =>
-              ((_v) => (_v.length === 1 ? (([w]) => w)(_v) : Types.TyCon("string", [] as Ty[])))(
+              ((_v) =>
+                _v.length === 1 ? (([w]) => widenLits(w))(_v) : Types.TyCon("string", [] as Ty[]))(
                 unionBases(ms),
               ))(_v)
           : _v._tag === "TyCon" && _v.name === "Set" && _v.args.length === 1
@@ -4045,7 +4049,7 @@ const mixedAt = (ctx: WasmCtx, e: Expr): boolean =>
     (t: Ty) =>
       ((_v) =>
         _v._tag === "TyOneOf"
-          ? (({ members: ms }) => length(unionBases(ms)) > 1)(_v)
+          ? (({ members: ms }) => jsUnion(ms))(_v)
           : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
             ? true
             : false)(t),
