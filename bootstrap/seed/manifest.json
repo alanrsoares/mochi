@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "b38249cd9c9bf9d6b049fbe3049f98097a6cdd35",
+  "sourceRevision": "c5c564c9e5f969372fa71333e42815a854fc2cb9",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -36,7 +36,7 @@
     "packages/compiler/src/lexer/str-scan.ts": "ec42d25e16bfefce80621abd58152b78a4c5afedfedaa78a9bc31a3c35a8079d",
     "packages/compiler/src/module/host.d.mts": "6f27fc7b7e685aee0f421e35324b376e74c73b85a64b966a1674abbdd090067d",
     "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
-    "packages/compiler/src/module/module.ts": "4f7b8dc7250d97fe7f5097088131ed67daab8fd7780479db74ec0205100c68b4",
+    "packages/compiler/src/module/module.ts": "4634fac534d88cf5319c2944db450c4b4a2ed6e20dfb03b82246013b13d4f11f",
     "packages/compiler/src/parser/parser.ts": "097cae21e7f9dbc55a646c9cd199819e11435b0c15272dd2889c449fc787e36a",
     "packages/compiler/src/prelude/prelude.gen.ts": "3222c4230dd7bd87a4357d0fd4ac5c51ab11f716d4ae1b57f52603e09fa91fed",
     "packages/compiler/src/wasm/arrays.ts": "1810a714e029c74ff4fcad8141d158162103c8742b098f9762239729e6ef8c93",
@@ -84,7 +84,7 @@
     "packages/compiler/src/lexer/str-scan.ts": "e13c97d1125affedf17055385c6a1cd9a3bf92ee835f7bf05e7a388c0833c9e1",
     "packages/compiler/src/module/host.d.mts": "29630e71b730d3d2b683efd7e25d861d91050674d0f609cf85220eeb27b7a35c",
     "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
-    "packages/compiler/src/module/module.ts": "eb20a90c3491be0fb7727ca792c4abcf24cfadd491bc8c5dc8d6cb981c244e15",
+    "packages/compiler/src/module/module.ts": "1a3e234774e9ec05dfa81dd546ab0f301ab4dfc93e552dff31a03959ee32d921",
     "packages/compiler/src/parser/parser.ts": "b8a7465dbef7be24eee30d72ad8259bd936b0b22a85ecef1683654a2e6e3dc09",
     "packages/compiler/src/prelude/prelude.gen.ts": "4bdaf8780b65a66d285e9b965bc90ed12ff355c7ea9d5b174281407e1001aa51",
     "packages/compiler/src/wasm/arrays.ts": "115ca57509d15eb7f4f685dbbf4dd37eb28dc5ab257486b5e4ca8bdbbd0155d5",
