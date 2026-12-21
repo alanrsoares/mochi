@@ -15,7 +15,7 @@ Refs #214. Stage 0 only. Stage 1 has not started.
 - `%` is floored mod, not sign-of-dividend;
 - exact fmod is necessary.
 
-All three open probes are now done: JSPI in #259 (ADR 0215), and exnref and wasmtime GC on 2026-12-21 (see [Probes, 2026-12-21](#probes-2026-12-21)).
+All three open probes are now done: JSPI in #259 (ADR 0215), and exnref and wasmtime GC on 2026-12-21 (see [Probes, 2026-12-21](#probes-2026-12-21)). Safari was probed on 2026-12-21 too (see [Safari](#safari-2026-12-21)).
 
 ## Gate results
 
@@ -260,3 +260,36 @@ strings and literals now runs in wasmtime 51 with
 `portable-host.mochi`, for `show` of a number and the `Str` helpers. ADR 0226
 builds `show` of a compound value in wasm. Export conversions and externs are
 still gaps.
+
+## Safari, 2026-12-21
+
+`scripts/wasm-probe-safari.ts` compiles five programs with the current
+emitter and runs them in the local Safari through the repo's host glue
+(`host.ts`, bundled for the browser). It compares each value with Bun's. The
+page posts its results back to the script, so no `safaridriver` is needed.
+
+Safari 27.2 (macOS 27.2) runs all five with no flags:
+
+| Program | Covers | Result |
+|---|---|---|
+| numbers and tail calls | `loop`/`recur` 1,000,000 deep, mutual recursion 100,001 deep | agree |
+| strings, interpolation and show | variants, `show`, `Str.join` | agree |
+| closures, records and partial application | spread, closures, an exported record | agree |
+| `Map` and `Set` | counts, key order, `Set.delete` | agree |
+| `Task` through JSPI | `Task.traverse`, `Task.race`, `Task.recover` | agree |
+
+- **WasmGC, typed function references and tail calls:** supported.
+- **JS String Builtins:** supported. With `wasmCompileOptions`, the module
+  lists no `wasm:js-string` import, so the engine supplies the builtins and
+  the string constants.
+- **JSPI:** `WebAssembly.Suspending` and `WebAssembly.promising` are
+  present, and a `Task` runs end to end (ADR 0215).
+- **Gap: a module compiled without the options.** Safari's
+  `WebAssembly.Module.imports` throws ("unable to produce import
+  descriptors") for an imported global of type `(ref extern)` (non-null).
+  The string constants are such globals. So `wasmImports`, which reads
+  `Module.imports`, cannot give the polyfill for such a module. A nullable
+  `externref` global is described. Bun's JSC and V8 describe both. A
+  browser host must compile with `wasmCompileOptions` (`wasmModule`). Then
+  the engine supplies the constants and the problem does not occur.
+
