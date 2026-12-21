@@ -376,10 +376,12 @@ let allSome = os =>
 let setLabel = "#set"
 let mapLabel = "#map"
 
-// A `Set` or `Map` record (ADR 0221, 0227): sorted by label, its array of
-// members or entries (the first `count` are its own; the one mutable
-// field), its count, its index, and its log cell: `WasmJR_` while it is the
-// newest version of the array, else an undo towards the newer one.
+// A `Set` or `Map` record (ADR 0221, 0227, 0229): sorted by label, its array
+// of members or entries (the one mutable field), its count, its fill (the
+// first `fill` slots are its own; a slot whose key the index does not map to
+// it is a hole that a delete left), its index, and its log cell: `WasmJR_`
+// while it is the newest version of the array, else an undo towards the
+// newer one.
 let collRec = (label, elem, key) =>
   let ext = (l, t, rest) => Types.RowExtend(l, t, false, rest) in
     Types.TyRecord(
@@ -390,18 +392,23 @@ let collRec = (label, elem, key) =>
           "${label}Count",
           Types.tPrim("number"),
           ext(
-            "${label}Idx",
-            Types.TyCon(hamtTy, [key]),
+            "${label}Fill",
+            Types.tPrim("number"),
             ext(
-              "${label}Log",
-              Types.TyCon("Array", [Types.TyCon(logTy, [elem])]),
-              Types.RowEmpty
+              "${label}Idx",
+              Types.TyCon(hamtTy, [key]),
+              ext(
+                "${label}Log",
+                Types.TyCon("Array", [Types.TyCon(logTy, [elem])]),
+                Types.RowEmpty
+              )
             )
           )
         )
       )
     )
-let collLabels = label => [label, "${label}Count", "${label}Idx", "${label}Log"]
+let collLabels = label =>
+  [label, "${label}Count", "${label}Fill", "${label}Idx", "${label}Log"]
 // A type with its literal types widened. A `Set` is a record whose one field
 // is the array of its elements (ADR 0176), and a `Map` a record whose one
 // field is the array of its `(key, value)` entries (ADR 0185). No identifier
@@ -1457,8 +1464,8 @@ let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, s: WasmSeq, sp) =>
         | RRef(i) => Map.get(i, ctx.names)
         | _ => None
       }) in
-    switch (Map.get(a.idx, ctx.names), nameAt(2), nameAt(3)) {
-      | (Some(k), Some(h), Some(g)) => switch Map.get("{${label}:${k},${label}Count:number,${label}Idx:${h},${label}Log:${g}}", ctx.recs) {
+    switch (Map.get(a.idx, ctx.names), nameAt(3), nameAt(4)) {
+      | (Some(k), Some(h), Some(g)) => switch Map.get("{${label}:${k},${label}Count:number,${label}Fill:number,${label}Idx:${h},${label}Log:${g}}", ctx.recs) {
           | Some(r) => Ok(
               {
                 code: code ++ structNew(r.idx),
@@ -1472,7 +1479,8 @@ let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, s: WasmSeq, sp) =>
     }
 
 // A copy of the members or entries that a `Set` or `Map` owns: the first
-// `count` of its array, after a reroot (ADR 0223, 0227). 0xAB
+// `count` of its array, after a reroot and a compaction (ADR 0223, 0227,
+// 0229). 0xAB
 // i32.trunc_f64_u.
 let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Array.head(reps) |> Option.flatMap(r => collOf(ctx, r)) {
   | Some(r) => switch Array.head(r.fields) {
@@ -1642,15 +1650,15 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_at", [xs, i], Some(a)) => Ok(
           { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
         )
-      | ("__wasm_setOf", [xs, n, ix, log], Some(a)) =>
-        // A `Set` or `Map` record from its four fields (ADR 0201, 0221,
-        // 0227), and each field back.
-        wrapColl(ctx, setLabel, a, xs ++ n ++ ix ++ log, s, sp)
-      | ("__wasm_mapOf", [xs, n, ix, log], Some(a)) => wrapColl(
+      | ("__wasm_setOf", [xs, n, f, ix, log], Some(a)) =>
+        // A `Set` or `Map` record from its five fields (ADR 0201, 0221,
+        // 0227, 0229), and each field back.
+        wrapColl(ctx, setLabel, a, xs ++ n ++ f ++ ix ++ log, s, sp)
+      | ("__wasm_mapOf", [xs, n, f, ix, log], Some(a)) => wrapColl(
           ctx,
           mapLabel,
           a,
-          xs ++ n ++ ix ++ log,
+          xs ++ n ++ f ++ ix ++ log,
           s,
           sp
         )
@@ -1658,10 +1666,12 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_mapRaw", [m], _) => unwrapField(ctx, s, m, 0, sp)
       | ("__wasm_setCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
       | ("__wasm_mapCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
-      | ("__wasm_setIdx", [m], _) => unwrapField(ctx, s, m, 2, sp)
-      | ("__wasm_mapIdx", [m], _) => unwrapField(ctx, s, m, 2, sp)
-      | ("__wasm_setLog", [m], _) => unwrapField(ctx, s, m, 3, sp)
-      | ("__wasm_mapLog", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_setFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_mapFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_setIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_mapIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_setLog", [m], _) => unwrapField(ctx, s, m, 4, sp)
+      | ("__wasm_mapLog", [m], _) => unwrapField(ctx, s, m, 4, sp)
       | ("__wasm_setRelink", [m, xs], _) => relink(ctx, s, m, xs, slot, sp)
       | ("__wasm_mapRelink", [m, xs], _) => relink(ctx, s, m, xs, slot, sp)
       | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
@@ -2259,17 +2269,23 @@ let helperStem = name =>
     ? Str.split("#", name) |> Array.head |> Option.unwrapOr(name)
     : name
 
-// Each `Set` or `Map` struct type that a program writes in place, with its
-// reroot function (ADR 0227). A type without one has no stale versions.
+// Each `Set` or `Map` struct type that a program writes in place, with the
+// function that gives a version whose array holds its own entries and no
+// others first (ADR 0227, 0229): the compacting one where the program
+// deletes, else the reroot. A type without one has no stale versions.
 let collRoots = (fns: [WasmFn]) =>
-  Map.fromEntries(
+  let pick = (stems: [string]) =>
     fns
-      |> Array.flatMap(f => switch (helperStem(f.name), f.sig.params) {
-        | ("__wasm_setRoot", [RRef(i)]) => [(i, f.index)]
-        | ("__wasm_mapRoot", [RRef(i)]) => [(i, f.index)]
+      |> Array.flatMap(f => switch f.sig.params {
+        | [RRef(i)] when Array.contains(helperStem(f.name), stems) => [
+            (i, f.index)
+          ]
         | _ => []
-      })
-  )
+      }) in
+    Map.fromEntries(
+      pick(["__wasm_setRoot", "__wasm_mapRoot"])
+        ++ pick(["__wasm_setDense", "__wasm_mapDense"])
+    )
 
 // A call that makes the `Set` or `Map` on the stack its array's newest
 // version (ADR 0227), when its type has a reroot function.
@@ -4114,14 +4130,15 @@ let eqFields = (idx, from, fields: [WasmRep], cast, eqs: Map<number, number>, eq
 // (0x4F i32.ge_u, 0x6A i32.add, 0x0C br to the loop).
 let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
   let same = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5] in
-  // Both collections read their own entries first (ADR 0227); 0x1A drop.
+  // Both collections read their own entries first (ADR 0227, 0229): each
+  // param takes the version that holds them.
   let rooted = (r: WasmRec) => switch Map.get(r.idx, roots) {
     | Some(_) => get(0)
         ++ rootCall(roots, r.idx)
-        ++ [26]
+        ++ set(0)
         ++ get(1)
         ++ rootCall(roots, r.idx)
-        ++ [26]
+        ++ set(1)
         ++ same
     | None => same
   } in
