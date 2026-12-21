@@ -317,6 +317,13 @@ let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
 }
 let someOf = (f, xs) => someOfFrom(f, xs, 0)
 
+let isPrimLitKey = k => switch k {
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
 // Re-escape a decoded literal chunk for a JS template literal: backslashes
 // first (else the escapes we're about to insert double-escape), then the
 // two chars that would otherwise reopen JS template syntax.
@@ -571,22 +578,37 @@ let freshName = (taken: Set<string>, jsDefs, base, k) =>
       ? freshName(taken, jsDefs, base, k + 1)
       : n
 
-/// Each prelude helper the module also binds, with the alias an operator call
-/// uses for it. `taken` is every name the source binds or reads: an open
-/// module may read a free host global spelled like an alias. `caller` is the JS backend with `runtime: false`, where the
-/// alias reads the caller's helper at the top of the module: a top-level
-/// binding of the same name would shadow it there, so that name gets no alias.
+/// Each prelude helper the module binds or reaches through a binding, with
+/// the alias an operator call uses for it. An inlined helper that calls a
+/// bound name (`_Map_fromEntries` -> `eq`) would call the binding, so it gets
+/// a self-contained alias too. `taken` is every name the source binds or
+/// reads: an open module may read a free host global spelled like an alias.
+/// `caller` is the JS backend with `runtime: false`, where the alias reads the
+/// caller's helper at the top of the module: a top-level binding of the same
+/// name would shadow it there, so that name gets no alias. The caller's
+/// helpers are not inlined, so only a direct binding counts there.
 let noOpAliases : Map<string, string> = #{}
 
-let opAliasMap = (userNames: Set<string>, taken: Set<string>, topNames: Set<string>, jsDefs, caller) =>
-  Array.reduce(
-    (m, n) =>
-      Map.has(n, jsDefs) && !(caller && Set.has(n, topNames))
-        ? Map.set(n, freshName(taken, jsDefs, "_op_${n}", 1), m)
-        : m,
-    noOpAliases,
-    Set.toArray(userNames)
-  )
+let opAliasMap = (userNames: Set<string>, taken: Set<string>, topNames: Set<string>, jsDefs, runtimeDeps, caller) =>
+  let bound = Set.toArray(userNames) |> filter(n => Map.has(n, jsDefs)) in
+  // A helper's runtime closure includes the helper itself.
+  let reaches = n =>
+    caller
+      ? Set.has(n, userNames)
+      : someOf(
+        d => Set.has(d, userNames),
+        Set.toArray(closeRefsFrom([n], 0, Set.fromArray([n]), runtimeDeps))
+      ) in
+    Array.length(bound) == 0
+      ? noOpAliases
+      : Array.reduce(
+        (m, n) =>
+          reaches(n) && !(caller && Set.has(n, topNames))
+            ? Map.set(n, freshName(taken, jsDefs, "_op_${n}", 1), m)
+            : m,
+        noOpAliases,
+        Map.keys(jsDefs)
+      )
 
 /// Marks a use of an aliased operator in the reference set. Not an identifier,
 /// so it cannot be mistaken for a source name.
@@ -904,7 +926,20 @@ let genExpr = (ctx: GCtx, e) => switch e {
     // the resolved key/value types instead (ADR 0035).
     switch Array.length(entries) == 0 ? hook1(ctx.annotateEmpty, e) : None {
       | Some(t) => "new ${t}()"
-      | None => "new Map([${Str.join(", ", entries |> map(en => "[${ctx->genExpr(en.key)}, ${ctx->genExpr(en.value)}]"))}])"
+      | None =>
+        // Native `new Map` keys by identity; a key that may be composite
+        // merges by `==` through `_Map_fromEntries`, as on wasm (ADR 0221).
+        let prim = allOf(en => isPrimLitKey(en.key), entries) in
+        let pairs = Str.join(
+          ", ",
+          entries
+            |> map(en =>
+              let kv = "${ctx->genExpr(en.key)}, ${ctx->genExpr(en.value)}" in
+                ctx.tupleHelper && !prim ? "_tuple(${kv})" : "[${kv}]")
+        ) in
+          prim
+            ? "new Map([${pairs}])"
+            : "${Map.getOr("_Map_fromEntries", "_Map_fromEntries", ctx.opAliases)}([${pairs}])"
     }
   | Ast.EInterp(parts, _) =>
     // "…${x}…" (ADR 0023) → a native JS template literal — emitted JS reads
@@ -3016,7 +3051,15 @@ ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
       0,
       acc
     )
-  | Ast.EMap(entries, _) => ctx->exprRefsEntriesFrom(entries, 0, acc)
+  | Ast.EMap(entries, _) => ctx->exprRefsEntriesFrom(
+      entries,
+      0,
+      allOf(en => isPrimLitKey(en.key), entries)
+        ? acc
+        : Map.has("_Map_fromEntries", ctx.opAliases)
+        ? Set.add("${opMarker}_Map_fromEntries", acc)
+        : Set.add("_Map_fromEntries", acc)
+    ) // a composite-key literal calls `_Map_fromEntries`, as genExpr emits
   | Ast.EInterp(parts, _) => ctx->exprRefsInterpPartsFrom(parts, 0, acc)
 }
 
@@ -3173,7 +3216,7 @@ let opAliasDef = (ctx: GCtx, useRuntime, jsDefs, runtimeDeps, base) =>
 
 /// `ctx` with its operator aliases. The alias names avoid every source binder
 /// and every source reference, so a free host global keeps its meaning.
-let withOpAliases = (ctx: GCtx, stmts, jsDefs, caller) =>
+let withOpAliases = (ctx: GCtx, stmts, jsDefs, runtimeDeps, caller) =>
   let refs = {
     ...ctx,
     opAliases: noOpAliases
@@ -3185,6 +3228,7 @@ let withOpAliases = (ctx: GCtx, stmts, jsDefs, caller) =>
         Set.union(ctx.userNames, refs),
         boundNames(Set.fromArray([]), stmts),
         jsDefs,
+        runtimeDeps,
         caller
       )
     }
@@ -3247,7 +3291,12 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     localBinders: localBinderNames(stmts),
     opAliases: noOpAliases,
     docs: opts.docs
-  }->withOpAliases(stmts, jsDefs, !useRuntime && !opts.preserveInfix) in
+  }->withOpAliases(
+    stmts,
+    jsDefs,
+    runtimeDeps,
+    !useRuntime && !opts.preserveInfix
+  ) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
   // Names the module binds at any scope. An operator call on one of them is
   // the user's function, so `nativeInfix` leaves it a call.
@@ -3303,7 +3352,7 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
 
 /// The ctx `runtimeDepNames` and `callerOpCollisions` read: the one
 /// `codegenWith` builds, with every module-bound helper aliased.
-let opDepCtx = (stmts, imported, ns, jsDefs) =>
+let opDepCtx = (stmts, imported, ns, jsDefs, runtimeDeps) =>
   let keys0 = ctorKeysFromStmts(stmts, imported) in
   let keys = stmts->seedBuiltinCtorKeys(keys0) in
   let userNames0 = Set.union(
@@ -3338,7 +3387,7 @@ let opDepCtx = (stmts, imported, ns, jsDefs) =>
     localBinders: localBinderNames(stmts),
     opAliases: noOpAliases,
     docs: false
-  }->withOpAliases(stmts, jsDefs, false) in
+  }->withOpAliases(stmts, jsDefs, runtimeDeps, false) in
   let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
     { ...ctx0, valueRefs }
 
@@ -3348,7 +3397,7 @@ let opDepCtx = (stmts, imported, ns, jsDefs) =>
 export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
   // The helpers of the code that codegen emits, after its rewrites.
   let stmts = tailLoops(stmts0) in
-  let ctx = opDepCtx(stmts, imported, ns, jsDefs) in
+  let ctx = opDepCtx(stmts, imported, ns, jsDefs, runtimeDeps) in
     // `helper as alias` for each aliased operator call: the import renames the
     // runtime's own helper, so no module name can reach it.
     Array.concat(
@@ -3362,7 +3411,11 @@ export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
 /// operator on that helper could only call the binding (ADR 0161). One error
 /// per such binding, at its statement; the compile drivers reject the program.
 export let callerOpCollisions = (stmts, ns, jsDefs) =>
-  let used = Set.fromArray(opDepCtx(stmts, #{}, ns, jsDefs)->opUses(stmts)) in
+  // No runtime deps: the caller's helpers are not inlined, so only a direct
+  // binding hides one.
+  let used = Set.fromArray(
+    opDepCtx(stmts, #{}, ns, jsDefs, #{})->opUses(stmts)
+  ) in
     Array.flatMap(
       s =>
         Set.toArray(boundNames(Set.fromArray([]), [s]))

@@ -52,6 +52,18 @@ test("structural `==` is not captured by a user `eq`", () => {
   expect(compileAndEval(src, "s")).toBe(false);
 });
 
+test("a composite-key map literal is not captured by a user `eq`", () => {
+  const src =
+    "let eq = 0\nlet m = #{ { id: 1 }: 1, { id: 2 }: 2, { id: 1 }: 3 }\nlet r = Map.size(m) + eq";
+  expect(compileAndEval(src, "r")).toBe(2);
+  expect(ts(src)).toContain("_Map_fromEntries as _op__Map_fromEntries");
+});
+
+test("an operator helper is not captured by a binding it reaches", () => {
+  // `==` inlines `eq`, which calls `_keyOf`.
+  expect(compileAndEval("let _keyOf = 0\nlet r = { a: 1 } == { a: 1 }", "r")).toBe(true);
+});
+
 test("helpers with no JS operator (`mod`, `++`) keep their runtime meaning", () => {
   const src =
     "let mod = (a: number) => (b: number) => 0\n" +

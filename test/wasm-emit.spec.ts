@@ -1833,9 +1833,9 @@ describe("structural compare, Array.sort and sortBy agree with the JS backend (A
   });
   test("a failed scrutinee adds no compare diagnostic", () => {
     const src =
-      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(1, #{ n: n })) { | x => compare(x, 0) }";
+      "export let f = (n: number) => switch Option.unwrapOr(n, Map.get(() => n, Map.empty)) { | x => compare(x, 0) }";
     const out = JSON.stringify(compileWasmSyncWith(src, opts));
-    expect(out).toContain("map literal (only with distinct");
+    expect(out).toContain("call to 'Map.get'");
     expect(out).not.toContain("call to 'compare'");
   });
   test.each([
@@ -2021,26 +2021,26 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
     ["export let f = (n: number) => show({ a: n, b: n })", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
-      "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => x | None => 0 }",
-      "map literal (only with distinct",
-      48,
+      "export let f = (n: number) => switch Map.get(() => n, Map.empty) { | Some(x) => x | None => 0 }",
+      "call to 'Map.get'",
+      37,
     ],
     [
-      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(1, #{ n: { a: n } })) in r.a",
-      "map literal (only with distinct",
-      75,
+      "export let f = (n: number) => let r = Option.unwrapOr({ a: n }, Map.get(() => n, Map.empty)) in r.a",
+      "call to 'Map.get'",
+      64,
     ],
     // An array rest in a dead arm binds too, and a math call on a failed
     // value is dead code.
     [
-      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(1, #{ n: Box([n]) })) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
-      "map literal (only with distinct",
-      106,
+      "type Box = | Box([number]) | Empty\nexport let f = (n: number) => switch Option.unwrapOr(Empty, Map.get(() => n, Map.empty)) { | Box([x, ...xs]) => x + Array.length(xs) | _ => n }",
+      "call to 'Map.get'",
+      95,
     ],
     [
-      "export let f = (n: number) => switch Map.get(1, #{ n: n }) { | Some(x) => abs(x) + floor(x) | None => 0 }",
-      "map literal (only with distinct",
-      48,
+      "export let f = (n: number) => switch Map.get(() => n, Map.empty) { | Some(x) => abs(x) + floor(x) | None => 0 }",
+      "call to 'Map.get'",
+      37,
     ],
     [
       'extern add : number -> number -> number = curried "m" "add"\nexport let f = (n: number) => add(n, 1)',
@@ -2224,7 +2224,6 @@ describe("the __wasm_ prefix is reserved (ADR 0169)", () => {
 describe("constructs outside the slice are diagnostics, not miscompiles", () => {
   test.each([
     ["export let f = (x: number) => Map.has(() => x, #{}) ? x : 0", "call to 'Map.has'", 30],
-    ["export let f = (n: number) => Map.size(#{ n: n })", "map literal (only with distinct", 39],
     [
       "export let f = (m: Map<string, number>) => Map.size(m)",
       "function, Set, Map or optional record field in the signature of exported 'f'",
@@ -3151,5 +3150,121 @@ describe("mixed unions (ADR 0217)", () => {
       expect(result.error).toHaveLength(1);
       expect(result.error[0]?.message).toContain("'lt' on a union of more than one base type");
     }
+  });
+});
+
+describe("Map and Set look up through a hash index (ADR 0221)", () => {
+  test("large folds, computed and repeated literal keys, NaN and -0 agree", () => {
+    const mod = wasmModule(
+      bytesOf(`let big = (n: number) => Array.range(0, n) |> Array.reduce((m, i) => Map.set("k\${show(i)}", i, m), Map.empty)
+export let hit = (n: number) => Map.get("k\${show(n - 1)}", big(n)) |> Option.unwrapOr(-1)
+export let deleted = (n: number) => let m = Map.delete("k0", big(n)) in Map.size(m) * 10 + (Map.has("k0", m) ? 1 : 0) + (Map.has("k1", m) ? 2 : 0)
+export let lit = (n: number) => let m = #{n: 1, 2: 2, n: 3} in Map.size(m) * 10 + (Map.get(n, m) |> Option.unwrapOr(0))
+export let zero = (n: number) => Map.get(0, #{-0: n}) |> Option.unwrapOr(0)
+export let nan = (n: number) => Set.size(Set.fromArray([0 / 0, 0 / 0, n, n, (1, 2) == (1, 2) ? 1 : 0]))
+export let tuples = (n: number) => Map.size(Map.set((1, n), 1, Map.set((1, n), 2, Map.set((2, n), 3, Map.empty))))`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.hit?.(3000)).toBe(2999);
+    expect(ex.deleted?.(600)).toBe(5992);
+    expect(ex.lit?.(7)).toBe(23);
+    expect(ex.zero?.(5)).toBe(5);
+    expect(ex.nan?.(4)).toBe(3);
+    expect(ex.tuples?.(9)).toBe(2);
+  });
+
+  // Tuple keys share one collision list, so a delete that rebuilt the index
+  // copied it once per key: draining N keys took O(N³) copies (over 30 s
+  // here for 6,000 keys, against well under 1 s).
+  test("deleting every key of a large tuple-keyed map or set stays linear", () => {
+    const mod = wasmModule(
+      bytesOf(`let keys = (n: number) => Array.range(0, n) |> map(i => (i, i))
+let big = (n: number) => keys(n) |> Array.reduce((m, k) => Map.set(k, Map.size(m), m), Map.empty)
+export let drain = (n: number) =>
+  let m = keys(n) |> Array.reduce((m, k) => Map.delete(k, m), big(n)) in
+  let s = keys(n) |> Array.reduce((s, k) => Set.delete(k, s), Set.fromArray(keys(n))) in
+    Map.size(m) * 10 + Set.size(s)
+export let shifted = (n: number) =>
+  let m = Map.delete((3, 3), Map.delete((0, 0), big(n))) in
+    Map.size(m) * 1000 + (Map.get((n - 1, n - 1), m) |> Option.unwrapOr(-1)) + (Map.has((3, 3), m) ? 0.5 : 0)
+export let strShifted = (n: number) =>
+  let m = Map.delete("k0", Array.range(0, n) |> Array.reduce((m, i) => Map.set("k\${show(i)}", i, m), Map.empty)) in
+  let m2 = Map.set("new", -5, m) in
+    (Map.get("k\${show(n - 1)}", m2) |> Option.unwrapOr(-1)) + (Map.get("new", m2) |> Option.unwrapOr(0)) * 10000
+export let kept = (n: number) =>
+  let a = Set.fromArray(keys(n)) in
+  let b = Set.fromArray(keys(n) |> Array.filter(k => switch k { | (i, _) => i % 2 == 0 })) in
+  let i = Set.intersect(a, b) in
+  let d = Set.diff(a, b) in
+    Set.size(i) * 10000 + Set.size(d) + (Set.has((2, 2), i) ? 0.25 : 0) + (Set.has((1, 1), d) ? 0.5 : 0)`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.drain?.(6000)).toBe(0);
+    expect(ex.shifted?.(50)).toBe(48 * 1000 + 49);
+    expect(ex.strShifted?.(600)).toBe(599 - 50000);
+    expect(ex.kept?.(1000)).toBe(500 * 10000 + 500 + 0.75);
+  }, 10000);
+
+  // "a" and "\u8061" differ by 0x8000, so the two keys share 15 hash bits
+  // and split three trie levels deep. A delete that empties a branch drops
+  // it, so churn does not leave dead branches for each delete to copy.
+  test("set-then-delete churn keeps a map's index small", () => {
+    const mod = wasmModule(
+      bytesOf(`let step = (m, j: number) =>
+  let a = "k\${show(j)}a" in
+  let b = "k\${show(j)}\u8061" in
+    Map.delete(b, Map.delete(a, Map.set(b, j, Map.set(a, j, m))))
+export let churn = (n: number) =>
+  let m = Array.range(0, n) |> Array.reduce(step, Map.empty) in
+    Map.size(m) * 100 + (Map.get("z", Map.set("z", 7, m)) |> Option.unwrapOr(0))`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    // Over 10 s here with dead branches kept, against well under 1 s.
+    expect(ex.churn?.(8000)).toBe(7);
+  }, 10000);
+
+  // With the JS String Builtins, `length` traps on a value that is not a
+  // string, and a host value or a mixed union's value has the string rep.
+  test("a host value or a mixed union key does not trap the string hash", () => {
+    const mod = wasmModule(
+      bytesOf(`extern type Date
+extern date : number -> Date = new "Date"
+let one = (x: number | string) => Set.size(Set.fromArray([x]))
+export let out = (n: number) => Set.size(Set.fromArray([date(n)])) * 100 + one(n) * 10 + one("a")`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.out?.(5)).toBe(111);
+  });
+
+  // A map literal's entries are synthetic tuples of the literal's entry type,
+  // so a union value field must take each value boxed.
+  test("a map literal with a union value type fits each entry value", () => {
+    const code = `let computed = (v: number | string, n: number) => #{n: v, n + 1: n}
+let literal = (v: number | string, n: number) => #{1: v, 2: n}
+let has = (v: number | string, n: number) => Map.has(n + 1, computed(v, n)) && Map.has(2, literal(v, n))
+export let out = (n: number) => Map.size(computed(n, n)) * 100 + Map.size(literal("a", n)) * 10 + (has(n, n) ? 1 : 0)`;
+    const mod = wasmModule(bytesOf(code));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    const js = compileAndEval(code.replaceAll("export let", "let"), "{ out }") as Record<
+      string,
+      NumFn
+    >;
+    expect(ex.out?.(4)).toBe(221);
+    expect(js.out?.(4)).toBe(221);
+  });
+
+  // A map literal with a key that is not a primitive literal goes through
+  // `_Map_fromEntries` on JS, so equal tuple keys merge on both backends
+  // (docs/semantics.md, ADR 0221).
+  test("a repeated tuple key in a map literal merges on wasm and JS", () => {
+    const code = `export let out = (n: number) => Map.size(#{(1, n): 1, (1, n): 2})`;
+    const mod = wasmModule(bytesOf(code));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    const js = compileAndEval(code.replaceAll("export let", "let"), "{ out }") as Record<
+      string,
+      NumFn
+    >;
+    expect(ex.out?.(3)).toBe(1);
+    expect(js.out?.(3)).toBe(1);
   });
 });

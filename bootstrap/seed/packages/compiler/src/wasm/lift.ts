@@ -803,6 +803,60 @@ export const lowerLists: _Curry<[e: Expr, isList: (a: SpanAt) => boolean], Expr>
   2,
   lowerLists$,
 );
+const lowerMaps$ = (e: Expr, mapAt: (a: SpanAt) => Option<string>): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EMap": {
+      const { entries, span: sp } = $match;
+      return _Option_match(
+        mapAt(sp),
+        () => mapChildren$(e, (x: Expr) => lowerMaps$(x, mapAt)),
+        (ns) =>
+          Ast.ECall(
+            Ast.ERef(`prelude:${ns}.fromEntries`, synSpan$(sp, 1)),
+            [
+              Ast.EArr(
+                _Array_flatMap(
+                  (i: number) =>
+                    _Option_match(
+                      _Array_get(i, entries),
+                      () => [] as SeqElem[],
+                      (x) => [
+                        Ast.SEExpr(
+                          Ast.ETuple(
+                            [lowerMaps$(x.key, mapAt), lowerMaps$(x.value, mapAt)],
+                            synSpan$(sp, 3 + i),
+                          ),
+                        ),
+                      ],
+                    ),
+                  _Array_range(0, length(entries)),
+                ),
+                synSpan$(sp, 2),
+              ),
+            ],
+            None as Option<string>,
+            sp,
+          ),
+      );
+    }
+    default: {
+      return mapChildren$(e, (x: Expr) => lowerMaps$(x, mapAt));
+    }
+  }
+};
+/**
+ * lowerMaps : Expr -> Expr
+ * A `Map` or `Dict` literal `#{k: v, ...}` is `Map.fromEntries([(k, v),
+ * ...])` (`Dict.fromEntries` for a `Dict`), so only the helpers build a
+ * `Map` and its hash index. `mapAt` names the type at a literal's span. The
+ * call takes `synSpan(sp, 1)`, the array `synSpan(sp, 2)`, and entry `i`'s
+ * tuple `synSpan(sp, 3 + i)`; the emitter types them (ADR 0221).
+ */
+export const lowerMaps: _Curry<[e: Expr, mapAt: (a: SpanAt) => Option<string>], Expr> = _curry(
+  2,
+  lowerMaps$,
+);
 const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
   const n: number = length(elems);
   const at: (a: number) => SpanAt = (i: number) => (i === 0 ? sp : synSpan$(sp, 3 * i + 3));

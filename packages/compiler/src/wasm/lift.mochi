@@ -430,6 +430,41 @@ export let lowerLists = (e, isList) => switch e {
   | _ => mapChildren(e, x => lowerLists(x, isList))
 }
 
+/// lowerMaps : Expr -> Expr
+/// A `Map` or `Dict` literal `#{k: v, ...}` is `Map.fromEntries([(k, v),
+/// ...])` (`Dict.fromEntries` for a `Dict`), so only the helpers build a
+/// `Map` and its hash index. `mapAt` names the type at a literal's span. The
+/// call takes `synSpan(sp, 1)`, the array `synSpan(sp, 2)`, and entry `i`'s
+/// tuple `synSpan(sp, 3 + i)`; the emitter types them (ADR 0221).
+export let lowerMaps = (e, mapAt) => switch e {
+  | Ast.EMap(entries, sp) => switch mapAt(sp) {
+      | Some(ns) => Ast.ECall(
+          Ast.ERef("prelude:${ns}.fromEntries", synSpan(sp, 1)),
+          [
+            Ast.EArr(
+              Array.range(0, Array.length(entries))
+                |> Array.flatMap(i => switch Array.get(i, entries) {
+                  | Some(x) => [
+                      Ast.SEExpr(
+                        Ast.ETuple(
+                          [lowerMaps(x.key, mapAt), lowerMaps(x.value, mapAt)],
+                          synSpan(sp, 3 + i)
+                        )
+                      )
+                    ]
+                  | None => []
+                }),
+              synSpan(sp, 2)
+            )
+          ],
+          None,
+          sp
+        )
+      | None => mapChildren(e, x => lowerMaps(x, mapAt))
+    }
+  | _ => mapChildren(e, x => lowerMaps(x, mapAt))
+}
+
 let lowerListLit = (elems, sp: Ast.Span) =>
   let n = Array.length(elems) in
   let at = i => i == 0 ? sp : synSpan(sp, 3 * i + 3) in

@@ -36,6 +36,7 @@ import {
   etaCtors,
   lazySwitch,
   lowerLists,
+  lowerMaps,
   synSpan,
   uniqueLocals,
   spanKey,
@@ -298,6 +299,7 @@ type WasmImport = { name: string, module: string, ty: [number] }
 // (`wasm/host.ts`) supplies for them.
 let strImports = [
   { name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  { name: "test", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
   {
     name: "charCodeAt",
     module: "wasm:js-string",
@@ -371,9 +373,8 @@ let allSome = os =>
 // The one label of a `Set`'s and a `Map`'s record (ADR 0201).
 let setLabel = "#set"
 let mapLabel = "#map"
-let collTy = (label, arr) =>
-  Types.TyRecord(Types.RowExtend(label, arr, false, Types.RowEmpty))
-
+let idxLabel = "#mapIdx"
+let setIdxLabel = "#setIdx"
 // A type with its literal types widened. A `Set` is a record whose one field
 // is the array of its elements (ADR 0176), and a `Map` a record whose one
 // field is the array of its `(key, value)` entries (ADR 0185). No identifier
@@ -417,10 +418,35 @@ let widenLits = ty => switch ty {
       | [w] => widenLits(w)
       | _ => Types.TyCon("string", [])
     }
-  | Types.TyCon("Set", [t]) => collTy(setLabel, Types.TyCon("Array", [t]))
-  | Types.TyCon("Map", [k, v]) => collTy(
-      mapLabel,
-      Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])
+  | Types.TyCon("Set", [t]) =>
+    // A `Set` also holds its hash index, member to position (ADR 0221).
+    Types.TyRecord(
+      Types.RowExtend(
+        setLabel,
+        Types.TyCon("Array", [t]),
+        false,
+        Types.RowExtend(
+          setIdxLabel,
+          Types.TyCon(hamtTy, [t]),
+          false,
+          Types.RowEmpty
+        )
+      )
+    )
+  | Types.TyCon("Map", [k, v]) =>
+    // A `Map` also holds its hash index, key to position (ADR 0221).
+    Types.TyRecord(
+      Types.RowExtend(
+        mapLabel,
+        Types.TyCon("Array", [Types.TyCon("tuple", [k, v])]),
+        false,
+        Types.RowExtend(
+          idxLabel,
+          Types.TyCon(hamtTy, [k]),
+          false,
+          Types.RowEmpty
+        )
+      )
     )
   | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
   | Types.TyCon("List", [_]) => aliasTys(ty)
@@ -1227,7 +1253,7 @@ let exprKind = e => switch e {
   | Ast.EUnit(_) => "unit"
   | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
   | Ast.ETuple(_, _) => "tuple"
-  | Ast.EMap(_, _) => "map literal (only with distinct number, string or bool literal keys)"
+  | Ast.EMap(_, _) => "map literal (only of a Map or Dict type)"
   | Ast.ESet(_, _) => "set literal"
   | _ => "expression"
 }
@@ -1416,13 +1442,29 @@ let arrAt = (ctx: WasmCtx, sp: Ast.Span) =>
 // A value type's `Set` or `Map` record (ADR 0201).
 let collOf = (ctx: WasmCtx, rep) =>
   recOf(ctx, rep) |> Option.flatMap(r => isColl(r) ? Some(r) : None)
-let isColl = (r: WasmRec) => r.labels == [setLabel] || r.labels == [mapLabel]
+let isColl = (r: WasmRec) =>
+  r.labels == [setLabel, setIdxLabel] || r.labels == [mapLabel, idxLabel]
 
 // An array in the `Set` or `Map` record that holds it (0xFB 0 struct.new).
-let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, extra: [WasmRep], sp) => switch Map.get(a.idx, ctx.names) |> Option.flatMap(k => Map.get("{${label}:${k}}", ctx.recs)) {
-  | Some(r) => Ok({ code: code ++ structNew(r.idx), rep: RRef(r.idx), extra })
-  | None => unsupported("type of this Set or Map", sp)
-}
+let wrapColl = (ctx: WasmCtx, label, idx, a: WasmArr, code, s: WasmSeq, sp) =>
+  let hamt = Array.get(1, s.reps)
+    |> Option.flatMap(r => switch r {
+      | RRef(i) => Map.get(i, ctx.names)
+      | _ => None
+    }) in
+    switch (Map.get(a.idx, ctx.names), hamt) {
+      | (Some(k), Some(h)) => switch Map.get("{${label}:${k},${idx}:${h}}", ctx.recs) {
+          | Some(r) => Ok(
+              {
+                code: code ++ structNew(r.idx),
+                rep: RRef(r.idx),
+                extra: s.extra
+              }
+            )
+          | None => unsupported("type of this Set or Map", sp)
+        }
+      | _ => unsupported("type of this Set or Map", sp)
+    }
 
 // The array that a `Set` or `Map` holds (0xFB 2 struct.get).
 let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Array.head(reps) |> Option.flatMap(r => collOf(ctx, r)) {
@@ -1431,6 +1473,18 @@ let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Arra
         code: code ++ structGet(r.idx, 0),
         rep: Array.head(r.fields) |> Option.unwrapOr(RNever),
         extra
+      }
+    )
+  | None => unsupported("type of this Set or Map", sp)
+}
+
+// The hash index that a `Set` or `Map` holds (ADR 0221).
+let unwrapIdx = (ctx: WasmCtx, s: WasmSeq, code, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
+  | Some(r) => Ok(
+      {
+        code: code ++ structGet(r.idx, 1),
+        rep: Array.get(1, r.fields) |> Option.unwrapOr(RNever),
+        extra: s.extra
       }
     )
   | None => unsupported("type of this Set or Map", sp)
@@ -1544,18 +1598,40 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_at", [xs, i], Some(a)) => Ok(
           { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
         )
-      | ("__wasm_setOf", [xs], Some(a)) =>
-        // A `Set` is a struct that holds its array, and a `Map` one that holds
-        // its array of entries (ADR 0201): these wrap and unwrap it.
-        wrapColl(ctx, setLabel, a, xs, s.extra, sp)
-      | ("__wasm_mapOf", [xs], Some(a)) => wrapColl(
+      | ("__wasm_setOf", [xs, ix], Some(a)) =>
+        // A `Set` holds its array and its hash index, and a `Map` its
+        // entries and theirs (ADR 0201, 0221): these wrap and unwrap them.
+        wrapColl(ctx, setLabel, setIdxLabel, a, xs ++ ix, s, sp)
+      | ("__wasm_mapOf", [xs, ix], Some(a)) => wrapColl(
           ctx,
           mapLabel,
+          idxLabel,
           a,
-          xs,
-          s.extra,
+          xs ++ ix,
+          s,
           sp
         )
+      | ("__wasm_mapIdx", [m], _) => unwrapIdx(ctx, s, m, sp)
+      | ("__wasm_setIdx", [m], _) => unwrapIdx(ctx, s, m, sp)
+      | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
+          | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
+              | (Some(len), Some(code), Some(isStr)) => Ok(
+                  strHash(x, { len, code, isStr }, slot, s.extra)
+                )
+              | _ => unsupported("string operation 'hash' (import missing)", sp)
+            }
+          | r => Ok(numHash(r, x, slot, s.extra))
+        }
+      | ("__wasm_hashes", [x], _) =>
+        // Whether `__wasm_hash` spreads keys of this rep, so a bulk index
+        // build can put the keys of another rep in one collision list at once.
+        let hashes = switch Array.head(s.reps) {
+          | Some(RF64) => 1
+          | Some(RI32) => 1
+          | Some(RStr) => 1
+          | _ => 0
+        } in
+          Ok({ code: x ++ [26, 65, hashes], rep: RI32, extra: s.extra })
       | ("__wasm_setElems", [xs], _) => unwrapColl(ctx, s.reps, xs, s.extra, sp)
       | ("__wasm_mapEntries", [xs], _) => unwrapColl(
           ctx,
@@ -2670,6 +2746,37 @@ let fitSeq = (ctx: WasmCtx, s, targets: [WasmRep]) =>
       { codes: [], reps: [], extra: s.extra }
     )
 
+// Each value in `s` boxed or unboxed to its field type in `targets`, as a
+// union field takes a member (ADR 0217). A value whose rep is the field's
+// does not change.
+let fitUnions = (ctx: WasmCtx, s, targets: [WasmRep]) =>
+  indexed(s.codes)
+    |> Array.reduce(
+      (acc, ic) =>
+        let (i, code) = ic in
+        let rep = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+        let g = fitUnion(
+          ctx,
+          { code, rep, extra: acc.extra },
+          Array.get(i, targets) |> Option.unwrapOr(rep)
+        ) in
+          {
+            codes: acc.codes ++ [g.code],
+            reps: acc.reps ++ [g.rep],
+            extra: g.extra
+          },
+      { codes: [], reps: [], extra: s.extra }
+    )
+
+// The struct field types of record `r` for `labels`, in that order.
+let fieldReps = (r: WasmRec, labels: [string], reps: [WasmRep]) =>
+  indexed(labels)
+    |> map(il =>
+      let (i, l) = il in
+        fieldOf(r, l)
+          |> Option.mapOr(Array.get(i, reps)
+            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep))
+
 // The two operands of `==` or `compare` as one record type (ADR 0194). The
 // target is the operand whose labels hold the other's, so the fit keeps
 // every field. Other operands do not change.
@@ -2704,7 +2811,9 @@ let fieldOf = (r: WasmRec, label) =>
 // A record literal, or `{ ...base, f: e }` (ADR 0167). The base, then the
 // fields, evaluate in source order; the struct takes the fields in sorted
 // label order, so values out of that order go through fresh locals first.
-// A field the literal leaves out comes from the base with struct.get.
+// A field the literal leaves out comes from the base with struct.get. Each
+// value fits its field's type, as a synthetic `Map` literal entry tuple can
+// take a union value field.
 let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp) =>
   let inner = { ...ctx, tail: false } in
   let gb = switch spread {
@@ -2715,7 +2824,7 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
   let labels = fields |> map(f => f.name) in
   let vals = genSeq(ctx, fields |> map(f => f.value), be) in
     switch (gb, vals) {
-      | (Ok(b), Ok(s)) => let found = switch b {
+      | (Ok(b), Ok(s0)) => let found = switch b {
           | Some(g) => recOf(ctx, g.rep)
           | None =>
             // The literal's type first: unit and bool share the i32 rep.
@@ -2727,13 +2836,16 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
                       let (i, l) = il in
                         (
                           l,
-                          Array.get(i, s.reps)
+                          Array.get(i, s0.reps)
                             |> Option.flatMap(r => repKey(r, ctx.names))
                         ))
                 )
                   |> Option.flatMap(k => Map.get(k, ctx.recs))
               )
         } in
+        let s = found
+          |> Option.mapOr(s0, r =>
+            fitUnions(ctx, s0, fieldReps(r, labels, s0.reps))) in
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
                 {
@@ -3375,29 +3487,6 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
       }
   | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
   | Ast.EArr(elems, sp) => genArr(ctx, elems, extra, sp)
-  | Ast.EMap(entries, sp) when distinctLitKeys(entries) =>
-    // A map holds its array of entries (ADR 0185, 0201). Distinct literal
-    // keys need no lookup: the literal holds that array (ADR 0196).
-    // The entries take an empty span, typed here as the entry tuple: unit
-    // and bool share the i32 rep, so the values cannot tell the tuple type.
-    let at = { start: sp.start, end: sp.start } in
-    let entryTy = switch Map.get(spanKey(sp), ctx.tys) |> Option.map(Schemes.widenLits) {
-      | Some(Types.TyCon("Map", [k, v])) => Some(Types.TyCon("tuple", [k, v]))
-      | _ => None
-    } in
-    let ctx2 = entryTy
-      |> Option.mapOr(ctx, t =>
-        { ...ctx, tys: Map.set(spanKey(at), t, ctx.tys) }) in
-    let? g = genArr(
-      ctx2,
-      entries |> map(e => Ast.SEExpr(Ast.ETuple([e.key, e.value], at))),
-      extra,
-      sp
-    ) in
-      switch arrOf(ctx, g.rep) {
-        | Some(a) => wrapColl(ctx, mapLabel, a, g.code, g.extra, sp)
-        | None => Ok(g)
-      }
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.
     switch ctx.loopAt {
@@ -3415,21 +3504,6 @@ let gen = (ctx: WasmCtx, e, extra: [WasmRep]) => switch e {
     }
   | other => unsupported(exprKind(other), exprSpan(other))
 }
-
-// Whether every key of a map literal is a number, string or bool literal,
-// and no two are the same.
-let distinctLitKeys = entries =>
-  let keys = entries
-    |> map(e => switch e.key {
-      | Ast.ENum(v, _, _) => Some("n${show(v)}")
-      | Ast.EStr(v, _) => Some("s${v}")
-      | Ast.EBool(v, _) => Some("b${show(v)}")
-      | _ => None
-    }) in
-    switch allSome(keys) {
-      | Some(ks) => Set.size(Set.fromArray(ks)) == Array.length(ks)
-      | None => false
-    }
 
 // One code-section entry: locals as (1, type) runs, the body, 0x0B end.
 let entry = (locals: [WasmRep], code) =>
@@ -3553,8 +3627,8 @@ type WasmEqShape =
 
 // The shape of a `Set` or `Map` record `r`, from the array it holds.
 let collShape = (tys, r: WasmRec) =>
-  let arr = switch r.fields {
-    | [RRef(j)] => Map.get(j, tys.arrs)
+  let arr = switch Array.head(r.fields) {
+    | Some(RRef(j)) => Map.get(j, tys.arrs)
     | _ => None
   } in
   let entry = arr
@@ -3563,7 +3637,7 @@ let collShape = (tys, r: WasmRec) =>
           |> Option.flatMap(k => Map.get(k, tys.recs))
       | _ => None
     }) in
-    switch (r.labels == [setLabel], arr, entry) {
+    switch (Array.head(r.labels) == Some(setLabel), arr, entry) {
       | (true, Some(a), _) => EqSet(r, a)
       | (false, Some(a), Some(e)) => EqMap(r, a, e)
       | _ => EqOpaque
@@ -3972,6 +4046,100 @@ let eqBody = (shape, eqs: Map<number, number>, equals) =>
           )
       | EqOpaque => entry([], [65, 0])
     }
+
+// The variant that a `Map`'s hash index is (ADR 0221, `arrays.mochi`).
+let hamtTy = "WasmHamt_"
+
+// A key's hash in [0, 2^30), by its rep (ADR 0221). A number hashes its bits
+// after `x + 0` (0x44 f64.const, 0xA0 f64.add) makes `-0` into `0`, and every
+// NaN hashes to 0, so equal keys under SameValueZero hash alike: the high and
+// low words xor (0xBD i64.reinterpret_f64, 0x42 i64.const, 0x88 i64.shr_u,
+// 0xA7 i32.wrap_i64, 0x73 i32.xor), then mix (0x6C i32.mul, 0x76 i32.shr_u),
+// mask (0x71 i32.and), and 0x1B select picks 0 for NaN (0x62 f64.ne). A bool
+// is its i32. Another rep hashes to 0: its keys share one collision list,
+// which a lookup scans. 0xB8 f64.convert_i32_u.
+let numHash = (rep, x, slot, extra: [WasmRep]) => switch rep {
+  | Some(RF64) => let bits = get(slot) ++ [189] in
+    let h = bits
+      ++ [167]
+      ++ bits
+      ++ [66, 32, 136, 167, 115, 65]
+      ++ sleb(73244475)
+      ++ [108]
+      ++ set(slot + 1)
+      ++ get(slot + 1)
+      ++ get(slot + 1)
+      ++ [65, 15, 118, 115, 65]
+      ++ sleb(1073741823)
+      ++ [113] in
+      {
+        code: x
+          ++ [68]
+          ++ f64Bytes(0)
+          ++ [160]
+          ++ set(slot)
+          ++ [65, 0]
+          ++ h
+          ++ get(slot)
+          ++ get(slot)
+          ++ [98, 27, 184],
+        rep: RF64,
+        extra: extra ++ [RF64, RI32]
+      }
+  | Some(RI32) => { code: x ++ [184], rep: RF64, extra }
+  | _ => { code: x ++ [26, 68] ++ f64Bytes(0), rep: RF64, extra }
+}
+
+/// The `wasm:js-string` imports that `strHash` calls, by function index.
+type WasmStrHashImports = { len: number, code: number, isStr: number }
+
+// A string key's hash in [0, 2^30): `h * 31 + code` over its UTF-16 code
+// units, masked. An `RStr` value can be a host value or a mixed union's
+// value, on which `length` traps, so `test` guards the loop (0x04 if f64
+// 0x7C, 0x05 else) and such a value hashes to 0. Locals: the string, the
+// index, the length and the hash. 0x02 block, 0x03 loop, 0x4E i32.ge_s,
+// 0x0D br_if, 0x0C br, 0x6A i32.add.
+let strHash = (x, imps: WasmStrHashImports, slot, extra: [WasmRep]) =>
+  {
+    code: x
+      ++ set(slot)
+      ++ get(slot)
+      ++ [16]
+      ++ uleb(imps.isStr)
+      ++ [4, 124]
+      ++ get(slot)
+      ++ [16]
+      ++ uleb(imps.len)
+      ++ set(slot + 2)
+      ++ [65, 0]
+      ++ set(slot + 1)
+      ++ [65, 0]
+      ++ set(slot + 3)
+      ++ [2, 64, 3, 64]
+      ++ get(slot + 1)
+      ++ get(slot + 2)
+      ++ [78, 13, 1]
+      ++ get(slot + 3)
+      ++ [65, 31, 108]
+      ++ get(slot)
+      ++ get(slot + 1)
+      ++ [16]
+      ++ uleb(imps.code)
+      ++ [106, 65]
+      ++ sleb(1073741823)
+      ++ [113]
+      ++ set(slot + 3)
+      ++ get(slot + 1)
+      ++ [65, 1, 106]
+      ++ set(slot + 1)
+      ++ [12, 0, 11, 11]
+      ++ get(slot + 3)
+      ++ [184, 5, 68]
+      ++ f64Bytes(0)
+      ++ [11],
+    rep: RF64,
+    extra: extra ++ [RStr, RI32, RI32, RI32]
+  }
 
 // A `Set` or a `Map` key, as `__wasm_keyEq` finds it (ADR 0196): on numbers
 // SameValueZero, `a == b` or both NaN (0x61 f64.eq, 0x62 f64.ne, 0x71
@@ -4686,6 +4854,44 @@ let isListAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spa
   | _ => false
 }
 
+// The `Map` or `Dict` literal type at `sp`: its namespace and entry type.
+type WasmMapLit = { ns: string, map: Types.Ty, entry: Types.Ty }
+let mapAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) |> Option.map(Schemes.widenLits) {
+  | Some(Types.TyCon("Map", [k, v])) => Some(
+      {
+        ns: "Map",
+        map: Types.TyCon("Map", [k, v]),
+        entry: Types.TyCon("tuple", [k, v])
+      }
+    )
+  | Some(Types.TyCon("Dict", [v])) => Some(
+      {
+        ns: "Dict",
+        map: Types.TyCon("Dict", [v]),
+        entry: Types.TyCon("tuple", [Types.tPrim("string"), v])
+      }
+    )
+  | _ => None
+}
+
+// The types of the nodes that `lowerMaps` makes (ADR 0221).
+let mapTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.EMap(entries, sp) => switch mapAt(tyAt, sp) {
+        | Some(mk) => let arr = Types.TyCon("Array", [mk.entry]) in
+            [
+              { span: synSpan(sp, 1), ty: Types.TyFn(arr, mk.map), sym: None },
+              { span: synSpan(sp, 2), ty: arr, sym: None }
+            ]
+              ++ (Array.range(0, Array.length(entries))
+                |> map(i =>
+                  { span: synSpan(sp, 3 + i), ty: mk.entry, sym: None }))
+        | None => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => mapTys(c, tyAt), children(e))
+
 // The types of the nodes that `lowerLists` makes (ADR 0212), from the type
 // of each `List` literal and each lazy switch's scrutinee.
 let listTys = (e, tyAt: Map<string, Types.Ty>) =>
@@ -4940,10 +5146,14 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let plain = stmts
     |> map(s => switch s {
       | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
-          lowerLists(uniqueLocals(
+          lowerMaps(lowerLists(uniqueLocals(
             lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
             Map.empty
-          ), (lsp: Ast.Span) => isListAt(tyAt, lsp))
+          ), (lsp: Ast.Span) =>
+            isListAt(
+              tyAt,
+              lsp
+            )), (msp: Ast.Span) => mapAt(tyAt, msp) |> Option.map(mk => mk.ns))
         ) in
         let free = Set.fromArray(
           freeRefs(low, Set.empty)
@@ -4965,6 +5175,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     ++ (stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
+            ++ mapTys(value, tyAt)
             ++ taskTys(value, tyAt)
             ++ taskCallTys(
               value,
