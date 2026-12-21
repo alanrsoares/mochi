@@ -97,3 +97,10 @@ testEach("doc attachment boundaries", [
     want: Some("no space\none space\n two spaces")
   }
 ], row => assertEq(row.want, docAt(row.src, row.index)))
+
+// The lexer is a loop (ADR 0220). Bun's stack is large enough that a
+// call per token also passes here; V8 in a browser is where it overflowed.
+test("a large source lexes", () => switch lex(Array.range(0, 20000) |> map(_ => "a \"s\"") |> Str.join(" ")) {
+  | Ok(toks) => Array.length(toks) |> assertEq(40001)
+  | Err(_) => false |> ok
+})

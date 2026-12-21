@@ -335,61 +335,86 @@ let lexParts = (src, parts, idx, total, wholeStart, wholeEnd, doc, toks) => swit
     }
 }
 
-// Emit one token: doc attaches and clears, the line now has a token, the
-// newline run resets. Mutually recursive with `go`.
-let emit = (src, tok, start, stop, doc, toks) =>
-  go(src, stop, [], 0, true, pushTok(mkTok(tok, start, stop, doc), toks))
-
-// Top-level entry for a "..." literal starting at its opening quote `i`.
-// Mutually recursive with `go` (continues the outer scan past the literal).
+// The token(s) of a "..." literal starting at its opening quote `i`, and
+// where the scan goes on.
 let lexString = (src, i, doc, toks) => switch scanTemplate(src, i) {
   | None => lexError("unterminated string literal", i, Str.length(src))
-  | Some(scanned) => switch lexParts(src, scanned.parts, 0, Array.length(scanned.parts), i, scanned.end, doc, toks) {
-      | Err(e) => Err(e)
-      | Ok(toks2) => go(src, scanned.end, [], 0, true, toks2)
-    }
+  | Some(scanned) => lexParts(
+      src,
+      scanned.parts,
+      0,
+      Array.length(scanned.parts),
+      i,
+      scanned.end,
+      doc,
+      toks
+    )
+      |> Result.map(toks2 => { toks: toks2, stop: scanned.end })
 }
+
+// One token: doc attaches and clears, the line now has a token, the newline
+// run resets.
+let tokAt = (tok, start, stop, doc, toks) =>
+  pushTok(mkTok(tok, start, stop, doc), toks)
 
 // One step per token. State mirrors the TS locals: `doc` is the pending
 // own-line `///` block, `nlRun` counts newlines since the last comment
 // (>= 2 = a blank line, which breaks doc attachment), `lineTok` says whether
 // the current line already has a token (makes a comment "trailing").
-let go = (src, i, doc, nlRun, lineTok, toks) => switch Str.get(i, src) {
-  | None => Ok(bufToks(pushTok(mkTok(TEof, i, i, doc), toks)))
-  | Some(c) when isSpace(c) => c == "\n"
-      ? let n = nlRun + 1 in
-      let kept = n < 2 ? doc : [] in go(src, i + 1, kept, n, false, toks)
-      : go(src, i + 1, doc, nlRun, lineTok, toks)
-  | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => switch scanComment(src, i, lineTok) {
-      | Trailing(stop) => go(src, stop, doc, nlRun, lineTok, toks)
-      | PlainOwn(stop) => go(src, stop, [], 0, lineTok, toks)
-      | DocLine(text, stop) => go(
-          src,
-          stop,
-          Array.append(text, doc),
-          0,
-          lineTok,
-          toks
-        )
+// A `loop`: a call per token grows the stack, and a large source, such as
+// the wasm helpers' (ADR 0207), overflows V8's.
+let go = (src, i0, doc0, nlRun0, lineTok0, toks0) =>
+  loop (i = i0, doc = doc0, nlRun = nlRun0, lineTok = lineTok0, toks = toks0) {
+    switch Str.get(i, src) {
+      | None => Ok(bufToks(pushTok(mkTok(TEof, i, i, doc), toks)))
+      | Some(c) when isSpace(c) => c == "\n"
+          ? recur(i + 1, nlRun + 1 < 2 ? doc : [], nlRun + 1, false, toks)
+          : recur(i + 1, doc, nlRun, lineTok, toks)
+      | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => switch scanComment(src, i, lineTok) {
+          | Trailing(stop) => recur(stop, doc, nlRun, lineTok, toks)
+          | PlainOwn(stop) => recur(stop, [], 0, lineTok, toks)
+          | DocLine(text, stop) => recur(
+              stop,
+              Array.append(text, doc),
+              0,
+              lineTok,
+              toks
+            )
+        }
+      | Some("\"") => switch lexString(src, i, doc, toks) {
+          | Err(e) => Err(e)
+          | Ok(next) => recur(next.stop, [], 0, true, next.toks)
+        }
+      | Some(c) => switch nextTok(src, i, c) {
+          | Err(e) => Err(e)
+          | Ok(next) => recur(
+              next.stop,
+              [],
+              0,
+              true,
+              tokAt(next.tok, i, next.stop, doc, toks)
+            )
+        }
     }
-  | Some(c) => Str.slice(i, i + 3, src) == "..."
-      ? emit(src, TSpread, i, i + 3, doc, toks)
-      : switch digraphTok(Str.slice(i, i + 2, src)) {
-        | Some(t) => emit(src, t, i, i + 2, doc, toks)
-        | None => c == "\""
-            ? lexString(src, i, doc, toks)
-            : numStart(src, i, c)
-            ? let j = scanWhile(isNumChar, src, i + 1) in
-            let raw = Str.slice(i, j, src) in
-              emit(src, TNum(numValue(raw), raw), i, j, doc, toks)
-            : switch punctTok(c) {
-              | Some(t) => emit(src, t, i, i + 1, doc, toks)
-              | None => isIdStart(c)
-                  ? let j = scanWhile(isIdChar, src, i + 1) in
-                    emit(src, identTok(Str.slice(i, j, src)), i, j, doc, toks)
-                  : lexError("unexpected char '${c}'", i, i + 1)
-            }
-      }
-}
+  }
+
+// The token at `i` that is not a string, a comment or a space, and its end.
+let nextTok = (src, i, c) =>
+  Str.slice(i, i + 3, src) == "..."
+    ? Ok({ tok: TSpread, stop: i + 3 })
+    : switch digraphTok(Str.slice(i, i + 2, src)) {
+      | Some(t) => Ok({ tok: t, stop: i + 2 })
+      | None => numStart(src, i, c)
+          ? let j = scanWhile(isNumChar, src, i + 1) in
+          let raw = Str.slice(i, j, src) in
+            Ok({ tok: TNum(numValue(raw), raw), stop: j })
+          : switch punctTok(c) {
+            | Some(t) => Ok({ tok: t, stop: i + 1 })
+            | None => isIdStart(c)
+                ? let j = scanWhile(isIdChar, src, i + 1) in
+                  Ok({ tok: identTok(Str.slice(i, j, src)), stop: j })
+                : lexError("unexpected char '${c}'", i, i + 1)
+          }
+    }
 
 export let lex = src => go(src, 0, [], 0, false, [])

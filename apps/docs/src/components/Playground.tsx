@@ -20,7 +20,7 @@ const EDITOR_LINE_HEIGHT = 19.5;
 const EDITOR_PAD_TOP = 16;
 
 type RightTab = "preview" | "code" | "problems";
-type EmitTarget = "js" | "ts" | "dts";
+type EmitTarget = "js" | "ts" | "dts" | "wasm";
 
 const EMIT_TARGETS = [
   {
@@ -44,6 +44,13 @@ const EMIT_TARGETS = [
     file: "app.d.mochi.ts",
     detail: "The inferred types available to TypeScript consumers.",
   },
+  {
+    id: "wasm",
+    label: "WebAssembly",
+    lang: "js",
+    file: "app.wasm",
+    detail: "The WasmGC module's size, imports and exports, and each no-argument export run on it.",
+  },
 ] as const;
 
 const RESULT_VIEWS = [
@@ -62,6 +69,7 @@ export function Playground() {
     outputJs,
     outputTs,
     outputDts,
+    outputWasm,
     outputSource,
     diagnostics,
     compileMs,
@@ -267,7 +275,12 @@ export function Playground() {
     </div>
   );
 
-  const emits: Record<EmitTarget, string> = { js: outputJs, ts: outputTs, dts: outputDts };
+  const emits: Record<EmitTarget, string> = {
+    js: outputJs,
+    ts: outputTs,
+    dts: outputDts,
+    wasm: outputWasm,
+  };
   const target = EMIT_TARGETS.find((t) => t.id === emitTarget)!;
   const generated = emits[emitTarget];
   const copyGenerated = async (): Promise<void> => {

@@ -15,6 +15,7 @@ export type PlaygroundCompile = {
   outputJs: string;
   outputTs: string;
   outputDts: string;
+  outputWasm: string;
   outputSource: string | null;
   diagnostics: Diagnostic[];
   compileMs: number | null;
@@ -30,6 +31,7 @@ export function usePlaygroundCompile(
   const [outputJs, setOutputJs] = useState("");
   const [outputTs, setOutputTs] = useState("");
   const [outputDts, setOutputDts] = useState("");
+  const [outputWasm, setOutputWasm] = useState("");
   const [outputSource, setOutputSource] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
   const [compileMs, setCompileMs] = useState<number | null>(null);
@@ -57,6 +59,7 @@ export function usePlaygroundCompile(
           setOutputJs(result.value.js);
           setOutputTs(result.value.ts);
           setOutputDts(result.value.dts);
+          setOutputWasm(result.value.wasm);
           setCompileMs(result.value.ms);
           return;
         }
@@ -64,6 +67,7 @@ export function usePlaygroundCompile(
         setOutputJs("");
         setOutputTs("");
         setOutputDts("");
+        setOutputWasm("");
         setCompileMs(result.error.ms);
         if (result.error.diagnostics) {
           setDiagnostics(result.error.diagnostics);
@@ -89,6 +93,7 @@ export function usePlaygroundCompile(
     outputJs,
     outputTs,
     outputDts,
+    outputWasm,
     outputSource,
     diagnostics,
     compileMs,
