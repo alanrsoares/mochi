@@ -1,7 +1,7 @@
 // The CLI reports an error in an imported module at that module's own file,
 // line and column, on every backend.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoPath } from "@mochi/test-support";
@@ -23,6 +23,7 @@ beforeAll(() => {
       `${dep}-entry.mochi`,
       `import { bad } from "./${dep}"\nexport let main = (x: number) => bad(x)\n`,
     );
+  mkdirSync(join(dir, "folder.mochi"));
   write("own.mochi", 'let a = 1\nexport let b = a + "s"\n');
 });
 
@@ -53,3 +54,11 @@ test.each(COMMANDS.map((c) => [c.join(" "), c] as const))(
     expect(stderrOf(...command, "own.mochi")).toBe('own.mochi:2:20: cannot unify number with "s"');
   },
 );
+
+test.each(["js", "ts", "wasm"])("mochi build --emit=%s reports an unreadable entry", (emit) => {
+  for (const entry of ["folder.mochi", "missing.mochi"]) {
+    const err = stderrOf("build", `--emit=${emit}`, entry);
+    expect(err).toStartWith(`${entry}:1:1: `);
+    expect(err).toContain("cannot read module");
+  }
+});

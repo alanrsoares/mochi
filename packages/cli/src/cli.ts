@@ -6,7 +6,7 @@
  * fallback.
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   expandMochiGlobs,
@@ -35,7 +35,7 @@ import {
 } from "@mochi/compiler/wasm/portable";
 import { format } from "@mochi/dx/format";
 import { match } from "@onrails/pattern";
-import { isErr } from "@onrails/result";
+import { isErr, trySync, unwrapOr } from "@onrails/result";
 import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 
@@ -93,9 +93,11 @@ function printCompiler(
     const src =
       path === entry && entrySrc !== undefined
         ? entrySrc
-        : existsSync(path)
-          ? readFileSync(path, "utf8")
-          : "";
+        : // The error can be that this path is missing or is a directory.
+          unwrapOr(
+            trySync(() => readFileSync(path, "utf8")),
+            "",
+          );
     const before = src.slice(0, start);
     const line = before.split("\n").length;
     const col = start - before.lastIndexOf("\n");
