@@ -21,9 +21,14 @@ host imports of ADR 0218 already run the runtime's `eq`, `compare` and
 2. **`$host` is a JS value, as a mixed union is.** `==`, `compare`, `show`
    and an interpolation hole on one call the ADR 0218 imports, and a module
    that holds one imports them.
+3. **A struct's string fields compare through the runtime too,** when the
+   module imports `eqAny` and `compareAny`: a string field may hold a host
+   value or a mixed union's value, and its rep does not say which. On a
+   string the runtime's `eq` and `compare` agree with the string builtins.
 
 ## Consequences
 
 - `==`, `compare` and `show` on a host value agree with the JS backend.
-- `$host` inside a record or a variant still compares through the struct's
-  own `eq`, which calls the string builtin on that field.
+- A record or variant that holds a host value or a mixed union compares
+  as on JS. A module with either pays a host call per string field.
+- A record literal fits a union field by boxing its member (ADR 0217).

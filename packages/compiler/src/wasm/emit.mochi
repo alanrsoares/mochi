@@ -2623,9 +2623,19 @@ let fitField = (ctx: WasmCtx, a: WasmRec, slot, l, want) => switch fieldOf(a, l)
   | Some((j, have)) when have == want => Some(
       [32] ++ uleb(slot) ++ structGet(a.idx, j)
     )
-  | Some((j, _)) => ctorAt(ctx, "Some", want)
-      |> Option.map(c =>
-        newCtor(c, [32] ++ uleb(slot) ++ structGet(a.idx, j), []).code)
+  | Some((j, have)) =>
+    // An optional field takes `Some`; a union field boxes the member
+    // (ADR 0217).
+    let get = [32] ++ uleb(slot) ++ structGet(a.idx, j) in
+      switch ctorAt(ctx, "Some", want) {
+        | Some(c) => Some(newCtor(c, get, []).code)
+        | None => let g = fitUnion(
+            ctx,
+            { code: get, rep: have, extra: [] },
+            want
+          ) in
+            g.rep == want ? Some(g.code) : None
+      }
   | None => ctorAt(ctx, "None", want)
       |> Option.map(c => newCtor(c, [], []).code)
 }
@@ -5388,12 +5398,18 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     | Ok(ps) => Array.drop(1, ps)
     | Err(_) => []
   } in
-  let equals = Map.get("equals", shared.imports) |> Option.unwrapOr(0) in
+  // A string field may hold a mixed union's or a host value (ADR 0217, 0219):
+  // when the module has one, string fields compare through the runtime's.
+  let anyImport = (any, str) => switch Map.get(any, shared.imports) {
+    | Some(i) => i
+    | None => Map.get(str, shared.imports) |> Option.unwrapOr(0)
+  } in
+  let equals = anyImport("eqAny", "equals") in
   let eqBodies = eqIdxs |> map(i => eqBody(eqShape(tys, i), eqs, equals)) in
   // After the eq functions: two converters per struct type an export
   // reaches, to JS and from JS, then one exported wrapper per converted
   // export (ADR 0180). Each is its name, its type and its body.
-  let strCmp = Map.get("compare", shared.imports) |> Option.unwrapOr(0) in
+  let strCmp = anyImport("compareAny", "compare") in
   let cmpFns = cmpIdxs
     |> map(i =>
       (
