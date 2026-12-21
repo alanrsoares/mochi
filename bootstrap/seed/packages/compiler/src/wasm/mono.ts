@@ -1792,34 +1792,65 @@ const hoistLocals = (
   );
 };
 const isGeneric: (sc: Scheme) => boolean = (sc: Scheme) => length(sc.vars) + length(sc.rvars) > 0;
+const within = (sorted: [number, TypeAt][], starts: TypeAt[], sp: SpanAt): TypeAt[] => {
+  const lo: number = firstFrom(starts, sp.start);
+  return map(
+    (it: [number, TypeAt]) => (([, t]: [number, TypeAt]) => t)(it),
+    _Array_sortBy(
+      (it: [number, TypeAt]) => (([i, ,]: [number, TypeAt]) => i)(it),
+      _Array_take(firstFrom(starts, sp.end + 1) - lo, _Array_drop(lo, sorted)),
+    ),
+  );
+};
 const fnsOf = (
   stmts: Stmt[],
   env: Map<string, Scheme>,
   typed: TypeAt[],
   keep: (a: Scheme) => boolean,
-): [string, MonoFn][] =>
-  _Array_flatMap(
+): [string, MonoFn][] => {
+  const sorted: [number, TypeAt][] = _Array_sortBy(
+    (it: [number, TypeAt]) => (([, t]: [number, TypeAt]) => t.span.start)(it),
+    _Array_flatMap(
+      (i: number) =>
+        _Option_mapOr(
+          [] as [number, TypeAt][],
+          (t: TypeAt) => [_tuple(i, t)],
+          _Array_get(i, typed),
+        ),
+      _Array_range(0, length(typed)),
+    ),
+  );
+  const starts: TypeAt[] = map(
+    (it: [number, TypeAt]) => (([, t]: [number, TypeAt]) => t)(it),
+    sorted,
+  );
+  return _Array_flatMap(
     (s: Stmt) =>
       ((_v) =>
         _v._tag === "SLet" && _v.value._tag === "ELambda"
-          ? (({ name }) =>
+          ? (({ name, span: sp }) =>
               ((_v) =>
                 _v._tag === "Some" && (({ value: sc }) => keep(sc))(_v)
-                  ? (({ value: sc }) => [_tuple(name, { stmt: s, ty: sc.ty, typed: typed })])(_v)
+                  ? (({ value: sc }) => [
+                      _tuple(name, { stmt: s, ty: sc.ty, typed: within(sorted, starts, sp) }),
+                    ])(_v)
                   : ([] as [string, MonoFn][]))(_Map_get(name, env)))(
               _v as Extract<Stmt, { _tag: "SLet" }> & {
                 value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
               },
             )
           : _v._tag === "SLet"
-            ? (({ name }) =>
+            ? (({ name, span: sp }) =>
                 ((_v) =>
                   _v._tag === "Some" && (({ value: sc }) => isGeneric(sc))(_v)
-                    ? (({ value: sc }) => [_tuple(name, { stmt: s, ty: sc.ty, typed: typed })])(_v)
+                    ? (({ value: sc }) => [
+                        _tuple(name, { stmt: s, ty: sc.ty, typed: within(sorted, starts, sp) }),
+                      ])(_v)
                     : ([] as [string, MonoFn][]))(_Map_get(name, env)))(_v)
             : ([] as [string, MonoFn][]))(s),
     stmts,
   );
+};
 const monomorphize$ = (
   stmts0: Stmt[],
   env0: Map<string, Scheme>,
