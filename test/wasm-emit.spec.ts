@@ -2966,6 +2966,43 @@ export let out = () => time(d)`,
       9,
     ],
     [
+      "==, compare and show on an extern type run the runtime's (ADR 0219)",
+      `extern type Date
+extern date : number -> Date = new "Date"
+let a = date(5)
+let b = date(5)
+let flag = x => x ? "t" : "f"
+export let out = () => flag(a == b) ++ flag(a == a) ++ show(compare(a, b)) ++ flag(show(a) == show(b))`,
+      "tt0t",
+    ],
+    [
+      "== and compare on a record that holds an extern type (ADR 0219)",
+      `extern type Date
+extern date : number -> Date = new "Date"
+type W = { d: Date, n: number }
+let a: W = { d: date(5), n: 1 }
+let b: W = { d: date(5), n: 2 }
+export let out = () => (a == a ? 10 : 0) + (a == b ? 100 : 0) + compare(a, b)`,
+      9,
+    ],
+    [
+      "a union of extern types alone is a host value (ADR 0219)",
+      `extern type A
+extern type B
+extern mkA : number -> A = new "Date"
+let f = (x: A | B) => x == x ? 1 : 0
+export let out = () => f(mkA(1))`,
+      1,
+    ],
+    [
+      "show as a value on an extern type (ADR 0219)",
+      `extern type Label
+extern label : number -> Label = new "Number"
+let render = (f: Label -> string, l: Label) => f(l)
+export let out = () => render(show, label(3))`,
+      "3",
+    ],
+    [
       "variadic and get_index",
       `extern max : [number] -> number = variadic "Math" "max"
 extern at : [number] -> string -> number = get_index
@@ -3085,6 +3122,16 @@ describe("mixed unions (ADR 0217)", () => {
       "show as the runtime's show",
       `type P = { a: number }\nlet k = (x: number | string | bool | P) => show(x)\nlet p: P = { a: 1 }\nexport let out = () => [k(1), k("s"), k(true), k(p)]`,
       ["1", '"s"', "true", "{ a: 1 }"],
+    ],
+    [
+      "== and compare on a record that holds a mixed union",
+      `type R = { v: number | string }\nlet a: R = { v: 1 }\nlet b: R = { v: "x" }\nexport let out = () => (a == a ? 10 : 0) + (a == b ? 100 : 0) + compare(a, b)`,
+      10,
+    ],
+    [
+      "show as a value on a mixed union",
+      `let render = (f: (number | string) -> string, x: number | string) => f(x)\nexport let out = () => render(show, 1) ++ render(show, "s")`,
+      '1"s"',
     ],
     [
       "an interpolation hole as a JS template's",

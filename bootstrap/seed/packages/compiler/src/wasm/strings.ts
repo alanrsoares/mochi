@@ -10,6 +10,7 @@ export const stringsSrc = _Str_join("\n", [
   'extern __wasm_strFrom : number -> string = "wasm" "strFrom"',
   'extern __wasm_hostShowNumber : number -> string = "mochi:host" "showNumber"',
   'extern __wasm_hostShowString : string -> string = "mochi:host" "showString"',
+  'extern __wasm_hostShowAny<A> : A -> string = "mochi:host" "show"',
   'extern __wasm_hostToUpper : string -> string = "mochi:host" "toUpper"',
   'extern __wasm_hostToLower : string -> string = "mochi:host" "toLower"',
   'extern __wasm_hostTrim : string -> string = "mochi:host" "trim"',
@@ -64,6 +65,7 @@ export const stringsSrc = _Str_join("\n", [
   "let __wasm_capitalize = (s: string) => let n = __wasm_strLen(s) in n == 0 ? s : __wasm_hostToUpper(__wasm_strSub(s, 0, 1)) ++ __wasm_strSub(s, 1, n)",
   "let __wasm_show_number = n => __wasm_hostShowNumber(n)",
   "let __wasm_show_string = s => __wasm_hostShowString(s)",
+  "let __wasm_show_host = v => __wasm_hostShowAny(v)",
   'let __wasm_show_bool = b => b ? "true" : "false"',
   'let __wasm_show_unit = (u: ()) => "undefined"',
 ]);

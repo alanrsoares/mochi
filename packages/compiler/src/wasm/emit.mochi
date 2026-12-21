@@ -380,11 +380,22 @@ let collTy = (label, arr) =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
-// The members of each union in `ty` of more than one base (ADR 0217).
+// An `extern type`'s value: no identifier can spell the name (ADR 0219).
+let hostTy = Types.TyCon("$host", [])
+
+// Whether a union's value is a JS value: its members have more than one
+// base (ADR 0217), or their one base is a host value (ADR 0219).
+let jsUnion = ms => switch unionBases(ms) {
+  | [Types.TyCon("$host", [])] => true
+  | bs => Array.length(bs) > 1
+}
+
+// The members of each union in `ty` whose value is a JS value.
 let mixedMembers = ty => switch ty {
-  | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
+  | Types.TyOneOf(ms) => jsUnion(ms)
       ? ms ++ Array.flatMap(mixedMembers, ms)
       : []
+  | Types.TyCon("$host", []) => [hostTy]
   | Types.TyCon(_, ts) => Array.flatMap(mixedMembers, ts)
   | Types.TyFn(a, b) => mixedMembers(a) ++ mixedMembers(b)
   | Types.TyRecord(row) => rowAll(row)
@@ -398,10 +409,14 @@ let mixedMembers = ty => switch ty {
 // each node.
 let widenLits = ty => switch ty {
   | Types.TySingleton(_, _) => Schemes.widenLits(ty)
+  | Types.TyCon("$host", []) => Types.TyCon("string", [])
   | Types.TyOneOf(ms) =>
     // A union of one base is that base; a mixed one is a JS value, an
     // `externref` as a string is (ADR 0217).
-    switch unionBases(ms) { | [w] => w | _ => Types.TyCon("string", []) }
+    switch unionBases(ms) {
+      | [w] => widenLits(w)
+      | _ => Types.TyCon("string", [])
+    }
   | Types.TyCon("Set", [t]) => collTy(setLabel, Types.TyCon("Array", [t]))
   | Types.TyCon("Map", [k, v]) => collTy(
       mapLabel,
@@ -440,13 +455,11 @@ export let aliasTys = ty => switch ty {
   | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(aliasTys))
   | t => t
 }
-/// A type with each name in `names`, an `extern type` (ADR 0216), as a
-/// `string`: a host value travels as an `externref`, as an `AbortSignal`
-/// does. shortcut: `==`, `compare` and `show` on one call the string
-/// builtins, which trap on a value that is not a string; an externref rep
-/// of its own that calls the runtime's `eq` would lift that.
+/// A type with each name in `names`, an `extern type` (ADR 0216), as
+/// `hostTy`: a host value travels as an `externref`, as a string does, and
+/// its `==`, `compare` and `show` run the runtime's (ADR 0219).
 let opaqueTys = (names: Set<string>, ty) => switch ty {
-  | Types.TyCon(n, []) when Set.has(n, names) => Types.tPrim("string")
+  | Types.TyCon(n, []) when Set.has(n, names) => hostTy
   | Types.TyCon(n, args) => Types.TyCon(
       n,
       args |> map(a => opaqueTys(names, a))
@@ -2214,11 +2227,13 @@ let genMixed = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
       | _ => unsupported("'${name}' on a union of more than one base type", sp)
     }
 
-// Whether the value of `e` is a mixed union's JS value (ADR 0217).
+// Whether the value of `e` is a mixed union's JS value (ADR 0217) or an
+// `extern type`'s (ADR 0219).
 let mixedAt = (ctx: WasmCtx, e) =>
   Map.get(spanKey(exprSpan(e)), ctx.tys)
     |> Option.exists(t => switch t {
-      | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
+      | Types.TyOneOf(ms) => jsUnion(ms)
+      | Types.TyCon("$host", []) => true
       | _ => false
     })
 
@@ -2618,9 +2633,19 @@ let fitField = (ctx: WasmCtx, a: WasmRec, slot, l, want) => switch fieldOf(a, l)
   | Some((j, have)) when have == want => Some(
       [32] ++ uleb(slot) ++ structGet(a.idx, j)
     )
-  | Some((j, _)) => ctorAt(ctx, "Some", want)
-      |> Option.map(c =>
-        newCtor(c, [32] ++ uleb(slot) ++ structGet(a.idx, j), []).code)
+  | Some((j, have)) =>
+    // An optional field takes `Some`; a union field boxes the member
+    // (ADR 0217).
+    let get = [32] ++ uleb(slot) ++ structGet(a.idx, j) in
+      switch ctorAt(ctx, "Some", want) {
+        | Some(c) => Some(newCtor(c, get, []).code)
+        | None => let g = fitUnion(
+            ctx,
+            { code: get, rep: have, extra: [] },
+            want
+          ) in
+            g.rep == want ? Some(g.code) : None
+      }
   | None => ctorAt(ctx, "None", want)
       |> Option.map(c => newCtor(c, [], []).code)
 }
@@ -5383,12 +5408,18 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     | Ok(ps) => Array.drop(1, ps)
     | Err(_) => []
   } in
-  let equals = Map.get("equals", shared.imports) |> Option.unwrapOr(0) in
+  // A string field may hold a mixed union's or a host value (ADR 0217, 0219):
+  // when the module has one, string fields compare through the runtime's.
+  let anyImport = (any, str) => switch Map.get(any, shared.imports) {
+    | Some(i) => i
+    | None => Map.get(str, shared.imports) |> Option.unwrapOr(0)
+  } in
+  let equals = anyImport("eqAny", "equals") in
   let eqBodies = eqIdxs |> map(i => eqBody(eqShape(tys, i), eqs, equals)) in
   // After the eq functions: two converters per struct type an export
   // reaches, to JS and from JS, then one exported wrapper per converted
   // export (ADR 0180). Each is its name, its type and its body.
-  let strCmp = Map.get("compare", shared.imports) |> Option.unwrapOr(0) in
+  let strCmp = anyImport("compareAny", "compare") in
   let cmpFns = cmpIdxs
     |> map(i =>
       (
