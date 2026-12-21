@@ -141,54 +141,81 @@ import {
 import * as Strings from "./strings";
 
 export const noSubst: Subst = { tv: new Map([]), rv: new Map([]) };
-const applyTy$ = (s: Subst, t: Ty): Ty => {
+const applyTy$ = (s: Subst, t: Ty): Ty =>
+  _Map_size(s.tv) + _Map_size(s.rv) === 0 ? t : _Option_unwrapOr(t, applyOpt(s, t));
+export const applyTy: _Curry<[s: Subst, t: Ty], Ty> = _curry(2, applyTy$);
+const applyOpt = (s: Subst, t: Ty): Option<Ty> => {
   const $match = t;
   switch ($match._tag) {
     case "TyVar": {
       const { id } = $match;
-      return _Option_unwrapOr(t, _Map_get(id, s.tv));
+      return _Map_get(id, s.tv);
     }
     case "TyCon": {
       const { name: n, args } = $match;
-      return Types.TyCon(
-        n,
-        map((a: Ty) => applyTy$(s, a), args),
-      );
+      return _Option_map((xs: Ty[]) => Types.TyCon(n, xs), applyAll(s, args));
     }
     case "TyFn": {
       const { from: a, to: b } = $match;
-      return Types.TyFn(applyTy$(s, a), applyTy$(s, b));
+      return ((_v) =>
+        _v[0]._tag === "None" && _v[1]._tag === "None"
+          ? (None as Option<Ty>)
+          : (([x, y]) =>
+              Some(Types.TyFn(_Option_unwrapOr(a, x), _Option_unwrapOr(b, y))) as Option<Ty>)(_v))(
+        _tuple(applyOpt(s, a), applyOpt(s, b)),
+      );
     }
     case "TyRecord": {
       const { row } = $match;
-      return Types.TyRecord(applyRow(s, row));
+      return _Option_map((r: Row) => Types.TyRecord(r), applyRowOpt(s, row));
     }
     case "TyOneOf": {
       const { members: ms } = $match;
-      return Types.TyOneOf(map((m: Ty) => applyTy$(s, m), ms));
+      return _Option_map((xs: Ty[]) => Types.TyOneOf(xs), applyAll(s, ms));
     }
     case "TySingleton": {
-      return t;
+      return None as Option<Ty>;
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-export const applyTy: _Curry<[s: Subst, t: Ty], Ty> = _curry(2, applyTy$);
-const applyRow = (s: Subst, row: Row): Row => {
+const applyAll = (s: Subst, ts: Ty[]): Option<Ty[]> => {
+  const pairs: [Ty, Option<Ty>][] = map((a: Ty) => _tuple(a, applyOpt(s, a)), ts);
+  return _Option_isSome(
+    _Array_find(
+      (p: [Ty, Option<Ty>]) => (([, o]: [Ty, Option<Ty>]) => _Option_isSome(o))(p),
+      pairs,
+    ),
+  )
+    ? (Some(
+        map(
+          (p: [Ty, Option<Ty>]) => (([a, o]: [Ty, Option<Ty>]) => _Option_unwrapOr(a, o))(p),
+          pairs,
+        ),
+      ) as Option<Ty[]>)
+    : (None as Option<Ty[]>);
+};
+const applyRowOpt = (s: Subst, row: Row): Option<Row> => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { label: l, fieldType: t, optional: o, rest } = $match;
-      return Types.RowExtend(l, applyTy$(s, t), o, applyRow(s, rest));
+      return ((_v) =>
+        _v[0]._tag === "None" && _v[1]._tag === "None"
+          ? (None as Option<Row>)
+          : (([x, y]) =>
+              Some(
+                Types.RowExtend(l, _Option_unwrapOr(t, x), o, _Option_unwrapOr(rest, y)),
+              ) as Option<Row>)(_v))(_tuple(applyOpt(s, t), applyRowOpt(s, rest)));
     }
     case "RowVar": {
       const { id } = $match;
-      return _Option_unwrapOr(row, _Map_get(id, s.rv));
+      return _Map_get(id, s.rv);
     }
     case "RowEmpty": {
-      return row;
+      return None as Option<Row>;
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -1042,24 +1069,26 @@ const defaults: <A>(
     const s: Subst = unitSubst(free, keep);
     return _Map_size(s.tv) + _Map_size(s.rv) === 0
       ? { tys: tys, changed: [] as Ty[] }
-      : ((pairs: [string, Ty, Ty][]) => ({
+      : ((pairs: [string, Ty, Option<Ty>][]) => ({
           tys: _Map_fromEntries(
             map(
-              (p: [string, Ty, Ty]) => (([k, , t2]: [string, Ty, Ty]) => _tuple(k, t2))(p),
+              (p: [string, Ty, Option<Ty>]) =>
+                (([k, t, o]: [string, Ty, Option<Ty>]) => _tuple(k, _Option_unwrapOr(t, o)))(p),
               pairs,
             ),
           ),
           changed: _Array_flatMap(
-            (p: [string, Ty, Ty]) =>
-              (([, t, t2]: [string, Ty, Ty]) => (eq(t2, t) ? ([] as Ty[]) : [t2]))(p),
+            (p: [string, Ty, Option<Ty>]) =>
+              (([, , o]: [string, Ty, Option<Ty>]) =>
+                _Option_mapOr([] as Ty[], (t2: Ty) => [t2], o))(p),
             pairs,
           ),
         }))(
           _Array_flatMap(
             (k: string) =>
               _Option_mapOr(
-                [] as [string, Ty, Ty][],
-                (t: Ty) => [_tuple(k, t, applyTy$(s, t))],
+                [] as [string, Ty, Option<Ty>][],
+                (t: Ty) => [_tuple(k, t, applyOpt(s, t))],
                 _Map_get(k, tys),
               ),
             _Map_keys(tys),
