@@ -59,10 +59,10 @@ export type RecoveryCtx = {
 };
 export type RecoveryGraphState = { ctx: RecoveryCtx; errors: MErr[] };
 /**
- * A module parsed at offset `base` of the graph: its source behind `base`
- * spaces, so its spans differ from every other module's.
+ * A module's place in the graph: its spans move by `base`, so they differ
+ * from every other module's.
  */
-export type WasmPlaced = { path: string; src: string; stmts: Stmt[]; base: number; size: number };
+export type WasmPlaced = { path: string; loaded: Loaded; base: number; size: number };
 export type WasmPlacing = { base: number; placed: WasmPlaced[] };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -142,7 +142,6 @@ import {
   length,
   map,
   mod,
-  mod as _op_mod,
   reduce,
 } from "@mochi/compiler/runtime";
 
@@ -3167,24 +3166,6 @@ export const buildModulesTs: _Curry<
   Result<ModuleOutput[], MErr[]>
 > = _curry(2, buildModulesTs$);
 
-const spaces: (n: number) => string = (n: number) => {
-  let s: string = "";
-  let b: string = " ";
-  let k: number = n;
-  while (true) {
-    if (k <= 0) {
-      return s;
-    } else {
-      const $recur0: string = _op_mod(k, 2) === 1 ? `${s}${b}` : s;
-      const $recur1: string = `${b}${b}`;
-      const $recur2: number = (k - _op_mod(k, 2)) / 2;
-      s = $recur0;
-      b = $recur1;
-      k = $recur2;
-      continue;
-    }
-  }
-};
 const inPlaced: <A>(
   placed: WasmPlaced[],
   kind: string,
@@ -3702,15 +3683,7 @@ const placeAll: (graph: Loaded[]) => WasmPlaced[] = (graph: Loaded[]) =>
         const size: number = _Str_length(m.src);
         return {
           base: st.base + size + 1,
-          placed: concat(st.placed, [
-            {
-              path: m.path,
-              src: `${spaces(st.base)}${m.src}`,
-              stmts: st.base === 0 ? m.stmts : map((s: Stmt) => shStmt(s, st.base), m.stmts),
-              base: st.base,
-              size: size,
-            },
-          ]),
+          placed: concat(st.placed, [{ path: m.path, loaded: m, base: st.base, size: size }]),
         };
       }),
       { base: 0, placed: [] as WasmPlaced[] },
@@ -3769,9 +3742,9 @@ const inferPlaced = (placed: WasmPlaced[], opts: Opts): Result<LinkModule[], MEr
             () => acc,
             (st) =>
               _Result_match(
-                inferModule(st.ctx, { path: p.path, src: p.src, stmts: p.stmts }, opts),
+                inferModule(st.ctx, p.loaded, opts),
                 (e) =>
-                  Err(inPlaced(placed, e.kind, e)) as Result<
+                  Err(atPath(e.kind, p.path, e)) as Result<
                     {
                       ctx: {
                         exportsByPath: Map<string, Map<string, Scheme>>;
@@ -3806,12 +3779,16 @@ const inferPlaced = (placed: WasmPlaced[], opts: Opts): Result<LinkModule[], MEr
                         deps: _Map_fromEntries(
                           map(
                             (f: string) => _tuple(f, resolveImport(p.path, f)),
-                            importFroms(p.stmts),
+                            importFroms(p.loaded.stmts),
                           ),
                         ),
-                        stmts: x.stmts,
+                        stmts:
+                          p.base === 0 ? x.stmts : map((s: Stmt) => shStmt(s, p.base), x.stmts),
                         env: x.env,
-                        typed: x.types,
+                        typed:
+                          p.base === 0
+                            ? x.types
+                            : map((t: TypeAt) => ({ ...t, span: shSp(t.span, p.base) }), x.types),
                       },
                     ]),
                   }) as Result<

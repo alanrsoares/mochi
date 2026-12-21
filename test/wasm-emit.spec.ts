@@ -2451,6 +2451,18 @@ export let mine = x => sq(x)`,
     expect(main.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
   });
 
+  // Each module infers at its own offsets (ADR 0233).
+  test("a type error in a later module points into it", () => {
+    const main = `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x) + "a"\n`;
+    const r = buildGraph(
+      { "dep.mochi": "export let ok = x => x\n", "main.mochi": main },
+      "main.mochi",
+    );
+    const e = r._tag === "Err" ? r.error[0] : undefined;
+    expect(e?.message).toContain("main.mochi'");
+    expect(main.slice(e?.start, e?.end)).toBe(`"a"`);
+  });
+
   test("two modules may declare one constructor name (ADR 0181)", () => {
     const c = graphExports(
       {
