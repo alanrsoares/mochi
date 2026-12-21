@@ -2847,9 +2847,19 @@ const genIntrinsic = (
                                 _Map_get("test", ctx.imports),
                               ),
                             )
-                          : ((r) => Ok(numHash(r, x, slot, s.extra)) as Result<WasmGen, PErr[]>)(
-                              _v,
-                            ))(_Array_head(s.reps)))(_v)
+                          : _v._tag === "Some" && _v.value._tag === "RRef"
+                            ? (({ value: { base: i } }) =>
+                                Ok(structHash(ctx, i, x, s.extra)) as Result<WasmGen, PErr[]>)(
+                                _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+                                  value: Extract<
+                                    Extract<Option<WasmRep>, { _tag: "Some" }>["value"],
+                                    { _tag: "RRef" }
+                                  >;
+                                },
+                              )
+                            : ((r) => Ok(numHash(r, x, slot, s.extra)) as Result<WasmGen, PErr[]>)(
+                                _v,
+                              ))(_Array_head(s.reps)))(_v)
                   : _v[0] === "__wasm_hashes" && _v[1].length === 1
                     ? (([, [x]]) =>
                         ((hashes: number) =>
@@ -2865,7 +2875,24 @@ const genIntrinsic = (
                                 ? 1
                                 : _v._tag === "Some" && _v.value._tag === "RStr"
                                   ? 1
-                                  : 0)(_Array_head(s.reps)),
+                                  : _v._tag === "Some" && _v.value._tag === "RRef"
+                                    ? (({ value: { base: i } }) =>
+                                        ((_v) =>
+                                          _v._tag === "EqRecord"
+                                            ? 1
+                                            : _v._tag === "EqVariant"
+                                              ? 1
+                                              : _v._tag === "EqArray"
+                                                ? 1
+                                                : 0)(eqShape(ctx, i)))(
+                                        _v as Extract<Option<WasmRep>, { _tag: "Some" }> & {
+                                          value: Extract<
+                                            Extract<Option<WasmRep>, { _tag: "Some" }>["value"],
+                                            { _tag: "RRef" }
+                                          >;
+                                        },
+                                      )
+                                    : 0)(_Array_head(s.reps)),
                         ))(_v)
                     : _v[0] === "__wasm_setElems" && _v[1].length === 1
                       ? (([, [xs]]) => unwrapColl(ctx, s.reps, xs, s.extra, sp))(_v)
@@ -8139,6 +8166,103 @@ const strHash = (
   rep: RF64 as WasmRep,
   extra: concat(extra, [RStr as WasmRep, RI32 as WasmRep, RI32 as WasmRep, RI32 as WasmRep]),
 });
+const structHash = (ctx: WasmCtx, i: number, x: number[], extra: WasmRep[]): WasmGen => {
+  const slot: number = ctx.base + length(extra);
+  const ex0: WasmRep[] = concat(extra, [RRef(i), RI32 as WasmRep]);
+  const start: number[] = concat(concat(concat(x, set(slot)), [65, 0]), set(slot + 1));
+  const done: (a: number[], b: WasmRep[]) => WasmGen = _curry(2, (code: number[], ex) => ({
+    code: concat(concat(code, get(slot + 1)), [184]),
+    rep: RF64 as WasmRep,
+    extra: ex,
+  }));
+  const mix: (a: WasmGen, b: WasmGen) => WasmGen = _curry(2, (acc, h: WasmGen) => ({
+    code: concat(
+      concat(
+        concat(
+          concat(
+            concat(concat(concat(acc.code, get(slot + 1)), [65, 31, 108]), h.code),
+            [171, 106, 65],
+          ),
+          sleb(1073741823),
+        ),
+        [113],
+      ),
+      set(slot + 1),
+    ),
+    rep: RF64 as WasmRep,
+    extra: h.extra,
+  }));
+  const $match = eqShape(ctx, i);
+  switch ($match._tag) {
+    case "EqRecord": {
+      const { r } = $match;
+      const g: WasmGen = reduce(
+        _curry(2, (acc: WasmGen, jf: [number, WasmRep]) =>
+          (([j, f]: [number, WasmRep]) => {
+            const field: number[] = concat(get(slot), structGet(r.idx, j));
+            const at: number = ctx.base + length(acc.extra);
+            const $match$ = f;
+            switch ($match$._tag) {
+              case "RStr": {
+                return ((_v) =>
+                  _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[2]._tag === "Some"
+                    ? (([{ value: len }, { value: code }, { value: isStr }]) =>
+                        mix(
+                          acc,
+                          strHash(field, { len: len, code: code, isStr: isStr }, at, acc.extra),
+                        ))(
+                        _v as [
+                          Extract<
+                            [Option<number>, Option<number>, Option<number>][0],
+                            { _tag: "Some" }
+                          >,
+                          Extract<
+                            [Option<number>, Option<number>, Option<number>][1],
+                            { _tag: "Some" }
+                          >,
+                          Extract<
+                            [Option<number>, Option<number>, Option<number>][2],
+                            { _tag: "Some" }
+                          >,
+                        ],
+                      )
+                    : acc)(
+                  _tuple(
+                    _Map_get("length", ctx.imports),
+                    _Map_get("charCodeAt", ctx.imports),
+                    _Map_get("test", ctx.imports),
+                  ),
+                );
+              }
+              case "RF64": {
+                return mix(acc, numHash(Some(f) as Option<WasmRep>, field, at, acc.extra));
+              }
+              case "RI32": {
+                return mix(acc, numHash(Some(f) as Option<WasmRep>, field, at, acc.extra));
+              }
+              default: {
+                return acc;
+              }
+            }
+          })(jf),
+        ),
+        { code: start, rep: RF64 as WasmRep, extra: ex0 },
+        indexed(r.fields),
+      );
+      return done(g.code, g.extra);
+    }
+    case "EqVariant": {
+      const { base } = $match;
+      return done(concat(concat(concat(start, get(slot)), structGet(base, 0)), set(slot + 1)), ex0);
+    }
+    case "EqArray": {
+      return done(concat(concat(concat(start, get(slot)), arrLen), set(slot + 1)), ex0);
+    }
+    default: {
+      return done(start, ex0);
+    }
+  }
+};
 const keyCmp = (
   rep: WasmRep,
   ca: number[],

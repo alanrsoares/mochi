@@ -1620,6 +1620,7 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
                 )
               | _ => unsupported("string operation 'hash' (import missing)", sp)
             }
+          | Some(RRef(i)) => Ok(structHash(ctx, i, x, s.extra))
           | r => Ok(numHash(r, x, slot, s.extra))
         }
       | ("__wasm_hashes", [x], _) =>
@@ -1629,6 +1630,15 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
           | Some(RF64) => 1
           | Some(RI32) => 1
           | Some(RStr) => 1
+          | Some(RRef(i)) =>
+            // A struct key hashes by shape (ADR 0222), so a bulk build must
+            // insert it by its hash, as a lookup reads it.
+            switch eqShape(ctx, i) {
+              | EqRecord(_) => 1
+              | EqVariant(_, _) => 1
+              | EqArray(_) => 1
+              | _ => 0
+            }
           | _ => 0
         } in
           Ok({ code: x ++ [26, 65, hashes], rep: RI32, extra: s.extra })
@@ -4140,6 +4150,60 @@ let strHash = (x, imps: WasmStrHashImports, slot, extra: [WasmRep]) =>
     rep: RF64,
     extra: extra ++ [RStr, RI32, RI32, RI32]
   }
+
+// A struct key's hash (ADR 0222): a record or tuple mixes the hashes of its
+// number, bool and string fields as `h * 31 + f`, masked; a variant hashes
+// its tag; an array its length. A nested struct field adds 0, so equal
+// values still hash alike. Local `slot` holds the value, `slot + 1` the hash.
+// 0xAB i32.trunc_f64_u, 0x6A i32.add.
+let structHash = (ctx: WasmCtx, i, x, extra: [WasmRep]) =>
+  let slot = ctx.base + Array.length(extra) in
+  let ex0 = extra ++ [RRef(i), RI32] in
+  let start = x ++ set(slot) ++ [65, 0] ++ set(slot + 1) in
+  let done = (code, ex) =>
+    { code: code ++ get(slot + 1) ++ [184], rep: RF64, extra: ex } in
+  let mix = (acc, h: WasmGen) =>
+    {
+      code: acc.code
+        ++ get(slot + 1)
+        ++ [65, 31, 108]
+        ++ h.code
+        ++ [171, 106, 65]
+        ++ sleb(1073741823)
+        ++ [113]
+        ++ set(slot + 1),
+      rep: RF64,
+      extra: h.extra
+    } in
+    switch eqShape(ctx, i) {
+      | EqRecord(r) => let g = indexed(r.fields)
+          |> Array.reduce(
+            (acc, jf) =>
+              let (j, f) = jf in
+              let field = get(slot) ++ structGet(r.idx, j) in
+              let at = ctx.base + Array.length(acc.extra) in
+                switch f {
+                  | RStr => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
+                      | (Some(len), Some(code), Some(isStr)) => mix(
+                          acc,
+                          strHash(field, { len, code, isStr }, at, acc.extra)
+                        )
+                      | _ => acc
+                    }
+                  | RF64 => mix(acc, numHash(Some(f), field, at, acc.extra))
+                  | RI32 => mix(acc, numHash(Some(f), field, at, acc.extra))
+                  | _ => acc
+                },
+            { code: start, rep: RF64, extra: ex0 }
+          ) in
+          done(g.code, g.extra)
+      | EqVariant(base, _) => done(
+          start ++ get(slot) ++ structGet(base, 0) ++ set(slot + 1),
+          ex0
+        )
+      | EqArray(_) => done(start ++ get(slot) ++ arrLen ++ set(slot + 1), ex0)
+      | _ => done(start, ex0)
+    }
 
 // A `Set` or a `Map` key, as `__wasm_keyEq` finds it (ADR 0196): on numbers
 // SameValueZero, `a == b` or both NaN (0x61 f64.eq, 0x62 f64.ne, 0x71
