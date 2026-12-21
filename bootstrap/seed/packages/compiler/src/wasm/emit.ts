@@ -595,12 +595,10 @@ const optFields: (row: Row) => Option<[string, Ty, boolean][]> = (row: Row) => {
     }
   }
 };
-const allSome: <A>(os: Option<A>[]) => Option<A[]> = <A>(os: Option<A>[]) =>
-  length(filter(_Option_isNone, os)) === 0
-    ? (Some(
-        _Array_flatMap((o: Option<A>) => _Option_mapOr([] as A[], (x: A) => [x], o), os),
-      ) as Option<A[]>)
-    : None;
+const allSome: <A>(os: Option<A>[]) => Option<A[]> = <A>(os: Option<A>[]) => {
+  const xs = _Array_flatMap((o: Option<A>) => _Option_mapOr([] as A[], (x: A) => [x], o), os);
+  return length(xs) === length(os) ? (Some(xs) as Option<A[]>) : None;
+};
 const setLabel: string = "#set";
 const mapLabel: string = "#map";
 const collRec = (label: string, elem: Ty, key: Ty): Ty => {
@@ -780,20 +778,20 @@ const aliasRow: (row: Row) => Row = (row: Row) => {
 };
 const recKey: (fields: [string, Option<string>][]) => Option<string> = (
   fields: [string, Option<string>][],
-) =>
-  _Option_map(
-    (ks: string[]) => `{${_Str_join(",", ks)}}`,
-    allSome(
-      map(
-        (lk: [string, Option<string>]) =>
-          (([l, k]: [string, Option<string>]) => _Option_map((k: string) => `${l}:${k}`, k))(lk),
-        _Array_sortBy(
-          (lk: [string, Option<string>]) => (([l, ,]: [string, Option<string>]) => l)(lk),
-          fields,
-        ),
-      ),
+) => {
+  const parts: string[] = _Array_flatMap(
+    (lk: [string, Option<string>]) =>
+      (([l, k]: [string, Option<string>]) =>
+        _Option_mapOr([] as string[], (k: string) => [`${l}:${k}`], k))(lk),
+    _Array_sortBy(
+      (lk: [string, Option<string>]) => (([l, ,]: [string, Option<string>]) => l)(lk),
+      fields,
     ),
   );
+  return length(parts) === length(fields)
+    ? (Some(`{${_Str_join(",", parts)}}`) as Option<string>)
+    : (None as Option<string>);
+};
 const tupleFields: <A>(ts: A[]) => [string, A][] = <A>(ts: A[]) =>
   map((it: [number, A]) => (([i, t]: [number, A]) => _tuple(show(i), t))(it), indexed(ts));
 const isTupleRec: (r: WasmRec) => boolean = (r: WasmRec) =>
@@ -989,14 +987,12 @@ const scanOf = (
     _Array_flatMap((k: WasmScan) => k.arrs, kids),
   ),
 });
-const scanLeaf: (key: Option<string>) => WasmScan = (key: Option<string>) =>
-  scanOf(
-    key,
-    [] as [string, [string, Ty][]][],
-    [] as WasmFnShape[],
-    [] as [string, Ty][],
-    [] as WasmScan[],
-  );
+const scanLeaf: (key: Option<string>) => WasmScan = (key: Option<string>) => ({
+  key: key,
+  recs: [] as [string, [string, Ty][]][],
+  arrows: [] as { from: Ty; fromKey: string; key: string; to: Ty; toKey: string }[],
+  arrs: [] as [string, Ty][],
+});
 const keyed: <A, B>(key: Option<A>, f: (a: A) => B) => B[] = _curry(
   2,
   <A, B>(key: Option<A>, f: (a: A) => B) => _Option_mapOr([] as B[], (k: A) => [f(k)], key),
@@ -1104,45 +1100,47 @@ const scanTy$ = (ty: Ty, bases: Map<string, number>): WasmScan =>
                     : _v._tag === "TyRecord"
                       ? (({ row }) =>
                           ((fs: [string, Ty, boolean][]) =>
-                            ((ss: WasmScan[]) =>
-                              ((key: Option<string>) =>
-                                scanOf(
-                                  key,
-                                  keyed(key, (k: string) =>
-                                    _tuple(
-                                      k,
-                                      map(
-                                        (f: [string, Ty, boolean]) =>
-                                          (([l, t, ,]: [string, Ty, boolean]) => _tuple(l, t))(f),
-                                        fs,
+                            ((lss: [string, WasmScan][]) =>
+                              ((ss: WasmScan[]) =>
+                                ((key: Option<string>) =>
+                                  scanOf(
+                                    key,
+                                    keyed(key, (k: string) =>
+                                      _tuple(
+                                        k,
+                                        map(
+                                          (f: [string, Ty, boolean]) =>
+                                            (([l, t, ,]: [string, Ty, boolean]) => _tuple(l, t))(f),
+                                          fs,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  [] as WasmFnShape[],
-                                  [] as [string, Ty][],
-                                  ss,
+                                    [] as WasmFnShape[],
+                                    [] as [string, Ty][],
+                                    ss,
+                                  ))(
+                                  rowClosed(row)
+                                    ? recKey(
+                                        map(
+                                          (ls: [string, WasmScan]) =>
+                                            (([l, sc]: [string, WasmScan]) => _tuple(l, sc.key))(
+                                              ls,
+                                            ),
+                                          lss,
+                                        ),
+                                      )
+                                    : (None as Option<string>),
                                 ))(
-                                rowClosed(row)
-                                  ? recKey(
-                                      map(
-                                        (ifs: [number, [string, Ty, boolean]]) =>
-                                          (([i, f]: [number, [string, Ty, boolean]]) =>
-                                            (([l, , o]: [string, Ty, boolean]) =>
-                                              _tuple(
-                                                o ? `${l}?` : l,
-                                                _Option_flatMap(
-                                                  (s: WasmScan) => s.key,
-                                                  _Array_get(i, ss),
-                                                ),
-                                              ))(f))(ifs),
-                                        indexed(fs),
-                                      ),
-                                    )
-                                  : (None as Option<string>),
+                                map(
+                                  (ls: [string, WasmScan]) =>
+                                    (([, sc]: [string, WasmScan]) => sc)(ls),
+                                  lss,
+                                ),
                               ))(
                               map(
                                 (f: [string, Ty, boolean]) =>
-                                  (([, t, ,]: [string, Ty, boolean]) => scanTy$(t, bases))(f),
+                                  (([l, t, o]: [string, Ty, boolean]) =>
+                                    _tuple(o ? `${l}?` : l, scanTy$(t, bases)))(f),
                                 fs,
                               ),
                             ))(rowAll(row)))(_v)

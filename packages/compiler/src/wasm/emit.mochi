@@ -368,9 +368,8 @@ let optFields = row => switch row {
 }
 
 let allSome = os =>
-  Array.length(Array.filter(Option.isNone, os)) == 0
-    ? Some(os |> Array.flatMap(o => Option.mapOr([], x => [x], o)))
-    : None
+  let xs = os |> Array.flatMap(o => Option.mapOr([], x => [x], o)) in
+    Array.length(xs) == Array.length(os) ? Some(xs) : None
 
 // The one label of a `Set`'s and a `Map`'s record (ADR 0201).
 let setLabel = "#set"
@@ -534,11 +533,12 @@ let aliasRow = row => switch row {
 // A record's key: its fields sorted by label, each with its type's key. Every
 // spelling of one record type shares the key, so it shares one struct type.
 let recKey = fields =>
-  allSome(
-    Array.sortBy(lk => let (l, _) = lk in l, fields)
-      |> map(lk => let (l, k) = lk in k |> Option.map(k => "${l}:${k}"))
-  )
-    |> Option.map(ks => "{${Str.join(",", ks)}}")
+  let parts = Array.sortBy(lk => let (l, _) = lk in l, fields)
+    |> Array.flatMap(lk =>
+      let (l, k) = lk in Option.mapOr([], k => ["${l}:${k}"], k)) in
+    Array.length(parts) == Array.length(fields)
+      ? Some("{${Str.join(",", parts)}}")
+      : None
 
 // A tuple is a closed record whose labels are its positions, "0", "1" and on
 // (ADR 0182). No identifier can spell them, and a JS array reads them.
@@ -661,7 +661,7 @@ let scanOf = (key, recs, arrows, arrs, kids: [WasmScan]) =>
     arrows: arrows ++ Array.flatMap(k => k.arrows, kids),
     arrs: arrs ++ Array.flatMap(k => k.arrs, kids)
   }
-let scanLeaf = key => scanOf(key, [], [], [], [])
+let scanLeaf = key => { key, recs: [], arrows: [], arrs: [] }
 let keyed = (key, f) => Option.mapOr([], k => [f(k)], key)
 
 // Each field of a row with its type in the struct, open rows too.
@@ -700,17 +700,13 @@ export let scanTy = (ty, bases: Map<string, number>) => switch widenLits(ty) {
         Map.has(k, bases) || Map.has(name, bases) ? Some(k) : None) in
       scanOf(key, [], [], [], ss)
   | Types.TyRecord(row) => let fs = rowAll(row) in
-    let ss = fs |> map(f => let (_, t, _) = f in scanTy(t, bases)) in
     // `l?:` keeps `{ l?: T }` a struct type apart from `{ l: Option<T> }`:
     // the two cross to JS differently.
+    let lss = fs
+      |> map(f => let (l, t, o) = f in (o ? "${l}?" : l, scanTy(t, bases))) in
+    let ss = lss |> map(ls => let (_, sc) = ls in sc) in
     let key = rowClosed(row)
-      ? recKey(
-        indexed(fs)
-          |> map(ifs =>
-            let (i, f) = ifs in
-            let (l, _, o) = f in
-              (o ? "${l}?" : l, Array.get(i, ss) |> Option.flatMap(s => s.key)))
-      )
+      ? recKey(lss |> map(ls => let (l, sc) = ls in (l, sc.key)))
       : None in
       scanOf(
         key,

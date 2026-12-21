@@ -127,7 +127,7 @@ import {
   reduce,
 } from "@mochi/compiler/runtime";
 
-import { lex } from "../lexer/lexer";
+import { lex, lexFrom } from "../lexer/lexer";
 import { parseWith } from "../parser/parser";
 import { checkAllWith, checkWith } from "../check/check";
 import { exportedRegistry, exportedCtorKeys, tagEntryOf } from "../ast/ctors";
@@ -257,16 +257,27 @@ const firstAtPath: <A>(
     ),
 );
 const parseModule = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], MErr> =>
-  _Result_match(
-    lex(src),
-    (e) => Err(stamp("lex", e)) as Result<Stmt[], MErr>,
-    (toks) =>
-      _Result_match(
-        parseWith(toks, plugins),
-        (e) => Err(stamp("parse", e)) as Result<Stmt[], MErr>,
-        (stmts) => Ok(stmts) as Result<Stmt[], MErr>,
-      ),
-  );
+  parseLexed(lex(src), plugins);
+const parseLexed: <A>(
+  lexed: Result<LocTok[], { end: number; start: number; message: string } & A>,
+  plugins: Option<HostPlugin[]>,
+) => Result<Stmt[], MErr> = _curry(
+  2,
+  <A>(
+    lexed: Result<LocTok[], { end: number; start: number; message: string } & A>,
+    plugins: Option<HostPlugin[]>,
+  ) =>
+    _Result_match(
+      lexed,
+      (e) => Err(stamp("lex", e)) as Result<Stmt[], MErr>,
+      (toks) =>
+        _Result_match(
+          parseWith(toks, plugins),
+          (e) => Err(stamp("parse", e)) as Result<Stmt[], MErr>,
+          (stmts) => Ok(stmts) as Result<Stmt[], MErr>,
+        ),
+    ),
+);
 const importFromsFrom = (stmts: Stmt[], i: number, acc: string[]): string[] => {
   while (true) {
     {
@@ -3184,7 +3195,7 @@ const placeAll: <A>(
             () => acc,
             (st) =>
               _Result_match(
-                parseModule(`${spaces(st.base)}${m.src}`, plugins),
+                parseLexed(lexFrom(`${spaces(st.base)}${m.src}`, st.base), plugins),
                 (e) =>
                   Err(
                     atPath(e.kind, m.path, {

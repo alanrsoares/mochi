@@ -47,25 +47,28 @@ export type Prologue = { directives: [string], end: number }
 let noDirectives : [string] = []
 
 export let scanPrologue : string -> number -> Prologue = (src, limit) =>
-  loop (i = 0, acc = noDirectives, stop = 0) {
-    i >= limit
-      ? { directives: acc, end: stop }
-      : switch Str.get(i, src) {
-        | None => { directives: acc, end: stop }
-        | Some("\"") => switch skipStringLiteral(src, i) {
-            | Some(j) => recur(j, Array.append(Str.slice(i, j, src), acc), j)
-            | None => { directives: acc, end: stop }
-          }
-        | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
-            skipLineCommentTo(src, i),
-            acc,
-            stop
-          )
-        | Some(c) => Str.trim(c) == ""
-            ? recur(i + 1, acc, stop)
-            : { directives: acc, end: stop }
-      }
-  }
+  // A placed module's source opens with blanks up to its offset: skip them
+  // in one native trim (the `x` keeps the end), not a step per character.
+  let lead = Str.length(src) + 1 - Str.length(Str.trim(src ++ "x")) in
+    loop (i = lead, acc = noDirectives, stop = 0) {
+      i >= limit
+        ? { directives: acc, end: stop }
+        : switch Str.get(i, src) {
+          | None => { directives: acc, end: stop }
+          | Some("\"") => switch skipStringLiteral(src, i) {
+              | Some(j) => recur(j, Array.append(Str.slice(i, j, src), acc), j)
+              | None => { directives: acc, end: stop }
+            }
+          | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
+              skipLineCommentTo(src, i),
+              acc,
+              stop
+            )
+          | Some(c) => Str.trim(c) == ""
+              ? recur(i + 1, acc, stop)
+              : { directives: acc, end: stop }
+        }
+    }
 
 // Find the index just past the `}` that closes a `${` hole whose contents
 // start at `start` (right after the `${`). Tracks brace depth so a nested

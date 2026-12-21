@@ -13,15 +13,19 @@ import {
   None,
   Some,
   _Array_append,
+  _List_concat,
   _Option_contains,
   _Option_match,
   _Str_get,
+  _Str_length,
   _Str_slice,
   _Str_trim,
   _curry,
   _done,
   _keyOf,
+  _list,
   _recur,
+  concat,
 } from "@mochi/compiler/runtime";
 
 const skipStrLoop = (src: string, j0: number): Option<number> => {
@@ -79,7 +83,8 @@ export const skipLineCommentTo: _Curry<[src: string, j: number], number> = _curr
 
 const noDirectives: string[] = [] as string[];
 const scanPrologue$ = (src: string, limit: number): Prologue => {
-  let i: number = 0;
+  const lead: number = _Str_length(src) + 1 - _Str_length(_Str_trim(concat(src, "x")));
+  let i: number = lead;
   let acc: string[] = noDirectives;
   let stop: number = 0;
   while (true) {
