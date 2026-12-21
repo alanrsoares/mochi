@@ -1537,13 +1537,18 @@ const genExpr = (ctx: GCtx, e: Expr): string =>
                                               ? (({ elements }) => genList(ctx, elements))(_v)
                                               : _v._tag === "ESet"
                                                 ? (({ elements }) =>
-                                                    `new Set([${_Str_join(
-                                                      ", ",
-                                                      map(
-                                                        (el: SeqElem) => genSeqSlot(ctx, el),
-                                                        elements,
+                                                    ((items: string) =>
+                                                      primMembers(ctx, elements)
+                                                        ? `new Set([${items}])`
+                                                        : `${_Map_getOr("_Set_fromArray", "_Set_fromArray", ctx.opAliases)}([${items}])`)(
+                                                      _Str_join(
+                                                        ", ",
+                                                        map(
+                                                          (el: SeqElem) => genSeqSlot(ctx, el),
+                                                          elements,
+                                                        ),
                                                       ),
-                                                    )}])`)(_v)
+                                                    ))(_v)
                                                 : _v._tag === "EMap"
                                                   ? (({ entries }) =>
                                                       _Option_match(
@@ -1612,6 +1617,24 @@ const genDoSteps = (ctx: GCtx, exprs: Expr[]): string =>
           : (() => {
               throw new Error("non-exhaustive match");
             })())(exprs);
+const primMembers = (ctx: GCtx, elements: SeqElem[]): boolean =>
+  allOf((el: SeqElem) => {
+    const $match = el;
+    switch ($match._tag) {
+      case "SEExpr": {
+        const { expr: ex } = $match;
+        return (
+          isPrimLitKey(ex) || _Option_exists((f: (a: Expr) => boolean) => f(ex), ctx.primOperand)
+        );
+      }
+      case "SESpread": {
+        return false;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, elements);
 const genSeqSlot = (ctx: GCtx, el: SeqElem): string => {
   const $match = el;
   switch ($match._tag) {
@@ -5159,7 +5182,17 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                             }
                                                           }, elements),
                                                           0,
-                                                          acc,
+                                                          primMembers(ctx, elements)
+                                                            ? acc
+                                                            : _Map_has(
+                                                                  "_Set_fromArray",
+                                                                  ctx.opAliases,
+                                                                )
+                                                              ? _Set_add(
+                                                                  `${opMarker}_Set_fromArray`,
+                                                                  acc,
+                                                                )
+                                                              : _Set_add("_Set_fromArray", acc),
                                                         ))(_v)
                                                     : _v._tag === "EMap"
                                                       ? (({ entries }) =>

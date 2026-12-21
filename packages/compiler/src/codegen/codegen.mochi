@@ -920,7 +920,13 @@ let genExpr = (ctx: GCtx, e) => switch e {
         Array.length(elements) == 0 ? hook1(ctx.annotateEmpty, e) : None
       )
   | Ast.EList(elements, _) => ctx->genList(elements)
-  | Ast.ESet(elements, _) => "new Set([${Str.join(", ", elements |> map(el => ctx->genSeqSlot(el)))}])"
+  | Ast.ESet(elements, _) =>
+    // Native `new Set` keeps members by identity; a member that may be
+    // composite joins by `==` through `_Set_fromArray`, as on wasm.
+    let items = Str.join(", ", elements |> map(el => ctx->genSeqSlot(el))) in
+      ctx->primMembers(elements)
+        ? "new Set([${items}])"
+        : "${Map.getOr("_Set_fromArray", "_Set_fromArray", ctx.opAliases)}([${items}])"
   | Ast.EMap(entries, _) =>
     // Empty `#{}` infers `Map<unknown, unknown>` — emit `new Map<K, V>()` with
     // the resolved key/value types instead (ADR 0035).
@@ -961,6 +967,19 @@ let genDoSteps = (ctx: GCtx, exprs) => switch exprs {
   | [first, ...rest] => "${ctx->genExpr(first)}; ${ctx->genDoSteps(rest)}"
   | [] => "throw new Error(\"empty do block\");"
 }
+
+// Whether each member of a set literal is a number, string or bool: a literal,
+// or typed as one (`primOperand`). A spread may hold any member.
+let primMembers = (ctx: GCtx, elements) =>
+  allOf(
+    el => switch el {
+      | Ast.SEExpr(ex) => isPrimLitKey(
+          ex
+        ) || (ctx.primOperand |> Option.exists(f => f(ex)))
+      | Ast.SESpread(_) => false
+    },
+    elements
+  )
 
 let genSeqSlot = (ctx: GCtx, el) => switch el {
   | Ast.SEExpr(ex) => ctx->genExpr(ex)
@@ -3049,8 +3068,12 @@ ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
       elements
         |> map(el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }),
       0,
-      acc
-    )
+      ctx->primMembers(elements)
+        ? acc
+        : Map.has("_Set_fromArray", ctx.opAliases)
+        ? Set.add("${opMarker}_Set_fromArray", acc)
+        : Set.add("_Set_fromArray", acc)
+    ) // a literal with composite members calls `_Set_fromArray`
   | Ast.EMap(entries, _) => ctx->exprRefsEntriesFrom(
       entries,
       0,

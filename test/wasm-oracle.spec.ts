@@ -31,6 +31,10 @@
 // still get a diagnostic that contains its pinned text, so a fix promotes it
 // and a regression fails. A mismatch always fails. An entry marked `// gap:`
 // is a feature inside the Stage 1 subset that wasm does not compile yet.
+//
+// An agreeing case also pins its emitted module in the golden snapshot
+// (`__snapshots__/wasm-oracle.spec.ts.snap`). After an intended codegen change,
+// run `bun test test/wasm-oracle.spec.ts --update-snapshots` and review the sizes.
 import { describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -62,7 +66,7 @@ const vector3Stub = `export class Vector3 {
 type Case = SourceCase | GraphCase;
 
 type Outcome =
-  | { class: "agree" }
+  | { class: "agree"; golden: string }
   | { class: "capability"; messages: readonly string[] }
   | { class: "mismatch"; detail: string };
 
@@ -672,6 +676,43 @@ let out = (
 let out = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`,
   ),
   inline(
+    "set literals join records, tuples and spreads structurally",
+    `let r = { a: 1 }
+let s = #{r, { a: 1 }, { a: 2 }}
+let ts = #{(1, "a"), (1, "a")}
+let out = (
+  Set.size(s),
+  Set.has({ a: 2 }, s) ? 1 : 0,
+  Set.size(ts),
+  Set.size(#{...s, { a: 2 }, { a: 3 }}),
+  Set.size(#{"a", "b", "a"})
+)`,
+  ),
+  inline(
+    "or-patterns bind variables from the alternative that matched",
+    `type Shape = | Circle(number) | Square(number) | Rect(number, number) | Label(string)
+type Items = | Row([number]) | Col([number]) | Empty
+let size = s => switch s {
+  | Circle(n) | Square(n) => n
+  | Rect(w, 0) | Rect(w, 1) => w * 100
+  | Rect(w, h) => w * h
+  | Label(t) => Str.length(t)
+}
+let rest = xs => switch xs {
+  | Row([_, ...r]) | Col([_, ...r]) => r
+  | _ => []
+}
+let guarded = p => switch p {
+  | (n, 0) | (n, 1) when n > 5 => n
+  | (a, b) => a - b
+}
+let out = (
+  [Circle(2), Square(3), Rect(4, 0), Rect(5, 1), Rect(6, 7), Label("abc")] |> map(size),
+  [Row([1, 2]), Col([3, 4, 5]), Row([]), Empty] |> map(rest),
+  [(6, 0), (7, 1), (1, 0), (0, 2), (3, 1)] |> map(guarded)
+)`,
+  ),
+  inline(
     "Task combinators run through JSPI (ADR 0215)",
     `type ApiError = | NotFound(number) | Offline(string)
 let lookup = (id: number) =>
@@ -719,6 +760,18 @@ const sameValue = (wasm: unknown, js: unknown): boolean =>
     ? wasm === Number(js)
     : Bun.deepEquals(wasm, js, true);
 
+/**
+ * What the golden snapshot pins of an emitted module: its size, its imports and
+ * a hash of its bytes. A codegen change shows here as a size change per case.
+ */
+const golden = (bytes: Uint8Array<ArrayBuffer>): string => {
+  const imports = WebAssembly.Module.imports(wasmModule(bytes))
+    .filter((i) => i.kind === "function")
+    .map((i) => `${i.module}.${i.name}`);
+  const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex").slice(0, 12);
+  return `${bytes.length} bytes, ${hash}, imports: ${imports.join(" ") || "none"}`;
+};
+
 type Observed = Record<string, unknown>;
 
 /** Each value, with a promise (a `Task.run`) replaced by what it settles to. */
@@ -755,7 +808,7 @@ const compare = async (
   const expected = await settle(js());
   const differs = names.filter((n) => !sameValue(wasm[n], expected[n]));
   return differs.length === 0
-    ? { class: "agree" }
+    ? { class: "agree", golden: golden(bytes) }
     : {
         class: "mismatch",
         detail: differs
@@ -838,7 +891,8 @@ describe("wasm differential oracle (ADR 0192)", () => {
       const outcome = await run(c);
       const pinned = capability[c.id];
       if (pinned === undefined) {
-        expect(outcome).toEqual({ class: "agree" });
+        expect(outcome).toMatchObject({ class: "agree" });
+        if (outcome.class === "agree") expect(outcome.golden).toMatchSnapshot();
         return;
       }
       if (outcome.class !== "capability") {

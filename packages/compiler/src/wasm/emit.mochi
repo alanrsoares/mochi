@@ -137,9 +137,9 @@ type WasmBind = {
   rep: WasmRep,
   slice: Option<WasmSlice>
 }
-/// An array pattern's rest: the elements from `from` on, a copy into a fresh
-/// array of type `arr`.
-type WasmSlice = { from: number, arr: number }
+/// An array pattern's rest: the elements from the i32 that `from` loads on, a
+/// copy into a fresh array of type `arr`.
+type WasmSlice = { from: [number], arr: number }
 /// A pattern's tests, each an i32 to run in order, and its variables.
 type WasmPlan = { checks: [[number]], binds: [WasmBind] }
 /// The innermost `loop`: its label depth and its parameters' local slots.
@@ -3408,6 +3408,44 @@ let orAll = cs => switch cs {
   | [c, ...rest] => c ++ [4, 127, 65, 1, 5] ++ orAll(rest) ++ [11]
 }
 
+// The code that the first alternative whose tests pass gives, as one value of
+// value type `rep`: 0x04 if … 0x05 else … 0x0B. The whole or-pattern has
+// matched before a variable loads, so the last alternative needs no test.
+let orPick = (plans: [WasmPlan], rep, code) => switch plans {
+  | [] => [0]
+  | [pl] => code(pl)
+  | [pl, ...rest] => andAll(pl.checks)
+      ++ [4]
+      ++ valType(rep)
+      ++ code(pl)
+      ++ [5]
+      ++ orPick(rest, rep, code)
+      ++ [11]
+}
+
+// The variables of an or-pattern: each alternative binds the same names, and
+// each loads its value from the alternative that matched.
+let orBinds = (plans: [WasmPlan]) =>
+  let first = Array.head(plans) |> Option.mapOr([], pl => pl.binds) in
+    first
+      |> map(b =>
+        let at = (pl: WasmPlan) =>
+          pl.binds |> Array.find(x => x.name == b.name) |> Option.unwrapOr(b) in
+        let rep = plans
+          |> Array.reduce((r, pl) => join(r, at(pl).rep), RNever) in
+          {
+            name: b.name,
+            path: orPick(plans, rep, pl => at(pl).path),
+            rep,
+            slice: b.slice
+              |> Option.map(sl =>
+                {
+                  arr: sl.arr,
+                  from: orPick(plans, RI32, pl =>
+                    at(pl).slice |> Option.mapOr([65, 0], x => x.from))
+                })
+          })
+
 // A pattern against the value `path` loads. A constructor tests its tag first,
 // so the casts in its payload's tests run only on a value of that constructor.
 // Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
@@ -3528,7 +3566,7 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
                   name,
                   path,
                   rep: RRef(a.idx),
-                  slice: Some({ from: n, arr: a.idx })
+                  slice: Some({ from: [65] ++ sleb(n), arr: a.idx })
                 }
               ]
             )
@@ -3549,18 +3587,13 @@ let patPlan = (ctx: WasmCtx, p, path, rep) => switch p {
           )
       | _ => unsupported(patKind(p), sp)
     }
-  | Ast.POr(alts, sp) => let? plans = alts
+  | Ast.POr(alts, _) => let? plans = alts
       |> map(a => patPlan(ctx, a, path, rep))
       |> allOk in
-      Array.length(Array.flatMap(pl => pl.binds, plans)) > 0
-        ? unsupported("or-pattern with variables", sp)
-        : Array.length(
-          Array.filter(pl => Array.length(pl.checks) == 0, plans)
-        ) > 0
-        ? Ok({ checks: [], binds: [] })
-        : Ok(
-          { checks: [orAll(plans |> map(pl => andAll(pl.checks)))], binds: [] }
-        )
+    let binds = orBinds(plans) in
+      Array.length(Array.filter(pl => Array.length(pl.checks) == 0, plans)) > 0
+        ? Ok({ checks: [], binds })
+        : Ok({ checks: [orAll(plans |> map(pl => andAll(pl.checks)))], binds })
   | other => unsupported(patKind(other), patSpan(other))
 }
 
@@ -3614,15 +3647,13 @@ let bindCode = (b: WasmBind, slot) => switch b.slice {
   | None => b.path ++ [33] ++ uleb(slot)
   | Some(sl) => b.path
       ++ arrLen
-      ++ [65]
-      ++ sleb(sl.from)
+      ++ sl.from
       ++ [107]
       ++ arrNewDefault(sl.arr)
       ++ tee(slot)
       ++ [65, 0]
       ++ b.path
-      ++ [65]
-      ++ sleb(sl.from)
+      ++ sl.from
       ++ get(slot)
       ++ arrLen
       ++ arrCopy(sl.arr)

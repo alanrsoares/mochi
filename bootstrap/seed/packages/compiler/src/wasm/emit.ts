@@ -112,10 +112,10 @@ export type WasmPap = { first: number; envs: number[]; clos: number[] };
  */
 export type WasmBind = { name: string; path: number[]; rep: WasmRep; slice: Option<WasmSlice> };
 /**
- * An array pattern's rest: the elements from `from` on, a copy into a fresh
- * array of type `arr`.
+ * An array pattern's rest: the elements from the i32 that `from` loads on, a
+ * copy into a fresh array of type `arr`.
  */
-export type WasmSlice = { from: number; arr: number };
+export type WasmSlice = { from: number[]; arr: number };
 /**
  * A pattern's tests, each an i32 to run in order, and its variables.
  */
@@ -6587,6 +6587,60 @@ const orAll: (cs: number[][]) => number[] = (cs: number[][]) =>
           : (() => {
               throw new Error("non-exhaustive match");
             })())(cs);
+const orPick = (plans: WasmPlan[], rep: WasmRep, code: (a: WasmPlan) => number[]): number[] =>
+  ((_v) =>
+    _v.length === 0
+      ? [0]
+      : _v.length === 1
+        ? (([pl]) => code(pl))(_v)
+        : _v.length >= 1
+          ? (([pl, ...rest]) =>
+              concat(
+                concat(
+                  concat(
+                    concat(concat(concat(andAll(pl.checks), [4]), valType(rep)), code(pl)),
+                    [5],
+                  ),
+                  orPick(rest, rep, code),
+                ),
+                [11],
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(plans);
+const orBinds: (plans: WasmPlan[]) => WasmBind[] = (plans: WasmPlan[]) => {
+  const first: WasmBind[] = _Option_mapOr(
+    [] as WasmBind[],
+    (pl: WasmPlan) => pl.binds,
+    _Array_head(plans),
+  );
+  return map((b: WasmBind) => {
+    const at: (a: WasmPlan) => WasmBind = (pl: WasmPlan) =>
+      _Option_unwrapOr(
+        b,
+        _Array_find((x: WasmBind) => x.name === b.name, pl.binds),
+      );
+    const rep: WasmRep = reduce(
+      _curry(2, (r: WasmRep, pl: WasmPlan) => join$(r, at(pl).rep)),
+      RNever as WasmRep,
+      plans,
+    );
+    return {
+      name: b.name,
+      path: orPick(plans, rep, (pl: WasmPlan) => at(pl).path),
+      rep: rep,
+      slice: _Option_map(
+        (sl: WasmSlice) => ({
+          arr: sl.arr,
+          from: orPick(plans, RI32 as WasmRep, (pl: WasmPlan) =>
+            _Option_mapOr([65, 0], (x: WasmSlice) => x.from, at(pl).slice),
+          ),
+        }),
+        b.slice,
+      ),
+    };
+  }, first);
+};
 const patPlan = (
   ctx: WasmCtx,
   p: Pattern,
@@ -6898,7 +6952,7 @@ const patPlan = (
                                                                 path: path,
                                                                 rep: RRef(a.idx),
                                                                 slice: Some({
-                                                                  from: n,
+                                                                  from: concat([65], sleb(n)),
                                                                   arr: a.idx,
                                                                 }) as Option<WasmSlice>,
                                                               },
@@ -6954,32 +7008,25 @@ const patPlan = (
                                 _tuple(rep, arrOf(ctx, rep)),
                               ))(_v)
                           : _v._tag === "POr"
-                            ? (({ alts, span: sp }) =>
+                            ? (({ alts }) =>
                                 _Result_flatMap(
                                   (plans) =>
-                                    length(_Array_flatMap((pl: WasmPlan) => pl.binds, plans)) > 0
-                                      ? (unsupported("or-pattern with variables", sp) as Result<
-                                          WasmPlan,
-                                          PErr[]
-                                        >)
-                                      : length(
-                                            filter(
-                                              (pl: WasmPlan) => length(pl.checks) === 0,
-                                              plans,
-                                            ),
-                                          ) > 0
-                                        ? (Ok({
-                                            checks: [] as number[][],
-                                            binds: [] as WasmBind[],
-                                          }) as Result<WasmPlan, PErr[]>)
+                                    ((binds: WasmBind[]) =>
+                                      length(
+                                        filter((pl: WasmPlan) => length(pl.checks) === 0, plans),
+                                      ) > 0
+                                        ? (Ok({ checks: [] as number[][], binds: binds }) as Result<
+                                            WasmPlan,
+                                            PErr[]
+                                          >)
                                         : (Ok({
                                             checks: [
                                               orAll(
                                                 map((pl: WasmPlan) => andAll(pl.checks), plans),
                                               ),
                                             ],
-                                            binds: [] as WasmBind[],
-                                          }) as Result<WasmPlan, PErr[]>),
+                                            binds: binds,
+                                          }) as Result<WasmPlan, PErr[]>))(orBinds(plans)),
                                   allOk(map((a: Pattern) => patPlan(ctx, a, path, rep), alts)),
                                 ))(_v)
                             : ((other) =>
@@ -7145,19 +7192,16 @@ const bindCode = (b: WasmBind, slot: number): number[] =>
                 concat(
                   concat(
                     concat(
-                      concat(
-                        concat(concat(concat(concat(b.path, arrLen), [65]), sleb(sl.from)), [107]),
-                        arrNewDefault(sl.arr),
-                      ),
-                      tee(slot),
+                      concat(concat(concat(b.path, arrLen), sl.from), [107]),
+                      arrNewDefault(sl.arr),
                     ),
-                    [65, 0],
+                    tee(slot),
                   ),
-                  b.path,
+                  [65, 0],
                 ),
-                [65],
+                b.path,
               ),
-              sleb(sl.from),
+              sl.from,
             ),
             get(slot),
           ),

@@ -2301,11 +2301,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
     ],
-    [
-      "type T = | A(number) | B(number)\nexport let f = (n: number) => switch A(n) { | A(x) | B(x) => x }",
-      "or-pattern with variables",
-      79,
-    ],
   ] as const)("%p", (code, message, start) => {
     const result = compileWasmSyncWith(code, opts);
     expect(result._tag).toBe("Err");
