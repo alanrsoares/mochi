@@ -251,3 +251,10 @@ So a panic or an invariant failure can be a wasm exception on every runtime
 the backend targets. The emitter does not use exceptions yet: today a
 failure traps with `unreachable`.
 
+
+Follow-up: ADR 0224 gives the string imports as two companion modules
+(`portableStrings`, `portableLiterals`). A module whose only imports are
+strings and literals now runs in wasmtime 51 with
+`--preload "wasm:js-string=strings.wasm" --preload "'=literals.wasm"`
+(`scripts/wasm-portable.ts`). `mochi:host` imports, such as `show` of a
+number, are still gaps.
