@@ -1699,63 +1699,108 @@ let placeAll = (graph: [Loaded]) =>
     ) in
     st.placed
 
-// Each module inferred with its imports at its own offsets, then its
-// statements and span table moved to its graph offset (ADR 0233).
-let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
+/// The work a wasm graph build keeps for the next one (ADR 0233): the
+/// inferred runtime and helpers (`prelude`), and each module's inference at
+/// its own offsets (`mods`, by path). One cache serves one set of `Opts`.
+export let emptyWasmCache = { prelude: None, mods: Map.empty }
+
+// A module's statements and span table moved to its graph offset.
+let atBase = (k, path, base) =>
+  {
+    path,
+    deps: k.deps,
+    stmts: base == 0 ? k.stmts : k.stmts |> map(s => shStmt(s, base)),
+    env: k.env,
+    typed: base == 0
+      ? k.typed
+      : k.typed |> map(t => { ...t, span: shSp(t.span, base) })
+  }
+
+// Each module inferred with its imports at its own offsets, then moved to
+// its graph offset (ADR 0233). A kept module whose source is the same and
+// whose imports were not inferred again is reused.
+let inferPlaced = (placed: [WasmPlaced], cache, opts: Compile.Opts) =>
   placed
     |> Array.reduce(
       (acc, p) => switch acc {
         | Err(_) => acc
-        | Ok(st) => switch st.ctx->inferModule(p.loaded, opts) {
-            | Err(e) => Err(atPath(e.kind, p.path, e))
-            | Ok(x) => Ok(
-                {
-                  ctx: x.ctx,
-                  mods: st.mods
-                    ++ [
-                      {
-                        path: p.path,
-                        deps: Map.fromEntries(
-                          importFroms(p.loaded.stmts)
-                            |> map(f => (f, resolveImport(p.path, f)))
-                        ),
-                        stmts: p.base == 0
-                          ? x.stmts
-                          : x.stmts |> map(s => shStmt(s, p.base)),
-                        env: x.env,
-                        typed: p.base == 0
-                          ? x.types
-                          : x.types
-                            |> map(t => { ...t, span: shSp(t.span, p.base) })
-                      }
-                    ]
+        | Ok(st) => let deps = Map.fromEntries(
+            importFroms(p.loaded.stmts)
+              |> map(f => (f, resolveImport(p.path, f)))
+          ) in
+          let same = k =>
+            k.src == p.loaded.src && 0 == Array.length(
+              Map.values(deps) |> Array.filter(d => Array.contains(d, st.fresh))
+            ) in
+            switch Map.get(p.path, cache) |> Option.flatMap(k => same(k) ? Some(k) : None) {
+              | Some(k) => Ok(
+                  {
+                    ctx: mergeInferStates(st.ctx, k.slice),
+                    mods: st.mods ++ [atBase(k, p.path, p.base)],
+                    kept: Map.set(p.path, k, st.kept),
+                    fresh: st.fresh
+                  }
+                )
+              | None => switch st.ctx->inferModule(p.loaded, opts) {
+                  | Err(e) => Err(atPath(e.kind, p.path, e))
+                  | Ok(x) => let k = {
+                      src: p.loaded.src,
+                      slice: inferSliceOf(x.ctx, p.path),
+                      deps,
+                      stmts: x.stmts,
+                      env: x.env,
+                      typed: x.types
+                    } in
+                      Ok(
+                        {
+                          ctx: x.ctx,
+                          mods: st.mods ++ [atBase(k, p.path, p.base)],
+                          kept: Map.set(p.path, k, st.kept),
+                          fresh: st.fresh ++ [p.path]
+                        }
+                      )
                 }
-              )
-          }
+            }
       },
-      Ok({ ctx: freshInferGraphState(), mods: [] })
+      Ok({ ctx: freshInferGraphState(), mods: [], kept: Map.empty, fresh: [] })
     )
-    |> Result.map(st => st.mods)
+
+/// compileGraphWasmCached : WasmCache -> [Loaded] -> Opts -> Result WasmBuilt [MErr]
+/// `compileGraphWasmWith`, reusing what `cache` kept. `fresh` lists the
+/// modules inferred again; the returned cache serves the next build.
+export let compileGraphWasmCached = (cache, graph, opts: Compile.Opts) =>
+  let placed = placeAll(graph) in
+    switch cache.prelude |> Option.mapOr(Compile.wasmPrelude(), pre => Ok(pre)) {
+      | Err(es) => Err(es |> map(e => inPlaced(placed, e.kind, e)))
+      | Ok(pre) => switch inferPlaced(placed, cache.mods, opts) {
+          | Err(e) => Err([e])
+          | Ok(st) => switch linkModules(st.mods) {
+              | Err(es) => Err(es |> map(e => inPlaced(placed, "check", e)))
+              | Ok(linked) => Compile.emitWasmWith(
+                  pre,
+                  linked.stmts,
+                  linked.env,
+                  linked.typed
+                )
+                  |> Result.map(bytes =>
+                    {
+                      bytes,
+                      cache: { prelude: Some(pre), mods: st.kept },
+                      fresh: st.fresh
+                    })
+                  |> Result.mapErr(es =>
+                    es |> map(e => inPlaced(placed, e.kind, e)))
+            }
+        }
+    }
 
 /// compileGraphWasm : [Loaded] -> Result [number] [MErr]
 /// The dependency-ordered graph as one wasm module (ADR 0177): each module
 /// inferred with its imports, then linked into one program and emitted. Only
 /// the entry's exports are the module's exports.
 export let compileGraphWasmWith = (graph, opts: Compile.Opts) =>
-  let placed = placeAll(graph) in
-    switch inferPlaced(placed, opts) {
-      | Err(e) => Err([e])
-      | Ok(mods) => switch linkModules(mods) {
-          | Err(es) => Err(es |> map(e => inPlaced(placed, "check", e)))
-          | Ok(linked) => Compile.emitWasmTyped(
-              linked.stmts,
-              linked.env,
-              linked.typed
-            )
-              |> Result.mapErr(es =>
-                es |> map(e => inPlaced(placed, e.kind, e)))
-        }
-    }
+  compileGraphWasmCached(emptyWasmCache, graph, opts)
+    |> Result.map(b => b.bytes)
 
 /// buildWasm : string -> Result [number] [MErr]
 /// Load the graph from `entry`, then `compileGraphWasmWith`.
