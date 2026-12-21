@@ -1,5 +1,22 @@
 import type { LocTok } from "../lexer/lexer";
-import type { AliasField, Stmt, TypeExpr } from "../ast/ast";
+import type {
+  AliasField,
+  Ctor,
+  CtorField,
+  Expr,
+  Field,
+  InterpPart,
+  LamParam,
+  LoopParam,
+  MapEntry,
+  MatchArm,
+  Name,
+  PatField,
+  Pattern,
+  SeqElem,
+  Stmt,
+  TypeExpr,
+} from "../ast/ast";
 import type { BinderSym, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HookTok, HostPlugin, IErr, Plugin } from "../infer/infer";
@@ -69,6 +86,7 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
+  _Option_map,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
@@ -124,10 +142,11 @@ import {
   length,
   map,
   mod,
+  mod as _op_mod,
   reduce,
 } from "@mochi/compiler/runtime";
 
-import { lex, lexFrom } from "../lexer/lexer";
+import { lex } from "../lexer/lexer";
 import { parseWith } from "../parser/parser";
 import { checkAllWith, checkWith } from "../check/check";
 import { exportedRegistry, exportedCtorKeys, tagEntryOf } from "../ast/ctors";
@@ -3156,9 +3175,9 @@ const spaces: (n: number) => string = (n: number) => {
     if (k <= 0) {
       return s;
     } else {
-      const $recur0: string = mod(k, 2) === 1 ? `${s}${b}` : s;
+      const $recur0: string = _op_mod(k, 2) === 1 ? `${s}${b}` : s;
       const $recur1: string = `${b}${b}`;
-      const $recur2: number = (k - mod(k, 2)) / 2;
+      const $recur2: number = (k - _op_mod(k, 2)) / 2;
       s = $recur0;
       b = $recur1;
       k = $recur2;
@@ -3180,53 +3199,524 @@ const inPlaced: <A>(
         atPath(kind, p.path, { message: e.message, start: e.start - p.base, end: e.end - p.base }),
     ),
 );
-const placeAll: <A>(
-  graph: ({ src: string; path: string } & A)[],
-  plugins: Option<HostPlugin[]>,
-) => Result<WasmPlaced[], MErr> = _curry(
-  2,
-  <A>(graph: ({ src: string; path: string } & A)[], plugins: Option<HostPlugin[]>) =>
-    _Result_map(
-      (st: WasmPlacing) => st.placed,
-      reduce(
-        _curry(2, (acc: Result<WasmPlacing, MErr>, m: { src: string; path: string } & A) =>
-          _Result_match(
-            acc,
-            () => acc,
-            (st) =>
-              _Result_match(
-                parseLexed(lexFrom(`${spaces(st.base)}${m.src}`, st.base), plugins),
-                (e) =>
-                  Err(
-                    atPath(e.kind, m.path, {
-                      message: e.message,
-                      start: e.start - st.base,
-                      end: e.end - st.base,
-                    }),
-                  ) as Result<WasmPlacing, MErr>,
-                (stmts) => {
-                  const size: number = _Str_length(m.src);
-                  return Ok({
-                    base: st.base + size + 1,
-                    placed: concat(st.placed, [
-                      {
-                        path: m.path,
-                        src: `${spaces(st.base)}${m.src}`,
-                        stmts: stmts,
-                        base: st.base,
-                        size: size,
-                      },
-                    ]),
-                  }) as Result<WasmPlacing, MErr>;
-                },
-              ),
-          ),
+const shSp = (sp: SpanAt, d: number): SpanAt => ({ start: sp.start + d, end: sp.end + d });
+const shTy = (t: TypeExpr, d: number): TypeExpr => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyName": {
+      const { name: n, span: sp } = $match;
+      return Ast.TyName(n, shSp(sp, d));
+    }
+    case "TyArrow": {
+      const { from: a, to: b, span: sp } = $match;
+      return Ast.TyArrow(shTy(a, d), shTy(b, d), shSp(sp, d));
+    }
+    case "TyApp": {
+      const { ctor: c, args, span: sp } = $match;
+      return Ast.TyApp(
+        c,
+        map((a: TypeExpr) => shTy(a, d), args),
+        shSp(sp, d),
+      );
+    }
+    case "TyTuple": {
+      const { elems: ts, span: sp } = $match;
+      return Ast.TyTuple(
+        map((a: TypeExpr) => shTy(a, d), ts),
+        shSp(sp, d),
+      );
+    }
+    case "TyList": {
+      const { elem: e, span: sp } = $match;
+      return Ast.TyList(shTy(e, d), shSp(sp, d));
+    }
+    case "TyQual": {
+      const { alias: al, name: n, nameSpan: nsp, args, span: sp } = $match;
+      return Ast.TyQual(
+        al,
+        n,
+        shSp(nsp, d),
+        map((a: TypeExpr) => shTy(a, d), args),
+        shSp(sp, d),
+      );
+    }
+    case "TyLit": {
+      const { value: v, span: sp } = $match;
+      return Ast.TyLit(v, shSp(sp, d));
+    }
+    case "TyUnion": {
+      const { members: ts, span: sp } = $match;
+      return Ast.TyUnion(
+        map((a: TypeExpr) => shTy(a, d), ts),
+        shSp(sp, d),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const shPat = (p: Pattern, d: number): Pattern => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PWild": {
+      const { span: sp } = $match;
+      return Ast.PWild(shSp(sp, d));
+    }
+    case "PUnit": {
+      const { span: sp } = $match;
+      return Ast.PUnit(shSp(sp, d));
+    }
+    case "PBind": {
+      const { name: n, span: sp } = $match;
+      return Ast.PBind(n, shSp(sp, d));
+    }
+    case "PAs": {
+      const { pat: q, name: n, nameSpan: nsp, span: sp } = $match;
+      return Ast.PAs(shPat(q, d), n, shSp(nsp, d), shSp(sp, d));
+    }
+    case "PLit": {
+      const { value: v, raw, span: sp } = $match;
+      return Ast.PLit(v, raw, shSp(sp, d));
+    }
+    case "PBool": {
+      const { value: v, span: sp } = $match;
+      return Ast.PBool(v, shSp(sp, d));
+    }
+    case "PStr": {
+      const { value: v, span: sp } = $match;
+      return Ast.PStr(v, shSp(sp, d));
+    }
+    case "PTuple": {
+      const { elems: ps, span: sp } = $match;
+      return Ast.PTuple(
+        map((q: Pattern) => shPat(q, d), ps),
+        shSp(sp, d),
+      );
+    }
+    case "PRecord": {
+      const { fields: fs, span: sp } = $match;
+      return Ast.PRecord(
+        map(
+          (f: PatField) => ({
+            label: f.label,
+            labelSpan: shSp(f.labelSpan, d),
+            pat: shPat(f.pat, d),
+          }),
+          fs,
         ),
-        Ok({ base: 0, placed: [] as WasmPlaced[] }) as Result<WasmPlacing, MErr>,
-        graph,
-      ),
+        shSp(sp, d),
+      );
+    }
+    case "PCtor": {
+      const { ctor: c, args, ns, span: sp } = $match;
+      return Ast.PCtor(
+        c,
+        map((q: Pattern) => shPat(q, d), args),
+        ns,
+        shSp(sp, d),
+      );
+    }
+    case "PArr": {
+      const { elems: ps, rest, span: sp } = $match;
+      return Ast.PArr(
+        map((q: Pattern) => shPat(q, d), ps),
+        _Option_map((q: Pattern) => shPat(q, d), rest),
+        shSp(sp, d),
+      );
+    }
+    case "PList": {
+      const { elems: ps, rest, span: sp } = $match;
+      return Ast.PList(
+        map((q: Pattern) => shPat(q, d), ps),
+        _Option_map((q: Pattern) => shPat(q, d), rest),
+        shSp(sp, d),
+      );
+    }
+    case "POr": {
+      const { alts: ps, span: sp } = $match;
+      return Ast.POr(
+        map((q: Pattern) => shPat(q, d), ps),
+        shSp(sp, d),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const shParam = (p: LamParam, d: number): LamParam => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPName": {
+      const { name: n, annot } = $match;
+      return Ast.LPName(
+        n,
+        _Option_map((t: TypeExpr) => shTy(t, d), annot),
+      );
+    }
+    case "LPRecord": {
+      const { fields: fs } = $match;
+      return Ast.LPRecord(fs);
+    }
+    case "LPTuple": {
+      const { names: ns } = $match;
+      return Ast.LPTuple(ns);
+    }
+    case "LPLabeled": {
+      const { name: n, annot, optional: opt, defaultValue: dv } = $match;
+      return Ast.LPLabeled(
+        n,
+        _Option_map((t: TypeExpr) => shTy(t, d), annot),
+        opt,
+        _Option_map((e: Expr) => shExpr(e, d), dv),
+      );
+    }
+    case "LPSpanned": {
+      const { param: q, nameSpans: sps } = $match;
+      return Ast.LPSpanned(
+        shParam(q, d),
+        map((sp: SpanAt) => shSp(sp, d), sps),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const shElem = (el: SeqElem, d: number): SeqElem => {
+  const $match = el;
+  switch ($match._tag) {
+    case "SEExpr": {
+      const { expr: e } = $match;
+      return Ast.SEExpr(shExpr(e, d));
+    }
+    case "SESpread": {
+      const { expr: e } = $match;
+      return Ast.SESpread(shExpr(e, d));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const shExpr = (e: Expr, d: number): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ENum": {
+      const { value: v, raw, span: sp } = $match;
+      return Ast.ENum(v, raw, shSp(sp, d));
+    }
+    case "EUnit": {
+      const { span: sp } = $match;
+      return Ast.EUnit(shSp(sp, d));
+    }
+    case "EBool": {
+      const { value: v, span: sp } = $match;
+      return Ast.EBool(v, shSp(sp, d));
+    }
+    case "EStr": {
+      const { value: v, span: sp } = $match;
+      return Ast.EStr(v, shSp(sp, d));
+    }
+    case "ERef": {
+      const { name: n, span: sp } = $match;
+      return Ast.ERef(n, shSp(sp, d));
+    }
+    case "ECall": {
+      const { fn: f, args, origin, span: sp } = $match;
+      return Ast.ECall(
+        shExpr(f, d),
+        map((a: Expr) => shExpr(a, d), args),
+        origin,
+        shSp(sp, d),
+      );
+    }
+    case "ELambda": {
+      const { params: ps, body, span: sp } = $match;
+      return Ast.ELambda(
+        map((p: LamParam) => shParam(p, d), ps),
+        shExpr(body, d),
+        shSp(sp, d),
+      );
+    }
+    case "ELetIn": {
+      const { name: n, nameSpan: nsp, annot, value: v, body, span: sp } = $match;
+      return Ast.ELetIn(
+        n,
+        shSp(nsp, d),
+        _Option_map((t: TypeExpr) => shTy(t, d), annot),
+        shExpr(v, d),
+        shExpr(body, d),
+        shSp(sp, d),
+      );
+    }
+    case "ELetBind": {
+      const { param: p, paramSpan: psp, monad, value: v, body, span: sp } = $match;
+      return Ast.ELetBind(
+        shParam(p, d),
+        shSp(psp, d),
+        monad,
+        shExpr(v, d),
+        shExpr(body, d),
+        shSp(sp, d),
+      );
+    }
+    case "EPipe": {
+      const { left: l, right: r, fast, span: sp } = $match;
+      return Ast.EPipe(shExpr(l, d), shExpr(r, d), fast, shSp(sp, d));
+    }
+    case "EDo": {
+      const { exprs: es, span: sp } = $match;
+      return Ast.EDo(
+        map((x: Expr) => shExpr(x, d), es),
+        shSp(sp, d),
+      );
+    }
+    case "ETernary": {
+      const { cond: c, thenE: t, elseE: f, span: sp } = $match;
+      return Ast.ETernary(shExpr(c, d), shExpr(t, d), shExpr(f, d), shSp(sp, d));
+    }
+    case "EMatch": {
+      const { scrutinee: s, arms, span: sp } = $match;
+      return Ast.EMatch(
+        shExpr(s, d),
+        map(
+          (a: MatchArm) => ({
+            pattern: shPat(a.pattern, d),
+            guard: _Option_map((g: Expr) => shExpr(g, d), a.guard),
+            body: shExpr(a.body, d),
+          }),
+          arms,
+        ),
+        shSp(sp, d),
+      );
+    }
+    case "ERecord": {
+      const { fields: fs, spread, span: sp } = $match;
+      return Ast.ERecord(
+        map(
+          (f: Field) => ({
+            name: f.name,
+            nameSpan: shSp(f.nameSpan, d),
+            value: shExpr(f.value, d),
+          }),
+          fs,
+        ),
+        _Option_map((x: Expr) => shExpr(x, d), spread),
+        shSp(sp, d),
+      );
+    }
+    case "EField": {
+      const { target: t, name: n, optional: opt, span: sp } = $match;
+      return Ast.EField(shExpr(t, d), n, opt, shSp(sp, d));
+    }
+    case "ETuple": {
+      const { elements: es, span: sp } = $match;
+      return Ast.ETuple(
+        map((x: Expr) => shExpr(x, d), es),
+        shSp(sp, d),
+      );
+    }
+    case "EArr": {
+      const { elements: es, span: sp } = $match;
+      return Ast.EArr(
+        map((x: SeqElem) => shElem(x, d), es),
+        shSp(sp, d),
+      );
+    }
+    case "EList": {
+      const { elements: es, span: sp } = $match;
+      return Ast.EList(
+        map((x: SeqElem) => shElem(x, d), es),
+        shSp(sp, d),
+      );
+    }
+    case "ESet": {
+      const { elements: es, span: sp } = $match;
+      return Ast.ESet(
+        map((x: SeqElem) => shElem(x, d), es),
+        shSp(sp, d),
+      );
+    }
+    case "EMap": {
+      const { entries: es, span: sp } = $match;
+      return Ast.EMap(
+        map((m: MapEntry) => ({ key: shExpr(m.key, d), value: shExpr(m.value, d) }), es),
+        shSp(sp, d),
+      );
+    }
+    case "ELoop": {
+      const { params: ps, body, span: sp } = $match;
+      return Ast.ELoop(
+        map(
+          (p: LoopParam) => ({
+            name: p.name,
+            nameSpan: shSp(p.nameSpan, d),
+            init: shExpr(p.init, d),
+          }),
+          ps,
+        ),
+        shExpr(body, d),
+        shSp(sp, d),
+      );
+    }
+    case "ERecur": {
+      const { args, span: sp } = $match;
+      return Ast.ERecur(
+        map((a: Expr) => shExpr(a, d), args),
+        shSp(sp, d),
+      );
+    }
+    case "EInterp": {
+      const { parts, span: sp } = $match;
+      return Ast.EInterp(
+        map((p: InterpPart) => {
+          const $match$ = p;
+          switch ($match$._tag) {
+            case "IPLit": {
+              const { value: v } = $match$;
+              return Ast.IPLit(v);
+            }
+            case "IPExpr": {
+              const { expr: x } = $match$;
+              return Ast.IPExpr(shExpr(x, d));
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, parts),
+        shSp(sp, d),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const shStmt = (s: Stmt, d: number): Stmt => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SLet": {
+      const { name: n, nameSpan: nsp, annot, value: v, exported: ex, doc, span: sp } = $match;
+      return Ast.SLet(
+        n,
+        shSp(nsp, d),
+        _Option_map((t: TypeExpr) => shTy(t, d), annot),
+        shExpr(v, d),
+        ex,
+        doc,
+        shSp(sp, d),
+      );
+    }
+    case "SType": {
+      const {
+        name: n,
+        nameSpan: nsp,
+        params: ps,
+        ctors,
+        alias,
+        aliasType,
+        exported: ex,
+        doc,
+        span: sp,
+      } = $match;
+      return Ast.SType(
+        n,
+        shSp(nsp, d),
+        ps,
+        map(
+          (c: Ctor) => ({
+            ...c,
+            fields: map(
+              (f: CtorField) => ({ name: f.name, fieldType: shTy(f.fieldType, d) }),
+              c.fields,
+            ),
+            span: shSp(c.span, d),
+          }),
+          ctors,
+        ),
+        _Option_map(
+          (fs: AliasField[]) =>
+            map(
+              (f: AliasField) => ({
+                ...f,
+                nameSpan: shSp(f.nameSpan, d),
+                fieldType: shTy(f.fieldType, d),
+              }),
+              fs,
+            ),
+          alias,
+        ),
+        _Option_map((t: TypeExpr) => shTy(t, d), aliasType),
+        ex,
+        doc,
+        shSp(sp, d),
+      );
+    }
+    case "SExtern": {
+      const {
+        name: n,
+        nameSpan: nsp,
+        params: ps,
+        typeExpr: te,
+        module: mod,
+        imported: imp,
+        curried: cur,
+        exported: ex,
+        doc,
+        span: sp,
+      } = $match;
+      return Ast.SExtern(n, shSp(nsp, d), ps, shTy(te, d), mod, imp, cur, ex, doc, shSp(sp, d));
+    }
+    case "SImport": {
+      const { names, from, span: sp } = $match;
+      return Ast.SImport(
+        map((x: Name) => ({ name: x.name, span: shSp(x.span, d) }), names),
+        from,
+        shSp(sp, d),
+      );
+    }
+    case "SImportNs": {
+      const { alias: al, from, span: sp } = $match;
+      return Ast.SImportNs({ name: al.name, span: shSp(al.span, d) }, from, shSp(sp, d));
+    }
+    case "SExpr": {
+      const { value: v, span: sp } = $match;
+      return Ast.SExpr(shExpr(v, d), shSp(sp, d));
+    }
+    case "SError": {
+      const { span: sp } = $match;
+      return Ast.SError(shSp(sp, d));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const placeAll: (graph: Loaded[]) => WasmPlaced[] = (graph: Loaded[]) =>
+  ((st: WasmPlacing) => st.placed)(
+    reduce(
+      _curry(2, (st: WasmPlacing, m: Loaded) => {
+        const size: number = _Str_length(m.src);
+        return {
+          base: st.base + size + 1,
+          placed: concat(st.placed, [
+            {
+              path: m.path,
+              src: `${spaces(st.base)}${m.src}`,
+              stmts: st.base === 0 ? m.stmts : map((s: Stmt) => shStmt(s, st.base), m.stmts),
+              base: st.base,
+              size: size,
+            },
+          ]),
+        };
+      }),
+      { base: 0, placed: [] as WasmPlaced[] },
+      graph,
     ),
-);
+  );
 const inferPlaced = (placed: WasmPlaced[], opts: Opts): Result<LinkModule[], MErr> =>
   _Result_map(
     (st: {
@@ -3377,47 +3867,39 @@ const inferPlaced = (placed: WasmPlaced[], opts: Opts): Result<LinkModule[], MEr
       placed,
     ),
   );
+const compileGraphWasmWith$ = (graph: Loaded[], opts: Opts): Result<number[], MErr[]> => {
+  const placed: WasmPlaced[] = placeAll(graph);
+  return _Result_match(
+    inferPlaced(placed, opts),
+    (e) => Err([e]) as Result<number[], MErr[]>,
+    (mods) =>
+      _Result_match(
+        linkModules(mods),
+        (es) =>
+          Err(map((e: StageErr) => inPlaced(placed, "check", e), es)) as Result<number[], MErr[]>,
+        (linked) =>
+          _Result_mapErr(
+            (es: Stamped[]) => map((e: Stamped) => inPlaced(placed, e.kind, e), es),
+            Compile.emitWasmTyped(linked.stmts, linked.env, linked.typed),
+          ),
+      ),
+  );
+};
 /**
  * compileGraphWasm : [Loaded] -> Result [number] [MErr]
  * The dependency-ordered graph as one wasm module (ADR 0177): each module
  * inferred with its imports, then linked into one program and emitted. Only
  * the entry's exports are the module's exports.
  */
-export const compileGraphWasmWith: <A>(
-  graph: ({ src: string; path: string } & A)[],
-  opts: Opts,
-) => Result<number[], MErr[]> = _curry(
-  2,
-  <A>(graph: ({ src: string; path: string } & A)[], opts: Opts) =>
-    _Result_match(
-      placeAll(graph, opts.plugins),
-      (e) => Err([e]) as Result<number[], MErr[]>,
-      (placed) =>
-        _Result_match(
-          inferPlaced(placed, opts),
-          (e) => Err([e]) as Result<number[], MErr[]>,
-          (mods) =>
-            _Result_match(
-              linkModules(mods),
-              (es) =>
-                Err(map((e: StageErr) => inPlaced(placed, "check", e), es)) as Result<
-                  number[],
-                  MErr[]
-                >,
-              (linked) =>
-                _Result_mapErr(
-                  (es: Stamped[]) => map((e: Stamped) => inPlaced(placed, e.kind, e), es),
-                  Compile.emitWasmTyped(linked.stmts, linked.env, linked.typed),
-                ),
-            ),
-        ),
-    ),
-);
+export const compileGraphWasmWith: _Curry<
+  [graph: Loaded[], opts: Opts],
+  Result<number[], MErr[]>
+> = _curry(2, compileGraphWasmWith$);
 const buildWasmWith$ = (entry: string, opts: Opts): Result<number[], MErr[]> =>
   _Result_match(
     loadGraphWith$(entry, opts.plugins),
     (e) => Err([e]) as Result<number[], MErr[]>,
-    (graph) => compileGraphWasmWith(graph, opts),
+    (graph) => compileGraphWasmWith$(graph, opts),
   );
 /**
  * buildWasm : string -> Result [number] [MErr]

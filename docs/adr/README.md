@@ -264,6 +264,7 @@ What else was on the table and why not.
 | [0230](0230-wasm-whole-program-build-first.md) | Wasm: a graph stays one module; make the whole-program build fast first | Accepted |
 | [0231](0231-aot-release-binaries.md) | Release binaries compile ahead of time | Accepted |
 | [0232](0232-wasm-interned-type-scan.md) | Wasm: scan each distinct type node once | Accepted |
+| [0233](0233-wasm-separate-compilation-route.md) | Wasm separate compilation: front-end caches, then a static linker | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

@@ -2439,6 +2439,18 @@ export let mine = x => sq(x)`,
     expect(dep.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
   });
 
+  // The entry sits past its dependency, so its spans are shifted (ADR 0233).
+  test("a diagnostic in a later module points into it", () => {
+    const main = `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x)\nlet k = (n: number) => show({ a: n, b: n })\n`;
+    const r = buildGraph(
+      { "dep.mochi": "export let ok = x => x\n", "main.mochi": main },
+      "main.mochi",
+    );
+    const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("main.mochi'")) : undefined;
+    expect(e?.message).toContain("wasm: unsupported show of this type");
+    expect(main.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
+  });
+
   test("two modules may declare one constructor name (ADR 0181)", () => {
     const c = graphExports(
       {
