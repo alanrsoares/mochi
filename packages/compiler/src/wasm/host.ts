@@ -141,6 +141,14 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
         o[k] = v;
       },
       objGet: (o: Record<string, unknown>, k: string) => o[k],
+      // A record's build order as base-16 digits, the first key lowest (ADR 0239).
+      keyOrder: (o: Record<string, unknown>, labels: string) => {
+        const ls = labels.split("\n");
+        return Object.keys(o).reduceRight((n, k) => {
+          const i = ls.indexOf(k);
+          return i < 0 ? n : n * 16 + i + 1;
+        }, 0);
+      },
       arrNew: () => [],
       arrPush: (a: unknown[], v: unknown) => {
         a.push(v);

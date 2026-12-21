@@ -1638,6 +1638,38 @@ export let nested = (a: [number], b: [number]) => compare([Set.fromArray([a]), S
 export let tags = (a: number, b: number) => compare(k(a), k(b))
 export let shown = (a: [number], b: [number]) => show((less(a, Set.fromArray(a)), Map.fromEntries(pairs(b)), Set.fromArray(b |> map(k))))`;
 
+const recShowSrc = `type P = { b: number, a: string, c: bool }
+let p = (n: number, s: string) => n % 2 == 0 ? { b: n, a: s, c: true } : { c: false, a: s, b: n }
+let q = (n: number, s: string) => { ...p(n, s), a: show(n) }
+let of = (x, y) => show({ y, x })
+export let shown = (n: number, s: string) => show([p(n, s), q(n + 1, s)])
+export let generic = (n: number, s: string) => of(n, s) ++ of(p(n, s), Some({ z: s, k: n }))
+export let member = (n: number, s: string) => show(#{p(n, s), { a: s, b: n, c: n % 2 == 0 }})
+export let boundary = (r: P) => show({ ...r, b: 0 })`;
+
+describe("show of a record prints its build order as the JS backend does (ADR 0239)", () => {
+  const mod = wasmModule(bytesOf(recShowSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    recShowSrc.replaceAll("export let", "let"),
+    "{ shown, generic, member, boundary }",
+  ) as Record<string, AnyFn>;
+
+  test("over any fields", () => {
+    fc.assert(
+      fc.property(fc.integer(), fc.string({ maxLength: 3 }), (n, s) => {
+        for (const f of ["shown", "generic", "member"])
+          expect([f, ex[f]?.(n, s)]).toEqual([f, js[f]?.(n, s)]);
+        for (const r of [
+          { a: s, b: n, c: true },
+          { c: false, b: n, a: s },
+        ])
+          expect(ex.boundary?.(r)).toBe(js.boundary?.(r));
+      }),
+    );
+  });
+});
+
 describe("compare and show of Set, Map and own tags agree with the JS backend (ADR 0238)", () => {
   const mod = wasmModule(bytesOf(collOrderSrc));
   const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
@@ -2035,7 +2067,7 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       "partial application of extern 'g'",
       86,
     ],
-    ["export let f = (n: number) => show({ a: n, b: n })", "show of this type", 30],
+    ["export let f = (n: number) => show((x: number) => x + n)", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
       "export let f = (n: number) => switch Map.get(() => n, Map.empty) { | Some(x) => x | None => 0 }",
@@ -2458,7 +2490,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = (n: number) => show({ a: n, b: n })\n";
+    const dep = "export let ok = x => x\nlet k = (n: number) => show((x: number) => x + n)\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -2469,19 +2501,19 @@ export let mine = x => sq(x)`,
     expect(r._tag).toBe("Err");
     const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("dep.mochi'")) : undefined;
     expect(e?.message).toContain("dep.mochi': wasm: unsupported show of this type");
-    expect(dep.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
+    expect(dep.slice(e?.start, e?.end)).toBe("show((x: number) => x + n)");
   });
 
   // The entry sits past its dependency, so its spans are shifted (ADR 0233).
   test("a diagnostic in a later module points into it", () => {
-    const main = `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x)\nlet k = (n: number) => show({ a: n, b: n })\n`;
+    const main = `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x)\nlet k = (n: number) => show((x: number) => x + n)\n`;
     const r = buildGraph(
       { "dep.mochi": "export let ok = x => x\n", "main.mochi": main },
       "main.mochi",
     );
     const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("main.mochi'")) : undefined;
     expect(e?.message).toContain("wasm: unsupported show of this type");
-    expect(main.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
+    expect(main.slice(e?.start, e?.end)).toBe("show((x: number) => x + n)");
   });
 
   // Each module infers at its own offsets (ADR 0233).
@@ -2968,7 +3000,7 @@ describe("Task externs and conversions (PR #259 review)", () => {
 
   test("a show the helpers reject stays a diagnostic next to a Task of its type", () => {
     const result = compileWasmSyncWith(
-      "export let a = () => Task.run(Task.of({ a: 1, b: 2 }))\nexport let s = () => show({ a: 1, b: 2 })",
+      "type R = { a: number, b?: number }\nlet r : R = { a: 1, b: 2 }\nexport let a = () => Task.run(Task.of([1]))\nexport let s = () => show(r)",
       opts,
     );
     const messages = result._tag === "Err" ? result.error.map((d) => d.message) : [];

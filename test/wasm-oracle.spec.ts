@@ -729,6 +729,15 @@ let nest = (n: number) =>
 let out = (f(1), f("z"), sib(3), rec(7), nest(2))`,
   ),
   inline(
+    "show prints a record in build order, and present unit reads as absent",
+    `type O = { a?: unit }
+let p = { b: 1, a: "x" }
+let out = (show([p, { a: "y", b: 2 }, { ...p, b: 3 }]), show(Some({ z: p, k: true, c: () })))
+let read = (o: O) => switch o.a { | Some(_) => 1 | None => 0 }
+let opt = (read({ a: () }), read({}))`,
+    ["out", "opt"],
+  ),
+  inline(
     "unit is one value in arrays, options, records and at the boundary",
     `type Box = Box(value: unit, n: number)
 let log = (_: number) => ()

@@ -121,7 +121,9 @@ type WasmCtor = {
 }
 /// A closed record's struct type: its index, and its fields in sorted label
 /// order with their value types.
-type WasmRec = { idx: number, labels: [string], fields: [WasmRep] }
+/// `ord` marks a type with a last field that holds the build order of its
+/// labels, which `show` prints (ADR 0239).
+type WasmRec = { idx: number, labels: [string], fields: [WasmRep], ord: bool }
 /// An arrow type `A -> B` (ADR 0168): `code` is `(func (param (ref $Clo) A)
 /// (result B))` and `clo` the open struct whose only field is a `(ref $Code)`.
 /// A function value of the arrow is a `(ref $Clo)`.
@@ -1424,6 +1426,7 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
           k,
           {
             idx: count + i,
+            ord: false,
             labels,
             fields: labels
               |> Array.flatMap(l =>
@@ -2826,7 +2829,7 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
                 { code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra }
               )
             | _ => unsupported(
-                "show of this type (not a function, or a record with two or more fields or an optional one)",
+                "show of this type (not a function, a `Dict`, or a record with an optional field or more than ${show(maxOrd)} fields)",
                 sp
               )
           })
@@ -3052,7 +3055,7 @@ let fitTo = (ctx: WasmCtx, g, target) =>
         fitRec(
           ctx,
           g,
-          { idx: 0, labels: [], fields: [] },
+          { idx: 0, labels: [], fields: [], ord: false },
           b,
           slot,
           [26],
@@ -3104,7 +3107,12 @@ let fitRec = (ctx: WasmCtx, g, a: WasmRec, b: WasmRec, slot, keep, extra: [WasmR
   )
     |> Option.mapOr(g, cs =>
       {
-        code: g.code ++ keep ++ flat(cs) ++ structNew(b.idx),
+        code: // An ordered `b` has the labels of `a`, which then has an order too.
+        g.code
+          ++ keep
+          ++ flat(cs)
+          ++ (b.ord ? ordGet(a, [32] ++ uleb(slot)) : [])
+          ++ structNew(b.idx),
         rep: RRef(b.idx),
         extra
       })
@@ -3118,7 +3126,10 @@ let fitField = (ctx: WasmCtx, a: WasmRec, slot, l, want) => switch fieldOf(a, l)
     // An optional field takes `Some`; a union field boxes the member
     // (ADR 0217).
     let get = [32] ++ uleb(slot) ++ structGet(a.idx, j) in
-      switch ctorAt(ctx, "Some", want) {
+      switch ctorAt(ctx, have == RUnit ? "None" : "Some", want) {
+        | Some(_) when have == RUnit =>
+          // Present unit is `undefined` in JS, which reads as absent.
+          ctorAt(ctx, "None", want) |> Option.map(c => newCtor(c, [], []).code)
         | Some(c) => Some(newCtor(c, get, []).code)
         | None => let g = fitUnion(
             ctx,
@@ -3213,6 +3224,29 @@ let fieldOf = (r: WasmRec, label) =>
     |> Option.flatMap(il =>
       let (j, _) = il in Array.get(j, r.fields) |> Option.map(rep => (j, rep)))
 
+// The labels a build order can hold: a base-16 digit each, exact in an f64.
+let maxOrd = 13
+
+// The build order `labels` of record `r`: each label's index in the struct
+// plus 1, as base-16 digits with the first label lowest (ADR 0239).
+let ordCode = (r: WasmRec, labels: [string]) =>
+  let digit = l =>
+    indexed(r.labels)
+      |> Array.find(jl => let (_, m) = jl in m == l)
+      |> Option.mapOr(0, jl => let (j, _) = jl in j + 1) in
+    r.ord
+      ? [68]
+        ++ f64Bytes(
+          labels
+            |> Array.reverse
+            |> Array.reduce((n, l) => n * 16 + digit(l), 0)
+        )
+      : []
+
+// The build order of the record `r` that `code` loads.
+let ordGet = (r: WasmRec, code) =>
+  r.ord ? code ++ structGet(r.idx, Array.length(r.fields)) : []
+
 // A record literal, or `{ ...base, f: e }` (ADR 0167). The base, then the
 // fields, evaluate in source order; the struct takes the fields in sorted
 // label order, so values out of that order go through fresh locals first.
@@ -3254,7 +3288,7 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
                 {
-                  code: flat(s.codes) ++ structNew(r.idx),
+                  code: flat(s.codes) ++ ordCode(r, labels) ++ structNew(r.idx),
                   rep: RRef(r.idx),
                   extra: s.extra
                 }
@@ -3279,6 +3313,9 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
                       ++ setAll(slots)
                       ++ (b |> Option.mapOr([], _ => [33] ++ uleb(bslot)))
                       ++ load
+                      ++ (Option.isSome(b)
+                        ? ordGet(r, get(bslot))
+                        : ordCode(r, labels))
                       ++ structNew(r.idx),
                     rep: RRef(r.idx),
                     extra: s.extra
@@ -4971,6 +5008,15 @@ let taskRowResults = row => switch row {
   | _ => []
 }
 
+// The build order of a JS object's fields (ADR 0239), and the literal that
+// names the struct's labels to it.
+let orderImport = {
+  name: "keyOrder",
+  module: "mochi:host",
+  ty: [96, 2, 111, 111, 1, 124]
+}
+let ordKey = (r: WasmRec) => Str.join("\n", r.labels)
+
 // Unit's JS value, `undefined` (ADR 0238).
 let unitImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] }
 
@@ -5008,8 +5054,7 @@ let pipeCall = (left, right, fast, sp) => switch right {
 
 // The struct types whose values a `show` in `e` takes, from the span table,
 // when each type it reaches prints as on the JS backend: none is a function
-// or has an optional field, and no record has two or more fields (JS prints
-// a record's fields in the order it was built, a struct in label order).
+// or has an optional field, and a record's build order fits (ADR 0239).
 let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
   | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
       spanKey(exprSpan(a)),
@@ -5082,14 +5127,63 @@ let showable = (all, i) =>
         false,
         Str.contains("?:")
       )) && switch shape {
-      | EqRecord(r) => isTupleRec(r) || Array.length(r.labels) < 2
+      | EqRecord(r) => isTupleRec(
+          r
+        ) || Array.length(
+          r.labels
+        ) < 2 || (Array.length(
+          r.labels
+        ) <= maxOrd && (r.labels
+          |> // JS moves an integer key first, and prints a `_tag` as a variant.
+          Array.find(l => l == "_tag" || Option.isSome(Str.toNumber(l)))
+          |> Option.isNone))
       | _ => true
     }
+
+// `tys` with a build order in each record of two or more fields in `shown`,
+// and in each one with the same labels, which may stand for it (ADR 0239).
+let withOrd = (tys, shown: [number]) =>
+  let recs = Map.keys(tys.recs)
+    |> Array.flatMap(k =>
+      Map.get(k, tys.recs) |> Option.mapOr([], r => [(k, r)])) in
+  let sameKey = (r: WasmRec) => Str.join("\n", r.labels) in
+  let plain = (k, r: WasmRec) =>
+    Array.length(
+      r.labels
+    ) > 1 && !isTupleRec(r) && !isColl(r) && !Str.contains("?:", k) in
+  let wanted = Set.fromArray(
+    recs
+      |> Array.flatMap(kr =>
+        let (k, r) = kr in
+          plain(k, r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
+  ) in
+    Set.size(wanted) == 0
+      ? tys
+      : let marked = recs
+        |> map(kr =>
+          let (k, r) = kr in
+            (k, { ...r, ord: plain(k, r) && Set.has(sameKey(r), wanted) })) in
+      let idxs = Set.fromArray(
+        marked |> Array.flatMap(kr => let (_, r) = kr in r.ord ? [r.idx] : [])
+      ) in
+        {
+          ...tys,
+          recs: Map.fromEntries(marked),
+          types: // The order is one more immutable f64 field. `maxOrd` keeps the
+          // field count in one byte.
+          indexed(tys.types)
+            |> map(it => switch it {
+              | (i, [st, n, ...rest]) when Set.has(i, idxs) => [st, n + 1]
+                  ++ rest
+                  ++ [124, 0]
+              | (_, t) => t
+            })
+        }
 
 // The strings that the conversion of a struct type needs as literals: a
 // record's labels, and each constructor's tag key, tag and field keys.
 let bndKeys = shape => switch shape {
-  | EqRecord(r) => r.labels
+  | EqRecord(r) => r.labels ++ (r.ord ? [ordKey(r)] : [])
   | EqVariant(_, cs) => cs |> Array.flatMap(c => [c.tagKey, c.tagLit] ++ c.keys)
   | _ => []
 }
@@ -5215,8 +5309,10 @@ let showText = shape =>
         ? ["[", ", ", "]"]
         : Array.length(r.labels) == 0
         ? ["[object Object]"]
-        : (r.labels |> map(l => "{ ${l}: "))
-          ++ (r.labels |> map(l => ", ${l}: "))
+        : (r.ord
+          ? r.labels |> map(l => "${l}: ")
+          : r.labels |> map(l => "{ ${l}: "))
+          ++ (r.ord ? ["{ ", ", "] : [])
           ++ [" }"]
     | EqVariant(_, cs) => [", ", ")", " }"]
         ++ (cs
@@ -5271,13 +5367,15 @@ let showBody = (shape, b: WasmBnd, shows: Map<number, number>, roots: Map<number
         )
         : Array.length(r.labels) == 0
         ? entry([], keyConst(b, "[object Object]"))
+        : r.ord
+        ? entry([RStr, RF64, RI32], showOrd(r, b, shows))
         : entry(
           [],
           showEach(
             b,
             shows,
             "{ ${Array.head(r.labels) |> Option.unwrapOr("")}: ",
-            j => ", ${Array.get(j, r.labels) |> Option.unwrapOr("")}: ",
+            _ => "",
             r.fields,
             load
           )
@@ -5372,6 +5470,53 @@ let showBody = (shape, b: WasmBnd, shows: Map<number, number>, roots: Map<number
   | EqOpaque => entry([], [0])
 }
 
+// The fields of an ordered record in build order (ADR 0239), joined in local
+// 1. Local 2 holds the digits that are left, and local 3 the lowest one: a
+// loop (0x03) that prints its field, then divides by 16.
+let showOrd = (r: WasmRec, b: WasmBnd, shows: Map<number, number>) =>
+  let num = n => [68] ++ f64Bytes(n) in
+  let shifted = get(2) ++ num(16) ++ [163, 156] in
+    keyConst(b, "{ ")
+      ++ set(1)
+      ++ ordGet(r, get(0))
+      ++ set(2)
+      ++ [3, 64]
+      ++ get(2)
+      ++ shifted
+      ++ num(16)
+      ++ [162, 161, 171]
+      ++ set(3)
+      ++ flat(
+        indexed(r.fields)
+          |> map(jf =>
+            let (j, f) = jf in
+              get(3)
+                ++ [65]
+                ++ sleb(j + 1)
+                ++ [70, 4, 64]
+                ++ get(1)
+                ++ cat(
+                  b,
+                  keyConst(
+                    b,
+                    "${Array.get(j, r.labels) |> Option.unwrapOr("")}: "
+                  )
+                )
+                ++ cat(b, showVal(b, shows, f, get(0) ++ structGet(r.idx, j)))
+                ++ set(1)
+                ++ [11])
+      )
+      ++ shifted
+      ++ tee(2)
+      ++ num(0)
+      ++ [100, 4, 64]
+      ++ get(1)
+      ++ cat(b, keyConst(b, ", "))
+      ++ set(1)
+      ++ [12, 1, 11, 11]
+      ++ get(1)
+      ++ cat(b, keyConst(b, " }"))
+
 // The `Set` or `Map` in param 0 as the version that owns its members, and
 // its size in local 2 (ADR 0227).
 let collStart = (r: WasmRec, roots: Map<number, number>) =>
@@ -5417,6 +5562,9 @@ let fromJsBody = (shape, b: WasmBnd) => switch shape {
                   ++ hostCall(b, "objGet")
               ))
       )
+        ++ (r.ord
+          ? get(0) ++ keyConst(b, ordKey(r)) ++ hostCall(b, "keyOrder")
+          : [])
         ++ structNew(r.idx)
     )
   | EqVariant(base, cs) => let ctorFrom = cs => switch cs {
@@ -6280,7 +6428,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let dicts = typedIn
     |> Array.find(t => mentions(dictName, t.ty))
     |> Option.isSome in
-  let tys = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys, dicts) in
+  let tys0 = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys, dicts) in
   let distinct = Array.dedupe in
   // Each extern a function calls, other than the `"wasm"` intrinsics, is an
   // imported function (ADR 0175): a program's own, and the `"mochi:host"`
@@ -6313,7 +6461,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
                 name,
                 curried
                   ? unsupported("curried extern '${name}'", sp)
-                  : externOf(name, modName, imported, e, tys, sp)
+                  : externOf(name, modName, imported, e, tys0, sp)
               )
             ]
           | _ => []
@@ -6326,11 +6474,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | Ast.SLet(name, _, _, Ast.ELambda(params, _, _), exported, _, _) => (exported
           ? Map.get(name, progEnv)
           : None)
-          |> Option.flatMap(s => sigIn(s.ty, Array.length(params), tys))
+          |> Option.flatMap(s => sigIn(s.ty, Array.length(params), tys0))
           |> Option.flatMap(sig =>
             Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) == 0
               ? sig.result == RUnit ? Some([]) : None
-              : bndReach(tys, sig))
+              : bndReach(tys0, sig))
           |> Option.mapOr([], reach => [(name, reach)])
       | _ => []
     }) in
@@ -6340,7 +6488,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // An extern's struct values convert the same way (ADR 0206).
   let externReach = externs
     |> Array.flatMap(nr => switch nr {
-      | (_, Ok(x)) => bndReach(tys, x.sig) |> Option.unwrapOr([])
+      | (_, Ok(x)) => bndReach(tys0, x.sig) |> Option.unwrapOr([])
       | _ => []
     }) in
   let externBool = externs
@@ -6361,12 +6509,13 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // each type it reaches (ADR 0226).
   let showIdxs = progItems
     |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
+      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys0)
       | _ => []
     })
     |> distinct
-    |> Array.flatMap(i => eqReach(tys, i))
+    |> Array.flatMap(i => eqReach(tys0, i))
     |> distinct in
+  let tys = withOrd(tys0, showIdxs) in
   // The `Result` of each `Task` crosses to JS and back (ADR 0215), when it
   // converts as an export's value does.
   let taskIdxs = allTys
@@ -6479,7 +6628,15 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     ++ (usesUnion ? unionImports : [])
     ++ (usesTask ? [taskImport] : [])
     ++ (Array.length(cbIdxs) > 0 ? [callbackImport] : [])
-    ++ (unitJs ? [unitImport] : []) in
+    ++ (unitJs ? [unitImport] : [])
+    ++ (bndIdxs
+      |> Array.find(i => switch eqShape(tys, i) {
+        | EqRecord(r) => r.ord
+        | _ => false
+      })
+      |> Option.isSome
+      ? [orderImport]
+      : []) in
   // Each value extern, an imported global after the string literals.
   let externVals = externOk
     |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)])) in

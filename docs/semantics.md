@@ -103,10 +103,9 @@ Backed by `test/wasm-emit.spec.ts` ("records agree with the JS backend").
   field is `None`, which orders before any `Some` ("compare reads an absent
   optional field as None" in `test/wasm-oracle.spec.ts`,
   [ADR 0199](adr/0199-wasm-emit-validity.md)).
-- Known JS difference: an optional field of type `unit` that a record has
-  reads as `None` on JS, because JS stores `()` as `undefined`. Wasm reads
-  `Some(())`. The oracle has no such case
-  ([ADR 0200](adr/0200-js-backend-agrees-with-wasm.md)).
+- An optional field of type `unit` always reads as `None`, also when the
+  record has it, because JS stores `()` as `undefined`
+  ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)).
 
 ## Tuples
 
@@ -215,8 +214,7 @@ JS backend") and [ADR 0176](adr/0176-wasm-set-option-and-array-get.md).
   distinct members in the order they first appear. A spread adds the
   members of a set ("set literals keep distinct elements in order" in
   `test/wasm-oracle.spec.ts`, [ADR 0199](adr/0199-wasm-emit-validity.md)).
-  The JS backend builds a set literal with `new Set`, so it does not yet
-  find a record or array member by `==` there.
+  Both backends find a record or array member by `==` there.
 
 Backed by `test/wasm-emit.spec.ts` ("compare, Array.sort, sortBy and
 contains agree with the JS backend") and
@@ -233,9 +231,10 @@ contains agree with the JS backend") and
   not their declaration order, so `Err(…)` is before `Ok(…)` and `None` is
   before `Some(…)`. Then it compares the payload: positional fields in order,
   then named fields by label. An array compares element by element, then by
-  length, so `[1]` is before `[1, 0]`. A value that holds a function, a
-  `Set` or a `Map` is a diagnostic, and so is a variant with a custom tag
-  key.
+  length, so `[1]` is before `[1, 0]`. Sets and
+  maps compare by their members in order
+  ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)). A
+  value that holds a function or a `Dict` is a diagnostic.
 - `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
   elements or of their keys. Where a key is `NaN`, the order is not
   specified, as in JS.
@@ -280,7 +279,8 @@ and [ADR 0212](adr/0212-wasm-lazy-list-as-a-variant-of-thunks.md).
 - Difference: on JS a switch's rest reads its source once. Past the elements
   the switch pulled, a second read of the rest gives nothing. On wasm each
   read of the rest gives all of it.
-- `==`, `compare`, `show` and the boundary on a `List` are diagnostics.
+- `show` of a `List` is `"<List>"`. `==` and `compare` on a `List` are check
+  errors on every backend. A `List` does not cross a wasm export.
 
 ## `let?` and `Result`
 
@@ -335,7 +335,9 @@ the JS backend") and [ADR 0186](adr/0186-wasm-unit-and-nullary-functions.md).
   a record field, a payload such as `Ok(())` and a parameter.
 - `() => b` is a function of one unit parameter, and `f()` passes it `()`.
   `(a) => () => b` takes `a`, then `()`, so `f(a)()` calls it.
-- An export takes unit only as a parameter. JS can leave out a trailing unit
+- `()` crosses to JS as `undefined`, inside a value and as an export's result
+  ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)).
+- JS can leave out a trailing unit
   argument, so it calls a nullary export such as `() => 42` with no
   arguments. JS must still pass each argument before a unit one: for
   `(n: number, u: unit) => n + 1`, it calls `f(2)`, not `f()`.
@@ -367,11 +369,14 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
 
 - `show(x)` of a number is JS `String(x)`, of a string JS `JSON.stringify(x)`,
   and of a bool `"true"` or `"false"`.
-- `show(())` is `"undefined"`. `show` of an array, a tuple, a variant or a
-  record with one field prints as the JS `show` of the value's JS form
+- `show(())` is `"undefined"`. `show` of an array, a tuple, a variant, a
+  `Set`, a `Map` or a record prints as the JS `show` of the value's JS form
   would. A show function per struct type builds the text in wasm (ADR 0226).
-  A record with two or more fields, or a type that holds unit, is a
-  diagnostic: JS prints fields in build order, and unit converts as a bool.
+- A record prints its fields in the order it was built, so two equal records
+  can print differently. A spread keeps the order of its base
+  ([ADR 0239](adr/0239-wasm-show-records-in-build-order.md)).
+- On wasm, `show` is a diagnostic on a function (JS prints its source), a
+  `Dict`, and a record with an optional field or more than 13 fields.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
   `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` gives
   `None`.
@@ -435,9 +440,11 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   annotated ([ADR 0190](adr/0190-wasm-local-lets-pinned-to-their-use.md)). A
   binding with no use has its variables at unit. A local lambda that two
   uses need at different types, such as `id(n)` and `id("ab")`, moves to a
-  top-level function when it names no local but itself, and has one copy per
+  top-level function and has one copy per
   type ([ADR 0210](adr/0210-wasm-generic-local-lambdas-move-to-top-level.md)).
-  One that captures a local stays a diagnostic.
+  One that
+  captures locals moves too, and takes them as parameters
+  ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)).
 - A generic value, such as `let none = None`, has one copy per type that its
   uses fix ([ADR 0187](adr/0187-wasm-generic-values-per-instance.md)). Each
   copy is evaluated in the value's place.
