@@ -7,7 +7,7 @@
  */
 
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   expandMochiGlobs,
   loadTransform,
@@ -16,7 +16,7 @@ import {
 } from "@mochi/codemod";
 import { compileSyncWith, compileTsSyncWith } from "@mochi/compiler/compile/sync";
 import { type Diagnostic, formatError } from "@mochi/compiler/errors";
-import type { CompilerDiagnostic } from "@mochi/compiler/graph";
+import { type CompilerDiagnostic, decodeModulePath } from "@mochi/compiler/graph";
 import {
   buildModulesTsWith,
   buildModulesWith,
@@ -35,7 +35,7 @@ import {
 } from "@mochi/compiler/wasm/portable";
 import { format } from "@mochi/dx/format";
 import { match } from "@onrails/pattern";
-import { isErr } from "@onrails/result";
+import { isErr, trySync, unwrapOr } from "@onrails/result";
 import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 
@@ -80,18 +80,37 @@ function die(es: Diagnostic | Diagnostic[], src?: string): never {
   process.exit(1);
 }
 
-/** The self-hosted graph's compact diagnostic, rendered by its host-equivalent format. */
-function printCompiler(path: string, src: string, errors: readonly CompilerDiagnostic[]): void {
-  for (const error of errors) {
-    const before = src.slice(0, error.start);
+/**
+ * Print each error at its place in the file that has it: `entry`, or a module it
+ * imports. A caller that has read `entry` passes `entrySrc`, since a pipe reads once.
+ */
+function printCompiler(
+  entry: string,
+  errors: readonly CompilerDiagnostic[],
+  entrySrc?: string,
+): void {
+  for (const { path = entry, message, start } of errors.map(decodeModulePath)) {
+    const src =
+      path === entry && entrySrc !== undefined
+        ? entrySrc
+        : // The error can be that this path is missing or is a directory.
+          unwrapOr(
+            trySync(() => readFileSync(path, "utf8")),
+            "",
+          );
+    const before = src.slice(0, start);
     const line = before.split("\n").length;
-    const col = error.start - before.lastIndexOf("\n");
-    console.error(`${path}:${line}:${col}: ${error.message}`);
+    const col = start - before.lastIndexOf("\n");
+    console.error(`${path === resolve(entry) ? entry : path}:${line}:${col}: ${message}`);
   }
 }
 
-function dieCompiler(path: string, src: string, errors: readonly CompilerDiagnostic[]): never {
-  printCompiler(path, src, errors);
+function dieCompiler(
+  entry: string,
+  errors: readonly CompilerDiagnostic[],
+  entrySrc?: string,
+): never {
+  printCompiler(entry, errors, entrySrc);
   process.exit(1);
 }
 
@@ -108,7 +127,7 @@ function companionsOf(entry: string, bytes: Uint8Array<ArrayBuffer>): Companions
   }
   const host = portableHost();
   if (host._tag === "Err") {
-    printCompiler(entry, "", host.error);
+    for (const { message } of host.error) console.error(`${entry}: ${message}`);
     return undefined;
   }
   return {
@@ -131,8 +150,7 @@ async function writeWasm(
   const start = performance.now();
   const built = buildWasmCached(cache, entry, opts);
   if (built._tag === "Err") {
-    const file = Bun.file(entry);
-    printCompiler(entry, (await file.exists()) ? await file.text() : "", built.error);
+    printCompiler(entry, built.error);
     return undefined;
   }
   const { bytes, fresh } = built.value;
@@ -257,7 +275,7 @@ await match(cmd)
         moduleExt: ".js",
         strictEntry: false,
       });
-      if (result._tag === "Err") dieCompiler(file, readFileSync(file, "utf8"), [result.error]);
+      if (result._tag === "Err") dieCompiler(file, [result.error]);
       return formatted(result.value, "ts");
     };
     if (!write) {
@@ -285,7 +303,7 @@ await match(cmd)
       moduleExt: ".js",
       strictEntry: false,
     });
-    if (result._tag === "Err") dieCompiler(path, src, result.error);
+    if (result._tag === "Err") dieCompiler(path, result.error, src);
     process.stdout.write(
       formatted(result.value, result.value.startsWith("/** @jsx h */") ? "tsx" : "ts"),
     );
@@ -313,10 +331,7 @@ await match(cmd)
     const result = emitTs
       ? buildModulesTsWith(entry, "@mochi/runtime", opts)
       : buildModulesWith(entry, opts);
-    if (result._tag === "Err") {
-      const src = await Bun.file(entry).text();
-      dieCompiler(entry, src, result.error);
-    }
+    if (result._tag === "Err") dieCompiler(entry, result.error);
     const outputs = result.value;
     const ext = emitTs ? ".ts" : ".js";
     const formattedOutputs = outputs.map(({ path, js }) => {
@@ -344,6 +359,6 @@ await match(cmd)
       moduleExt: ".js",
       strictEntry: false,
     });
-    if (result._tag === "Err") dieCompiler(file, src, result.error);
+    if (result._tag === "Err") dieCompiler(file, result.error, src);
     process.stdout.write(formatted(result.value, "js"));
   });

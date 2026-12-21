@@ -345,8 +345,8 @@ const inferGraphSlices = (
  * a caller can tell which module failed. Editors want the bare message plus a
  * `path`, which is the shape every other façade query already returns.
  */
-const decodeModulePath = (error: CompilerDiagnostic): CompilerDiagnostic => {
-  const tagged = /^module '([^']+)': (.*)$/.exec(error.message);
+export const decodeModulePath = (error: CompilerDiagnostic): CompilerDiagnostic => {
+  const tagged = /^module '([^']+)': (.*)$/s.exec(error.message);
   return tagged ? { ...error, path: tagged[1], message: tagged[2]! } : error;
 };
 

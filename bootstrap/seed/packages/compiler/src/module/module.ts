@@ -360,7 +360,7 @@ const visit = (path: string, acc: Acc, plugins: Option<HostPlugin[]>): Result<Ac
               (src) =>
                 _Result_match(
                   parseModule(src, plugins),
-                  (e) => Err(e) as Result<Acc, MErr>,
+                  (e) => Err(atPath(e.kind, path, e)) as Result<Acc, MErr>,
                   (stmts) =>
                     _Result_match(
                       visitAll(importFroms(stmts), path, acc1, plugins),
@@ -4058,7 +4058,7 @@ const inferPlaced = (
                 _Result_match(
                   inferModuleWith(st.ctx, p.loaded, opts, false),
                   (e) =>
-                    Err(atPath(e.kind, p.path, e)) as Result<
+                    Err(e) as Result<
                       {
                         ctx: {
                           exportsByPath: Map<string, Map<string, Scheme>>;

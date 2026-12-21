@@ -28,6 +28,9 @@ bun run bench [suite…]          # fmt / fmt:repo / compile timings; --save, --
 codspeed run -m simulation      # CodSpeed cases (codspeed.yml → scripts/bench-case.ts), as CI runs them
 ```
 
+`qa` and `qa:north-star` run on `belt-fanout`; `fanout.json` lists their tasks.
+Install and flags: `docs/tooling.md`, "QA gate".
+
 ## Pipeline
 
 Two-track railway; lex/parse return `Result<_, Diagnostic>`; check/infer return

@@ -2714,9 +2714,8 @@ describe("hosts", () => {
         join(dir, "bad.mochi"),
       ]);
       expect(bad.exitCode).toBe(1);
-      expect(bad.stderr.toString()).toContain("bad.mochi:1:1: module '");
       expect(bad.stderr.toString()).toContain(
-        "bad.mochi': wasm: unsupported unit in the signature",
+        "bad.mochi:1:1: wasm: unsupported unit in the signature",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

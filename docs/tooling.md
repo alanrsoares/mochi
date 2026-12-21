@@ -88,7 +88,19 @@ bun run bootstrap:self-tsc  # count tsc --strict errors on the self-host (north-
 
 `qa` / `test` omit the three graph-sized north-star specs
 (`test/bootstrap-{fixpoint-binary,seed-alias,self-tsc}.spec.ts`);
-`test:north-star` runs only those, and `test:full` runs both. CI runs `qa` and
+`test:north-star` runs only those, and `test:full` runs both.
+
+`qa` and `qa:north-star` run their tasks at the same time with
+[`belt-fanout`](https://github.com/alanrsoares/belt), and `fanout.json` lists the
+tasks ([ADR 0235](adr/0235-qa-gate-runs-on-belt-fanout.md)). Install it once:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/alanrsoares/belt/main/install.sh | sh -s -- fanout
+```
+
+Useful flags: `--bail`, `--compact`, `--filter <glob>`, `--since <ref>`, `--jobs <n>`.
+
+CI runs `qa` and
 `qa:north-star` and `test:mochi:coverage` as parallel jobs, so none shares
 cores with another.
 

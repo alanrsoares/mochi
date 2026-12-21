@@ -1,0 +1,12 @@
+{
+  "targets": {
+    "qa": {
+      "root": ["lint", "typecheck", "fmt:check", "test"],
+      "package": "qa"
+    },
+    "qa:north-star": {
+      "root": ["test:north-star", "seed:check"],
+      "package": false
+    }
+  }
+}

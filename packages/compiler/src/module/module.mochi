@@ -189,7 +189,7 @@ let visit = (path, acc, plugins: Option<[Infer.HostPlugin]>) => switch Map.get(p
       switch readFile(path) {
         | Err(_) => Err(mErr("cannot read module '${path}'"))
         | Ok(src) => switch parseModule(src, plugins) {
-            | Err(e) => Err(e)
+            | Err(e) => Err(atPath(e.kind, path, e))
             | Ok(stmts) => switch visitAll(importFroms(stmts), path, acc1, plugins) {
                 | Err(e) => Err(e)
                 | Ok(acc2) => Ok(
@@ -1749,7 +1749,7 @@ let inferPlaced = (placed: [WasmPlaced], cache, opts: Compile.Opts) =>
                   }
                 )
               | None => switch st.ctx->inferModuleWith(p.loaded, opts, false) {
-                  | Err(e) => Err(atPath(e.kind, p.path, e))
+                  | Err(e) => Err(e)
                   | Ok(x) => let k = {
                       src: p.loaded.src,
                       slice: inferSliceOf(x.ctx, p.path),

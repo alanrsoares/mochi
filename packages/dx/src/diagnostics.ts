@@ -13,6 +13,7 @@ import {
   type CompilerRecoveryGraphCache,
   checkGraphRecovering,
   checkSync,
+  decodeModulePath,
   resolveImport,
 } from "@mochi/compiler/graph";
 import { lineCol } from "@mochi/compiler/span";
@@ -179,9 +180,7 @@ const locate = async (
   path: string,
   src: string,
 ): Promise<Diagnostic> => {
-  const tagged = /^module '([^']+)': (.*)$/s.exec(error.message);
-  const errorPath = error.path ?? tagged?.[1];
-  const messageBody = tagged?.[2] ?? error.message;
+  const { path: errorPath, message: messageBody } = decodeModulePath(error);
   if (errorPath !== undefined && resolve(errorPath) !== resolve(path)) {
     for (const candidate of src.matchAll(/from\s+["']([^"']+)["']/g)) {
       if ((await resolveImport(path, candidate[1]!)) !== resolve(errorPath)) continue;

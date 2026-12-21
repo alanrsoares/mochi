@@ -130,8 +130,25 @@ test("mochic build renders every independent graph checker diagnostic", () => {
   );
   const { code, stderr } = runArgs("build", join(dir, "many-graph-bad.mochi"));
   expect(code).not.toBe(0);
-  expect(stderr.match(/many-graph-bad\.mochi'/g)).toHaveLength(2);
+  expect(stderr.match(/many-graph-bad\.mochi:[23]:\d+: non-exhaustive/g)).toHaveLength(2);
   expect(existsSync(join(dir, "many-graph-bad.js"))).toBe(false);
+});
+
+test("mochic build places an error in the imported module that has it", () => {
+  writeFileSync(join(dir, "dep-type.mochi"), '// one\nexport let bad = (x: number) => x + "s"\n');
+  writeFileSync(join(dir, "dep-parse.mochi"), "// one\nexport let bad = (x: number => x\n");
+  for (const [dep, want] of [
+    ["dep-type", 'dep-type.mochi:2:37: cannot unify number with "s"'],
+    ["dep-parse", "dep-parse.mochi:2:20: expected rparen, got colon"],
+  ] as const) {
+    const entry = join(dir, `${dep}-entry.mochi`);
+    writeFileSync(entry, `import { bad } from "./${dep}"\nexport let main = bad(1)\n`);
+    for (const args of [["build"], ["build", "--emit=ts"]]) {
+      const { code, stderr } = runArgs(...args, entry);
+      expect(code).not.toBe(0);
+      expect(stderr.trim()).toEndWith(want);
+    }
+  }
 });
 
 // ---- `mochic fmt [--write] <file>` — the self-hosted formatter -------------
