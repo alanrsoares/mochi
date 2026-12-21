@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { err, ok, type Result } from "@onrails/result";
 import type { SeedModule } from "../../../../bootstrap/seed/module-host-types";
 import {
@@ -23,6 +24,7 @@ import type {
   CompilerRecoveryGraphState,
   CompilerSymbolIndex,
 } from "./graph.ts";
+import { readFile, resolveImport } from "./host.mjs";
 
 export type { CompilerOptions };
 export { defaultOptions, editorOptions };
@@ -106,6 +108,26 @@ export const buildWasmCached = (
   return wasmValid(bytes)
     ? ok({ bytes, cache: result.value.cache, fresh: result.value.fresh })
     : err([{ kind: "check", message: invalidModuleMessage(bytes), start: 0, end: 0 }]);
+};
+
+/**
+ * The `.mochi` files that a build of `entry` reads, for a watcher (ADR 0234).
+ * It scans import text, so it also works while a module does not parse, and it
+ * lists an imported file that does not exist yet.
+ */
+export const graphFiles = (entry: string): readonly string[] => {
+  const files = new Set([resolve(entry)]);
+  // A Set's iterator also visits the items added during the loop.
+  for (const file of files) {
+    const src = readFile(file);
+    if (src._tag === "Err") continue;
+    // Space and line comments may stand between `from` and its string.
+    for (const [, from = ""] of src.value.matchAll(/\bfrom(?:\s|\/\/[^\n]*)*"([^"]+)"/g)) {
+      const dep = resolveImport(file, from);
+      if (dep.endsWith(".mochi")) files.add(dep);
+    }
+  }
+  return [...files];
 };
 
 export const compileGraph = (
