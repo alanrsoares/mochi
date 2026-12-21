@@ -249,6 +249,7 @@ What else was on the table and why not.
 | [0215](0215-wasm-task-through-jspi.md) | Wasm: a `Task` is a closure that suspends through JSPI | Accepted |
 | [0216](0216-wasm-user-ffi-externs.md) | Wasm: user FFI externs and `extern type` | Accepted |
 | [0217](0217-wasm-mixed-unions-are-js-values.md) | Wasm: a mixed union is a JS value | Accepted |
+| [0218](0218-wasm-union-ops-run-the-runtime.md) | Wasm: `==`, `compare`, `show` on a mixed union run the runtime's | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
