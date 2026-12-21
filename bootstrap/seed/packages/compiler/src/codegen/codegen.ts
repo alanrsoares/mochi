@@ -536,6 +536,23 @@ const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
   <A>(f: (a: A) => boolean, xs: A[]) => someOfFrom(f, xs, 0),
 );
+const isPrimLitKey: (k: Expr) => boolean = (k: Expr) => {
+  const $match = k;
+  switch ($match._tag) {
+    case "ENum": {
+      return true;
+    }
+    case "EStr": {
+      return true;
+    }
+    case "EBool": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const escTemplateLoop = (chars: string[], i0: number, acc0: string): string => {
   let i: number = i0;
   let acc: string = acc0;
@@ -1516,15 +1533,24 @@ const genExpr = (ctx: GCtx, e: Expr): string =>
                                                         length(entries) === 0
                                                           ? hook1(ctx.annotateEmpty, e)
                                                           : (None as Option<string>),
-                                                        () =>
-                                                          `new Map([${_Str_join(
+                                                        () => {
+                                                          const prim: boolean = allOf(
+                                                            (en: MapEntry) => isPrimLitKey(en.key),
+                                                            entries,
+                                                          );
+                                                          const pairs: string = _Str_join(
                                                             ", ",
-                                                            map(
-                                                              (en: MapEntry) =>
-                                                                `[${genExpr(ctx, en.key)}, ${genExpr(ctx, en.value)}]`,
-                                                              entries,
-                                                            ),
-                                                          )}])`,
+                                                            map((en: MapEntry) => {
+                                                              const kv: string = `${genExpr(ctx, en.key)}, ${genExpr(ctx, en.value)}`;
+                                                              return ctx.tupleHelper && !prim
+                                                                ? `_tuple(${kv})`
+                                                                : `[${kv}]`;
+                                                            }, entries),
+                                                          );
+                                                          return prim
+                                                            ? `new Map([${pairs}])`
+                                                            : `_Map_fromEntries([${pairs}])`;
+                                                        },
                                                         (t) => `new ${t}()`,
                                                       ))(_v)
                                                   : _v._tag === "EInterp"
@@ -5124,7 +5150,13 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                             ctx,
                                                             entries,
                                                             0,
-                                                            acc,
+                                                            allOf(
+                                                              (en: MapEntry) =>
+                                                                isPrimLitKey(en.key),
+                                                              entries,
+                                                            )
+                                                              ? acc
+                                                              : _Set_add("_Map_fromEntries", acc),
                                                           ))(_v)
                                                       : _v._tag === "EInterp"
                                                         ? (({ parts }) =>

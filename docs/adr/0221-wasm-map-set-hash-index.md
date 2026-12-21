@@ -39,10 +39,10 @@ spread of a set and the literals all read the ordered array.
    `Map.fromEntries` (`Dict.fromEntries` for a `Dict`), as a set literal
    lowers to `Set.fromArray`. So a map literal with computed or repeated
    keys now compiles: a repeated key keeps its first position and its last
-   value, as JS `new Map` does. The JS backend still builds a map literal
-   with `new Map`, so it does not yet merge a record, tuple, variant or
-   array key by `==`, as for a set literal. Until its codegen lowers such a
-   literal to `_Map_fromEntries`, the backends differ there.
+   value, as JS `new Map` does. The JS and TS backends keep `new Map` only
+   when every key is a number, string or bool literal. Any other key goes
+   through `_Map_fromEntries`, so a record, tuple, variant or array key
+   merges by `==` on every backend.
 6. `WasmHamt_<k>` has a phantom key parameter: the emitter collects only
    generic library variants, so a program with no `Map` or `Set` gets no
    trie types.

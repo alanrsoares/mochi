@@ -317,6 +317,13 @@ let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
 }
 let someOf = (f, xs) => someOfFrom(f, xs, 0)
 
+let isPrimLitKey = k => switch k {
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
 // Re-escape a decoded literal chunk for a JS template literal: backslashes
 // first (else the escapes we're about to insert double-escape), then the
 // two chars that would otherwise reopen JS template syntax.
@@ -904,7 +911,18 @@ let genExpr = (ctx: GCtx, e) => switch e {
     // the resolved key/value types instead (ADR 0035).
     switch Array.length(entries) == 0 ? hook1(ctx.annotateEmpty, e) : None {
       | Some(t) => "new ${t}()"
-      | None => "new Map([${Str.join(", ", entries |> map(en => "[${ctx->genExpr(en.key)}, ${ctx->genExpr(en.value)}]"))}])"
+      | None =>
+        // Native `new Map` keys by identity; a key that may be composite
+        // merges by `==` through `_Map_fromEntries`, as on wasm (ADR 0221).
+        let prim = allOf(en => isPrimLitKey(en.key), entries) in
+        let pairs = Str.join(
+          ", ",
+          entries
+            |> map(en =>
+              let kv = "${ctx->genExpr(en.key)}, ${ctx->genExpr(en.value)}" in
+                ctx.tupleHelper && !prim ? "_tuple(${kv})" : "[${kv}]")
+        ) in
+          prim ? "new Map([${pairs}])" : "_Map_fromEntries([${pairs}])"
     }
   | Ast.EInterp(parts, _) =>
     // "…${x}…" (ADR 0023) → a native JS template literal — emitted JS reads
@@ -3016,7 +3034,13 @@ ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
       0,
       acc
     )
-  | Ast.EMap(entries, _) => ctx->exprRefsEntriesFrom(entries, 0, acc)
+  | Ast.EMap(entries, _) => ctx->exprRefsEntriesFrom(
+      entries,
+      0,
+      allOf(en => isPrimLitKey(en.key), entries)
+        ? acc
+        : Set.add("_Map_fromEntries", acc)
+    ) // a composite-key literal calls `_Map_fromEntries`, as genExpr emits
   | Ast.EInterp(parts, _) => ctx->exprRefsInterpPartsFrom(parts, 0, acc)
 }
 

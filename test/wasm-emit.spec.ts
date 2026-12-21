@@ -3235,10 +3235,10 @@ export let out = (n: number) => Map.size(computed(n, n)) * 100 + Map.size(litera
     expect(js.out?.(4)).toBe(221);
   });
 
-  // The JS backend builds a map literal with `new Map`, so two equal tuple
-  // keys stay two keys there (docs/semantics.md, ADR 0221). Pinned until its
-  // codegen lowers such a literal to `_Map_fromEntries`.
-  test("a repeated tuple key in a map literal merges on wasm, not yet on JS", () => {
+  // A map literal with a key that is not a primitive literal goes through
+  // `_Map_fromEntries` on JS, so equal tuple keys merge on both backends
+  // (docs/semantics.md, ADR 0221).
+  test("a repeated tuple key in a map literal merges on wasm and JS", () => {
     const code = `export let out = (n: number) => Map.size(#{(1, n): 1, (1, n): 2})`;
     const mod = wasmModule(bytesOf(code));
     const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
@@ -3247,6 +3247,6 @@ export let out = (n: number) => Map.size(computed(n, n)) * 100 + Map.size(litera
       NumFn
     >;
     expect(ex.out?.(3)).toBe(1);
-    expect(js.out?.(3)).toBe(2);
+    expect(js.out?.(3)).toBe(1);
   });
 });
