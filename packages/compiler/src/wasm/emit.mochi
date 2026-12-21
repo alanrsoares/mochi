@@ -165,6 +165,7 @@ type WasmCtx = {
   fns: Map<string, WasmFn>,
   rt: Map<string, WasmFn>,
   ctors: Map<string, WasmCtor>,
+  byBase: Map<number, [WasmCtor]>,
   recs: Map<string, WasmRec>,
   names: Map<number, string>,
   bases: Map<string, number>,
@@ -368,9 +369,8 @@ let optFields = row => switch row {
 }
 
 let allSome = os =>
-  Array.length(Array.filter(Option.isNone, os)) == 0
-    ? Some(os |> Array.flatMap(o => Option.mapOr([], x => [x], o)))
-    : None
+  let xs = os |> Array.flatMap(o => Option.mapOr([], x => [x], o)) in
+    Array.length(xs) == Array.length(os) ? Some(xs) : None
 
 // The one label of a `Set`'s and a `Map`'s record (ADR 0201).
 let setLabel = "#set"
@@ -415,11 +415,26 @@ let collLabels = label =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
-// The distinct types, in first-use order. The key pairs each type with its
-// printed form, which equal types share: a type's hash stops at a shallow
-// depth, so without it most deep types share a bucket and `==` scans them.
-let distinctTys = (ts: [Types.Ty]) =>
-  Array.dedupeBy((t: Types.Ty) => (Types.showType(t), t), ts)
+// A type's text that two types share exactly when they are `==`: every
+// name and label carries its length, so no spelling can stand for another.
+// (`showType` prints `()` for both unit and the empty tuple.)
+export let tyRepr = t => switch t {
+  | Types.TyVar(id) => "v${show(id)}"
+  | Types.TyCon(name, args) => "c${show(Str.length(name))}:${name}(${Str.join(",", args |> map(tyRepr))})"
+  | Types.TyFn(a, b) => "f(${tyRepr(a)},${tyRepr(b)})"
+  | Types.TyRecord(row) => "r(${rowRepr(row)})"
+  | Types.TySingleton(base, value) => "s${show(Str.length(base))}:${base}${show(Str.length(value))}:${value}"
+  | Types.TyOneOf(ms) => "u(${Str.join(",", ms |> map(tyRepr))})"
+}
+let rowRepr = row => switch row {
+  | Types.RowEmpty => "e"
+  | Types.RowVar(id) => "w${show(id)}"
+  | Types.RowExtend(l, t, o, rest) => "x${show(Str.length(l))}:${l}${o ? "?" : "!"}${tyRepr(t)};${rowRepr(rest)}"
+}
+
+// The distinct types, in first-use order. A string key hashes in full, where
+// a type's hash stops at a shallow depth and `==` walks each repeat.
+let distinctTys = (ts: [Types.Ty]) => Array.dedupeBy(tyRepr, ts)
 
 // An `extern type`'s value: no identifier can spell the name (ADR 0219).
 let hostTy = Types.TyCon("$host", [])
@@ -534,11 +549,12 @@ let aliasRow = row => switch row {
 // A record's key: its fields sorted by label, each with its type's key. Every
 // spelling of one record type shares the key, so it shares one struct type.
 let recKey = fields =>
-  allSome(
-    Array.sortBy(lk => let (l, _) = lk in l, fields)
-      |> map(lk => let (l, k) = lk in k |> Option.map(k => "${l}:${k}"))
-  )
-    |> Option.map(ks => "{${Str.join(",", ks)}}")
+  let parts = Array.sortBy(lk => let (l, _) = lk in l, fields)
+    |> Array.flatMap(lk =>
+      let (l, k) = lk in Option.mapOr([], k => ["${l}:${k}"], k)) in
+    Array.length(parts) == Array.length(fields)
+      ? Some("{${Str.join(",", parts)}}")
+      : None
 
 // A tuple is a closed record whose labels are its positions, "0", "1" and on
 // (ADR 0182). No identifier can spell them, and a JS array reads them.
@@ -603,7 +619,7 @@ let tyArgs = ty => switch ty { | Types.TyCon(_, xs) => xs | _ => [] }
 
 // `bases` maps variant names, instance keys and record keys to struct type
 // indices.
-let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+export let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => Some(RF64)
   | Types.TyCon("bool", []) => Some(RI32)
   | Types.TyCon("string", []) => Some(RStr)
@@ -623,20 +639,40 @@ let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
   | _ => None
 }
 
+// `repOf` from the type's key (`tyKey`): one lookup, not a walk of the type.
+export let repOfKey = (key: string, bases: Map<string, number>) => switch key {
+  | "number" => Some(RF64)
+  | "bool" => Some(RI32)
+  | "string" => Some(RStr)
+  | "unit" => Some(RI32)
+  | k => Map.get(k, bases) |> Option.map(b => RRef(b))
+}
+
 // An arrow in the slice that a type mentions, with its key, parameter type and
 // result type.
-type WasmFnShape = { key: string, from: Types.Ty, to: Types.Ty }
+type WasmFnShape = {
+  key: string,
+  from: Types.Ty,
+  to: Types.Ty,
+  fromKey: string,
+  toKey: string
+}
 
 // One walk of a type: its key (`tyKey`), and every closed record, arrow and
 // array type in the slice that it mentions at any depth, with their keys, in
 // the order of the walk. The walk builds each key from its children's keys,
 // so it is linear in the size of the type. A walk per kind that calls
 // `tyKey` at each node costs time in the square of the type's depth.
+// `scanWith` also lists the instances of the generic variants in `gens`, as
+// `instsIn` does, and marks a generic variant named with no arguments: there
+// `instsIn` keys it and `scanTy` does not.
 type WasmScan = {
   key: Option<string>,
   recs: [(string, [(string, Types.Ty)])],
   arrows: [WasmFnShape],
-  arrs: [(string, Types.Ty)]
+  arrs: [(string, Types.Ty)],
+  insts: [WasmVariant],
+  bareGen: bool
 }
 
 let scanOf = (key, recs, arrows, arrs, kids: [WasmScan]) =>
@@ -644,9 +680,12 @@ let scanOf = (key, recs, arrows, arrs, kids: [WasmScan]) =>
     key,
     recs: recs ++ Array.flatMap(k => k.recs, kids),
     arrows: arrows ++ Array.flatMap(k => k.arrows, kids),
-    arrs: arrs ++ Array.flatMap(k => k.arrs, kids)
+    arrs: arrs ++ Array.flatMap(k => k.arrs, kids),
+    insts: Array.flatMap(k => k.insts, kids),
+    bareGen: Array.find(k => k.bareGen, kids) |> Option.isSome
   }
-let scanLeaf = key => scanOf(key, [], [], [], [])
+let scanLeaf = key =>
+  { key, recs: [], arrows: [], arrs: [], insts: [], bareGen: false }
 let keyed = (key, f) => Option.mapOr([], k => [f(k)], key)
 
 // Each field of a row with its type in the struct, open rows too.
@@ -663,39 +702,57 @@ let rowClosed = row => switch row {
   | _ => false
 }
 
-export let scanTy = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+export let scanTy = (ty, bases: Map<string, number>) =>
+  scanWith(ty, Map.fromEntries([]), bases)
+
+export let scanWith = (ty, gens: Map<string, WasmGeneric>, bases: Map<string, number>) => switch widenLits(ty) {
   | Types.TyCon("number", []) => scanLeaf(Some("number"))
   | Types.TyCon("bool", []) => scanLeaf(Some("bool"))
   | Types.TyCon("string", []) => scanLeaf(Some("string"))
   | Types.TyCon("unit", []) => scanLeaf(Some("unit"))
+  | Types.TyCon(name, []) when Map.has(name, gens) => {
+      ...scanLeaf(None),
+      bareGen: true
+    }
   | Types.TyCon(name, []) when Map.has(name, bases) => scanLeaf(Some(name))
-  | Types.TyCon("Array", [t]) => let s = scanTy(t, bases) in
+  | Types.TyCon("Array", [t]) => let s = scanWith(t, gens, bases) in
     let key = s.key |> Option.map(k => "[${k}]") in
       scanOf(key, [], [], keyed(key, k => (k, t)), [s])
-  | Types.TyCon("tuple", ts) => let ss = ts |> map(t => scanTy(t, bases)) in
+  | Types.TyCon("tuple", ts) => let ss = ts
+      |> map(t => scanWith(t, gens, bases)) in
     let key = recKey(
       indexed(ss) |> map(is => let (i, s) = is in (show(i), s.key))
     ) in
       scanOf(key, keyed(key, k => (k, tupleFields(ts))), [], [], ss)
   | Types.TyCon(name, [_, ..._]) => let ss = tyArgs(widenLits(ty))
-      |> map(a => scanTy(a, bases)) in
+      |> map(a => scanWith(a, gens, bases)) in
     let key = allSome(ss |> map(s => s.key))
       |> Option.map(ks => "${name}<${Str.join(",", ks)}>")
       |> Option.flatMap(k =>
         Map.has(k, bases) || Map.has(name, bases) ? Some(k) : None) in
-      scanOf(key, [], [], [], ss)
+    let sc = scanOf(key, [], [], [], ss) in
+    let own = Map.get(name, gens)
+      |> Option.mapOr([], g =>
+        key
+          |> Option.mapOr([], k =>
+            [
+              {
+                key: k,
+                ctors: g.ctors,
+                inst: Some(Schemes.widenLits(ty)),
+                env: g.env
+              }
+            ])) in
+      { ...sc, insts: own ++ sc.insts }
   | Types.TyRecord(row) => let fs = rowAll(row) in
-    let ss = fs |> map(f => let (_, t, _) = f in scanTy(t, bases)) in
     // `l?:` keeps `{ l?: T }` a struct type apart from `{ l: Option<T> }`:
     // the two cross to JS differently.
+    let lss = fs
+      |> map(f =>
+        let (l, t, o) = f in (o ? "${l}?" : l, scanWith(t, gens, bases))) in
+    let ss = lss |> map(ls => let (_, sc) = ls in sc) in
     let key = rowClosed(row)
-      ? recKey(
-        indexed(fs)
-          |> map(ifs =>
-            let (i, f) = ifs in
-            let (l, _, o) = f in
-              (o ? "${l}?" : l, Array.get(i, ss) |> Option.flatMap(s => s.key)))
-      )
+      ? recKey(lss |> map(ls => let (l, sc) = ls in (l, sc.key)))
       : None in
       scanOf(
         key,
@@ -704,13 +761,21 @@ export let scanTy = (ty, bases: Map<string, number>) => switch widenLits(ty) {
         [],
         ss
       )
-  | Types.TyFn(a, b) => let sa = scanTy(a, bases) in
-    let sb = scanTy(b, bases) in
-    let key = switch (sa.key, sb.key) {
-      | (Some(ka), Some(kb)) => Some("(${ka}->${kb})")
-      | _ => None
+  | Types.TyFn(a, b) => let sa = scanWith(a, gens, bases) in
+    let sb = scanWith(b, gens, bases) in
+    let shape = switch (sa.key, sb.key) {
+      | (Some(ka), Some(kb)) => [
+          { key: "(${ka}->${kb})", from: a, to: b, fromKey: ka, toKey: kb }
+        ]
+      | _ => []
     } in
-      scanOf(key, [], keyed(key, k => { key: k, from: a, to: b }), [], [sa, sb])
+      scanOf(
+        Array.head(shape) |> Option.map(f => f.key),
+        [],
+        shape,
+        [],
+        [sa, sb]
+      )
   | _ => scanLeaf(None)
 }
 
@@ -938,12 +1003,36 @@ let rowBudget = (row, budget) =>
       | _ => budget
     }
 
+// The key of a type constructor (`tyKey`) from its arguments' keys.
+let conKey = (name, ks: [Option<string>], bases: Map<string, number>) => switch ks {
+  | [] when Array.contains(name, ["number", "bool", "string", "unit"]) || Map.has(name, bases) => Some(
+      name
+    )
+  | _ when name == "tuple" => recKey(
+      indexed(ks) |> map(ik => let (i, k) = ik in (show(i), k))
+    )
+  | [k] when name == "Array" => k |> Option.map(k => "[${k}]")
+  | [] => None
+  | _ => allSome(ks)
+      |> Option.map(ks => "${name}<${Str.join(",", ks)}>")
+      |> Option.flatMap(k =>
+        Map.has(k, bases) || Map.has(name, bases) ? Some(k) : None)
+}
+
 // Each instance of a generic variant in `gens` that a type mentions, at any
-// depth. `keys` names the types that have a key (`tyKey`).
-let instsIn = (ty, gens: Map<string, WasmGeneric>, keys: Map<string, number>) => switch widenLits(ty) {
-  | Types.TyCon(name, xs) => (Map.get(name, gens)
+// depth, with the type's key over `keys` (`tyKey`) when `need` asks for it or
+// the type is an instance. Only an instance and the types inside it need a
+// key; as in `scanTy`, each key is built from its children's keys.
+export let instsWalk = (ty, need, gens: Map<string, WasmGeneric>, keys: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyCon(name, xs) => let g = Map.get(name, gens) in
+    let keep = need || Option.isSome(g) in
+    let ws = xs |> map(a => instsWalk(a, keep, gens, keys)) in
+    let key = keep
+      ? conKey(name, ws |> map(w => let (k, _) = w in k), keys)
+      : None in
+    let own = g
       |> Option.mapOr([], g =>
-        tyKey(ty, keys)
+        key
           |> Option.mapOr([], k =>
             [
               {
@@ -952,17 +1041,35 @@ let instsIn = (ty, gens: Map<string, WasmGeneric>, keys: Map<string, number>) =>
                 inst: Some(Schemes.widenLits(ty)),
                 env: g.env
               }
-            ])))
-      ++ Array.flatMap(a => instsIn(a, gens, keys), xs)
-  | Types.TyFn(a, b) => instsIn(a, gens, keys) ++ instsIn(b, gens, keys)
-  | Types.TyRecord(row) => rowInsts(row, gens, keys)
-  | _ => []
+            ])) in
+      (key, own ++ Array.flatMap(w => let (_, vs) = w in vs, ws))
+  | Types.TyFn(a, b) => let (ka, va) = instsWalk(a, need, gens, keys) in
+    let (kb, vb) = instsWalk(b, need, gens, keys) in
+    let key = switch (ka, kb) {
+      | (Some(x), Some(y)) => Some("(${x}->${y})")
+      | _ => None
+    } in
+      (key, va ++ vb)
+  | Types.TyRecord(row) => let fs = rowAll(row) in
+    let ws = fs
+      |> map(f => let (_, t, _) = f in instsWalk(t, need, gens, keys)) in
+    let key = need && rowClosed(row)
+      ? recKey(
+        indexed(fs)
+          |> map(ifs =>
+            let (i, f) = ifs in
+            let (l, _, o) = f in
+              (
+                o ? "${l}?" : l,
+                Array.get(i, ws) |> Option.flatMap(w => let (k, _) = w in k)
+              ))
+      )
+      : None in
+      (key, Array.flatMap(w => let (_, vs) = w in vs, ws))
+  | _ => (None, [])
 }
-let rowInsts = (row, gens: Map<string, WasmGeneric>, keys: Map<string, number>) => switch row {
-  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
-      instsIn(ty, gens, keys) ++ rowInsts(rest, gens, keys)
-  | _ => []
-}
+let instsIn = (ty, gens: Map<string, WasmGeneric>, keys: Map<string, number>) =>
+  let (_, vs) = instsWalk(ty, false, gens, keys) in vs
 
 // A constructor's name in `ctors`: an instance's constructors carry its key.
 let ctorKey = (v: WasmVariant, c: Ast.Ctor) => switch v.inst {
@@ -1060,15 +1167,21 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   // A fold of `Map.set` copies the map at each step: build each map once.
   let keySet = ks => Map.fromEntries(ks |> map(k => (k, -1))) in
   let keys0 = keySet((plain |> map(v => v.key)) ++ Map.keys(gens)) in
-  // The span table repeats most types: walk each distinct type once. A
-  // repeat only adds outputs that the dedupes below drop, so the order holds.
-  let types = Array.dedupe(types) in
-  // Each round finds the instances that the last round's payloads mention.
+  // One walk of each type finds its instances and, below, its shapes. Over
+  // `keys0` its keys are the ones over the final bases, unless the instances
+  // are capped or a generic variant is named bare: then the old walks run.
+  // A repeated type only adds outputs that the dedupes below drop.
+  let first = types |> map(t => scanWith(t, gens, keys0)) in
+  let bare = Array.find(sc => sc.bareGen, first) |> Option.isSome in
+  let firstInsts = (bare
+    ? Array.flatMap(t => instsIn(t, gens, keys0), types)
+    : Array.flatMap(sc => sc.insts, first))
+    ++ (Array.flatMap(payloadsOf, plain)
+      |> Array.flatMap(t => instsIn(t, gens, keys0))) in
+  // Each round takes the instances that the last round's payloads mention.
   // It stops when a payload grows past `maxTyNodes`, before its key is made.
-  let (found, grew) = loop (pool = types
-    ++ Array.flatMap(payloadsOf, plain), keys = keys0, acc = []) {
-    let fresh = pool
-      |> Array.flatMap(t => instsIn(t, gens, keys))
+  let (found, grew) = loop (insts = firstInsts, keys = keys0, acc = []) {
+    let fresh = insts
       |> Array.filter(v => !Map.has(v.key, keys))
       |> Array.dedupeBy(v => v.key) in
       Array.length(fresh) == 0 || Array.length(acc) > maxVariantInsts
@@ -1078,11 +1191,14 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
         : let next = Array.flatMap(payloadsOf, fresh) in
           Array.find(t => tyBudget(t, maxTyNodes) < 1, next) |> Option.isSome
             ? (acc ++ fresh, true)
-            : recur(
-              next,
-              keySet(Map.keys(keys) ++ (fresh |> map(v => v.key))),
-              acc ++ fresh
-            )
+            : let keys2 = keySet(
+              Map.keys(keys) ++ (fresh |> map(v => v.key))
+            ) in
+              recur(
+                next |> Array.flatMap(t => instsIn(t, gens, keys2)),
+                keys2,
+                acc ++ fresh
+              )
   } in
   let nested = Array.find(isNest, found)
     |> Option.flatMap(v => v.inst)
@@ -1129,7 +1245,10 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   } in
   let vbases = Map.fromEntries(ventries) in
   let ctorTys = Array.flatMap(v => payloadsOf(v), variants) in
-  let scans = distinctTys(types ++ ctorTys) |> map(t => scanTy(t, vbases)) in
+  let scans = (bare || Array.length(errs) > 0
+    ? types |> map(t => scanTy(t, vbases))
+    : first)
+    ++ (distinctTys(ctorTys) |> map(t => scanTy(t, vbases))) in
   let shapes = scans
     |> Array.flatMap(s => s.recs)
     |> Array.dedupeBy(kf => let (k, _) = kf in k) in
@@ -1150,6 +1269,12 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
       ++ (indexed(arrShapes)
         |> map(ik => let (i, kt) = ik in let (k, _) = kt in (k, arrBase + i)))
   ) in
+  // The struct type of each of `types`, from its walk's key.
+  let roots = Array.take(Array.length(types), scans)
+    |> Array.flatMap(s => switch s.key |> Option.flatMap(k => repOfKey(k, bases)) {
+      | Some(RRef(i)) => [i]
+      | _ => []
+    }) in
   let arrList = indexed(arrShapes)
     |> map(ik =>
       let (i, kt) = ik in
@@ -1164,8 +1289,8 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
         {
           clo: fnBase + 2 * i + 1,
           code: fnBase + 2 * i,
-          param: repOf(a.from, bases) |> Option.unwrapOr(RNever),
-          result: repOf(a.to, bases) |> Option.unwrapOr(RNever)
+          param: repOfKey(a.fromKey, bases) |> Option.unwrapOr(RNever),
+          result: repOfKey(a.toKey, bases) |> Option.unwrapOr(RNever)
         }) in
   // Each record field a `set` extern writes, as `key.label` (ADR 0216).
   let muts = Set.fromArray(
@@ -1225,6 +1350,18 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   ) in
     {
       ctors,
+      byBase: // Each variant's constructors in tag order, by its struct type.
+      Map.fromEntries(
+        variants
+          |> Array.flatMap(v =>
+            let cs = v.ctors
+              |> Array.flatMap(c =>
+                Map.get(ctorKey(v, c), ctors) |> Option.mapOr([], x => [x])) in
+              switch (Map.get(v.key, bases), Array.head(cs)) {
+                | (Some(b), Some(_)) => [(b, cs)]
+                | _ => []
+              })
+      ),
       recs: Map.fromEntries(recList),
       arrows: Map.fromEntries(arrowList |> map(a => (a.clo, a))),
       arrs: Map.fromEntries(arrList |> map(a => (a.idx, a))),
@@ -1247,6 +1384,7 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
       errs: errs ++ (made |> Array.flatMap(nc => let (_, r) = nc in errsOf(r))),
       capped: Array.length(errs) > 0,
       payloads: ctorTys,
+      roots,
       units: unitKeys(variants, gens, bases)
     }
 
@@ -3671,6 +3809,7 @@ let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, WasmLocal>, 
     fns: shared.fns,
     rt: shared.rt,
     ctors: shared.ctors,
+    byBase: shared.byBase,
     recs: shared.recs,
     names: shared.names,
     bases: shared.bases,
@@ -3805,18 +3944,10 @@ let eqShape = (tys, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
   | (None, Some(k)) => switch Map.get(k, tys.recs) {
       | Some(r) when isColl(r) => collShape(tys, r)
       | Some(r) => EqRecord(r)
-      | None => let cs = Map.values(tys.ctors)
-          |> Array.filter(c => c.base == i) in
-          switch Array.head(cs) {
-            | Some(c) => EqVariant(
-                i,
-                Array.range(0, c.siblings)
-                  |> Array.flatMap(t =>
-                    Array.find(x => x.tag == t, cs)
-                      |> Option.mapOr([], x => [x]))
-              )
-            | None => EqOpaque
-          }
+      | None => switch Map.get(i, tys.byBase) {
+          | Some(cs) => EqVariant(i, cs)
+          | None => EqOpaque
+        }
     }
   | _ => EqOpaque
 }
@@ -5851,11 +5982,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   // A struct type the program reaches may hold a string in a payload that no
   // node's type names (`B(string)` when only `A` is built): `==` and
   // `compare` on it still need the string imports.
-  let structStr = allTys
-    |> Array.flatMap(t => switch repOf(t, tys.bases) {
-      | Some(RRef(i)) => [i]
-      | _ => []
-    })
+  let structStr = tys.roots
     |> distinct
     |> Array.flatMap(i => eqReach(tys, i))
     |> Array.find(i => Array.contains(RStr, eqParts(eqShape(tys, i))))
@@ -6037,6 +6164,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
     ctors: tys.ctors,
+    byBase: tys.byBase,
     recs: tys.recs,
     names: tys.names,
     bases: tys.bases,

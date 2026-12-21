@@ -63,7 +63,7 @@ export type Comment =
 export type TPart = { _tag: "PLit"; value: string } | { _tag: "PHole"; start: number; end: number };
 export type LocTok = { tok: Tok; start: number; end: number; doc: Option<string> };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   Err,
@@ -701,3 +701,16 @@ export const lex: (
   src: string,
 ) => Result<LocTok[], { end: number; start: number; message: string }> = (src: string) =>
   go(src, 0, [] as string[], 0, false, [] as LocTok[][]);
+const lexFrom$ = (
+  src: string,
+  start: number,
+): Result<LocTok[], { message: string; start: number; end: number }> =>
+  go(src, start, [] as string[], 0, false, [] as LocTok[][]);
+/**
+ * `lex`, from `start`: the caller knows `src` opens with that many spaces,
+ * which leave the state unchanged (a placed module's pad).
+ */
+export const lexFrom: _Curry<
+  [src: string, start: number],
+  Result<LocTok[], { message: string; start: number; end: number }>
+> = _curry(2, lexFrom$);

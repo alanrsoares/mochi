@@ -1,6 +1,6 @@
 import { assertEq, test } from "@mochi/test"
 import * as Types from "../infer/types.mochi"
-import { scanTy, tyKey } from "./emit.mochi"
+import { instsWalk, repOf, repOfKey, scanTy, tyKey, tyRepr } from "./emit.mochi"
 
 let num = Types.TyCon("number", [])
 let str = Types.TyCon("string", [])
@@ -36,6 +36,36 @@ test("scanTy's key is tyKey's", () =>
     tys |> map(t => tyKey(t, bases)),
     tys |> map(t => scanTy(t, bases).key)
   ))
+
+test("instsWalk's key is tyKey's", () =>
+  assertEq(
+    tys |> map(t => tyKey(t, bases)),
+    tys
+      |> map(t =>
+        let (k, _) = instsWalk(t, true, Map.fromEntries([]), bases) in k)
+  ))
+
+test("repOfKey of tyKey is repOf", () =>
+  assertEq(
+    tys |> map(t => repOf(t, bases)),
+    tys |> map(t => tyKey(t, bases) |> Option.flatMap(k => repOfKey(k, bases)))
+  ))
+
+test("tyRepr is equal exactly when the types are ==", () =>
+  let all = tys
+    ++ [
+      Types.TyCon("unit", []),
+      Types.TyOneOf([num, Types.TyFn(str, num)]),
+      Types.TyFn(Types.TyOneOf([num, str]), num),
+      Types.TySingleton("string", "a,b"),
+      Types.TySingleton("string", "a"),
+      rec([("a", num, true)]),
+      rec([("a", num, false)])
+    ] in
+    assertEq(
+      all |> Array.flatMap(a => all |> map(b => a == b)),
+      all |> Array.flatMap(a => all |> map(b => tyRepr(a) == tyRepr(b)))
+    ))
 
 test("scanTy lists the records, arrows and arrays in walk order", () =>
   let s = scanTy(

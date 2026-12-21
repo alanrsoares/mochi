@@ -59,24 +59,47 @@ type MonoLib = {
 
 export let noSubst = { tv: #{}, rv: #{} }
 
-export let applyTy = (s: Subst, t) => switch t {
-  | Types.TyVar(id) => Map.get(id, s.tv) |> Option.unwrapOr(t)
-  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(a => applyTy(s, a)))
-  | Types.TyFn(a, b) => Types.TyFn(applyTy(s, a), applyTy(s, b))
-  | Types.TyRecord(row) => Types.TyRecord(applyRow(s, row))
-  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(m => applyTy(s, m)))
-  | Types.TySingleton(_, _) => t
-}
+export let applyTy = (s: Subst, t) =>
+  Map.size(s.tv) + Map.size(s.rv) == 0
+    ? t
+    : applyOpt(s, t) |> Option.unwrapOr(t)
 
-let applyRow = (s: Subst, row) => switch row {
-  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
-      l,
-      applyTy(s, t),
-      o,
-      applyRow(s, rest)
-    )
-  | Types.RowVar(id) => Map.get(id, s.rv) |> Option.unwrapOr(row)
-  | Types.RowEmpty => row
+// `applyTy`, or `None` when `s` changes nothing in `t`. A part it does not
+// change stays the same value, so `==` on it is one reference test.
+let applyOpt = (s: Subst, t) => switch t {
+  | Types.TyVar(id) => Map.get(id, s.tv)
+  | Types.TyCon(n, args) => applyAll(s, args)
+      |> Option.map(xs => Types.TyCon(n, xs))
+  | Types.TyFn(a, b) => switch (applyOpt(s, a), applyOpt(s, b)) {
+      | (None, None) => None
+      | (x, y) => Some(
+          Types.TyFn(x |> Option.unwrapOr(a), y |> Option.unwrapOr(b))
+        )
+    }
+  | Types.TyRecord(row) => applyRowOpt(s, row)
+      |> Option.map(r => Types.TyRecord(r))
+  | Types.TyOneOf(ms) => applyAll(s, ms) |> Option.map(xs => Types.TyOneOf(xs))
+  | Types.TySingleton(_, _) => None
+}
+let applyAll = (s: Subst, ts) =>
+  let pairs = ts |> map(a => (a, applyOpt(s, a))) in
+    Array.find(p => let (_, o) = p in Option.isSome(o), pairs) |> Option.isSome
+      ? Some(pairs |> map(p => let (a, o) = p in o |> Option.unwrapOr(a)))
+      : None
+let applyRowOpt = (s: Subst, row) => switch row {
+  | Types.RowExtend(l, t, o, rest) => switch (applyOpt(s, t), applyRowOpt(s, rest)) {
+      | (None, None) => None
+      | (x, y) => Some(
+          Types.RowExtend(
+            l,
+            x |> Option.unwrapOr(t),
+            o,
+            y |> Option.unwrapOr(rest)
+          )
+        )
+    }
+  | Types.RowVar(id) => Map.get(id, s.rv)
+  | Types.RowEmpty => None
 }
 
 // A row's fields, and the row they end in.
@@ -524,13 +547,15 @@ let defaults = (tys: Map<string, Types.Ty>, keep) =>
       ? { tys, changed: [] }
       : let pairs = Map.keys(tys)
         |> Array.flatMap(k =>
-          Map.get(k, tys) |> Option.mapOr([], t => [(k, t, applyTy(s, t))])) in
+          Map.get(k, tys) |> Option.mapOr([], t => [(k, t, applyOpt(s, t))])) in
         {
           tys: Map.fromEntries(
-            pairs |> map(p => let (k, _, t2) = p in (k, t2))
+            pairs |> map(p => let (k, t, o) = p in (k, o |> Option.unwrapOr(t)))
           ),
-          changed: pairs
-            |> Array.flatMap(p => let (_, t, t2) = p in t2 == t ? [] : [t2])
+          changed: // `s` sets only open variables, so a type it touches changes.
+          pairs
+            |> Array.flatMap(p =>
+              let (_, _, o) = p in Option.mapOr([], t2 => [t2], o))
         }
 
 // Each variable of `free` that is not in `keep` as unit, and each such row
@@ -960,7 +985,13 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
   let reserved = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SLet(name, _, _, value, _, _, sp) => [(name, sp)]
-          ++ freeRefs(value, own)
+          ++ (freeRefs(value, Set.empty)
+            |> Array.filter(r =>
+              let (n, _) = r in
+                !Set.has(
+                  Str.split(".", n) |> Array.head |> Option.unwrapOr(n),
+                  own
+                )))
       | _ => []
     })
     |> map(r => let (n, rsp) = r in (unprelude(n) |> Option.unwrapOr(n), rsp))

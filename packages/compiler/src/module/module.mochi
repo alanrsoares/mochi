@@ -7,7 +7,7 @@
 //
 // Cross-module scheme/registry threading and the actual compileGraph land in
 // parts (b) and (c); this half only parses and orders.
-import { lex } from "../lexer/lexer.mochi"
+import { lex, lexFrom } from "../lexer/lexer.mochi"
 import { parseWith } from "../parser/parser.mochi"
 import { checkAllWith, checkWith } from "../check/check.mochi"
 import {
@@ -143,7 +143,9 @@ let firstAtPath = (path, es) => switch Array.get(0, es) {
 
 // Lex + parse a source file to statements. No check/infer — both need the whole
 // graph's exports resolved first, which only happens in a later part.
-let parseModule = (src, plugins: Option<[Infer.HostPlugin]>) => switch lex(src) {
+let parseModule = (src, plugins: Option<[Infer.HostPlugin]>) =>
+  parseLexed(lex(src), plugins)
+let parseLexed = (lexed, plugins: Option<[Infer.HostPlugin]>) => switch lexed {
   | Err(e) => Err(stamp("lex", e))
   | Ok(toks) => switch toks->parseWith(plugins) {
       | Err(e) => Err(stamp("parse", e))
@@ -1447,14 +1449,14 @@ let inPlaced = (placed: [WasmPlaced], kind: string, e) => switch Array.find((p: 
 }
 
 // Each module parsed again at its graph offset.
-// shortcut: each module lexes the pad of every module before it, quadratic
-// in module count; replace with a span-shift pass on the AST if builds slow.
+// The lexer starts past the pad of spaces, so the pad costs one string, not a
+// step per character.
 let placeAll = (graph, plugins: Option<[Infer.HostPlugin]>) =>
   graph
     |> Array.reduce(
       (acc, m) => switch acc {
         | Err(_) => acc
-        | Ok(st) => switch parseModule("${spaces(st.base)}${m.src}", plugins) {
+        | Ok(st) => switch parseLexed(lexFrom("${spaces(st.base)}${m.src}", st.base), plugins) {
             | Err(e) => Err(
                 atPath(
                   e.kind,
