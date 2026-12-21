@@ -256,6 +256,8 @@ What else was on the table and why not.
 | [0222](0222-wasm-shallow-struct-hash.md) | Wasm: a struct key hashes its scalar fields | Accepted |
 | [0223](0223-wasm-map-set-append-in-place.md) | Wasm: a `Map` or `Set` appends in place when it owns the tail | Accepted |
 | [0224](0224-wasm-portable-strings.md) | Wasm: portable strings come from companion modules | Accepted |
+| [0225](0225-wasm-portable-host.md) | Wasm: the portable `mochi:host` is Mochi compiled to wasm | Accepted |
+| [0226](0226-wasm-native-show.md) | Wasm: `show` of a struct type is a wasm function | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was
