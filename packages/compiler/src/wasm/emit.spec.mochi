@@ -1,6 +1,14 @@
 import { assertEq, test } from "@mochi/test"
 import * as Types from "../infer/types.mochi"
-import { instsWalk, repOf, repOfKey, scanTy, tyKey, tyRepr } from "./emit.mochi"
+import {
+  instsWalk,
+  repOf,
+  repOfKey,
+  scanAll,
+  scanTy,
+  tyKey,
+  tyRepr
+} from "./emit.mochi"
 
 let num = Types.TyCon("number", [])
 let str = Types.TyCon("string", [])
@@ -82,6 +90,30 @@ test("scanTy lists the records, arrows and arrays in walk order", () =>
         ["[{x:number}]"]
       ),
       (
+        s.recs |> map(r => let (k, _) = r in k),
+        s.arrows |> map(a => a.key),
+        s.arrs |> map(a => let (k, _) = a in k)
+      )
+    ))
+
+test("scanAll keys each type and lists each shape once, in walk order", () =>
+  let all = tys ++ tys in
+  let s = scanAll(all, Map.fromEntries([]), bases) in
+  let per = all |> map(t => scanTy(t, bases)) in
+  let firsts = ks => Array.dedupe(ks) in
+    assertEq(
+      (
+        all |> map(t => tyKey(t, bases)),
+        per
+          |> Array.flatMap(p => p.recs |> map(r => let (k, _) = r in k))
+          |> firsts,
+        per |> Array.flatMap(p => p.arrows |> map(a => a.key)) |> firsts,
+        per
+          |> Array.flatMap(p => p.arrs |> map(a => let (k, _) = a in k))
+          |> firsts
+      ),
+      (
+        s.keys,
         s.recs |> map(r => let (k, _) = r in k),
         s.arrows |> map(a => a.key),
         s.arrs |> map(a => let (k, _) = a in k)
