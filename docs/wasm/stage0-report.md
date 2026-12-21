@@ -15,7 +15,7 @@ Refs #214. Stage 0 only. Stage 1 has not started.
 - `%` is floored mod, not sign-of-dividend;
 - exact fmod is necessary.
 
-Three probes are still open: exnref, JSPI end to end and wasmtime GC. They do not block Stage 1 for JS hosts.
+All three open probes are now done: JSPI in #259 (ADR 0215), and exnref and wasmtime GC on 2026-12-21 (see [Probes, 2026-12-21](#probes-2026-12-21)).
 
 ## Gate results
 
@@ -31,9 +31,9 @@ The issue gives the Stage 0 checklist and the "Verified state" table, but no num
 | Program: open-row field access | Pass | records 24/24 cases. |
 | Program: interpolation | Pass | strings 69/69 cases. |
 | Probe binaryen's GC text parser | Pass, with two workarounds | It parsed everything the emitter produced. Workarounds: one `(rec …)` group, explicit feature list (see Surprises). |
-| Probe `exnref` | Not done | V8 flag `--experimental-wasm-exnref` defaults to on (P1). Not exercised. |
-| Probe JSPI end to end | Not done | V8 flag `--experimental-wasm-jspi` defaults to on (P1). Not exercised. |
-| Probe wasmtime GC | Not done | — |
+| Probe `exnref` | Pass (2026-12-21) | `scripts/wasm-probe-exnref.mjs`: Node 26 (V8), Bun 1.5 (JSC) and wasmtime 51, no flags. See [Probes, 2026-12-21](#probes-2026-12-21). |
+| Probe JSPI end to end | Pass | `Task` runs through JSPI (#259, ADR 0215); `examples/async` agrees in the oracle. |
+| Probe wasmtime GC | Pass (2026-12-21) | Emitted modules with no imports run in wasmtime 51 with default flags. Strings block portable mode. See [Probes, 2026-12-21](#probes-2026-12-21). |
 | Bench against JS output on Bun and Node | Pass (wasm is faster on 14/16 workloads on Node, 12/16 on Bun) | See [Bench](#bench). |
 | Write up representation findings | Pass | This report. |
 | Verified state: no flags for GC, tail calls, String Builtins | Confirmed | P1, P2. Spike runs on Node 24 with no V8 flags. |
@@ -219,3 +219,35 @@ These can go before or alongside Stage 1:
 - Fix the three JS backend bugs so that the oracle has a correct reference.
 
 Not in Stage 1: unboxed record layouts and evidence passing (Stage 2), but keep the record bench as a regression measure.
+
+## Probes, 2026-12-21
+
+**wasmtime GC.** wasmtime 51.0.2 enables GC, function references, tail calls
+and exceptions by default. Six modules from the current emitter
+(`compileWasmSyncWith`) need no imports, and `wasmtime run --invoke` gives
+the same values as Node 26:
+
+| Program | Bytes | Result |
+|---|--:|---|
+| `fib(30)` with `loop`/`recur` | 739 | 832040 |
+| a variant `switch` over records | 896 | 21 |
+| partial application, `Array.map`/`reduce` | 1,351 | 36 |
+| a self tail call 1,000,000 deep (`return_call`) | 726 | 1000000 |
+| a 5,000-entry number-keyed `Map` (ADR 0221, 0223) | 6,354 | 9998 |
+| a `Set` of tuples | 5,604 | 21 |
+
+A module that touches a string imports `wasm:js-string` builtins, and
+`show` or interpolation imports `mochi:host`. wasmtime has neither, so
+those modules do not run. Portable mode therefore needs a string
+representation that is not `externref` (for example a GC `i16` array), and
+`show`/`eq`/`compare` on host values in wasm. Nothing else blocks it.
+
+**exnref.** `scripts/wasm-probe-exnref.mjs` builds a module by hand with a
+tag, `try_table` with `catch` and `catch_all_ref`, `throw` and `throw_ref`.
+Node 26 (V8), Bun 1.5 (JSC) and wasmtime 51 run it with no flags. A caught
+`throw` gives its payload to the `catch` label. An uncaught `throw_ref`
+reaches JS as a `WebAssembly.Exception`, and wasmtime exits with an error.
+So a panic or an invariant failure can be a wasm exception on every runtime
+the backend targets. The emitter does not use exceptions yet: today a
+failure traps with `unreachable`.
+
