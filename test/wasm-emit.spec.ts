@@ -3286,4 +3286,16 @@ export let bulk = (n: number) => (Set.has((1, n), Set.diff(Set.fromArray([(0, n)
     // each struct key by the same hash.
     expect(ex.bulk?.(3)).toBe(111);
   });
+  test("an append in place never shows in another version (ADR 0223)", () => {
+    const mod = wasmModule(
+      bytesOf(`let base = (n: number) => Map.empty |> Map.set(1, n) |> Map.set(2, n)
+export let forks = (n: number) => let b = base(n) in let fa = Map.set(3, 10, b) in let fb = Map.set(3, 20, b) in let fc = Map.set(4, 30, fa) in Array.length(Map.keys(b)) * 1000 + (Map.get(3, fb) |> Option.unwrapOr(0)) * 10 + Map.size(fc) + (Map.has(4, fa) ? 100 : 0)
+export let sets = (n: number) => let b = Set.add(n, Set.empty) in let s1 = Set.add(1, b) in let s2 = Set.add(2, b) in Set.size(b) * 100 + (Set.has(1, s2) ? 50 : 0) + Array.length(Set.toArray(#{0, ...s1, ...s2}))
+export let eqs = (n: number) => let b = base(n) in (Map.set(3, 1, b) == Map.set(3, 1, b) ? 1 : 0) + (Map.set(3, 1, b) == Map.set(3, 2, b) ? 10 : 0)`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.forks?.(5)).toBe(2204);
+    expect(ex.sets?.(9)).toBe(104);
+    expect(ex.eqs?.(5)).toBe(1);
+  });
 });

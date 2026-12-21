@@ -373,8 +373,29 @@ let allSome = os =>
 // The one label of a `Set`'s and a `Map`'s record (ADR 0201).
 let setLabel = "#set"
 let mapLabel = "#map"
-let idxLabel = "#mapIdx"
-let setIdxLabel = "#setIdx"
+
+// A `Set` or `Map` record (ADR 0221, 0223): sorted by label, its array of
+// members or entries (the first `count` are its own), its count, the fill
+// cell it shares with the versions that share the array, and its index.
+let collRec = (label, arr, key) =>
+  let ext = (l, t, rest) => Types.RowExtend(l, t, false, rest) in
+    Types.TyRecord(
+      ext(
+        label,
+        arr,
+        ext(
+          "${label}Count",
+          Types.tPrim("number"),
+          ext(
+            "${label}Fill",
+            Types.TyCon("Array", [Types.tPrim("number")]),
+            ext("${label}Idx", Types.TyCon(hamtTy, [key]), Types.RowEmpty)
+          )
+        )
+      )
+    )
+let collLabels = label =>
+  [label, "${label}Count", "${label}Fill", "${label}Idx"]
 // A type with its literal types widened. A `Set` is a record whose one field
 // is the array of its elements (ADR 0176), and a `Map` a record whose one
 // field is the array of its `(key, value)` entries (ADR 0185). No identifier
@@ -418,35 +439,11 @@ let widenLits = ty => switch ty {
       | [w] => widenLits(w)
       | _ => Types.TyCon("string", [])
     }
-  | Types.TyCon("Set", [t]) =>
-    // A `Set` also holds its hash index, member to position (ADR 0221).
-    Types.TyRecord(
-      Types.RowExtend(
-        setLabel,
-        Types.TyCon("Array", [t]),
-        false,
-        Types.RowExtend(
-          setIdxLabel,
-          Types.TyCon(hamtTy, [t]),
-          false,
-          Types.RowEmpty
-        )
-      )
-    )
-  | Types.TyCon("Map", [k, v]) =>
-    // A `Map` also holds its hash index, key to position (ADR 0221).
-    Types.TyRecord(
-      Types.RowExtend(
-        mapLabel,
-        Types.TyCon("Array", [Types.TyCon("tuple", [k, v])]),
-        false,
-        Types.RowExtend(
-          idxLabel,
-          Types.TyCon(hamtTy, [k]),
-          false,
-          Types.RowEmpty
-        )
-      )
+  | Types.TyCon("Set", [t]) => collRec(setLabel, Types.TyCon("Array", [t]), t)
+  | Types.TyCon("Map", [k, v]) => collRec(
+      mapLabel,
+      Types.TyCon("Array", [Types.TyCon("tuple", [k, v])]),
+      k
     )
   | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
   | Types.TyCon("List", [_]) => aliasTys(ty)
@@ -1443,17 +1440,17 @@ let arrAt = (ctx: WasmCtx, sp: Ast.Span) =>
 let collOf = (ctx: WasmCtx, rep) =>
   recOf(ctx, rep) |> Option.flatMap(r => isColl(r) ? Some(r) : None)
 let isColl = (r: WasmRec) =>
-  r.labels == [setLabel, setIdxLabel] || r.labels == [mapLabel, idxLabel]
+  r.labels == collLabels(setLabel) || r.labels == collLabels(mapLabel)
 
 // An array in the `Set` or `Map` record that holds it (0xFB 0 struct.new).
-let wrapColl = (ctx: WasmCtx, label, idx, a: WasmArr, code, s: WasmSeq, sp) =>
-  let hamt = Array.get(1, s.reps)
+let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, s: WasmSeq, sp) =>
+  let hamt = Array.get(3, s.reps)
     |> Option.flatMap(r => switch r {
       | RRef(i) => Map.get(i, ctx.names)
       | _ => None
     }) in
     switch (Map.get(a.idx, ctx.names), hamt) {
-      | (Some(k), Some(h)) => switch Map.get("{${label}:${k},${idx}:${h}}", ctx.recs) {
+      | (Some(k), Some(h)) => switch Map.get("{${label}:${k},${label}Count:number,${label}Fill:[number],${label}Idx:${h}}", ctx.recs) {
           | Some(r) => Ok(
               {
                 code: code ++ structNew(r.idx),
@@ -1467,23 +1464,42 @@ let wrapColl = (ctx: WasmCtx, label, idx, a: WasmArr, code, s: WasmSeq, sp) =>
     }
 
 // The array that a `Set` or `Map` holds (0xFB 2 struct.get).
+// A copy of the members or entries that a `Set` or `Map` owns: the first
+// `count` of its array (ADR 0223). 0xAB i32.trunc_f64_u.
 let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Array.head(reps) |> Option.flatMap(r => collOf(ctx, r)) {
-  | Some(r) => Ok(
-      {
-        code: code ++ structGet(r.idx, 0),
-        rep: Array.head(r.fields) |> Option.unwrapOr(RNever),
-        extra
-      }
-    )
+  | Some(r) => switch Array.head(r.fields) {
+      | Some(RRef(ai)) => let slot = ctx.base + Array.length(extra) in
+        let count = get(slot) ++ structGet(r.idx, 1) ++ [171] in
+          Ok(
+            {
+              code: code
+                ++ set(slot)
+                ++ count
+                ++ arrNewDefault(ai)
+                ++ set(slot + 1)
+                ++ get(slot + 1)
+                ++ [65, 0]
+                ++ get(slot)
+                ++ structGet(r.idx, 0)
+                ++ [65, 0]
+                ++ count
+                ++ arrCopy(ai)
+                ++ get(slot + 1),
+              rep: RRef(ai),
+              extra: extra ++ [RRef(r.idx), RRef(ai)]
+            }
+          )
+      | _ => unsupported("type of this Set or Map", sp)
+    }
   | None => unsupported("type of this Set or Map", sp)
 }
 
-// The hash index that a `Set` or `Map` holds (ADR 0221).
-let unwrapIdx = (ctx: WasmCtx, s: WasmSeq, code, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
+// Field `j` of a `Set` or `Map` record (ADR 0223).
+let unwrapField = (ctx: WasmCtx, s: WasmSeq, code, j, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
   | Some(r) => Ok(
       {
-        code: code ++ structGet(r.idx, 1),
-        rep: Array.get(1, r.fields) |> Option.unwrapOr(RNever),
+        code: code ++ structGet(r.idx, j),
+        rep: Array.get(j, r.fields) |> Option.unwrapOr(RNever),
         extra: s.extra
       }
     )
@@ -1598,21 +1614,26 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_at", [xs, i], Some(a)) => Ok(
           { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
         )
-      | ("__wasm_setOf", [xs, ix], Some(a)) =>
-        // A `Set` holds its array and its hash index, and a `Map` its
-        // entries and theirs (ADR 0201, 0221): these wrap and unwrap them.
-        wrapColl(ctx, setLabel, setIdxLabel, a, xs ++ ix, s, sp)
-      | ("__wasm_mapOf", [xs, ix], Some(a)) => wrapColl(
+      | ("__wasm_setOf", [xs, n, fill, ix], Some(a)) =>
+        // A `Set` or `Map` record from its four fields (ADR 0201, 0221,
+        // 0223), and each field back.
+        wrapColl(ctx, setLabel, a, xs ++ n ++ fill ++ ix, s, sp)
+      | ("__wasm_mapOf", [xs, n, fill, ix], Some(a)) => wrapColl(
           ctx,
           mapLabel,
-          idxLabel,
           a,
-          xs ++ ix,
+          xs ++ n ++ fill ++ ix,
           s,
           sp
         )
-      | ("__wasm_mapIdx", [m], _) => unwrapIdx(ctx, s, m, sp)
-      | ("__wasm_setIdx", [m], _) => unwrapIdx(ctx, s, m, sp)
+      | ("__wasm_setRaw", [m], _) => unwrapField(ctx, s, m, 0, sp)
+      | ("__wasm_mapRaw", [m], _) => unwrapField(ctx, s, m, 0, sp)
+      | ("__wasm_setCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
+      | ("__wasm_mapCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
+      | ("__wasm_setFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_mapFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_setIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_mapIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
       | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
           | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
               | (Some(len), Some(code), Some(isStr)) => Ok(
@@ -4220,7 +4241,7 @@ let keyCmp = (rep, ca, cb, eqs: Map<number, number>, equals) => switch rep {
 // values, since keys are distinct. Local 2 holds the size. 0x4F i32.ge_u
 // ends each loop; 0x0C br 2 takes the next `j`, or the next `i`.
 let unordered = (r: WasmRec, found, hit, same) =>
-  let size = s => get(s) ++ structGet(r.idx, 0) ++ arrLen in
+  let size = s => get(s) ++ structGet(r.idx, 1) ++ [171] in
     entry(
       [RI32, RI32, RI32],
       same
