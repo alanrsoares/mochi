@@ -1959,7 +1959,15 @@ const monomorphize$ = (
           switch ($match._tag) {
             case "SLet": {
               const { name, value, span: sp } = $match;
-              return concat([_tuple(name, sp)], freeRefs(value, own));
+              return concat(
+                [_tuple(name, sp)],
+                filter(
+                  (r: [string, SpanAt]) =>
+                    (([n, ,]: [string, SpanAt]) =>
+                      !_Set_has(_Option_unwrapOr(n, _Array_head(_Str_split(".", n))), own))(r),
+                  freeRefs(value, new Set<string>()),
+                ),
+              );
             }
             default: {
               return [] as [string, SpanAt][];

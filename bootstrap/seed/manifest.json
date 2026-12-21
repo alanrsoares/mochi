@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "54d4e9e37ab3040df130c09e785437f83fef88fc",
+  "sourceRevision": "279e3048c28943c89c62a0246eab7a690c22ec9c",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -43,7 +43,7 @@
     "packages/compiler/src/wasm/emit.ts": "8011e98b9ef7c3b27f7801d09d0b45754e1c126adad927344a3a3dbb28a51a6f",
     "packages/compiler/src/wasm/lift.ts": "8db136aefc2e536f589cb5c19c46379e0cfaea0fa9ce859cb9f90d2fb645c4a4",
     "packages/compiler/src/wasm/link.ts": "3ebe9df7ba5d0a4ce3da33c2775256c0079af13294c8ba8ed2c97431e8aadf98",
-    "packages/compiler/src/wasm/mono.ts": "8988a1509086f43a25bd19f1211cec987c776a0cb8f72819ef394b35120533c9",
+    "packages/compiler/src/wasm/mono.ts": "055141dde6571077d59115e6249d6ab7046e81f7244841602aaaadcae8454046",
     "packages/compiler/src/wasm/runtime.ts": "0c5b61c633580a148321d5aaa0feb94892e44b7c8b30d08f62ebc31176128627",
     "packages/compiler/src/wasm/strings.ts": "feb20e69ffabd8ed8fccb92b365bc4e9d56d71ae93dcef3d04241afb0b21bdbc",
     "syntax.bundle.d.mts": "650a0730c36ae6f437021c9fe149ce64a2ac7386345d4561dc4f543ffcb141c5"
@@ -91,7 +91,7 @@
     "packages/compiler/src/wasm/emit.ts": "c0cb18eef0651777b62d5614478b492815889088650ed9c347e74b11e40dcf54",
     "packages/compiler/src/wasm/lift.ts": "14c174d68903ce9dcc30bf9355435cf45fca947c926dd20190f4c56cd6edab6f",
     "packages/compiler/src/wasm/link.ts": "9455afd8d0de6be8f59bf2a9b5e1c0fc95ad54c472d0579dafc5c44c71c311ee",
-    "packages/compiler/src/wasm/mono.ts": "d3660ef41e5ff05b66775491a09dd4991256ce48c8185adb7683b4467b8ec347",
+    "packages/compiler/src/wasm/mono.ts": "54fa96ad1170821b48e6ae086945f05027ef07194695c84784294206dd63e523",
     "packages/compiler/src/wasm/runtime.ts": "7a882560ae0dda3ad71812461fce0ec4039b2d61702ceb4d2f5bb428cbbf6c0c",
     "packages/compiler/src/wasm/strings.ts": "c77e6d5d8a16b06673761e4963dc64ce631744011c6dc4b6594c0100767148a5",
     "syntax.bundle.d.mts": "650a0730c36ae6f437021c9fe149ce64a2ac7386345d4561dc4f543ffcb141c5"

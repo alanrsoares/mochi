@@ -960,7 +960,13 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
   let reserved = stmts
     |> Array.flatMap(s => switch s {
       | Ast.SLet(name, _, _, value, _, _, sp) => [(name, sp)]
-          ++ freeRefs(value, own)
+          ++ (freeRefs(value, Set.empty)
+            |> Array.filter(r =>
+              let (n, _) = r in
+                !Set.has(
+                  Str.split(".", n) |> Array.head |> Option.unwrapOr(n),
+                  own
+                )))
       | _ => []
     })
     |> map(r => let (n, rsp) = r in (unprelude(n) |> Option.unwrapOr(n), rsp))
