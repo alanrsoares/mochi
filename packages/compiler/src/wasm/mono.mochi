@@ -875,10 +875,10 @@ let isGeneric = (sc: Schemes.Scheme) =>
 // statement's own, which `instTable` narrows. Table order keeps type indices
 // as a filter of the whole table gives them.
 let within = (sorted: [(number, Types.TypeAt)], starts: [Types.TypeAt], sp: Ast.Span) =>
-  let lo = firstFrom(starts, sp.start) in
-    Array.take(firstFrom(starts, sp.end + 1) - lo, Array.drop(lo, sorted))
-      |> Array.sortBy(it => let (i, _) = it in i)
-      |> map(it => let (_, t) = it in t)
+  Array.range(firstFrom(starts, sp.start), firstFrom(starts, sp.end + 1))
+    |> Array.flatMap(i => Array.get(i, sorted) |> Option.mapOr([], it => [it]))
+    |> Array.sortBy(it => let (i, _) = it in i)
+    |> map(it => let (_, t) = it in t)
 
 // Each generic function or value with its own part of the span table, so an
 // instance filters that part, not the program's whole table.

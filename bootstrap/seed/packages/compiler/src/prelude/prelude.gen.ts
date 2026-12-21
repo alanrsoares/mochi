@@ -1399,11 +1399,11 @@ export const preludeJsDefs = new Map([
   ],
   [
     "_pFind",
-    'const _pFind = (p, k) => {\n  const h = _pHash(k);\n  if (h === undefined)\n    return _pOrder(p).find((l) => _pSame(l.k, k));\n  const l = _pFindIn(p.r, h, k);\n  return l !== undefined || p.u.length === 0 || k === null || typeof k !== "object" ? l : p.u.find((x) => _pSame(x.k, k));\n};',
+    'const _pFind = (p, k, h = _pHash(k)) => {\n  if (h === undefined)\n    return _pOrder(p).find((l) => _pSame(l.k, k));\n  const l = _pFindIn(p.r, h, k);\n  return l !== undefined || p.u.length === 0 || k === null || typeof k !== "object" ? l : p.u.find((x) => _pSame(x.k, k));\n};',
   ],
   [
     "_pPut",
-    "const _pPut = (p, k, v) => {\n  const old = _pFind(p, k);\n  if (old !== undefined && Object.is(old.v, v))\n    return p;\n  const l = old ? { t: 0, h: old.h, k: old.k, v, s: old.s } : { t: 0, h: _pHash(k), k: k === 0 ? 0 : k, v, s: p.q };\n  const make = p.constructor;\n  const n = old ? p.n : p.n + 1;\n  const q = old ? p.q : p.q + 1;\n  return l.h === undefined ? new make(p.r, n, q, old ? p.u.map((x) => x === old ? l : x) : [...p.u, l]) : new make(_pIns(p.r, l, 0), n, q, p.u);\n};",
+    "const _pPut = (p, k, v) => {\n  const h = _pHash(k);\n  const old = _pFind(p, k, h);\n  if (old !== undefined && Object.is(old.v, v))\n    return p;\n  const l = old ? { t: 0, h: old.h, k: old.k, v, s: old.s } : { t: 0, h, k: k === 0 ? 0 : k, v, s: p.q };\n  const make = p.constructor;\n  const n = old ? p.n : p.n + 1;\n  const q = old ? p.q : p.q + 1;\n  return l.h === undefined ? new make(p.r, n, q, old ? p.u.map((x) => x === old ? l : x) : [...p.u, l]) : new make(_pIns(p.r, l, 0), n, q, p.u);\n};",
   ],
   [
     "_pFrom",
@@ -1456,7 +1456,7 @@ export const preludeJsDefs = new Map([
   ["_Map_has", "const _Map_has = _curry(2, (k, m) => m.has(_keyOf(m, k)));"],
   [
     "_Map_getOr",
-    "const _Map_getOr = _curry(3, (d, k, m) => {\n  const key = _keyOf(m, k);\n  return m.has(key) ? m.get(key) : d;\n});",
+    "const _Map_getOr = _curry(3, (d, k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? v : d;\n});",
   ],
   [
     "_Map_set",
@@ -1475,7 +1475,7 @@ export const preludeJsDefs = new Map([
   ["_Map_values", "const _Map_values = (m) => [...m.values()];"],
   [
     "_Map_get",
-    "const _Map_get = _curry(2, (k, m) => {\n  const key = _keyOf(m, k);\n  return m.has(key) ? Some(m.get(key)) : None;\n});",
+    "const _Map_get = _curry(2, (k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? Some(v) : None;\n});",
   ],
   [
     "_dictFrom",

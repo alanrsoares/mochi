@@ -17,6 +17,7 @@ import {
   _Map_delete,
   _Map_fromEntries,
   _Map_get,
+  _Map_getOr,
   _Map_set,
   _Option_match,
   _PMap,
@@ -543,6 +544,17 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     }),
     { numRuns: 200 },
   );
+});
+
+test("Map.get and Map.getOr tell a stored undefined from a missing key", () => {
+  for (const size of [1, 600]) {
+    const base: AnyMap = bigMap(size);
+    const m: AnyMap = _Map_set("u", undefined, base);
+    expect(_Map_get("u", m)).toEqual(Some(undefined));
+    expect(_Map_getOr(7, "u", m)).toBeUndefined();
+    expect(_Map_get("none", m)).toEqual(None);
+    expect(_Map_getOr(7, "none", m)).toBe(7);
+  }
 });
 
 test("a persistent Map goes native below half the threshold and renumbers after churn", () => {

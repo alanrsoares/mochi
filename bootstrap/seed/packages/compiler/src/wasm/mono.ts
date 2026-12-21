@@ -1822,16 +1822,22 @@ const hoistLocals = (
   );
 };
 const isGeneric: (sc: Scheme) => boolean = (sc: Scheme) => length(sc.vars) + length(sc.rvars) > 0;
-const within = (sorted: [number, TypeAt][], starts: TypeAt[], sp: SpanAt): TypeAt[] => {
-  const lo: number = firstFrom(starts, sp.start);
-  return map(
+const within = (sorted: [number, TypeAt][], starts: TypeAt[], sp: SpanAt): TypeAt[] =>
+  map(
     (it: [number, TypeAt]) => (([, t]: [number, TypeAt]) => t)(it),
     _Array_sortBy(
       (it: [number, TypeAt]) => (([i, ,]: [number, TypeAt]) => i)(it),
-      _Array_take(firstFrom(starts, sp.end + 1) - lo, _Array_drop(lo, sorted)),
+      _Array_flatMap(
+        (i: number) =>
+          _Option_mapOr(
+            [] as [number, TypeAt][],
+            (it: [number, TypeAt]) => [it],
+            _Array_get(i, sorted),
+          ),
+        _Array_range(firstFrom(starts, sp.start), firstFrom(starts, sp.end + 1)),
+      ),
     ),
   );
-};
 const fnsOf = (
   stmts: Stmt[],
   env: Map<string, Scheme>,

@@ -681,8 +681,7 @@ export const _pOrder = (p: any): any[] => {
   p.o = out.filter((l: any) => l !== undefined);
   return p.o;
 };
-export const _pFind = (p: any, k: any): any => {
-  const h = _pHash(k);
+export const _pFind = (p: any, k: any, h: number | undefined = _pHash(k)): any => {
   if (h === undefined) return _pOrder(p).find((l: any) => _pSame(l.k, k));
   const l = _pFindIn(p.r, h, k);
   return l !== undefined || p.u.length === 0 || k === null || typeof k !== "object"
@@ -691,11 +690,12 @@ export const _pFind = (p: any, k: any): any => {
 };
 // `p` with key `k` set to `v`. A new key goes last; an old key keeps its place.
 export const _pPut = (p: any, k: any, v: any): any => {
-  const old = _pFind(p, k);
+  const h = _pHash(k);
+  const old = _pFind(p, k, h);
   if (old !== undefined && Object.is(old.v, v)) return p;
   const l = old
     ? { t: 0, h: old.h, k: old.k, v, s: old.s }
-    : { t: 0, h: _pHash(k), k: k === 0 ? 0 : k, v, s: p.q };
+    : { t: 0, h, k: k === 0 ? 0 : k, v, s: p.q };
   const make = p.constructor;
   const n = old ? p.n : p.n + 1;
   const q = old ? p.q : p.q + 1;
@@ -937,7 +937,8 @@ export const _Map_getOr: {
   <A, B>(a: A, b: B, c: Map<B, A>): A;
 } = _curry(3, (d: any, k: any, m: any) => {
   const key = _keyOf(m, k);
-  return m.has(key) ? m.get(key) : d;
+  const v = m.get(key);
+  return v !== undefined || m.has(key) ? v : d;
 });
 export const _Map_set: {
   <A, B>(a: A): (b: B) => (c: Map<A, B>) => Map<A, B>;
@@ -975,8 +976,10 @@ export const _Map_get: {
   <A, B>(a: A): (b: Map<A, B>) => Option<B>;
   <A, B>(a: A, b: Map<A, B>): Option<B>;
 } = _curry(2, (k: any, m: any) => {
+  // One lookup for a hit: a persistent map hashes the key for each.
   const key = _keyOf(m, k);
-  return m.has(key) ? Some(m.get(key)) : None;
+  const v = m.get(key);
+  return v !== undefined || m.has(key) ? Some(v) : None;
 });
 export const _dictFrom = <A>(entries: Iterable<readonly [string, A]>): Record<string, A> => {
   const d: Record<string, A> = Object.create(null);
