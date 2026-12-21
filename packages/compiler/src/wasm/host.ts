@@ -155,6 +155,10 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
       eqAny: (a: unknown, b: unknown) => (eq(a, b) ? 1 : 0),
       compareAny: (a: unknown, b: unknown) => _compare(a, b),
       jsString: (v: unknown) => `${v}`,
+      // A wasm closure as a JS function (ADR 0228): its type's wrapper takes
+      // the closure and one JS value.
+      callback: (clo: unknown, code: (clo: unknown, x: unknown) => unknown) => (x: unknown) =>
+        code(clo, x),
       // A `Task` is a wasm closure that suspends on a host promise (ADR 0215).
       // `task` wraps one as the JS backend's thunk; `taskAwait` suspends the
       // wasm stack until a thunk's promise settles.

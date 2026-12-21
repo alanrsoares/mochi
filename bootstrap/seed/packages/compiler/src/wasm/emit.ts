@@ -164,6 +164,7 @@ export type WasmCtx = {
   shows: Map<number, number>;
   tojs: Map<number, number>;
   froms: Map<number, number>;
+  cbs: Map<number, number>;
   scope: Map<string, WasmLocal>;
   base: number;
   depth: number;
@@ -366,6 +367,7 @@ import {
   unpattern,
   paramNames,
   setRefSpan,
+  jsxPropsSpan,
   ctorCallSpan,
   etaCtors,
   lazySwitch,
@@ -3706,26 +3708,35 @@ const externCall = (ctx: WasmCtx, name: string, s: WasmSeq, sp: SpanAt): Result<
             );
             const toJs: (a: WasmRep, b: number[]) => Result<number[], PErr[]> = _curry(
               2,
-              (r: WasmRep, c: number[]) => {
-                const $match = r;
-                switch ($match._tag) {
-                  case "RF64": {
-                    return host("boxNum", c);
-                  }
-                  case "RI32": {
-                    return host("boxBool", c);
-                  }
-                  case "RStr": {
-                    return Ok(c) as Result<number[], PErr[]>;
-                  }
-                  default: {
-                    return unsupported(
-                      `extern '${name}' with a type variable at a struct type`,
-                      sp,
-                    ) as Result<number[], PErr[]>;
-                  }
-                }
-              },
+              (r: WasmRep, c: number[]) =>
+                ((_v) =>
+                  _v._tag === "RF64"
+                    ? host("boxNum", c)
+                    : _v._tag === "RI32"
+                      ? host("boxBool", c)
+                      : _v._tag === "RStr"
+                        ? (Ok(c) as Result<number[], PErr[]>)
+                        : _v._tag === "RRef" && (({ base: i }) => _Map_has(i, ctx.tojs))(_v)
+                          ? (({ base: i }) =>
+                              Ok(
+                                concat(
+                                  concat(c, [16]),
+                                  uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs))),
+                                ),
+                              ) as Result<number[], PErr[]>)(_v)
+                          : _v._tag === "RRef" && (({ base: i }) => _Map_has(i, ctx.cbs))(_v)
+                            ? (({ base: i }) =>
+                                host(
+                                  "callback",
+                                  concat(
+                                    concat(c, [251, 27, 210]),
+                                    uleb(_Option_unwrapOr(0, _Map_get(i, ctx.cbs))),
+                                  ),
+                                ))(_v)
+                            : (unsupported(
+                                `extern '${name}' with a type variable at a struct type`,
+                                sp,
+                              ) as Result<number[], PErr[]>))(r),
             );
             return _Result_flatMap(
               (codes) =>
@@ -3826,6 +3837,81 @@ const externCall = (ctx: WasmCtx, name: string, s: WasmSeq, sp: SpanAt): Result<
       : (unsupported(`partial application of extern '${name}'`, sp) as Result<WasmGen, PErr[]>))(
     _Map_get(name, ctx.externs),
   );
+const genJsArr = (
+  ctx: WasmCtx,
+  kids: Expr[],
+  extra: WasmRep[],
+  sp: SpanAt,
+): Result<WasmGen, PErr[]> => {
+  const host: (a: string) => Option<number[]> = (n: string) =>
+    _Option_map((i: number) => concat([16], uleb(i)), _Map_get(n, ctx.imports));
+  const conv: (a: WasmRep, b: number[]) => Option<number[]> = _curry(2, (r: WasmRep, c: number[]) =>
+    ((_v) =>
+      _v._tag === "RF64"
+        ? _Option_map((h: number[]) => concat(c, h), host("boxNum"))
+        : _v._tag === "RI32"
+          ? _Option_map((h: number[]) => concat(c, h), host("boxBool"))
+          : _v._tag === "RStr"
+            ? (Some(c) as Option<number[]>)
+            : _v._tag === "RRef" && (({ base: i }) => _Map_has(i, ctx.tojs))(_v)
+              ? (({ base: i }) =>
+                  Some(
+                    concat(concat(c, [16]), uleb(_Option_unwrapOr(0, _Map_get(i, ctx.tojs)))),
+                  ) as Option<number[]>)(_v)
+              : _v._tag === "RRef" && (({ base: i }) => _Map_has(i, ctx.cbs))(_v)
+                ? (({ base: i }) =>
+                    _Option_map(
+                      (h: number[]) =>
+                        concat(
+                          concat(
+                            concat(c, [251, 27, 210]),
+                            uleb(_Option_unwrapOr(0, _Map_get(i, ctx.cbs))),
+                          ),
+                          h,
+                        ),
+                      host("callback"),
+                    ))(_v)
+                : (None as Option<number[]>))(r),
+  );
+  return _Result_flatMap(
+    (s) =>
+      ((slot: number) =>
+        ((_v) =>
+          _v[0]._tag === "Some" && _v[1]._tag === "Some"
+            ? (([{ value: fresh }, { value: push }]) =>
+                _Result_flatMap(
+                  (pushes) =>
+                    Ok({
+                      code: concat(concat(concat(fresh, set(slot)), flat(pushes)), get(slot)),
+                      rep: RStr as WasmRep,
+                      extra: concat(s.extra, [RStr as WasmRep]),
+                    }) as Result<WasmGen, PErr[]>,
+                  allOk(
+                    map(
+                      (jc: [number, number[]]) =>
+                        (([j, c]: [number, number[]]) =>
+                          _Option_match(
+                            conv(_Option_unwrapOr(RNever as WasmRep, _Array_get(j, s.reps)), c),
+                            () =>
+                              unsupported("JSX child of this type", sp) as Result<number[], PErr[]>,
+                            (x) =>
+                              Ok(concat(concat(get(slot), x), push)) as Result<number[], PErr[]>,
+                          ))(jc),
+                      indexed(s.codes),
+                    ),
+                  ),
+                ))(
+                _v as [
+                  Extract<[Option<number[]>, Option<number[]>][0], { _tag: "Some" }>,
+                  Extract<[Option<number[]>, Option<number[]>][1], { _tag: "Some" }>,
+                ],
+              )
+            : (unsupported("JSX children (import missing)", sp) as Result<WasmGen, PErr[]>))(
+          _tuple(host("arrNew"), host("arrPush")),
+        ))(ctx.base + length(s.extra)),
+    genSeq(ctx, kids, extra),
+  );
+};
 const arity: (ty: Ty) => number = (ty: Ty) => {
   const $match = ty;
   switch ($match._tag) {
@@ -6675,90 +6761,10 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                           >;
                         },
                       )
-                    : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
-                      ? (({ fn: { name, span: rsp }, args, span: sp }) =>
-                          ((_v) =>
-                            _v._tag === "Some" &&
-                            _v.value[1]._tag === "InlineOp" &&
-                            (({ value: [n, { op }] }) =>
-                              n === length(args) && !_Map_has(name, ctx.scope))(
-                              _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
-                                value: [
-                                  Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][0],
-                                  Extract<
-                                    Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][1],
-                                    { _tag: "InlineOp" }
-                                  >,
-                                ];
-                              },
-                            )
-                              ? (({ value: [n, { op }] }) => genOp(ctx, op, args, extra, sp))(
-                                  _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
-                                    value: [
-                                      Extract<
-                                        Option<[number, Inline]>,
-                                        { _tag: "Some" }
-                                      >["value"][0],
-                                      Extract<
-                                        Extract<
-                                          Option<[number, Inline]>,
-                                          { _tag: "Some" }
-                                        >["value"][1],
-                                        { _tag: "InlineOp" }
-                                      >,
-                                    ];
-                                  },
-                                )
-                              : _v._tag === "Some" &&
-                                  _v.value[1]._tag === "InlineCall" &&
-                                  (({ value: [n, { to }] }) =>
-                                    n === length(args) && !_Map_has(name, ctx.scope))(
-                                    _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
-                                      value: [
-                                        Extract<
-                                          Option<[number, Inline]>,
-                                          { _tag: "Some" }
-                                        >["value"][0],
-                                        Extract<
-                                          Extract<
-                                            Option<[number, Inline]>,
-                                            { _tag: "Some" }
-                                          >["value"][1],
-                                          { _tag: "InlineCall" }
-                                        >,
-                                      ];
-                                    },
-                                  )
-                                ? (({ value: [n, { to }] }) =>
-                                    gen(
-                                      ctx,
-                                      Ast.ECall(
-                                        Ast.ERef(to, rsp),
-                                        args,
-                                        None as Option<string>,
-                                        sp,
-                                      ),
-                                      extra,
-                                    ))(
-                                    _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
-                                      value: [
-                                        Extract<
-                                          Option<[number, Inline]>,
-                                          { _tag: "Some" }
-                                        >["value"][0],
-                                        Extract<
-                                          Extract<
-                                            Option<[number, Inline]>,
-                                            { _tag: "Some" }
-                                          >["value"][1],
-                                          { _tag: "InlineCall" }
-                                        >,
-                                      ];
-                                    },
-                                  )
-                                : genCall(ctx, name, args, extra, sp))(
-                            _Map_get(helperStem(name), inlineCalls),
-                          ))(
+                    : _v._tag === "ECall" &&
+                        _v.fn._tag === "ERef" &&
+                        _v.origin._tag === "None" &&
+                        (({ fn: { name }, args: kids, span: sp }) => name === jsArrName)(
                           _v as Extract<Expr, { _tag: "ECall" }> & {
                             fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                             origin: Extract<
@@ -6767,341 +6773,452 @@ const gen = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, PErr[]> =
                             >;
                           },
                         )
-                      : _v._tag === "ECall" &&
-                          _v.fn._tag === "EField" &&
-                          _v.fn.target._tag === "ERef" &&
-                          _v.origin._tag === "None" &&
-                          (({
-                            fn: {
-                              target: { name: ns },
-                              name,
-                            },
-                            span: sp,
-                          }) => !_Map_has(ns, ctx.scope) && !_Map_has(ns, ctx.globals))(
+                      ? (({ fn: { name }, args: kids, span: sp }) =>
+                          genJsArr(ctx, kids, extra, sp))(
+                          _v as Extract<Expr, { _tag: "ECall" }> & {
+                            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                            origin: Extract<
+                              Extract<Expr, { _tag: "ECall" }>["origin"],
+                              { _tag: "None" }
+                            >;
+                          },
+                        )
+                      : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
+                        ? (({ fn: { name, span: rsp }, args, span: sp }) =>
+                            ((_v) =>
+                              _v._tag === "Some" &&
+                              _v.value[1]._tag === "InlineOp" &&
+                              (({ value: [n, { op }] }) =>
+                                n === length(args) && !_Map_has(name, ctx.scope))(
+                                _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                  value: [
+                                    Extract<Option<[number, Inline]>, { _tag: "Some" }>["value"][0],
+                                    Extract<
+                                      Extract<
+                                        Option<[number, Inline]>,
+                                        { _tag: "Some" }
+                                      >["value"][1],
+                                      { _tag: "InlineOp" }
+                                    >,
+                                  ];
+                                },
+                              )
+                                ? (({ value: [n, { op }] }) => genOp(ctx, op, args, extra, sp))(
+                                    _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                      value: [
+                                        Extract<
+                                          Option<[number, Inline]>,
+                                          { _tag: "Some" }
+                                        >["value"][0],
+                                        Extract<
+                                          Extract<
+                                            Option<[number, Inline]>,
+                                            { _tag: "Some" }
+                                          >["value"][1],
+                                          { _tag: "InlineOp" }
+                                        >,
+                                      ];
+                                    },
+                                  )
+                                : _v._tag === "Some" &&
+                                    _v.value[1]._tag === "InlineCall" &&
+                                    (({ value: [n, { to }] }) =>
+                                      n === length(args) && !_Map_has(name, ctx.scope))(
+                                      _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                        value: [
+                                          Extract<
+                                            Option<[number, Inline]>,
+                                            { _tag: "Some" }
+                                          >["value"][0],
+                                          Extract<
+                                            Extract<
+                                              Option<[number, Inline]>,
+                                              { _tag: "Some" }
+                                            >["value"][1],
+                                            { _tag: "InlineCall" }
+                                          >,
+                                        ];
+                                      },
+                                    )
+                                  ? (({ value: [n, { to }] }) =>
+                                      gen(
+                                        ctx,
+                                        Ast.ECall(
+                                          Ast.ERef(to, rsp),
+                                          args,
+                                          None as Option<string>,
+                                          sp,
+                                        ),
+                                        extra,
+                                      ))(
+                                      _v as Extract<Option<[number, Inline]>, { _tag: "Some" }> & {
+                                        value: [
+                                          Extract<
+                                            Option<[number, Inline]>,
+                                            { _tag: "Some" }
+                                          >["value"][0],
+                                          Extract<
+                                            Extract<
+                                              Option<[number, Inline]>,
+                                              { _tag: "Some" }
+                                            >["value"][1],
+                                            { _tag: "InlineCall" }
+                                          >,
+                                        ];
+                                      },
+                                    )
+                                  : genCall(ctx, name, args, extra, sp))(
+                              _Map_get(helperStem(name), inlineCalls),
+                            ))(
                             _v as Extract<Expr, { _tag: "ECall" }> & {
-                              fn: Extract<
-                                Extract<Expr, { _tag: "ECall" }>["fn"],
-                                { _tag: "EField" }
-                              > & {
-                                target: Extract<
-                                  Extract<
-                                    Extract<Expr, { _tag: "ECall" }>["fn"],
-                                    { _tag: "EField" }
-                                  >["target"],
-                                  { _tag: "ERef" }
-                                >;
-                              };
+                              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
                               origin: Extract<
                                 Extract<Expr, { _tag: "ECall" }>["origin"],
                                 { _tag: "None" }
                               >;
                             },
                           )
-                        ? (({
-                            fn: {
-                              target: { name: ns },
-                              name,
-                            },
-                            span: sp,
-                          }) =>
-                            unsupported(
-                              `call to '${ns}.${name}' (prelude namespaces)`,
-                              sp,
-                            ) as Result<WasmGen, PErr[]>)(
-                            _v as Extract<Expr, { _tag: "ECall" }> & {
-                              fn: Extract<
-                                Extract<Expr, { _tag: "ECall" }>["fn"],
-                                { _tag: "EField" }
-                              > & {
-                                target: Extract<
-                                  Extract<
-                                    Extract<Expr, { _tag: "ECall" }>["fn"],
-                                    { _tag: "EField" }
-                                  >["target"],
-                                  { _tag: "ERef" }
-                                >;
-                              };
-                              origin: Extract<
-                                Extract<Expr, { _tag: "ECall" }>["origin"],
-                                { _tag: "None" }
-                              >;
-                            },
-                          )
-                        : _v._tag === "ECall" && _v.origin._tag === "None"
-                          ? (({ fn, args, span: sp }) =>
-                              _Result_flatMap(
-                                (gf) =>
-                                  _Result_flatMap(
-                                    (s) => applyAll(ctx, gf.code, gf.rep, s, sp),
-                                    genSeq(ctx, args, gf.extra),
-                                  ),
-                                gen({ ...ctx, tail: false }, fn, extra),
-                              ))(
+                        : _v._tag === "ECall" &&
+                            _v.fn._tag === "EField" &&
+                            _v.fn.target._tag === "ERef" &&
+                            _v.origin._tag === "None" &&
+                            (({
+                              fn: {
+                                target: { name: ns },
+                                name,
+                              },
+                              span: sp,
+                            }) => !_Map_has(ns, ctx.scope) && !_Map_has(ns, ctx.globals))(
                               _v as Extract<Expr, { _tag: "ECall" }> & {
+                                fn: Extract<
+                                  Extract<Expr, { _tag: "ECall" }>["fn"],
+                                  { _tag: "EField" }
+                                > & {
+                                  target: Extract<
+                                    Extract<
+                                      Extract<Expr, { _tag: "ECall" }>["fn"],
+                                      { _tag: "EField" }
+                                    >["target"],
+                                    { _tag: "ERef" }
+                                  >;
+                                };
                                 origin: Extract<
                                   Extract<Expr, { _tag: "ECall" }>["origin"],
                                   { _tag: "None" }
                                 >;
                               },
                             )
-                          : _v._tag === "EPipe"
-                            ? (({ left, right, fast, span: sp }) =>
-                                gen(ctx, pipeCall(left, right, fast, sp), extra))(_v)
-                            : _v._tag === "ETernary"
-                              ? (({ cond: c, thenE: t, elseE: f }) =>
-                                  ((branch: WasmCtx) =>
-                                    ((gc: Result<WasmGen, PErr[]>) =>
-                                      ((gt: Result<WasmGen, PErr[]>) =>
-                                        ((gf: Result<WasmGen, PErr[]>) =>
-                                          ((_v) =>
-                                            _v[0]._tag === "Ok" &&
-                                            _v[1]._tag === "Ok" &&
-                                            _v[2]._tag === "Ok"
-                                              ? (([{ value: a }, { value: b }, { value: d }]) =>
-                                                  ((rep: WasmRep) =>
-                                                    Ok({
-                                                      code: concat(
-                                                        a.code,
-                                                        block(
-                                                          4,
-                                                          rep,
-                                                          concat(concat(b.code, [5]), d.code),
+                          ? (({
+                              fn: {
+                                target: { name: ns },
+                                name,
+                              },
+                              span: sp,
+                            }) =>
+                              unsupported(
+                                `call to '${ns}.${name}' (prelude namespaces)`,
+                                sp,
+                              ) as Result<WasmGen, PErr[]>)(
+                              _v as Extract<Expr, { _tag: "ECall" }> & {
+                                fn: Extract<
+                                  Extract<Expr, { _tag: "ECall" }>["fn"],
+                                  { _tag: "EField" }
+                                > & {
+                                  target: Extract<
+                                    Extract<
+                                      Extract<Expr, { _tag: "ECall" }>["fn"],
+                                      { _tag: "EField" }
+                                    >["target"],
+                                    { _tag: "ERef" }
+                                  >;
+                                };
+                                origin: Extract<
+                                  Extract<Expr, { _tag: "ECall" }>["origin"],
+                                  { _tag: "None" }
+                                >;
+                              },
+                            )
+                          : _v._tag === "ECall" && _v.origin._tag === "None"
+                            ? (({ fn, args, span: sp }) =>
+                                _Result_flatMap(
+                                  (gf) =>
+                                    _Result_flatMap(
+                                      (s) => applyAll(ctx, gf.code, gf.rep, s, sp),
+                                      genSeq(ctx, args, gf.extra),
+                                    ),
+                                  gen({ ...ctx, tail: false }, fn, extra),
+                                ))(
+                                _v as Extract<Expr, { _tag: "ECall" }> & {
+                                  origin: Extract<
+                                    Extract<Expr, { _tag: "ECall" }>["origin"],
+                                    { _tag: "None" }
+                                  >;
+                                },
+                              )
+                            : _v._tag === "EPipe"
+                              ? (({ left, right, fast, span: sp }) =>
+                                  gen(ctx, pipeCall(left, right, fast, sp), extra))(_v)
+                              : _v._tag === "ETernary"
+                                ? (({ cond: c, thenE: t, elseE: f }) =>
+                                    ((branch: WasmCtx) =>
+                                      ((gc: Result<WasmGen, PErr[]>) =>
+                                        ((gt: Result<WasmGen, PErr[]>) =>
+                                          ((gf: Result<WasmGen, PErr[]>) =>
+                                            ((_v) =>
+                                              _v[0]._tag === "Ok" &&
+                                              _v[1]._tag === "Ok" &&
+                                              _v[2]._tag === "Ok"
+                                                ? (([{ value: a }, { value: b }, { value: d }]) =>
+                                                    ((rep: WasmRep) =>
+                                                      Ok({
+                                                        code: concat(
+                                                          a.code,
+                                                          block(
+                                                            4,
+                                                            rep,
+                                                            concat(concat(b.code, [5]), d.code),
+                                                          ),
                                                         ),
-                                                      ),
-                                                      rep: rep,
-                                                      extra: d.extra,
-                                                    }) as Result<WasmGen, PErr[]>)(
-                                                    join$(b.rep, d.rep),
-                                                  ))(
-                                                  _v as [
-                                                    Extract<
-                                                      [
-                                                        Result<WasmGen, PErr[]>,
-                                                        Result<WasmGen, PErr[]>,
-                                                        Result<WasmGen, PErr[]>,
-                                                      ][0],
-                                                      { _tag: "Ok" }
-                                                    >,
-                                                    Extract<
-                                                      [
-                                                        Result<WasmGen, PErr[]>,
-                                                        Result<WasmGen, PErr[]>,
-                                                        Result<WasmGen, PErr[]>,
-                                                      ][1],
-                                                      { _tag: "Ok" }
-                                                    >,
-                                                    Extract<
-                                                      [
-                                                        Result<WasmGen, PErr[]>,
-                                                        Result<WasmGen, PErr[]>,
-                                                        Result<WasmGen, PErr[]>,
-                                                      ][2],
-                                                      { _tag: "Ok" }
-                                                    >,
-                                                  ],
-                                                )
-                                              : (Err(
-                                                  concat(
-                                                    concat(errsOf(gc), errsOf(gt)),
-                                                    errsOf(gf),
-                                                  ),
-                                                ) as Result<WasmGen, PErr[]>))(_tuple(gc, gt, gf)))(
-                                          gen(branch, f, extraOr(gt, extraOr(gc, extra))),
-                                        ))(gen(branch, t, extraOr(gc, extra))))(
-                                      genCond(ctx, c, extra),
-                                    ))({ ...ctx, depth: ctx.depth + 1 }))(_v)
-                              : _v._tag === "ELetIn"
-                                ? (({ name, nameSpan, annot, value, body }) =>
-                                    ((gv: Result<WasmGen, PErr[]>) =>
-                                      ((ve: WasmRep[]) =>
-                                        ((rep: WasmRep) =>
-                                          ((slot: number) =>
-                                            ((gb: Result<WasmGen, PErr[]>) =>
-                                              both(
-                                                gv,
-                                                gb,
-                                                _curry(2, (v: WasmGen, b: WasmGen) => ({
-                                                  code: concat(
-                                                    concat(concat(v.code, [33]), uleb(slot)),
-                                                    b.code,
-                                                  ),
-                                                  rep: b.rep,
-                                                  extra: b.extra,
-                                                })),
-                                              ))(
-                                              gen(
-                                                {
-                                                  ...ctx,
-                                                  scope: _Map_set(
-                                                    name,
-                                                    { slot: slot, rep: rep },
-                                                    ctx.scope,
-                                                  ),
-                                                },
-                                                body,
-                                                concat(ve, [rep]),
-                                              ),
-                                            ))(ctx.base + length(ve)))(
-                                          _Result_match(
-                                            gv,
-                                            () => RNever as WasmRep,
-                                            (g) => g.rep,
-                                          ),
-                                        ))(extraOr(gv, extra)))(
-                                      _Result_map(
-                                        (g: WasmGen) =>
-                                          _Option_isSome(annot)
-                                            ? fitTo(ctx, g, repAt(ctx, nameSpan))
-                                            : g,
-                                        gen({ ...ctx, tail: false }, value, extra),
-                                      ),
-                                    ))(_v)
-                                : _v._tag === "EDo"
-                                  ? (({ exprs: es, span: sp }) =>
-                                      _Option_match(
-                                        _Array_get(length(es) - 1, es),
-                                        () =>
-                                          unsupported("empty do block", sp) as Result<
-                                            WasmGen,
-                                            PErr[]
-                                          >,
-                                        (last) => {
-                                          const gs: Result<WasmSeq, PErr[]> = genSeq(
-                                            ctx,
-                                            _Array_take(length(es) - 1, es),
-                                            extra,
-                                          );
-                                          const gl: Result<WasmGen, PErr[]> = gen(
-                                            ctx,
-                                            last,
-                                            extraOr(gs, extra),
-                                          );
-                                          return both(
-                                            gs,
-                                            gl,
-                                            _curry(2, (s: WasmSeq, l: WasmGen) => ({
-                                              code: concat(
-                                                _Array_flatMap(
-                                                  (c: number[]) => concat(c, [26]),
-                                                  s.codes,
-                                                ),
-                                                l.code,
-                                              ),
-                                              rep: l.rep,
-                                              extra: l.extra,
-                                            })),
-                                          );
-                                        },
-                                      ))(_v)
-                                  : _v._tag === "ELoop"
-                                    ? (({ params, body }) => genLoop(ctx, params, body, extra))(_v)
-                                    : _v._tag === "ERecord"
-                                      ? (({ fields, spread, span: sp }) =>
-                                          genRecord(ctx, fields, spread, extra, sp))(_v)
-                                      : _v._tag === "ETuple"
-                                        ? (({ elements: es, span: sp }) =>
-                                            genRecord(
-                                              ctx,
-                                              map(
-                                                (le: [string, Expr]) =>
-                                                  (([l, e]: [string, Expr]) => ({
-                                                    name: l,
-                                                    nameSpan: sp,
-                                                    value: e,
-                                                  }))(le),
-                                                tupleFields(es),
-                                              ),
-                                              None as Option<Expr>,
-                                              extra,
-                                              sp,
-                                            ))(_v)
-                                        : _v._tag === "EField"
-                                          ? (({ target, name, span: sp }) =>
-                                              _Result_flatMap(
-                                                (g) =>
-                                                  ((_v) =>
-                                                    _v._tag === "Some"
-                                                      ? (({ value: [r, [j, rep]] }) =>
-                                                          Ok({
-                                                            code: concat(
-                                                              g.code,
-                                                              structGet(r.idx, j),
-                                                            ),
-                                                            rep: rep,
-                                                            extra: g.extra,
-                                                          }) as Result<WasmGen, PErr[]>)(
-                                                          _v as Extract<
-                                                            Option<[WasmRec, [number, WasmRep]]>,
-                                                            { _tag: "Some" }
-                                                          >,
-                                                        )
-                                                      : _v._tag === "None" &&
-                                                          g.rep._tag === "RNever"
-                                                        ? (Ok({
-                                                            code: concat(g.code, [0]),
-                                                            rep: RNever as WasmRep,
-                                                            extra: g.extra,
-                                                          }) as Result<WasmGen, PErr[]>)
-                                                        : _v._tag === "None"
-                                                          ? (unsupported(
-                                                              `field access '.${name}'`,
-                                                              sp,
-                                                            ) as Result<WasmGen, PErr[]>)
-                                                          : (() => {
-                                                              throw new Error(
-                                                                "non-exhaustive match",
-                                                              );
-                                                            })())(
-                                                    _Option_flatMap(
-                                                      (r: WasmRec) =>
-                                                        _Option_map(
-                                                          (jr: [number, WasmRep]) => _tuple(r, jr),
-                                                          fieldOf(r, name),
-                                                        ),
-                                                      recOf(ctx, g.rep),
+                                                        rep: rep,
+                                                        extra: d.extra,
+                                                      }) as Result<WasmGen, PErr[]>)(
+                                                      join$(b.rep, d.rep),
+                                                    ))(
+                                                    _v as [
+                                                      Extract<
+                                                        [
+                                                          Result<WasmGen, PErr[]>,
+                                                          Result<WasmGen, PErr[]>,
+                                                          Result<WasmGen, PErr[]>,
+                                                        ][0],
+                                                        { _tag: "Ok" }
+                                                      >,
+                                                      Extract<
+                                                        [
+                                                          Result<WasmGen, PErr[]>,
+                                                          Result<WasmGen, PErr[]>,
+                                                          Result<WasmGen, PErr[]>,
+                                                        ][1],
+                                                        { _tag: "Ok" }
+                                                      >,
+                                                      Extract<
+                                                        [
+                                                          Result<WasmGen, PErr[]>,
+                                                          Result<WasmGen, PErr[]>,
+                                                          Result<WasmGen, PErr[]>,
+                                                        ][2],
+                                                        { _tag: "Ok" }
+                                                      >,
+                                                    ],
+                                                  )
+                                                : (Err(
+                                                    concat(
+                                                      concat(errsOf(gc), errsOf(gt)),
+                                                      errsOf(gf),
                                                     ),
+                                                  ) as Result<WasmGen, PErr[]>))(
+                                              _tuple(gc, gt, gf),
+                                            ))(gen(branch, f, extraOr(gt, extraOr(gc, extra)))))(
+                                          gen(branch, t, extraOr(gc, extra)),
+                                        ))(genCond(ctx, c, extra)))({
+                                      ...ctx,
+                                      depth: ctx.depth + 1,
+                                    }))(_v)
+                                : _v._tag === "ELetIn"
+                                  ? (({ name, nameSpan, annot, value, body }) =>
+                                      ((gv: Result<WasmGen, PErr[]>) =>
+                                        ((ve: WasmRep[]) =>
+                                          ((rep: WasmRep) =>
+                                            ((slot: number) =>
+                                              ((gb: Result<WasmGen, PErr[]>) =>
+                                                both(
+                                                  gv,
+                                                  gb,
+                                                  _curry(2, (v: WasmGen, b: WasmGen) => ({
+                                                    code: concat(
+                                                      concat(concat(v.code, [33]), uleb(slot)),
+                                                      b.code,
+                                                    ),
+                                                    rep: b.rep,
+                                                    extra: b.extra,
+                                                  })),
+                                                ))(
+                                                gen(
+                                                  {
+                                                    ...ctx,
+                                                    scope: _Map_set(
+                                                      name,
+                                                      { slot: slot, rep: rep },
+                                                      ctx.scope,
+                                                    ),
+                                                  },
+                                                  body,
+                                                  concat(ve, [rep]),
+                                                ),
+                                              ))(ctx.base + length(ve)))(
+                                            _Result_match(
+                                              gv,
+                                              () => RNever as WasmRep,
+                                              (g) => g.rep,
+                                            ),
+                                          ))(extraOr(gv, extra)))(
+                                        _Result_map(
+                                          (g: WasmGen) =>
+                                            _Option_isSome(annot)
+                                              ? fitTo(ctx, g, repAt(ctx, nameSpan))
+                                              : g,
+                                          gen({ ...ctx, tail: false }, value, extra),
+                                        ),
+                                      ))(_v)
+                                  : _v._tag === "EDo"
+                                    ? (({ exprs: es, span: sp }) =>
+                                        _Option_match(
+                                          _Array_get(length(es) - 1, es),
+                                          () =>
+                                            unsupported("empty do block", sp) as Result<
+                                              WasmGen,
+                                              PErr[]
+                                            >,
+                                          (last) => {
+                                            const gs: Result<WasmSeq, PErr[]> = genSeq(
+                                              ctx,
+                                              _Array_take(length(es) - 1, es),
+                                              extra,
+                                            );
+                                            const gl: Result<WasmGen, PErr[]> = gen(
+                                              ctx,
+                                              last,
+                                              extraOr(gs, extra),
+                                            );
+                                            return both(
+                                              gs,
+                                              gl,
+                                              _curry(2, (s: WasmSeq, l: WasmGen) => ({
+                                                code: concat(
+                                                  _Array_flatMap(
+                                                    (c: number[]) => concat(c, [26]),
+                                                    s.codes,
                                                   ),
-                                                gen({ ...ctx, tail: false }, target, extra),
+                                                  l.code,
+                                                ),
+                                                rep: l.rep,
+                                                extra: l.extra,
+                                              })),
+                                            );
+                                          },
+                                        ))(_v)
+                                    : _v._tag === "ELoop"
+                                      ? (({ params, body }) => genLoop(ctx, params, body, extra))(
+                                          _v,
+                                        )
+                                      : _v._tag === "ERecord"
+                                        ? (({ fields, spread, span: sp }) =>
+                                            genRecord(ctx, fields, spread, extra, sp))(_v)
+                                        : _v._tag === "ETuple"
+                                          ? (({ elements: es, span: sp }) =>
+                                              genRecord(
+                                                ctx,
+                                                map(
+                                                  (le: [string, Expr]) =>
+                                                    (([l, e]: [string, Expr]) => ({
+                                                      name: l,
+                                                      nameSpan: sp,
+                                                      value: e,
+                                                    }))(le),
+                                                  tupleFields(es),
+                                                ),
+                                                None as Option<Expr>,
+                                                extra,
+                                                sp,
                                               ))(_v)
-                                          : _v._tag === "EMatch"
-                                            ? (({ scrutinee: scrut, arms }) =>
-                                                genMatch(ctx, scrut, arms, extra))(_v)
-                                            : _v._tag === "EArr"
-                                              ? (({ elements: elems, span: sp }) =>
-                                                  genArr(ctx, elems, extra, sp))(_v)
-                                              : _v._tag === "ERecur"
-                                                ? (({ args, span: sp }) =>
-                                                    _Option_match(
-                                                      ctx.loopAt,
-                                                      () =>
-                                                        unsupported(
-                                                          "recur outside a loop",
-                                                          sp,
-                                                        ) as Result<WasmGen, PErr[]>,
-                                                      (l) =>
-                                                        _Result_map(
-                                                          (s: WasmSeq) => ({
-                                                            code: concat(
-                                                              concat(
-                                                                concat(
-                                                                  flat(s.codes),
-                                                                  setAll(l.slots),
-                                                                ),
-                                                                [12],
+                                          : _v._tag === "EField"
+                                            ? (({ target, name, span: sp }) =>
+                                                _Result_flatMap(
+                                                  (g) =>
+                                                    ((_v) =>
+                                                      _v._tag === "Some"
+                                                        ? (({ value: [r, [j, rep]] }) =>
+                                                            Ok({
+                                                              code: concat(
+                                                                g.code,
+                                                                structGet(r.idx, j),
                                                               ),
-                                                              uleb(ctx.depth - l.label),
-                                                            ),
-                                                            rep: RNever as WasmRep,
-                                                            extra: s.extra,
-                                                          }),
-                                                          genSeq(ctx, args, extra),
-                                                        ),
-                                                    ))(_v)
-                                                : ((other) =>
-                                                    unsupported(
-                                                      exprKind(other),
-                                                      exprSpan(other),
-                                                    ) as Result<WasmGen, PErr[]>)(_v))(e);
+                                                              rep: rep,
+                                                              extra: g.extra,
+                                                            }) as Result<WasmGen, PErr[]>)(
+                                                            _v as Extract<
+                                                              Option<[WasmRec, [number, WasmRep]]>,
+                                                              { _tag: "Some" }
+                                                            >,
+                                                          )
+                                                        : _v._tag === "None" &&
+                                                            g.rep._tag === "RNever"
+                                                          ? (Ok({
+                                                              code: concat(g.code, [0]),
+                                                              rep: RNever as WasmRep,
+                                                              extra: g.extra,
+                                                            }) as Result<WasmGen, PErr[]>)
+                                                          : _v._tag === "None"
+                                                            ? (unsupported(
+                                                                `field access '.${name}'`,
+                                                                sp,
+                                                              ) as Result<WasmGen, PErr[]>)
+                                                            : (() => {
+                                                                throw new Error(
+                                                                  "non-exhaustive match",
+                                                                );
+                                                              })())(
+                                                      _Option_flatMap(
+                                                        (r: WasmRec) =>
+                                                          _Option_map(
+                                                            (jr: [number, WasmRep]) =>
+                                                              _tuple(r, jr),
+                                                            fieldOf(r, name),
+                                                          ),
+                                                        recOf(ctx, g.rep),
+                                                      ),
+                                                    ),
+                                                  gen({ ...ctx, tail: false }, target, extra),
+                                                ))(_v)
+                                            : _v._tag === "EMatch"
+                                              ? (({ scrutinee: scrut, arms }) =>
+                                                  genMatch(ctx, scrut, arms, extra))(_v)
+                                              : _v._tag === "EArr"
+                                                ? (({ elements: elems, span: sp }) =>
+                                                    genArr(ctx, elems, extra, sp))(_v)
+                                                : _v._tag === "ERecur"
+                                                  ? (({ args, span: sp }) =>
+                                                      _Option_match(
+                                                        ctx.loopAt,
+                                                        () =>
+                                                          unsupported(
+                                                            "recur outside a loop",
+                                                            sp,
+                                                          ) as Result<WasmGen, PErr[]>,
+                                                        (l) =>
+                                                          _Result_map(
+                                                            (s: WasmSeq) => ({
+                                                              code: concat(
+                                                                concat(
+                                                                  concat(
+                                                                    flat(s.codes),
+                                                                    setAll(l.slots),
+                                                                  ),
+                                                                  [12],
+                                                                ),
+                                                                uleb(ctx.depth - l.label),
+                                                              ),
+                                                              rep: RNever as WasmRep,
+                                                              extra: s.extra,
+                                                            }),
+                                                            genSeq(ctx, args, extra),
+                                                          ),
+                                                      ))(_v)
+                                                  : ((other) =>
+                                                      unsupported(
+                                                        exprKind(other),
+                                                        exprSpan(other),
+                                                      ) as Result<WasmGen, PErr[]>)(_v))(e);
 const entry: _Curry<[locals: WasmRep[], code: number[]], number[]> = _curry(
   2,
   (locals: WasmRep[], code: number[]) => {
@@ -7112,8 +7229,9 @@ const entry: _Curry<[locals: WasmRep[], code: number[]], number[]> = _curry(
     return concat(uleb(length(body)), body);
   },
 );
-const ctxOf: <W>(
+const ctxOf: <X>(
   shared: {
+    cbs: Map<number, number>;
     froms: Map<number, number>;
     tojs: Map<number, number>;
     shows: Map<number, number>;
@@ -7180,15 +7298,16 @@ const ctxOf: <W>(
         tys: Map<string, Ty>;
       }
     >;
-  } & W,
+  } & X,
   tys: Map<string, Ty>,
   scope: Map<string, WasmLocal>,
   base: number,
   tail: boolean,
 ) => WasmCtx = _curry(
   5,
-  <W>(
+  <X>(
     shared: {
+      cbs: Map<number, number>;
       froms: Map<number, number>;
       tojs: Map<number, number>;
       shows: Map<number, number>;
@@ -7255,7 +7374,7 @@ const ctxOf: <W>(
           tys: Map<string, Ty>;
         }
       >;
-    } & W,
+    } & X,
     tys: Map<string, Ty>,
     scope: Map<string, WasmLocal>,
     base: number,
@@ -7281,6 +7400,7 @@ const ctxOf: <W>(
     shows: shared.shows,
     tojs: shared.tojs,
     froms: shared.froms,
+    cbs: shared.cbs,
     scope: scope,
     base: base,
     depth: 0,
@@ -7291,6 +7411,7 @@ const ctxOf: <W>(
 );
 const fnBody: <A>(
   shared: {
+    cbs: Map<number, number>;
     froms: Map<number, number>;
     tojs: Map<number, number>;
     shows: Map<number, number>;
@@ -7316,6 +7437,7 @@ const fnBody: <A>(
   2,
   <A>(
     shared: {
+      cbs: Map<number, number>;
       froms: Map<number, number>;
       tojs: Map<number, number>;
       shows: Map<number, number>;
@@ -7376,6 +7498,7 @@ const maxInitLocals: number = 10000;
 const maxLocals: number = 50000;
 const initParts: <A>(
   shared: {
+    cbs: Map<number, number>;
     froms: Map<number, number>;
     tojs: Map<number, number>;
     shows: Map<number, number>;
@@ -7401,6 +7524,7 @@ const initParts: <A>(
   2,
   <A>(
     shared: {
+      cbs: Map<number, number>;
       froms: Map<number, number>;
       tojs: Map<number, number>;
       shows: Map<number, number>;
@@ -8726,6 +8850,22 @@ const taskImport: WasmImport = {
   module: "mochi:host",
   ty: [96, 2, 112, 111, 1, 111],
 };
+const callbackImport: WasmImport = {
+  name: "callback",
+  module: "mochi:host",
+  ty: [96, 2, 111, 112, 1, 111],
+};
+const callbackBody = (a: WasmArrow, b: WasmBnd): number[] =>
+  entry(
+    [RRef(a.clo)],
+    concat(
+      concat(
+        concat(concat(concat(concat(get(0), [251, 26]), refCast(a.clo)), set(2)), get(2)),
+        fromJsVal(b, a.param, get(1)),
+      ),
+      toJsVal(b, a.result, concat(concat(concat(get(2), structGet(a.clo, 0)), [20]), uleb(a.code))),
+    ),
+  );
 const taskResults: (ty: Ty) => Ty[] = (ty: Ty) =>
   ((_v) =>
     _v._tag === "TyFn" &&
@@ -8858,6 +8998,75 @@ const showRoots: <A, B>(
               showRoots(pipeCall(left, right, fast, sp), tys, all))(_v)
           : _Array_flatMap((c: Expr) => showRoots(c, tys, all), children(e)))(e),
 );
+const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[] =>
+  ((_v) =>
+    _v._tag === "ECall" &&
+    _v.fn._tag === "ERef" &&
+    (({ fn: { name: f }, args }) => _Map_has(f, xs) || f === jsArrName)(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      },
+    )
+      ? (({ fn: { name: f }, args }) =>
+          ((flags: boolean[]) =>
+            concat(
+              _Array_flatMap(
+                (ja: [number, Expr]) =>
+                  (([j, a]: [number, Expr]) =>
+                    f === jsArrName || eq(_Array_get(j, flags), Some(true) as Option<boolean>)
+                      ? _Option_mapOr(
+                          [] as Ty[],
+                          (t: Ty) => [t],
+                          _Map_get(spanKey(exprSpan(a)), tys),
+                        )
+                      : ([] as Ty[]))(ja),
+                indexed(args),
+              ),
+              _Array_flatMap((a: Expr) => anyTys(a, tys, xs), args),
+            ))(_Option_unwrapOr([] as boolean[], _Map_get(f, xs))))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          },
+        )
+      : _v._tag === "EPipe"
+        ? (({ left, right, fast, span: sp }) => anyTys(pipeCall(left, right, fast, sp), tys, xs))(
+            _v,
+          )
+        : _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e)))(e);
+const anyReachOf: <A, B>(
+  all: {
+    bases: Map<string, number>;
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    ctors: Map<A, WasmCtor>;
+  } & B,
+  t: Ty,
+) => number[] = _curry(
+  2,
+  <A, B>(
+    all: {
+      bases: Map<string, number>;
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      ctors: Map<A, WasmCtor>;
+    } & B,
+    t: Ty,
+  ) => {
+    const $match = t;
+    switch ($match._tag) {
+      case "TyFn": {
+        const { from: a, to: b } = $match;
+        return concat(valueReach(all, a), valueReach(all, b));
+      }
+      default: {
+        return valueReach(all, t);
+      }
+    }
+  },
+);
+const jsArrName: string = "$jsx";
 const showable: <A, B>(
   all: {
     arrs: Map<number, WasmArr>;
@@ -9977,6 +10186,91 @@ const withSetRefs = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
         ),
       );
 };
+const jsxPropLits: (e: Expr) => [Field[], SpanAt][] = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ECall" &&
+    _v.args.length === 3 &&
+    _v.args[1]._tag === "ERecord" &&
+    _v.args[1].spread._tag === "None" &&
+    _v.origin._tag === "Some" &&
+    _v.origin.value === "jsx"
+      ? (({ args: [, { fields }], span: sp }) =>
+          concat([_tuple(fields, sp)], _Array_flatMap(jsxPropLits, children(e))))(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            args: [
+              Extract<Expr, { _tag: "ECall" }>["args"][number],
+              Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ERecord" }> & {
+                spread: Extract<
+                  Extract<
+                    Extract<Expr, { _tag: "ECall" }>["args"][number],
+                    { _tag: "ERecord" }
+                  >["spread"],
+                  { _tag: "None" }
+                >;
+              },
+              Extract<Expr, { _tag: "ECall" }>["args"][number],
+            ];
+            origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
+          },
+        )
+      : _Array_flatMap(jsxPropLits, children(e)))(e);
+const withJsxProps = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
+  const lits: [Field[], SpanAt][] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { value } = $match;
+        return jsxPropLits(value);
+      }
+      default: {
+        return [] as [Field[], SpanAt][];
+      }
+    }
+  }, stmts);
+  return length(lits) === 0
+    ? typed
+    : ((at: Map<string, Ty>) =>
+        concat(
+          typed,
+          _Array_flatMap(
+            (fs: [Field[], SpanAt]) =>
+              (([fields, sp]: [Field[], SpanAt]) => {
+                const row: Option<Row> = reduce(
+                  _curry(2, (acc: Option<Row>, f: Field) =>
+                    _Option_flatMap(
+                      (r: Row) =>
+                        _Option_map(
+                          (t: Ty) => Types.RowExtend(f.name, t, false, r),
+                          _Map_get(spanKey(exprSpan(f.value)), at),
+                        ),
+                      acc,
+                    ),
+                  ),
+                  Some(Types.RowEmpty) as Option<Row>,
+                  _Array_reverse(fields),
+                );
+                return _Option_match(
+                  row,
+                  () => [] as TypeAt[],
+                  (r) => [
+                    {
+                      span: jsxPropsSpan(sp),
+                      ty: Types.TyRecord(r),
+                      sym: None as Option<BinderSym>,
+                    },
+                  ],
+                );
+              })(fs),
+            lits,
+          ),
+        ))(
+        reduce(
+          _curry(2, (m: Map<string, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
+          new Map<string, Ty>(),
+          typed,
+        ),
+      );
+};
 const ctorFields: (ty: Ty) => number = (ty: Ty) => {
   const $match = ty;
   switch ($match._tag) {
@@ -10517,26 +10811,41 @@ const emitWasm$ = (
       }
     }, lib0.stmts),
   };
+  const declared: string[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { name: n } = $match;
+        return [n];
+      }
+      default: {
+        return [] as string[];
+      }
+    }
+  }, stmts);
   const opaque: Set<string> = _Set_fromArray(
-    _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SType" &&
-          _v.params.length === 0 &&
-          _v.ctors.length === 0 &&
-          _v.alias._tag === "None" &&
-          _v.aliasType._tag === "None"
-            ? (({ name: n }) => [n])(
-                _v as Extract<Stmt, { _tag: "SType" }> & {
-                  alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
-                  aliasType: Extract<
-                    Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                    { _tag: "None" }
-                  >;
-                },
-              )
-            : ([] as string[]))(s),
-      stmts,
+    concat(
+      _Array_flatMap(
+        (s: Stmt) =>
+          ((_v) =>
+            _v._tag === "SType" &&
+            _v.params.length === 0 &&
+            _v.ctors.length === 0 &&
+            _v.alias._tag === "None" &&
+            _v.aliasType._tag === "None"
+              ? (({ name: n }) => [n])(
+                  _v as Extract<Stmt, { _tag: "SType" }> & {
+                    alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+                    aliasType: Extract<
+                      Extract<Stmt, { _tag: "SType" }>["aliasType"],
+                      { _tag: "None" }
+                    >;
+                  },
+                )
+              : ([] as string[]))(s),
+        stmts,
+      ),
+      _Array_contains("VNode", declared) ? ([] as string[]) : ["VNode"],
     ),
   );
   const typed0: TypeAt[] = map(
@@ -10577,7 +10886,7 @@ const emitWasm$ = (
       _Map_keys(env0),
     ),
   );
-  const typed1: TypeAt[] = withSetRefs(stmts, typed0);
+  const typed1: TypeAt[] = withJsxProps(stmts, withSetRefs(stmts, typed0));
   const tyAt: Map<string, Ty> = reduce(
     _curry(2, (m: Map<string, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
     new Map<string, Ty>(),
@@ -10990,15 +11299,156 @@ const emitWasm$ = (
   const unionMembers: Ty[] = _Array_flatMap(mixedMembers, allTys);
   const usesUnion: boolean = length(unionMembers) > 0;
   const unionIdxs: number[] = distinct(_Array_flatMap((t: Ty) => valueReach(tys, t), unionMembers));
+  const anyFlags: Map<string, boolean[]> = _Map_fromEntries(
+    _Array_flatMap(
+      (
+        nr: [
+          string,
+          Result<
+            {
+              params: WasmXPos[];
+              name: string;
+              result: WasmXPos;
+              sig: WasmSig;
+              imp: Option<WasmImport>;
+              op: number[];
+              val: Option<WasmImport>;
+            },
+            PErr[]
+          >,
+        ],
+      ) =>
+        ((_v) =>
+          _v[1]._tag === "Ok"
+            ? (([n, { value: x }]) =>
+                _Array_contains(XAny as WasmXPos, x.params)
+                  ? [
+                      _tuple(
+                        n,
+                        map((p: WasmXPos) => p._tag === "XAny", x.params),
+                      ),
+                    ]
+                  : ([] as [string, boolean[]][]))(
+                _v as [
+                  [
+                    string,
+                    Result<
+                      {
+                        params: WasmXPos[];
+                        name: string;
+                        result: WasmXPos;
+                        sig: WasmSig;
+                        imp: Option<WasmImport>;
+                        op: number[];
+                        val: Option<WasmImport>;
+                      },
+                      PErr[]
+                    >,
+                  ][0],
+                  Extract<
+                    [
+                      string,
+                      Result<
+                        {
+                          params: WasmXPos[];
+                          name: string;
+                          result: WasmXPos;
+                          sig: WasmSig;
+                          imp: Option<WasmImport>;
+                          op: number[];
+                          val: Option<WasmImport>;
+                        },
+                        PErr[]
+                      >,
+                    ][1],
+                    { _tag: "Ok" }
+                  >,
+                ],
+              )
+            : ([] as [string, boolean[]][]))(nr),
+      externs,
+    ),
+  );
+  const anyAt: Ty[] = _Array_flatMap((it: LiftItem) => {
+    const $match = it.stmt;
+    switch ($match._tag) {
+      case "SLet": {
+        const { value } = $match;
+        return anyTys(value, it.tys, anyFlags);
+      }
+      default: {
+        return [] as Ty[];
+      }
+    }
+  }, progItems);
+  const anyReach: number[] = distinct(_Array_flatMap((t: Ty) => anyReachOf(tys, t), anyAt));
+  const cbIdxs: number[] = distinct(
+    _Array_flatMap(
+      (t: Ty) =>
+        ((_v) =>
+          _v[0]._tag === "TyFn" &&
+          _v[1]._tag === "Some" &&
+          _v[1].value._tag === "RRef" &&
+          (([
+            { from: a, to: b },
+            {
+              value: { base: i },
+            },
+          ]) => _Map_has(i, tys.arrows))(
+            _v as [
+              Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
+              Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
+                value: Extract<
+                  Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
+                  { _tag: "RRef" }
+                >;
+              },
+            ],
+          )
+            ? (([
+                { from: a, to: b },
+                {
+                  value: { base: i },
+                },
+              ]) =>
+                ((ok: (a: Ty) => boolean) => (ok(a) && ok(b) ? [i] : ([] as number[])))((u: Ty) =>
+                  ((_v) =>
+                    _v._tag === "Some" && _v.value._tag === "RRef"
+                      ? length(valueReach(tys, u)) > 0
+                      : _v._tag === "Some"
+                        ? true
+                        : _v._tag === "None"
+                          ? false
+                          : (() => {
+                              throw new Error("non-exhaustive match");
+                            })())(repOf(u, tys.bases)),
+                ))(
+                _v as [
+                  Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
+                  Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
+                    value: Extract<
+                      Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
+                      { _tag: "RRef" }
+                    >;
+                  },
+                ],
+              )
+            : ([] as number[]))(_tuple(t, repOf(t, tys.bases))),
+      anyAt,
+    ),
+  );
   const bndIdxs: number[] = distinct(
     concat(
       concat(
         concat(
-          _Array_flatMap(
-            (nr: [string, number[]]) => (([, r]: [string, number[]]) => r)(nr),
-            bndRoots,
+          concat(
+            _Array_flatMap(
+              (nr: [string, number[]]) => (([, r]: [string, number[]]) => r)(nr),
+              bndRoots,
+            ),
+            externReach,
           ),
-          externReach,
+          anyReach,
         ),
         taskIdxs,
       ),
@@ -11216,16 +11666,19 @@ const emitWasm$ = (
       concat(
         concat(
           concat(
-            usesStr ? strImports : ([] as WasmImport[]),
-            length(bndIdxs) > 0 || externBool || usesUnion ? bndImports : ([] as WasmImport[]),
+            concat(
+              usesStr ? strImports : ([] as WasmImport[]),
+              length(bndIdxs) > 0 || externBool || usesUnion ? bndImports : ([] as WasmImport[]),
+            ),
+            usesUnion ? [showImport] : ([] as WasmImport[]),
           ),
-          usesUnion ? [showImport] : ([] as WasmImport[]),
+          length(showIdxs) > 0 ? showImports : ([] as WasmImport[]),
         ),
-        length(showIdxs) > 0 ? showImports : ([] as WasmImport[]),
+        usesUnion ? unionImports : ([] as WasmImport[]),
       ),
-      usesUnion ? unionImports : ([] as WasmImport[]),
+      usesTask ? [taskImport] : ([] as WasmImport[]),
     ),
-    usesTask ? [taskImport] : ([] as WasmImport[]),
+    length(cbIdxs) > 0 ? [callbackImport] : ([] as WasmImport[]),
   );
   const externVals: [string, WasmImport][] = _Array_flatMap(
     (x: {
@@ -11272,92 +11725,98 @@ const emitWasm$ = (
                                   ((showFirst: number) =>
                                     ((shows: Map<number, number>) =>
                                       ((cvFirst: number) =>
-                                        ((bnd: WasmBnd) =>
-                                          ((shared: {
-                                            fns: Map<string, WasmFn>;
-                                            rt: Map<string, WasmFn>;
-                                            ctors: Map<string, WasmCtor>;
-                                            recs: Map<string, WasmRec>;
-                                            names: Map<number, string>;
-                                            bases: Map<string, number>;
-                                            arrows: Map<number, WasmArrow>;
-                                            arrs: Map<number, WasmArr>;
-                                            paps: Map<string, WasmPap>;
-                                            failed: Set<string>;
-                                            strs: Map<string, number>;
-                                            imports: Map<string, number>;
-                                            externs: Map<string, WasmExtern>;
-                                            globals: Map<string, WasmGlobal>;
-                                            eqs: Map<number, number>;
-                                            cmps: Map<number, number>;
-                                            shows: Map<number, number>;
-                                            tojs: Map<number, number>;
-                                            froms: Map<number, number>;
-                                          }) =>
-                                            ((bodies: Result<number[], PErr[]>[]) =>
-                                              ((stubBodies: number[][]) =>
-                                                ((initRes: Result<WasmGen[], PErr[]>) =>
-                                                  ((laterInits: WasmGen[]) =>
-                                                    ((
-                                                      anyImport: (a: string, b: string) => number,
-                                                    ) =>
-                                                      ((equals: number) =>
-                                                        ((roots: Map<number, number>) =>
-                                                          ((eqBodies: number[][]) =>
-                                                            ((strCmp: number) =>
-                                                              ((
-                                                                cmpFns: [
-                                                                  string,
-                                                                  number[],
-                                                                  number[],
-                                                                ][],
-                                                              ) =>
-                                                                ((wrapped: WasmFn[]) =>
+                                        ((cbFirst: number) =>
+                                          ((cbs: Map<number, number>) =>
+                                            ((bnd: WasmBnd) =>
+                                              ((shared: {
+                                                fns: Map<string, WasmFn>;
+                                                rt: Map<string, WasmFn>;
+                                                ctors: Map<string, WasmCtor>;
+                                                recs: Map<string, WasmRec>;
+                                                names: Map<number, string>;
+                                                bases: Map<string, number>;
+                                                arrows: Map<number, WasmArrow>;
+                                                arrs: Map<number, WasmArr>;
+                                                paps: Map<string, WasmPap>;
+                                                failed: Set<string>;
+                                                strs: Map<string, number>;
+                                                imports: Map<string, number>;
+                                                externs: Map<string, WasmExtern>;
+                                                globals: Map<string, WasmGlobal>;
+                                                eqs: Map<number, number>;
+                                                cmps: Map<number, number>;
+                                                shows: Map<number, number>;
+                                                tojs: Map<number, number>;
+                                                froms: Map<number, number>;
+                                                cbs: Map<number, number>;
+                                              }) =>
+                                                ((bodies: Result<number[], PErr[]>[]) =>
+                                                  ((stubBodies: number[][]) =>
+                                                    ((initRes: Result<WasmGen[], PErr[]>) =>
+                                                      ((laterInits: WasmGen[]) =>
+                                                        ((
+                                                          anyImport: (
+                                                            a: string,
+                                                            b: string,
+                                                          ) => number,
+                                                        ) =>
+                                                          ((equals: number) =>
+                                                            ((roots: Map<number, number>) =>
+                                                              ((eqBodies: number[][]) =>
+                                                                ((strCmp: number) =>
                                                                   ((
-                                                                    extraFns0: [
+                                                                    cmpFns: [
                                                                       string,
                                                                       number[],
                                                                       number[],
                                                                     ][],
                                                                   ) =>
-                                                                    ((wrapFirst: number) =>
-                                                                      ((initFirst: number) =>
-                                                                        ((
-                                                                          initFns: [
-                                                                            string,
-                                                                            number[],
-                                                                            number[],
-                                                                          ][],
-                                                                        ) =>
-                                                                          ((
-                                                                            init: Result<
-                                                                              number[],
-                                                                              PErr[]
-                                                                            >[],
-                                                                          ) =>
+                                                                    ((wrapped: WasmFn[]) =>
+                                                                      ((
+                                                                        extraFns0: [
+                                                                          string,
+                                                                          number[],
+                                                                          number[],
+                                                                        ][],
+                                                                      ) =>
+                                                                        ((wrapFirst: number) =>
+                                                                          ((initFirst: number) =>
                                                                             ((
-                                                                              extraFns: [
+                                                                              initFns: [
                                                                                 string,
                                                                                 number[],
                                                                                 number[],
                                                                               ][],
                                                                             ) =>
-                                                                              ((startFn: number) =>
+                                                                              ((
+                                                                                init: Result<
+                                                                                  number[],
+                                                                                  PErr[]
+                                                                                >[],
+                                                                              ) =>
                                                                                 ((
-                                                                                  structTys: number[][],
+                                                                                  extraFns: [
+                                                                                    string,
+                                                                                    number[],
+                                                                                    number[],
+                                                                                  ][],
                                                                                 ) =>
                                                                                   ((
-                                                                                    structs: number,
+                                                                                    startFn: number,
                                                                                   ) =>
                                                                                     ((
-                                                                                      recGroup: number[][],
+                                                                                      structTys: number[][],
                                                                                     ) =>
-                                                                                      ((_v) =>
-                                                                                        _v.length ===
-                                                                                        0
-                                                                                          ? (Ok(
-                                                                                              concat(
-                                                                                                concat(
+                                                                                      ((
+                                                                                        structs: number,
+                                                                                      ) =>
+                                                                                        ((
+                                                                                          recGroup: number[][],
+                                                                                        ) =>
+                                                                                          ((_v) =>
+                                                                                            _v.length ===
+                                                                                            0
+                                                                                              ? (Ok(
                                                                                                   concat(
                                                                                                     concat(
                                                                                                       concat(
@@ -11365,728 +11824,757 @@ const emitWasm$ = (
                                                                                                           concat(
                                                                                                             concat(
                                                                                                               concat(
-                                                                                                                [
-                                                                                                                  0,
-                                                                                                                  97,
-                                                                                                                  115,
-                                                                                                                  109,
-                                                                                                                  1,
-                                                                                                                  0,
-                                                                                                                  0,
-                                                                                                                  0,
-                                                                                                                ],
-                                                                                                                section(
-                                                                                                                  1,
-                                                                                                                  vec(
-                                                                                                                    concat(
-                                                                                                                      concat(
+                                                                                                                concat(
+                                                                                                                  concat(
+                                                                                                                    [
+                                                                                                                      0,
+                                                                                                                      97,
+                                                                                                                      115,
+                                                                                                                      109,
+                                                                                                                      1,
+                                                                                                                      0,
+                                                                                                                      0,
+                                                                                                                      0,
+                                                                                                                    ],
+                                                                                                                    section(
+                                                                                                                      1,
+                                                                                                                      vec(
                                                                                                                         concat(
                                                                                                                           concat(
                                                                                                                             concat(
-                                                                                                                              recGroup,
-                                                                                                                              map(
-                                                                                                                                (
-                                                                                                                                  im: WasmImport,
-                                                                                                                                ) =>
-                                                                                                                                  im.ty,
-                                                                                                                                imported,
+                                                                                                                              concat(
+                                                                                                                                concat(
+                                                                                                                                  recGroup,
+                                                                                                                                  map(
+                                                                                                                                    (
+                                                                                                                                      im: WasmImport,
+                                                                                                                                    ) =>
+                                                                                                                                      im.ty,
+                                                                                                                                    imported,
+                                                                                                                                  ),
+                                                                                                                                ),
+                                                                                                                                map(
+                                                                                                                                  (
+                                                                                                                                    f: WasmFn,
+                                                                                                                                  ) =>
+                                                                                                                                    concat(
+                                                                                                                                      concat(
+                                                                                                                                        concat(
+                                                                                                                                          [
+                                                                                                                                            96,
+                                                                                                                                          ],
+                                                                                                                                          vec(
+                                                                                                                                            map(
+                                                                                                                                              valType,
+                                                                                                                                              f
+                                                                                                                                                .sig
+                                                                                                                                                .params,
+                                                                                                                                            ),
+                                                                                                                                          ),
+                                                                                                                                        ),
+                                                                                                                                        [
+                                                                                                                                          1,
+                                                                                                                                        ],
+                                                                                                                                      ),
+                                                                                                                                      valType(
+                                                                                                                                        f
+                                                                                                                                          .sig
+                                                                                                                                          .result,
+                                                                                                                                      ),
+                                                                                                                                    ),
+                                                                                                                                  all,
+                                                                                                                                ),
                                                                                                                               ),
+                                                                                                                              hasInit
+                                                                                                                                ? [
+                                                                                                                                    [
+                                                                                                                                      96,
+                                                                                                                                      0,
+                                                                                                                                      0,
+                                                                                                                                    ],
+                                                                                                                                  ]
+                                                                                                                                : ([] as number[][]),
                                                                                                                             ),
                                                                                                                             map(
                                                                                                                               (
-                                                                                                                                f: WasmFn,
+                                                                                                                                i: number,
                                                                                                                               ) =>
                                                                                                                                 concat(
                                                                                                                                   concat(
                                                                                                                                     concat(
                                                                                                                                       [
                                                                                                                                         96,
+                                                                                                                                        2,
                                                                                                                                       ],
+                                                                                                                                      valType(
+                                                                                                                                        RRef(
+                                                                                                                                          i,
+                                                                                                                                        ),
+                                                                                                                                      ),
+                                                                                                                                    ),
+                                                                                                                                    valType(
+                                                                                                                                      RRef(
+                                                                                                                                        i,
+                                                                                                                                      ),
+                                                                                                                                    ),
+                                                                                                                                  ),
+                                                                                                                                  [
+                                                                                                                                    1,
+                                                                                                                                    127,
+                                                                                                                                  ],
+                                                                                                                                ),
+                                                                                                                              eqIdxs,
+                                                                                                                            ),
+                                                                                                                          ),
+                                                                                                                          map(
+                                                                                                                            (
+                                                                                                                              x: [
+                                                                                                                                string,
+                                                                                                                                number[],
+                                                                                                                                number[],
+                                                                                                                              ],
+                                                                                                                            ) =>
+                                                                                                                              (([
+                                                                                                                                ,
+                                                                                                                                ty,
+                                                                                                                                ,
+                                                                                                                              ]: [
+                                                                                                                                string,
+                                                                                                                                number[],
+                                                                                                                                number[],
+                                                                                                                              ]) =>
+                                                                                                                                ty)(
+                                                                                                                                x,
+                                                                                                                              ),
+                                                                                                                            extraFns,
+                                                                                                                          ),
+                                                                                                                        ),
+                                                                                                                      ),
+                                                                                                                    ),
+                                                                                                                  ),
+                                                                                                                  k ===
+                                                                                                                    0 &&
+                                                                                                                    length(
+                                                                                                                      externVals,
+                                                                                                                    ) ===
+                                                                                                                      0
+                                                                                                                    ? ([] as number[])
+                                                                                                                    : section(
+                                                                                                                        2,
+                                                                                                                        vec(
+                                                                                                                          concat(
+                                                                                                                            concat(
+                                                                                                                              map(
+                                                                                                                                (
+                                                                                                                                  im: [
+                                                                                                                                    number,
+                                                                                                                                    WasmImport,
+                                                                                                                                  ],
+                                                                                                                                ) =>
+                                                                                                                                  (([
+                                                                                                                                    i,
+                                                                                                                                    m,
+                                                                                                                                  ]: [
+                                                                                                                                    number,
+                                                                                                                                    WasmImport,
+                                                                                                                                  ]) =>
+                                                                                                                                    concat(
+                                                                                                                                      concat(
+                                                                                                                                        concat(
+                                                                                                                                          strName(
+                                                                                                                                            m.module,
+                                                                                                                                          ),
+                                                                                                                                          strName(
+                                                                                                                                            m.name,
+                                                                                                                                          ),
+                                                                                                                                        ),
+                                                                                                                                        [
+                                                                                                                                          0,
+                                                                                                                                        ],
+                                                                                                                                      ),
+                                                                                                                                      uleb(
+                                                                                                                                        structs +
+                                                                                                                                          i,
+                                                                                                                                      ),
+                                                                                                                                    ))(
+                                                                                                                                    im,
+                                                                                                                                  ),
+                                                                                                                                indexed(
+                                                                                                                                  imported,
+                                                                                                                                ),
+                                                                                                                              ),
+                                                                                                                              map(
+                                                                                                                                (
+                                                                                                                                  v: string,
+                                                                                                                                ) =>
+                                                                                                                                  concat(
+                                                                                                                                    concat(
+                                                                                                                                      nameBytes(
+                                                                                                                                        "'",
+                                                                                                                                      ),
                                                                                                                                       vec(
                                                                                                                                         map(
-                                                                                                                                          valType,
-                                                                                                                                          f
-                                                                                                                                            .sig
-                                                                                                                                            .params,
+                                                                                                                                          (
+                                                                                                                                            b: number,
+                                                                                                                                          ) => [
+                                                                                                                                            b,
+                                                                                                                                          ],
+                                                                                                                                          _Option_unwrapOr(
+                                                                                                                                            [] as number[],
+                                                                                                                                            utf8(
+                                                                                                                                              v,
+                                                                                                                                            ),
+                                                                                                                                          ),
                                                                                                                                         ),
                                                                                                                                       ),
                                                                                                                                     ),
                                                                                                                                     [
-                                                                                                                                      1,
+                                                                                                                                      3,
+                                                                                                                                      111,
+                                                                                                                                      0,
                                                                                                                                     ],
                                                                                                                                   ),
-                                                                                                                                  valType(
-                                                                                                                                    f
-                                                                                                                                      .sig
-                                                                                                                                      .result,
-                                                                                                                                  ),
+                                                                                                                                litNames,
+                                                                                                                              ),
+                                                                                                                            ),
+                                                                                                                            map(
+                                                                                                                              (
+                                                                                                                                nv: [
+                                                                                                                                  string,
+                                                                                                                                  WasmImport,
+                                                                                                                                ],
+                                                                                                                              ) =>
+                                                                                                                                (([
+                                                                                                                                  ,
+                                                                                                                                  v,
+                                                                                                                                ]: [
+                                                                                                                                  string,
+                                                                                                                                  WasmImport,
+                                                                                                                                ]) =>
+                                                                                                                                  concat(
+                                                                                                                                    concat(
+                                                                                                                                      concat(
+                                                                                                                                        concat(
+                                                                                                                                          strName(
+                                                                                                                                            v.module,
+                                                                                                                                          ),
+                                                                                                                                          strName(
+                                                                                                                                            v.name,
+                                                                                                                                          ),
+                                                                                                                                        ),
+                                                                                                                                        [
+                                                                                                                                          3,
+                                                                                                                                        ],
+                                                                                                                                      ),
+                                                                                                                                      v.ty,
+                                                                                                                                    ),
+                                                                                                                                    [
+                                                                                                                                      0,
+                                                                                                                                    ],
+                                                                                                                                  ))(
+                                                                                                                                  nv,
+                                                                                                                                ),
+                                                                                                                              externVals,
+                                                                                                                            ),
+                                                                                                                          ),
+                                                                                                                        ),
+                                                                                                                      ),
+                                                                                                                ),
+                                                                                                                section(
+                                                                                                                  3,
+                                                                                                                  vec(
+                                                                                                                    concat(
+                                                                                                                      concat(
+                                                                                                                        concat(
+                                                                                                                          concat(
+                                                                                                                            map(
+                                                                                                                              (
+                                                                                                                                f: WasmFn,
+                                                                                                                              ) =>
+                                                                                                                                uleb(
+                                                                                                                                  structs +
+                                                                                                                                    f.index,
                                                                                                                                 ),
                                                                                                                               all,
+                                                                                                                            ),
+                                                                                                                            map(
+                                                                                                                              (
+                                                                                                                                st: WasmStub,
+                                                                                                                              ) =>
+                                                                                                                                uleb(
+                                                                                                                                  st
+                                                                                                                                    .arrow
+                                                                                                                                    .code,
+                                                                                                                                ),
+                                                                                                                              stubs,
                                                                                                                             ),
                                                                                                                           ),
                                                                                                                           hasInit
                                                                                                                             ? [
-                                                                                                                                [
-                                                                                                                                  96,
-                                                                                                                                  0,
-                                                                                                                                  0,
-                                                                                                                                ],
+                                                                                                                                uleb(
+                                                                                                                                  structs +
+                                                                                                                                    k +
+                                                                                                                                    length(
+                                                                                                                                      all,
+                                                                                                                                    ),
+                                                                                                                                ),
                                                                                                                               ]
                                                                                                                             : ([] as number[][]),
                                                                                                                         ),
                                                                                                                         map(
                                                                                                                           (
-                                                                                                                            i: number,
+                                                                                                                            ji: [
+                                                                                                                              number,
+                                                                                                                              number,
+                                                                                                                            ],
                                                                                                                           ) =>
-                                                                                                                            concat(
-                                                                                                                              concat(
-                                                                                                                                concat(
-                                                                                                                                  [
-                                                                                                                                    96,
-                                                                                                                                    2,
-                                                                                                                                  ],
-                                                                                                                                  valType(
-                                                                                                                                    RRef(
-                                                                                                                                      i,
-                                                                                                                                    ),
-                                                                                                                                  ),
-                                                                                                                                ),
-                                                                                                                                valType(
-                                                                                                                                  RRef(
-                                                                                                                                    i,
-                                                                                                                                  ),
-                                                                                                                                ),
-                                                                                                                              ),
-                                                                                                                              [
-                                                                                                                                1,
-                                                                                                                                127,
-                                                                                                                              ],
+                                                                                                                            (([
+                                                                                                                              j,
+                                                                                                                              ,
+                                                                                                                            ]: [
+                                                                                                                              number,
+                                                                                                                              number,
+                                                                                                                            ]) =>
+                                                                                                                              uleb(
+                                                                                                                                structs +
+                                                                                                                                  k +
+                                                                                                                                  length(
+                                                                                                                                    all,
+                                                                                                                                  ) +
+                                                                                                                                  (hasInit
+                                                                                                                                    ? 1
+                                                                                                                                    : 0) +
+                                                                                                                                  j,
+                                                                                                                              ))(
+                                                                                                                              ji,
                                                                                                                             ),
-                                                                                                                          eqIdxs,
+                                                                                                                          indexed(
+                                                                                                                            eqIdxs,
+                                                                                                                          ),
                                                                                                                         ),
                                                                                                                       ),
                                                                                                                       map(
                                                                                                                         (
-                                                                                                                          x: [
-                                                                                                                            string,
-                                                                                                                            number[],
-                                                                                                                            number[],
+                                                                                                                          jx: [
+                                                                                                                            number,
+                                                                                                                            [
+                                                                                                                              string,
+                                                                                                                              number[],
+                                                                                                                              number[],
+                                                                                                                            ],
                                                                                                                           ],
                                                                                                                         ) =>
                                                                                                                           (([
-                                                                                                                            ,
-                                                                                                                            ty,
+                                                                                                                            j,
                                                                                                                             ,
                                                                                                                           ]: [
-                                                                                                                            string,
-                                                                                                                            number[],
-                                                                                                                            number[],
-                                                                                                                          ]) =>
-                                                                                                                            ty)(
-                                                                                                                            x,
-                                                                                                                          ),
-                                                                                                                        extraFns,
-                                                                                                                      ),
-                                                                                                                    ),
-                                                                                                                  ),
-                                                                                                                ),
-                                                                                                              ),
-                                                                                                              k ===
-                                                                                                                0 &&
-                                                                                                                length(
-                                                                                                                  externVals,
-                                                                                                                ) ===
-                                                                                                                  0
-                                                                                                                ? ([] as number[])
-                                                                                                                : section(
-                                                                                                                    2,
-                                                                                                                    vec(
-                                                                                                                      concat(
-                                                                                                                        concat(
-                                                                                                                          map(
-                                                                                                                            (
-                                                                                                                              im: [
-                                                                                                                                number,
-                                                                                                                                WasmImport,
-                                                                                                                              ],
-                                                                                                                            ) =>
-                                                                                                                              (([
-                                                                                                                                i,
-                                                                                                                                m,
-                                                                                                                              ]: [
-                                                                                                                                number,
-                                                                                                                                WasmImport,
-                                                                                                                              ]) =>
-                                                                                                                                concat(
-                                                                                                                                  concat(
-                                                                                                                                    concat(
-                                                                                                                                      strName(
-                                                                                                                                        m.module,
-                                                                                                                                      ),
-                                                                                                                                      strName(
-                                                                                                                                        m.name,
-                                                                                                                                      ),
-                                                                                                                                    ),
-                                                                                                                                    [
-                                                                                                                                      0,
-                                                                                                                                    ],
-                                                                                                                                  ),
-                                                                                                                                  uleb(
-                                                                                                                                    structs +
-                                                                                                                                      i,
-                                                                                                                                  ),
-                                                                                                                                ))(
-                                                                                                                                im,
-                                                                                                                              ),
-                                                                                                                            indexed(
-                                                                                                                              imported,
-                                                                                                                            ),
-                                                                                                                          ),
-                                                                                                                          map(
-                                                                                                                            (
-                                                                                                                              v: string,
-                                                                                                                            ) =>
-                                                                                                                              concat(
-                                                                                                                                concat(
-                                                                                                                                  nameBytes(
-                                                                                                                                    "'",
-                                                                                                                                  ),
-                                                                                                                                  vec(
-                                                                                                                                    map(
-                                                                                                                                      (
-                                                                                                                                        b: number,
-                                                                                                                                      ) => [
-                                                                                                                                        b,
-                                                                                                                                      ],
-                                                                                                                                      _Option_unwrapOr(
-                                                                                                                                        [] as number[],
-                                                                                                                                        utf8(
-                                                                                                                                          v,
-                                                                                                                                        ),
-                                                                                                                                      ),
-                                                                                                                                    ),
-                                                                                                                                  ),
-                                                                                                                                ),
-                                                                                                                                [
-                                                                                                                                  3,
-                                                                                                                                  111,
-                                                                                                                                  0,
-                                                                                                                                ],
-                                                                                                                              ),
-                                                                                                                            litNames,
-                                                                                                                          ),
-                                                                                                                        ),
-                                                                                                                        map(
-                                                                                                                          (
-                                                                                                                            nv: [
+                                                                                                                            number,
+                                                                                                                            [
                                                                                                                               string,
-                                                                                                                              WasmImport,
+                                                                                                                              number[],
+                                                                                                                              number[],
                                                                                                                             ],
-                                                                                                                          ) =>
-                                                                                                                            (([
-                                                                                                                              ,
-                                                                                                                              v,
-                                                                                                                            ]: [
-                                                                                                                              string,
-                                                                                                                              WasmImport,
-                                                                                                                            ]) =>
-                                                                                                                              concat(
-                                                                                                                                concat(
-                                                                                                                                  concat(
-                                                                                                                                    concat(
-                                                                                                                                      strName(
-                                                                                                                                        v.module,
-                                                                                                                                      ),
-                                                                                                                                      strName(
-                                                                                                                                        v.name,
-                                                                                                                                      ),
-                                                                                                                                    ),
-                                                                                                                                    [
-                                                                                                                                      3,
-                                                                                                                                    ],
-                                                                                                                                  ),
-                                                                                                                                  v.ty,
-                                                                                                                                ),
-                                                                                                                                [
-                                                                                                                                  0,
-                                                                                                                                ],
-                                                                                                                              ))(
-                                                                                                                              nv,
-                                                                                                                            ),
-                                                                                                                          externVals,
-                                                                                                                        ),
-                                                                                                                      ),
-                                                                                                                    ),
-                                                                                                                  ),
-                                                                                                            ),
-                                                                                                            section(
-                                                                                                              3,
-                                                                                                              vec(
-                                                                                                                concat(
-                                                                                                                  concat(
-                                                                                                                    concat(
-                                                                                                                      concat(
-                                                                                                                        map(
-                                                                                                                          (
-                                                                                                                            f: WasmFn,
-                                                                                                                          ) =>
-                                                                                                                            uleb(
-                                                                                                                              structs +
-                                                                                                                                f.index,
-                                                                                                                            ),
-                                                                                                                          all,
-                                                                                                                        ),
-                                                                                                                        map(
-                                                                                                                          (
-                                                                                                                            st: WasmStub,
-                                                                                                                          ) =>
-                                                                                                                            uleb(
-                                                                                                                              st
-                                                                                                                                .arrow
-                                                                                                                                .code,
-                                                                                                                            ),
-                                                                                                                          stubs,
-                                                                                                                        ),
-                                                                                                                      ),
-                                                                                                                      hasInit
-                                                                                                                        ? [
+                                                                                                                          ]) =>
                                                                                                                             uleb(
                                                                                                                               structs +
                                                                                                                                 k +
                                                                                                                                 length(
                                                                                                                                   all,
-                                                                                                                                ),
-                                                                                                                            ),
-                                                                                                                          ]
-                                                                                                                        : ([] as number[][]),
-                                                                                                                    ),
-                                                                                                                    map(
-                                                                                                                      (
-                                                                                                                        ji: [
-                                                                                                                          number,
-                                                                                                                          number,
-                                                                                                                        ],
-                                                                                                                      ) =>
-                                                                                                                        (([
-                                                                                                                          j,
-                                                                                                                          ,
-                                                                                                                        ]: [
-                                                                                                                          number,
-                                                                                                                          number,
-                                                                                                                        ]) =>
-                                                                                                                          uleb(
-                                                                                                                            structs +
-                                                                                                                              k +
-                                                                                                                              length(
-                                                                                                                                all,
-                                                                                                                              ) +
-                                                                                                                              (hasInit
-                                                                                                                                ? 1
-                                                                                                                                : 0) +
-                                                                                                                              j,
-                                                                                                                          ))(
-                                                                                                                          ji,
+                                                                                                                                ) +
+                                                                                                                                (hasInit
+                                                                                                                                  ? 1
+                                                                                                                                  : 0) +
+                                                                                                                                length(
+                                                                                                                                  eqIdxs,
+                                                                                                                                ) +
+                                                                                                                                j,
+                                                                                                                            ))(
+                                                                                                                            jx,
+                                                                                                                          ),
+                                                                                                                        indexed(
+                                                                                                                          extraFns,
                                                                                                                         ),
-                                                                                                                      indexed(
-                                                                                                                        eqIdxs,
                                                                                                                       ),
+                                                                                                                    ),
+                                                                                                                  ),
+                                                                                                                ),
+                                                                                                              ),
+                                                                                                              length(
+                                                                                                                globals,
+                                                                                                              ) ===
+                                                                                                                0
+                                                                                                                ? ([] as number[])
+                                                                                                                : section(
+                                                                                                                    6,
+                                                                                                                    vec(
+                                                                                                                      map(
+                                                                                                                        (
+                                                                                                                          g: WasmGlobal,
+                                                                                                                        ) =>
+                                                                                                                          concat(
+                                                                                                                            concat(
+                                                                                                                              concat(
+                                                                                                                                globalType(
+                                                                                                                                  g.rep,
+                                                                                                                                ),
+                                                                                                                                [
+                                                                                                                                  1,
+                                                                                                                                ],
+                                                                                                                              ),
+                                                                                                                              globalInit(
+                                                                                                                                g.rep,
+                                                                                                                              ),
+                                                                                                                            ),
+                                                                                                                            [
+                                                                                                                              11,
+                                                                                                                            ],
+                                                                                                                          ),
+                                                                                                                        globals,
+                                                                                                                      ),
+                                                                                                                    ),
+                                                                                                                  ),
+                                                                                                            ),
+                                                                                                            section(
+                                                                                                              7,
+                                                                                                              vec(
+                                                                                                                concat(
+                                                                                                                  map(
+                                                                                                                    (
+                                                                                                                      f: WasmFn,
+                                                                                                                    ) =>
+                                                                                                                      concat(
+                                                                                                                        concat(
+                                                                                                                          nameBytes(
+                                                                                                                            f.name,
+                                                                                                                          ),
+                                                                                                                          [
+                                                                                                                            0,
+                                                                                                                          ],
+                                                                                                                        ),
+                                                                                                                        uleb(
+                                                                                                                          f.index,
+                                                                                                                        ),
+                                                                                                                      ),
+                                                                                                                    filter(
+                                                                                                                      (
+                                                                                                                        f: WasmFn,
+                                                                                                                      ) =>
+                                                                                                                        f.exported &&
+                                                                                                                        !_Set_has(
+                                                                                                                          f.name,
+                                                                                                                          convertible,
+                                                                                                                        ),
+                                                                                                                      all,
                                                                                                                     ),
                                                                                                                   ),
                                                                                                                   map(
                                                                                                                     (
-                                                                                                                      jx: [
+                                                                                                                      jf: [
                                                                                                                         number,
-                                                                                                                        [
-                                                                                                                          string,
-                                                                                                                          number[],
-                                                                                                                          number[],
-                                                                                                                        ],
+                                                                                                                        WasmFn,
                                                                                                                       ],
                                                                                                                     ) =>
                                                                                                                       (([
                                                                                                                         j,
-                                                                                                                        ,
+                                                                                                                        f,
                                                                                                                       ]: [
                                                                                                                         number,
-                                                                                                                        [
-                                                                                                                          string,
-                                                                                                                          number[],
-                                                                                                                          number[],
-                                                                                                                        ],
+                                                                                                                        WasmFn,
                                                                                                                       ]) =>
-                                                                                                                        uleb(
-                                                                                                                          structs +
-                                                                                                                            k +
-                                                                                                                            length(
-                                                                                                                              all,
-                                                                                                                            ) +
-                                                                                                                            (hasInit
-                                                                                                                              ? 1
-                                                                                                                              : 0) +
-                                                                                                                            length(
-                                                                                                                              eqIdxs,
-                                                                                                                            ) +
-                                                                                                                            j,
+                                                                                                                        concat(
+                                                                                                                          concat(
+                                                                                                                            nameBytes(
+                                                                                                                              f.name,
+                                                                                                                            ),
+                                                                                                                            [
+                                                                                                                              0,
+                                                                                                                            ],
+                                                                                                                          ),
+                                                                                                                          uleb(
+                                                                                                                            wrapFirst +
+                                                                                                                              j,
+                                                                                                                          ),
                                                                                                                         ))(
-                                                                                                                        jx,
+                                                                                                                        jf,
                                                                                                                       ),
                                                                                                                     indexed(
-                                                                                                                      extraFns,
+                                                                                                                      wrapped,
                                                                                                                     ),
                                                                                                                   ),
                                                                                                                 ),
                                                                                                               ),
                                                                                                             ),
                                                                                                           ),
+                                                                                                          hasInit
+                                                                                                            ? section(
+                                                                                                                8,
+                                                                                                                uleb(
+                                                                                                                  startFn,
+                                                                                                                ),
+                                                                                                              )
+                                                                                                            : ([] as number[]),
+                                                                                                        ),
+                                                                                                        length(
+                                                                                                          stubs,
+                                                                                                        ) +
                                                                                                           length(
-                                                                                                            globals,
+                                                                                                            cbIdxs,
                                                                                                           ) ===
-                                                                                                            0
-                                                                                                            ? ([] as number[])
-                                                                                                            : section(
-                                                                                                                6,
-                                                                                                                vec(
-                                                                                                                  map(
-                                                                                                                    (
-                                                                                                                      g: WasmGlobal,
-                                                                                                                    ) =>
+                                                                                                          0
+                                                                                                          ? ([] as number[])
+                                                                                                          : section(
+                                                                                                              9,
+                                                                                                              vec(
+                                                                                                                [
+                                                                                                                  concat(
+                                                                                                                    [
+                                                                                                                      3,
+                                                                                                                      0,
+                                                                                                                    ],
+                                                                                                                    vec(
                                                                                                                       concat(
-                                                                                                                        concat(
-                                                                                                                          concat(
-                                                                                                                            globalType(
-                                                                                                                              g.rep,
+                                                                                                                        map(
+                                                                                                                          (
+                                                                                                                            st: WasmStub,
+                                                                                                                          ) =>
+                                                                                                                            uleb(
+                                                                                                                              st.index,
                                                                                                                             ),
-                                                                                                                            [
-                                                                                                                              1,
+                                                                                                                          stubs,
+                                                                                                                        ),
+                                                                                                                        map(
+                                                                                                                          (
+                                                                                                                            ji: [
+                                                                                                                              number,
+                                                                                                                              number,
                                                                                                                             ],
-                                                                                                                          ),
-                                                                                                                          globalInit(
-                                                                                                                            g.rep,
+                                                                                                                          ) =>
+                                                                                                                            (([
+                                                                                                                              j,
+                                                                                                                              ,
+                                                                                                                            ]: [
+                                                                                                                              number,
+                                                                                                                              number,
+                                                                                                                            ]) =>
+                                                                                                                              uleb(
+                                                                                                                                cbFirst +
+                                                                                                                                  j,
+                                                                                                                              ))(
+                                                                                                                              ji,
+                                                                                                                            ),
+                                                                                                                          indexed(
+                                                                                                                            cbIdxs,
                                                                                                                           ),
                                                                                                                         ),
-                                                                                                                        [
-                                                                                                                          11,
+                                                                                                                      ),
+                                                                                                                    ),
+                                                                                                                  ),
+                                                                                                                ],
+                                                                                                              ),
+                                                                                                            ),
+                                                                                                      ),
+                                                                                                      section(
+                                                                                                        10,
+                                                                                                        vec(
+                                                                                                          concat(
+                                                                                                            concat(
+                                                                                                              concat(
+                                                                                                                concat(
+                                                                                                                  _Array_flatMap(
+                                                                                                                    (
+                                                                                                                      b: Result<
+                                                                                                                        number[],
+                                                                                                                        PErr[]
+                                                                                                                      >,
+                                                                                                                    ) =>
+                                                                                                                      _Result_match(
+                                                                                                                        b,
+                                                                                                                        () =>
+                                                                                                                          [] as number[][],
+                                                                                                                        (
+                                                                                                                          x,
+                                                                                                                        ) => [
+                                                                                                                          x,
                                                                                                                         ],
                                                                                                                       ),
-                                                                                                                    globals,
+                                                                                                                    bodies,
                                                                                                                   ),
+                                                                                                                  stubBodies,
+                                                                                                                ),
+                                                                                                                _Array_flatMap(
+                                                                                                                  (
+                                                                                                                    b: Result<
+                                                                                                                      number[],
+                                                                                                                      PErr[]
+                                                                                                                    >,
+                                                                                                                  ) =>
+                                                                                                                    _Result_match(
+                                                                                                                      b,
+                                                                                                                      () =>
+                                                                                                                        [] as number[][],
+                                                                                                                      (
+                                                                                                                        x,
+                                                                                                                      ) => [
+                                                                                                                        x,
+                                                                                                                      ],
+                                                                                                                    ),
+                                                                                                                  init,
                                                                                                                 ),
                                                                                                               ),
+                                                                                                              eqBodies,
+                                                                                                            ),
+                                                                                                            map(
+                                                                                                              (
+                                                                                                                x: [
+                                                                                                                  string,
+                                                                                                                  number[],
+                                                                                                                  number[],
+                                                                                                                ],
+                                                                                                              ) =>
+                                                                                                                (([
+                                                                                                                  ,
+                                                                                                                  ,
+                                                                                                                  body,
+                                                                                                                ]: [
+                                                                                                                  string,
+                                                                                                                  number[],
+                                                                                                                  number[],
+                                                                                                                ]) =>
+                                                                                                                  body)(
+                                                                                                                  x,
+                                                                                                                ),
+                                                                                                              extraFns,
+                                                                                                            ),
+                                                                                                          ),
                                                                                                         ),
-                                                                                                        section(
-                                                                                                          7,
-                                                                                                          vec(
+                                                                                                      ),
+                                                                                                    ),
+                                                                                                    nameSection(
+                                                                                                      concat(
+                                                                                                        concat(
+                                                                                                          concat(
                                                                                                             concat(
                                                                                                               map(
                                                                                                                 (
                                                                                                                   f: WasmFn,
                                                                                                                 ) =>
-                                                                                                                  concat(
-                                                                                                                    concat(
-                                                                                                                      nameBytes(
-                                                                                                                        f.name,
-                                                                                                                      ),
-                                                                                                                      [
-                                                                                                                        0,
-                                                                                                                      ],
-                                                                                                                    ),
-                                                                                                                    uleb(
-                                                                                                                      f.index,
-                                                                                                                    ),
+                                                                                                                  _tuple(
+                                                                                                                    f.index,
+                                                                                                                    f.name,
                                                                                                                   ),
-                                                                                                                filter(
-                                                                                                                  (
-                                                                                                                    f: WasmFn,
-                                                                                                                  ) =>
-                                                                                                                    f.exported &&
-                                                                                                                    !_Set_has(
-                                                                                                                      f.name,
-                                                                                                                      convertible,
-                                                                                                                    ),
-                                                                                                                  all,
-                                                                                                                ),
+                                                                                                                all,
                                                                                                               ),
                                                                                                               map(
                                                                                                                 (
-                                                                                                                  jf: [
-                                                                                                                    number,
-                                                                                                                    WasmFn,
-                                                                                                                  ],
+                                                                                                                  st: WasmStub,
                                                                                                                 ) =>
-                                                                                                                  (([
+                                                                                                                  _tuple(
+                                                                                                                    st.index,
+                                                                                                                    st.name,
+                                                                                                                  ),
+                                                                                                                stubs,
+                                                                                                              ),
+                                                                                                            ),
+                                                                                                            hasInit
+                                                                                                              ? [
+                                                                                                                  _tuple(
+                                                                                                                    startFn,
+                                                                                                                    "__wasm_init",
+                                                                                                                  ),
+                                                                                                                ]
+                                                                                                              : ([] as [
+                                                                                                                  number,
+                                                                                                                  string,
+                                                                                                                ][]),
+                                                                                                          ),
+                                                                                                          map(
+                                                                                                            (
+                                                                                                              ji: [
+                                                                                                                number,
+                                                                                                                number,
+                                                                                                              ],
+                                                                                                            ) =>
+                                                                                                              (([
+                                                                                                                j,
+                                                                                                                i,
+                                                                                                              ]: [
+                                                                                                                number,
+                                                                                                                number,
+                                                                                                              ]) =>
+                                                                                                                _tuple(
+                                                                                                                  eqFirst +
                                                                                                                     j,
-                                                                                                                    f,
-                                                                                                                  ]: [
-                                                                                                                    number,
-                                                                                                                    WasmFn,
-                                                                                                                  ]) =>
-                                                                                                                    concat(
-                                                                                                                      concat(
-                                                                                                                        nameBytes(
-                                                                                                                          f.name,
-                                                                                                                        ),
-                                                                                                                        [
-                                                                                                                          0,
-                                                                                                                        ],
-                                                                                                                      ),
-                                                                                                                      uleb(
-                                                                                                                        wrapFirst +
-                                                                                                                          j,
-                                                                                                                      ),
-                                                                                                                    ))(
-                                                                                                                    jf,
-                                                                                                                  ),
-                                                                                                                indexed(
-                                                                                                                  wrapped,
-                                                                                                                ),
+                                                                                                                  `__eq@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
+                                                                                                                ))(
+                                                                                                                ji,
                                                                                                               ),
+                                                                                                            indexed(
+                                                                                                              eqIdxs,
                                                                                                             ),
                                                                                                           ),
-                                                                                                        ),
-                                                                                                      ),
-                                                                                                      hasInit
-                                                                                                        ? section(
-                                                                                                            8,
-                                                                                                            uleb(
-                                                                                                              startFn,
-                                                                                                            ),
-                                                                                                          )
-                                                                                                        : ([] as number[]),
-                                                                                                    ),
-                                                                                                    length(
-                                                                                                      stubs,
-                                                                                                    ) ===
-                                                                                                      0
-                                                                                                      ? ([] as number[])
-                                                                                                      : section(
-                                                                                                          9,
-                                                                                                          vec(
-                                                                                                            [
-                                                                                                              concat(
-                                                                                                                [
-                                                                                                                  3,
-                                                                                                                  0,
-                                                                                                                ],
-                                                                                                                vec(
-                                                                                                                  map(
-                                                                                                                    (
-                                                                                                                      st: WasmStub,
-                                                                                                                    ) =>
-                                                                                                                      uleb(
-                                                                                                                        st.index,
-                                                                                                                      ),
-                                                                                                                    stubs,
-                                                                                                                  ),
-                                                                                                                ),
-                                                                                                              ),
-                                                                                                            ],
-                                                                                                          ),
-                                                                                                        ),
-                                                                                                  ),
-                                                                                                  section(
-                                                                                                    10,
-                                                                                                    vec(
-                                                                                                      concat(
-                                                                                                        concat(
-                                                                                                          concat(
-                                                                                                            concat(
-                                                                                                              _Array_flatMap(
-                                                                                                                (
-                                                                                                                  b: Result<
-                                                                                                                    number[],
-                                                                                                                    PErr[]
-                                                                                                                  >,
-                                                                                                                ) =>
-                                                                                                                  _Result_match(
-                                                                                                                    b,
-                                                                                                                    () =>
-                                                                                                                      [] as number[][],
-                                                                                                                    (
-                                                                                                                      x,
-                                                                                                                    ) => [
-                                                                                                                      x,
-                                                                                                                    ],
-                                                                                                                  ),
-                                                                                                                bodies,
-                                                                                                              ),
-                                                                                                              stubBodies,
-                                                                                                            ),
-                                                                                                            _Array_flatMap(
-                                                                                                              (
-                                                                                                                b: Result<
-                                                                                                                  number[],
-                                                                                                                  PErr[]
-                                                                                                                >,
-                                                                                                              ) =>
-                                                                                                                _Result_match(
-                                                                                                                  b,
-                                                                                                                  () =>
-                                                                                                                    [] as number[][],
-                                                                                                                  (
-                                                                                                                    x,
-                                                                                                                  ) => [
-                                                                                                                    x,
-                                                                                                                  ],
-                                                                                                                ),
-                                                                                                              init,
-                                                                                                            ),
-                                                                                                          ),
-                                                                                                          eqBodies,
                                                                                                         ),
                                                                                                         map(
                                                                                                           (
-                                                                                                            x: [
-                                                                                                              string,
-                                                                                                              number[],
-                                                                                                              number[],
+                                                                                                            jx: [
+                                                                                                              number,
+                                                                                                              [
+                                                                                                                string,
+                                                                                                                number[],
+                                                                                                                number[],
+                                                                                                              ],
                                                                                                             ],
                                                                                                           ) =>
                                                                                                             (([
-                                                                                                              ,
-                                                                                                              ,
-                                                                                                              body,
-                                                                                                            ]: [
-                                                                                                              string,
-                                                                                                              number[],
-                                                                                                              number[],
-                                                                                                            ]) =>
-                                                                                                              body)(
+                                                                                                              j,
                                                                                                               x,
-                                                                                                            ),
-                                                                                                          extraFns,
-                                                                                                        ),
-                                                                                                      ),
-                                                                                                    ),
-                                                                                                  ),
-                                                                                                ),
-                                                                                                nameSection(
-                                                                                                  concat(
-                                                                                                    concat(
-                                                                                                      concat(
-                                                                                                        concat(
-                                                                                                          map(
-                                                                                                            (
-                                                                                                              f: WasmFn,
-                                                                                                            ) =>
-                                                                                                              _tuple(
-                                                                                                                f.index,
-                                                                                                                f.name,
-                                                                                                              ),
-                                                                                                            all,
-                                                                                                          ),
-                                                                                                          map(
-                                                                                                            (
-                                                                                                              st: WasmStub,
-                                                                                                            ) =>
-                                                                                                              _tuple(
-                                                                                                                st.index,
-                                                                                                                st.name,
-                                                                                                              ),
-                                                                                                            stubs,
-                                                                                                          ),
-                                                                                                        ),
-                                                                                                        hasInit
-                                                                                                          ? [
-                                                                                                              _tuple(
-                                                                                                                startFn,
-                                                                                                                "__wasm_init",
-                                                                                                              ),
-                                                                                                            ]
-                                                                                                          : ([] as [
+                                                                                                            ]: [
                                                                                                               number,
-                                                                                                              string,
-                                                                                                            ][]),
-                                                                                                      ),
-                                                                                                      map(
-                                                                                                        (
-                                                                                                          ji: [
-                                                                                                            number,
-                                                                                                            number,
-                                                                                                          ],
-                                                                                                        ) =>
-                                                                                                          (([
-                                                                                                            j,
-                                                                                                            i,
-                                                                                                          ]: [
-                                                                                                            number,
-                                                                                                            number,
-                                                                                                          ]) =>
-                                                                                                            _tuple(
-                                                                                                              eqFirst +
-                                                                                                                j,
-                                                                                                              `__eq@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
-                                                                                                            ))(
-                                                                                                            ji,
+                                                                                                              [
+                                                                                                                string,
+                                                                                                                number[],
+                                                                                                                number[],
+                                                                                                              ],
+                                                                                                            ]) =>
+                                                                                                              (([
+                                                                                                                name,
+                                                                                                                ,
+                                                                                                                ,
+                                                                                                              ]: [
+                                                                                                                string,
+                                                                                                                number[],
+                                                                                                                number[],
+                                                                                                              ]) =>
+                                                                                                                _tuple(
+                                                                                                                  cmpFirst +
+                                                                                                                    j,
+                                                                                                                  name,
+                                                                                                                ))(
+                                                                                                                x,
+                                                                                                              ))(
+                                                                                                              jx,
+                                                                                                            ),
+                                                                                                          indexed(
+                                                                                                            extraFns,
                                                                                                           ),
-                                                                                                        indexed(
-                                                                                                          eqIdxs,
                                                                                                         ),
-                                                                                                      ),
-                                                                                                    ),
-                                                                                                    map(
-                                                                                                      (
-                                                                                                        jx: [
-                                                                                                          number,
-                                                                                                          [
-                                                                                                            string,
-                                                                                                            number[],
-                                                                                                            number[],
-                                                                                                          ],
-                                                                                                        ],
-                                                                                                      ) =>
-                                                                                                        (([
-                                                                                                          j,
-                                                                                                          x,
-                                                                                                        ]: [
-                                                                                                          number,
-                                                                                                          [
-                                                                                                            string,
-                                                                                                            number[],
-                                                                                                            number[],
-                                                                                                          ],
-                                                                                                        ]) =>
-                                                                                                          (([
-                                                                                                            name,
-                                                                                                            ,
-                                                                                                            ,
-                                                                                                          ]: [
-                                                                                                            string,
-                                                                                                            number[],
-                                                                                                            number[],
-                                                                                                          ]) =>
-                                                                                                            _tuple(
-                                                                                                              cmpFirst +
-                                                                                                                j,
-                                                                                                              name,
-                                                                                                            ))(
-                                                                                                            x,
-                                                                                                          ))(
-                                                                                                          jx,
-                                                                                                        ),
-                                                                                                      indexed(
-                                                                                                        extraFns,
                                                                                                       ),
                                                                                                     ),
                                                                                                   ),
-                                                                                                ),
-                                                                                              ),
-                                                                                            ) as Result<
-                                                                                              number[],
-                                                                                              PErr[]
-                                                                                            >)
-                                                                                          : ((
-                                                                                              errs,
-                                                                                            ) =>
-                                                                                              Err(
-                                                                                                errs,
-                                                                                              ) as Result<
-                                                                                                number[],
-                                                                                                PErr[]
-                                                                                              >)(
-                                                                                              _v,
-                                                                                            ))(
-                                                                                        concat(
-                                                                                          concat(
+                                                                                                ) as Result<
+                                                                                                  number[],
+                                                                                                  PErr[]
+                                                                                                >)
+                                                                                              : ((
+                                                                                                  errs,
+                                                                                                ) =>
+                                                                                                  Err(
+                                                                                                    errs,
+                                                                                                  ) as Result<
+                                                                                                    number[],
+                                                                                                    PErr[]
+                                                                                                  >)(
+                                                                                                  _v,
+                                                                                                ))(
                                                                                             concat(
                                                                                               concat(
                                                                                                 concat(
@@ -12095,555 +12583,680 @@ const emitWasm$ = (
                                                                                                       concat(
                                                                                                         concat(
                                                                                                           concat(
-                                                                                                            mono.errs,
-                                                                                                            tys.errs,
+                                                                                                            concat(
+                                                                                                              concat(
+                                                                                                                mono.errs,
+                                                                                                                tys.errs,
+                                                                                                              ),
+                                                                                                              litErrs,
+                                                                                                            ),
+                                                                                                            taskRefErrs,
                                                                                                           ),
-                                                                                                          litErrs,
+                                                                                                          externErrs,
                                                                                                         ),
-                                                                                                        taskRefErrs,
+                                                                                                        user.errs,
                                                                                                       ),
-                                                                                                      externErrs,
+                                                                                                      helpers.errs,
                                                                                                     ),
-                                                                                                    user.errs,
+                                                                                                    made.errs,
                                                                                                   ),
-                                                                                                  helpers.errs,
+                                                                                                  _Array_flatMap(
+                                                                                                    errsOf,
+                                                                                                    bodies,
+                                                                                                  ),
                                                                                                 ),
-                                                                                                made.errs,
+                                                                                                earlyReads(
+                                                                                                  user.fns,
+                                                                                                  globals,
+                                                                                                  topOrder(
+                                                                                                    stmts,
+                                                                                                  ),
+                                                                                                ),
                                                                                               ),
                                                                                               _Array_flatMap(
                                                                                                 errsOf,
-                                                                                                bodies,
+                                                                                                init,
                                                                                               ),
                                                                                             ),
-                                                                                            earlyReads(
-                                                                                              user.fns,
-                                                                                              globals,
-                                                                                              topOrder(
-                                                                                                stmts,
-                                                                                              ),
-                                                                                            ),
-                                                                                          ),
-                                                                                          _Array_flatMap(
-                                                                                            errsOf,
-                                                                                            init,
-                                                                                          ),
+                                                                                          ))(
+                                                                                          structs ===
+                                                                                            0
+                                                                                            ? ([] as number[][])
+                                                                                            : [
+                                                                                                concat(
+                                                                                                  [
+                                                                                                    78,
+                                                                                                  ],
+                                                                                                  vec(
+                                                                                                    structTys,
+                                                                                                  ),
+                                                                                                ),
+                                                                                              ],
+                                                                                        ))(
+                                                                                        length(
+                                                                                          structTys,
                                                                                         ),
                                                                                       ))(
-                                                                                      structs === 0
-                                                                                        ? ([] as number[][])
-                                                                                        : [
-                                                                                            concat(
-                                                                                              [78],
-                                                                                              vec(
-                                                                                                structTys,
-                                                                                              ),
-                                                                                            ),
-                                                                                          ],
+                                                                                      concat(
+                                                                                        tys.types,
+                                                                                        map(
+                                                                                          envType,
+                                                                                          stubs,
+                                                                                        ),
+                                                                                      ),
                                                                                     ))(
-                                                                                    length(
-                                                                                      structTys,
-                                                                                    ),
+                                                                                    k +
+                                                                                      length(all) +
+                                                                                      length(stubs),
                                                                                   ))(
                                                                                   concat(
-                                                                                    tys.types,
-                                                                                    map(
-                                                                                      envType,
-                                                                                      stubs,
-                                                                                    ),
+                                                                                    extraFns0,
+                                                                                    initFns,
                                                                                   ),
                                                                                 ))(
-                                                                                k +
-                                                                                  length(all) +
-                                                                                  length(stubs),
-                                                                              ))(
-                                                                              concat(
-                                                                                extraFns0,
-                                                                                initFns,
-                                                                              ),
-                                                                            ))(
-                                                                            hasInit
-                                                                              ? [
-                                                                                  _Result_map(
-                                                                                    (
-                                                                                      ps: WasmGen[],
-                                                                                    ) => {
-                                                                                      const first: WasmGen =
-                                                                                        _Option_unwrapOr(
-                                                                                          {
-                                                                                            code: [] as number[],
-                                                                                            rep: RNever as WasmRep,
-                                                                                            extra:
-                                                                                              [] as WasmRep[],
-                                                                                          },
-                                                                                          _Array_head(
-                                                                                            ps,
-                                                                                          ),
-                                                                                        );
-                                                                                      return entry(
-                                                                                        first.extra,
-                                                                                        concat(
-                                                                                          first.code,
-                                                                                          flat(
-                                                                                            map(
-                                                                                              (
-                                                                                                jp: [
-                                                                                                  number,
-                                                                                                  WasmGen,
-                                                                                                ],
-                                                                                              ) =>
-                                                                                                (([
-                                                                                                  j,
-                                                                                                  ,
-                                                                                                ]: [
-                                                                                                  number,
-                                                                                                  WasmGen,
-                                                                                                ]) =>
-                                                                                                  concat(
-                                                                                                    [
-                                                                                                      16,
+                                                                                hasInit
+                                                                                  ? [
+                                                                                      _Result_map(
+                                                                                        (
+                                                                                          ps: WasmGen[],
+                                                                                        ) => {
+                                                                                          const first: WasmGen =
+                                                                                            _Option_unwrapOr(
+                                                                                              {
+                                                                                                code: [] as number[],
+                                                                                                rep: RNever as WasmRep,
+                                                                                                extra:
+                                                                                                  [] as WasmRep[],
+                                                                                              },
+                                                                                              _Array_head(
+                                                                                                ps,
+                                                                                              ),
+                                                                                            );
+                                                                                          return entry(
+                                                                                            first.extra,
+                                                                                            concat(
+                                                                                              first.code,
+                                                                                              flat(
+                                                                                                map(
+                                                                                                  (
+                                                                                                    jp: [
+                                                                                                      number,
+                                                                                                      WasmGen,
                                                                                                     ],
-                                                                                                    uleb(
-                                                                                                      initFirst +
-                                                                                                        j,
+                                                                                                  ) =>
+                                                                                                    (([
+                                                                                                      j,
+                                                                                                      ,
+                                                                                                    ]: [
+                                                                                                      number,
+                                                                                                      WasmGen,
+                                                                                                    ]) =>
+                                                                                                      concat(
+                                                                                                        [
+                                                                                                          16,
+                                                                                                        ],
+                                                                                                        uleb(
+                                                                                                          initFirst +
+                                                                                                            j,
+                                                                                                        ),
+                                                                                                      ))(
+                                                                                                      jp,
                                                                                                     ),
-                                                                                                  ))(
-                                                                                                  jp,
+                                                                                                  indexed(
+                                                                                                    laterInits,
+                                                                                                  ),
                                                                                                 ),
-                                                                                              indexed(
-                                                                                                laterInits,
                                                                                               ),
                                                                                             ),
-                                                                                          ),
-                                                                                        ),
-                                                                                      );
-                                                                                    },
-                                                                                    initRes,
-                                                                                  ),
-                                                                                ]
-                                                                              : ([] as Result<
-                                                                                  number[],
-                                                                                  PErr[]
-                                                                                >[]),
+                                                                                          );
+                                                                                        },
+                                                                                        initRes,
+                                                                                      ),
+                                                                                    ]
+                                                                                  : ([] as Result<
+                                                                                      number[],
+                                                                                      PErr[]
+                                                                                    >[]),
+                                                                              ))(
+                                                                              map(
+                                                                                (
+                                                                                  jp: [
+                                                                                    number,
+                                                                                    WasmGen,
+                                                                                  ],
+                                                                                ) =>
+                                                                                  (([j, p]: [
+                                                                                    number,
+                                                                                    WasmGen,
+                                                                                  ]) =>
+                                                                                    _tuple(
+                                                                                      `__wasm_init${show(j + 1)}`,
+                                                                                      [96, 0, 0],
+                                                                                      entry(
+                                                                                        p.extra,
+                                                                                        p.code,
+                                                                                      ),
+                                                                                    ))(jp),
+                                                                                indexed(laterInits),
+                                                                              ),
+                                                                            ))(
+                                                                            cbFirst +
+                                                                              length(cbIdxs),
                                                                           ))(
-                                                                          map(
-                                                                            (
-                                                                              jp: [number, WasmGen],
-                                                                            ) =>
-                                                                              (([j, p]: [
-                                                                                number,
-                                                                                WasmGen,
-                                                                              ]) =>
-                                                                                _tuple(
-                                                                                  `__wasm_init${show(j + 1)}`,
-                                                                                  [96, 0, 0],
-                                                                                  entry(
-                                                                                    p.extra,
-                                                                                    p.code,
-                                                                                  ),
-                                                                                ))(jp),
-                                                                            indexed(laterInits),
-                                                                          ),
+                                                                          cvFirst +
+                                                                            2 * length(bndIdxs),
                                                                         ))(
-                                                                        wrapFirst + length(wrapped),
-                                                                      ))(
-                                                                      cvFirst + 2 * length(bndIdxs),
-                                                                    ))(
-                                                                    concat(
-                                                                      concat(
                                                                         concat(
-                                                                          cmpFns,
-                                                                          map(
-                                                                            (i: number) =>
-                                                                              _tuple(
-                                                                                `__show@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
-                                                                                concat(
-                                                                                  concat(
-                                                                                    [96, 1],
-                                                                                    valType(
-                                                                                      RRef(i),
-                                                                                    ),
-                                                                                  ),
-                                                                                  [1, 111],
-                                                                                ),
-                                                                                showBody(
-                                                                                  eqShape(tys, i),
-                                                                                  bnd,
-                                                                                  shows,
-                                                                                ),
-                                                                              ),
-                                                                            showIdxs,
-                                                                          ),
-                                                                        ),
-                                                                        _Array_flatMap(
-                                                                          (i: number) => {
-                                                                            const key: string =
-                                                                              _Option_unwrapOr(
-                                                                                "",
-                                                                                _Map_get(
-                                                                                  i,
-                                                                                  tys.names,
-                                                                                ),
-                                                                              );
-                                                                            const shape: WasmEqShape =
-                                                                              eqShape(tys, i);
-                                                                            return [
-                                                                              _tuple(
-                                                                                `__toJs@${key}`,
-                                                                                concat(
-                                                                                  concat(
-                                                                                    [96, 1],
-                                                                                    valType(
-                                                                                      RRef(i),
-                                                                                    ),
-                                                                                  ),
-                                                                                  [1, 111],
-                                                                                ),
-                                                                                toJsBody(
-                                                                                  shape,
-                                                                                  bnd,
-                                                                                ),
-                                                                              ),
-                                                                              _tuple(
-                                                                                `__fromJs@${key}`,
-                                                                                concat(
-                                                                                  [96, 1, 111, 1],
-                                                                                  valType(RRef(i)),
-                                                                                ),
-                                                                                fromJsBody(
-                                                                                  shape,
-                                                                                  bnd,
-                                                                                ),
-                                                                              ),
-                                                                            ];
-                                                                          },
-                                                                          bndIdxs,
-                                                                        ),
-                                                                      ),
-                                                                      map(
-                                                                        (f: WasmFn) =>
-                                                                          _tuple(
-                                                                            `${f.name}@export`,
+                                                                          concat(
                                                                             concat(
                                                                               concat(
-                                                                                concat(
-                                                                                  [96],
-                                                                                  vec(
-                                                                                    map(
-                                                                                      (
-                                                                                        r: WasmRep,
-                                                                                      ) =>
-                                                                                        valType(
-                                                                                          outerRep(
-                                                                                            r,
+                                                                                cmpFns,
+                                                                                map(
+                                                                                  (i: number) =>
+                                                                                    _tuple(
+                                                                                      `__show@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
+                                                                                      concat(
+                                                                                        concat(
+                                                                                          [96, 1],
+                                                                                          valType(
+                                                                                            RRef(i),
                                                                                           ),
                                                                                         ),
-                                                                                      f.sig.params,
+                                                                                        [1, 111],
+                                                                                      ),
+                                                                                      showBody(
+                                                                                        eqShape(
+                                                                                          tys,
+                                                                                          i,
+                                                                                        ),
+                                                                                        bnd,
+                                                                                        shows,
+                                                                                      ),
                                                                                     ),
-                                                                                  ),
+                                                                                  showIdxs,
                                                                                 ),
-                                                                                [1],
                                                                               ),
-                                                                              valType(
-                                                                                outerRep(
-                                                                                  f.sig.result,
-                                                                                ),
+                                                                              _Array_flatMap(
+                                                                                (i: number) => {
+                                                                                  const key: string =
+                                                                                    _Option_unwrapOr(
+                                                                                      "",
+                                                                                      _Map_get(
+                                                                                        i,
+                                                                                        tys.names,
+                                                                                      ),
+                                                                                    );
+                                                                                  const shape: WasmEqShape =
+                                                                                    eqShape(tys, i);
+                                                                                  return [
+                                                                                    _tuple(
+                                                                                      `__toJs@${key}`,
+                                                                                      concat(
+                                                                                        concat(
+                                                                                          [96, 1],
+                                                                                          valType(
+                                                                                            RRef(i),
+                                                                                          ),
+                                                                                        ),
+                                                                                        [1, 111],
+                                                                                      ),
+                                                                                      toJsBody(
+                                                                                        shape,
+                                                                                        bnd,
+                                                                                      ),
+                                                                                    ),
+                                                                                    _tuple(
+                                                                                      `__fromJs@${key}`,
+                                                                                      concat(
+                                                                                        [
+                                                                                          96, 1,
+                                                                                          111, 1,
+                                                                                        ],
+                                                                                        valType(
+                                                                                          RRef(i),
+                                                                                        ),
+                                                                                      ),
+                                                                                      fromJsBody(
+                                                                                        shape,
+                                                                                        bnd,
+                                                                                      ),
+                                                                                    ),
+                                                                                  ];
+                                                                                },
+                                                                                bndIdxs,
                                                                               ),
                                                                             ),
-                                                                            wrapBody(f, bnd),
+                                                                            map(
+                                                                              (f: WasmFn) =>
+                                                                                _tuple(
+                                                                                  `${f.name}@export`,
+                                                                                  concat(
+                                                                                    concat(
+                                                                                      concat(
+                                                                                        [96],
+                                                                                        vec(
+                                                                                          map(
+                                                                                            (
+                                                                                              r: WasmRep,
+                                                                                            ) =>
+                                                                                              valType(
+                                                                                                outerRep(
+                                                                                                  r,
+                                                                                                ),
+                                                                                              ),
+                                                                                            f.sig
+                                                                                              .params,
+                                                                                          ),
+                                                                                        ),
+                                                                                      ),
+                                                                                      [1],
+                                                                                    ),
+                                                                                    valType(
+                                                                                      outerRep(
+                                                                                        f.sig
+                                                                                          .result,
+                                                                                      ),
+                                                                                    ),
+                                                                                  ),
+                                                                                  wrapBody(f, bnd),
+                                                                                ),
+                                                                              wrapped,
+                                                                            ),
                                                                           ),
-                                                                        wrapped,
+                                                                          _Array_flatMap(
+                                                                            (i: number) =>
+                                                                              _Option_match(
+                                                                                _Map_get(
+                                                                                  i,
+                                                                                  tys.arrows,
+                                                                                ),
+                                                                                () =>
+                                                                                  [] as [
+                                                                                    string,
+                                                                                    number[],
+                                                                                    number[],
+                                                                                  ][],
+                                                                                (a) => [
+                                                                                  _tuple(
+                                                                                    `__callback@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
+                                                                                    [
+                                                                                      96, 2, 111,
+                                                                                      111, 1, 111,
+                                                                                    ],
+                                                                                    callbackBody(
+                                                                                      a,
+                                                                                      bnd,
+                                                                                    ),
+                                                                                  ),
+                                                                                ],
+                                                                              ),
+                                                                            cbIdxs,
+                                                                          ),
+                                                                        ),
+                                                                      ))(
+                                                                      filter(
+                                                                        (f: WasmFn) =>
+                                                                          f.exported &&
+                                                                          _Set_has(
+                                                                            f.name,
+                                                                            convertible,
+                                                                          ),
+                                                                        user.fns,
                                                                       ),
+                                                                    ))(
+                                                                    map(
+                                                                      (i: number) =>
+                                                                        _tuple(
+                                                                          `__cmp@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
+                                                                          concat(
+                                                                            concat(
+                                                                              concat(
+                                                                                [96, 2],
+                                                                                valType(RRef(i)),
+                                                                              ),
+                                                                              valType(RRef(i)),
+                                                                            ),
+                                                                            [1, 127],
+                                                                          ),
+                                                                          cmpBody(
+                                                                            eqShape(tys, i),
+                                                                            cmps,
+                                                                            strCmp,
+                                                                          ),
+                                                                        ),
+                                                                      cmpIdxs,
                                                                     ),
                                                                   ))(
-                                                                  filter(
-                                                                    (f: WasmFn) =>
-                                                                      f.exported &&
-                                                                      _Set_has(f.name, convertible),
-                                                                    user.fns,
+                                                                  anyImport(
+                                                                    "compareAny",
+                                                                    "compare",
                                                                   ),
                                                                 ))(
                                                                 map(
                                                                   (i: number) =>
-                                                                    _tuple(
-                                                                      `__cmp@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
-                                                                      concat(
-                                                                        concat(
-                                                                          concat(
-                                                                            [96, 2],
-                                                                            valType(RRef(i)),
-                                                                          ),
-                                                                          valType(RRef(i)),
-                                                                        ),
-                                                                        [1, 127],
-                                                                      ),
-                                                                      cmpBody(
-                                                                        eqShape(tys, i),
-                                                                        cmps,
-                                                                        strCmp,
-                                                                      ),
+                                                                    eqBody(
+                                                                      eqShape(tys, i),
+                                                                      eqs,
+                                                                      equals,
+                                                                      roots,
                                                                     ),
-                                                                  cmpIdxs,
+                                                                  eqIdxs,
                                                                 ),
-                                                              ))(
-                                                              anyImport("compareAny", "compare"),
-                                                            ))(
-                                                            map(
-                                                              (i: number) =>
-                                                                eqBody(
-                                                                  eqShape(tys, i),
-                                                                  eqs,
-                                                                  equals,
-                                                                  roots,
+                                                              ))(collRoots(user.fns)))(
+                                                            anyImport("eqAny", "equals"),
+                                                          ))(
+                                                          _curry(2, (any: string, str: string) =>
+                                                            _Option_match(
+                                                              _Map_get(any, shared.imports),
+                                                              () =>
+                                                                _Option_unwrapOr(
+                                                                  0,
+                                                                  _Map_get(str, shared.imports),
                                                                 ),
-                                                              eqIdxs,
+                                                              (i) => i,
                                                             ),
-                                                          ))(collRoots(user.fns)))(
-                                                        anyImport("eqAny", "equals"),
-                                                      ))(
-                                                      _curry(2, (any: string, str: string) =>
-                                                        _Option_match(
-                                                          _Map_get(any, shared.imports),
-                                                          () =>
-                                                            _Option_unwrapOr(
-                                                              0,
-                                                              _Map_get(str, shared.imports),
-                                                            ),
-                                                          (i) => i,
+                                                          ),
+                                                        ))(
+                                                        _Result_match(
+                                                          initRes,
+                                                          () => [] as WasmGen[],
+                                                          (ps) => _Array_drop(1, ps),
                                                         ),
-                                                      ),
+                                                      ))(
+                                                      hasInit
+                                                        ? initParts(shared, globals)
+                                                        : (Ok([] as WasmGen[]) as Result<
+                                                            WasmGen[],
+                                                            PErr[]
+                                                          >),
                                                     ))(
-                                                    _Result_match(
-                                                      initRes,
-                                                      () => [] as WasmGen[],
-                                                      (ps) => _Array_drop(1, ps),
+                                                    map(
+                                                      (is: [number, WasmStub]) =>
+                                                        (([i, st]: [number, WasmStub]) =>
+                                                          stubBody(
+                                                            st,
+                                                            _Option_flatMap(
+                                                              (n: WasmStub) =>
+                                                                n.f.name === st.f.name
+                                                                  ? (Some(n) as Option<WasmStub>)
+                                                                  : (None as Option<WasmStub>),
+                                                              _Array_get(i + 1, stubs),
+                                                            ),
+                                                          ))(is),
+                                                      indexed(stubs),
                                                     ),
                                                   ))(
-                                                  hasInit
-                                                    ? initParts(shared, globals)
-                                                    : (Ok([] as WasmGen[]) as Result<
-                                                        WasmGen[],
-                                                        PErr[]
-                                                      >),
-                                                ))(
-                                                map(
-                                                  (is: [number, WasmStub]) =>
-                                                    (([i, st]: [number, WasmStub]) =>
-                                                      stubBody(
-                                                        st,
-                                                        _Option_flatMap(
-                                                          (n: WasmStub) =>
-                                                            n.f.name === st.f.name
-                                                              ? (Some(n) as Option<WasmStub>)
-                                                              : (None as Option<WasmStub>),
-                                                          _Array_get(i + 1, stubs),
+                                                  tys.capped
+                                                    ? ([] as Result<number[], PErr[]>[])
+                                                    : concat(
+                                                        map(
+                                                          (f: WasmFn) => fnBody(shared, f),
+                                                          user.fns,
                                                         ),
-                                                      ))(is),
-                                                  indexed(stubs),
-                                                ),
-                                              ))(
-                                              tys.capped
-                                                ? ([] as Result<number[], PErr[]>[])
-                                                : concat(
-                                                    map((f: WasmFn) => fnBody(shared, f), user.fns),
-                                                    map(
-                                                      (f: WasmFn) =>
-                                                        fnBody(
-                                                          {
-                                                            ...shared,
-                                                            fns: shared.rt,
-                                                            externs: new Map<string, WasmExtern>(),
-                                                            ctors: new Map<string, WasmCtor>(),
-                                                            recs: new Map<string, WasmRec>(),
-                                                            names: new Map<number, string>(),
-                                                            bases: new Map<string, number>(),
-                                                            arrows: new Map<number, WasmArrow>(),
-                                                            arrs: new Map<number, WasmArr>(),
-                                                            paps: new Map<string, WasmPap>(),
-                                                            globals: new Map<string, WasmGlobal>(),
-                                                            eqs: new Map<number, number>(),
-                                                            cmps: new Map<number, number>(),
-                                                            shows: new Map<number, number>(),
-                                                            tojs: new Map<number, number>(),
-                                                            froms: new Map<number, number>(),
-                                                            failed: new Set<string>(),
-                                                          },
-                                                          f,
+                                                        map(
+                                                          (f: WasmFn) =>
+                                                            fnBody(
+                                                              {
+                                                                ...shared,
+                                                                fns: shared.rt,
+                                                                externs: new Map<
+                                                                  string,
+                                                                  WasmExtern
+                                                                >(),
+                                                                ctors: new Map<string, WasmCtor>(),
+                                                                recs: new Map<string, WasmRec>(),
+                                                                names: new Map<number, string>(),
+                                                                bases: new Map<string, number>(),
+                                                                arrows: new Map<
+                                                                  number,
+                                                                  WasmArrow
+                                                                >(),
+                                                                arrs: new Map<number, WasmArr>(),
+                                                                paps: new Map<string, WasmPap>(),
+                                                                globals: new Map<
+                                                                  string,
+                                                                  WasmGlobal
+                                                                >(),
+                                                                eqs: new Map<number, number>(),
+                                                                cmps: new Map<number, number>(),
+                                                                shows: new Map<number, number>(),
+                                                                tojs: new Map<number, number>(),
+                                                                froms: new Map<number, number>(),
+                                                                cbs: new Map<number, number>(),
+                                                                failed: new Set<string>(),
+                                                              },
+                                                              f,
+                                                            ),
+                                                          helpers.fns,
                                                         ),
-                                                      helpers.fns,
-                                                    ),
+                                                      ),
+                                                ))({
+                                                fns: tableOf(user.fns),
+                                                rt: tableOf(helpers.fns),
+                                                ctors: tys.ctors,
+                                                recs: tys.recs,
+                                                names: tys.names,
+                                                bases: tys.bases,
+                                                arrows: tys.arrows,
+                                                arrs: tys.arrs,
+                                                paps: paps,
+                                                failed: _Set_fromArray(
+                                                  concat(
+                                                    concat(user.failed, mono.generic),
+                                                    externFailed,
                                                   ),
-                                            ))({
-                                            fns: tableOf(user.fns),
-                                            rt: tableOf(helpers.fns),
-                                            ctors: tys.ctors,
-                                            recs: tys.recs,
-                                            names: tys.names,
-                                            bases: tys.bases,
-                                            arrows: tys.arrows,
-                                            arrs: tys.arrs,
-                                            paps: paps,
-                                            failed: _Set_fromArray(
-                                              concat(
-                                                concat(user.failed, mono.generic),
-                                                externFailed,
-                                              ),
-                                            ),
-                                            strs: bnd.strs,
-                                            imports: bnd.imports,
-                                            externs: _Map_fromEntries(
-                                              map(
-                                                (x: {
-                                                  name: string;
-                                                  result: WasmXPos;
-                                                  params: WasmXPos[];
-                                                  op: number[];
-                                                  sig: WasmSig;
-                                                  imp: Option<WasmImport>;
-                                                  val: Option<WasmImport>;
-                                                }) => {
-                                                  const at: Option<number> = _Option_map(
-                                                    (ji: [number, [string, WasmImport]]) =>
-                                                      (([j, ,]: [number, [string, WasmImport]]) =>
-                                                        length(strImported) + j)(ji),
-                                                    _Array_find(
-                                                      (ji: [number, [string, WasmImport]]) =>
-                                                        (([, ni]: [number, [string, WasmImport]]) =>
-                                                          (([n, ,]: [string, WasmImport]) =>
-                                                            n === x.name)(ni))(ji),
-                                                      indexed(externImps),
-                                                    ),
-                                                  );
-                                                  const glob: Option<number> = _Option_map(
-                                                    (ji: [number, [string, WasmImport]]) =>
-                                                      (([j, ,]: [number, [string, WasmImport]]) =>
-                                                        length(litNames) + j)(ji),
-                                                    _Array_find(
-                                                      (ji: [number, [string, WasmImport]]) =>
-                                                        (([, nv]: [number, [string, WasmImport]]) =>
-                                                          (([n, ,]: [string, WasmImport]) =>
-                                                            n === x.name)(nv))(ji),
-                                                      indexed(externVals),
-                                                    ),
-                                                  );
-                                                  return _tuple(x.name, {
-                                                    call: ((_v) =>
-                                                      _v[0]._tag === "Some"
-                                                        ? (([{ value: i }]) =>
-                                                            concat([16], uleb(i)))(
-                                                            _v as [
-                                                              Extract<
-                                                                [Option<number>, Option<number>][0],
-                                                                { _tag: "Some" }
-                                                              >,
-                                                              [Option<number>, Option<number>][1],
-                                                            ],
-                                                          )
-                                                        : _v[1]._tag === "Some"
-                                                          ? (([, { value: g }]) =>
-                                                              concat([35], uleb(g)))(
-                                                              _v as [
-                                                                [Option<number>, Option<number>][0],
-                                                                Extract<
+                                                ),
+                                                strs: bnd.strs,
+                                                imports: bnd.imports,
+                                                externs: _Map_fromEntries(
+                                                  map(
+                                                    (x: {
+                                                      name: string;
+                                                      result: WasmXPos;
+                                                      params: WasmXPos[];
+                                                      op: number[];
+                                                      sig: WasmSig;
+                                                      imp: Option<WasmImport>;
+                                                      val: Option<WasmImport>;
+                                                    }) => {
+                                                      const at: Option<number> = _Option_map(
+                                                        (ji: [number, [string, WasmImport]]) =>
+                                                          (([j, ,]: [
+                                                            number,
+                                                            [string, WasmImport],
+                                                          ]) => length(strImported) + j)(ji),
+                                                        _Array_find(
+                                                          (ji: [number, [string, WasmImport]]) =>
+                                                            (([, ni]: [
+                                                              number,
+                                                              [string, WasmImport],
+                                                            ]) =>
+                                                              (([n, ,]: [string, WasmImport]) =>
+                                                                n === x.name)(ni))(ji),
+                                                          indexed(externImps),
+                                                        ),
+                                                      );
+                                                      const glob: Option<number> = _Option_map(
+                                                        (ji: [number, [string, WasmImport]]) =>
+                                                          (([j, ,]: [
+                                                            number,
+                                                            [string, WasmImport],
+                                                          ]) => length(litNames) + j)(ji),
+                                                        _Array_find(
+                                                          (ji: [number, [string, WasmImport]]) =>
+                                                            (([, nv]: [
+                                                              number,
+                                                              [string, WasmImport],
+                                                            ]) =>
+                                                              (([n, ,]: [string, WasmImport]) =>
+                                                                n === x.name)(nv))(ji),
+                                                          indexed(externVals),
+                                                        ),
+                                                      );
+                                                      return _tuple(x.name, {
+                                                        call: ((_v) =>
+                                                          _v[0]._tag === "Some"
+                                                            ? (([{ value: i }]) =>
+                                                                concat([16], uleb(i)))(
+                                                                _v as [
+                                                                  Extract<
+                                                                    [
+                                                                      Option<number>,
+                                                                      Option<number>,
+                                                                    ][0],
+                                                                    { _tag: "Some" }
+                                                                  >,
                                                                   [
                                                                     Option<number>,
                                                                     Option<number>,
                                                                   ][1],
-                                                                  { _tag: "Some" }
-                                                                >,
-                                                              ],
-                                                            )
-                                                          : x.op)(_tuple(at, glob)),
-                                                    params: x.params,
-                                                    result: x.result,
-                                                    args: map(
-                                                      (p: WasmXPos) =>
-                                                        ((_v) =>
+                                                                ],
+                                                              )
+                                                            : _v[1]._tag === "Some"
+                                                              ? (([, { value: g }]) =>
+                                                                  concat([35], uleb(g)))(
+                                                                  _v as [
+                                                                    [
+                                                                      Option<number>,
+                                                                      Option<number>,
+                                                                    ][0],
+                                                                    Extract<
+                                                                      [
+                                                                        Option<number>,
+                                                                        Option<number>,
+                                                                      ][1],
+                                                                      { _tag: "Some" }
+                                                                    >,
+                                                                  ],
+                                                                )
+                                                              : x.op)(_tuple(at, glob)),
+                                                        params: x.params,
+                                                        result: x.result,
+                                                        args: map(
+                                                          (p: WasmXPos) =>
+                                                            ((_v) =>
+                                                              _v._tag === "XRep" &&
+                                                              (({ rep: r }) =>
+                                                                _Option_isSome(at) &&
+                                                                !eq(jsParam(r), r))(_v)
+                                                                ? (({ rep: r }) =>
+                                                                    toJsVal(
+                                                                      bnd,
+                                                                      r,
+                                                                      [] as number[],
+                                                                    ))(_v)
+                                                                : ([] as number[]))(p),
+                                                          x.params,
+                                                        ),
+                                                        back: ((_v) =>
                                                           _v._tag === "XRep" &&
-                                                          (({ rep: r }) =>
-                                                            _Option_isSome(at) &&
-                                                            !eq(jsParam(r), r))(_v)
-                                                            ? (({ rep: r }) =>
-                                                                toJsVal(bnd, r, [] as number[]))(_v)
-                                                            : ([] as number[]))(p),
-                                                      x.params,
+                                                          _v.rep._tag === "RI32" &&
+                                                          _Option_isSome(glob)
+                                                            ? hostCall(bnd, "unboxBool")
+                                                            : _v._tag === "XRep" &&
+                                                                (({ rep: r }) =>
+                                                                  (_Option_isSome(at) ||
+                                                                    _Option_isSome(glob)) &&
+                                                                  isRef(r))(_v)
+                                                              ? (({ rep: r }) =>
+                                                                  fromJsVal(
+                                                                    bnd,
+                                                                    r,
+                                                                    [] as number[],
+                                                                  ))(_v)
+                                                              : ([] as number[]))(x.result),
+                                                      });
+                                                    },
+                                                    externOk,
+                                                  ),
+                                                ),
+                                                globals: _Map_fromEntries(
+                                                  map(
+                                                    (g: WasmGlobal) => _tuple(g.name, g),
+                                                    globals,
+                                                  ),
+                                                ),
+                                                eqs: eqs,
+                                                cmps: cmps,
+                                                shows: shows,
+                                                tojs: _Map_fromEntries(
+                                                  map(
+                                                    (i: number) =>
+                                                      _tuple(
+                                                        i,
+                                                        _Option_unwrapOr(0, _Map_get(i, bnd.toJs)),
+                                                      ),
+                                                    concat(concat(taskIdxs, unionIdxs), anyReach),
+                                                  ),
+                                                ),
+                                                froms: _Map_fromEntries(
+                                                  map(
+                                                    (i: number) =>
+                                                      _tuple(
+                                                        i,
+                                                        _Option_unwrapOr(
+                                                          0,
+                                                          _Map_get(i, bnd.fromJs),
+                                                        ),
+                                                      ),
+                                                    taskIdxs,
+                                                  ),
+                                                ),
+                                                cbs: cbs,
+                                              }))({
+                                              imports: _Map_fromEntries(
+                                                map(
+                                                  (im: [number, WasmImport]) =>
+                                                    (([i, m]: [number, WasmImport]) =>
+                                                      _tuple(m.name, i))(im),
+                                                  indexed(strImported),
+                                                ),
+                                              ),
+                                              strs: _Map_fromEntries(
+                                                map(
+                                                  (iv: [number, string]) =>
+                                                    (([i, v]: [number, string]) => _tuple(v, i))(
+                                                      iv,
                                                     ),
-                                                    back: ((_v) =>
-                                                      _v._tag === "XRep" &&
-                                                      _v.rep._tag === "RI32" &&
-                                                      _Option_isSome(glob)
-                                                        ? hostCall(bnd, "unboxBool")
-                                                        : _v._tag === "XRep" &&
-                                                            (({ rep: r }) =>
-                                                              (_Option_isSome(at) ||
-                                                                _Option_isSome(glob)) &&
-                                                              isRef(r))(_v)
-                                                          ? (({ rep: r }) =>
-                                                              fromJsVal(bnd, r, [] as number[]))(_v)
-                                                          : ([] as number[]))(x.result),
-                                                  });
-                                                },
-                                                externOk,
+                                                  indexed(litNames),
+                                                ),
                                               ),
-                                            ),
-                                            globals: _Map_fromEntries(
-                                              map((g: WasmGlobal) => _tuple(g.name, g), globals),
-                                            ),
-                                            eqs: eqs,
-                                            cmps: cmps,
-                                            shows: shows,
-                                            tojs: _Map_fromEntries(
+                                              toJs: _Map_fromEntries(
+                                                map(
+                                                  (ji: [number, number]) =>
+                                                    (([j, i]: [number, number]) =>
+                                                      _tuple(i, cvFirst + 2 * j))(ji),
+                                                  indexed(bndIdxs),
+                                                ),
+                                              ),
+                                              fromJs: _Map_fromEntries(
+                                                map(
+                                                  (ji: [number, number]) =>
+                                                    (([j, i]: [number, number]) =>
+                                                      _tuple(i, cvFirst + 2 * j + 1))(ji),
+                                                  indexed(bndIdxs),
+                                                ),
+                                              ),
+                                            }))(
+                                            _Map_fromEntries(
                                               map(
-                                                (i: number) =>
-                                                  _tuple(
-                                                    i,
-                                                    _Option_unwrapOr(0, _Map_get(i, bnd.toJs)),
-                                                  ),
-                                                concat(taskIdxs, unionIdxs),
+                                                (ji: [number, number]) =>
+                                                  (([j, i]: [number, number]) =>
+                                                    _tuple(i, cbFirst + j))(ji),
+                                                indexed(cbIdxs),
                                               ),
                                             ),
-                                            froms: _Map_fromEntries(
-                                              map(
-                                                (i: number) =>
-                                                  _tuple(
-                                                    i,
-                                                    _Option_unwrapOr(0, _Map_get(i, bnd.fromJs)),
-                                                  ),
-                                                taskIdxs,
+                                          ))(
+                                          cvFirst +
+                                            2 * length(bndIdxs) +
+                                            length(
+                                              filter(
+                                                (f: WasmFn) =>
+                                                  f.exported && _Set_has(f.name, convertible),
+                                                user.fns,
                                               ),
                                             ),
-                                          }))({
-                                          imports: _Map_fromEntries(
-                                            map(
-                                              (im: [number, WasmImport]) =>
-                                                (([i, m]: [number, WasmImport]) =>
-                                                  _tuple(m.name, i))(im),
-                                              indexed(strImported),
-                                            ),
-                                          ),
-                                          strs: _Map_fromEntries(
-                                            map(
-                                              (iv: [number, string]) =>
-                                                (([i, v]: [number, string]) => _tuple(v, i))(iv),
-                                              indexed(litNames),
-                                            ),
-                                          ),
-                                          toJs: _Map_fromEntries(
-                                            map(
-                                              (ji: [number, number]) =>
-                                                (([j, i]: [number, number]) =>
-                                                  _tuple(i, cvFirst + 2 * j))(ji),
-                                              indexed(bndIdxs),
-                                            ),
-                                          ),
-                                          fromJs: _Map_fromEntries(
-                                            map(
-                                              (ji: [number, number]) =>
-                                                (([j, i]: [number, number]) =>
-                                                  _tuple(i, cvFirst + 2 * j + 1))(ji),
-                                              indexed(bndIdxs),
-                                            ),
-                                          ),
-                                        }))(showFirst + length(showIdxs)))(
+                                        ))(showFirst + length(showIdxs)))(
                                       _Map_fromEntries(
                                         map(
                                           (ji: [number, number]) =>
