@@ -81,6 +81,7 @@ import {
   _Option_exists,
   _Option_match,
   _Option_unwrapOr,
+  _Result_map,
   _Result_match,
   _Set_fromArray,
   _Set_has,
@@ -472,12 +473,12 @@ const lexParts = (
   wholeEnd: number,
   doc: string[],
   toks: LocTok[][],
-): Result<LocTok[][], { end: number; start: number; message: string }> => {
+): Result<LocTok[][], { message: string; start: number; end: number }> => {
   while (true) {
     {
       const $loopMatch = _Array_head(parts);
       if ($loopMatch._tag === "None") {
-        return Ok(toks) as Result<LocTok[][], { end: number; start: number; message: string }>;
+        return Ok(toks) as Result<LocTok[][], { message: string; start: number; end: number }>;
       }
       if ($loopMatch._tag === "Some") {
         const { value: part } = $loopMatch;
@@ -547,108 +548,155 @@ const lexParts = (
     }
   }
 };
-const emit = (
-  src: string,
-  tok: Tok,
-  start: number,
-  stop: number,
-  doc: string[],
-  toks: LocTok[][],
-): Result<LocTok[], { end: number; start: number; message: string }> =>
-  go(src, stop, [] as string[], 0, true, pushTok(mkTok(tok, start, stop, doc), toks));
 const lexString = (
   src: string,
   i: number,
   doc: string[],
   toks: LocTok[][],
-): Result<LocTok[], { message: string; start: number; end: number }> =>
+): Result<{ toks: LocTok[][]; stop: number }, { message: string; start: number; end: number }> =>
   _Option_match(
     scanTemplate(src, i),
     () =>
       lexError("unterminated string literal", i, _Str_length(src)) as Result<
-        LocTok[],
+        { toks: LocTok[][]; stop: number },
         { message: string; start: number; end: number }
       >,
     (scanned) =>
-      _Result_match(
+      _Result_map(
+        (toks2: LocTok[][]) => ({ toks: toks2, stop: scanned.end }),
         lexParts(src, scanned.parts, 0, length(scanned.parts), i, scanned.end, doc, toks),
-        (e) => Err(e) as Result<LocTok[], { end: number; start: number; message: string }>,
-        (toks2) => go(src, scanned.end, [] as string[], 0, true, toks2),
       ),
   );
+const tokAt = (
+  tok: Tok,
+  start: number,
+  stop: number,
+  doc: string[],
+  toks: LocTok[][],
+): LocTok[][] => pushTok(mkTok(tok, start, stop, doc), toks);
 const go = (
   src: string,
-  i: number,
-  doc: string[],
-  nlRun: number,
-  lineTok: boolean,
-  toks: LocTok[][],
-): Result<LocTok[], { end: number; start: number; message: string }> =>
-  ((_v) =>
-    _v._tag === "None"
-      ? (Ok(bufToks(pushTok(mkTok(TEof as Tok, i, i, doc), toks))) as Result<
-          LocTok[],
-          { end: number; start: number; message: string }
-        >)
-      : _v._tag === "Some" && (({ value: c }) => isSpace(c))(_v)
-        ? (({ value: c }) =>
-            c === "\n"
-              ? ((n: number) =>
-                  ((kept: string[]) => go(src, i + 1, kept, n, false, toks))(
-                    n < 2 ? doc : ([] as string[]),
-                  ))(nlRun + 1)
-              : go(src, i + 1, doc, nlRun, lineTok, toks))(_v)
-        : _v._tag === "Some" && _v.value === "/" && _Option_contains("/", _Str_get(i + 1, src))
-          ? ((_v) =>
-              _v._tag === "Trailing"
-                ? (({ stop }) => go(src, stop, doc, nlRun, lineTok, toks))(_v)
-                : _v._tag === "PlainOwn"
-                  ? (({ stop }) => go(src, stop, [] as string[], 0, lineTok, toks))(_v)
-                  : _v._tag === "DocLine"
-                    ? (({ text, stop }) =>
-                        go(src, stop, _Array_append(text, doc), 0, lineTok, toks))(_v)
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(scanComment(src, i, lineTok))
-          : _v._tag === "Some"
-            ? (({ value: c }) =>
-                _Str_slice(i, i + 3, src) === "..."
-                  ? emit(src, TSpread as Tok, i, i + 3, doc, toks)
-                  : _Option_match(
-                      digraphTok(_Str_slice(i, i + 2, src)),
-                      () =>
-                        c === '"'
-                          ? lexString(src, i, doc, toks)
-                          : numStart(src, i, c)
-                            ? ((j: number) =>
-                                ((raw: string) =>
-                                  emit(src, TNum(numValue(raw), raw), i, j, doc, toks))(
-                                  _Str_slice(i, j, src),
-                                ))(scanWhile(isNumChar, src, i + 1))
-                            : _Option_match(
-                                punctTok(c),
-                                () =>
-                                  isIdStart(c)
-                                    ? ((j: number) =>
-                                        emit(
-                                          src,
-                                          identTok(_Str_slice(i, j, src)),
-                                          i,
-                                          j,
-                                          doc,
-                                          toks,
-                                        ))(scanWhile(isIdChar, src, i + 1))
-                                    : (lexError(`unexpected char '${c}'`, i, i + 1) as Result<
-                                        LocTok[],
-                                        { message: string; start: number; end: number }
-                                      >),
-                                (t) => emit(src, t, i, i + 1, doc, toks),
-                              ),
-                      (t) => emit(src, t, i, i + 2, doc, toks),
+  i0: number,
+  doc0: string[],
+  nlRun0: number,
+  lineTok0: boolean,
+  toks0: LocTok[][],
+): Result<LocTok[], { message: string; start: number; end: number }> => {
+  let i: number = i0;
+  let doc: string[] = doc0;
+  let nlRun: number = nlRun0;
+  let lineTok: boolean = lineTok0;
+  let toks: LocTok[][] = toks0;
+  while (true) {
+    const _step = ((_v) =>
+      _v._tag === "None"
+        ? _done(
+            Ok(bufToks(pushTok(mkTok(TEof as Tok, i, i, doc), toks))) as Result<
+              LocTok[],
+              { message: string; start: number; end: number }
+            >,
+          )
+        : _v._tag === "Some" && (({ value: c }) => isSpace(c))(_v)
+          ? (({ value: c }) =>
+              c === "\n"
+                ? _recur(i + 1, nlRun + 1 < 2 ? doc : ([] as string[]), nlRun + 1, false, toks)
+                : _recur(i + 1, doc, nlRun, lineTok, toks))(_v)
+          : _v._tag === "Some" && _v.value === "/" && _Option_contains("/", _Str_get(i + 1, src))
+            ? ((_v) =>
+                _v._tag === "Trailing"
+                  ? (({ stop }) => _recur(stop, doc, nlRun, lineTok, toks))(_v)
+                  : _v._tag === "PlainOwn"
+                    ? (({ stop }) => _recur(stop, [] as string[], 0, lineTok, toks))(_v)
+                    : _v._tag === "DocLine"
+                      ? (({ text, stop }) =>
+                          _recur(stop, _Array_append(text, doc), 0, lineTok, toks))(_v)
+                      : (() => {
+                          throw new Error("non-exhaustive match");
+                        })())(scanComment(src, i, lineTok))
+            : _v._tag === "Some" && _v.value === '"'
+              ? _Result_match(
+                  lexString(src, i, doc, toks),
+                  (e) =>
+                    _done(
+                      Err(e) as Result<LocTok[], { message: string; start: number; end: number }>,
+                    ),
+                  (next) => _recur(next.stop, [] as string[], 0, true, next.toks),
+                )
+              : _v._tag === "Some"
+                ? (({ value: c }) =>
+                    _Result_match(
+                      nextTok(src, i, c),
+                      (e) =>
+                        _done(
+                          Err(e) as Result<
+                            LocTok[],
+                            { message: string; start: number; end: number }
+                          >,
+                        ),
+                      (next) =>
+                        _recur(
+                          next.stop,
+                          [] as string[],
+                          0,
+                          true,
+                          tokAt(next.tok, i, next.stop, doc, toks),
+                        ),
                     ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(_Str_get(i, src));
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(_Str_get(i, src));
+    if (_step._tag === "recur") {
+      [i, doc, nlRun, lineTok, toks] = _step.args;
+      continue;
+    }
+    return _step.value;
+  }
+};
+const nextTok = (
+  src: string,
+  i: number,
+  c: string,
+): Result<{ tok: Tok; stop: number }, { message: string; start: number; end: number }> =>
+  _Str_slice(i, i + 3, src) === "..."
+    ? (Ok({ tok: TSpread as Tok, stop: i + 3 }) as Result<
+        { tok: Tok; stop: number },
+        { message: string; start: number; end: number }
+      >)
+    : _Option_match(
+        digraphTok(_Str_slice(i, i + 2, src)),
+        () =>
+          numStart(src, i, c)
+            ? ((j: number) =>
+                ((raw: string) =>
+                  Ok({ tok: TNum(numValue(raw), raw), stop: j }) as Result<
+                    { tok: Tok; stop: number },
+                    { message: string; start: number; end: number }
+                  >)(_Str_slice(i, j, src)))(scanWhile(isNumChar, src, i + 1))
+            : _Option_match(
+                punctTok(c),
+                () =>
+                  isIdStart(c)
+                    ? ((j: number) =>
+                        Ok({ tok: identTok(_Str_slice(i, j, src)), stop: j }) as Result<
+                          { tok: Tok; stop: number },
+                          { message: string; start: number; end: number }
+                        >)(scanWhile(isIdChar, src, i + 1))
+                    : (lexError(`unexpected char '${c}'`, i, i + 1) as Result<
+                        { tok: Tok; stop: number },
+                        { message: string; start: number; end: number }
+                      >),
+                (t) =>
+                  Ok({ tok: t, stop: i + 1 }) as Result<
+                    { tok: Tok; stop: number },
+                    { message: string; start: number; end: number }
+                  >,
+              ),
+        (t) =>
+          Ok({ tok: t, stop: i + 2 }) as Result<
+            { tok: Tok; stop: number },
+            { message: string; start: number; end: number }
+          >,
+      );
 export const lex: (
   src: string,
 ) => Result<LocTok[], { end: number; start: number; message: string }> = (src: string) =>

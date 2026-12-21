@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "2fd45691c45240fa5d36d151f540ee0bcf4cb3ab",
+  "sourceRevision": "0eb80ec492572c7b57a11541bd875461c38ee019",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -32,7 +32,7 @@
     "packages/compiler/src/infer/scc.ts": "852d538eda3c585c86a709515d520e78c7b5a3984dcfec13629aa8bdc0b37a49",
     "packages/compiler/src/infer/schemes.ts": "26e105293f8992f0e7ba3a076ffadf703d74b3e9f8a5c36762b7b94d8789b5a3",
     "packages/compiler/src/infer/types.ts": "a6dd214b096fbd697674e993e5365e0de0b8ad1ba2c4c3f7f475159056b4472a",
-    "packages/compiler/src/lexer/lexer.ts": "39d0f81c1c6c09039e489e0cf9f6cdd2d8362bf890f2457493ff226a49b83a7b",
+    "packages/compiler/src/lexer/lexer.ts": "7ce68ad70904bc8e62ae7e30d16a499636ad6131eb360df3992ae36a4fbce936",
     "packages/compiler/src/lexer/str-scan.ts": "000173b1cd73e0088ee595e0b94c1e9a0ef6453b9c9b4a2d5398f6bf9c3b2db7",
     "packages/compiler/src/module/host.d.mts": "6f27fc7b7e685aee0f421e35324b376e74c73b85a64b966a1674abbdd090067d",
     "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
@@ -80,7 +80,7 @@
     "packages/compiler/src/infer/scc.ts": "2473edc7406a44885ad028e14be47801856baee9b36d8b45506cf28f6dc1a96b",
     "packages/compiler/src/infer/schemes.ts": "cd5751823935a010a092799abb734e0ca8b950d273eff9389c0a26e441ea2340",
     "packages/compiler/src/infer/types.ts": "8fca4dff002165acefe2fabf20fcb23a9c12fc87668809a3c5ed93b47d9b5695",
-    "packages/compiler/src/lexer/lexer.ts": "693be423ab4617f0be9ec37073f10e5bc9a917c4cadfea92e18dbb5b016c5a07",
+    "packages/compiler/src/lexer/lexer.ts": "f0fb5dfc1b0ff3bd8d9037b011ad0fed065a3a677b39de1de0273981162ef3c5",
     "packages/compiler/src/lexer/str-scan.ts": "04d301007c792c78c2d0617e8fe99ba17a20841fc116d1cded145bd6c8085066",
     "packages/compiler/src/module/host.d.mts": "29630e71b730d3d2b683efd7e25d861d91050674d0f609cf85220eeb27b7a35c",
     "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",

@@ -12,8 +12,9 @@ import { isErr } from "@onrails/result";
 import { pretty } from "../pretty";
 import { err, ok, type Result, type Task } from "../task";
 import type { CompileWorkerRequest, CompileWorkerResponse } from "./compile.worker";
+import { wasmSummary } from "./wasm-summary";
 
-export type PlaygroundCompileOk = CompileTargets & { ms: number };
+export type PlaygroundCompileOk = CompileTargets & { wasm: string; ms: number };
 export type PlaygroundCompileErr = {
   diagnostics?: Diagnostic[];
   message?: string;
@@ -38,7 +39,7 @@ const syncCompile = (source: string): Result<PlaygroundCompileOk, PlaygroundComp
     });
     const ms = performance.now() - start;
     if (isErr(result)) return err({ diagnostics: result.error, ms });
-    return ok({ ...result.value, ms });
+    return ok({ ...result.value, wasm: "", ms });
   } catch (e: unknown) {
     return err({
       message: e instanceof Error ? e.message : String(e),
@@ -61,7 +62,7 @@ export const compileSyncTask =
       pretty(result.value.ts),
       pretty(result.value.dts),
     ]);
-    return ok({ js, ts, dts, ms: result.value.ms });
+    return ok({ js, ts, dts, wasm: wasmSummary(source), ms: result.value.ms });
   };
 
 export const createPlaygroundCompiler = (): PlaygroundCompiler => {
@@ -93,7 +94,7 @@ export const createPlaygroundCompiler = (): PlaygroundCompiler => {
     if (!entry) return;
     pending.delete(msg.id);
     if (msg.ok) {
-      entry.resolve(ok({ js: msg.js, ts: msg.ts, dts: msg.dts, ms: msg.ms }));
+      entry.resolve(ok({ js: msg.js, ts: msg.ts, dts: msg.dts, wasm: msg.wasm, ms: msg.ms }));
       return;
     }
     if ("diagnostics" in msg) {
