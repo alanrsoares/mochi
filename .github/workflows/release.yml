@@ -1,0 +1,93 @@
+name: Release
+
+# Builds the `mochi` and `mochi-lsp` binaries on every platform (ADR 0237).
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# A `v*` tag also publishes them on that tag's GitHub release. A pull request
+# that changes the release files builds and tests them, and publishes nothing.
+# Each asset is `mochi-<os>-<arch>.tar.gz` with a SHA256 file next to it.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/build-release.ts
+      - scripts/smoke-release.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: macos-arm64 }
+          # AOT builds only for the platform it runs on, so Intel macOS is a JIT build.
+          - { os: macos-latest, target: macos-x64, flags: "--jit --target=bun-darwin-x64", cross: true }
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: windows-latest, target: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # Pinned: `--aot` is experimental, so a Bun upgrade needs a new measurement (ADR 0231).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Check the version
+        run: |
+          version=$(jq -r .version packages/cli/package.json)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in packages/cli/package.json"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: bun scripts/build-release.ts --outdir=out ${{ matrix.flags }}
+      - name: Smoke test
+        if: ${{ !matrix.cross }}
+        run: scripts/smoke-release.sh out "$VERSION"
+      - name: Package
+        run: |
+          name="mochi-${{ matrix.target }}.tar.gz"
+          cp LICENSE out/
+          tar -czf "$name" -C out .
+          if command -v shasum >/dev/null; then shasum -a 256 "$name"; else sha256sum "$name"; fi > "$name.sha256"
+          cat "$name.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: mochi-*.tar.gz*
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "mochi $GITHUB_REF_NAME" --generate-notes dist/*

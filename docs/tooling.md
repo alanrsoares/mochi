@@ -46,6 +46,22 @@ parser's `readonly Stmt[]` ([ADR 0109](adr/0109-bootstrap-ast-is-the-public-ast.
 `mapProgramExprs` from `@mochi/codemod` maps every expression. Output goes through the
 bootstrap formatter, so comments, JSX, and unparsable regions come back as written.
 
+## Releases
+
+A `v*` tag builds `mochi` and `mochi-lsp` for five platforms and publishes them on
+GitHub ([ADR 0237](adr/0237-tagged-binary-releases.md)). To release:
+
+1. Set the version in `packages/cli/package.json` and `packages/lsp/package.json`,
+   and merge that to `main`.
+2. `git tag v0.1.0 && git push origin v0.1.0`
+
+The workflow stops if the tag and the version differ. To test the binaries locally:
+`bun scripts/build-release.ts --outdir=out && scripts/smoke-release.sh out 0.1.0`.
+
+JavaScript and wasm output from a binary needs nothing else from this repo.
+TypeScript output that uses the prelude imports `@mochi/runtime`, which is not on
+npm, so it type-checks and runs only inside this workspace.
+
 ## Mochi in a Bun TypeScript codebase
 
 Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
