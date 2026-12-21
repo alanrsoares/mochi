@@ -536,6 +536,29 @@ let opaqueRow = (names: Set<string>, row) => switch row {
   | r => r
 }
 
+// Whether a type names one of `names`: most types do not, and one that does
+// not needs no copy.
+let mentions = (names: Set<string>, ty) => switch ty {
+  | Types.TyCon(n, args) => Set.has(n, names) || mentionsAny(names, args)
+  | Types.TyFn(a, b) => mentions(names, a) || mentions(names, b)
+  | Types.TyRecord(row) => rowMentions(names, row)
+  | Types.TyOneOf(ms) => mentionsAny(names, ms)
+  | _ => false
+}
+let mentionsAny = (names: Set<string>, ts: [Types.Ty]) => switch ts {
+  | [] => false
+  | _ => Array.find(t => mentions(names, t), ts) |> Option.isSome
+}
+let rowMentions = (names: Set<string>, row) => switch row {
+  | Types.RowExtend(_, t, _, rest) => mentions(
+      names,
+      t
+    ) || rowMentions(names, rest)
+  | _ => false
+}
+// The names that `aliasTys` replaces.
+let aliasNames = ["Task", "Promise", "AbortSignal", "Dict", "List"]
+
 let aliasRow = row => switch row {
   | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
       l,
@@ -676,7 +699,9 @@ type WasmOwn = {
 
 // Each distinct node once (ADR 0232), by a key made from its root and its
 // children's ids: a graph's types repeat each subterm about 32 times.
+// `seen` finds a repeat by its text (`tyRepr`), without a walk of it.
 type WasmIntern = {
+  seen: Map<string, number>,
   ids: Map<string, number>,
   owns: Map<number, WasmOwn>,
   stamp: number
@@ -808,6 +833,14 @@ let ownOf = (ty, w, kks: [Option<string>], gens: Map<string, WasmGeneric>, bases
 // stamped when the walk enters it, so a node's stamp is its place in a walk
 // of each type in full, where a repeat adds nothing new.
 let internTy = (ty, gens: Map<string, WasmGeneric>, bases: Map<string, number>, st: WasmIntern) =>
+  let repr = tyRepr(ty) in
+    switch Map.get(repr, st.seen) {
+      | Some(id) => { id, st }
+      | None => let r = internNew(ty, gens, bases, st) in
+          { ...r, st: { ...r.st, seen: Map.set(repr, r.id, r.st.seen) } }
+    }
+
+let internNew = (ty, gens: Map<string, WasmGeneric>, bases: Map<string, number>, st: WasmIntern) =>
   let w = widenLits(ty) in
   let kids = internAll(
     nodeKids(w),
@@ -825,6 +858,7 @@ let internTy = (ty, gens: Map<string, WasmGeneric>, bases: Map<string, number>, 
           {
             id,
             st: {
+              seen: kids.st.seen,
               ids: Map.set(key, id, kids.st.ids),
               owns: Map.set(id, { ...own, stamp: st.stamp }, kids.st.owns),
               stamp: kids.st.stamp
@@ -843,11 +877,17 @@ let internAll = (ts, gens: Map<string, WasmGeneric>, bases: Map<string, number>,
 
 // The scan of `types`: the key of each, and every closed record, arrow and
 // array type in the slice that they mention at any depth, with their keys,
-// in the order of a walk of each type in full, each node once. A walk per
+// in the order of a walk of each type in full, each node once. `keyAt` is the
+// key of any type that the scan met, or `None`. A walk per
 // kind that calls `tyKey` at each node costs time in the square of the
 // type's depth; a walk per type costs time in the size of each repeat.
 export let scanAll = (types, gens: Map<string, WasmGeneric>, bases: Map<string, number>) =>
-  let st0 = { ids: Map.fromEntries([]), owns: Map.fromEntries([]), stamp: 0 } in
+  let st0 = {
+    seen: Map.fromEntries([]),
+    ids: Map.fromEntries([]),
+    owns: Map.fromEntries([]),
+    stamp: 0
+  } in
   // The roots by index: a `Map` adds an entry without a copy of the rest.
   let (roots, st) = loop (i = 0, st = st0, roots = Map.fromEntries([])) {
     switch Array.get(i, types) {
@@ -858,6 +898,10 @@ export let scanAll = (types, gens: Map<string, WasmGeneric>, bases: Map<string, 
   } in
   let owns = Map.values(st.owns) |> Array.sortBy(o => o.stamp) in
     {
+      keyAt: (ty: Types.Ty) =>
+        Map.get(tyRepr(ty), st.seen)
+          |> Option.flatMap(id => Map.get(id, st.owns))
+          |> Option.flatMap(o => o.key),
       keys: Map.values(roots)
         |> map(id => Map.get(id, st.owns) |> Option.flatMap(o => o.key)),
       recs: owns |> Array.flatMap(o => o.recs),
@@ -950,7 +994,7 @@ let unitVariants = (variants: [WasmVariant], bases: Map<string, number>, acc: Se
 
 // A curried arrow of `arity` parameters to a result, each a number, a bool or
 // one of the module's variants.
-let sigOf = (ty, arity, bases: Map<string, number>) =>
+export let sigOf = (ty, arity, bases: Map<string, number>) =>
   arity == 0
     ? repOf(ty, bases) |> Option.map(result => { params: [], result })
     : switch ty {
@@ -959,6 +1003,38 @@ let sigOf = (ty, arity, bases: Map<string, number>) =>
             sigOf(to, arity - 1, bases)
               |> Option.map(s => { ...s, params: [r] ++ s.params }))
       | _ => None
+    }
+
+// `repOf` of a type that the scan may have met: a lookup, not a walk that
+// makes its key again.
+let repIn = (ty, tys) => switch tys.repSeen(ty) {
+  | Some(rep) => Some(rep)
+  | None => repOf(ty, tys.bases)
+}
+
+// The arrow type of each partial application of a function of type `ty` to
+// fewer than `n` arguments. Only the first is looked up by type: an arrow's
+// result is the next one.
+let arrowsOf = (ty, n, tys) =>
+  loop (i = 0, rep = repIn(ty, tys), acc = []) {
+    i == n
+      ? Some(acc)
+      : switch rep |> Option.flatMap(r => recOfArrowIn(tys.arrows, r)) {
+        | Some(a) => recur(i + 1, Some(a.result), Array.append(a, acc))
+        | None => None
+      }
+  }
+
+// `sigOf` from the arrow types.
+export let sigIn = (ty, arity, tys) =>
+  let arrows = paramTys(ty, arity)
+    |> Option.flatMap(_ => arrowsOf(ty, arity, tys))
+    |> Option.unwrapOr([]) in
+    switch Array.get(arity - 1, arrows) {
+      | Some(last) => Some(
+          { params: arrows |> map(a => a.param), result: last.result }
+        )
+      | None => sigOf(ty, arity, tys.bases)
     }
 
 // Each element with its index.
@@ -1466,6 +1542,10 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
       arrows: Map.fromEntries(arrowList |> map(a => (a.clo, a))),
       arrs: Map.fromEntries(arrList |> map(a => (a.idx, a))),
       bases,
+      repSeen: (ty: Types.Ty) =>
+        Array.head(scans)
+          |> Option.flatMap(s => s.keyAt(ty))
+          |> Option.flatMap(k => repOfKey(k, bases)),
       names: Map.fromEntries(
         Map.keys(bases)
           |> Array.flatMap(k =>
@@ -1515,15 +1595,16 @@ let exprKind = e => switch e {
 
 // `declared` holds the schemes before `mono.mochi`: an export generic only in
 // its result has its variables at unit in `env`, but no value of them reaches
-// JS, so the unit check reads the declared type.
-let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, declared: Map<string, Schemes.Scheme>, bases: Map<string, number>, units: Set<string>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
+// JS, so the unit check reads the declared type. `sigFor` is `sigOf` or
+// `sigIn`: the runtime helpers have no scan to read.
+let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme>, declared: Map<string, Schemes.Scheme>, sigFor, bases: Map<string, number>, units: Set<string>, tys: Map<string, Types.Ty>, convertible: Set<string>, sp) =>
   let names = params
     |> Array.flatMap(p => paramName(p) |> Option.mapOr([], n => [n])) in
     Array.length(params) == 0
       ? unsupported("nullary function '${name}'", sp)
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
-      : switch Map.get(name, env) |> Option.flatMap(s => sigOf(s.ty, Array.length(names), bases)) {
+      : switch Map.get(name, env) |> Option.flatMap(s => sigFor(s.ty, Array.length(names))) {
         | Some(_) when exported && (Map.get(name, declared) |> Option.orElse(Map.get(name, env)) |> Option.mapOr(false, s => unitPastParams(s.ty, Array.length(names), units, bases))) => unsupported(
             "unit in the signature of exported '${name}' (only as a parameter)",
             sp
@@ -1559,11 +1640,11 @@ let globalOf = (name, body, exported, env: Map<string, Schemes.Scheme>, bases: M
 // Every function and top-level value a module declares, each with its span
 // table, functions indexed from `first`, plus a diagnostic per statement
 // outside the slice and the names of those that failed.
-let collectFns = (items, env: Map<string, Schemes.Scheme>, declared: Map<string, Schemes.Scheme>, bases: Map<string, number>, units: Set<string>, first, exportable, convertible: Set<string>) =>
+let collectFns = (items, env: Map<string, Schemes.Scheme>, declared: Map<string, Schemes.Scheme>, sigFor, bases: Map<string, number>, units: Set<string>, first, exportable, convertible: Set<string>) =>
   items
     |> Array.reduce(
       (acc, item) => switch item.stmt {
-        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, declared, bases, units, item.tys, convertible, sp) {
+        | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), exported, _, sp) => switch fnOf(name, params, body, exported && exportable, first + Array.length(acc.fns), env, declared, sigFor, bases, units, item.tys, convertible, sp) {
             | Ok(f) => { ...acc, fns: acc.fns ++ [f] }
             | Err(es) => {
                 ...acc,
@@ -5348,13 +5429,9 @@ let stubsOf = (fns: [WasmFn], used, env: Map<string, Schemes.Scheme>, tys, envBa
       |> Array.reduce(
         (acc, f) =>
           let n = Array.length(f.sig.params) in
-          let found = upTo(n)
-            |> map(k =>
-              Map.get(f.name, env)
-                |> Option.flatMap(sc => dropParams(sc.ty, k))
-                |> Option.flatMap(t => repOf(t, tys.bases))
-                |> Option.flatMap(r => recOfArrowIn(tys.arrows, r))) in
-            switch allSome(found) {
+          let found = Map.get(f.name, env)
+            |> Option.flatMap(sc => arrowsOf(sc.ty, n, tys)) in
+            switch found {
               | Some(arrows) => let at = Array.length(acc.stubs) in
                   {
                     ...acc,
@@ -5834,8 +5911,12 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       }))
       ++ (Array.contains("VNode", declared) ? [] : ["VNode"])
   ) in
+  let replaced = Set.union(opaque, Set.fromArray(aliasNames)) in
   let typed0 = typedIn
-    |> map(t => { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) }) in
+    |> map(t =>
+      mentions(replaced, t.ty)
+        ? { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) }
+        : t) in
   // Each extern that returns a `Task`, and its arity (ADR 0215).
   let taskExts = Map.fromEntries(
     stmts
@@ -5991,7 +6072,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | Ast.SLet(name, _, _, Ast.ELambda(params, _, _), exported, _, _) => (exported
           ? Map.get(name, progEnv)
           : None)
-          |> Option.flatMap(s => sigOf(s.ty, Array.length(params), tys.bases))
+          |> Option.flatMap(s => sigIn(s.ty, Array.length(params), tys))
           |> Option.flatMap(sig => bndReach(tys, sig))
           |> Option.mapOr([], reach => [(name, reach)])
       | _ => []
@@ -6142,6 +6223,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     progItems,
     progEnv,
     env,
+    (ty: Types.Ty, arity: number) => sigIn(ty, arity, tys),
     tys.bases,
     tys.units,
     k,
@@ -6152,6 +6234,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     #{},
+    (ty: Types.Ty, arity: number) => sigOf(ty, arity, #{}),
     #{},
     Set.empty,
     k + Array.length(user.fns),
@@ -6167,6 +6250,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
           ...g,
           index: Array.length(litNames) + Array.length(externVals) + i
         }) in
+  let stubFirst = k + Array.length(all) in
   let made = stubsOf(
     user.fns,
     (user.fns |> Array.flatMap(f => uses(f.body)))
@@ -6174,7 +6258,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     progEnv,
     tys,
     Array.length(tys.types),
-    k + Array.length(all)
+    stubFirst
   ) in
   let stubs = made.stubs in
   let hasInit = !tys.capped && Array.length(globals) > 0 in
@@ -6232,18 +6316,19 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     stubs
       |> Array.filter(st => st.k == 0)
       |> map(st =>
-        (
-          st.f.name,
-          {
-            first: st.index,
-            envs: stubs
-              |> Array.filter(x => x.f.name == st.f.name)
-              |> map(x => x.env),
-            clos: stubs
-              |> Array.filter(x => x.f.name == st.f.name)
-              |> map(x => x.arrow.clo)
-          }
-        ))
+        // A function's stubs are next to each other, one per parameter.
+        let own = upTo(Array.length(st.f.sig.params))
+          |> Array.flatMap(k =>
+            Array.get(st.index - stubFirst + k, stubs)
+              |> Option.mapOr([], x => [x])) in
+          (
+            st.f.name,
+            {
+              first: st.index,
+              envs: own |> map(x => x.env),
+              clos: own |> map(x => x.arrow.clo)
+            }
+          ))
   ) in
   // Two converters per struct type an export or an extern reaches, after
   // the compare functions (ADR 0180, ADR 0206).

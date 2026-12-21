@@ -6,6 +6,8 @@ import {
   repOfKey,
   scanAll,
   scanTy,
+  sigIn,
+  sigOf,
   tyKey,
   tyRepr
 } from "./emit.mochi"
@@ -118,4 +120,46 @@ test("scanAll keys each type and lists each shape once, in walk order", () =>
         s.arrows |> map(a => a.key),
         s.arrs |> map(a => let (k, _) = a in k)
       )
+    ))
+
+test("scanAll's keyAt is tyKey's for each type it met, at any depth", () =>
+  let s = scanAll(tys, Map.fromEntries([]), bases) in
+  let inner = [
+    str,
+    Types.TyCon("Array", [num]),
+    rec([("b", num, false), ("a", str, true)]),
+    Types.TyFn(rec([("f", Types.TyFn(str, num), false)]), str)
+  ] in
+    assertEq(
+      tys ++ inner |> map(t => tyKey(t, bases)),
+      tys ++ inner |> map(t => s.keyAt(t))
+    ))
+
+test("sigIn is sigOf, whether or not the scan met the type", () =>
+  let f = Types.TyFn(num, Types.TyFn(str, Types.TyCon("T", []))) in
+  let unmet = Types.TyFn(str, num) in
+  let s = scanAll([f], Map.fromEntries([]), bases) in
+  let keys = s.arrows |> map(a => a.key) in
+  let all = Map.fromEntries(
+    [("T", 0), ("Option", -1)]
+      ++ (Array.range(0, Array.length(keys))
+        |> Array.flatMap(i =>
+          Array.get(i, keys) |> Option.mapOr([], k => [(k, 10 + i)])))
+  ) in
+  let arrow = a => switch (Map.get(a.key, all), repOfKey(a.fromKey, all), repOfKey(a.toKey, all)) {
+    | (Some(i), Some(param), Some(result)) => [
+        (i, { clo: i, code: i, param, result })
+      ]
+    | _ => []
+  } in
+  let info = {
+    bases: all,
+    arrows: Map.fromEntries(s.arrows |> Array.flatMap(arrow)),
+    repSeen: (t: Types.Ty) =>
+      s.keyAt(t) |> Option.flatMap(k => repOfKey(k, all))
+  } in
+  let cases = [(f, 0), (f, 1), (f, 2), (f, 3), (unmet, 1), (num, 1)] in
+    assertEq(
+      cases |> map(c => let (t, n) = c in sigOf(t, n, all)),
+      cases |> map(c => let (t, n) = c in sigIn(t, n, info))
     ))
