@@ -3267,4 +3267,23 @@ export let out = (n: number) => Map.size(computed(n, n)) * 100 + Map.size(litera
     expect(ex.out?.(3)).toBe(1);
     expect(js.out?.(3)).toBe(1);
   });
+
+  test("tuple, record, variant and array keys hash by structure (ADR 0222)", () => {
+    const mod = wasmModule(
+      bytesOf(`type Pt = | P(number, number) | Q
+export let tup = (n: number) => let m = Array.range(0, n) |> Array.reduce((m, i) => Map.set((i % 10, floor(i / 10), "s"), i, m), Map.empty) in Map.get((3, 4, "s"), m) |> Option.unwrapOr(-1)
+export let rec = (n: number) => let m = Array.range(0, n) |> Array.reduce((m, i) => Map.set({ x: i, y: -0, b: i > 5 }, i, m), Map.empty) in Map.get({ x: 7, y: 0, b: true }, m) |> Option.unwrapOr(-1)
+export let vs = (n: number) => Set.size(Set.fromArray([P(1, n), P(1, n), Q, Q, P(2, n)]))
+export let arrs = (n: number) => Set.size(Set.fromArray([[n], [n], [n, 1]]))
+export let bulk = (n: number) => (Set.has((1, n), Set.diff(Set.fromArray([(0, n), (1, n)]), Set.fromArray([(0, n)]))) ? 1 : 0) + (Set.has({ x: n }, Set.intersect(Set.fromArray([{ x: 0 }, { x: n }]), Set.fromArray([{ x: n }]))) ? 10 : 0) + (Set.has(P(2, n), Set.diff(Set.fromArray([Q, P(2, n)]), Set.fromArray([Q]))) ? 100 : 0)`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.tup?.(200)).toBe(43);
+    expect(ex.rec?.(300)).toBe(7);
+    expect(ex.vs?.(3)).toBe(3);
+    expect(ex.arrs?.(3)).toBe(2);
+    // `Set.diff` and `Set.intersect` bulk-build the index; a lookup must find
+    // each struct key by the same hash.
+    expect(ex.bulk?.(3)).toBe(111);
+  });
 });
