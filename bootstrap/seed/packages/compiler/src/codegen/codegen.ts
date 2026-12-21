@@ -1020,11 +1020,15 @@ const freshName: <A>(
   },
 );
 /**
- * Each prelude helper the module also binds, with the alias an operator call
- * uses for it. `taken` is every name the source binds or reads: an open
- * module may read a free host global spelled like an alias. `caller` is the JS backend with `runtime: false`, where the
- * alias reads the caller's helper at the top of the module: a top-level
- * binding of the same name would shadow it there, so that name gets no alias.
+ * Each prelude helper the module binds or reaches through a binding, with
+ * the alias an operator call uses for it. An inlined helper that calls a
+ * bound name (`_Map_fromEntries` -> `eq`) would call the binding, so it gets
+ * a self-contained alias too. `taken` is every name the source binds or
+ * reads: an open module may read a free host global spelled like an alias.
+ * `caller` is the JS backend with `runtime: false`, where the alias reads the
+ * caller's helper at the top of the module: a top-level binding of the same
+ * name would shadow it there, so that name gets no alias. The caller's
+ * helpers are not inlined, so only a direct binding counts there.
  */
 const noOpAliases: Map<string, string> = new Map<string, string>();
 const opAliasMap: <A>(
@@ -1032,25 +1036,38 @@ const opAliasMap: <A>(
   taken: Set<string>,
   topNames: Set<string>,
   jsDefs: Map<string, A>,
+  runtimeDeps: Map<string, string[]>,
   caller: boolean,
 ) => Map<string, string> = _curry(
-  5,
+  6,
   <A>(
     userNames: Set<string>,
     taken: Set<string>,
     topNames: Set<string>,
     jsDefs: Map<string, A>,
+    runtimeDeps: Map<string, string[]>,
     caller: boolean,
-  ) =>
-    reduce(
-      _curry(2, (m: Map<string, string>, n: string) =>
-        _Map_has(n, jsDefs) && !(caller && _Set_has(n, topNames))
-          ? _Map_set(n, freshName(taken, jsDefs, `_op_${n}`, 1), m)
-          : m,
-      ),
-      noOpAliases,
-      _Set_toArray(userNames),
-    ),
+  ) => {
+    const bound: string[] = filter((n: string) => _Map_has(n, jsDefs), _Set_toArray(userNames));
+    const reaches: (a: string) => boolean = (n: string) =>
+      caller
+        ? _Set_has(n, userNames)
+        : someOf(
+            (d: string) => _Set_has(d, userNames),
+            _Set_toArray(closeRefsFrom([n], 0, _Set_fromArray([n]), runtimeDeps)),
+          );
+    return length(bound) === 0
+      ? noOpAliases
+      : reduce(
+          _curry(2, (m: Map<string, string>, n: string) =>
+            reaches(n) && !(caller && _Set_has(n, topNames))
+              ? _Map_set(n, freshName(taken, jsDefs, `_op_${n}`, 1), m)
+              : m,
+          ),
+          noOpAliases,
+          _Map_keys(jsDefs),
+        );
+  },
 );
 /**
  * Marks a use of an aliased operator in the reference set. Not an identifier,
@@ -1549,7 +1566,7 @@ const genExpr = (ctx: GCtx, e: Expr): string =>
                                                           );
                                                           return prim
                                                             ? `new Map([${pairs}])`
-                                                            : `_Map_fromEntries([${pairs}])`;
+                                                            : `${_Map_getOr("_Map_fromEntries", "_Map_fromEntries", ctx.opAliases)}([${pairs}])`;
                                                         },
                                                         (t) => `new ${t}()`,
                                                       ))(_v)
@@ -5156,7 +5173,15 @@ const exprRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
                                                               entries,
                                                             )
                                                               ? acc
-                                                              : _Set_add("_Map_fromEntries", acc),
+                                                              : _Map_has(
+                                                                    "_Map_fromEntries",
+                                                                    ctx.opAliases,
+                                                                  )
+                                                                ? _Set_add(
+                                                                    `${opMarker}_Map_fromEntries`,
+                                                                    acc,
+                                                                  )
+                                                                : _Set_add("_Map_fromEntries", acc),
                                                           ))(_v)
                                                       : _v._tag === "EInterp"
                                                         ? (({ parts }) =>
@@ -5430,25 +5455,36 @@ const withOpAliases: <A>(
   ctx: GCtx,
   stmts: Stmt[],
   jsDefs: Map<string, A>,
+  runtimeDeps: Map<string, string[]>,
   caller: boolean,
-) => GCtx = _curry(4, <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, caller: boolean) => {
-  const refs: Set<string> = collectValueRefs(
-    { ...ctx, opAliases: noOpAliases },
-    stmts,
-    0,
-    _Set_fromArray([] as string[]),
-  );
-  return {
-    ...ctx,
-    opAliases: opAliasMap(
-      ctx.userNames,
-      _Set_union(ctx.userNames, refs),
-      boundNames(_Set_fromArray([] as string[]), stmts),
-      jsDefs,
-      caller,
-    ),
-  };
-});
+) => GCtx = _curry(
+  5,
+  <A>(
+    ctx: GCtx,
+    stmts: Stmt[],
+    jsDefs: Map<string, A>,
+    runtimeDeps: Map<string, string[]>,
+    caller: boolean,
+  ) => {
+    const refs: Set<string> = collectValueRefs(
+      { ...ctx, opAliases: noOpAliases },
+      stmts,
+      0,
+      _Set_fromArray([] as string[]),
+    );
+    return {
+      ...ctx,
+      opAliases: opAliasMap(
+        ctx.userNames,
+        _Set_union(ctx.userNames, refs),
+        boundNames(_Set_fromArray([] as string[]), stmts),
+        jsDefs,
+        runtimeDeps,
+        caller,
+      ),
+    };
+  },
+);
 const opAliasPreamble = (
   ctx: GCtx,
   stmts: Stmt[],
@@ -5572,6 +5608,7 @@ export const codegenWith: <A>(
       },
       stmts,
       jsDefs,
+      runtimeDeps,
       !useRuntime && !opts.preserveInfix,
     );
     const valueRefs: Set<string> = collectValueRefs(ctx0, stmts, 0, _Set_fromArray([] as string[]));
@@ -5648,13 +5685,15 @@ const opDepCtx: <A>(
   imported: Map<string, string[]>,
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
+  runtimeDeps: Map<string, string[]>,
 ) => GCtx = _curry(
-  4,
+  5,
   <A>(
     stmts: Stmt[],
     imported: Map<string, string[]>,
     ns: Map<string, Map<string, string>>,
     jsDefs: Map<string, A>,
+    runtimeDeps: Map<string, string[]>,
   ) => {
     const keys0: Map<string, string[]> = ctorKeysFromStmts(stmts, imported);
     const keys: Map<string, string[]> = seedBuiltinCtorKeys(stmts, keys0);
@@ -5694,6 +5733,7 @@ const opDepCtx: <A>(
       },
       stmts,
       jsDefs,
+      runtimeDeps,
       false,
     );
     const valueRefs: Set<string> = collectValueRefs(ctx0, stmts, 0, _Set_fromArray([] as string[]));
@@ -5721,7 +5761,7 @@ export const runtimeDepNames: <A>(
     runtimeDeps: Map<string, string[]>,
   ) => {
     const stmts: Stmt[] = tailLoops(stmts0);
-    const ctx: GCtx = opDepCtx(stmts, imported, ns, jsDefs);
+    const ctx: GCtx = opDepCtx(stmts, imported, ns, jsDefs, runtimeDeps);
     return _Array_concat(
       runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
       map((b: string) => `${b} as ${_Map_getOr(b, b, ctx.opAliases)}`, opUses(ctx, stmts)),
@@ -5742,7 +5782,10 @@ export const callerOpCollisions: <A>(
   3,
   <A>(stmts: Stmt[], ns: Map<string, Map<string, string>>, jsDefs: Map<string, A>) => {
     const used: Set<string> = _Set_fromArray(
-      opUses(opDepCtx(stmts, new Map<string, string[]>(), ns, jsDefs), stmts),
+      opUses(
+        opDepCtx(stmts, new Map<string, string[]>(), ns, jsDefs, new Map<string, string[]>()),
+        stmts,
+      ),
     );
     return _Array_flatMap(
       (s: Stmt) =>
