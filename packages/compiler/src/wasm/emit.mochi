@@ -154,8 +154,8 @@ type WasmLoop = { label: number, slots: [number] }
 /// function to its index (ADR 0173), and `externs` each imported extern
 /// (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
 /// function that compares two values of a struct type (ADR 0179), `cmps` the
-/// function that orders them (ADR 0193), `shows` the converter a `show`
-/// calls (ADR 0209), and `tojs` and `froms` the converters a `Task` result
+/// function that orders them (ADR 0193), `shows` the function that shows a
+/// value of a struct type (ADR 0226), and `tojs` and `froms` the converters a `Task` result
 /// crosses with (ADR 0215); `tojs` also boxes a struct into a mixed union
 /// (ADR 0217). `depth` counts
 /// enclosing labels for `br`; `tail` marks a value the function returns, and
@@ -2439,15 +2439,12 @@ let genCall = (ctx: WasmCtx, spelled, args, extra: [WasmRep], sp) =>
 !bound && name == "show" => s
           |> Result.flatMap(ok => switch ok.reps {
             | [RRef(i)] when Map.has(i, ctx.shows) =>
-              // The JS value of the argument, then the runtime's `show` on it
-              // (ADR 0209).
+              // The show function of the type (ADR 0226).
               Ok(
                 {
                   code: flat(ok.codes)
                     ++ [16]
-                    ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0))
-                    ++ [16]
-                    ++ uleb(Map.get("show", ctx.imports) |> Option.unwrapOr(0)),
+                    ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0)),
                   rep: RStr,
                   extra: ok.extra
                 }
@@ -4318,6 +4315,12 @@ let showImport = {
   ty: [96, 1, 111, 1, 111]
 }
 
+// What a struct type's `show` calls on a number and a string (ADR 0226).
+let showImports = [
+  { name: "showNumber", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "showString", module: "mochi:host", ty: [96, 1, 111, 1, 111] }
+]
+
 /// The runtime's `eq` and `compare` on two JS values, and a JS value as a
 /// string, as a template makes it: what a mixed union needs (ADR 0218).
 let unionImports = [
@@ -4494,6 +4497,138 @@ let toJsBody = (shape, b: WasmBnd) =>
       | EqMap(_, _, _) => entry([], [0])
       | EqOpaque => entry([], [0])
     }
+
+// The strings a struct type's `show` joins its values with (ADR 0226), as
+// the JS backend's `show` prints its JS value: a tuple and an array as
+// `[a, b]`, a record as `{ k: v }`, a variant value as `Tag(a, b)`, or with
+// its own tag key as `{ kind: "Tag", k: v }`.
+let showText = shape =>
+  switch shape {
+    | EqRecord(r) => isTupleRec(r)
+        ? ["[", ", ", "]"]
+        : Array.length(r.labels) == 0
+        ? ["[object Object]"]
+        : (r.labels |> map(l => "{ ${l}: "))
+          ++ (r.labels |> map(l => ", ${l}: "))
+          ++ [" }"]
+    | EqVariant(_, cs) => [", ", ")", " }"]
+        ++ (cs
+          |> Array.flatMap(c =>
+            [ctorHead(c)] ++ (c.keys |> map(k => ", ${k}: "))))
+    | EqArray(_) => ["[", ", ", "]"]
+    | _ => []
+  }
+    ++ ["true", "false"]
+let ctorHead = (c: WasmCtor) =>
+  c.tagKey != "_tag"
+    ? "{ ${c.tagKey}: ${show(c.tagLit)}"
+    : Array.length(c.fields) == 0
+    ? c.tagLit
+    : "${c.tagLit}("
+
+// A value of value type `rep`, loaded by `code`, as `show` prints it.
+let showVal = (b: WasmBnd, shows: Map<number, number>, rep, code) => switch rep {
+  | RF64 => code ++ hostCall(b, "showNumber")
+  | RI32 => keyConst(b, "true") ++ keyConst(b, "false") ++ code ++ [28, 1, 111]
+  | RRef(i) => code ++ fnCall(shows, i)
+  | _ => code ++ hostCall(b, "showString")
+}
+// The string on the stack, then `code`'s, joined (`concat`).
+let cat = (b: WasmBnd, code) => code ++ hostCall(b, "concat")
+// `head`, then each value loaded by `load(j)` after `sep(j)`.
+let showEach = (b: WasmBnd, shows, head, sep, fields: [WasmRep], load) =>
+  keyConst(b, head)
+    ++ flat(
+      indexed(fields)
+        |> map(jf =>
+          let (j, f) = jf in
+            (j == 0 ? [] : cat(b, keyConst(b, sep(j))))
+              ++ cat(b, showVal(b, shows, f, load(j))))
+    )
+
+// The `show` of a struct type (ADR 0226): param 0 is the value. An array
+// joins into local 1, with its length in local 2 and the index in local 3.
+let showBody = (shape, b: WasmBnd, shows: Map<number, number>) => switch shape {
+  | EqRecord(r) => let load = j => get(0) ++ structGet(r.idx, j) in
+      isTupleRec(r)
+        ? entry(
+          [],
+          showEach(b, shows, "[", _ => ", ", r.fields, load)
+            ++ cat(b, keyConst(b, "]"))
+        )
+        : Array.length(r.labels) == 0
+        ? entry([], keyConst(b, "[object Object]"))
+        : entry(
+          [],
+          showEach(
+            b,
+            shows,
+            "{ ${Array.head(r.labels) |> Option.unwrapOr("")}: ",
+            j => ", ${Array.get(j, r.labels) |> Option.unwrapOr("")}: ",
+            r.fields,
+            load
+          )
+            ++ cat(b, keyConst(b, " }"))
+        )
+  | EqVariant(base, cs) => entry(
+      [],
+      flat(
+        cs
+          |> map(c =>
+            let load = j =>
+              get(0) ++ refCast(c.idx) ++ structGet(c.idx, j + 1) in
+            let text = c.tagKey != "_tag"
+              ? keyConst(b, ctorHead(c))
+                ++ flat(
+                  indexed(c.fields)
+                    |> map(jf =>
+                      let (j, f) = jf in
+                        cat(
+                          b,
+                          keyConst(
+                            b,
+                            ", ${Array.get(j, c.keys) |> Option.unwrapOr("")}: "
+                          )
+                        )
+                          ++ cat(b, showVal(b, shows, f, load(j))))
+                )
+                ++ cat(b, keyConst(b, " }"))
+              : Array.length(c.fields) == 0
+              ? keyConst(b, c.tagLit)
+              : showEach(b, shows, ctorHead(c), _ => ", ", c.fields, load)
+                ++ cat(b, keyConst(b, ")")) in
+              get(0)
+                ++ structGet(base, 0)
+                ++ [65]
+                ++ sleb(c.tag)
+                ++ [70, 4, 64]
+                ++ text
+                ++ [15, 11])
+      )
+        ++ [0]
+    )
+  | EqArray(a) => entry(
+      [RStr, RI32, RI32],
+      keyConst(b, "[")
+        ++ [33, 1]
+        ++ get(0)
+        ++ arrLen
+        ++ [33, 2]
+        ++ eachIndex(
+          get(3)
+            ++ [4, 64]
+            ++ get(1)
+            ++ cat(b, keyConst(b, ", "))
+            ++ [33, 1, 11]
+            ++ get(1)
+            ++ cat(b, showVal(b, shows, a.elem, get(0) ++ get(3) ++ arrGet(a)))
+            ++ [33, 1]
+        )
+        ++ get(1)
+        ++ cat(b, keyConst(b, "]"))
+    )
+  | _ => entry([], [0])
+}
 
 // The converter of a JS value back to a struct type. A variant value whose
 // tag no constructor has traps (0x00 unreachable).
@@ -5373,13 +5508,15 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       | _ => false
     })
     |> Option.isSome in
-  // A `show` on a struct type runs the runtime's `show` on its JS value
-  // (ADR 0209), so it converts as an export does.
+  // A `show` on a struct type calls the show function of the type, and of
+  // each type it reaches (ADR 0226).
   let showIdxs = progItems
     |> Array.flatMap(it => switch it.stmt {
       | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
       | _ => []
     })
+    |> distinct
+    |> Array.flatMap(i => eqReach(tys, i))
     |> distinct in
   // The `Result` of each `Task` crosses to JS and back (ADR 0215), when it
   // converts as an export's value does.
@@ -5396,12 +5533,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     |> distinct in
   let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
     ++ externReach
-    ++ (showIdxs |> Array.flatMap(i => eqReach(tys, i)))
     ++ taskIdxs
     ++ unionIdxs
     |> distinct in
-  let bndLits = bndIdxs
-    |> Array.flatMap(i => bndKeys(eqShape(tys, i)))
+  let bndLits = (bndIdxs |> Array.flatMap(i => bndKeys(eqShape(tys, i))))
+    ++ (showIdxs |> Array.flatMap(i => showText(eqShape(tys, i))))
     |> map(k => (k, { start: 0, end: 0 })) in
   // A module that uses strings imports the string functions and one global
   // per distinct literal (ADR 0173); any other module imports nothing.
@@ -5453,7 +5589,8 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
   let strImported = (usesStr ? strImports : [])
     ++ (Array.length(bndIdxs) > 0 || externBool || usesUnion ? bndImports : [])
-    ++ (Array.length(showIdxs) > 0 || usesUnion ? [showImport] : [])
+    ++ (usesUnion ? [showImport] : [])
+    ++ (Array.length(showIdxs) > 0 ? showImports : [])
     ++ (usesUnion ? unionImports : [])
     ++ (usesTask ? [taskImport] : []) in
   // Each value extern, an imported global after the string literals.
@@ -5573,7 +5710,11 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   ) in
   // Two converters per struct type an export or an extern reaches, after
   // the compare functions (ADR 0180, ADR 0206).
-  let cvFirst = cmpFirst + Array.length(cmpIdxs) in
+  let showFirst = cmpFirst + Array.length(cmpIdxs) in
+  let shows = Map.fromEntries(
+    indexed(showIdxs) |> map(ji => let (j, i) = ji in (i, showFirst + j))
+  ) in
+  let cvFirst = showFirst + Array.length(showIdxs) in
   let bnd = {
     imports: Map.fromEntries(
       indexed(strImported) |> map(im => let (i, m) = im in (m.name, i))
@@ -5651,9 +5792,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     globals: Map.fromEntries(globals |> map(g => (g.name, g))),
     eqs,
     cmps,
-    shows: Map.fromEntries(
-      showIdxs |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
-    ),
+    shows,
     tojs: Map.fromEntries(
       taskIdxs ++ unionIdxs
         |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
@@ -5726,6 +5865,13 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let wrapped = user.fns
     |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
   let extraFns0 = cmpFns
+    ++ (showIdxs
+      |> map(i =>
+        (
+          "__show@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
+          [96, 1] ++ valType(RRef(i)) ++ [1, 111],
+          showBody(eqShape(tys, i), bnd, shows)
+        )))
     ++ (bndIdxs
       |> Array.flatMap(i =>
         let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
