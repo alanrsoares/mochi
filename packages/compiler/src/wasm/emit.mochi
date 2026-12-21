@@ -415,6 +415,12 @@ let collLabels = label =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
+// The distinct types, in first-use order. The key pairs each type with its
+// printed form, which equal types share: a type's hash stops at a shallow
+// depth, so without it most deep types share a bucket and `==` scans them.
+let distinctTys = (ts: [Types.Ty]) =>
+  Array.dedupeBy((t: Types.Ty) => (Types.showType(t), t), ts)
+
 // An `extern type`'s value: no identifier can spell the name (ADR 0219).
 let hostTy = Types.TyCon("$host", [])
 
@@ -1123,7 +1129,7 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   } in
   let vbases = Map.fromEntries(ventries) in
   let ctorTys = Array.flatMap(v => payloadsOf(v), variants) in
-  let scans = Array.dedupe(types ++ ctorTys) |> map(t => scanTy(t, vbases)) in
+  let scans = distinctTys(types ++ ctorTys) |> map(t => scanTy(t, vbases)) in
   let shapes = scans
     |> Array.flatMap(s => s.recs)
     |> Array.dedupeBy(kf => let (k, _) = kf in k) in
@@ -5687,7 +5693,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
       mono.env
     ) in
   // Each use of `allTys` is a set: the span table repeats most types.
-  let allTys = Array.dedupe(
+  let allTys = distinctTys(
     (typed |> map(t => t.ty))
       ++ mono.instTys
       ++ (lifted.lifted |> map(l => l.ty))

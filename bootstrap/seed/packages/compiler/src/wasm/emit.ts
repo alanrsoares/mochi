@@ -635,6 +635,8 @@ const collLabels: (label: string) => string[] = (label: string) => [
   `${label}Log`,
 ];
 const unionBases: (ms: Ty[]) => Ty[] = (ms: Ty[]) => _Array_dedupe(map(Schemes.widenLits, ms));
+const distinctTys: (ts: Ty[]) => Ty[] = (ts: Ty[]) =>
+  _Array_dedupeBy((t: Ty) => _tuple(Types.showType(t), t), ts);
 const hostTy: Ty = Types.TyCon("$host", [] as Ty[]);
 const jsUnion: (ms: Ty[]) => boolean = (ms: Ty[]) =>
   ((_v) =>
@@ -1769,7 +1771,7 @@ const collectTypes$ = (
         const ctorTys: Ty[] = _Array_flatMap((v: WasmVariant) => payloadsOf(v), variants);
         const scans: WasmScan[] = map(
           (t: Ty) => scanTy$(t, vbases),
-          _Array_dedupe(concat(types, ctorTys)),
+          distinctTys(concat(types, ctorTys)),
         );
         const shapes: [string, [string, Ty][]][] = _Array_dedupeBy(
           (kf: [string, [string, Ty][]]) => (([k, ,]: [string, [string, Ty][]]) => k)(kf),
@@ -11060,7 +11062,7 @@ const emitWasm$ = (
     mono.env,
     lifted.lifted,
   );
-  const allTys: Ty[] = _Array_dedupe(
+  const allTys: Ty[] = distinctTys(
     concat(
       concat(
         map((t: TypeAt) => t.ty, typed),

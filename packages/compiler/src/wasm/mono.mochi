@@ -845,24 +845,49 @@ let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt
 let isGeneric = (sc: Schemes.Scheme) =>
   Array.length(sc.vars) + Array.length(sc.rvars) > 0
 
+// The entries of `sorted` (by span start, each with its position in the
+// table) whose span starts inside `sp`, in table order: a superset of the
+// statement's own, which `instTable` narrows. Table order keeps type indices
+// as a filter of the whole table gives them.
+let within = (sorted: [(number, Types.TypeAt)], starts: [Types.TypeAt], sp: Ast.Span) =>
+  let lo = firstFrom(starts, sp.start) in
+    Array.take(firstFrom(starts, sp.end + 1) - lo, Array.drop(lo, sorted))
+      |> Array.sortBy(it => let (i, _) = it in i)
+      |> map(it => let (_, t) = it in t)
+
+// Each generic function or value with its own part of the span table, so an
+// instance filters that part, not the program's whole table.
 let fnsOf = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt], keep) =>
-  stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SLet(name, _, _, Ast.ELambda(_, _, _), _, _, _) => switch Map.get(name, env) {
-          | Some(sc) when keep(sc) => [(name, { stmt: s, ty: sc.ty, typed })]
-          | _ => []
-        }
-      | Ast.SLet(name, _, _, _, _, _, _) =>
-        // A generic value, such as `let none = None`, compiles once per type
-        // instance too (ADR 0187).
-        switch Map.get(name, env) {
-          | Some(sc) when isGeneric(sc) => [
-              (name, { stmt: s, ty: sc.ty, typed })
-            ]
-          | _ => []
-        }
-      | _ => []
-    })
+  let sorted = Array.range(0, Array.length(typed))
+    |> Array.flatMap(i =>
+      Array.get(i, typed) |> Option.mapOr([], t => [(i, t)]))
+    |> Array.sortBy(it => let (_, t) = it in t.span.start) in
+  let starts = sorted |> map(it => let (_, t) = it in t) in
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(name, _, _, Ast.ELambda(_, _, _), _, _, sp) => switch Map.get(name, env) {
+            | Some(sc) when keep(sc) => [
+                (
+                  name,
+                  { stmt: s, ty: sc.ty, typed: within(sorted, starts, sp) }
+                )
+              ]
+            | _ => []
+          }
+        | Ast.SLet(name, _, _, _, _, _, sp) =>
+          // A generic value, such as `let none = None`, compiles once per
+          // type instance too (ADR 0187).
+          switch Map.get(name, env) {
+            | Some(sc) when isGeneric(sc) => [
+                (
+                  name,
+                  { stmt: s, ty: sc.ty, typed: within(sorted, starts, sp) }
+                )
+              ]
+            | _ => []
+          }
+        | _ => []
+      })
 
 /// The statements to emit, each with its span table: every statement but the
 /// generic functions, then one copy of a generic function per type instance.
