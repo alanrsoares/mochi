@@ -1419,23 +1419,11 @@ export let buildModulesTs = (entry, runtimeImport) =>
 
 // --- wasm: the graph as one module (ADR 0177) ---------------------------------
 
-/// A module parsed at offset `base` of the graph: its source behind `base`
-/// spaces, so its spans differ from every other module's.
-type WasmPlaced = {
-  path: string,
-  src: string,
-  stmts: [Ast.Stmt],
-  base: number,
-  size: number
-}
+/// A module's place in the graph: its spans move by `base`, so they differ
+/// from every other module's.
+type WasmPlaced = { path: string, loaded: Loaded, base: number, size: number }
 
 type WasmPlacing = { base: number, placed: [WasmPlaced] }
-
-// `n` spaces, by doubling.
-let spaces = n =>
-  loop (s = "", b = " ", k = n) {
-    k <= 0 ? s : recur(k % 2 == 1 ? "${s}${b}" : s, "${b}${b}", (k - k % 2) / 2)
-  }
 
 // A diagnostic at a graph offset, at its module's own offset instead. An
 // offset outside every module (a helper's) has no file to point at.
@@ -1696,9 +1684,7 @@ let shStmt = (s, d) => switch s {
   | Ast.SError(sp) => Ast.SError(shSp(sp, d))
 }
 
-// Each module at its graph offset: the loader's statements with their spans
-// shifted, not a second parse (ADR 0233). The source gets the same pad of
-// spaces, so offsets into it still hold.
+// Each module's graph offset (ADR 0233).
 let placeAll = (graph: [Loaded]) =>
   let st = graph
     |> Array.reduce(
@@ -1707,30 +1693,21 @@ let placeAll = (graph: [Loaded]) =>
           {
             base: st.base + size + 1,
             placed: st.placed
-              ++ [
-                {
-                  path: m.path,
-                  src: "${spaces(st.base)}${m.src}",
-                  stmts: st.base == 0
-                    ? m.stmts
-                    : m.stmts |> map(s => shStmt(s, st.base)),
-                  base: st.base,
-                  size
-                }
-              ]
+              ++ [{ path: m.path, loaded: m, base: st.base, size }]
           },
       { base: 0, placed: [] }
     ) in
     st.placed
 
-// Each placed module inferred with its imports, for the linker.
+// Each module inferred with its imports at its own offsets, then its
+// statements and span table moved to its graph offset (ADR 0233).
 let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
   placed
     |> Array.reduce(
       (acc, p) => switch acc {
         | Err(_) => acc
-        | Ok(st) => switch st.ctx->inferModule({ path: p.path, src: p.src, stmts: p.stmts }, opts) {
-            | Err(e) => Err(inPlaced(placed, e.kind, e))
+        | Ok(st) => switch st.ctx->inferModule(p.loaded, opts) {
+            | Err(e) => Err(atPath(e.kind, p.path, e))
             | Ok(x) => Ok(
                 {
                   ctx: x.ctx,
@@ -1739,12 +1716,17 @@ let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
                       {
                         path: p.path,
                         deps: Map.fromEntries(
-                          importFroms(p.stmts)
+                          importFroms(p.loaded.stmts)
                             |> map(f => (f, resolveImport(p.path, f)))
                         ),
-                        stmts: x.stmts,
+                        stmts: p.base == 0
+                          ? x.stmts
+                          : x.stmts |> map(s => shStmt(s, p.base)),
                         env: x.env,
-                        typed: x.types
+                        typed: p.base == 0
+                          ? x.types
+                          : x.types
+                            |> map(t => { ...t, span: shSp(t.span, p.base) })
                       }
                     ]
                 }
