@@ -7,7 +7,7 @@
 //
 // Cross-module scheme/registry threading and the actual compileGraph land in
 // parts (b) and (c); this half only parses and orders.
-import { lex, lexFrom } from "../lexer/lexer.mochi"
+import { lex } from "../lexer/lexer.mochi"
 import { parseWith } from "../parser/parser.mochi"
 import { checkAllWith, checkWith } from "../check/check.mochi"
 import {
@@ -1448,47 +1448,280 @@ let inPlaced = (placed: [WasmPlaced], kind: string, e) => switch Array.find((p: 
   | None => { kind, message: e.message, start: 0, end: 0 }
 }
 
-// Each module parsed again at its graph offset.
-// The lexer starts past the pad of spaces, so the pad costs one string, not a
-// step per character.
-let placeAll = (graph, plugins: Option<[Infer.HostPlugin]>) =>
-  graph
-    |> Array.reduce(
-      (acc, m) => switch acc {
-        | Err(_) => acc
-        | Ok(st) => switch parseLexed(lexFrom("${spaces(st.base)}${m.src}", st.base), plugins) {
-            | Err(e) => Err(
-                atPath(
-                  e.kind,
-                  m.path,
-                  {
-                    message: e.message,
-                    start: e.start - st.base,
-                    end: e.end - st.base
-                  }
-                )
-              )
-            | Ok(stmts) => let size = Str.length(m.src) in
-                Ok(
-                  {
-                    base: st.base + size + 1,
-                    placed: st.placed
-                      ++ [
-                        {
-                          path: m.path,
-                          src: "${spaces(st.base)}${m.src}",
-                          stmts,
-                          base: st.base,
-                          size
-                        }
-                      ]
-                  }
-                )
-          }
-      },
-      Ok({ base: 0, placed: [] })
+// --- span shift: a parsed module moved to its graph offset ---
+
+let shSp = (sp: Ast.Span, d) => { start: sp.start + d, end: sp.end + d }
+
+let shTy = (t, d) => switch t {
+  | Ast.TyName(n, sp) => Ast.TyName(n, shSp(sp, d))
+  | Ast.TyArrow(a, b, sp) => Ast.TyArrow(shTy(a, d), shTy(b, d), shSp(sp, d))
+  | Ast.TyApp(c, args, sp) => Ast.TyApp(
+      c,
+      args |> map(a => shTy(a, d)),
+      shSp(sp, d)
     )
-    |> Result.map((st: WasmPlacing) => st.placed)
+  | Ast.TyTuple(ts, sp) => Ast.TyTuple(ts |> map(a => shTy(a, d)), shSp(sp, d))
+  | Ast.TyList(e, sp) => Ast.TyList(shTy(e, d), shSp(sp, d))
+  | Ast.TyQual(al, n, nsp, args, sp) => Ast.TyQual(
+      al,
+      n,
+      shSp(nsp, d),
+      args |> map(a => shTy(a, d)),
+      shSp(sp, d)
+    )
+  | Ast.TyLit(v, sp) => Ast.TyLit(v, shSp(sp, d))
+  | Ast.TyUnion(ts, sp) => Ast.TyUnion(ts |> map(a => shTy(a, d)), shSp(sp, d))
+}
+
+let shPat = (p, d) => switch p {
+  | Ast.PWild(sp) => Ast.PWild(shSp(sp, d))
+  | Ast.PUnit(sp) => Ast.PUnit(shSp(sp, d))
+  | Ast.PBind(n, sp) => Ast.PBind(n, shSp(sp, d))
+  | Ast.PAs(q, n, nsp, sp) => Ast.PAs(shPat(q, d), n, shSp(nsp, d), shSp(sp, d))
+  | Ast.PLit(v, raw, sp) => Ast.PLit(v, raw, shSp(sp, d))
+  | Ast.PBool(v, sp) => Ast.PBool(v, shSp(sp, d))
+  | Ast.PStr(v, sp) => Ast.PStr(v, shSp(sp, d))
+  | Ast.PTuple(ps, sp) => Ast.PTuple(ps |> map(q => shPat(q, d)), shSp(sp, d))
+  | Ast.PRecord(fs, sp) => Ast.PRecord(
+      fs
+        |> map(f =>
+          {
+            label: f.label,
+            labelSpan: shSp(f.labelSpan, d),
+            pat: shPat(f.pat, d)
+          }),
+      shSp(sp, d)
+    )
+  | Ast.PCtor(c, args, ns, sp) => Ast.PCtor(
+      c,
+      args |> map(q => shPat(q, d)),
+      ns,
+      shSp(sp, d)
+    )
+  | Ast.PArr(ps, rest, sp) => Ast.PArr(
+      ps |> map(q => shPat(q, d)),
+      rest |> Option.map(q => shPat(q, d)),
+      shSp(sp, d)
+    )
+  | Ast.PList(ps, rest, sp) => Ast.PList(
+      ps |> map(q => shPat(q, d)),
+      rest |> Option.map(q => shPat(q, d)),
+      shSp(sp, d)
+    )
+  | Ast.POr(ps, sp) => Ast.POr(ps |> map(q => shPat(q, d)), shSp(sp, d))
+}
+
+let shParam = (p, d) => switch p {
+  | Ast.LPName(n, annot) => Ast.LPName(n, annot |> Option.map(t => shTy(t, d)))
+  | Ast.LPRecord(fs) => Ast.LPRecord(fs)
+  | Ast.LPTuple(ns) => Ast.LPTuple(ns)
+  | Ast.LPLabeled(n, annot, opt, dv) => Ast.LPLabeled(
+      n,
+      annot |> Option.map(t => shTy(t, d)),
+      opt,
+      dv |> Option.map(e => shExpr(e, d))
+    )
+  | Ast.LPSpanned(q, sps) => Ast.LPSpanned(
+      shParam(q, d),
+      sps |> map(sp => shSp(sp, d))
+    )
+}
+
+let shElem = (el, d) => switch el {
+  | Ast.SEExpr(e) => Ast.SEExpr(shExpr(e, d))
+  | Ast.SESpread(e) => Ast.SESpread(shExpr(e, d))
+}
+
+let shExpr = (e, d) => switch e {
+  | Ast.ENum(v, raw, sp) => Ast.ENum(v, raw, shSp(sp, d))
+  | Ast.EUnit(sp) => Ast.EUnit(shSp(sp, d))
+  | Ast.EBool(v, sp) => Ast.EBool(v, shSp(sp, d))
+  | Ast.EStr(v, sp) => Ast.EStr(v, shSp(sp, d))
+  | Ast.ERef(n, sp) => Ast.ERef(n, shSp(sp, d))
+  | Ast.ECall(f, args, origin, sp) => Ast.ECall(
+      shExpr(f, d),
+      args |> map(a => shExpr(a, d)),
+      origin,
+      shSp(sp, d)
+    )
+  | Ast.ELambda(ps, body, sp) => Ast.ELambda(
+      ps |> map(p => shParam(p, d)),
+      shExpr(body, d),
+      shSp(sp, d)
+    )
+  | Ast.ELetIn(n, nsp, annot, v, body, sp) => Ast.ELetIn(
+      n,
+      shSp(nsp, d),
+      annot |> Option.map(t => shTy(t, d)),
+      shExpr(v, d),
+      shExpr(body, d),
+      shSp(sp, d)
+    )
+  | Ast.ELetBind(p, psp, monad, v, body, sp) => Ast.ELetBind(
+      shParam(p, d),
+      shSp(psp, d),
+      monad,
+      shExpr(v, d),
+      shExpr(body, d),
+      shSp(sp, d)
+    )
+  | Ast.EPipe(l, r, fast, sp) => Ast.EPipe(
+      shExpr(l, d),
+      shExpr(r, d),
+      fast,
+      shSp(sp, d)
+    )
+  | Ast.EDo(es, sp) => Ast.EDo(es |> map(x => shExpr(x, d)), shSp(sp, d))
+  | Ast.ETernary(c, t, f, sp) => Ast.ETernary(
+      shExpr(c, d),
+      shExpr(t, d),
+      shExpr(f, d),
+      shSp(sp, d)
+    )
+  | Ast.EMatch(s, arms, sp) => Ast.EMatch(
+      shExpr(s, d),
+      arms
+        |> map(a =>
+          {
+            pattern: shPat(a.pattern, d),
+            guard: a.guard |> Option.map(g => shExpr(g, d)),
+            body: shExpr(a.body, d)
+          }),
+      shSp(sp, d)
+    )
+  | Ast.ERecord(fs, spread, sp) => Ast.ERecord(
+      fs
+        |> map(f =>
+          {
+            name: f.name,
+            nameSpan: shSp(f.nameSpan, d),
+            value: shExpr(f.value, d)
+          }),
+      spread |> Option.map(x => shExpr(x, d)),
+      shSp(sp, d)
+    )
+  | Ast.EField(t, n, opt, sp) => Ast.EField(shExpr(t, d), n, opt, shSp(sp, d))
+  | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(x => shExpr(x, d)), shSp(sp, d))
+  | Ast.EArr(es, sp) => Ast.EArr(es |> map(x => shElem(x, d)), shSp(sp, d))
+  | Ast.EList(es, sp) => Ast.EList(es |> map(x => shElem(x, d)), shSp(sp, d))
+  | Ast.ESet(es, sp) => Ast.ESet(es |> map(x => shElem(x, d)), shSp(sp, d))
+  | Ast.EMap(es, sp) => Ast.EMap(
+      es |> map(m => { key: shExpr(m.key, d), value: shExpr(m.value, d) }),
+      shSp(sp, d)
+    )
+  | Ast.ELoop(ps, body, sp) => Ast.ELoop(
+      ps
+        |> map(p =>
+          {
+            name: p.name,
+            nameSpan: shSp(p.nameSpan, d),
+            init: shExpr(p.init, d)
+          }),
+      shExpr(body, d),
+      shSp(sp, d)
+    )
+  | Ast.ERecur(args, sp) => Ast.ERecur(
+      args |> map(a => shExpr(a, d)),
+      shSp(sp, d)
+    )
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      parts
+        |> map(p => switch p {
+          | Ast.IPLit(v) => Ast.IPLit(v)
+          | Ast.IPExpr(x) => Ast.IPExpr(shExpr(x, d))
+        }),
+      shSp(sp, d)
+    )
+}
+
+let shStmt = (s, d) => switch s {
+  | Ast.SLet(n, nsp, annot, v, ex, doc, sp) => Ast.SLet(
+      n,
+      shSp(nsp, d),
+      annot |> Option.map(t => shTy(t, d)),
+      shExpr(v, d),
+      ex,
+      doc,
+      shSp(sp, d)
+    )
+  | Ast.SType(n, nsp, ps, ctors, alias, aliasType, ex, doc, sp) => Ast.SType(
+      n,
+      shSp(nsp, d),
+      ps,
+      ctors
+        |> map(c =>
+          {
+            ...c,
+            fields: c.fields
+              |> map(f => { name: f.name, fieldType: shTy(f.fieldType, d) }),
+            span: shSp(c.span, d)
+          }),
+      alias
+        |> Option.map(fs =>
+          fs
+            |> map(f =>
+              {
+                ...f,
+                nameSpan: shSp(f.nameSpan, d),
+                fieldType: shTy(f.fieldType, d)
+              })),
+      aliasType |> Option.map(t => shTy(t, d)),
+      ex,
+      doc,
+      shSp(sp, d)
+    )
+  | Ast.SExtern(n, nsp, ps, te, mod, imp, cur, ex, doc, sp) => Ast.SExtern(
+      n,
+      shSp(nsp, d),
+      ps,
+      shTy(te, d),
+      mod,
+      imp,
+      cur,
+      ex,
+      doc,
+      shSp(sp, d)
+    )
+  | Ast.SImport(names, from, sp) => Ast.SImport(
+      names |> map(x => { name: x.name, span: shSp(x.span, d) }),
+      from,
+      shSp(sp, d)
+    )
+  | Ast.SImportNs(al, from, sp) => Ast.SImportNs(
+      { name: al.name, span: shSp(al.span, d) },
+      from,
+      shSp(sp, d)
+    )
+  | Ast.SExpr(v, sp) => Ast.SExpr(shExpr(v, d), shSp(sp, d))
+  | Ast.SError(sp) => Ast.SError(shSp(sp, d))
+}
+
+// Each module at its graph offset: the loader's statements with their spans
+// shifted, not a second parse (ADR 0233). The source gets the same pad of
+// spaces, so offsets into it still hold.
+let placeAll = (graph: [Loaded]) =>
+  let st = graph
+    |> Array.reduce(
+      (st: WasmPlacing, m: Loaded) =>
+        let size = Str.length(m.src) in
+          {
+            base: st.base + size + 1,
+            placed: st.placed
+              ++ [
+                {
+                  path: m.path,
+                  src: "${spaces(st.base)}${m.src}",
+                  stmts: st.base == 0
+                    ? m.stmts
+                    : m.stmts |> map(s => shStmt(s, st.base)),
+                  base: st.base,
+                  size
+                }
+              ]
+          },
+      { base: 0, placed: [] }
+    ) in
+    st.placed
 
 // Each placed module inferred with its imports, for the linker.
 let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
@@ -1526,9 +1759,9 @@ let inferPlaced = (placed: [WasmPlaced], opts: Compile.Opts) =>
 /// The dependency-ordered graph as one wasm module (ADR 0177): each module
 /// inferred with its imports, then linked into one program and emitted. Only
 /// the entry's exports are the module's exports.
-export let compileGraphWasmWith = (graph, opts: Compile.Opts) => switch placeAll(graph, opts.plugins) {
-  | Err(e) => Err([e])
-  | Ok(placed) => switch inferPlaced(placed, opts) {
+export let compileGraphWasmWith = (graph, opts: Compile.Opts) =>
+  let placed = placeAll(graph) in
+    switch inferPlaced(placed, opts) {
       | Err(e) => Err([e])
       | Ok(mods) => switch linkModules(mods) {
           | Err(es) => Err(es |> map(e => inPlaced(placed, "check", e)))
@@ -1541,7 +1774,6 @@ export let compileGraphWasmWith = (graph, opts: Compile.Opts) => switch placeAll
                 es |> map(e => inPlaced(placed, e.kind, e)))
         }
     }
-}
 
 /// buildWasm : string -> Result [number] [MErr]
 /// Load the graph from `entry`, then `compileGraphWasmWith`.
