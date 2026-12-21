@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "3bf422b385897336cc32215578a3383955e98def",
+  "sourceRevision": "af6343effe65f0d9231a0282272050f36149d0bd",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -19,7 +19,7 @@
     "packages/compiler/src/compile/compile.ts": "f79050d1f0758b36ef092cf88ed0bdd124209a8b00621a8f2ca7cba112f86fb5",
     "packages/compiler/src/doc/doc.ts": "d5b19c791a728f0bdc3c9f134f7b8eab0b77389dd05a5f6a0ab7bc152236f687",
     "packages/compiler/src/dts/dts.ts": "e8a6362b24321ddf6313abc072d65714894870b34e8b8bccae6a971e776741e2",
-    "packages/compiler/src/dts/ts-types.ts": "9c2cfc69e519ca9489941e6a518085f77463754abe7d0e5bb3df512db1489fca",
+    "packages/compiler/src/dts/ts-types.ts": "f06e202457526080ce28cdf700faab98c310b68433ff12234ecf0e2cc499c916",
     "packages/compiler/src/errors/suggest.ts": "06311cc9ef22b4cea0bfb7a178bced8aa5b82302a635005938555ac0fd806f5a",
     "packages/compiler/src/extensions/extensions.ts": "e9f4b296fdeea77eb1806f77d5c817c069957c2f10a6e196c55a9fd460f9b6bd",
     "packages/compiler/src/extensions/plugins/jsx-schema.gen.ts": "4cea89f2223f1e99845a0bad67a33bc70ea19444f4b42fb282e624372a919588",
@@ -67,7 +67,7 @@
     "packages/compiler/src/compile/compile.ts": "4ba1534d9979d3cf72454407a802e68163020ad78a1bd09e4e17f8d6657f1a31",
     "packages/compiler/src/doc/doc.ts": "97b416a1703ac3238144f92b61e5f524fecaab037978627bb36e69ee4c6df884",
     "packages/compiler/src/dts/dts.ts": "eaae6f4e3c1b9255be0f5a974d143679e2d8710b4418748f31eaa443581482d9",
-    "packages/compiler/src/dts/ts-types.ts": "65b45aa3a62ff370fcaffbd6341e9d3e47b68935e2b26854c814bbd495ca78bf",
+    "packages/compiler/src/dts/ts-types.ts": "d22b6bf2c3c87791af7e4a4334380afa217d724dd5ff1f6e76f87fa71f72d290",
     "packages/compiler/src/errors/suggest.ts": "00bcc24520de8c84e12521421d3f32e7a6c40d3111ddc2b7680c752e3e2186bb",
     "packages/compiler/src/extensions/extensions.ts": "ecf6df1f977fbf0fd5d40490171c9c6bde69eb9417ecfc0e46778b262f065079",
     "packages/compiler/src/extensions/plugins/jsx-schema.gen.ts": "1f5e2993397ab0897800c6d6774a8a5884b5f9223dca9e49848c38ae3b3b1aaa",

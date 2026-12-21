@@ -827,7 +827,8 @@ const typesAgree = (
  * either name would be a guess.
  */
 const uniqueSubst = (
-  useKey: string,
+  useFs: string[],
+  useLabel: Option<string>,
   keys: string[],
   i: number,
   found: Option<Map<string, string>>,
@@ -841,20 +842,18 @@ const uniqueSubst = (
       if ($loopMatch._tag === "Some") {
         const { value: k } = $loopMatch;
         {
-          const $loopMatch = fieldsAgree(
-            splitTop("; ", useKey),
-            splitTop("; ", k),
-            new Map<string, string>(),
-          );
+          const $loopMatch = keyAgrees(useFs, useLabel, k);
           if ($loopMatch._tag === "None") {
-            const $recur0 = useKey;
-            const $recur1 = keys;
-            const $recur2 = i + 1;
-            const $recur3 = found;
-            useKey = $recur0;
-            keys = $recur1;
-            i = $recur2;
-            found = $recur3;
+            const $recur0 = useFs;
+            const $recur1 = useLabel;
+            const $recur2 = keys;
+            const $recur3 = i + 1;
+            const $recur4 = found;
+            useFs = $recur0;
+            useLabel = $recur1;
+            keys = $recur2;
+            i = $recur3;
+            found = $recur4;
             continue;
           }
           if ($loopMatch._tag === "Some") {
@@ -862,25 +861,29 @@ const uniqueSubst = (
             {
               const $loopMatch = found;
               if ($loopMatch._tag === "None") {
-                const $recur0 = useKey;
-                const $recur1 = keys;
-                const $recur2 = i + 1;
-                const $recur3 = Some(subst) as Option<Map<string, string>>;
-                useKey = $recur0;
-                keys = $recur1;
-                i = $recur2;
-                found = $recur3;
+                const $recur0 = useFs;
+                const $recur1 = useLabel;
+                const $recur2 = keys;
+                const $recur3 = i + 1;
+                const $recur4 = Some(subst) as Option<Map<string, string>>;
+                useFs = $recur0;
+                useLabel = $recur1;
+                keys = $recur2;
+                i = $recur3;
+                found = $recur4;
                 continue;
               }
               if ($loopMatch._tag === "Some") {
-                const $recur0 = useKey;
-                const $recur1 = keys;
-                const $recur2 = i + 1;
-                const $recur3 = Some(new Map([["*", ""]])) as Option<Map<string, string>>;
-                useKey = $recur0;
-                keys = $recur1;
-                i = $recur2;
-                found = $recur3;
+                const $recur0 = useFs;
+                const $recur1 = useLabel;
+                const $recur2 = keys;
+                const $recur3 = i + 1;
+                const $recur4 = Some(new Map([["*", ""]])) as Option<Map<string, string>>;
+                useFs = $recur0;
+                useLabel = $recur1;
+                keys = $recur2;
+                i = $recur3;
+                found = $recur4;
                 continue;
               }
               throw new Error("non-exhaustive match");
@@ -893,6 +896,38 @@ const uniqueSubst = (
     }
   }
 };
+/**
+ * `fieldsAgree` needs the first labels to agree. Checking that first skips
+ * splitting most alias keys, which dominated typed emit (ADR 0231).
+ */
+const keyAgrees = (
+  useFs: string[],
+  useLabel: Option<string>,
+  k: string,
+): Option<Map<string, string>> =>
+  sameLabel(useLabel, firstLabel(k))
+    ? fieldsAgree(useFs, splitTop("; ", k), new Map<string, string>())
+    : (None as Option<Map<string, string>>);
+const firstLabel: (s: string) => Option<string> = (s: string) =>
+  _Option_match(
+    findTop(":", s, 0, 0),
+    () => None as Option<string>,
+    (i) => Some(_Str_trim(_Str_slice(0, i, s))) as Option<string>,
+  );
+const sameLabel: <A>(a: Option<A>, b: Option<A>) => boolean = _curry(
+  2,
+  <A>(a: Option<A>, b: Option<A>) =>
+    _Option_match(
+      a,
+      () => true,
+      (x) =>
+        _Option_match(
+          b,
+          () => true,
+          (y) => eq(x, y),
+        ),
+    ),
+);
 const substOf: <A, B>(
   useKey: string,
   env: { recs: Map<string, A> } & B,
@@ -900,7 +935,13 @@ const substOf: <A, B>(
   2,
   <A, B>(useKey: string, env: { recs: Map<string, A> } & B) =>
     _Option_match(
-      uniqueSubst(useKey, _Map_keys(env.recs), 0, None as Option<Map<string, string>>),
+      uniqueSubst(
+        splitTop("; ", useKey),
+        firstLabel(useKey),
+        _Map_keys(env.recs),
+        0,
+        None as Option<Map<string, string>>,
+      ),
       () => None as Option<Map<string, string>>,
       (subst) =>
         _Map_has("*", subst)
