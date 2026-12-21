@@ -55,11 +55,22 @@ place in the graph:
 The code sections do not change; only the `name` section and the linked
 names in diagnostics do.
 
+## Static linker stopped after stable names
+
+A profile of the self graph's rebuild with every module cached (4.5 s) puts
+only about 0.4 s in function bodies (`fnBody`). The rest is whole-program
+work: type collection (about 0.8 s), monomorphization (about 0.7 s),
+lowering, closure conversion and assembly. Symbolic emit and per-module
+objects would cache the bodies only, so a rebuild after a leaf edit would
+stay near 4 s. Reaching 1-2 s would also need per-module monomorphization
+and type collection.
+
+So the static-linker work stops after stable names. The next work cuts the
+whole-program passes directly, which helps cold builds as well.
+
 ## Consequences
 
 - Each slice ships alone, with a byte check on the self graph and on the
   examples and conformance corpus.
-- The static-linker slices change the bytes once, at the per-module-object
-  step. The oracle and the wasm self-host gate that change.
-- Until the object cache lands, an edit to one module still emits the whole
-  graph.
+- An edit to one module still runs monomorphization and emit over the
+  whole graph.
