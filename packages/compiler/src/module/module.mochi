@@ -809,7 +809,9 @@ export let compileGraphRecovering = graph =>
 // alias scope accumulated through its dependencies.
 // One module's inference: the advanced context, and the module's own env and
 // span table, which the wasm linker needs (ADR 0177).
-let inferModule = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom(loaded.stmts, 0, loaded.path, { imports: #{}, nsImports: #{}, reg: emptyReg, keys: #{}, quals: #{}, importedVariants: #{} }, false) {
+// `hover` adds the module's typed output (each span's type, printed) for
+// the editor; a wasm build skips it (ADR 0233).
+let inferModuleWith = (ctx, loaded, opts: Compile.Opts, hover) => switch ctx->resolveImportsFrom(loaded.stmts, 0, loaded.path, { imports: #{}, nsImports: #{}, reg: emptyReg, keys: #{}, quals: #{}, importedVariants: #{} }, false) {
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
@@ -844,26 +846,28 @@ let inferModule = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImport
                     ctx.qualsByPath
                   ),
                   aliases: mergeMap(r.aliases, ctx.aliases),
-                  outputs: [
-                    ...ctx.outputs,
-                    {
-                      path: loaded.path,
-                      types: r.types
-                        |> map(hit =>
-                          {
-                            span: hit.span,
-                            ty: hit.ty,
-                            display: hit.ty->widenLits()->showType(),
-                            sym: hit.sym
-                          }),
-                      aliases: mergeMap(r.aliases, ctx.aliases),
-                      imports: // What the module's imports bound, for hover (#103): the
-                      // scheme of each named import, and each `import * as`
-                      // scope, whose `types` a hover requalifies (`D.E`).
-                      res.imports,
-                      quals: res.quals
-                    }
-                  ]
+                  outputs: !hover
+                    ? ctx.outputs
+                    : [
+                      ...ctx.outputs,
+                      {
+                        path: loaded.path,
+                        types: r.types
+                          |> map(hit =>
+                            {
+                              span: hit.span,
+                              ty: hit.ty,
+                              display: hit.ty->widenLits()->showType(),
+                              sym: hit.sym
+                            }),
+                        aliases: mergeMap(r.aliases, ctx.aliases),
+                        imports: // What the module's imports bound, for hover (#103): the
+                        // scheme of each named import, and each `import * as`
+                        // scope, whose `types` a hover requalifies (`D.E`).
+                        res.imports,
+                        quals: res.quals
+                      }
+                    ]
                 },
                 env: r.env,
                 types: r.types,
@@ -873,6 +877,9 @@ let inferModule = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImport
         }
     }
 }
+
+let inferModule = (ctx, loaded, opts: Compile.Opts) =>
+  ctx->inferModuleWith(loaded, opts, true)
 
 let inferOne = (ctx, loaded, opts: Compile.Opts) =>
   ctx->inferModule(loaded, opts) |> Result.map(x => x.ctx)
@@ -1741,7 +1748,7 @@ let inferPlaced = (placed: [WasmPlaced], cache, opts: Compile.Opts) =>
                     fresh: st.fresh
                   }
                 )
-              | None => switch st.ctx->inferModule(p.loaded, opts) {
+              | None => switch st.ctx->inferModuleWith(p.loaded, opts, false) {
                   | Err(e) => Err(atPath(e.kind, p.path, e))
                   | Ok(x) => let k = {
                       src: p.loaded.src,

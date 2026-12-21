@@ -1485,7 +1485,7 @@ export const compileGraphRecoveringWith: _Curry<[graph: Loaded[], opts: Opts], G
   _curry(2, compileGraphRecoveringWith$);
 export const compileGraphRecovering: (graph: Loaded[]) => GraphRecovery = (graph: Loaded[]) =>
   compileGraphRecoveringWith$(graph, defaultOpts);
-const inferModule: <A, B>(
+const inferModuleWith: <A, B>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
     regByPath: Map<string, Registry>;
@@ -1503,6 +1503,7 @@ const inferModule: <A, B>(
   } & A,
   loaded: { stmts: Stmt[]; path: string; src: string } & B,
   opts: Opts,
+  hover: boolean,
 ) => Result<
   {
     ctx: {
@@ -1526,7 +1527,7 @@ const inferModule: <A, B>(
   },
   MErr
 > = _curry(
-  3,
+  4,
   <A, B>(
     ctx: {
       exportsByPath: Map<string, Map<string, Scheme>>;
@@ -1545,6 +1546,7 @@ const inferModule: <A, B>(
     } & A,
     loaded: { stmts: Stmt[]; path: string; src: string } & B,
     opts: Opts,
+    hover: boolean,
   ) =>
     _Result_match(
       resolveImportsFrom(
@@ -1671,24 +1673,26 @@ const inferModule: <A, B>(
                       ctx.qualsByPath,
                     ),
                     aliases: mergeMap(r.aliases, ctx.aliases),
-                    outputs: [
-                      ...ctx.outputs,
-                      {
-                        path: loaded.path,
-                        types: map(
-                          (hit: TypeAt) => ({
-                            span: hit.span,
-                            ty: hit.ty,
-                            display: showType(widenLits(hit.ty)),
-                            sym: hit.sym,
-                          }),
-                          r.types,
-                        ),
-                        aliases: mergeMap(r.aliases, ctx.aliases),
-                        imports: res.imports,
-                        quals: res.quals,
-                      },
-                    ],
+                    outputs: !hover
+                      ? ctx.outputs
+                      : [
+                          ...ctx.outputs,
+                          {
+                            path: loaded.path,
+                            types: map(
+                              (hit: TypeAt) => ({
+                                span: hit.span,
+                                ty: hit.ty,
+                                display: showType(widenLits(hit.ty)),
+                                sym: hit.sym,
+                              }),
+                              r.types,
+                            ),
+                            aliases: mergeMap(r.aliases, ctx.aliases),
+                            imports: res.imports,
+                            quals: res.quals,
+                          },
+                        ],
                   },
                   env: r.env,
                   types: r.types,
@@ -1719,6 +1723,68 @@ const inferModule: <A, B>(
             ),
         ),
     ),
+);
+const inferModule: <A, B>(
+  ctx: {
+    exportsByPath: Map<string, Map<string, Scheme>>;
+    regByPath: Map<string, Registry>;
+    keysByPath: Map<string, Map<string, string[]>>;
+    variantsByPath: Map<string, Map<string, VariantInfo>>;
+    qualsByPath: Map<string, RecoveryQualScope>;
+    outputs: {
+      path: string;
+      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      aliases: Map<string, AliasInfo>;
+      imports: Map<string, Scheme>;
+      quals: Map<string, RecoveryQualScope>;
+    }[];
+    aliases: Map<string, AliasInfo>;
+  } & A,
+  loaded: { stmts: Stmt[]; path: string; src: string } & B,
+  opts: Opts,
+) => Result<
+  {
+    ctx: {
+      exportsByPath: Map<string, Map<string, Scheme>>;
+      regByPath: Map<string, Registry>;
+      variantsByPath: Map<string, Map<string, VariantInfo>>;
+      keysByPath: Map<string, Map<string, string[]>>;
+      qualsByPath: Map<string, RecoveryQualScope>;
+      aliases: Map<string, AliasInfo>;
+      outputs: {
+        path: string;
+        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        aliases: Map<string, AliasInfo>;
+        imports: Map<string, Scheme>;
+        quals: Map<string, RecoveryQualScope>;
+      }[];
+    };
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+    stmts: Stmt[];
+  },
+  MErr
+> = _curry(
+  3,
+  <A, B>(
+    ctx: {
+      exportsByPath: Map<string, Map<string, Scheme>>;
+      regByPath: Map<string, Registry>;
+      keysByPath: Map<string, Map<string, string[]>>;
+      variantsByPath: Map<string, Map<string, VariantInfo>>;
+      qualsByPath: Map<string, RecoveryQualScope>;
+      outputs: {
+        path: string;
+        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        aliases: Map<string, AliasInfo>;
+        imports: Map<string, Scheme>;
+        quals: Map<string, RecoveryQualScope>;
+      }[];
+      aliases: Map<string, AliasInfo>;
+    } & A,
+    loaded: { stmts: Stmt[]; path: string; src: string } & B,
+    opts: Opts,
+  ) => inferModuleWith(ctx, loaded, opts, true),
 );
 const inferOne: <A, B>(
   ctx: {
@@ -3990,7 +4056,7 @@ const inferPlaced = (
               ),
               () =>
                 _Result_match(
-                  inferModule(st.ctx, p.loaded, opts),
+                  inferModuleWith(st.ctx, p.loaded, opts, false),
                   (e) =>
                     Err(atPath(e.kind, p.path, e)) as Result<
                       {
