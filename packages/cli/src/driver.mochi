@@ -41,7 +41,30 @@ let formatErrors = (path, src, errors) =>
         ))
   )
 
-let formatModuleErrors = errors => Str.join("\n", errors |> map(e => e.message))
+// A graph error reads "module '<path>': <message>", and its span is in that
+// module's source. One with no such prefix (an import cycle, say) has no place.
+let formatModuleError = (e: Diag) =>
+  Str.startsWith("module '", e.message)
+    ? switch Str.split("': ", e.message) {
+      | [] => e.message
+      | [head, ...rest] => let path = Str.slice(8, Str.length(head), head) in
+          switch readFile(path) {
+            | Err(_) => e.message
+            | Ok(src) => path->formatError(
+                src,
+                { message: Str.join("': ", rest), start: e.start, end: e.end }
+              )
+          }
+    }
+    : e.message
+
+let formatModuleErrors = errors =>
+  Str.join(
+    "\n",
+    errors
+      |> map(e =>
+        formatModuleError({ message: e.message, start: e.start, end: e.end }))
+  )
 
 // "foo.mochi" -> "foo.js"  (drops the 6-char `.mochi` suffix).
 export let outPath = path => "${Str.slice(0, Str.length(path) - 6, path)}.js"
@@ -137,10 +160,7 @@ export let buildMultiTs = (entry, runtimeImport) =>
     |> Result.mapErr(formatModuleErrors)
     |> Result.flatMap(writeAllTs)
 
-// Multi-file build: resolve + compile the graph, then write all outputs. The
-// driver's diagnostic (a graph/type/exhaustiveness error) has no single source
-// file to anchor a line:col against, so we surface its message (as src/cli.ts's
-// build does — richer cross-module spans are a later refinement).
+// Multi-file build: resolve + compile the graph, then write all outputs.
 export let buildMulti = entry =>
   buildModules(entry)
     |> Result.mapErr(formatModuleErrors)

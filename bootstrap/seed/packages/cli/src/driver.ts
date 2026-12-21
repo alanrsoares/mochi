@@ -19,6 +19,7 @@ import {
   _Str_join,
   _Str_length,
   _Str_slice,
+  _Str_split,
   _Str_startsWith,
   _curry,
   _done,
@@ -59,12 +60,38 @@ const formatErrors: <A>(
       ),
     ),
 );
-const formatModuleErrors: <A>(errors: ({ message: string } & A)[]) => string = <A>(
-  errors: ({ message: string } & A)[],
-) =>
+const formatModuleError: (e: StageErr) => string = (e: StageErr) =>
+  _Str_startsWith("module '", e.message)
+    ? ((_v) =>
+        _v.length === 0
+          ? e.message
+          : _v.length >= 1
+            ? (([head, ...rest]) =>
+                ((path: string) =>
+                  _Result_match(
+                    readFile(path),
+                    () => e.message,
+                    (src) =>
+                      formatError(path, src, {
+                        message: _Str_join("': ", rest),
+                        start: e.start,
+                        end: e.end,
+                      }),
+                  ))(_Str_slice(8, _Str_length(head), head)))(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(_Str_split("': ", e.message))
+    : e.message;
+const formatModuleErrors: <A>(
+  errors: ({ end: number; start: number; message: string } & A)[],
+) => string = <A>(errors: ({ end: number; start: number; message: string } & A)[]) =>
   _Str_join(
     "\n",
-    map((e: { message: string } & A) => e.message, errors),
+    map(
+      (e: { end: number; start: number; message: string } & A) =>
+        formatModuleError({ message: e.message, start: e.start, end: e.end }),
+      errors,
+    ),
   );
 export const outPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.js`;
