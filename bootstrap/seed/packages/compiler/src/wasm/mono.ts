@@ -961,7 +961,7 @@ const walk: <G>(
                                                   t,
                                                 ),
                                               }),
-                                            ))(`${f}#${show(_Map_size(acc.st.insts))}`)
+                                            ))(`${f}#${showType(canon(t))}`)
                                         : (() => {
                                             throw new Error("non-exhaustive match");
                                           })())(_Map_get(key, acc.st.insts)))(
@@ -2237,9 +2237,9 @@ const monomorphize$ = (
     a: Map<string, LiftItem[]>,
     b: {
       made: Map<string, string[]>;
-      insts: Map<string, string>;
       env: Map<string, Scheme>;
       queue: MonoInst[];
+      insts: Map<string, string>;
       errs: PErr[];
     },
   ) => Option<string> = _curry(2, (vals, st) =>
@@ -2285,10 +2285,10 @@ const monomorphize$ = (
     a: string,
     b: boolean,
     c: {
-      insts: Map<string, string>;
       env: Map<string, Scheme>;
       queue: MonoInst[];
       made: Map<string, string[]>;
+      insts: Map<string, string>;
       errs: PErr[];
     },
   ) => {
@@ -2315,7 +2315,7 @@ const monomorphize$ = (
           ),
         };
         const t: Ty = applyTy$(subst, sc.ty);
-        const inst: string = own ? n : `${n}#${show(_Map_size(st.insts))}`;
+        const inst: string = own ? n : `${n}#${showType(canon(t))}`;
         return addInst(
           st,
           n,
@@ -2329,10 +2329,10 @@ const monomorphize$ = (
   const roots: [
     LiftItem[],
     {
-      insts: Map<string, string>;
       env: Map<string, Scheme>;
       queue: MonoInst[];
       made: Map<string, string[]>;
+      insts: Map<string, string>;
       errs: PErr[];
     },
   ] = reduce(
@@ -2342,10 +2342,10 @@ const monomorphize$ = (
         acc: [
           LiftItem[],
           {
-            insts: Map<string, string>;
             env: Map<string, Scheme>;
             queue: MonoInst[];
             made: Map<string, string[]>;
+            insts: Map<string, string>;
             errs: PErr[];
           },
         ],
@@ -2354,10 +2354,10 @@ const monomorphize$ = (
         (([items, st]: [
           LiftItem[],
           {
-            insts: Map<string, string>;
             env: Map<string, Scheme>;
             queue: MonoInst[];
             made: Map<string, string[]>;
+            insts: Map<string, string>;
             errs: PErr[];
           },
         ]) =>
@@ -2405,10 +2405,10 @@ const monomorphize$ = (
   return (([items0, st0]: [
     LiftItem[],
     {
-      insts: Map<string, string>;
       env: Map<string, Scheme>;
       queue: MonoInst[];
       made: Map<string, string[]>;
+      insts: Map<string, string>;
       errs: PErr[];
     },
   ]) => {
@@ -2416,10 +2416,10 @@ const monomorphize$ = (
     let $items: LiftItem[] = [] as LiftItem[];
     let $vals: Map<string, LiftItem[]> = new Map<string, LiftItem[]>();
     let $st: {
-      insts: Map<string, string>;
       env: Map<string, Scheme>;
       queue: MonoInst[];
       made: Map<string, string[]>;
+      insts: Map<string, string>;
       errs: PErr[];
     } = st0;
     let $instTys: Ty[][] = [] as Ty[][];
@@ -2515,10 +2515,10 @@ const monomorphize$ = (
               const $recur1: LiftItem[] = items;
               const $recur2: Map<string, LiftItem[]> = vals;
               const $recur3: {
-                insts: Map<string, string>;
                 env: Map<string, Scheme>;
                 queue: MonoInst[];
                 made: Map<string, string[]>;
+                insts: Map<string, string>;
                 errs: PErr[];
               } = st;
               const $recur4: Ty[][] = instTys;
@@ -2541,10 +2541,10 @@ const monomorphize$ = (
               const $recur1: LiftItem[] = items;
               const $recur2: Map<string, LiftItem[]> = vals;
               const $recur3: {
-                insts: Map<string, string>;
                 env: Map<string, Scheme>;
                 queue: MonoInst[];
                 made: Map<string, string[]>;
+                insts: Map<string, string>;
                 errs: PErr[];
               } = defaultInst(n, false, st);
               const $recur4: Ty[][] = instTys;
