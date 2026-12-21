@@ -1,6 +1,6 @@
 import { assertEq, test } from "@mochi/test"
 import * as Types from "../infer/types.mochi"
-import { scanTy, tyKey } from "./emit.mochi"
+import { instsWalk, repOf, repOfKey, scanTy, tyKey } from "./emit.mochi"
 
 let num = Types.TyCon("number", [])
 let str = Types.TyCon("string", [])
@@ -35,6 +35,20 @@ test("scanTy's key is tyKey's", () =>
   assertEq(
     tys |> map(t => tyKey(t, bases)),
     tys |> map(t => scanTy(t, bases).key)
+  ))
+
+test("instsWalk's key is tyKey's", () =>
+  assertEq(
+    tys |> map(t => tyKey(t, bases)),
+    tys
+      |> map(t =>
+        let (k, _) = instsWalk(t, true, Map.fromEntries([]), bases) in k)
+  ))
+
+test("repOfKey of tyKey is repOf", () =>
+  assertEq(
+    tys |> map(t => repOf(t, bases)),
+    tys |> map(t => tyKey(t, bases) |> Option.flatMap(k => repOfKey(k, bases)))
   ))
 
 test("scanTy lists the records, arrows and arrays in walk order", () =>
