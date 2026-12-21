@@ -374,28 +374,32 @@ let allSome = os =>
 let setLabel = "#set"
 let mapLabel = "#map"
 
-// A `Set` or `Map` record (ADR 0221, 0223): sorted by label, its array of
-// members or entries (the first `count` are its own), its count, the fill
-// cell it shares with the versions that share the array, and its index.
-let collRec = (label, arr, key) =>
+// A `Set` or `Map` record (ADR 0221, 0227): sorted by label, its array of
+// members or entries (the first `count` are its own; the one mutable
+// field), its count, its index, and its log cell: `WasmJR_` while it is the
+// newest version of the array, else an undo towards the newer one.
+let collRec = (label, elem, key) =>
   let ext = (l, t, rest) => Types.RowExtend(l, t, false, rest) in
     Types.TyRecord(
       ext(
         label,
-        arr,
+        Types.TyCon("Array", [elem]),
         ext(
           "${label}Count",
           Types.tPrim("number"),
           ext(
-            "${label}Fill",
-            Types.TyCon("Array", [Types.tPrim("number")]),
-            ext("${label}Idx", Types.TyCon(hamtTy, [key]), Types.RowEmpty)
+            "${label}Idx",
+            Types.TyCon(hamtTy, [key]),
+            ext(
+              "${label}Log",
+              Types.TyCon("Array", [Types.TyCon(logTy, [elem])]),
+              Types.RowEmpty
+            )
           )
         )
       )
     )
-let collLabels = label =>
-  [label, "${label}Count", "${label}Fill", "${label}Idx"]
+let collLabels = label => [label, "${label}Count", "${label}Idx", "${label}Log"]
 // A type with its literal types widened. A `Set` is a record whose one field
 // is the array of its elements (ADR 0176), and a `Map` a record whose one
 // field is the array of its `(key, value)` entries (ADR 0185). No identifier
@@ -439,10 +443,10 @@ let widenLits = ty => switch ty {
       | [w] => widenLits(w)
       | _ => Types.TyCon("string", [])
     }
-  | Types.TyCon("Set", [t]) => collRec(setLabel, Types.TyCon("Array", [t]), t)
+  | Types.TyCon("Set", [t]) => collRec(setLabel, t, t)
   | Types.TyCon("Map", [k, v]) => collRec(
       mapLabel,
-      Types.TyCon("Array", [Types.TyCon("tuple", [k, v])]),
+      Types.TyCon("tuple", [k, v]),
       k
     )
   | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
@@ -841,7 +845,8 @@ let recType = (k, r: WasmRec, muts: Set<string>) =>
         |> map(jf =>
           let (j, f) = jf in
           let l = Array.get(j, r.labels) |> Option.unwrapOr("") in
-            valType(f) ++ [Set.has("${k}.${l}", muts) ? 1 : 0])
+            valType(f)
+              ++ [Set.has("${k}.${l}", muts) || (isColl(r) && j == 0) ? 1 : 0])
     )
 
 // 0x60 func: the closure itself, then the argument, to the result.
@@ -1444,13 +1449,14 @@ let isColl = (r: WasmRec) =>
 
 // An array in the `Set` or `Map` record that holds it (0xFB 0 struct.new).
 let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, s: WasmSeq, sp) =>
-  let hamt = Array.get(3, s.reps)
-    |> Option.flatMap(r => switch r {
-      | RRef(i) => Map.get(i, ctx.names)
-      | _ => None
-    }) in
-    switch (Map.get(a.idx, ctx.names), hamt) {
-      | (Some(k), Some(h)) => switch Map.get("{${label}:${k},${label}Count:number,${label}Fill:[number],${label}Idx:${h}}", ctx.recs) {
+  let nameAt = j =>
+    Array.get(j, s.reps)
+      |> Option.flatMap(r => switch r {
+        | RRef(i) => Map.get(i, ctx.names)
+        | _ => None
+      }) in
+    switch (Map.get(a.idx, ctx.names), nameAt(2), nameAt(3)) {
+      | (Some(k), Some(h), Some(g)) => switch Map.get("{${label}:${k},${label}Count:number,${label}Idx:${h},${label}Log:${g}}", ctx.recs) {
           | Some(r) => Ok(
               {
                 code: code ++ structNew(r.idx),
@@ -1463,9 +1469,9 @@ let wrapColl = (ctx: WasmCtx, label, a: WasmArr, code, s: WasmSeq, sp) =>
       | _ => unsupported("type of this Set or Map", sp)
     }
 
-// The array that a `Set` or `Map` holds (0xFB 2 struct.get).
 // A copy of the members or entries that a `Set` or `Map` owns: the first
-// `count` of its array (ADR 0223). 0xAB i32.trunc_f64_u.
+// `count` of its array, after a reroot (ADR 0223, 0227). 0xAB
+// i32.trunc_f64_u.
 let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Array.head(reps) |> Option.flatMap(r => collOf(ctx, r)) {
   | Some(r) => switch Array.head(r.fields) {
       | Some(RRef(ai)) => let slot = ctx.base + Array.length(extra) in
@@ -1473,6 +1479,7 @@ let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Arra
           Ok(
             {
               code: code
+                ++ rootCall(collRoots(Map.values(ctx.fns)), r.idx)
                 ++ set(slot)
                 ++ count
                 ++ arrNewDefault(ai)
@@ -1494,13 +1501,32 @@ let unwrapColl = (ctx: WasmCtx, reps, code, extra: [WasmRep], sp) => switch Arra
   | None => unsupported("type of this Set or Map", sp)
 }
 
-// Field `j` of a `Set` or `Map` record (ADR 0223).
+// Field `j` of a `Set` or `Map` record (ADR 0227).
 let unwrapField = (ctx: WasmCtx, s: WasmSeq, code, j, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
   | Some(r) => Ok(
       {
         code: code ++ structGet(r.idx, j),
         rep: Array.get(j, r.fields) |> Option.unwrapOr(RNever),
         extra: s.extra
+      }
+    )
+  | None => unsupported("type of this Set or Map", sp)
+}
+
+// A `Set` or `Map` record with its array replaced, the record back (ADR
+// 0227): 0xFB 5 struct.set on field 0.
+let relink = (ctx: WasmCtx, s: WasmSeq, m, xs, slot, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
+  | Some(r) => Ok(
+      {
+        code: m
+          ++ tee(slot)
+          ++ xs
+          ++ [251, 5]
+          ++ uleb(r.idx)
+          ++ [0]
+          ++ get(slot),
+        rep: RRef(r.idx),
+        extra: s.extra ++ [RRef(r.idx)]
       }
     )
   | None => unsupported("type of this Set or Map", sp)
@@ -1614,15 +1640,15 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_at", [xs, i], Some(a)) => Ok(
           { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
         )
-      | ("__wasm_setOf", [xs, n, fill, ix], Some(a)) =>
+      | ("__wasm_setOf", [xs, n, ix, log], Some(a)) =>
         // A `Set` or `Map` record from its four fields (ADR 0201, 0221,
-        // 0223), and each field back.
-        wrapColl(ctx, setLabel, a, xs ++ n ++ fill ++ ix, s, sp)
-      | ("__wasm_mapOf", [xs, n, fill, ix], Some(a)) => wrapColl(
+        // 0227), and each field back.
+        wrapColl(ctx, setLabel, a, xs ++ n ++ ix ++ log, s, sp)
+      | ("__wasm_mapOf", [xs, n, ix, log], Some(a)) => wrapColl(
           ctx,
           mapLabel,
           a,
-          xs ++ n ++ fill ++ ix,
+          xs ++ n ++ ix ++ log,
           s,
           sp
         )
@@ -1630,10 +1656,12 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_mapRaw", [m], _) => unwrapField(ctx, s, m, 0, sp)
       | ("__wasm_setCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
       | ("__wasm_mapCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
-      | ("__wasm_setFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
-      | ("__wasm_mapFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
-      | ("__wasm_setIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
-      | ("__wasm_mapIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_setIdx", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_mapIdx", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_setLog", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_mapLog", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_setRelink", [m, xs], _) => relink(ctx, s, m, xs, slot, sp)
+      | ("__wasm_mapRelink", [m, xs], _) => relink(ctx, s, m, xs, slot, sp)
       | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
           | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
               | (Some(len), Some(code), Some(isStr)) => Ok(
@@ -2177,6 +2205,25 @@ let helperStem = name =>
   Str.startsWith("__wasm_", name)
     ? Str.split("#", name) |> Array.head |> Option.unwrapOr(name)
     : name
+
+// Each `Set` or `Map` struct type that a program writes in place, with its
+// reroot function (ADR 0227). A type without one has no stale versions.
+let collRoots = (fns: [WasmFn]) =>
+  Map.fromEntries(
+    fns
+      |> Array.flatMap(f => switch (helperStem(f.name), f.sig.params) {
+        | ("__wasm_setRoot", [RRef(i)]) => [(i, f.index)]
+        | ("__wasm_mapRoot", [RRef(i)]) => [(i, f.index)]
+        | _ => []
+      })
+  )
+
+// A call that makes the `Set` or `Map` on the stack its array's newest
+// version (ADR 0227), when its type has a reroot function.
+let rootCall = (roots: Map<number, number>, i) => switch Map.get(i, roots) {
+  | Some(f) => [16] ++ uleb(f)
+  | None => []
+}
 
 let inlineCalls : Map<string, (number, Inline)> = #{
   "__wasm_add": (2, InlineOp("add")),
@@ -4005,8 +4052,19 @@ let eqFields = (idx, from, fields: [WasmRep], cast, eqs: Map<number, number>, eq
 // of its constructor. An array compares lengths (0x15 local.tee), then each
 // element in a loop (0x03) over local 3 against the length in local 2
 // (0x4F i32.ge_u, 0x6A i32.add, 0x0C br to the loop).
-let eqBody = (shape, eqs: Map<number, number>, equals) =>
+let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
   let same = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5] in
+  // Both collections read their own entries first (ADR 0227); 0x1A drop.
+  let rooted = (r: WasmRec) => switch Map.get(r.idx, roots) {
+    | Some(_) => get(0)
+        ++ rootCall(roots, r.idx)
+        ++ [26]
+        ++ get(1)
+        ++ rootCall(roots, r.idx)
+        ++ [26]
+        ++ same
+    | None => same
+  } in
     switch shape {
       | EqRecord(r) => entry(
           [],
@@ -4057,7 +4115,7 @@ let eqBody = (shape, eqs: Map<number, number>, equals) =>
             r,
             keyCmp(a.elem, at(0, 3), at(1, 4), eqs, equals),
             [65, 1],
-            same
+            rooted(r)
           )
       | EqMap(r, a, e) => let at = (s, j, f) =>
           get(s)
@@ -4070,13 +4128,16 @@ let eqBody = (shape, eqs: Map<number, number>, equals) =>
             r,
             keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, equals),
             eqCmp(rep(1), at(0, 3, 1), at(1, 4, 1), eqs, equals),
-            same
+            rooted(r)
           )
       | EqOpaque => entry([], [65, 0])
     }
 
 // The variant that a `Map`'s hash index is (ADR 0221, `arrays.mochi`).
 let hamtTy = "WasmHamt_"
+
+// The variant that a `Set`'s or `Map`'s log cell holds (ADR 0227).
+let logTy = "WasmJ_"
 
 // A key's hash in [0, 2^30), by its rep (ADR 0221). A number hashes its bits
 // after `x + 0` (0x44 f64.const, 0xA0 f64.add) makes `-0` into `0`, and every
@@ -5850,7 +5911,9 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     | None => Map.get(str, shared.imports) |> Option.unwrapOr(0)
   } in
   let equals = anyImport("eqAny", "equals") in
-  let eqBodies = eqIdxs |> map(i => eqBody(eqShape(tys, i), eqs, equals)) in
+  let roots = collRoots(user.fns) in
+  let eqBodies = eqIdxs
+    |> map(i => eqBody(eqShape(tys, i), eqs, equals, roots)) in
   // After the eq functions: two converters per struct type an export
   // reaches, to JS and from JS, then one exported wrapper per converted
   // export (ADR 0180). Each is its name, its type and its body.
