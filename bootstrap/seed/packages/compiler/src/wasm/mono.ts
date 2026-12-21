@@ -26,6 +26,7 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_append,
   _Array_contains,
   _Array_drop,
   _Array_find,
@@ -2421,7 +2422,7 @@ const monomorphize$ = (
       made: Map<string, string[]>;
       errs: PErr[];
     } = st0;
-    let $instTys: Ty[] = [] as Ty[];
+    let $instTys: Ty[][] = [] as Ty[][];
     while (true) {
       const i = $i,
         items = $items,
@@ -2486,7 +2487,7 @@ const monomorphize$ = (
                                 concat(items, [next.item]),
                                 vals,
                                 next.st,
-                                concat(instTys, _Map_values(tys)),
+                                _Array_append(_Map_values(tys), instTys),
                               )
                             : _recur(
                                 i + 1,
@@ -2499,7 +2500,7 @@ const monomorphize$ = (
                                   vals,
                                 ),
                                 next.st,
-                                concat(instTys, _Map_values(tys)),
+                                _Array_append(_Map_values(tys), instTys),
                               ))(f.stmt);
                         [$i, $items, $vals, $st, $instTys] = _step.args;
                         continue;
@@ -2520,7 +2521,7 @@ const monomorphize$ = (
                 made: Map<string, string[]>;
                 errs: PErr[];
               } = st;
-              const $recur4: Ty[] = instTys;
+              const $recur4: Ty[][] = instTys;
               $i = $recur0;
               $items = $recur1;
               $vals = $recur2;
@@ -2546,7 +2547,7 @@ const monomorphize$ = (
                 made: Map<string, string[]>;
                 errs: PErr[];
               } = defaultInst(n, false, st);
-              const $recur4: Ty[] = instTys;
+              const $recur4: Ty[][] = instTys;
               $i = $recur0;
               $items = $recur1;
               $vals = $recur2;
@@ -2579,7 +2580,13 @@ const monomorphize$ = (
                 errs: st.errs,
                 generic: _Map_keys(generic),
                 instTys: concat(
-                  concat(concat(instTys, rooted.changed), pinned.changed),
+                  concat(
+                    concat(
+                      _Array_flatMap((ts: Ty[]) => ts, instTys),
+                      rooted.changed,
+                    ),
+                    pinned.changed,
+                  ),
                   libPinned.changed,
                 ),
               };

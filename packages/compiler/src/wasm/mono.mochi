@@ -1192,6 +1192,8 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
       ([], reserved)
     ) in
   let (items0, st0) = roots in
+    // `instTys` holds one array per instance, joined at the end: a join per
+    // instance copies the whole of it each time.
     loop (i = 0, items = [], vals = #{}, st = st0, instTys = []) {
       switch Array.get(i, st.queue) {
         | Some(q) => switch Map.get(q.generic, fns) {
@@ -1237,7 +1239,7 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
                       items ++ [next.item],
                       vals,
                       next.st,
-                      instTys ++ Map.values(tys)
+                      Array.append(Map.values(tys), instTys)
                     )
                   | _ => recur(
                       i + 1,
@@ -1248,7 +1250,7 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
                         vals
                       ),
                       next.st,
-                      instTys ++ Map.values(tys)
+                      Array.append(Map.values(tys), instTys)
                     )
                 }
             | None => recur(i + 1, items, vals, st, instTys)
@@ -1279,7 +1281,7 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
                 env: st.env,
                 errs: st.errs,
                 generic: Map.keys(generic),
-                instTys: instTys
+                instTys: Array.flatMap(ts => ts, instTys)
                   ++ rooted.changed
                   ++ pinned.changed
                   ++ libPinned.changed
