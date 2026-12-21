@@ -199,6 +199,8 @@ bun run qa           # lint + typecheck + tests
 bun run qa:full      # + self-host north-stars (what CI runs)
 ```
 
+Both need `belt-fanout` ([install](docs/tooling.md#qa-gate)).
+
 ## Benchmarks
 
 [CodSpeed](https://app.codspeed.io/alanrsoares/mochi) tracks compiler and tooling

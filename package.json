@@ -49,9 +49,9 @@
     "docs:dev": "bun run --cwd apps/docs dev",
     "docs:build": "bun run --cwd apps/docs build",
     "docs:preview": "bun run --cwd apps/docs preview",
-    "qa": "bun scripts/tui-runner.ts qa",
+    "qa": "belt-fanout qa",
     "qa:full": "bun run qa && bun run qa:north-star && bun run test:mochi:coverage",
-    "qa:north-star": "bun scripts/tui-runner.ts qa:north-star"
+    "qa:north-star": "belt-fanout qa:north-star"
   },
   "workspaces": {
     "packages": [
