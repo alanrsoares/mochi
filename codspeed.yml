@@ -4,24 +4,25 @@ $schema: https://raw.githubusercontent.com/CodSpeedHQ/codspeed/refs/heads/main/s
 # the exec harness (.github/workflows/codspeed.yml runs it in CPU simulation).
 # The JSC flags turn off background JIT and GC threads so the instruction count
 # is reproducible from run to run. Run locally with `codspeed run -m simulation`.
+#
+# CI splits this list over 4 parallel jobs: job N runs every 4th case from the
+# Nth. The order balances them (about 150 s each), so keep slow cases apart.
 benchmarks:
-  - name: "startup"
-    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts startup
+  - name: "dts:example"
+    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts dts:example
   - name: "compile-js:example"
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts compile-js:example
   - name: "compile-ts:example"
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts compile-ts:example
-  - name: "dts:example"
-    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts dts:example
+  - name: "startup"
+    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts startup
   - name: "check:example"
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts check:example
-  - name: "infer:example"
-    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts infer:example
-  - name: "graph-compile:modules"
-    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts graph-compile:modules
   - name: "graph-compile:bootstrap-lexer"
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts graph-compile:bootstrap-lexer
-  - name: "compile-wasm:wide-array"
-    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts compile-wasm:wide-array
   - name: "fmt:bootstrap-parser"
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts fmt:bootstrap-parser
+  - name: "compile-wasm:wide-array"
+    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts compile-wasm:wide-array
+  - name: "graph-compile:modules"
+    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts graph-compile:modules

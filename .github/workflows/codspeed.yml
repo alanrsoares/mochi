@@ -15,16 +15,22 @@ permissions:
   contents: read
   id-token: write # OIDC authentication with CodSpeed
 
-# Two jobs, one CodSpeed report: CodSpeed merges the results each job uploads
-# for a commit. Both run in CPU simulation (instruction counts, not wall time),
-# so results stay comparable on shared runners.
+# Five jobs (four Bun shards, one Node), one CodSpeed report: CodSpeed merges
+# the results each job uploads for a commit. All run in CPU simulation
+# (instruction counts, not wall time), so results stay comparable on shared
+# runners.
 jobs:
   # The cases in codspeed.yml (scripts/bench-case.ts), one Bun process each:
   # the runtime Mochi ships on. Each number includes start-up and seed loading;
-  # compare against `startup`.
+  # compare against `startup`. Each process loads and warms up the compiler under
+  # Valgrind (about 50 s), so the cases are split over parallel jobs.
   bun:
-    name: Run benchmarks (Bun)
+    name: Run benchmarks (Bun ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       # The job runs pull-request code and never pushes, so the token stays out
       # of .git/config.
@@ -40,10 +46,25 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      # Every 4th case, so a case added to codspeed.yml always lands in a shard.
+      - name: Select this shard's cases
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          yq '.benchmarks |= [to_entries | .[] | select(.key % 4 == env(SHARD) - 1) | .value]' codspeed.yml > codspeed.shard.yml
+          yq -e '.benchmarks[].name' codspeed.shard.yml
+
+      # Bun caches transpiled files on disk. Without this, the first case of each
+      # shard also pays to transpile the seed bundle (about +25% on `dts`).
+      - name: Warm Bun's transpiler cache
+        run: |
+          for c in $(bun scripts/bench-case.ts --list); do bun scripts/bench-case.ts "$c"; done
+
       - name: Run the benchmarks
         uses: CodSpeedHQ/action@v5
         with:
           mode: simulation
+          config: codspeed.shard.yml
 
   # `CODSPEED_SUITES` (scripts/lib/bench-suites.ts) bundled for Node and run
   # through tinybench: the operation alone, no process start-up. See

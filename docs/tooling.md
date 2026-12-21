@@ -149,12 +149,13 @@ advisory and never fails the job — shared runners are too noisy for a hard gat
 
 **CodSpeed** (`.github/workflows/codspeed.yml`) counts instructions under Valgrind
 (simulation mode), so a result does not move with the runner's load, and it
-comments on pull requests. Two jobs feed one report:
+comments on pull requests. Two sets of cases feed one report:
 
 - **Bun** — the cases in `codspeed.yml`, one `scripts/bench-case.ts` process each,
   on the runtime Mochi ships on. A number includes start-up and seed loading;
-  compare against the `startup` case. Run locally with `codspeed run -m simulation`,
-  or one case uninstrumented with `bun scripts/bench-case.ts <case>`.
+  compare against the `startup` case. CI splits the list over 4 parallel jobs. Run
+  locally with `codspeed run -m simulation`, or one case uninstrumented with
+  `bun scripts/bench-case.ts <case>`.
 - **Node** — small versions of the `bun run bench` cases (`CODSPEED_SUITES` in
   `scripts/lib/bench-suites.ts`, since Valgrind makes the full-size ones take over
   25 minutes) through tinybench: the operation alone. `scripts/build-codspeed.ts`
