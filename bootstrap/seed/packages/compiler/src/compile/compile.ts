@@ -3,6 +3,7 @@ import type { BinderSym, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HostPlugin, IErr, Suggestion } from "../infer/infer";
 import type { Origins, SymIndex, SymPrelude } from "../check/symbols";
+import type { MonoLib } from "../wasm/mono";
 
 /**
  * Caller-supplied knobs: `open` selects open-world inference (host globals
@@ -641,23 +642,24 @@ export const compileTs: _Curry<
   [src: string, runtimeImport: string],
   Result<string, Stamped[]>
 > = _curry(2, compileTs$);
-const emitWasmTyped$ = (
-  stmts: Stmt[],
-  env: Map<string, Scheme>,
-  types: TypeAt[],
-): Result<number[], Stamped[]> =>
+/**
+ * wasmPrelude : () -> Result WasmPrelude [Stamped]
+ * The runtime and the library helpers, inferred. A build that keeps it does
+ * not infer them again (ADR 0233).
+ */
+export const wasmPrelude: () => Result<
+  { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib },
+  Stamped[]
+> = () =>
   _Result_flatMap(
     ([rtStmts, rt]) =>
       _Result_flatMap(
         ([libStmts, lib]) =>
-          _Result_mapErr(
-            (es: StageErr[]) => map(stampStage("check"), es),
-            emitWasm(stmts, env, types, rtStmts, rt.env, {
-              stmts: libStmts,
-              env: lib.env,
-              typed: lib.types,
-            }),
-          ),
+          Ok({
+            rtStmts: rtStmts,
+            rtEnv: rt.env,
+            lib: { stmts: libStmts, env: lib.env, typed: lib.types },
+          }) as Result<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }, Stamped[]>,
         typedProgramWith$(
           `${arraysSrc}
 ${stringsSrc}`,
@@ -667,9 +669,37 @@ ${stringsSrc}`,
     typedProgramWith$(runtimeSrc, defaultOpts),
   );
 /**
- * emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+ * emitWasmWith : WasmPrelude -> [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
  * An inferred program's module bytes, with the runtime and library helpers.
  * Shared with module.mochi's linked graph (ADR 0177).
+ */
+export const emitWasmWith: <A>(
+  pre: { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib } & A,
+  stmts: Stmt[],
+  env: Map<string, Scheme>,
+  types: TypeAt[],
+) => Result<number[], Stamped[]> = _curry(
+  4,
+  <A>(
+    pre: { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib } & A,
+    stmts: Stmt[],
+    env: Map<string, Scheme>,
+    types: TypeAt[],
+  ) =>
+    _Result_mapErr(
+      (es: StageErr[]) => map(stampStage("check"), es),
+      emitWasm(stmts, env, types, pre.rtStmts, pre.rtEnv, pre.lib),
+    ),
+);
+const emitWasmTyped$ = (
+  stmts: Stmt[],
+  env: Map<string, Scheme>,
+  types: TypeAt[],
+): Result<number[], Stamped[]> =>
+  _Result_flatMap((pre) => emitWasmWith(pre, stmts, env, types), wasmPrelude());
+/**
+ * emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+ * `emitWasmWith` on a fresh `wasmPrelude`.
  */
 export const emitWasmTyped: _Curry<
   [stmts: Stmt[], env: Map<string, Scheme>, types: TypeAt[]],

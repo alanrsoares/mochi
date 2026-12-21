@@ -81,6 +81,33 @@ export const buildWasmWith = (
     : err([{ kind: "check", message: invalidModuleMessage(bytes), start: 0, end: 0 }]);
 };
 
+/** What a wasm graph build keeps for the next one; one cache per options (ADR 0233). */
+export type WasmBuildCache = Parameters<SeedModule["compileGraphWasmCached"]>[0];
+export const emptyWasmCache: WasmBuildCache = seed.emptyWasmCache;
+export type WasmBuilt = {
+  bytes: Uint8Array<ArrayBuffer>;
+  cache: WasmBuildCache;
+  /** The modules inferred again; the others came from the cache. */
+  fresh: string[];
+};
+
+/** `buildWasmWith`, reusing the inference that `cache` kept (ADR 0233). */
+export const buildWasmCached = (
+  cache: WasmBuildCache,
+  entry: string,
+  opts: CompilerOptions,
+): Result<WasmBuilt, CompilerDiagnostic[]> => {
+  const o = toSeedOptions(opts);
+  const graph = seed.loadGraphWith(entry, o.plugins);
+  if (graph._tag === "Err") return err([graph.error]);
+  const result = seed.compileGraphWasmCached(cache, graph.value, o);
+  if (result._tag === "Err") return result;
+  const bytes = Uint8Array.from(result.value.bytes);
+  return wasmValid(bytes)
+    ? ok({ bytes, cache: result.value.cache, fresh: result.value.fresh })
+    : err([{ kind: "check", message: invalidModuleMessage(bytes), start: 0, end: 0 }]);
+};
+
 export const compileGraph = (
   modules: CompilerGraphModule[],
   plugins?: readonly CompilerPlugin[],

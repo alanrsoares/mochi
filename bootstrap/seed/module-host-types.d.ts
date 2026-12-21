@@ -285,7 +285,6 @@ export type AliasField = {
   spread: boolean;
 };
 export type Name = { name: string; span: Span };
-export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
 export type Scheme = {
   vars: number[];
   rvars: number[];
@@ -295,6 +294,8 @@ export type Scheme = {
   eqRows: number[];
   ordRows: number[];
 };
+export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
+export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
 export type RecoveryQualScope = { types: Set<string>; aliases: Map<string, AliasInfo> };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
 export type CtorInfo = { owner: string; arity: number };
@@ -355,6 +356,101 @@ export type SeedModule = {
     Result<ModuleOutput[], MErr[]>
   >;
   buildWasmWith: HostFn<[entry: string, opts: Opts], Result<number[], MErr[]>>;
+  loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], MErr>>;
+  emptyWasmCache: {
+    prelude: Option<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }>;
+    mods: Map<
+      string,
+      {
+        src: string;
+        typed: TypeAt[];
+        env: Map<string, Scheme>;
+        stmts: Stmt[];
+        deps: Map<string, string>;
+        slice: {
+          outputs: {
+            path: string;
+            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+            aliases: Map<string, AliasInfo>;
+            imports: Map<string, Scheme>;
+            quals: Map<string, RecoveryQualScope>;
+          }[];
+          aliases: Map<string, AliasInfo>;
+          qualsByPath: Map<string, RecoveryQualScope>;
+          keysByPath: Map<string, Map<string, string[]>>;
+          variantsByPath: Map<string, Map<string, VariantInfo>>;
+          regByPath: Map<string, Registry>;
+          exportsByPath: Map<string, Map<string, Scheme>>;
+        };
+      }
+    >;
+  };
+  compileGraphWasmCached: <A>(
+    cache: {
+      prelude: Option<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }>;
+      mods: Map<
+        string,
+        {
+          src: string;
+          typed: TypeAt[];
+          env: Map<string, Scheme>;
+          stmts: Stmt[];
+          deps: Map<string, string>;
+          slice: {
+            outputs: {
+              path: string;
+              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+              aliases: Map<string, AliasInfo>;
+              imports: Map<string, Scheme>;
+              quals: Map<string, RecoveryQualScope>;
+            }[];
+            aliases: Map<string, AliasInfo>;
+            qualsByPath: Map<string, RecoveryQualScope>;
+            keysByPath: Map<string, Map<string, string[]>>;
+            variantsByPath: Map<string, Map<string, VariantInfo>>;
+            regByPath: Map<string, Registry>;
+            exportsByPath: Map<string, Map<string, Scheme>>;
+          };
+        }
+      >;
+    } & A,
+    graph: Loaded[],
+    opts: Opts,
+  ) => Result<
+    {
+      bytes: number[];
+      cache: {
+        prelude: Option<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }>;
+        mods: Map<
+          string,
+          {
+            src: string;
+            typed: TypeAt[];
+            env: Map<string, Scheme>;
+            stmts: Stmt[];
+            deps: Map<string, string>;
+            slice: {
+              outputs: {
+                path: string;
+                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                aliases: Map<string, AliasInfo>;
+                imports: Map<string, Scheme>;
+                quals: Map<string, RecoveryQualScope>;
+              }[];
+              aliases: Map<string, AliasInfo>;
+              qualsByPath: Map<string, RecoveryQualScope>;
+              keysByPath: Map<string, Map<string, string[]>>;
+              variantsByPath: Map<string, Map<string, VariantInfo>>;
+              regByPath: Map<string, Registry>;
+              exportsByPath: Map<string, Map<string, Scheme>>;
+            };
+          }
+        >;
+      };
+      fresh: string[];
+    },
+    MErr[]
+  >;
   compileGraphWith: HostFn<[graph: Loaded[], opts: Opts], Result<ModuleOutput[], MErr[]>>;
   inferGraphTypesWith: <A>(
     graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],

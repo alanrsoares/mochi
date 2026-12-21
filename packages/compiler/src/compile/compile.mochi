@@ -314,23 +314,33 @@ export let compileTsWith = (src, runtimeImport, opts: Opts) =>
 export let compileTs = (src, runtimeImport) =>
   src->compileTsWith(runtimeImport, defaultOpts)
 
-/// emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
-/// An inferred program's module bytes, with the runtime and library helpers.
-/// Shared with module.mochi's linked graph (ADR 0177).
-export let emitWasmTyped = (stmts, env: Map<string, Schemes.Scheme>, types) =>
+/// wasmPrelude : () -> Result WasmPrelude [Stamped]
+/// The runtime and the library helpers, inferred. A build that keeps it does
+/// not infer them again (ADR 0233).
+export let wasmPrelude = () =>
   let? (rtStmts, rt) = runtimeSrc->typedProgramWith(defaultOpts) in
   let? (libStmts, lib) = "${arraysSrc}\n${stringsSrc}"->typedProgramWith(
     defaultOpts
   ) in
-    emitWasm(
-      stmts,
-      env,
-      types,
-      rtStmts,
-      rt.env,
-      { stmts: libStmts, env: lib.env, typed: lib.types }
+    Ok(
+      {
+        rtStmts,
+        rtEnv: rt.env,
+        lib: { stmts: libStmts, env: lib.env, typed: lib.types }
+      }
     )
-      |> Result.mapErr(es => es |> map(stampStage("check")))
+
+/// emitWasmWith : WasmPrelude -> [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+/// An inferred program's module bytes, with the runtime and library helpers.
+/// Shared with module.mochi's linked graph (ADR 0177).
+export let emitWasmWith = (pre, stmts, env: Map<string, Schemes.Scheme>, types) =>
+  emitWasm(stmts, env, types, pre.rtStmts, pre.rtEnv, pre.lib)
+    |> Result.mapErr(es => es |> map(stampStage("check")))
+
+/// emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+/// `emitWasmWith` on a fresh `wasmPrelude`.
+export let emitWasmTyped = (stmts, env: Map<string, Schemes.Scheme>, types) =>
+  let? pre = wasmPrelude() in emitWasmWith(pre, stmts, env, types)
 
 /// compileWasm : string -> Result [number] Err — the minimum wasm slice
 /// (ADR 0163): the same front end and inference, then module bytes. A

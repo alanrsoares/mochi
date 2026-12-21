@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compileWasmSyncWith } from "@mochi/compiler/compile/sync";
-import { buildWasmWith } from "@mochi/compiler/module";
+import { buildWasmCached, buildWasmWith, emptyWasmCache } from "@mochi/compiler/module";
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 import { compileAndEval, repoPath } from "@mochi/test-support";
 import { match } from "@onrails/pattern";
@@ -2359,6 +2359,42 @@ let sq = x => x * x
 export let area = s => switch s { | Circle(r) => 3 * sq(r) | Rect(w, h) => w * h }
 export let twice = (f, x) => f(f(x))
 export let down = n => n <= 0 ? 0 : down(n - 1)`;
+
+// A rebuild reuses each module whose source and imports stay the same (ADR 0233).
+test("a cached graph build infers only the edited modules again", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-cache-"));
+  try {
+    const dep = join(dir, "dep.mochi");
+    const main = join(dir, "main.mochi");
+    writeFileSync(dep, "export let sq = (x: number) => x * x\n");
+    writeFileSync(
+      main,
+      `import { sq } from "./dep.mochi"\nexport let f = (x: number) => sq(x) + 1\n`,
+    );
+    const cold = buildWasmCached(emptyWasmCache, main, opts);
+    if (cold._tag === "Err") throw new Error(JSON.stringify(cold.error));
+    expect(cold.value.fresh).toEqual([dep, main]);
+
+    writeFileSync(
+      main,
+      `import { sq } from "./dep.mochi"\nexport let f = (x: number) => sq(x) + 2\n`,
+    );
+    const warm = buildWasmCached(cold.value.cache, main, opts);
+    if (warm._tag === "Err") throw new Error(JSON.stringify(warm.error));
+    expect(warm.value.fresh).toEqual([main]);
+    const fresh = buildWasmWith(main, opts);
+    expect(fresh._tag === "Ok" ? fresh.value : undefined).toEqual(warm.value.bytes);
+    expect(instantiate(warm.value.bytes).f?.(3)).toBe(11);
+
+    writeFileSync(dep, "export let sq = (x: number) => x * x * x\n");
+    const dirty = buildWasmCached(warm.value.cache, main, opts);
+    if (dirty._tag === "Err") throw new Error(JSON.stringify(dirty.error));
+    expect(dirty.value.fresh).toEqual([dep, main]);
+    expect(instantiate(dirty.value.bytes).f?.(3)).toBe(29);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe("modules and imports link into one module (ADR 0177)", () => {
   const g = graphExports(
