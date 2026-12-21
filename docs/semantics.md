@@ -453,8 +453,8 @@ backend") and [ADR 0178](adr/0178-wasm-top-level-values-are-globals.md).
   result is unit. A type variable converts by the rep it has at each call; at
   a struct type it is a diagnostic
   ([ADR 0216](adr/0216-wasm-user-ffi-externs.md)).
-- Difference: `==`, `compare` and `show` on an `extern type` value trap,
-  because they call the string builtins.
+- `==`, `compare` and `show` on an `extern type` value run the runtime's,
+  as on JS ([ADR 0219](adr/0219-wasm-extern-type-ops-run-the-runtime.md)).
 - A union of one base, such as `"a" | "b"`, is that base. A union of more
   than one base, such as `number | (number -> number)`, is a JS value: a
   member's value boxes into it, and it unboxes where it stands for a number

@@ -2966,6 +2966,16 @@ export let out = () => time(d)`,
       9,
     ],
     [
+      "==, compare and show on an extern type run the runtime's (ADR 0219)",
+      `extern type Date
+extern date : number -> Date = new "Date"
+let a = date(5)
+let b = date(5)
+let flag = x => x ? "t" : "f"
+export let out = () => flag(a == b) ++ flag(a == a) ++ show(compare(a, b)) ++ flag(show(a) == show(b))`,
+      "tt0t",
+    ],
+    [
       "variadic and get_index",
       `extern max : [number] -> number = variadic "Math" "max"
 extern at : [number] -> string -> number = get_index

@@ -598,64 +598,59 @@ const mapLabel: string = "#map";
 const collTy = (label: string, arr: Ty): Ty =>
   Types.TyRecord(Types.RowExtend(label, arr, false, Types.RowEmpty));
 const unionBases: (ms: Ty[]) => Ty[] = (ms: Ty[]) => _Array_dedupe(map(Schemes.widenLits, ms));
-const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) => {
-  const $match = ty;
-  switch ($match._tag) {
-    case "TyOneOf": {
-      const { members: ms } = $match;
-      return length(unionBases(ms)) > 1
-        ? concat(ms, _Array_flatMap(mixedMembers, ms))
-        : ([] as Ty[]);
-    }
-    case "TyCon": {
-      const { args: ts } = $match;
-      return _Array_flatMap(mixedMembers, ts);
-    }
-    case "TyFn": {
-      const { from: a, to: b } = $match;
-      return concat(mixedMembers(a), mixedMembers(b));
-    }
-    case "TyRecord": {
-      const { row } = $match;
-      return _Array_flatMap(
-        (f: [string, Ty, boolean]) => (([, t, ,]: [string, Ty, boolean]) => mixedMembers(t))(f),
-        rowAll(row),
-      );
-    }
-    default: {
-      return [] as Ty[];
-    }
-  }
-};
+const hostTy: Ty = Types.TyCon("$host", [] as Ty[]);
+const mixedMembers: (ty: Ty) => Ty[] = (ty: Ty) =>
+  ((_v) =>
+    _v._tag === "TyOneOf"
+      ? (({ members: ms }) =>
+          length(unionBases(ms)) > 1 ? concat(ms, _Array_flatMap(mixedMembers, ms)) : ([] as Ty[]))(
+          _v,
+        )
+      : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
+        ? [hostTy]
+        : _v._tag === "TyCon"
+          ? (({ args: ts }) => _Array_flatMap(mixedMembers, ts))(_v)
+          : _v._tag === "TyFn"
+            ? (({ from: a, to: b }) => concat(mixedMembers(a), mixedMembers(b)))(_v)
+            : _v._tag === "TyRecord"
+              ? (({ row }) =>
+                  _Array_flatMap(
+                    (f: [string, Ty, boolean]) =>
+                      (([, t, ,]: [string, Ty, boolean]) => mixedMembers(t))(f),
+                    rowAll(row),
+                  ))(_v)
+              : ([] as Ty[]))(ty);
 const widenLits: (ty: Ty) => Ty = (ty: Ty) =>
   ((_v) =>
     _v._tag === "TySingleton"
       ? Schemes.widenLits(ty)
-      : _v._tag === "TyOneOf"
-        ? (({ members: ms }) =>
-            ((_v) => (_v.length === 1 ? (([w]) => w)(_v) : Types.TyCon("string", [] as Ty[])))(
-              unionBases(ms),
-            ))(_v)
-        : _v._tag === "TyCon" && _v.name === "Set" && _v.args.length === 1
-          ? (({ args: [t] }) => collTy(setLabel, Types.TyCon("Array", [t])))(
-              _v as Extract<Ty, { _tag: "TyCon" }>,
-            )
-          : _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2
-            ? (({ args: [k, v] }) =>
-                collTy(mapLabel, Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])))(
+      : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
+        ? Types.TyCon("string", [] as Ty[])
+        : _v._tag === "TyOneOf"
+          ? (({ members: ms }) =>
+              ((_v) => (_v.length === 1 ? (([w]) => w)(_v) : Types.TyCon("string", [] as Ty[])))(
+                unionBases(ms),
+              ))(_v)
+          : _v._tag === "TyCon" && _v.name === "Set" && _v.args.length === 1
+            ? (({ args: [t] }) => collTy(setLabel, Types.TyCon("Array", [t])))(
                 _v as Extract<Ty, { _tag: "TyCon" }>,
               )
-            : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
-              ? widenLits(aliasTys(ty))
-              : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
-                ? aliasTys(ty)
-                : _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
+            : _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2
+              ? (({ args: [k, v] }) =>
+                  collTy(mapLabel, Types.TyCon("Array", [Types.TyCon("tuple", [k, v])])))(
+                  _v as Extract<Ty, { _tag: "TyCon" }>,
+                )
+              : _v._tag === "TyCon" && _v.name === "Dict" && _v.args.length === 1
+                ? widenLits(aliasTys(ty))
+                : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
                   ? aliasTys(ty)
-                  : _v._tag === "TyCon" && _v.name === "Promise" && _v.args.length === 1
+                  : _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
                     ? aliasTys(ty)
-                    : _v._tag === "TyCon" && _v.name === "AbortSignal" && _v.args.length === 0
+                    : _v._tag === "TyCon" && _v.name === "Promise" && _v.args.length === 1
                       ? aliasTys(ty)
-                      : ((t) => t)(_v))(ty);
+                      : _v._tag === "TyCon" && _v.name === "AbortSignal" && _v.args.length === 0
+                        ? aliasTys(ty)
+                        : ((t) => t)(_v))(ty);
 /**
  * A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
  * `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
@@ -694,18 +689,16 @@ export const aliasTys: (ty: Ty) => Ty = (ty: Ty) =>
                       ? (({ members: ms }) => Types.TyOneOf(map(aliasTys, ms)))(_v)
                       : ((t) => t)(_v))(ty);
 /**
- * A type with each name in `names`, an `extern type` (ADR 0216), as a
- * `string`: a host value travels as an `externref`, as an `AbortSignal`
- * does. shortcut: `==`, `compare` and `show` on one call the string
- * builtins, which trap on a value that is not a string; an externref rep
- * of its own that calls the runtime's `eq` would lift that.
+ * A type with each name in `names`, an `extern type` (ADR 0216), as
+ * `hostTy`: a host value travels as an `externref`, as a string does, and
+ * its `==`, `compare` and `show` run the runtime's (ADR 0219).
  */
 const opaqueTys = (names: Set<string>, ty: Ty): Ty =>
   ((_v) =>
     _v._tag === "TyCon" &&
     _v.args.length === 0 &&
     (({ name: n }) => _Set_has(n, names))(_v as Extract<Ty, { _tag: "TyCon" }>)
-      ? (({ name: n }) => Types.tPrim("string"))(_v as Extract<Ty, { _tag: "TyCon" }>)
+      ? (({ name: n }) => hostTy)(_v as Extract<Ty, { _tag: "TyCon" }>)
       : _v._tag === "TyCon"
         ? (({ name: n, args }) =>
             Types.TyCon(
@@ -4049,18 +4042,13 @@ const genMixed = (
 };
 const mixedAt = (ctx: WasmCtx, e: Expr): boolean =>
   _Option_exists(
-    (t: Ty) => {
-      const $match = t;
-      switch ($match._tag) {
-        case "TyOneOf": {
-          const { members: ms } = $match;
-          return length(unionBases(ms)) > 1;
-        }
-        default: {
-          return false;
-        }
-      }
-    },
+    (t: Ty) =>
+      ((_v) =>
+        _v._tag === "TyOneOf"
+          ? (({ members: ms }) => length(unionBases(ms)) > 1)(_v)
+          : _v._tag === "TyCon" && _v.name === "$host" && _v.args.length === 0
+            ? true
+            : false)(t),
     _Map_get(spanKey(exprSpan(e)), ctx.tys),
   );
 const isBound = (ctx: WasmCtx, name: string): boolean =>

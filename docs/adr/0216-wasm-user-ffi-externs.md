@@ -60,9 +60,9 @@ converted copy (ADR 0206). A write to the copy is lost.
 - `examples/interop` and `examples/modules` agree with the JS backend in
   the oracle. The oracle writes a `three` stub into the graph's copy for
   both backends.
-- `==`, `compare` and `show` on a value of an `extern type` call the string
-  builtins, which trap on a value that is not a string. An `externref` rep of
-  its own, whose `==` calls the runtime's `eq`, would lift this.
+- `==`, `compare` and `show` on a value of an `extern type` called the
+  string builtins, which trap on a value that is not a string.
+  [ADR 0219](0219-wasm-extern-type-ops-run-the-runtime.md) lifts this.
 - A type variable at a struct type has no converter, because the converters
   are made before codegen from the types that the externs name.
 - A record that a `set` extern writes can change after it is built, as on

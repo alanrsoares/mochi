@@ -33,6 +33,5 @@ the same values, and a template literal makes a hole a string.
   JS backend, also when a member is a record, a variant or an array.
 - `show` on a closure in a union is `{}`: the closure is an opaque
   `externref`. On JS it is the function's text.
-- An `extern type` value is still a `string` by the time the wasm emitter
-  sees it (ADR 0216), so its `==`, `compare` and `show` still trap. A type
-  marker that survives to the emitter would let it use these imports.
+- An `extern type` value uses the same imports
+  ([ADR 0219](0219-wasm-extern-type-ops-run-the-runtime.md)).

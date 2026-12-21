@@ -380,11 +380,15 @@ let collTy = (label, arr) =>
 // can spell the labels, so each is a struct type of its own (ADR 0201).
 let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
 
+// An `extern type`'s value: no identifier can spell the name (ADR 0219).
+let hostTy = Types.TyCon("$host", [])
+
 // The members of each union in `ty` of more than one base (ADR 0217).
 let mixedMembers = ty => switch ty {
   | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
       ? ms ++ Array.flatMap(mixedMembers, ms)
       : []
+  | Types.TyCon("$host", []) => [hostTy]
   | Types.TyCon(_, ts) => Array.flatMap(mixedMembers, ts)
   | Types.TyFn(a, b) => mixedMembers(a) ++ mixedMembers(b)
   | Types.TyRecord(row) => rowAll(row)
@@ -398,6 +402,7 @@ let mixedMembers = ty => switch ty {
 // each node.
 let widenLits = ty => switch ty {
   | Types.TySingleton(_, _) => Schemes.widenLits(ty)
+  | Types.TyCon("$host", []) => Types.TyCon("string", [])
   | Types.TyOneOf(ms) =>
     // A union of one base is that base; a mixed one is a JS value, an
     // `externref` as a string is (ADR 0217).
@@ -440,13 +445,11 @@ export let aliasTys = ty => switch ty {
   | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(aliasTys))
   | t => t
 }
-/// A type with each name in `names`, an `extern type` (ADR 0216), as a
-/// `string`: a host value travels as an `externref`, as an `AbortSignal`
-/// does. shortcut: `==`, `compare` and `show` on one call the string
-/// builtins, which trap on a value that is not a string; an externref rep
-/// of its own that calls the runtime's `eq` would lift that.
+/// A type with each name in `names`, an `extern type` (ADR 0216), as
+/// `hostTy`: a host value travels as an `externref`, as a string does, and
+/// its `==`, `compare` and `show` run the runtime's (ADR 0219).
 let opaqueTys = (names: Set<string>, ty) => switch ty {
-  | Types.TyCon(n, []) when Set.has(n, names) => Types.tPrim("string")
+  | Types.TyCon(n, []) when Set.has(n, names) => hostTy
   | Types.TyCon(n, args) => Types.TyCon(
       n,
       args |> map(a => opaqueTys(names, a))
@@ -2214,11 +2217,13 @@ let genMixed = (ctx: WasmCtx, name, args, extra: [WasmRep], sp) =>
       | _ => unsupported("'${name}' on a union of more than one base type", sp)
     }
 
-// Whether the value of `e` is a mixed union's JS value (ADR 0217).
+// Whether the value of `e` is a mixed union's JS value (ADR 0217) or an
+// `extern type`'s (ADR 0219).
 let mixedAt = (ctx: WasmCtx, e) =>
   Map.get(spanKey(exprSpan(e)), ctx.tys)
     |> Option.exists(t => switch t {
       | Types.TyOneOf(ms) => Array.length(unionBases(ms)) > 1
+      | Types.TyCon("$host", []) => true
       | _ => false
     })
 
