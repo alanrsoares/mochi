@@ -3172,4 +3172,81 @@ export let tuples = (n: number) => Map.size(Map.set((1, n), 1, Map.set((1, n), 2
     expect(ex.nan?.(4)).toBe(3);
     expect(ex.tuples?.(9)).toBe(2);
   });
+
+  // Tuple keys share one collision list, so a delete that rebuilt the index
+  // copied it once per key: draining N keys took O(N³) copies (over 30 s
+  // here for 6,000 keys, against well under 1 s).
+  test("deleting every key of a large tuple-keyed map or set stays linear", () => {
+    const mod = wasmModule(
+      bytesOf(`let keys = (n: number) => Array.range(0, n) |> map(i => (i, i))
+let big = (n: number) => keys(n) |> Array.reduce((m, k) => Map.set(k, Map.size(m), m), Map.empty)
+export let drain = (n: number) =>
+  let m = keys(n) |> Array.reduce((m, k) => Map.delete(k, m), big(n)) in
+  let s = keys(n) |> Array.reduce((s, k) => Set.delete(k, s), Set.fromArray(keys(n))) in
+    Map.size(m) * 10 + Set.size(s)
+export let shifted = (n: number) =>
+  let m = Map.delete((3, 3), Map.delete((0, 0), big(n))) in
+    Map.size(m) * 1000 + (Map.get((n - 1, n - 1), m) |> Option.unwrapOr(-1)) + (Map.has((3, 3), m) ? 0.5 : 0)
+export let strShifted = (n: number) =>
+  let m = Map.delete("k0", Array.range(0, n) |> Array.reduce((m, i) => Map.set("k\${show(i)}", i, m), Map.empty)) in
+  let m2 = Map.set("new", -5, m) in
+    (Map.get("k\${show(n - 1)}", m2) |> Option.unwrapOr(-1)) + (Map.get("new", m2) |> Option.unwrapOr(0)) * 10000
+export let kept = (n: number) =>
+  let a = Set.fromArray(keys(n)) in
+  let b = Set.fromArray(keys(n) |> Array.filter(k => switch k { | (i, _) => i % 2 == 0 })) in
+  let i = Set.intersect(a, b) in
+  let d = Set.diff(a, b) in
+    Set.size(i) * 10000 + Set.size(d) + (Set.has((2, 2), i) ? 0.25 : 0) + (Set.has((1, 1), d) ? 0.5 : 0)`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.drain?.(6000)).toBe(0);
+    expect(ex.shifted?.(50)).toBe(48 * 1000 + 49);
+    expect(ex.strShifted?.(600)).toBe(599 - 50000);
+    expect(ex.kept?.(1000)).toBe(500 * 10000 + 500 + 0.75);
+  }, 10000);
+
+  // With the JS String Builtins, `length` traps on a value that is not a
+  // string, and a host value or a mixed union's value has the string rep.
+  test("a host value or a mixed union key does not trap the string hash", () => {
+    const mod = wasmModule(
+      bytesOf(`extern type Date
+extern date : number -> Date = new "Date"
+let one = (x: number | string) => Set.size(Set.fromArray([x]))
+export let out = (n: number) => Set.size(Set.fromArray([date(n)])) * 100 + one(n) * 10 + one("a")`),
+    );
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    expect(ex.out?.(5)).toBe(111);
+  });
+
+  // A map literal's entries are synthetic tuples of the literal's entry type,
+  // so a union value field must take each value boxed.
+  test("a map literal with a union value type fits each entry value", () => {
+    const code = `let computed = (v: number | string, n: number) => #{n: v, n + 1: n}
+let literal = (v: number | string, n: number) => #{1: v, 2: n}
+let has = (v: number | string, n: number) => Map.has(n + 1, computed(v, n)) && Map.has(2, literal(v, n))
+export let out = (n: number) => Map.size(computed(n, n)) * 100 + Map.size(literal("a", n)) * 10 + (has(n, n) ? 1 : 0)`;
+    const mod = wasmModule(bytesOf(code));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    const js = compileAndEval(code.replaceAll("export let", "let"), "{ out }") as Record<
+      string,
+      NumFn
+    >;
+    expect(ex.out?.(4)).toBe(221);
+    expect(js.out?.(4)).toBe(221);
+  });
+
+  // The JS backend builds a map literal with `new Map`, so two equal tuple
+  // keys stay two keys there (docs/semantics.md, ADR 0221). Pinned until its
+  // codegen lowers such a literal to `_Map_fromEntries`.
+  test("a repeated tuple key in a map literal merges on wasm, not yet on JS", () => {
+    const code = `export let out = (n: number) => Map.size(#{(1, n): 1, (1, n): 2})`;
+    const mod = wasmModule(bytesOf(code));
+    const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, NumFn>;
+    const js = compileAndEval(code.replaceAll("export let", "let"), "{ out }") as Record<
+      string,
+      NumFn
+    >;
+    expect(ex.out?.(3)).toBe(1);
+    expect(js.out?.(3)).toBe(2);
+  });
 });

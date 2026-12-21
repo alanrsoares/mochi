@@ -25,16 +25,24 @@ spread of a set and the literals all read the ordered array.
    struct). Hashes have 30 bits: 6 levels of 5.
 3. **`__wasm_hash` is an intrinsic by rep.** A number hashes its bits after
    `x + 0` (so `-0` is `0`), and every NaN hashes to 0. A bool is its i32. A
-   string mixes its UTF-16 code units in an inline loop. Another rep
-   (a tuple, record or variant key) hashes to 0, so its keys share one
-   collision list: a linear scan, as before.
+   string mixes its UTF-16 code units in an inline loop. The string rep also
+   holds host values and mixed unions' values, on which `length` traps, so
+   `wasm:js-string` `test` guards the loop and such a value hashes to 0.
+   Another rep (a tuple, record or variant key) hashes to 0, so its keys
+   share one collision list: a linear scan, as before.
 4. **A write still copies the array** (O(N) memcpy); a new key adds one trie
-   path. A delete rebuilds the index, since positions shift.
+   path. A delete maps the trie once (`__wasm_hDrop`): it drops the deleted
+   position and moves each later one down. A bulk build (`intersect`,
+   `diff`, `Dict.map`) of keys whose rep does not hash (`__wasm_hashes`)
+   makes their one collision list at once, not by one copy per key.
 5. **Only helpers build a `Map` or `Set`.** A map literal lowers to
    `Map.fromEntries` (`Dict.fromEntries` for a `Dict`), as a set literal
    lowers to `Set.fromArray`. So a map literal with computed or repeated
    keys now compiles: a repeated key keeps its first position and its last
-   value, as JS `new Map` does.
+   value, as JS `new Map` does. The JS backend still builds a map literal
+   with `new Map`, so it does not yet merge a record, tuple, variant or
+   array key by `==`, as for a set literal. Until its codegen lowers such a
+   literal to `_Map_fromEntries`, the backends differ there.
 6. `WasmHamt_<k>` has a phantom key parameter: the emitter collects only
    generic library variants, so a program with no `Map` or `Set` gets no
    trie types.

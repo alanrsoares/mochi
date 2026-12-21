@@ -299,6 +299,7 @@ type WasmImport = { name: string, module: string, ty: [number] }
 // (`wasm/host.ts`) supplies for them.
 let strImports = [
   { name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  { name: "test", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
   {
     name: "charCodeAt",
     module: "wasm:js-string",
@@ -1613,14 +1614,24 @@ let genIntrinsic = (ctx: WasmCtx, name, s, sp) =>
       | ("__wasm_mapIdx", [m], _) => unwrapIdx(ctx, s, m, sp)
       | ("__wasm_setIdx", [m], _) => unwrapIdx(ctx, s, m, sp)
       | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
-          | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports)) {
-              | (Some(len), Some(code)) => Ok(
-                  strHash(x, len, code, slot, s.extra)
+          | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
+              | (Some(len), Some(code), Some(isStr)) => Ok(
+                  strHash(x, { len, code, isStr }, slot, s.extra)
                 )
               | _ => unsupported("string operation 'hash' (import missing)", sp)
             }
           | r => Ok(numHash(r, x, slot, s.extra))
         }
+      | ("__wasm_hashes", [x], _) =>
+        // Whether `__wasm_hash` spreads keys of this rep, so a bulk index
+        // build can put the keys of another rep in one collision list at once.
+        let hashes = switch Array.head(s.reps) {
+          | Some(RF64) => 1
+          | Some(RI32) => 1
+          | Some(RStr) => 1
+          | _ => 0
+        } in
+          Ok({ code: x ++ [26, 65, hashes], rep: RI32, extra: s.extra })
       | ("__wasm_setElems", [xs], _) => unwrapColl(ctx, s.reps, xs, s.extra, sp)
       | ("__wasm_mapEntries", [xs], _) => unwrapColl(
           ctx,
@@ -2735,6 +2746,37 @@ let fitSeq = (ctx: WasmCtx, s, targets: [WasmRep]) =>
       { codes: [], reps: [], extra: s.extra }
     )
 
+// Each value in `s` boxed or unboxed to its field type in `targets`, as a
+// union field takes a member (ADR 0217). A value whose rep is the field's
+// does not change.
+let fitUnions = (ctx: WasmCtx, s, targets: [WasmRep]) =>
+  indexed(s.codes)
+    |> Array.reduce(
+      (acc, ic) =>
+        let (i, code) = ic in
+        let rep = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+        let g = fitUnion(
+          ctx,
+          { code, rep, extra: acc.extra },
+          Array.get(i, targets) |> Option.unwrapOr(rep)
+        ) in
+          {
+            codes: acc.codes ++ [g.code],
+            reps: acc.reps ++ [g.rep],
+            extra: g.extra
+          },
+      { codes: [], reps: [], extra: s.extra }
+    )
+
+// The struct field types of record `r` for `labels`, in that order.
+let fieldReps = (r: WasmRec, labels: [string], reps: [WasmRep]) =>
+  indexed(labels)
+    |> map(il =>
+      let (i, l) = il in
+        fieldOf(r, l)
+          |> Option.mapOr(Array.get(i, reps)
+            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep))
+
 // The two operands of `==` or `compare` as one record type (ADR 0194). The
 // target is the operand whose labels hold the other's, so the fit keeps
 // every field. Other operands do not change.
@@ -2769,7 +2811,9 @@ let fieldOf = (r: WasmRec, label) =>
 // A record literal, or `{ ...base, f: e }` (ADR 0167). The base, then the
 // fields, evaluate in source order; the struct takes the fields in sorted
 // label order, so values out of that order go through fresh locals first.
-// A field the literal leaves out comes from the base with struct.get.
+// A field the literal leaves out comes from the base with struct.get. Each
+// value fits its field's type, as a synthetic `Map` literal entry tuple can
+// take a union value field.
 let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp) =>
   let inner = { ...ctx, tail: false } in
   let gb = switch spread {
@@ -2780,7 +2824,7 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
   let labels = fields |> map(f => f.name) in
   let vals = genSeq(ctx, fields |> map(f => f.value), be) in
     switch (gb, vals) {
-      | (Ok(b), Ok(s)) => let found = switch b {
+      | (Ok(b), Ok(s0)) => let found = switch b {
           | Some(g) => recOf(ctx, g.rep)
           | None =>
             // The literal's type first: unit and bool share the i32 rep.
@@ -2792,13 +2836,16 @@ let genRecord = (ctx: WasmCtx, fields: [Ast.Field], spread, extra: [WasmRep], sp
                       let (i, l) = il in
                         (
                           l,
-                          Array.get(i, s.reps)
+                          Array.get(i, s0.reps)
                             |> Option.flatMap(r => repKey(r, ctx.names))
                         ))
                 )
                   |> Option.flatMap(k => Map.get(k, ctx.recs))
               )
         } in
+        let s = found
+          |> Option.mapOr(s0, r =>
+            fitUnions(ctx, s0, fieldReps(r, labels, s0.reps))) in
           switch found {
             | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
                 {
@@ -4043,16 +4090,26 @@ let numHash = (rep, x, slot, extra: [WasmRep]) => switch rep {
   | _ => { code: x ++ [26, 68] ++ f64Bytes(0), rep: RF64, extra }
 }
 
+/// The `wasm:js-string` imports that `strHash` calls, by function index.
+type WasmStrHashImports = { len: number, code: number, isStr: number }
+
 // A string key's hash in [0, 2^30): `h * 31 + code` over its UTF-16 code
-// units, masked. Locals: the string, the index, the length and the hash.
-// 0x02 block, 0x03 loop, 0x4E i32.ge_s, 0x0D br_if, 0x0C br, 0x6A i32.add.
-let strHash = (x, len, code, slot, extra: [WasmRep]) =>
+// units, masked. An `RStr` value can be a host value or a mixed union's
+// value, on which `length` traps, so `test` guards the loop (0x04 if f64
+// 0x7C, 0x05 else) and such a value hashes to 0. Locals: the string, the
+// index, the length and the hash. 0x02 block, 0x03 loop, 0x4E i32.ge_s,
+// 0x0D br_if, 0x0C br, 0x6A i32.add.
+let strHash = (x, imps: WasmStrHashImports, slot, extra: [WasmRep]) =>
   {
     code: x
       ++ set(slot)
       ++ get(slot)
       ++ [16]
-      ++ uleb(len)
+      ++ uleb(imps.isStr)
+      ++ [4, 124]
+      ++ get(slot)
+      ++ [16]
+      ++ uleb(imps.len)
       ++ set(slot + 2)
       ++ [65, 0]
       ++ set(slot + 1)
@@ -4067,7 +4124,7 @@ let strHash = (x, len, code, slot, extra: [WasmRep]) =>
       ++ get(slot)
       ++ get(slot + 1)
       ++ [16]
-      ++ uleb(code)
+      ++ uleb(imps.code)
       ++ [106, 65]
       ++ sleb(1073741823)
       ++ [113]
@@ -4077,7 +4134,9 @@ let strHash = (x, len, code, slot, extra: [WasmRep]) =>
       ++ set(slot + 1)
       ++ [12, 0, 11, 11]
       ++ get(slot + 3)
-      ++ [184],
+      ++ [184, 5, 68]
+      ++ f64Bytes(0)
+      ++ [11],
     rep: RF64,
     extra: extra ++ [RStr, RI32, RI32, RI32]
   }

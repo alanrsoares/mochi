@@ -115,6 +115,7 @@ export const wasmImports = (mod: WebAssembly.Module): WebAssembly.Imports => {
     ...globals,
     "wasm:js-string": {
       length: (s: string) => s.length,
+      test: (x: unknown) => (typeof x === "string" ? 1 : 0),
       charCodeAt: (s: string, i: number) => s.charCodeAt(i),
       substring: (s: string, a: number, b: number) => s.substring(a, b),
       concat: (a: string, b: string) => a + b,
