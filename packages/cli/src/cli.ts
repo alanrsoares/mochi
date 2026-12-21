@@ -118,6 +118,9 @@ function companionsOf(entry: string, bytes: Uint8Array<ArrayBuffer>): Companions
   };
 }
 
+/** `arg` as one POSIX shell word. */
+const shellWord = (arg: string): string => `'${arg.replaceAll("'", `'\\''`)}'`;
+
 /** Write `entry`'s wasm files; the cache for the next build, or undefined after a printed error. */
 async function writeWasm(
   entry: string,
@@ -136,17 +139,29 @@ async function writeWasm(
   const companions = portable ? companionsOf(entry, bytes) : {};
   if (companions === undefined) return undefined;
   const stem = entry.replace(/\.mochi$/, "");
-  for (const [name, code] of Object.entries(companions)) {
-    await Bun.write(`${stem}.${name}.wasm`, code);
-    console.error(`  ${stem}.${name}.wasm`);
+  try {
+    for (const [name, code] of Object.entries(companions)) {
+      await Bun.write(`${stem}.${name}.wasm`, code);
+      console.error(`  ${stem}.${name}.wasm`);
+    }
+    await Bun.write(`${stem}.wasm`, bytes);
+  } catch (e) {
+    // The next good build writes every file again.
+    console.error(`${entry}: cannot write the output: ${e instanceof Error ? e.message : e}`);
+    return undefined;
   }
-  await Bun.write(`${stem}.wasm`, bytes);
   const ms = Math.round(performance.now() - start);
   console.error(`  ${stem}.wasm (modules inferred: ${fresh.length}, ${ms} ms)`);
-  if (portable)
+  if (portable) {
+    const preloads = [
+      `wasm:js-string=${stem}.strings.wasm`,
+      `'=${stem}.literals.wasm`,
+      `mochi:host=${stem}.host.wasm`,
+    ].map((p) => `--preload ${shellWord(p)}`);
     console.error(
-      `  wasmtime run --preload "wasm:js-string=${stem}.strings.wasm" --preload "'=${stem}.literals.wasm" --preload "mochi:host=${stem}.host.wasm" --invoke <export> ${stem}.wasm <args>`,
+      `  wasmtime run ${preloads.join(" ")} --invoke <export> ${shellWord(`${stem}.wasm`)} <args>`,
     );
+  }
   return built.value.cache;
 }
 
@@ -165,6 +180,8 @@ async function watchWasm(entry: string, portable: boolean, opts: CompilerOptions
     const files = graphFiles(entry);
     const before = stamps(files);
     cache = (await writeWasm(entry, portable, cache, opts)) ?? cache;
+    // An import added after `files` was read is not in it, so read the graph again.
+    if (stamps(graphFiles(entry)) !== before) continue;
     while (stamps(files) === before) await Bun.sleep(150);
   }
 }

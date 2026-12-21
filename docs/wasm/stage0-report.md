@@ -255,8 +255,9 @@ failure traps with `unreachable`.
 Follow-up: ADR 0224 gives the string imports as two companion modules
 (`portableStrings`, `portableLiterals`). A module whose only imports are
 strings and literals now runs in wasmtime 51 with
-`--preload "wasm:js-string=strings.wasm" --preload "'=literals.wasm"`
-(`mochi build --emit=wasm --portable`). ADR 0225 adds `host.wasm`, compiled from
+`--preload "wasm:js-string=X.strings.wasm" --preload "'=X.literals.wasm"`
+(`mochi build --emit=wasm --portable X.mochi` writes the files and prints the
+command). ADR 0225 adds `X.host.wasm`, compiled from
 `portable-host.mochi`, for `show` of a number and the `Str` helpers. ADR 0226
 builds `show` of a compound value in wasm. Export conversions and externs are
 still gaps.

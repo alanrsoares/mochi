@@ -121,7 +121,8 @@ export const graphFiles = (entry: string): readonly string[] => {
   for (const file of files) {
     const src = readFile(file);
     if (src._tag === "Err") continue;
-    for (const [, from = ""] of src.value.matchAll(/\bfrom\s*"([^"]+)"/g)) {
+    // Space and line comments may stand between `from` and its string.
+    for (const [, from = ""] of src.value.matchAll(/\bfrom(?:\s|\/\/[^\n]*)*"([^"]+)"/g)) {
       const dep = resolveImport(file, from);
       if (dep.endsWith(".mochi")) files.add(dep);
     }

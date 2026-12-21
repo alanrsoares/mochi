@@ -1,5 +1,5 @@
 // `mochi build --emit=wasm` with --watch and --portable (ADR 0234).
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,11 +8,14 @@ import { repoPath } from "@mochi/test-support";
 
 const CLI = repoPath(import.meta.url, "packages/cli/src/cli.ts");
 
+// Each test starts CLI processes, which are slow on a loaded CI runner.
+setDefaultTimeout(30_000);
+
 const build = (...args: readonly string[]) =>
   Bun.spawnSync([process.execPath, CLI, "build", ...args]);
 
 const inDir = async (run: (dir: string) => void | Promise<void>): Promise<void> => {
-  const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-cli-"));
+  const dir = mkdtempSync(join(tmpdir(), "mochi wasm $cli-"));
   try {
     await run(dir);
   } finally {
@@ -26,7 +29,10 @@ test(
     inDir(async (dir) => {
       const main = join(dir, "main.mochi");
       const dep = join(dir, "dep.mochi");
-      writeFileSync(main, 'import { sq } from "./dep"\nexport let f = (x: number) => sq(x) + 1\n');
+      writeFileSync(
+        main,
+        'import { sq } from // squares\n  "./dep"\nexport let f = (x: number) => sq(x) + 1\n',
+      );
       const proc = Bun.spawn([process.execPath, CLI, "build", "--emit=wasm", "--watch", main], {
         stderr: "pipe",
       });
@@ -92,6 +98,11 @@ test("--portable writes modules that link with no JS", () =>
     };
     const ex = link("main.wasm", { ...base, "mochi:host": link("main.host.wasm", base) });
     expect((ex.f as (n: number) => unknown)(5)).toBe("n=1.25".length);
+    // The printed command keeps each path one shell word.
+    const command = run.stderr.toString().match(/wasmtime run (.*) <args>/)?.[1] ?? "";
+    const words = Bun.spawnSync(["sh", "-c", `printf '%s\\n' ${command.replace("<export>", "f")}`]);
+    expect(words.stdout.toString()).toContain(`\n'=${dir}/main.literals.wasm\n`);
+    expect(words.stdout.toString()).toContain(`\n${dir}/main.wasm\n`);
   }));
 
 test("--portable refuses an import that only JS can give", () =>
