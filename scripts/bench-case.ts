@@ -52,8 +52,6 @@ const CASES: Record<string, () => void | Promise<void>> = {
     if (errs.length > 0)
       throw new Error(`check example failed: ${JSON.stringify(errs).slice(0, 500)}`);
   },
-  "infer:example": async () =>
-    ok("example", (await import("@mochi/compiler/compile/sync")).inferTypesSync(read(EXAMPLE))),
   "graph-compile:modules": graph("examples/modules/main.mochi"),
   "graph-compile:bootstrap-lexer": graph("packages/compiler/src/lexer/lexer.mochi"),
   // A wide node: a pass that is quadratic in a node's children shows here.
