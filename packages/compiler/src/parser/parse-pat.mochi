@@ -70,11 +70,16 @@ let parsePatternAtom = (toks, pos) =>
           pos + 1
         ) in
           Ok((Ast.PRecord(fields, toEnd(sp, toks, p)), p))
-      | TLbracket => toks->parseSeqPattern(sp, pos + 1, TRbracket, Ast.PArr)
+      | TLbracket => let? (elems, rest, p) = toks->parseSeqPattern(
+          pos + 1,
+          TRbracket
+        ) in
+          Ok((Ast.PArr(elems, rest, toEnd(sp, toks, p)), p))
       | TAt =>
         // `@{}` / `@{head, ...tail}` lazy-List pattern; check restricts the forms.
-        let? p = expectTok(TLbrace, toks, pos + 1) in
-          toks->parseSeqPattern(sp, p, TRbrace, Ast.PList)
+        let? open = expectTok(TLbrace, toks, pos + 1) in
+        let? (elems, rest, p) = toks->parseSeqPattern(open, TRbrace) in
+          Ok((Ast.PList(elems, rest, toEnd(sp, toks, p)), p))
       | TId("_") => Ok((Ast.PWild(sp), pos + 1))
       | TId(name) => tokAt(toks, pos + 1).tok == TDot
           ? let? (c, p1) = expectId(toks, pos + 2) in
@@ -120,14 +125,13 @@ let patElemsLoop = (toks, pos, acc) => switch tokAt(toks, pos).tok {
         : Ok((elems, None, p))
 }
 
-/// The elements after an opening bracket, up to and with `close`.
-let parseSeqPattern = (toks, start, pos, close, build) =>
+/// The elements after an opening bracket and the `...rest`, up to and with `close`.
+let parseSeqPattern = (toks, pos, close) =>
   tokAt(toks, pos).tok == close
-    ? Ok((build([], None, toEnd(start, toks, pos + 1)), pos + 1))
+    ? Ok(([], None, pos + 1))
     : let? (elems, rest, p) = patElemsLoop(toks, pos, []) in
       restOk(rest)
-        ? expectTok(close, toks, p)
-          |> Result.map(p2 => (build(elems, rest, toEnd(start, toks, p2)), p2))
+        ? expectTok(close, toks, p) |> Result.map(p2 => (elems, rest, p2))
         : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p))
 
 // `{ x }` puns to binding `x`; `{ x: pat }` matches `x` against a full pattern.

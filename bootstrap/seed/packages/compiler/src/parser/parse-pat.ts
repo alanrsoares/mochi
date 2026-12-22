@@ -112,10 +112,25 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
                   listTo(TRbrace as Tok, parsePatField, toks, pos + 1),
                 )
               : _v._tag === "TLbracket"
-                ? parseSeqPattern(toks, sp, pos + 1, TRbracket as Tok, Ast.PArr)
+                ? _Result_flatMap(
+                    ([elems, rest, p]) =>
+                      Ok(_tuple(Ast.PArr(elems, rest, toEnd(sp, toks, p)), p)) as Result<
+                        [Pattern, number],
+                        PErr
+                      >,
+                    parseSeqPattern(toks, pos + 1, TRbracket as Tok),
+                  )
                 : _v._tag === "TAt"
                   ? _Result_flatMap(
-                      (p) => parseSeqPattern(toks, sp, p, TRbrace as Tok, Ast.PList),
+                      (open) =>
+                        _Result_flatMap(
+                          ([elems, rest, p]) =>
+                            Ok(_tuple(Ast.PList(elems, rest, toEnd(sp, toks, p)), p)) as Result<
+                              [Pattern, number],
+                              PErr
+                            >,
+                          parseSeqPattern(toks, open, TRbrace as Tok),
+                        ),
                       expectTok(TLbrace as Tok, toks, pos + 1),
                     )
                   : _v._tag === "TId" && _v.value === "_"
@@ -216,31 +231,24 @@ const patElemsLoop = (
   }
 };
 /**
- * The elements after an opening bracket, up to and with `close`.
+ * The elements after an opening bracket and the `...rest`, up to and with `close`.
  */
 const parseSeqPattern = (
   toks: LocTok[],
-  start: SpanAt,
   pos: number,
   close: Tok,
-  build: (a: Pattern[], b: Option<Pattern>, c: SpanAt) => Pattern,
-): Result<[Pattern, number], PErr> =>
+): Result<[Pattern[], Option<Pattern>, number], PErr> =>
   eq(tokAt(toks, pos).tok, close)
-    ? (Ok(
-        _tuple(
-          build([] as Pattern[], None as Option<Pattern>, toEnd(start, toks, pos + 1)),
-          pos + 1,
-        ),
-      ) as Result<[Pattern, number], PErr>)
+    ? (Ok(_tuple([] as Pattern[], None as Option<Pattern>, pos + 1)) as Result<
+        [Pattern[], Option<Pattern>, number],
+        PErr
+      >)
     : _Result_flatMap(
         ([elems, rest, p]) =>
           restOk(rest)
-            ? _Result_map(
-                (p2: number) => _tuple(build(elems, rest, toEnd(start, toks, p2)), p2),
-                expectTok(close, toks, p),
-              )
+            ? _Result_map((p2: number) => _tuple(elems, rest, p2), expectTok(close, toks, p))
             : (errAt("list `...` rest must bind a name or `_`", tokAt(toks, p)) as Result<
-                [Pattern, number],
+                [Pattern[], Option<Pattern>, number],
                 PErr
               >),
         patElemsLoop(toks, pos, [] as Pattern[]),

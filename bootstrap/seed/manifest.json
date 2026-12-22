@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "536ef9fce00e922567132304fe3690bd6c1a68ec",
+  "sourceRevision": "f009e876a32958d661530922fbce84f6267554f9",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -63,7 +63,7 @@
     "packages/compiler/src/module/module.ts": "9f25d14fb5c3bf5c50fb1f9a55c39dc2ad085cc1069380849a8cfc32a28f1574",
     "packages/compiler/src/parser/cursor.ts": "7ad7d8956dffce6bb71a29dca29dcaaafaef82a3983867ec75f66e54f29e800b",
     "packages/compiler/src/parser/parse-expr.ts": "efaff3b5b91873ee42cdde5e7af2fccd790d0770e12e37276c94353b238fe0c1",
-    "packages/compiler/src/parser/parse-pat.ts": "1488ea3b61927a228a578c2eb90dbbef9347f64b531d44c461edcb5f136cf13c",
+    "packages/compiler/src/parser/parse-pat.ts": "1c5cf37e5c4a11c8b918519497193747af5f1c5923dd8bceb0a3b87e19dcb8b2",
     "packages/compiler/src/parser/parse-stmt.ts": "659a0d1a6cb1f50e758531a495bb0a3a28ff2e42f5f9bcf2627eb5c259e1f403",
     "packages/compiler/src/parser/parse-type.ts": "e9bdc3ad9228fcd70107b7e516f0cecf562bdff2da2497d514c18137d2dc7438",
     "packages/compiler/src/parser/parser.ts": "efd291fac4ad17bceb8b33273982a0451610cad83bba54d84921861aad3b57c7",
@@ -160,7 +160,7 @@
     "packages/compiler/src/module/module.ts": "c532d79eb2cf7fff2d56570ea1a475f4a9747dfd2e82239bc317a3c766826e9b",
     "packages/compiler/src/parser/cursor.ts": "00e2dd92f360831cd8b87393f28339438c976b27ed58df2ec54d4683d1587aab",
     "packages/compiler/src/parser/parse-expr.ts": "3e81aa5857eb68e36de0d5889b3d3ff076a4d341ee07495e2da497c59c70788d",
-    "packages/compiler/src/parser/parse-pat.ts": "066b5ab6b3e4bd6c32067cd3137f7b9a4d3788786343c2d96b7d34ef997e101f",
+    "packages/compiler/src/parser/parse-pat.ts": "95490824df82fe712edea0755da8f9435ec1e54c08ef3fc952af9358566347b7",
     "packages/compiler/src/parser/parse-stmt.ts": "2784369df58b261a6974284b01f3da00323d2c4ae5c183afb079ad6acb17fb24",
     "packages/compiler/src/parser/parse-type.ts": "549537a771ec3afc11844ed9b52aff83042687c81b0280290001b5d3b79cbfd0",
     "packages/compiler/src/parser/parser.ts": "df70c076ba53d08b19737266fb4d4bd402cbabb6805ec7911173787e5518eb67",
