@@ -17,9 +17,8 @@ import type { HostPlugin, InferApi } from "../extensions/plugin";
 
 /**
  * A group member that failed to type: its diagnostic, and the state the rest
- * of the group resumes from. src/infer.ts mutates its substitution in place,
- * so whatever a member solved before failing stays solved; carrying the
- * state back is the same thing, done functionally.
+ * of the group resumes from. What a member solved before it failed stays
+ * solved.
  */
 export type MemberErr = { err: IErr; st: St };
 
@@ -1465,9 +1464,9 @@ const inferExpr$ = (
     inferExprRaw(ctx, e, st),
   );
 /**
- * Recording wrapper over `inferExprRaw` (mirrors src/infer.ts's `infer`):
- * every expression node's inferred type lands in `st.recorded`, keyed by span,
- * so the TS backend can annotate lambda params and empty literals (ADR 0090).
+ * The type of `e` and the state. Records every node's type at its span, so the
+ * TypeScript backend can annotate lambda parameters and empty literals
+ * (ADR 0090).
  */
 export const inferExpr: _Curry<
   [

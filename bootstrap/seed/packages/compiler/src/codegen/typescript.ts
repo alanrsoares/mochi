@@ -132,7 +132,6 @@ import { jsStringLit } from "./literals";
 import { isTsPrimTy, jsGenOpts, primOperandAt, typeAtTable } from "./gen-opts";
 import { jsDoc } from "./decls";
 import { codegenWith, runtimeDepNames } from "./codegen";
-import { inferProgramTypes } from "../infer/infer";
 import { bindingHooksFor, runBindingHooks } from "../extensions/extensions";
 import {
   genericNames,
@@ -1432,7 +1431,7 @@ const aliasShapeKey = (fields: AliasField[], aliases: Map<string, AliasInfo>): O
  * is pinned at `schemeRender` (ADR 0106), not here.
  *
  * A dep reached through `import * as Ast` seeds only the QUALIFIED key
- * `"Ast.Span"` (infer.mochi's `qualAliasSeed`), so index under the last
+ * `"Ast.Span"` (type-scope.mochi's `scopeAliases`), so index under the last
  * segment: a type crosses a module boundary under its bare name, which is both
  * what the dep's own header declares and what `groupByOwner` matches on.
  */
@@ -2148,7 +2147,7 @@ const scopedNamesFrom: <A>(
 );
 /**
  * The TS-backend options: every hook resolved against this module's inference
- * metadata. This is where `inferProgramTypes` and `codegenWith` actually meet.
+ * metadata. This is where `inferProgram` and `codegenWith` actually meet.
  */
 export const tsGenOpts: <A, B, C>(
   stmts: Stmt[],

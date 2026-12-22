@@ -31,8 +31,7 @@ let mergeBindingMapsFrom = (keys, src, dest) => switch keys {
     }
 }
 
-// later (rightmost/innermost) binding wins on a name collision, matching
-// TS's mutable `bindings.set` overwrite order
+// The later binding wins when two have the same name.
 let mergeBindingMaps = (dest, src) =>
   mergeBindingMapsFrom(Map.keys(src), src, dest)
 
@@ -177,8 +176,7 @@ let inferPatRaw = (ctx: Env.Ctx, p, st: Types.St) => switch p {
 
 // Every alternative of `A | B | …` describes the same scrutinee, so their
 // types unify; and (guaranteed by check.mochi) they bind the same names, whose
-// types unify too. The arm's binder env is the FIRST alt's (unified) —
-// mirrors src/infer.ts's inferOrPat exactly.
+// types unify too. The arm's binder env is the FIRST alt's (unified).
 let unifyOrPatBinding = (ctx: Env.Ctx, name, altBindings, bindings, st: Types.St, sp) => switch Map.get(name, bindings) {
   | None => Ok(st)
   | Some(prevT) => switch Map.get(name, altBindings) {

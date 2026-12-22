@@ -65,14 +65,17 @@ test(
       compileAl("packages/compiler/src/parser/parser.mochi"),
       ["parse"],
     );
-    const { inferProgram } = evalNames<{
+    const { inferProgram, noImports } = evalNames<{
       inferProgram: (
         stmts: unknown,
         builtins: Map<string, unknown>,
         namespaces: Map<string, Map<string, unknown>>,
         openMode: boolean,
+        imports: unknown,
+        plugins: unknown,
       ) => AlResult;
-    }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgram"]);
+      noImports: unknown;
+    }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgram", "noImports"]);
     const { codegen } = evalNames<{
       codegen: (
         stmts: unknown,
@@ -89,7 +92,9 @@ test(
     const stmts = unwrapOk(pr as never);
 
     // Inference: builtins + namespaces from the shim yield an Ok scheme.
-    const ir = inferProgram(stmts, shim.builtins, shim.namespaces, true);
+    const ir = inferProgram(stmts, shim.builtins, shim.namespaces, true, noImports, {
+      _tag: "None",
+    });
     expect(ir._tag).toBe("Ok");
 
     // Codegen: the three runtime tables from the shim emit runnable JS.

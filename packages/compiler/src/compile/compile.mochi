@@ -10,7 +10,8 @@ import { scanPrologue } from "../lexer/str-scan.mochi"
 import { stmtSpan } from "../ast/ast.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
-import { inferProgramTypesWith } from "../infer/infer.mochi"
+import { inferProgram } from "../infer/infer.mochi"
+import { noImports } from "../infer/initial-env.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
 import { callerOpCollisions, codegenWith } from "../codegen/codegen.mochi"
 import * as Plugins from "../extensions/plugin.mochi"
@@ -166,17 +167,23 @@ let frontend = (src, plugins: Option<[Plugins.HostPlugin]>) => switch lex(src) {
       }
 }
 
+/// A single file imports no other module's types.
+let inferSource = (src, stmts, opts: Opts) =>
+  inferProgram(
+    stmts,
+    builtins,
+    namespaces,
+    openMode(src, stmts, opts.open),
+    noImports,
+    opts.plugins
+  )
+
 /// typedProgram : string -> Result (stmts, InferResult) Err — the AST *and* its
 /// inference, for passes that print declarations (`dts.mochi`) rather than
 /// answering span queries. `inferTypes` deliberately drops the AST.
 export let typedProgramWith = (src, opts: Opts) =>
   let? stmts = src->frontend(opts.plugins) in
-    stmts->inferProgramTypesWith(
-      builtins,
-      namespaces,
-      openMode(src, stmts, opts.open),
-      opts.plugins
-    )
+    inferSource(src, stmts, opts)
       |> // Inference returns the program with its decisions on the nodes.
       Result.map(r => (r.stmts, r))
       |> Result.mapErr(es => es |> map(stampType))
@@ -186,12 +193,7 @@ export let typedProgram = src => src->typedProgramWith(defaultOpts)
 // The span table a typed query returns: every recorded node, with its type
 // rendered once for display.
 let typedQuery = (src, stmts, opts: Opts) =>
-  stmts->inferProgramTypesWith(
-    builtins,
-    namespaces,
-    openMode(src, stmts, opts.open),
-    opts.plugins
-  )
+  inferSource(src, stmts, opts)
     |> Result.map(r =>
       {
         env: r.env,
@@ -295,16 +297,11 @@ export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
 
 /// compileTs : string -> Result string Err — the SAME railway, but the typed
 /// TypeScript backend (ADR 0026 / 0090). Inference runs through
-/// `inferProgramTypes` so the emitter gets the span -> type table its
+/// `inferProgram` so the emitter gets the span -> type table its
 /// annotation hooks are driven from, not just the final env.
 export let compileTsWith = (src, runtimeImport, opts: Opts) =>
   let? stmts = src->frontend(opts.plugins) in
-    stmts->inferProgramTypesWith(
-      builtins,
-      namespaces,
-      openMode(src, stmts, opts.open),
-      opts.plugins
-    )
+    inferSource(src, stmts, opts)
       |> Result.map(r =>
         r.stmts->emitTsWith(r, runtimeImport, opts)->withDirectives(src, stmts))
       |> Result.mapErr(es => es |> map(stampType))

@@ -36,7 +36,7 @@ export type BenchSuite = {
 
 const FORMAT_FILES = [
   "packages/compiler/src/parser/parser.mochi",
-  "packages/compiler/src/infer/infer.mochi",
+  "packages/compiler/src/infer/infer-expr.mochi",
   "examples/snake/src/App.mochi",
 ];
 

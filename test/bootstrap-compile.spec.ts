@@ -45,9 +45,9 @@ beforeAll(async () => {
     compileAl("packages/compiler/src/check/check.mochi"),
     ["checkAll"],
   );
-  const { inferProgramTypesWith } = evalNames<{ inferProgramTypesWith: unknown }>(
+  const { inferProgram } = evalNames<{ inferProgram: unknown }>(
     compileAl("packages/compiler/src/infer/infer.mochi"),
-    ["inferProgramTypesWith"],
+    ["inferProgram"],
   );
   const { codegenWith } = evalNames<{ codegenWith: unknown }>(
     compileAl("packages/compiler/src/codegen/codegen.mochi"),
@@ -60,7 +60,7 @@ beforeAll(async () => {
       lex,
       parseRecovering,
       checkAll,
-      inferProgramTypesWith,
+      inferProgram,
       codegenWith,
       builtins: shim.builtins,
       namespaces: shim.namespaces,

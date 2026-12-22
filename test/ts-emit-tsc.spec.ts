@@ -283,7 +283,7 @@ let go = conn({ n: 0, low: 0, idx: 0, onS: 0, out: 0, acc: 0 }).out`,
   // (`a` unusable). `lookupNested` — an empty `#{}` seed whose element type is an
   // enclosing letter; bare it emits `Map<unknown, unknown>` and rejects the
   // `Map<B, C>` slot. Both annotate with the in-scope letters. Mirrors
-  // `packages/compiler/src/check/check.mochi`'s `checkSeqExhaustive` and `infer.mochi`'s `inferNsField`.
+  // `packages/compiler/src/check/check.mochi`'s `checkSeqExhaustive` and `infer-expr.mochi`'s `inferNsField`.
   innerGenericScope: `
 let firstPatterns = arms =>
   arms

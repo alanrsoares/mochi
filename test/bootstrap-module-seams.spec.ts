@@ -3,7 +3,7 @@
 // compileGraph is built on top:
 //   check.mochi     — checkWith(stmts, importedReg), exportedRegistry(stmts)
 //   codegen.mochi   — exportedCtorKeys(stmts)
-//   infer.mochi     — inferProgramImports(stmts, builtins, namespaces, open, imports, nsImports)
+//   infer.mochi     — inferProgram(stmts, builtins, namespaces, open, imports, plugins)
 // We build the bootstrap graph to JS and drive the emitted functions in-process.
 
 import { beforeAll, expect, test } from "bun:test";
@@ -27,18 +27,21 @@ let check: (s: Stmts) => Res<Stmts>;
 let checkWith: (s: Stmts, imported: Registry, quals: ReadonlyMap<string, unknown>) => Res<Stmts>;
 let exportedRegistry: (s: Stmts) => Registry;
 let exportedCtorKeys: (s: Stmts) => Map<string, string[]>;
-let inferProgram: (s: Stmts, b: unknown, n: unknown, open: boolean) => Res<Map<string, Scheme>>;
-let inferProgramImports: (
+type Imports = {
+  values: ReadonlyMap<string, Scheme>;
+  namespaces: ReadonlyMap<string, unknown>;
+  quals: ReadonlyMap<string, unknown>;
+  variants: ReadonlyMap<string, unknown>;
+};
+let inferProgram: (
   s: Stmts,
   b: unknown,
   n: unknown,
   open: boolean,
-  imports: Map<string, Scheme>,
-  nsImports: Map<string, Map<string, Scheme>>,
-  quals: ReadonlyMap<string, unknown>,
-  pluginsOpt: AlOption<unknown[]>,
-  importedVariants: ReadonlyMap<string, unknown>,
-) => Res<Map<string, Scheme>>;
+  imports: Imports,
+  plugins: AlOption<unknown[]>,
+) => Res<{ env: Map<string, Scheme> }>;
+let noImports: Imports;
 let builtins: unknown;
 let namespaces: unknown;
 
@@ -54,7 +57,8 @@ beforeAll(async () => {
   ({ parse } = await import(bs("parser", "parser.js")));
   ({ check, checkWith } = await import(bs("check", "check.js")));
   ({ exportedRegistry, exportedCtorKeys } = await import(bs("ast", "ctors.js")));
-  ({ inferProgram, inferProgramImports } = await import(bs("infer", "infer.js")));
+  ({ inferProgram } = await import(bs("infer", "infer.js")));
+  ({ noImports } = await import(bs("infer", "initial-env.js")));
   ({ builtins, namespaces } = await import(bs("prelude", "prelude.gen.js")));
 }, BOOTSTRAP_BUILD_HOOK_MS);
 
@@ -131,35 +135,19 @@ test("checkWith stays silent about qualified names when no graph scope was threa
   expect(checkWith(importer, { ctors: new Map(), types: new Map() }, new Map())._tag).toBe("Ok");
 });
 
-// ---- inferProgramImports (cross-module inference) --------------------------
+// ---- inferProgram (cross-module inference) ---------------------------------
 
-test("inferProgramImports uses an imported scheme; open-world infer alone does not", () => {
+const infer = (src: string, imports: Imports) =>
+  inferProgram(parseAl(src), builtins, namespaces, true, imports, { _tag: "None" });
+
+test("inferProgram uses an imported scheme; open-world infer alone does not", () => {
   // A dep exporting `f : a -> string`; grab its inferred scheme from the env.
-  const depEnv = unwrap(
-    inferProgram(parseAl('export let f = x => "hi"\n'), builtins, namespaces, true),
-  );
-  const imports = new Map<string, Scheme>([["f", depEnv.get("f")]]);
+  const dep = unwrap(infer('export let f = x => "hi"\n', noImports));
+  const values = new Map<string, Scheme>([["f", dep.env.get("f")]]);
 
   // `add(f(1), 2)` — with f : _ -> string seeded, f(1) is string and clashes
   // with add's number domain. Open-world (no import) leaves f a fresh var → ok.
-  const importer = parseAl("let bad = add(f(1), 2)\n");
-  expect(inferProgram(importer, builtins, namespaces, true)._tag).toBe("Ok");
-  expect(
-    inferProgramImports(
-      importer,
-      builtins,
-      namespaces,
-      true,
-      imports,
-      new Map(),
-      new Map(),
-      { _tag: "None" },
-      new Map(),
-    )._tag,
-  ).toBe("Err");
-});
-
-test("inferProgram is the zero-imports case of inferProgramImports", () => {
-  const stmts = parseAl("let g = x => x\n");
-  expect(inferProgram(stmts, builtins, namespaces, true)._tag).toBe("Ok");
+  const importer = "let bad = add(f(1), 2)\n";
+  expect(infer(importer, noImports)._tag).toBe("Ok");
+  expect(infer(importer, { ...noImports, values })._tag).toBe("Err");
 });

@@ -6,6 +6,7 @@ import type { FormatApi } from "../format/format-api";
 import type { AliasInfo, Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { HookErr, HostPlugin, InferApi, TsApi } from "../extensions/plugin";
+import type { ModuleImports } from "./initial-env";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -24,7 +25,6 @@ import {
   _Option_match,
   _PMap,
   _P_MIN,
-  _Result_map,
   _Result_match,
   _Set_size,
   _curry,
@@ -59,6 +59,7 @@ import * as Errors from "./infer-err";
 import { noErrs } from "./infer-err";
 import { inferExpr, inferGroups } from "./infer-expr";
 import { initialCtx } from "./initial-env";
+import * as Start from "./initial-env";
 import { letGroups } from "./let-groups";
 import { applyMarks } from "./marks";
 import { freeInType } from "./schemes";
@@ -109,7 +110,7 @@ const inferExprStmtsFrom = (
           })())(stmts);
 /**
  * Zonk every recorded node type against the FINAL state and restore source
- * order (`recordAt` prepends). Mirrors src/infer.ts: types are only resolved
+ * order (`recordAt` prepends). Types are only resolved
  * once the whole program's substitution is settled, and later records win when
  * two nodes share a span.
  */
@@ -193,16 +194,13 @@ const isLet: (s: Stmt) => boolean = (s: Stmt) => {
     }
   }
 };
-const runInferImports = (
+const inferProgram$ = (
   stmts: Stmt[],
   builtins: Map<string, Ty>,
-  nsTable: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-  values: Map<string, Scheme>,
-  namespaces: Map<string, Map<string, Scheme>>,
-  quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
-  pluginsOpt: Option<HostPlugin[]>,
-  variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>,
+  namespaces: Map<string, Map<string, Ty>>,
+  open: boolean,
+  imports: ModuleImports,
+  plugins: Option<HostPlugin[]>,
 ): Result<
   {
     env: Map<string, Scheme>;
@@ -301,14 +299,7 @@ const runInferImports = (
               >))(errs1))(inferExprStmtsFrom(after, stmts, st1, errs)))(
       inferGroups(ctx, letGroups(filter(isLet, stmts)), st, noErrs),
     ))(
-    initialCtx(
-      stmts,
-      builtins,
-      nsTable,
-      openMode,
-      { values: values, namespaces: namespaces, quals: quals, variants: variants },
-      resolvePluginsDefault(pluginsOpt),
-    ) as [
+    initialCtx(stmts, builtins, namespaces, open, imports, resolvePluginsDefault(plugins)) as [
       {
         env: Map<string, Scheme>;
         open: boolean;
@@ -346,131 +337,21 @@ const runInferImports = (
       St,
     ],
   );
-const inferProgramImports$ = (
-  stmts: Stmt[],
-  builtins: Map<string, Ty>,
-  namespaces: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-  imports: Map<string, Scheme>,
-  nsImports: Map<string, Map<string, Scheme>>,
-  quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
-  pluginsOpt: Option<HostPlugin[]>,
-  importedVariants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>,
-): Result<Map<string, Scheme>, IErr[]> =>
-  _Result_map(
-    (r: {
-      env: Map<string, Scheme>;
-      types: TypeAt[];
-      stmts: Stmt[];
-      aliases: Map<string, AliasInfo>;
-      letParams: TypeAt[];
-      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-    }) => r.env,
-    runInferImports(
-      stmts,
-      builtins,
-      namespaces,
-      openMode,
-      imports,
-      nsImports,
-      quals,
-      pluginsOpt,
-      importedVariants,
-    ),
-  );
 /**
- * Env-only view — the shape every existing caller (compile.mochi,
- * module.mochi) and the host façades expect.
+ * Infer a module: `builtins` and `namespaces` are the prelude's types, `open`
+ * lets an unbound name be a host global, and `plugins` is `None` for the
+ * default list. The result has the final `env`; the program with its marks
+ * (ADR 0204); the type of each node and `let` parameter (ADR 0035, 0090); and
+ * what an importer needs. A failure has every type error (ADR 0004 §3).
  */
-export const inferProgramImports: _Curry<
-  [
-    stmts: Stmt[],
-    builtins: Map<string, Ty>,
-    namespaces: Map<string, Map<string, Ty>>,
-    openMode: boolean,
-    imports: Map<string, Scheme>,
-    nsImports: Map<string, Map<string, Scheme>>,
-    quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
-    pluginsOpt: Option<HostPlugin[]>,
-    importedVariants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>,
-  ],
-  Result<Map<string, Scheme>, IErr[]>
-> = _curry(9, inferProgramImports$);
-const inferProgram$ = (
-  stmts: Stmt[],
-  builtins: Map<string, Ty>,
-  namespaces: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-): Result<Map<string, Scheme>, IErr[]> =>
-  inferProgramImports$(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    new Map<string, Scheme>(),
-    new Map<string, Map<string, Scheme>>(),
-    new Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>(),
-    None as Option<HostPlugin[]>,
-    new Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>(),
-  );
 export const inferProgram: _Curry<
   [
     stmts: Stmt[],
     builtins: Map<string, Ty>,
     namespaces: Map<string, Map<string, Ty>>,
-    openMode: boolean,
-  ],
-  Result<Map<string, Scheme>, IErr[]>
-> = _curry(4, inferProgram$);
-const inferProgramImportsTypes$ = (
-  stmts: Stmt[],
-  builtins: Map<string, Ty>,
-  namespaces: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-  imports: Map<string, Scheme>,
-  nsImports: Map<string, Map<string, Scheme>>,
-  quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
-  pluginsOpt: Option<HostPlugin[]>,
-  importedVariants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>,
-): Result<
-  {
-    env: Map<string, Scheme>;
-    types: TypeAt[];
-    stmts: Stmt[];
-    aliases: Map<string, AliasInfo>;
-    letParams: TypeAt[];
-    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-  },
-  IErr[]
-> =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    imports,
-    nsImports,
-    quals,
-    pluginsOpt,
-    importedVariants,
-  );
-/**
- * The imports-aware full result — what the TS GRAPH driver needs (ADR 0090).
- * `inferProgramImports` throws away everything but `env`; a module in a graph
- * still has to annotate from its span -> type table, so the driver calls this
- * instead and reads `env` off the record itself.
- */
-export const inferProgramImportsTypes: _Curry<
-  [
-    stmts: Stmt[],
-    builtins: Map<string, Ty>,
-    namespaces: Map<string, Map<string, Ty>>,
-    openMode: boolean,
-    imports: Map<string, Scheme>,
-    nsImports: Map<string, Map<string, Scheme>>,
-    quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>,
-    pluginsOpt: Option<HostPlugin[]>,
-    importedVariants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>,
+    open: boolean,
+    imports: ModuleImports,
+    plugins: Option<HostPlugin[]>,
   ],
   Result<
     {
@@ -483,136 +364,7 @@ export const inferProgramImportsTypes: _Curry<
     },
     IErr[]
   >
-> = _curry(9, inferProgramImportsTypes$);
-const inferProgramTypes$ = (
-  stmts: Stmt[],
-  builtins: Map<string, Ty>,
-  namespaces: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-): Result<
-  {
-    env: Map<string, Scheme>;
-    types: TypeAt[];
-    stmts: Stmt[];
-    aliases: Map<string, AliasInfo>;
-    letParams: TypeAt[];
-    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-  },
-  IErr[]
-> =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    new Map<string, Scheme>(),
-    new Map<string, Map<string, Scheme>>(),
-    new Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>(),
-    None as Option<HostPlugin[]>,
-    new Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>(),
-  );
-/**
- * Like `inferProgram`, but also returns the span -> type map and alias scope
- * the TS backend drives annotation from (ADR 0090).
- */
-export const inferProgramTypes: _Curry<
-  [
-    stmts: Stmt[],
-    builtins: Map<string, Ty>,
-    namespaces: Map<string, Map<string, Ty>>,
-    openMode: boolean,
-  ],
-  Result<
-    {
-      env: Map<string, Scheme>;
-      types: TypeAt[];
-      stmts: Stmt[];
-      aliases: Map<string, AliasInfo>;
-      letParams: TypeAt[];
-      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-    },
-    IErr[]
-  >
-> = _curry(4, inferProgramTypes$);
-const inferProgramTypesWith$ = (
-  stmts: Stmt[],
-  builtins: Map<string, Ty>,
-  namespaces: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-  pluginsOpt: Option<HostPlugin[]>,
-): Result<
-  {
-    env: Map<string, Scheme>;
-    types: TypeAt[];
-    stmts: Stmt[];
-    aliases: Map<string, AliasInfo>;
-    letParams: TypeAt[];
-    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-  },
-  IErr[]
-> =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    new Map<string, Scheme>(),
-    new Map<string, Map<string, Scheme>>(),
-    new Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>(),
-    pluginsOpt,
-    new Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>(),
-  );
-/**
- * `inferProgramTypes` under a host plugin list (ADR 0109).
- */
-export const inferProgramTypesWith: _Curry<
-  [
-    stmts: Stmt[],
-    builtins: Map<string, Ty>,
-    namespaces: Map<string, Map<string, Ty>>,
-    openMode: boolean,
-    pluginsOpt: Option<HostPlugin[]>,
-  ],
-  Result<
-    {
-      env: Map<string, Scheme>;
-      types: TypeAt[];
-      stmts: Stmt[];
-      aliases: Map<string, AliasInfo>;
-      letParams: TypeAt[];
-      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
-    },
-    IErr[]
-  >
-> = _curry(5, inferProgramTypesWith$);
-const inferProgramWith$ = (
-  stmts: Stmt[],
-  builtins: Map<string, Ty>,
-  namespaces: Map<string, Map<string, Ty>>,
-  openMode: boolean,
-  pluginsOpt: Option<HostPlugin[]>,
-): Result<Map<string, Scheme>, IErr[]> =>
-  inferProgramImports$(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    new Map<string, Scheme>(),
-    new Map<string, Map<string, Scheme>>(),
-    new Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>(),
-    pluginsOpt,
-    new Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>(),
-  );
-export const inferProgramWith: _Curry<
-  [
-    stmts: Stmt[],
-    builtins: Map<string, Ty>,
-    namespaces: Map<string, Map<string, Ty>>,
-    openMode: boolean,
-    pluginsOpt: Option<HostPlugin[]>,
-  ],
-  Result<Map<string, Scheme>, IErr[]>
-> = _curry(5, inferProgramWith$);
+> = _curry(6, inferProgram$);
 const takeScheme: <A, B>(name: A, env: Map<A, B>, acc: Map<A, B>) => Map<A, B> = _curry(
   3,
   <A, B>(name: A, env: Map<A, B>, acc: Map<A, B>) =>

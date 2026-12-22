@@ -438,9 +438,8 @@ let inferLetBind = (ctx: Env.Ctx, bind, param, paramSpan, monad, value, body, st
 let inferRecordRow = (ctx: Env.Ctx, fields, st: Types.St) => switch fields {
   | [] => Ok((RowEmpty, st))
   | [f, ...rest] =>
-    // Field VALUES infer last-to-first (matching src/infer.ts's reverse
-    // loop) so side effects on shared open rows via field access land in
-    // the same order — row DISPLAY order still follows declaration order.
+    // Field values infer last to first. The row still shows its fields in
+    // declaration order.
     let? (restRow, st1) = ctx->inferRecordRow(rest, st) in
     let? (ft, st2) = ctx->inferExpr(f.value, st1) in
       Ok((rExtend(f.name, ft, restRow), st2))
@@ -597,9 +596,9 @@ let inferMatch = (ctx: Env.Ctx, scrutinee, arms, st: Types.St) =>
   let (resultT, st2) = freshVar(st1) in
   let? st3 = ctx->inferArms(scrutT, resultT, arms, st2) in Ok((resultT, st3))
 
-/// Recording wrapper over `inferExprRaw` (mirrors src/infer.ts's `infer`):
-/// every expression node's inferred type lands in `st.recorded`, keyed by span,
-/// so the TS backend can annotate lambda params and empty literals (ADR 0090).
+/// The type of `e` and the state. Records every node's type at its span, so the
+/// TypeScript backend can annotate lambda parameters and empty literals
+/// (ADR 0090).
 export let inferExpr = (ctx: Env.Ctx, e, st: Types.St) =>
   let? (t, st1) = ctx->inferExprRaw(e, st) in
     Ok((
@@ -694,8 +693,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
               g.sp
             )) in
         // Inside one expression the first error still wins (ADR 0004 §3):
-        // report the first local failure, as src/infer.ts's
-        // `inferLocalLambdaGroup` returns on it.
+        // report the first local failure.
         let (localCtx, localSt, localErrs) = ctx->inferGroups(
           letGroups(lets),
           st,
@@ -822,9 +820,8 @@ let inferDo = (ctx: Env.Ctx, exprs, st: Types.St) => switch exprs {
 }
 
 /// A group member that failed to type: its diagnostic, and the state the rest
-/// of the group resumes from. src/infer.ts mutates its substitution in place,
-/// so whatever a member solved before failing stays solved; carrying the
-/// state back is the same thing, done functionally.
+/// of the group resumes from. What a member solved before it failed stays
+/// solved.
 type MemberErr = { err: Errors.IErr, st: Types.St }
 
 // One member's body, unified with its pre-bound self var and pinned to its

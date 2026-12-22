@@ -43,7 +43,7 @@ export type BinderSym = { kind: string; name: string; doc: Option<string> };
 export type TypeAt = { span: SpanAt; ty: Ty; sym: Option<BinderSym> };
 /**
  * `recorded` accumulates one entry per inferred Expr/Pattern node, newest
- * first (prepend is O(1)); `inferProgramImports` reverses it once so later
+ * first (prepend is O(1)); `inferProgram` reverses it once so later
  * records win when two nodes share a span, matching src/infer.ts.
  *
  * `letSpans` / `letUses` are the ADR 0035 side-channel: every `let`'s VALUE

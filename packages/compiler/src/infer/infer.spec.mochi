@@ -1,11 +1,8 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
 import { check } from "../check/check.mochi"
-import {
-  inferProgram,
-  inferProgramImports,
-  inferProgramTypes
-} from "./infer.mochi"
+import { inferProgram } from "./infer.mochi"
+import { noImports } from "./initial-env.mochi"
 import { showType, tCon, tPrim } from "./types.mochi"
 import { mono } from "./schemes.mochi"
 import { lex } from "../lexer/lexer.mochi"
@@ -29,7 +26,7 @@ let inferErrs = src =>
     |> Result.flatMap(check)
     |> Result.mapErr(e => [slim(e)])
     |> Result.flatMap(stmts =>
-      inferProgram(stmts, builtins, namespaces, false)
+      inferProgram(stmts, builtins, namespaces, false, noImports, None)
         |> Result.mapErr(es => es |> map(slim)))
 
 let inferSrc = src => inferErrs(src) |> Result.mapErr(firstOf)
@@ -145,7 +142,7 @@ test("Task and Promise stop the equality walk (ADR 0138)", () => switch inferSrc
 
 /// The constructor is not in this module. The payload arrives as a published
 /// variant arm, the same map a dependency forwards through a re-export.
-test("an imported variant payload rejects List (ADR 0138)", () => switch lex("let bad = box == box") |> Result.flatMap(parse) |> Result.flatMap(check) |> Result.mapErr(e => [slim(e)]) |> Result.flatMap(stmts => inferProgramImports(stmts, builtins, namespaces, false, Map.set("box", mono(tCon("Box", [])), #{}), #{}, #{}, None, Map.set("Box", { arms: [{ params: [], fields: [tCon("List", [tPrim("number")])] }] }, #{})) |> Result.mapErr(es => es |> map(slim))) {
+test("an imported variant payload rejects List (ADR 0138)", () => switch lex("let bad = box == box") |> Result.flatMap(parse) |> Result.flatMap(check) |> Result.mapErr(e => [slim(e)]) |> Result.flatMap(stmts => inferProgram(stmts, builtins, namespaces, false, { ...noImports, values: Map.set("box", mono(tCon("Box", [])), #{}), variants: Map.set("Box", { arms: [{ params: [], fields: [tCon("List", [tPrim("number")])] }] }, #{}) }, None) |> Result.mapErr(es => es |> map(slim))) {
   | Err(es) => es
       |> map(e => e.message)
       |> Str.join("\n")
@@ -172,7 +169,7 @@ let typesOf = src =>
     |> Result.flatMap(parse)
     |> Result.flatMap(check)
     |> Result.flatMap(stmts =>
-      inferProgramTypes(stmts, builtins, namespaces, false)
+      inferProgram(stmts, builtins, namespaces, false, noImports, None)
         |> Result.mapErr(es => firstOf(es |> map(slim))))
     |> Result.map(r => r.types)
 
@@ -245,7 +242,7 @@ test("a top-level let's binder carries its doc", () => switch typesOf("/// the a
 
 test("unbound name suggests a close binding", () => switch lex("let count = 1\nlet n = coun") |> Result.flatMap(parse) |> Result.flatMap(check) {
   | Err(_) => false |> ok
-  | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false) {
+  | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false, noImports, None) {
       | Ok(_) => false |> ok
       | Err(es) => switch Array.get(0, es) {
           | Some(e) => switch (e.help, Array.get(0, e.suggestions)) {
@@ -263,7 +260,7 @@ let inferOpen = src =>
     |> Result.flatMap(parse)
     |> Result.flatMap(check)
     |> Result.flatMap(stmts =>
-      inferProgram(stmts, builtins, namespaces, true)
+      inferProgram(stmts, builtins, namespaces, true, noImports, None)
         |> Result.mapErr(es => firstOf(es |> map(slim))))
 
 test("open mode rejects a ref outside its binder", () => switch inferOpen("let go = () => {\n  let n = 1 in f(n);\n  g(n)\n}") {
@@ -284,7 +281,7 @@ let schemeOf = (src, name) =>
     |> Result.flatMap(parse)
     |> Result.flatMap(check)
     |> Result.flatMap(stmts =>
-      inferProgramTypes(stmts, builtins, namespaces, false)
+      inferProgram(stmts, builtins, namespaces, false, noImports, None)
         |> Result.mapErr(es => firstOf(es |> map(slim))))
     |> Result.map(r =>
       r.env
@@ -318,7 +315,7 @@ let marksOf = stmts =>
   )
 
 test("inference returns the marked program and leaves its input alone", () => switch lex("let f = (o: Option<number>) => let? x = o in Some(x + 1)\ntype R = { a?: number }\nlet g = (r: R) => r.a") |> Result.flatMap(parse) |> Result.flatMap(check) {
-  | Ok(stmts) => switch inferProgramTypes(stmts, builtins, namespaces, false) {
+  | Ok(stmts) => switch inferProgram(stmts, builtins, namespaces, false, noImports, None) {
       | Ok(r) => assertEq(
           (("Result", false), ("Option", true)),
           (marksOf(stmts), marksOf(r.stmts))

@@ -2,7 +2,7 @@
 // its length and the names that use it, then the groups that call each other. A
 // group cannot be split between two modules.
 //
-//   bun run outline:mochi packages/compiler/src/infer/infer.mochi
+//   bun run outline:mochi packages/compiler/src/infer/infer-expr.mochi
 const path = process.argv[2];
 if (path === undefined) {
   console.error("usage: bun run outline:mochi <file.mochi>");

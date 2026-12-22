@@ -1,6 +1,6 @@
 /**
  * The self-hosted TypeScript backend (ADR 0090): `packages/compiler/src/codegen/typescript.mochi`
- * drives the shared codegen's `GenOpts` hooks from `inferProgramTypes`'s
+ * drives the shared codegen's `GenOpts` hooks from `inferProgram`'s
  * span → type table. This is the north-star check for stage 1 — the emitted
  * program must not merely parse, it must survive `tsc --strict`.
  */

@@ -3,7 +3,7 @@
 // The hook API threads inference state explicitly and pins relationships the
 // loose extern schemes cannot express: setter inputs, ref fields, effect
 // thunks, memo results, and heterogeneous dep packs. This stays vendor-plugin
-// knowledge; applications opt in by passing `preactPlugin` to inferProgramWith.
+// knowledge; applications opt in by passing `preactPlugin` to inferProgram.
 
 import * as Ast from "../../ast/ast.mochi"
 import { exprSpan } from "../../ast/spans.mochi"

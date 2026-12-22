@@ -9,6 +9,7 @@ import * as Errors from "./infer-err.mochi"
 import { noErrs } from "./infer-err.mochi"
 import { inferExpr, inferGroups } from "./infer-expr.mochi"
 import { initialCtx } from "./initial-env.mochi"
+import * as Start from "./initial-env.mochi"
 import { letGroups } from "./let-groups.mochi"
 import { applyMarks } from "./marks.mochi"
 import { freeInType } from "./schemes.mochi"
@@ -36,7 +37,7 @@ let inferExprStmtsFrom = (ctx: Env.Ctx, stmts, st: Types.St, errs: [Errors.IErr]
 }
 
 /// Zonk every recorded node type against the FINAL state and restore source
-/// order (`recordAt` prepends). Mirrors src/infer.ts: types are only resolved
+/// order (`recordAt` prepends). Types are only resolved
 /// once the whole program's substitution is settled, and later records win when
 /// two nodes share a span.
 let zonkRecorded = (st: Types.St) =>
@@ -91,14 +92,19 @@ let isLet = s => switch s {
   | _ => false
 }
 
-let runInferImports = (stmts, builtins, nsTable, openMode, values, namespaces, quals, pluginsOpt: Option<[Plugins.HostPlugin]>, variants) =>
+/// Infer a module: `builtins` and `namespaces` are the prelude's types, `open`
+/// lets an unbound name be a host global, and `plugins` is `None` for the
+/// default list. The result has the final `env`; the program with its marks
+/// (ADR 0204); the type of each node and `let` parameter (ADR 0035, 0090); and
+/// what an importer needs. A failure has every type error (ADR 0004 §3).
+export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.ModuleImports, plugins: Option<[Plugins.HostPlugin]>) =>
   let (ctx, st) = initialCtx(
     stmts,
     builtins,
-    nsTable,
-    openMode,
-    { values, namespaces, quals, variants },
-    resolvePluginsDefault(pluginsOpt)
+    namespaces,
+    open,
+    imports,
+    resolvePluginsDefault(plugins)
   ) in
   let (after, st1, errs) = ctx->inferGroups(
     letGroups(stmts |> Array.filter(isLet)),
@@ -106,7 +112,6 @@ let runInferImports = (stmts, builtins, nsTable, openMode, values, namespaces, q
     noErrs
   ) in
   let (st2, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
-    // Every type error in the module, or none (ADR 0004 §3).
     switch errs1 {
       | [] => Ok(
           {
@@ -121,99 +126,9 @@ let runInferImports = (stmts, builtins, nsTable, openMode, values, namespaces, q
       | _ => Err(errs1)
     }
 
-/// Env-only view — the shape every existing caller (compile.mochi,
-/// module.mochi) and the host façades expect.
-export let inferProgramImports = (stmts, builtins, namespaces, openMode, imports, nsImports, quals, pluginsOpt: Option<[Plugins.HostPlugin]>, importedVariants) =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    imports,
-    nsImports,
-    quals,
-    pluginsOpt,
-    importedVariants
-  )
-    |> Result.map(r => r.env)
-
-export let inferProgram = (stmts, builtins, namespaces, openMode) =>
-  inferProgramImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    #{},
-    #{},
-    #{},
-    None,
-    #{}
-  )
-
-/// The imports-aware full result — what the TS GRAPH driver needs (ADR 0090).
-/// `inferProgramImports` throws away everything but `env`; a module in a graph
-/// still has to annotate from its span -> type table, so the driver calls this
-/// instead and reads `env` off the record itself.
-export let inferProgramImportsTypes = (stmts, builtins, namespaces, openMode, imports, nsImports, quals, pluginsOpt: Option<[Plugins.HostPlugin]>, importedVariants) =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    imports,
-    nsImports,
-    quals,
-    pluginsOpt,
-    importedVariants
-  )
-
-/// Like `inferProgram`, but also returns the span -> type map and alias scope
-/// the TS backend drives annotation from (ADR 0090).
-export let inferProgramTypes = (stmts, builtins, namespaces, openMode) =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    #{},
-    #{},
-    #{},
-    None,
-    #{}
-  )
-
-/// `inferProgramTypes` under a host plugin list (ADR 0109).
-export let inferProgramTypesWith = (stmts, builtins, namespaces, openMode, pluginsOpt: Option<[Plugins.HostPlugin]>) =>
-  runInferImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    #{},
-    #{},
-    #{},
-    pluginsOpt,
-    #{}
-  )
-
-export let inferProgramWith = (stmts, builtins, namespaces, openMode, pluginsOpt: Option<[Plugins.HostPlugin]>) =>
-  inferProgramImports(
-    stmts,
-    builtins,
-    namespaces,
-    openMode,
-    #{},
-    #{},
-    #{},
-    pluginsOpt,
-    #{}
-  )
-
 // The schemes a module PUBLISHES: exported let/extern bindings and the ctors of
-// exported types, pulled from the final inference env by name. Mirrors
-// src/module.ts's `exportsOf`; feeds an importer's `imports` for
-// inferProgramImports. Names absent from the env (should not happen post-infer)
-// are skipped.
+// exported types, pulled from the final env by name. They are the `values` of an
+// importer's `ModuleImports`.
 let takeScheme = (name, env, acc) => switch Map.get(name, env) {
   | Some(sc) => Map.set(name, sc, acc)
   | None => acc

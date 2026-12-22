@@ -99,15 +99,11 @@ const aliasMapFrom = (stmts: Stmt[], acc: Map<string, AliasInfo>): Map<string, A
             throw new Error("non-exhaustive match");
           })())(stmts);
 /**
- * Re-point a dep alias's OWN type references at the dep. A field written in
- * the dep names a sibling alias BARE (`letSpans: Map<string, SpanAt>`), but the
- * seeded table lives in the IMPORTER, where that bare name means nothing — so
- * `SpanAt` would lower nominally and then refuse to unify with the row it
- * stands for. src/schemes.ts has no such problem: it expands an alias in the
- * DECLARING module's scope (`TypeScope`), where the sibling is in plain sight.
- * Qualifying the reference at seed time is that same resolution, done once and
- * carried in the TypeExpr, so nothing downstream needs a scope threaded
- * through it.
+ * A dep's type expression as its importer reads it. A field in the dep names a
+ * sibling alias bare (`letSpans: Map<string, SpanAt>`), and that name means
+ * nothing in the importer, so `SpanAt` would lower nominally and not unify with
+ * the row it stands for. Qualifying the name here means that no later pass needs
+ * the dep's scope.
  *
  * Only names the dep declares as ALIASES move: a variant crosses under its
  * bare name already, and a type PARAM is lowercase and never an alias key.

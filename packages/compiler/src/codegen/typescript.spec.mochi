@@ -3,7 +3,8 @@ import * as Ast from "../ast/ast.mochi"
 import { check } from "../check/check.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
-import { inferProgramTypes } from "../infer/infer.mochi"
+import { inferProgram } from "../infer/infer.mochi"
+import { noImports } from "../infer/initial-env.mochi"
 import { plainEnv, recsEnv, tsEnv } from "../dts/ts-types.mochi"
 import {
   aliasTsDecl,
@@ -440,7 +441,7 @@ let emitTs = src =>
     |> Result.flatMap(parse)
     |> Result.flatMap(check)
     |> Result.flatMap(stmts =>
-      inferProgramTypes(stmts, builtins, namespaces, false)
+      inferProgram(stmts, builtins, namespaces, false, noImports, None)
         |> Result.mapErr(firstSlim)
         |> Result.map(r =>
           emitTsModule(
@@ -777,7 +778,7 @@ test("a parameterised local homonym does not print a dep's nullary name", () =>
     |> Result.flatMap(parse)
     |> Result.flatMap(check)
     |> Result.unwrapOr([]) in
-  let out = inferProgramTypes(stmts, builtins, namespaces, false)
+  let out = inferProgram(stmts, builtins, namespaces, false, noImports, None)
     |> Result.mapErr(firstSlim)
     |> Result.map(r =>
       emitTsModule(

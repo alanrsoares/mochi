@@ -15,11 +15,7 @@ import {
   exportedCtorKeys,
   tagEntryOf
 } from "../ast/ctors.mochi"
-import {
-  inferProgramImports,
-  inferProgramImportsTypes,
-  exportedSchemes
-} from "../infer/infer.mochi"
+import { exportedSchemes, inferProgram } from "../infer/infer.mochi"
 import { noQuals, scopeAliases, typeScope } from "../infer/type-scope.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
 import { codegenWith } from "../codegen/codegen.mochi"
@@ -46,7 +42,7 @@ import * as TriggerQuery from "../query/trigger.mochi"
 import * as UnusedQuery from "../query/unused.mochi"
 
 // Prelude tables from the generated shim (as in compile.mochi). Threaded opaquely
-// into inferProgramImports / codegen; module.mochi never inspects them.
+// into inferProgram / codegen; module.mochi never inspects them.
 import {
   builtins,
   namespaces,
@@ -476,11 +472,27 @@ let openFor = (loaded: Loaded, isEntry, opts: Compile.Opts) =>
     ? opts.open
     : openMode(loaded.src, loaded.stmts, opts.open)
 
+/// Infer a module with what its imports resolved to.
+let inferResolved = (stmts, res, open, plugins: Option<[Plugins.HostPlugin]>) =>
+  inferProgram(
+    stmts,
+    builtins,
+    namespaces,
+    open,
+    {
+      values: res.imports,
+      namespaces: res.nsImports,
+      quals: res.quals,
+      variants: res.importedVariants
+    },
+    plugins
+  )
+
 let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) => switch ctx->resolveImportsFrom(loaded.stmts, 0, loaded.path, { imports: #{}, nsImports: #{}, reg: emptyReg, keys: #{}, quals: #{}, importedVariants: #{} }, recovering) {
   | Err(e) => Err([atPath("check", loaded.path, e)])
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err([atPath("check", loaded.path, e)])
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openFor(loaded, isEntry, opts), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch loaded.stmts->inferResolved(res, openFor(loaded, isEntry, opts), opts.plugins) {
           | Err(es) => Err(es |> map(e => atPath("type", loaded.path, e)))
           | Ok(r) when Array.length(Compile.callerOpErrors(loaded.stmts, r.types, opts)) > 0 => Err(
               Compile.callerOpErrors(loaded.stmts, r.types, opts)
@@ -786,7 +798,7 @@ let inferModuleWith = (ctx, loaded, opts: Compile.Opts, hover) => switch ctx->re
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch loaded.stmts->inferResolved(res, openMode(loaded.src, loaded.stmts, opts.open), opts.plugins) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => Ok(
               {
@@ -941,7 +953,7 @@ export let buildModules = entry => entry->buildModulesWith(defaultOpts)
 // `.js`. Three things a single-file `compileTs` never needs show up here:
 //
 //   1. inference must KEEP its span -> type table across the graph, so the
-//      driver calls `inferProgramImportsTypes` rather than the env-only view;
+//      driver reads the types off `inferProgram`'s result;
 //   2. a type declared in one module and referenced in another needs an
 //      `import type` line, computed from the EMITTED text (a type name can
 //      surface through an annotation with no AST reference to find);
@@ -1147,7 +1159,7 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch loaded.stmts->inferResolved(res, openMode(loaded.src, loaded.stmts, opts.open), opts.plugins) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => let body = emitTsModuleWith(
               r.stmts,
@@ -1287,7 +1299,7 @@ let dtsOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom
   | Err(e) => Err(atPath("check", loaded.path, e))
   | Ok(res) => switch checkWith(loaded.stmts, res.reg, res.quals) {
       | Err(e) => Err(atPath("check", loaded.path, e))
-      | Ok(_) => switch inferProgramImportsTypes(loaded.stmts, builtins, namespaces, openMode(loaded.src, loaded.stmts, opts.open), res.imports, res.nsImports, res.quals, opts.plugins, res.importedVariants) {
+      | Ok(_) => switch loaded.stmts->inferResolved(res, openMode(loaded.src, loaded.stmts, opts.open), opts.plugins) {
           | Err(es) => Err(firstAtPath(loaded.path, es))
           | Ok(r) => Ok(
               {

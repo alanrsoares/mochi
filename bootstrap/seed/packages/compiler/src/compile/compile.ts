@@ -73,7 +73,8 @@ import { scanPrologue } from "../lexer/str-scan";
 import { stmtSpan } from "../ast/ast";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
-import { inferProgramTypesWith } from "../infer/infer";
+import { inferProgram } from "../infer/infer";
+import { noImports } from "../infer/initial-env";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import { callerOpCollisions, codegenWith } from "../codegen/codegen";
 import * as Plugins from "../extensions/plugin";
@@ -251,6 +252,32 @@ const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], St
             ))(parsed.diagnostics);
     },
   );
+/**
+ * A single file imports no other module's types.
+ */
+const inferSource = (
+  src: string,
+  stmts: Stmt[],
+  opts: Opts,
+): Result<
+  {
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+    stmts: Stmt[];
+    aliases: Map<string, AliasInfo>;
+    letParams: TypeAt[];
+    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+  },
+  IErr[]
+> =>
+  inferProgram(
+    stmts,
+    builtins,
+    namespaces,
+    openMode$(src, stmts, opts.open),
+    noImports,
+    opts.plugins,
+  );
 const typedProgramWith$ = (
   src: string,
   opts: Opts,
@@ -281,13 +308,7 @@ const typedProgramWith$ = (
             letParams: TypeAt[];
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
           }) => _tuple(r.stmts, r),
-          inferProgramTypesWith(
-            stmts,
-            builtins,
-            namespaces,
-            openMode$(src, stmts, opts.open),
-            opts.plugins,
-          ),
+          inferSource(src, stmts, opts),
         ),
       ),
     frontend(src, opts.plugins),
@@ -365,13 +386,7 @@ const typedQuery = (
         aliases: r.aliases,
         letParams: r.letParams,
       }),
-      inferProgramTypesWith(
-        stmts,
-        builtins,
-        namespaces,
-        openMode$(src, stmts, opts.open),
-        opts.plugins,
-      ),
+      inferSource(src, stmts, opts),
     ),
   );
 const inferTypesWith$ = (
@@ -617,13 +632,7 @@ const compileTsWith$ = (
             aliases: Map<string, AliasInfo>;
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
           }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
-          inferProgramTypesWith(
-            stmts,
-            builtins,
-            namespaces,
-            openMode$(src, stmts, opts.open),
-            opts.plugins,
-          ),
+          inferSource(src, stmts, opts),
         ),
       ),
     frontend(src, opts.plugins),
@@ -631,7 +640,7 @@ const compileTsWith$ = (
 /**
  * compileTs : string -> Result string Err — the SAME railway, but the typed
  * TypeScript backend (ADR 0026 / 0090). Inference runs through
- * `inferProgramTypes` so the emitter gets the span -> type table its
+ * `inferProgram` so the emitter gets the span -> type table its
  * annotation hooks are driven from, not just the final env.
  */
 export const compileTsWith: _Curry<

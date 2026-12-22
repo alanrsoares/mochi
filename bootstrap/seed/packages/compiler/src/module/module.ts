@@ -155,7 +155,7 @@ import { lex } from "../lexer/lexer";
 import { parseWith } from "../parser/parser";
 import { checkAllWith, checkWith } from "../check/check";
 import { exportedRegistry, exportedCtorKeys, tagEntryOf } from "../ast/ctors";
-import { inferProgramImports, inferProgramImportsTypes, exportedSchemes } from "../infer/infer";
+import { exportedSchemes, inferProgram } from "../infer/infer";
 import { noQuals, scopeAliases, typeScope } from "../infer/type-scope";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import { codegenWith } from "../codegen/codegen";
@@ -968,6 +968,56 @@ const resolveImportsFrom: <F, G, H, I>(
 );
 const openFor = (loaded: Loaded, isEntry: boolean, opts: Opts): boolean =>
   isEntry && opts.strictEntry ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
+/**
+ * Infer a module with what its imports resolved to.
+ */
+const inferResolved: <A>(
+  stmts: Stmt[],
+  res: {
+    importedVariants: Map<string, VariantInfo>;
+    quals: Map<string, RecoveryQualScope>;
+    nsImports: Map<string, Map<string, Scheme>>;
+    imports: Map<string, Scheme>;
+  } & A,
+  open: boolean,
+  plugins: Option<HostPlugin[]>,
+) => Result<
+  {
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+    stmts: Stmt[];
+    aliases: Map<string, AliasInfo>;
+    letParams: TypeAt[];
+    variants: Map<string, VariantInfo>;
+  },
+  IErr[]
+> = _curry(
+  4,
+  <A>(
+    stmts: Stmt[],
+    res: {
+      importedVariants: Map<string, VariantInfo>;
+      quals: Map<string, RecoveryQualScope>;
+      nsImports: Map<string, Map<string, Scheme>>;
+      imports: Map<string, Scheme>;
+    } & A,
+    open: boolean,
+    plugins: Option<HostPlugin[]>,
+  ) =>
+    inferProgram(
+      stmts,
+      builtins,
+      namespaces,
+      open,
+      {
+        values: res.imports,
+        namespaces: res.nsImports,
+        quals: res.quals,
+        variants: res.importedVariants,
+      },
+      plugins,
+    ),
+);
 const compileOne: <A>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
@@ -1086,17 +1136,7 @@ const compileOne: <A>(
                     : (() => {
                         throw new Error("non-exhaustive match");
                       })())(
-              inferProgramImportsTypes(
-                loaded.stmts,
-                builtins,
-                namespaces,
-                openFor(loaded, isEntry, opts),
-                res.imports,
-                res.nsImports,
-                res.quals,
-                opts.plugins,
-                res.importedVariants,
-              ),
+              inferResolved(loaded.stmts, res, openFor(loaded, isEntry, opts), opts.plugins),
             ),
         ),
     ),
@@ -1552,16 +1592,11 @@ const inferModuleWith: <A, B>(
             >,
           () =>
             _Result_match(
-              inferProgramImportsTypes(
+              inferResolved(
                 loaded.stmts,
-                builtins,
-                namespaces,
+                res,
                 openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
                 opts.plugins,
-                res.importedVariants,
               ),
               (es) =>
                 Err(firstAtPath(loaded.path, es)) as Result<
@@ -2661,16 +2696,11 @@ const compileOneTs: <A, B>(
             >,
           () =>
             _Result_match(
-              inferProgramImportsTypes(
+              inferResolved(
                 loaded.stmts,
-                builtins,
-                namespaces,
+                res,
                 openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
                 opts.plugins,
-                res.importedVariants,
               ),
               (es) =>
                 Err(firstAtPath(loaded.path, es)) as Result<
@@ -2978,16 +3008,11 @@ const dtsOne: <A, B>(
             >,
           () =>
             _Result_match(
-              inferProgramImportsTypes(
+              inferResolved(
                 loaded.stmts,
-                builtins,
-                namespaces,
+                res,
                 openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
                 opts.plugins,
-                res.importedVariants,
               ),
               (es) =>
                 Err(firstAtPath(loaded.path, es)) as Result<

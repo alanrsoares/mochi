@@ -1,13 +1,14 @@
 import { ok, test } from "@mochi/test"
 import { lex } from "../../lexer/lexer.mochi"
 import { parse } from "../../parser/parser.mochi"
-import { inferProgramWith } from "../../infer/infer.mochi"
+import { inferProgram } from "../../infer/infer.mochi"
+import { noImports } from "../../infer/initial-env.mochi"
 import { preactPlugin } from "./preact.mochi"
 
 let typecheck = (src, plugins) =>
   let? toks = lex(src) in
   let? stmts = parse(toks) in
-    inferProgramWith(stmts, #{}, #{}, true, Some(plugins))
+    inferProgram(stmts, #{}, #{}, true, noImports, Some(plugins))
       |> // Inference collects every type error (ADR 0004); these cases read the
       // first.
       Result.mapErr(es => switch Array.get(0, es) {

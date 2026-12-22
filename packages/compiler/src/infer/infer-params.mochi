@@ -43,8 +43,7 @@ let bindParamFieldsFrom = (fields, env, row, st: Types.St) => switch fields {
       )
 }
 
-// Record each destructured name at its span, as src/infer.ts's `bindParam`
-// does for tuple and record params. A plain name is recorded by its binder
+// Record each destructured name at its span. A plain name is recorded by its binder
 // (`let?` as `let`, a lambda as `parameter`), so it is skipped here.
 let recordParamNamesFrom = (names, spans, types, i, st: Types.St) => switch (Array.get(i, names), Array.get(i, spans), Array.get(i, types)) {
   | (Some(n), Some(sp), Some(t)) => recordParamNamesFrom(
@@ -101,8 +100,7 @@ export let bindParam = (p, env, st: Types.St) => switch p {
     let (row, env1, st2) = bindParamFieldsFrom(fields, env, rowBase, st1) in
       (tRecord(row), env1, st2)
   | Ast.LPLabeled(name, _, _, _) =>
-    // Unreachable for a lambda — `inferLambda` splits the labeled group off
-    // first — but `let?` shares this binder, so it needs a case.
+    // A lambda's labeled group goes to `bindLabels`, but `let?` binds here too.
     let (t, st1) = freshVar(st) in (t, Map.set(name, mono(t), env), st1)
 }
 
