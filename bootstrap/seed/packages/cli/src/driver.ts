@@ -1,4 +1,5 @@
-import type { StageErr, Stamped } from "../../compiler/src/compile/compile";
+import type { HookErr } from "../../compiler/src/extensions/plugin";
+import type { Stamped } from "../../compiler/src/compile/compile";
 
 export type Diag = { message: string; start: number; end: number };
 
@@ -60,7 +61,7 @@ const formatErrors: <A>(
       ),
     ),
 );
-const formatModuleError: (e: StageErr) => string = (e: StageErr) =>
+const formatModuleError: (e: HookErr) => string = (e: HookErr) =>
   _Str_startsWith("module '", e.message)
     ? ((_v) =>
         _v.length === 0
@@ -99,14 +100,14 @@ const tsOutPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.ts`;
 const dtsOutPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.d.mochi.ts`;
-export const formatSrc: (src: string) => Result<string, StageErr> = (src: string) =>
+export const formatSrc: (src: string) => Result<string, HookErr> = (src: string) =>
   _Result_flatMap(
-    (toks) => Ok(formatProgram(parseRecovering(toks, None).stmts, src)) as Result<string, StageErr>,
+    (toks) => Ok(formatProgram(parseRecovering(toks, None).stmts, src)) as Result<string, HookErr>,
     lex(src),
   );
 const fmtText: (path: string) => Result<string, string> = (path: string) =>
   _Result_flatMap(
-    (src) => _Result_mapErr((e: StageErr) => formatError(path, src, e), formatSrc(src)),
+    (src) => _Result_mapErr((e: HookErr) => formatError(path, src, e), formatSrc(src)),
     readFile(path),
   );
 const fmtOne = (path: string, write: boolean): Result<string, string> =>

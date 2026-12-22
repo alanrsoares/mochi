@@ -1,6 +1,6 @@
 import type { LocTok } from "../lexer/lexer";
 import type { Expr, Stmt } from "../ast/ast";
-import type { SpanAt, St, Ty, TypeAt } from "./types";
+import type { SpanAt, St, Ty, TypeAt, VariantInfo } from "./types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { AliasInfo, Scheme, VarSets } from "./schemes";
@@ -193,7 +193,7 @@ const inferProgram$ = (
     stmts: Stmt[];
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
-    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+    variants: Map<string, VariantInfo>;
   },
   IErr[]
 > =>
@@ -252,7 +252,7 @@ const inferProgram$ = (
                   stmts: Stmt[];
                   aliases: Map<string, AliasInfo>;
                   letParams: TypeAt[];
-                  variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                  variants: Map<string, VariantInfo>;
                 },
                 IErr[]
               >)
@@ -263,7 +263,7 @@ const inferProgram$ = (
                   stmts: Stmt[];
                   aliases: Map<string, AliasInfo>;
                   letParams: TypeAt[];
-                  variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                  variants: Map<string, VariantInfo>;
                 },
                 IErr[]
               >))(errs1))(inferExprStmtsFrom(after, stmts, st1, errs)))(
@@ -330,7 +330,7 @@ export const inferProgram: _Curry<
       stmts: Stmt[];
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
-      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+      variants: Map<string, VariantInfo>;
     },
     IErr[]
   >

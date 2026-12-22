@@ -1,6 +1,6 @@
 import type { LocTok } from "../lexer/lexer";
 import type { AliasField, Ctor, CtorField, Expr, Span, Stmt, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty, TypeAt } from "../infer/types";
+import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { AliasInfo, Scheme } from "../infer/schemes";
@@ -1157,7 +1157,7 @@ const emitDtsTextWith$ = (
         stmts: Stmt[];
         types: TypeAt[];
         letParams: TypeAt[];
-        variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+        variants: Map<string, VariantInfo>;
       },
     ]) =>
       emitDtsFromTypedWith(
@@ -1269,7 +1269,7 @@ const compileTargetsWith$ = (
         types: TypeAt[];
         letParams: TypeAt[];
         stmts: Stmt[];
-        variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+        variants: Map<string, VariantInfo>;
       },
     ]) => ({
       js: withDirectives(emitJsWith(stmts, r.types, opts), src, stmts),
@@ -1295,7 +1295,7 @@ const compileTargetsWith$ = (
           env: Map<string, Scheme>;
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
-          variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+          variants: Map<string, VariantInfo>;
         },
       ]) =>
         ((_v) =>
@@ -1309,7 +1309,7 @@ const compileTargetsWith$ = (
                     env: Map<string, Scheme>;
                     aliases: Map<string, AliasInfo>;
                     letParams: TypeAt[];
-                    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                    variants: Map<string, VariantInfo>;
                   },
                 ],
                 Stamped[]
@@ -1324,7 +1324,7 @@ const compileTargetsWith$ = (
                       env: Map<string, Scheme>;
                       aliases: Map<string, AliasInfo>;
                       letParams: TypeAt[];
-                      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                      variants: Map<string, VariantInfo>;
                     },
                   ],
                   Stamped[]

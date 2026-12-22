@@ -1,6 +1,7 @@
 import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
+import type { Registry } from "../ast/ctors";
 
 export type CErr = { message: string; start: number; end: number };
 export type SeqCheck = { _tag: "SeqNotSeq" } | { _tag: "SeqTotal" } | { _tag: "SeqFail"; e: PErr };
@@ -792,7 +793,7 @@ const matrixVerdict: <A, D, E>(
   leaves: ({ pattern: Pattern; guard: Option<A> } & D)[],
   ownerOpt: Option<string>,
   mSpan: { end: number; start: number } & E,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+  reg: Registry,
 ) => Option<PErr> = _curry(
   5,
   <A, D, E>(
@@ -800,7 +801,7 @@ const matrixVerdict: <A, D, E>(
     leaves: ({ pattern: Pattern; guard: Option<A> } & D)[],
     ownerOpt: Option<string>,
     mSpan: { end: number; start: number } & E,
-    reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+    reg: Registry,
   ) => {
     const $match = checkExhaustiveM(unguardedPatterns(arms), reg);
     switch ($match._tag) {
@@ -854,14 +855,10 @@ const leavesOfArm: <A, B>(
 const checkMatch: <A>(
   arms: MatchArm[],
   mSpan: { end: number; start: number } & A,
-  reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
+  reg: Registry,
 ) => Option<PErr> = _curry(
   3,
-  <A>(
-    arms: MatchArm[],
-    mSpan: { end: number; start: number } & A,
-    reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
-  ) =>
+  <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A, reg: Registry) =>
     _Option_match(
       firstSome((a: MatchArm) => checkPattern(a.pattern, reg, true), arms),
       () => {
@@ -919,10 +916,7 @@ const checkMatch: <A>(
       (e) => Some(e) as Option<PErr>,
     ),
 );
-const exprMatchErrs = (
-  e: Expr,
-  reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
-): PErr[] =>
+const exprMatchErrs = (e: Expr, reg: Registry): PErr[] =>
   concat(
     _Array_flatMap((x: Expr) => exprMatchErrs(x, reg), children(e)),
     ((_v) =>
@@ -935,17 +929,9 @@ const exprMatchErrs = (
             ))(_v)
         : ([] as PErr[]))(e),
   );
-const matchErrs$ = (
-  stmts: Stmt[],
-  reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
-): PErr[] => _Array_flatMap((e: Expr) => exprMatchErrs(e, reg), stmtExprs(stmts));
+const matchErrs$ = (stmts: Stmt[], reg: Registry): PErr[] =>
+  _Array_flatMap((e: Expr) => exprMatchErrs(e, reg), stmtExprs(stmts));
 /**
  * The errors of every `switch` in a program, at most one for each.
  */
-export const matchErrs: _Curry<
-  [
-    stmts: Stmt[],
-    reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
-  ],
-  PErr[]
-> = _curry(2, matchErrs$);
+export const matchErrs: _Curry<[stmts: Stmt[], reg: Registry], PErr[]> = _curry(2, matchErrs$);

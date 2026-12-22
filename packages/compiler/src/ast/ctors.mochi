@@ -8,7 +8,7 @@
 //
 // No cross-module type-name imports (the ast.mochi rule): consumers hold the
 // registry as a structural value and re-declare its record shape locally
-// where they annotate (ADR 0005; module.mochi's Registry precedent).
+// where they annotate (ADR 0005).
 
 import * as Ast from "./ast.mochi"
 

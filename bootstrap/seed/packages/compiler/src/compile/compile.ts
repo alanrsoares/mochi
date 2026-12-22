@@ -1,5 +1,5 @@
 import type { Stmt } from "../ast/ast";
-import type { BinderSym, SpanAt, Ty, TypeAt } from "../infer/types";
+import type { BinderSym, SpanAt, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { IErr, Suggestion } from "../infer/infer-err";
 import type { HostPlugin } from "../extensions/plugin";
@@ -13,7 +13,7 @@ import type { MonoLib } from "../wasm/mono";
  * the suffix rewritten onto relative import paths — `.js` for the CLI,
  * `.mochi` for Vite, so sibling modules re-enter its plugin. Ports the
  * non-plugin `CompileOptions` from `src/compile/compile.ts`.
- * `strictEntry` only reaches the module-graph drivers (`module.mochi`); a
+ * `strictEntry` only reaches the graph check (`check-graph.mochi`); a
  * single file is always its own entry, so honouring the directive here would
  * make the flag mean "ignore the directive", which no caller wants.
  * `plugins` is the host's plugin list (ADR 0109): None = builtins (JSX on),
@@ -37,6 +37,10 @@ export type Stamped = {
   help: Option<string>;
   suggestions: Suggestion[];
 };
+/**
+ * The runtime and helper modules, typed once and reused by every wasm build.
+ */
+export type WasmPrelude = { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -70,6 +74,7 @@ import {
 
 import { lex } from "../lexer/lexer";
 import { scanPrologue } from "../lexer/str-scan";
+import * as Ast from "../ast/ast";
 import { stmtSpan } from "../ast/ast";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
@@ -86,6 +91,7 @@ import { widenLits } from "../infer/schemes";
 import * as Schemes from "../infer/schemes";
 import { indexWith } from "../check/symbols";
 import { emitWasm } from "../wasm/emit";
+import * as Mono from "../wasm/mono";
 import { runtimeSrc } from "../wasm/runtime";
 import { arraysSrc } from "../wasm/arrays";
 import { stringsSrc } from "../wasm/strings";
@@ -258,7 +264,7 @@ const inferSource = (
     stmts: Stmt[];
     aliases: Map<string, AliasInfo>;
     letParams: TypeAt[];
-    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+    variants: Map<string, VariantInfo>;
   },
   IErr[]
 > =>
@@ -282,7 +288,7 @@ const typedProgramWith$ = (
       types: TypeAt[];
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
-      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+      variants: Map<string, VariantInfo>;
     },
   ],
   Stamped[]
@@ -298,7 +304,7 @@ const typedProgramWith$ = (
             types: TypeAt[];
             aliases: Map<string, AliasInfo>;
             letParams: TypeAt[];
-            variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+            variants: Map<string, VariantInfo>;
           }) => _tuple(r.stmts, r),
           inferSource(src, stmts, opts),
         ),
@@ -321,7 +327,7 @@ export const typedProgramWith: _Curry<
         types: TypeAt[];
         aliases: Map<string, AliasInfo>;
         letParams: TypeAt[];
-        variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+        variants: Map<string, VariantInfo>;
       },
     ],
     Stamped[]
@@ -336,7 +342,7 @@ export const typedProgram: (src: string) => Result<
       types: TypeAt[];
       aliases: Map<string, AliasInfo>;
       letParams: TypeAt[];
-      variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+      variants: Map<string, VariantInfo>;
     },
   ],
   Stamped[]
@@ -363,7 +369,7 @@ const typedQuery = (
         types: TypeAt[];
         env: Map<string, Scheme>;
         stmts: Stmt[];
-        variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+        variants: Map<string, VariantInfo>;
       }) => ({
         env: r.env,
         types: map(
@@ -622,7 +628,7 @@ const compileTsWith$ = (
             types: TypeAt[];
             letParams: TypeAt[];
             aliases: Map<string, AliasInfo>;
-            variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+            variants: Map<string, VariantInfo>;
           }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
           inferSource(src, stmts, opts),
         ),
@@ -645,15 +651,13 @@ export const compileTs: _Curry<
   [src: string, runtimeImport: string],
   Result<string, Stamped[]>
 > = _curry(2, compileTs$);
+
 /**
  * wasmPrelude : () -> Result WasmPrelude [Stamped]
  * The runtime and the library helpers, inferred. A build that keeps it does
  * not infer them again (ADR 0233).
  */
-export const wasmPrelude: () => Result<
-  { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib },
-  Stamped[]
-> = () =>
+export const wasmPrelude: () => Result<WasmPrelude, Stamped[]> = () =>
   _Result_flatMap(
     ([rtStmts, rt]) =>
       _Result_flatMap(
@@ -662,7 +666,7 @@ export const wasmPrelude: () => Result<
             rtStmts: rtStmts,
             rtEnv: rt.env,
             lib: { stmts: libStmts, env: lib.env, typed: lib.types },
-          }) as Result<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }, Stamped[]>,
+          }) as Result<WasmPrelude, Stamped[]>,
         typedProgramWith$(
           `${arraysSrc}
 ${stringsSrc}`,
@@ -674,7 +678,7 @@ ${stringsSrc}`,
 /**
  * emitWasmWith : WasmPrelude -> [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
  * An inferred program's module bytes, with the runtime and library helpers.
- * Shared with module.mochi's linked graph (ADR 0177).
+ * Shared with the linked graph of `wasm-graph.mochi` (ADR 0177).
  */
 export const emitWasmWith: <A>(
   pre: { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib } & A,

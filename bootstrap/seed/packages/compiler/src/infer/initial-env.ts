@@ -1,6 +1,6 @@
 import type { Tok } from "../lexer/lexer";
 import type { CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty } from "./types";
+import type { Row, St, Ty, VariantArm, VariantInfo } from "./types";
 import type { Doc } from "../doc/doc";
 import type { AliasInfo, Scheme } from "./schemes";
 import type { Ctx } from "./infer-ctx";
@@ -12,7 +12,7 @@ export type ModuleImports = {
   values: Map<string, Scheme>;
   namespaces: Map<string, Map<string, Scheme>>;
   quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
-  variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+  variants: Map<string, VariantInfo>;
 };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -73,7 +73,7 @@ export const noImports = {
   values: new Map<string, Scheme>(),
   namespaces: new Map<string, Map<string, Scheme>>(),
   quals: noQuals,
-  variants: new Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>(),
+  variants: new Map<string, VariantInfo>(),
 };
 /**
  * `eq` / `compare` are born obligated: every quantified variable is the
@@ -253,7 +253,7 @@ const noteVariant: <A, B>(
     ((_v) =>
       _v.length === 0
         ? st
-        : (([arm, st1]: [{ params: Ty[]; fields: Ty[] }, St]) => ({
+        : (([arm, st1]: [VariantArm, St]) => ({
             ...st1,
             variants: _Map_set(name, { arms: [arm] }, st1.variants),
           }))(variantArm(params, ctors, st, aliasMap)))(ctors),

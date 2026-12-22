@@ -1,0 +1,52 @@
+import { assertEq, testEach } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { shiftStmt } from "./shift.mochi"
+
+let pad = "       "
+
+let parsed = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => Some(stmts)
+  | Err(_) => None
+}
+
+// A program moved by the length of `pad` is the program that follows `pad`.
+testEach("a shifted program is the program at that offset", [
+  ("imports", "import { a, b } from \"./m\"\nimport * as M from \"./n\""),
+  (
+    "types",
+    "type T<a> = | A(a) | B(x: number) | C\nexport type R = { f: number -> string, t: (number, [bool]), m: Map<string, M.T> }"
+  ),
+  ("externs", "extern now : () -> number = \"./h.mjs\" \"now\""),
+  (
+    "lambdas",
+    "let f = (a: number, { b, c }, (d, e)) => a + b\nlet g = (x, ~n = 2) => f(x, n)"
+  ),
+  (
+    "switch",
+    "let f = x => switch x {\n  | [] => 0\n  | [a, ...r] when a > 1 => a\n  | Some({ k: 1 }) => 2\n  | (\"s\", true) => 3\n  | n => n\n}"
+  ),
+  (
+    "collections",
+    "let xs = [1, ...ys]\nlet s = @{1, 2}\nlet m = #{ \"a\": 1 }\nlet t = (1, \"b\")"
+  ),
+  ("records", "let r = { a: 1, b }\nlet q = { ...r, a: 2 }\nlet z = q.a"),
+  (
+    "operators",
+    "let n = -a * 2 + b\nlet p = xs |> map(x => x) |> f\nlet h = f >> g\nlet w = a ? !b : a == b"
+  ),
+  (
+    "bindings",
+    "let a = let b = 1 in b\nlet c = let? d = e in Ok(d)\nlet i = \"x \${a} y\"\n1 + 2"
+  ),
+  (
+    "loops",
+    "let f = n => loop (i = 0, s = 0) { i == n ? s : recur(i + 1, s + i) }"
+  ),
+  ("do blocks", "let f = () => do { g(1); g(2); 3 }")
+], ((_, src)) => switch (parsed(src), parsed("${pad}${src}")) {
+  | (Some(p), Some(moved)) => p
+      |> map(s => shiftStmt(s, Str.length(pad)))
+      |> assertEq(moved)
+  | _ => assertEq("parses", "does not parse")
+})

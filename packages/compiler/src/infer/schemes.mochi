@@ -439,7 +439,7 @@ export let typeExprToType = (te, vars, st: Types.St, aliases: Map<string, AliasI
       aliases,
       expanding
     ) in
-      // A variant crosses NOMINALLY under its bare name: module.mochi merges the
+      // A variant crosses NOMINALLY under its bare name: `type-module.mochi` merges the
       // dep's type/ctor registry unqualified and codegen emits that same name, so
       // `D.Shape` and the dep's own `Shape` are one type. An unresolvable alias
       // or member lowers the same way rather than minting a placeholder, so no

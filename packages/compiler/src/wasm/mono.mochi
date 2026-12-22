@@ -45,7 +45,7 @@ type MonoInst = { name: string, generic: string, subst: Subst }
 type MonoFn = { stmt: Ast.Stmt, ty: Types.Ty, typed: [Types.TypeAt] }
 
 /// A typed program: the array helpers (`arrays.mochi`).
-type MonoLib = {
+export type MonoLib = {
   stmts: [Ast.Stmt],
   env: Map<string, Schemes.Scheme>,
   typed: [Types.TypeAt]

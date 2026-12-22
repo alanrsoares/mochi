@@ -5,7 +5,7 @@
 //                           `.js`; a failure prints `path:line:col: message`.
 //   mochic build <entry.mochi> multi-file: resolve the import graph from `entry`,
 //                           compile every module in dependency order with real
-//                           cross-module inference + exhaustiveness (module.mochi),
+//                           cross-module inference + exhaustiveness (type-module.mochi),
 //                           and write a `.js` beside each `.mochi`.
 //
 // Runs as emitted JS under Bun; the only npm deps are @onrails/{pattern,result}.

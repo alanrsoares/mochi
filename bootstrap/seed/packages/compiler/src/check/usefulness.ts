@@ -1,4 +1,5 @@
 import type { PatField, Pattern } from "../ast/ast";
+import type { CtorInfo, Registry } from "../ast/ctors";
 
 export type MP =
   | { _tag: "MWild" }
@@ -640,14 +641,10 @@ const boolVals: (heads: MHead[]) => boolean[] = (heads: MHead[]) =>
       }
     }
   }, heads);
-const ctorInfoSuffixed = (
-  keys: string[],
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  n: string,
-): Option<{ owner: string; arity: number }> =>
+const ctorInfoSuffixed = (keys: string[], reg: Registry, n: string): Option<CtorInfo> =>
   ((_v) =>
     _v.length === 0
-      ? (None as Option<{ owner: string; arity: number }>)
+      ? (None as Option<CtorInfo>)
       : _v.length >= 1
         ? (([k, ...rest]) =>
             _Str_endsWith(`.${n}`, k) ? _Map_get(k, reg.ctors) : ctorInfoSuffixed(rest, reg, n))(_v)
@@ -656,28 +653,19 @@ const ctorInfoSuffixed = (
           })())(keys);
 const qualifierOf: (n: string) => string = (n: string) =>
   ((_v) => (_v.length === 2 ? (([alias]) => `${alias}.`)(_v) : ""))(_Str_split(".", n));
-const ctorInfoOf = (
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  n: string,
-): Option<{ owner: string; arity: number }> =>
+const ctorInfoOf = (reg: Registry, n: string): Option<CtorInfo> =>
   _Option_match(
     _Map_get(n, reg.ctors),
     () => ctorInfoSuffixed(_Map_keys(reg.ctors), reg, n),
-    (info) => Some(info) as Option<{ owner: string; arity: number }>,
+    (info) => Some(info) as Option<CtorInfo>,
   );
-const arityOfCtor = (
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  n: string,
-): number =>
+const arityOfCtor = (reg: Registry, n: string): number =>
   _Option_match(
     ctorInfoOf(reg, n),
     () => 0,
     (info) => info.arity,
   );
-const ownerOfCtor = (
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  n: string,
-): Option<string> =>
+const ownerOfCtor = (reg: Registry, n: string): Option<string> =>
   _Option_match(
     ctorInfoOf(reg, n),
     () => None as Option<string>,
@@ -690,12 +678,7 @@ const allNamesIn: <A>(all: A[], names: A[]) => boolean = _curry(2, <A>(all: A[],
     all,
   ),
 );
-const useful = (
-  m: MP[][],
-  width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  fuel: number,
-): URes =>
+const useful = (m: MP[][], width: number, reg: Registry, fuel: number): URes =>
   fuel <= 0
     ? (UFuel as URes)
     : width === 0
@@ -705,12 +688,7 @@ const useful = (
       : length(m) === 0
         ? USome(mWilds(width), fuel - 1)
         : usefulSplit(m, width, reg, fuel - 1);
-const usefulSplit = (
-  m: MP[][],
-  width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  fuel: number,
-): URes => {
+const usefulSplit = (m: MP[][], width: number, reg: Registry, fuel: number): URes => {
   const col: MP[] = colOf(m);
   const heads: MHead[] = headsOf(col);
   return _Option_match(
@@ -744,7 +722,7 @@ const tryHeads = (
   arities: number[],
   labels: string[],
   width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+  reg: Registry,
   fuel: number,
   i: number,
 ): URes => {
@@ -812,7 +790,7 @@ const usefulHead = (
   heads: MHead[],
   h0: MHead,
   width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+  reg: Registry,
   fuel: number,
 ): URes => {
   const $match = h0;
@@ -855,7 +833,7 @@ const usefulCtor = (
   m: MP[][],
   heads: MHead[],
   width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+  reg: Registry,
   fuel: number,
 ): URes => {
   const names: string[] = ctorNames(heads);
@@ -898,7 +876,7 @@ const usefulBool = (
   m: MP[][],
   heads: MHead[],
   width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+  reg: Registry,
   fuel: number,
 ): URes => {
   const vs: boolean[] = boolVals(heads);
@@ -907,13 +885,7 @@ const usefulBool = (
     ? tryHeads(m, [HBool(true), HBool(false)], [0, 0], [] as string[], width, reg, fuel, 0)
     : prependWitness(MBool(!hasTrue), useful(defaultM(m), width - 1, reg, fuel));
 };
-const usefulArr = (
-  m: MP[][],
-  col: MP[],
-  width: number,
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  fuel: number,
-): URes => {
+const usefulArr = (m: MP[][], col: MP[], width: number, reg: Registry, fuel: number): URes => {
   const shape: ArrShape = arrShapeOf(col);
   return arrComplete(shape)
     ? ((lens: number[]) =>
@@ -1014,10 +986,7 @@ export const isWideWitnessM: (mp: MP) => boolean = (mp: MP) => {
     }
   }
 };
-const checkExhaustiveM$ = (
-  patterns: Pattern[],
-  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-): ExhaustVerdict => {
+const checkExhaustiveM$ = (patterns: Pattern[], reg: Registry): ExhaustVerdict => {
   const rows: MP[][] = _Array_flatMap(
     (p: Pattern) => map((alt: Pattern) => [toMP(alt)], explodePat(p)),
     patterns,
@@ -1043,10 +1012,5 @@ const checkExhaustiveM$ = (
  * Is this set of (unguarded) arm patterns total? Guarded arms must not be
  * passed — a guard can be false, so such an arm proves nothing.
  */
-export const checkExhaustiveM: _Curry<
-  [
-    patterns: Pattern[],
-    reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
-  ],
-  ExhaustVerdict
-> = _curry(2, checkExhaustiveM$);
+export const checkExhaustiveM: _Curry<[patterns: Pattern[], reg: Registry], ExhaustVerdict> =
+  _curry(2, checkExhaustiveM$);

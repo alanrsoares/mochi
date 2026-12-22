@@ -1,0 +1,86 @@
+// Check a graph past its first error. A module that does not type publishes
+// nothing, its importers get placeholders for its names, and the walk goes on, so
+// one pass finds the independent errors of every module.
+
+import * as Compile from "../compile/compile.mochi"
+import { openMode } from "../compile/compile.mochi"
+import * as Load from "./load.mochi"
+import { atPath } from "./load.mochi"
+import * as TypeModule from "./type-module.mochi"
+import { mergeMap, onlyAt, typeModule } from "./type-module.mochi"
+
+/// What the checked modules published and every error so far. A host keeps one
+/// per module, and builds the state below an entry from them (ADR 0111).
+export type RecoveryGraphState = {
+  scope: Map<string, TypeModule.Published>,
+  errors: [Load.MErr]
+}
+
+// Dependencies always honour their own `"use open"`. Under `strictEntry` the
+// entry instead takes the caller's flag, so an editor can still flag a typo in a
+// file that opted into host globals.
+let openFor = (loaded: Load.Loaded, isEntry, opts: Compile.Opts) =>
+  isEntry && opts.strictEntry
+    ? opts.open
+    : openMode(loaded.src, loaded.stmts, opts.open)
+
+let checkModule = (scope: Map<string, TypeModule.Published>, loaded: Load.Loaded, isEntry, opts: Compile.Opts) =>
+  let r = typeModule(scope, loaded, openFor(loaded, isEntry, opts), opts) in
+    switch r.typed {
+      | None => r
+      | Some(m) => switch Compile.callerOpErrors(loaded.stmts, m.program.types, opts) {
+          | [] => r
+          | es => {
+              errors: r.errors
+                ++ (es |> map(e => atPath("type", loaded.path, e))),
+              typed: None
+            }
+        }
+    }
+
+let publish = (typed, path, scope: Map<string, TypeModule.Published>) => switch typed {
+  | Some(m) => Map.set(path, m.published, scope)
+  | None => scope
+}
+
+/// checkGraph : [Loaded] -> Opts -> { errors, mods }
+/// Every error of a dependency-ordered graph, whose last module is the entry, and
+/// its typed modules in order.
+export let checkGraph = (graph: [Load.Loaded], opts: Compile.Opts) =>
+  let entry = Array.length(graph) - 1 in
+  let start : RecoveryGraphState = freshRecoveryGraphState() in
+  let end_ = graph
+    |> Array.reduce(
+      (st, loaded) =>
+        let r = checkModule(st.scope, loaded, st.i == entry, opts) in
+          {
+            i: st.i + 1,
+            scope: publish(r.typed, loaded.path, st.scope),
+            errors: st.errors ++ r.errors,
+            mods: st.mods ++ Option.mapOr([], m => [m], r.typed)
+          },
+      { i: 0, scope: start.scope, errors: start.errors, mods: [] }
+    ) in
+    { errors: end_.errors, mods: end_.mods }
+
+export let freshRecoveryGraphState : () -> RecoveryGraphState = () =>
+  { scope: #{}, errors: [] }
+
+/// recoverModuleWith : RecoveryGraphState -> Loaded -> bool -> Opts -> RecoveryGraphState
+/// Check one module on top of a state that already holds its dependencies.
+export let recoverModuleWith = (state: RecoveryGraphState, loaded: Load.Loaded, isEntry, opts: Compile.Opts) =>
+  let r = checkModule(state.scope, loaded, isEntry, opts) in
+    {
+      scope: publish(r.typed, loaded.path, state.scope),
+      errors: state.errors ++ r.errors
+    }
+
+/// recoverySliceOf : RecoveryGraphState -> string -> RecoveryGraphState
+/// What `path` published into `state`, and no errors: the host keeps each
+/// module's errors itself, as the suffix `recoverModuleWith` appended.
+export let recoverySliceOf = (state: RecoveryGraphState, path) =>
+  { scope: onlyAt(path, state.scope), errors: [] }
+
+/// `b`'s modules after `a`'s. Slices hold disjoint paths, so no entry is lost.
+export let mergeRecoveryStates = (a: RecoveryGraphState, b: RecoveryGraphState) =>
+  { scope: mergeMap(b.scope, a.scope), errors: a.errors ++ b.errors }

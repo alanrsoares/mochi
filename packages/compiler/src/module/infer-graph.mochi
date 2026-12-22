@@ -1,0 +1,99 @@
+// The inferred types of a graph, for the editor: each module's spans with their
+// types, and the aliases in scope there.
+
+import * as Compile from "../compile/compile.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { widenLits } from "../infer/schemes.mochi"
+import * as TypeScope from "../infer/type-scope.mochi"
+import * as Types from "../infer/types.mochi"
+import { showType } from "../infer/types.mochi"
+import * as TypeModule from "./type-module.mochi"
+import { mergeMap, onlyAt, typeGraphFrom } from "./type-module.mochi"
+
+type TypedSpan = {
+  span: Types.SpanAt,
+  ty: Types.Ty,
+  display: string,
+  sym: Option<Types.BinderSym>
+}
+
+// `imports` and `quals` are what the module's imports bound, for hover: the
+// scheme of each named import, and each `import * as` scope, whose types a hover
+// requalifies (`D.E`).
+export type InferOutput = {
+  path: string,
+  types: [TypedSpan],
+  aliases: Map<string, Schemes.AliasInfo>,
+  imports: Map<string, Schemes.Scheme>,
+  quals: Map<string, TypeScope.QualScope>
+}
+
+let outputOf = (m, aliases) =>
+  {
+    path: m.loaded.path,
+    types: m.program.types
+      |> map(hit =>
+        {
+          span: hit.span,
+          ty: hit.ty,
+          display: hit.ty->widenLits()->showType(),
+          sym: hit.sym
+        }),
+    aliases,
+    imports: m.imports.values,
+    quals: m.imports.quals
+  }
+
+/// What the inferred modules published, the aliases they declared, and their
+/// typed outputs. A host keeps one per module (ADR 0111).
+export type InferGraphState = {
+  scope: Map<string, TypeModule.Published>,
+  aliases: Map<string, Schemes.AliasInfo>,
+  outputs: [InferOutput]
+}
+
+export let freshInferGraphState : () -> InferGraphState = () =>
+  { scope: #{}, aliases: #{}, outputs: [] }
+
+/// inferGraphTypesFromWith : InferGraphState -> [Loaded] -> Opts -> Result InferGraphState MErr
+/// Advance a state by a dependency-ordered graph. The host can keep a state at a
+/// shared prefix and infer only the rest.
+export let inferGraphTypesFromWith = (state: InferGraphState, graph, opts: Compile.Opts) =>
+  let? typed = typeGraphFrom(state.scope, graph, opts) in
+    Ok(
+      typed.mods
+        |> Array.reduce(
+          (st, m) =>
+            let aliases = mergeMap(m.program.aliases, st.aliases) in
+              {
+                scope: st.scope,
+                aliases,
+                outputs: Array.append(outputOf(m, aliases), st.outputs)
+              },
+          { scope: typed.scope, aliases: state.aliases, outputs: state.outputs }
+        )
+    )
+
+/// inferSliceOf : InferGraphState -> string -> InferGraphState
+/// What `path` added to `state`. `aliases` is the whole accumulated scope, which
+/// merging leaves unchanged.
+export let inferSliceOf = (state: InferGraphState, path) =>
+  {
+    scope: onlyAt(path, state.scope),
+    aliases: state.aliases,
+    outputs: Array.filter(o => o.path == path, state.outputs)
+  }
+
+/// `b`'s modules after `a`'s.
+export let mergeInferStates = (a: InferGraphState, b: InferGraphState) =>
+  {
+    scope: mergeMap(b.scope, a.scope),
+    aliases: mergeMap(b.aliases, a.aliases),
+    outputs: a.outputs ++ b.outputs
+  }
+
+/// inferGraphTypesWith : [Loaded] -> Opts -> Result [Output] MErr
+/// The typed output of every module, or the first error.
+export let inferGraphTypesWith = (graph, opts: Compile.Opts) =>
+  freshInferGraphState()->inferGraphTypesFromWith(graph, opts)
+    |> Result.map(st => st.outputs)

@@ -31,10 +31,6 @@ export { defaultOptions, editorOptions };
 
 /** A parsed graph module. `src` travels so each file's `"use open"` is visible. */
 export type CompilerGraphModule = { path: string; src: string; stmts: Stmt[] };
-export type CompilerGraphRecovery = {
-  outputs: CompilerModuleOutput[];
-  errors: CompilerDiagnostic[];
-};
 
 const seed = loadSeed<SeedModule>("module.bundle.cjs");
 
@@ -85,7 +81,7 @@ export const buildWasmWith = (
 
 /** What a wasm graph build keeps for the next one; one cache per options (ADR 0233). */
 export type WasmBuildCache = Parameters<SeedModule["compileGraphWasmCached"]>[0];
-export const emptyWasmCache: WasmBuildCache = seed.emptyWasmCache;
+export const emptyWasmCache: WasmBuildCache = seed.freshWasmCache();
 export type WasmBuilt = {
   bytes: Uint8Array<ArrayBuffer>;
   cache: WasmBuildCache;
@@ -189,12 +185,6 @@ export const mergeInferStates = (
   a: CompilerGraphInferState,
   b: CompilerGraphInferState,
 ): CompilerGraphInferState => seed.mergeInferStates(a, b);
-
-export const compileGraphRecovering = (
-  modules: CompilerGraphModule[],
-  plugins?: readonly CompilerPlugin[],
-): CompilerGraphRecovery =>
-  seed.compileGraphRecoveringWith(modules, toSeedOptions({ ...editorOptions, plugins }));
 
 export const exportedOrigins = (path: string, stmts: Stmt[]): CompilerExportOrigins =>
   seed.exportedOrigins(path, stmts);

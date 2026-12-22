@@ -128,13 +128,16 @@ test("error on a later line reports the right line and column", () => {
 const ENTRY = "/proj/main.mochi";
 const DEP = "/proj/dep.mochi";
 
-test("a missing export surfaces at the entry's import statement, no unbound cascade", async () => {
+test("each missing export surfaces at the entry's import statement, no unbound cascade", async () => {
   const entrySrc = 'import { CanvasBoard, helper } from "./dep"\nlet view = CanvasBoard(helper)';
   const diags = await moduleDiagnostics(ENTRY, entrySrc, memRead({ [DEP]: "let hidden = 1" }));
   const failed = diags.filter((d) => d.message.includes("failed to compile"));
-  expect(failed).toHaveLength(1);
-  expect(failed[0]!.message).toContain("module './dep' failed to compile");
-  expect(failed[0]!.message).toContain("has no export 'CanvasBoard'");
+  expect(failed.map((d) => d.message)).toEqual([
+    expect.stringContaining(
+      "module './dep' failed to compile: './dep' has no export 'CanvasBoard'",
+    ),
+    expect.stringContaining("module './dep' failed to compile: './dep' has no export 'helper'"),
+  ]);
   // Anchored at the import statement on line 0, not at offset 0..1.
   expect(failed[0]!.range.start.line).toBe(0);
   expect(failed[0]!.range.end.character).toBeGreaterThan(1);

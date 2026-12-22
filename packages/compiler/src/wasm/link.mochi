@@ -10,7 +10,7 @@
 // name gets the spelling `prelude:x`, so an entry name `x` cannot bind it
 // (ADR 0198). A constructor keeps its JS tag in
 // `tagLit`. A record type name is expanded by inference, so only a variant
-// type name must be unique across the graph. module.mochi parses each module
+// type name must be unique across the graph. `wasm-graph.mochi` parses each module
 // at its own offset, so spans are unique across the graph and the span tables
 // concatenate.
 import * as Ast from "../ast/ast.mochi"

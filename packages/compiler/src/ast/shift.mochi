@@ -1,0 +1,282 @@
+// A syntax tree moved to another offset. Each node kind has its own arm, so a
+// new kind, or a new span on a kind, is a change in this module.
+
+import * as Ast from "./ast.mochi"
+
+/// A span moved by `d`.
+export let shiftSpan = (sp: Ast.Span, d) =>
+  { start: sp.start + d, end: sp.end + d }
+
+let shTy = (t, d) => switch t {
+  | Ast.TyName(n, sp) => Ast.TyName(n, shiftSpan(sp, d))
+  | Ast.TyArrow(a, b, sp) => Ast.TyArrow(
+      shTy(a, d),
+      shTy(b, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.TyApp(c, args, sp) => Ast.TyApp(
+      c,
+      args |> map(a => shTy(a, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.TyTuple(ts, sp) => Ast.TyTuple(
+      ts |> map(a => shTy(a, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.TyList(e, sp) => Ast.TyList(shTy(e, d), shiftSpan(sp, d))
+  | Ast.TyQual(al, n, nsp, args, sp) => Ast.TyQual(
+      al,
+      n,
+      shiftSpan(nsp, d),
+      args |> map(a => shTy(a, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.TyLit(v, sp) => Ast.TyLit(v, shiftSpan(sp, d))
+  | Ast.TyUnion(ts, sp) => Ast.TyUnion(
+      ts |> map(a => shTy(a, d)),
+      shiftSpan(sp, d)
+    )
+}
+
+let shPat = (p, d) => switch p {
+  | Ast.PWild(sp) => Ast.PWild(shiftSpan(sp, d))
+  | Ast.PUnit(sp) => Ast.PUnit(shiftSpan(sp, d))
+  | Ast.PBind(n, sp) => Ast.PBind(n, shiftSpan(sp, d))
+  | Ast.PAs(q, n, nsp, sp) => Ast.PAs(
+      shPat(q, d),
+      n,
+      shiftSpan(nsp, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.PLit(v, raw, sp) => Ast.PLit(v, raw, shiftSpan(sp, d))
+  | Ast.PBool(v, sp) => Ast.PBool(v, shiftSpan(sp, d))
+  | Ast.PStr(v, sp) => Ast.PStr(v, shiftSpan(sp, d))
+  | Ast.PTuple(ps, sp) => Ast.PTuple(
+      ps |> map(q => shPat(q, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.PRecord(fs, sp) => Ast.PRecord(
+      fs
+        |> map(f =>
+          {
+            label: f.label,
+            labelSpan: shiftSpan(f.labelSpan, d),
+            pat: shPat(f.pat, d)
+          }),
+      shiftSpan(sp, d)
+    )
+  | Ast.PCtor(c, args, ns, sp) => Ast.PCtor(
+      c,
+      args |> map(q => shPat(q, d)),
+      ns,
+      shiftSpan(sp, d)
+    )
+  | Ast.PArr(ps, rest, sp) => Ast.PArr(
+      ps |> map(q => shPat(q, d)),
+      rest |> Option.map(q => shPat(q, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.PList(ps, rest, sp) => Ast.PList(
+      ps |> map(q => shPat(q, d)),
+      rest |> Option.map(q => shPat(q, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.POr(ps, sp) => Ast.POr(ps |> map(q => shPat(q, d)), shiftSpan(sp, d))
+}
+
+let shParam = (p, d) => switch p {
+  | Ast.LPName(n, annot) => Ast.LPName(n, annot |> Option.map(t => shTy(t, d)))
+  | Ast.LPRecord(fs) => Ast.LPRecord(fs)
+  | Ast.LPTuple(ns) => Ast.LPTuple(ns)
+  | Ast.LPLabeled(n, annot, opt, dv) => Ast.LPLabeled(
+      n,
+      annot |> Option.map(t => shTy(t, d)),
+      opt,
+      dv |> Option.map(e => shExpr(e, d))
+    )
+  | Ast.LPSpanned(q, sps) => Ast.LPSpanned(
+      shParam(q, d),
+      sps |> map(sp => shiftSpan(sp, d))
+    )
+}
+
+let shElem = (el, d) => switch el {
+  | Ast.SEExpr(e) => Ast.SEExpr(shExpr(e, d))
+  | Ast.SESpread(e) => Ast.SESpread(shExpr(e, d))
+}
+
+let shExpr = (e, d) => switch e {
+  | Ast.ENum(v, raw, sp) => Ast.ENum(v, raw, shiftSpan(sp, d))
+  | Ast.EUnit(sp) => Ast.EUnit(shiftSpan(sp, d))
+  | Ast.EBool(v, sp) => Ast.EBool(v, shiftSpan(sp, d))
+  | Ast.EStr(v, sp) => Ast.EStr(v, shiftSpan(sp, d))
+  | Ast.ERef(n, sp) => Ast.ERef(n, shiftSpan(sp, d))
+  | Ast.ECall(f, args, origin, sp) => Ast.ECall(
+      shExpr(f, d),
+      args |> map(a => shExpr(a, d)),
+      origin,
+      shiftSpan(sp, d)
+    )
+  | Ast.ELambda(ps, body, sp) => Ast.ELambda(
+      ps |> map(p => shParam(p, d)),
+      shExpr(body, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.ELetIn(n, nsp, annot, v, body, sp) => Ast.ELetIn(
+      n,
+      shiftSpan(nsp, d),
+      annot |> Option.map(t => shTy(t, d)),
+      shExpr(v, d),
+      shExpr(body, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.ELetBind(p, psp, monad, v, body, sp) => Ast.ELetBind(
+      shParam(p, d),
+      shiftSpan(psp, d),
+      monad,
+      shExpr(v, d),
+      shExpr(body, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.EPipe(l, r, fast, sp) => Ast.EPipe(
+      shExpr(l, d),
+      shExpr(r, d),
+      fast,
+      shiftSpan(sp, d)
+    )
+  | Ast.EDo(es, sp) => Ast.EDo(es |> map(x => shExpr(x, d)), shiftSpan(sp, d))
+  | Ast.ETernary(c, t, f, sp) => Ast.ETernary(
+      shExpr(c, d),
+      shExpr(t, d),
+      shExpr(f, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.EMatch(s, arms, sp) => Ast.EMatch(
+      shExpr(s, d),
+      arms
+        |> map(a =>
+          {
+            pattern: shPat(a.pattern, d),
+            guard: a.guard |> Option.map(g => shExpr(g, d)),
+            body: shExpr(a.body, d)
+          }),
+      shiftSpan(sp, d)
+    )
+  | Ast.ERecord(fs, spread, sp) => Ast.ERecord(
+      fs
+        |> map(f =>
+          {
+            name: f.name,
+            nameSpan: shiftSpan(f.nameSpan, d),
+            value: shExpr(f.value, d)
+          }),
+      spread |> Option.map(x => shExpr(x, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.EField(t, n, opt, sp) => Ast.EField(
+      shExpr(t, d),
+      n,
+      opt,
+      shiftSpan(sp, d)
+    )
+  | Ast.ETuple(es, sp) => Ast.ETuple(
+      es |> map(x => shExpr(x, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.EArr(es, sp) => Ast.EArr(es |> map(x => shElem(x, d)), shiftSpan(sp, d))
+  | Ast.EList(es, sp) => Ast.EList(
+      es |> map(x => shElem(x, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.ESet(es, sp) => Ast.ESet(es |> map(x => shElem(x, d)), shiftSpan(sp, d))
+  | Ast.EMap(es, sp) => Ast.EMap(
+      es |> map(m => { key: shExpr(m.key, d), value: shExpr(m.value, d) }),
+      shiftSpan(sp, d)
+    )
+  | Ast.ELoop(ps, body, sp) => Ast.ELoop(
+      ps
+        |> map(p =>
+          {
+            name: p.name,
+            nameSpan: shiftSpan(p.nameSpan, d),
+            init: shExpr(p.init, d)
+          }),
+      shExpr(body, d),
+      shiftSpan(sp, d)
+    )
+  | Ast.ERecur(args, sp) => Ast.ERecur(
+      args |> map(a => shExpr(a, d)),
+      shiftSpan(sp, d)
+    )
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      parts
+        |> map(p => switch p {
+          | Ast.IPLit(v) => Ast.IPLit(v)
+          | Ast.IPExpr(x) => Ast.IPExpr(shExpr(x, d))
+        }),
+      shiftSpan(sp, d)
+    )
+}
+
+/// A statement with every span in it moved by `d`.
+export let shiftStmt = (s, d) => switch s {
+  | Ast.SLet(n, nsp, annot, v, ex, doc, sp) => Ast.SLet(
+      n,
+      shiftSpan(nsp, d),
+      annot |> Option.map(t => shTy(t, d)),
+      shExpr(v, d),
+      ex,
+      doc,
+      shiftSpan(sp, d)
+    )
+  | Ast.SType(n, nsp, ps, ctors, alias, aliasType, ex, doc, sp) => Ast.SType(
+      n,
+      shiftSpan(nsp, d),
+      ps,
+      ctors
+        |> map(c =>
+          {
+            ...c,
+            fields: c.fields
+              |> map(f => { name: f.name, fieldType: shTy(f.fieldType, d) }),
+            span: shiftSpan(c.span, d)
+          }),
+      alias
+        |> Option.map(fs =>
+          fs
+            |> map(f =>
+              {
+                ...f,
+                nameSpan: shiftSpan(f.nameSpan, d),
+                fieldType: shTy(f.fieldType, d)
+              })),
+      aliasType |> Option.map(t => shTy(t, d)),
+      ex,
+      doc,
+      shiftSpan(sp, d)
+    )
+  | Ast.SExtern(n, nsp, ps, te, mod, imp, cur, ex, doc, sp) => Ast.SExtern(
+      n,
+      shiftSpan(nsp, d),
+      ps,
+      shTy(te, d),
+      mod,
+      imp,
+      cur,
+      ex,
+      doc,
+      shiftSpan(sp, d)
+    )
+  | Ast.SImport(names, from, sp) => Ast.SImport(
+      names |> map(x => { name: x.name, span: shiftSpan(x.span, d) }),
+      from,
+      shiftSpan(sp, d)
+    )
+  | Ast.SImportNs(al, from, sp) => Ast.SImportNs(
+      { name: al.name, span: shiftSpan(al.span, d) },
+      from,
+      shiftSpan(sp, d)
+    )
+  | Ast.SExpr(v, sp) => Ast.SExpr(shExpr(v, d), shiftSpan(sp, d))
+  | Ast.SError(sp) => Ast.SError(shiftSpan(sp, d))
+}
