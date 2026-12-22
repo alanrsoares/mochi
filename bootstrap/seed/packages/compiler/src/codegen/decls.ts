@@ -1,4 +1,4 @@
-import type { Ctor, Name, Stmt, TypeExpr } from "../ast/ast";
+import type { Ctor, Name, Stmt } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -31,6 +31,7 @@ import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { jsStringLit } from "./literals";
 import { keysOf } from "../ast/ctors";
+import { arrowArity, conventionOf } from "../ast/externs";
 import { hook2 } from "./gen-ctx";
 /**
  * `k0: T0, k1: T1` — a typed factory's parameter list.
@@ -159,21 +160,6 @@ const genType$ = (ctx: GCtx, s: Stmt): string => {
 };
 export const genType: _Curry<[ctx: GCtx, s: Stmt], string> = _curry(2, genType$);
 /**
- * Top-level arrow spine length (`a -> b -> c` → 2).
- */
-const typeExprArity: (te: TypeExpr) => number = (te: TypeExpr) => {
-  const $match = te;
-  switch ($match._tag) {
-    case "TyArrow": {
-      const { to } = $match;
-      return 1 + typeExprArity(to);
-    }
-    default: {
-      return 0;
-    }
-  }
-};
-/**
  * `$a0, $a1, …` — must stay byte-for-byte aligned with TS codegen.
  */
 const externArgs: (n: number) => string = (n: number) => {
@@ -210,6 +196,59 @@ const externApplied: (n: number) => string = (n: number) => {
   }
 };
 /**
+ * An extern that names a JS convention: an inline function or value.
+ */
+const genConvention = (
+  name: string,
+  word: string,
+  target: string,
+  imported: string,
+  arity: number,
+): string => {
+  const key: string = jsStringLit(target);
+  const base: string = `globalThis[${key}]`;
+  const global: string = imported === "" ? base : `${base}[${jsStringLit(imported)}]`;
+  return ((_v) =>
+    _v === "global"
+      ? `const ${name} = ${global};`
+      : _v === "get"
+        ? `const ${name} = ($receiver) => $receiver[${key}];`
+        : _v === "set"
+          ? `const ${name} = _curry(2, ($receiver, $value) => ($receiver[${key}] = $value));`
+          : _v === "new"
+            ? ((args: string) =>
+                ((raw: string) =>
+                  ((ctor: string) =>
+                    ((importLine: string) =>
+                      arity === 0
+                        ? `${importLine}const ${name} = () => ${ctor};`
+                        : `${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${ctor});`)(
+                      imported === ""
+                        ? ""
+                        : `import { ${imported} as ${raw} } from ${key};
+`,
+                    ))(imported === "" ? `new ${base}(${args})` : `new ${raw}(${args})`))(
+                  _Str_concat("$", name),
+                ))(externArgs(arity))
+            : _v === "variadic"
+              ? `const ${name} = ($a0) => ${global}(...$a0);`
+              : _v === "get_index"
+                ? `const ${name} = _curry(2, ($receiver, $key) => $receiver[$key]);`
+                : _v === "set_index"
+                  ? `const ${name} = _curry(3, ($receiver, $key, $value) => ($receiver[$key] = $value));`
+                  : _v === "send"
+                    ? ((args: string) =>
+                        ((fn: string) =>
+                          arity < 2
+                            ? `const ${name} = ${fn};`
+                            : `const ${name} = _curry(${show(arity)}, ${fn});`)(
+                          args === ""
+                            ? `($receiver) => $receiver[${key}]()`
+                            : `($receiver, ${args}) => $receiver[${key}](${args})`,
+                        ))(externArgs(arity - 1))
+                    : "")(word);
+};
+/**
  * extern → ESM import. Arity ≥ 2 wraps the host in `_curry` (ADR 0005 / #24).
  * `imported == "default"` emits a default import (ADR 0009 / styled-cva).
  */
@@ -218,85 +257,29 @@ export const genExtern: (s: Stmt) => string = (s: Stmt) => {
   switch ($match._tag) {
     case "SExtern": {
       const { name, typeExpr, module: modName, imported, curried } = $match;
-      return _Str_startsWith("mochi:global:", modName)
-        ? ((target: string) =>
-            ((base: string) =>
-              `const ${name} = ${imported === "" ? base : `${base}[${jsStringLit(imported)}]`};`)(
-              `globalThis[${jsStringLit(target)}]`,
-            ))(_Str_slice(13, _Str_length(modName), modName))
-        : _Str_startsWith("mochi:get:", modName)
-          ? ((target: string) =>
-              `const ${name} = ($receiver) => $receiver[${jsStringLit(target)}];`)(
-              _Str_slice(10, _Str_length(modName), modName),
+      const arity: number = arrowArity(typeExpr);
+      return ((_v) =>
+        _v._tag === "Some"
+          ? (({ value: { word, target } }) => genConvention(name, word, target, imported, arity))(
+              _v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>,
             )
-          : _Str_startsWith("mochi:set:", modName)
-            ? ((target: string) =>
-                `const ${name} = _curry(2, ($receiver, $value) => ($receiver[${jsStringLit(target)}] = $value));`)(
-                _Str_slice(10, _Str_length(modName), modName),
-              )
-            : _Str_startsWith("mochi:new:", modName)
-              ? ((target: string) =>
-                  ((arity: number) =>
-                    ((args: string) =>
-                      imported !== ""
-                        ? ((raw: string) =>
-                            ((importLine: string) =>
-                              ((ctor: string) =>
-                                arity === 0
-                                  ? `${importLine}
-const ${name} = () => ${ctor};`
-                                  : `${importLine}
-const ${name} = _curry(${show(arity)}, (${args}) => ${ctor});`)(`new ${raw}(${args})`))(
-                              `import { ${imported} as ${raw} } from ${jsStringLit(target)};`,
-                            ))(_Str_concat("$", name))
-                        : arity === 0
-                          ? `const ${name} = () => new globalThis[${jsStringLit(target)}]();`
-                          : `const ${name} = _curry(${show(arity)}, (${args}) => new globalThis[${jsStringLit(target)}](${args}));`)(
-                      externArgs(arity),
-                    ))(typeExprArity(typeExpr)))(_Str_slice(10, _Str_length(modName), modName))
-              : _Str_startsWith("mochi:variadic:", modName)
-                ? ((target: string) =>
-                    ((base: string) =>
-                      ((callee: string) => `const ${name} = ($a0) => ${callee}(...$a0);`)(
-                        imported === "" ? base : `${base}[${jsStringLit(imported)}]`,
-                      ))(`globalThis[${jsStringLit(target)}]`))(
-                    _Str_slice(15, _Str_length(modName), modName),
+          : _v._tag === "None"
+            ? imported === "default"
+              ? `import ${name} from ${jsStringLit(modName)};`
+              : arity <= 1
+                ? ((spec: string) => `import { ${spec} } from ${jsStringLit(modName)};`)(
+                    imported === name ? name : `${imported} as ${name}`,
                   )
-                : _Str_startsWith("mochi:get_index:", modName)
-                  ? `const ${name} = _curry(2, ($receiver, $key) => $receiver[$key]);`
-                  : _Str_startsWith("mochi:set_index:", modName)
-                    ? `const ${name} = _curry(3, ($receiver, $key, $value) => ($receiver[$key] = $value));`
-                    : _Str_startsWith("mochi:send:", modName)
-                      ? ((target: string) =>
-                          ((arity: number) =>
-                            ((args: string) =>
-                              ((fn: string) =>
-                                arity < 2
-                                  ? `const ${name} = ${fn};`
-                                  : `const ${name} = _curry(${show(arity)}, ${fn});`)(
-                                args === ""
-                                  ? `($receiver) => $receiver[${jsStringLit(target)}]()`
-                                  : `($receiver, ${args}) => $receiver[${jsStringLit(target)}](${args})`,
-                              ))(externArgs(arity - 1)))(typeExprArity(typeExpr)))(
-                          _Str_slice(11, _Str_length(modName), modName),
-                        )
-                      : imported === "default"
-                        ? `import ${name} from ${jsStringLit(modName)};`
-                        : ((arity: number) =>
-                            arity <= 1
-                              ? ((spec: string) =>
-                                  `import { ${spec} } from ${jsStringLit(modName)};`)(
-                                  imported === name ? name : `${imported} as ${name}`,
-                                )
-                              : ((raw: string) =>
-                                  ((
-                                    flat: string,
-                                  ) => `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
+                : ((raw: string) =>
+                    ((
+                      flat: string,
+                    ) => `import { ${imported} as ${raw} } from ${jsStringLit(modName)};
 const ${name} = _curry(${show(arity)}, ${flat});`)(
-                                    curried
-                                      ? `(${externArgs(arity)}) => ${raw}${externApplied(arity)}`
-                                      : raw,
-                                  ))(_Str_concat("$", name)))(typeExprArity(typeExpr));
+                      curried ? `(${externArgs(arity)}) => ${raw}${externApplied(arity)}` : raw,
+                    ))(_Str_concat("$", name))
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(conventionOf(modName));
     }
     default: {
       return "";
@@ -349,7 +332,7 @@ const declCurries$ = (ctx: GCtx, s: Stmt): boolean => {
     }
     case "SExtern": {
       const { typeExpr } = $match;
-      return typeExprArity(typeExpr) >= 2;
+      return arrowArity(typeExpr) >= 2;
     }
     default: {
       return false;

@@ -10,6 +10,13 @@
 // `h(...)` calls back to tags through the second.
 
 import * as Ast from "../ast/ast.mochi"
+import { conventionOf } from "../ast/externs.mochi"
+import {
+  FAST_PIPE_PREC,
+  NEQ,
+  operatorOf,
+  PIPE_PREC
+} from "../ast/operators.mochi"
 import { slotExpr } from "../ast/walk.mochi"
 import { exprSpan } from "../ast/spans.mochi"
 import {
@@ -127,28 +134,20 @@ let tagLine = ctors => switch Array.get(0, ctors) {
 let generics = params =>
   Array.length(params) == 0 ? "" : "<${Str.join(", ", params)}>"
 
-/// `extern x : T = "mod" "name"`, or one of the host conventions
-/// (`global`/`send`/`get`/`set`/`new`/`variadic`/`get_index`/`set_index`), which print without the module string.
-let conventionOf = module =>
-  ["global", "send", "get", "set", "new", "variadic", "get_index", "set_index"]
-    |> Array.filter(c => Str.startsWith("mochi:${c}:", module))
-    |> Array.get(0)
-
+/// `extern x : T = "mod" "name"`, or a JS convention, which prints without the
+/// module string.
 export let externStmt = (name, params, typeExpr, module, imported, curried) =>
   let head = "extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = " in
     switch conventionOf(module) {
       | None =>
         // `curried` describes the host's shape, not the type (ADR 0064).
         "${head}${curried ? "curried " : ""}${strLit(module)} ${strLit(imported)}"
-      | Some(convention) => let first = Str.slice(
-          Str.length("mochi:${convention}:"),
-          Str.length(module),
-          module
-        ) in
-        let second = imported == "" ? "" : " ${strLit(imported)}" in
-          convention == "get_index" || convention == "set_index"
-            ? "${head}${convention}"
-            : "${head}${convention} ${strLit(first)}${second}"
+      | Some({ word: "get_index" }) => "${head}get_index"
+      | Some({ word: "set_index" }) => "${head}set_index"
+      | Some({ word, target }) => let second = imported == ""
+          ? ""
+          : " ${strLit(imported)}" in
+          "${head}${word} ${strLit(target)}${second}"
     }
 
 // --- shared layouts ----------------------------------------------------------
@@ -883,31 +882,9 @@ let etaCalleeArity = (ctx: Ctx, fn) => switch fn {
 // sections / composition into `$`-prefixed lambdas. Printing those back as calls
 // would still reparse to the same tree, but `$s` and `$x` never lex as source
 // identifiers — so re-folding is required for round-trip correctness, not
-// cosmetics. Precedence here mirrors parser.mochi's *_BP constants exactly: a
+// cosmetics. The precedences are the parser's own (`ast/operators.mochi`): a
 // nested operator call gets parens only when omitting them would reparse to a
 // different tree.
-
-let PIPE_PREC = 5
-let FAST_PIPE_PREC = 21
-let NEQ_PREC = 8
-let CONCAT_PREC = 10
-
-let binOpInfo = name => switch name {
-  | "or" => Some({ symbol: "||", prec: 7 })
-  | "and" => Some({ symbol: "&&", prec: 7 })
-  | "eq" => Some({ symbol: "==", prec: 8 })
-  | "lt" => Some({ symbol: "<", prec: 8 })
-  | "lte" => Some({ symbol: "<=", prec: 8 })
-  | "gt" => Some({ symbol: ">", prec: 8 })
-  | "gte" => Some({ symbol: ">=", prec: 8 })
-  | "concat" => Some({ symbol: "++", prec: 10 })
-  | "add" => Some({ symbol: "+", prec: 10 })
-  | "sub" => Some({ symbol: "-", prec: 10 })
-  | "mul" => Some({ symbol: "*", prec: 20 })
-  | "div" => Some({ symbol: "/", prec: 20 })
-  | "mod" => Some({ symbol: "%", prec: 20 })
-  | _ => None
-}
 
 let isLambdaExpr = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
 
@@ -935,7 +912,7 @@ let isOpenEnded = (cts: Ctx, e) => switch e {
 // plain boolean — so the handler destructures an un-narrowed `Expr` and
 // `bootstrap:tsc` reports TS2339. Nesting is fine; unnamed types are not.
 let binOpFor = (fn: Ast.Expr, args: [Ast.Expr]) => switch (fn, args) {
-  | (Ast.ERef(name, _), [_, _]) => binOpInfo(name)
+  | (Ast.ERef(name, _), [_, _]) => operatorOf(name)
   | _ => None
 }
 
@@ -976,7 +953,7 @@ let infixPrec = e => switch pipePrecOf(e) {
   | None => switch binOpOf(e) {
       | Some(info) => Some(info.prec)
       | None => switch neqOperands(e) {
-          | Some(_) => Some(NEQ_PREC)
+          | Some(_) => Some(NEQ.prec)
           | None => None
         }
     }
@@ -1016,19 +993,17 @@ let concatSegmentsFrom = (e, acc) => switch e {
   | _ => Array.prepend(e, acc)
 }
 
-let concatD = (cts, l, r) => switch concatSegmentsFrom(l, [r]) {
+let concatD = (cts, prec, l, r) => switch concatSegmentsFrom(l, [r]) {
   | [] => txt("")
   | [head, ...rest] => group(
       cat(
         [
-          cts->binOperandD(head, CONCAT_PREC, false),
+          cts->binOperandD(head, prec, false),
           indent(
             cat(
               rest
                 |> map(s =>
-                  cat(
-                    [line, txt("++ "), cts->binOperandD(s, CONCAT_PREC, true)]
-                  ))
+                  cat([line, txt("++ "), cts->binOperandD(s, prec, true)]))
             )
           )
         ]
@@ -1041,9 +1016,9 @@ let binaryD = (cts, fn, args) => switch neqFor(fn, args) {
       group(
         cat(
           [
-            cts->binOperandD(l, NEQ_PREC, false),
+            cts->binOperandD(l, NEQ.prec, false),
             txt(" != "),
-            cts->binOperandD(r, NEQ_PREC, true)
+            cts->binOperandD(r, NEQ.prec, true)
           ]
         )
       )
@@ -1052,7 +1027,7 @@ let binaryD = (cts, fn, args) => switch neqFor(fn, args) {
       | None => None
       | Some(info) => switch args {
           | [l, r] => info.symbol == "++"
-              ? Some(cts->concatD(l, r))
+              ? Some(cts->concatD(info.prec, l, r))
               : Some(
                 group(
                   cat(
@@ -1198,7 +1173,7 @@ let isSectionParam = p => switch unspan(p) {
 let isRef = (e, name) => switch e { | Ast.ERef(n, _) => n == name | _ => false }
 
 let sectionInfix = body => switch neqOperands(body) {
-  | Some((l, r)) => Some(({ symbol: "!=", prec: NEQ_PREC }, l, r))
+  | Some((l, r)) => Some((NEQ, l, r))
   | None => switch binOpOf(body) {
       | None => None
       | Some(info) => switch body {

@@ -1,0 +1,153 @@
+// Patterns: the arms of a `switch`.
+
+import * as Ast from "../ast/ast.mochi"
+import { patSpan } from "../ast/spans.mochi"
+import {
+  tokName,
+  tokAt,
+  spanOf,
+  spanning,
+  toEnd,
+  errAt,
+  expectTok,
+  expectId,
+  keywordText,
+  expectLabel,
+  isUpper,
+  sepTo,
+  listTo
+} from "./cursor.mochi"
+import {
+  TLparen,
+  TRparen,
+  TLbrace,
+  TRbrace,
+  TLbracket,
+  TRbracket,
+  TSpread,
+  TAt,
+  TDot,
+  TColon,
+  TComma,
+  TNum,
+  TBool,
+  TStr,
+  TId
+} from "../lexer/lexer.mochi"
+
+// A ctor pattern's argument list, after the (already consumed) ctor name.
+// `ns` is `Some(alias)` for a qualified `Alias.Ctor(…)` (ADR 0002), else None.
+let parseCtorArgs = (toks, ctor, ns, nameSpan, pos) =>
+  tokAt(toks, pos).tok == TLparen
+    ? let? (args, p) = listTo(TRparen, parsePattern, toks, pos + 1) in
+      Ok((Ast.PCtor(ctor, args, ns, toEnd(nameSpan, toks, p)), p))
+    : Ok((Ast.PCtor(ctor, [], ns, toEnd(nameSpan, toks, pos)), pos))
+
+let parsePatternAtom = (toks, pos) =>
+  let lt = tokAt(toks, pos) in
+  let sp = spanOf(lt) in
+    switch lt.tok {
+      | TNum(value, raw) => Ok((Ast.PLit(value, raw, sp), pos + 1))
+      | TBool(value) => Ok((Ast.PBool(value, sp), pos + 1))
+      | TStr(value) => Ok((Ast.PStr(value, sp), pos + 1))
+      | TLparen =>
+        // `()` — the unit pattern, mirroring the `()` expression (ADR 0054).
+        tokAt(toks, pos + 1).tok == TRparen
+          ? Ok((Ast.PUnit(toEnd(sp, toks, pos + 2)), pos + 2))
+          :
+            // `(p, p, …)` destructures a tuple; a lone `(p)` is just grouping.
+            let? (elems, p) = sepTo(TRparen, parsePattern, toks, pos + 1, []) in
+              Ok(
+                switch elems {
+                  | [single] => (single, p)
+                  | many => (Ast.PTuple(many, toEnd(sp, toks, p)), p)
+                }
+              )
+      | TLbrace => let? (fields, p) = listTo(
+          TRbrace,
+          parsePatField,
+          toks,
+          pos + 1
+        ) in
+          Ok((Ast.PRecord(fields, toEnd(sp, toks, p)), p))
+      | TLbracket => let? (elems, rest, p) = toks->parseSeqPattern(
+          pos + 1,
+          TRbracket
+        ) in
+          Ok((Ast.PArr(elems, rest, toEnd(sp, toks, p)), p))
+      | TAt =>
+        // `@{}` / `@{head, ...tail}` lazy-List pattern; check restricts the forms.
+        let? open = expectTok(TLbrace, toks, pos + 1) in
+        let? (elems, rest, p) = toks->parseSeqPattern(open, TRbrace) in
+          Ok((Ast.PList(elems, rest, toEnd(sp, toks, p)), p))
+      | TId("_") => Ok((Ast.PWild(sp), pos + 1))
+      | TId(name) => tokAt(toks, pos + 1).tok == TDot
+          ? let? (c, p1) = expectId(toks, pos + 2) in
+            isUpper(c.name)
+              ? toks->parseCtorArgs(c.name, Some(name), sp, p1)
+              : errAt(
+                "expected constructor after '${name}.', got '${c.name}'",
+                tokAt(toks, p1)
+              )
+          : isUpper(name)
+          ? toks->parseCtorArgs(name, None, sp, pos + 1)
+          : Ok((Ast.PBind(name, sp), pos + 1))
+      | t => errAt("unexpected token in pattern: ${tokName(t)}", lt)
+    }
+
+export let parsePattern = (toks, pos) =>
+  let? (pat, p) = parsePatternAtom(toks, pos) in
+    switch tokAt(toks, p).tok {
+      | TId("as") => let? (nm, p2) = expectId(toks, p + 1) in
+          Ok((
+            Ast.PAs(pat, nm.name, nm.span, spanning(patSpan(pat), nm.span)),
+            p2
+          ))
+      | _ => Ok((pat, p))
+    }
+
+// A `...` rest capture must bind a name or `_`.
+let restOk = rest => switch rest {
+  | None => true
+  | Some(Ast.PBind(_, _)) => true
+  | Some(Ast.PWild(_)) => true
+  | Some(_) => false
+}
+
+// Elements of a sequence pattern; a `...rest` is terminal.
+let patElemsLoop = (toks, pos, acc) => switch tokAt(toks, pos).tok {
+  | TSpread => let? (rest, p) = toks->parsePattern(pos + 1) in
+      Ok((acc, Some(rest), p))
+  | _ => let? (pat, p) = toks->parsePattern(pos) in
+    let elems = Array.append(pat, acc) in
+      tokAt(toks, p).tok == TComma
+        ? patElemsLoop(toks, p + 1, elems)
+        : Ok((elems, None, p))
+}
+
+/// The elements after an opening bracket and the `...rest`, up to and with `close`.
+let parseSeqPattern = (toks, pos, close) =>
+  tokAt(toks, pos).tok == close
+    ? Ok(([], None, pos + 1))
+    : let? (elems, rest, p) = patElemsLoop(toks, pos, []) in
+      restOk(rest)
+        ? expectTok(close, toks, p) |> Result.map(p2 => (elems, rest, p2))
+        : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p))
+
+// `{ x }` puns to binding `x`; `{ x: pat }` matches `x` against a full pattern.
+let parsePatField = (toks, pos) =>
+  let lt = tokAt(toks, pos) in
+  let? (nm, p) = expectLabel(toks, pos) in
+    tokAt(toks, p).tok == TColon
+      ? let? (pat, p2) = parsePattern(toks, p + 1) in
+        Ok(({ label: nm.name, labelSpan: nm.span, pat }, p2))
+      : keywordText(lt.tok) != None
+      ? errAt("'${nm.name}' is a keyword — write '${nm.name}: <pattern>'", lt)
+      : Ok((
+        {
+          label: nm.name,
+          labelSpan: nm.span,
+          pat: Ast.PBind(nm.name, nm.span)
+        },
+        p
+      ))

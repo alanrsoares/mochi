@@ -1,0 +1,16 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import { conventionModule, conventionOf } from "./externs.mochi"
+
+testEach("a convention reads back from its module field", [
+  { word: "get", target: "size" },
+  { word: "get_index", target: "" },
+  { word: "set_index", target: "" },
+  { word: "global", target: "a:b" }
+], row =>
+  assertEq(Some(row), conventionOf(conventionModule(row.word, row.target))))
+
+test("a module is not a convention", () =>
+  assertEq(
+    [None, None, None, None],
+    ["./dep", "mochi:host", "mochi:getter:x", "get"] |> map(conventionOf)
+  ))

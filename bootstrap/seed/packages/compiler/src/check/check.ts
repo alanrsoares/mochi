@@ -17,8 +17,8 @@ import type {
   TypeExpr,
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
+import type { PErr } from "../parser/cursor";
 import type { Registry } from "../module/module";
-import type { PErr } from "../parser/parser";
 
 export type CErr = { message: string; start: number; end: number };
 export type SeqCheck = { _tag: "SeqNotSeq" } | { _tag: "SeqTotal" } | { _tag: "SeqFail"; e: PErr };

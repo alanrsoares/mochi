@@ -30,9 +30,6 @@ import {
   _Result_match,
   _Set_fromArray,
   _Set_has,
-  _Str_length,
-  _Str_slice,
-  _Str_startsWith,
   _curry,
   _keyOf,
   _list,
@@ -49,6 +46,7 @@ import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
 import * as Context from "./context";
 import * as Boundary from "./boundary";
+import { conventionOf } from "../ast/externs";
 import { freeRefs } from "../ast/names";
 import { paramNames } from "./lift";
 import {
@@ -150,47 +148,80 @@ const inlineOp: <A, B, C>(
     ps: WasmXPos[],
     r: WasmXPos,
     tys: { recs: Map<A, { fields: WasmRep[]; labels: string[] } & B>; names: Map<number, A> } & C,
-  ) => {
-    const label: string = _Str_slice(10, _Str_length(modName), modName);
-    return ((_v) =>
-      _v[0] === true && _v[2].length === 1 && _v[2][0]._tag === "XRep" && _v[3]._tag === "XRep"
-        ? (([, , [{ rep: rcv }], { rep: f }]) =>
+  ) =>
+    ((_v) =>
+      _v[0]._tag === "Some" &&
+      _v[0].value.word === "get" &&
+      _v[1].length === 1 &&
+      _v[1][0]._tag === "XRep" &&
+      _v[2]._tag === "XRep"
+        ? (([
+            {
+              value: { target },
+            },
+            [{ rep: rcv }],
+            { rep: f },
+          ]) =>
             _Option_map(
               (ij: [number, number]) => (([i, j]: [number, number]) => structGet(i, j))(ij),
-              recField(tys, rcv, label, f),
+              recField(tys, rcv, target, f),
             ))(
             _v as [
-              [boolean, boolean, WasmXPos[], WasmXPos][0],
-              [boolean, boolean, WasmXPos[], WasmXPos][1],
-              [Extract<[boolean, boolean, WasmXPos[], WasmXPos][2][number], { _tag: "XRep" }>],
-              Extract<[boolean, boolean, WasmXPos[], WasmXPos][3], { _tag: "XRep" }>,
+              Extract<
+                [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][0],
+                { _tag: "Some" }
+              >,
+              [
+                Extract<
+                  [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
+                  { _tag: "XRep" }
+                >,
+              ],
+              Extract<
+                [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][2],
+                { _tag: "XRep" }
+              >,
             ],
           )
-        : _v[1] === true &&
-            _v[2].length === 2 &&
-            _v[2][0]._tag === "XRep" &&
-            _v[2][1]._tag === "XRep" &&
-            _v[3]._tag === "XUnit"
-          ? (([, , [{ rep: rcv }, { rep: f }]]) =>
+        : _v[0]._tag === "Some" &&
+            _v[0].value.word === "set" &&
+            _v[1].length === 2 &&
+            _v[1][0]._tag === "XRep" &&
+            _v[1][1]._tag === "XRep" &&
+            _v[2]._tag === "XUnit"
+          ? (([
+              {
+                value: { target },
+              },
+              [{ rep: rcv }, { rep: f }],
+            ]) =>
               _Option_map(
                 (ij: [number, number]) =>
                   (([i, j]: [number, number]) => concat(concat([251, 5], uleb(i)), uleb(j)))(ij),
-                recField(tys, rcv, label, f),
+                recField(tys, rcv, target, f),
               ))(
               _v as [
-                [boolean, boolean, WasmXPos[], WasmXPos][0],
-                [boolean, boolean, WasmXPos[], WasmXPos][1],
+                Extract<
+                  [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][0],
+                  { _tag: "Some" }
+                >,
                 [
-                  Extract<[boolean, boolean, WasmXPos[], WasmXPos][2][number], { _tag: "XRep" }>,
-                  Extract<[boolean, boolean, WasmXPos[], WasmXPos][2][number], { _tag: "XRep" }>,
+                  Extract<
+                    [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
+                    { _tag: "XRep" }
+                  >,
+                  Extract<
+                    [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][1][number],
+                    { _tag: "XRep" }
+                  >,
                 ],
-                Extract<[boolean, boolean, WasmXPos[], WasmXPos][3], { _tag: "XUnit" }>,
+                Extract<
+                  [Option<{ word: string; target: string }>, WasmXPos[], WasmXPos][2],
+                  { _tag: "XUnit" }
+                >,
               ],
             )
-          : (None as Option<number[]>))(
-      _tuple(_Str_startsWith("mochi:get:", modName), _Str_startsWith("mochi:set:", modName), ps, r),
-    );
-  },
+          : (None as Option<number[]>))(_tuple(conventionOf(modName), ps, r)),
 );
 const externOf: <A>(
   name: string,

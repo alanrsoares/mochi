@@ -1,0 +1,29 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { formatProgram } from "../format/format.mochi"
+import { operatorOf } from "./operators.mochi"
+
+let formatted = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => formatProgram(stmts, src)
+  | Err(e) => e.message
+}
+
+// The parser and the formatter share the table, so needed parens survive and
+// the others go.
+testEach("parens follow the precedence of the operators", [
+  { src: "let x = (a + b) * c\n", want: "let x = (a + b) * c\n" },
+  { src: "let x = (a * b) + c\n", want: "let x = a * b + c\n" },
+  { src: "let x = a - (b - c)\n", want: "let x = a - (b - c)\n" },
+  { src: "let x = (a - b) - c\n", want: "let x = a - b - c\n" },
+  { src: "let x = (a ++ b) != c\n", want: "let x = a ++ b != c\n" },
+  { src: "let x = a || (b && c)\n", want: "let x = a || (b && c)\n" },
+  { src: "let x = (a != b) == c\n", want: "let x = a != b == c\n" }
+], row => assertEq(row.want, formatted(row.src)))
+
+test("only an operator's prelude function has a symbol", () =>
+  assertEq(
+    [Some("%"), None, None],
+    ["mod", "neq", "max"]
+      |> map(n => operatorOf(n) |> Option.map(o => o.symbol))
+  ))

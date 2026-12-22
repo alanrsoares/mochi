@@ -28,23 +28,24 @@ import { cat, group, indent, line, softline, txt } from "../../doc/doc.mochi"
 // The intrinsic element schema, generated as Mochi data from `jsx-schema.ts`
 // (ADR 0097, ADR 0205). The plugin only looks attributes up.
 import { intrinsicElements } from "./jsx-schema.gen.mochi"
+import {
+  tokAt,
+  spanOf,
+  toEnd,
+  errAt,
+  expectTok,
+  expectId,
+  expectLabel,
+  isUpper
+} from "../../parser/cursor.mochi"
 import * as Lexer from "../../lexer/lexer.mochi"
 import {
-  TLet,
-  TType,
-  TExtern,
-  TSwitch,
-  TLoop,
-  TRecur,
-  TDo,
-  TImport,
-  TExport,
   TEq,
   TLbrace,
   TRbrace,
   TSpread,
-  TSlash,
   TMinus,
+  TSlash,
   TLt,
   TGt,
   TNum,
@@ -54,77 +55,15 @@ import {
   TEof
 } from "../../lexer/lexer.mochi"
 
-let jxTokName = t => switch t {
-  | TEq => "eq"
-  | TLbrace => "lbrace"
-  | TRbrace => "rbrace"
-  | TSpread => "spread"
-  | TSlash => "slash"
-  | TLt => "lt"
-  | TGt => "gt"
-  | TId(_) => "id"
-  | TStr(_) => "str"
-  | TNum(_, _) => "num"
-  | TBool(_) => "bool"
-  | TEof => "eof"
-  | _ => "tok"
-}
-
-let jxEofTok = { tok: TEof, start: 0, end: 0, doc: None }
-let jxTokAt = (toks, i) => Array.get(i, toks) |> Option.unwrapOr(jxEofTok)
-let jxSpanOf = lt => { start: lt.start, end: lt.end }
-let jxToEnd = (start, toks, pos) =>
-  { start: start.start, end: jxTokAt(toks, pos - 1).end }
-let jxErrAt = (message, lt) => Err({ message, start: lt.start, end: lt.end })
-
-let jxExpectTok = (t, toks, pos) =>
-  let lt = jxTokAt(toks, pos) in
-    lt.tok == t
-      ? Ok(pos + 1)
-      : jxErrAt("expected ${jxTokName(t)}, got ${jxTokName(lt.tok)}", lt)
-
-let jxExpectId = (toks, pos) =>
-  let lt = jxTokAt(toks, pos) in
-    switch lt.tok {
-      | TId(name) => Ok(({ name, span: jxSpanOf(lt) }, pos + 1))
-      | t => jxErrAt("expected id, got ${jxTokName(t)}", lt)
-    }
-
-/// Keyword spelling, mirroring `parser.mochi`'s `keywordText` (ADR 0077). The
-/// plugin carries its own copy for the same reason it carries `jxTokName`: it
-/// sees the token stream, not the parser's internals.
-let jxKeywordText = t => switch t {
-  | TLet => Some("let")
-  | TType => Some("type")
-  | TExtern => Some("extern")
-  | TSwitch => Some("switch")
-  | TLoop => Some("loop")
-  | TRecur => Some("recur")
-  | TDo => Some("do")
-  | TImport => Some("import")
-  | TExport => Some("export")
-  | _ => None
-}
-
-/// Attribute name. A keyword is legal here (ADR 0077) — `type="button"` is the
-/// case that forced it. A valueless attr lowers to `true`, not a reference, so
-/// there is no pun to reject.
-let jxExpectLabel = (toks, pos) =>
-  let lt = jxTokAt(toks, pos) in
-    switch jxKeywordText(lt.tok) {
-      | Some(name) => Ok(({ name, span: jxSpanOf(lt) }, pos + 1))
-      | None => jxExpectId(toks, pos)
-    }
-
 /// Attribute names may contain hyphens (`data-testid`, `aria-label`). The lexer
 /// splits those into label/minus/label, so glue the parts back together — but
 /// only while the tokens are ADJACENT, or `<div id - x="1">` would silently
 /// become `id-x`.
 let jxAttrNameFrom = (toks, pos, acc) =>
-  let minusTok = jxTokAt(toks, pos) in
-  let partTok = jxTokAt(toks, pos + 1) in
+  let minusTok = tokAt(toks, pos) in
+  let partTok = tokAt(toks, pos + 1) in
     minusTok.tok == TMinus && minusTok.start == acc.span.end && partTok.start == minusTok.end
-      ? switch jxExpectLabel(toks, pos + 1) {
+      ? switch expectLabel(toks, pos + 1) {
         | Ok((part, p1)) => jxAttrNameFrom(
             toks,
             p1,
@@ -137,18 +76,16 @@ let jxAttrNameFrom = (toks, pos, acc) =>
       }
       : (acc, pos)
 
-/// `jxExpectLabel` plus any adjacent `-part` continuations.
+/// `expectLabel` plus any adjacent `-part` continuations.
 let jxExpectAttrName = (toks, pos) =>
-  jxExpectLabel(toks, pos)
+  expectLabel(toks, pos)
     |> Result.map(((head, p1)) => jxAttrNameFrom(toks, p1, head))
-
-let jxIsUpper = s => Str.codeAt(0, s) |> Option.exists(n => n >= 65 && n <= 90)
 
 // ---------------------------------------------------------------- parse
 
 let makeJsxCall = (tagExpr, fields, spreadOpt, children, startTok, toks, endPos) =>
-  let fullSpan = jxToEnd(jxSpanOf(startTok), toks, endPos) in
-  let pragmaRef = Ast.ERef("h", jxSpanOf(startTok)) in
+  let fullSpan = toEnd(spanOf(startTok), toks, endPos) in
+  let pragmaRef = Ast.ERef("h", spanOf(startTok)) in
   let propsRecord = Ast.ERecord(fields, spreadOpt, fullSpan) in
   let childrenArr = Ast.EArr(children, fullSpan) in
     Ast.ECall(
@@ -158,29 +95,36 @@ let makeJsxCall = (tagExpr, fields, spreadOpt, children, startTok, toks, endPos)
       fullSpan
     )
 
+/// The value after `=`: a string, or an expression in braces.
+let jsxAttrValue = (toks, pos, name, parseExpr) =>
+  let lt = tokAt(toks, pos) in
+    switch lt.tok {
+      | TStr(v) => Ok((Ast.EStr(v, spanOf(lt)), pos + 1))
+      | TLbrace => let? (value, p) = parseExpr(toks, pos + 1) in
+        let? p1 = expectTok(TRbrace, toks, p) in Ok((value, p1))
+      | _ => errAt(
+          "the value of JSX attribute '${name}' must be a string or an expression in braces, like ${name}={value}",
+          lt
+        )
+    }
+
 let parseJsxAttributes = (toks, pos, fieldsAcc, spreadAcc, parseExpr) =>
-  let tk = jxTokAt(toks, pos).tok in
-  let nxt = jxTokAt(toks, pos + 1).tok in
+  let tk = tokAt(toks, pos).tok in
+  let nxt = tokAt(toks, pos + 1).tok in
     tk == TGt || (tk == TSlash && nxt == TGt)
       ? Ok((fieldsAcc, spreadAcc, pos))
       : tk == TLbrace
-      ? let? p1 = jxExpectTok(TSpread, toks, pos + 1) in
+      ? let? p1 = expectTok(TSpread, toks, pos + 1) in
         parseExpr(toks, p1)
           |> Result.flatMap(((spExpr, p2)) =>
-            let? p3 = jxExpectTok(TRbrace, toks, p2) in
+            let? p3 = expectTok(TRbrace, toks, p2) in
               parseJsxAttributes(toks, p3, fieldsAcc, Some(spExpr), parseExpr))
       : let? (attrId, p1) = jxExpectAttrName(toks, pos) in
-      let (valExpr, p2) = jxTokAt(toks, p1).tok == TEq
-        ? let pEq = p1 + 1 in
-          switch jxTokAt(toks, pEq).tok {
-            | TStr(v) => (Ast.EStr(v, jxSpanOf(jxTokAt(toks, pEq))), pEq + 1)
-            | TLbrace => switch parseExpr(toks, pEq + 1) {
-                | Ok((e, pR)) => (e, pR + 1)
-                | Err(_) => (Ast.EBool(true, attrId.span), pEq)
-              }
-            | _ => (Ast.EBool(true, attrId.span), pEq)
-          }
-        : (Ast.EBool(true, attrId.span), p1) in
+      let? (valExpr, p2) = tokAt(toks, p1).tok == TEq
+        ? jsxAttrValue(toks, p1 + 1, attrId.name, parseExpr)
+        :
+          // An attribute without a value is `true`.
+          Ok((Ast.EBool(true, attrId.span), p1)) in
       let field = {
         name: attrId.name,
         nameSpan: attrId.span,
@@ -195,21 +139,21 @@ let parseJsxAttributes = (toks, pos, fieldsAcc, spreadAcc, parseExpr) =>
         )
 
 let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
-  let lt = jxTokAt(toks, pos) in
-  let nxt = jxTokAt(toks, pos + 1) in
+  let lt = tokAt(toks, pos) in
+  let nxt = tokAt(toks, pos + 1) in
     lt.tok == TEof
-      ? jxErrAt(
+      ? errAt(
         expectedTag == "" ? "unclosed JSX fragment" : "unclosed JSX tag",
         lt
       )
       : lt.tok == TLt && nxt.tok == TSlash
       ? expectedTag == ""
-        ? let? p1 = jxExpectTok(TGt, toks, pos + 2) in Ok((acc, p1))
-        : let? (closingId, p1) = jxExpectId(toks, pos + 2) in
-        let? p2 = jxExpectTok(TGt, toks, p1) in
+        ? let? p1 = expectTok(TGt, toks, pos + 2) in Ok((acc, p1))
+        : let? (closingId, p1) = expectId(toks, pos + 2) in
+        let? p2 = expectTok(TGt, toks, p1) in
           closingId.name == expectedTag
             ? Ok((acc, p2))
-            : jxErrAt("mismatched JSX closing tag", lt)
+            : errAt("mismatched JSX closing tag", lt)
       : lt.tok == TLt
       ? parseJsx(toks, pos, parseExpr)
         |> Result.flatMap(((childJsx, p1)) =>
@@ -224,7 +168,7 @@ let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
       ? nxt.tok == TSpread
         ? parseExpr(toks, pos + 2)
           |> Result.flatMap(((spChild, p1)) =>
-            let? p2 = jxExpectTok(TRbrace, toks, p1) in
+            let? p2 = expectTok(TRbrace, toks, p1) in
               parseJsxChildren(
                 expectedTag,
                 toks,
@@ -234,7 +178,7 @@ let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
               ))
         : parseExpr(toks, pos + 1)
           |> Result.flatMap(((childExpr, p1)) =>
-            let? p2 = jxExpectTok(TRbrace, toks, p1) in
+            let? p2 = expectTok(TRbrace, toks, p1) in
               parseJsxChildren(
                 expectedTag,
                 toks,
@@ -247,42 +191,42 @@ let parseJsxChildren = (expectedTag, toks, pos, acc, parseExpr) =>
             expectedTag,
             toks,
             pos + 1,
-            Array.append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc),
+            Array.append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc),
             parseExpr
           )
         | TNum(v, raw) => parseJsxChildren(
             expectedTag,
             toks,
             pos + 1,
-            Array.append(Ast.SEExpr(Ast.ENum(v, raw, jxSpanOf(lt))), acc),
+            Array.append(Ast.SEExpr(Ast.ENum(v, raw, spanOf(lt))), acc),
             parseExpr
           )
         | TBool(v) => parseJsxChildren(
             expectedTag,
             toks,
             pos + 1,
-            Array.append(Ast.SEExpr(Ast.EBool(v, jxSpanOf(lt))), acc),
+            Array.append(Ast.SEExpr(Ast.EBool(v, spanOf(lt))), acc),
             parseExpr
           )
         | TId(v) => parseJsxChildren(
             expectedTag,
             toks,
             pos + 1,
-            Array.append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc),
+            Array.append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc),
             parseExpr
           )
-        | _ => jxErrAt("unexpected token in JSX children", lt)
+        | _ => errAt("unexpected token in JSX children", lt)
       }
 
 let parseJsx = (toks, pos, parseExpr) =>
-  let startTok = jxTokAt(toks, pos) in
-  let nxt = jxTokAt(toks, pos + 1) in
+  let startTok = tokAt(toks, pos) in
+  let nxt = tokAt(toks, pos + 1) in
     nxt.tok == TGt
       ? parseJsxChildren("", toks, pos + 2, [], parseExpr)
         |> Result.flatMap(((children, p1)) =>
           Ok((
             makeJsxCall(
-              Ast.EStr("Fragment", jxSpanOf(startTok)),
+              Ast.EStr("Fragment", spanOf(startTok)),
               [],
               None,
               children,
@@ -292,17 +236,17 @@ let parseJsx = (toks, pos, parseExpr) =>
             ),
             p1
           )))
-      : let? (firstId, p1) = jxExpectId(toks, pos + 1) in
-      let tagRef = jxIsUpper(firstId.name)
+      : let? (firstId, p1) = expectId(toks, pos + 1) in
+      let tagRef = isUpper(firstId.name)
         ? Ast.ERef(firstId.name, firstId.span)
         : Ast.EStr(firstId.name, firstId.span) in
       let tagNameStr = firstId.name in
         parseJsxAttributes(toks, p1, [], None, parseExpr)
           |> Result.flatMap(((fields, spreadOpt, p2)) =>
-            let isSelfClosing = jxTokAt(toks, p2).tok == TSlash in
+            let isSelfClosing = tokAt(toks, p2).tok == TSlash in
             let? p3 = isSelfClosing
-              ? jxExpectTok(TGt, toks, p2 + 1)
-              : jxExpectTok(TGt, toks, p2) in
+              ? expectTok(TGt, toks, p2 + 1)
+              : expectTok(TGt, toks, p2) in
               isSelfClosing
                 ? Ok((
                   makeJsxCall(
@@ -333,7 +277,7 @@ let parseJsx = (toks, pos, parseExpr) =>
 
 /// Parse hook: claim a leading `<…>`; otherwise Ok(None) fall-through.
 export let parseJsxAtom = (toks, pos, parseExpr) =>
-  jxTokAt(toks, pos).tok == TLt
+  tokAt(toks, pos).tok == TLt
     ? parseJsx(toks, pos, parseExpr) |> Result.map(claim => Some(claim))
     : Ok(None)
 
@@ -493,7 +437,7 @@ let isHandlerName = name =>
   Str.startsWith(
     "on",
     name
-  ) && Str.length(name) > 2 && jxIsUpper(Str.slice(2, 3, name))
+  ) && Str.length(name) > 2 && isUpper(Str.slice(2, 3, name))
 
 let isFnOrOpen = t => switch t {
   | TyFn(_, _) => true

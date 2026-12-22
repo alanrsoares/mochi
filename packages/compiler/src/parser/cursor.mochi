@@ -1,0 +1,207 @@
+// Reading the token stream. A reader takes `(toks, pos)` and returns
+// `Ok((value, pos))`, or `Err` at the token that does not fit.
+
+import {
+  TLet,
+  TType,
+  TExtern,
+  TSwitch,
+  TLoop,
+  TRecur,
+  TDo,
+  TImport,
+  TExport,
+  TEq,
+  TArrow,
+  TTarrow,
+  TPipe,
+  TConcat,
+  TBar,
+  TLparen,
+  TRparen,
+  TLbrace,
+  TRbrace,
+  TLbracket,
+  TRbracket,
+  TSpread,
+  TPlus,
+  TMinus,
+  TStar,
+  TSlash,
+  TPercent,
+  TAt,
+  THash,
+  TTilde,
+  TDot,
+  TColon,
+  TQuestion,
+  TEqeq,
+  TNeq,
+  TLte,
+  TGte,
+  TLt,
+  TGt,
+  TAndand,
+  TOror,
+  TBang,
+  TBacktick,
+  TComma,
+  TSemi,
+  TNum,
+  TBool,
+  TStr,
+  TTmplStart,
+  TTmplMid,
+  TTmplEnd,
+  TId,
+  TEof
+} from "../lexer/lexer.mochi"
+
+export type PErr = { message: string, start: number, end: number }
+/// The TS `t` tag of a token — error messages must match the TS parser's.
+export let tokName = t => switch t {
+  | TLet => "let"
+  | TType => "type"
+  | TExtern => "extern"
+  | TSwitch => "switch"
+  | TLoop => "loop"
+  | TRecur => "recur"
+  | TDo => "do"
+  | TImport => "import"
+  | TExport => "export"
+  | TEq => "eq"
+  | TArrow => "arrow"
+  | TTarrow => "tarrow"
+  | TPipe => "pipe"
+  | TConcat => "concat"
+  | TBar => "bar"
+  | TLparen => "lparen"
+  | TRparen => "rparen"
+  | TLbrace => "lbrace"
+  | TRbrace => "rbrace"
+  | TLbracket => "lbracket"
+  | TRbracket => "rbracket"
+  | TSpread => "spread"
+  | TPlus => "plus"
+  | TMinus => "minus"
+  | TStar => "star"
+  | TSlash => "slash"
+  | TPercent => "percent"
+  | TAt => "at"
+  | THash => "hash"
+  | TTilde => "tilde"
+  | TDot => "dot"
+  | TColon => "colon"
+  | TQuestion => "question"
+  | TEqeq => "eqeq"
+  | TNeq => "neq"
+  | TLte => "lte"
+  | TGte => "gte"
+  | TLt => "lt"
+  | TGt => "gt"
+  | TAndand => "andand"
+  | TOror => "oror"
+  | TBang => "bang"
+  | TBacktick => "backtick"
+  | TComma => "comma"
+  | TSemi => "semi"
+  | TNum(_, _) => "num"
+  | TBool(_) => "bool"
+  | TStr(_) => "str"
+  | TTmplStart(_) => "tmplstart"
+  | TTmplMid(_) => "tmplmid"
+  | TTmplEnd(_) => "tmplend"
+  | TId(_) => "id"
+  | TEof => "eof"
+}
+
+/// The stream is TEof-terminated, so the fallback is unreachable in practice.
+let eofTok = { tok: TEof, start: 0, end: 0, doc: None }
+export let tokAt = (toks, i) => Array.get(i, toks) |> Option.unwrapOr(eofTok)
+
+export let spanOf = lt => { start: lt.start, end: lt.end }
+export let spanning = (a, b) => { start: a.start, end: b.end }
+/// Span from a start marker to the last consumed token (TS `to(start)`).
+export let toEnd = (start, toks, pos) =>
+  { start: start.start, end: tokAt(toks, pos - 1).end }
+export let errAt = (message, lt) =>
+  Err({ message, start: lt.start, end: lt.end })
+
+export let expectTok = (t, toks, pos) =>
+  let lt = toks->tokAt(pos) in
+    lt.tok == t
+      ? Ok(pos + 1)
+      : errAt("expected ${tokName(t)}, got ${tokName(lt.tok)}", lt)
+
+export let expectId = (toks, pos) =>
+  let lt = toks->tokAt(pos) in
+    switch lt.tok {
+      | TId(name) => Ok(({ name, span: spanOf(lt) }, pos + 1))
+      | t => errAt("expected id, got ${tokName(t)}", lt)
+    }
+
+/// The word a keyword token was written as, or `None` if `t` is not a keyword.
+/// Mirrors `lexer.ts`'s `keywordText` (ADR 0077). `TBool` stays out: it carries
+/// a value rather than a spelling, so `true`/`false` are not labels.
+export let keywordText = t => switch t {
+  | TLet => Some("let")
+  | TType => Some("type")
+  | TExtern => Some("extern")
+  | TSwitch => Some("switch")
+  | TLoop => Some("loop")
+  | TRecur => Some("recur")
+  | TDo => Some("do")
+  | TImport => Some("import")
+  | TExport => Some("export")
+  | _ => None
+}
+
+/// Label in JSX attrs / record fields / `.field` projection: `tone` or `$tone`
+/// (styled-cva). Since ADR 0047 `$` is an ordinary identifier char, so a plain
+/// label is just an id — the name survives as a seam because `parser.ts` exposes
+/// it to plugins. A keyword is also a label (ADR 0077): nothing here can start a
+/// statement or an expression, so `{ type: 1 }` and `x.type` are unambiguous.
+export let expectLabel = (toks, pos) =>
+  let lt = tokAt(toks, pos) in
+    switch keywordText(lt.tok) {
+      | Some(name) => Ok(({ name, span: spanOf(lt) }, pos + 1))
+      | None => expectId(toks, pos)
+    }
+
+export let expectStr = (toks, pos) =>
+  let lt = tokAt(toks, pos) in
+    switch lt.tok {
+      | TStr(value) => Ok((value, pos + 1))
+      | t => errAt("expected str, got ${tokName(t)}", lt)
+    }
+
+/// Consume a contextual keyword, such as `in` or `from`. It lexes as an
+/// identifier; `where` completes the message.
+export let expectWord = (word, where, toks, pos) =>
+  let? (kw, p) = toks->expectId(pos) in
+    kw.name == word
+      ? Ok(p)
+      : errAt("expected '${word}' ${where}, got '${kw.name}'", tokAt(toks, p))
+
+export let isUpper = s =>
+  Str.codeAt(0, s) |> Option.exists(n => n >= 65 && n <= 90)
+
+/// `item (, item)*` and then `close`, which it consumes. `acc` holds the items
+/// the caller has already read.
+export let sepTo = (close, parseItem, toks, pos, acc) =>
+  let? (item, p) = toks->parseItem(pos) in
+  let items = Array.append(item, acc) in
+    tokAt(toks, p).tok == TComma
+      ? sepTo(close, parseItem, toks, p + 1, items)
+      : expectTok(close, toks, p) |> Result.map(p2 => (items, p2))
+
+/// Like `sepTo`, but the list may be empty.
+export let listTo = (close, parseItem, toks, pos) =>
+  tokAt(toks, pos).tok == close
+    ? Ok(([], pos + 1))
+    : sepTo(close, parseItem, toks, pos, [])
+
+/// An item parser that also needs the plugin hooks, for `sepTo` and `listTo`.
+/// A lambda in its place would lose the item type in the emitted TypeScript.
+export let hooked = (parseItem, hooks) =>
+  (toks, pos) => parseItem(toks, pos, hooks)

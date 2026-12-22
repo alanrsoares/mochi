@@ -46,8 +46,8 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | Module | Responsibility |
 |---|---|
 | `packages/compiler/src/lexer/lexer.mochi` | text → tokens with half-open spans and attached docs |
-| `packages/compiler/src/parser/parser.mochi` | Pratt parser → `Program`; errors are values, with recovery holes |
-| `packages/compiler/src/ast/ast.mochi` · `packages/compiler/src/ast/` | core tagged AST and host DTOs; types, ctors, and the shared walks: `spans`, `walk`, `names` (scope rules), `pipe` (ADR 0243) |
+| `packages/compiler/src/parser/parser.mochi` | Pratt parser → `Program`; errors are values, with recovery holes; `cursor.mochi` reads tokens, also for plugins; `parse-type`, `parse-pat`, `parse-expr` and `parse-stmt` read each part (ADR 0244) |
+| `packages/compiler/src/ast/ast.mochi` · `packages/compiler/src/ast/` | core tagged AST and host DTOs; types, ctors, and the shared walks: `spans`, `walk`, `names` (scope rules), `pipe` (ADR 0243); `operators` (precedence) and `externs` (JS conventions, ADR 0244) |
 | `packages/compiler/src/check/check.mochi` · `packages/compiler/src/check/symbols.mochi` | name registry, duplicate-decl, exhaustiveness; symbol index for IDE |
 | `packages/compiler/src/infer/infer.mochi` | Algorithm W (SCC), unification, schemes, type display; one entry, `inferProgram`; `infer-expr.mochi` infers expressions and groups, `initial-env.mochi` seeds the scope (ADR 0243) |
 | `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS; `forms.mochi` picks each node's form, `expr.mochi` prints it, `refs.mochi` counts its names (ADR 0242) |

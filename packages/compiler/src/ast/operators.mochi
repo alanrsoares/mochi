@@ -1,0 +1,34 @@
+// The binary operators: the prelude function each one stands for, its symbol,
+// and how tightly it binds. The parser reads them and the formatter prints them
+// back, so both use this table.
+
+/// `fnName` is the prelude function that the parser calls for the operator.
+export type OperatorInfo = { fnName: string, symbol: string, prec: number }
+
+export let PIPE_PREC = 5
+export let COMPOSE_PREC = 6
+export let BACKTICK_PREC = 15
+/// Tighter than every other infix form, so `a ++ x->f(y)` is `a ++ f(x, y)`
+/// (ADR 0073).
+export let FAST_PIPE_PREC = 21
+
+/// `!=` has no prelude function: it stands for `not(eq(a, b))`.
+export let NEQ = { fnName: "neq", symbol: "!=", prec: 8 }
+
+/// The operator that a prelude function is written as.
+export let operatorOf = fnName => switch fnName {
+  | "or" => Some({ fnName, symbol: "||", prec: 7 })
+  | "and" => Some({ fnName, symbol: "&&", prec: 7 })
+  | "eq" => Some({ fnName, symbol: "==", prec: 8 })
+  | "lt" => Some({ fnName, symbol: "<", prec: 8 })
+  | "lte" => Some({ fnName, symbol: "<=", prec: 8 })
+  | "gt" => Some({ fnName, symbol: ">", prec: 8 })
+  | "gte" => Some({ fnName, symbol: ">=", prec: 8 })
+  | "concat" => Some({ fnName, symbol: "++", prec: 10 })
+  | "add" => Some({ fnName, symbol: "+", prec: 10 })
+  | "sub" => Some({ fnName, symbol: "-", prec: 10 })
+  | "mul" => Some({ fnName, symbol: "*", prec: 20 })
+  | "div" => Some({ fnName, symbol: "/", prec: 20 })
+  | "mod" => Some({ fnName, symbol: "%", prec: 20 })
+  | _ => None
+}

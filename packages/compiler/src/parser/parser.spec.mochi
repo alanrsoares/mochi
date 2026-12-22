@@ -1,5 +1,6 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
+import { formatProgram } from "../format/format.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse, parseRecovering } from "./parser.mochi"
 
@@ -158,4 +159,167 @@ testEach("recovery resumes at declaration boundaries", [
       | _ => false |> ok
     }
   | None => false |> ok
+})
+
+// The printer reads the tree back, so a round trip checks what was parsed.
+let printed = src => switch parseSrc(src) {
+  | Ok(stmts) => formatProgram(stmts, src)
+  | Err(e) => e.message
+}
+
+testEach("each form parses to a tree that prints back", [
+  {
+    label: "a list pattern",
+    src: "let f = xs => switch xs { | @{h, ...t} => h | @{} => 0 }\n"
+  },
+  {
+    label: "an array pattern with a rest",
+    src: "let f = xs => switch xs { | [a, ..._] => a | [] => 0 }\n"
+  },
+  {
+    label: "alternatives, an alias and a guard",
+    src: "let f = x => switch x { | 1 | 2 => 1 | (a, b) as p when a > 0 => p | _ => 0 }\n"
+  },
+  {
+    label: "a Map and a Set",
+    src: "let m = (#{ \"a\": 1, \"b\": 2 }, #{1, 2}, #{...xs, 3}, #{})\n"
+  },
+  { label: "a record update", src: "let r = { ...base, a: 1, b }\n" },
+  { label: "labeled arguments", src: "let r = f(1, ~size=2, ~tone)\n" },
+  {
+    label: "a loop",
+    src: "let n = loop (i = 0, acc = 1) { i > 3 ? acc : recur(i + 1, acc * 2) }\n"
+  },
+  { label: "a do block", src: "let f = () => {\n  a();\n  b()\n}\n" },
+  { label: "a section on each side", src: "let s = ((+ 1), (2 *), (!= 3))\n" },
+  {
+    label: "a local annotation",
+    src: "let f = x => let y : number = x in y\n"
+  },
+  { label: "a local tuple", src: "let f = p => let (a, b) = p in a + b\n" },
+  { label: "a Task bind", src: "let f = t => let! x = t in Task.of(x)\n" },
+  {
+    label: "type operators",
+    src: "extern f : (number, [\"a\" | \"b\"]) -> Dep.Box<number> -> () = \"m\" \"f\"\n"
+  },
+  {
+    label: "a record alias with a spread",
+    src: "type B = { ...A, x?: number, type: string }\n"
+  },
+  {
+    label: "a custom tag",
+    src: "@tag(\"kind\")\ntype S =\n  | @as(\"c\") Circle(r: number)\n  | Dot\n"
+  },
+  {
+    label: "a method extern",
+    src: "extern now : Clock -> number = send \"now\"\n"
+  },
+  {
+    label: "an index extern",
+    src: "extern at : Obj -> string -> number = get_index\n"
+  },
+  {
+    label: "a global extern with a member",
+    src: "extern pi : number = global \"Math\" \"PI\"\n"
+  },
+  {
+    label: "a curried extern",
+    src: "extern f<a> : a -> a -> a = curried \"m\" \"f\"\n"
+  },
+  { label: "a namespace import", src: "import * as Dep from \"./dep\"\n" }
+], row => assertEq(row.src, printed(row.src)))
+
+test("backticks call the function between them", () =>
+  assertEq("let m = max(a, b)\n", printed("let m = a `max` b\n")))
+
+test("juxtaposed type arguments print in brackets", () =>
+  assertEq(
+    "type Box<a> =\n  | Box(Result<a, string>)\n",
+    printed("type Box a = Box(Result a string)\n")
+  ))
+
+testEach("a parse error names what it wanted", [
+  {
+    src: "let f = let x = 1 of x",
+    want: "expected 'in' after let binding, got 'of'"
+  },
+  { src: "import { a } of \"m\"", want: "expected 'from' in import, got 'of'" },
+  {
+    src: "import * of A from \"m\"",
+    want: "expected 'as' in namespace import, got 'of'"
+  },
+  {
+    src: "let f = (~a, b) => a",
+    want: "labeled parameters must be a trailing group"
+  },
+  {
+    src: "let x = f(~a, b)",
+    want: "labeled arguments must be a trailing group"
+  },
+  { src: "let x = { let }", want: "'let' is a keyword — write 'let: <expr>'" },
+  {
+    src: "let f = x => switch x { | { let } => 1 }",
+    want: "'let' is a keyword — write 'let: <pattern>'"
+  },
+  {
+    src: "let f = x => switch x { | [...1] => 1 }",
+    want: "list `...` rest must bind a name or `_`"
+  },
+  {
+    src: "let f = x => switch x { | A.b => 1 }",
+    want: "expected constructor after 'A.', got 'b'"
+  },
+  { src: "let f = x => switch x { }", want: "switch needs at least one | arm" },
+  { src: "let x = do { }", want: "do block needs a final expression" },
+  { src: "let x = do { a; }", want: "do block cannot end with a semicolon" },
+  {
+    src: "extern f : A.b = \"m\" \"f\"",
+    want: "a type variable cannot be qualified; expected a constructor after 'A.', got 'b'"
+  },
+  {
+    src: "extern f : number = get_index",
+    want: "'get_index' needs a signature of two parameters, like Obj -> string -> number"
+  },
+  {
+    src: "extern f : number = set_index",
+    want: "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number"
+  },
+  {
+    src: "extern f : number = variadic \"f\"",
+    want: "'variadic' needs a signature of one list parameter, like [number] -> number"
+  },
+  {
+    src: "extern f : A = curried get \"x\"",
+    want: "'curried' applies to a module extern, not a JS convention — give the host's module and export instead"
+  },
+  { src: "@tag(\"k\") let x = 1", want: "`@tag` must precede a variant type" },
+  {
+    src: "@tag(\"k\") type T = { a: number }",
+    want: "`@tag` applies to a variant type"
+  },
+  { src: "type T = @is(\"k\") A", want: "expected `@as`, found `@is`" }
+], row =>
+  assertEq(
+    row.want,
+    switch parseSrc(row.src) { | Err(e) => e.message | Ok(_) => "" }
+  ))
+
+test("recovery stops after a hundred errors", () => switch lex(Str.join("\n", Array.range(0, 200) |> map(_ => "let x = )"))) {
+  | Ok(toks) => let r = parseRecovering(toks, None) in
+      assertEq(
+        (101, Some("too many parse errors; stopping")),
+        (
+          Array.length(r.diagnostics),
+          Array.get(100, r.diagnostics) |> Option.map(d => d.message)
+        )
+      )
+  | Err(_) => false |> ok
+})
+
+test("an exported destructure spans the keyword once", () => switch parseSrc("export let { a, b } = r") {
+  | Ok([Ast.SLet("$d0", _, _, _, true, _, whole), Ast.SLet("a", _, _, _, true, _, first), Ast.SLet("b", _, _, _, true, _, _)]) => assertEq(
+      ({ start: 0, end: 23 }, { start: 13, end: 14 }),
+      (whole, first)
+    )
+  | _ => false |> ok
 })
