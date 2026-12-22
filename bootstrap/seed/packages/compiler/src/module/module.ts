@@ -160,7 +160,8 @@ import {
   exportedSchemes,
   scopeAliases,
 } from "../infer/infer";
-import { codegenWith, typedJsGenOpts } from "../codegen/codegen";
+import { typedJsGenOpts } from "../codegen/gen-opts";
+import { codegenWith } from "../codegen/codegen";
 import * as Infer from "../infer/infer";
 import * as Compile from "../compile/compile";
 import { emitTsModuleWith, externModuleDts } from "../codegen/typescript";

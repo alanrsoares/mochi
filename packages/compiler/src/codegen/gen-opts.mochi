@@ -1,0 +1,161 @@
+// The knobs a backend sets on the shared codegen (ADR 0026 / 0090), and the
+// hooks that both backends build from inferred types (ADR 0171).
+
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { TyCon, TyFn, TyOneOf, TySingleton } from "../infer/types.mochi"
+
+// Every hook is an `Option<fn>`. `jsGenOpts` leaves each one `None`, so the JS
+// backend's output stays stable; codegen.spec.mochi and fixpoint guard that.
+
+/// What a typed ctor factory carries (TS's `CtorFactoryTs`).
+export type CtorFactoryTs = {
+  generics: string,
+  paramTypes: [string],
+  ret: string,
+  retMono: string
+}
+
+/// A lambda's generic head plus one annotation per collapsed param (`None` =
+/// leave it bare, i.e. generic or JS mode).
+export type ParamAnnots = { generics: string, params: [Option<string>] }
+
+// Each hook mirrors the same-named field on TS's `GenCtx`:
+// - `annotateLet` — type suffix for a top-level `let` (`": (x: A) => A"`).
+// - `annotateCtor` — typing for one variant ctor's factory.
+// - `annotateParams` — per-param annotations for the lambda at a span, given
+//   its collapsed arity (ADR 0028 / 0032).
+// - `annotateEmpty` — concrete type for an EMPTY collection literal or a
+//   nullary ctor (ADR 0035 / 0039).
+// - `annotateLetin` — monomorphic type for a `let x = v in …` IIFE param.
+// - `annotateCall` — type to cast a ref call to: an applied ctor or a
+//   phantom-result helper (ADR 0043 / 0164).
+// - `guardBaseType` — the type a guard-form arm's predicate narrows FROM (ADR 0031).
+// - `flattenPipe` — lower `a |> f(x)` to `f(x, a)`, so tsc infers from all args
+//   at once.
+// - `tupleHelper` — emit `_tuple(a, b)` instead of `[a, b]` (ADR 0036).
+// - `moduleExt` — relative-import suffix: `".js"` for JS, `""` for TS.
+/// Structural stand-ins for a ctor and its fields. NOT `Ast.Ctor`: naming the
+/// imported alias makes the record nominal across the module boundary, and the
+/// frozen stage-1 seed cannot expand a cross-module record alias against an
+/// open row (ADR 0046 landed after it was frozen). Declared here, these expand
+/// locally and still unify structurally with the real AST values.
+export type CtorFieldLike = { name: Option<string>, fieldType: Ast.TypeExpr }
+
+export type CtorLike = {
+  name: string,
+  fields: [CtorFieldLike],
+  tagKey: string,
+  tagLit: string,
+  span: Ast.Span
+}
+
+export type GenOpts = {
+  annotateLet: Option<string -> Ast.Expr -> Option<string>>,
+  annotateRaw: Option<string -> Ast.Expr -> Option<string>>,
+  annotateCtor: Option<Ast.Stmt -> CtorLike -> Option<CtorFactoryTs>>,
+  annotateParams: Option<Ast.Span -> number -> ParamAnnots>,
+  annotateEmpty: Option<Ast.Expr -> Option<string>>,
+  annotateLetin: Option<Ast.Expr -> Option<string>>,
+  annotateCall: Option<Ast.Expr -> Option<string>>,
+  guardBaseType: Option<Ast.Expr -> Option<string>>,
+  flattenPipe: bool,
+  tupleHelper: bool,
+  preserveInfix: bool,
+  preserveJsx: bool,
+  primOperand: Option<Ast.Expr -> bool>,
+  fnResult: Option<Ast.Span -> bool>,
+  moduleExt: string,
+  docs: bool
+}
+
+/// The JS backend's knobs: no annotation, no rewriting, `.js` siblings.
+/// Annotated so the emitted TS keeps the hook types instead of widening the
+/// bare `None`s to `Option<unknown>` (ADR 0044).
+export let jsGenOpts : GenOpts = {
+  annotateLet: None,
+  annotateRaw: None,
+  annotateCtor: None,
+  annotateParams: None,
+  annotateEmpty: None,
+  annotateLetin: None,
+  annotateCall: None,
+  guardBaseType: None,
+  flattenPipe: false,
+  tupleHelper: false,
+  preserveInfix: false,
+  preserveJsx: false,
+  primOperand: None,
+  fnResult: None,
+  moduleExt: ".js",
+  docs: true
+}
+
+/// Per-node types are keyed by span text, so a lookup is one Map hit.
+export let spanKey = sp => "${show(sp.start)}:${show(sp.end)}"
+
+/// Later records win when two nodes share a span — `zonkRecorded` already put
+/// them in source order, and `Map.fromEntries` keeps the last value per key.
+export let typeAtTable = types =>
+  Map.fromEntries(Array.map(r => (spanKey(r.span), r.ty), types))
+
+/// A string, number or bool type, or a union of their literals.
+export let isPrimTy = t => switch t {
+  | TyCon("number", []) => true
+  | TyCon("string", []) => true
+  | TyCon("bool", []) => true
+  | TySingleton(_, _) => true
+  | TyOneOf(members) => Array.find(m => !isPrimTy(m), members) |> Option.isNone
+  | _ => false
+}
+
+/// `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
+/// or `false` inside a branch, and `===` on two disjoint literal types fails
+/// strict `tsc` (TS2367), so the TS backend keeps `eq` for bools.
+export let isTsPrimTy = t => switch t {
+  | TyCon("bool", []) => false
+  | TySingleton("bool", _) => false
+  | TyOneOf(members) => Array.find(m => !isTsPrimTy(m), members)
+      |> Option.isNone
+  | _ => isPrimTy(t)
+}
+
+/// The `primOperand` hook (ADR 0171): does inference type the node at this
+/// expression's span as `prim`? Every record at the span must agree, so two
+/// nodes that share a span (a plugin may build them) keep the structural `eq`.
+/// Two key sets, not a `Map.set` fold: `Map.set` copies the map, which made
+/// the fold quadratic in a module's records.
+export let primOperandAt = (prim, types) =>
+  let keysWhere = p =>
+    types
+      |> Array.filter(r => p(r.ty))
+      |> Array.map(r => spanKey(r.span))
+      |> Set.fromArray in
+  let prims = keysWhere(prim) in
+  let others = keysWhere(t => !prim(t)) in
+    Some(e =>
+      let key = spanKey(exprSpan(e)) in
+        Set.has(key, prims) && !Set.has(key, others))
+
+/// The `fnResult` hook (ADR 0200): does inference type the lambda at this
+/// span as a function whose result is a function? Such a lambda with one JS
+/// parameter is wrapped in `_curry(1, …)`, so a call with more arguments
+/// applies the result to the rest.
+export let fnResultAt = types =>
+  let keys = types
+    |> Array.filter(r => switch r.ty {
+      | TyFn(_, TyFn(_, _)) => true
+      | _ => false
+    })
+    |> Array.map(r => spanKey(r.span))
+    |> Set.fromArray in
+    Some(sp => Set.has(spanKey(sp), keys))
+
+/// The JS backend's options, with `==` on proven strings, numbers and bools
+/// lowered to `===` from the module's inferred `types` (ADR 0171).
+export let typedJsGenOpts = types =>
+  {
+    ...jsGenOpts,
+    primOperand: primOperandAt(isPrimTy, types),
+    fnResult: fnResultAt(types)
+  }

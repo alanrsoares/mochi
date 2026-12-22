@@ -54,13 +54,11 @@ beforeAll(async () => {
     "exprSpan",
     "mapKids",
   ]);
-  const { codegenWith, typedJsGenOpts } = evalNames<{
-    codegenWith: unknown;
-    typedJsGenOpts: unknown;
-  }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegenWith", "typedJsGenOpts"], {
-    exprSpan,
-    mapKids,
-  });
+  const { codegenWith } = evalNames<{ codegenWith: unknown }>(
+    compileAl("packages/compiler/src/codegen/codegen.mochi"),
+    ["codegenWith"],
+    { exprSpan, mapKids },
+  );
   alCompile = evalNames<{ compile: (s: string) => AlResult }>(
     compileAl("packages/compiler/src/compile/compile.mochi"),
     ["compile"],
@@ -70,7 +68,7 @@ beforeAll(async () => {
       checkAll,
       inferProgramTypesWith,
       codegenWith,
-      typedJsGenOpts,
+      exprSpan,
       builtins: shim.builtins,
       namespaces: shim.namespaces,
       namespaceRuntime: shim.namespaceRuntime,

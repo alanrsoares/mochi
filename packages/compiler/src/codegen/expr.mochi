@@ -1,0 +1,1365 @@
+// Expressions to JavaScript or typed TypeScript. The generators here call each
+// other, so they stay in one module.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Hooks from "./gen-opts.mochi"
+import * as Gen from "./gen-ctx.mochi"
+import * as Forms from "./forms.mochi"
+import {
+  allOf,
+  patConds,
+  patReads,
+  patSlot,
+  patTarget,
+  someOf,
+  splitOrArms
+} from "./pattern.mochi"
+import { jsStringLit, litValue } from "./literals.mochi"
+import { ctorKeyOf, tagOf } from "../ast/ctors.mochi"
+import { hook1, tempName } from "./gen-ctx.mochi"
+import {
+  collapseLambda,
+  fillNames,
+  genParam,
+  labelDefaults,
+  paramNameSet
+} from "./lam-params.mochi"
+import {
+  alwaysRecur,
+  canStatementMatch,
+  capturesAny,
+  hasRecur,
+  identityLoop,
+  wrapStepTails
+} from "./loops.mochi"
+import {
+  bindRuntime,
+  builtinMatchPlan,
+  curries,
+  emptyNsEmit,
+  fillPipeHole,
+  hasPipeHole,
+  isCatchAll,
+  isFlatSub,
+  isFreeNullaryCtor,
+  isListMatch,
+  isNullaryCtor,
+  isPList,
+  isPrimLitKey,
+  isShallowArm,
+  isUserCall,
+  nsRuntimeId,
+  optionalMatch,
+  primMembers,
+  primOperands,
+  ternaryTypes
+} from "./forms.mochi"
+import { exprRefs } from "./refs.mochi"
+
+/// Uppercase-initial name — a constructor, not an ordinary binding.
+/// A record field name emits BARE only when it is a valid JS identifier;
+/// anything else (`data-testid`, `aria-label`) must be quoted or the object
+/// literal is a syntax error. Mirrors JavaScript's identifier shape.
+let isIdentStart = c =>
+  c >= 65 && c <= 90 || (c >= 97 && c <= 122) || c == 95 || c == 36
+
+let isIdentPart = c => isIdentStart(c) || (c >= 48 && c <= 57)
+
+let identPartsFrom = (s, i) => switch Str.codeAt(i, s) {
+  | None => true
+  | Some(c) => isIdentPart(c) && identPartsFrom(s, i + 1)
+}
+
+let isJsIdent = s => switch Str.codeAt(0, s) {
+  | None => false
+  | Some(c) => isIdentStart(c) && identPartsFrom(s, 1)
+}
+
+/// Callee that is a bare ref — gates the call cast; the hook picks which refs.
+let isRefCallee = fn => switch fn { | Ast.ERef(_, _) => true | _ => false }
+
+/// `name: T` when annotated, bare name otherwise.
+let suffixOr = (name, ann) => switch ann {
+  | None => name
+  | Some(t) => "${name}: ${t}"
+}
+
+/// No annotations at all — the JS backend's shape for every lambda.
+let bareParamAnnots : Hooks.ParamAnnots = { generics: "", params: [] }
+
+let paramAnnotsFor = (h, sp, arity) => switch h {
+  | None => bareParamAnnots
+  | Some(f) => f(sp, arity)
+}
+
+/// Zip collapsed params with their annotations; a missing or `None` entry
+/// leaves the param bare (generic position, or JS mode).
+let annotatedParams = (cparams, annots, i) => switch Array.get(i, cparams) {
+  | None => []
+  | Some(p) => Array.prepend(
+      suffixOr(genParam(p), Option.unwrapOr(None, Array.get(i, annots))),
+      annotatedParams(cparams, annots, i + 1)
+    )
+}
+
+/// `expr as T` when annotated, bare otherwise.
+let castOr = (js, ann) => switch ann {
+  | None => js
+  | Some(t) => "(${js} as ${t})"
+}
+
+// Re-escape a decoded literal chunk for a JS template literal: backslashes
+// first (else the escapes we're about to insert double-escape), then the
+// two chars that would otherwise reopen JS template syntax.
+let escTemplateLoop = (chars, i0, acc0) =>
+  loop (i = i0, acc = acc0) {
+    switch Array.get(i, chars) {
+      | None => acc
+      | Some("\\") => recur(i + 1, "${acc}\\\\")
+      | Some("`") => recur(i + 1, "${acc}\\`")
+      | Some("$") when Array.get(i + 1, chars) |> Option.contains("{") => recur(
+          i + 2,
+          "${acc}\\\${"
+        )
+      | Some(c) => recur(i + 1, "${acc}${c}")
+    }
+  }
+
+let escapeTemplateLiteral = s => escTemplateLoop(Str.chars(s), 0, "")
+
+// --- ctor field-key registry (GCtx.keys) ---------------------------------
+
+// `keysOf` (a ctor's runtime field keys) lives in ctors.mochi — the shared
+// constructor-knowledge module — so factory, pattern destructure, and the
+// TS pass all derive from one source.
+
+let keyAt = (ctx: Gen.GCtx, ctor, i) => switch Map.get(ctor, ctx.keys) {
+  | Some(ks) => Option.unwrapOr("_${show(i)}", Array.get(i, ks))
+  | None => "_${show(i)}"
+}
+
+/// Structural `eq` as a JavaScript comparison, where the two agree exactly
+/// (ADR 0115): against a primitive operand it is `===`, and against a nullary
+/// ctor (a bare `{ _tag }`) it is a tag test. `op` is `===` or `!==`.
+let eqTest = (ctx: Gen.GCtx, left, right, op) => switch (left, right) {
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => let (key, lit) = ctx.keys->tagOf(
+      c
+    ) in
+      Some("(${ctx->genMember(left)}.${key} ${op} ${jsStringLit(lit)})")
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => let (key, lit) = ctx.keys->tagOf(
+      c
+    ) in
+      Some("(${ctx->genMember(right)}.${key} ${op} ${jsStringLit(lit)})")
+  | _ => ctx->primOperands(left, right)
+      ? Some("(${ctx->genExpr(left)} ${op} ${ctx->genExpr(right)})")
+      : None
+}
+
+/// The calls whose saturated runtime behavior is exactly JavaScript's infix
+/// behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
+/// `eqTest`. Both backends emit them as JavaScript's own (ADR 0171). General
+/// `eq` is structural and `mod` is true modulo, so neither belongs here.
+/// `and` / `or` evaluate both sides, unlike `&&` / `||`; the operators
+/// `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
+/// `Some("op")`, ADR 0161) is the prelude function even where the module
+/// binds the name, so a user binding does not stop the re-fold.
+let nativeInfix = (ctx: Gen.GCtx, fn, args, origin) =>
+  origin != Some("op") && isUserCall(ctx, fn)
+    ? None
+    : switch (fn, args) {
+      | (Ast.ERef("eq", _), [left, right]) => ctx->eqTest(left, right, "===")
+      | (Ast.ERef("not", _), [operand]) => switch operand {
+          | Ast.ECall(Ast.ERef("eq", _), [left, right], eqOrigin, _) when eqOrigin == Some("op") || !Set.has("eq", ctx.userNames) => switch ctx->eqTest(left, right, "!==") {
+              | Some(test) => Some(test)
+              | None => Some("!(${ctx->genExpr(operand)})")
+            }
+          | _ => Some("!(${ctx->genExpr(operand)})")
+        }
+      | (Ast.ERef(name, _), [left, right]) => switch name {
+          | "add" => Some("(${ctx->genExpr(left)} + ${ctx->genExpr(right)})")
+          | "sub" => Some("(${ctx->genExpr(left)} - ${ctx->genExpr(right)})")
+          | "mul" => Some("(${ctx->genExpr(left)} * ${ctx->genExpr(right)})")
+          | "div" => Some("(${ctx->genExpr(left)} / ${ctx->genExpr(right)})")
+          | "lt" => Some("(${ctx->genExpr(left)} < ${ctx->genExpr(right)})")
+          | "lte" => Some("(${ctx->genExpr(left)} <= ${ctx->genExpr(right)})")
+          | "gt" => Some("(${ctx->genExpr(left)} > ${ctx->genExpr(right)})")
+          | "gte" => Some("(${ctx->genExpr(left)} >= ${ctx->genExpr(right)})")
+          | _ => None
+        }
+      | _ => None
+    }
+
+/// The `&&` / `||` operators, lowered to JavaScript's own so the right operand
+/// runs only when the left does not decide (ADR 0161). Only the operator form:
+/// a written `and(a, b)` and a bare `and` / `or` value stay the eager curried
+/// helpers.
+let shortCircuit = (ctx: Gen.GCtx, fn, args, origin) => switch (origin, fn, args) {
+  | (Some("op"), Ast.ERef("and", _), [left, right]) => Some(
+      "(${ctx->genExpr(left)} && ${ctx->genExpr(right)})"
+    )
+  | (Some("op"), Ast.ERef("or", _), [left, right]) => Some(
+      "(${ctx->genExpr(left)} || ${ctx->genExpr(right)})"
+    )
+  | _ => None
+}
+
+/// The prelude helper an operator call names. When the module binds the same
+/// name at any scope, the helper goes by a generated alias instead (ADR 0161):
+/// the JS preamble defines it self-contained, the TS import line renames it.
+let opCallee = (ctx: Gen.GCtx, fn) => switch fn {
+  | Ast.ERef(name, _) => Option.unwrapOr(name, Map.get(name, ctx.opAliases))
+  | _ => ctx->genCallee(fn)
+}
+
+let jsxHasSpread = children => switch children {
+  | [] => false
+  | [Ast.SESpread(_), ..._] => true
+  | [_, ...rest] => jsxHasSpread(rest)
+}
+
+let jsxAttrs = (ctx: Gen.GCtx, fields, spread) =>
+  let head = switch spread {
+    | None => ""
+    | Some(value) => " {...${ctx->genExpr(value)}}"
+  } in
+    "${head}${Str.join("", fields |> map(f => switch f.value { | Ast.EBool(true, _) => " ${f.name}" | value => " ${f.name}={${ctx->genExpr(value)}}" }))}"
+
+/// Re-fold only the parser's provenance-tagged `h(tag, props, children)`.
+/// A source-written `h(...)` remains a call, and child spreads retain that
+/// call form because JSX has no equivalent spread-child syntax.
+let tsxArgs = (ctx: Gen.GCtx, args) => switch args {
+  | [tag, Ast.ERecord(fields, spread, _), Ast.EArr(children, _)] => jsxHasSpread(
+      children
+    )
+      ? None
+      : let fragment = switch tag {
+        | Ast.EStr("Fragment", _) => true
+        | _ => false
+      } in
+      let name = fragment
+        ? ""
+        : switch tag {
+          | Ast.EStr(value, _) => value
+          | _ => ctx->genMember(tag)
+        } in
+      let attrs = ctx->jsxAttrs(fields, spread) in
+        Array.length(children) == 0 && !fragment
+          ? Some("<${name}${attrs} />")
+          : let body = Str.join(
+            "",
+            children
+              |> map(child => switch child {
+                | Ast.SEExpr(value) => "{${ctx->genExpr(value)}}"
+                | Ast.SESpread(_) => ""
+              })
+          ) in
+            fragment
+              ? Some("<>${body}</>")
+              : Some("<${name}${attrs}>${body}</${name}>")
+  | _ => None
+}
+
+let tsxCall = (ctx: Gen.GCtx, fn, args, origin) =>
+  !ctx.preserveJsx
+    ? None
+    : switch origin {
+      | Some("jsx") => switch fn {
+          | Ast.ERef("h", _) => ctx->tsxArgs(args)
+          | _ => None
+        }
+      | _ => None
+    }
+
+/// The arrow for a lambda, collapsed over its curried spine, and its collapsed
+/// arity. Shared by the `_curry`-wrapped expression form and a top-level raw
+/// twin (ADR 0149).
+export let genArrow = (ctx: Gen.GCtx, params, body, sp, ret) =>
+  let (cparams, cbody, fills) = collapseLambda(params, body) in
+  let bound = fillNames(fills, paramNameSet(cparams, 0, Set.fromArray([]))) in
+  // TS backend: annotate each param from the lambda's inferred curried type
+  // (ADR 0028), else strict tsc infers `any`. `sp` is the OUTER (un-collapsed)
+  // lambda's span, which carries the full `A -> B -> …` type; the hook peels
+  // it per collapsed param. A generic binding's value lambda also scopes its
+  // letters on the arrow here (ADR 0032) so its params can name them.
+  let annots = paramAnnotsFor(ctx.annotateParams, sp, Array.length(cparams)) in
+  let bodyJs = ctx->hoistsDefaults(fills, cbody)
+    ? ctx->genHoistedBody(fills, cbody, bound, "")
+    : ctx->genLambdaBodyIn(cbody, bound, ctx->genFillDecls(fills)) in
+    (
+      "${annots.generics}(${Str.join(", ", annotatedParams(cparams, annots.params, 0))})${ret} => ${bodyJs}",
+      Array.length(cparams)
+    )
+
+/// The arguments one call level of a function takes: a nullary function takes
+/// the unit argument.
+let callLevel = arity => arity < 1 ? 1 : arity
+
+/// Whether a nullary callee's call level gets the `()` literal: it passes
+/// none, since TS types the callee `() => …`. Any other unit argument still
+/// evaluates.
+let nullaryUnit = (arity, args) =>
+  arity == Some(
+    0
+  ) && switch Array.head(args) { | Some(Ast.EUnit(_)) => true | _ => false }
+
+/// A call with more arguments than its top-level callee takes (ADR 0200):
+/// the callee gets its own arguments, and each one left applies the result,
+/// one at a time, so a result of any arity sees all of them.
+let overApplied = (ctx: Gen.GCtx, fn, args, origin) => switch (fn, origin) {
+  | (Ast.ERef(name, _), None) => switch Map.get(name, ctx.arity) |> Option.map(callLevel) {
+      | Some(n) when Array.length(args) > n => let own = nullaryUnit(
+          Map.get(name, ctx.arity),
+          args
+        )
+          ? ""
+          : Str.join(", ", Array.take(n, args) |> map(a => ctx->genExpr(a))) in
+        let first = "${ctx->genCalleeFor(fn, n)}(${own})" in
+          Some(
+            Array.drop(n, args)
+              |> Array.reduce((acc, a) => "${acc}(${ctx->genExpr(a)})", first)
+          )
+      | _ => None
+    }
+  | _ => None
+}
+
+/// The callee text for a call with `argc` arguments: the raw twin when the
+/// callee is a top-level function of exactly that arity (ADR 0149), else the
+/// ordinary callee.
+let genCalleeFor = (ctx: Gen.GCtx, fn, argc) => switch fn {
+  | Ast.ERef(name, _) => switch (Map.get(name, ctx.rawArity), Map.get(name, ctx.rawNames)) {
+      | (Some(n), Some(raw)) when n == argc => raw
+      | _ => ctx->genCallee(fn)
+    }
+  | _ => ctx->genCallee(fn)
+}
+
+export let genExpr = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.ENum(_, raw, _) => raw
+  | Ast.EUnit(_) => "undefined"
+  | Ast.EBool(value, _) => value ? "true" : "false"
+  | Ast.EStr(value, _) => jsStringLit(value)
+  | Ast.ERef(name, _) =>
+    // A parametric nullary ctor (`None`) infers `Option<never>`, which won't
+    // flow where a concrete `Option<C>` is expected — annotate it in place (TS
+    // backend, ADR 0039). Gated on a 0-field ctor so plain value refs are
+    // untouched; the hook itself declines unless the type is fully concrete.
+    castOr(
+      name,
+      isNullaryCtor(name, ctx.keys) ? hook1(ctx.annotateEmpty, e) : None
+    )
+  | Ast.ECall(fn, args, origin, _) =>
+    // An applied parametric ctor (`Ok("")`), or a helper returning one, leaves
+    // a type param its arguments do not determine free, so tsc widens it to
+    // `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
+    // on a bare-ref callee; the hook decides which callees need it.
+    switch ctx->tsxCall(fn, args, origin) {
+      | Some(jsx) => jsx
+      | None => switch ctx->shortCircuit(fn, args, origin) {
+          | Some(logic) => logic
+          | None => switch ctx->nativeInfix(fn, args, origin) {
+              | Some(infix) => infix
+              | None => switch ctx->overApplied(fn, args, origin) {
+                  | Some(split) => split
+                  | None => let callee = origin == Some("op")
+                      ? ctx->opCallee(fn)
+                      : ctx->genCalleeFor(fn, Array.length(args)) in
+                    let inner = "${callee}(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})" in
+                      castOr(
+                        inner,
+                        isRefCallee(fn) ? hook1(ctx.annotateCall, e) : None
+                      )
+                }
+            }
+        }
+    }
+  | Ast.ELambda(params, body, sp) => let (arrow, arity) = ctx->genArrow(
+      params,
+      body,
+      sp,
+      ""
+    ) in
+      // Curried type, JS impl: arity >= 2 lowers to a `_curry`-wrapped
+      // function so any call grouping works (CRITIQUE §4.4). Arity 1 needs
+      // none, unless its result is a function (ADR 0200).
+      ctx->curries(arity, sp)
+        ? "_curry(${show(callLevel(arity))}, ${arrow})"
+        : arrow
+  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) when ctx->groupNamesItself(e) =>
+    // A local lambda sees its own name and its adjacent group (ADR 0067). An
+    // IIFE parameter is not in scope in its argument, so such a group binds
+    // as `const`s in a block, as under a lambda.
+    "(() => ${ctx->genLambdaBodyIn(e, Set.fromArray([]), "")})()"
+  | Ast.ELetIn(name, _, _, value, body, _) =>
+    // let x = v in b -> an IIFE binding x: `((x) => b)(v)`. Non-recursive, so
+    // plain arg-application is enough; nested let-ins chain as curried IIFEs.
+    // Annotating the param flows contextual types into `v`'s empty collections
+    // through the IIFE, which arg-based inference alone cannot do (ADR 0035).
+    let param = suffixOr(name, hook1(ctx.annotateLetin, value)) in
+      "((${param}) => ${ctx->genLambdaBody(body)})(${ctx->genExpr(value)})"
+  | Ast.ELetBind(param, _, monad, value, body, _) =>
+    // let? / let! p = v in b -> `_Option_flatMap` / `_Result_flatMap` /
+    // `_Task_andThen`((p) => b)(v). `let?` monad is Result or Option after
+    // infer dispatch (ADR 0079); `let!` is Task.
+    // Under `flattenPipe` (TS backend) both args go in ONE grouping, so tsc
+    // infers `p`'s type from `v` in the all-at-once overload; the curried split
+    // leaves `p` unconstrained. Equivalent under `_curry`.
+    let rt = bindRuntime(monad) in
+    let f = "(${genParam(param)}) => ${ctx->genLambdaBody(body)}" in
+    let v = ctx->genExpr(value) in
+      ctx.flattenPipe ? "${rt}(${f}, ${v})" : "${rt}(${f})(${v})"
+  | Ast.EPipe(left, right, fast, sp) =>
+    // A fast pipe IS a call (ADR 0069) — lower it and take the ordinary call
+    // path, so argument order lives in `Ast.pipeCall` alone.
+    hasPipeHole(right)
+      ? ctx->genExpr(fillPipeHole(left, right, sp))
+      : fast
+      ? switch right {
+        | Ast.ECall(rfn, rargs, origin, _) => ctx->genExpr(
+            Ast.ECall(rfn, Array.prepend(left, rargs), origin, sp)
+          )
+        | _ => ctx->genExpr(Ast.ECall(right, [left], None, sp))
+      }
+      :
+        // `a |> f` -> `f(a)`. Under `flattenPipe` (the TS backend) a pipe into a
+        // call APPENDS the argument — `a |> f(x)` -> `f(x, a)` — so tsc infers the
+        // type arguments once; otherwise it stays curried as `f(x)(a)`.
+        switch right {
+          | Ast.ECall(rfn, rargs, _, _) when ctx.flattenPipe => "${ctx->genCalleeFor(rfn, Array.length(rargs) + 1)}(${Str.join(", ", Array.append(left, rargs) |> map(a => ctx->genExpr(a)))})"
+          | _ => "${ctx->genCallee(right)}(${ctx->genExpr(left)})"
+        }
+  | Ast.EDo(exprs, _) => ctx->genDo(exprs)
+  | Ast.ETernary(cond, thenE, elseE, _) => "(${ctx->genExpr(cond)} ? ${ctx->genExpr(thenE)} : ${ctx->genExpr(elseE)})"
+  | Ast.EMatch(scrutinee, arms, _) => ctx->genMatch(scrutinee, arms)
+  | Ast.ELoop(params, body, _) =>
+    // Expression-position loop wraps in an IIFE; directly under a lambda body
+    // the bare-block form is used instead (genLambdaBodyIn) — ADR 0056.
+    "(() => { ${ctx->genLoopBlock(params, body)} })()"
+  | Ast.ERecur(args, _) =>
+    // Only reachable inside a loop-tail switch arm (checkLoops): a step value.
+    "_recur(${Str.join(", ", args |> map(a => ctx->genExpr(a)))})"
+  | Ast.ERecord(fields, spread, _) =>
+    // `{ ...base, f: v }` (ADR 0021) -> native JS object spread; `parts.length
+    // === 0` (bare `{}`) is only possible with no spread and no fields.
+    let fieldStrs = Str.join(
+      ", ",
+      fields
+        |> map(f =>
+          "${isJsIdent(f.name) ? f.name : jsStringLit(f.name)}: ${ctx->genExpr(f.value)}")
+    ) in
+      switch spread {
+        | None => Array.length(fields) == 0 ? "{}" : "{ ${fieldStrs} }"
+        | Some(s) => let spreadStr = "...${ctx->genExpr(s)}" in
+            Array.length(fields) == 0
+              ? "{ ${spreadStr} }"
+              : "{ ${spreadStr}, ${fieldStrs} }"
+      }
+  | Ast.EField(target, name, optional, _) => switch emptyNsEmit(target, name, hook1(ctx.annotateEmpty, e)) {
+      | Some(js) => js
+      | None => switch ctx->nsRuntimeId(target, name) {
+          | Some(rt) => rt
+          | None => let member = "${ctx->genMember(target)}.${name}" in
+              optional ? "_opt(${member})" : member
+        }
+    }
+  | Ast.ETuple(elements, _) =>
+    // A tuple erases to a JS array `[a, b]` (like ReScript); the type system
+    // keeps it distinct from an mochi Array, the runtime shares the shape. TS
+    // emit wraps it in `_tuple(…)` so tsc infers a tuple, not a widened array
+    // (ADR 0036); the JS backend keeps the bare literal (byte-identical).
+    let elems = Str.join(", ", elements |> map(el => ctx->genExpr(el))) in
+      ctx.tupleHelper ? "_tuple(${elems})" : "[${elems}]"
+  | Ast.EArr(elements, _) =>
+    // Empty `[]` infers `never[]` — annotate with the resolved element type so
+    // it flows where a concrete array is expected (ADR 0035).
+    let body = "[${Str.join(", ", elements |> map(el => ctx->genSeqSlot(el)))}]" in
+      castOr(
+        body,
+        Array.length(elements) == 0 ? hook1(ctx.annotateEmpty, e) : None
+      )
+  | Ast.EList(elements, _) => ctx->genList(elements)
+  | Ast.ESet(elements, _) =>
+    // Native `new Set` keeps members by identity; a member that may be
+    // composite joins by `==` through `_Set_fromArray`, as on wasm.
+    let items = Str.join(", ", elements |> map(el => ctx->genSeqSlot(el))) in
+      ctx->primMembers(elements)
+        ? "new Set([${items}])"
+        : "${Map.getOr("_Set_fromArray", "_Set_fromArray", ctx.opAliases)}([${items}])"
+  | Ast.EMap(entries, _) =>
+    // Empty `#{}` infers `Map<unknown, unknown>` — emit `new Map<K, V>()` with
+    // the resolved key/value types instead (ADR 0035).
+    switch Array.length(entries) == 0 ? hook1(ctx.annotateEmpty, e) : None {
+      | Some(t) => "new ${t}()"
+      | None =>
+        // Native `new Map` keys by identity; a key that may be composite
+        // merges by `==` through `_Map_fromEntries`, as on wasm (ADR 0221).
+        let prim = allOf(en => isPrimLitKey(en.key), entries) in
+        let pairs = Str.join(
+          ", ",
+          entries
+            |> map(en =>
+              let kv = "${ctx->genExpr(en.key)}, ${ctx->genExpr(en.value)}" in
+                ctx.tupleHelper && !prim ? "_tuple(${kv})" : "[${kv}]")
+        ) in
+          prim
+            ? "new Map([${pairs}])"
+            : "${Map.getOr("_Map_fromEntries", "_Map_fromEntries", ctx.opAliases)}([${pairs}])"
+    }
+  | Ast.EInterp(parts, _) =>
+    // "…${x}…" (ADR 0023) → a native JS template literal — emitted JS reads
+    // exactly like the source.
+    let body = Str.join(
+      "",
+      parts
+        |> map(p => switch p {
+          | Ast.IPLit(value) => escapeTemplateLiteral(value)
+          | Ast.IPExpr(ex) => "\${${ctx->genExpr(ex)}}"
+        })
+    ) in
+      "`${body}`"
+}
+
+let genDo = (ctx: Gen.GCtx, exprs) => "(() => { ${ctx->genDoSteps(exprs)} })()"
+
+let genDoSteps = (ctx: Gen.GCtx, exprs) => switch exprs {
+  | [last] => "return ${ctx->genExpr(last)};"
+  | [first, ...rest] => "${ctx->genExpr(first)}; ${ctx->genDoSteps(rest)}"
+  | [] => "throw new Error(\"empty do block\");"
+}
+
+let genSeqSlot = (ctx: Gen.GCtx, el) => switch el {
+  | Ast.SEExpr(ex) => ctx->genExpr(ex)
+  | Ast.SESpread(ex) => "...${ctx->genExpr(ex)}"
+}
+
+// A `@{...}` literal -> a lazy iterable. Spreads `yield*` another List.
+let genList = (ctx: Gen.GCtx, elements) =>
+  let yields = Str.join(
+    " ",
+    elements
+      |> map(el => switch el {
+        | Ast.SEExpr(ex) => "yield (${ctx->genExpr(ex)});"
+        | Ast.SESpread(ex) => "yield* (${ctx->genExpr(ex)});"
+      })
+  ) in
+    "_list(function* () {${yields == "" ? "" : " ${yields} "}})"
+
+// A lambda in callee position must be parenthesized: `((x) => ...)(arg)`.
+let genCallee = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.ELambda(_, _, _) => "(${ctx->genExpr(e)})"
+  | _ => ctx->genExpr(e)
+}
+
+// A record or lambda in member-target position needs parens: `({...}).x`.
+let genMember = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.ERecord(_, _, _) => "(${ctx->genExpr(e)})"
+  | Ast.ELambda(_, _, _) => "(${ctx->genExpr(e)})"
+  | _ => ctx->genExpr(e)
+}
+
+let genLoopMatchArms = (ctx: Gen.GCtx, arms, i, root, params) => switch Array.get(i, arms) {
+  | None => "throw new Error(\"non-exhaustive match\");"
+  | Some(a) => let slot = ctx.keys->patSlot(a.pattern) in
+    let bind = slot == "" ? "" : "const ${slot} = ${root}; " in
+    let tail = ctx->genLoopTail(a.body, params) in
+    let body = "{ ${bind}${tail} }" in
+      isCatchAll(a.pattern)
+        ? bind == "" ? tail : body
+        : let conds = ctx.keys->patConds(a.pattern, root) in
+          "if (${Str.join(" && ", conds)}) ${body} ${ctx->genLoopMatchArms(arms, i + 1, root, params)}"
+}
+
+let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) => switch ctx->genOptionalLoopMatch(scrutinee, arms, params) {
+  | Some(fused) => fused
+  | None => let root = ctx->tempName("$loopMatch") in
+      "{ const ${root} = ${ctx->genExpr(scrutinee)}; ${ctx->genLoopMatchArms(arms, 0, root, params)} }"
+}
+
+let genOptionalLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) => switch scrutinee {
+  | Ast.EField(target, name, true, _) => switch (Map.get("Some", ctx.keys), Map.get("None", ctx.keys)) {
+      | (Some(["value"]), Some([])) => switch optionalMatch(arms) {
+          | None => None
+          | Some(plan) => let value = ctx->tempName("$optional") in
+            let bind = plan.binding == ""
+              ? ""
+              : "const ${plan.binding} = ${value}; " in
+              Some(
+                "{ const ${value} = ${ctx->genMember(target)}.${name}; if (${value} != null) { ${bind}${ctx->genLoopTail(plan.present, params)} } else { ${ctx->genLoopTail(plan.absent, params)} } }"
+              )
+        }
+      | _ => None
+    }
+  | _ => None
+}
+
+let loopParamNames = params => Str.join(", ", params |> map(p => p.name))
+
+let genRecurTemps = (ctx: Gen.GCtx, args, params, i) => switch (Array.get(i, args), Array.get(i, params)) {
+  | (Some(a), Some(p)) => let name = ctx->tempName("$recur${show(i)}") in
+      // Reuse the loop parameter's monomorphic annotation to break TS
+      // inference cycles through the subsequent assignment.
+      "const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${ctx->genExpr(a)}; ${ctx->genRecurTemps(args, params, i + 1)}"
+  | _ => ""
+}
+
+let genRecurAssignments = (ctx: Gen.GCtx, params, i) => switch Array.get(i, params) {
+  | None => ""
+  | Some(p) => "${p.name} = ${ctx->tempName("$recur${show(i)}")}; ${ctx->genRecurAssignments(params, i + 1)}"
+}
+
+// Lower one loop-body tail to statements inside `while (true)`.
+let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
+  | Ast.ERecur(args, _) => switch (params, args) {
+      | ([p], [a]) => "${p.name} = ${ctx->genExpr(a)}; continue;"
+      | (_, _) =>
+        // Every loop tail sits in a block of its own, so the temps need none.
+        "${ctx->genRecurTemps(args, params, 0)}${ctx->genRecurAssignments(params, 0)}continue;"
+    }
+  | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(e)
+      ? "if (${ctx->genExpr(cond)}) { ${ctx->genLoopTail(thenE, params)} } else { ${ctx->genLoopTail(elseE, params)} }"
+      : "return ${ctx->genExpr(e)};"
+  | Ast.ELetIn(name, _, _, value, body, _) => hasRecur(e)
+      ?
+        // A let-in in loop-tail position stays a JS block rather than flattening
+        // into the loop body: consecutive `let _ = … in` effects and shadowing
+        // rebinds would otherwise redeclare the same `const`. It takes the same
+        // ADR 0035 annotation the IIFE form does.
+        "{ const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)}; ${ctx->genLoopTail(body, params)} }"
+      : "return ${ctx->genExpr(e)};"
+  | Ast.EDo(exprs, _) => hasRecur(e)
+      ? "{ ${ctx->genDoLoopTail(exprs, params)} }"
+      : "return ${ctx->genExpr(e)};"
+  | Ast.EMatch(scrutinee, arms, sp) => hasRecur(e)
+      ? canStatementMatch(arms, params)
+        ? ctx->genLoopMatch(scrutinee, arms, params)
+        : let step = ctx->genExpr(wrapStepTails(e, sp)) in
+        let rebind = switch params {
+          | [p] => "${p.name} = _step.args[0];"
+          | _ => "[${loopParamNames(params)}] = _step.args;"
+        } in
+          alwaysRecur(e)
+            ? "const _step = ${step}; ${rebind} continue;"
+            : "const _step = ${step}; if (_step._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return _step.value;"
+      : "return ${ctx->genExpr(e)};"
+  | _ => "return ${ctx->genExpr(e)};"
+}
+
+let genDoLoopTail = (ctx: Gen.GCtx, exprs, params) => switch exprs {
+  | [last] => ctx->genLoopTail(last, params)
+  | [first, ...rest] => "${ctx->genExpr(first)}; ${ctx->genDoLoopTail(rest, params)}"
+  | [] => "return undefined;"
+}
+
+let genLoopBlock = (ctx: Gen.GCtx, params, body) =>
+  let snap = capturesAny(params |> map(p => p.name), false, body) in
+  let state = snap
+    ? params |> map(p => { ...p, name: ctx->tempName("$${p.name}") })
+    : params in
+  // Reserve the state names so tail temporaries (`$recur0`, `$loopMatch`,
+  // `$optional`) cannot shadow them.
+  let tailCtx = snap
+    ? {
+      ...ctx,
+      userNames: Set.union(
+        ctx.userNames,
+        Set.fromArray(state |> map(p => p.name))
+      )
+    }
+    : ctx in
+  // Every init reads the scope outside the loop. When one names a parameter,
+  // a `let` would read the new binding (TDZ or the new value), so the inits
+  // become the arguments of an arrow whose parameters are the state (ADR 0200).
+  let same = identityLoop(params) in
+  let outer = !snap && !same && someOf(
+    p => capturesAny(params |> map(q => q.name), true, p.init),
+    params
+  ) in
+  // An identity loop's state is the arrow's parameters; a snapshot copy
+  // takes their declared types.
+  let typed = p =>
+    same ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, p.init)) in
+  let decls = same && !snap
+    ? ""
+    : Str.join(
+      " ",
+      state |> map(p => "let ${typed(p)} = ${ctx->genExpr(p.init)};")
+    ) in
+  let binds = snap
+    ? "const ${Str.join(", ", params |> map(p => "${p.name} = ${ctx->tempName("$${p.name}")}"))}; "
+    : "" in
+  let run = "while (true) { ${binds}${tailCtx->genLoopTail(body, state)} }" in
+    outer
+      ? "return ((${Str.join(", ", state |> map(typed))}) => { ${run} })(${Str.join(", ", state |> map(p => ctx->genExpr(p.init)))});"
+      : "${decls} ${run}"
+
+let loopParamFree = (params, i, seen) => switch Array.get(i, params) {
+  | None => true
+  | Some(p) => Set.has(p.name, seen)
+      ? false
+      : loopParamFree(params, i + 1, seen)
+}
+
+// A record literal as a concise arrow body must be parenthesized, else JS
+// parses `=> { ... }` as a statement block: `=> ({ x: 1 })`.
+let genLambdaBody = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.ERecord(_, _, _) => "(${ctx->genExpr(e)})"
+  | _ => ctx->genExpr(e)
+}
+
+// One `const` per label, reading the collapsed `$lab` record. A default is
+// filled HERE, in the callee, so `f()` and a plain record argument both work;
+// `~x?` with no default surfaces as `Option` to match the inferred type.
+// With `hoist`, a defaulted label reads the value `genHoistedDefault` bound.
+let genLabeledFill = (ctx: Gen.GCtx, labVar, hoist, lab) => switch lab {
+  | Ast.LPSpanned(inner, _) => ctx->genLabeledFill(labVar, hoist, inner)
+  | Ast.LPLabeled(name, _, optional, defaultValue) => let access = "(${labVar} ?? {}).${name}" in
+      switch defaultValue {
+        | Some(d) => hoist
+            ? "const ${name} = ${ctx->tempName("${labVar}_${name}")};"
+            : "const ${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+        | None => optional
+            ? "const ${name} = ${access} != null ? { _tag: \"Some\", value: ${access} } : { _tag: \"None\" };"
+            : "const ${name} = ${access};"
+      }
+  | _ => ""
+}
+
+let genFillDecls = (ctx: Gen.GCtx, fills) => switch fills {
+  | [] => ""
+  | _ => "${Str.join(" ", fills |> map(g => Str.join(" ", g.labs |> map(lab => ctx->genLabeledFill(g.labVar, false, lab)))))} "
+}
+
+// A defaulted label's filled value, bound under a temp named for
+// `${labVar}_${name}` before any label name is in scope.
+let genHoistedDefault = (ctx: Gen.GCtx, labVar, lab) => switch lab {
+  | Ast.LPSpanned(inner, _) => ctx->genHoistedDefault(labVar, inner)
+  | Ast.LPLabeled(name, _, _, Some(d)) => let access = "(${labVar} ?? {}).${name}" in
+      "const ${ctx->tempName("${labVar}_${name}")} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+  | _ => ""
+}
+
+// Names the arrow's block declares besides the labels: the `let` chain and
+// a loop's parameters, which `genLambdaBodyIn` lowers into it.
+let blockNames = (e, acc) => switch e {
+  | Ast.ELetIn(name, _, _, _, body, _) => blockNames(body, Set.add(name, acc))
+  | Ast.ELoop(params, _, _) => Array.reduce(
+      (s, p) => Set.add(p.name, s),
+      acc,
+      params
+    )
+  | _ => acc
+}
+
+// Does a default name something the arrow's block declares? Inference types
+// a default in the enclosing scope (ADR 0098 §2), so the block must not
+// shadow it: a label would win, and a later `const` is in its TDZ.
+let hoistsDefaults = (ctx: Gen.GCtx, fills, body) =>
+  let declared = fillNames(fills, blockNames(body, Set.fromArray([]))) in
+  let refs = fills
+    |> Array.flatMap(g => Array.flatMap(labelDefaults, g.labs))
+    |> Array.reduce((s, d) => ctx->exprRefs(d, s), Set.fromArray([])) in
+    someOf(n => Set.has(n, declared), Set.toArray(refs))
+
+// The arrow's block with each group's defaults bound before its labels, one
+// nested block per group: `{ d0 { labels0 d1 { labels1 body } } }`.
+let genHoistedBody = (ctx: Gen.GCtx, fills, body, bound, prefix) => switch fills {
+  | [] => ctx->genLambdaBodyIn(body, bound, prefix)
+  | [g, ...rest] => let defaults = Str.join(
+      " ",
+      g.labs |> map(lab => ctx->genHoistedDefault(g.labVar, lab))
+    ) in
+    let labels = Str.join(
+      " ",
+      g.labs |> map(lab => ctx->genLabeledFill(g.labVar, true, lab))
+    ) in
+      "{ ${prefix}${defaults} ${ctx->genHoistedBody(rest, body, bound, "${labels} ")} }"
+}
+
+let isLambdaExpr = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
+
+// Whether a run of adjacent local lambdas names one of its own lambdas.
+let groupNamesItself = (ctx: Gen.GCtx, e) =>
+  loop (cur = e, names = [], values = []) {
+    switch cur {
+      | Ast.ELetIn(name, _, _, value, rest, _) when isLambdaExpr(value) && !Array.contains(name, names) => recur(
+          rest,
+          names ++ [name],
+          values ++ [value]
+        )
+      | _ => let refs = values
+          |> Array.reduce(
+            (acc, v) => ctx->exprRefs(v, acc),
+            Set.fromArray([])
+          ) in
+          Array.find(n => Set.has(n, refs), names) |> Option.isSome
+    }
+  }
+
+// Collect a `let x = v in ...` chain as sequential `const` declarations.
+// `let-in` is non-recursive and shadowing keeps the outer value, so the chain
+// stops at the first link a `const` would capture: one whose name is already
+// bound (by the arrow's params or an earlier link), a non-lambda value whose
+// own name it mentions, or a name that an earlier value mentions, which
+// means the outer binding. Adjacent lambda values are one locally recursive
+// group (ADR 0067): a member may mention a later member of its group.
+let letBlockLoop = (ctx: Gen.GCtx, e, seen, decls) =>
+  ctx->letBlockGo(e, seen, decls, Set.fromArray([]), Set.fromArray([]), false)
+
+// `outer`: names that earlier values mention, outside the open group.
+// `group`: names that the open lambda group mentions; `inGroup` whether a
+// group is open.
+let letBlockGo = (ctx: Gen.GCtx, e, seen, decls, outer, group, inGroup) => switch e {
+  | Ast.ELetIn(name, _, _, value, body, _) => let isLam = switch value {
+      | Ast.ELambda(_, _, _) => true
+      | _ => false
+    } in
+    let joins = isLam && inGroup in
+    let refs = ctx->exprRefs(value, Set.fromArray([])) in
+      Set.has(
+        name,
+        seen
+      ) || Set.has(
+        name,
+        outer
+      ) || (!joins && Set.has(name, group)) || (!isLam && Set.has(name, refs))
+        ? (decls, e, seen)
+        : ctx->letBlockGo(
+          body,
+          Set.add(name, seen),
+          Array.append(
+            "const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)};",
+            decls
+          ),
+          joins
+            ? outer
+            : isLam
+            ? Set.union(outer, group)
+            : Set.union(Set.union(outer, group), refs),
+          joins ? Set.union(group, refs) : isLam ? refs : Set.fromArray([]),
+          isLam
+        )
+  | _ => (decls, e, seen)
+}
+
+// A let-chain directly under a lambda lowers to a block body of `const`s
+// rather than nested IIFEs, so the emitted JS reads like the source instead
+// of nesting one closure per binding. Whatever the chain stopped at falls
+// back to the IIFE form, which scopes it correctly.
+// `prefix` is the labeled-fill `const` run (ADR 0098 §2), already
+// space-terminated, or "" — it forces a block body wherever it is non-empty.
+let genLambdaBodyIn = (ctx: Gen.GCtx, e, bound, prefix) =>
+  let (decls, rest, seen) = ctx->letBlockLoop(e, bound, []) in
+    Array.length(decls) == 0
+      ? switch e {
+        | Ast.ELoop(params, body, _) =>
+          // A loop directly under a lambda emits as the arrow's block body — no
+          // IIFE. Param names clashing with the arrow's own params would be a JS
+          // redeclaration, so those fall through to the IIFE form (ADR 0056).
+          loopParamFree(params, 0, bound) || identityLoop(params)
+            ? "{ ${prefix}${ctx->genLoopBlock(params, body)} }"
+            : prefix == ""
+            ? ctx->genLambdaBody(e)
+            : "{ ${prefix}return ${ctx->genLambdaBody(e)}; }"
+        | Ast.EMatch(scrutinee, arms, _) => ctx->canFunctionMatch(
+            scrutinee,
+            arms
+          )
+            ? "{ ${prefix}${ctx->genFunctionMatch(scrutinee, arms)} }"
+            : prefix == ""
+            ? ctx->genLambdaBody(e)
+            : "{ ${prefix}return ${ctx->genLambdaBody(e)}; }"
+        | _ => prefix == ""
+            ? ctx->genLambdaBody(e)
+            : "{ ${prefix}return ${ctx->genLambdaBody(e)}; }"
+      }
+      : let block = Str.join(" ", decls) in
+        switch rest {
+          | Ast.ELoop(params, body, _) => loopParamFree(params, 0, seen)
+              ? "{ ${prefix}${block} ${ctx->genLoopBlock(params, body)} }"
+              : "{ ${prefix}${block} return ${ctx->genExpr(rest)}; }"
+          | Ast.EMatch(scrutinee, arms, _) => ctx->canFunctionMatch(
+              scrutinee,
+              arms
+            )
+              ? "{ ${prefix}${block} ${ctx->genFunctionMatch(scrutinee, arms)} }"
+              : "{ ${prefix}${block} return ${ctx->genExpr(rest)}; }"
+          | _ => "{ ${prefix}${block} return ${ctx->genExpr(rest)}; }"
+        }
+
+// Flat, distinct constructor arms can share one discriminant read. Guards,
+// repeated tags and nested patterns retain their ordered expression tests.
+let functionMatchArms = (arms, tags) => switch arms {
+  | [] => Set.size(tags) > 0
+  | [a, ...rest] => Option.isNone(
+      a.guard
+    ) && switch a.pattern {
+      | Ast.PCtor(name, args, _, _) => !Set.has(
+          name,
+          tags
+        ) && allOf(
+          p => switch p {
+            | Ast.PBind(_, _) => true
+            | Ast.PWild(_) => true
+            | _ => false
+          },
+          args
+        ) && functionMatchArms(rest, Set.add(name, tags))
+      | Ast.PBind(_, _) => Array.length(rest) == 0 && Set.size(tags) > 0
+      | Ast.PWild(_) => Array.length(rest) == 0 && Set.size(tags) > 0
+      | _ => false
+    }
+}
+
+let canFunctionMatch = (ctx: Gen.GCtx, scrutinee, arms: [Ast.MatchArm]) =>
+  Option.isNone(
+    ctx->builtinMatchPlan(scrutinee, arms)
+  ) && switch scrutinee {
+    | Ast.EField(_, _, true, _) =>
+      // Preserve the existing immediate optional-field fusion.
+      false
+    | _ => functionMatchArms(arms, Set.fromArray([]))
+  }
+
+let functionPatternNames = pattern => switch pattern {
+  | Ast.PCtor(_, args, _, _) => args
+      |> Array.flatMap(p => switch p {
+        | Ast.PBind(name, _) => [name]
+        | _ => []
+      })
+  | Ast.PBind(name, _) => [name]
+  | _ => []
+}
+
+let genFunctionTail = (ctx: Gen.GCtx, e, bound) =>
+  let (decls, rest, seen) = ctx->letBlockLoop(e, bound, []) in
+  let prefix = Str.join(" ", decls) in
+    switch rest {
+      | Ast.EMatch(scrutinee, arms, _) => ctx->canFunctionMatch(scrutinee, arms)
+          ? "${prefix} ${ctx->genFunctionMatch(scrutinee, arms)}"
+          : "${prefix} return ${ctx->genExpr(rest)};"
+      | Ast.ELoop(params, body, _) => loopParamFree(params, 0, seen)
+          ? "${prefix} ${ctx->genLoopBlock(params, body)}"
+          : "${prefix} return ${ctx->genExpr(rest)};"
+      | _ => "${prefix} return ${ctx->genExpr(rest)};"
+    }
+
+let genFunctionCases = (ctx: Gen.GCtx, arms, root) =>
+  Str.join(
+    " ",
+    arms
+      |> map(a =>
+        let label = switch a.pattern {
+          | Ast.PCtor(name, _, ns, _) => let (_, lit) = ctx.keys->tagOf(
+              ctorKeyOf(name, ns)
+            ) in
+              "case ${jsStringLit(lit)}:"
+          | _ => "default:"
+        } in
+        let slot = ctx.keys->patSlot(a.pattern) in
+        let bind = slot == "" ? "" : "const ${slot} = ${root}; " in
+        let bound = Set.fromArray(functionPatternNames(a.pattern)) in
+          "${label} { ${bind}${ctx->genFunctionTail(a.body, bound)} }")
+  )
+
+/// The discriminant key a ctor `switch` reads: every arm names a ctor of one
+/// type (ADR 0156), so the first ctor arm decides.
+let switchKey = (ctx: Gen.GCtx, arms) => switch arms {
+  | [] => "_tag"
+  | [a, ...rest] => switch a.pattern {
+      | Ast.PCtor(name, _, ns, _) => let (key, _) = ctx.keys->tagOf(
+          ctorKeyOf(name, ns)
+        ) in
+          key
+      | _ => ctx->switchKey(rest)
+    }
+}
+
+let genFunctionMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
+  let root = ctx->tempName("$match") in
+  let nestedCtx = { ...ctx, userNames: Set.add(root, ctx.userNames) } in
+  let fallback = someOf(a => isCatchAll(a.pattern), arms)
+    ? ""
+    : "default: { throw new Error(\"non-exhaustive match\"); }" in
+    "const ${root} = ${ctx->genExpr(scrutinee)}; switch (${root}.${ctx->switchKey(arms)}) { ${nestedCtx->genFunctionCases(arms, root)} ${fallback} }"
+
+// The handler parameter for a catch-all pattern: bind the name, destructure a
+// record's/tuple's binds, or ignore the value.
+let catchAllParam = (ctx: Gen.GCtx, p) => switch p {
+  | Ast.PArr(_, rest, _) =>
+    // `[...all]` / `@{...all}` binds the whole collection to the rest name —
+    // NOT a destructure: `[...all]` would copy the array and force a lazy List.
+    switch rest { | Some(Ast.PBind(name, _)) => "(${name})" | _ => "()" }
+  | Ast.PList(_, rest, _) => switch rest {
+      | Some(Ast.PBind(name, _)) => "(${name})"
+      | _ => "()"
+    }
+  | _ => let slot = ctx.keys->patSlot(p) in slot == "" ? "()" : "(${slot})"
+}
+
+// A lazy tail/rest: replay the still-buffered elements from index `from`,
+// then drain whatever's left in the iterator. `_list` makes it re-iterable + lazy.
+let listTail = from =>
+  "_list(function* () { for (let _i = "
+    ++ show(from)
+    ++ "; _i < _b.length; _i++) yield _b[_i]; "
+    ++ "if (!_done) { let _s; while (!(_s = _it.next()).done) yield _s.value; } })"
+
+let listArmGuards = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
+  | None => []
+  | Some(el) => Array.concat(
+      ctx.keys->patConds(el, "_b[${show(i)}]"),
+      ctx->listArmGuards(elems, i + 1)
+    )
+}
+
+let listArmBinds = (ctx: Gen.GCtx, elems, i) => switch Array.get(i, elems) {
+  | None => ([], [])
+  | Some(el) => let (restParams, restArgs) = ctx->listArmBinds(elems, i + 1) in
+    // An element that needs more than one read (an alias) takes one
+    // argument per read.
+    let reads = ctx.keys->patReads(el) in
+      (reads ++ restParams, (reads |> map(_ => "_b[${show(i)}]")) ++ restArgs)
+}
+
+// One narrowing lazy-List arm -> an `if (cond) return call;`. A fixed arm
+// `@{a, b}` must see n+1 pulls to prove length exactly n; a cons arm
+// `@{h, ...t}` needs n pulls (length >= n) and binds its tail to a lazy List
+// over the rest. Element sub-patterns guard/bind via the general compiler
+// against the buffer (`_b[i]` is already pulled, nested tests force nothing extra).
+let genListArm = (ctx: Gen.GCtx, p, body) => switch p {
+  | Ast.PList(elems, rest, _) => let n = Array.length(elems) in
+    let guards = ctx->listArmGuards(elems, 0) in
+    let head = Option.isSome(rest)
+      ? "_pull(${show(n)})"
+      : "!_pull(${show(n + 1)}) && _b.length === ${show(n)}" in
+    let cond = Str.join(" && ", Array.prepend(head, guards)) in
+    let (params0, args0) = ctx->listArmBinds(elems, 0) in
+    let (params, args) = switch rest {
+      | Some(Ast.PBind(name, _)) => (
+          Array.append(name, params0),
+          Array.append(listTail(n), args0)
+        )
+      | _ => (params0, args0)
+    } in
+      "  if (${cond}) return ((${Str.join(", ", params)}) => ${ctx->genLambdaBody(body)})(${Str.join(", ", args)});"
+  | _ => ""
+}
+
+let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
+  | None => (
+      [],
+      "(() => { throw new Error(\"non-exhaustive lazy-list switch\"); })()"
+    )
+  | Some(a) => isPList(a.pattern) && !isCatchAll(a.pattern)
+      ? let (restLines, fallback) = ctx->listMatchLoop(arms, i + 1) in
+        (Array.prepend(ctx->genListArm(a.pattern, a.body), restLines), fallback)
+      : isCatchAll(a.pattern)
+      ? let restName = switch a.pattern {
+        | Ast.PList(_, Some(Ast.PBind(name, _)), _) => Some(name)
+        | Ast.PBind(name, _) =>
+          // A name arm binds the whole list: the pulled elements, then the rest.
+          Some(name)
+        | _ => None
+      } in
+      let fallback = switch restName {
+        | Some(name) => "((${name}) => ${ctx->genLambdaBody(a.body)})(${listTail(0)})"
+        | None => ctx->genExpr(a.body)
+      } in
+        ([], fallback)
+      : ctx->listMatchLoop(arms, i + 1)
+}
+
+// A lazy-List switch -> an IIFE that pulls just enough elements to decide
+// each arm, buffering them so later arms can re-examine a prefix without
+// re-forcing the iterator — @onrails/pattern isn't length-indexable.
+// check.ts proved totality.
+let genListMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
+  let (armLines, fallback) = ctx->listMatchLoop(arms, 0) in
+    "((_it) => { const _b = []; let _done = false; "
+      ++ "const _pull = (_n) => { while (_b.length < _n && !_done) { const _s = _it.next(); "
+      ++ "if (_s.done) _done = true; else _b.push(_s.value); } return _b.length >= _n; };\n"
+      ++ Str.join("\n", armLines)
+      ++ "\n  return "
+      ++ fallback
+      ++ ";\n})("
+      ++ ctx->genExpr(scrutinee)
+      ++ "[Symbol.iterator]())"
+
+let matchArmsLoop = (ctx: Gen.GCtx, arms, i, base) => switch Array.get(i, arms) {
+  | None => ([], None)
+  | Some(a) => let (restLines, restCatch) = ctx->matchArmsLoop(
+      arms,
+      i + 1,
+      base
+    ) in
+      switch a.guard {
+        | Some(g) =>
+          // A guarded arm narrows regardless of its pattern (the guard can be
+          // false), so it always takes guard form — even `_ when g`.
+          (
+            Array.prepend(
+              "  ${ctx->genGuardArm(a.pattern, a.body, Some(g), base)}",
+              restLines
+            ),
+            restCatch
+          )
+        | None => isCatchAll(a.pattern)
+            ? (restLines, Some((a.pattern, a.body)))
+            : (
+              Array.prepend(
+                "  ${ctx->genWithArm(a.pattern, a.body, base)}",
+                restLines
+              ),
+              restCatch
+            )
+      }
+}
+
+/// Any eager-array arm? Decides the ADR 0038 close-out below.
+let hasArrArm = arms =>
+  someOf(
+    a => switch a.pattern { | Ast.PArr(_, _, _) => true | _ => false },
+    arms
+  )
+
+/// `_v` as an arm's bindings see it: cast to the arm's narrowed type when the
+/// tests do not narrow it themselves and that type refines the base. The tests just proved the cast, as they
+/// prove the `_v is T` predicate of the `match()` form.
+let armView = (ctx: Gen.GCtx, p, base) => switch base {
+  | Some(b) when !(ctx->isShallowArm(p)) =>
+    // Only a refining target: `_v as base` would close a row-polymorphic
+    // `{…} & R` scrutinee and lose `R` (ADR 0034).
+    let target = ctx.keys->patTarget(p, b) in
+      target == b ? "_v" : "(_v as ${target})"
+  | _ => "_v"
+}
+
+/// Run `body` under the pattern's bindings, destructured from `view`.
+let underBinds = (ctx: Gen.GCtx, p, view, body) => switch p {
+  | Ast.PAs(pat, name, _, _) => let slot = ctx.keys->patSlot(pat) in
+      slot == ""
+        ? "((${name}) => ${body})(${view})"
+        : "((${name}) => ((${slot}) => ${body})(${name}))(${view})"
+  | _ => let slot = ctx.keys->patSlot(p) in
+      slot == "" ? body : "((${slot}) => ${body})(${view})"
+}
+
+let ternArmTest = (ctx: Gen.GCtx, p, guardOpt, base) =>
+  let conds = ctx.keys->patConds(p, "_v") in
+  let all = switch guardOpt {
+    | Some(g) => Array.append(
+        ctx->underBinds(p, ctx->armView(p, base), "(${ctx->genExpr(g)})"),
+        conds
+      )
+    | None => conds
+  } in
+    Array.length(all) == 0 ? "true" : Str.join(" && ", all)
+
+let ternArms = (ctx: Gen.GCtx, arms, i, base) => switch Array.get(i, arms) {
+  | None => "(() => { throw new Error(\"non-exhaustive match\"); })()"
+  | Some(a) => let body = "(${ctx->genLambdaBody(a.body)})" in
+      Option.isNone(a.guard) && isCatchAll(a.pattern)
+        ? switch ctx->catchAllParam(a.pattern) {
+          | "()" => body
+          | param => "(${param} => ${body})(_v)"
+        }
+        : "${ctx->ternArmTest(a.pattern, a.guard, base)}\n    ? ${ctx->underBinds(a.pattern, ctx->armView(a.pattern, base), body)}\n    : ${ctx->ternArms(arms, i + 1, base)}"
+}
+
+let genOptionalMatch = (ctx: Gen.GCtx, scrutinee, arms) => switch scrutinee {
+  | Ast.EField(target, name, true, _) => switch (Map.get("Some", ctx.keys), Map.get("None", ctx.keys)) {
+      | (Some(["value"]), Some([])) => switch optionalMatch(arms) {
+          | None => None
+          | Some(plan) => Some(ctx->genOptionalBranches(target, name, plan))
+        }
+      | _ => None
+    }
+  | _ => None
+}
+
+let genOptionalBranches = (ctx: Gen.GCtx, target, name, plan: Forms.OptionalMatch) =>
+  let value = ctx->tempName("$optional") in
+  let bind = plan.binding == "" ? "" : "const ${plan.binding} = ${value}; " in
+    "((${value}) => { if (${value} != null) { ${bind}return ${ctx->genExpr(plan.present)}; } return ${ctx->genExpr(plan.absent)}; })(${ctx->genMember(target)}.${name})"
+
+let genMatch = (ctx: Gen.GCtx, scrutinee, arms0) =>
+  let arms = splitOrArms(ctx.keys, arms0) in
+    switch ctx->genOptionalMatch(scrutinee, arms) {
+      | Some(fused) => fused
+      | None => ctx->genOrdinaryMatch(scrutinee, arms)
+    }
+
+let genOrdinaryMatch = (ctx: Gen.GCtx, scrutinee, arms) => switch ctx->builtinMatchPlan(scrutinee, arms) {
+  | Some(plan) => ctx->genBuiltinMatch(scrutinee, plan)
+  | None => isListMatch(arms)
+      ? ctx->genListMatch(scrutinee, arms)
+      : let base = hook1(ctx.guardBaseType, scrutinee) in
+        ctx->ternaryTypes(arms, base)
+          ? "((_v) => ${ctx->ternArms(arms, 0, base)})(${ctx->genExpr(scrutinee)})"
+          : ctx->genMatchChain(scrutinee, arms, base)
+}
+
+let genBuiltinHandler = (ctx: Gen.GCtx, binding, body) =>
+  let bound = binding == "" ? Set.fromArray([]) : Set.fromArray([binding]) in
+    "(${binding}) => ${ctx->genLambdaBodyIn(body, bound, "")}"
+
+let genBuiltinMatch = (ctx: Gen.GCtx, scrutinee, plan: Forms.BuiltinMatchPlan) =>
+  "${plan.helper}(${ctx->genExpr(scrutinee)}, ${ctx->genBuiltinHandler(plan.leftBinding, plan.left)}, ${ctx->genBuiltinHandler(plan.rightBinding, plan.right)})"
+
+/// The `@onrails/pattern` chain.
+let genMatchChain = (ctx: Gen.GCtx, scrutinee, arms, base) =>
+  let (armLines, catchAll) = ctx->matchArmsLoop(arms, 0, base) in
+  let tail = switch catchAll {
+    | Some((p, body)) => "  .otherwise(${ctx->catchAllParam(p)} => ${ctx->genLambdaBody(body)})"
+    | None => Option.isSome(ctx.guardBaseType) && hasArrArm(arms)
+        ?
+          // TS backend (ADR 0038): an eager-array match with no catch-all is
+          // the `[]` + `[h, ...t]` length partition check.mochi proved total.
+          // Its guard arms test `.length` — they do not narrow `A[]`
+          // structurally, so `.exhaustive()` still sees `A[]` leftover and
+          // types as `NonExhaustiveError<A[]>` (TS2322). Close with a
+          // throwing `.otherwise` instead: its `never` return is assignable
+          // to the declared type, and the branch is dead. JS mode keeps
+          // `.exhaustive()` — emitted JS stays byte-identical.
+          "  .otherwise(() => { throw new Error(\"non-exhaustive match\"); })"
+        : "  .exhaustive()"
+  } in
+    Str.join(
+      "\n",
+      Array.concat(
+        Array.prepend("match(${ctx->genExpr(scrutinee)})", armLines),
+        [tail]
+      )
+    )
+
+// General arm: predicate + destructuring handler, built by the pattern
+// compiler. Handles arbitrary nesting (`Sm(Sm(n))`, `Ok((a, b))`, ctors
+// inside tuples/arrays) and `when` guards. A guard runs after the
+// structural tests (&&-short-circuit); the pattern's binds are rebound
+// from `_v` by the same destructuring slot handler uses.
+let genGuardArm = (ctx: Gen.GCtx, p, body, guardOpt, base) =>
+  // TS mode tests a widened `_g` copy so the boolean body does not fight
+  // `_v`'s narrowed type; JS mode tests `_v` directly.
+  let root = Option.isSome(base) ? "_g" : "_v" in
+  let conds0 = ctx.keys->patConds(p, root) in
+  let slot = switch p {
+    | Ast.PAs(pat, _, _, _) => ctx.keys->patSlot(pat)
+    | _ => ctx.keys->patSlot(p)
+  } in
+  let conds = switch guardOpt {
+    | Some(g) => switch p {
+        | Ast.PAs(_, name, _, _) => Array.append(
+            slot == ""
+              ? "((${name}) => ${ctx->genExpr(g)})(${root})"
+              : "((${name}) => ((${slot}) => ${ctx->genExpr(g)})(${name}))(${root})",
+            conds0
+          )
+        | _ => Array.append(
+            slot == ""
+              ? "(${ctx->genExpr(g)})"
+              : "((${slot}) => ${ctx->genExpr(g)})(${root})",
+            conds0
+          )
+      }
+    | None => conds0
+  } in
+  let test = Array.length(conds) == 0 ? "true" : Str.join(" && ", conds) in
+  let handler = switch p {
+    | Ast.PAs(_, name, _, _) => "(${name}) => ${slot == "" ? ctx->genLambdaBody(body) : "((${slot}) => ${ctx->genLambdaBody(body)})(${name})"}"
+    | _ => "${slot == "" ? "()" : "(${slot})"} => ${ctx->genLambdaBody(body)}"
+  } in
+    // Emit a type predicate ONLY when it actually refines (target /= base): a
+    // whole-value pattern with no field narrowing (`[]`, `_ when g`) gains
+    // nothing from `_v is base`, and would trip TS2677 when `base` is a
+    // row-polymorphic `{…} & R` param — the closed `base` string is not
+    // assignable to the open param type. The plain boolean guard leaves `_v` at
+    // its declared (open) type (ADR 0031 / 0034).
+    switch base {
+      | None => ".with((_v) => ${test}, ${handler})"
+      | Some(b) => let target = ctx.keys->patTarget(p, b) in
+          target == b
+            ? ".with((_v) => { const _g: any = _v; return ${test}; }, ${handler})"
+            : ".with((_v): _v is ${target} => { const _g: any = _v; return ${test}; }, ${handler})"
+    }
+
+let recordLits = (fields, i) => switch Array.get(i, fields) {
+  | None => []
+  | Some(f) => let rest = recordLits(fields, i + 1) in
+      switch f.pat {
+        | Ast.PLit(_, _, _) => Array.prepend(
+            "${f.label}: ${litValue(f.pat)}",
+            rest
+          )
+        | Ast.PBool(_, _) => Array.prepend(
+            "${f.label}: ${litValue(f.pat)}",
+            rest
+          )
+        | Ast.PStr(_, _) => Array.prepend(
+            "${f.label}: ${litValue(f.pat)}",
+            rest
+          )
+        | _ => rest
+      }
+}
+
+let ctorArgParts = (ctx: Gen.GCtx, ctor, args, i) => switch Array.get(i, args) {
+  | None => ([], [])
+  | Some(a) => let (restBinds, restLits) = ctx->ctorArgParts(
+      ctor,
+      args,
+      i + 1
+    ) in
+    let key = ctx->keyAt(ctor, i) in
+      switch a {
+        | Ast.PBind(name, _) => (
+            Array.prepend(key == name ? key : "${key}: ${name}", restBinds),
+            restLits
+          )
+        | Ast.PLit(_, _, _) => (
+            restBinds,
+            Array.prepend("${key}: ${litValue(a)}", restLits)
+          )
+        | Ast.PBool(_, _) => (
+            restBinds,
+            Array.prepend("${key}: ${litValue(a)}", restLits)
+          )
+        | Ast.PStr(_, _) => (
+            restBinds,
+            Array.prepend("${key}: ${litValue(a)}", restLits)
+          )
+        | _ => (restBinds, restLits)
+      }
+}
+
+let genWithArm = (ctx: Gen.GCtx, p, body, base) => switch p {
+  | Ast.PAs(_, _, _, _) => ctx->genGuardArm(p, body, None, base)
+  | Ast.PArr(_, _, _) =>
+    // Array/tuple/or arms always take guard form (not matcher-object-able).
+    ctx->genGuardArm(p, body, None, base)
+  | Ast.PTuple(_, _) => ctx->genGuardArm(p, body, None, base)
+  | Ast.POr(_, _) => ctx->genGuardArm(p, body, None, base)
+  | Ast.PLit(_, _, _) => ".with(${litValue(p)}, () => ${ctx->genLambdaBody(body)})"
+  | Ast.PBool(_, _) => ".with(${litValue(p)}, () => ${ctx->genLambdaBody(body)})"
+  | Ast.PStr(_, _) => ".with(${litValue(p)}, () => ${ctx->genLambdaBody(body)})"
+  | Ast.PRecord(fields, _) => allOf(f => isFlatSub(f.pat), fields)
+      ? let lits = recordLits(fields, 0) in
+      let slot = ctx.keys->patSlot(p) in
+        ".with({ ${Str.join(", ", lits)} }, ${slot == "" ? "()" : "(${slot})"} => ${ctx->genLambdaBody(body)})"
+      : ctx->genGuardArm(p, body, None, base)
+  | Ast.PCtor(ctor0, args, ns, _) =>
+    // pctor flat fast path keeps readable matcher-object form.
+    allOf(isFlatSub, args)
+      ? let ctor = ctorKeyOf(ctor0, ns) in
+      let (binds, litFields) = ctx->ctorArgParts(ctor, args, 0) in
+      let (key, lit) = ctx.keys->tagOf(ctor) in
+      let patObj = Str.join(
+        ", ",
+        Array.prepend("${key}: ${jsStringLit(lit)}", litFields)
+      ) in
+      let param = Array.length(binds) == 0
+        ? "()"
+        : "({ ${Str.join(", ", binds)} })" in
+        ".with({ ${patObj} }, ${param} => ${ctx->genLambdaBody(body)})"
+      : ctx->genGuardArm(p, body, None, base)
+  | _ => ctx->genGuardArm(p, body, None, base)
+}

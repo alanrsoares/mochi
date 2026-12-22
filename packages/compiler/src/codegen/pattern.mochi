@@ -10,7 +10,14 @@ let someOfFrom = (f, xs, i) => switch Array.get(i, xs) {
   | None => false
   | Some(x) => f(x) ? true : someOfFrom(f, xs, i + 1)
 }
-let someOf = (f, xs) => someOfFrom(f, xs, 0)
+export let someOf = (f, xs) => someOfFrom(f, xs, 0)
+
+let allOfFrom = (f, xs, i) => switch Array.get(i, xs) {
+  | None => true
+  | Some(x) => f(x) ? allOfFrom(f, xs, i + 1) : false
+}
+
+export let allOf = (f, xs) => allOfFrom(f, xs, 0)
 
 // A key no constructor can spell. Codegen maps it to the module's free name
 // for the array temp, since `$` is an identifier char (ADR 0047).

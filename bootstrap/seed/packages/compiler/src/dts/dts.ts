@@ -95,7 +95,7 @@ import {
   TySingleton,
   TyVar,
 } from "../infer/types";
-import { jsDoc } from "../codegen/codegen";
+import { jsDoc } from "../codegen/decls";
 import { foldAliasesAt } from "../infer/schemes";
 import { genericNames } from "./ts-types";
 import * as Schemes from "../infer/schemes";

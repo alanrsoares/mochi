@@ -1,0 +1,120 @@
+// A lambda's parameters as JavaScript sees them: one flat list for a curried
+// spine, and the names they bind.
+
+import * as Ast from "../ast/ast.mochi"
+
+// Collapse `(x) => (y) => e` (curried lambdas), `(x, y) => e`, or a mix
+// into one flat parameter list plus a final body. mochi types treat
+// `(x, y) => e` and `x => y => e` identically (`a -> b -> c`), so it's
+// sound to lower a multi-arg function into a single `_curry`-wrapped JS
+// function instead of nested closures (CRITIQUE §4.4).
+// A trailing labeled group is ONE JS parameter (`$lab`, then `$lab1`, … for a
+// curried chain); `genLabeledFill` destructures it back into the body's names,
+// filling defaults there rather than at the call site (ADR 0098 §2).
+let isLabeledParam = p => switch p {
+  | Ast.LPLabeled(_, _, _, _) => true
+  | Ast.LPSpanned(inner, _) => isLabeledParam(inner)
+  | _ => false
+}
+
+let splitLamParams = (params, positional, labeled) => switch params {
+  | [] => (positional, labeled)
+  | [p, ...rest] => isLabeledParam(p)
+      ? splitLamParams(rest, positional, Array.append(p, labeled))
+      : splitLamParams(rest, Array.append(p, positional), labeled)
+}
+
+let absorbParams = (params, acc, fills, labN) =>
+  let (positional, labeled) = splitLamParams(params, [], []) in
+  let acc1 = Array.concat(acc, positional) in
+    switch labeled {
+      | [] => (acc1, fills, labN)
+      | _ => let labVar = labN == 0 ? "$lab" : "$lab${show(labN)}" in
+          (
+            Array.append(Ast.LPName(labVar, None), acc1),
+            Array.append({ labVar, labs: labeled }, fills),
+            labN + 1
+          )
+    }
+
+let collapseLambdaFrom = (params, body, acc, fills, labN) =>
+  let (acc1, fills1, labN1) = absorbParams(params, acc, fills, labN) in
+    switch body {
+      | Ast.ELambda(params2, body2, _) when // A nullary lambda is a call level of its own: `f(a)()`, `f()(a)`.
+Array.length(params) > 0 && Array.length(params2) > 0 => collapseLambdaFrom(
+          params2,
+          body2,
+          acc1,
+          fills1,
+          labN1
+        )
+      | _ => (acc1, body, fills1)
+    }
+
+export let collapseLambda = (params, body) =>
+  collapseLambdaFrom(params, body, [], [], 0)
+
+// A lambda parameter lowers to JS: a name, or native object destructuring.
+export let genParam = p => switch p {
+  | Ast.LPSpanned(inner, _) => genParam(inner)
+  | Ast.LPName(name, _) => name
+  | Ast.LPTuple(names) => let slots = Str.join(
+      ", ",
+      names |> map(name => name == "_" ? "" : name)
+    ) in
+    // A trailing hole needs its own comma: [a, ,] discards the second slot.
+    let tail = switch Array.get(Array.length(names) - 1, names) {
+      | Some("_") => ","
+      | _ => ""
+    } in
+      "[${slots}${tail}]"
+  | Ast.LPRecord(fields) => "{ ${Str.join(", ", fields)} }"
+  | Ast.LPLabeled(name, _, _, _) =>
+    // `collapseLambda` already replaced a labeled group with its `$lab` name,
+    // so this is unreachable there; `let?` shares this printer.
+    name
+}
+
+// Every JS binding a lambda parameter introduces — a `const` may not reuse one.
+let paramNames = p => switch p {
+  | Ast.LPSpanned(inner, _) => paramNames(inner)
+  | Ast.LPName(name, _) => [name]
+  | Ast.LPTuple(names) => names
+  | Ast.LPRecord(fields) => fields
+  | Ast.LPLabeled(name, _, _, _) => [name]
+}
+
+export let labelDefaults = lab => switch lab {
+  | Ast.LPSpanned(inner, _) => labelDefaults(inner)
+  | Ast.LPLabeled(_, _, _, Some(d)) => [d]
+  | _ => []
+}
+
+export let fillNames = (fills, acc) => switch fills {
+  | [] => acc
+  | [g, ...rest] => fillNames(
+      rest,
+      Array.reduce(
+        (s, lab) => switch lab {
+          | Ast.LPSpanned(inner, _) => switch inner {
+              | Ast.LPLabeled(name, _, _, _) => Set.add(name, s)
+              | _ => s
+            }
+          | Ast.LPLabeled(name, _, _, _) => Set.add(name, s)
+          | _ => s
+        },
+        acc,
+        g.labs
+      )
+    )
+}
+
+let addNames = (names, i, acc) => switch Array.get(i, names) {
+  | None => acc
+  | Some(n) => addNames(names, i + 1, Set.add(n, acc))
+}
+
+export let paramNameSet = (params, i, acc) => switch Array.get(i, params) {
+  | None => acc
+  | Some(p) => paramNameSet(params, i + 1, addNames(paramNames(p), 0, acc))
+}

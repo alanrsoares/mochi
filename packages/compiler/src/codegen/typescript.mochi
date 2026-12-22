@@ -29,6 +29,7 @@ import {
   isUnit
 } from "../infer/types.mochi"
 import {
+  isUpperStart,
   typeExprToType,
   collect,
   emptyVarSets,
@@ -38,16 +39,14 @@ import {
 import { builtinTypeDecls, keysOf } from "../ast/ctors.mochi"
 import { jsStringLit } from "./literals.mochi"
 import {
-  codegenWith,
-  isUpperStart,
-  jsDoc,
   isTsPrimTy,
   jsGenOpts,
   primOperandAt,
-  runtimeDepNames,
   spanKey,
   typeAtTable
-} from "./codegen.mochi"
+} from "./gen-opts.mochi"
+import { jsDoc } from "./decls.mochi"
+import { codegenWith, runtimeDepNames } from "./codegen.mochi"
 import { inferProgramTypes, exprSpan } from "../infer/infer.mochi"
 import {
   bindingHooksFor,

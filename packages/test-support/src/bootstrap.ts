@@ -264,6 +264,15 @@ const CTOR_MODULES = [
   "show-type-expr",
   "literals",
   "pattern",
+  "gen-opts",
+  "gen-ctx",
+  "lam-params",
+  "loops",
+  "forms",
+  "decls",
+  "refs",
+  "helpers",
+  "expr",
 ];
 
 // Modules prepended for their constructors only, not their whole body.

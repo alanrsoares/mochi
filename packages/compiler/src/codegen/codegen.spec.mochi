@@ -1,11 +1,6 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
-import {
-  codegen,
-  codegenWith,
-  jsGenOpts,
-  isTsPrimTy,
-  primOperandAt
-} from "./codegen.mochi"
+import { codegen, codegenWith } from "./codegen.mochi"
+import { isTsPrimTy, jsGenOpts, primOperandAt } from "./gen-opts.mochi"
 import { TyCon } from "../infer/types.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"

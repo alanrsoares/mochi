@@ -1,0 +1,79 @@
+import type { Ctor, Expr, Stmt } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
+import type { TSt } from "../infer/scc";
+import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./gen-opts";
+
+/**
+ * Everything threaded through the generators: the `GenOpts` knobs, flattened,
+ * plus the ctor field-key registry, the namespace runtime table, and the
+ * value-reference set. Declared and annotated at every `ctx` parameter for the
+ * reason scc.mochi pins `TSt` (ADR 0044) — each generator generalizes the
+ * record's open tail on its own, so the emitted TS reprinted the whole shape
+ * once per function instead of naming it.
+ */
+export type GCtx = {
+  keys: Map<string, string[]>;
+  customCtorKeys: Map<string, string[]>;
+  ns: Map<string, Map<string, string>>;
+  annotateLet: Option<(a: string, b: Expr) => Option<string>>;
+  annotateRaw: Option<(a: string, b: Expr) => Option<string>>;
+  annotateCtor: Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>;
+  annotateParams: Option<(a: SpanAt, b: number) => ParamAnnots>;
+  annotateEmpty: Option<(a: Expr) => Option<string>>;
+  annotateLetin: Option<(a: Expr) => Option<string>>;
+  annotateCall: Option<(a: Expr) => Option<string>>;
+  guardBaseType: Option<(a: Expr) => Option<string>>;
+  flattenPipe: boolean;
+  tupleHelper: boolean;
+  preserveInfix: boolean;
+  preserveJsx: boolean;
+  primOperand: Option<(a: Expr) => boolean>;
+  fnResult: Option<(a: SpanAt) => boolean>;
+  moduleExt: string;
+  rawNames: Map<string, string>;
+  rawArity: Map<string, number>;
+  arity: Map<string, number>;
+  valueRefs: Set<string>;
+  publicRefs: Set<string>;
+  userNames: Set<string>;
+  localBinders: Set<string>;
+  opAliases: Map<string, string>;
+  docs: boolean;
+};
+
+import type { Option, _Curry } from "@mochi/compiler/runtime";
+
+import { None, _Option_match, _Set_has, _curry, _keyOf } from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as Hooks from "./gen-opts";
+
+/**
+ * Apply a one-argument `Option<fn>` hook, flattening "no hook" and "hook
+ * declined" into the same `None` — TS's `ctx.hook?.(x) ?? null`.
+ */
+export const hook1: <A, B>(h: Option<(a: A) => Option<B>>, x: A) => Option<B> = _curry(
+  2,
+  <A, B>(h: Option<(a: A) => Option<B>>, x: A) =>
+    _Option_match(
+      h,
+      () => None,
+      (f) => f(x),
+    ),
+);
+/**
+ * `hook1` for the two-argument hooks.
+ */
+export const hook2: <A, B, C>(h: Option<(a: A, b: B) => Option<C>>, x: A, y: B) => Option<C> =
+  _curry(3, <A, B, C>(h: Option<(a: A, b: B) => Option<C>>, x: A, y: B) =>
+    _Option_match(
+      h,
+      () => None,
+      (f) => f(x, y),
+    ),
+  );
+const tempName$ = (ctx: GCtx, name: string): string =>
+  _Set_has(name, ctx.userNames) || _Set_has(name, ctx.valueRefs)
+    ? tempName$(ctx, `${name}$`)
+    : name;
+export const tempName: _Curry<[ctx: GCtx, name: string], string> = _curry(2, tempName$);

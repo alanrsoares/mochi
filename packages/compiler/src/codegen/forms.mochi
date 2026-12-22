@@ -1,0 +1,474 @@
+// Which JavaScript form a node lowers to. `expr.mochi` prints the form and
+// `refs.mochi` counts the names it uses, so both must ask here.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Gen from "./gen-ctx.mochi"
+import { allOf, patSlot, someOf, splitOrArms } from "./pattern.mochi"
+import { hook1 } from "./gen-ctx.mochi"
+
+/// `new Map<K, V>()` when annotated, `new Map()` otherwise.
+let emptyNsCtor = (con, ann) => switch ann {
+  | None => "new ${con}()"
+  | Some(t) => "new ${t}()"
+}
+
+/// A 0-field ctor reference (`None`), per this program's ctor-key table.
+export let isNullaryCtor = (name, keys) =>
+  Map.get(name, keys) |> Option.exists(ks => Array.length(ks) == 0)
+
+export let bindRuntime = monad =>
+  monad == "Option"
+    ? "_Option_flatMap"
+    : monad == "Result"
+    ? "_Result_flatMap"
+    : "_Task_andThen"
+
+export let isPrimLitKey = k => switch k {
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
+// `Ns.member` access on a namespace ref (`List.map`) -> the JS identifier
+// its runtime is defined under, None if it isn't namespace access.
+export let nsRuntimeId = (ctx: Gen.GCtx, target, name) => switch target {
+  | Ast.ERef(refName, _) => switch Map.get(refName, ctx.ns) {
+      | Some(members) => Map.get(name, members)
+      | None => None
+    }
+  | _ => None
+}
+
+// `Set.empty` / `Map.empty` / `List.empty` lower to the same runtime as
+// `#{}` / `@{}` (ADR 0080). Not namespaceRuntime ids — inline constructors.
+/// `Set.empty` / `Map.empty` / `List.empty` lower to the same runtime as
+/// `@{}` / `#{}` (ADR 0080). `ann` is the resolved element typing when the TS
+/// backend supplies one — a bare `new Set()` infers `Set<never>` (ADR 0035).
+export let emptyNsEmit = (target, name, ann) => switch target {
+  | Ast.ERef(refName, _) => name == "empty"
+      ? refName == "Set"
+        ? Some(emptyNsCtor("Set", ann))
+        : refName == "Map"
+        ? Some(emptyNsCtor("Map", ann))
+        : refName == "List"
+        ? Some("_list(function* () {})")
+        : None
+      : None
+  | _ => None
+}
+
+/// A string, number or bool literal.
+let isPrimLit = e => switch e {
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
+/// Operands whose `==` is JavaScript's `===`: a string, number or bool
+/// literal on either side, or both nodes typed as one by inference
+/// (`primOperand`, ADR 0171). Both, so one stale span cannot turn a
+/// structural comparison into `===`. The runtime `eq` returns `x === y`
+/// whenever either side is not an object.
+export let primOperands = (ctx: Gen.GCtx, left, right) =>
+  isPrimLit(
+    left
+  ) || isPrimLit(
+    right
+  ) || (ctx.primOperand |> Option.exists(f => f(left) && f(right)))
+
+/// A nullary ctor that no local binder shadows: `(Off: Flag, x) => x == Off`
+/// compares against the parameter, so it keeps the structural `eq`.
+export let isFreeNullaryCtor = (ctx: Gen.GCtx, c) =>
+  isNullaryCtor(c, ctx.keys) && !Set.has(c, ctx.localBinders)
+
+/// Does `eqTest` lower this comparison?
+let eqFolds = (ctx: Gen.GCtx, left, right) => switch (left, right) {
+  | (_, Ast.ERef(c, _)) when ctx->isFreeNullaryCtor(c) => true
+  | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => true
+  | _ => ctx->primOperands(left, right)
+}
+
+/// A call to a name the module binds itself, not the prelude function.
+export let isUserCall = (ctx: Gen.GCtx, fn) => switch fn {
+  | Ast.ERef(name, _) => Set.has(name, ctx.userNames)
+  | _ => false
+}
+
+let numericOps = Set.fromArray(
+  ["add", "sub", "mul", "div", "lt", "lte", "gt", "gte"]
+)
+
+/// Does `nativeInfix` lower this call? Then the call names no prelude helper.
+export let folds = (ctx: Gen.GCtx, fn, args, origin) =>
+  !(origin != Some(
+    "op"
+  ) && isUserCall(
+    ctx,
+    fn
+  )) && switch (fn, args) {
+    | (Ast.ERef("eq", _), [left, right]) => ctx->eqFolds(left, right)
+    | (Ast.ERef("not", _), [_]) => true
+    | (Ast.ERef(name, _), [_, _]) => Set.has(name, numericOps)
+    | _ => false
+  }
+
+/// Is this call an operator whose JS lowering never names its prelude helper?
+export let isShortCircuit = (fn, args, origin) => switch (origin, fn, args) {
+  | (Some("op"), Ast.ERef("and", _), [_, _]) => true
+  | (Some("op"), Ast.ERef("or", _), [_, _]) => true
+  | _ => false
+}
+
+/// Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
+/// arity 0 or 1 when its result is a function, so an over-application through
+/// an unknown callee still applies the result (ADR 0200).
+export let curries = (ctx: Gen.GCtx, arity, sp) =>
+  arity >= 2 || (arity <= 1 && (ctx.fnResult |> Option.exists(f => f(sp))))
+
+// Pipe placeholder (ADR 0153): `a |> f(x, _, y)` / `a -> f(x, _, y)` is
+// `f(x, a, y)`. infer.mochi repeats this lowering — keep the two in step.
+let isPipeHole = a => switch a { | Ast.ERef("_", _) => true | _ => false }
+
+export let hasPipeHole = right => switch right {
+  | Ast.ECall(_, rargs, _, _) => someOf(isPipeHole, rargs)
+  | _ => false
+}
+
+// `left` is evaluated once, before the call's arguments: anything but a plain
+// reference is bound to `$pipe` first, then every `_` reads that binding.
+let isPipeAtom = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
+export let fillPipeHole = (left, right, sp) => switch right {
+  | Ast.ECall(rfn, rargs, origin, _) => let v = isPipeAtom(left)
+      ? left
+      : Ast.ERef("$pipe", sp) in
+    let call = Ast.ECall(
+      rfn,
+      rargs |> map(a => isPipeHole(a) ? v : a),
+      origin,
+      sp
+    ) in
+      isPipeAtom(left) ? call : Ast.ELetIn("$pipe", sp, None, left, call, sp)
+  | _ => right
+}
+
+// Whether each member of a set literal is a number, string or bool: a literal,
+// or typed as one (`primOperand`). A spread may hold any member.
+export let primMembers = (ctx: Gen.GCtx, elements) =>
+  allOf(
+    el => switch el {
+      | Ast.SEExpr(ex) => isPrimLitKey(
+          ex
+        ) || (ctx.primOperand |> Option.exists(f => f(ex)))
+      | Ast.SESpread(_) => false
+    },
+    elements
+  )
+
+// ---- match -------------------------------------------------------------------
+// A match lowers to a ternary chain over its scrutinee (ADR 0113). The TS
+// backend keeps an @onrails/pattern chain, one `.with(...)` per arm, for the
+// matches `ternaryTypes` rules out.
+
+// A pattern always matches (-> `.otherwise`) when it binds without narrowing:
+// wildcard, plain name, or a record whose every field just binds.
+export let isCatchAll = p => switch p {
+  | Ast.PAs(pat, _, _, _) => isCatchAll(pat)
+  | Ast.PWild(_) => true
+  | Ast.PUnit(_) =>
+    // `()` is irrefutable: `unit` has exactly one inhabitant, so the type decides.
+    true
+  | Ast.PBind(_, _) => true
+  | Ast.PRecord(fields, _) => allOf(f => isCatchAll(f.pat), fields)
+  | Ast.PTuple(elems, _) =>
+    // a tuple always matches — position does the work (irrefutable product).
+    allOf(isCatchAll, elems)
+  | Ast.PArr(elems, rest, _) =>
+    // [...all] / @{...all} — a bare rest with no fixed head matches anything.
+    Array.length(elems) == 0 && Option.isSome(rest)
+  | Ast.PList(elems, rest, _) => Array.length(elems) == 0 && Option.isSome(rest)
+  | _ => false
+}
+
+export let isPList = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+
+// A switch is a "lazy-List match" when it has a narrowing `@{}`/`@{h,...t}`
+// arm (a lone `@{...all}` is a catch-all, not narrowing). check.ts guarantees
+// such a switch is exactly the empty + single-head-cons pair, so it lowers directly.
+export let isListMatch = arms =>
+  someOf(a => isPList(a.pattern) && !isCatchAll(a.pattern), arms)
+
+/// Does TypeScript's own narrowing on `_v` type this arm's bindings? A
+/// discriminant or literal test on `_v` itself does; a test on a nested field
+/// narrows only that field, so a destructuring that reaches past it needs the
+/// arm's `patTarget` (ADR 0031).
+export let isShallowArm = (ctx: Gen.GCtx, p) => switch p {
+  | Ast.PAs(pat, _, _, _) => isShallowPat(pat)
+  | _ => isShallowPat(p) || ctx.keys->patSlot(p) == ""
+}
+
+let isShallowPat = p => switch p {
+  | Ast.PCtor(_, args, _, _) => allOf(isFlatSub, args)
+  | Ast.PRecord(fields, _) => allOf(f => isFlatSub(f.pat), fields)
+  | Ast.PLit(_, _, _) => true
+  | Ast.PBool(_, _) => true
+  | Ast.PStr(_, _) => true
+  | _ => isCatchAll(p)
+}
+
+/// A match lowers to a ternary chain over `_v` (ADR 0113), except where the
+/// TypeScript backend could not type an arm's bindings: a nested pattern on a
+/// scrutinee whose type it cannot name keeps the `match()` form.
+export let ternaryTypes = (ctx: Gen.GCtx, arms, base) =>
+  Option.isNone(
+    ctx.guardBaseType
+  ) || Option.isSome(base) || allOf(a => ctx->isShallowArm(a.pattern), arms)
+
+// Only eliminate an Option that no arm can observe as a value. Constructor
+// layout and namespace checks keep local/imported variants on the normal path.
+export type OptionalMatch = {
+  binding: string,
+  present: Ast.Expr,
+  absent: Ast.Expr
+}
+
+let isOptionalNone = pattern => switch pattern {
+  | Ast.PCtor("None", args, ns, _) => Array.length(
+      args
+    ) == 0 && Option.isNone(ns)
+  | _ => false
+}
+
+let optionalMatchPair = (present, absent) =>
+  Option.isSome(
+    present.guard
+  ) || Option.isSome(absent.guard) || !isOptionalNone(absent.pattern)
+    ? None
+    : switch present.pattern {
+      | Ast.PCtor("Some", args, ns, _) => Array.length(
+          args
+        ) == 1 && Option.isNone(ns)
+          ? switch Array.get(0, args) {
+            | Some(Ast.PBind(name, _)) => Some(
+                { binding: name, present: present.body, absent: absent.body }
+              )
+            | Some(Ast.PWild(_)) => Some(
+                { binding: "", present: present.body, absent: absent.body }
+              )
+            | _ => None
+          }
+          : None
+      | _ => None
+    }
+
+export let optionalMatch = arms => switch arms {
+  | [a, b] => switch optionalMatchPair(a, b) {
+      | Some(plan) => Some(plan)
+      | None => optionalMatchPair(b, a)
+    }
+  | _ => None
+}
+
+/// Whether an optional-field scrutinee lowers through the fused Some/None path
+/// (builtin Option layout, two plain arms), so it never builds an Option.
+export let fusesOptionalMatch = (ctx: Gen.GCtx, arms: [Ast.MatchArm]) => switch (Map.get("Some", ctx.keys), Map.get("None", ctx.keys)) {
+  | (Some(["value"]), Some([])) => Option.isSome(optionalMatch(arms))
+  | _ => false
+}
+
+export type BuiltinMatchPlan = {
+  helper: string,
+  leftBinding: string,
+  left: Ast.Expr,
+  rightBinding: string,
+  right: Ast.Expr
+}
+
+let builtinPayload = (pattern, ctor, arity) => switch pattern {
+  | Ast.PCtor(name, args, None, _) when name == ctor => switch (arity, args) {
+      | (0, []) => Some("")
+      | (1, [Ast.PBind(name, _)]) => Some(name)
+      | (1, [Ast.PWild(_)]) => Some("")
+      | _ => None
+    }
+  | _ => None
+}
+
+let builtinPair = (ctx: Gen.GCtx, left, right, helper, leftCtor, rightCtor, leftArity) =>
+  Option.isSome(
+    left.guard
+  ) || Option.isSome(
+    right.guard
+  ) || Map.has(
+    leftCtor,
+    ctx.customCtorKeys
+  ) || Map.has(rightCtor, ctx.customCtorKeys) || Set.has(helper, ctx.userNames)
+    ? None
+    : switch (builtinPayload(left.pattern, leftCtor, leftArity), builtinPayload(right.pattern, rightCtor, 1)) {
+      | (Some(leftBinding), Some(rightBinding)) => Some(
+          {
+            helper,
+            leftBinding,
+            left: left.body,
+            rightBinding,
+            right: right.body
+          }
+        )
+      | _ => None
+    }
+
+let builtinMatchPair = (ctx: Gen.GCtx, left, right) => switch (Map.get("Err", ctx.keys), Map.get("Ok", ctx.keys)) {
+  | (Some(["error"]), Some(["value"])) => switch ctx->builtinPair(left, right, "_Result_match", "Err", "Ok", 1) {
+      | Some(plan) => Some(plan)
+      | None => ctx->builtinOptionPair(left, right)
+    }
+  | _ => ctx->builtinOptionPair(left, right)
+}
+
+let builtinOptionPair = (ctx: Gen.GCtx, left, right) => switch (Map.get("None", ctx.keys), Map.get("Some", ctx.keys)) {
+  | (Some([]), Some(["value"])) => ctx->builtinPair(
+      left,
+      right,
+      "_Option_match",
+      "None",
+      "Some",
+      0
+    )
+  | _ => None
+}
+
+export let builtinMatchPlan = (ctx: Gen.GCtx, scrutinee, arms) =>
+  // Immediate optional-field matching retains the allocation-free fused path.
+  switch scrutinee {
+    | Ast.EField(_, _, true, _) when Option.isSome(optionalMatch(arms)) => None
+    | _ => switch arms {
+        | [left, right] => switch ctx->builtinMatchPair(left, right) {
+            | Some(plan) => Some(plan)
+            | None => ctx->builtinMatchPair(right, left)
+          }
+        | _ => None
+      }
+  }
+
+// Sub-pattern flat matcher-object form can express: bind, wildcard, or a
+// primitive literal (the matcher compares values with `!==`, so only
+// primitives are meaningful there). Anything deeper routes to guard form.
+export let isFlatSub = p => switch p {
+  | Ast.PAs(_, _, _, _) => false
+  | Ast.PBind(_, _) => true
+  | Ast.PWild(_) => true
+  | Ast.PLit(_, _, _) => true
+  | Ast.PBool(_, _) => true
+  | Ast.PStr(_, _) => true
+  | _ => false
+}
+
+// Need `@onrails/pattern` import? Only if a match lowers to a `match()`
+// chain (`ternaryTypes` says which do). A lazy-List switch lowers to a plain IIFE instead, so a program that
+// only ever destructures Lists imports nothing.
+let usesMatchLibArm = (ctx: Gen.GCtx, a) =>
+  switch a.guard {
+    | Some(g) => ctx->usesMatchLib(g)
+    | None => false
+  } || ctx->usesMatchLib(a.body)
+
+export let usesMatchLib = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.ENum(_, _, _) => false
+  | Ast.EUnit(_) => false
+  | Ast.EBool(_, _) => false
+  | Ast.EStr(_, _) => false
+  | Ast.ERef(_, _) => false
+  | Ast.ECall(fn, args, _, _) => ctx->usesMatchLib(
+      fn
+    ) || someOf(x => ctx->usesMatchLib(x), args)
+  | Ast.ELambda(_, body, _) => ctx->usesMatchLib(body)
+  | Ast.ELetIn(_, _, _, value, body, _) => ctx->usesMatchLib(
+      value
+    ) || ctx->usesMatchLib(body)
+  | Ast.ELetBind(_, _, _, value, body, _) => ctx->usesMatchLib(
+      value
+    ) || ctx->usesMatchLib(body)
+  | Ast.EPipe(left, right, _, _) => ctx->usesMatchLib(
+      left
+    ) || ctx->usesMatchLib(right)
+  | Ast.EDo(exprs, _) => someOf(x => ctx->usesMatchLib(x), exprs)
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->usesMatchLib(
+      cond
+    ) || (ctx->usesMatchLib(thenE) || ctx->usesMatchLib(elseE))
+  | Ast.EMatch(scrutinee, arms0, _) => let arms = splitOrArms(
+      ctx.keys,
+      arms0
+    ) in
+      !isListMatch(
+        arms
+      ) && !(ctx->ternaryTypes(
+        arms,
+        hook1(ctx.guardBaseType, scrutinee)
+      )) || (ctx->usesMatchLib(
+        scrutinee
+      ) || someOf(a => ctx->usesMatchLibArm(a), arms))
+  | Ast.ELoop(params, body, _) => someOf(
+      p => ctx->usesMatchLib(p.init),
+      params
+    ) || ctx->usesMatchLib(body)
+  | Ast.ERecur(args, _) => someOf(x => ctx->usesMatchLib(x), args)
+  | Ast.ERecord(fields, spread, _) => switch spread {
+      | Some(s) => ctx->usesMatchLib(s)
+      | None => false
+    } || someOf(f => ctx->usesMatchLib(f.value), fields)
+  | Ast.EField(target, _, _, _) => ctx->usesMatchLib(target)
+  | Ast.ETuple(elements, _) => someOf(x => ctx->usesMatchLib(x), elements)
+  | Ast.EArr(elements, _) => someOf(
+      el =>
+        ctx->usesMatchLib(
+          switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }
+        ),
+      elements
+    )
+  | Ast.EList(elements, _) => someOf(
+      el =>
+        ctx->usesMatchLib(
+          switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }
+        ),
+      elements
+    )
+  | Ast.ESet(elements, _) => someOf(
+      el =>
+        ctx->usesMatchLib(
+          switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }
+        ),
+      elements
+    )
+  | Ast.EMap(entries, _) => someOf(
+      en => ctx->usesMatchLib(en.key) || ctx->usesMatchLib(en.value),
+      entries
+    )
+  | Ast.EInterp(parts, _) => someOf(
+      p => switch p {
+        | Ast.IPLit(_) => false
+        | Ast.IPExpr(ex) => ctx->usesMatchLib(ex)
+      },
+      parts
+    )
+}
+
+/// A call that lowers to the raw twin (`genCalleeFor`, ADR 0149) and so never
+/// names the public binding. JSX calls (`origin`) go through `tsxCall` and do.
+export let isTwinCall = (ctx: Gen.GCtx, fn, argc, origin) => switch fn {
+  | Ast.ERef(name, _) => switch origin {
+      | None => switch Map.get(name, ctx.rawArity) {
+          | Some(n) => n == argc
+          | None => false
+        }
+      | Some(_) => false
+    }
+  | _ => false
+}
