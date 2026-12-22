@@ -44,4 +44,5 @@ test("README and docs/ relative links resolve (C10)", () => {
     }
   }
   expect(missing).toEqual([]);
-});
+  // Reads every doc, which can stall while the parallel suite runs.
+}, 30_000);

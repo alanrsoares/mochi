@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "217b5838395e5c56cff9b22c72d14d4e0bf42d5f",
+  "sourceRevision": "b6ebb72af9bd75aa2a10759e8de156f08718601f",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -35,7 +35,7 @@
     "packages/compiler/src/lexer/lexer.ts": "b6e0631b7d67cf40f533f4f6d87eefd3c29066c66dc354a1c6be12bbc5836d79",
     "packages/compiler/src/lexer/str-scan.ts": "ec42d25e16bfefce80621abd58152b78a4c5afedfedaa78a9bc31a3c35a8079d",
     "packages/compiler/src/module/host.d.mts": "6f27fc7b7e685aee0f421e35324b376e74c73b85a64b966a1674abbdd090067d",
-    "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
+    "packages/compiler/src/module/host.mjs": "230ff9ec78b3e76620d8ad2d03c71e309c2b65b19e7ed170a0bca4ca815e519f",
     "packages/compiler/src/module/module.ts": "5004e5363b76ae54d2441d9f8af3407d2a7e61007ea8ce87372e237314e07403",
     "packages/compiler/src/parser/parser.ts": "097cae21e7f9dbc55a646c9cd199819e11435b0c15272dd2889c449fc787e36a",
     "packages/compiler/src/prelude/prelude.gen.ts": "3222c4230dd7bd87a4357d0fd4ac5c51ab11f716d4ae1b57f52603e09fa91fed",
@@ -89,7 +89,7 @@
     "packages/compiler/src/lexer/lexer.ts": "5e63038fe061392f7d5fe703934d40225b06e0cb8ca42bc495008e77adfd5b58",
     "packages/compiler/src/lexer/str-scan.ts": "e13c97d1125affedf17055385c6a1cd9a3bf92ee835f7bf05e7a388c0833c9e1",
     "packages/compiler/src/module/host.d.mts": "29630e71b730d3d2b683efd7e25d861d91050674d0f609cf85220eeb27b7a35c",
-    "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
+    "packages/compiler/src/module/host.mjs": "230ff9ec78b3e76620d8ad2d03c71e309c2b65b19e7ed170a0bca4ca815e519f",
     "packages/compiler/src/module/module.ts": "02e568b8bc74a151f48b67a9cad0665574f00609983379dfa78c84ed4301e739",
     "packages/compiler/src/parser/parser.ts": "b8a7465dbef7be24eee30d72ad8259bd936b0b22a85ecef1683654a2e6e3dc09",
     "packages/compiler/src/prelude/prelude.gen.ts": "4bdaf8780b65a66d285e9b965bc90ed12ff355c7ea9d5b174281407e1001aa51",

@@ -5,7 +5,7 @@
 // `Promise<Result>`, per the railway conventions).
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 
 // mochi Result runtime shape: { _tag: "Ok", value } | { _tag: "Err", error }.
 const Ok = (value) => ({ _tag: "Ok", value });
@@ -54,7 +54,10 @@ export const resolveImport = (importer, spec) => {
 // imported from `from`, extension stripped and `./`-prefixed. The emitted TS
 // graph's cross-module `import type` lines are written with it (ADR 0090).
 export const relSpec = (from, to) => {
-  const rel = relative(dirname(from), to).replace(/\.mochi$/, "");
+  // Windows gives backslashes, which an import specifier reads as escapes.
+  const rel = relative(dirname(from), to)
+    .replaceAll(sep, "/")
+    .replace(/\.mochi$/, "");
   return rel.startsWith(".") ? rel : `./${rel}`;
 };
 
