@@ -14,7 +14,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 |---|---|---|
 | lex | `packages/compiler/src/lexer/lexer.mochi` | text → tokens with half-open spans and attached docs |
 | parse | `packages/compiler/src/parser/parser.mochi` | Pratt parser → `Program`; errors are values, recovery preserves holes |
-| check | `packages/compiler/src/check/check.mochi` | name registry, duplicate-decl, `switch` exhaustiveness (incl. imported variants) |
+| check | `packages/compiler/src/check/check.mochi` | reserved and duplicate names, type declarations, `loop` / `recur`, `switch` exhaustiveness (incl. imported variants); one rules module each ([ADR 0246](adr/0246-the-checker-has-one-collector-per-rule.md)) |
 | typecheck | `packages/compiler/src/infer/infer.mochi` | Algorithm W (mutual recursion via Tarjan SCC), row+type unification (`unify`, `schemes`) |
 | codegen | `packages/compiler/src/codegen/codegen.mochi` | **pure, non-failing** AST → JS; TS backend in `typescript.mochi` |
 

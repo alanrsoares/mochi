@@ -170,3 +170,24 @@ export let mapChildren = (e, f) => switch e {
       sp
     )
 }
+
+/// The top-level expressions of a program, in order.
+export let stmtExprs = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => [value]
+      | Ast.SExpr(value, _) => [value]
+      | _ => []
+    })
+
+/// The direct parts of a type expression.
+export let typeChildren = te => switch te {
+  | Ast.TyName(_, _) => []
+  | Ast.TyArrow(from, to, _) => [from, to]
+  | Ast.TyApp(_, args, _) => args
+  | Ast.TyTuple(elems, _) => elems
+  | Ast.TyList(elem, _) => [elem]
+  | Ast.TyQual(_, _, _, args, _) => args
+  | Ast.TyLit(_, _) => []
+  | Ast.TyUnion(members, _) => members
+}

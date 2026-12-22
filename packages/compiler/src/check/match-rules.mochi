@@ -1,0 +1,471 @@
+// The rules of one `switch`: its patterns are well formed, every arm can match,
+// and the arms cover every value.
+
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, patSpan } from "../ast/spans.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
+import { checkErr } from "../ast/ctors.mochi"
+import {
+  checkExhaustiveM,
+  isWideWitnessM,
+  showWitness,
+  ExOk,
+  ExWitness,
+  ExFuel
+} from "./usefulness.mochi"
+
+type CErr = { message: string, start: number, end: number }
+
+// --- generic loops (early-exit `for` loops from the TS original) ---
+
+let firstSomeFrom = (f, xs, i0) =>
+  loop (i = i0) {
+    switch Array.get(i, xs) {
+      | None => None
+      | Some(x) => switch f(x) { | Some(e) => Some(e) | None => recur(i + 1) }
+    }
+  }
+let firstSome = (f, xs) => firstSomeFrom(f, xs, 0)
+
+let allOfFrom = (f, xs, i0) =>
+  loop (i = i0) {
+    switch Array.get(i, xs) {
+      | None => true
+      | Some(x) => f(x) ? recur(i + 1) : false
+    }
+  }
+let allOf = (f, xs) => allOfFrom(f, xs, 0)
+
+let someOfFrom = (f, xs, i0) =>
+  loop (i = i0) {
+    switch Array.get(i, xs) {
+      | None => false
+      | Some(x) => f(x) ? true : recur(i + 1)
+    }
+  }
+let someOf = (f, xs) => someOfFrom(f, xs, 0)
+
+// --- pattern shape predicates ---
+
+// A pattern is a catch-all when it always matches. A record pattern does so
+// only when every field just binds; a bare rest matches any list.
+let isCatchAll = p => switch p {
+  | Ast.PWild(_) => true
+  | Ast.PUnit(_) =>
+    // `()` is irrefutable: `unit` has exactly one inhabitant, so the type decides.
+    true
+  | Ast.PBind(_, _) => true
+  | Ast.PAs(pat, _, _, _) => isCatchAll(pat)
+  | Ast.PRecord(fields, _) => allOf(f => isCatchAll(f.pat), fields)
+  | Ast.PTuple(elems, _) => allOf(isCatchAll, elems)
+  | Ast.PArr(elems, rest, _) => Array.length(elems) == 0 && Option.isSome(rest)
+  | Ast.PList(elems, rest, _) => Array.length(elems) == 0 && Option.isSome(rest)
+  | _ => false
+}
+
+let isPList = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+let isPCtor = p => switch p { | Ast.PCtor(_, _, _, _) => true | _ => false }
+let ctorNameOf = p => switch p { | Ast.PCtor(name, _, _, _) => name | _ => "" }
+let patCtorKey = (ctor, ns) => switch ns {
+  | Some(alias) => "${alias}.${ctor}"
+  | None => ctor
+}
+
+// eager `[...]` and lazy `@{...}` share one exhaustiveness rule; both carry
+// (elems, rest).
+let seqElemsRest = p => switch p {
+  | Ast.PArr(elems, rest, _) => Some((elems, rest))
+  | Ast.PList(elems, rest, _) => Some((elems, rest))
+  | _ => None
+}
+
+// --- registry --- (derivation lives in ctors.mochi — the shared
+// constructor-knowledge module; buildRegistry/exportedRegistry import from it)
+
+// --- pattern validation (nested ctors exist with the right arity; lazy-List
+// patterns cannot nest — matching pulls from the sequence) ---
+
+let checkPattern = (p, reg, top) => switch p {
+  | Ast.PAs(pat, _, _, _) => checkPattern(pat, reg, top)
+  | Ast.PCtor(ctor, args, ns, sp) => let key = patCtorKey(ctor, ns) in
+      switch Map.get(key, reg.ctors) {
+        | None => Some(checkErr("unknown constructor '${key}'", sp))
+        | Some(info) => Array.length(args) == info.arity
+            ? firstSome(a => checkPattern(a, reg, false), args)
+            : Some(
+              checkErr(
+                "constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(Array.length(args))}",
+                sp
+              )
+            )
+      }
+  | Ast.PRecord(fields, _) => firstSome(
+      f => checkPattern(f.pat, reg, false),
+      fields
+    )
+  | Ast.PTuple(elems, _) => firstSome(el => checkPattern(el, reg, false), elems)
+  | Ast.PArr(elems, rest, _) => firstSome(
+      el => checkPattern(el, reg, false),
+      elems
+    )
+      |> Option.orElse(
+        switch rest { | Some(r) => checkPattern(r, reg, false) | None => None }
+      )
+  | Ast.PList(elems, rest, sp) => top
+      ? firstSome(el => checkPattern(el, reg, false), elems)
+        |> Option.orElse(
+          switch rest {
+            | Some(r) => checkPattern(r, reg, false)
+            | None => None
+          }
+        )
+      : Some(
+        checkErr(
+          "lazy-List pattern cannot nest inside another pattern (matching pulls from the sequence)",
+          sp
+        )
+      )
+  | Ast.POr(alts, sp) => checkOrPattern(alts, sp, reg)
+  | _ => None
+}
+
+// --- or-patterns (ADR 0022): consistent binds across alternatives ---
+
+// Map each name a pattern binds to a private structural path — internally
+// consistent only, to compare or-pattern alternatives against each other.
+// A name bound twice in one pattern is an error.
+let binderPathsArgs = (args, i, at, acc) => switch Array.get(i, args) {
+  | None => Ok(acc)
+  | Some(a) => a->binderPaths("${at}.a${show(i)}", acc)
+      |> Result.flatMap(acc2 => binderPathsArgs(args, i + 1, at, acc2))
+}
+let binderPathsFields = (fields, i, at, acc) => switch Array.get(i, fields) {
+  | None => Ok(acc)
+  | Some(f) => f.pat->binderPaths("${at}.${f.label}", acc)
+      |> Result.flatMap(acc2 => binderPathsFields(fields, i + 1, at, acc2))
+}
+let binderPathsElems = (elems, i, at, acc) => switch Array.get(i, elems) {
+  | None => Ok(acc)
+  | Some(e) => e->binderPaths("${at}.t${show(i)}", acc)
+      |> Result.flatMap(acc2 => binderPathsElems(elems, i + 1, at, acc2))
+}
+let binderPaths = (p, at, acc) => switch p {
+  | Ast.PAs(pat, name, nameSp, _) => pat->binderPaths(at, acc)
+      |> Result.flatMap(acc1 =>
+        Map.has(name, acc1)
+          ? Err(checkErr("pattern binds '${name}' more than once", nameSp))
+          : Ok(Map.set(name, at, acc1)))
+  | Ast.PBind(name, sp) => Map.has(name, acc)
+      ? Err(checkErr("pattern binds '${name}' more than once", sp))
+      : Ok(Map.set(name, at, acc))
+  | Ast.PCtor(_, args, _, _) => binderPathsArgs(args, 0, at, acc)
+  | Ast.PRecord(fields, _) => binderPathsFields(fields, 0, at, acc)
+  | Ast.PTuple(elems, _) => binderPathsElems(elems, 0, at, acc)
+  | Ast.PArr(elems, rest, _) => binderPathsElems(elems, 0, at, acc)
+      |> Result.flatMap(acc1 => switch rest {
+        | Some(r) => r->binderPaths("${at}.rest", acc1)
+        | None => Ok(acc1)
+      })
+  | _ => Ok(acc)
+}
+
+// Validate + collect a binder-path map per alt: no catch-all/array/list alts,
+// each alt itself well-formed (nested ctors exist etc.).
+let altMapsFrom = (alts, i, reg, acc) => switch Array.get(i, alts) {
+  | None => Ok(acc)
+  | Some(alt) => isCatchAll(alt)
+      ? Err(
+        checkErr(
+          "an or-pattern alternative can't be a catch-all (`_` or a bare binding)",
+          patSpan(alt)
+        )
+      )
+      : Option.isSome(seqElemsRest(alt))
+      ? Err(
+        checkErr(
+          "array/list patterns can't appear as an or-pattern alternative",
+          patSpan(alt)
+        )
+      )
+      : switch checkPattern(alt, reg, false) {
+        | Some(e) => Err(e)
+        | None => let? m = binderPaths(alt, "", #{}) in
+            altMapsFrom(alts, i + 1, reg, Array.append(m, acc))
+      }
+}
+
+// All alt maps must bind exactly the same names at the same position — the
+// arm's single destructure must serve every alt.
+let missingNameErr = (name, sp) =>
+  checkErr(
+    "or-pattern alternatives must bind the same names ('${name}' is missing in an alternative)",
+    sp
+  )
+
+let consistentBindsFrom = (maps, i, ref, sp) => switch Array.get(i, maps) {
+  | None => None
+  | Some(m) => firstSome(
+      name => Map.has(name, m) ? None : Some(missingNameErr(name, sp)),
+      Map.keys(ref)
+    )
+      |> Option.orElse(
+        firstSome(
+          name =>
+            Map.has(name, ref)
+              ? Map.getOr("", name, ref) == Map.getOr("", name, m)
+                ? None
+                : Some(
+                  checkErr(
+                    "or-pattern binds '${name}' at a differing position across alternatives",
+                    sp
+                  )
+                )
+              : Some(missingNameErr(name, sp)),
+          Map.keys(m)
+        )
+      )
+      |> Option.orElse(consistentBindsFrom(maps, i + 1, ref, sp))
+}
+
+let checkOrPattern = (alts, sp, reg) => switch altMapsFrom(alts, 0, reg, []) {
+  | Err(e) => Some(e)
+  | Ok(maps) => switch Array.head(maps) {
+      | None => None
+      | Some(ref) => consistentBindsFrom(maps, 1, ref, sp)
+    }
+}
+
+// --- match exhaustiveness ---
+
+// A guarded arm never counts toward exhaustiveness — the guard can be false.
+let armUnguardedCatchAll = a => isCatchAll(a.pattern) && Option.isNone(a.guard)
+
+// Guards vs lazy Lists: a guarded arm still pulls from the sequence to test
+// its pattern, and the buffering codegen has no guard slot — reject.
+let guardErrs = (arms: [Ast.MatchArm], listSwitch) =>
+  firstSome(
+    a => switch a.guard {
+      | None => None
+      | Some(g) => isPList(a.pattern) || listSwitch
+          ? Some(
+            checkErr(
+              "`when` guards are unsupported in a lazy-List switch (matching pulls from the sequence)",
+              exprSpan(g)
+            )
+          )
+          : None
+    },
+    arms
+  )
+
+// An arm after an unguarded catch-all can never match — reject rather than
+// let codegen silently reorder it.
+let firstCatchIdx = (arms: [Ast.MatchArm], i0) =>
+  loop (i = i0) {
+    switch Array.get(i, arms) {
+      | None => None
+      | Some(a) => armUnguardedCatchAll(a) ? Some(i) : recur(i + 1)
+    }
+  }
+let unreachableAfterCatch = arms => switch firstCatchIdx(arms, 0) {
+  | None => None
+  | Some(i) => switch Array.get(i + 1, arms) {
+      | None => None
+      | Some(a) => Some(
+          checkErr(
+            "unreachable arm: a catch-all arm above it matches first",
+            patSpan(a.pattern)
+          )
+        )
+    }
+}
+
+// TS returns `error | null | undefined` here; a variant says it straight.
+type SeqCheck =
+  | SeqNotSeq
+  | SeqTotal
+  | SeqFail(e: CErr)
+
+// A list switch is total iff it covers `[]` and single-head cons `[x, ...xs]`
+// (length 0 and length ≥ 1); fixed-length arms don't prove totality.
+let checkSeqExhaustive = (arms: [Ast.MatchArm], mSpan) =>
+  let seqs = arms
+    |> filter(a =>
+      Option.isNone(a.guard) && Option.isSome(seqElemsRest(a.pattern)))
+    |> map(a => a.pattern) in
+    Array.length(seqs) == 0
+      ? SeqNotSeq
+      : let hasEmpty = someOf(
+        p => switch seqElemsRest(p) {
+          | Some((elems, rest)) => Array.length(
+              elems
+            ) == 0 && Option.isNone(rest)
+          | None => false
+        },
+        seqs
+      ) in
+      let hasCons = someOf(
+        p => switch seqElemsRest(p) {
+          | Some((elems, rest)) => Array.length(
+              elems
+            ) == 1 && Option.isSome(rest)
+          | None => false
+        },
+        seqs
+      ) in
+        hasEmpty && hasCons
+          ? SeqTotal
+          : SeqFail(
+            checkErr(
+              "non-exhaustive list switch: cover `[]` and `[x, ...xs]` (or add `_`)",
+              mSpan
+            )
+          )
+
+// Constructor arms: known ctor, right arity, one owning type. An arm covers
+// its ctor only when every argument is irrefutable — a narrowing arm
+// (`Sm(Sm(n))`, `Sm(0)`) matches a strict subset and must not count.
+let ctorLoop = (arms, i, reg, owner, covered) => switch Array.get(i, arms) {
+  | None => Ok((owner, covered))
+  | Some(a) => switch a.pattern {
+      | Ast.PCtor(ctor, args, ns, sp) => let key = patCtorKey(ctor, ns) in
+          switch Map.get(key, reg.ctors) {
+            | None => Err(checkErr("unknown constructor '${key}'", sp))
+            | Some(info) => Array.length(args) != info.arity
+                ? Err(
+                  checkErr(
+                    "constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(Array.length(args))}",
+                    sp
+                  )
+                )
+                : switch owner {
+                  | Some(own) when own != info.owner => Err(
+                      checkErr(
+                        "switch mixes variants of '${own}' and '${info.owner}'",
+                        sp
+                      )
+                    )
+                  | _ => let covered2 = allOf(
+                      isCatchAll,
+                      args
+                    ) && Option.isNone(a.guard)
+                      ? Set.add(ctor, covered)
+                      : covered in
+                      ctorLoop(arms, i + 1, reg, Some(info.owner), covered2)
+                }
+          }
+      | _ => ctorLoop(arms, i + 1, reg, owner, covered)
+    }
+}
+
+// Lazy Lists keep their own depth-1 rule: matching one pulls from its
+// generator, so it cannot be reasoned about positionally and the matrix treats
+// the column as opaque.
+let seqVerdict = (arms: [Ast.MatchArm], mSpan) => switch checkSeqExhaustive(arms, mSpan) {
+  | SeqTotal => None
+  | SeqFail(e) => Some(e)
+  | SeqNotSeq => None
+}
+
+// A guarded arm proves nothing — the guard can be false — so only unguarded
+// patterns enter the matrix, and only unguarded ctor arms count as having
+// "named" a constructor for reporting.
+let unguardedPatterns = arms =>
+  arms |> Array.flatMap(a => Option.isNone(a.guard) ? [a.pattern] : [])
+
+let namedUnguarded = leaves =>
+  Set.fromArray(
+    leaves
+      |> Array.flatMap(a =>
+        isPCtor(a.pattern) && Option.isNone(a.guard)
+          ? [ctorNameOf(a.pattern)]
+          : [])
+  )
+
+let matrixVerdict = (arms: [Ast.MatchArm], leaves, ownerOpt, mSpan, reg) => switch checkExhaustiveM(unguardedPatterns(arms), reg) {
+  | ExOk => None
+  | ExFuel => Some(
+      checkErr(
+        "switch too complex to prove exhaustive — add a `_` catch-all arm",
+        mSpan
+      )
+    )
+  | ExWitness(w) => let own = Option.unwrapOr("", ownerOpt) in
+    let named = namedUnguarded(leaves) in
+    let absent = Map.getOr([], own, reg.types)
+      |> filter(c => !Set.has(c, named)) in
+      // A witness that is one constructor over nothing but wildcards is the
+      // shape the pre-matrix checker reported as `missing X`. Keep that
+      // wording for it; only a genuinely nested gap pays for the longer form.
+      isWideWitnessM(w) && own != "" && Array.length(absent) > 0
+        ? Some(
+          checkErr(
+            "non-exhaustive switch on '${own}': missing ${Str.join(", ", absent)}",
+            mSpan
+          )
+        )
+        : Some(
+          checkErr(
+            "non-exhaustive switch: '${showWitness(w)}' is not matched",
+            mSpan
+          )
+        )
+}
+
+// Flatten an or-pattern arm into one leaf per alternative, each sharing the
+// arm's guard (ADR 0022) — dropping `body` normalizes the shape so the array
+// stays homogeneous.
+let leavesOfArm = a => switch a.pattern {
+  | Ast.POr(alts, _) => alts |> map(alt => { pattern: alt, guard: a.guard })
+  | _ => [{ pattern: a.pattern, guard: a.guard }]
+}
+
+let checkMatch = (arms: [Ast.MatchArm], mSpan, reg) => switch firstSome(a => checkPattern(a.pattern, reg, true), arms) {
+  | Some(e) => Some(e)
+  | None => let listSwitch = someOf(
+      a => isPList(a.pattern) && !isCatchAll(a.pattern),
+      arms
+    ) in
+      switch guardErrs(arms, listSwitch) {
+        | Some(e) => Some(e)
+        | None => switch unreachableAfterCatch(arms) {
+            | Some(e) => Some(e)
+            | None => let hasCatchAll = someOf(armUnguardedCatchAll, arms) in
+              // An or-pattern arm contributes each alternative to coverage,
+              // sharing the arm's guard (ADR 0022) — flatten to leaves so the
+              // ctor/bool logic below sees each one.
+              let leaves = arms |> Array.flatMap(leavesOfArm) in
+              let ctorArms = leaves |> filter(a => isPCtor(a.pattern)) in
+                someOf(a => isPList(a.pattern), arms)
+                  ?
+                    // An unguarded catch-all settles a list switch without
+                    // consulting the list rule — `@{...all}` matches every value.
+                    hasCatchAll ? None : seqVerdict(arms, mSpan)
+                  : switch ctorLoop(ctorArms, 0, reg, None, Set.fromArray([])) {
+                    | Err(e) => Some(e)
+                    | Ok((ownerOpt, _)) => matrixVerdict(
+                        arms,
+                        leaves,
+                        ownerOpt,
+                        mSpan,
+                        reg
+                      )
+                  }
+          }
+      }
+}
+
+// Inner switches come before the switch that holds them.
+let exprMatchErrs = (e, reg) =>
+  Array.flatMap(x => exprMatchErrs(x, reg), children(e))
+    ++ switch e {
+      | Ast.EMatch(_, arms, sp) => switch checkMatch(arms, sp, reg) {
+          | Some(err) => [err]
+          | None => []
+        }
+      | _ => []
+    }
+
+/// The errors of every `switch` in a program, at most one for each.
+export let matchErrs = (stmts, reg) =>
+  Array.flatMap(e => exprMatchErrs(e, reg), stmtExprs(stmts))

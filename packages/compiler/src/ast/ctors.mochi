@@ -113,12 +113,13 @@ let seedRegDeclsFrom = (decls, i, reg) => switch Array.get(i, decls) {
     )
 }
 
-let ctorErr = (message, sp) => { message, start: sp.start, end: sp.end }
+/// A checker error at a span.
+export let checkErr = (message, sp) => { message, start: sp.start, end: sp.end }
 
 let ctorsInto = (ctors, i, owner, sp, acc) => switch Array.get(i, ctors) {
   | None => Ok(acc)
   | Some(c) => Map.has(c.name, acc)
-      ? Err(ctorErr("duplicate constructor '${c.name}'", sp))
+      ? Err(checkErr("duplicate constructor '${c.name}'", sp))
       : ctors->ctorsInto(
         i + 1,
         owner,
@@ -133,7 +134,7 @@ let buildLoop = (stmts, i, reg) => switch Array.get(i, stmts) {
       name,
       reg.types
     )
-      ? Err(ctorErr("duplicate type '${name}'", sp))
+      ? Err(checkErr("duplicate type '${name}'", sp))
       : ctors->ctorsInto(0, name, sp, reg.ctors)
         |> Result.flatMap(cs =>
           stmts->buildLoop(

@@ -1,0 +1,125 @@
+// The rules of `loop` and `recur` (ADR 0056).
+
+import * as Ast from "../ast/ast.mochi"
+import { checkErr } from "../ast/ctors.mochi"
+import { children, paramDefaults, stmtExprs } from "../ast/walk.mochi"
+
+// `recur` belongs to the nearest loop and is only sound in a tail position:
+// codegen lowers it to a mutable rebind plus `continue`. Lambda and let-bind
+// bodies begin new call frames, while ternary, switch, and let-in bodies retain
+// the enclosing tail position.
+type LoopFrame = { arity: number, names: Set<string> }
+
+let loopParamErrors = params =>
+  loop (i = 0, seen = Set.fromArray([]), errors = []) {
+    switch Array.get(i, params) {
+      | None => errors
+      | Some(p) => recur(
+          i + 1,
+          Set.add(p.name, seen),
+          Set.has(p.name, seen)
+            ? [
+              ...errors,
+              checkErr("duplicate loop param '${p.name}'", p.nameSpan)
+            ]
+            : errors
+        )
+    }
+  }
+
+let recurErrs = (args, sp, frame: Option<LoopFrame>, tail) => switch frame {
+  | None => [checkErr("'recur' is only legal inside a loop body", sp)]
+  | Some(current) => [
+      ...!tail
+        ? [
+          checkErr("'recur' must be in tail position of its enclosing loop", sp)
+        ]
+        : [],
+      ...Array.length(args) != current.arity
+        ? [
+          checkErr(
+            "'recur' takes ${show(current.arity)} argument${current.arity == 1 ? "" : "s"} (one per loop param), got ${show(Array.length(args))}",
+            sp
+          )
+        ]
+        : []
+    ]
+}
+
+let shadowErrs = (name, sp, frame: Option<LoopFrame>) => switch frame {
+  | Some(current) when Set.has(name, current.names) => [
+      checkErr(
+        "'${name}' shadows a loop param inside the loop body; rename it",
+        sp
+      )
+    ]
+  | _ => []
+}
+
+let allErrs = (es, frame: Option<LoopFrame>) =>
+  Array.flatMap(x => exprLoopErrs(x, frame, false), es)
+
+// Only the last expression of a `do` keeps the tail position.
+let doErrs = (exprs, frame: Option<LoopFrame>, tail) => switch exprs {
+  | [] => []
+  | [last] => exprLoopErrs(last, frame, tail)
+  | [e, ...rest] => exprLoopErrs(e, frame, false) ++ doErrs(rest, frame, tail)
+}
+
+let exprLoopErrs = (e, frame: Option<LoopFrame>, tail) => switch e {
+  | Ast.ELoop(params, body, _) => [
+      ...loopParamErrors(params),
+      ...allErrs(params |> map(p => p.init), frame),
+      ...exprLoopErrs(
+        body,
+        Some(
+          {
+            arity: Array.length(params),
+            names: params |> map(p => p.name) |> Set.fromArray
+          }
+        ),
+        true
+      )
+    ]
+  | Ast.ERecur(args, sp) => [
+      ...recurErrs(args, sp, frame, tail),
+      ...allErrs(args, frame)
+    ]
+  | Ast.ETernary(cond, thenE, elseE, _) => [
+      ...exprLoopErrs(cond, frame, false),
+      ...exprLoopErrs(thenE, frame, tail),
+      ...exprLoopErrs(elseE, frame, tail)
+    ]
+  | Ast.EMatch(scrutinee, arms, _) => [
+      ...exprLoopErrs(scrutinee, frame, false),
+      ...Array.flatMap(
+        arm =>
+          [
+            ...switch arm.guard {
+              | Some(guard) => exprLoopErrs(guard, frame, false)
+              | None => []
+            },
+            ...exprLoopErrs(arm.body, frame, tail)
+          ],
+        arms
+      )
+    ]
+  | Ast.ELetIn(name, nameSp, _, value, body, _) => [
+      ...shadowErrs(name, nameSp, frame),
+      ...exprLoopErrs(value, frame, false),
+      ...exprLoopErrs(body, frame, tail)
+    ]
+  | Ast.ELetBind(_, _, _, value, body, _) => [
+      ...exprLoopErrs(value, frame, false),
+      ...exprLoopErrs(body, None, false)
+    ]
+  | Ast.ELambda(params, body, _) => [
+      ...allErrs(paramDefaults(params), None),
+      ...exprLoopErrs(body, None, false)
+    ]
+  | Ast.EDo(exprs, _) => doErrs(exprs, frame, tail)
+  | _ => allErrs(children(e), frame)
+}
+
+/// Every misplaced `recur` and invalid `loop` in a program.
+export let loopErrs = stmts => allErrs(stmtExprs(stmts), None)

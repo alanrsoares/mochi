@@ -1,5 +1,5 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
-import { check, checkAll } from "./check.mochi"
+import { check, checkAll, checkAllWith } from "./check.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 
@@ -143,8 +143,216 @@ testEach("checker rejects invalid declarations and switches", [
     label: "lambda is a loop boundary",
     src: "let f = loop (i = 0) { map(x => recur(x), [1]) }",
     want: "only legal inside a loop"
+  },
+  {
+    label: "a switch in a parameter default covers every case",
+    src: "type T = | A | B\nlet f = (t, ~n = switch t { | A => 1 }) => n",
+    want: "missing B"
+  },
+  {
+    label: "a loop in a parameter default has distinct params",
+    src: "let f = (~n = loop (a = 1, a = 2) { a }) => n",
+    want: "duplicate loop param"
+  },
+  {
+    label: "a parameter default is a loop boundary",
+    src: "let f = loop (i = 0) { map((x, ~n = recur(i)) => n, [1]) }",
+    want: "only legal inside a loop"
   }
 ], row => switch checkSrc(row.src) {
   | Err(e) => e.message |> Str.contains(row.want) |> ok
   | Ok(_) => false |> ok
 })
+
+test("checkAll lists the errors of every rule, and check gives the first", () =>
+  let src = "let Str = 1\ntype Box a = | Item(b)\nlet f = x => recur(x)\ntype T = | A | B\nlet g = t => switch t { | A => 1 }" in
+  let stmts = lex(src) |> Result.flatMap(parse) |> Result.unwrapOr([]) in
+  let all = switch checkAll(stmts) { | Err(es) => es | Ok(_) => [] } in
+  let first = switch check(stmts) { | Err(e) => [e] | Ok(_) => [] } in
+    assertEq(
+      (4, true),
+      (Array.length(all), Array.head(all) == Array.head(first))
+    ))
+
+testEach("each checker rule has its own message", [
+  {
+    label: "a pattern gives each constructor argument",
+    src: "type P = | L(number, number) | R(number, number)\nlet f = p => switch p { | L(a) => a | _ => 0 }",
+    want: "expects 2 arg(s), got 1"
+  },
+  {
+    label: "a nested pattern gives each constructor argument",
+    src: "type P = | L(number, number) | R(number, number)\ntype O = | N | S(P)\nlet f = o => switch o { | S(L(a)) => a | _ => 0 }",
+    want: "expects 2 arg(s), got 1"
+  },
+  {
+    label: "a nested unknown constructor in a record",
+    src: "let f = r => switch r { | { a: Missing } => 1 | _ => 0 }",
+    want: "unknown constructor 'Missing'"
+  },
+  {
+    label: "a nested unknown constructor in a tuple",
+    src: "let f = r => switch r { | (1, Missing) => 1 | _ => 0 }",
+    want: "unknown constructor 'Missing'"
+  },
+  {
+    label: "a nested unknown constructor in an array",
+    src: "let f = r => switch r { | [Missing, ..._] => 1 | _ => 0 }",
+    want: "unknown constructor 'Missing'"
+  },
+  {
+    label: "one switch matches one type",
+    src: "type T = | A | B\ntype U = | D\nlet f = x => switch x { | A => 1 | D => 2 }",
+    want: "mixes variants of 'T' and 'U'"
+  },
+  {
+    label: "a list switch covers both shapes",
+    src: "let f = xs => switch xs { | [] => 0 }",
+    want: "'[_]' is not matched"
+  },
+  {
+    label: "a lazy list switch covers both shapes",
+    src: "let f = xs => switch xs { | @{x, ...rest} => x }",
+    want: "non-exhaustive list switch"
+  },
+  {
+    label: "a lazy list pattern cannot nest",
+    src: "let f = p => switch p { | (@{x, ..._}, 1) => x | _ => 0 }",
+    want: "cannot nest"
+  },
+  {
+    label: "a lazy list switch has no guards",
+    src: "let f = xs => switch xs { | @{x, ..._} when x > 1 => x | _ => 0 }",
+    want: "guards are unsupported"
+  },
+  {
+    label: "no arm follows a catch-all",
+    src: "type T = | A | B\nlet f = t => switch t { | _ => 0 | A => 1 }",
+    want: "unreachable arm"
+  },
+  {
+    label: "a guarded arm proves nothing",
+    src: "type T = | A | B\nlet f = (t, n) => switch t { | A when n > 1 => 1 | B => 2 }",
+    want: "missing A"
+  },
+  {
+    label: "a nested gap has a witness",
+    src: "type T = | A | B\ntype W = | W(T)\nlet f = w => switch w { | W(A) => 1 }",
+    want: "is not matched"
+  },
+  {
+    label: "an or-pattern has no catch-all",
+    src: "type T = | A | B\nlet f = t => switch t { | A | _ => 1 }",
+    want: "can't be a catch-all"
+  },
+  {
+    label: "an or-pattern has no array",
+    src: "let f = t => switch t { | [] | [_] => 1 | _ => 0 }",
+    want: "can't appear as an or-pattern"
+  },
+  {
+    label: "or-pattern alternatives bind the same names",
+    src: "type P = | L(number, number) | R(number, number)\nlet f = p => switch p { | L(a, _) | R(_, _) => 1 }",
+    want: "must bind the same names"
+  },
+  {
+    label: "or-pattern alternatives bind at one position",
+    src: "type P = | L(number, number) | R(number, number)\nlet f = p => switch p { | L(a, _) | R(_, a) => a }",
+    want: "differing position"
+  },
+  {
+    label: "an or-pattern binds a name once",
+    src: "type P = | L(number, number) | R(number, number)\nlet f = p => switch p { | L(a, a) | R(a, _) => a }",
+    want: "binds 'a' more than once"
+  },
+  {
+    label: "or-pattern records bind a name once",
+    src: "let f = p => switch p { | { a: 1, b: x, c: x } | { a: 2, b: x } => x | _ => 0 }",
+    want: "binds 'x' more than once"
+  },
+  {
+    label: "a tag is a property name",
+    src: "@tag(\"a-b\")\ntype T = | A | B\n",
+    want: "not a valid property name"
+  },
+  {
+    label: "a field cannot have the name of the tag",
+    src: "@tag(\"kind\")\ntype T = | A(kind: number) | B",
+    want: "discriminant"
+  },
+  {
+    label: "a tag has one constructor",
+    src: "type T = | @as(\"x\") A | @as(\"x\") B",
+    want: "duplicate discriminant"
+  },
+  {
+    label: "a stray variable in a nested field type",
+    src: "type Box a = | Item([(a, Option<b>)])",
+    want: "unknown type parameter 'b'"
+  },
+  {
+    label: "an import cannot use a reserved namespace",
+    src: "import { Str } from \"./m.mochi\"",
+    want: "cannot be imported"
+  },
+  {
+    label: "a namespace alias cannot be reserved",
+    src: "import * as Str from \"./m.mochi\"",
+    want: "cannot be imported"
+  },
+  {
+    label: "an extern cannot be a reserved word",
+    src: "extern static : number = \"m\" \"f\"",
+    want: "JavaScript reserved word"
+  },
+  {
+    label: "a pattern cannot bind a reserved word",
+    src: "let f = p => switch p { | { a: [static, ..._] } => 1 | _ => 0 }",
+    want: "JavaScript reserved word"
+  },
+  {
+    label: "a loop param cannot be a reserved word",
+    src: "let f = loop (static = 0) { 1 }",
+    want: "JavaScript reserved word"
+  },
+  {
+    label: "a let? param cannot be a reserved word",
+    src: "let f = v => let? static = v in v",
+    want: "JavaScript reserved word"
+  },
+  {
+    label: "a parameter default obeys the name rules",
+    src: "let f = (~n = (static => 1)) => n",
+    want: "JavaScript reserved word"
+  }
+], row => switch checkSrc(row.src) {
+  | Err(e) => assertEq(
+      row.want,
+      Str.contains(row.want, e.message) ? row.want : e.message
+    )
+  | Ok(_) => assertEq(row.want, "no error")
+})
+
+let qualErrors = src =>
+  lex(src)
+    |> Result.flatMap(parse)
+    |> Result.flatMap(stmts => switch checkAllWith(stmts, { ctors: #{}, types: #{} }, #{ "M": { types: Set.fromArray(["Known"]) } }) {
+      | Err(es) => Ok(Array.length(es))
+      | Ok(_) => Ok(0)
+    })
+    |> Result.unwrapOr(-1)
+
+testEach("a qualified type name must be an export of an imported module", [
+  { src: "let x : M.Known = 1", want: 0 },
+  { src: "let x : M.Other = 1", want: 1 },
+  { src: "let x : N.Known = 1", want: 1 },
+  { src: "let f = y => let x : [M.Other] = y in x", want: 1 },
+  { src: "let f = (~n = let x : M.Other = 1 in x) => n", want: 1 },
+  { src: "type R = { a: M.Other, b: (M.Other, M.Known) }", want: 2 },
+  { src: "type V = | V(Option<M.Other>)", want: 1 },
+  { src: "extern e : M.Other -> number = \"m\" \"e\"", want: 1 }
+], row =>
+  assertEq(
+    row.want,
+    qualErrors("import * as M from \"./m.mochi\"\n${row.src}")
+  ))

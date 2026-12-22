@@ -1,0 +1,951 @@
+import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
+import type { PErr } from "../parser/cursor";
+
+export type CErr = { message: string; start: number; end: number };
+export type SeqCheck = { _tag: "SeqNotSeq" } | { _tag: "SeqTotal" } | { _tag: "SeqFail"; e: PErr };
+
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  Err,
+  None,
+  Ok,
+  Some,
+  _Array_append,
+  _Array_flatMap,
+  _Array_get,
+  _Array_head,
+  _List_concat,
+  _Map_get,
+  _Map_getOr,
+  _Map_has,
+  _Map_keys,
+  _Map_set,
+  _Option_isNone,
+  _Option_isSome,
+  _Option_match,
+  _Option_orElse,
+  _Option_unwrapOr,
+  _PMap,
+  _PSet,
+  _P_MIN,
+  _Result_flatMap,
+  _Result_match,
+  _Set_add,
+  _Set_fromArray,
+  _Set_has,
+  _Str_join,
+  _curry,
+  _eqHash,
+  _hashStr,
+  _keyOf,
+  _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
+  _setAdd,
+  _tuple,
+  add,
+  concat,
+  eq,
+  filter,
+  length,
+  map,
+  show,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { exprSpan, patSpan } from "../ast/spans";
+import { children, stmtExprs } from "../ast/walk";
+import { checkErr } from "../ast/ctors";
+import {
+  checkExhaustiveM,
+  isWideWitnessM,
+  showWitness,
+  ExOk,
+  ExWitness,
+  ExFuel,
+} from "./usefulness";
+
+const firstSomeFrom: <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => Option<B> = _curry(
+  3,
+  <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => {
+    let i: number = i0;
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return None;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          {
+            const $loopMatch = f(x);
+            if ($loopMatch._tag === "Some") {
+              const { value: e } = $loopMatch;
+              return Some(e) as Option<B>;
+            }
+            if ($loopMatch._tag === "None") {
+              i = i + 1;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
+);
+const firstSome: <A, B>(f: (a: A) => Option<B>, xs: A[]) => Option<B> = _curry(
+  2,
+  <A, B>(f: (a: A) => Option<B>, xs: A[]) => firstSomeFrom(f, xs, 0),
+);
+const allOfFrom: <A>(f: (a: A) => boolean, xs: A[], i0: number) => boolean = _curry(
+  3,
+  <A>(f: (a: A) => boolean, xs: A[], i0: number) => {
+    let i: number = i0;
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return true;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            i = i + 1;
+            continue;
+          } else {
+            return false;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
+);
+const allOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
+  2,
+  <A>(f: (a: A) => boolean, xs: A[]) => allOfFrom(f, xs, 0),
+);
+const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i0: number) => boolean = _curry(
+  3,
+  <A>(f: (a: A) => boolean, xs: A[], i0: number) => {
+    let i: number = i0;
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return false;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            return true;
+          } else {
+            i = i + 1;
+            continue;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
+);
+const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
+  2,
+  <A>(f: (a: A) => boolean, xs: A[]) => someOfFrom(f, xs, 0),
+);
+const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "PWild") {
+        return true;
+      }
+      if ($loopMatch._tag === "PUnit") {
+        return true;
+      }
+      if ($loopMatch._tag === "PBind") {
+        return true;
+      }
+      if ($loopMatch._tag === "PAs") {
+        const { pat } = $loopMatch;
+        p = pat;
+        continue;
+      }
+      if ($loopMatch._tag === "PRecord") {
+        const { fields } = $loopMatch;
+        return allOf((f: PatField) => isCatchAll(f.pat), fields);
+      }
+      if ($loopMatch._tag === "PTuple") {
+        const { elems } = $loopMatch;
+        return allOf(isCatchAll, elems);
+      }
+      if ($loopMatch._tag === "PArr") {
+        const { elems, rest } = $loopMatch;
+        return length(elems) === 0 && _Option_isSome(rest);
+      }
+      if ($loopMatch._tag === "PList") {
+        const { elems, rest } = $loopMatch;
+        return length(elems) === 0 && _Option_isSome(rest);
+      }
+      return false;
+    }
+  }
+};
+const isPList: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PList": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isPCtor: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PCtor": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const ctorNameOf: (p: Pattern) => string = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PCtor": {
+      const { ctor: name } = $match;
+      return name;
+    }
+    default: {
+      return "";
+    }
+  }
+};
+const patCtorKey = (ctor: string, ns: Option<string>): string =>
+  _Option_match(
+    ns,
+    () => ctor,
+    (alias) => `${alias}.${ctor}`,
+  );
+const seqElemsRest: (p: Pattern) => Option<[Pattern[], Option<Pattern>]> = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PArr": {
+      const { elems, rest } = $match;
+      return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
+    }
+    case "PList": {
+      const { elems, rest } = $match;
+      return Some(_tuple(elems, rest)) as Option<[Pattern[], Option<Pattern>]>;
+    }
+    default: {
+      return None as Option<[Pattern[], Option<Pattern>]>;
+    }
+  }
+};
+const checkPattern: <A, B>(
+  p: Pattern,
+  reg: { ctors: Map<string, { arity: number } & A> } & B,
+  top: boolean,
+) => Option<PErr> = _curry(
+  3,
+  <A, B>(p: Pattern, reg: { ctors: Map<string, { arity: number } & A> } & B, top: boolean) => {
+    let $p = p;
+    let $reg = reg;
+    let $top = top;
+    while (true) {
+      const p = $p,
+        reg = $reg,
+        top = $top;
+      {
+        const $loopMatch = p;
+        if ($loopMatch._tag === "PAs") {
+          const { pat } = $loopMatch;
+          const $recur0 = pat;
+          const $recur1 = reg;
+          const $recur2 = top;
+          $p = $recur0;
+          $reg = $recur1;
+          $top = $recur2;
+          continue;
+        }
+        if ($loopMatch._tag === "PCtor") {
+          const { ctor, args, ns, span: sp } = $loopMatch;
+          return ((key: string) =>
+            _Option_match(
+              _Map_get(key, reg.ctors),
+              () => Some(checkErr(`unknown constructor '${key}'`, sp)) as Option<PErr>,
+              (info) =>
+                length(args) === info.arity
+                  ? firstSome((a: Pattern) => checkPattern(a, reg, false), args)
+                  : (Some(
+                      checkErr(
+                        `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
+                        sp,
+                      ),
+                    ) as Option<PErr>),
+            ))(patCtorKey(ctor, ns));
+        }
+        if ($loopMatch._tag === "PRecord") {
+          const { fields } = $loopMatch;
+          return firstSome((f: PatField) => checkPattern(f.pat, reg, false), fields);
+        }
+        if ($loopMatch._tag === "PTuple") {
+          const { elems } = $loopMatch;
+          return firstSome((el: Pattern) => checkPattern(el, reg, false), elems);
+        }
+        if ($loopMatch._tag === "PArr") {
+          const { elems, rest } = $loopMatch;
+          return _Option_orElse(
+            _Option_match(
+              rest,
+              () => None as Option<PErr>,
+              (r) => checkPattern(r, reg, false),
+            ),
+            firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
+          );
+        }
+        if ($loopMatch._tag === "PList") {
+          const { elems, rest, span: sp } = $loopMatch;
+          return top
+            ? _Option_orElse(
+                _Option_match(
+                  rest,
+                  () => None as Option<PErr>,
+                  (r) => checkPattern(r, reg, false),
+                ),
+                firstSome((el: Pattern) => checkPattern(el, reg, false), elems),
+              )
+            : (Some(
+                checkErr(
+                  "lazy-List pattern cannot nest inside another pattern (matching pulls from the sequence)",
+                  sp,
+                ),
+              ) as Option<PErr>);
+        }
+        if ($loopMatch._tag === "POr") {
+          const { alts, span: sp } = $loopMatch;
+          return checkOrPattern(alts, sp, reg);
+        }
+        return None as Option<PErr>;
+      }
+    }
+  },
+);
+const binderPathsArgs = (
+  args: Pattern[],
+  i: number,
+  at: string,
+  acc: Map<string, string>,
+): Result<Map<string, string>, PErr> =>
+  _Option_match(
+    _Array_get(i, args),
+    () => Ok(acc) as Result<Map<string, string>, PErr>,
+    (a) =>
+      _Result_flatMap(
+        (acc2: Map<string, string>) => binderPathsArgs(args, i + 1, at, acc2),
+        binderPaths(a, `${at}.a${show(i)}`, acc),
+      ),
+  );
+const binderPathsFields = (
+  fields: PatField[],
+  i: number,
+  at: string,
+  acc: Map<string, string>,
+): Result<Map<string, string>, PErr> =>
+  _Option_match(
+    _Array_get(i, fields),
+    () => Ok(acc) as Result<Map<string, string>, PErr>,
+    (f) =>
+      _Result_flatMap(
+        (acc2: Map<string, string>) => binderPathsFields(fields, i + 1, at, acc2),
+        binderPaths(f.pat, `${at}.${f.label}`, acc),
+      ),
+  );
+const binderPathsElems = (
+  elems: Pattern[],
+  i: number,
+  at: string,
+  acc: Map<string, string>,
+): Result<Map<string, string>, PErr> =>
+  _Option_match(
+    _Array_get(i, elems),
+    () => Ok(acc) as Result<Map<string, string>, PErr>,
+    (e) =>
+      _Result_flatMap(
+        (acc2: Map<string, string>) => binderPathsElems(elems, i + 1, at, acc2),
+        binderPaths(e, `${at}.t${show(i)}`, acc),
+      ),
+  );
+const binderPaths = (
+  p: Pattern,
+  at: string,
+  acc: Map<string, string>,
+): Result<Map<string, string>, PErr> => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PAs": {
+      const { pat, name, nameSpan: nameSp } = $match;
+      return _Result_flatMap(
+        (acc1: Map<string, string>) =>
+          _Map_has(name, acc1)
+            ? (Err(checkErr(`pattern binds '${name}' more than once`, nameSp)) as Result<
+                Map<string, string>,
+                PErr
+              >)
+            : (Ok(_Map_set(name, at, acc1)) as Result<Map<string, string>, PErr>),
+        binderPaths(pat, at, acc),
+      );
+    }
+    case "PBind": {
+      const { name, span: sp } = $match;
+      return _Map_has(name, acc)
+        ? (Err(checkErr(`pattern binds '${name}' more than once`, sp)) as Result<
+            Map<string, string>,
+            PErr
+          >)
+        : (Ok(_Map_set(name, at, acc)) as Result<Map<string, string>, PErr>);
+    }
+    case "PCtor": {
+      const { args } = $match;
+      return binderPathsArgs(args, 0, at, acc);
+    }
+    case "PRecord": {
+      const { fields } = $match;
+      return binderPathsFields(fields, 0, at, acc);
+    }
+    case "PTuple": {
+      const { elems } = $match;
+      return binderPathsElems(elems, 0, at, acc);
+    }
+    case "PArr": {
+      const { elems, rest } = $match;
+      return _Result_flatMap(
+        (acc1: Map<string, string>) =>
+          _Option_match(
+            rest,
+            () => Ok(acc1) as Result<Map<string, string>, PErr>,
+            (r) => binderPaths(r, `${at}.rest`, acc1),
+          ),
+        binderPathsElems(elems, 0, at, acc),
+      );
+    }
+    default: {
+      return Ok(acc) as Result<Map<string, string>, PErr>;
+    }
+  }
+};
+const altMapsFrom: <A, B>(
+  alts: Pattern[],
+  i: number,
+  reg: { ctors: Map<string, { arity: number } & A> } & B,
+  acc: Map<string, string>[],
+) => Result<Map<string, string>[], PErr> = _curry(
+  4,
+  <A, B>(
+    alts: Pattern[],
+    i: number,
+    reg: { ctors: Map<string, { arity: number } & A> } & B,
+    acc: Map<string, string>[],
+  ) =>
+    _Option_match(
+      _Array_get(i, alts),
+      () => Ok(acc) as Result<Map<string, string>[], PErr>,
+      (alt) =>
+        isCatchAll(alt)
+          ? (Err(
+              checkErr(
+                "an or-pattern alternative can't be a catch-all (`_` or a bare binding)",
+                patSpan(alt),
+              ),
+            ) as Result<Map<string, string>[], PErr>)
+          : _Option_isSome(seqElemsRest(alt))
+            ? (Err(
+                checkErr(
+                  "array/list patterns can't appear as an or-pattern alternative",
+                  patSpan(alt),
+                ),
+              ) as Result<Map<string, string>[], PErr>)
+            : _Option_match(
+                checkPattern(alt, reg, false),
+                () =>
+                  _Result_flatMap(
+                    (m) => altMapsFrom(alts, i + 1, reg, _Array_append(m, acc)),
+                    binderPaths(alt, "", new Map<string, string>()),
+                  ),
+                (e) => Err(e) as Result<Map<string, string>[], PErr>,
+              ),
+    ),
+);
+const missingNameErr: <C>(name: string, sp: { end: number; start: number } & C) => PErr = _curry(
+  2,
+  <C>(name: string, sp: { end: number; start: number } & C) =>
+    checkErr(
+      `or-pattern alternatives must bind the same names ('${name}' is missing in an alternative)`,
+      sp,
+    ),
+);
+const consistentBindsFrom: <C>(
+  maps: Map<string, string>[],
+  i: number,
+  ref: Map<string, string>,
+  sp: { end: number; start: number } & C,
+) => Option<PErr> = _curry(
+  4,
+  <C>(
+    maps: Map<string, string>[],
+    i: number,
+    ref: Map<string, string>,
+    sp: { end: number; start: number } & C,
+  ) =>
+    _Option_match(
+      _Array_get(i, maps),
+      () => None,
+      (m) =>
+        _Option_orElse(
+          consistentBindsFrom(maps, i + 1, ref, sp),
+          _Option_orElse(
+            firstSome(
+              (name: string) =>
+                _Map_has(name, ref)
+                  ? _Map_getOr("", name, ref) === _Map_getOr("", name, m)
+                    ? None
+                    : (Some(
+                        checkErr(
+                          `or-pattern binds '${name}' at a differing position across alternatives`,
+                          sp,
+                        ),
+                      ) as Option<PErr>)
+                  : (Some(missingNameErr(name, sp)) as Option<PErr>),
+              _Map_keys(m),
+            ),
+            firstSome(
+              (name: string) =>
+                _Map_has(name, m) ? None : (Some(missingNameErr(name, sp)) as Option<PErr>),
+              _Map_keys(ref),
+            ),
+          ),
+        ),
+    ),
+);
+const checkOrPattern: <A, B>(
+  alts: Pattern[],
+  sp: SpanAt,
+  reg: { ctors: Map<string, { arity: number } & A> } & B,
+) => Option<PErr> = _curry(
+  3,
+  <A, B>(alts: Pattern[], sp: SpanAt, reg: { ctors: Map<string, { arity: number } & A> } & B) =>
+    _Result_match(
+      altMapsFrom(alts, 0, reg, [] as Map<string, string>[]),
+      (e) => Some(e) as Option<PErr>,
+      (maps) =>
+        _Option_match(
+          _Array_head(maps),
+          () => None as Option<PErr>,
+          (ref) => consistentBindsFrom(maps, 1, ref, sp),
+        ),
+    ),
+);
+const armUnguardedCatchAll: <A, B>(a: { pattern: Pattern; guard: Option<A> } & B) => boolean = <
+  A,
+  B,
+>(
+  a: { pattern: Pattern; guard: Option<A> } & B,
+) => isCatchAll(a.pattern) && _Option_isNone(a.guard);
+const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
+  firstSome(
+    (a: MatchArm) =>
+      _Option_match(
+        a.guard,
+        () => None as Option<PErr>,
+        (g) =>
+          isPList(a.pattern) || listSwitch
+            ? (Some(
+                checkErr(
+                  "`when` guards are unsupported in a lazy-List switch (matching pulls from the sequence)",
+                  exprSpan(g),
+                ),
+              ) as Option<PErr>)
+            : (None as Option<PErr>),
+      ),
+    arms,
+  );
+const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
+  let i: number = i0;
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, arms);
+      if ($loopMatch._tag === "None") {
+        return None as Option<number>;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: a } = $loopMatch;
+        if (armUnguardedCatchAll(a)) {
+          return Some(i) as Option<number>;
+        } else {
+          i = i + 1;
+          continue;
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const unreachableAfterCatch: (arms: MatchArm[]) => Option<PErr> = (arms: MatchArm[]) =>
+  _Option_match(
+    firstCatchIdx(arms, 0),
+    () => None as Option<PErr>,
+    (i) =>
+      _Option_match(
+        _Array_get(i + 1, arms),
+        () => None as Option<PErr>,
+        (a) =>
+          Some(
+            checkErr("unreachable arm: a catch-all arm above it matches first", patSpan(a.pattern)),
+          ) as Option<PErr>,
+      ),
+  );
+const SeqNotSeq: SeqCheck = { _tag: "SeqNotSeq" };
+const SeqTotal: SeqCheck = { _tag: "SeqTotal" };
+const SeqFail = (e: PErr): SeqCheck => ({ _tag: "SeqFail", e });
+const checkSeqExhaustive: <A>(
+  arms: MatchArm[],
+  mSpan: { end: number; start: number } & A,
+) => SeqCheck = _curry(2, <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A) => {
+  const seqs: Pattern[] = map(
+    (a: MatchArm) => a.pattern,
+    filter(
+      (a: MatchArm) => _Option_isNone(a.guard) && _Option_isSome(seqElemsRest(a.pattern)),
+      arms,
+    ),
+  );
+  return length(seqs) === 0
+    ? (SeqNotSeq as SeqCheck)
+    : ((hasEmpty: boolean) =>
+        ((hasCons: boolean) =>
+          hasEmpty && hasCons
+            ? (SeqTotal as SeqCheck)
+            : SeqFail(
+                checkErr(
+                  "non-exhaustive list switch: cover `[]` and `[x, ...xs]` (or add `_`)",
+                  mSpan,
+                ),
+              ))(
+          someOf(
+            (p: Pattern) =>
+              ((_v) =>
+                _v._tag === "Some"
+                  ? (({ value: [elems, rest] }) => length(elems) === 1 && _Option_isSome(rest))(
+                      _v as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>,
+                    )
+                  : _v._tag === "None"
+                    ? false
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(seqElemsRest(p)),
+            seqs,
+          ),
+        ))(
+        someOf(
+          (p: Pattern) =>
+            ((_v) =>
+              _v._tag === "Some"
+                ? (({ value: [elems, rest] }) => length(elems) === 0 && _Option_isNone(rest))(
+                    _v as Extract<Option<[Pattern[], Option<Pattern>]>, { _tag: "Some" }>,
+                  )
+                : _v._tag === "None"
+                  ? false
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(seqElemsRest(p)),
+          seqs,
+        ),
+      );
+});
+const ctorLoop: <A, B, C, D>(
+  arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
+  i: number,
+  reg: { ctors: Map<string, { arity: number; owner: string } & C> } & D,
+  owner: Option<string>,
+  covered: Set<string>,
+) => Result<[Option<string>, Set<string>], PErr> = _curry(
+  5,
+  <A, B, C, D>(
+    arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
+    i: number,
+    reg: { ctors: Map<string, { arity: number; owner: string } & C> } & D,
+    owner: Option<string>,
+    covered: Set<string>,
+  ) =>
+    _Option_match(
+      _Array_get(i, arms),
+      () => Ok(_tuple(owner, covered)) as Result<[Option<string>, Set<string>], PErr>,
+      (a) => {
+        const $match = a.pattern;
+        switch ($match._tag) {
+          case "PCtor": {
+            const { ctor, args, ns, span: sp } = $match;
+            const key: string = patCtorKey(ctor, ns);
+            return _Option_match(
+              _Map_get(key, reg.ctors),
+              () =>
+                Err(checkErr(`unknown constructor '${key}'`, sp)) as Result<
+                  [Option<string>, Set<string>],
+                  PErr
+                >,
+              (info) =>
+                length(args) !== info.arity
+                  ? (Err(
+                      checkErr(
+                        `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
+                        sp,
+                      ),
+                    ) as Result<[Option<string>, Set<string>], PErr>)
+                  : ((_v) =>
+                      _v._tag === "Some" && (({ value: own }) => own !== info.owner)(_v)
+                        ? (({ value: own }) =>
+                            Err(
+                              checkErr(`switch mixes variants of '${own}' and '${info.owner}'`, sp),
+                            ) as Result<[Option<string>, Set<string>], PErr>)(_v)
+                        : ((covered2: Set<string>) =>
+                            ctorLoop(
+                              arms,
+                              i + 1,
+                              reg,
+                              Some(info.owner) as Option<string>,
+                              covered2,
+                            ))(
+                            allOf(isCatchAll, args) && _Option_isNone(a.guard)
+                              ? _Set_add(ctor, covered)
+                              : covered,
+                          ))(owner),
+            );
+          }
+          default: {
+            return ctorLoop(arms, i + 1, reg, owner, covered);
+          }
+        }
+      },
+    ),
+);
+const seqVerdict: <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A) => Option<PErr> =
+  _curry(2, <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A) => {
+    const $match = checkSeqExhaustive(arms, mSpan);
+    switch ($match._tag) {
+      case "SeqTotal": {
+        return None as Option<PErr>;
+      }
+      case "SeqFail": {
+        const { e } = $match;
+        return Some(e) as Option<PErr>;
+      }
+      case "SeqNotSeq": {
+        return None as Option<PErr>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
+const unguardedPatterns: <A, B, C>(arms: ({ guard: Option<A>; pattern: B } & C)[]) => B[] = <
+  A,
+  B,
+  C,
+>(
+  arms: ({ guard: Option<A>; pattern: B } & C)[],
+) =>
+  _Array_flatMap(
+    (a: { guard: Option<A>; pattern: B } & C) =>
+      _Option_isNone(a.guard) ? [a.pattern] : ([] as B[]),
+    arms,
+  );
+const namedUnguarded: <A, B>(
+  leaves: ({ pattern: Pattern; guard: Option<A> } & B)[],
+) => Set<string> = <A, B>(leaves: ({ pattern: Pattern; guard: Option<A> } & B)[]) =>
+  _Set_fromArray(
+    _Array_flatMap(
+      (a: { pattern: Pattern; guard: Option<A> } & B) =>
+        isPCtor(a.pattern) && _Option_isNone(a.guard) ? [ctorNameOf(a.pattern)] : ([] as string[]),
+      leaves,
+    ),
+  );
+const matrixVerdict: <A, D, E>(
+  arms: MatchArm[],
+  leaves: ({ pattern: Pattern; guard: Option<A> } & D)[],
+  ownerOpt: Option<string>,
+  mSpan: { end: number; start: number } & E,
+  reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+) => Option<PErr> = _curry(
+  5,
+  <A, D, E>(
+    arms: MatchArm[],
+    leaves: ({ pattern: Pattern; guard: Option<A> } & D)[],
+    ownerOpt: Option<string>,
+    mSpan: { end: number; start: number } & E,
+    reg: { ctors: Map<string, { owner: string; arity: number }>; types: Map<string, string[]> },
+  ) => {
+    const $match = checkExhaustiveM(unguardedPatterns(arms), reg);
+    switch ($match._tag) {
+      case "ExOk": {
+        return None;
+      }
+      case "ExFuel": {
+        return Some(
+          checkErr("switch too complex to prove exhaustive — add a `_` catch-all arm", mSpan),
+        ) as Option<PErr>;
+      }
+      case "ExWitness": {
+        const { witness: w } = $match;
+        const own: string = _Option_unwrapOr("", ownerOpt);
+        const named: Set<string> = namedUnguarded(leaves);
+        const absent: string[] = filter(
+          (c: string) => !_Set_has(c, named),
+          _Map_getOr([] as string[], own, reg.types),
+        );
+        return isWideWitnessM(w) && own !== "" && length(absent) > 0
+          ? (Some(
+              checkErr(
+                `non-exhaustive switch on '${own}': missing ${_Str_join(", ", absent)}`,
+                mSpan,
+              ),
+            ) as Option<PErr>)
+          : (Some(
+              checkErr(`non-exhaustive switch: '${showWitness(w)}' is not matched`, mSpan),
+            ) as Option<PErr>);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
+);
+const leavesOfArm: <A, B>(
+  a: { pattern: Pattern; guard: A } & B,
+) => { pattern: Pattern; guard: A }[] = <A, B>(a: { pattern: Pattern; guard: A } & B) => {
+  const $match = a.pattern;
+  switch ($match._tag) {
+    case "POr": {
+      const { alts } = $match;
+      return map((alt: Pattern) => ({ pattern: alt, guard: a.guard }), alts);
+    }
+    default: {
+      return [{ pattern: a.pattern, guard: a.guard }];
+    }
+  }
+};
+const checkMatch: <A>(
+  arms: MatchArm[],
+  mSpan: { end: number; start: number } & A,
+  reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
+) => Option<PErr> = _curry(
+  3,
+  <A>(
+    arms: MatchArm[],
+    mSpan: { end: number; start: number } & A,
+    reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
+  ) =>
+    _Option_match(
+      firstSome((a: MatchArm) => checkPattern(a.pattern, reg, true), arms),
+      () => {
+        const listSwitch: boolean = someOf(
+          (a: MatchArm) => isPList(a.pattern) && !isCatchAll(a.pattern),
+          arms,
+        );
+        return _Option_match(
+          guardErrs(arms, listSwitch),
+          () =>
+            _Option_match(
+              unreachableAfterCatch(arms),
+              () => {
+                const hasCatchAll: boolean = someOf(armUnguardedCatchAll, arms);
+                const leaves: { pattern: Pattern; guard: Option<Expr> }[] = _Array_flatMap(
+                  leavesOfArm,
+                  arms,
+                );
+                const ctorArms: { pattern: Pattern; guard: Option<Expr> }[] = filter(
+                  (a: { pattern: Pattern; guard: Option<Expr> }) => isPCtor(a.pattern),
+                  leaves,
+                );
+                return someOf((a: MatchArm) => isPList(a.pattern), arms)
+                  ? hasCatchAll
+                    ? (None as Option<PErr>)
+                    : seqVerdict(arms, mSpan)
+                  : ((_v) =>
+                      _v._tag === "Err"
+                        ? (({ error: e }) => Some(e) as Option<PErr>)(_v)
+                        : _v._tag === "Ok"
+                          ? (({ value: [ownerOpt] }) =>
+                              matrixVerdict(arms, leaves, ownerOpt, mSpan, reg))(
+                              _v as Extract<
+                                Result<[Option<string>, Set<string>], PErr>,
+                                { _tag: "Ok" }
+                              >,
+                            )
+                          : (() => {
+                              throw new Error("non-exhaustive match");
+                            })())(
+                      ctorLoop(
+                        ctorArms,
+                        0,
+                        reg,
+                        None as Option<string>,
+                        _Set_fromArray([] as string[]),
+                      ),
+                    );
+              },
+              (e) => Some(e) as Option<PErr>,
+            ),
+          (e) => Some(e) as Option<PErr>,
+        );
+      },
+      (e) => Some(e) as Option<PErr>,
+    ),
+);
+const exprMatchErrs = (
+  e: Expr,
+  reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
+): PErr[] =>
+  concat(
+    _Array_flatMap((x: Expr) => exprMatchErrs(x, reg), children(e)),
+    ((_v) =>
+      _v._tag === "EMatch"
+        ? (({ arms, span: sp }) =>
+            _Option_match(
+              checkMatch(arms, sp, reg),
+              () => [] as PErr[],
+              (err) => [err],
+            ))(_v)
+        : ([] as PErr[]))(e),
+  );
+const matchErrs$ = (
+  stmts: Stmt[],
+  reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
+): PErr[] => _Array_flatMap((e: Expr) => exprMatchErrs(e, reg), stmtExprs(stmts));
+/**
+ * The errors of every `switch` in a program, at most one for each.
+ */
+export const matchErrs: _Curry<
+  [
+    stmts: Stmt[],
+    reg: { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> },
+  ],
+  PErr[]
+> = _curry(2, matchErrs$);

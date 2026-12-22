@@ -1,0 +1,222 @@
+import type { Expr, LoopParam, MatchArm, Stmt } from "../ast/ast";
+import type { PErr } from "../parser/cursor";
+
+export type LoopFrame = { arity: number; names: Set<string> };
+
+import type { Option } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_flatMap,
+  _Array_get,
+  _List_concat,
+  _Option_match,
+  _PSet,
+  _P_MIN,
+  _Set_add,
+  _Set_fromArray,
+  _Set_has,
+  _curry,
+  _eqHash,
+  _hashStr,
+  _keyOf,
+  _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
+  _setAdd,
+  add,
+  concat,
+  length,
+  map,
+  show,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { checkErr } from "../ast/ctors";
+import { children, paramDefaults, stmtExprs } from "../ast/walk";
+
+const loopParamErrors: <C, D>(
+  params: ({ name: string; nameSpan: { end: number; start: number } & C } & D)[],
+) => PErr[] = <C, D>(
+  params: ({ name: string; nameSpan: { end: number; start: number } & C } & D)[],
+) => {
+  let i: number = 0;
+  let seen: Set<string> = _Set_fromArray([] as string[]);
+  let errors = [] as PErr[];
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, params);
+      if ($loopMatch._tag === "None") {
+        return errors;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: p } = $loopMatch;
+        const $recur0: number = i + 1;
+        const $recur1: Set<string> = _Set_add(p.name, seen);
+        const $recur2 = _Set_has(p.name, seen)
+          ? [...errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)]
+          : errors;
+        i = $recur0;
+        seen = $recur1;
+        errors = $recur2;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const recurErrs: <A, D>(
+  args: A[],
+  sp: { end: number; start: number } & D,
+  frame: Option<LoopFrame>,
+  tail: boolean,
+) => PErr[] = _curry(
+  4,
+  <A, D>(
+    args: A[],
+    sp: { end: number; start: number } & D,
+    frame: Option<LoopFrame>,
+    tail: boolean,
+  ) =>
+    _Option_match(
+      frame,
+      () => [checkErr("'recur' is only legal inside a loop body", sp)],
+      (current) => [
+        ...(!tail
+          ? [checkErr("'recur' must be in tail position of its enclosing loop", sp)]
+          : ([] as PErr[])),
+        ...(length(args) !== current.arity
+          ? [
+              checkErr(
+                `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
+                sp,
+              ),
+            ]
+          : ([] as PErr[])),
+      ],
+    ),
+);
+const shadowErrs: <C>(
+  name: string,
+  sp: { end: number; start: number } & C,
+  frame: Option<LoopFrame>,
+) => PErr[] = _curry(
+  3,
+  <C>(name: string, sp: { end: number; start: number } & C, frame: Option<LoopFrame>) =>
+    ((_v) =>
+      _v._tag === "Some" && (({ value: current }) => _Set_has(name, current.names))(_v)
+        ? (({ value: current }) => [
+            checkErr(`'${name}' shadows a loop param inside the loop body; rename it`, sp),
+          ])(_v)
+        : ([] as PErr[]))(frame),
+);
+const allErrs = (es: Expr[], frame: Option<LoopFrame>): PErr[] =>
+  _Array_flatMap((x: Expr) => exprLoopErrs(x, frame, false), es);
+const doErrs = (exprs: Expr[], frame: Option<LoopFrame>, tail: boolean): PErr[] =>
+  ((_v) =>
+    _v.length === 0
+      ? ([] as PErr[])
+      : _v.length === 1
+        ? (([last]) => exprLoopErrs(last, frame, tail))(_v)
+        : _v.length >= 1
+          ? (([e, ...rest]) => concat(exprLoopErrs(e, frame, false), doErrs(rest, frame, tail)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(exprs);
+const exprLoopErrs = (e: Expr, frame: Option<LoopFrame>, tail: boolean): PErr[] => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELoop": {
+      const { params, body } = $match;
+      return [
+        ...loopParamErrors(params),
+        ...allErrs(
+          map((p: LoopParam) => p.init, params),
+          frame,
+        ),
+        ...exprLoopErrs(
+          body,
+          Some({
+            arity: length(params),
+            names: _Set_fromArray(map((p: LoopParam) => p.name, params)),
+          }) as Option<LoopFrame>,
+          true,
+        ),
+      ];
+    }
+    case "ERecur": {
+      const { args, span: sp } = $match;
+      return [...recurErrs(args, sp, frame, tail), ...allErrs(args, frame)];
+    }
+    case "ETernary": {
+      const { cond, thenE, elseE } = $match;
+      return [
+        ...exprLoopErrs(cond, frame, false),
+        ...exprLoopErrs(thenE, frame, tail),
+        ...exprLoopErrs(elseE, frame, tail),
+      ];
+    }
+    case "EMatch": {
+      const { scrutinee, arms } = $match;
+      return [
+        ...exprLoopErrs(scrutinee, frame, false),
+        ..._Array_flatMap(
+          (arm: MatchArm) => [
+            ..._Option_match(
+              arm.guard,
+              () => [] as PErr[],
+              (guard) => exprLoopErrs(guard, frame, false),
+            ),
+            ...exprLoopErrs(arm.body, frame, tail),
+          ],
+          arms,
+        ),
+      ];
+    }
+    case "ELetIn": {
+      const { name, nameSpan: nameSp, value, body } = $match;
+      return [
+        ...shadowErrs(name, nameSp, frame),
+        ...exprLoopErrs(value, frame, false),
+        ...exprLoopErrs(body, frame, tail),
+      ];
+    }
+    case "ELetBind": {
+      const { value, body } = $match;
+      return [
+        ...exprLoopErrs(value, frame, false),
+        ...exprLoopErrs(body, None as Option<LoopFrame>, false),
+      ];
+    }
+    case "ELambda": {
+      const { params, body } = $match;
+      return [
+        ...allErrs(paramDefaults(params), None as Option<LoopFrame>),
+        ...exprLoopErrs(body, None as Option<LoopFrame>, false),
+      ];
+    }
+    case "EDo": {
+      const { exprs } = $match;
+      return doErrs(exprs, frame, tail);
+    }
+    default: {
+      return allErrs(children(e), frame);
+    }
+  }
+};
+/**
+ * Every misplaced `recur` and invalid `loop` in a program.
+ */
+export const loopErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) =>
+  allErrs(stmtExprs(stmts), None as Option<LoopFrame>);
