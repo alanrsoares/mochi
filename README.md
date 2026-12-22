@@ -240,27 +240,25 @@ against handwritten JavaScript or TypeScript. They are microbenchmarks, not
 application throughput claims. Structural dedupe keys retain the existing scan;
 the reports include workload limits, repeat runs and regressions.
 
-For context, the JavaScript that Mochi emitted in October 2026 versus equivalent
-handwritten JavaScript, in **milliseconds per operation** (lower is better). The
-emitter has changed since: arithmetic is now native in both backends
-([ADR 0171](docs/adr/0171-native-operators-in-both-backends.md)), and these numbers were
-not measured again.
+For context, the JavaScript that Mochi emits versus equivalent handwritten
+JavaScript, in **milliseconds per operation** (lower is better):
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| 4,000 unique IDs | 0.081 | 0.071 | 0.187 | 0.185 |
-| 4,000 records / 64 IDs | 0.017 | 0.015 | 0.050 | 0.047 |
-| Tail sum / 2 million iterations | 11.199 | 0.842 | 2.919 | 1.966 |
-| Immediate optional match / 1 million reads | 4.440 | 1.922 | 2.211 | 2.205 |
-| Record pipeline / 20,000 rows | 0.379 | 0.275 | 0.804 | 0.719 |
+| 4,000 unique IDs | 0.043 | 0.041 | 0.099 | 0.100 |
+| 4,000 records / 64 IDs | 0.009 | 0.008 | 0.025 | 0.025 |
+| Tail sum / 2 million iterations | 0.841 | 0.493 | 2.492 | 2.469 |
+| Immediate optional match / 1 million reads | 2.224 | 1.033 | 1.020 | 0.969 |
+| Record pipeline / 20,000 rows | 0.182 | 0.139 | 0.419 | 0.374 |
 
-These are warmed synthetic workloads measured on October 3, 2026, macOS arm64,
-Bun 1.4.2 and Node 22.22.3. The pipeline filters, deduplicates, normalizes optional
-amounts and sums; both versions use the same collection stages. Each cell is the
-median of four fresh-process medians, with alternating implementation/engine
-order. See [fixtures, raw samples and run ranges](docs/runtime-comparison-benchmark.md).
-The tail sum had substantial overhead on Bun; this table makes no
-whole-language or application throughput claim.
+These are warmed synthetic workloads measured on December 23, 2026, on an Apple M5
+with macOS arm64, Bun 1.5.0 and Node 26.15.0. The pipeline filters, deduplicates,
+normalizes optional amounts and sums; both versions use the same collection stages.
+Each cell is the median of four fresh-process medians, with alternating
+implementation/engine order. See
+[fixtures, raw samples and run ranges](docs/runtime-comparison-benchmark.md).
+On Bun, the tail sum and the optional match still have clear overhead; this table
+makes no whole-language or application throughput claim.
 
 ```bash
 bun run bench                     # compiler, formatter, loop and wasm suites

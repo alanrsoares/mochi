@@ -26,7 +26,7 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
 | [`semantics.md`](semantics.md) | What a program computes, backend-independent; each rule backed by a differential test. |
 | [`wasm.md`](wasm.md) | The WasmGC backend: how to build and run a module, host requirements and known limits. |
 | [`tooling.md`](tooling.md) | The CLI, the LSP surfaces, the formatter, and `.d.ts` emission. |
-| [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Mochi output of October 2026 versus handwritten JS: repeated runs, raw samples, fixtures and limits. |
+| [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Mochi output versus handwritten JS, December 2026: repeated runs, raw samples, fixtures and limits. |
 | [`structural-compare-benchmark.md`](structural-compare-benchmark.md) | Record and variant ordering versus the previous JSON fallback, with timing limits and raw samples. |
 | [`function-tail-match-benchmark.md`](function-tail-match-benchmark.md) | Native custom-variant function-tail switches versus previous ternary output, with runtime and tooling measurements. |
 | [`wasm-ast-benchmark.md`](wasm-ast-benchmark.md) | Wasm versus the JS and TS backends on an expression AST, with variants and span records: the first measure of a wasm-compiled compiler. |
