@@ -1,4 +1,4 @@
-// Ticket 0013 (part a) — packages/compiler/src/module/module.mochi's graph loader. We compile the
+// Ticket 0013 (part a) — packages/compiler/src/module/load.mochi's graph loader. We compile the
 // loader (open-world, like every bootstrap module) plus its dep graph to JS,
 // then drive the emitted `loadGraph` in-process: it must order modules by
 // dependency, detect cycles, and report an unreadable file. Scheme/registry
@@ -25,7 +25,7 @@ const names = (r: Res): string[] => (r._tag === "Ok" ? r.value.map((m) => basena
 beforeAll(async () => {
   // Shared cache → packages/compiler/src/module/module.js (+ deps). Import the shipped loader.
   ensureInTreeBootstrapBuild();
-  ({ loadGraph } = (await import(join(root, "packages/compiler/src/module/module.js"))) as {
+  ({ loadGraph } = (await import(join(root, "packages/compiler/src/module/load.js"))) as {
     loadGraph: typeof loadGraph;
   });
   dir = mkdtempSync(join(tmpdir(), "mochi-mod-"));

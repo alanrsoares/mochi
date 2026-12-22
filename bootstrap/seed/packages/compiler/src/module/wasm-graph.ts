@@ -1,0 +1,316 @@
+import type { Stmt } from "../ast/ast";
+import type { SpanAt, TypeAt } from "../infer/types";
+import type { Scheme } from "../infer/schemes";
+import type { HookErr } from "../extensions/plugin";
+import type { Opts, Stamped, WasmPrelude } from "../compile/compile";
+import type { Loaded, MErr } from "./load";
+import type { Published } from "./type-module";
+import type { LinkModule } from "../wasm/link";
+
+/**
+ * A module's place in the graph: its spans move by `base`, so they differ
+ * from every other module's.
+ */
+export type WasmPlaced = { path: string; loaded: Loaded; base: number; size: number };
+export type WasmPlacing = { base: number; placed: WasmPlaced[] };
+export type WasmKept = {
+  src: string;
+  published: Published;
+  deps: Map<string, string>;
+  stmts: Stmt[];
+  env: Map<string, Scheme>;
+  typed: TypeAt[];
+};
+/**
+ * The work a wasm graph build keeps for the next one (ADR 0233): the inferred
+ * runtime and helpers (`prelude`), and each module's inference (`mods`, by path).
+ * One cache serves one set of `Opts`.
+ */
+export type WasmCache = { prelude: Option<WasmPrelude>; mods: Map<string, WasmKept> };
+
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  Err,
+  None,
+  Ok,
+  Some,
+  _Array_contains,
+  _Array_find,
+  _List_concat,
+  _Map_fromEntries,
+  _Map_get,
+  _Map_set,
+  _Map_values,
+  _Option_flatMap,
+  _Option_match,
+  _PMap,
+  _P_MIN,
+  _Result_map,
+  _Result_mapErr,
+  _Result_match,
+  _Str_length,
+  _curry,
+  _eqHash,
+  _hashStr,
+  _keyOf,
+  _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
+  _tuple,
+  concat,
+  filter,
+  length,
+  map,
+  reduce,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { shiftSpan, shiftStmt } from "../ast/shift";
+import * as Compile from "../compile/compile";
+import * as Schemes from "../infer/schemes";
+import * as Types from "../infer/types";
+import { linkModules } from "../wasm/link";
+import * as Load from "./load";
+import { atPath, importFroms, resolveImport } from "./load";
+import * as TypeModule from "./type-module";
+import { typeStrict } from "./type-module";
+
+const inPlaced: <A>(
+  placed: WasmPlaced[],
+  kind: string,
+  e: { start: number; end: number; message: string } & A,
+) => MErr = _curry(
+  3,
+  <A>(placed: WasmPlaced[], kind: string, e: { start: number; end: number; message: string } & A) =>
+    _Option_match(
+      _Array_find((p: WasmPlaced) => p.base <= e.start && e.start <= p.base + p.size, placed),
+      () => ({ kind: kind, message: e.message, start: 0, end: 0 }),
+      (p) =>
+        atPath(kind, p.path, { message: e.message, start: e.start - p.base, end: e.end - p.base }),
+    ),
+);
+const placeAll: (graph: Loaded[]) => WasmPlaced[] = (graph: Loaded[]) =>
+  ((st: WasmPlacing) => st.placed)(
+    reduce(
+      _curry(2, (st: WasmPlacing, m: Loaded) => {
+        const size: number = _Str_length(m.src);
+        return {
+          base: st.base + size + 1,
+          placed: concat(st.placed, [{ path: m.path, loaded: m, base: st.base, size: size }]),
+        };
+      }),
+      { base: 0, placed: [] as WasmPlaced[] },
+      graph,
+    ),
+  );
+
+export const freshWasmCache: () => WasmCache = () => ({
+  prelude: None as Option<WasmPrelude>,
+  mods: new Map<string, WasmKept>(),
+});
+const atBase: <A, B, C, D, E>(
+  k: { typed: ({ span: SpanAt } & D)[]; env: A; stmts: Stmt[]; deps: B } & E,
+  path: C,
+  base: number,
+) => { path: C; deps: B; stmts: Stmt[]; env: A; typed: ({ span: SpanAt } & D)[] } = _curry(
+  3,
+  <A, B, C, D, E>(
+    k: { typed: ({ span: SpanAt } & D)[]; env: A; stmts: Stmt[]; deps: B } & E,
+    path: C,
+    base: number,
+  ) => ({
+    path: path,
+    deps: k.deps,
+    stmts: base === 0 ? k.stmts : map((s: Stmt) => shiftStmt(s, base), k.stmts),
+    env: k.env,
+    typed:
+      base === 0
+        ? k.typed
+        : map((t: { span: SpanAt } & D) => ({ ...t, span: shiftSpan(t.span, base) }), k.typed),
+  }),
+);
+const inferPlaced = (
+  placed: WasmPlaced[],
+  cache: Map<string, WasmKept>,
+  opts: Opts,
+): Result<
+  {
+    fresh: string[];
+    kept: Map<string, WasmKept>;
+    mods: LinkModule[];
+    scope: Map<string, Published>;
+  },
+  MErr
+> =>
+  reduce(
+    _curry(
+      2,
+      (
+        acc: Result<
+          {
+            fresh: string[];
+            kept: Map<string, WasmKept>;
+            mods: LinkModule[];
+            scope: Map<string, Published>;
+          },
+          MErr
+        >,
+        p: WasmPlaced,
+      ) =>
+        _Result_match(
+          acc,
+          () => acc,
+          (st) => {
+            const deps: Map<string, string> = _Map_fromEntries(
+              map((f: string) => _tuple(f, resolveImport(p.path, f)), importFroms(p.loaded.stmts)),
+            );
+            const same: (a: WasmKept) => boolean = (k) =>
+              k.src === p.loaded.src &&
+              0 === length(filter((d: string) => _Array_contains(d, st.fresh), _Map_values(deps)));
+            return _Option_match(
+              _Option_flatMap(
+                (k: WasmKept) =>
+                  same(k) ? (Some(k) as Option<WasmKept>) : (None as Option<WasmKept>),
+                _Map_get(p.path, cache),
+              ),
+              () =>
+                _Result_match(
+                  typeStrict(st.scope, p.loaded, opts),
+                  (e) =>
+                    Err(e) as Result<
+                      {
+                        scope: Map<string, Published>;
+                        mods: LinkModule[];
+                        kept: Map<string, WasmKept>;
+                        fresh: string[];
+                      },
+                      MErr
+                    >,
+                  (m) => {
+                    const k: WasmKept = {
+                      src: p.loaded.src,
+                      published: m.published,
+                      deps: deps,
+                      stmts: m.program.stmts,
+                      env: m.program.env,
+                      typed: m.program.types,
+                    };
+                    return Ok({
+                      scope: _Map_set(p.path, m.published, st.scope),
+                      mods: concat(st.mods, [atBase(k, p.path, p.base)]),
+                      kept: _Map_set(p.path, k, st.kept),
+                      fresh: concat(st.fresh, [p.path]),
+                    }) as Result<
+                      {
+                        scope: Map<string, Published>;
+                        mods: LinkModule[];
+                        kept: Map<string, WasmKept>;
+                        fresh: string[];
+                      },
+                      MErr
+                    >;
+                  },
+                ),
+              (k) =>
+                Ok({
+                  scope: _Map_set(p.path, k.published, st.scope),
+                  mods: concat(st.mods, [atBase(k, p.path, p.base)]),
+                  kept: _Map_set(p.path, k, st.kept),
+                  fresh: st.fresh,
+                }) as Result<
+                  {
+                    scope: Map<string, Published>;
+                    mods: LinkModule[];
+                    kept: Map<string, WasmKept>;
+                    fresh: string[];
+                  },
+                  MErr
+                >,
+            );
+          },
+        ),
+    ),
+    Ok({
+      scope: new Map<string, Published>(),
+      mods: [] as LinkModule[],
+      kept: new Map<string, WasmKept>(),
+      fresh: [] as string[],
+    }) as Result<
+      {
+        scope: Map<string, Published>;
+        mods: LinkModule[];
+        kept: Map<string, WasmKept>;
+        fresh: string[];
+      },
+      MErr
+    >,
+    placed,
+  );
+const keptPrelude: (cache: WasmCache) => Result<WasmPrelude, Stamped[]> = (cache: WasmCache) =>
+  _Option_match(
+    cache.prelude,
+    () => Compile.wasmPrelude(),
+    (pre) => Ok(pre) as Result<WasmPrelude, Stamped[]>,
+  );
+const compileGraphWasmCached$ = (
+  cache: WasmCache,
+  graph: Loaded[],
+  opts: Opts,
+): Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]> => {
+  const placed: WasmPlaced[] = placeAll(graph);
+  return _Result_match(
+    keptPrelude(cache),
+    (es) =>
+      Err(map((e: Stamped) => inPlaced(placed, e.kind, e), es)) as Result<
+        { bytes: number[]; cache: WasmCache; fresh: string[] },
+        MErr[]
+      >,
+    (pre) =>
+      _Result_match(
+        inferPlaced(placed, cache.mods, opts),
+        (e) => Err([e]) as Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]>,
+        (st) =>
+          _Result_match(
+            linkModules(st.mods),
+            (es) =>
+              Err(map((e: HookErr) => inPlaced(placed, "check", e), es)) as Result<
+                { bytes: number[]; cache: WasmCache; fresh: string[] },
+                MErr[]
+              >,
+            (linked) =>
+              _Result_mapErr(
+                (es: Stamped[]) => map((e: Stamped) => inPlaced(placed, e.kind, e), es),
+                _Result_map(
+                  (bytes: number[]) => ({
+                    bytes: bytes,
+                    cache: { prelude: Some(pre) as Option<WasmPrelude>, mods: st.kept },
+                    fresh: st.fresh,
+                  }),
+                  Compile.emitWasmWith(pre, linked.stmts, linked.env, linked.typed),
+                ),
+              ),
+          ),
+      ),
+  );
+};
+/**
+ * compileGraphWasmCached : WasmCache -> [Loaded] -> Opts -> Result WasmBuilt [MErr]
+ * The dependency-ordered graph as wasm bytes, reusing what `cache` kept. Only the
+ * entry's exports are the module's exports. `fresh` lists the modules inferred
+ * again; the returned cache serves the next build.
+ */
+export const compileGraphWasmCached: _Curry<
+  [cache: WasmCache, graph: Loaded[], opts: Opts],
+  Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]>
+> = _curry(3, compileGraphWasmCached$);

@@ -1,0 +1,291 @@
+// Type one module of a graph: resolve its imports against what its dependencies
+// published, check it, infer it, and publish what its own importers read. Every
+// output of a graph (JS, TypeScript, `.d.ts`, wasm, editor types) starts here.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Ctors from "../ast/ctors.mochi"
+import {
+  exportedCtorKeys,
+  exportedRegistry,
+  tagEntryOf
+} from "../ast/ctors.mochi"
+import { checkAllWith } from "../check/check.mochi"
+import * as Compile from "../compile/compile.mochi"
+import { openMode } from "../compile/compile.mochi"
+import * as Env from "../infer/initial-env.mochi"
+import { noImports } from "../infer/initial-env.mochi"
+import { exportedSchemes, inferProgram } from "../infer/infer.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as TypeScope from "../infer/type-scope.mochi"
+import { typeScope } from "../infer/type-scope.mochi"
+import * as Types from "../infer/types.mochi"
+import { tVar } from "../infer/types.mochi"
+import { builtins, namespaces } from "../prelude/prelude.gen.mochi"
+import * as Load from "./load.mochi"
+import { atPath, resolveImport } from "./load.mochi"
+
+/// What a module gives its importers. `reg` holds its variant types, for
+/// exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
+/// `variants` holds every payload it saw, also of a variant it imported, so `==`
+/// finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name.
+export type Published = {
+  values: Map<string, Schemes.Scheme>,
+  reg: Ctors.Registry,
+  variants: Map<string, Types.VariantInfo>,
+  keys: Map<string, [string]>,
+  quals: TypeScope.QualScope
+}
+
+// What a module's imports resolved to. `clash` is true when two of them bring the
+// same constructor, so the registry cannot be trusted.
+type Resolved = {
+  mod: Env.ModuleImports,
+  reg: Ctors.Registry,
+  keys: Map<string, [string]>,
+  errors: [Load.MErr],
+  clash: bool
+}
+
+let nothing : Resolved = {
+  mod: noImports,
+  reg: { ctors: #{}, types: #{} },
+  keys: #{},
+  errors: [],
+  clash: false
+}
+
+// The value of a name that has no scheme: `forall a. a`, a fresh type at each
+// use, so one missing export does not start a chain of type errors.
+let placeholder : Schemes.Scheme = {
+  vars: [0],
+  rvars: [],
+  ty: tVar(0),
+  eq: [],
+  ord: [],
+  eqRows: [],
+  ordRows: []
+}
+
+/// `into` with the entries of `from`, which win.
+export let mergeMap = (from, into) =>
+  Map.keys(from)
+    |> Array.reduce(
+      (acc, k) => switch Map.get(k, from) {
+        | Some(v) => Map.set(k, v, acc)
+        | None => acc
+      },
+      into
+    )
+
+/// The entry of `path` alone.
+export let onlyAt = (path, scope: Map<string, Published>) => switch Map.get(path, scope) {
+  | Some(p) => Map.set(path, p, #{})
+  | None => #{}
+}
+
+let withValue = (name, sc, res: Resolved) =>
+  { ...res, mod: { ...res.mod, values: Map.set(name, sc, res.mod.values) } }
+
+let withError = (message, span: Ast.Span, res: Resolved) =>
+  {
+    ...res,
+    errors: Array.append(
+      { kind: "check", message, start: span.start, end: span.end },
+      res.errors
+    )
+  }
+
+// The keys of constructor `name` in a dependency, as `as` in the importer. A
+// custom discriminant (ADR 0156) travels with them.
+let withKeys = (name, as_, from: Map<string, [string]>, into: Map<string, [string]>) => switch Map.get(name, from) {
+  | None => into
+  | Some(ks) => let keyed = Map.set(as_, ks, into) in
+      switch Map.get(tagEntryOf(name), from) {
+        | Some(t) => Map.set(tagEntryOf(as_), t, keyed)
+        | None => keyed
+      }
+}
+
+// A named import brings only the constructors it lists. The owning type's full
+// list still lands, so exhaustiveness is sound (ADR 0082).
+let withCtor = (name, info: Ctors.CtorInfo, dep: Published, res: Resolved) =>
+  {
+    ...res,
+    reg: {
+      ctors: Map.set(name, info, res.reg.ctors),
+      types: switch Map.get(info.owner, dep.reg.types) {
+        | Some(cs) => Map.set(info.owner, cs, res.reg.types)
+        | None => res.reg.types
+      }
+    },
+    keys: withKeys(name, name, dep.keys, res.keys)
+  }
+
+let importCtor = (name, span: Ast.Span, dep: Published, res: Resolved) => switch (Map.get(name, dep.reg.ctors), Map.get(name, res.reg.ctors)) {
+  | (None, _) => res
+  | (Some(info), Some(prior)) when prior.owner != info.owner => {
+      ...withError("duplicate constructor '${name}'", span, res),
+      clash: true
+    }
+  | (Some(info), _) => withCtor(name, info, dep, res)
+}
+
+// A dependency that did not type published nothing. Its own errors say why, so
+// the names taken from it are not missing exports.
+let importName = (name, span: Ast.Span, from, dep: Option<Published>, res: Resolved) => switch dep {
+  | None => withValue(name, placeholder, res)
+  | Some(d) => switch Map.get(name, d.values) {
+      | None => withError(
+          "'${from}' has no export '${name}'",
+          span,
+          withValue(name, placeholder, res)
+        )
+      | Some(sc) => importCtor(name, span, d, withValue(name, sc, res))
+    }
+}
+
+let withVariants = (dep: Option<Published>, res: Resolved) => switch dep {
+  | None => res
+  | Some(d) => {
+      ...res,
+      mod: { ...res.mod, variants: mergeMap(d.variants, res.mod.variants) }
+    }
+}
+
+// `import * as Alias`: constructors and their keys live under `Alias.Ctor`, so a
+// local constructor of the same name keeps its own. The type map stays bare.
+let importAlias = (alias, dep: Option<Published>, res: Resolved) => switch dep {
+  | None => {
+      ...res,
+      mod: { ...res.mod, namespaces: Map.set(alias, #{}, res.mod.namespaces) }
+    }
+  | Some(d) => {
+      ...res,
+      mod: {
+        ...res.mod,
+        namespaces: Map.set(alias, d.values, res.mod.namespaces),
+        quals: Map.set(alias, d.quals, res.mod.quals)
+      },
+      reg: {
+        ctors: Map.keys(d.reg.ctors)
+          |> Array.reduce(
+            (acc, k) => switch Map.get(k, d.reg.ctors) {
+              | Some(info) => Map.set("${alias}.${k}", info, acc)
+              | None => acc
+            },
+            res.reg.ctors
+          ),
+        types: mergeMap(d.reg.types, res.reg.types)
+      },
+      keys: Map.keys(d.keys)
+        |> filter(k => !Str.startsWith("@", k))
+        |> Array.reduce(
+          (acc, k) => withKeys(k, "${alias}.${k}", d.keys, acc),
+          res.keys
+        )
+    }
+}
+
+let resolveImports = (scope: Map<string, Published>, loaded: Load.Loaded) =>
+  loaded.stmts
+    |> Array.reduce(
+      (res, s) => switch s {
+        | Ast.SImport(names, from, _) => let dep = Map.get(
+            resolveImport(loaded.path, from),
+            scope
+          ) in
+            names
+              |> Array.reduce(
+                (acc, n) => importName(n.name, n.span, from, dep, acc),
+                withVariants(dep, res)
+              )
+        | Ast.SImportNs(alias, from, _) => let dep = Map.get(
+            resolveImport(loaded.path, from),
+            scope
+          ) in
+            importAlias(alias.name, dep, withVariants(dep, res))
+        | _ => res
+      },
+      nothing
+    )
+
+/// typeModule : Map string Published -> Loaded -> bool -> Opts -> { errors, typed }
+/// Every error of one module, whose dependencies are in `scope`, and its typed
+/// form. `typed` is `None` when the module did not type. A module with a missing
+/// export still types, with a placeholder, so both can hold something. `open`
+/// says if an unbound name is a host global.
+export let typeModule = (scope: Map<string, Published>, loaded: Load.Loaded, open, opts: Compile.Opts) =>
+  let res = resolveImports(scope, loaded) in
+  let missing = res.errors |> map(e => atPath("check", loaded.path, e)) in
+    res.clash
+      ? { errors: missing, typed: None }
+      : switch checkAllWith(loaded.stmts, res.reg, res.mod.quals) {
+        | Err(es) => {
+            errors: missing
+              ++ (es |> map(e => atPath("check", loaded.path, e))),
+            typed: None
+          }
+        | Ok(_) => switch inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins) {
+            | Err(es) => {
+                errors: missing
+                  ++ (es |> map(e => atPath("type", loaded.path, e))),
+                typed: None
+              }
+            | Ok(r) => {
+                errors: missing,
+                typed: Some(
+                  {
+                    loaded,
+                    imports: res.mod,
+                    keys: res.keys,
+                    program: r,
+                    published: {
+                      values: exportedSchemes(loaded.stmts, r.env),
+                      reg: exportedRegistry(loaded.stmts),
+                      variants: r.variants,
+                      keys: exportedCtorKeys(loaded.stmts),
+                      quals: typeScope(loaded.stmts, res.mod.quals)
+                    }
+                  }
+                )
+              }
+          }
+      }
+
+/// `typeModule` under the module's own `"use open"`, as its typed form or its
+/// first error.
+export let typeStrict = (scope: Map<string, Published>, loaded: Load.Loaded, opts: Compile.Opts) =>
+  let r = typeModule(
+    scope,
+    loaded,
+    openMode(loaded.src, loaded.stmts, opts.open),
+    opts
+  ) in
+    switch (r.errors, r.typed) {
+      | ([], Some(m)) => Ok(m)
+      | ([e, ..._], _) => Err(e)
+      | ([], None) => Err(
+          atPath(
+            "type",
+            loaded.path,
+            { message: "type error", start: 0, end: 0 }
+          )
+        )
+    }
+
+/// typeGraphFrom : Map string Published -> [Loaded] -> Opts -> Result { scope, mods } MErr
+/// A dependency-ordered graph typed on top of `scope`, stopping at the first error.
+export let typeGraphFrom = (scope: Map<string, Published>, graph: [Load.Loaded], opts: Compile.Opts) =>
+  graph
+    |> Array.reduce(
+      (acc, loaded) =>
+        let? st = acc in
+        let? m = typeStrict(st.scope, loaded, opts) in
+          Ok(
+            {
+              scope: Map.set(loaded.path, m.published, st.scope),
+              mods: Array.append(m, st.mods)
+            }
+          ),
+      Ok({ scope, mods: [] })
+    )

@@ -1,0 +1,100 @@
+// Load a module graph: parse every `.mochi` file an entry reaches, in dependency
+// order (a module comes after everything it imports), and report import cycles.
+// Sync: the host reads return a `Result` directly.
+
+import * as Ast from "../ast/ast.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parseWith } from "../parser/parser.mochi"
+import * as Plugins from "../extensions/plugin.mochi"
+
+/// One loaded module. The source rides along so every module can honour its own
+/// `"use open"`.
+export type Loaded = { path: string, src: string, stmts: [Ast.Stmt] }
+
+/// A graph diagnostic. `kind` is the stage that raised it (lex, parse, check or
+/// type); one with no place in a source has both offsets at 0.
+export type MErr = { kind: string, message: string, start: number, end: number }
+
+extern readFile : string -> Result<string, string> = "./host.mjs" "readFile"
+extern hostResolve : string -> string -> string = "./host.mjs" "resolveImport"
+extern hostAbsPath : string -> string = "./host.mjs" "absPath"
+
+/// The path that `from` names in the module at `importer`.
+export let resolveImport = (importer: string, from: string) =>
+  hostResolve(importer, from)
+
+let mErr : string -> MErr = message =>
+  { kind: "check", message, start: 0, end: 0 }
+
+/// A stage's error, tagged with its kind and its module's path. `kind: string`,
+/// so the TypeScript emit widens it instead of narrowing to each call's literal.
+export let atPath = (kind: string, path: string, e) =>
+  {
+    kind,
+    message: "module '${path}': ${e.message}",
+    start: e.start,
+    end: e.end
+  }
+
+let parseModule = (path, src, plugins: Option<[Plugins.HostPlugin]>) => switch lex(src) {
+  | Err(e) => Err(atPath("lex", path, e))
+  | Ok(toks) => toks->parseWith(plugins)
+      |> Result.mapErr(e => atPath("parse", path, e))
+}
+
+/// The `from` specs of a module's imports, in source order.
+export let importFroms = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(_, from, _) => [from]
+      | Ast.SImportNs(_, from, _) => [from]
+      | _ => []
+    })
+
+// The DFS accumulator: `state` marks each path "loading" (on the stack, so
+// re-entry is a cycle) or "done"; `order` collects modules in dependency order.
+type Acc = { state: Map<string, string>, order: [Loaded] }
+
+// Visit one module: mark it loading, parse it, visit its deps, then mark it done
+// and append it to `order`. The first error stops the walk.
+let visit = (path, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch Map.get(path, acc.state) {
+  | Some("done") => Ok(acc)
+  | Some("loading") => Err(mErr("import cycle through '${path}'"))
+  | _ => switch readFile(path) {
+      | Err(_) => Err(mErr("cannot read module '${path}'"))
+      | Ok(src) => let? stmts = parseModule(path, src, plugins) in
+        let? deps = visitAll(
+          importFroms(stmts),
+          path,
+          { ...acc, state: Map.set(path, "loading", acc.state) },
+          plugins
+        ) in
+          Ok(
+            {
+              state: Map.set(path, "done", deps.state),
+              order: Array.append({ path, src, stmts }, deps.order)
+            }
+          )
+    }
+}
+
+// Visit each dep spec, resolved against `importer`.
+let visitAll = (froms, importer, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch froms {
+  | [] => Ok(acc)
+  | [from, ...rest] => let? next = visit(
+      resolveImport(importer, from),
+      acc,
+      plugins
+    ) in
+      visitAll(rest, importer, next, plugins)
+}
+
+/// loadGraphWith : string -> Option [Plugin] -> Result [Loaded] MErr
+/// Every module reachable from `entry`, in dependency order with `entry` last,
+/// parsed under the host's plugin list (ADR 0109).
+export let loadGraphWith = (entry, plugins: Option<[Plugins.HostPlugin]>) =>
+  hostAbsPath(entry)->visit({ state: #{}, order: [] }, plugins)
+    |> Result.map(acc => acc.order)
+
+/// loadGraph : string -> Result [Loaded] MErr, with the default plugins.
+export let loadGraph = entry => entry->loadGraphWith(None)

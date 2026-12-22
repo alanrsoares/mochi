@@ -1,5 +1,6 @@
 import type { Stmt } from "../ast/ast";
 import type { PErr } from "../parser/cursor";
+import type { CtorInfo, Registry } from "../ast/ctors";
 
 export type QualScope = { types: Set<string> };
 
@@ -67,23 +68,19 @@ const mergeRegistry: <E, F>(
     types: Map<string, string[]>;
     ctors: Map<string, { arity: number; owner: string }>;
   } & F,
-) => { ctors: Map<string, { arity: number; owner: string }>; types: Map<string, string[]> } =
-  _curry(
-    2,
-    <E, F>(
-      own: {
-        types: Map<string, string[]>;
-        ctors: Map<string, { arity: number; owner: string }>;
-      } & E,
-      imported: {
-        types: Map<string, string[]>;
-        ctors: Map<string, { arity: number; owner: string }>;
-      } & F,
-    ) => ({
-      ctors: mergeMissing(_Map_keys(imported.ctors), imported.ctors, own.ctors),
-      types: mergeMissing(_Map_keys(imported.types), imported.types, own.types),
-    }),
-  );
+) => Registry = _curry(
+  2,
+  <E, F>(
+    own: { types: Map<string, string[]>; ctors: Map<string, { arity: number; owner: string }> } & E,
+    imported: {
+      types: Map<string, string[]>;
+      ctors: Map<string, { arity: number; owner: string }>;
+    } & F,
+  ) => ({
+    ctors: mergeMissing(_Map_keys(imported.ctors), imported.ctors, own.ctors),
+    types: mergeMissing(_Map_keys(imported.types), imported.types, own.types),
+  }),
+);
 /**
  * Every error of a module. `imported` holds the exported variant types of its
  * dependencies, so a `switch` on one must cover every constructor, also those
@@ -93,19 +90,13 @@ const mergeRegistry: <E, F>(
  */
 export const checkAllWith: <A, B>(
   stmts: Stmt[],
-  imported: {
-    types: Map<string, string[]>;
-    ctors: Map<string, { owner: string; arity: number }>;
-  } & A,
+  imported: { types: Map<string, string[]>; ctors: Map<string, CtorInfo> } & A,
   quals: Map<string, { types: Set<string> } & B>,
 ) => Result<Stmt[], PErr[]> = _curry(
   3,
   <A, B>(
     stmts: Stmt[],
-    imported: {
-      types: Map<string, string[]>;
-      ctors: Map<string, { owner: string; arity: number }>;
-    } & A,
+    imported: { types: Map<string, string[]>; ctors: Map<string, CtorInfo> } & A,
     quals: Map<string, { types: Set<string> } & B>,
   ) => {
     const errors: PErr[] = [
@@ -128,19 +119,13 @@ export const checkAllWith: <A, B>(
  */
 export const checkWith: <A, B>(
   stmts: Stmt[],
-  imported: {
-    types: Map<string, string[]>;
-    ctors: Map<string, { owner: string; arity: number }>;
-  } & A,
+  imported: { types: Map<string, string[]>; ctors: Map<string, CtorInfo> } & A,
   quals: Map<string, { types: Set<string> } & B>,
 ) => Result<Stmt[], PErr> = _curry(
   3,
   <A, B>(
     stmts: Stmt[],
-    imported: {
-      types: Map<string, string[]>;
-      ctors: Map<string, { owner: string; arity: number }>;
-    } & A,
+    imported: { types: Map<string, string[]>; ctors: Map<string, CtorInfo> } & A,
     quals: Map<string, { types: Set<string> } & B>,
   ) =>
     ((_v) =>
@@ -153,18 +138,12 @@ export const checkWith: <A, B>(
 export const checkAll: (stmts: Stmt[]) => Result<Stmt[], PErr[]> = (stmts: Stmt[]) =>
   checkAllWith(
     stmts,
-    {
-      ctors: new Map<string, { owner: string; arity: number }>(),
-      types: new Map<string, string[]>(),
-    },
+    { ctors: new Map<string, CtorInfo>(), types: new Map<string, string[]>() },
     emptyQuals,
   );
 export const check: (stmts: Stmt[]) => Result<Stmt[], PErr> = (stmts: Stmt[]) =>
   checkWith(
     stmts,
-    {
-      ctors: new Map<string, { owner: string; arity: number }>(),
-      types: new Map<string, string[]>(),
-    },
+    { ctors: new Map<string, CtorInfo>(), types: new Map<string, string[]>() },
     emptyQuals,
   );

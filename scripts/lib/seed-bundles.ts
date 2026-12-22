@@ -29,7 +29,9 @@ const BUNDLES: readonly BundleSpec[] = [
   },
   {
     out: "module.bundle.cjs",
-    entry: ['export * from "./packages/compiler/src/module/module.ts";'],
+    entry: ["module", "load", "check-graph", "infer-graph", "wasm-graph"].map(
+      (name) => `export * from "./packages/compiler/src/module/${name}.ts";`,
+    ),
     flags: ["--target", "bun"],
   },
   {

@@ -150,6 +150,11 @@ test("bootstrap caches share modules whatever order an entry imports them in", a
   const ba = 'import { b } from "./b"\nimport { a } from "./a"\nlet ba = b + a';
   expect(await checkGraphRecovering("/virtual/ab.mochi", ab, read, cache)).toEqual([]);
   expect(await checkGraphRecovering("/virtual/ba.mochi", ba, read, cache)).toEqual([]);
+  for (const [entry, src] of [
+    ["/virtual/ab.mochi", ab],
+    ["/virtual/ba.mochi", ba],
+  ] as const)
+    expect(await inferEntryGraphTypes(entry, src, read, cache.types)).toMatchObject({ _tag: "Ok" });
   // `a` and `b` once each, plus the two entries: no ordered prefix is shared.
   expect(cache.modules).toHaveLength(4);
   expect(cache.types.modules).toHaveLength(4);
@@ -266,4 +271,33 @@ test("bootstrap graph recovery keeps entry errors after a dependency fails", asy
   expect(errors).toHaveLength(2);
   expect(errors.some((error) => error.path === "/virtual/dep.mochi")).toBe(true);
   expect(errors.some((error) => error.path === "/virtual/main.mochi")).toBe(true);
+});
+
+test("bootstrap graph recovery reports every missing export of every module", async () => {
+  const files: Record<string, string> = {
+    "/virtual/dep.mochi": "export let value = 1\n",
+    "/virtual/mid.mochi": 'import { gone } from "./dep"\nexport let mid = gone\n',
+  };
+  const errors = await checkGraphRecovering(
+    "/virtual/main.mochi",
+    'import { a, value, b } from "./dep"\nimport { mid } from "./mid"\nlet x = add(1, "bad")\n',
+    async (path) => files[path] ?? "",
+  );
+  expect(errors.map(({ path, message }) => [path, message.split(" ").at(-1)]).slice(0, 3)).toEqual([
+    ["/virtual/mid.mochi", "'gone'"],
+    ["/virtual/main.mochi", "'a'"],
+    ["/virtual/main.mochi", "'b'"],
+  ]);
+  // A placeholder keeps the rest of the module checked.
+  expect(errors).toHaveLength(4);
+  expect(errors[3]?.message).toContain("unify");
+});
+
+test("bootstrap graph recovery does not blame the names of a module that failed", async () => {
+  const errors = await checkGraphRecovering(
+    "/virtual/main.mochi",
+    'import { a, b } from "./dep"\nlet x = [a, b]\n',
+    async () => 'let value = add(1, "bad")\n',
+  );
+  expect(errors.map(({ path }) => path)).toEqual(["/virtual/dep.mochi"]);
 });

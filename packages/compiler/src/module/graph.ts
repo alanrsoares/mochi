@@ -145,7 +145,7 @@ export const createGraphCache = (): CompilerGraphCache => ({
   parses: new Map(),
 });
 
-/** Caller-owned memo for strict and recovering bootstrap graph diagnostics. */
+/** Caller-owned memo for an editor: graph diagnostics, and `types` for its typed queries. */
 export type CompilerRecoveryGraphCache = {
   types: CompilerGraphCache;
   entries: Map<string, CompilerDiagnostic[]>;
@@ -601,18 +601,9 @@ export const checkGraphRecovering = async (
   const graphKey = JSON.stringify(graph.map(({ path, src: source }) => [path, source]));
   const cached = cache?.entries.get(graphKey);
   if (cached) return cached;
-  const strict = await inferEntryGraphTypes(entry, src, readFile, cache?.types, plugins);
-  const strictErrors = strict._tag === "Err" ? [decodeModulePath(strict.error)] : [];
-  const recoveredErrors = recoverGraphSlices(graph, entryPath, plugins, cache?.modules).map(
+  const errors = recoverGraphSlices(graph, entryPath, plugins, cache?.modules).map(
     decodeModulePath,
   );
-  const seen = new Set<string>();
-  const errors = [...strictErrors, ...recoveredErrors].filter((error) => {
-    const key = `${error.path ?? ""}:${error.start}:${error.end}:${error.message}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
   cache?.entries.set(graphKey, errors);
   return errors;
 };

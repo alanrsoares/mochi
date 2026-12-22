@@ -238,7 +238,10 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
   Host **ReadFile** — `(path) => Promise<string>`.
 - `loadGraph` does DFS with cycle detection (`import cycle through '…'`); `compileGraph`
   compiles each module against its dependencies' already-built `Env`/registry; a missing
-  export errors `'<mod>' has no export '<name>'`.
+  export errors `'<mod>' has no export '<name>'`, and all of them are reported.
+- **Published** — what a typed module gives its importers: schemes, variant types,
+  constructor keys and type names. **Typed** — a module after inference; each output
+  (JS, TS, `.d.ts`, wasm, editor types) is a step over it (ADR 0247).
 - The driver returns `ResultAsync`, never `Promise<Result>` — one railway across the seam.
 
 ## Currying

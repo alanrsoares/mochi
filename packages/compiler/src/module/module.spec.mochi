@@ -1,5 +1,31 @@
-import { ok, test } from "@mochi/test"
-import { buildModules, compileGraph, loadGraph } from "./module.mochi"
+import { assertEq, ok, test } from "@mochi/test"
+import * as Compile from "../compile/compile.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import {
+  checkGraph,
+  freshRecoveryGraphState,
+  mergeRecoveryStates,
+  recoverModuleWith,
+  recoverySliceOf
+} from "./check-graph.mochi"
+import {
+  freshInferGraphState,
+  inferGraphTypesFromWith,
+  inferGraphTypesWith,
+  inferSliceOf,
+  mergeInferStates
+} from "./infer-graph.mochi"
+import { loadGraph } from "./load.mochi"
+import {
+  buildModules,
+  buildModulesTs,
+  buildWasmWith,
+  compileGraph,
+  emitDtsForFileWith
+} from "./module.mochi"
+import { emitTsGraph } from "./ts-graph.mochi"
+import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph.mochi"
 
 let modulesEntry = "examples/modules/main.mochi"
 
@@ -54,4 +80,213 @@ test("a re-exported variant payload is rejected by equality (ADR 0138)", () => s
 test("a graph load failure is a check diagnostic", () => switch loadGraph("bootstrap/not-a-module.mochi") {
   | Err(e) => e.kind == "check" |> ok
   | Ok(_) => false |> ok
+})
+
+let editor : Compile.Opts = {
+  open: false,
+  runtime: true,
+  docs: true,
+  moduleExt: ".js",
+  strictEntry: true,
+  plugins: None,
+  dtsTypeNames: #{}
+}
+
+// A graph from `(name, source)` pairs, dependencies first, with no files.
+let graphOf = files =>
+  files
+    |> Array.flatMap(((name, src)) => switch lex(src) |> Result.flatMap(parse) {
+      | Ok(stmts) => [{ path: "/v/${name}.mochi", src, stmts }]
+      | Err(_) => []
+    })
+
+let messages = es => es |> map(e => e.message)
+
+let errorsOf = files => checkGraph(graphOf(files), editor).errors |> messages
+
+test("every missing export of every module is an error", () =>
+  errorsOf(
+    [
+      ("dep", "export let value = 1"),
+      ("mid", "import { gone } from \"./dep\"\nexport let mid = gone"),
+      (
+        "main",
+        "import { a, value, b } from \"./dep\"\nimport { mid } from \"./mid\"\nlet x = [a, b, value, mid]"
+      )
+    ]
+  )
+    |> assertEq(
+      [
+        "module '/v/mid.mochi': './dep' has no export 'gone'",
+        "module '/v/main.mochi': './dep' has no export 'a'",
+        "module '/v/main.mochi': './dep' has no export 'b'"
+      ]
+    ))
+
+test("a missing export does not hide the errors of its module", () =>
+  errorsOf(
+    [
+      ("dep", "export let value = 1"),
+      ("main", "import { a } from \"./dep\"\nlet x = nope")
+    ]
+  )
+    |> assertEq(
+      [
+        "module '/v/main.mochi': './dep' has no export 'a'",
+        "module '/v/main.mochi': unbound variable 'nope'"
+      ]
+    ))
+
+test("the names of a module that failed are not missing exports", () =>
+  errorsOf(
+    [
+      ("dep", "export let value = nope"),
+      (
+        "main",
+        "import { value } from \"./dep\"\nimport * as D from \"./dep\"\nlet x = value"
+      )
+    ]
+  )
+    |> assertEq(["module '/v/dep.mochi': unbound variable 'nope'"]))
+
+test("two imports of one constructor name clash", () =>
+  errorsOf(
+    [
+      ("a", "export type A = | Same | X"),
+      ("b", "export type B = | Same | Y"),
+      (
+        "main",
+        "import { Same } from \"./a\"\nimport { Same } from \"./b\"\nlet x = nope"
+      )
+    ]
+  )
+    |> assertEq(["module '/v/main.mochi': duplicate constructor 'Same'"]))
+
+test("an imported variant keeps its constructors, by name and by alias", () =>
+  errorsOf(
+    [
+      ("a", "export type S = | Dot | Box(side: number)\nexport let dot = Dot"),
+      (
+        "main",
+        "import { Dot, Box } from \"./a\"\nimport * as A from \"./a\"\nlet f = s => switch s { | Dot => 0 | Box(side) => side }\nlet g = s => switch s { | A.Dot => 0 }"
+      )
+    ]
+  )
+    |> length
+    |> assertEq(1))
+
+test("a dependency honours its own use open; the entry does not", () =>
+  errorsOf(
+    [
+      ("dep", "\"use open\"\nexport let v = hostGlobal"),
+      ("main", "\"use open\"\nimport { v } from \"./dep\"\nlet w = typo")
+    ]
+  )
+    |> assertEq(["module '/v/main.mochi': unbound variable 'typo'"]))
+
+test("the slices of the dependencies are enough to check an importer", () => switch graphOf([("a", "export let a = 1"), ("b", "export let b = \"s\""), ("main", "import { a } from \"./a\"\nimport { b } from \"./b\"\nlet x = a + b")]) {
+  | [a, b, main] => let slice = m =>
+      freshRecoveryGraphState()->recoverModuleWith(
+        m,
+        false,
+        editor
+      )->recoverySliceOf(m.path) in
+      mergeRecoveryStates(
+        slice(a),
+        slice(b)
+      )->recoverModuleWith(main, true, editor)
+        |> (st => length(st.errors))
+        |> assertEq(1)
+  | _ => assertEq("three modules", "")
+})
+
+let shapes = [
+  (
+    "shape",
+    "export type Shape = | Dot | Box(side: number)\nexport type Size = { w: number, h: number }\nexport let size = { w: 1, h: 2 }\nexport let area = s => switch s { | Dot => 0 | Box(side) => side * side }"
+  ),
+  (
+    "main",
+    "import * as Shape from \"./shape\"\nimport { area, size, Box } from \"./shape\"\nexport let box = Box(3)\nexport let total = area(box) + size.w"
+  )
+]
+
+test("the TypeScript of a module imports the types that its text names", () => switch emitTsGraph(checkGraph(graphOf(shapes), editor).mods, "rt", editor) {
+  | [_, main] => main.js
+      |> Str.contains("import type { Shape } from \"./shape\"")
+      |> ok
+  | _ => false |> ok
+})
+
+test("buildModulesTs adds a sidecar for each extern host module", () => switch buildModulesTs("packages/compiler/src/module/load.mochi", "rt") {
+  | Ok(outs) => outs
+      |> Array.filter(o => Str.endsWith("host.d.mts", o.path))
+      |> map(o => o.js |> Str.contains("readFile"))
+      |> assertEq([true])
+  | Err(_) => false |> ok
+})
+
+test("a .d.ts is typed through the graph of its file", () => switch emitDtsForFileWith(modulesEntry, "rt", editor) {
+  | Ok(text) => text |> Str.contains("export") |> ok
+  | Err(_) => false |> ok
+})
+
+test("the editor types name what the imports bound", () => switch inferGraphTypesWith(graphOf(shapes), editor) {
+  | Ok([_, main]) => (
+      Map.has("area", main.imports),
+      Map.has("Shape", main.quals),
+      Array.length(main.types) > 0
+    )
+      |> assertEq((true, true, true))
+  | _ => false |> ok
+})
+
+test("the editor types stop at the first error", () => switch inferGraphTypesWith(graphOf([("dep", "export let v = nope"), ("main", "let x = gone")]), editor) {
+  | Err(e) => e.message
+      |> assertEq("module '/v/dep.mochi': unbound variable 'nope'")
+  | Ok(_) => false |> ok
+})
+
+test("the inferred slice of a dependency is enough for its importer", () => switch graphOf(shapes) {
+  | [shape, main] => freshInferGraphState()->inferGraphTypesFromWith(
+      [shape],
+      editor
+    )
+      |> Result.map(st =>
+        mergeInferStates(freshInferGraphState(), inferSliceOf(st, shape.path)))
+      |> Result.flatMap(st => st->inferGraphTypesFromWith([main], editor))
+      |> Result.map(st => st.outputs |> map(o => o.path))
+      |> assertEq(Ok(["/v/shape.mochi", "/v/main.mochi"]))
+  | _ => false |> ok
+})
+
+let wasmOf = (cache, files) =>
+  compileGraphWasmCached(cache, graphOf(files), editor)
+
+test("a wasm build infers again only what changed", () =>
+  let files = main =>
+    [
+      ("a", "export let a = x => x + 1"),
+      ("b", "export let b = 2"),
+      ("main", main)
+    ] in
+  let one = "import { a } from \"./a\"\nimport { b } from \"./b\"\nexport let r = () => a(b)" in
+  let fresh = freshWasmCache()->wasmOf(files(one)) in
+    fresh
+      |> Result.flatMap(first =>
+        first.cache->wasmOf(files("${one} + 1"))
+          |> Result.map(next => (first.fresh, next.fresh)))
+      |> assertEq(
+        Ok((["/v/a.mochi", "/v/b.mochi", "/v/main.mochi"], ["/v/main.mochi"]))
+      ))
+
+test("a wasm error is at the offset of its own module", () => switch freshWasmCache()->wasmOf([("dep", "export let v = 1"), ("main", "import { v } from \"./dep\"\nlet x = nope")]) {
+  | Err([e]) => (e.message, e.start)
+      |> assertEq(("module '/v/main.mochi': unbound variable 'nope'", 34))
+  | _ => false |> ok
+})
+
+test("buildWasmWith reports an entry it cannot read", () => switch buildWasmWith("bootstrap/not-a-module.mochi", editor) {
+  | Err([e]) => e.message |> Str.contains("cannot read module") |> ok
+  | _ => false |> ok
 })

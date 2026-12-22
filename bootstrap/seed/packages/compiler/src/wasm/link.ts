@@ -1,8 +1,8 @@
 import type { Ctor, Expr, MatchArm, Name, PatField, Pattern, Stmt } from "../ast/ast";
 import type { SpanAt, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
+import type { HookErr } from "../extensions/plugin";
 import type { MonoLib } from "./mono";
-import type { StageErr } from "../compile/compile";
 
 /**
  * One inferred module of the graph, in dependency order, the entry last.
@@ -26,7 +26,7 @@ export type LinkState = {
   stmts: Stmt[];
   env: Map<string, Scheme>;
   typed: TypeAt[];
-  errs: StageErr[];
+  errs: HookErr[];
 };
 
 import type { Option, Result } from "@mochi/compiler/runtime";
@@ -118,7 +118,7 @@ const tailsOf: (paths: string[]) => Map<string, string> = (paths: string[]) =>
       paths,
     ),
   );
-const errAt = (message: string, sp: SpanAt): StageErr => ({
+const errAt = (message: string, sp: SpanAt): HookErr => ({
   message: message,
   start: sp.start,
   end: sp.end,
@@ -260,7 +260,7 @@ const scopeOf = (m: LinkModule, own: Map<string, string>, st: LinkState): Map<st
     own,
     m.stmts,
   );
-const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Expr, StageErr[]] => {
+const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Expr, HookErr[]] => {
   const renames: Map<string, string> = _Map_fromEntries(
     concat(
       _Array_flatMap(
@@ -276,13 +276,13 @@ const linkValue = (value: Expr, scope: Map<string, string>, entry: boolean): [Ex
     ),
   );
   const linked: Expr = _Map_size(renames) === 0 ? value : rename(value, renames);
-  const left: StageErr[] = _Array_flatMap(
+  const left: HookErr[] = _Array_flatMap(
     (r: [string, SpanAt]) =>
       (([g, sp]: [string, SpanAt]) =>
         ((_v) =>
           _v._tag === "Some" && (({ value: x }) => x !== g)(_v)
             ? (({ value: x }) => [errAt(`wasm: cannot link the reference to '${g}' here`, sp)])(_v)
-            : ([] as StageErr[]))(_Map_get(g, scope)))(r),
+            : ([] as HookErr[]))(_Map_get(g, scope)))(r),
     freeRefs(linked, new Set<string>()),
   );
   return _tuple(unqual(linked, scope), left);
@@ -343,12 +343,12 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
   );
   const declared: LinkState = declare(m, st);
   const scope: Map<string, string> = scopeOf(m, own, declared);
-  const linked: [Stmt, StageErr[]][] = _Array_flatMap((s: Stmt) => {
+  const linked: [Stmt, HookErr[]][] = _Array_flatMap((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {
       case "SLet": {
         const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
-        return (([v, errs]: [Expr, StageErr[]]) => [
+        return (([v, errs]: [Expr, HookErr[]]) => [
           _tuple(
             Ast.SLet(
               _Option_unwrapOr(n, _Map_get(n, own)),
@@ -390,7 +390,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
               doc,
               sp,
             ),
-            [] as StageErr[],
+            [] as HookErr[],
           ),
         ];
       }
@@ -422,19 +422,19 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
               doc,
               sp,
             ),
-            [] as StageErr[],
+            [] as HookErr[],
           ),
         ];
       }
       case "SImport": {
-        return [] as [Stmt, StageErr[]][];
+        return [] as [Stmt, HookErr[]][];
       }
       case "SImportNs": {
-        return [] as [Stmt, StageErr[]][];
+        return [] as [Stmt, HookErr[]][];
       }
       default: {
         const other = $match;
-        return [_tuple(other, [] as StageErr[])];
+        return [_tuple(other, [] as HookErr[])];
       }
     }
   }, m.stmts);
@@ -443,7 +443,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
     names: _Map_set(m.path, own, declared.names),
     stmts: concat(
       declared.stmts,
-      map((se: [Stmt, StageErr[]]) => (([s, ,]: [Stmt, StageErr[]]) => s)(se), linked),
+      map((se: [Stmt, HookErr[]]) => (([s, ,]: [Stmt, HookErr[]]) => s)(se), linked),
     ),
     env: reduce(
       _curry(2, (env: Map<string, Scheme>, nx: [string, Option<string>]) =>
@@ -464,7 +464,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
     typed: concat(declared.typed, m.typed),
     errs: concat(
       declared.errs,
-      _Array_flatMap((se: [Stmt, StageErr[]]) => (([, e]: [Stmt, StageErr[]]) => e)(se), linked),
+      _Array_flatMap((se: [Stmt, HookErr[]]) => (([, e]: [Stmt, HookErr[]]) => e)(se), linked),
     ),
   };
 };
@@ -474,7 +474,7 @@ const linkModule = (st: LinkState, m: LinkModule, tail: Option<string>): LinkSta
  * `emitWasm`. Its env is the entry's (the prelude and the entry's own names)
  * with each dependency's top-level names under their linked names.
  */
-export const linkModules: (mods: LinkModule[]) => Result<MonoLib, StageErr[]> = (
+export const linkModules: (mods: LinkModule[]) => Result<MonoLib, HookErr[]> = (
   mods: LinkModule[],
 ) => {
   const n: number = length(mods);
@@ -495,12 +495,12 @@ export const linkModules: (mods: LinkModule[]) => Result<MonoLib, StageErr[]> = 
       stmts: [] as Stmt[],
       env: env0,
       typed: [] as TypeAt[],
-      errs: [] as StageErr[],
+      errs: [] as HookErr[],
     },
     mods,
   );
   return ((_v) =>
     _v.length === 0
-      ? (Ok({ stmts: done.stmts, env: done.env, typed: done.typed }) as Result<MonoLib, StageErr[]>)
-      : ((errs) => Err(errs) as Result<MonoLib, StageErr[]>)(_v))(done.errs);
+      ? (Ok({ stmts: done.stmts, env: done.env, typed: done.typed }) as Result<MonoLib, HookErr[]>)
+      : ((errs) => Err(errs) as Result<MonoLib, HookErr[]>)(_v))(done.errs);
 };

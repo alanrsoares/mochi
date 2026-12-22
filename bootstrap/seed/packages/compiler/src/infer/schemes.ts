@@ -1,5 +1,5 @@
 import type { AliasField, CtorField, Name, TypeExpr } from "../ast/ast";
-import type { Row, St, Ty } from "./types";
+import type { Row, St, Ty, VariantArm } from "./types";
 
 /**
  * A generalized binding type: the quantified type vars, the quantified ROW
@@ -1122,7 +1122,7 @@ export const variantArm: <A, B>(
   ctors: ({ fields: ({ fieldType: TypeExpr } & A)[] } & B)[],
   st: St,
   aliases: Map<string, AliasInfo>,
-) => [{ params: Ty[]; fields: Ty[] }, St] = _curry(
+) => [VariantArm, St] = _curry(
   4,
   <A, B>(
     params: string[],

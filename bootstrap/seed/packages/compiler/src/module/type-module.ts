@@ -1,0 +1,759 @@
+import type { Name, Stmt } from "../ast/ast";
+import type { SpanAt, TypeAt, VariantInfo } from "../infer/types";
+import type { CtorInfo, Registry } from "../ast/ctors";
+import type { AliasInfo, Scheme } from "../infer/schemes";
+import type { IErr } from "../infer/infer-err";
+import type { ModuleImports } from "../infer/initial-env";
+import type { Opts, StageErr } from "../compile/compile";
+import type { Loaded, MErr } from "./load";
+
+/**
+ * What a module gives its importers. `reg` holds its variant types, for
+ * exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
+ * `variants` holds every payload it saw, also of a variant it imported, so `==`
+ * finds a `List` inside (ADR 0138). `quals` is what `Alias.T` can name.
+ */
+export type Published = {
+  values: Map<string, Scheme>;
+  reg: Registry;
+  variants: Map<string, VariantInfo>;
+  keys: Map<string, string[]>;
+  quals: { types: Set<string>; aliases: Map<string, AliasInfo> };
+};
+export type Resolved = {
+  mod: ModuleImports;
+  reg: Registry;
+  keys: Map<string, string[]>;
+  errors: MErr[];
+  clash: boolean;
+};
+
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  Err,
+  None,
+  Ok,
+  Some,
+  _Array_append,
+  _List_concat,
+  _Map_get,
+  _Map_keys,
+  _Map_set,
+  _Option_match,
+  _PMap,
+  _P_MIN,
+  _Result_flatMap,
+  _Result_match,
+  _Str_startsWith,
+  _curry,
+  _eqHash,
+  _hashStr,
+  _keyOf,
+  _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
+  _tuple,
+  concat,
+  eq,
+  filter,
+  map,
+  reduce,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as Ctors from "../ast/ctors";
+import { exportedCtorKeys, exportedRegistry, tagEntryOf } from "../ast/ctors";
+import { checkAllWith } from "../check/check";
+import * as Compile from "../compile/compile";
+import { openMode } from "../compile/compile";
+import * as Env from "../infer/initial-env";
+import { noImports } from "../infer/initial-env";
+import { exportedSchemes, inferProgram } from "../infer/infer";
+import * as Schemes from "../infer/schemes";
+import * as TypeScope from "../infer/type-scope";
+import { typeScope } from "../infer/type-scope";
+import * as Types from "../infer/types";
+import { tVar } from "../infer/types";
+import { builtins, namespaces } from "../prelude/prelude.gen";
+import * as Load from "./load";
+import { atPath, resolveImport } from "./load";
+
+const nothing: Resolved = {
+  mod: noImports,
+  reg: { ctors: new Map<string, CtorInfo>(), types: new Map<string, string[]>() },
+  keys: new Map<string, string[]>(),
+  errors: [] as MErr[],
+  clash: false,
+};
+const placeholder: Scheme = {
+  vars: [0],
+  rvars: [] as number[],
+  ty: tVar(0),
+  eq: [] as number[],
+  ord: [] as number[],
+  eqRows: [] as number[],
+  ordRows: [] as number[],
+};
+/**
+ * `into` with the entries of `from`, which win.
+ */
+export const mergeMap: <A, B>(from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _curry(
+  2,
+  <A, B>(from: Map<A, B>, into: Map<A, B>) =>
+    reduce(
+      _curry(2, (acc: Map<A, B>, k: A) =>
+        _Option_match(
+          _Map_get(k, from),
+          () => acc,
+          (v) => _Map_set(k, v, acc),
+        ),
+      ),
+      into,
+      _Map_keys(from),
+    ),
+);
+const onlyAt$ = (path: string, scope: Map<string, Published>): Map<string, Published> =>
+  _Option_match(
+    _Map_get(path, scope),
+    () => new Map<string, Published>(),
+    (p) => _Map_set(path, p, new Map<string, Published>()),
+  );
+/**
+ * The entry of `path` alone.
+ */
+export const onlyAt: _Curry<
+  [path: string, scope: Map<string, Published>],
+  Map<string, Published>
+> = _curry(2, onlyAt$);
+const withValue = (name: string, sc: Scheme, res: Resolved): Resolved => ({
+  ...res,
+  mod: { ...res.mod, values: _Map_set(name, sc, res.mod.values) },
+});
+const withError = (message: string, span: SpanAt, res: Resolved): Resolved => ({
+  ...res,
+  errors: _Array_append(
+    { kind: "check", message: message, start: span.start, end: span.end },
+    res.errors,
+  ),
+});
+const withKeys = (
+  name: string,
+  as_: string,
+  from: Map<string, string[]>,
+  into: Map<string, string[]>,
+): Map<string, string[]> =>
+  _Option_match(
+    _Map_get(name, from),
+    () => into,
+    (ks) => {
+      const keyed: Map<string, string[]> = _Map_set(as_, ks, into);
+      return _Option_match(
+        _Map_get(tagEntryOf(name), from),
+        () => keyed,
+        (t) => _Map_set(tagEntryOf(as_), t, keyed),
+      );
+    },
+  );
+const withCtor = (name: string, info: CtorInfo, dep: Published, res: Resolved): Resolved => ({
+  ...res,
+  reg: {
+    ctors: _Map_set(name, info, res.reg.ctors),
+    types: _Option_match(
+      _Map_get(info.owner, dep.reg.types),
+      () => res.reg.types,
+      (cs) => _Map_set(info.owner, cs, res.reg.types),
+    ),
+  },
+  keys: withKeys(name, name, dep.keys, res.keys),
+});
+const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): Resolved =>
+  ((_v) =>
+    _v[0]._tag === "None"
+      ? res
+      : _v[0]._tag === "Some" &&
+          _v[1]._tag === "Some" &&
+          (([{ value: info }, { value: prior }]) => prior.owner !== info.owner)(
+            _v as [
+              Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
+              Extract<[Option<CtorInfo>, Option<CtorInfo>][1], { _tag: "Some" }>,
+            ],
+          )
+        ? (([{ value: info }, { value: prior }]) => ({
+            ...withError(`duplicate constructor '${name}'`, span, res),
+            clash: true,
+          }))(
+            _v as [
+              Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
+              Extract<[Option<CtorInfo>, Option<CtorInfo>][1], { _tag: "Some" }>,
+            ],
+          )
+        : _v[0]._tag === "Some"
+          ? (([{ value: info }]) => withCtor(name, info, dep, res))(
+              _v as [
+                Extract<[Option<CtorInfo>, Option<CtorInfo>][0], { _tag: "Some" }>,
+                [Option<CtorInfo>, Option<CtorInfo>][1],
+              ],
+            )
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_tuple(_Map_get(name, dep.reg.ctors), _Map_get(name, res.reg.ctors)));
+const importName = (
+  name: string,
+  span: SpanAt,
+  from: string,
+  dep: Option<Published>,
+  res: Resolved,
+): Resolved =>
+  _Option_match(
+    dep,
+    () => withValue(name, placeholder, res),
+    (d) =>
+      _Option_match(
+        _Map_get(name, d.values),
+        () =>
+          withError(`'${from}' has no export '${name}'`, span, withValue(name, placeholder, res)),
+        (sc) => importCtor(name, span, d, withValue(name, sc, res)),
+      ),
+  );
+const withVariants = (dep: Option<Published>, res: Resolved): Resolved =>
+  _Option_match(
+    dep,
+    () => res,
+    (d) => ({ ...res, mod: { ...res.mod, variants: mergeMap(d.variants, res.mod.variants) } }),
+  );
+const importAlias = (alias: string, dep: Option<Published>, res: Resolved): Resolved =>
+  _Option_match(
+    dep,
+    () => ({
+      ...res,
+      mod: {
+        ...res.mod,
+        namespaces: _Map_set(alias, new Map<string, Scheme>(), res.mod.namespaces),
+      },
+    }),
+    (d) => ({
+      ...res,
+      mod: {
+        ...res.mod,
+        namespaces: _Map_set(alias, d.values, res.mod.namespaces),
+        quals: _Map_set(alias, d.quals, res.mod.quals),
+      },
+      reg: {
+        ctors: reduce(
+          _curry(2, (acc: Map<string, CtorInfo>, k: string) =>
+            _Option_match(
+              _Map_get(k, d.reg.ctors),
+              () => acc,
+              (info) => _Map_set(`${alias}.${k}`, info, acc),
+            ),
+          ),
+          res.reg.ctors,
+          _Map_keys(d.reg.ctors),
+        ),
+        types: mergeMap(d.reg.types, res.reg.types),
+      },
+      keys: reduce(
+        _curry(2, (acc: Map<string, string[]>, k: string) =>
+          withKeys(k, `${alias}.${k}`, d.keys, acc),
+        ),
+        res.keys,
+        filter((k: string) => !_Str_startsWith("@", k), _Map_keys(d.keys)),
+      ),
+    }),
+  );
+const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved =>
+  reduce(
+    _curry(2, (res: Resolved, s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SImport": {
+          const { names, from } = $match;
+          const dep: Option<Published> = _Map_get(resolveImport(loaded.path, from), scope);
+          return reduce(
+            _curry(2, (acc: Resolved, n: Name) => importName(n.name, n.span, from, dep, acc)),
+            withVariants(dep, res),
+            names,
+          );
+        }
+        case "SImportNs": {
+          const { alias, from } = $match;
+          const dep: Option<Published> = _Map_get(resolveImport(loaded.path, from), scope);
+          return importAlias(alias.name, dep, withVariants(dep, res));
+        }
+        default: {
+          return res;
+        }
+      }
+    }),
+    nothing,
+    loaded.stmts,
+  );
+const typeModule$ = (
+  scope: Map<string, Published>,
+  loaded: Loaded,
+  open: boolean,
+  opts: Opts,
+): {
+  errors: MErr[];
+  typed: Option<{
+    loaded: Loaded;
+    imports: ModuleImports;
+    keys: Map<string, string[]>;
+    program: {
+      env: Map<string, Scheme>;
+      types: TypeAt[];
+      stmts: Stmt[];
+      aliases: Map<string, AliasInfo>;
+      letParams: TypeAt[];
+      variants: Map<string, VariantInfo>;
+    };
+    published: Published;
+  }>;
+} => {
+  const res: Resolved = resolveImports(scope, loaded);
+  const missing: MErr[] = map((e: MErr) => atPath("check", loaded.path, e), res.errors);
+  return res.clash
+    ? {
+        errors: missing,
+        typed: None as Option<{
+          loaded: Loaded;
+          imports: ModuleImports;
+          keys: Map<string, string[]>;
+          program: {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          };
+          published: Published;
+        }>,
+      }
+    : _Result_match(
+        checkAllWith(loaded.stmts, res.reg, res.mod.quals),
+        (es) => ({
+          errors: concat(
+            missing,
+            map((e: StageErr) => atPath("check", loaded.path, e), es),
+          ),
+          typed: None as Option<{
+            loaded: Loaded;
+            imports: ModuleImports;
+            keys: Map<string, string[]>;
+            program: {
+              env: Map<string, Scheme>;
+              types: TypeAt[];
+              stmts: Stmt[];
+              aliases: Map<string, AliasInfo>;
+              letParams: TypeAt[];
+              variants: Map<string, VariantInfo>;
+            };
+            published: Published;
+          }>,
+        }),
+        () =>
+          _Result_match(
+            inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins),
+            (es) => ({
+              errors: concat(
+                missing,
+                map((e: IErr) => atPath("type", loaded.path, e), es),
+              ),
+              typed: None as Option<{
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              }>,
+            }),
+            (r) => ({
+              errors: missing,
+              typed: Some({
+                loaded: loaded,
+                imports: res.mod,
+                keys: res.keys,
+                program: r,
+                published: {
+                  values: exportedSchemes(loaded.stmts, r.env),
+                  reg: exportedRegistry(loaded.stmts),
+                  variants: r.variants,
+                  keys: exportedCtorKeys(loaded.stmts),
+                  quals: typeScope(loaded.stmts, res.mod.quals),
+                },
+              }) as Option<{
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              }>,
+            }),
+          ),
+      );
+};
+/**
+ * typeModule : Map string Published -> Loaded -> bool -> Opts -> { errors, typed }
+ * Every error of one module, whose dependencies are in `scope`, and its typed
+ * form. `typed` is `None` when the module did not type. A module with a missing
+ * export still types, with a placeholder, so both can hold something. `open`
+ * says if an unbound name is a host global.
+ */
+export const typeModule: _Curry<
+  [scope: Map<string, Published>, loaded: Loaded, open: boolean, opts: Opts],
+  {
+    errors: MErr[];
+    typed: Option<{
+      loaded: Loaded;
+      imports: ModuleImports;
+      keys: Map<string, string[]>;
+      program: {
+        env: Map<string, Scheme>;
+        types: TypeAt[];
+        stmts: Stmt[];
+        aliases: Map<string, AliasInfo>;
+        letParams: TypeAt[];
+        variants: Map<string, VariantInfo>;
+      };
+      published: Published;
+    }>;
+  }
+> = _curry(4, typeModule$);
+const typeStrict$ = (
+  scope: Map<string, Published>,
+  loaded: Loaded,
+  opts: Opts,
+): Result<
+  {
+    loaded: Loaded;
+    imports: ModuleImports;
+    keys: Map<string, string[]>;
+    program: {
+      env: Map<string, Scheme>;
+      types: TypeAt[];
+      stmts: Stmt[];
+      aliases: Map<string, AliasInfo>;
+      letParams: TypeAt[];
+      variants: Map<string, VariantInfo>;
+    };
+    published: Published;
+  },
+  MErr
+> => {
+  const r: {
+    errors: MErr[];
+    typed: Option<{
+      loaded: Loaded;
+      imports: ModuleImports;
+      keys: Map<string, string[]>;
+      program: {
+        env: Map<string, Scheme>;
+        types: TypeAt[];
+        stmts: Stmt[];
+        aliases: Map<string, AliasInfo>;
+        letParams: TypeAt[];
+        variants: Map<string, VariantInfo>;
+      };
+      published: Published;
+    }>;
+  } = typeModule$(scope, loaded, openMode(loaded.src, loaded.stmts, opts.open), opts);
+  return ((_v) =>
+    _v[0].length === 0 && _v[1]._tag === "Some"
+      ? (([, { value: m }]) =>
+          Ok(m) as Result<
+            {
+              loaded: Loaded;
+              imports: ModuleImports;
+              keys: Map<string, string[]>;
+              program: {
+                env: Map<string, Scheme>;
+                types: TypeAt[];
+                stmts: Stmt[];
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              };
+              published: Published;
+            },
+            MErr
+          >)(
+          _v as [
+            [
+              MErr[],
+              Option<{
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              }>,
+            ][0],
+            Extract<
+              [
+                MErr[],
+                Option<{
+                  loaded: Loaded;
+                  imports: ModuleImports;
+                  keys: Map<string, string[]>;
+                  program: {
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                    stmts: Stmt[];
+                    aliases: Map<string, AliasInfo>;
+                    letParams: TypeAt[];
+                    variants: Map<string, VariantInfo>;
+                  };
+                  published: Published;
+                }>,
+              ][1],
+              { _tag: "Some" }
+            >,
+          ],
+        )
+      : _v[0].length >= 1
+        ? (([[e]]) =>
+            Err(e) as Result<
+              {
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              },
+              MErr
+            >)(_v)
+        : _v[0].length === 0 && _v[1]._tag === "None"
+          ? (Err(
+              atPath("type", loaded.path, { message: "type error", start: 0, end: 0 }),
+            ) as Result<
+              {
+                loaded: Loaded;
+                imports: ModuleImports;
+                keys: Map<string, string[]>;
+                program: {
+                  env: Map<string, Scheme>;
+                  types: TypeAt[];
+                  stmts: Stmt[];
+                  aliases: Map<string, AliasInfo>;
+                  letParams: TypeAt[];
+                  variants: Map<string, VariantInfo>;
+                };
+                published: Published;
+              },
+              MErr
+            >)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(_tuple(r.errors, r.typed));
+};
+/**
+ * `typeModule` under the module's own `"use open"`, as its typed form or its
+ * first error.
+ */
+export const typeStrict: _Curry<
+  [scope: Map<string, Published>, loaded: Loaded, opts: Opts],
+  Result<
+    {
+      loaded: Loaded;
+      imports: ModuleImports;
+      keys: Map<string, string[]>;
+      program: {
+        env: Map<string, Scheme>;
+        types: TypeAt[];
+        stmts: Stmt[];
+        aliases: Map<string, AliasInfo>;
+        letParams: TypeAt[];
+        variants: Map<string, VariantInfo>;
+      };
+      published: Published;
+    },
+    MErr
+  >
+> = _curry(3, typeStrict$);
+const typeGraphFrom$ = (
+  scope: Map<string, Published>,
+  graph: Loaded[],
+  opts: Opts,
+): Result<
+  {
+    scope: Map<string, Published>;
+    mods: {
+      loaded: Loaded;
+      imports: ModuleImports;
+      keys: Map<string, string[]>;
+      program: {
+        env: Map<string, Scheme>;
+        types: TypeAt[];
+        stmts: Stmt[];
+        aliases: Map<string, AliasInfo>;
+        letParams: TypeAt[];
+        variants: Map<string, VariantInfo>;
+      };
+      published: Published;
+    }[];
+  },
+  MErr
+> =>
+  reduce(
+    _curry(
+      2,
+      (
+        acc: Result<
+          {
+            scope: Map<string, Published>;
+            mods: {
+              loaded: Loaded;
+              imports: ModuleImports;
+              keys: Map<string, string[]>;
+              program: {
+                env: Map<string, Scheme>;
+                types: TypeAt[];
+                stmts: Stmt[];
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              };
+              published: Published;
+            }[];
+          },
+          MErr
+        >,
+        loaded: Loaded,
+      ) =>
+        _Result_flatMap(
+          (st) =>
+            _Result_flatMap(
+              (m) =>
+                Ok({
+                  scope: _Map_set(loaded.path, m.published, st.scope),
+                  mods: _Array_append(m, st.mods),
+                }) as Result<
+                  {
+                    scope: Map<string, Published>;
+                    mods: {
+                      loaded: Loaded;
+                      imports: ModuleImports;
+                      keys: Map<string, string[]>;
+                      program: {
+                        env: Map<string, Scheme>;
+                        types: TypeAt[];
+                        stmts: Stmt[];
+                        aliases: Map<string, AliasInfo>;
+                        letParams: TypeAt[];
+                        variants: Map<string, VariantInfo>;
+                      };
+                      published: Published;
+                    }[];
+                  },
+                  MErr
+                >,
+              typeStrict$(st.scope, loaded, opts),
+            ),
+          acc,
+        ),
+    ),
+    Ok({
+      scope: scope,
+      mods: [] as {
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      }[],
+    }) as Result<
+      {
+        scope: Map<string, Published>;
+        mods: {
+          loaded: Loaded;
+          imports: ModuleImports;
+          keys: Map<string, string[]>;
+          program: {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          };
+          published: Published;
+        }[];
+      },
+      MErr
+    >,
+    graph,
+  );
+/**
+ * typeGraphFrom : Map string Published -> [Loaded] -> Opts -> Result { scope, mods } MErr
+ * A dependency-ordered graph typed on top of `scope`, stopping at the first error.
+ */
+export const typeGraphFrom: _Curry<
+  [scope: Map<string, Published>, graph: Loaded[], opts: Opts],
+  Result<
+    {
+      scope: Map<string, Published>;
+      mods: {
+        loaded: Loaded;
+        imports: ModuleImports;
+        keys: Map<string, string[]>;
+        program: {
+          env: Map<string, Scheme>;
+          types: TypeAt[];
+          stmts: Stmt[];
+          aliases: Map<string, AliasInfo>;
+          letParams: TypeAt[];
+          variants: Map<string, VariantInfo>;
+        };
+        published: Published;
+      }[];
+    },
+    MErr
+  >
+> = _curry(3, typeGraphFrom$);

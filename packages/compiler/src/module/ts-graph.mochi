@@ -1,0 +1,284 @@
+// A typed graph as TypeScript (ADR 0090). Two things need more than one module: a
+// type declared elsewhere needs an `import type` line, found in the EMITTED text
+// because it can surface with no reference in the source; and each `extern` host
+// module needs a sidecar `.d.ts`, or its import is a TS2307.
+
+import * as Ast from "../ast/ast.mochi"
+import { emitTsModuleWith, externModuleDts } from "../codegen/typescript.mochi"
+import * as Compile from "../compile/compile.mochi"
+import { bindingHooksFor } from "../extensions/extensions.mochi"
+import { noQuals, scopeAliases } from "../infer/type-scope.mochi"
+import {
+  namespaceRuntime,
+  preludeJsDefs,
+  runtimeDeps
+} from "../prelude/prelude.gen.mochi"
+import { mergeMap } from "./type-module.mochi"
+
+extern relSpec : string -> string -> string = "./host.mjs" "relSpec"
+extern externDtsPath : string -> string -> string = "./host.mjs" "externDtsPath"
+
+// A TS identifier character — the poor man's `\b`, since mochi has no regex.
+let isIdentChar = c => switch Str.codeAt(0, c) {
+  | None => false
+  | Some(n) => n >= 48 && n <= 57 || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n == 95 || n == 36
+}
+
+// A run flanking an occurrence: empty means the occurrence sat at the very
+// start (or end) of the text, which is a boundary too.
+let endsAtBoundary = part =>
+  Str.length(part) == 0
+    ? true
+    : !isIdentChar(Option.unwrapOr("", Str.get(Str.length(part) - 1, part)))
+
+let startsAtBoundary = part =>
+  Str.length(part) == 0
+    ? true
+    : !isIdentChar(Option.unwrapOr("", Str.get(0, part)))
+
+// `\bname\b` without a regex: split ONCE on the name, then test the characters
+// flanking each occurrence. `Rest` must not match inside `Restriction`, and a
+// per-index scan over every emitted module for every candidate name is the
+// quadratic version of this.
+let occursAsWordFrom = (parts, i) => switch Array.get(i, parts) {
+  | None => false
+  | Some(after) => (Array.get(i - 1, parts)
+      |> Option.mapOr(false, endsAtBoundary)) && startsAtBoundary(after)
+      ? true
+      : occursAsWordFrom(parts, i + 1)
+}
+
+let occursAsWord = (name, text) => occursAsWordFrom(Str.split(name, text), 1)
+
+// The name an import clause entry BINDS — `x as y` binds `y`.
+let importedBinding = spec =>
+  let parts = Str.split(" as ", spec) in
+    Str.trim(Option.unwrapOr(spec, Array.get(Array.length(parts) - 1, parts)))
+
+let bindingsInLine = (line, acc) => switch Array.get(1, Str.split("{", line)) {
+  | None => acc
+  | Some(rest) => switch Array.get(0, Str.split("}", rest)) {
+      | None => acc
+      | Some(names) => Str.split(",", names)
+          |> Array.reduce((a, n) => Set.add(importedBinding(n), a), acc)
+    }
+}
+
+// Names already bound by a VALUE import in the emitted text. Re-importing one as
+// a type is a TS2300 duplicate identifier, so those are skipped below.
+let valueImported = ts =>
+  ts
+    |> Str.split("\n")
+    |> filter(Str.startsWith("import {"))
+    |> Array.reduce((acc, line) => bindingsInLine(line, acc), Set.fromArray([]))
+
+// Every top-level `type` name in the graph -> the module that declares it. Type
+// names are globally visible, so one flat table serves every importer.
+let ownTypesInto = (stmts, path, acc) =>
+  stmts
+    |> Array.reduce(
+      (a, s) => switch s {
+        | Ast.SType(name, _, _, _, _, _, _, _, _) => Map.has(name, a.owner)
+            ? {
+              owner: Map.set(name, path, a.owner),
+              dups: Set.add(name, a.dups),
+              dupNames: Set.has(name, a.dups)
+                ? a.dupNames
+                : Array.append(name, a.dupNames)
+            }
+            : {
+              owner: Map.set(name, path, a.owner),
+              dups: a.dups,
+              dupNames: a.dupNames
+            }
+        | _ => a
+      },
+      acc
+    )
+
+let typeOwnerOf = mods =>
+  mods
+    |> Array.reduce(
+      (acc, m) => ownTypesInto(m.loaded.stmts, m.loaded.path, acc),
+      { owner: #{}, dups: Set.fromArray([]), dupNames: [] }
+    )
+
+/// A bare name declared in two modules (`LocTok` in lexer and `HookTok<t>` in
+/// infer) must not be the fold target outside the module whose own alias is
+/// the nullary record. The import table keeps one owner, and it may be the
+/// parameterised declaration.
+let nullaryDeclared = (name, local) => switch Map.get(name, local) {
+  | None => false
+  | Some(info) => Array.length(
+      info.params
+    ) == 0 && Array.length(info.fields) > 0
+}
+
+/// A synthetic parameterised homonym makes `withoutAmbiguousAlias` blank the
+/// printed name while the nullary shape stays in the index, so the variables
+/// still pin and the row prints structurally.
+let addDupMarkers = (names, local, acc, i) => switch Array.get(i, names) {
+  | None => acc
+  | Some(name) => addDupMarkers(
+      names,
+      local,
+      nullaryDeclared(name, local)
+        ? acc
+        : Map.set(
+          "dup.${name}",
+          { params: ["_"], fields: [], expr: None },
+          acc
+        ),
+      i + 1
+    )
+}
+
+let aliasesForTs = (merged, local, dupNames) =>
+  addDupMarkers(dupNames, local, merged, 0)
+
+/// The type names a module declares.
+export let localTypeNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
+      | _ => []
+    })
+    |> Set.fromArray
+
+// Group the wanted type names by the spec of their declaring module. A name is
+// wanted when another module declares it, no value import already binds it, and
+// it actually occurs in the emitted text.
+let groupByOwner = (names, ctx) =>
+  names
+    |> Array.reduce(
+      (acc, name) =>
+        let owner = ctx.typeOwner |> Map.getOr("", name) in
+          owner == ctx.importer || Set.has(
+            name,
+            ctx.localTypes
+          ) || Set.has(name, ctx.bound) || !occursAsWord(name, ctx.ts)
+            ? acc
+            : let spec = relSpec(ctx.importer, owner) in
+              acc
+                |> Map.set(spec, Array.append(name, Map.getOr([], spec, acc))),
+      #{}
+    )
+
+/// `import type { … }` lines for every non-local type name the EMITTED text
+/// references, grouped by declaring module. Builtin variants never appear in
+/// `typeOwner` — the emitter inlines their decls instead (ADR 0031).
+let crossModuleTypeImports = (ts, importer, localTypes, typeOwner) =>
+  let byOwner = groupByOwner(
+    Map.keys(typeOwner),
+    { ts, importer, localTypes, typeOwner, bound: valueImported(ts) }
+  ) in
+    Map.keys(byOwner)
+      |> map(spec =>
+        "import type { ${Str.join(", ", Array.sort(Map.getOr([], spec, byOwner)))} } from \"${spec}\";")
+
+// Bucket this module's externs by the sidecar path they belong in. A `mochi:`
+// module lowers inline — a JS convention, not a host import — so it has no
+// sidecar to declare. Duplicates are fine here: two mochi bindings may alias one
+// host export, and `externModuleDts` dedupes on `imported` when it renders.
+let externBindingsInto = (stmts, path, env, acc) =>
+  stmts
+    |> Array.reduce(
+      (a, s) => switch s {
+        | Ast.SExtern(name, _, _, _, hostModule, imported, curried, _, _, _) => Str.startsWith(
+            "mochi:",
+            hostModule
+          )
+            ? a
+            : switch Map.get(name, env) {
+              | None => a
+              | Some(sc) => let dp = externDtsPath(path, hostModule) in
+                  a
+                    |> Map.set(
+                      dp,
+                      Array.append(
+                        { imported, scheme: sc, curried },
+                        Map.getOr([], dp, a)
+                      )
+                    )
+            }
+        | _ => a
+      },
+      acc
+    )
+
+// One module's TypeScript, with the `import type` lines its text turned out to
+// need. `aliases` holds the dependencies' too: inference expands record aliases to
+// rows, so without them an imported type prints inline.
+let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
+  let stmts = m.loaded.stmts in
+  let body = emitTsModuleWith(
+    m.program.stmts,
+    m.program.env,
+    m.program.types,
+    m.program.letParams,
+    // A bare name declared twice stays only for the module whose own alias is the
+    // nullary record (ADR 0106).
+    aliasesForTs(aliases, scopeAliases(stmts, noQuals), owners.dupNames),
+    m.keys,
+    [],
+    namespaceRuntime,
+    preludeJsDefs,
+    runtimeDeps,
+    runtimeImport,
+    opts.docs,
+    bindingHooksFor(opts.plugins)
+  ) in
+  let lines = crossModuleTypeImports(
+    body,
+    m.loaded.path,
+    localTypeNames(stmts),
+    owners.owner
+  ) in
+    Compile.withDirectives(
+      Array.length(lines) == 0 ? body : "${Str.join("\n", lines)}\n\n${body}",
+      m.loaded.src,
+      stmts
+    )
+
+// A builtin ctor's field types never name a user alias, so the sidecars render
+// under an EMPTY alias scope. Built through `scopeAliases` rather than written as a
+// bare `#{}`, which generalizes and leaves the emitted TS a `Map<string,
+// unknown>` against `externModuleDts`'s pinned parameter (ADR 0044).
+let noAliases = scopeAliases([], noQuals)
+
+// The sidecar declaration files, one per host module the graph externs from.
+// Appended after every module, so a host imported by several modules collects
+// all of their bindings into one file.
+let externOutputs = externs =>
+  Map.keys(externs)
+    |> map(dp =>
+      { path: dp, js: externModuleDts(Map.getOr([], dp, externs), noAliases) })
+
+/// emitTsGraph : [Typed] -> string -> Opts -> [ModuleOutput]
+/// Each module's TypeScript at its `.mochi` path (the writer swaps the extension),
+/// then the extern sidecars, which already carry their own.
+export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
+  let owners = typeOwnerOf(mods) in
+  let done = mods
+    |> Array.reduce(
+      (st, m) =>
+        let aliases = mergeMap(m.program.aliases, st.aliases) in
+          {
+            aliases,
+            externs: externBindingsInto(
+              m.loaded.stmts,
+              m.loaded.path,
+              m.program.env,
+              st.externs
+            ),
+            outputs: Array.append(
+              {
+                path: m.loaded.path,
+                js: emitTs(m, aliases, owners, runtimeImport, opts)
+              },
+              st.outputs
+            )
+          },
+      { aliases: #{}, externs: #{}, outputs: [] }
+    ) in
+    done.outputs ++ externOutputs(done.externs)

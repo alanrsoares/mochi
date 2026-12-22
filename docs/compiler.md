@@ -24,8 +24,11 @@ has been deleted (ADR 0131). The public API runs through component-owned TypeScr
 façades. Compiler contracts live in seed-owned specs,
 conformance cases, and host integration tests.
 
-`packages/compiler/src/module/module.mochi` drives multi-file graphs: DFS load, cycle detection,
-cross-module inference and exhaustiveness. `packages/compiler/src/prelude/` holds the builtin HM signatures
+`packages/compiler/src/module/module.mochi` builds multi-file graphs, with one function per
+output. `load.mochi` parses the graph in dependency order and finds import cycles,
+`type-module.mochi` types each module once against what its imports published, and
+`check-graph.mochi` collects every error
+([ADR 0247](adr/0247-a-module-is-typed-once.md)). `packages/compiler/src/prelude/` holds the builtin HM signatures
 and the namespace tables; its `runtime.ts` is the runtime itself — TypeScript source
 both backends share, with `js-defs.gen.ts` the type-stripped view the JS backend
 inlines from ([ADR 0075](adr/0075-runtime-source-of-truth.md)). `packages/compiler/src/compile/compile.mochi` is the single-file

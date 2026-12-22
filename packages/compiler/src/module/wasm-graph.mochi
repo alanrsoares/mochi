@@ -1,0 +1,167 @@
+// A graph as one wasm module (ADR 0177): each module is typed with its imports,
+// moved to its own offsets, linked into one program and emitted.
+
+import * as Ast from "../ast/ast.mochi"
+import { shiftSpan, shiftStmt } from "../ast/shift.mochi"
+import * as Compile from "../compile/compile.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as Types from "../infer/types.mochi"
+import { linkModules } from "../wasm/link.mochi"
+import * as Load from "./load.mochi"
+import { atPath, importFroms, resolveImport } from "./load.mochi"
+import * as TypeModule from "./type-module.mochi"
+import { typeStrict } from "./type-module.mochi"
+
+/// A module's place in the graph: its spans move by `base`, so they differ
+/// from every other module's.
+type WasmPlaced = {
+  path: string,
+  loaded: Load.Loaded,
+  base: number,
+  size: number
+}
+
+type WasmPlacing = { base: number, placed: [WasmPlaced] }
+
+// A diagnostic at a graph offset, at its module's own offset instead. An
+// offset outside every module (a helper's) has no file to point at.
+let inPlaced = (placed: [WasmPlaced], kind: string, e) => switch Array.find((p: WasmPlaced) => p.base <= e.start && e.start <= p.base + p.size, placed) {
+  | Some(p) => atPath(
+      kind,
+      p.path,
+      { message: e.message, start: e.start - p.base, end: e.end - p.base }
+    )
+  | None => { kind, message: e.message, start: 0, end: 0 }
+}
+
+// Each module's graph offset (ADR 0233).
+let placeAll = (graph: [Load.Loaded]) =>
+  let st = graph
+    |> Array.reduce(
+      (st: WasmPlacing, m: Load.Loaded) =>
+        let size = Str.length(m.src) in
+          {
+            base: st.base + size + 1,
+            placed: st.placed
+              ++ [{ path: m.path, loaded: m, base: st.base, size }]
+          },
+      { base: 0, placed: [] }
+    ) in
+    st.placed
+
+// One module's inference at its own offsets, and what it was made from.
+export type WasmKept = {
+  src: string,
+  published: TypeModule.Published,
+  deps: Map<string, string>,
+  stmts: [Ast.Stmt],
+  env: Map<string, Schemes.Scheme>,
+  typed: [Types.TypeAt]
+}
+
+/// The work a wasm graph build keeps for the next one (ADR 0233): the inferred
+/// runtime and helpers (`prelude`), and each module's inference (`mods`, by path).
+/// One cache serves one set of `Opts`.
+export type WasmCache = {
+  prelude: Option<Compile.WasmPrelude>,
+  mods: Map<string, WasmKept>
+}
+
+export let freshWasmCache : () -> WasmCache = () => { prelude: None, mods: #{} }
+
+// A module's statements and span table moved to its graph offset.
+let atBase = (k, path, base) =>
+  {
+    path,
+    deps: k.deps,
+    stmts: base == 0 ? k.stmts : k.stmts |> map(s => shiftStmt(s, base)),
+    env: k.env,
+    typed: base == 0
+      ? k.typed
+      : k.typed |> map(t => { ...t, span: shiftSpan(t.span, base) })
+  }
+
+// Each module inferred at its own offsets, then moved to its graph offset
+// (ADR 0233). A kept module whose source is the same and whose imports were not
+// inferred again is reused.
+let inferPlaced = (placed: [WasmPlaced], cache, opts: Compile.Opts) =>
+  placed
+    |> Array.reduce(
+      (acc, p) => switch acc {
+        | Err(_) => acc
+        | Ok(st) => let deps = Map.fromEntries(
+            importFroms(p.loaded.stmts)
+              |> map(f => (f, resolveImport(p.path, f)))
+          ) in
+          let same = k =>
+            k.src == p.loaded.src && 0 == Array.length(
+              Map.values(deps) |> Array.filter(d => Array.contains(d, st.fresh))
+            ) in
+            switch Map.get(p.path, cache) |> Option.flatMap(k => same(k) ? Some(k) : None) {
+              | Some(k) => Ok(
+                  {
+                    scope: Map.set(p.path, k.published, st.scope),
+                    mods: st.mods ++ [atBase(k, p.path, p.base)],
+                    kept: Map.set(p.path, k, st.kept),
+                    fresh: st.fresh
+                  }
+                )
+              | None => switch typeStrict(st.scope, p.loaded, opts) {
+                  | Err(e) => Err(e)
+                  | Ok(m) => let k = {
+                      src: p.loaded.src,
+                      published: m.published,
+                      deps,
+                      stmts: m.program.stmts,
+                      env: m.program.env,
+                      typed: m.program.types
+                    } in
+                      Ok(
+                        {
+                          scope: Map.set(p.path, m.published, st.scope),
+                          mods: st.mods ++ [atBase(k, p.path, p.base)],
+                          kept: Map.set(p.path, k, st.kept),
+                          fresh: st.fresh ++ [p.path]
+                        }
+                      )
+                }
+            }
+      },
+      Ok({ scope: #{}, mods: [], kept: Map.empty, fresh: [] })
+    )
+
+// A `switch`, because the default of `Option.mapOr` runs also when it is not used.
+let keptPrelude = (cache: WasmCache) => switch cache.prelude {
+  | Some(pre) => Ok(pre)
+  | None => Compile.wasmPrelude()
+}
+
+/// compileGraphWasmCached : WasmCache -> [Loaded] -> Opts -> Result WasmBuilt [MErr]
+/// The dependency-ordered graph as wasm bytes, reusing what `cache` kept. Only the
+/// entry's exports are the module's exports. `fresh` lists the modules inferred
+/// again; the returned cache serves the next build.
+export let compileGraphWasmCached = (cache: WasmCache, graph, opts: Compile.Opts) =>
+  let placed = placeAll(graph) in
+    switch keptPrelude(cache) {
+      | Err(es) => Err(es |> map(e => inPlaced(placed, e.kind, e)))
+      | Ok(pre) => switch inferPlaced(placed, cache.mods, opts) {
+          | Err(e) => Err([e])
+          | Ok(st) => switch linkModules(st.mods) {
+              | Err(es) => Err(es |> map(e => inPlaced(placed, "check", e)))
+              | Ok(linked) => Compile.emitWasmWith(
+                  pre,
+                  linked.stmts,
+                  linked.env,
+                  linked.typed
+                )
+                  |> Result.map(bytes =>
+                    {
+                      bytes,
+                      cache: { prelude: Some(pre), mods: st.kept },
+                      fresh: st.fresh
+                    })
+                  |> Result.mapErr(es =>
+                    es |> map(e => inPlaced(placed, e.kind, e)))
+            }
+        }
+    }

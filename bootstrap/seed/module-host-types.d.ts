@@ -228,7 +228,6 @@ export type Doc =
   | { _tag: "DMark"; mark: Mark };
 export type Mark = { kind: string; start: number; end: number };
 export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> };
-export type ModuleOutput = { path: string; js: string };
 export type MErr = { kind: string; message: string; start: number; end: number };
 export type Loaded = { path: string; src: string; stmts: Stmt[] };
 export type Stmt =
@@ -287,30 +286,6 @@ export type AliasField = {
   spread: boolean;
 };
 export type Name = { name: string; span: Span };
-export type Scheme = {
-  vars: number[];
-  rvars: number[];
-  ty: Ty;
-  eq: number[];
-  ord: number[];
-  eqRows: number[];
-  ordRows: number[];
-};
-export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
-export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
-export type RecoveryQualScope = { types: Set<string>; aliases: Map<string, AliasInfo> };
-export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
-export type CtorInfo = { owner: string; arity: number };
-export type RecoveryGraphState = { ctx: RecoveryCtx; errors: MErr[] };
-export type RecoveryCtx = {
-  exportsByPath: Map<string, Map<string, Scheme>>;
-  regByPath: Map<string, Registry>;
-  variantsByPath: Map<string, Map<string, VariantInfo>>;
-  keysByPath: Map<string, Map<string, string[]>>;
-  qualsByPath: Map<string, RecoveryQualScope>;
-  outputs: ModuleOutput[];
-};
-export type GraphRecovery = { outputs: ModuleOutput[]; errors: MErr[] };
 export type Origins = {
   values: Map<string, Loc>;
   types: Map<string, Loc>;
@@ -351,223 +326,64 @@ export type Stamped = {
   help: Option<string>;
   suggestions: Suggestion[];
 };
+export type WasmCache = { prelude: Option<WasmPrelude>; mods: Map<string, WasmKept> };
+export type WasmPrelude = { rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib };
+export type Scheme = {
+  vars: number[];
+  rvars: number[];
+  ty: Ty;
+  eq: number[];
+  ord: number[];
+  eqRows: number[];
+  ordRows: number[];
+};
+export type MonoLib = { stmts: Stmt[]; env: Map<string, Scheme>; typed: TypeAt[] };
+export type WasmKept = {
+  src: string;
+  published: Published;
+  deps: Map<string, string>;
+  stmts: Stmt[];
+  env: Map<string, Scheme>;
+  typed: TypeAt[];
+};
+export type Published = {
+  values: Map<string, Scheme>;
+  reg: Registry;
+  variants: Map<string, VariantInfo>;
+  keys: Map<string, string[]>;
+  quals: { types: Set<string>; aliases: Map<string, AliasInfo> };
+};
+export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
+export type CtorInfo = { owner: string; arity: number };
+export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
+export type InferOutput = {
+  path: string;
+  types: TypedSpan[];
+  aliases: Map<string, AliasInfo>;
+  imports: Map<string, Scheme>;
+  quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+};
+export type TypedSpan = { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> };
+export type InferGraphState = {
+  scope: Map<string, Published>;
+  aliases: Map<string, AliasInfo>;
+  outputs: InferOutput[];
+};
+export type RecoveryGraphState = { scope: Map<string, Published>; errors: MErr[] };
 export type SeedModule = {
-  buildModulesWith: HostFn<[entry: string, opts: Opts], Result<ModuleOutput[], MErr[]>>;
+  buildModulesWith: HostFn<
+    [entry: string, opts: Opts],
+    Result<{ path: string; js: string }[], MErr[]>
+  >;
   buildModulesTsWith: HostFn<
     [entry: string, runtimeImport: string, opts: Opts],
-    Result<ModuleOutput[], MErr[]>
+    Result<{ path: string; js: string }[], MErr[]>
   >;
   buildWasmWith: HostFn<[entry: string, opts: Opts], Result<number[], MErr[]>>;
-  loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], MErr>>;
-  emptyWasmCache: {
-    prelude: Option<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }>;
-    mods: Map<
-      string,
-      {
-        src: string;
-        typed: TypeAt[];
-        env: Map<string, Scheme>;
-        stmts: Stmt[];
-        deps: Map<string, string>;
-        slice: {
-          outputs: {
-            path: string;
-            types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
-            aliases: Map<string, AliasInfo>;
-            imports: Map<string, Scheme>;
-            quals: Map<string, RecoveryQualScope>;
-          }[];
-          aliases: Map<string, AliasInfo>;
-          qualsByPath: Map<string, RecoveryQualScope>;
-          keysByPath: Map<string, Map<string, string[]>>;
-          variantsByPath: Map<string, Map<string, VariantInfo>>;
-          regByPath: Map<string, Registry>;
-          exportsByPath: Map<string, Map<string, Scheme>>;
-        };
-      }
-    >;
-  };
-  compileGraphWasmCached: <A>(
-    cache: {
-      prelude: Option<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }>;
-      mods: Map<
-        string,
-        {
-          src: string;
-          typed: TypeAt[];
-          env: Map<string, Scheme>;
-          stmts: Stmt[];
-          deps: Map<string, string>;
-          slice: {
-            outputs: {
-              path: string;
-              types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
-              aliases: Map<string, AliasInfo>;
-              imports: Map<string, Scheme>;
-              quals: Map<string, RecoveryQualScope>;
-            }[];
-            aliases: Map<string, AliasInfo>;
-            qualsByPath: Map<string, RecoveryQualScope>;
-            keysByPath: Map<string, Map<string, string[]>>;
-            variantsByPath: Map<string, Map<string, VariantInfo>>;
-            regByPath: Map<string, Registry>;
-            exportsByPath: Map<string, Map<string, Scheme>>;
-          };
-        }
-      >;
-    } & A,
-    graph: Loaded[],
-    opts: Opts,
-  ) => Result<
-    {
-      bytes: number[];
-      cache: {
-        prelude: Option<{ rtStmts: Stmt[]; rtEnv: Map<string, Scheme>; lib: MonoLib }>;
-        mods: Map<
-          string,
-          {
-            src: string;
-            typed: TypeAt[];
-            env: Map<string, Scheme>;
-            stmts: Stmt[];
-            deps: Map<string, string>;
-            slice: {
-              outputs: {
-                path: string;
-                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
-                aliases: Map<string, AliasInfo>;
-                imports: Map<string, Scheme>;
-                quals: Map<string, RecoveryQualScope>;
-              }[];
-              aliases: Map<string, AliasInfo>;
-              qualsByPath: Map<string, RecoveryQualScope>;
-              keysByPath: Map<string, Map<string, string[]>>;
-              variantsByPath: Map<string, Map<string, VariantInfo>>;
-              regByPath: Map<string, Registry>;
-              exportsByPath: Map<string, Map<string, Scheme>>;
-            };
-          }
-        >;
-      };
-      fresh: string[];
-    },
-    MErr[]
+  compileGraphWith: HostFn<
+    [graph: Loaded[], opts: Opts],
+    Result<{ path: string; js: string }[], MErr[]>
   >;
-  compileGraphWith: HostFn<[graph: Loaded[], opts: Opts], Result<ModuleOutput[], MErr[]>>;
-  inferGraphTypesWith: <A>(
-    graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
-    opts: Opts,
-  ) => Result<
-    {
-      path: string;
-      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
-      aliases: Map<string, AliasInfo>;
-      imports: Map<string, Scheme>;
-      quals: Map<string, RecoveryQualScope>;
-    }[],
-    MErr
-  >;
-  freshInferGraphState: <A, B, C, D, E, F, G, H, I, J, K, L, M>() => {
-    exportsByPath: Map<A, B>;
-    regByPath: Map<C, D>;
-    variantsByPath: Map<E, F>;
-    keysByPath: Map<G, H>;
-    qualsByPath: Map<I, J>;
-    aliases: Map<K, L>;
-    outputs: M[];
-  };
-  inferGraphTypesFromWith: <A>(
-    state: {
-      exportsByPath: Map<string, Map<string, Scheme>>;
-      regByPath: Map<string, Registry>;
-      keysByPath: Map<string, Map<string, string[]>>;
-      variantsByPath: Map<string, Map<string, VariantInfo>>;
-      qualsByPath: Map<string, RecoveryQualScope>;
-      outputs: {
-        path: string;
-        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
-        aliases: Map<string, AliasInfo>;
-        imports: Map<string, Scheme>;
-        quals: Map<string, RecoveryQualScope>;
-      }[];
-      aliases: Map<string, AliasInfo>;
-    },
-    graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
-    opts: Opts,
-  ) => Result<
-    {
-      exportsByPath: Map<string, Map<string, Scheme>>;
-      regByPath: Map<string, Registry>;
-      keysByPath: Map<string, Map<string, string[]>>;
-      variantsByPath: Map<string, Map<string, VariantInfo>>;
-      qualsByPath: Map<string, RecoveryQualScope>;
-      outputs: {
-        path: string;
-        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
-        aliases: Map<string, AliasInfo>;
-        imports: Map<string, Scheme>;
-        quals: Map<string, RecoveryQualScope>;
-      }[];
-      aliases: Map<string, AliasInfo>;
-    },
-    MErr
-  >;
-  inferSliceOf: <A, B, C, D, E, F, G, H, I>(
-    state: {
-      outputs: ({ path: A } & H)[];
-      aliases: B;
-      qualsByPath: Map<A, C>;
-      keysByPath: Map<A, D>;
-      variantsByPath: Map<A, E>;
-      regByPath: Map<A, F>;
-      exportsByPath: Map<A, G>;
-    } & I,
-    path: A,
-  ) => {
-    exportsByPath: Map<A, G>;
-    regByPath: Map<A, F>;
-    variantsByPath: Map<A, E>;
-    keysByPath: Map<A, D>;
-    qualsByPath: Map<A, C>;
-    aliases: B;
-    outputs: ({ path: A } & H)[];
-  };
-  mergeInferStates: <A, B, C, D, E, F, G, H, I, J, K, L, M, N, O>(
-    a: {
-      outputs: A[];
-      aliases: Map<B, C>;
-      qualsByPath: Map<D, E>;
-      keysByPath: Map<F, G>;
-      variantsByPath: Map<H, I>;
-      regByPath: Map<J, K>;
-      exportsByPath: Map<L, M>;
-    } & N,
-    b: {
-      outputs: A[];
-      aliases: Map<B, C>;
-      qualsByPath: Map<D, E>;
-      keysByPath: Map<F, G>;
-      variantsByPath: Map<H, I>;
-      regByPath: Map<J, K>;
-      exportsByPath: Map<L, M>;
-    } & O,
-  ) => {
-    exportsByPath: Map<L, M>;
-    regByPath: Map<J, K>;
-    variantsByPath: Map<H, I>;
-    keysByPath: Map<F, G>;
-    qualsByPath: Map<D, E>;
-    aliases: Map<B, C>;
-    outputs: A[];
-  };
-  freshRecoveryGraphState: () => RecoveryGraphState;
-  recoverModuleWith: HostFn<
-    [state: RecoveryGraphState, loaded: Loaded, isEntry: boolean, opts: Opts],
-    RecoveryGraphState
-  >;
-  recoverySliceOf: HostFn<[state: RecoveryGraphState, path: string], RecoveryGraphState>;
-  mergeRecoveryStates: HostFn<[a: RecoveryGraphState, b: RecoveryGraphState], RecoveryGraphState>;
-  compileGraphRecoveringWith: HostFn<[graph: Loaded[], opts: Opts], GraphRecovery>;
   exportedOrigins: HostFn<[path: string, stmts: Stmt[]], Origins>;
   symbolOccurrences: (stmts: Stmt[]) => Occurrence[];
   symbolIndex: HostFn<
@@ -579,4 +395,25 @@ export type SeedModule = {
     [entry: string, runtimeImport: string, opts: Opts],
     Result<string, MErr>
   >;
+  loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], MErr>>;
+  freshWasmCache: () => WasmCache;
+  compileGraphWasmCached: HostFn<
+    [cache: WasmCache, graph: Loaded[], opts: Opts],
+    Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]>
+  >;
+  inferGraphTypesWith: HostFn<[graph: Loaded[], opts: Opts], Result<InferOutput[], MErr>>;
+  freshInferGraphState: () => InferGraphState;
+  inferGraphTypesFromWith: HostFn<
+    [state: InferGraphState, graph: Loaded[], opts: Opts],
+    Result<InferGraphState, MErr>
+  >;
+  inferSliceOf: HostFn<[state: InferGraphState, path: string], InferGraphState>;
+  mergeInferStates: HostFn<[a: InferGraphState, b: InferGraphState], InferGraphState>;
+  freshRecoveryGraphState: () => RecoveryGraphState;
+  recoverModuleWith: HostFn<
+    [state: RecoveryGraphState, loaded: Loaded, isEntry: boolean, opts: Opts],
+    RecoveryGraphState
+  >;
+  recoverySliceOf: HostFn<[state: RecoveryGraphState, path: string], RecoveryGraphState>;
+  mergeRecoveryStates: HostFn<[a: RecoveryGraphState, b: RecoveryGraphState], RecoveryGraphState>;
 };

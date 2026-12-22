@@ -7,6 +7,7 @@
 // the prelude tables come from the generated shim (ticket 0004).
 import { lex } from "../lexer/lexer.mochi"
 import { scanPrologue } from "../lexer/str-scan.mochi"
+import * as Ast from "../ast/ast.mochi"
 import { stmtSpan } from "../ast/ast.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
@@ -23,6 +24,7 @@ import { widenLits } from "../infer/schemes.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { indexWith } from "../check/symbols.mochi"
 import { emitWasm } from "../wasm/emit.mochi"
+import * as Mono from "../wasm/mono.mochi"
 import { runtimeSrc } from "../wasm/runtime.mochi"
 import { arraysSrc } from "../wasm/arrays.mochi"
 import { stringsSrc } from "../wasm/strings.mochi"
@@ -66,7 +68,7 @@ export let runtimeAnnotation = (name, arity) =>
 /// the suffix rewritten onto relative import paths — `.js` for the CLI,
 /// `.mochi` for Vite, so sibling modules re-enter its plugin. Ports the
 /// non-plugin `CompileOptions` from `src/compile/compile.ts`.
-/// `strictEntry` only reaches the module-graph drivers (`module.mochi`); a
+/// `strictEntry` only reaches the graph check (`check-graph.mochi`); a
 /// single file is always its own entry, so honouring the directive here would
 /// make the flag mean "ignore the directive", which no caller wants.
 /// `plugins` is the host's plugin list (ADR 0109): None = builtins (JSX on),
@@ -309,6 +311,13 @@ export let compileTsWith = (src, runtimeImport, opts: Opts) =>
 export let compileTs = (src, runtimeImport) =>
   src->compileTsWith(runtimeImport, defaultOpts)
 
+/// The runtime and helper modules, typed once and reused by every wasm build.
+export type WasmPrelude = {
+  rtStmts: [Ast.Stmt],
+  rtEnv: Map<string, Schemes.Scheme>,
+  lib: Mono.MonoLib
+}
+
 /// wasmPrelude : () -> Result WasmPrelude [Stamped]
 /// The runtime and the library helpers, inferred. A build that keeps it does
 /// not infer them again (ADR 0233).
@@ -327,7 +336,7 @@ export let wasmPrelude = () =>
 
 /// emitWasmWith : WasmPrelude -> [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
 /// An inferred program's module bytes, with the runtime and library helpers.
-/// Shared with module.mochi's linked graph (ADR 0177).
+/// Shared with the linked graph of `wasm-graph.mochi` (ADR 0177).
 export let emitWasmWith = (pre, stmts, env: Map<string, Schemes.Scheme>, types) =>
   emitWasm(stmts, env, types, pre.rtStmts, pre.rtEnv, pre.lib)
     |> Result.mapErr(es => es |> map(stampStage("check")))
