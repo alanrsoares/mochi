@@ -1,0 +1,63 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Ast from "./ast.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { exprSpan } from "./spans.mochi"
+import { children, mapChildren } from "./walk.mochi"
+
+let exprs = src =>
+  lex("let it = ${src}")
+    |> Result.flatMap(parse)
+    |> Result.unwrapOr([])
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => [value]
+      | _ => []
+    })
+
+let zero = Ast.ENum(0, "0", { start: 0, end: 0 })
+
+/// Each source, and the sources of its children in order.
+let nodes = [
+  { src: "x", want: [] },
+  { src: "()", want: [] },
+  { src: "f(a, b)", want: ["f", "a", "b"] },
+  { src: "a + b", want: ["a", "b"] },
+  { src: "(x, ~tag = d) => x", want: ["d", "x"] },
+  { src: "let a = 1 in b", want: ["1", "b"] },
+  { src: "let? a = v in b", want: ["v", "b"] },
+  { src: "a |> f", want: ["a", "f"] },
+  { src: "a ? b : c", want: ["a", "b", "c"] },
+  {
+    src: "switch v { | Some(x) when g(x) => x | _ => d }",
+    want: ["v", "g(x)", "x", "d"]
+  },
+  { src: "{ ...r, a: x }", want: ["x", "r"] },
+  { src: "r.name", want: ["r"] },
+  { src: "loop (i = a) { recur(b) }", want: ["a", "recur(b)"] },
+  { src: "(a, b)", want: ["a", "b"] },
+  { src: "do { a; b }", want: ["a", "b"] },
+  { src: "[a, ...b]", want: ["a", "b"] },
+  { src: "@{a, ...b}", want: ["a", "b"] },
+  { src: "#{a, ...b}", want: ["a", "b"] },
+  { src: "#{a: b}", want: ["a", "b"] },
+  { src: "\"\${a} and \${b}\"", want: ["a", "b"] }
+]
+
+testEach("children, by their spans", nodes, row =>
+  let text = "let it = ${row.src}" in
+    assertEq(
+      row.want,
+      exprs(row.src)
+        |> Array.flatMap(children)
+        |> map(e => let sp = exprSpan(e) in Str.slice(sp.start, sp.end, text))
+    ))
+
+testEach("mapChildren replaces what children reads", nodes, row =>
+  assertEq(
+    row.want |> map(_ => zero),
+    exprs(row.src) |> Array.flatMap(e => children(mapChildren(e, _ => zero)))
+  ))
+
+test("mapChildren with the identity gives the same node", () =>
+  let all = nodes |> Array.flatMap(row => exprs(row.src)) in
+    assertEq(all, all |> map(e => mapChildren(e, x => x))))
