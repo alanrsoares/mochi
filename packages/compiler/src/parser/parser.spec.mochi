@@ -227,15 +227,15 @@ testEach("each form parses to a tree that prints back", [
     src: "extern f<a> : a -> a -> a = curried \"m\" \"f\"\n"
   },
   { label: "a namespace import", src: "import * as Dep from \"./dep\"\n" }
-], row => assertEq(printed(row.src), row.src))
+], row => assertEq(row.src, printed(row.src)))
 
 test("backticks call the function between them", () =>
-  assertEq(printed("let m = a `max` b\n"), "let m = max(a, b)\n"))
+  assertEq("let m = max(a, b)\n", printed("let m = a `max` b\n")))
 
 test("juxtaposed type arguments print in brackets", () =>
   assertEq(
-    printed("type Box a = Box(Result a string)\n"),
-    "type Box<a> =\n  | Box(Result<a, string>)\n"
+    "type Box<a> =\n  | Box(Result<a, string>)\n",
+    printed("type Box a = Box(Result a string)\n")
   ))
 
 testEach("a parse error names what it wanted", [
@@ -300,26 +300,26 @@ testEach("a parse error names what it wanted", [
   { src: "type T = @is(\"k\") A", want: "expected `@as`, found `@is`" }
 ], row =>
   assertEq(
-    switch parseSrc(row.src) { | Err(e) => e.message | Ok(_) => "" },
-    row.want
+    row.want,
+    switch parseSrc(row.src) { | Err(e) => e.message | Ok(_) => "" }
   ))
 
 test("recovery stops after a hundred errors", () => switch lex(Str.join("\n", Array.range(0, 200) |> map(_ => "let x = )"))) {
   | Ok(toks) => let r = parseRecovering(toks, None) in
       assertEq(
+        (101, Some("too many parse errors; stopping")),
         (
           Array.length(r.diagnostics),
           Array.get(100, r.diagnostics) |> Option.map(d => d.message)
-        ),
-        (101, Some("too many parse errors; stopping"))
+        )
       )
   | Err(_) => false |> ok
 })
 
 test("an exported destructure spans the keyword once", () => switch parseSrc("export let { a, b } = r") {
   | Ok([Ast.SLet("$d0", _, _, _, true, _, whole), Ast.SLet("a", _, _, _, true, _, first), Ast.SLet("b", _, _, _, true, _, _)]) => assertEq(
-      (whole, first),
-      ({ start: 0, end: 23 }, { start: 13, end: 14 })
+      ({ start: 0, end: 23 }, { start: 13, end: 14 }),
+      (whole, first)
     )
   | _ => false |> ok
 })

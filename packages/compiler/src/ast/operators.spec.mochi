@@ -19,11 +19,11 @@ testEach("parens follow the precedence of the operators", [
   { src: "let x = (a ++ b) != c\n", want: "let x = a ++ b != c\n" },
   { src: "let x = a || (b && c)\n", want: "let x = a || (b && c)\n" },
   { src: "let x = (a != b) == c\n", want: "let x = a != b == c\n" }
-], row => assertEq(formatted(row.src), row.want))
+], row => assertEq(row.want, formatted(row.src)))
 
 test("only an operator's prelude function has a symbol", () =>
   assertEq(
+    [Some("%"), None, None],
     ["mod", "neq", "max"]
-      |> map(n => operatorOf(n) |> Option.map(o => o.symbol)),
-    [Some("%"), None, None]
+      |> map(n => operatorOf(n) |> Option.map(o => o.symbol))
   ))

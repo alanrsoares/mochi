@@ -7,10 +7,10 @@ testEach("a convention reads back from its module field", [
   { word: "set_index", target: "" },
   { word: "global", target: "a:b" }
 ], row =>
-  assertEq(conventionOf(conventionModule(row.word, row.target)), Some(row)))
+  assertEq(Some(row), conventionOf(conventionModule(row.word, row.target))))
 
 test("a module is not a convention", () =>
   assertEq(
-    ["./dep", "mochi:host", "mochi:getter:x", "get"] |> map(conventionOf),
-    [None, None, None, None]
+    [None, None, None, None],
+    ["./dep", "mochi:host", "mochi:getter:x", "get"] |> map(conventionOf)
   ))
