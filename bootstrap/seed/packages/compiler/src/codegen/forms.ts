@@ -1,5 +1,6 @@
 import type { Expr, MatchArm, PatField, Pattern, SeqElem } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
+import type { EqField } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 
 /**
@@ -10,6 +11,7 @@ import type { GCtx } from "./gen-ctx";
 export type CallForm =
   | { _tag: "CfInfix"; _0: string; _1: Expr; _2: Expr }
   | { _tag: "CfTagTest"; _0: string; _1: Expr; _2: string }
+  | { _tag: "CfRecord"; _0: string; _1: Expr; _2: Expr; _3: EqField[]; _4: [string, string] }
   | { _tag: "CfNot"; _0: Expr }
   | { _tag: "CfHelper"; _0: string; _1: string }
   | { _tag: "CfPlain" };
@@ -73,6 +75,7 @@ import {
   _Option_exists,
   _Option_isNone,
   _Option_isSome,
+  _Option_map,
   _Option_match,
   _Option_unwrapOr,
   _Set_has,
@@ -91,6 +94,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
+import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern";
 import { hook1 } from "./gen-ctx";
@@ -165,6 +169,44 @@ const primOperands = (ctx: GCtx, left: Expr, right: Expr): boolean =>
  */
 const isFreeNullaryCtor = (ctx: GCtx, c: string): boolean =>
   isNullaryCtor(c, ctx.keys) && !_Set_has(c, ctx.localBinders);
+/**
+ * A name or a field path: the output may read it once per field.
+ */
+const isPath = (ctx: GCtx, e: Expr): boolean =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? true
+      : _v._tag === "EField" && _v.optional === false
+        ? (({ target, name }) =>
+            ((_v) => (_v._tag === "FfMember" ? isPath(ctx, target) : false))(
+              fieldForm$(ctx, target, name),
+            ))(_v)
+        : false)(e);
+/**
+ * The fields to compare for `==` on two paths that inference types as the
+ * same closed record (ADR 0252).
+ */
+const recordFields = (ctx: GCtx, left: Expr, right: Expr): Option<EqField[]> =>
+  !(isPath(ctx, left) && isPath(ctx, right))
+    ? (None as Option<EqField[]>)
+    : ((_v) =>
+        _v[0]._tag === "Some" &&
+        _v[1]._tag === "Some" &&
+        (([{ value: fs }, { value: gs }]) => eq(fs, gs))(
+          _v as [
+            Extract<[Option<EqField[]>, Option<EqField[]>][0], { _tag: "Some" }>,
+            Extract<[Option<EqField[]>, Option<EqField[]>][1], { _tag: "Some" }>,
+          ],
+        )
+          ? (([{ value: fs }, { value: gs }]) => Some(fs) as Option<EqField[]>)(
+              _v as [
+                Extract<[Option<EqField[]>, Option<EqField[]>][0], { _tag: "Some" }>,
+                Extract<[Option<EqField[]>, Option<EqField[]>][1], { _tag: "Some" }>,
+              ],
+            )
+          : (None as Option<EqField[]>))(
+        _tuple(hook1(ctx.recordOperand, left), hook1(ctx.recordOperand, right)),
+      );
 export const CfInfix = _curry(3, (_0, _1, _2) => ({ _tag: "CfInfix", _0, _1, _2 })) as (
   _0: string,
   _1: Expr,
@@ -175,6 +217,14 @@ export const CfTagTest = _curry(3, (_0, _1, _2) => ({ _tag: "CfTagTest", _0, _1,
   _1: Expr,
   _2: string,
 ) => CallForm;
+export const CfRecord = _curry(5, (_0, _1, _2, _3, _4) => ({
+  _tag: "CfRecord",
+  _0,
+  _1,
+  _2,
+  _3,
+  _4,
+})) as (_0: string, _1: Expr, _2: Expr, _3: EqField[], _4: [string, string]) => CallForm;
 export const CfNot = (_0: Expr): CallForm => ({ _tag: "CfNot", _0 });
 export const CfHelper = _curry(2, (_0, _1) => ({ _tag: "CfHelper", _0, _1 })) as (
   _0: string,
@@ -213,7 +263,10 @@ const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm
           )
         : primOperands(ctx, left, right)
           ? (Some(CfInfix(op, left, right)) as Option<CallForm>)
-          : (None as Option<CallForm>))(_tuple(left, right));
+          : _Option_map(
+              (fs: EqField[]) => CfRecord(op, left, right, fs, helperUse(ctx, "eq")),
+              recordFields(ctx, left, right),
+            ))(_tuple(left, right));
 /**
  * Does a call to `fn` reach the prelude function? Not when the module binds
  * the name, except for an operator (`origin` is `Some("op")`, ADR 0161).

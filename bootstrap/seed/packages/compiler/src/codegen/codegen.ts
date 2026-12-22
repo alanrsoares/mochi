@@ -61,7 +61,7 @@ import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { arrTempKey } from "./pattern";
 import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors";
-import { isPrimTy, jsGenOpts, primOperandAt } from "./gen-opts";
+import { isPrimTy, jsGenOpts, primOperandAt, recordOperandAt } from "./gen-opts";
 import { hook2, tempName } from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { tailLoops } from "./loops";
@@ -295,6 +295,7 @@ const moduleCtx: <A>(
       preserveInfix: opts.preserveInfix,
       preserveJsx: opts.preserveJsx,
       primOperand: opts.primOperand,
+      recordOperand: opts.recordOperand,
       fnResult: opts.fnResult,
       moduleExt: opts.moduleExt,
       docs: opts.docs,
@@ -457,6 +458,7 @@ export const callerOpCollisions: <A, B>(
         false,
       ),
       primOperand: primOperandAt(isPrimTy, types),
+      recordOperand: recordOperandAt(isPrimTy, types),
     };
     const used: Set<string> = _Set_fromArray(opUses(ctx, stmts));
     return _Array_flatMap(

@@ -96,7 +96,14 @@ export const occurrenceAt: _Curry<[idx: SymIndex, offset: number], Option<Bindin
 const occurrencesOf$ = (idx: SymIndex, binding: Binding): BindingSite[] =>
   _Array_sortBy(
     (o: BindingSite) => _tuple(o.role === "def" ? 0 : 1, o.span.start),
-    filter((o: BindingSite) => eq(o.binding, binding), map(occurrenceOf, idx.occurrences)),
+    filter(
+      (o: BindingSite) =>
+        o.binding === binding ||
+        (o.binding.name === binding.name &&
+          o.binding.space === binding.space &&
+          eq(o.binding.def, binding.def)),
+      map(occurrenceOf, idx.occurrences),
+    ),
   );
 /**
  * Every site of `binding` in the file: the def first, then in source order.

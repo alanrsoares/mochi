@@ -228,24 +228,24 @@ The JavaScript that Mochi emits, against equivalent handwritten JavaScript:
   <img src="apps/docs/public/benchmarks.svg" alt="Bar chart of the time per operation of Mochi output relative to handwritten JavaScript, for ten workloads on Bun and Node. The table below has the timings." width="640" />
 </picture>
 
-The first five workloads take 1.0× to 1.1× the time of handwritten JavaScript on Node, and
-1.0× to 2.1× on Bun. The last five are much slower: `Result` chains, string scans, `==` on
-records, and maps and arrays that grow in a loop. The handwritten versions change their own map or array, so
+The first five workloads and `==` on records take 0.9× to 1.1× the time of handwritten
+JavaScript on Node, and 1.0× to 2.4× on Bun. The other four are much slower: `Result` chains,
+string scans, and maps and arrays that grow in a loop. The handwritten versions change their own map or array, so
 part of that gap is the price of immutable values. The same runs in **microseconds per
 operation** (lower is better):
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 81.7 | 78.3 | 61.7 | 63.7 |
-| Dedupe records by ID | 33.0 | 32.9 | 83.0 | 82.6 |
-| Sum in a tail loop | 77.8 | 49.0 | 248.1 | 249.2 |
-| Match an optional field | 222.6 | 106.0 | 94.0 | 94.7 |
-| Record pipeline | 178.2 | 141.8 | 420.1 | 376.1 |
-| Chain Result steps | 1633.2 | 337.4 | 2295.5 | 276.1 |
-| Scan a string | 195.4 | 9.0 | 200.7 | 20.7 |
-| Count words in a Map | 1268.5 | 55.8 | 3426.8 | 43.2 |
-| Compare records with == | 503.6 | 23.7 | 603.6 | 23.0 |
-| Build an array by append | 1922.9 | 2.6 | 1555.7 | 4.2 |
+| Fold a variant tree | 82.1 | 79.6 | 63.0 | 64.3 |
+| Dedupe records by ID | 33.7 | 34.1 | 84.5 | 85.5 |
+| Sum in a tail loop | 83.9 | 49.1 | 251.9 | 248.1 |
+| Match an optional field | 226.6 | 94.1 | 95.0 | 106.0 |
+| Record pipeline | 184.4 | 147.8 | 434.5 | 385.0 |
+| Chain Result steps | 1686.9 | 347.1 | 2318.2 | 274.8 |
+| Scan a string | 200.9 | 11.1 | 202.2 | 20.6 |
+| Count words in a Map | 1334.0 | 55.3 | 3420.3 | 43.4 |
+| Compare records with == | 26.5 | 23.9 | 26.9 | 23.8 |
+| Build an array by append | 2016.2 | 2.5 | 1587.6 | 4.3 |
 
 These are warmed synthetic workloads measured on December 23, 2026, on an Apple M5
 with macOS arm64, Bun 1.5.0 and Node 26.15.0. Each cell is the median of four

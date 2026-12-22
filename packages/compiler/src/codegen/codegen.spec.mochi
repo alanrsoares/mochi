@@ -1,7 +1,12 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
 import { codegen, codegenWith } from "./codegen.mochi"
-import { isTsPrimTy, jsGenOpts, primOperandAt } from "./gen-opts.mochi"
-import { TyCon } from "../infer/types.mochi"
+import {
+  isTsPrimTy,
+  jsGenOpts,
+  primOperandAt,
+  recordOperandAt
+} from "./gen-opts.mochi"
+import { rField, RowEmpty, tRecord, TyCon } from "../infer/types.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import { SError } from "../ast/ast.mochi"
@@ -696,6 +701,28 @@ testEach("primOperandAt needs every record at a span to agree (ADR 0171)", [
   },
   { label: "no record", types: [], want: false }
 ], row => switch primOperandAt(isTsPrimTy, row.types) {
+  | Some(f) => assertEq(row.want, f(Ast.ENum(1, "1", collidingSpan)))
+  | None => ok(false)
+})
+
+let recTy = tRecord(rField("n", numTy, RowEmpty, false))
+
+testEach("recordOperandAt needs every record at a span to agree (ADR 0252)", [
+  {
+    label: "one closed record",
+    types: [{ span: collidingSpan, ty: recTy }],
+    want: Some([{ label: "n", prim: true }])
+  },
+  {
+    label: "a record and an array share the span",
+    types: [
+      { span: collidingSpan, ty: arrTy },
+      { span: collidingSpan, ty: recTy }
+    ],
+    want: None
+  },
+  { label: "no record", types: [], want: None }
+], row => switch recordOperandAt(isTsPrimTy, row.types) {
   | Some(f) => assertEq(row.want, f(Ast.ENum(1, "1", collidingSpan)))
   | None => ok(false)
 })

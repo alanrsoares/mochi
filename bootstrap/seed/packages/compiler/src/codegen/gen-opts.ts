@@ -1,5 +1,5 @@
 import type { Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
-import type { SpanAt, Ty } from "../infer/types";
+import type { Row, SpanAt, Ty } from "../infer/types";
 
 /**
  * What a typed ctor factory carries (TS's `CtorFactoryTs`).
@@ -15,6 +15,10 @@ export type CtorFactoryTs = {
  * leave it bare, i.e. generic or JS mode).
  */
 export type ParamAnnots = { generics: string; params: Option<string>[] };
+/**
+ * One field of a closed record that `==` compares. `prim`: by `===`, not `eq`.
+ */
+export type EqField = { label: string; prim: boolean };
 /**
  * Structural stand-ins for a ctor and its fields. NOT `Ast.Ctor`: naming the
  * imported alias makes the record nominal across the module boundary, and the
@@ -44,19 +48,26 @@ export type GenOpts = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  recordOperand: Option<(a: Expr) => Option<EqField[]>>;
   fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   docs: boolean;
 };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_find,
+  _Array_prepend,
   _Map_fromEntries,
+  _Map_get,
+  _Map_has,
+  _Option_flatMap,
   _Option_isNone,
+  _Option_isSome,
+  _Option_map,
   _Set_fromArray,
   _Set_has,
   _curry,
@@ -65,12 +76,22 @@ import {
   _tuple,
   eq,
   filter,
+  length,
   map,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { exprSpan, spanKey } from "../ast/spans";
-import { TyCon, TyFn, TyOneOf, TySingleton } from "../infer/types";
+import {
+  RowEmpty,
+  RowExtend,
+  RowVar,
+  TyCon,
+  TyFn,
+  TyOneOf,
+  TyRecord,
+  TySingleton,
+} from "../infer/types";
 
 /**
  * The JS backend's knobs: no annotation, no rewriting, `.js` siblings.
@@ -91,6 +112,7 @@ export const jsGenOpts: GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None as Option<(a: Expr) => boolean>,
+  recordOperand: None as Option<(a: Expr) => Option<EqField[]>>,
   fnResult: None as Option<(a: SpanAt) => boolean>,
   moduleExt: ".js",
   docs: true,
@@ -162,6 +184,89 @@ export const primOperandAt: <A, B>(
   },
 );
 /**
+ * The fields of a closed row. `None`: the row is open, or has an optional
+ * field, which may be absent or `undefined` and only `eq` tells them apart.
+ */
+const closedFields = (prim: (a: Ty) => boolean, row: Row): Option<EqField[]> => {
+  const $match = row;
+  switch ($match._tag) {
+    case "RowEmpty": {
+      return Some([] as EqField[]) as Option<EqField[]>;
+    }
+    case "RowVar": {
+      return None;
+    }
+    case "RowExtend": {
+      const { label, fieldType: ty, optional, rest } = $match;
+      return optional
+        ? None
+        : _Option_map(
+            (fs: EqField[]) => _Array_prepend({ label: label, prim: prim(ty) }, fs),
+            closedFields(prim, rest),
+          );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const eqFields$ = (prim: (a: Ty) => boolean, t: Ty): Option<EqField[]> => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TyRecord": {
+      const { row } = $match;
+      return ((_v) =>
+        _v._tag === "Some" && (({ value: fs }) => length(fs) > 0 && length(fs) <= 8)(_v)
+          ? (({ value: fs }) => Some(fs) as Option<EqField[]>)(_v)
+          : None)(closedFields(prim, row));
+    }
+    default: {
+      return None;
+    }
+  }
+};
+/**
+ * The fields that `==` compares on a type (ADR 0252). `None`: call `eq`. A
+ * record of more than eight fields calls it too, to keep the output short.
+ */
+export const eqFields: _Curry<[prim: (a: Ty) => boolean, t: Ty], Option<EqField[]>> = _curry(
+  2,
+  eqFields$,
+);
+/**
+ * The `recordOperand` hook (ADR 0252): the fields of the closed record that
+ * inference types the node at this expression's span as. Every type at the
+ * span must be such a record, as in `primOperandAt`.
+ */
+export const recordOperandAt: <B>(
+  prim: (a: Ty) => boolean,
+  types: ({ ty: Ty; span: SpanAt } & B)[],
+) => Option<(a: Expr) => Option<EqField[]>> = _curry(
+  2,
+  <B>(prim: (a: Ty) => boolean, types: ({ ty: Ty; span: SpanAt } & B)[]) => {
+    const isRecord: (a: Ty) => boolean = (t: Ty) => _Option_isSome(eqFields$(prim, t));
+    const records: Map<string, Ty> = typeAtTable(
+      filter((r: { ty: Ty; span: SpanAt } & B) => isRecord(r.ty), types),
+    );
+    const others: Set<string> = _Set_fromArray(
+      map(
+        (r: { span: SpanAt; ty: Ty } & B) => spanKey(r.span),
+        filter(
+          (r: { ty: Ty; span: SpanAt } & B) =>
+            !isRecord(r.ty) && _Map_has(spanKey(r.span), records),
+          types,
+        ),
+      ),
+    );
+    return Some((e: Expr) => {
+      const key: string = spanKey(exprSpan(e));
+      return _Set_has(key, others)
+        ? None
+        : _Option_flatMap((t: Ty) => eqFields$(prim, t), _Map_get(key, records));
+    }) as Option<(a: Expr) => Option<EqField[]>>;
+  },
+);
+/**
  * The `fnResult` hook (ADR 0200): does inference type the lambda at this
  * span as a function whose result is a function? Such a lambda with one JS
  * parameter is wrapped in `_curry(1, …)`, so a call with more arguments
@@ -185,9 +290,14 @@ const fnResultAt: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Option<(a: Spa
   return Some((sp: SpanAt) => _Set_has(spanKey(sp), keys)) as Option<(a: SpanAt) => boolean>;
 };
 /**
- * The JS backend's options, with `==` on proven strings, numbers and bools
- * lowered to `===` from the module's inferred `types` (ADR 0171).
+ * The JS backend's options, with `==` on proven strings, numbers, bools and
+ * closed records lowered from the module's inferred `types` (ADR 0171, 0252).
  */
 export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => GenOpts = <A>(
   types: ({ ty: Ty; span: SpanAt } & A)[],
-) => ({ ...jsGenOpts, primOperand: primOperandAt(isPrimTy, types), fnResult: fnResultAt(types) });
+) => ({
+  ...jsGenOpts,
+  primOperand: primOperandAt(isPrimTy, types),
+  recordOperand: recordOperandAt(isPrimTy, types),
+  fnResult: fnResultAt(types),
+});

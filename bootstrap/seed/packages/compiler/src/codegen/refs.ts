@@ -10,8 +10,9 @@ import type {
   Name,
   Stmt,
 } from "../ast/ast";
+import type { EqField } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
-import type { MatchForm } from "./forms";
+import type { CallForm, MatchForm } from "./forms";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -65,6 +66,7 @@ import {
   callForm,
   CfHelper,
   CfPlain,
+  CfRecord,
   curries,
   FfEmpty,
   FfMember,
@@ -138,11 +140,16 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
         ((_v) =>
           _v._tag === "CfHelper"
             ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
-            : _v._tag === "CfPlain"
-              ? _Option_isSome(origin)
-                ? exprRefs$(ctx, fn, acc)
-                : calleeRefs(ctx, fn, length(args), acc)
-              : acc)(callForm(ctx, fn, args, origin)),
+            : _v._tag === "CfRecord"
+              ? (({ _3: fields, _4: [, ref] }) =>
+                  someOf((f: EqField) => !f.prim, fields) ? _Set_add(ref, acc) : acc)(
+                  _v as Extract<CallForm, { _tag: "CfRecord" }>,
+                )
+              : _v._tag === "CfPlain"
+                ? _Option_isSome(origin)
+                  ? exprRefs$(ctx, fn, acc)
+                  : calleeRefs(ctx, fn, length(args), acc)
+                : acc)(callForm(ctx, fn, args, origin)),
       );
     }
     case "ELambda": {

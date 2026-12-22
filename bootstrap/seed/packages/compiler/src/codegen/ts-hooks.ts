@@ -55,7 +55,7 @@ import * as Schemes from "../infer/schemes";
 import { collect, emptyVarSets, isUpperStart } from "../infer/schemes";
 import * as Types from "../infer/types";
 import { takeArrows, TyCon, TyFn } from "../infer/types";
-import { isTsPrimTy, jsGenOpts, primOperandAt, typeAtTable } from "./gen-opts";
+import { isTsPrimTy, jsGenOpts, primOperandAt, recordOperandAt, typeAtTable } from "./gen-opts";
 import { bindingTsType, rawReturnTs } from "./ts-bindings";
 import { ctorFactoryTs } from "./ts-decls";
 /**
@@ -335,6 +335,7 @@ export const tsGenOpts: <A, B, C>(
       preserveInfix: true,
       preserveJsx: true,
       primOperand: primOperandAt(isTsPrimTy, typed.types),
+      recordOperand: recordOperandAt(isTsPrimTy, typed.types),
       moduleExt: "",
       docs: docs,
     };

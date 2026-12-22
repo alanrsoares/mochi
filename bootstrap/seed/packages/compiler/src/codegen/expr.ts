@@ -11,10 +11,10 @@ import type {
   SeqElem,
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
-import type { ParamAnnots } from "./gen-opts";
+import type { EqField, ParamAnnots } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 import type { LoopState } from "./loops";
-import type { BuiltinMatchPlan, FusedMatch } from "./forms";
+import type { BuiltinMatchPlan, CallForm, FusedMatch } from "./forms";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -98,6 +98,7 @@ import {
   CfInfix,
   CfNot,
   CfPlain,
+  CfRecord,
   CfTagTest,
   curries,
   FfEmpty,
@@ -243,6 +244,24 @@ const keyAt = (ctx: GCtx, ctor: string, i: number): string =>
     (ks) => _Option_unwrapOr(`_${show(i)}`, _Array_get(i, ks)),
   );
 /**
+ * `==` on two closed records, field by field (ADR 0252). The identity test
+ * comes first: a record that holds `NaN` is equal to itself.
+ */
+const recordEq = (
+  op: string,
+  left: string,
+  right: string,
+  fields: EqField[],
+  eqName: string,
+): string => {
+  const tests: string[] = map((f: EqField) => {
+    const at: string = isJsIdent(f.label) ? `.${f.label}` : `[${jsStringLit(f.label)}]`;
+    return f.prim ? `${left}${at} === ${right}${at}` : `${eqName}(${left}${at}, ${right}${at})`;
+  }, fields);
+  const same: string = `(${left} === ${right} || (${_Str_join(" && ", tests)}))`;
+  return op === "===" ? same : `!${same}`;
+};
+/**
  * A call in the form that `callForm` chose. An applied parametric ctor
  * (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
  * to `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
@@ -257,36 +276,34 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
       )})`,
       isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
     );
-  const $match = callForm(ctx, fn, args, origin);
-  switch ($match._tag) {
-    case "CfInfix": {
-      const { _0: op, _1: left, _2: right } = $match;
-      return `(${genExpr$(ctx, left)} ${op} ${genExpr$(ctx, right)})`;
-    }
-    case "CfTagTest": {
-      const { _0: op, _1: value, _2: ctor } = $match;
-      return (([key, lit]: [string, string]) =>
-        `(${genMember(ctx, value)}.${key} ${op} ${jsStringLit(lit)})`)(tagOf(ctx.keys, ctor));
-    }
-    case "CfNot": {
-      const { _0: operand } = $match;
-      return `!(${genExpr$(ctx, operand)})`;
-    }
-    case "CfHelper": {
-      const { _0: callee } = $match;
-      return applied(callee);
-    }
-    case "CfPlain": {
-      return _Option_match(
-        overApplied(ctx, fn, args, origin),
-        () => applied(genCalleeFor(ctx, fn, length(args))),
-        (split) => split,
-      );
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
+  return ((_v) =>
+    _v._tag === "CfInfix"
+      ? (({ _0: op, _1: left, _2: right }) =>
+          `(${genExpr$(ctx, left)} ${op} ${genExpr$(ctx, right)})`)(_v)
+      : _v._tag === "CfTagTest"
+        ? (({ _0: op, _1: value, _2: ctor }) =>
+            (([key, lit]: [string, string]) =>
+              `(${genMember(ctx, value)}.${key} ${op} ${jsStringLit(lit)})`)(
+              tagOf(ctx.keys, ctor),
+            ))(_v)
+        : _v._tag === "CfRecord"
+          ? (({ _0: op, _1: left, _2: right, _3: fields, _4: [eqName] }) =>
+              recordEq(op, genExpr$(ctx, left), genExpr$(ctx, right), fields, eqName))(
+              _v as Extract<CallForm, { _tag: "CfRecord" }>,
+            )
+          : _v._tag === "CfNot"
+            ? (({ _0: operand }) => `!(${genExpr$(ctx, operand)})`)(_v)
+            : _v._tag === "CfHelper"
+              ? (({ _0: callee }) => applied(callee))(_v)
+              : _v._tag === "CfPlain"
+                ? _Option_match(
+                    overApplied(ctx, fn, args, origin),
+                    () => applied(genCalleeFor(ctx, fn, length(args))),
+                    (split) => split,
+                  )
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(callForm(ctx, fn, args, origin));
 };
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>
