@@ -91,7 +91,8 @@ These programs run and differ from the JS backend:
 
 - The rest of a lazy `List` switch can be read again. On JS the second read
   is empty.
-- The steps of a `Task` that wait for nothing settle in one microtask.
+- The steps of a `Task` between two host promises run at once, so the host
+  effects of two concurrent tasks can come in another order.
 - A closure inside a mixed union shows as `{}`.
 
 ## Speed and size

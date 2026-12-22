@@ -8846,6 +8846,40 @@ const maybeDict: <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => boolean
 );
 const ownTag: (cs: WasmCtor[]) => boolean = (cs: WasmCtor[]) =>
   _Option_isSome(_Array_find((c: WasmCtor) => c.tagKey !== "_tag", cs));
+const tagStep = (
+  c: WasmCtor,
+  d: WasmCtor,
+  xs: [string, number][],
+  ys: [string, number][],
+  same: [number, number][],
+  typed: boolean,
+): { same: [number, number][]; last: number; typed: boolean } =>
+  ((_v) =>
+    _v[0].length >= 1 && _v[1].length >= 1
+      ? (([[[a, i], ...xr], [[b, j], ...yr]]) =>
+          a !== b
+            ? { same: same, last: compare(a, b) < 0 ? 1 : -1, typed: typed }
+            : i >= 0 && j >= 0
+              ? tagStep(
+                  c,
+                  d,
+                  xr,
+                  yr,
+                  concat(same, [_tuple(i, j)]),
+                  typed && eq(_Array_get(i, c.fields), _Array_get(j, d.fields)),
+                )
+              : c.tagLit === d.tagLit
+                ? tagStep(c, d, xr, yr, same, typed)
+                : { same: same, last: compare(c.tagLit, d.tagLit), typed: typed })(_v)
+      : _v[0].length === 0 && _v[1].length === 0
+        ? { same: same, last: 0, typed: typed }
+        : _v[0].length === 0
+          ? { same: same, last: -1, typed: typed }
+          : _v[1].length === 0
+            ? { same: same, last: 1, typed: typed }
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(_tuple(xs, ys));
 const tagOrder = (
   c: WasmCtor,
   d: WasmCtor,
@@ -8861,41 +8895,7 @@ const tagOrder = (
         ),
       ),
     );
-  let xs: [string, number][] = keyed(c);
-  let ys: [string, number][] = keyed(d);
-  let same: [number, number][] = [] as [number, number][];
-  let typed: boolean = true;
-  while (true) {
-    const _step = ((_v) =>
-      _v[0].length >= 1 && _v[1].length >= 1
-        ? (([[[a, i], ...xr], [[b, j], ...yr]]) =>
-            a !== b
-              ? _done({ same: same, last: compare(a, b) < 0 ? 1 : -1, typed: typed })
-              : i >= 0 && j >= 0
-                ? _recur(
-                    xr,
-                    yr,
-                    concat(same, [_tuple(i, j)]),
-                    typed && eq(_Array_get(i, c.fields), _Array_get(j, d.fields)),
-                  )
-                : c.tagLit === d.tagLit
-                  ? _recur(xr, yr, same, typed)
-                  : _done({ same: same, last: compare(c.tagLit, d.tagLit), typed: typed }))(_v)
-        : _v[0].length === 0 && _v[1].length === 0
-          ? _done({ same: same, last: 0, typed: typed })
-          : _v[0].length === 0
-            ? _done({ same: same, last: -1, typed: typed })
-            : _v[1].length === 0
-              ? _done({ same: same, last: 1, typed: typed })
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_tuple(xs, ys));
-    if (_step._tag === "recur") {
-      [xs, ys, same, typed] = _step.args;
-      continue;
-    }
-    return _step.value;
-  }
+  return tagStep(c, d, keyed(c), keyed(d), [] as [number, number][], true);
 };
 const cmpVal = (
   rep: WasmRep,

@@ -726,7 +726,8 @@ let rec = (n: number) =>
 let nest = (n: number) =>
   let outer = x => (let inner = y => (y, x, n) in (inner(1), inner("s"))) in
     (outer("a"), outer(true))
-let out = (f(1), f("z"), sib(3), rec(7), nest(2))`,
+let field = r => let pair = x => (x, r.k, r.sub.k) in (pair("a"), pair(true))
+let out = (f(1), f("z"), sib(3), rec(7), nest(2), field({ k: 1, sub: { k: "q" } }))`,
   ),
   inline(
     "show prints a record in build order, and present unit reads as absent",

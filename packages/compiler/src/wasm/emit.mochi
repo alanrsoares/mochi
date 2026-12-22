@@ -4267,6 +4267,27 @@ let maybeDict = (tys, shape) => switch shape {
 let ownTag = (cs: [WasmCtor]) =>
   Array.find(c => c.tagKey != "_tag", cs) |> Option.isSome
 
+// The rest of `tagOrder`, over the sorted keys that are left.
+let tagStep = (c: WasmCtor, d: WasmCtor, xs: [(string, number)], ys: [(string, number)], same: [(number, number)], typed: bool) => switch (xs, ys) {
+  | ([(a, i), ...xr], [(b, j), ...yr]) => a != b
+      ? { same, last: compare(a, b) < 0 ? 1 : -1, typed }
+      : i >= 0 && j >= 0
+      ? tagStep(
+        c,
+        d,
+        xr,
+        yr,
+        same ++ [(i, j)],
+        typed && Array.get(i, c.fields) == Array.get(j, d.fields)
+      )
+      : c.tagLit == d.tagLit
+      ? tagStep(c, d, xr, yr, same, typed)
+      : { same, last: compare(c.tagLit, d.tagLit), typed }
+  | ([], []) => { same, last: 0, typed }
+  | ([], _) => { same, last: -1, typed }
+  | (_, []) => { same, last: 1, typed }
+}
+
 // How the JS `_compare` orders a value of `c` against one of `d` when the
 // tag key is not `_tag`: as two records, by the sorted union of their keys.
 // `same` lists the fields to compare first, as payload indices; `last` is the
@@ -4277,25 +4298,7 @@ let tagOrder = (c: WasmCtor, d: WasmCtor) =>
     [(x.tagKey, -1)]
       ++ (indexed(x.keys) |> map(ik => let (i, k) = ik in (k, i)))
       |> Array.sortBy(ki => let (k, _) = ki in k) in
-    loop (xs = keyed(c), ys = keyed(d), same = [], typed = true) {
-      switch (xs, ys) {
-        | ([(a, i), ...xr], [(b, j), ...yr]) => a != b
-            ? { same, last: compare(a, b) < 0 ? 1 : -1, typed }
-            : i >= 0 && j >= 0
-            ? recur(
-              xr,
-              yr,
-              same ++ [(i, j)],
-              typed && Array.get(i, c.fields) == Array.get(j, d.fields)
-            )
-            : c.tagLit == d.tagLit
-            ? recur(xr, yr, same, typed)
-            : { same, last: compare(c.tagLit, d.tagLit), typed }
-        | ([], []) => { same, last: 0, typed }
-        | ([], _) => { same, last: -1, typed }
-        | (_, []) => { same, last: 1, typed }
-      }
-    }
+    tagStep(c, d, keyed(c), keyed(d), [], true)
 
 // Two values of one value type, ordered as an i32 -1, 0 or 1, as the JS
 // `_compare` orders them: on numbers `(a > b) - (a < b)` (0x64 f64.gt, 0x63
