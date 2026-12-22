@@ -27,43 +27,42 @@ intervals.
 ## Results
 
 Measured December 23, 2026 (local time), Apple M5, macOS arm64, Bun 1.5.0 and Node
-26.15.0, compiler revision `a1bbcca7`. Microseconds per operation:
+26.15.0, compiler revision `e5337eb8`. Microseconds per operation:
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 81.7 | 78.3 | 61.7 | 63.7 |
-| Dedupe records by ID | 33.0 | 32.9 | 83.0 | 82.6 |
-| Sum in a tail loop | 77.8 | 49.0 | 248.1 | 249.2 |
-| Match an optional field | 222.6 | 106.0 | 94.0 | 94.7 |
-| Record pipeline | 178.2 | 141.8 | 420.1 | 376.1 |
-| Chain Result steps | 1633.2 | 337.4 | 2295.5 | 276.1 |
-| Scan a string | 195.4 | 9.0 | 200.7 | 20.7 |
-| Count words in a Map | 1268.5 | 55.8 | 3426.8 | 43.2 |
-| Compare records with == | 503.6 | 23.7 | 603.6 | 23.0 |
-| Build an array by append | 1922.9 | 2.6 | 1555.7 | 4.2 |
+| Fold a variant tree | 82.1 | 79.6 | 63.0 | 64.3 |
+| Dedupe records by ID | 33.7 | 34.1 | 84.5 | 85.5 |
+| Sum in a tail loop | 83.9 | 49.1 | 251.9 | 248.1 |
+| Match an optional field | 226.6 | 94.1 | 95.0 | 106.0 |
+| Record pipeline | 184.4 | 147.8 | 434.5 | 385.0 |
+| Chain Result steps | 1686.9 | 347.1 | 2318.2 | 274.8 |
+| Scan a string | 200.9 | 11.1 | 202.2 | 20.6 |
+| Count words in a Map | 1334.0 | 55.3 | 3420.3 | 43.4 |
+| Compare records with == | 26.5 | 23.9 | 26.9 | 23.8 |
+| Build an array by append | 2016.2 | 2.5 | 1587.6 | 4.3 |
 
 Process-median ranges, in microseconds:
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 80.2–87.2 | 75.9–79.7 | 61.1–64.2 | 63.4–63.8 |
-| Dedupe records by ID | 32.2–33.6 | 32.4–33.8 | 81.0–102.0 | 81.7–83.4 |
-| Sum in a tail loop | 71.7–95.2 | 48.9–49.3 | 245.8–249.0 | 249.1–250.5 |
-| Match an optional field | 219.6–257.3 | 94.6–109.7 | 88.1–94.9 | 93.9–105.6 |
-| Record pipeline | 171.6–190.7 | 136.7–145.0 | 412.8–564.2 | 372.6–390.4 |
-| Chain Result steps | 1596.9–2642.1 | 331.7–341.3 | 2193.4–2341.3 | 270.5–353.4 |
-| Scan a string | 192.7–196.8 | 8.5–11.0 | 194.4–203.2 | 18.8–25.6 |
-| Count words in a Map | 1265.3–1271.9 | 54.9–63.8 | 3303.8–3506.0 | 42.3–46.6 |
-| Compare records with == | 499.6–521.1 | 23.5–24.6 | 601.3–646.8 | 22.9–23.7 |
-| Build an array by append | 1873.0–2311.7 | 2.4–2.8 | 1476.9–1627.3 | 3.9–4.4 |
+| Fold a variant tree | 81.2–82.8 | 79.3–82.5 | 62.3–63.5 | 63.8–65.1 |
+| Dedupe records by ID | 32.7–36.2 | 32.8–34.4 | 82.6–87.4 | 83.1–87.7 |
+| Sum in a tail loop | 71.7–117.6 | 47.8–49.9 | 246.6–323.1 | 242.0–251.5 |
+| Match an optional field | 216.0–236.0 | 83.6–119.4 | 93.8–100.3 | 93.8–149.9 |
+| Record pipeline | 176.2–187.7 | 142.9–151.4 | 420.2–442.6 | 378.1–393.3 |
+| Chain Result steps | 1646.4–2020.8 | 339.0–431.0 | 2225.9–2333.5 | 272.7–279.3 |
+| Scan a string | 196.0–201.8 | 10.4–13.6 | 194.9–208.8 | 18.9–20.8 |
+| Count words in a Map | 1275.3–1750.9 | 53.5–57.8 | 3266.2–3873.8 | 42.6–44.3 |
+| Compare records with == | 26.3–34.7 | 23.5–29.6 | 25.9–34.1 | 23.5–31.6 |
+| Build an array by append | 1876.0–3726.0 | 2.5–7.9 | 1523.8–2402.3 | 4.1–7.5 |
 
-Ratios use unrounded medians. The first five workloads take 1.0x to 1.1x the JS time on
-Node. On Bun, the variant tree and the dedupe are at 1.0x, the pipeline at 1.3x, the tail sum
-at 1.6x and the optional match at 2.1x.
+Ratios use unrounded medians. The first five workloads and record `==` take 0.9x to 1.1x the
+JS time on Node. On Bun, the variant tree and the dedupe are at 1.0x, record `==` at 1.1x, the
+pipeline at 1.2x, the tail sum at 1.7x and the optional match at 2.4x.
 
-The other five are much slower on both engines (Bun, Node): Result steps 4.8x and 8.3x, the
-string scan 22x and 9.7x, record `==` 21x and 26x, the word count 23x and 79x, and the array
-append 751x and 373x.
+The other four are much slower on both engines (Bun, Node): Result steps 4.9x and 8.4x, the
+string scan 18x and 9.8x, the word count 24x and 79x, and the array append 799x and 370x.
 
 ## Where the time goes
 
@@ -73,10 +72,10 @@ Read the emitted code of each workload in the recorded JSON.
   quadratic and its ratio grows with the length. The handwritten code pushes to its own array.
 - **Count words in a Map:** below 512 entries `Map.set` copies the map. A larger map is a
   persistent trie ([ADR 0159](adr/0159-persistent-map-set.md)).
-- **Compare records with ==:** `==` on two records calls the structural `eq`, which walks
-  the keys at run time, also when both types are known. ADR 0171 made `==` native for
-  numbers, strings and bools only
-  ([ADR 0171](adr/0171-native-operators-in-both-backends.md)).
+- **Compare records with ==:** `==` on two values of one closed record type compares the
+  fields ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)). Before that it
+  called the structural `eq`, which walks the keys at run time, and took 21x and 26x the JS
+  time.
 - **Scan a string:** `Str.codeAt` allocates an `Option` for each character, and the
   `Some(32)` pattern puts the loop on the slower step transport
   ([ADR 0140](adr/0140-scalar-tail-switch-recur.md)).
