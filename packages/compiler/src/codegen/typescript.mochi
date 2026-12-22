@@ -1339,11 +1339,17 @@ export let emitTsModuleWith = (stmts, env, types, letParams, aliases: Map<string
   // `_Curry` and the builtin variants live in the runtime, not inline: a decl
   // per module cost ~13 lines x every file in a graph. They are TYPES, so they
   // ride their own `import type` line, not the value import (ADR 0093).
+  // A `type` declaration can be the only text that names one.
+  let headerText = Str.join("\n", header) in
+  let wantedTypes = builtinTypeDecls
+    |> Array.reduce(
+      (acc, bt) =>
+        Str.contains("${bt.name}<", headerText) ? Set.add(bt.name, acc) : acc,
+      wanted
+    ) in
   let typeDeps = Array.concat(
-    Str.contains("_Curry<", "${Str.join("\n", header)}\n${body}")
-      ? ["_Curry"]
-      : [],
-    builtinTypeNamesFor(declared, wanted, body, 0)
+    Str.contains("_Curry<", "${headerText}\n${body}") ? ["_Curry"] : [],
+    builtinTypeNamesFor(declared, wantedTypes, body, 0)
   ) in
   let typeImportLine = Array.length(typeDeps) == 0
     ? ""

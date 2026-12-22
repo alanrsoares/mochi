@@ -2521,39 +2521,51 @@ export const emitTsModuleWith: <A, B, C>(
     return ((deps: string[]) =>
       ((runtimeLine: string) =>
         ((header: string[]) =>
-          ((typeDeps: string[]) =>
-            ((typeImportLine: string) =>
-              concat(
-                `${hasJsxStmts(stmts) ? "/** @jsx h */\n\n" : ""}${_Str_join(
-                  "\n\n",
-                  filter(
-                    (part: string) => part !== "",
-                    [
-                      _Str_join("\n", header),
-                      _Str_join("\n", importLines),
-                      typeImportLine,
-                      runtimeLine,
-                      body,
-                    ],
-                  ),
-                )}`,
-                "\n",
-              ))(
-              length(typeDeps) === 0
-                ? ""
-                : `import type { ${_Str_join(", ", _Array_sort(typeDeps))} } from "${runtimeImport}";`,
-            ))(
-            _Array_concat(
-              _Str_contains(
-                "_Curry<",
-                `${_Str_join("\n", header)}
+          ((headerText: string) =>
+            ((wantedTypes: Set<string>) =>
+              ((typeDeps: string[]) =>
+                ((typeImportLine: string) =>
+                  concat(
+                    `${hasJsxStmts(stmts) ? "/** @jsx h */\n\n" : ""}${_Str_join(
+                      "\n\n",
+                      filter(
+                        (part: string) => part !== "",
+                        [
+                          _Str_join("\n", header),
+                          _Str_join("\n", importLines),
+                          typeImportLine,
+                          runtimeLine,
+                          body,
+                        ],
+                      ),
+                    )}`,
+                    "\n",
+                  ))(
+                  length(typeDeps) === 0
+                    ? ""
+                    : `import type { ${_Str_join(", ", _Array_sort(typeDeps))} } from "${runtimeImport}";`,
+                ))(
+                _Array_concat(
+                  _Str_contains(
+                    "_Curry<",
+                    `${headerText}
 ${body}`,
-              )
-                ? ["_Curry"]
-                : ([] as string[]),
-              builtinTypeNamesFor$(declared, wanted, body, 0),
-            ),
-          ))(typeHeader))(
+                  )
+                    ? ["_Curry"]
+                    : ([] as string[]),
+                  builtinTypeNamesFor$(declared, wantedTypes, body, 0),
+                ),
+              ))(
+              reduce(
+                _curry(
+                  2,
+                  (acc: Set<string>, bt: { name: string; params: string[]; ctors: Ctor[] }) =>
+                    _Str_contains(`${bt.name}<`, headerText) ? _Set_add(bt.name, acc) : acc,
+                ),
+                wanted,
+                builtinTypeDecls,
+              ),
+            ))(_Str_join("\n", header)))(typeHeader))(
         length(deps) === 0
           ? ""
           : `import { ${_Str_join(", ", _Array_sort(deps))} } from "${runtimeImport}";`,

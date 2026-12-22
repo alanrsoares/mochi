@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "5b7dff81050aff068909e8408c9ad39dcb5082ae",
+  "sourceRevision": "76520dff91abb106b86fa696e07c3e1a6085fff8",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -28,7 +28,7 @@
     "packages/compiler/src/codegen/loops.ts": "11694c52b1d8a8a734c6866430adf3459aa2461eda090b3fe9bb2f901d85ad31",
     "packages/compiler/src/codegen/pattern.ts": "07e20d6130075a62a1cefc9fdaf0b50059f9ec6990efdd7123688b2b8d716575",
     "packages/compiler/src/codegen/refs.ts": "637cce9bebdc49a510adfe85f0b5b8e91ab75fa04e342dd384d169656c485fc0",
-    "packages/compiler/src/codegen/typescript.ts": "add504bf6b9b86dd767e8f3c6e545067e19dfd96ef2dc25e2f89caf190ae8810",
+    "packages/compiler/src/codegen/typescript.ts": "ea99ce0df0aa15731efb9a889e12477cb2f35b35f217bd0eac8308f685754cae",
     "packages/compiler/src/compile/compile.ts": "e4b1e6652772267745a966e3dbb38bada09679ab6f2dad3e635955feef064afe",
     "packages/compiler/src/doc/doc.ts": "d5b19c791a728f0bdc3c9f134f7b8eab0b77389dd05a5f6a0ab7bc152236f687",
     "packages/compiler/src/dts/dts.ts": "5f8c0b290b931247c68dd14728f1fd0638db734a21d531734ab41adcd711fc7a",
@@ -108,7 +108,7 @@
     "packages/compiler/src/codegen/loops.ts": "ddb4bd872d6054928faa787b14ea111cf6e09587d49f3da50053fa96d40a5c3a",
     "packages/compiler/src/codegen/pattern.ts": "9259d32225044d5237618b48abd8f5b746389f7d59c6a5ec93149cfb1fb9e709",
     "packages/compiler/src/codegen/refs.ts": "5dd2e0d6cf1102cc30b7441e1cdbe7e23c01d3662f2a9605a43920cf4bc29a80",
-    "packages/compiler/src/codegen/typescript.ts": "49d7f7f4b5a080daeaa28d96c96687198b6a2d4b0ea4406009a79a1491368e4c",
+    "packages/compiler/src/codegen/typescript.ts": "609f290ce32fa65efae25d715fa7829549f5d099224be1912009cc0de34ac342",
     "packages/compiler/src/compile/compile.ts": "775b2a5412b8298ef87e1af8416cd8a2a9444166f3f1d676934b1eef370bc7e5",
     "packages/compiler/src/doc/doc.ts": "97b416a1703ac3238144f92b61e5f524fecaab037978627bb36e69ee4c6df884",
     "packages/compiler/src/dts/dts.ts": "b748e746f5248c6bd9dce3bf30abb55d39b465a90cf8caff1846dd1533249db4",

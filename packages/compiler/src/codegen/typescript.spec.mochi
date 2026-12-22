@@ -580,6 +580,13 @@ test("a referenced builtin variant rides the runtime type import", () =>
       |> Str.contains("import type { Option } from \"@mochi/runtime\";")
   ))
 
+test("a builtin variant that only a type declaration names is imported", () =>
+  assertEq(
+    true,
+    tsOf("type T = { a: Option<number> }")
+      |> Str.contains("import type { Option } from \"@mochi/runtime\";")
+  ))
+
 // A record PATTERN mints a fresh row var for its open tail. If inference drops
 // the bumped counter there, the next fresh TYPE var reuses that id and the two
 // namespaces collide in `genericNames`' single id-keyed map — the row tail then
