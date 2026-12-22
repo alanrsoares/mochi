@@ -3,7 +3,7 @@ import type { Expr } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
-import type { PErr } from "../parser/parser";
+import type { PErr } from "../parser/cursor";
 import type { IErr } from "../infer/infer-err";
 
 /**
