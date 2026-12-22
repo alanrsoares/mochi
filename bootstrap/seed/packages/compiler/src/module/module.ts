@@ -1098,13 +1098,16 @@ const compileOne: <A>(
                       RecoveryCtx,
                       MErr[]
                     >)(_v)
-                : _v._tag === "Ok" && length(Compile.callerOpErrors(loaded.stmts, opts)) > 0
-                  ? (Err(
-                      map(
-                        (e: Stamped) => atPath("type", loaded.path, e),
-                        Compile.callerOpErrors(loaded.stmts, opts),
-                      ),
-                    ) as Result<RecoveryCtx, MErr[]>)
+                : _v._tag === "Ok" &&
+                    (({ value: r }) =>
+                      length(Compile.callerOpErrors(loaded.stmts, r.types, opts)) > 0)(_v)
+                  ? (({ value: r }) =>
+                      Err(
+                        map(
+                          (e: Stamped) => atPath("type", loaded.path, e),
+                          Compile.callerOpErrors(loaded.stmts, r.types, opts),
+                        ),
+                      ) as Result<RecoveryCtx, MErr[]>)(_v)
                   : _v._tag === "Ok"
                     ? (({ value: r }) =>
                         ((js: string) =>

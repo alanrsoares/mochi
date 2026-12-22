@@ -5806,20 +5806,27 @@ export const runtimeDepNames: <A>(
  * the caller's scope. A top-level binding of that name hides it, so an
  * operator on that helper could only call the binding (ADR 0161). One error
  * per such binding, at its statement; the compile drivers reject the program.
+ * `types` are the inferred types, so an operation that codegen lowers without
+ * its helper is no collision (ADR 0171).
  */
-export const callerOpCollisions: <A>(
+export const callerOpCollisions: <A, B, C, D, E>(
   stmts: Stmt[],
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
+  types: ({ ty: Ty; span: { start: B; end: C } & D } & E)[],
 ) => PErr[] = _curry(
-  3,
-  <A>(stmts: Stmt[], ns: Map<string, Map<string, string>>, jsDefs: Map<string, A>) => {
-    const used: Set<string> = _Set_fromArray(
-      opUses(
-        opDepCtx(stmts, new Map<string, string[]>(), ns, jsDefs, new Map<string, string[]>()),
-        stmts,
-      ),
-    );
+  4,
+  <A, B, C, D, E>(
+    stmts: Stmt[],
+    ns: Map<string, Map<string, string>>,
+    jsDefs: Map<string, A>,
+    types: ({ ty: Ty; span: { start: B; end: C } & D } & E)[],
+  ) => {
+    const ctx: GCtx = {
+      ...opDepCtx(stmts, new Map<string, string[]>(), ns, jsDefs, new Map<string, string[]>()),
+      primOperand: primOperandAt(isPrimTy, types),
+    };
+    const used: Set<string> = _Set_fromArray(opUses(ctx, stmts));
     return _Array_flatMap(
       (s: Stmt) =>
         map(

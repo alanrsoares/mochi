@@ -21,8 +21,10 @@ import {
   localGroup,
   mapChildren,
   paramNames,
+  rebinds,
   spanKey,
   synSpan,
+  uniqueLocals,
   withGroup
 } from "./lift.mochi"
 import {
@@ -802,7 +804,7 @@ let applyMoves = (e, moves: Map<string, HoistMove>) =>
 // parameters (ADR 0238). An outer group moves before the lambdas inside it,
 // so these see its new names.
 let hoistIn = (e, c: HoistCtx) => switch e {
-  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+  | Ast.ELetIn(_, ns0, _, Ast.ELambda(_, _, _), _, sp0) => let (group, rest) = localGroup(
       e
     ) in
     let names = group |> map(g => g.name) in
@@ -874,7 +876,15 @@ let hoistIn = (e, c: HoistCtx) => switch e {
           |> Array.flatMap(refsOf)
           |> Array.filter(r => !isMoved(nameOf(r)))
           |> map(r => let (n, rsp) = r in (n, tyAt(rsp))) in
-    // A capture has one type, which its parameter takes.
+    // The names that an inner binder hides somewhere. A call under it cannot
+    // name such a capture, so the capture goes by an alias.
+    let hidden = Array.length(wanted) == 0
+      ? Set.empty
+      : lams ++ [rest] |> Array.flatMap(rebinds) |> Set.fromArray in
+    let aliasOf = (n: string) =>
+      Set.has(n, hidden) ? "${n}$cap${show(ns0.start)}" : n in
+    // A capture has one type, which its parameter takes. An alias is bound
+    // outside the group, so it cannot stand for a member.
     let typable = Array.find(
       g =>
         let caps = capsAll(wanted |> map(m => m.name), g.name)
@@ -883,7 +893,14 @@ let hoistIn = (e, c: HoistCtx) => switch e {
             caps
           ) != Array.length(
             caps |> map(ct => let (n, _) = ct in n) |> Array.dedupe
-          ) || (Array.find(ct => let (_, t) = ct in Option.isNone(t), caps)
+          ) || (Array.find(
+            ct =>
+              let (n, t) = ct in
+                Option.isNone(
+                  t
+                ) || (Set.has(n, hidden) && Array.contains(n, names)),
+            caps
+          )
             |> Option.isSome),
       wanted
     )
@@ -897,8 +914,19 @@ let hoistIn = (e, c: HoistCtx) => switch e {
         caps: capsAll(pickedNames, g.name)
           |> Array.dedupe
           |> Array.flatMap(ct =>
-            let (n, t) = ct in t |> Option.mapOr([], x => [(n, x)]))
+            let (n, t) = ct in t |> Option.mapOr([], x => [(aliasOf(n), x)]))
       } in
+    let hiddenCaps : Map<string, Types.Ty> = Map.fromEntries(
+      picked
+        |> Array.flatMap(g => capsAll(pickedNames, g.name))
+        |> Array.flatMap(ct =>
+          let (n, t) = ct in
+            Set.has(n, hidden) ? t |> Option.mapOr([], x => [(n, x)]) : [])
+    ) in
+    let aliases = indexed(Map.keys(hiddenCaps)) in
+    let toAlias = Map.fromEntries(
+      Map.keys(hiddenCaps) |> map(n => (n, aliasOf(n)))
+    ) in
     let uses = picked
       |> Array.flatMap(g =>
         let m = moveOf(g) in usesOf(g.name) |> map(r => (r, m))) in
@@ -906,29 +934,45 @@ let hoistIn = (e, c: HoistCtx) => switch e {
       uses
         |> map(rm => let (r, m) = rm in let (n, rsp) = r in (refKey(n, rsp), m))
     ) in
-    let typed : [Types.TypeAt] = uses
-      |> Array.flatMap(rm =>
-        let (r, m) = rm in
-        let (_, rsp) = r in
-          Array.length(m.caps) == 0
-            ? []
-            : tyAt(rsp)
-              |> Option.mapOr([], t =>
-                // A capture's type at this use.
-                let sub = matchTy(widenLits(m.ty), widenLits(t), noSubst)
-                  |> Option.unwrapOr(noSubst) in
-                let caps = m.caps
-                  |> map(nt => let (n, ct) = nt in (n, applyTy(sub, ct))) in
-                  [{ span: moveSpan(rsp, 0), ty: withCaps(caps, t), sym: None }]
-                    ++ (indexed(caps)
-                      |> map(jc =>
-                        let (j, nt) = jc in
-                        let (_, ct) = nt in
-                          {
-                            span: moveSpan(rsp, j + 1),
-                            ty: ct,
-                            sym: None
-                          })))) in
+    let aliasTypes : [Types.TypeAt] = aliases
+      |> Array.flatMap(jn =>
+        let (j, n) = jn in
+          Map.get(n, hiddenCaps)
+            |> Option.mapOr([], ty =>
+              [
+                { span: moveSpan(ns0, 2 * j), ty, sym: None },
+                { span: moveSpan(ns0, 2 * j + 1), ty, sym: None }
+              ])) in
+    let typed : [Types.TypeAt] = aliasTypes
+      ++ (uses
+        |> Array.flatMap(rm =>
+          let (r, m) = rm in
+          let (_, rsp) = r in
+            Array.length(m.caps) == 0
+              ? []
+              : tyAt(rsp)
+                |> Option.mapOr([], t =>
+                  // A capture's type at this use.
+                  let sub = matchTy(widenLits(m.ty), widenLits(t), noSubst)
+                    |> Option.unwrapOr(noSubst) in
+                  let caps = m.caps
+                    |> map(nt => let (n, ct) = nt in (n, applyTy(sub, ct))) in
+                    [
+                      {
+                        span: moveSpan(rsp, 0),
+                        ty: withCaps(caps, t),
+                        sym: None
+                      }
+                    ]
+                      ++ (indexed(caps)
+                        |> map(jc =>
+                          let (j, nt) = jc in
+                          let (_, ct) = nt in
+                            {
+                              span: moveSpan(rsp, j + 1),
+                              ty: ct,
+                              sym: None
+                            }))))) in
     let c2 = {
       ...c,
       moved: Set.union(
@@ -958,7 +1002,7 @@ let hoistIn = (e, c: HoistCtx) => switch e {
               m.to,
               g.ns,
               None,
-              switch l.expr {
+              switch uniqueLocals(l.expr, toAlias) {
                 | Ast.ELambda(ps, b, lsp) => Ast.ELambda(params ++ ps, b, lsp)
                 | x => x
               },
@@ -969,11 +1013,24 @@ let hoistIn = (e, c: HoistCtx) => switch e {
             ty: withCaps(m.caps, m.ty)
           }) in
       {
-        expr: withGroup(
-          kept |> map(gl => let (g, _) = gl in g),
-          kept |> map(gl => let (_, l) = gl in l.expr),
-          after.expr
-        ),
+        expr: aliases
+          |> Array.reduce(
+            (acc, jn) =>
+              let (j, n) = jn in
+                Ast.ELetIn(
+                  aliasOf(n),
+                  moveSpan(ns0, 2 * j),
+                  None,
+                  Ast.ERef(n, moveSpan(ns0, 2 * j + 1)),
+                  acc,
+                  sp0
+                ),
+            withGroup(
+              kept |> map(gl => let (g, _) = gl in g),
+              kept |> map(gl => let (_, l) = gl in l.expr),
+              after.expr
+            )
+          ),
         out: (inner |> Array.flatMap(x => x.out)) ++ after.out ++ out,
         typed: typed ++ (inner |> Array.flatMap(x => x.typed)) ++ after.typed
       }

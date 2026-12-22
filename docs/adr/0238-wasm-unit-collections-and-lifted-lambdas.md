@@ -30,6 +30,8 @@ backend rejected or read in another way:
    types, `hoistIn` adds each capture as a leading parameter, and each
    reference passes the captures. Monomorphization then makes one copy per
    type. A lambda with one type stays a closure.
+   A capture whose name an inner binder reuses goes by an alias, so a call
+   under that binder passes the captured value.
 4. **Functions stay out.** `==`, `compare` and `show` on a function are still
    diagnostics: JS compares identity and prints source text, and neither has a
    stable wasm form.

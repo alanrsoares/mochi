@@ -234,7 +234,8 @@ contains agree with the JS backend") and
   length, so `[1]` is before `[1, 0]`. Sets and
   maps compare by their members in order
   ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)). A
-  value that holds a function or a `Dict` is a diagnostic.
+  value that holds a function or a `Dict` is a diagnostic. So is a `Map` with
+  string keys in a program that also uses `Dict`, on wasm.
 - `Array.sort` and `Array.sortBy` are stable, and order by `compare` of the
   elements or of their keys. Where a key is `NaN`, the order is not
   specified, as in JS.
@@ -376,7 +377,9 @@ and [ADR 0175](adr/0175-wasm-show-str-and-externs-as-imports.md).
   can print differently. A spread keeps the order of its base
   ([ADR 0239](adr/0239-wasm-show-records-in-build-order.md)).
 - On wasm, `show` is a diagnostic on a function (JS prints its source), a
-  `Dict`, and a record with an optional field or more than 13 fields.
+  `Dict`, a `Map` with string keys in a program that also uses `Dict`, and a
+  record with an optional field, with more than 13 fields, or with two or more
+  fields of which one is named `_tag` or a number.
 - `Str.get(i, s)` is `Some` of the one code unit at integer index `i`, when
   `0 <= i < Str.length(s)`, and `None` otherwise. A fractional `i` gives
   `None`.

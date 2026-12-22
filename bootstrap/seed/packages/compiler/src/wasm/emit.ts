@@ -6570,7 +6570,10 @@ const orBinds: (plans: WasmPlan[]) => WasmBind[] = (plans: WasmPlan[]) => {
             _Option_mapOr([65, 0], (x: WasmSlice) => x.from, at(pl).slice),
           ),
         }),
-        b.slice,
+        _Option_flatMap(
+          (pl: WasmPlan) => at(pl).slice,
+          _Array_find((pl: WasmPlan) => _Option_isSome(at(pl).slice), plans),
+        ),
       ),
     };
   }, first);
