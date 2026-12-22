@@ -38,6 +38,10 @@ TS2554. The test that checks a graph with `tsc` skipped declaration files.
 5. **A host declaration file imports the types it names**, as a module does. A
    `unit` parameter that is alone in its call is optional, because `f()` passes no
    argument and `f(())` passes `undefined`.
+6. **A host is declared with the calls that it takes.** An uncurried host has one
+   signature with all its parameters. It had an overload for each grouping
+   (ADR 0037), but only the `_curry` wrapper in the emitted code takes a part of
+   the arguments. Runtime helpers are wrapped already, so they keep the overloads.
 
 ## Consequences
 

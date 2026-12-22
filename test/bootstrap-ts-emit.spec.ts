@@ -187,8 +187,8 @@ test("the graph driver emits a self-contained extern sidecar (ADR 0064)", () => 
   const dts = graphOutputs.find((o) => o.path.endsWith("host.d.ts"));
   expect(dts).toBeDefined();
   expect(dts?.js).toContain("export declare const log: (a: string) => string;");
-  // `tag` is flat: the sidecar offers every grouping `_curry` accepts.
-  expect(dts?.js).toContain("(a: string, b: string): string;");
+  // `tag` is flat: one call takes all its arguments.
+  expect(dts?.js).toContain("export declare const tag: (a: string, b: string) => string;");
   // `prefix` is curried: one argument per call, no overloads (ADR 0064).
   expect(dts?.js).toContain("export declare const prefix: (a: string) => (b: string) => string;");
 });

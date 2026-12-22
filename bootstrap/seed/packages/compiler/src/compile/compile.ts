@@ -84,7 +84,7 @@ import { typedJsGenOpts } from "../codegen/gen-opts";
 import { callerOpCollisions, codegenWith } from "../codegen/codegen";
 import * as Plugins from "../extensions/plugin";
 import * as Errors from "../infer/infer-err";
-import { flatHostType } from "../codegen/ts-externs";
+import { helperType } from "../codegen/ts-externs";
 import { emitTsModule } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
 import { showType } from "../infer/types";
@@ -128,7 +128,7 @@ const runtimeAnnotation$ = (name: string, arity: number): Option<string> => {
       ),
     (t) => Some(t) as Option<Ty>,
   );
-  return _Option_map((t: Ty) => flatHostType(t, arity), ty);
+  return _Option_map((t: Ty) => helperType(t, arity), ty);
 };
 /**
  * Runtime annotation from the same prelude signatures and printer as host FFI.

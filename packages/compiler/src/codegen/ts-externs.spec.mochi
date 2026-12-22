@@ -1,13 +1,13 @@
 import { assertEq, test, testEach } from "@mochi/test"
 import { tArrow, tCon, tPrim, tVar } from "../infer/types.mochi"
-import { externModuleDts, flatHostType } from "./ts-externs.mochi"
+import { externModuleDts, helperType } from "./ts-externs.mochi"
 
 let num = tPrim("number")
 let unit = tPrim("unit")
 let str = tPrim("string")
 
 // ADR 0037: one overload for each grouping, with the flat call last.
-testEach("a host function accepts each grouping of its arguments", [
+testEach("a runtime helper accepts each grouping of its arguments", [
   (tArrow(num, str), 1, "(a: number) => string"),
   (
     tArrow(num, tArrow(str, num)),
@@ -27,8 +27,14 @@ testEach("a host function accepts each grouping of its arguments", [
   ),
   // Arrows after the arity are in the result.
   (tArrow(num, tArrow(num, num)), 1, "(a: number) => (a: number) => number"),
-  (tArrow(unit, num), 1, "(a?: undefined) => number")
-], ((t, arity, out)) => assertEq(out, flatHostType(t, arity)))
+  (tArrow(unit, num), 1, "(a?: undefined) => number"),
+  // `_curry` takes an argument in each call, also for `unit`.
+  (
+    tArrow(unit, tArrow(num, num)),
+    2,
+    "{ (a: undefined): (b: number) => number; (a: undefined, b: number): number; }"
+  )
+], ((t, arity, out)) => assertEq(out, helperType(t, arity)))
 
 let host = (imported, ty, curried) =>
   { imported, curried, scheme: { vars: [], rvars: [], ty } }
@@ -43,6 +49,19 @@ testEach("a host binding is one declaration", [
   (
     host("f", tArrow(num, tArrow(num, num)), true),
     "export declare const f: (a: number) => (b: number) => number;\n"
+  ),
+  // The host itself takes all its arguments in one call.
+  (
+    host("g", tArrow(num, tArrow(str, num)), false),
+    "export declare const g: (a: number, b: string) => number;\n"
+  ),
+  (
+    host("id2", tArrow(tVar(7), tArrow(tVar(7), tVar(7))), false),
+    "export declare const id2: <A>(a: A, b: A) => A;\n"
+  ),
+  (
+    host("u", tArrow(unit, tArrow(num, num)), false),
+    "export declare const u: (a: undefined, b: number) => number;\n"
   ),
   (
     host("mk", tArrow(unit, num), true),

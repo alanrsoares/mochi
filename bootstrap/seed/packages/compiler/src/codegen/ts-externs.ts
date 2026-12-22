@@ -17,7 +17,7 @@ import {
   _Array_dedupeBy,
   _Array_drop,
   _Array_flatMap,
-  _Array_get,
+  _Array_head,
   _Array_prepend,
   _Array_range,
   _Array_reverse,
@@ -146,13 +146,12 @@ const lettersFor: <A>(ids: A[]) => Map<A, string> = <A>(ids: A[]) =>
  * The arguments of one call.
  */
 const callText: (group: HostParam[]) => string = (group: HostParam[]) =>
-  ((_v) =>
-    _v.length === 1
-      ? (([p]) => `(${p.alone})`)(_v)
-      : `(${_Str_join(
-          ", ",
-          map((p: HostParam) => p.text, group),
-        )})`)(group);
+  ((_v) => (_v.length === 1 ? (([p]) => `(${p.alone})`)(_v) : groupText(group)))(group);
+const groupText: (group: HostParam[]) => string = (group: HostParam[]) =>
+  `(${_Str_join(
+    ", ",
+    map((p: HostParam) => p.text, group),
+  )})`;
 /**
  * The generic head, parameters and result of a host function of `arity`.
  */
@@ -176,11 +175,11 @@ const hostParts = (t: Ty, arity: number): { head: string; params: HostParam[]; r
 /**
  * `(b: B) => (c: C) => R`, one arrow for each call.
  */
-const callChain = (groups: HostParam[][], ret: string): string =>
+const callChain = (calls: string[], ret: string): string =>
   reduce(
-    _curry(2, (acc: string, g: HostParam[]) => `${callText(g)} => ${acc}`),
+    _curry(2, (acc: string, c: string) => `${c} => ${acc}`),
     ret,
-    _Array_reverse(groups),
+    _Array_reverse(calls),
   );
 /**
  * Each way to split the parameters into the arguments of successive calls.
@@ -196,35 +195,46 @@ const groupings: (params: HostParam[]) => HostParam[][][] = (params: HostParam[]
           ),
         _Array_range(1, length(params) + 1),
       );
-const overload = (head: string, ret: string, groups: HostParam[][]): string =>
-  `${head}${callText(_Option_unwrapOr([] as HostParam[], _Array_get(0, groups)))}: ${callChain(_Array_drop(1, groups), ret)};`;
-const flatHostType$ = (t: Ty, arity: number): string => {
+const overload = (head: string, ret: string, groups: HostParam[][]): string => {
+  const calls: string[] = map(groupText, groups);
+  return `${head}${_Option_unwrapOr("()", _Array_head(calls))}: ${callChain(_Array_drop(1, calls), ret)};`;
+};
+const helperType$ = (t: Ty, arity: number): string => {
+  const host: { head: string; params: HostParam[]; ret: string } = hostParts(t, arity);
+  return length(host.params) <= 1
+    ? flatHostType(t, arity)
+    : `{ ${_Str_join(
+        " ",
+        map(
+          (g: HostParam[][]) => overload(host.head, host.ret, g),
+          _Array_sortBy((g: HostParam[][]) => 0 - length(g), groupings(host.params)),
+        ),
+      )} }`;
+};
+/**
+ * The type of a runtime helper, which `_curry` wraps already. A call can pass
+ * its arguments in any grouping, so there is an overload for each one, with the
+ * flat call last (ADR 0037).
+ */
+export const helperType: _Curry<[t: Ty, arity: number], string> = _curry(2, helperType$);
+/**
+ * The type of an uncurried host function: all the arguments in one call. The
+ * emitted code wraps the host in `_curry`, and only the wrapper takes a part of
+ * them.
+ */
+const flatHostType = (t: Ty, arity: number): string => {
   const host: { head: string; params: HostParam[]; ret: string } = hostParts(t, arity);
   return arity === 0
     ? `${host.head}${host.ret}`
-    : length(host.params) <= 1
-      ? `${host.head}${callText(host.params)} => ${host.ret}`
-      : `{ ${_Str_join(
-          " ",
-          map(
-            (g: HostParam[][]) => overload(host.head, host.ret, g),
-            _Array_sortBy((g: HostParam[][]) => 0 - length(g), groupings(host.params)),
-          ),
-        )} }`;
+    : `${host.head}${callText(host.params)} => ${host.ret}`;
 };
-/**
- * The type of an uncurried host function, which the emitted code wraps in
- * `_curry`. A call can pass its arguments in any grouping, so there is an
- * overload for each one, with the flat call last (ADR 0037).
- */
-export const flatHostType: _Curry<[t: Ty, arity: number], string> = _curry(2, flatHostType$);
 /**
  * The type of a curried host: one argument for each call, and no overloads.
  */
 const curriedHostType = (t: Ty, arity: number): string => {
   const host: { head: string; params: HostParam[]; ret: string } = hostParts(t, arity);
   return `${host.head}${callChain(
-    map((p: HostParam) => [p], host.params),
+    map((p: HostParam) => callText([p]), host.params),
     host.ret,
   )}`;
 };
@@ -258,11 +268,7 @@ const externDecl: <A, B>(
   const t: Ty = e.scheme.ty;
   const arity: number = arrowCount(t);
   const ts: string =
-    arity === 0
-      ? hostValueType(t)
-      : e.curried
-        ? curriedHostType(t, arity)
-        : flatHostType$(t, arity);
+    arity === 0 ? hostValueType(t) : e.curried ? curriedHostType(t, arity) : flatHostType(t, arity);
   return `export declare const ${e.imported}: ${ts};`;
 };
 /**

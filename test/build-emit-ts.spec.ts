@@ -106,8 +106,8 @@ test("an extern module emits a self-contained `.d.ts` (gap 3)", () => {
 
 test("a `curried` host is declared in its own nested shape (ADR 0064)", () => {
   const dts = outputs.find((o) => basename(o.path) === "host.d.ts");
-  // `tag` is flat: the sidecar offers every grouping `_curry` accepts.
-  expect(dts?.js).toContain("(a: string, b: string): string;");
+  // `tag` is flat: one call takes all its arguments.
+  expect(dts?.js).toContain("export declare const tag: (a: string, b: string) => string;");
   // `prefix` is curried: one argument per call, and the emitted module adapts it.
   expect(dts?.js).toContain("export declare const prefix: (a: string) => (b: string) => string;");
   const mainTs = readFileSync(join(DIR, "main.ts"), "utf8");
