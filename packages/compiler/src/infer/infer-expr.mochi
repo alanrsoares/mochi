@@ -1,0 +1,890 @@
+// Algorithm W over expressions and groups of `let`s. The functions call each
+// other, so they are one module. Each one threads `st`; a scope changes only in
+// the `ctx` that a call gets.
+
+import * as Ast from "../ast/ast.mochi"
+import { groupLambda, localGroup, splitParams } from "../ast/names.mochi"
+import { pipeAsCall } from "../ast/pipe.mochi"
+import { exprSpan, patSpan } from "../ast/spans.mochi"
+import { slotExpr } from "../ast/walk.mochi"
+import { closestName } from "../errors/suggest.mochi"
+import {
+  inferCallHooksOf,
+  runInferCallHooks
+} from "../extensions/extensions.mochi"
+import * as Env from "./infer-ctx.mochi"
+import {
+  fitsAt,
+  lowerAnnot,
+  pinTo,
+  unifyAt,
+  withEnv,
+  withLets
+} from "./infer-ctx.mochi"
+import * as Errors from "./infer-err.mochi"
+import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err.mochi"
+import {
+  arrowChain,
+  bindLabels,
+  bindNameOf,
+  bindParam,
+  bindParams,
+  isTupleParam,
+  recordNameParamsFrom
+} from "./infer-params.mochi"
+import { inferPat } from "./infer-pat.mochi"
+import { closeGroup, letGroups, openGroup } from "./let-groups.mochi"
+import { mark } from "./marks.mochi"
+import {
+  generalizeOver,
+  instantiate,
+  mono,
+  tBool,
+  tNumber,
+  tString,
+  widenLits
+} from "./schemes.mochi"
+import {
+  freshRowVar,
+  freshVar,
+  lazyListMsg,
+  noteLet,
+  noteUse,
+  recordAt,
+  recordBinder,
+  resolve,
+  rExtend,
+  rField,
+  RowEmpty,
+  RowExtend,
+  RowVar,
+  rVar,
+  showType,
+  tArrow,
+  tCon,
+  tLit,
+  tRecord,
+  tTuple,
+  tUnit,
+  TyCon,
+  TyFn,
+  TyRecord,
+  TyVar,
+  zonk
+} from "./types.mochi"
+import * as Types from "./types.mochi"
+
+// loop params: inits infer in the OUTER ctx; each binds monomorphic —
+// `recur` rebinds them, so generalizing would let iterations disagree. Each
+// init span is an ADR 0035 candidate: the lowered `let name = init;` declaration
+// takes the same annotation a `let … in` IIFE param does.
+let inferLoopParamsFrom = (ctx: Env.Ctx, params, i, envAcc, frameAcc, ownerAcc, st: Types.St) => switch Array.get(i, params) {
+  | None => Ok((frameAcc, envAcc, ownerAcc, st))
+  | Some(p) => let? (t, st1) = ctx->inferExpr(p.init, st) in
+    let sp = exprSpan(p.init) in
+      ctx->inferLoopParamsFrom(
+        params,
+        i + 1,
+        Map.set(p.name, mono(t), envAcc),
+        Array.append(t, frameAcc),
+        Map.set(p.name, sp, ownerAcc),
+        noteLet(sp, recordBinder(p.nameSpan, t, "let", p.name, None, st1))
+      )
+}
+
+let unifyRecurArgsFrom = (ctx: Env.Ctx, args, frame, i, st: Types.St) => switch Array.get(i, args) {
+  | None => Ok(st)
+  | Some(a) => let? (at, st1) = ctx->inferExpr(a, st) in
+      switch Array.get(i, frame) {
+        | None => ctx->unifyRecurArgsFrom(args, frame, i + 1, st1)
+        | Some(pt) => let? st2 = ctx->unifyAt(at, pt, st1, exprSpan(a)) in
+            ctx->unifyRecurArgsFrom(args, frame, i + 1, st2)
+      }
+}
+
+// recur types as a fresh var (bottom-like) after unifying its args with the
+// nearest frame's param types.
+let inferRecur = (ctx: Env.Ctx, args, sp, st: Types.St) => switch ctx.loopStack {
+  | [] => Err(typeErr("'recur' is only legal inside a loop body", sp))
+  | [frame, ..._] => let? st1 = ctx->unifyRecurArgsFrom(args, frame, 0, st) in
+    let (t, st2) = freshVar(st1) in Ok((t, st2))
+}
+
+let rowHasOptional = row => switch row {
+  | RowExtend(_, _, optional, rest) => optional || rowHasOptional(rest)
+  | _ => false
+}
+
+let domainNeedsFits = (t, st: Types.St) => switch zonk(t, st) {
+  | TyRecord(row) => rowHasOptional(row)
+  | _ => false
+}
+
+/// True when every known field is optional. This is what makes `f()` legal:
+/// the nullary call applies `{}`, which only `fits` an all-optional domain.
+let rowAllOptional = row => switch row {
+  | RowExtend(_, _, optional, rest) => optional && rowAllOptional(rest)
+  | _ => true
+}
+
+let domainIsOmittableRecord = (t, st: Types.St) => switch zonk(t, st) {
+  | TyRecord(row) => rowAllOptional(row)
+  | _ => false
+}
+
+/// One pass per label, threading `st` but NOT `env`: a default is inferred in
+/// the positional-only scope, so one label's default cannot read another's.
+let labFieldsFrom = (ctx: Env.Ctx, labs, env, vars, st: Types.St) => switch labs {
+  | [] => Ok(([], st))
+  | [lab, ...rest] => switch lab {
+      | Ast.LPSpanned(inner, _) => ctx->labFieldsFrom(
+          [inner, ...rest],
+          env,
+          vars,
+          st
+        )
+      | Ast.LPLabeled(name, annot, optional, defaultValue) => let (fieldT, vars1, st1) = switch annot {
+          | Some(te) => ctx->lowerAnnot(te, vars, st)
+          | None => let (t, s1) = freshVar(st) in (t, vars, s1)
+        } in
+        let? (fieldT1, st2) = switch defaultValue {
+          | None => Ok((fieldT, st1))
+          | Some(d) => let? (dt, s2) = ctx->withEnv(env)->inferExpr(d, st1) in
+              switch annot {
+                | Some(_) => let? s3 = ctx->fitsAt(
+                    dt,
+                    fieldT,
+                    s2,
+                    exprSpan(d)
+                  ) in
+                    Ok((fieldT, s3))
+                | None =>
+                  // No annotation: a literal default must not pin the field to a
+                  // singleton type — `~tone = "rose"` is `string`, not `"rose"`.
+                  let widened = widenLits(zonk(dt, s2)) in
+                  let? s3 = ctx->unifyAt(fieldT, widened, s2, exprSpan(d)) in
+                    Ok((widened, s3))
+              }
+        } in
+        // The body sees `Option<T>` only when the label is omittable with no
+        // default to fill it; a default makes the body see a plain `T`.
+        let bodyT = switch defaultValue {
+          | Some(_) => fieldT1
+          | None => optional ? tCon("Option", [fieldT1]) : fieldT1
+        } in
+        let omittable = optional || switch defaultValue {
+          | Some(_) => true
+          | None => false
+        } in
+        let? (fields, stN) = ctx->labFieldsFrom(rest, env, vars1, st2) in
+          Ok((
+            Array.prepend(
+              { name, fieldType: fieldT1, omittable, bodyType: bodyT },
+              fields
+            ),
+            stN
+          ))
+      | _ => ctx->labFieldsFrom(rest, env, vars, st)
+    }
+}
+
+let inferCallArgs = (ctx: Env.Ctx, fnT, args, st: Types.St, callSpan) => switch args {
+  | [] => Ok((fnT, st))
+  | [arg, ...rest] => let? (argT, st1) = ctx->inferExpr(arg, st) in
+      switch resolve(fnT, st1) {
+        | TyFn(fromT, toT) => domainNeedsFits(fromT, st1)
+            ? let? st2 = ctx->fitsAt(argT, fromT, st1, exprSpan(arg)) in
+              ctx->inferCallArgs(toT, rest, st2, callSpan)
+            : let (resultT, st2) = freshVar(st1) in
+            let? st3 = ctx->unifyAt(
+              fnT,
+              tArrow(argT, resultT),
+              st2,
+              exprSpan(arg)
+            ) in
+              ctx->inferCallArgs(resultT, rest, st3, callSpan)
+        | _ => let (resultT, st2) = freshVar(st1) in
+          let? st3 = ctx->unifyAt(
+            fnT,
+            tArrow(argT, resultT),
+            st2,
+            exprSpan(arg)
+          ) in
+            ctx->inferCallArgs(resultT, rest, st3, callSpan)
+      }
+}
+
+// ADR 0138: `==` / `compare` walk their operands structurally and throw on a
+// lazy `List`. The prelude schemes carry `Eq` / `Ord`, and unification
+// rejects a `List` the walk can reach — including one found later, through a
+// generic, an open row, or a variant payload. This name check is the direct
+// call's backup for a `List` already visible in the operand. Functions
+// compare by reference. Both walk `Map` keys and `Set` elements: runtime key
+// lookup compares object keys with `eq`.
+let isBuiltinCall = (ctx: Env.Ctx, name) =>
+  Map.has(name, ctx.letOwner) == false && Set.has(name, ctx.localNames) == false
+
+// `Task` and `Promise` are a thunk and a host object, so their type arguments
+// are not payloads (the scheme walk handles a user variant of that name).
+let reachesList = t => switch t {
+  | TyCon("List", _) => true
+  | TyCon("Task", _) => false
+  | TyCon("Promise", _) => false
+  | TyCon(_, targs) => Array.length(Array.filter(reachesList, targs)) > 0
+  | TyRecord(row) => rowReachesList(row)
+  | _ => false
+}
+
+let rowReachesList = row => switch row {
+  | RowExtend(_, ft, _, rest) => reachesList(ft) || rowReachesList(rest)
+  | _ => false
+}
+
+let checkEqEligible = (ctx: Env.Ctx, fn, fnT, st: Types.St, builtin) => switch fn {
+  | Ast.ERef(name, _) => name == "eq" || name == "compare" && (builtin || isBuiltinCall(
+      ctx,
+      name
+    ))
+      ? switch resolve(fnT, st) {
+        | TyFn(operandT, _) => reachesList(zonk(operandT, st))
+            ? Err(
+              typeErrHelp(
+                lazyListMsg,
+                exprSpan(fn),
+                "force it first with `List.toArray`"
+              )
+            )
+            : Ok(())
+        | _ => Ok(())
+      }
+      : Ok(())
+  | _ => Ok(())
+}
+
+// `let (a, b) = v in body` parses as `((a, b) => body)(v)`. Infer `v` before
+// the body so the names start at its type: a body use would otherwise fix a
+// fresh name first, which breaks a union-domain setter used both ways. The
+// lambda is never inferred as a node, so record its arrow at its span here:
+// hover and the TS backend's parameter annotations read it from there.
+let inferTupleLet = (ctx: Env.Ctx, param, body, lamSpan, value, st: Types.St) =>
+  let? (valueT, st1) = ctx->inferExpr(value, st) in
+  let (paramT, bodyEnv, st2) = bindParam(param, ctx.env, st1) in
+  let? st3 = ctx->unifyAt(paramT, valueT, st2, exprSpan(value)) in
+  let? (bodyT, st4) = ctx->withEnv(bodyEnv)->inferExpr(body, st3) in
+    Ok((bodyT, recordAt(lamSpan, tArrow(paramT, bodyT), st4)))
+
+// `builtin`: the callee is known to be the prelude's, whatever the module
+// binds (an operator call, ADR 0161).
+let inferAppliedAt = (ctx: Env.Ctx, fn, fnT, args, builtin, st1: Types.St) => switch args {
+  | [] =>
+    // `f()` peels one `unit -> T` (ADR 0014), or applies `{}` when the
+    // domain is an all-optional record — every label omitted (ADR 0098 §2).
+    switch resolve(fnT, st1) {
+      | TyFn(fromT, toT) => domainIsOmittableRecord(fromT, st1)
+          ? let? st2 = ctx->fitsAt(
+            tRecord(RowEmpty),
+            fromT,
+            st1,
+            exprSpan(fn)
+          ) in
+            Ok((toT, st2))
+          : let (resultT, st2) = freshVar(st1) in
+          let? st3 = ctx->unifyAt(
+            fnT,
+            tArrow(tUnit, resultT),
+            st2,
+            exprSpan(fn)
+          ) in
+            Ok((resultT, st3))
+      | _ => let (resultT, st2) = freshVar(st1) in
+        let? st3 = ctx->unifyAt(
+          fnT,
+          tArrow(tUnit, resultT),
+          st2,
+          exprSpan(fn)
+        ) in
+          Ok((resultT, st3))
+    }
+  | _ => let? (resultT, st2) = ctx->inferCallArgs(
+      fnT,
+      args,
+      st1,
+      exprSpan(fn)
+    ) in
+      ctx->checkEqEligible(fn, fnT, st2, builtin)
+        |> Result.map(_ => (resultT, st2))
+}
+
+let inferApplied = (ctx: Env.Ctx, fn, args, st: Types.St) =>
+  let? (fnT, st1) = ctx->inferExpr(fn, st) in
+    ctx->inferAppliedAt(fn, fnT, args, false, st1)
+
+// An operator call resolves its callee in the prelude, not in `env`: a module
+// that rebinds `add` must not capture `a + b` (ADR 0161).
+let inferOpCall = (ctx: Env.Ctx, fn, args, st: Types.St) => switch fn {
+  | Ast.ERef(name, _) => switch Map.get(name, ctx.ops) {
+      | Some(sc) => let (t, st1) = instantiate(sc, st) in
+          ctx->inferAppliedAt(fn, t, args, true, recordAt(exprSpan(fn), t, st1))
+      | None => ctx->inferApplied(fn, args, st)
+    }
+  | _ => ctx->inferApplied(fn, args, st)
+}
+
+let inferNormalCall = (ctx: Env.Ctx, fn, args, st: Types.St) => switch (fn, args) {
+  | (Ast.ELambda([param], body, lamSpan), [value]) => isTupleParam(param)
+      ? ctx->inferTupleLet(param, body, lamSpan, value, st)
+      : ctx->inferApplied(fn, args, st)
+  | _ => ctx->inferApplied(fn, args, st)
+}
+
+let inferTernary = (ctx: Env.Ctx, cond, thenE, elseE, st: Types.St) =>
+  let? (condT, st1) = ctx->inferExpr(cond, st) in
+  let? st2 = ctx->unifyAt(condT, tBool, st1, exprSpan(cond)) in
+  let? (thenT, st3) = ctx->inferExpr(thenE, st2) in
+  let? (elseT, st4) = ctx->inferExpr(elseE, st3) in
+  let? st5 = ctx->unifyAt(thenT, elseT, st4, exprSpan(elseE)) in
+    Ok((thenT, st5))
+
+let inferBindBody = (ctx: Env.Ctx, param, paramSpan, body, payloadT, mkBody, st: Types.St) =>
+  let (paramT, bodyEnv, st1) = bindParam(param, ctx.env, st) in
+  let? st2 = ctx->unifyAt(paramT, payloadT, st1, paramSpan) in
+  let stNamed = switch bindNameOf(param) {
+    | Some(name) => recordBinder(paramSpan, payloadT, "let", name, None, st2)
+    | None => st2
+  } in
+  let? (bodyT, st3) = ctx->withEnv(bodyEnv)->inferExpr(body, stNamed) in
+  let (resT, st4) = freshVar(st3) in
+  let wantBody = mkBody(resT) in
+  let? st5 = ctx->unifyAt(bodyT, wantBody, st4, exprSpan(body)) in
+    Ok((wantBody, st5))
+
+// Two-slot bind (`Result a e` / `Task a e`): value `M a e`, body `M b e`.
+let inferTwoSlotBind = (ctx: Env.Ctx, param, paramSpan, value, body, valT, ctor, st: Types.St) =>
+  let (payloadT, st1) = freshVar(st) in
+  let (errT, st2) = freshVar(st1) in
+  let? st3 = ctx->unifyAt(
+    valT,
+    tCon(ctor, [payloadT, errT]),
+    st2,
+    exprSpan(value)
+  ) in
+    ctx->inferBindBody(
+      param,
+      paramSpan,
+      body,
+      payloadT,
+      resT => tCon(ctor, [resT, errT]),
+      st3
+    )
+
+// `let?` dispatches Option vs Result from the resolved head of `value`
+// (ADR 0079). Unresolved tyvar defaults to Result. `let!` stays Task-only.
+let inferQuestionBind = (ctx: Env.Ctx, bind, param, paramSpan, value, body, valT, st: Types.St) => switch resolve(valT, st) {
+  | TyVar(_) => ctx->inferTwoSlotBind(
+      param,
+      paramSpan,
+      value,
+      body,
+      valT,
+      "Result",
+      mark(bind, "Result", st)
+    )
+  | TyCon(name, _) => name == "Option"
+      ? let (payloadT, st1) = freshVar(mark(bind, "Option", st)) in
+      let? st2 = ctx->unifyAt(
+        valT,
+        tCon("Option", [payloadT]),
+        st1,
+        exprSpan(value)
+      ) in
+        ctx->inferBindBody(
+          param,
+          paramSpan,
+          body,
+          payloadT,
+          resT => tCon("Option", [resT]),
+          st2
+        )
+      : name == "Result"
+      ? ctx->inferTwoSlotBind(
+        param,
+        paramSpan,
+        value,
+        body,
+        valT,
+        "Result",
+        mark(bind, "Result", st)
+      )
+      : Err(
+        typeErr(
+          "let? requires Option or Result, got ${showType(zonk(valT, st))}",
+          exprSpan(value)
+        )
+      )
+  | _ => Err(
+      typeErr(
+        "let? requires Option or Result, got ${showType(zonk(valT, st))}",
+        exprSpan(value)
+      )
+    )
+}
+
+let inferLetBind = (ctx: Env.Ctx, bind, param, paramSpan, monad, value, body, st: Types.St) =>
+  let? (valT, st1) = ctx->inferExpr(value, st) in
+    monad == "Task"
+      ? ctx->inferTwoSlotBind(param, paramSpan, value, body, valT, "Task", st1)
+      : ctx->inferQuestionBind(bind, param, paramSpan, value, body, valT, st1)
+
+let inferRecordRow = (ctx: Env.Ctx, fields, st: Types.St) => switch fields {
+  | [] => Ok((RowEmpty, st))
+  | [f, ...rest] =>
+    // Field VALUES infer last-to-first (matching src/infer.ts's reverse
+    // loop) so side effects on shared open rows via field access land in
+    // the same order — row DISPLAY order still follows declaration order.
+    let? (restRow, st1) = ctx->inferRecordRow(rest, st) in
+    let? (ft, st2) = ctx->inferExpr(f.value, st1) in
+      Ok((rExtend(f.name, ft, restRow), st2))
+}
+
+// Rebuild a closed row (ending `RowEmpty`) onto a different tail — reuses the
+// (label, fieldType) pairs a record literal already inferred rather than
+// re-inferring field values a second time. Used by the update-typing case
+// below to turn the literal's closed row into the open `req` row a `...base`
+// must unify against (ADR 0021).
+let rWithTail = (row, tail) => switch row {
+  | RowEmpty => tail
+  | RowVar(id) => rVar(id)
+  | RowExtend(label, fieldType, optional, rest) => rField(
+      label,
+      fieldType,
+      rWithTail(rest, tail),
+      optional
+    )
+}
+
+// duck-typed record field access: target's type unifies against an open row
+// with `name` in it, unless target is a bare namespace ref (`List.map`) —
+// then it's a qualified lookup into ctx.ns, not row inference. An optional
+// field on a known record yields `Option<T>` (ADR 0098).
+let lookupField = (row, name) => switch row {
+  | RowExtend(label, fieldType, optional, rest) => label == name
+      ? Some((fieldType, optional))
+      : lookupField(rest, name)
+  | _ => None
+}
+
+let rowEndsEmpty = row => switch row {
+  | RowEmpty => true
+  | RowExtend(_, _, _, rest) => rowEndsEmpty(rest)
+  | RowVar(_) => false
+}
+
+let inferFieldAccess = (ctx: Env.Ctx, field, target, name, sp, st: Types.St) =>
+  let? (targetT, st1) = ctx->inferExpr(target, st) in
+  let zonked = zonk(targetT, st1) in
+    switch zonked {
+      | TyRecord(row) => switch lookupField(row, name) {
+          | Some((ft, optional)) => optional
+              ? Ok((tCon("Option", [ft]), mark(field, "optional", st1)))
+              : Ok((ft, st1))
+          | None => rowEndsEmpty(row)
+              ? Err(typeErr("record missing field '${name}'", sp))
+              : ctx->inferDuckField(targetT, name, sp, st1)
+        }
+      | _ => ctx->inferDuckField(targetT, name, sp, st1)
+    }
+
+let inferDuckField = (ctx: Env.Ctx, targetT, name, sp, st: Types.St) =>
+  let (fieldT, st2) = freshVar(st) in
+  let (restRow, st3) = freshRowVar(st2) in
+  let? st4 = ctx->unifyAt(
+    targetT,
+    tRecord(rExtend(name, fieldT, restRow)),
+    st3,
+    sp
+  ) in
+    Ok((fieldT, st4))
+
+let inferNsField = (ctx: Env.Ctx, tname, name, sp, st: Types.St) => switch Map.get(name, Map.getOr(#{}, tname, ctx.ns)) {
+  | Some(sc) => let (t, st1) = instantiate(sc, st) in Ok((t, st1))
+  | None => Err(typeErr("'${tname}' has no member '${name}'", sp))
+}
+
+// Every hole of a "…${x}…" unifies with `string` (ADR 0023) — no implicit
+// `show`. Literal chunks carry no type information to infer.
+let inferInterpParts = (ctx: Env.Ctx, parts, st: Types.St) => switch parts {
+  | [] => Ok(st)
+  | [Ast.IPLit(_), ...rest] => ctx->inferInterpParts(rest, st)
+  | [Ast.IPExpr(ex), ...rest] => let? (t, st1) = ctx->inferExpr(ex, st) in
+    let? st2 = ctx->unifyAt(t, tString, st1, exprSpan(ex)) in
+      ctx->inferInterpParts(rest, st2)
+}
+
+let inferTupleElems = (ctx: Env.Ctx, elements, st: Types.St) => switch elements {
+  | [] => Ok(([], st))
+  | [el, ...rest] => let? (t, st1) = ctx->inferExpr(el, st) in
+    let? (restTs, st2) = ctx->inferTupleElems(rest, st1) in
+      Ok((Array.prepend(t, restTs), st2))
+}
+
+let inferSeqSlotsElems = (ctx: Env.Ctx, con, elem, elements, st: Types.St) => switch elements {
+  | [] => Ok(st)
+  | [slot, ...rest] => let ex = slotExpr(slot) in
+    let? (et, st1) = ctx->inferExpr(ex, st) in
+    let want = switch slot {
+      | Ast.SEExpr(_) => elem
+      | Ast.SESpread(_) => tCon(con, [elem])
+    } in
+    let? st2 = ctx->unifyAt(want, et, st1, exprSpan(ex)) in
+      ctx->inferSeqSlotsElems(con, elem, rest, st2)
+}
+
+let inferSeqSlots = (ctx: Env.Ctx, con, elements, st: Types.St) =>
+  let (elem, st1) = freshVar(st) in
+  let? st2 = ctx->inferSeqSlotsElems(con, elem, elements, st1) in
+    Ok((tCon(con, [elem]), st2))
+
+let inferMapEntries = (ctx: Env.Ctx, k, v, entries, st: Types.St) => switch entries {
+  | [] => Ok(st)
+  | [ent, ...rest] => let? (kt, st1) = ctx->inferExpr(ent.key, st) in
+    let? st2 = ctx->unifyAt(k, kt, st1, exprSpan(ent.key)) in
+    let? (vt, st3) = ctx->inferExpr(ent.value, st2) in
+    let? st4 = ctx->unifyAt(v, vt, st3, exprSpan(ent.value)) in
+      ctx->inferMapEntries(k, v, rest, st4)
+}
+
+let inferMapExpr = (ctx: Env.Ctx, entries, st: Types.St) =>
+  let (k, st1) = freshVar(st) in
+  let (v, st2) = freshVar(st1) in
+  let? st3 = ctx->inferMapEntries(k, v, entries, st2) in
+    Ok((tCon("Map", [k, v]), st3))
+
+let mergeEnvBindingsFrom = (keys, bindings, env) => switch keys {
+  | [] => env
+  | [k, ...rest] => switch Map.get(k, bindings) {
+      | Some(t) => mergeEnvBindingsFrom(
+          rest,
+          bindings,
+          Map.set(k, mono(t), env)
+        )
+      | None => mergeEnvBindingsFrom(rest, bindings, env)
+    }
+}
+
+let mergeEnvBindings = (bindings, env) =>
+  mergeEnvBindingsFrom(Map.keys(bindings), bindings, env)
+
+let inferArms = (ctx: Env.Ctx, scrutT, resultT, arms, st: Types.St) => switch arms {
+  | [] => Ok(st)
+  | [arm, ...rest] => let? (patT, bindings, st1) = ctx->inferPat(
+      arm.pattern,
+      st
+    ) in
+    let? st2 = ctx->unifyAt(scrutT, patT, st1, patSpan(arm.pattern)) in
+    let armCtx = ctx->withEnv(mergeEnvBindings(bindings, ctx.env)) in
+    let? st3 = switch arm.guard {
+      | None => Ok(st2)
+      | Some(g) => let? (guardT, stg) = armCtx->inferExpr(g, st2) in
+          ctx->unifyAt(tBool, guardT, stg, exprSpan(g))
+    } in
+    let? (bodyT, st4) = armCtx->inferExpr(arm.body, st3) in
+    let? st5 = ctx->unifyAt(resultT, bodyT, st4, exprSpan(arm.body)) in
+      ctx->inferArms(scrutT, resultT, rest, st5)
+}
+
+let inferMatch = (ctx: Env.Ctx, scrutinee, arms, st: Types.St) =>
+  let? (scrutT, st1) = ctx->inferExpr(scrutinee, st) in
+  let (resultT, st2) = freshVar(st1) in
+  let? st3 = ctx->inferArms(scrutT, resultT, arms, st2) in Ok((resultT, st3))
+
+/// Recording wrapper over `inferExprRaw` (mirrors src/infer.ts's `infer`):
+/// every expression node's inferred type lands in `st.recorded`, keyed by span,
+/// so the TS backend can annotate lambda params and empty literals (ADR 0090).
+export let inferExpr = (ctx: Env.Ctx, e, st: Types.St) =>
+  let? (t, st1) = ctx->inferExprRaw(e, st) in
+    Ok((
+      t,
+      switch e {
+        | Ast.EField(_, name, _, sp) => recordBinder(
+            sp,
+            t,
+            "property",
+            name,
+            None,
+            st1
+          )
+        | _ => recordAt(exprSpan(e), t, st1)
+      }
+    ))
+
+let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
+  | Ast.ENum(_, _, _) => Ok((tNumber, st))
+  | Ast.EUnit(_) => Ok((tUnit, st))
+  | Ast.EBool(_, _) => Ok((tBool, st))
+  | Ast.EStr(value, _) => Ok((tLit(value), st))
+  | Ast.ERef(name, sp) => switch Map.get(name, ctx.env) {
+      | Some(sc) => let (t, st1) = instantiate(sc, st) in
+          Ok((
+            t,
+            switch Map.get(name, ctx.letOwner) {
+              | Some(vsp) => noteUse(vsp, t, st1)
+              | None => st1
+            }
+          ))
+      | None => ctx.open
+          ? Set.has(name, ctx.localNames)
+            ? Err(
+              typeErrHelp(
+                "'${name}' is not in scope here",
+                sp,
+                "it is bound elsewhere in this file, but not around this use — check the binder's extent"
+              )
+            )
+            : let (t, st1) = freshVar(st) in Ok((t, st1))
+          : switch closestName(name, Map.keys(ctx.env)) {
+            | Some(hint) => Err(
+                typeErrSuggest(
+                  "unbound variable '${name}'",
+                  sp,
+                  "did you mean '${hint}'?",
+                  hint
+                )
+              )
+            | None => Err(
+                typeErrHelp(
+                  "unbound variable '${name}'",
+                  sp,
+                  "bind the name before using it, or check the spelling"
+                )
+              )
+          }
+    }
+  | Ast.ELambda(params, body, _) =>
+    // A trailing labeled group collapses to one record parameter appended
+    // after the positional prefix (ADR 0098 §2).
+    let (posParams, labParams) = splitParams(params) in
+    let? (posTypes, posEnv, vars, st1) = ctx->bindParams(posParams, st) in
+    let? (labFields, st2) = ctx->labFieldsFrom(labParams, posEnv, vars, st1) in
+    let (types, bodyEnv, st3) = bindLabels(
+      labParams,
+      labFields,
+      posTypes,
+      posEnv,
+      st2
+    ) in
+    let? (bodyT, st4) = ctx->withEnv(bodyEnv)->inferExpr(body, st3) in
+      Ok((
+        arrowChain(types, bodyT),
+        recordNameParamsFrom(posParams, posTypes, st4)
+      ))
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _span) => switch value {
+      | Ast.ELambda(_, _, _) =>
+        // Adjacent lambda locals share the top-level SCC machinery (ADR 0067):
+        // pre-bind monomorphically, infer dependency-first, then generalize.
+        let (group, tail) = localGroup(e) in
+        let lets = group
+          |> map(g =>
+            Ast.SLet(
+              g.name,
+              g.ns,
+              g.annot,
+              groupLambda(g),
+              false,
+              None,
+              g.sp
+            )) in
+        // Inside one expression the first error still wins (ADR 0004 §3):
+        // report the first local failure, as src/infer.ts's
+        // `inferLocalLambdaGroup` returns on it.
+        let (localCtx, localSt, localErrs) = ctx->inferGroups(
+          letGroups(lets),
+          st,
+          noErrs
+        ) in
+          switch Array.get(0, localErrs) {
+            | Some(firstErr) => Err(firstErr)
+            | None => localCtx->inferExpr(tail, localSt)
+          }
+      | _ => let? (valT, st1) = ctx->inferExpr(value, st) in
+        let? (pinned, st2) = switch annot {
+          | Some(te) => ctx->pinTo(te, valT, st1)
+          | None => Ok((valT, st1))
+        } in
+        let widen = switch annot { | Some(_) => false | None => true } in
+        let sc = generalizeOver(ctx.env, ctx.scopeNames, pinned, st2, widen) in
+        let vsp = exprSpan(value) in
+        let $ctx = ctx->withLets(
+          Map.set(name, sc, ctx.env),
+          Map.set(name, vsp, ctx.letOwner)
+        ) in
+          $ctx->inferExpr(
+            body,
+            noteLet(vsp, recordBinder(nameSpan, pinned, "let", name, None, st2))
+          )
+    }
+  | Ast.ELetBind(param, paramSpan, monad, value, body, _) => ctx->inferLetBind(
+      e,
+      param,
+      paramSpan,
+      monad,
+      value,
+      body,
+      st
+    )
+  | Ast.ECall(fn, args, origin, _) => let api = {
+      inferExpr: (e, st0) => ctx->inferExpr(e, st0),
+      unify: (left, right, st0, sp) => ctx->unifyAt(left, right, st0, sp)
+    } in
+    let? claimed = runInferCallHooks(
+      inferCallHooksOf(ctx.plugins),
+      fn,
+      args,
+      origin,
+      st,
+      api
+    ) in
+      switch claimed {
+        | Some(r) => Ok(r)
+        | None => origin == Some("op")
+            ? ctx->inferOpCall(fn, args, st)
+            : ctx->inferNormalCall(fn, args, st)
+      }
+  | Ast.EPipe(left, right, fast, sp) => ctx->inferExpr(
+      pipeAsCall(left, right, fast, sp),
+      st
+    )
+  | Ast.EDo(exprs, _) => ctx->inferDo(exprs, st)
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->inferTernary(
+      cond,
+      thenE,
+      elseE,
+      st
+    )
+  | Ast.ERecord(fields, spread, sp) => switch spread {
+      | None => let? (row, st1) = ctx->inferRecordRow(fields, st) in
+          Ok((tRecord(row), st1))
+      | Some(spreadExpr) =>
+        // Update (`{ ...base, f: v }`): the base must already carry each listed
+        // field at its value's type (extra base fields flow through the fresh
+        // tail). Result type = base type — fields are replaced in-kind, so a
+        // wrong-typed value or a field absent from a closed base fails to unify.
+        let? (row, st1) = ctx->inferRecordRow(fields, st) in
+        let? (baseT, st2) = ctx->inferExpr(spreadExpr, st1) in
+        let (tailVar, st3) = freshRowVar(st2) in
+        let? st4 = ctx->unifyAt(
+          baseT,
+          tRecord(rWithTail(row, tailVar)),
+          st3,
+          sp
+        ) in
+          Ok((baseT, st4))
+    }
+  | Ast.EField(target, name, _, sp) => switch target {
+      | Ast.ERef(tname, _) => Map.has(tname, ctx.ns) && !Map.has(tname, ctx.env)
+          ? ctx->inferNsField(tname, name, sp, st)
+          : ctx->inferFieldAccess(e, target, name, sp, st)
+      | _ => ctx->inferFieldAccess(e, target, name, sp, st)
+    }
+  | Ast.ETuple(elements, _) => let? (elems, st1) = ctx->inferTupleElems(
+      elements,
+      st
+    ) in
+      Ok((tTuple(elems), st1))
+  | Ast.EArr(elements, _) => ctx->inferSeqSlots("Array", elements, st)
+  | Ast.EList(elements, _) => ctx->inferSeqSlots("List", elements, st)
+  | Ast.ESet(elements, _) => ctx->inferSeqSlots("Set", elements, st)
+  | Ast.EMap(entries, _) => ctx->inferMapExpr(entries, st)
+  | Ast.EMatch(scrutinee, arms, _) => ctx->inferMatch(scrutinee, arms, st)
+  | Ast.ELoop(params, body, _) => let? (frame, bodyEnv, bodyOwner, st1) = ctx->inferLoopParamsFrom(
+      params,
+      0,
+      ctx.env,
+      [],
+      ctx.letOwner,
+      st
+    ) in
+      {
+        ...ctx,
+        env: bodyEnv,
+        loopStack: Array.prepend(frame, ctx.loopStack),
+        letOwner: bodyOwner
+      }->inferExpr(body, st1)
+  | Ast.ERecur(args, sp) => ctx->inferRecur(args, sp, st)
+  | Ast.EInterp(parts, _) => let? st1 = ctx->inferInterpParts(parts, st) in
+      Ok((tString, st1))
+}
+
+let inferDo = (ctx: Env.Ctx, exprs, st: Types.St) => switch exprs {
+  | [] => Err(typeErr("internal: empty do block", { start: 0, end: 0 }))
+  | [last] => ctx->inferExpr(last, st)
+  | [first, ...rest] => let? (_, st1) = ctx->inferExpr(first, st) in
+      ctx->inferDo(rest, st1)
+}
+
+/// A group member that failed to type: its diagnostic, and the state the rest
+/// of the group resumes from. src/infer.ts mutates its substitution in place,
+/// so whatever a member solved before failing stays solved; carrying the
+/// state back is the same thing, done functionally.
+type MemberErr = { err: Errors.IErr, st: Types.St }
+
+// One member's body, unified with its pre-bound self var and pinned to its
+// annotation. Returns the type to generalize, or the member's failure.
+let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch ctx->inferExpr(value, st) {
+  | Err(e) => Err({ err: e, st })
+  | Ok((t, st1)) => switch Map.get(name, ctx.env) {
+      | None => Err(
+          {
+            err: typeErr("internal: missing self-binding for '${name}'", span),
+            st: st1
+          }
+        )
+      | Some(selfSc) => switch ctx->unifyAt(selfSc.ty, t, st1, span) {
+          | Err(e) => Err({ err: e, st: st1 })
+          | Ok(st2) => switch annot {
+              | Some(te) => ctx->pinTo(te, t, st2)
+                  |> Result.mapErr(e => { err: e, st: st2 })
+              | None => Ok((t, st2))
+            }
+        }
+    }
+}
+
+// Collect-and-continue per member (ADR 0004 §3): a failed member records its
+// diagnostic, gets no body type (so it keeps its pre-bound mono var), and its
+// siblings still infer. Diagnostics accumulate in source order.
+let inferGroupFrom = (ctx: Env.Ctx, group, st: Types.St, errs: [Errors.IErr]) => switch group {
+  | [] => (#{}, st, errs)
+  | [s, ...rest] => switch s {
+      | Ast.SLet(name, nameSpan, annot, value, _, doc, span) => switch ctx->inferMember(name, annot, value, span, st) {
+          | Err(me) => ctx->inferGroupFrom(
+              rest,
+              me.st,
+              Array.append(me.err, errs)
+            )
+          | Ok((pinned, st3)) =>
+            // The name itself, so hover leads with `let x: T` (+ its `///`).
+            // Synthetic destructure temps (`$d…`) are skipped.
+            let stNamed = Str.startsWith("$", name)
+              ? st3
+              : recordBinder(nameSpan, pinned, "let", name, doc, st3) in
+            let (restTypes, st4, errs1) = ctx->inferGroupFrom(
+              rest,
+              stNamed,
+              errs
+            ) in
+              (Map.set(name, pinned, restTypes), st4, errs1)
+        }
+      | _ => ctx->inferGroupFrom(rest, st, errs)
+    }
+}
+
+/// Infer `groups` in order. Returns the scope after them, the state and `errs`
+/// with one diagnostic for each member that failed: a failure does not stop the
+/// others (ADR 0004 §3).
+export let inferGroups = (ctx: Env.Ctx, groups, st: Types.St, errs: [Errors.IErr]) => switch groups {
+  | [] => (ctx, st, errs)
+  | [group, ...rest] => let (inner, st1) = ctx->openGroup(group, st) in
+    let (bodyTypes, st2, errs1) = inner->inferGroupFrom(group, st1, errs) in
+    let (after, st3) = ctx->closeGroup(inner, group, bodyTypes, st2) in
+      after->inferGroups(rest, st3, errs1)
+}

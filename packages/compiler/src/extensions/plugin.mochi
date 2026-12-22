@@ -1,0 +1,52 @@
+// What a compiler plugin is (ADR 0011, 0109): the hooks it may supply, and what
+// each hook is handed. `extensions.mochi` runs the hooks.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Layout from "../doc/doc.mochi"
+import * as Fmt from "../format/format-api.mochi"
+import * as Errors from "../infer/infer-err.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Lexer from "../lexer/lexer.mochi"
+
+/// The API an `inferCall` plugin hook is handed (ADR 0011 6).
+export type InferApi = {
+  inferExpr: Ast.Expr -> Types.St -> Result<(Types.Ty, Types.St), Errors.IErr>,
+  unify: Types.Ty -> Types.Ty -> Types.St -> Ast.Span -> Result<Types.St, Errors.IErr>
+}
+
+/// A located token as the PARSE hook sees it. Inference never inspects one, so
+/// `tok` stays a type parameter — that keeps the record nameable here without
+/// importing parser.mochi (which declares the real `Tok`) just to spell it.
+/// Structural, so it still unifies with the parser's own `LocTok`.
+export type HookTok<t> = {
+  tok: t,
+  start: number,
+  end: number,
+  doc: Option<string>
+}
+
+/// Parse-hook failure. Not `IErr`: parse has no help or suggestions, and an
+/// inline record is not a legal type argument here.
+export type HookErr = { message: string, start: number, end: number }
+
+/// What a `bindingType` hook renders with (ADR 0055): the TS text of a type,
+/// and the record alias a closed row prints as, if the module declared one.
+export type TsApi = {
+  tsType: Types.Ty -> string,
+  aliasOf: Types.Row -> Option<string>
+}
+
+/// A plugin as every pass sees it (ADR 0011, 0109). `format` rewrites a node
+/// before the printer lays it out; `formatDoc` lays a node out itself, for sugar
+/// no node can spell (JSX, ADR 0112); `dtsBinding` supplies a binding's `.d.ts`
+/// type text from its name, value and inferred type. The parse hook is inline: a
+/// parameterized alias whose body is an arrow emits as an opaque brand.
+export type HostPlugin = {
+  name: string,
+  parse: Option<[HookTok<Lexer.Tok>] -> number -> ([HookTok<Lexer.Tok>] -> number -> Result<(Ast.Expr, number), HookErr>) -> Result<Option<(Ast.Expr, number)>, HookErr>>,
+  inferCall: Option<Ast.Expr -> [Ast.Expr] -> Option<string> -> Types.St -> InferApi -> Result<Option<(Types.Ty, Types.St)>, Errors.IErr>>,
+  format: Option<Ast.Expr -> Option<Ast.Expr>>,
+  formatDoc: Option<Ast.Expr -> Fmt.FormatApi -> Option<Layout.Doc>>,
+  dtsBinding: Option<string -> Ast.Expr -> Types.Ty -> TsApi -> Option<string>>,
+  bindingType: Option<Ast.Expr -> Types.Ty -> TsApi -> Option<string>>
+}

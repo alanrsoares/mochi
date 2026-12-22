@@ -1,6 +1,6 @@
 import type { Expr, LamParam, Stmt } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { GenOpts } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
 
@@ -438,7 +438,7 @@ export const callerOpCollisions: <A, B>(
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
   types: ({ ty: Ty; span: SpanAt } & B)[],
-) => PErr[] = _curry(
+) => HookErr[] = _curry(
   4,
   <A, B>(
     stmts: Stmt[],

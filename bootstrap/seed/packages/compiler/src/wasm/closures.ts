@@ -1,6 +1,6 @@
 import type { Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { WasmFnTy, WasmRep } from "./code";
 import type { WasmArrow } from "./layout";
 import type { WasmFn, WasmPap } from "./context";
@@ -116,7 +116,7 @@ export const stubsOf: <A>(
   } & A,
   envBase: number,
   stubBase: number,
-) => { stubs: WasmStub[]; errs: PErr[] } = _curry(
+) => { stubs: WasmStub[]; errs: HookErr[] } = _curry(
   6,
   <A>(
     fns: WasmFn[],
@@ -134,7 +134,7 @@ export const stubsOf: <A>(
       _Array_sortBy((u: [string, number]) => (([, k]: [string, number]) => negate(k))(u), used),
     );
     return reduce(
-      _curry(2, (acc: { stubs: WasmStub[]; errs: PErr[] }, f: WasmFn) => {
+      _curry(2, (acc: { stubs: WasmStub[]; errs: HookErr[] }, f: WasmFn) => {
         const n: number = length(f.sig.params);
         const found: Option<WasmArrow[]> = _Option_flatMap(
           (sc: Scheme) => arrowsOf(sc.ty, n, tys),
@@ -169,7 +169,7 @@ export const stubsOf: <A>(
           },
         );
       }),
-      { stubs: [] as WasmStub[], errs: [] as PErr[] },
+      { stubs: [] as WasmStub[], errs: [] as HookErr[] },
       filter(
         (f: WasmFn) =>
           _Option_exists((k: number) => k < length(f.sig.params), _Map_get(f.name, fewest)),

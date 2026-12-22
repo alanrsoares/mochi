@@ -17,7 +17,7 @@ import type {
 } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
-import type { TsApi } from "../infer/infer";
+import type { TsApi } from "../extensions/plugin";
 import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./gen-opts";
 import type { TsEnv } from "../dts/ts-types";
 

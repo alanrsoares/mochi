@@ -1,7 +1,8 @@
 import type { Stmt } from "../ast/ast";
 import type { BinderSym, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
-import type { HostPlugin, IErr, Suggestion } from "../infer/infer";
+import type { IErr, Suggestion } from "../infer/infer-err";
+import type { HostPlugin } from "../extensions/plugin";
 import type { Origins, SymIndex, SymPrelude } from "../check/symbols";
 import type { MonoLib } from "../wasm/mono";
 
@@ -75,7 +76,8 @@ import { checkAll } from "../check/check";
 import { inferProgramTypesWith } from "../infer/infer";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import { callerOpCollisions, codegenWith } from "../codegen/codegen";
-import * as Infer from "../infer/infer";
+import * as Plugins from "../extensions/plugin";
+import * as Errors from "../infer/infer-err";
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
 import { showType } from "../infer/types";

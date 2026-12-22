@@ -1,0 +1,154 @@
+// Which `let`s refer to each other, and the scope around such a group. Its
+// members see each other at one type; the scope after the group sees each member
+// generalized. Top-level `let`s and local lambdas (ADR 0067) follow the same
+// rules.
+
+import * as Ast from "../ast/ast.mochi"
+import { freeRefs } from "../ast/names.mochi"
+import { exprSpan } from "../ast/spans.mochi"
+import * as Env from "./infer-ctx.mochi"
+import { withLets } from "./infer-ctx.mochi"
+import { stronglyConnected } from "./scc.mochi"
+import { generalizeOver, mono } from "./schemes.mochi"
+import { freshVar, noteLet } from "./types.mochi"
+import * as Types from "./types.mochi"
+
+let idxOfFrom = (lets, i0, acc0) =>
+  loop (i = i0, acc = acc0) {
+    switch Array.get(i, lets) {
+      | None => acc
+      | Some(Ast.SLet(name, _, _, _, _, _, _)) => recur(
+          i + 1,
+          Map.set(name, i, acc)
+        )
+      | Some(_) => recur(i + 1, acc)
+    }
+  }
+
+let depsOf = (letStmt, idxOf) => switch letStmt {
+  | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
+      |> map(((name, _)) => name)
+      |> Set.fromArray
+      |> Set.toArray
+      |> Array.flatMap(r => switch Map.get(r, idxOf) {
+        | Some(j) => [j]
+        | None => []
+      })
+  | _ => []
+}
+
+/// `lets` in groups that refer to each other. A group comes after every group
+/// that it uses.
+export let letGroups = lets =>
+  let idxOf = idxOfFrom(lets, 0, #{}) in
+    lets
+      |> map(s => depsOf(s, idxOf))
+      |> stronglyConnected
+      |> map(
+        Array.flatMap(i => switch Array.get(i, lets) {
+          | Some(s) => [s]
+          | None => []
+        })
+      )
+
+// Pre-bind every member of a mutually-recursive group (monomorphic) BEFORE
+// inferring any body, so mutual references resolve to these bindings —
+// recursion is soundly typed.
+let preBindGroupFrom = (group, env, st: Types.St) => switch group {
+  | [] => (env, st)
+  | [s, ...rest] => switch s {
+      | Ast.SLet(name, _, _, _, _, _, _) => let (v, st1) = freshVar(st) in
+          preBindGroupFrom(rest, Map.set(name, mono(v), env), st1)
+      | _ => preBindGroupFrom(rest, env, st)
+    }
+}
+
+/// The scope inside a group. Its names are in `scopeNames` because a `let … in`
+/// inside a member must see their free variables.
+export let openGroup = (ctx: Env.Ctx, group, st: Types.St) =>
+  let (env, st1) = preBindGroupFrom(group, ctx.env, st) in
+  let names = group
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, _, _, _, _) => [name]
+      | _ => []
+    }) in
+    ({ ...ctx, env, scopeNames: Array.concat(names, ctx.scopeNames) }, st1)
+
+let dropGroupFrom = (group, env) => switch group {
+  | [] => env
+  | [s, ...rest] => switch s {
+      | Ast.SLet(name, _, _, _, _, _, _) => dropGroupFrom(
+          rest,
+          Map.delete(name, env)
+        )
+      | _ => dropGroupFrom(rest, env)
+    }
+}
+
+// generalize against the OUTER env — drop the mono self-bindings first, else
+// the group's own type vars look env-bound and stay ungeneralized.
+// Monomorphic recursion within the group, polymorphic use afterwards. A member
+// that failed to type (no body type) keeps its pre-bound mono var from
+// `preEnv`, ungeneralized, so a later group referencing it sees an
+// unconstrained var rather than an unbound name (ADR 0004 §5).
+let generalizeGroupFrom = (group, bodyTypes, preEnv, env, names, st: Types.St) => switch group {
+  | [] => env
+  | [s, ...rest] => switch s {
+      | Ast.SLet(name, _, annot, _, _, _, _) => switch Map.get(name, bodyTypes) {
+          | Some(t) => let widen = switch annot {
+              | None => true
+              | Some(_) => false
+            } in
+              generalizeGroupFrom(
+                rest,
+                bodyTypes,
+                preEnv,
+                Map.set(name, generalizeOver(env, names, t, st, widen), env),
+                names,
+                st
+              )
+          | None => generalizeGroupFrom(
+              rest,
+              bodyTypes,
+              preEnv,
+              switch Map.get(name, preEnv) {
+                | Some(sc) => Map.set(name, sc, env)
+                | None => env
+              },
+              names,
+              st
+            )
+        }
+      | _ => generalizeGroupFrom(rest, bodyTypes, preEnv, env, names, st)
+    }
+}
+
+// Register a generalized group's bindings as ADR 0035 candidates: name -> value
+// span in `letOwner` (so a later group's / the tail's references note their
+// instantiation), plus the span itself in `st`. `$`-prefixed synthetic
+// destructure temps are skipped — they are excluded from annotation anyway.
+let noteGroupLets = (group, letOwner, st: Types.St) => switch group {
+  | [] => (letOwner, st)
+  | [s, ...rest] => switch s {
+      | Ast.SLet(name, _, _, value, _, _, _) when !Str.startsWith("$", name) => let sp = exprSpan(
+          value
+        ) in
+          noteGroupLets(rest, Map.set(name, sp, letOwner), noteLet(sp, st))
+      | _ => noteGroupLets(rest, letOwner, st)
+    }
+}
+
+/// The scope after a group: `ctx` with each member generalized. `inner` is the
+/// scope inside the group, and `bodyTypes` has the type of each member that
+/// typed.
+export let closeGroup = (ctx: Env.Ctx, inner: Env.Ctx, group, bodyTypes, st: Types.St) =>
+  let env = generalizeGroupFrom(
+    group,
+    bodyTypes,
+    inner.env,
+    dropGroupFrom(group, inner.env),
+    ctx.scopeNames,
+    st
+  ) in
+  let (letOwner, st1) = noteGroupLets(group, ctx.letOwner, st) in
+    (ctx->withLets(env, letOwner), st1)

@@ -1,0 +1,156 @@
+// The type aliases that a module can name: its own, and `Alias.T` for each
+// namespace import (ADR 0046). A dot cannot occur in a type name, so an imported
+// alias never shadows a local one.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Schemes from "./schemes.mochi"
+
+/// The type names that a module publishes. An importer reads them as `Alias.T`:
+/// `types` has every exported name, and `aliases` what each record alias stands
+/// for, so `D.Pair<number>` still expands (aliases are structural, ADR 0005).
+export type QualScope = {
+  types: Set<string>,
+  aliases: Map<string, Schemes.AliasInfo>
+}
+
+/// The scopes of a module without namespace imports. Pinned, so the emitted
+/// TypeScript is not a `Map<string, unknown>` (ADR 0044).
+export let noQuals : Map<string, QualScope> = #{}
+
+let aliasMapFrom = (stmts, acc) => switch stmts {
+  | [] => acc
+  | [s, ...rest] => switch s {
+      | Ast.SType(name, _, params, _, Some(fields), _, _, _, _) => aliasMapFrom(
+          rest,
+          Map.set(name, { params, fields, expr: None }, acc)
+        )
+      | Ast.SType(name, _, params, _, _, Some(te), _, _, _) => aliasMapFrom(
+          rest,
+          Map.set(name, { params, fields: [], expr: Some(te) }, acc)
+        )
+      | _ => aliasMapFrom(rest, acc)
+    }
+}
+
+// inferProgram threaded with `imports` (a Map of name -> Scheme published by dep
+// modules) and `nsImports` (`import * as Alias` -> Alias's export schemes,
+// ADR 0002). Mirrors src/infer.ts's `inferProgramTypes({ imports, nsImports })`;
+// returns the final env so the module driver can extract this module's export
+// schemes.
+// The record aliases an importer can name as `Alias.T` (C5 slice d, ADR 0046),
+// pre-seeded into the local alias map under `"Alias.T"` keys — a dot cannot occur
+// in a type name, so these never shadow a local alias. `quals` is the alias →
+// dep-type-scope map the module driver threads in; an alias absent from it (plain
+// single-file infer) simply contributes nothing, and its qualified names then
+// lower nominally. schemes.mochi's `TyQual` arm reads these keys.
+/// Re-point a dep alias's OWN type references at the dep. A field written in
+/// the dep names a sibling alias BARE (`letSpans: Map<string, SpanAt>`), but the
+/// seeded table lives in the IMPORTER, where that bare name means nothing — so
+/// `SpanAt` would lower nominally and then refuse to unify with the row it
+/// stands for. src/schemes.ts has no such problem: it expands an alias in the
+/// DECLARING module's scope (`TypeScope`), where the sibling is in plain sight.
+/// Qualifying the reference at seed time is that same resolution, done once and
+/// carried in the TypeExpr, so nothing downstream needs a scope threaded
+/// through it.
+///
+/// Only names the dep declares as ALIASES move: a variant crosses under its
+/// bare name already, and a type PARAM is lowercase and never an alias key.
+let qualifyTe = (te, alias, from) => switch te {
+  | Ast.TyName(name, sp) => Map.has(name, from)
+      ? Ast.TyQual(alias, name, sp, [], sp)
+      : te
+  | Ast.TyApp(ctor, args, sp) => let args1 = args
+      |> map(a => qualifyTe(a, alias, from)) in
+      Map.has(ctor, from)
+        ? Ast.TyQual(alias, ctor, sp, args1, sp)
+        : Ast.TyApp(ctor, args1, sp)
+  | Ast.TyArrow(fromTe, toTe, sp) => Ast.TyArrow(
+      qualifyTe(fromTe, alias, from),
+      qualifyTe(toTe, alias, from),
+      sp
+    )
+  | Ast.TyTuple(elems, sp) => Ast.TyTuple(
+      elems |> map(e => qualifyTe(e, alias, from)),
+      sp
+    )
+  | Ast.TyList(elem, sp) => Ast.TyList(qualifyTe(elem, alias, from), sp)
+  | Ast.TyUnion(members, sp) => Ast.TyUnion(
+      members |> map(m => qualifyTe(m, alias, from)),
+      sp
+    )
+  | Ast.TyQual(inner, name, nsp, args, sp) => let args1 = args
+      |> map(a => qualifyTe(a, alias, from)) in
+      Map.has("${inner}.${name}", from)
+        ? Ast.TyQual(alias, "${inner}.${name}", nsp, args1, sp)
+        : Ast.TyQual(inner, name, nsp, args1, sp)
+  | _ =>
+    // Nothing to resolve.
+    te
+}
+
+let qualifyField = (fld, alias, from) =>
+  { ...fld, fieldType: qualifyTe(fld.fieldType, alias, from) }
+
+let qualifyInfo = (info, alias, from) =>
+  {
+    params: info.params,
+    fields: info.fields |> map(f => qualifyField(f, alias, from)),
+    expr: info.expr |> Option.map(te => qualifyTe(te, alias, from))
+  }
+
+let qualAliasSeedFrom = (names, alias, from, acc) => switch names {
+  | [] => acc
+  | [n, ...rest] => qualAliasSeedFrom(
+      rest,
+      alias,
+      from,
+      switch Map.get(n, from) {
+        | Some(info) => Map.set(
+            "${alias}.${n}",
+            qualifyInfo(info, alias, from),
+            acc
+          )
+        | None => acc
+      }
+    )
+}
+
+let qualAliasSeed = (stmts, quals: Map<string, QualScope>, acc) => switch stmts {
+  | [] => acc
+  | [s, ...rest] => qualAliasSeed(
+      rest,
+      quals,
+      switch s {
+        | Ast.SImportNs(alias, _, _) => switch Map.get(alias.name, quals) {
+            | Some(dep) => qualAliasSeedFrom(
+                Map.keys(dep.aliases),
+                alias.name,
+                dep.aliases,
+                acc
+              )
+            | None => acc
+          }
+        | _ => acc
+      }
+    )
+}
+
+/// Every record alias a module's own type expressions can name: its
+/// declarations plus each namespace import's, qualified (`Types.St`). An
+/// importer seeds from THIS map rather than the dep's declarations alone, so a
+/// qualified name inside a dep's alias still expands (`Infer.Types.St`).
+export let scopeAliases = (stmts, quals: Map<string, QualScope>) =>
+  aliasMapFrom(stmts, qualAliasSeed(stmts, quals, #{}))
+
+let exportedTypeNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, _, _, _, _, true, _, _) => [name]
+      | _ => []
+    })
+    |> Set.fromArray
+
+/// What a module publishes to an importer of its types. `aliases` includes the
+/// ones it imports itself, so resolution stays transitive.
+export let typeScope = (stmts, quals: Map<string, QualScope>) =>
+  { types: exportedTypeNames(stmts), aliases: scopeAliases(stmts, quals) }

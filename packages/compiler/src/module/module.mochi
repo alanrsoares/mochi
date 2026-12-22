@@ -18,12 +18,12 @@ import {
 import {
   inferProgramImports,
   inferProgramImportsTypes,
-  exportedSchemes,
-  scopeAliases
+  exportedSchemes
 } from "../infer/infer.mochi"
+import { noQuals, scopeAliases, typeScope } from "../infer/type-scope.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
 import { codegenWith } from "../codegen/codegen.mochi"
-import * as Infer from "../infer/infer.mochi"
+import * as Plugins from "../extensions/plugin.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { emitTsModuleWith, externModuleDts } from "../codegen/typescript.mochi"
 import { showType, tVar } from "../infer/types.mochi"
@@ -151,9 +151,9 @@ let firstAtPath = (path, es) => switch Array.get(0, es) {
 
 // Lex + parse a source file to statements. No check/infer — both need the whole
 // graph's exports resolved first, which only happens in a later part.
-let parseModule = (src, plugins: Option<[Infer.HostPlugin]>) =>
+let parseModule = (src, plugins: Option<[Plugins.HostPlugin]>) =>
   parseLexed(lex(src), plugins)
-let parseLexed = (lexed, plugins: Option<[Infer.HostPlugin]>) => switch lexed {
+let parseLexed = (lexed, plugins: Option<[Plugins.HostPlugin]>) => switch lexed {
   | Err(e) => Err(stamp("lex", e))
   | Ok(toks) => switch toks->parseWith(plugins) {
       | Err(e) => Err(stamp("parse", e))
@@ -187,7 +187,7 @@ type Acc = { state: Map<string, string>, order: [Loaded] }
 // Visit one module: mark it loading, parse it, recurse into its deps, then mark
 // it done and append it to `order`. First Err short-circuits. A path already
 // "loading" is a cycle; already "done" is a no-op.
-let visit = (path, acc, plugins: Option<[Infer.HostPlugin]>) => switch Map.get(path, acc.state) {
+let visit = (path, acc, plugins: Option<[Plugins.HostPlugin]>) => switch Map.get(path, acc.state) {
   | Some("done") => Ok(acc)
   | Some("loading") => Err(mErr("import cycle through '${path}'"))
   | _ => let acc1 = {
@@ -212,7 +212,7 @@ let visit = (path, acc, plugins: Option<[Infer.HostPlugin]>) => switch Map.get(p
 }
 
 // Visit each dep spec, resolved against `importer`, threading the accumulator.
-let visitAll = (froms, importer, acc, plugins: Option<[Infer.HostPlugin]>) => switch froms {
+let visitAll = (froms, importer, acc, plugins: Option<[Plugins.HostPlugin]>) => switch froms {
   | [] => Ok(acc)
   | [from, ...rest] => switch visit(resolveImport(importer, from), acc, plugins) {
       | Err(e) => Err(e)
@@ -223,7 +223,7 @@ let visitAll = (froms, importer, acc, plugins: Option<[Infer.HostPlugin]>) => sw
 /// loadGraphWith : string -> Option [Plugin] -> Result [Loaded] MErr
 /// Load every module reachable from `entry`, in dependency order, parsing
 /// each under the host's plugin list (ADR 0109).
-export let loadGraphWith = (entry, plugins: Option<[Infer.HostPlugin]>) =>
+export let loadGraphWith = (entry, plugins: Option<[Plugins.HostPlugin]>) =>
   let? acc = absPath(entry)->visit({ state: #{}, order: [] }, plugins) in
     Ok(acc.order)
 
@@ -278,43 +278,6 @@ let withDepVariants = (depVariants, res) =>
     quals: res.quals,
     importedVariants: mergeMap(depVariants, res.importedVariants)
   }
-
-// --- qualified type names (C5 slice d, ADR 0046) --------------------------
-// A module hands its importers the set of type names it EXPORTS, plus its OWN
-// alias scope, so a transparent record alias expands in the module that
-// DECLARED it. Mirrors src/module.ts's `qualScopeOf`/`exportedTypeNames`.
-
-let exportedTypeNames = stmts =>
-  stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SType(name, _, _, _, _, _, true, _, _) => [name]
-      | _ => []
-    })
-    |> Set.fromArray
-
-// Local record aliases, keyed by name — the `aliases` map schemes.mochi
-// expands through. Mirrors infer.mochi's `aliasMapFrom` seed.
-let aliasesOf = stmts =>
-  stmts
-    |> Array.reduce(
-      (acc, s) => switch s {
-        | Ast.SType(name, _, params, _, Some(fields), _, _, _, _) => acc
-            |> Map.set(name, { params, fields, expr: None })
-        | Ast.SType(name, _, params, _, _, Some(te), _, _, _) => acc
-            |> Map.set(name, { params, fields: [], expr: Some(te) })
-        | _ => acc
-      },
-      #{}
-    )
-
-// src/module.ts nests the dep's FULL type scope here (`scope.quals`), so a
-// qualified name written inside the dep's own alias expands too. The bootstrap
-// mirror flattens that scope instead: `aliases` is the dep's own alias map WITH
-// its namespace imports already seeded (`Types.St`), and `qualifyTe` requalifies
-// those under the importer's alias (`Infer.Types.St`), so resolution stays
-// transitive without a recursive record type.
-let qualScopeOf = (stmts, quals) =>
-  { types: stmts->exportedTypeNames(), aliases: stmts->scopeAliases(quals) }
 
 // Seed one named constructor into the importer. Sibling ctors stay out of the
 // ctor map; the owning type's full list still lands so exhaustiveness is sound.
@@ -560,7 +523,7 @@ let compileOne = (ctx, loaded: Loaded, recovering, isEntry, opts: Compile.Opts) 
                   ),
                   qualsByPath: Map.set(
                     loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
+                    typeScope(loaded.stmts, res.quals),
                     ctx.qualsByPath
                   ),
                   outputs: [
@@ -850,7 +813,7 @@ let inferModuleWith = (ctx, loaded, opts: Compile.Opts, hover) => switch ctx->re
                   ),
                   qualsByPath: Map.set(
                     loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
+                    typeScope(loaded.stmts, res.quals),
                     ctx.qualsByPath
                   ),
                   aliases: mergeMap(r.aliases, ctx.aliases),
@@ -1199,7 +1162,7 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
               // the nullary record (ADR 0106).
               aliasesForTs(
                 mergeMap(r.aliases, ctx.aliases),
-                aliasesOf(loaded.stmts),
+                scopeAliases(loaded.stmts, noQuals),
                 ctx.dupNames
               ),
               res.keys,
@@ -1248,7 +1211,7 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
                   ),
                   qualsByPath: Map.set(
                     loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
+                    typeScope(loaded.stmts, res.quals),
                     ctx.qualsByPath
                   ),
                   aliases: mergeMap(r.aliases, ctx.aliases),
@@ -1269,10 +1232,10 @@ let compileOneTs = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImpor
 }
 
 // A builtin ctor's field types never name a user alias, so the sidecars render
-// under an EMPTY alias scope. Built through `aliasesOf` rather than written as a
+// under an EMPTY alias scope. Built through `scopeAliases` rather than written as a
 // bare `#{}`, which generalizes and leaves the emitted TS a `Map<string,
 // unknown>` against `externModuleDts`'s pinned parameter (ADR 0044).
-let noAliases = aliasesOf([])
+let noAliases = scopeAliases([], noQuals)
 
 // The sidecar declaration files, one per host module the graph externs from.
 // Appended after every module, so a host imported by several modules collects
@@ -1350,7 +1313,7 @@ let dtsOne = (ctx, loaded, opts: Compile.Opts) => switch ctx->resolveImportsFrom
                 ),
                 qualsByPath: Map.set(
                   loaded.path,
-                  qualScopeOf(loaded.stmts, res.quals),
+                  typeScope(loaded.stmts, res.quals),
                   ctx.qualsByPath
                 ),
                 aliases: mergeMap(r.aliases, ctx.aliases),

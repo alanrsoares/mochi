@@ -1,7 +1,7 @@
 import type { Expr, Field, Stmt } from "../ast/ast";
 import type { BinderSym, Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { LiftItem, Lifted } from "./lift";
 import type { MonoLib } from "./mono";
 
@@ -685,7 +685,7 @@ const taskCallTys = (
     _Array_flatMap((c: Expr) => taskCallTys(c, exts, free, env0, tyAt) as TypeAt[], children(e)),
   );
 };
-const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): PErr[] =>
+const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): HookErr[] =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "ECall"
       ? (({ value: { args } }) => _Array_flatMap((a: Expr) => bareTaskRefs(a, exts, free), args))(
@@ -763,8 +763,8 @@ const lowerProgram$ = (
   types: Ty[];
   dicts: boolean;
   generic: string[];
-  errs: PErr[];
-  taskErrs: PErr[];
+  errs: HookErr[];
+  taskErrs: HookErr[];
 } => {
   const lib: MonoLib = {
     ...lib0,
@@ -941,7 +941,7 @@ const lowerProgram$ = (
   const mono: {
     items: LiftItem[];
     env: Map<string, Scheme>;
-    errs: PErr[];
+    errs: HookErr[];
     generic: string[];
     instTys: Ty[];
   } = monomorphize(plain, env, typed, lib);
@@ -982,7 +982,7 @@ const lowerProgram$ = (
   const dicts: boolean = _Option_isSome(
     _Array_find((t: TypeAt) => mentions(dictName, t.ty), typedIn),
   );
-  const taskRefErrs: PErr[] = _Array_flatMap((s: Stmt) => {
+  const taskRefErrs: HookErr[] = _Array_flatMap((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {
       case "SLet": {
@@ -990,7 +990,7 @@ const lowerProgram$ = (
         return bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts));
       }
       default: {
-        return [] as PErr[];
+        return [] as HookErr[];
       }
     }
   }, stmts);
@@ -1023,7 +1023,7 @@ export const lowerProgram: _Curry<
     types: Ty[];
     dicts: boolean;
     generic: string[];
-    errs: PErr[];
-    taskErrs: PErr[];
+    errs: HookErr[];
+    taskErrs: HookErr[];
   }
 > = _curry(4, lowerProgram$);

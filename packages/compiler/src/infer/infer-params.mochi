@@ -1,0 +1,219 @@
+// What a parameter binds: its fresh type, the names it brings into scope, and
+// the records that hover and the TypeScript backend read.
+
+import * as Ast from "../ast/ast.mochi"
+import { typeSpan } from "../ast/spans.mochi"
+import * as Env from "./infer-ctx.mochi"
+import { fitsAt, lowerAnnot } from "./infer-ctx.mochi"
+import { mono } from "./schemes.mochi"
+import {
+  freshRowVar,
+  freshVar,
+  rExtend,
+  recordBinder,
+  rField,
+  RowEmpty,
+  tArrow,
+  tRecord,
+  tTuple,
+  tUnit,
+  TyCon
+} from "./types.mochi"
+import * as Types from "./types.mochi"
+
+let bindParamNamesFrom = (names, env, st: Types.St) => switch names {
+  | [] => ([], env, st)
+  | [n, ...rest] => let (t, st1) = freshVar(st) in
+    let (restTs, env2, st2) = bindParamNamesFrom(
+      rest,
+      Map.set(n, mono(t), env),
+      st1
+    ) in
+      (Array.prepend(t, restTs), env2, st2)
+}
+
+let bindParamFieldsFrom = (fields, env, row, st: Types.St) => switch fields {
+  | [] => (row, env, st)
+  | [f, ...rest] => let (ft, st1) = freshVar(st) in
+      bindParamFieldsFrom(
+        rest,
+        Map.set(f, mono(ft), env),
+        rExtend(f, ft, row),
+        st1
+      )
+}
+
+// Record each destructured name at its span, as src/infer.ts's `bindParam`
+// does for tuple and record params. A plain name is recorded by its binder
+// (`let?` as `let`, a lambda as `parameter`), so it is skipped here.
+let recordParamNamesFrom = (names, spans, types, i, st: Types.St) => switch (Array.get(i, names), Array.get(i, spans), Array.get(i, types)) {
+  | (Some(n), Some(sp), Some(t)) => recordParamNamesFrom(
+      names,
+      spans,
+      types,
+      i + 1,
+      recordBinder(sp, t, "parameter", n, None, st)
+    )
+  | _ => st
+}
+
+let envTypesOf = (names, env) =>
+  names
+    |> Array.flatMap(n => switch Map.get(n, env) {
+      | Some(sc) => [sc.ty]
+      | None => []
+    })
+
+export let bindParam = (p, env, st: Types.St) => switch p {
+  | Ast.LPSpanned(inner, spans) => let (t, env1, st1) = bindParam(
+      inner,
+      env,
+      st
+    ) in
+      switch inner {
+        | Ast.LPTuple(names) => let elems = switch t {
+            | TyCon(_, ts) => ts
+            | _ => []
+          } in
+            (t, env1, recordParamNamesFrom(names, spans, elems, 0, st1))
+        | Ast.LPRecord(fields) => (
+            t,
+            env1,
+            recordParamNamesFrom(
+              fields,
+              spans,
+              envTypesOf(fields, env1),
+              0,
+              st1
+            )
+          )
+        | _ => (t, env1, st1)
+      }
+  | Ast.LPName(name, _) => let (t, st1) = freshVar(st) in
+      (t, Map.set(name, mono(t), env), st1)
+  | Ast.LPTuple(names) => let (elems, env1, st1) = bindParamNamesFrom(
+      names,
+      env,
+      st
+    ) in
+      (tTuple(elems), env1, st1)
+  | Ast.LPRecord(fields) => let (rowBase, st1) = freshRowVar(st) in
+    let (row, env1, st2) = bindParamFieldsFrom(fields, env, rowBase, st1) in
+      (tRecord(row), env1, st2)
+  | Ast.LPLabeled(name, _, _, _) =>
+    // Unreachable for a lambda — `inferLambda` splits the labeled group off
+    // first — but `let?` shares this binder, so it needs a case.
+    let (t, st1) = freshVar(st) in (t, Map.set(name, mono(t), env), st1)
+}
+
+let bindParamsFrom = (params, env, st: Types.St) => switch params {
+  | [] => ([], env, st)
+  | [p, ...rest] => let (t, env1, st1) = bindParam(p, env, st) in
+    let (restTs, env2, st2) = bindParamsFrom(rest, env1, st1) in
+      (Array.prepend(t, restTs), env2, st2)
+}
+
+// Lambda parameter annotations constrain the fresh parameter type before the
+// body is inferred. One `vars` map shares lowercase type variables across a
+// lambda's parameter annotations, matching the TS backend.
+// Returns the accumulated `vars` map as well as `st`: ONE lowercase annotation
+// variable spans every parameter annotation of a lambda, and the labeled group
+// (ADR 0098 §2) shares that scope, so `(x: a, ~y: a)` links both to one var.
+let constrainParamAnnotsFrom = (ctx: Env.Ctx, params, paramTypes, vars, st: Types.St) => switch params {
+  | [] => Ok((vars, st))
+  | [param, ...rest] => switch paramTypes {
+      | [] => Ok((vars, st))
+      | [paramT, ...restTypes] => switch param {
+          | Ast.LPSpanned(Ast.LPName(_, Some(te)), _) => let (annotT, vars1, st1) = ctx->lowerAnnot(
+              te,
+              vars,
+              st
+            ) in
+            let? st2 = ctx->fitsAt(paramT, annotT, st1, typeSpan(te)) in
+              ctx->constrainParamAnnotsFrom(rest, restTypes, vars1, st2)
+          | _ => ctx->constrainParamAnnotsFrom(rest, restTypes, vars, st)
+        }
+    }
+}
+
+/// A lambda's positional parameters: their types, the scope they make, the type
+/// variables of their annotations, and the state.
+export let bindParams = (ctx: Env.Ctx, params, st: Types.St) =>
+  let (types, env, st1) = bindParamsFrom(params, ctx.env, st) in
+  let? (vars, st2) = ctx->constrainParamAnnotsFrom(params, types, #{}, st1) in
+    Ok((types, env, vars, st2))
+
+let rowOfLabFields = fields => switch fields {
+  | [] => RowEmpty
+  | [f, ...rest] => rField(
+      f.name,
+      f.fieldType,
+      rowOfLabFields(rest),
+      f.omittable
+    )
+}
+
+let envWithLabFields = (fields, env) => switch fields {
+  | [] => env
+  | [f, ...rest] => envWithLabFields(
+      rest,
+      Map.set(f.name, mono(f.bodyType), env)
+    )
+}
+
+/// Each labeled param at its name span, typed as the body sees it.
+let recordLabParamsFrom = (labs, fields, st: Types.St) => switch labs {
+  | [] => st
+  | [Ast.LPSpanned(Ast.LPLabeled(name, _, _, _), [sp, ..._]), ...rest] => recordLabParamsFrom(
+      rest,
+      fields,
+      switch Array.find(f => f.name == name, fields) {
+        | Some(f) => recordBinder(sp, f.bodyType, "parameter", name, None, st)
+        | None => st
+      }
+    )
+  | [_, ...rest] => recordLabParamsFrom(rest, fields, st)
+}
+
+/// `types` and `env` with a lambda's labeled group (ADR 0098 §2): one record
+/// parameter after the positional ones.
+export let bindLabels = (labs, fields, types, env, st: Types.St) => switch labs {
+  | [] => (types, env, st)
+  | _ => (
+      Array.append(tRecord(rowOfLabFields(fields)), types),
+      envWithLabFields(fields, env),
+      recordLabParamsFrom(labs, fields, st)
+    )
+}
+
+/// Each plain positional name at its span, after the body has constrained it.
+export let recordNameParamsFrom = (params, types, st: Types.St) => switch (params, types) {
+  | ([Ast.LPSpanned(Ast.LPName(name, _), [sp, ..._]), ...rest], [t, ...ts]) => recordNameParamsFrom(
+      rest,
+      ts,
+      recordBinder(sp, t, "parameter", name, None, st)
+    )
+  | ([_, ...rest], [_, ...ts]) => recordNameParamsFrom(rest, ts, st)
+  | _ => st
+}
+
+export let arrowChain = (paramTypes, resultT) => switch paramTypes {
+  | [] => tArrow(tUnit, resultT)
+  | [p] => tArrow(p, resultT)
+  | [p, ...rest] => tArrow(p, arrowChain(rest, resultT))
+}
+
+export let isTupleParam = p => switch p {
+  | Ast.LPSpanned(inner, _) => isTupleParam(inner)
+  | Ast.LPTuple(_) => true
+  | _ => false
+}
+
+// Shared tail of `let?` / `let!`: bind `param` to the payload, then unify the
+// body against `mkBody(resT)` (Option b / Result b e / Task b e).
+// A `let?` / `let!` over a plain name records it as a `let` at the payload type.
+export let bindNameOf = p => switch p {
+  | Ast.LPSpanned(inner, _) => bindNameOf(inner)
+  | Ast.LPName(name, _) => Some(name)
+  | _ => None
+}

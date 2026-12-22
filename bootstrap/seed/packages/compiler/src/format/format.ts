@@ -20,7 +20,6 @@ import type {
 import type { SpanAt } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "./format-api";
-import type { Plugin } from "../infer/infer";
 
 export type Comment = {
   start: number;

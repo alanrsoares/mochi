@@ -1,7 +1,7 @@
 import type { Stmt } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmRec, WasmRep } from "./code";
 import type { WasmCtor, WasmSig } from "./layout";
 import type { WasmExtern, WasmInline, WasmXPos } from "./context";
@@ -215,7 +215,7 @@ const externOf: <A>(
     op: number[];
     val: Option<WasmImport>;
   },
-  PErr[]
+  HookErr[]
 > = _curry(
   6,
   <A>(
@@ -259,7 +259,7 @@ const externOf: <A>(
             op: number[];
             val: Option<WasmImport>;
           },
-          PErr[]
+          HookErr[]
         >)
       : ((_v) =>
           _v._tag === "Some" &&
@@ -300,7 +300,7 @@ const externOf: <A>(
                     op: number[];
                     val: Option<WasmImport>;
                   },
-                  PErr[]
+                  HookErr[]
                 >)(
                 _v as Extract<Option<[WasmXPos[], WasmXPos]>, { _tag: "Some" }> & {
                   value: [
@@ -338,7 +338,7 @@ const externOf: <A>(
                               op: number[];
                               val: Option<WasmImport>;
                             },
-                            PErr[]
+                            HookErr[]
                           >)(_v)
                       : _v._tag === "None" && converts(xSig(ps, r))
                         ? (Ok({
@@ -397,7 +397,7 @@ const externOf: <A>(
                               op: number[];
                               val: Option<WasmImport>;
                             },
-                            PErr[]
+                            HookErr[]
                           >)
                         : _v._tag === "None"
                           ? (unsupported(
@@ -413,7 +413,7 @@ const externOf: <A>(
                                 op: number[];
                                 val: Option<WasmImport>;
                               },
-                              PErr[]
+                              HookErr[]
                             >)
                           : (() => {
                               throw new Error("non-exhaustive match");
@@ -433,7 +433,7 @@ const externOf: <A>(
                     op: number[];
                     val: Option<WasmImport>;
                   },
-                  PErr[]
+                  HookErr[]
                 >))(pos);
   },
 );
@@ -475,7 +475,7 @@ export const externsOf: <A, B, C, D>(
     op: number[];
     val: Option<WasmImport>;
   }[];
-  errs: PErr[];
+  errs: HookErr[];
   failed: string[];
   tasks: boolean;
 } = _curry(
@@ -548,7 +548,7 @@ export const externsOf: <A, B, C, D>(
           op: number[];
           val: Option<WasmImport>;
         },
-        PErr[]
+        HookErr[]
       >,
     ][] = _Array_flatMap(
       (se: [Stmt, Map<string, Scheme>]) =>
@@ -571,7 +571,7 @@ export const externsOf: <A, B, C, D>(
                             op: number[];
                             val: Option<WasmImport>;
                           },
-                          PErr[]
+                          HookErr[]
                         >)
                       : externOf(name, modName, imported, e, tys, sp),
                   ),
@@ -588,7 +588,7 @@ export const externsOf: <A, B, C, D>(
                       op: number[];
                       val: Option<WasmImport>;
                     },
-                    PErr[]
+                    HookErr[]
                   >,
                 ][]))(st))(se),
       concat(
@@ -611,7 +611,7 @@ export const externsOf: <A, B, C, D>(
                 op: number[];
                 val: Option<WasmImport>;
               },
-              PErr[]
+              HookErr[]
             >,
           ],
         ) =>
@@ -627,7 +627,7 @@ export const externsOf: <A, B, C, D>(
                 op: number[];
                 val: Option<WasmImport>;
               },
-              PErr[]
+              HookErr[]
             >,
           ]) =>
             _Result_match(
@@ -660,7 +660,7 @@ export const externsOf: <A, B, C, D>(
                 op: number[];
                 val: Option<WasmImport>;
               },
-              PErr[]
+              HookErr[]
             >,
           ],
         ) =>
@@ -676,7 +676,7 @@ export const externsOf: <A, B, C, D>(
                 op: number[];
                 val: Option<WasmImport>;
               },
-              PErr[]
+              HookErr[]
             >,
           ]) => errsOf(r))(nr),
         found,
@@ -695,7 +695,7 @@ export const externsOf: <A, B, C, D>(
                 op: number[];
                 val: Option<WasmImport>;
               },
-              PErr[]
+              HookErr[]
             >,
           ],
         ) =>
@@ -711,7 +711,7 @@ export const externsOf: <A, B, C, D>(
                 op: number[];
                 val: Option<WasmImport>;
               },
-              PErr[]
+              HookErr[]
             >,
           ]) =>
             _Result_match(

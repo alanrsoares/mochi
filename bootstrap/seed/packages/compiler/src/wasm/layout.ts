@@ -1,7 +1,7 @@
 import type { Ctor, Stmt } from "../ast/ast";
 import type { Row, SpanAt, Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { Subst } from "./mono";
 
@@ -729,7 +729,7 @@ const ctorOf = (
   siblings: number,
   payload: Option<Ty[]>,
   bases: Map<string, number>,
-): Result<WasmCtor, PErr[]> => {
+): Result<WasmCtor, HookErr[]> => {
   const reps: WasmRep[] = _Option_mapOr(
     [] as WasmRep[],
     (ts: Ty[]) =>
@@ -749,11 +749,11 @@ const ctorOf = (
         tagKey: c.tagKey,
         tagLit: c.tagLit,
         keys: keysOf(c.fields),
-      }) as Result<WasmCtor, PErr[]>)
+      }) as Result<WasmCtor, HookErr[]>)
     : (unsupported(
         `payload of '${c.name}' (only number, bool, string, closed records and variants of these)`,
         c.span,
-      ) as Result<WasmCtor, PErr[]>);
+      ) as Result<WasmCtor, HookErr[]>);
 };
 const recType = (k: string, r: WasmRec, muts: Set<string>): number[] =>
   concat(
@@ -1113,7 +1113,7 @@ export const collectTypes: <A>(
   repSeen: (a: Ty) => Option<WasmRep>;
   names: Map<number, string>;
   types: number[][];
-  errs: PErr[];
+  errs: HookErr[];
   capped: boolean;
   payloads: Ty[];
   roots: number[];
@@ -1270,7 +1270,7 @@ export const collectTypes: <A>(
         },
         _Option_flatMap((v: WasmVariant) => v.inst, _Array_get(length(found) - 1, found)),
       );
-      const errs: PErr[] =
+      const errs: HookErr[] =
         grew || _Option_isSome(nested) || length(found) > maxVariantInsts
           ? unsupportedAt(
               _Option_match(
@@ -1288,7 +1288,7 @@ export const collectTypes: <A>(
                 _Option_flatMap((n: string) => _Map_get(n, gens), _Option_orElse(lastName, nested)),
               ),
             )
-          : ([] as PErr[]);
+          : ([] as HookErr[]);
       const variants: WasmVariant[] = concat(
         plain,
         length(errs) > 0 ? ([] as WasmVariant[]) : found,
@@ -1483,7 +1483,7 @@ export const collectTypes: <A>(
               })(kf))(ik),
           indexed(shapes),
         );
-        const made: [string, Result<WasmCtor, PErr[]>][] = _Array_flatMap((v: WasmVariant) => {
+        const made: [string, Result<WasmCtor, HookErr[]>][] = _Array_flatMap((v: WasmVariant) => {
           const base: number = _Option_unwrapOr(0, _Map_get(v.key, bases));
           return map(
             (tc: [number, Ctor]) =>
@@ -1497,8 +1497,8 @@ export const collectTypes: <A>(
         }, variants);
         const ctors: Map<string, WasmCtor> = _Map_fromEntries(
           _Array_flatMap(
-            (nc: [string, Result<WasmCtor, PErr[]>]) =>
-              (([name, r]: [string, Result<WasmCtor, PErr[]>]) =>
+            (nc: [string, Result<WasmCtor, HookErr[]>]) =>
+              (([name, r]: [string, Result<WasmCtor, HookErr[]>]) =>
                 _Result_match(
                   r,
                   () => [] as [string, WasmCtor][],
@@ -1596,8 +1596,8 @@ export const collectTypes: <A>(
           errs: concat(
             errs,
             _Array_flatMap(
-              (nc: [string, Result<WasmCtor, PErr[]>]) =>
-                (([, r]: [string, Result<WasmCtor, PErr[]>]) => errsOf(r))(nc),
+              (nc: [string, Result<WasmCtor, HookErr[]>]) =>
+                (([, r]: [string, Result<WasmCtor, HookErr[]>]) => errsOf(r))(nc),
               made,
             ),
           ),

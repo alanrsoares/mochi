@@ -22,7 +22,6 @@ import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { BoundErr } from "../extensions/plugins/jsx";
-import type { Plugin } from "../infer/infer";
 
 export type PErr = { message: string; start: number; end: number };
 /**

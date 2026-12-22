@@ -13,7 +13,8 @@ import { checkAll } from "../check/check.mochi"
 import { inferProgramTypesWith } from "../infer/infer.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
 import { callerOpCollisions, codegenWith } from "../codegen/codegen.mochi"
-import * as Infer from "../infer/infer.mochi"
+import * as Plugins from "../extensions/plugin.mochi"
+import * as Errors from "../infer/infer-err.mochi"
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
 import { showType } from "../infer/types.mochi"
@@ -75,7 +76,7 @@ export type Opts = {
   docs: bool,
   moduleExt: string,
   strictEntry: bool,
-  plugins: Option<[Infer.HostPlugin]>,
+  plugins: Option<[Plugins.HostPlugin]>,
   dtsTypeNames: Map<string, string>
 }
 
@@ -123,7 +124,7 @@ export let withDirectives = (out, src, stmts) => switch directivesOf(src, stmts)
 // Type-check gate: inference under `open`, program passed through unchanged.
 // One diagnostic shape for every stage. Lex/parse/check carry no help or
 // suggestions; infer fills those. `kind` is what the host maps onto Diagnostic.
-let noSuggestions : [Infer.Suggestion] = []
+let noSuggestions : [Errors.Suggestion] = []
 type StageErr = { message: string, start: number, end: number }
 type Stamped = {
   kind: string,
@@ -131,7 +132,7 @@ type Stamped = {
   start: number,
   end: number,
   help: Option<string>,
-  suggestions: [Infer.Suggestion]
+  suggestions: [Errors.Suggestion]
 }
 let stampStage : string -> StageErr -> Stamped = (kind, e) =>
   {
@@ -155,7 +156,7 @@ let stampType = e =>
 // lex -> parse -> check. Parse keeps every recovering diagnostic (source
 // order); `checkAll` collects every independent checker finding. Shared by
 // both backends.
-let frontend = (src, plugins: Option<[Infer.HostPlugin]>) => switch lex(src) {
+let frontend = (src, plugins: Option<[Plugins.HostPlugin]>) => switch lex(src) {
   | Err(e) => Err([stampStage("lex", e)])
   | Ok(tokens) => let parsed = parseRecovering(tokens, plugins) in
       switch parsed.diagnostics {
