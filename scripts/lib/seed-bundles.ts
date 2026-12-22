@@ -71,6 +71,8 @@ export const seedBundlesFresh = (seedDir: string = BOOTSTRAP_SEED): boolean => {
 /** Bundle `<seedDir>/**\/*.ts` into `<seedDir>/*.bundle.{mjs,cjs}`. */
 export const buildSeedBundles = (seedDir: string = BOOTSTRAP_SEED, force = true): void => {
   if (!force && seedBundlesFresh(seedDir)) return;
+  // A Windows path in an import string would read its backslashes as escapes.
+  const importDir = seedDir.replaceAll("\\", "/");
   // Entries live outside the seed dir so a failed build leaves no stray file.
   const tmp = mkdtempSync(join(tmpdir(), "mochi-seed-entry-"));
   try {
@@ -78,7 +80,7 @@ export const buildSeedBundles = (seedDir: string = BOOTSTRAP_SEED, force = true)
       const file = join(tmp, out.replace(/\.bundle\.[cm]js$/, "-entry.ts"));
       writeFileSync(
         file,
-        `${entry.map((line) => line.replace('"./', `"${seedDir}/`)).join("\n")}\n`,
+        `${entry.map((line) => line.replace('"./', `"${importDir}/`)).join("\n")}\n`,
       );
       execFileSync(
         "bun",
