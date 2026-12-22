@@ -116,7 +116,9 @@ in `expr.mochi` ([ADR 0135](adr/0135-structural-pattern-codegen.md)).
 `forms.mochi` decides which JavaScript form a call, pipe, field access or match
 takes. `expr.mochi` prints that form, and `refs.mochi` counts the names in it, so
 the prelude helpers a module defines or imports are the ones its code calls.
-`loops.mochi` turns `loop` and self tail calls into statements, `decls.mochi`
+`loops.mochi` turns `loop` and self tail calls into statements, and an append to an
+array that only the loop holds into a `push`
+([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). `decls.mochi`
 prints types, externs and imports, and `codegen.mochi` assembles the module
 ([ADR 0242](adr/0242-codegen-asks-for-a-form-once.md)).
 

@@ -307,10 +307,9 @@ const attachComments$ = (
               if ($loopMatch._tag === "None") {
                 const $recur0: number = i + 1;
                 const $recur1: FmtNotes = notes;
-                const $recur2: Comment[] = _Array_append(c, tail);
+                tail.push(c);
                 i = $recur0;
                 notes = $recur1;
-                tail = $recur2;
                 continue;
               }
               throw new Error("non-exhaustive match");

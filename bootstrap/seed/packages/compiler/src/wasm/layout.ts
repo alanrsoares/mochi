@@ -69,7 +69,6 @@ import {
   None,
   Ok,
   Some,
-  _Array_append,
   _Array_contains,
   _Array_dedupeBy,
   _Array_find,
@@ -440,7 +439,7 @@ const internAll = (
 ): WasmInternedAll => {
   let i: number = 0;
   let st: WasmIntern = st0;
-  let ids: number[] = [] as number[];
+  const ids: number[] = [] as number[];
   while (true) {
     {
       const $loopMatch = _Array_get(i, ts);
@@ -453,10 +452,9 @@ const internAll = (
           const r: WasmInterned = internTy(t, gens, bases, st);
           const $recur0: number = i + 1;
           const $recur1: WasmIntern = r.st;
-          const $recur2: number[] = _Array_append(r.id, ids);
+          ids.push(r.id);
           i = $recur0;
           st = $recur1;
-          ids = $recur2;
           continue;
         }
       }
@@ -632,7 +630,7 @@ export const arrowsOf: <A>(
   ) => {
     let i: number = 0;
     let rep: Option<WasmRep> = repIn(ty, tys);
-    let acc: WasmArrow[] = [] as WasmArrow[];
+    const acc: WasmArrow[] = [] as WasmArrow[];
     while (true) {
       if (i === n) {
         return Some(acc) as Option<WasmArrow[]>;
@@ -643,10 +641,9 @@ export const arrowsOf: <A>(
             const { value: a } = $loopMatch;
             const $recur0: number = i + 1;
             const $recur1: Option<WasmRep> = Some(a.result) as Option<WasmRep>;
-            const $recur2: WasmArrow[] = _Array_append(a, acc);
+            acc.push(a);
             i = $recur0;
             rep = $recur1;
-            acc = $recur2;
             continue;
           }
           if ($loopMatch._tag === "None") {
@@ -1643,7 +1640,7 @@ export const collectTypes: <A>(
       (() => {
         let $insts: WasmVariant[] = firstInsts;
         let $keys: Map<string, number> = keys0;
-        let $acc: WasmVariant[] = [] as WasmVariant[];
+        const $acc: WasmVariant[] = [] as WasmVariant[];
         while (true) {
           const insts = $insts,
             keys = $keys,
@@ -1676,10 +1673,9 @@ export const collectTypes: <A>(
                         next,
                       );
                       const $recur1: Map<string, number> = keys2;
-                      const $recur2: WasmVariant[] = concat(acc, fresh);
+                      for (const $item of fresh) $acc.push($item);
                       $insts = $recur0;
                       $keys = $recur1;
-                      $acc = $recur2;
                       continue;
                     }
                   }
