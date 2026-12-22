@@ -1,0 +1,103 @@
+import { assertEq, test } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import {
+  aliasNames,
+  localAliasNames,
+  withoutOwnShape
+} from "./ts-aliases.mochi"
+
+let sp = { start: 0, end: 0 }
+
+let field = (name, fieldType) =>
+  { name, nameSpan: sp, fieldType, optional: false, spread: false }
+
+let named = (name, typeName) => field(name, Ast.TyName(typeName, sp))
+
+let record = fields => { params: [], fields, expr: None }
+
+let generic = { params: ["a"], fields: [named("value", "a")], expr: None }
+
+let spanFields = [named("start", "number"), named("end", "number")]
+
+let spanShape = "end: number; start: number"
+
+let declared = src => lex(src) |> Result.flatMap(parse) |> Result.unwrapOr([])
+
+let declaresSpan = declared("type Span = { start: number, end: number }")
+
+test("a nullary record alias is found by its sorted shape", () =>
+  assertEq(
+    #{ "end: number; start: number": "Span" },
+    aliasNames([], #{ "Span": record(spanFields) })
+  ))
+
+test("an alias with parameters is not indexed", () =>
+  assertEq(#{}, aliasNames([], #{ "Box": generic })))
+
+let homonyms = #{ "Span": record(spanFields), "Other.Span": generic }
+
+test("a homonym with parameters hides the name in other modules", () =>
+  // The shape stays, so a use can still take its field types from it.
+  assertEq(#{ "end: number; start: number": "" }, aliasNames([], homonyms)))
+
+test("the module that declares the alias still prints its name", () =>
+  assertEq(
+    #{ "end: number; start: number": "Span" },
+    aliasNames(declaresSpan, homonyms)
+  ))
+
+test("a local type with parameters does not count as the alias", () =>
+  assertEq(
+    #{ "end: number; start: number": "" },
+    aliasNames(declared("type Span<t> = { value: t, start: number }"), homonyms)
+  ))
+
+test("an unambiguous alias of the same shape prints instead", () =>
+  // The names sort `Info` before `Schemes.Info`, which must not hide `QualInfo`.
+  let aliases = #{
+    "QualInfo": record(spanFields),
+    "Info": record(spanFields),
+    "Schemes.Info": record(spanFields),
+    "dup.Info": generic
+  } in
+    do {
+      assertEq(
+        "QualInfo",
+        Map.getOr("missing", spanShape, aliasNames([], aliases))
+      );
+      assertEq(
+        "Info",
+        Map.getOr(
+          "missing",
+          spanShape,
+          aliasNames(
+            declared("type Info = { start: number, end: number }"),
+            aliases
+          )
+        )
+      )
+    })
+
+// A `.d.ts` cannot import the name, so it would be a TS2304.
+test("a declaration file prints only the names that it declares", () => {
+  assertEq(
+    #{ "end: number; start: number": "" },
+    localAliasNames([], #{ "Ast.Span": record(spanFields) })
+  );
+  assertEq(
+    #{ "end: number; start: number": "Span" },
+    localAliasNames(
+      declaresSpan,
+      #{ "Ast.Span": record(spanFields), "Span": record(spanFields) }
+    )
+  )
+})
+
+test("an alias's own declaration does not see its name", () =>
+  let aliases = #{ "Span": record(spanFields) } in
+    assertEq(
+      #{},
+      withoutOwnShape(spanFields, aliases, aliasNames([], aliases))
+    ))

@@ -17,7 +17,8 @@ import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
 import { callerOpCollisions, codegenWith } from "../codegen/codegen.mochi"
 import * as Plugins from "../extensions/plugin.mochi"
 import * as Errors from "../infer/infer-err.mochi"
-import { emitTsModuleWith, flatHostType } from "../codegen/typescript.mochi"
+import { flatHostType } from "../codegen/ts-externs.mochi"
+import { emitTsModule } from "../codegen/typescript.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
 import { showType } from "../infer/types.mochi"
 import { widenLits } from "../infer/schemes.mochi"
@@ -282,16 +283,9 @@ let noImportedKeys : Map<string, [string]> = #{}
 /// The typed TypeScript a single file emits from its inference result `r`.
 /// Shared with `dts.mochi`'s `compileTargetsWith`.
 export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
-  stmts->emitTsModuleWith(
-    r.env,
-    r.types,
-    r.letParams,
-    r.aliases,
+  stmts->emitTsModule(
+    r,
     noImportedKeys,
-    [],
-    namespaceRuntime,
-    preludeJsDefs,
-    runtimeDeps,
     runtimeImport,
     opts.docs,
     bindingHooksFor(opts.plugins)

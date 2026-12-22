@@ -1,0 +1,58 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import { tArrow, tCon, tPrim, tVar } from "../infer/types.mochi"
+import { externModuleDts, flatHostType } from "./ts-externs.mochi"
+
+let num = tPrim("number")
+let unit = tPrim("unit")
+let str = tPrim("string")
+
+// ADR 0037: one overload for each grouping, with the flat call last.
+testEach("a host function accepts each grouping of its arguments", [
+  (tArrow(num, str), 1, "(a: number) => string"),
+  (
+    tArrow(num, tArrow(str, num)),
+    2,
+    "{ (a: number): (b: string) => number; (a: number, b: string): number; }"
+  ),
+  (
+    tArrow(num, tArrow(num, tArrow(num, str))),
+    3,
+    "{ (a: number): (b: number) => (c: number) => string; (a: number): (b: number, c: number) => string; (a: number, b: number): (c: number) => string; (a: number, b: number, c: number): string; }"
+  ),
+  // The generic head is in each signature.
+  (
+    tArrow(tVar(7), tArrow(tVar(7), tVar(7))),
+    2,
+    "{ <A>(a: A): (b: A) => A; <A>(a: A, b: A): A; }"
+  ),
+  // Arrows after the arity are in the result.
+  (tArrow(num, tArrow(num, num)), 1, "(a: number) => (a: number) => number"),
+  (tArrow(unit, num), 1, "(a?: undefined) => number")
+], ((t, arity, out)) => assertEq(out, flatHostType(t, arity)))
+
+let host = (imported, ty, curried) =>
+  { imported, curried, scheme: { vars: [], rvars: [], ty } }
+
+testEach("a host binding is one declaration", [
+  (host("n", num, false), "export declare const n: number;\n"),
+  // A value cannot bind a variable.
+  (
+    host("xs", tCon("Array", [tVar(1)]), false),
+    "export declare const xs: any[];\n"
+  ),
+  (
+    host("f", tArrow(num, tArrow(num, num)), true),
+    "export declare const f: (a: number) => (b: number) => number;\n"
+  ),
+  (
+    host("mk", tArrow(unit, num), true),
+    "export declare const mk: (a?: undefined) => number;\n"
+  )
+], ((e, out)) => assertEq(out, externModuleDts([e])))
+
+test("a host file declares the builtin variants that it names, and no name twice", () =>
+  let head = host("head", tArrow(num, tCon("Option", [num])), false) in
+    assertEq(
+      "export type Option<A> =\n  | { _tag: \"Some\"; value: A }\n  | { _tag: \"None\" };\nexport declare const head: (a: number) => Option<number>;\n",
+      externModuleDts([head, head])
+    ))

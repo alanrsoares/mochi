@@ -144,6 +144,14 @@ export let isUnit = t => switch t {
   | _ => false
 }
 
+/// The first `n` parameter types of a function type and the type after them. A
+/// type with fewer arrows gives all of them.
+export let takeArrows = (t, n) => switch t {
+  | TyFn(fromT, toT) when n > 0 => let (args, ret) = takeArrows(toT, n - 1) in
+      (Array.prepend(fromT, args), ret)
+  | _ => ([], t)
+}
+
 export let rVar = id => RowVar(id)
 export let rExtend = (label, fieldType, rest) =>
   RowExtend(label, fieldType, false, rest)

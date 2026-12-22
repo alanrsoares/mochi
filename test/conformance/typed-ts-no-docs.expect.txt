@@ -4,7 +4,7 @@ export type Choice =
   | { _tag: "Right" };
 export type Count = "few" | "many";
 declare const Handle: unique symbol;
-type Handle = { readonly [Handle]: never };
+export type Handle = { readonly [Handle]: never };
 
 
 

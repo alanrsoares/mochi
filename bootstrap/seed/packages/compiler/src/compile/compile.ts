@@ -84,7 +84,8 @@ import { typedJsGenOpts } from "../codegen/gen-opts";
 import { callerOpCollisions, codegenWith } from "../codegen/codegen";
 import * as Plugins from "../extensions/plugin";
 import * as Errors from "../infer/infer-err";
-import { emitTsModuleWith, flatHostType } from "../codegen/typescript";
+import { flatHostType } from "../codegen/ts-externs";
+import { emitTsModule } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
 import { showType } from "../infer/types";
 import { widenLits } from "../infer/schemes";
@@ -573,44 +574,30 @@ const noImportedKeys: Map<string, string[]> = new Map<string, string[]>();
  * The typed TypeScript a single file emits from its inference result `r`.
  * Shared with `dts.mochi`'s `compileTargetsWith`.
  */
-export const emitTsWith: <A, B, C, D>(
+export const emitTsWith: <A, B, C>(
   stmts: Stmt[],
   r: {
-    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>;
-    types: ({ span: SpanAt; ty: Ty } & B)[];
-    letParams: ({ span: SpanAt; ty: Ty } & C)[];
     aliases: Map<string, AliasInfo>;
-  } & D,
+    env: Map<string, Scheme>;
+    types: ({ span: SpanAt; ty: Ty } & A)[];
+    letParams: ({ span: SpanAt; ty: Ty } & B)[];
+  } & C,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
   4,
-  <A, B, C, D>(
+  <A, B, C>(
     stmts: Stmt[],
     r: {
-      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>;
-      types: ({ span: SpanAt; ty: Ty } & B)[];
-      letParams: ({ span: SpanAt; ty: Ty } & C)[];
       aliases: Map<string, AliasInfo>;
-    } & D,
+      env: Map<string, Scheme>;
+      types: ({ span: SpanAt; ty: Ty } & A)[];
+      letParams: ({ span: SpanAt; ty: Ty } & B)[];
+    } & C,
     runtimeImport: string,
     opts: Opts,
   ) =>
-    emitTsModuleWith(
-      stmts,
-      r.env,
-      r.types,
-      r.letParams,
-      r.aliases,
-      noImportedKeys,
-      [] as string[],
-      namespaceRuntime,
-      preludeJsDefs,
-      runtimeDeps,
-      runtimeImport,
-      opts.docs,
-      bindingHooksFor(opts.plugins),
-    ),
+    emitTsModule(stmts, r, noImportedKeys, runtimeImport, opts.docs, bindingHooksFor(opts.plugins)),
 );
 const compileTsWith$ = (
   src: string,
@@ -624,10 +611,10 @@ const compileTsWith$ = (
         _Result_map(
           (r: {
             stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
             env: Map<string, Scheme>;
             types: TypeAt[];
             letParams: TypeAt[];
-            aliases: Map<string, AliasInfo>;
             variants: Map<string, VariantInfo>;
           }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
           inferSource(src, stmts, opts),

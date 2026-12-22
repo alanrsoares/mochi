@@ -1,5 +1,5 @@
 import type { LocTok } from "../lexer/lexer";
-import type { AliasField, Ctor, CtorField, Expr, Span, Stmt, TypeExpr } from "../ast/ast";
+import type { AliasField, Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, TypeAt, VariantInfo } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
@@ -17,9 +17,9 @@ import {
   Some,
   _Array_append,
   _Array_concat,
-  _Array_contains,
   _Array_get,
   _Array_prepend,
+  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -47,6 +47,7 @@ import {
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -62,6 +63,7 @@ import {
   _setAdd,
   _tuple,
   add,
+  concat,
   eq,
   length,
   map,
@@ -69,22 +71,10 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { builtinTypeDecls } from "../ast/ctors";
-import {
-  aliasTsDecl,
-  bindingTsType,
-  builtinTypeNamesFor,
-  declaredTypeNames,
-  nullaryLocalNames,
-  recordAliasIndex,
-  referencedCons,
-  withoutAmbiguousAlias,
-  opaqueTypeDecl,
-  recordAliasDecl,
-  tsApiFor,
-  typeDecl,
-  withoutOwnShape,
-} from "../codegen/typescript";
+import { localAliasNames } from "../codegen/ts-aliases";
+import { bindingTsType, tsApiFor } from "../codegen/ts-bindings";
+import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls";
+import { builtinTypesUsed, declaredTypeNames } from "../codegen/ts-names";
 import {
   RowEmpty,
   RowExtend,
@@ -419,91 +409,6 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
     }
   }
 };
-const qualifyField = (f: CtorField, qualify: Map<string, string>): CtorField => ({
-  name: f.name,
-  fieldType: qualifyTe(f.fieldType, qualify),
-});
-const qualifyCtor = (c: Ctor, qualify: Map<string, string>): Ctor => ({
-  name: c.name,
-  fields: map((f: CtorField) => qualifyField(f, qualify), c.fields),
-  tagKey: c.tagKey,
-  tagLit: c.tagLit,
-  span: c.span,
-});
-const qualifyAliasField = (f: AliasField, qualify: Map<string, string>): AliasField => ({
-  name: f.name,
-  nameSpan: f.nameSpan,
-  fieldType: qualifyTe(f.fieldType, qualify),
-  optional: f.optional,
-  spread: f.spread,
-});
-/**
- * One `export`ed declaration per `type` statement. `typescript`'s own walker
- * emits these module-locally for the `.ts` backend; a `.d.ts` exports them, and
- * an opaque `extern type` goes through `opaqueTypeDecl` for the same reason.
- */
-const typeDeclsFrom = (
-  stmts: Stmt[],
-  aliases: Map<string, AliasInfo>,
-  recs: Map<string, string>,
-  qualify: Map<string, string>,
-  docs: boolean,
-  i: number,
-): string[] =>
-  ((_v) =>
-    _v._tag === "None"
-      ? ([] as string[])
-      : _v._tag === "Some" && _v.value._tag === "SType"
-        ? (({ value: { name, params, ctors, alias, aliasType, doc } }) =>
-            ((rest: string[]) =>
-              ((docComment: string) =>
-                _Option_match(
-                  alias,
-                  () =>
-                    _Option_match(
-                      aliasType,
-                      () =>
-                        length(ctors) === 0
-                          ? _Array_prepend(`${docComment}${opaqueTypeDecl(name)}`, rest)
-                          : _Array_prepend(
-                              `${docComment}${typeDecl(
-                                name,
-                                params,
-                                map((c: Ctor) => qualifyCtor(c, qualify), ctors),
-                                aliases,
-                                recs,
-                              )}`,
-                              rest,
-                            ),
-                      (te) =>
-                        _Array_prepend(
-                          `${docComment}${aliasTsDecl(name, params, qualifyTe(te, qualify), aliases, recs)}`,
-                          rest,
-                        ),
-                    ),
-                  (fields) =>
-                    _Array_prepend(
-                      `${docComment}${recordAliasDecl(
-                        name,
-                        params,
-                        map((f: AliasField) => qualifyAliasField(f, qualify), fields),
-                        aliases,
-                        withoutOwnShape(fields, params, aliases, recs),
-                      )}`,
-                      rest,
-                    ),
-                ))(docs ? jsDoc(doc) : ""))(
-              typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1),
-            ))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-            },
-          )
-        : _v._tag === "Some"
-          ? typeDeclsFrom(stmts, aliases, recs, qualify, docs, i + 1)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
 /**
  * The file's own aliases (record and expression forms), in declaration order
  * — the order `foldAliasesAt` tries them, as src/dts/dts.ts folds with the
@@ -703,27 +608,6 @@ const bindingDeclsFrom: <A>(
               })())(_Array_get(i, stmts)),
 );
 /**
- * A builtin variant named in an exported type (`Option<number>` from `Map.get`)
- * has to be DECLARED here — unlike the `.ts` backend, which imports it from the
- * runtime instead (ADR 0093).
- */
-const builtinDeclsFor = (
-  names: string[],
-  aliases: Map<string, AliasInfo>,
-  recs: Map<string, string>,
-  i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, builtinTypeDecls),
-    () => [] as string[],
-    (bt) => {
-      const rest: string[] = builtinDeclsFor(names, aliases, recs, i + 1);
-      return _Array_contains(bt.name, names)
-        ? _Array_prepend(typeDecl(bt.name, bt.params, bt.ctors, aliases, recs), rest)
-        : rest;
-    },
-  );
-/**
  * Sidecar imports keep the `.mochi` specifier so `allowArbitraryExtensions`
  * maps `./shapes.mochi` onto `shapes.d.mochi.ts`. Package specs stay untouched.
  */
@@ -760,76 +644,6 @@ const nsTypeImportsFrom = (stmts: Stmt[], body: string, seen: Set<string>, i: nu
           : (() => {
               throw new Error("non-exhaustive match");
             })())(_Array_get(i, stmts));
-/**
- * A `.d.ts` has no named-import pass. `recordAliasIndex` stores `bareName`,
- * so `Ast.Span` is printed as `Span` — a type this file never imports.
- * Blank every printed name the file does not itself declare; the row then
- * prints structurally. A local nullary alias stays, so `export type Span`
- * still names `Span` at use sites in the same file.
- */
-const blankNonLocal: <A>(
-  keys: A[],
-  recs: Map<A, string>,
-  locals: Set<string>,
-  i: number,
-) => Map<A, string> = _curry(
-  4,
-  <A>(keys: A[], recs: Map<A, string>, locals: Set<string>, i: number) => {
-    while (true) {
-      {
-        const $loopMatch = _Array_get(i, keys);
-        if ($loopMatch._tag === "None") {
-          return recs;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: k } = $loopMatch;
-          {
-            const $loopMatch = _Map_get(k, recs);
-            if ($loopMatch._tag === "None") {
-              const $recur0 = keys;
-              const $recur1 = recs;
-              const $recur2 = locals;
-              const $recur3 = i + 1;
-              keys = $recur0;
-              recs = $recur1;
-              locals = $recur2;
-              i = $recur3;
-              continue;
-            }
-            if ($loopMatch._tag === "Some") {
-              const { value: name } = $loopMatch;
-              const $recur0 = keys;
-              const $recur1 = name !== "" && !_Set_has(name, locals) ? _Map_set(k, "", recs) : recs;
-              const $recur2 = locals;
-              const $recur3 = i + 1;
-              keys = $recur0;
-              recs = $recur1;
-              locals = $recur2;
-              i = $recur3;
-              continue;
-            }
-            throw new Error("non-exhaustive match");
-          }
-        }
-        throw new Error("non-exhaustive match");
-      }
-    }
-  },
-);
-const declarationRecs$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string, string> => {
-  const locals: Set<string> = nullaryLocalNames(stmts, 0, _Set_fromArray([] as string[]));
-  const indexed: Map<string, string> = recordAliasIndex(aliases);
-  return blankNonLocal(
-    _Map_keys(indexed),
-    withoutAmbiguousAlias(indexed, aliases, locals),
-    locals,
-    0,
-  );
-};
-export const declarationRecs: _Curry<
-  [stmts: Stmt[], aliases: Map<string, AliasInfo>],
-  Map<string, string>
-> = _curry(2, declarationRecs$);
 /**
  * A recursive non-local alias cannot print structurally: the cycle hole is a
  * bare con (`Node`), and this file never imports that name. Point the hole at
@@ -961,14 +775,20 @@ export const emitDtsFromTypedWith: <A>(
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
     dtsTypeNames: Map<string, string>,
   ) => {
-    const local: Set<string> = declaredTypeNames(stmts, 0, _Set_fromArray([] as string[]));
+    const local: Set<string> = declaredTypeNames(stmts);
     const quals: Map<string, string> = writtenQualsFrom(stmts, local, qualify, 0);
     const recs: Map<string, string> = hostTypeRecs(
       dtsTypeNames,
       local,
-      qualConRecs(_Map_keys(quals), quals, aliases, declarationRecs$(stmts, aliases), 0),
+      qualConRecs(_Map_keys(quals), quals, aliases, localAliasNames(stmts, aliases), 0),
     );
-    const types: string[] = typeDeclsFrom(stmts, aliases, recs, quals, docs, 0);
+    const types: string[] = typeDeclsTs(
+      stmts,
+      (te: TypeExpr) => qualifyTe(te, quals),
+      docs,
+      aliases,
+      recs,
+    );
     const bindings: string[] = bindingDeclsFrom(
       stmts,
       env,
@@ -981,11 +801,9 @@ export const emitDtsFromTypedWith: <A>(
       bindingHooks,
       0,
     );
-    const declared: Set<string> = declaredTypeNames(stmts, 0, _Set_fromArray([] as string[]));
-    const wanted: Set<string> = referencedCons(stmts, env, 0, _Set_fromArray([] as string[]));
-    const core: string = _Str_join("\n", _Array_concat(types, bindings));
-    const builtinNames: string[] = builtinTypeNamesFor(declared, wanted, core, 0);
-    const body: string = `${_Str_join("\n", _Array_concat(builtinDeclsFor(builtinNames, aliases, recs, 0), _Array_concat(types, bindings)))}
+    const core: string = _Str_join("\n", concat(types, bindings));
+    const builtins: Set<string> = _Set_fromArray(builtinTypesUsed(stmts, env, "", core));
+    const body: string = `${_Str_join("\n", concat(concat(builtinDeclsTs(builtins), types), bindings))}
 `;
     const curry: string[] = _Str_contains("_Curry<", body)
       ? [`import type { _Curry } from "${runtimeImport}";`]

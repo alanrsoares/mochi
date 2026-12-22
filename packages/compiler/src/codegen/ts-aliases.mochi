@@ -1,0 +1,122 @@
+// The names that record types print as. A record alias is structural (ADR 0005):
+// inference expands it to its row, so the printers find the name again by the
+// row's shape (ADR 0092). The index maps a shape to a name. An empty name means
+// that the shape is known, but its name must not print (ADR 0107).
+//
+// A name can be used by two modules. Which of them prints is decided here only.
+
+import * as Ast from "../ast/ast.mochi"
+import { rowShapeKey } from "../dts/ts-types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import {
+  rowHasLabel,
+  spreadRowInto,
+  typeExprToType
+} from "../infer/schemes.mochi"
+import { mkSt, RowEmpty, RowExtend } from "../infer/types.mochi"
+
+/// The row that a use of the alias has after inference. Later fields win.
+let aliasRowOf = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasInfo>) => switch fields {
+  | [] => RowEmpty
+  | [f, ...later] => let (t, _vars, _st) = typeExprToType(
+      f.fieldType,
+      #{},
+      mkSt(0),
+      aliases,
+      Set.fromArray([])
+    ) in
+    let rest = aliasRowOf(later, aliases) in
+      f.spread
+        ? spreadRowInto(t, rest)
+        : rowHasLabel(f.name, rest)
+        ? rest
+        : RowExtend(f.name, t, f.optional, rest)
+}
+
+let shapeOf = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasInfo>) =>
+  rowShapeKey(aliasRowOf(fields, aliases), #{})
+
+/// The last segment of a name. `import * as Ast` puts only `Ast.Span` in scope,
+/// but a type crosses to another module under its bare name.
+let bareName = name =>
+  let parts = Str.split(".", name) in
+    Option.unwrapOr(name, Array.get(Array.length(parts) - 1, parts))
+
+/// `(shape, bare name)` of each nullary record alias in scope, by sorted key. An
+/// alias with parameters matches a row only up to substitution, which
+/// `schemeRender` does (ADR 0106).
+let namedShapes = (aliases: Map<string, Schemes.AliasInfo>) =>
+  Array.sort(Map.keys(aliases))
+    |> Array.flatMap(key => switch Map.get(key, aliases) {
+      | Some({ params: [], fields, expr: None }) when Array.length(fields) > 0 => switch shapeOf(fields, aliases) {
+          | Some(shape) => [(shape, bareName(key))]
+          | None => []
+        }
+      | _ => []
+    })
+
+/// Bare names that an alias with parameters also has. `LocTok` and `LocTok<t>`
+/// share one, and an import of that name can bring the wrong one.
+let parameterizedNames = (aliases: Map<string, Schemes.AliasInfo>) =>
+  Map.keys(aliases)
+    |> filter(key => switch Map.get(key, aliases) {
+      | Some(info) => Array.length(info.params) > 0
+      | None => false
+    })
+    |> map(bareName)
+    |> Set.fromArray
+
+/// Nullary record aliases that this module declares. A declared name with
+/// parameters is not one: it would print bare, which is a TS2314.
+let localRecordNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, [], _, Some(fields), _, _, _, _) => Array.length(
+          fields
+        ) > 0
+          ? [name]
+          : []
+      | _ => []
+    })
+    |> Set.fromArray
+
+/// The index for a module that can import the names it prints. An alias of a
+/// dependency counts too: the `import type` lines come from the emitted text.
+/// Where the name also belongs to an alias with parameters, another alias of the
+/// same shape prints, or else the row prints.
+export let aliasNames = (stmts, aliases: Map<string, Schemes.AliasInfo>) =>
+  let shapes = namedShapes(aliases) in
+  let ambiguous = parameterizedNames(aliases) in
+  let local = localRecordNames(stmts) in
+  let safe = Map.fromEntries(
+    shapes |> filter(((_shape, name)) => !Set.has(name, ambiguous))
+  ) in
+    Map.fromEntries(
+      shapes
+        |> map(((shape, name)) =>
+          (
+            shape,
+            Set.has(name, ambiguous) && !Set.has(name, local)
+              ? Map.getOr("", shape, safe)
+              : name
+          ))
+    )
+
+/// The index for a file that cannot import a record name (`.d.ts`): only the
+/// file's own aliases print by name.
+export let localAliasNames = (stmts, aliases: Map<string, Schemes.AliasInfo>) =>
+  let local = localRecordNames(stmts) in
+  let names = aliasNames(stmts, aliases) in
+    Map.fromEntries(
+      Map.keys(names)
+        |> map(shape =>
+          let name = Map.getOr("", shape, names) in
+            (shape, Set.has(name, local) ? name : ""))
+    )
+
+/// The index for the declaration of an alias itself, or it would print as
+/// `export type Span = Span;`.
+export let withoutOwnShape = (fields: [Ast.AliasField], aliases: Map<string, Schemes.AliasInfo>, recs) => switch shapeOf(fields, aliases) {
+  | Some(shape) => Map.delete(shape, recs)
+  | None => recs
+}

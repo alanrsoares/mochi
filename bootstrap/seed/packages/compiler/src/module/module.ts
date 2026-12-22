@@ -30,13 +30,14 @@ import {
 import { index, indexWith, originsOf } from "../check/symbols";
 import { codegenWith } from "../codegen/codegen";
 import { typedJsGenOpts } from "../codegen/gen-opts";
+import { declaredTypeNames } from "../codegen/ts-names";
 import * as Compile from "../compile/compile";
 import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { checkGraph } from "./check-graph";
 import { loadGraphWith } from "./load";
-import { emitTsGraph, localTypeNames } from "./ts-graph";
+import { emitTsGraph } from "./ts-graph";
 import { mergeMap, typeGraphFrom } from "./type-module";
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph";
 import * as HoverQuery from "../query/hover";
@@ -280,7 +281,7 @@ const emitDtsForFileWith$ = (
                     m.program.stmts,
                     m.program.env,
                     aliases,
-                    qualifierMapOf(m.imports.quals, localTypeNames(m.loaded.stmts)),
+                    qualifierMapOf(m.imports.quals, declaredTypeNames(m.loaded.stmts)),
                     runtimeImport,
                     opts.docs,
                     dtsHooksFor(opts.plugins),

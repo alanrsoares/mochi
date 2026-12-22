@@ -18,7 +18,7 @@ export declare const writeFile: {
   (a: string, b: string): Result<string, string>;
 };
 export declare const argv: string[];
-export declare const isCliEntry: (a: undefined) => boolean;
+export declare const isCliEntry: (a?: undefined) => boolean;
 export declare const print: (a: string) => string;
 export declare const emit: (a: string) => string;
 export declare const die: <A>(a: string) => A;

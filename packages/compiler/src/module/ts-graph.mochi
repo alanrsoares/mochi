@@ -4,15 +4,13 @@
 // module needs a sidecar `.d.ts`, or its import is a TS2307.
 
 import * as Ast from "../ast/ast.mochi"
-import { emitTsModuleWith, externModuleDts } from "../codegen/typescript.mochi"
+import { builtinTypeDecls } from "../ast/ctors.mochi"
+import { externModuleDts } from "../codegen/ts-externs.mochi"
+import { declaredTypeNames } from "../codegen/ts-names.mochi"
+import { emitTsModule } from "../codegen/typescript.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
 import { noQuals, scopeAliases } from "../infer/type-scope.mochi"
-import {
-  namespaceRuntime,
-  preludeJsDefs,
-  runtimeDeps
-} from "../prelude/prelude.gen.mochi"
 import { mergeMap } from "./type-module.mochi"
 
 extern relSpec : string -> string -> string = "./host.mjs" "relSpec"
@@ -136,15 +134,6 @@ let addDupMarkers = (names, local, acc, i) => switch Array.get(i, names) {
 let aliasesForTs = (merged, local, dupNames) =>
   addDupMarkers(dupNames, local, merged, 0)
 
-/// The type names a module declares.
-export let localTypeNames = stmts =>
-  stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
-      | _ => []
-    })
-    |> Set.fromArray
-
 // Group the wanted type names by the spec of their declaring module. A name is
 // wanted when another module declares it, no value import already binds it, and
 // it actually occurs in the emitted text.
@@ -211,19 +200,19 @@ let externBindingsInto = (stmts, path, env, acc) =>
 // rows, so without them an imported type prints inline.
 let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
   let stmts = m.loaded.stmts in
-  let body = emitTsModuleWith(
+  let body = emitTsModule(
     m.program.stmts,
-    m.program.env,
-    m.program.types,
-    m.program.letParams,
     // A bare name declared twice stays only for the module whose own alias is the
     // nullary record (ADR 0106).
-    aliasesForTs(aliases, scopeAliases(stmts, noQuals), owners.dupNames),
+    {
+      ...m.program,
+      aliases: aliasesForTs(
+        aliases,
+        scopeAliases(stmts, noQuals),
+        owners.dupNames
+      )
+    },
     m.keys,
-    [],
-    namespaceRuntime,
-    preludeJsDefs,
-    runtimeDeps,
     runtimeImport,
     opts.docs,
     bindingHooksFor(opts.plugins)
@@ -231,7 +220,7 @@ let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
   let lines = crossModuleTypeImports(
     body,
     m.loaded.path,
-    localTypeNames(stmts),
+    declaredTypeNames(stmts),
     owners.owner
   ) in
     Compile.withDirectives(
@@ -240,19 +229,23 @@ let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
       stmts
     )
 
-// A builtin ctor's field types never name a user alias, so the sidecars render
-// under an EMPTY alias scope. Built through `scopeAliases` rather than written as a
-// bare `#{}`, which generalizes and leaves the emitted TS a `Map<string,
-// unknown>` against `externModuleDts`'s pinned parameter (ADR 0044).
-let noAliases = scopeAliases([], noQuals)
+let builtinNames = builtinTypeDecls |> map(bt => bt.name) |> Set.fromArray
 
 // The sidecar declaration files, one per host module the graph externs from.
 // Appended after every module, so a host imported by several modules collects
-// all of their bindings into one file.
-let externOutputs = externs =>
+// all of their bindings into one file. A sidecar declares the builtin variants
+// itself, and imports the graph's own types as a module does.
+let externOutputs = (externs, typeOwner) =>
   Map.keys(externs)
     |> map(dp =>
-      { path: dp, js: externModuleDts(Map.getOr([], dp, externs), noAliases) })
+      let body = externModuleDts(Map.getOr([], dp, externs)) in
+      let lines = crossModuleTypeImports(body, dp, builtinNames, typeOwner) in
+        {
+          path: dp,
+          js: Array.length(lines) == 0
+            ? body
+            : "${Str.join("\n", lines)}\n\n${body}"
+        })
 
 /// emitTsGraph : [Typed] -> string -> Opts -> [ModuleOutput]
 /// Each module's TypeScript at its `.mochi` path (the writer swaps the extension),
@@ -281,4 +274,4 @@ export let emitTsGraph = (mods, runtimeImport, opts: Compile.Opts) =>
           },
       { aliases: #{}, externs: #{}, outputs: [] }
     ) in
-    done.outputs ++ externOutputs(done.externs)
+    done.outputs ++ externOutputs(done.externs, owners.owner)
