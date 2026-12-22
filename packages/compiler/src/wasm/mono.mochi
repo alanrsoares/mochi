@@ -10,14 +10,22 @@
 // types only. Instance bodies are walked the same way until no new instance
 // appears. Without polymorphic recursion this ends.
 import * as Ast from "../ast/ast.mochi"
-import { spanKey } from "../ast/spans.mochi"
-import { children, mapChildren } from "../ast/walk.mochi"
-import { binders, freeRefs, groupLambda, localGroup } from "../ast/names.mochi"
+import { spanKey, synSpan } from "../ast/spans.mochi"
+import { children, mapChildren, withChildren } from "../ast/walk.mochi"
+import {
+  binders,
+  freeRefs,
+  groupLambda,
+  localGroup,
+  paramBinds,
+  uniqueLocals,
+  withGroup
+} from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
-import { paramNames, synSpan, uniqueLocals, withGroup } from "./lift.mochi"
+import { indexed, zipPairs } from "./code.mochi"
 import {
   globals,
   renamedGlobals,
@@ -400,7 +408,7 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
       | v => ([], v)
     } in
     let heads = Map.fromEntries(callHeads(body)) in
-    let found = freeRefs(body, Set.fromArray(paramNames(params)))
+    let found = freeRefs(body, Set.fromArray(Array.flatMap(paramBinds, params)))
       |> Array.flatMap(r =>
         let (g, rsp) = r in
           resolve(g, Map.get(spanKey(rsp), tys))
@@ -1026,31 +1034,13 @@ let hoistIn = (e, c: HoistCtx) => switch e {
         out: (inner |> Array.flatMap(x => x.out)) ++ after.out ++ out,
         typed: typed ++ (inner |> Array.flatMap(x => x.typed)) ++ after.typed
       }
-  | _ => let rs = children(e) |> map(ch => { orig: ch, res: hoistIn(ch, c) }) in
-    // A child that moved nothing is unchanged. Search only the changed
-    // ones: `==` is structural, so a search of all is quadratic in deep
-    // compares on a wide node such as a long array literal.
-    let changed = rs |> Array.filter(r => Array.length(r.res.out) > 0) in
-      Array.length(changed) == 0
-        ? { expr: e, out: [], typed: [] }
-        : {
-          expr: mapChildren(e, ch =>
-            Array.find(r => r.orig == ch, changed)
-              |> Option.mapOr(ch, r => r.res.expr)),
-          out: changed |> Array.flatMap(r => r.res.out),
-          typed: changed |> Array.flatMap(r => r.res.typed)
-        }
+  | _ => let rs = children(e) |> map(ch => hoistIn(ch, c)) in
+      {
+        expr: withChildren(e, rs |> map(r => r.expr)),
+        out: rs |> Array.flatMap(r => r.out),
+        typed: rs |> Array.flatMap(r => r.typed)
+      }
 }
-
-let indexed = xs => zipPairs(Array.range(0, Array.length(xs)), xs)
-
-// Pairs of the elements at each index of `xs` and `ys`.
-let zipPairs = (xs, ys) =>
-  Array.range(0, Array.length(xs))
-    |> Array.flatMap(i => switch (Array.get(i, xs), Array.get(i, ys)) {
-      | (Some(x), Some(y)) => [(x, y)]
-      | _ => []
-    })
 
 /// The program with the local lambdas that `hoistIn` moves as top-level
 /// functions before their owner, `env` with their schemes, and the types of
@@ -1329,7 +1319,10 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
     stmts
       |> Array.flatMap(s => switch s {
         | Ast.SLet(n, _, _, Ast.ELambda(ps, b, _), _, _, _) => [
-            (n, names(freeRefs(b, Set.fromArray(paramNames(ps)))))
+            (
+              n,
+              names(freeRefs(b, Set.fromArray(Array.flatMap(paramBinds, ps))))
+            )
           ]
         | Ast.SLet(n, _, _, v, _, _, _) when Map.get(n, env) |> Option.exists(sc => holdsFn(sc.ty)) => [
             (n, names(freeRefs(v, Set.empty)))

@@ -16,15 +16,23 @@ import type { Option, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_drop,
   _Array_flatMap,
+  _Array_get,
+  _Array_head,
+  _Array_range,
   _List_concat,
+  _Option_isSome,
   _Option_map,
   _Option_mapOr,
+  _Option_unwrapOr,
   _curry,
   _list,
   _tuple,
   concat,
+  length,
   map,
+  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
@@ -139,7 +147,7 @@ export const paramDefaults: (params: LamParam[]) => Expr[] = (params: LamParam[]
           : ([] as Expr[]))(labelOf(p)),
     params,
   );
-const mapDefault$ = (p: LamParam, f: (a: Expr) => Expr): LamParam =>
+const mapDefault = (p: LamParam, f: (a: Expr) => Expr): LamParam =>
   ((_v) =>
     _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
       ? (({ name, annot, optional, defaultValue: { value: d } }) =>
@@ -152,15 +160,8 @@ const mapDefault$ = (p: LamParam, f: (a: Expr) => Expr): LamParam =>
           },
         )
       : _v._tag === "LPSpanned"
-        ? (({ param: inner, nameSpans: sps }) => Ast.LPSpanned(mapDefault$(inner, f), sps))(_v)
+        ? (({ param: inner, nameSpans: sps }) => Ast.LPSpanned(mapDefault(inner, f), sps))(_v)
         : p)(p);
-/**
- * A parameter with `f` applied to its default.
- */
-export const mapDefault: _Curry<[p: LamParam, f: (a: Expr) => Expr], LamParam> = _curry(
-  2,
-  mapDefault$,
-);
 /**
  * The direct subexpressions of an expression. An operator's callee is the
  * prelude's, so it is not one.
@@ -301,7 +302,7 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
     case "ELambda": {
       const { params, body, span: sp } = $match;
       return Ast.ELambda(
-        map((p: LamParam) => mapDefault$(p, f), params),
+        map((p: LamParam) => mapDefault(p, f), params),
         f(body),
         sp,
       );
@@ -409,6 +410,268 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
  * An expression with `f` applied to each of its `children`.
  */
 export const mapChildren: _Curry<[e: Expr, f: (a: Expr) => Expr], Expr> = _curry(2, mapChildren$);
+const refill: <A, B, C>(
+  items: A[],
+  xs: B[],
+  size: (a: A) => number,
+  put: (a: A, b: B[]) => C,
+) => C[] = _curry(
+  4,
+  <A, B, C>(items: A[], xs: B[], size: (a: A) => number, put: (a: A, b: B[]) => C) =>
+    (([out, ,]: [C[], B[]]) => out)(
+      reduce(
+        _curry(2, (acc: [C[], B[]], it: A) =>
+          (([done, rest]: [C[], B[]]) =>
+            _tuple(concat(done, [put(it, rest)]), _Array_drop(size(it), rest)))(acc),
+        ),
+        _tuple([] as C[], xs),
+        items,
+      ),
+    ),
+);
+const refillEach: <A, B, C>(items: A[], xs: B[], put: (a: A, b: B) => C) => C[] = _curry(
+  3,
+  <A, B, C>(items: A[], xs: B[], put: (a: A, b: B) => C) =>
+    _Array_flatMap(
+      (i: number) =>
+        ((_v) =>
+          _v[0]._tag === "Some" && _v[1]._tag === "Some"
+            ? (([{ value: it }, { value: x }]) => [put(it, x)])(
+                _v as [
+                  Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
+                  Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
+                ],
+              )
+            : ([] as C[]))(_tuple(_Array_get(i, items), _Array_get(i, xs))),
+      _Array_range(0, length(items)),
+    ),
+);
+const refillElems = (elems: SeqElem[], xs: Expr[]): SeqElem[] =>
+  refillEach(
+    elems,
+    xs,
+    _curry(2, (el: SeqElem, x: Expr) => {
+      const $match = el;
+      switch ($match._tag) {
+        case "SEExpr": {
+          return Ast.SEExpr(x);
+        }
+        case "SESpread": {
+          return Ast.SESpread(x);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }),
+  );
+const withChildren$ = (e: Expr, xs: Expr[]): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      return e;
+    }
+    case "ENum": {
+      return e;
+    }
+    case "EUnit": {
+      return e;
+    }
+    case "EBool": {
+      return e;
+    }
+    case "EStr": {
+      return e;
+    }
+    case "ECall": {
+      const { fn, origin, span: sp } = $match;
+      return isOp(origin)
+        ? Ast.ECall(fn, xs, origin, sp)
+        : ((_v) =>
+            _v.length >= 1 ? (([fn2, ...args2]) => Ast.ECall(fn2, args2, origin, sp))(_v) : e)(xs);
+    }
+    case "ELambda": {
+      const { params, body, span: sp } = $match;
+      const n: number = length(paramDefaults(params));
+      return Ast.ELambda(
+        refill(
+          params,
+          xs,
+          (p: LamParam) => length(paramDefaults([p])),
+          _curry(2, (p: LamParam, own: Expr[]) =>
+            mapDefault(p, (d: Expr) => _Option_unwrapOr(d, _Array_head(own))),
+          ),
+        ),
+        _Option_unwrapOr(body, _Array_get(n, xs)),
+        sp,
+      );
+    }
+    case "ELetIn": {
+      const { name, nameSpan: ns, annot, span: sp } = $match;
+      return ((_v) =>
+        _v.length === 2
+          ? (([value, body]) => Ast.ELetIn(name, ns, annot, value, body, sp))(_v)
+          : e)(xs);
+    }
+    case "ELetBind": {
+      const { param, paramSpan: psp, monad, span: sp } = $match;
+      return ((_v) =>
+        _v.length === 2
+          ? (([value, body]) => Ast.ELetBind(param, psp, monad, value, body, sp))(_v)
+          : e)(xs);
+    }
+    case "EPipe": {
+      const { fast, span: sp } = $match;
+      return ((_v) =>
+        _v.length === 2 ? (([left, right]) => Ast.EPipe(left, right, fast, sp))(_v) : e)(xs);
+    }
+    case "ETernary": {
+      const { span: sp } = $match;
+      return ((_v) => (_v.length === 3 ? (([c, t, f]) => Ast.ETernary(c, t, f, sp))(_v) : e))(xs);
+    }
+    case "EMatch": {
+      const { arms, span: sp } = $match;
+      return ((_v) =>
+        _v.length >= 1
+          ? (([scrut, ...rest]) =>
+              Ast.EMatch(
+                scrut,
+                refill(
+                  arms,
+                  rest,
+                  (a: MatchArm) => (_Option_isSome(a.guard) ? 2 : 1),
+                  _curry(2, (a: MatchArm, own: Expr[]) =>
+                    ((_v) =>
+                      _v[0]._tag === "Some" && _v[1].length >= 2
+                        ? (([, [guard, body]]) => ({
+                            ...a,
+                            guard: Some(guard) as Option<Expr>,
+                            body: body,
+                          }))(
+                            _v as [
+                              Extract<[Option<Expr>, Expr[]][0], { _tag: "Some" }>,
+                              [Option<Expr>, Expr[]][1],
+                            ],
+                          )
+                        : _v[0]._tag === "None" && _v[1].length >= 1
+                          ? (([, [body]]) => ({ ...a, body: body }))(
+                              _v as [
+                                Extract<[Option<Expr>, Expr[]][0], { _tag: "None" }>,
+                                [Option<Expr>, Expr[]][1],
+                              ],
+                            )
+                          : a)(_tuple(a.guard, own)),
+                  ),
+                ),
+                sp,
+              ))(_v)
+          : e)(xs);
+    }
+    case "ERecord": {
+      const { fields, spread, span: sp } = $match;
+      return Ast.ERecord(
+        refillEach(
+          fields,
+          xs,
+          _curry(2, (f: Field, value: Expr) => ({ ...f, value: value })),
+        ),
+        _Option_map((s: Expr) => _Option_unwrapOr(s, _Array_get(length(fields), xs)), spread),
+        sp,
+      );
+    }
+    case "EField": {
+      const { name, optional, span: sp } = $match;
+      return ((_v) =>
+        _v.length === 1 ? (([target]) => Ast.EField(target, name, optional, sp))(_v) : e)(xs);
+    }
+    case "ELoop": {
+      const { params, body, span: sp } = $match;
+      return Ast.ELoop(
+        refillEach(
+          params,
+          xs,
+          _curry(2, (p: LoopParam, init: Expr) => ({ ...p, init: init })),
+        ),
+        _Option_unwrapOr(body, _Array_get(length(params), xs)),
+        sp,
+      );
+    }
+    case "ERecur": {
+      const { span: sp } = $match;
+      return Ast.ERecur(xs, sp);
+    }
+    case "ETuple": {
+      const { span: sp } = $match;
+      return Ast.ETuple(xs, sp);
+    }
+    case "EDo": {
+      const { span: sp } = $match;
+      return Ast.EDo(xs, sp);
+    }
+    case "EArr": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.EArr(refillElems(elems, xs), sp);
+    }
+    case "EList": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.EList(refillElems(elems, xs), sp);
+    }
+    case "ESet": {
+      const { elements: elems, span: sp } = $match;
+      return Ast.ESet(refillElems(elems, xs), sp);
+    }
+    case "EMap": {
+      const { entries, span: sp } = $match;
+      return Ast.EMap(
+        _Array_flatMap(
+          (i: number) =>
+            ((_v) =>
+              _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                ? (([{ value: key }, { value }]) => [{ key: key, value: value }])(
+                    _v as [
+                      Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
+                      Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
+                    ],
+                  )
+                : ([] as MapEntry[]))(_tuple(_Array_get(2 * i, xs), _Array_get(2 * i + 1, xs))),
+          _Array_range(0, length(entries)),
+        ),
+        sp,
+      );
+    }
+    case "EInterp": {
+      const { parts, span: sp } = $match;
+      return Ast.EInterp(
+        refill(
+          parts,
+          xs,
+          (p: InterpPart) => length(interpExprs([p])),
+          _curry(2, (p: InterpPart, own: Expr[]) =>
+            ((_v) =>
+              _v[0]._tag === "IPExpr" && _v[1].length >= 1
+                ? (([, [x]]) => Ast.IPExpr(x))(
+                    _v as [
+                      Extract<[InterpPart, Expr[]][0], { _tag: "IPExpr" }>,
+                      [InterpPart, Expr[]][1],
+                    ],
+                  )
+                : p)(_tuple(p, own)),
+          ),
+        ),
+        sp,
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * An expression with its `children` replaced by `xs`, in the same order. It
+ * is for a pass that carries state from one child to the next; `mapChildren` is
+ * faster for the others. An expression that `xs` does not fit stays as it is.
+ */
+export const withChildren: _Curry<[e: Expr, xs: Expr[]], Expr> = _curry(2, withChildren$);
 /**
  * The top-level expressions of a program, in order.
  */

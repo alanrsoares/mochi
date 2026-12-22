@@ -2,7 +2,6 @@ import type { Expr, LamParam, Stmt, TypeExpr } from "../ast/ast";
 import type { BinderSym, Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme, VarSets } from "../infer/schemes";
 import type { HookErr } from "../extensions/plugin";
-import type { LiftItem } from "./lift";
 
 export type Subst = { tv: Map<number, Ty>; rv: Map<number, Row> };
 export type MonoInst = { name: string; generic: string; subst: Subst };
@@ -133,14 +132,22 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { spanKey } from "../ast/spans";
-import { children, mapChildren } from "../ast/walk";
-import { binders, freeRefs, groupLambda, localGroup } from "../ast/names";
+import { spanKey, synSpan } from "../ast/spans";
+import { children, mapChildren, withChildren } from "../ast/walk";
+import {
+  binders,
+  freeRefs,
+  groupLambda,
+  localGroup,
+  paramBinds,
+  uniqueLocals,
+  withGroup,
+} from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
-import { paramNames, synSpan, uniqueLocals, withGroup } from "./lift";
+import { indexed, zipPairs } from "./code";
 import {
   globals,
   renamedGlobals,
@@ -874,7 +881,7 @@ const walk: <G>(
     queue: MonoInst[];
   } & G,
 ) => {
-  item: LiftItem;
+  item: { stmt: Stmt; tys: Map<string, Ty> };
   st: {
     insts: Map<string, string>;
     made: Map<string, string[]>;
@@ -1008,7 +1015,7 @@ const walk: <G>(
                     (f: string) => [_tuple(g, f, rsp)],
                     resolve(g, _Map_get(spanKey(rsp), tys)),
                   ))(r),
-              freeRefs(body, _Set_fromArray(paramNames(params))),
+              freeRefs(body, _Set_fromArray(_Array_flatMap(paramBinds, params))),
             ),
           );
           const body2: Expr = _Map_size(found.renames) === 0 ? body : rename$(body, found.renames);
@@ -2174,40 +2181,14 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
             value: Extract<Extract<Expr, { _tag: "ELetIn" }>["value"], { _tag: "ELambda" }>;
           },
         )
-      : ((rs: { orig: Expr; res: HoistOut }[]) =>
-          ((changed: { res: HoistOut; orig: Expr }[]) =>
-            length(changed) === 0
-              ? { expr: e, out: [] as Hoisted[], typed: [] as TypeAt[] }
-              : {
-                  expr: mapChildren(e, (ch: Expr) =>
-                    _Option_mapOr(
-                      ch,
-                      (r: { res: HoistOut; orig: Expr }) => r.res.expr,
-                      _Array_find((r: { orig: Expr; res: HoistOut }) => eq(r.orig, ch), changed),
-                    ),
-                  ),
-                  out: _Array_flatMap((r: { res: HoistOut; orig: Expr }) => r.res.out, changed),
-                  typed: _Array_flatMap((r: { res: HoistOut; orig: Expr }) => r.res.typed, changed),
-                })(filter((r: { res: HoistOut; orig: Expr }) => length(r.res.out) > 0, rs)))(
-          map((ch: Expr) => ({ orig: ch, res: hoistIn(ch, c) }), children(e)),
-        ))(e);
-const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) =>
-  zipPairs(_Array_range(0, length(xs)), xs);
-const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[], ys: B[]) =>
-  _Array_flatMap(
-    (i: number) =>
-      ((_v) =>
-        _v[0]._tag === "Some" && _v[1]._tag === "Some"
-          ? (([{ value: x }, { value: y }]) => [_tuple(x, y)])(
-              _v as [
-                Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
-                Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
-              ],
-            )
-          : ([] as [A, B][]))(_tuple(_Array_get(i, xs), _Array_get(i, ys))),
-    _Array_range(0, length(xs)),
-  ),
-);
+      : ((rs: HoistOut[]) => ({
+          expr: withChildren(
+            e,
+            map((r: HoistOut) => r.expr, rs),
+          ),
+          out: _Array_flatMap((r: HoistOut) => r.out, rs),
+          typed: _Array_flatMap((r: HoistOut) => r.typed, rs),
+        }))(map((ch: Expr) => hoistIn(ch, c), children(e))))(e);
 /**
  * The program with the local lambdas that `hoistIn` moves as top-level
  * functions before their owner, `env` with their schemes, and the types of
@@ -2359,7 +2340,7 @@ const monomorphize$ = (
   typed: TypeAt[],
   lib: MonoLib,
 ): {
-  items: LiftItem[];
+  items: { stmt: Stmt; tys: Map<string, Ty> }[];
   env: Map<string, Scheme>;
   errs: HookErr[];
   generic: string[];
@@ -2646,7 +2627,7 @@ const monomorphize$ = (
         ((_v) =>
           _v._tag === "SLet" && _v.value._tag === "ELambda"
             ? (({ name: n, value: { params: ps, body: b } }) => [
-                _tuple(n, names(freeRefs(b, _Set_fromArray(paramNames(ps))))),
+                _tuple(n, names(freeRefs(b, _Set_fromArray(_Array_flatMap(paramBinds, ps))))),
               ])(
                 _v as Extract<Stmt, { _tag: "SLet" }> & {
                   value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
@@ -2713,7 +2694,7 @@ const monomorphize$ = (
     ),
   );
   const unmade: (
-    a: Map<string, LiftItem[]>,
+    a: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]>,
     b: {
       made: Map<string, string[]>;
       env: Map<string, Scheme>;
@@ -2806,7 +2787,7 @@ const monomorphize$ = (
     ),
   );
   const roots: [
-    LiftItem[],
+    { stmt: Stmt; tys: Map<string, Ty> }[],
     {
       env: Map<string, Scheme>;
       queue: MonoInst[];
@@ -2819,7 +2800,7 @@ const monomorphize$ = (
       2,
       (
         acc: [
-          LiftItem[],
+          { stmt: Stmt; tys: Map<string, Ty> }[],
           {
             env: Map<string, Scheme>;
             queue: MonoInst[];
@@ -2831,7 +2812,7 @@ const monomorphize$ = (
         s: Stmt,
       ) =>
         (([items, st]: [
-          LiftItem[],
+          { stmt: Stmt; tys: Map<string, Ty> }[],
           {
             env: Map<string, Scheme>;
             queue: MonoInst[];
@@ -2863,7 +2844,7 @@ const monomorphize$ = (
                 : _v._tag === "SLet"
                   ? (({ name }) =>
                       ((next: {
-                        item: LiftItem;
+                        item: { stmt: Stmt; tys: Map<string, Ty> };
                         st: {
                           insts: Map<string, string>;
                           made: Map<string, string[]>;
@@ -2878,11 +2859,11 @@ const monomorphize$ = (
             s,
           ))(acc),
     ),
-    _tuple([] as LiftItem[], reserved),
+    _tuple([] as { stmt: Stmt; tys: Map<string, Ty> }[], reserved),
     stmts,
   );
   return (([items0, st0]: [
-    LiftItem[],
+    { stmt: Stmt; tys: Map<string, Ty> }[],
     {
       env: Map<string, Scheme>;
       queue: MonoInst[];
@@ -2892,8 +2873,14 @@ const monomorphize$ = (
     },
   ]) => {
     let $i: number = 0;
-    let $items: LiftItem[] = [] as LiftItem[];
-    let $vals: Map<string, LiftItem[]> = new Map<string, LiftItem[]>();
+    let $items: { stmt: Stmt; tys: Map<string, Ty> }[] = [] as {
+      stmt: Stmt;
+      tys: Map<string, Ty>;
+    }[];
+    let $vals: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]> = new Map<
+      string,
+      { stmt: Stmt; tys: Map<string, Ty> }[]
+    >();
     let $st: {
       env: Map<string, Scheme>;
       queue: MonoInst[];
@@ -2950,7 +2937,7 @@ const monomorphize$ = (
                           : ((other) => other)(_v))(f.stmt);
                       {
                         const next: {
-                          item: LiftItem;
+                          item: { stmt: Stmt; tys: Map<string, Ty> };
                           st: {
                             insts: Map<string, string>;
                             made: Map<string, string[]>;
@@ -2973,9 +2960,14 @@ const monomorphize$ = (
                                 items,
                                 _Map_set(
                                   q.generic,
-                                  concat(_Map_getOr([] as LiftItem[], q.generic, vals), [
-                                    next.item,
-                                  ]),
+                                  concat(
+                                    _Map_getOr(
+                                      [] as { stmt: Stmt; tys: Map<string, Ty> }[],
+                                      q.generic,
+                                      vals,
+                                    ),
+                                    [next.item],
+                                  ),
                                   vals,
                                 ),
                                 next.st,
@@ -2991,8 +2983,8 @@ const monomorphize$ = (
             }
             if ($loopMatch._tag === "None") {
               const $recur0: number = i + 1;
-              const $recur1: LiftItem[] = items;
-              const $recur2: Map<string, LiftItem[]> = vals;
+              const $recur1: { stmt: Stmt; tys: Map<string, Ty> }[] = items;
+              const $recur2: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]> = vals;
               const $recur3: {
                 env: Map<string, Scheme>;
                 queue: MonoInst[];
@@ -3017,8 +3009,8 @@ const monomorphize$ = (
             if ($loopMatch._tag === "Some") {
               const { value: n } = $loopMatch;
               const $recur0: number = i;
-              const $recur1: LiftItem[] = items;
-              const $recur2: Map<string, LiftItem[]> = vals;
+              const $recur1: { stmt: Stmt; tys: Map<string, Ty> }[] = items;
+              const $recur2: Map<string, { stmt: Stmt; tys: Map<string, Ty> }[]> = vals;
               const $recur3: {
                 env: Map<string, Scheme>;
                 queue: MonoInst[];
@@ -3039,16 +3031,20 @@ const monomorphize$ = (
                 items: concat(
                   concat(
                     _Array_flatMap(
-                      (n: string) => _Map_getOr([] as LiftItem[], n, vals),
+                      (n: string) =>
+                        _Map_getOr([] as { stmt: Stmt; tys: Map<string, Ty> }[], n, vals),
                       filter((n: string) => !_Set_has(n, own), _Map_keys(vals)),
                     ),
                     _Array_flatMap(
-                      (it: LiftItem) =>
+                      (it: { stmt: Stmt; tys: Map<string, Ty> }) =>
                         ((_v) =>
                           _v._tag === "SLet" &&
                           _v.exported === false &&
                           (({ name: n, value: v }) => _Map_has(n, generic) && !isLambda(v))(_v)
-                            ? (({ name: n, value: v }) => _Map_getOr([] as LiftItem[], n, vals))(_v)
+                            ? (({ name: n, value: v }) =>
+                                _Map_getOr([] as { stmt: Stmt; tys: Map<string, Ty> }[], n, vals))(
+                                _v,
+                              )
                             : [it])(it.stmt),
                       items0,
                     ),
@@ -3095,5 +3091,11 @@ const monomorphize$ = (
  */
 export const monomorphize: _Curry<
   [stmts0: Stmt[], env0: Map<string, Scheme>, typed: TypeAt[], lib: MonoLib],
-  { items: LiftItem[]; env: Map<string, Scheme>; errs: HookErr[]; generic: string[]; instTys: Ty[] }
+  {
+    items: { stmt: Stmt; tys: Map<string, Ty> }[];
+    env: Map<string, Scheme>;
+    errs: HookErr[];
+    generic: string[];
+    instTys: Ty[];
+  }
 > = _curry(4, monomorphize$);

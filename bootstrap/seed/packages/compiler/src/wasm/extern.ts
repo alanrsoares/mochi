@@ -47,8 +47,7 @@ import * as Layout from "./layout";
 import * as Context from "./context";
 import * as Boundary from "./boundary";
 import { conventionOf } from "../ast/externs";
-import { freeRefs } from "../ast/names";
-import { paramNames } from "./lift";
+import { freeRefs, paramBinds } from "../ast/names";
 import {
   RI32,
   RStr,
@@ -550,7 +549,7 @@ export const externsOf: <A, B, C, D>(
                 ? (({ value: { params, body } }) =>
                     map(
                       (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n)(r),
-                      freeRefs(body, _Set_fromArray(paramNames(params))),
+                      freeRefs(body, _Set_fromArray(_Array_flatMap(paramBinds, params))),
                     ))(
                     _v as Extract<Stmt, { _tag: "SLet" }> & {
                       value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;

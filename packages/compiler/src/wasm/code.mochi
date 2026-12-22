@@ -165,6 +165,14 @@ export let indexed = xs =>
   Array.range(0, Array.length(xs))
     |> Array.flatMap(i => Array.get(i, xs) |> Option.mapOr([], x => [(i, x)]))
 
+// Pairs of the elements at each index of `xs` and `ys`.
+export let zipPairs = (xs, ys) =>
+  Array.range(0, Array.length(xs))
+    |> Array.flatMap(i => switch (Array.get(i, xs), Array.get(i, ys)) {
+      | (Some(x), Some(y)) => [(x, y)]
+      | _ => []
+    })
+
 export let errsOf = r => switch r { | Ok(_) => [] | Err(es) => es }
 
 // GC instructions (0xFB prefix): struct.new, struct.get, and ref.cast to a

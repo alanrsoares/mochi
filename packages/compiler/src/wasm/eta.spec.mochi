@@ -1,0 +1,47 @@
+import { assertEq, testEach } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { spanKey } from "../ast/spans.mochi"
+import { showType } from "../infer/types.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { etaCtors, etaTys } from "./eta.mochi"
+
+// The type of each call that `etaCtors` makes in `src`.
+let made = src => switch typedProgram(src) {
+  | Ok((stmts, r)) => let tyAt = Map.fromEntries(
+      r.types |> map(t => (spanKey(t.span), t.ty))
+    ) in
+    let values = stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, v, _, _, _) => [(n, v)]
+        | _ => []
+      }) in
+    let lets = Set.fromArray(values |> map(nv => let (n, _) = nv in n)) in
+      values
+        |> Array.flatMap(nv =>
+          let (_, v) = nv in etaTys(etaCtors(v, tyAt, lets), tyAt))
+        |> map(t => showType(t.ty))
+  | Err(_) => ["error"]
+}
+
+testEach("a constructor becomes a lambda only where it is a value", [
+  {
+    label: "an argument",
+    src: "type Box = | Box(n: number)\nlet f = (xs: [number]) => xs |> map(Box)",
+    want: ["Box"]
+  },
+  {
+    label: "a call",
+    src: "type Box = | Box(n: number)\nlet b = Box(1)",
+    want: []
+  },
+  {
+    label: "a pipe",
+    src: "type Box = | Box(n: number)\nlet b = 1 |> Box",
+    want: []
+  },
+  {
+    label: "a constructor with no field",
+    src: "type Dot = | Dot\nlet f = (xs: [number]) => xs |> map(_x => Dot)",
+    want: []
+  }
+], row => assertEq(row.want, made(row.src)))

@@ -2,7 +2,12 @@ import { assertEq, test, testEach } from "@mochi/test"
 import * as Ast from "./ast.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
-import { binders, freeRefs, localBinderNames } from "./names.mochi"
+import {
+  binders,
+  freeRefs,
+  localBinderNames,
+  uniqueLocals
+} from "./names.mochi"
 
 let parsed = src => lex(src) |> Result.flatMap(parse) |> Result.unwrapOr([])
 
@@ -88,3 +93,40 @@ test("a top-level let is not a local binder", () =>
     ["x"],
     parsed("let f = x => x\nf(1)") |> localBinderNames |> Set.toArray
   ))
+
+testEach("uniqueLocals renames each local `let` and keeps what a name means", [
+  {
+    label: "a shadowed let",
+    src: "let a = f(a) in let a = g(a) in a",
+    want: ["f", "a", "g"],
+    binds: ["a$13", "a$29"]
+  },
+  {
+    label: "a parameter hides a local",
+    src: "let a = 1 in (a, b) => a + b",
+    want: [],
+    binds: ["a$13", "a", "b"]
+  },
+  {
+    label: "a group sees all its members",
+    src: "let f = x => g(x) in let g = x => f(x) in g(n)",
+    want: ["n"],
+    binds: ["f$13", "x", "g$34", "x"]
+  },
+  {
+    label: "a pattern hides a local",
+    src: "let a = 1 in switch v { | Some(a) when a > n => a | _ => a }",
+    want: ["v", "n"],
+    binds: ["a$13", "a"]
+  }
+], row =>
+  let renamed = bodies(row.src) |> map(e => uniqueLocals(e, #{})) in
+    assertEq(
+      (row.want, row.binds),
+      (
+        renamed
+          |> Array.flatMap(e => freeRefs(e, Set.empty))
+          |> map(r => let (n, _) = r in n),
+        renamed |> Array.flatMap(binders)
+      )
+    ))

@@ -48,8 +48,8 @@ export let paramDefaults = params =>
       | _ => []
     })
 
-/// A parameter with `f` applied to its default.
-export let mapDefault = (p, f) => switch p {
+// A parameter with `f` applied to its default.
+let mapDefault = (p, f) => switch p {
   | Ast.LPLabeled(name, annot, optional, Some(d)) => Ast.LPLabeled(
       name,
       annot,
@@ -167,6 +167,136 @@ export let mapChildren = (e, f) => switch e {
           | Ast.IPExpr(x) => Ast.IPExpr(f(x))
           | lit => lit
         }),
+      sp
+    )
+}
+
+// Each item rebuilt by `put` from the run of `xs` that belongs to it, `size`
+// elements long. The items are few: parameters, arms or parts.
+let refill = (items, xs, size, put) =>
+  let (out, _) = items
+    |> Array.reduce(
+      (acc, it) =>
+        let (done, rest) = acc in
+          (done ++ [put(it, rest)], Array.drop(size(it), rest)),
+      ([], xs)
+    ) in
+    out
+
+// Each item rebuilt by `put` from the element of `xs` at its index.
+let refillEach = (items, xs, put) =>
+  Array.range(0, Array.length(items))
+    |> Array.flatMap(i => switch (Array.get(i, items), Array.get(i, xs)) {
+      | (Some(it), Some(x)) => [put(it, x)]
+      | _ => []
+    })
+
+let refillElems = (elems, xs) =>
+  refillEach(elems, xs, (el, x) => switch el {
+    | Ast.SEExpr(_) => Ast.SEExpr(x)
+    | Ast.SESpread(_) => Ast.SESpread(x)
+  })
+
+/// An expression with its `children` replaced by `xs`, in the same order. It
+/// is for a pass that carries state from one child to the next; `mapChildren` is
+/// faster for the others. An expression that `xs` does not fit stays as it is.
+export let withChildren = (e, xs) => switch e {
+  | Ast.ERef(_, _) => e
+  | Ast.ENum(_, _, _) => e
+  | Ast.EUnit(_) => e
+  | Ast.EBool(_, _) => e
+  | Ast.EStr(_, _) => e
+  | Ast.ECall(fn, _, origin, sp) => isOp(origin)
+      ? Ast.ECall(fn, xs, origin, sp)
+      : switch xs {
+        | [fn2, ...args2] => Ast.ECall(fn2, args2, origin, sp)
+        | _ => e
+      }
+  | Ast.ELambda(params, body, sp) => let n = Array.length(
+      paramDefaults(params)
+    ) in
+      Ast.ELambda(
+        refill(params, xs, p =>
+          Array.length(
+            paramDefaults([p])
+          ), (p, own) =>
+          mapDefault(p, d => Array.head(own) |> Option.unwrapOr(d))),
+        Array.get(n, xs) |> Option.unwrapOr(body),
+        sp
+      )
+  | Ast.ELetIn(name, ns, annot, _, _, sp) => switch xs {
+      | [value, body] => Ast.ELetIn(name, ns, annot, value, body, sp)
+      | _ => e
+    }
+  | Ast.ELetBind(param, psp, monad, _, _, sp) => switch xs {
+      | [value, body] => Ast.ELetBind(param, psp, monad, value, body, sp)
+      | _ => e
+    }
+  | Ast.EPipe(_, _, fast, sp) => switch xs {
+      | [left, right] => Ast.EPipe(left, right, fast, sp)
+      | _ => e
+    }
+  | Ast.ETernary(_, _, _, sp) => switch xs {
+      | [c, t, f] => Ast.ETernary(c, t, f, sp)
+      | _ => e
+    }
+  | Ast.EMatch(_, arms, sp) => switch xs {
+      | [scrut, ...rest] => Ast.EMatch(
+          scrut,
+          refill(arms, rest, a =>
+            Option.isSome(a.guard)
+              ? 2
+              : 1, (a, own) => switch (a.guard, own) {
+            | (Some(_), [guard, body, ..._]) => {
+                ...a,
+                guard: Some(guard),
+                body
+              }
+            | (None, [body, ..._]) => { ...a, body }
+            | _ => a
+          }),
+          sp
+        )
+      | _ => e
+    }
+  | Ast.ERecord(fields, spread, sp) => Ast.ERecord(
+      refillEach(fields, xs, (f, value) => { ...f, value }),
+      spread
+        |> Option.map(s =>
+          Array.get(Array.length(fields), xs) |> Option.unwrapOr(s)),
+      sp
+    )
+  | Ast.EField(_, name, optional, sp) => switch xs {
+      | [target] => Ast.EField(target, name, optional, sp)
+      | _ => e
+    }
+  | Ast.ELoop(params, body, sp) => Ast.ELoop(
+      refillEach(params, xs, (p, init) => { ...p, init }),
+      Array.get(Array.length(params), xs) |> Option.unwrapOr(body),
+      sp
+    )
+  | Ast.ERecur(_, sp) => Ast.ERecur(xs, sp)
+  | Ast.ETuple(_, sp) => Ast.ETuple(xs, sp)
+  | Ast.EDo(_, sp) => Ast.EDo(xs, sp)
+  | Ast.EArr(elems, sp) => Ast.EArr(refillElems(elems, xs), sp)
+  | Ast.EList(elems, sp) => Ast.EList(refillElems(elems, xs), sp)
+  | Ast.ESet(elems, sp) => Ast.ESet(refillElems(elems, xs), sp)
+  | Ast.EMap(entries, sp) => Ast.EMap(
+      Array.range(0, Array.length(entries))
+        |> Array.flatMap(i => switch (Array.get(2 * i, xs), Array.get(2 * i + 1, xs)) {
+          | (Some(key), Some(value)) => [{ key, value }]
+          | _ => []
+        }),
+      sp
+    )
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      refill(parts, xs, p =>
+        Array.length(
+          interpExprs([p])
+        ), (p, own) => switch (p, own) {
+        | (Ast.IPExpr(_), [x, ..._]) => Ast.IPExpr(x)
+        | _ => p
+      }),
       sp
     )
 }

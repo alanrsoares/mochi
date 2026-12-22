@@ -1,6 +1,8 @@
 import type { Expr, Pattern, Span, TypeExpr } from "./ast";
 
-import { show } from "@mochi/compiler/runtime";
+import type { _Curry } from "@mochi/compiler/runtime";
+
+import { _curry, show } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
 export const exprSpan: (e: Expr) => Span = (e: Expr) => {
@@ -204,3 +206,10 @@ export const typeSpan: (t: TypeExpr) => Span = (t: TypeExpr) => {
   }
 };
 export const spanKey: (sp: Span) => string = (sp: Span) => `${show(sp.start)}:${show(sp.end)}`;
+const synSpan$ = (sp: Span, k: number): Span => ({ start: sp.start, end: sp.start - 1 - k });
+/**
+ * The span of the `k`th node that a wasm lowering makes for the node at `sp`
+ * (ADR 0212). It ends before it starts, so no source node has it, and every
+ * span that holds `sp` holds it.
+ */
+export const synSpan: _Curry<[sp: Span, k: number], Span> = _curry(2, synSpan$);

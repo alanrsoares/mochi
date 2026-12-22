@@ -1,0 +1,97 @@
+// packages/compiler/src/wasm/eta.mochi — constructors as values, for the wasm
+// backend. `gen.mochi` builds a variant only in a saturated call, so
+// `Array.map(Some, xs)` becomes `Array.map($c_0 => Some($c_0), xs)`.
+import * as Ast from "../ast/ast.mochi"
+import { spanKey } from "../ast/spans.mochi"
+import { freeRefs } from "../ast/names.mochi"
+import { children, mapChildren } from "../ast/walk.mochi"
+import * as Types from "../infer/types.mochi"
+import { resultOf } from "./keys.mochi"
+import { refKey, unprelude } from "./mono.mochi"
+
+// A constructor's field count from its type, `a -> b -> T`: the arrows
+// before the result. A constructor's result is never a function.
+let ctorFields = ty => switch ty {
+  | Types.TyFn(_, to) => 1 + ctorFields(to)
+  | _ => 0
+}
+
+// The field count of a constructor reference with fields at `sp`. Only a
+// constructor's name starts upper case, after the namespace or the prelude
+// prefix. A function's name may start upper case too, so the reference must be
+// free in `free` (keys of `refKey`) and name no top-level `let` in `lets`.
+let ctorArity = (c, sp, tyAt: Map<string, Types.Ty>, lets: Set<string>, free: Set<string>) =>
+  let parts = Str.split(".", unprelude(c) |> Option.unwrapOr(c)) in
+  let name = Array.get(Array.length(parts) - 1, parts) |> Option.unwrapOr(c) in
+    (Str.codeAt(0, name)
+      |> Option.exists(n =>
+        n >= 65 && n <= 90)) && Set.has(
+      refKey(c, sp),
+      free
+    ) && !Set.has(c, lets)
+      ? Map.get(spanKey(sp), tyAt)
+        |> Option.flatMap(ty =>
+          ctorFields(ty) > 0 ? Some(ctorFields(ty)) : None)
+      : None
+
+// The span of the call that the lambda for a reference at `sp` makes: empty, at
+// its end. No other node ends with a name and has an empty span.
+let ctorCallSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+
+let etaIn = (e, arity) => switch e {
+  | Ast.ECall(Ast.ERef(c, csp), args, origin, sp) => Ast.ECall(
+      Ast.ERef(c, csp),
+      args |> map(a => etaIn(a, arity)),
+      origin,
+      sp
+    )
+  | Ast.EPipe(left, Ast.ERef(c, csp), fast, sp) => Ast.EPipe(
+      etaIn(left, arity),
+      Ast.ERef(c, csp),
+      fast,
+      sp
+    )
+  | Ast.ERef(c, sp) => switch arity(c, sp) {
+      | Some(n) => let at = ctorCallSpan(sp) in
+        let names = Array.range(0, n)
+          |> map(i => "$c${show(sp.start)}_${show(i)}") in
+          Ast.ELambda(
+            names |> map(x => Ast.LPName(x, None)),
+            Ast.ECall(
+              Ast.ERef(c, sp),
+              names |> map(x => Ast.ERef(x, at)),
+              None,
+              at
+            ),
+            sp
+          )
+      | None => e
+    }
+  | _ => mapChildren(e, x => etaIn(x, arity))
+}
+
+/// `e` with each constructor that is used as a value, and has fields, as a
+/// lambda that calls it. `tyAt` gives the type at a span, and `lets` holds the
+/// top-level `let`s.
+export let etaCtors = (e, tyAt: Map<string, Types.Ty>, lets: Set<string>) =>
+  let free = Set.fromArray(
+    freeRefs(e, Set.empty) |> map(r => let (n, sp) = r in refKey(n, sp))
+  ) in
+    etaIn(e, (c, sp) => ctorArity(c, sp, tyAt, lets, free))
+
+// The spans of the lambdas that `etaIn` made.
+let etaSpans = e => switch e {
+  | Ast.ELambda(_, Ast.ECall(Ast.ERef(_, rsp), _, None, csp), sp) when spanKey(rsp) == spanKey(sp) && spanKey(csp) == spanKey(ctorCallSpan(sp)) => [
+      sp
+    ]
+  | _ => Array.flatMap(etaSpans, children(e))
+}
+
+/// The types of the calls in `e`, a result of `etaCtors`, that it made: each is
+/// the result of the constructor at its lambda's span.
+export let etaTys = (e, tyAt: Map<string, Types.Ty>) =>
+  etaSpans(e)
+    |> Array.flatMap(sp =>
+      Map.get(spanKey(sp), tyAt)
+        |> Option.mapOr([], ty =>
+          [{ span: ctorCallSpan(sp), ty: resultOf(ty), sym: None }]))

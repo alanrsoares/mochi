@@ -3,7 +3,6 @@ import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
-import type { LiftItem } from "./lift";
 import type { MonoLib } from "./mono";
 import type { WasmArrow, WasmCtor, WasmSig } from "./layout";
 import type {
@@ -18,6 +17,7 @@ import type {
 } from "./context";
 import type { WasmImport } from "./imports";
 import type { WasmBnd } from "./boundary";
+import type { LiftItem } from "./lift";
 import type { WasmStub } from "./closures";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -96,7 +96,6 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import * as Code from "./code";
 import * as Context from "./context";
-import { uses } from "./lift";
 import {
   RStr,
   RNever,
@@ -1229,10 +1228,7 @@ const emitWasm$ = (
   const firstStub: number = firstHelper + length(helpers.fns);
   const made: { stubs: WasmStub[]; errs: HookErr[] } = stubsOf(
     user.fns,
-    concat(
-      _Array_flatMap((f: WasmFn) => uses(f.body), user.fns),
-      _Array_flatMap((g: WasmGlobal) => uses(g.body), globals),
-    ),
+    map((g: WasmGlobal) => g.body, globals),
     low.env,
     tys,
     length(tys.types),

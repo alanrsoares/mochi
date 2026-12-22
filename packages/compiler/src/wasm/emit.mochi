@@ -12,7 +12,6 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
 import * as Context from "./context.mochi"
-import { uses } from "./lift.mochi"
 import {
   RStr,
   RNever,
@@ -454,8 +453,7 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
   let firstStub = firstHelper + Array.length(helpers.fns) in
   let made = stubsOf(
     user.fns,
-    (user.fns |> Array.flatMap(f => uses(f.body)))
-      ++ (globals |> Array.flatMap(g => uses(g.body))),
+    globals |> map(g => g.body),
     low.env,
     tys,
     Array.length(tys.types),

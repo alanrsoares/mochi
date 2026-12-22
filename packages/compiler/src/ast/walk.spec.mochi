@@ -3,7 +3,7 @@ import * as Ast from "./ast.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import { exprSpan } from "./spans.mochi"
-import { children, mapChildren } from "./walk.mochi"
+import { children, mapChildren, withChildren } from "./walk.mochi"
 
 let exprs = src =>
   lex("let it = ${src}")
@@ -61,3 +61,30 @@ testEach("mapChildren replaces what children reads", nodes, row =>
 test("mapChildren with the identity gives the same node", () =>
   let all = nodes |> Array.flatMap(row => exprs(row.src)) in
     assertEq(all, all |> map(e => mapChildren(e, x => x))))
+
+testEach("withChildren puts each child in its own place", nodes, row =>
+  let made = row.want
+    |> Array.reduce(
+      (acc, _) =>
+        let n = Array.length(acc) in
+          acc ++ [Ast.ENum(n, show(n), { start: n, end: n })],
+      []
+    ) in
+    assertEq(
+      exprs(row.src) |> Array.flatMap(_ => made),
+      exprs(row.src) |> Array.flatMap(e => children(withChildren(e, made)))
+    ))
+
+testEach("withChildren keeps the rest of the node", nodes, row =>
+  assertEq(
+    exprs(row.src),
+    exprs(row.src) |> map(e => withChildren(e, children(e)))
+  ))
+
+test("withChildren gives each arm its own guard and body", () =>
+  let src = "switch v { | A => a | B when g => b | C when h => c | _ => d }" in
+    assertEq(exprs(src), exprs(src) |> map(e => withChildren(e, children(e)))))
+
+test("withChildren gives each labeled parameter its own default", () =>
+  let src = "(x, ~a = p, ~b, ~c = q) => x" in
+    assertEq(exprs(src), exprs(src) |> map(e => withChildren(e, children(e)))))

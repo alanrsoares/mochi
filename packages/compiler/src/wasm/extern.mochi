@@ -7,8 +7,7 @@ import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
 import * as Boundary from "./boundary.mochi"
 import { conventionOf } from "../ast/externs.mochi"
-import { freeRefs } from "../ast/names.mochi"
-import { paramNames } from "./lift.mochi"
+import { freeRefs, paramBinds } from "../ast/names.mochi"
 import {
   RI32,
   RStr,
@@ -209,7 +208,7 @@ export let externsOf = (stmts, low, tys) =>
       |> Array.flatMap(it => switch it.stmt {
         | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => freeRefs(
             body,
-            Set.fromArray(paramNames(params))
+            Set.fromArray(Array.flatMap(paramBinds, params))
           )
             |> map(r => let (n, _) = r in n)
         | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)

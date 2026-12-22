@@ -1,3 +1,4 @@
+import type { Expr } from "../ast/ast";
 import type { Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { HookErr } from "../extensions/plugin";
@@ -55,6 +56,8 @@ import {
   show,
 } from "@mochi/compiler/runtime";
 
+import * as Ast from "../ast/ast";
+import { children } from "../ast/walk";
 import { exprSpan } from "../ast/spans";
 import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
@@ -105,9 +108,64 @@ const stubBody = (s: WasmStub, next: Option<WasmStub>): number[] => {
     ),
   );
 };
+const uses: (e: Expr) => [string, number][] = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name }) => [_tuple(name, -1)])(_v)
+      : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
+        ? (({ fn: { name }, args }) =>
+            concat([_tuple(name, length(args))], _Array_flatMap(uses, args)))(
+            _v as Extract<Expr, { _tag: "ECall" }> & {
+              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+              origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+            },
+          )
+        : _v._tag === "EPipe" && _v.right._tag === "ERef"
+          ? (({ left, right: { name } }) => concat([_tuple(name, 1)], uses(left)))(
+              _v as Extract<Expr, { _tag: "EPipe" }> & {
+                right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ERef" }>;
+              },
+            )
+          : _v._tag === "EPipe" &&
+              _v.right._tag === "ECall" &&
+              _v.right.fn._tag === "ERef" &&
+              _v.right.origin._tag === "None"
+            ? (({
+                left,
+                right: {
+                  fn: { name },
+                  args,
+                },
+              }) =>
+                concat(
+                  concat([_tuple(name, length(args) + 1)], uses(left)),
+                  _Array_flatMap(uses, args),
+                ))(
+                _v as Extract<Expr, { _tag: "EPipe" }> & {
+                  right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }> & {
+                    fn: Extract<
+                      Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>["fn"],
+                      { _tag: "ERef" }
+                    >;
+                    origin: Extract<
+                      Extract<
+                        Extract<Expr, { _tag: "EPipe" }>["right"],
+                        { _tag: "ECall" }
+                      >["origin"],
+                      { _tag: "None" }
+                    >;
+                  };
+                },
+              )
+            : _Array_flatMap(uses, children(e)))(e);
+/**
+ * The stubs of every function that a body in `fns` or an expression in `values`
+ * uses as a value, from struct type `envBase` and function index `stubBase` on,
+ * or a diagnostic for a function whose remaining arrows are outside the slice.
+ */
 export const stubsOf: <A>(
   fns: WasmFn[],
-  used: [string, number][],
+  values: Expr[],
   env: Map<string, Scheme>,
   tys: {
     repSeen: (a: Ty) => Option<WasmRep>;
@@ -120,7 +178,7 @@ export const stubsOf: <A>(
   6,
   <A>(
     fns: WasmFn[],
-    used: [string, number][],
+    values: Expr[],
     env: Map<string, Scheme>,
     tys: {
       repSeen: (a: Ty) => Option<WasmRep>;
@@ -131,7 +189,16 @@ export const stubsOf: <A>(
     stubBase: number,
   ) => {
     const fewest: Map<string, number> = _Map_fromEntries(
-      _Array_sortBy((u: [string, number]) => (([, k]: [string, number]) => negate(k))(u), used),
+      _Array_sortBy(
+        (u: [string, number]) => (([, k]: [string, number]) => negate(k))(u),
+        _Array_flatMap(
+          uses,
+          concat(
+            map((f: WasmFn) => f.body, fns),
+            values,
+          ),
+        ),
+      ),
     );
     return reduce(
       _curry(2, (acc: { stubs: WasmStub[]; errs: HookErr[] }, f: WasmFn) => {
