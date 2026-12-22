@@ -50,20 +50,23 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 The lowercase `kind` shapes below describe host DTOs. The self-hosted graph
 uses tagged unions (`ENum`, `SLet`, `TyVar`, etc.); façades adapt them at the boundary.
 
-- **Expr** kinds: `num`, `bool`, `str`, `ref`, `call`, `lambda`, `pipe`, `match`,
-  `record`, `field`, `arr`, `list`, `map`.
+- **Expr** kinds: `num`, `unit`, `bool`, `str`, `interp`, `ref`, `call`, `lambda`,
+  `letin`, `letbind`, `pipe`, `do`, `ternary`, `match`, `record`, `field`, `tuple`,
+  `arr`, `list`, `set`, `map`, `loop`, `recur`.
 - **Stmt** kinds: `let`, `type`, `extern`, `import`, `expr` (top-level unit
   expression — ADR 0087), `error`. A `type` stmt is **either** a variant
   (`ctors` non-empty) **or** a transparent record alias (`alias` present, `ctors: []`) —
   never both. An `import` is either named (`names`, `alias: null`) or a namespace import
   (`import * as Alias`, `alias` set, `names: []` — ADR 0002).
-- **Pattern** kinds: `pwild` (`_`), `pbind` (names the scrutinee), `plit`, `pbool`,
-  `pstr`, `precord`, `pctor` (optional `ns` for `Alias.Ctor` after a namespace import),
-  `parr`, `plist`. `ArrPat`/`ListPat` carry `elems: Pattern[]` and `rest: Pattern | null`.
-- **LamParam** — `{kind:"name"}` or `{kind:"precord", fields}` (record-destructuring param).
+- **Pattern** kinds: `pwild` (`_`), `punit`, `pbind` (names the scrutinee), `pas`
+  (`pat as name`), `plit`, `pbool`, `pstr`, `ptuple`, `por` (alternatives), `precord`,
+  `pctor` (optional `ns` for `Alias.Ctor` after a namespace import), `parr`, `plist`. `ArrPat`/`ListPat` carry `elems: Pattern[]` and `rest: Pattern | null`.
+- **LamParam** kinds: `name`, `precord` (record-destructuring), `ptuple`
+  (tuple-destructuring), `labeled` (`~name`, ADR 0098).
 - **Ctor** — `{ name, fields: CtorField[] }`. **CtorField** — `{ name: string | null, type }`.
   Labelled field → the label is the runtime key; unlabelled → positional `_0`, `_1`, ….
-- **TypeExpr** kinds: `tname`, `tarrow`, `tapp`, `tlist`.
+- **TypeExpr** kinds: `tname`, `tarrow`, `tapp`, `ttuple`, `tlist`, `tqual`
+  (`Alias.Type`), `tlit`, `tunion`.
 - **isCtorName** — `/^[A-Z]/` — an identifier is a constructor iff it is capitalized.
 
 ## Collection sigils
@@ -126,11 +129,12 @@ errors) share one compiler-side model — the LSP stays a thin adapter (ADR 0003
 
 - **Diagnostic** — one structured error value. Kind remains `lex | parse | check |
   type`. Carries a **primary** span, optional **labels** (secondary spans, e.g.
-  "defined here"), optional **help**, and optional **suggestions**. Lex/parse
-  still fail with a single `Diagnostic`; check/infer return `Diagnostic[]`
-  (ADR 0004): check collects all independent findings; infer collect-and-bails per
-  top-level/SCC member (first-error inside one expression). CLI and LSP only
-  *render* what passes emit. _Avoid_: `AlangError` (retired name).
+  "defined here"), optional **help**, and optional **suggestions**. The
+  lexer stops at its first error. The parser recovers and reports several
+  (ADR 0045); check/infer return `Diagnostic[]` (ADR 0004): check collects all
+  independent findings; infer collect-and-bails per top-level/SCC member (first-error
+  inside one expression). CLI and LSP only *render* what passes emit. _Avoid_:
+  `AlangError` (retired name).
 - **PublishDiagnostic** — the LSP-shaped DTO `{ range, message, … }` that
   `diagnostics.ts` builds from a `Diagnostic` for the editor. Not the compiler
   error type.
@@ -165,10 +169,13 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
 - **Task** — opaque applied constructor for a lazy async computation with an
   error channel (`() => Promise<Result<a, e>>` at runtime, ADR 0006). Prelude
   namespace `Task.of` / `Task.fail` / `Task.map` / `Task.mapErr` / `Task.andThen`
-  / `Task.recover` / `Task.fromResult` / `Task.match` / `Task.delay` / `Task.run`.
-  Not a tagged variant; not switchable. `Task.run` is the only kick-off and yields
-  a host **Promise** of the settled `Result` (also an open applied ctor at the
-  type level). Unlike `ResultAsync.resolve()`, `run` is not memoized — it
+  / `Task.recover` / `Task.fromResult` / `Task.match` / `Task.delay` / `Task.run` /
+  `Task.runWith`.
+  Not a tagged variant; not switchable. Only `Task.run` and `Task.runWith`
+  start it, and each yields a host **Promise** of the `Result` (also an open applied ctor at the
+  type level). The promise can stay pending: an aborted `Task.delay` never settles, so do not
+  await a task after you abort its signal
+  ([ADR 0155](docs/adr/0155-task-cooperative-cancellation.md)). Unlike `ResultAsync.resolve()`, `run` is not memoized — it
   re-fires the effect every call (IO-action model, not the Promise model).
   Domain IO remains `extern`; sequencing uses `Task.*`. Surface bind: `let!`
   (mirrors Result’s `let?`); infix bind deferred.
@@ -179,7 +186,8 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
   JSX-specific knowledge lives in the core parser, inference, formatter, and declaration modules
   (ADR 0011).
 - **`CompilerPlugin`** — the shipped cross-pass registration seam
-  (`packages/compiler/src/extensions/extensions.mochi`, host `extensions/options.ts`): Result/token-cursor
+  (typed in `packages/compiler/src/extensions/plugin.mochi`, run by `extensions.mochi`,
+  host `extensions/options.ts`): Result/token-cursor
   parse hooks, inference, formatting, binding-type, and completion hooks consumed
   by compile, module graphs, DX, Vite, and LSP. Parse hooks extend atom syntax
   after core prefix tokens; errors are values, with no `ParseAbort`. Typed TS and
@@ -244,7 +252,8 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
 
 - `check` and `typecheck` never mutate the AST; they return the same `Program`.
 - `codegen` is pure and cannot fail (returns `string`, not `Result`).
-- Every stage except `codegen` and `format` returns `Result<_, Diagnostic>`.
+- Every stage except `codegen` and `format` returns a `Result` whose error is one or more
+  `Diagnostic` values.
 - `format` runs lex + parse only — it never type-checks.
 - A `switch` is checked for exhaustiveness (including over imported variants) before codegen.
 - Generated `switch` normally uses ternaries (`_tag` discriminant); typed output

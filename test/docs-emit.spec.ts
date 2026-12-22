@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { compile } from "@mochi/compiler";
-import { _curry, add, gt, mul, pi, square } from "@mochi/compiler/runtime";
+import { _curry, mul, pi, square } from "@mochi/compiler/runtime";
 import { readRepo, repoPath } from "@mochi/test-support";
 import { isErr } from "@onrails/result";
 import comparison from "../docs/benchmarks/runtime-comparison.json";
@@ -146,10 +146,8 @@ test("README sources compile and displayed outputs preserve record fields", () =
     const source = readme.match(new RegExp(`\`\`\`${target}\\n([\\s\\S]*?)\`\`\``))![1]!;
     const js = new Bun.Transpiler({ loader: target }).transformSync(source);
     const run = new Function(
-      "add",
-      "gt",
       `${js}\nreturn [greet({ age: 18, name: "Ada" }), greet({ age: 17, name: "Ada" }), birthday({ age: 17, name: "Ada" })];`,
     );
-    expect(run(add, gt)).toEqual(["Welcome, Ada", "Sorry, Ada", { age: 18, name: "Ada" }]);
+    expect(run()).toEqual(["Welcome, Ada", "Sorry, Ada", { age: 18, name: "Ada" }]);
   }
 });

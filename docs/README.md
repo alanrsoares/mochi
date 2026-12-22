@@ -12,8 +12,8 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
   fixpoint — `bun run fixpoint` is green.
 - **Dual backend, strict-clean.** The self-hosted graph emits **0 `tsc --strict`
   errors** (`bun run bootstrap:self-tsc`). JS and TS share one emitter, with
-  inferred TS annotations and targeted differences in arithmetic and generic
-  pattern lowering ([compiler](compiler.md#two-backends-one-codegen)).
+  inferred TS annotations and a different lowering for some generic nested
+  patterns ([compiler](compiler.md#two-backends-one-codegen)).
 - **Tooling.** Hover, a width-based formatter, `.d.ts` generation, and structured
   diagnostics all ship, driven from the compiler (the LSP is a thin adapter).
 
@@ -26,12 +26,11 @@ one codegen, and [WebAssembly](wasm.md) with WasmGC.
 | [`semantics.md`](semantics.md) | What a program computes, backend-independent; each rule backed by a differential test. |
 | [`wasm.md`](wasm.md) | The WasmGC backend: how to build and run a module, host requirements and known limits. |
 | [`tooling.md`](tooling.md) | The CLI, the LSP surfaces, the formatter, and `.d.ts` emission. |
-| [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Current Mochi versus handwritten JS: repeated runs, raw samples, fixtures and limits. |
+| [`runtime-comparison-benchmark.md`](runtime-comparison-benchmark.md) | Mochi output of October 2026 versus handwritten JS: repeated runs, raw samples, fixtures and limits. |
 | [`structural-compare-benchmark.md`](structural-compare-benchmark.md) | Record and variant ordering versus the previous JSON fallback, with timing limits and raw samples. |
 | [`function-tail-match-benchmark.md`](function-tail-match-benchmark.md) | Native custom-variant function-tail switches versus previous ternary output, with runtime and tooling measurements. |
 | [`wasm-ast-benchmark.md`](wasm-ast-benchmark.md) | Wasm versus the JS and TS backends on an expression AST, with variants and span records: the first measure of a wasm-compiled compiler. |
 | [`dx-tracer-bullets.md`](dx-tracer-bullets.md) | Editor DX slices (rich diagnostics + navigation) — tracked as GitHub issues. |
-| [`docs-reframe.md`](docs-reframe.md) | Directed execution plan for reframing `apps/docs` content & positioning. |
 | [`adr/0053-path-to-wasm3.md`](adr/0053-path-to-wasm3.md) | The plan that led to the WasmGC backend: no Rust rewrite, prerequisites, gates. (`PATH_TO_WASM3.md` stubs here.) |
 | [`adr/0058-runtime-components.md`](adr/0058-runtime-components.md) | Accepted: opt-in runtime composition, separate from compiler plugins. |
 | [`adr/`](adr/) | Architectural Decision Records — one file per decision, going forward. |
@@ -40,5 +39,3 @@ For working *in* the repo (commands, conventions, definition of done) see
 [`../AGENTS.md`](../AGENTS.md); for the precise domain vocabulary see
 [`../CONTEXT.md`](../CONTEXT.md). The complete, runnable feature tour is
 [`../examples/example.mochi`](../examples/example.mochi).
-
-- [0143 — Compiler module layout](adr/0143-compiler-module-layout.md)

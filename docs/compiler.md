@@ -2,9 +2,10 @@
 
 ## Pipeline
 
-A two-track railway. Lex/parse return `Result<_, Diagnostic>`; check/infer return
+A two-track railway. The lexer stops at its first error. The parser recovers and
+reports several ([ADR 0045](adr/0045-parser-error-recovery.md)), and check/infer return
 `Result<_, Diagnostic[]>` (ADR 0004). Codegen/`format` do not fail with diagnostics.
-Pipeline seams wrap a single lex/parse error as a one-element array.
+The compile entry points return every error as an array.
 
 ```
 string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck→ Program ─codegen→ string
@@ -34,8 +35,9 @@ surfaces ([ADR 0048](adr/0048-core-dx-package-boundary.md)).
 ## The plugin seam
 
 Core (the lexer, parser, inference, declaration, and formatter modules) carries no
-kit-specific or JSX-specific knowledge. `packages/compiler/src/extensions/extensions.mochi`
-defines the `CompilerPlugin` protocol, exposed by the host options façade.
+kit-specific or JSX-specific knowledge. `packages/compiler/src/extensions/plugin.mochi`
+defines the `CompilerPlugin` protocol, exposed by the host options façade, and
+`extensions.mochi` runs the hooks.
 Parse, inference, formatting, binding-type, and completion hooks are
 consulted at their pass seams. `resolvePlugins` implements the opt-in/opt-out rule
 every entry point (`compile`, the module graph, `dts`, `@mochi/vite-plugin`, the LSP) uses:
@@ -115,8 +117,10 @@ prints types, externs and imports, and `codegen.mochi` assembles the module
 mochi emits **JavaScript** and **strict-`tsc`-clean TypeScript** from the same AST. The
 JS backend (`packages/compiler/src/codegen/codegen.mochi`) is pure and non-failing. `typescript.mochi` wraps it, feeding type
 annotations pulled from the inference table. Both outputs share expression and
-pattern lowering, with targeted differences: TS uses native arithmetic where JS
-uses prelude helpers, and some generic nested patterns need a TS matcher fallback.
+pattern lowering, and both use native operators on numbers
+([ADR 0171](adr/0171-native-operators-in-both-backends.md)); `%` calls the prelude's
+`mod`, which is floored. The main difference is that some generic nested patterns need a
+TS matcher fallback.
 The self-hosted graph typechecks under
 `tsc --strict` with no `any` and no escape hatches.
 

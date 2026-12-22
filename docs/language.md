@@ -13,6 +13,9 @@ result. The named `and` / `or` are eager functions and work as values. An operat
 means the prelude function, so a binding named `add` or `eq` does not change what `+` or
 `==` does ([ADR 0161](adr/0161-short-circuit-and-operator-resolution.md)).
 
+Unlike in JavaScript, `&&` and `||` have the same precedence and group from the left:
+`a || b && c` means `(a || b) && c`. Use parentheses when you mix them.
+
 The single source of truth for "what compiles today" is
 [`../examples/example.mochi`](../examples/example.mochi), which type-checks end to end.
 This doc summarizes it.
@@ -226,7 +229,7 @@ tuple and returns its first element. Discards may repeat, including in
 
 ## Collections
 
-Four literal forms, each a distinct type:
+Four literal forms and two constructors from entries:
 
 | Syntax | Type | Runtime |
 |---|---|---|
@@ -255,7 +258,7 @@ There is no empty-Set literal — write `Set.empty`. `List.empty` / `Map.empty`
 are the named forms of `@{}` / `#{}`.
 
 There is no overloading, so each collection carries its own qualified
-namespace — `Array.*`, `List.*`, `Set.*`, `Map.*` — while the unqualified
+namespace — `Array.*`, `List.*`, `Set.*`, `Map.*`, `Dict.*` — while the unqualified
 `map`/`filter`/`reduce`/`length` are eager Array aliases (Array is the default
 collection; math and structural `eq`/`show`/`compare` stay unqualified too).
 Piping a List or Set into bare `map` is a type error that names the qualified
@@ -341,7 +344,8 @@ on it ([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
 ## Task
 
 Async without `async`/`await`. A `Task<A, E>` is an ordinary value: building one runs
-no effect; `Task.run` is the only kick-off and yields a host `Promise<Result<A, E>>`.
+no effect. Only `Task.run` and `Task.runWith` start it, and each yields a host
+`Promise<Result<A, E>>`.
 Combinators are data-last under `Task.*` and compose with `|>`
 ([ADR 0005](adr/0005-prelude-task.md), [ADR 0006](adr/0006-task-result-async.md)):
 

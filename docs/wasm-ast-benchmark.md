@@ -12,8 +12,7 @@ records on every node (step 2, the records slice,
 Bun. ADR 0162's Stage 0 measured records 2.2x to 5.6x slower in wasm, with
 boxed fields. The records slice stores fields unboxed, and that result no
 longer holds. Strings, Maps, arrays and closures make up most of the rest of
-a compiler pass, and are not measured yet, so these results are an upper bound
-for a whole pass.
+a compiler pass; [a later section](#collections-closures-and-strings) measures them.
 
 Reproduce from the repository root:
 
@@ -119,9 +118,11 @@ function as a value. To drop the unused ones is the next size step.
   ADR 0172 adds a fast path for safe-integer operands: a `%` loop of 1,000,000
   iterations went from 22.6 ms to 5.5 ms (JS backend: 7.5 ms). The kernel was
   not changed back to use `%`.
-- **The JS backend calls operators through the prelude.** `a + b` emits the
-  curried `add(a, b)`, and `==` on numbers emits the structural `eq`. This is
-  why the JS backend is 1.1x to 3.1x slower than the TS backend, which emits `+`.
+- **The JS backend called operators through the prelude.** At the time of the AST and
+  record results, `a + b` emitted the curried `add(a, b)`, and `==` on numbers emitted
+  the structural `eq`. This is why the JS backend is 1.1x to 3.1x slower than the TS
+  backend in those tables. Both backends now emit native operators
+  ([ADR 0171](adr/0171-native-operators-in-both-backends.md)).
 - **A binding named `eval`.** Mochi emits `const eval = …`, which strict-mode
   JS rejects. Under the sloppy `new Function` of `compileAndEval`, it runs as a
   direct eval and deoptimises: `evalN` took about 50 ms instead of 15 ms. The
@@ -131,6 +132,5 @@ function as a value. To drop the unused ones is the next size step.
 
 ## Next
 
-ADR 0165's slice order adds closures and arrays, then strings. Each slice adds
-a kernel here that uses it: HM-style unification with environments, then the
-real `lexer.mochi` on the repository's sources.
+Closures, arrays and strings have kernels now. A whole compiler pass on the
+repository's sources, such as `lexer.mochi`, is not measured here yet.
