@@ -3,6 +3,7 @@ import type { Expr } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
+import type { PErr } from "../parser/cursor";
 import type { BoundErr } from "./plugins/jsx";
 
 import type { Option, Result } from "@mochi/compiler/runtime";
@@ -82,11 +83,8 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -118,11 +116,8 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
     (
       a: LocTok[],
       b: number,
-      c: (
-        a: LocTok[],
-        b: number,
-      ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-    ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+      c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+    ) => Result<Option<[Expr, number]>, PErr>
   >;
   inferCall: Option<
     (
@@ -154,11 +149,8 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -353,11 +345,8 @@ export const formatHooksFor: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -391,11 +380,8 @@ export const formatHooksFor: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -443,11 +429,8 @@ export const dtsHooksFor: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -481,11 +464,8 @@ export const dtsHooksFor: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -610,11 +590,8 @@ export const bindingHooksFor: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (
@@ -652,11 +629,8 @@ export const bindingHooksFor: <B, C, D, E, F>(
         (
           a: LocTok[],
           b: number,
-          c: (
-            a: LocTok[],
-            b: number,
-          ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-        ) => Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+          c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+        ) => Result<Option<[Expr, number]>, PErr>
       >;
       inferCall: Option<
         (

@@ -42,7 +42,6 @@ import {
   _Array_prepend,
   _Option_isSome,
   _Option_map,
-  _Option_match,
   _Result_flatMap,
   _Result_map,
   _curry,
@@ -594,86 +593,111 @@ const composeAt = (toks: LocTok[], pos: number): boolean => {
   const b = tokAt(toks, pos + 1);
   return a.tok._tag === "TGt" && b.tok._tag === "TGt" && a.end === b.start;
 };
-/**
- * The operator a token writes, if it writes one.
- */
-const operatorAt: (t: Tok) => Option<OperatorInfo> = (t: Tok) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TPlus": {
-      return operatorOf("add");
-    }
-    case "TMinus": {
-      return operatorOf("sub");
-    }
-    case "TStar": {
-      return operatorOf("mul");
-    }
-    case "TSlash": {
-      return operatorOf("div");
-    }
-    case "TPercent": {
-      return operatorOf("mod");
-    }
-    case "TAndand": {
-      return operatorOf("and");
-    }
-    case "TOror": {
-      return operatorOf("or");
-    }
-    case "TConcat": {
-      return operatorOf("concat");
-    }
-    case "TEqeq": {
-      return operatorOf("eq");
-    }
-    case "TNeq": {
-      return Some(NEQ) as Option<OperatorInfo>;
-    }
-    case "TLt": {
-      return operatorOf("lt");
-    }
-    case "TLte": {
-      return operatorOf("lte");
-    }
-    case "TGt": {
-      return operatorOf("gt");
-    }
-    case "TGte": {
-      return operatorOf("gte");
-    }
-    default: {
-      return None as Option<OperatorInfo>;
-    }
-  }
-};
 const IxPipe: Infix = { _tag: "IxPipe" };
 const IxFastPipe: Infix = { _tag: "IxFastPipe" };
 const IxCompose: Infix = { _tag: "IxCompose" };
 const IxBacktick: Infix = { _tag: "IxBacktick" };
 const IxOp = (op: OperatorInfo): Infix => ({ _tag: "IxOp", op });
+const operator: (fnName: string) => Option<[Infix, number]> = (fnName: string) =>
+  _Option_map((op: OperatorInfo) => _tuple(IxOp(op), op.prec), operatorOf(fnName));
+const PIPE: Option<[Infix, number]> = Some(_tuple(IxPipe as Infix, PIPE_PREC)) as Option<
+  [Infix, number]
+>;
+const FAST_PIPE: Option<[Infix, number]> = Some(
+  _tuple(IxFastPipe as Infix, FAST_PIPE_PREC),
+) as Option<[Infix, number]>;
+const BACKTICK: Option<[Infix, number]> = Some(
+  _tuple(IxBacktick as Infix, BACKTICK_PREC),
+) as Option<[Infix, number]>;
+const COMPOSE: Option<[Infix, number]> = Some(_tuple(IxCompose as Infix, COMPOSE_PREC)) as Option<
+  [Infix, number]
+>;
+const ADD: Option<[Infix, number]> = operator("add");
+const SUB: Option<[Infix, number]> = operator("sub");
+const MUL: Option<[Infix, number]> = operator("mul");
+const DIV: Option<[Infix, number]> = operator("div");
+const MOD: Option<[Infix, number]> = operator("mod");
+const AND: Option<[Infix, number]> = operator("and");
+const OR: Option<[Infix, number]> = operator("or");
+const CONCAT: Option<[Infix, number]> = operator("concat");
+const EQ: Option<[Infix, number]> = operator("eq");
+const NOT_EQ: Option<[Infix, number]> = Some(_tuple(IxOp(NEQ), NEQ.prec)) as Option<
+  [Infix, number]
+>;
+const LT: Option<[Infix, number]> = operator("lt");
+const LTE: Option<[Infix, number]> = operator("lte");
+const GT: Option<[Infix, number]> = operator("gt");
+const GTE: Option<[Infix, number]> = operator("gte");
 /**
  * The infix form at `pos`, with how tightly it binds.
  */
-const infixAt = (toks: LocTok[], pos: number): Option<[Infix, number]> =>
-  ((_v) =>
-    _v._tag === "TPipe"
-      ? (Some(_tuple(IxPipe as Infix, PIPE_PREC)) as Option<[Infix, number]>)
-      : _v._tag === "TTarrow"
-        ? (Some(_tuple(IxFastPipe as Infix, FAST_PIPE_PREC)) as Option<[Infix, number]>)
-        : _v._tag === "TBacktick"
-          ? (Some(_tuple(IxBacktick as Infix, BACKTICK_PREC)) as Option<[Infix, number]>)
-          : _v._tag === "TGt" && composeAt(toks, pos)
-            ? (Some(_tuple(IxCompose as Infix, COMPOSE_PREC)) as Option<[Infix, number]>)
-            : ((t) => _Option_map((op: OperatorInfo) => _tuple(IxOp(op), op.prec), operatorAt(t)))(
-                _v,
-              ))(tokAt(toks, pos).tok);
+const infixAt = (toks: LocTok[], pos: number): Option<[Infix, number]> => {
+  const $match = tokAt(toks, pos).tok;
+  switch ($match._tag) {
+    case "TPipe": {
+      return PIPE;
+    }
+    case "TTarrow": {
+      return FAST_PIPE;
+    }
+    case "TBacktick": {
+      return BACKTICK;
+    }
+    case "TPlus": {
+      return ADD;
+    }
+    case "TMinus": {
+      return SUB;
+    }
+    case "TStar": {
+      return MUL;
+    }
+    case "TSlash": {
+      return DIV;
+    }
+    case "TPercent": {
+      return MOD;
+    }
+    case "TAndand": {
+      return AND;
+    }
+    case "TOror": {
+      return OR;
+    }
+    case "TConcat": {
+      return CONCAT;
+    }
+    case "TEqeq": {
+      return EQ;
+    }
+    case "TNeq": {
+      return NOT_EQ;
+    }
+    case "TLt": {
+      return LT;
+    }
+    case "TLte": {
+      return LTE;
+    }
+    case "TGt": {
+      return composeAt(toks, pos) ? COMPOSE : GT;
+    }
+    case "TGte": {
+      return GTE;
+    }
+    default: {
+      return None as Option<[Infix, number]>;
+    }
+  }
+};
 const opCall = (op: OperatorInfo, opSpan: SpanAt, left: Expr, right: Expr): Expr => {
   const whole: SpanAt = spanning(exprSpan(left), exprSpan(right));
   const call: (a: string, b: Expr[]) => Expr = _curry(2, (fnName: string, args: Expr[]) =>
     Ast.ECall(Ast.ERef(fnName, opSpan), args, Some("op") as Option<string>, whole),
   );
-  return eq(op, NEQ) ? call("not", [call("eq", [left, right])]) : call(op.fnName, [left, right]);
+  return op.fnName === NEQ.fnName
+    ? call("not", [call("eq", [left, right])])
+    : call(op.fnName, [left, right]);
 };
 const section = (bodyOf: (a: Expr) => Expr, opSpan: SpanAt, whole: SpanAt): Expr =>
   Ast.ELambda([Ast.LPName("$s", None as Option<TypeExpr>)], bodyOf(Ast.ERef("$s", opSpan)), whole);
@@ -1163,28 +1187,48 @@ const parseParen = (
   const nxt: Tok = tokAt(toks, pos + 1).tok;
   return nxt._tag === "TRparen"
     ? (Ok(_tuple(Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2)) as Result<[Expr, number], PErr>)
-    : _Option_match(
-        nxt._tag === "TMinus" ? (None as Option<OperatorInfo>) : operatorAt(nxt),
-        () =>
-          _Result_flatMap(
-            ([first, p]) =>
-              tokAt(toks, p).tok._tag === "TComma"
-                ? _Result_flatMap(
-                    ([elements, p2]) =>
-                      Ok(_tuple(Ast.ETuple(elements, toEnd(sp, toks, p2)), p2)) as Result<
-                        [Expr, number],
-                        PErr
-                      >,
-                    sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p + 1, [first]),
-                  )
-                : _Result_map(
-                    (p2: number) => _tuple(first, p2),
-                    expectTok(TRparen as Tok, toks, p),
-                  ),
-            parseExpr$(toks, pos + 1, hooks),
-          ),
-        (op) => parseRightSection(toks, op, sp, pos + 1, hooks),
-      );
+    : ((_v) =>
+        _v._tag === "Some" &&
+        _v.value[0]._tag === "IxOp" &&
+        (({ value: [{ op }] }) => nxt._tag !== "TMinus")(
+          _v as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
+            value: [
+              Extract<
+                Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][0],
+                { _tag: "IxOp" }
+              >,
+              Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][1],
+            ];
+          },
+        )
+          ? (({ value: [{ op }] }) => parseRightSection(toks, op, sp, pos + 1, hooks))(
+              _v as Extract<Option<[Infix, number]>, { _tag: "Some" }> & {
+                value: [
+                  Extract<
+                    Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][0],
+                    { _tag: "IxOp" }
+                  >,
+                  Extract<Option<[Infix, number]>, { _tag: "Some" }>["value"][1],
+                ];
+              },
+            )
+          : _Result_flatMap(
+              ([first, p]) =>
+                tokAt(toks, p).tok._tag === "TComma"
+                  ? _Result_flatMap(
+                      ([elements, p2]) =>
+                        Ok(_tuple(Ast.ETuple(elements, toEnd(sp, toks, p2)), p2)) as Result<
+                          [Expr, number],
+                          PErr
+                        >,
+                      sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p + 1, [first]),
+                    )
+                  : _Result_map(
+                      (p2: number) => _tuple(first, p2),
+                      expectTok(TRparen as Tok, toks, p),
+                    ),
+              parseExpr$(toks, pos + 1, hooks),
+            ))(infixAt(toks, pos + 1));
 };
 const parseAtom = (
   toks: LocTok[],
@@ -1767,19 +1811,14 @@ const parseDoBlockFrom = (
           >)
         : _Result_flatMap(
             ([exprs, p2]) =>
-              tokAt(toks, p2).tok._tag === "TSemi"
-                ? (errAt("do block cannot end with a semicolon", tokAt(toks, p2)) as Result<
+              _Result_flatMap(
+                (p3) =>
+                  Ok(_tuple(Ast.EDo(exprs, toEnd(start, toks, p3)), p3)) as Result<
                     [Expr, number],
                     PErr
-                  >)
-                : _Result_flatMap(
-                    (p3) =>
-                      Ok(_tuple(Ast.EDo(exprs, toEnd(start, toks, p3)), p3)) as Result<
-                        [Expr, number],
-                        PErr
-                      >,
-                    expectTok(TRbrace as Tok, toks, p2),
-                  ),
+                  >,
+                expectTok(TRbrace as Tok, toks, p2),
+              ),
             parseDoExprs(toks, p1, [] as Expr[], hooks),
           ),
     expectTok(TLbrace as Tok, toks, pos),
@@ -1798,7 +1837,12 @@ const parseDoExprs = (
     ([expr, p]) =>
       ((next: Expr[]) =>
         tokAt(toks, p).tok._tag === "TSemi"
-          ? parseDoExprs(toks, p + 1, next, hooks)
+          ? tokAt(toks, p + 1).tok._tag === "TRbrace"
+            ? (errAt("do block cannot end with a semicolon", tokAt(toks, p)) as Result<
+                [Expr[], number],
+                PErr
+              >)
+            : parseDoExprs(toks, p + 1, next, hooks)
           : (Ok(_tuple(next, p)) as Result<[Expr[], number], PErr>))(_Array_append(expr, acc)),
     parseExpr$(toks, pos, hooks),
   );

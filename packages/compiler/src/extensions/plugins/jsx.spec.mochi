@@ -38,6 +38,24 @@ testEach("JSX parse boundaries", [
     src: "let el = <div />",
     parse: parseWithoutJsx,
     want: "unexpected token lt"
+  },
+  {
+    label: "a hole that another bracket closes",
+    src: "let el = <div id={x) />",
+    parse: parseSrc,
+    want: "expected rbrace, got rparen"
+  },
+  {
+    label: "an error inside a hole is the one reported",
+    src: "let el = <div id={x + } />",
+    parse: parseSrc,
+    want: "unexpected token rbrace"
+  },
+  {
+    label: "a bare name after `=`",
+    src: "let el = <div id= x />",
+    parse: parseSrc,
+    want: "must be a string or an expression in braces"
   }
 ], row => switch row.parse(row.src) {
   | Err(e) => e.message |> Str.contains(row.want) |> ok

@@ -59,7 +59,7 @@ let genCtorsFrom = (s, ctors, h, refs, exported, i) => switch Array.get(i, ctors
   | Some(c) => let rest = genCtorsFrom(s, ctors, h, refs, exported, i + 1) in
       // Exported variants are a public runtime API — emit every factory.
       // Locals: a pattern `| TLet =>` only matches `_tag`, so skip the const
-      // unless the ctor is referenced as a value (`tok == TGt`, `jxExpectTok(TEof)`).
+      // unless the ctor is referenced as a value (`tok == TGt`, `expectTok(TEof, …)`).
       exported || Set.has(c.name, refs)
         ? Array.prepend(genCtor(c, hook2(h, s, c)), rest)
         : rest

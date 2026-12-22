@@ -1,5 +1,6 @@
 import type { Ctor, CtorField, Stmt, TypeExpr } from "./ast";
 import type { SpanAt } from "../infer/types";
+import type { PErr } from "../parser/cursor";
 
 export type CtorInfo = { owner: string; arity: number };
 export type Registry = { ctors: Map<string, CtorInfo>; types: Map<string, string[]> };
@@ -192,40 +193,37 @@ const seedRegDeclsFrom: <C, D, E>(
     }
   },
 );
-const ctorErr: <A, B, C, D>(
-  message: A,
-  sp: { end: B; start: C } & D,
-) => { message: A; start: C; end: B } = _curry(
+const ctorErr: <D>(message: string, sp: { end: number; start: number } & D) => PErr = _curry(
   2,
-  <A, B, C, D>(message: A, sp: { end: B; start: C } & D) => ({
+  <D>(message: string, sp: { end: number; start: number } & D) => ({
     message: message,
     start: sp.start,
     end: sp.end,
   }),
 );
-const ctorsInto: <A, C, D, E, F>(
+const ctorsInto: <A, E, F>(
   ctors: ({ name: string; fields: A[] } & E)[],
   i: number,
   owner: string,
-  sp: { end: C; start: D } & F,
+  sp: { end: number; start: number } & F,
   acc: Map<string, CtorInfo>,
-) => Result<Map<string, CtorInfo>, { message: string; start: D; end: C }> = _curry(
+) => Result<Map<string, CtorInfo>, PErr> = _curry(
   5,
-  <A, C, D, E, F>(
+  <A, E, F>(
     ctors: ({ name: string; fields: A[] } & E)[],
     i: number,
     owner: string,
-    sp: { end: C; start: D } & F,
+    sp: { end: number; start: number } & F,
     acc: Map<string, CtorInfo>,
   ) =>
     _Option_match(
       _Array_get(i, ctors),
-      () => Ok(acc) as Result<Map<string, CtorInfo>, { message: string; start: D; end: C }>,
+      () => Ok(acc) as Result<Map<string, CtorInfo>, PErr>,
       (c) =>
         _Map_has(c.name, acc)
           ? (Err(ctorErr(`duplicate constructor '${c.name}'`, sp)) as Result<
               Map<string, CtorInfo>,
-              { message: string; start: D; end: C }
+              PErr
             >)
           : ctorsInto(
               ctors,
@@ -236,21 +234,14 @@ const ctorsInto: <A, C, D, E, F>(
             ),
     ),
 );
-const buildLoop = (
-  stmts: Stmt[],
-  i: number,
-  reg: Registry,
-): Result<Registry, { message: string; start: number; end: number }> =>
+const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PErr> =>
   ((_v) =>
     _v._tag === "None"
-      ? (Ok(reg) as Result<Registry, { message: string; start: number; end: number }>)
+      ? (Ok(reg) as Result<Registry, PErr>)
       : _v._tag === "Some" && _v.value._tag === "SType"
         ? (({ value: { name, ctors, span: sp } }) =>
             _Map_has(name, reg.types)
-              ? (Err(ctorErr(`duplicate type '${name}'`, sp)) as Result<
-                  Registry,
-                  { message: string; start: number; end: number }
-                >)
+              ? (Err(ctorErr(`duplicate type '${name}'`, sp)) as Result<Registry, PErr>)
               : _Result_flatMap(
                   (cs: Map<string, CtorInfo>) =>
                     buildLoop(stmts, i + 1, {
@@ -277,9 +268,7 @@ const buildLoop = (
  * here, at the single derivation, so no later pass can see a registry check
  * didn't vouch for.
  */
-export const buildRegistry: (
-  stmts: Stmt[],
-) => Result<Registry, { message: string; start: number; end: number }> = (stmts: Stmt[]) =>
+export const buildRegistry: (stmts: Stmt[]) => Result<Registry, PErr> = (stmts: Stmt[]) =>
   _Result_map(
     (reg: Registry) => seedRegDeclsFrom(builtinDeclsFor(stmts), 0, reg),
     buildLoop(stmts, 0, emptyRegistry),

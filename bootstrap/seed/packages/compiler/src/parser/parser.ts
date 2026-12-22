@@ -3,8 +3,8 @@ import type { Expr, Stmt } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
-import type { BoundErr } from "../extensions/plugins/jsx";
 import type { PErr } from "./cursor";
+import type { BoundErr } from "../extensions/plugins/jsx";
 
 import type { Option, Result } from "@mochi/compiler/runtime";
 

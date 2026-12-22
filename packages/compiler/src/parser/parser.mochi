@@ -1,20 +1,9 @@
-// packages/compiler/src/parser/parser.mochi — the mochi parser, in mochi. Ported from src/parser.ts;
-// its contract is pinned by parser.spec.mochi, formatter round-trips, and the
-// compiler conformance corpus.
+// The entries of the parser, and how it recovers from an error.
 //
-// Shape notes vs the TS original:
-// - The mutable cursor (`pos`/`last`) becomes threading: every production takes
-//   `(toks, pos)` and returns `Ok((node, pos))` or `Err({ message, start, end })`.
-//   `to(start)` is derived — the last consumed token is `toks[pos - 1]`.
-// - `ParseAbort` (throw/catch) becomes Result threading: one `let?` bind per
-//   sequenced step (ADR 0017 — this file's original `Result.flatMap` chains
-//   were the pain measurement that motivated it, docs/PATH_TO_BOOTSTRAP.md §2.4).
-// - `Tok` and its constructors come from packages/compiler/src/lexer/lexer.mochi. They were once
-//   redeclared here before the module graph existed; lexer.mochi now owns them
-//   and imports nothing, so the edge adds no cycle.
-// - TS optional fields become Options (`doc`, `guard`, `rest`, `alias`), the
-//   `exported?` flag a plain bool, and `CtorField.type` is `fieldType` (`type`
-//   is a keyword here). Host adapters translate these shapes at the façade.
+// Every parser takes `(toks, pos)` and returns `Ok((node, pos))`, or `Err` at the
+// token that does not fit. From the bottom: `cursor` reads tokens, `parse-type`
+// and `parse-pat` read types and patterns, `parse-expr` expressions, and
+// `parse-stmt` one statement (ADR 0244).
 
 import * as Ast from "../ast/ast.mochi"
 import {

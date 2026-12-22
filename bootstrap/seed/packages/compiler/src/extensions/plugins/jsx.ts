@@ -3,6 +3,7 @@ import type { Expr, Field, Name, SeqElem } from "../../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../../infer/types";
 import type { Doc } from "../../doc/doc";
 import type { FormatApi } from "../../format/format-api";
+import type { PErr } from "../../parser/cursor";
 import type { Ctx } from "../../format/format";
 
 export type Hint = { title: string; start: number; end: number; replaceWith: string };
@@ -25,13 +26,11 @@ import {
   _Array_append,
   _Array_concat,
   _Array_find,
-  _Array_get,
   _Map_get,
   _Map_keys,
   _Option_exists,
   _Option_isSome,
   _Option_match,
-  _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
   _Str_codeAt,
@@ -75,23 +74,24 @@ import { closestName } from "../../errors/suggest";
 import * as Fmt from "../../format/format-api";
 import { cat, group, indent, line, softline, txt } from "../../doc/doc";
 import { intrinsicElements } from "./jsx-schema.gen";
+import {
+  tokAt,
+  spanOf,
+  toEnd,
+  errAt,
+  expectTok,
+  expectId,
+  expectLabel,
+  isUpper,
+} from "../../parser/cursor";
 import * as Lexer from "../../lexer/lexer";
 import {
-  TLet,
-  TType,
-  TExtern,
-  TSwitch,
-  TLoop,
-  TRecur,
-  TDo,
-  TImport,
-  TExport,
   TEq,
   TLbrace,
   TRbrace,
   TSpread,
-  TSlash,
   TMinus,
+  TSlash,
   TLt,
   TGt,
   TNum,
@@ -100,170 +100,6 @@ import {
   TId,
   TEof,
 } from "../../lexer/lexer";
-const jxTokName: (t: Tok) => string = (t: Tok) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TEq": {
-      return "eq";
-    }
-    case "TLbrace": {
-      return "lbrace";
-    }
-    case "TRbrace": {
-      return "rbrace";
-    }
-    case "TSpread": {
-      return "spread";
-    }
-    case "TSlash": {
-      return "slash";
-    }
-    case "TLt": {
-      return "lt";
-    }
-    case "TGt": {
-      return "gt";
-    }
-    case "TId": {
-      return "id";
-    }
-    case "TStr": {
-      return "str";
-    }
-    case "TNum": {
-      return "num";
-    }
-    case "TBool": {
-      return "bool";
-    }
-    case "TEof": {
-      return "eof";
-    }
-    default: {
-      return "tok";
-    }
-  }
-};
-const jxEofTok = { tok: TEof as Tok, start: 0, end: 0, doc: None };
-const jxTokAt = (toks: LocTok[], i: number): LocTok =>
-  _Option_unwrapOr(jxEofTok, _Array_get(i, toks));
-const jxSpanOf: <C>(lt: { end: number; start: number } & C) => SpanAt = <C>(
-  lt: { end: number; start: number } & C,
-) => ({ start: lt.start, end: lt.end });
-const jxToEnd: <C>(start: { start: number } & C, toks: LocTok[], pos: number) => SpanAt = _curry(
-  3,
-  <C>(start: { start: number } & C, toks: LocTok[], pos: number) => ({
-    start: start.start,
-    end: jxTokAt(toks, pos - 1).end,
-  }),
-);
-const jxErrAt: <A, B, C, D, E>(
-  message: A,
-  lt: { end: B; start: C } & E,
-) => Result<D, { message: A; start: C; end: B }> = _curry(
-  2,
-  <A, B, C, D, E>(message: A, lt: { end: B; start: C } & E) =>
-    Err({ message: message, start: lt.start, end: lt.end }) as Result<
-      D,
-      { message: A; start: C; end: B }
-    >,
-);
-const jxExpectTok = (
-  t: Tok,
-  toks: LocTok[],
-  pos: number,
-): Result<number, { message: string; start: number; end: number }> => {
-  const lt = jxTokAt(toks, pos);
-  return eq(lt.tok, t)
-    ? (Ok(pos + 1) as Result<number, { message: string; start: number; end: number }>)
-    : (jxErrAt(`expected ${jxTokName(t)}, got ${jxTokName(lt.tok)}`, lt) as Result<
-        number,
-        { message: string; start: number; end: number }
-      >);
-};
-const jxExpectId = (
-  toks: LocTok[],
-  pos: number,
-): Result<[Name, number], { message: string; start: number; end: number }> => {
-  const lt = jxTokAt(toks, pos);
-  const $match = lt.tok;
-  switch ($match._tag) {
-    case "TId": {
-      const { value: name } = $match;
-      return Ok(_tuple({ name: name, span: jxSpanOf(lt) }, pos + 1)) as Result<
-        [Name, number],
-        { message: string; start: number; end: number }
-      >;
-    }
-    default: {
-      const t = $match;
-      return jxErrAt(`expected id, got ${jxTokName(t)}`, lt) as Result<
-        [Name, number],
-        { message: string; start: number; end: number }
-      >;
-    }
-  }
-};
-/**
- * Keyword spelling, mirroring `parser.mochi`'s `keywordText` (ADR 0077). The
- * plugin carries its own copy for the same reason it carries `jxTokName`: it
- * sees the token stream, not the parser's internals.
- */
-const jxKeywordText: (t: Tok) => Option<string> = (t: Tok) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TLet": {
-      return Some("let") as Option<string>;
-    }
-    case "TType": {
-      return Some("type") as Option<string>;
-    }
-    case "TExtern": {
-      return Some("extern") as Option<string>;
-    }
-    case "TSwitch": {
-      return Some("switch") as Option<string>;
-    }
-    case "TLoop": {
-      return Some("loop") as Option<string>;
-    }
-    case "TRecur": {
-      return Some("recur") as Option<string>;
-    }
-    case "TDo": {
-      return Some("do") as Option<string>;
-    }
-    case "TImport": {
-      return Some("import") as Option<string>;
-    }
-    case "TExport": {
-      return Some("export") as Option<string>;
-    }
-    default: {
-      return None as Option<string>;
-    }
-  }
-};
-/**
- * Attribute name. A keyword is legal here (ADR 0077) — `type="button"` is the
- * case that forced it. A valueless attr lowers to `true`, not a reference, so
- * there is no pun to reject.
- */
-const jxExpectLabel = (
-  toks: LocTok[],
-  pos: number,
-): Result<[Name, number], { message: string; start: number; end: number }> => {
-  const lt = jxTokAt(toks, pos);
-  return _Option_match(
-    jxKeywordText(lt.tok),
-    () => jxExpectId(toks, pos),
-    (name) =>
-      Ok(_tuple({ name: name, span: jxSpanOf(lt) }, pos + 1)) as Result<
-        [Name, number],
-        { message: string; start: number; end: number }
-      >,
-  );
-};
 /**
  * Attribute names may contain hyphens (`data-testid`, `aria-label`). The lexer
  * splits those into label/minus/label, so glue the parts back together — but
@@ -271,8 +107,8 @@ const jxExpectLabel = (
  * become `id-x`.
  */
 const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] => {
-  const minusTok = jxTokAt(toks, pos);
-  const partTok = jxTokAt(toks, pos + 1);
+  const minusTok = tokAt(toks, pos);
+  const partTok = tokAt(toks, pos + 1);
   return minusTok.tok._tag === "TMinus" &&
     minusTok.start === acc.span.end &&
     partTok.start === minusTok.end
@@ -282,32 +118,22 @@ const jxAttrNameFrom = (toks: LocTok[], pos: number, acc: Name): [Name, number] 
               jxAttrNameFrom(toks, p1, {
                 name: `${acc.name}-${part.name}`,
                 span: { start: acc.span.start, end: part.span.end },
-              }))(
-              _v as Extract<
-                Result<[Name, number], { message: string; start: number; end: number }>,
-                { _tag: "Ok" }
-              >,
-            )
+              }))(_v as Extract<Result<[Name, number], PErr>, { _tag: "Ok" }>)
           : _v._tag === "Err"
             ? _tuple(acc, pos)
             : (() => {
                 throw new Error("non-exhaustive match");
-              })())(jxExpectLabel(toks, pos + 1))
+              })())(expectLabel(toks, pos + 1))
     : _tuple(acc, pos);
 };
 /**
- * `jxExpectLabel` plus any adjacent `-part` continuations.
+ * `expectLabel` plus any adjacent `-part` continuations.
  */
-const jxExpectAttrName = (
-  toks: LocTok[],
-  pos: number,
-): Result<[Name, number], { message: string; start: number; end: number }> =>
+const jxExpectAttrName = (toks: LocTok[], pos: number): Result<[Name, number], PErr> =>
   _Result_map(
     ([head, p1]: [Name, number]) => jxAttrNameFrom(toks, p1, head),
-    jxExpectLabel(toks, pos),
+    expectLabel(toks, pos),
   );
-const jxIsUpper: (s: string) => boolean = (s: string) =>
-  _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(0, s));
 const makeJsxCall: <B>(
   tagExpr: Expr,
   fields: Field[],
@@ -327,8 +153,8 @@ const makeJsxCall: <B>(
     toks: LocTok[],
     endPos: number,
   ) => {
-    const fullSpan: SpanAt = jxToEnd(jxSpanOf(startTok), toks, endPos);
-    const pragmaRef: Expr = Ast.ERef("h", jxSpanOf(startTok));
+    const fullSpan: SpanAt = toEnd(spanOf(startTok), toks, endPos);
+    const pragmaRef: Expr = Ast.ERef("h", spanOf(startTok));
     const propsRecord: Expr = Ast.ERecord(fields, spreadOpt, fullSpan);
     const childrenArr: Expr = Ast.EArr(children, fullSpan);
     return Ast.ECall(
@@ -339,23 +165,51 @@ const makeJsxCall: <B>(
     );
   },
 );
+/**
+ * The value after `=`: a string, or an expression in braces.
+ */
+const jsxAttrValue = (
+  toks: LocTok[],
+  pos: number,
+  name: string,
+  parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+): Result<[Expr, number], PErr> => {
+  const lt = tokAt(toks, pos);
+  const $match = lt.tok;
+  switch ($match._tag) {
+    case "TStr": {
+      const { value: v } = $match;
+      return Ok(_tuple(Ast.EStr(v, spanOf(lt)), pos + 1)) as Result<[Expr, number], PErr>;
+    }
+    case "TLbrace": {
+      return _Result_flatMap(
+        ([value, p]) =>
+          _Result_flatMap(
+            (p1) => Ok(_tuple(value, p1)) as Result<[Expr, number], PErr>,
+            expectTok(TRbrace as Tok, toks, p),
+          ),
+        parseExpr(toks, pos + 1),
+      );
+    }
+    default: {
+      return errAt(
+        `the value of JSX attribute '${name}' must be a string or an expression in braces, like ${name}={value}`,
+        lt,
+      ) as Result<[Expr, number], PErr>;
+    }
+  }
+};
 const parseJsxAttributes = (
   toks: LocTok[],
   pos: number,
   fieldsAcc: Field[],
   spreadAcc: Option<Expr>,
-  parseExpr: (
-    a: LocTok[],
-    b: number,
-  ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-): Result<[Field[], Option<Expr>, number], { message: string; start: number; end: number }> => {
-  const tk: Tok = jxTokAt(toks, pos).tok;
-  const nxt: Tok = jxTokAt(toks, pos + 1).tok;
+  parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+): Result<[Field[], Option<Expr>, number], PErr> => {
+  const tk: Tok = tokAt(toks, pos).tok;
+  const nxt: Tok = tokAt(toks, pos + 1).tok;
   return tk._tag === "TGt" || (tk._tag === "TSlash" && nxt._tag === "TGt")
-    ? (Ok(_tuple(fieldsAcc, spreadAcc, pos)) as Result<
-        [Field[], Option<Expr>, number],
-        { message: string; start: number; end: number }
-      >)
+    ? (Ok(_tuple(fieldsAcc, spreadAcc, pos)) as Result<[Field[], Option<Expr>, number], PErr>)
     : tk._tag === "TLbrace"
       ? _Result_flatMap(
           (p1) =>
@@ -370,51 +224,27 @@ const parseJsxAttributes = (
                       Some(spExpr) as Option<Expr>,
                       parseExpr,
                     ),
-                  jxExpectTok(TRbrace as Tok, toks, p2),
+                  expectTok(TRbrace as Tok, toks, p2),
                 ),
               parseExpr(toks, p1),
             ),
-          jxExpectTok(TSpread as Tok, toks, pos + 1),
+          expectTok(TSpread as Tok, toks, pos + 1),
         )
       : _Result_flatMap(
           ([attrId, p1]) =>
-            (([valExpr, p2]: [Expr, number]) => {
-              const field: Field = { name: attrId.name, nameSpan: attrId.span, value: valExpr };
-              return parseJsxAttributes(
-                toks,
-                p2,
-                _Array_append(field, fieldsAcc),
-                spreadAcc,
-                parseExpr,
-              );
-            })(
-              jxTokAt(toks, p1).tok._tag === "TEq"
-                ? ((pEq: number) =>
-                    ((_v) =>
-                      _v._tag === "TStr"
-                        ? (({ value: v }) =>
-                            _tuple(Ast.EStr(v, jxSpanOf(jxTokAt(toks, pEq))), pEq + 1))(_v)
-                        : _v._tag === "TLbrace"
-                          ? ((_v) =>
-                              _v._tag === "Ok"
-                                ? (({ value: [e, pR] }) => _tuple(e, pR + 1))(
-                                    _v as Extract<
-                                      Result<
-                                        [Expr, number],
-                                        { message: string; start: number; end: number }
-                                      >,
-                                      { _tag: "Ok" }
-                                    >,
-                                  )
-                                : _v._tag === "Err"
-                                  ? _tuple(Ast.EBool(true, attrId.span), pEq)
-                                  : (() => {
-                                      throw new Error("non-exhaustive match");
-                                    })())(parseExpr(toks, pEq + 1))
-                          : _tuple(Ast.EBool(true, attrId.span), pEq))(jxTokAt(toks, pEq).tok))(
-                    p1 + 1,
-                  )
-                : _tuple(Ast.EBool(true, attrId.span), p1),
+            _Result_flatMap(
+              ([valExpr, p2]) =>
+                ((field: Field) =>
+                  parseJsxAttributes(
+                    toks,
+                    p2,
+                    _Array_append(field, fieldsAcc),
+                    spreadAcc,
+                    parseExpr,
+                  ))({ name: attrId.name, nameSpan: attrId.span, value: valExpr }),
+              tokAt(toks, p1).tok._tag === "TEq"
+                ? jsxAttrValue(toks, p1 + 1, attrId.name, parseExpr)
+                : (Ok(_tuple(Ast.EBool(true, attrId.span), p1)) as Result<[Expr, number], PErr>),
             ),
           jxExpectAttrName(toks, pos),
         );
@@ -424,11 +254,8 @@ const parseJsxChildren = (
   toks: LocTok[],
   pos: number,
   acc: SeqElem[],
-  parseExpr: (
-    a: LocTok[],
-    b: number,
-  ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-): Result<[SeqElem[], number], { message: string; start: number; end: number }> => {
+  parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+): Result<[SeqElem[], number], PErr> => {
   let $expectedTag = expectedTag;
   let $toks = toks;
   let $pos = pos;
@@ -441,41 +268,34 @@ const parseJsxChildren = (
       acc = $acc,
       parseExpr = $parseExpr;
     {
-      const lt = jxTokAt(toks, pos);
+      const lt = tokAt(toks, pos);
       {
-        const nxt = jxTokAt(toks, pos + 1);
+        const nxt = tokAt(toks, pos + 1);
         if (lt.tok._tag === "TEof") {
-          return jxErrAt(
+          return errAt(
             expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag",
             lt,
-          ) as Result<[SeqElem[], number], { message: string; start: number; end: number }>;
+          ) as Result<[SeqElem[], number], PErr>;
         } else {
           if (lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash") {
             return expectedTag === ""
               ? _Result_flatMap(
-                  (p1) =>
-                    Ok(_tuple(acc, p1)) as Result<
-                      [SeqElem[], number],
-                      { message: string; start: number; end: number }
-                    >,
-                  jxExpectTok(TGt as Tok, toks, pos + 2),
+                  (p1) => Ok(_tuple(acc, p1)) as Result<[SeqElem[], number], PErr>,
+                  expectTok(TGt as Tok, toks, pos + 2),
                 )
               : _Result_flatMap(
                   ([closingId, p1]) =>
                     _Result_flatMap(
                       (p2) =>
                         closingId.name === expectedTag
-                          ? (Ok(_tuple(acc, p2)) as Result<
+                          ? (Ok(_tuple(acc, p2)) as Result<[SeqElem[], number], PErr>)
+                          : (errAt("mismatched JSX closing tag", lt) as Result<
                               [SeqElem[], number],
-                              { message: string; start: number; end: number }
-                            >)
-                          : (jxErrAt("mismatched JSX closing tag", lt) as Result<
-                              [SeqElem[], number],
-                              { message: string; start: number; end: number }
+                              PErr
                             >),
-                      jxExpectTok(TGt as Tok, toks, p1),
+                      expectTok(TGt as Tok, toks, p1),
                     ),
-                  jxExpectId(toks, pos + 2),
+                  expectId(toks, pos + 2),
                 );
           } else {
             if (lt.tok._tag === "TLt") {
@@ -504,7 +324,7 @@ const parseJsxChildren = (
                               _Array_append(Ast.SESpread(spChild), acc),
                               parseExpr,
                             ),
-                          jxExpectTok(TRbrace as Tok, toks, p1),
+                          expectTok(TRbrace as Tok, toks, p1),
                         ),
                       parseExpr(toks, pos + 2),
                     )
@@ -519,7 +339,7 @@ const parseJsxChildren = (
                               _Array_append(Ast.SEExpr(childExpr), acc),
                               parseExpr,
                             ),
-                          jxExpectTok(TRbrace as Tok, toks, p1),
+                          expectTok(TRbrace as Tok, toks, p1),
                         ),
                       parseExpr(toks, pos + 1),
                     );
@@ -531,7 +351,7 @@ const parseJsxChildren = (
                     const $recur0 = expectedTag;
                     const $recur1 = toks;
                     const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc);
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc);
                     const $recur4 = parseExpr;
                     $expectedTag = $recur0;
                     $toks = $recur1;
@@ -545,7 +365,7 @@ const parseJsxChildren = (
                     const $recur0 = expectedTag;
                     const $recur1 = toks;
                     const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.ENum(v, raw, jxSpanOf(lt))), acc);
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.ENum(v, raw, spanOf(lt))), acc);
                     const $recur4 = parseExpr;
                     $expectedTag = $recur0;
                     $toks = $recur1;
@@ -559,7 +379,7 @@ const parseJsxChildren = (
                     const $recur0 = expectedTag;
                     const $recur1 = toks;
                     const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EBool(v, jxSpanOf(lt))), acc);
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EBool(v, spanOf(lt))), acc);
                     const $recur4 = parseExpr;
                     $expectedTag = $recur0;
                     $toks = $recur1;
@@ -573,7 +393,7 @@ const parseJsxChildren = (
                     const $recur0 = expectedTag;
                     const $recur1 = toks;
                     const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, jxSpanOf(lt))), acc);
+                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc);
                     const $recur4 = parseExpr;
                     $expectedTag = $recur0;
                     $toks = $recur1;
@@ -582,9 +402,9 @@ const parseJsxChildren = (
                     $parseExpr = $recur4;
                     continue;
                   }
-                  return jxErrAt("unexpected token in JSX children", lt) as Result<
+                  return errAt("unexpected token in JSX children", lt) as Result<
                     [SeqElem[], number],
-                    { message: string; start: number; end: number }
+                    PErr
                   >;
                 }
               }
@@ -598,20 +418,17 @@ const parseJsxChildren = (
 const parseJsx = (
   toks: LocTok[],
   pos: number,
-  parseExpr: (
-    a: LocTok[],
-    b: number,
-  ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-): Result<[Expr, number], { message: string; start: number; end: number }> => {
-  const startTok = jxTokAt(toks, pos);
-  const nxt = jxTokAt(toks, pos + 1);
+  parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+): Result<[Expr, number], PErr> => {
+  const startTok = tokAt(toks, pos);
+  const nxt = tokAt(toks, pos + 1);
   return nxt.tok._tag === "TGt"
     ? _Result_flatMap(
         ([children, p1]: [SeqElem[], number]) =>
           Ok(
             _tuple(
               makeJsxCall(
-                Ast.EStr("Fragment", jxSpanOf(startTok)),
+                Ast.EStr("Fragment", spanOf(startTok)),
                 [] as Field[],
                 None as Option<Expr>,
                 children,
@@ -621,7 +438,7 @@ const parseJsx = (
               ),
               p1,
             ),
-          ) as Result<[Expr, number], { message: string; start: number; end: number }>,
+          ) as Result<[Expr, number], PErr>,
         parseJsxChildren("", toks, pos + 2, [] as SeqElem[], parseExpr),
       )
     : _Result_flatMap(
@@ -630,7 +447,7 @@ const parseJsx = (
             ((tagNameStr: string) =>
               _Result_flatMap(
                 ([fields, spreadOpt, p2]: [Field[], Option<Expr>, number]) => {
-                  const isSelfClosing: boolean = jxTokAt(toks, p2).tok._tag === "TSlash";
+                  const isSelfClosing: boolean = tokAt(toks, p2).tok._tag === "TSlash";
                   return _Result_flatMap(
                     (p3) =>
                       isSelfClosing
@@ -647,10 +464,7 @@ const parseJsx = (
                               ),
                               p3,
                             ),
-                          ) as Result<
-                            [Expr, number],
-                            { message: string; start: number; end: number }
-                          >)
+                          ) as Result<[Expr, number], PErr>)
                         : _Result_flatMap(
                             ([children, p4]: [SeqElem[], number]) =>
                               Ok(
@@ -666,43 +480,34 @@ const parseJsx = (
                                   ),
                                   p4,
                                 ),
-                              ) as Result<
-                                [Expr, number],
-                                { message: string; start: number; end: number }
-                              >,
+                              ) as Result<[Expr, number], PErr>,
                             parseJsxChildren(tagNameStr, toks, p3, [] as SeqElem[], parseExpr),
                           ),
                     isSelfClosing
-                      ? jxExpectTok(TGt as Tok, toks, p2 + 1)
-                      : jxExpectTok(TGt as Tok, toks, p2),
+                      ? expectTok(TGt as Tok, toks, p2 + 1)
+                      : expectTok(TGt as Tok, toks, p2),
                   );
                 },
                 parseJsxAttributes(toks, p1, [] as Field[], None as Option<Expr>, parseExpr),
               ))(firstId.name))(
-            jxIsUpper(firstId.name)
+            isUpper(firstId.name)
               ? Ast.ERef(firstId.name, firstId.span)
               : Ast.EStr(firstId.name, firstId.span),
           ),
-        jxExpectId(toks, pos + 1),
+        expectId(toks, pos + 1),
       );
 };
 const parseJsxAtom$ = (
   toks: LocTok[],
   pos: number,
-  parseExpr: (
-    a: LocTok[],
-    b: number,
-  ) => Result<[Expr, number], { message: string; start: number; end: number }>,
-): Result<Option<[Expr, number]>, { message: string; start: number; end: number }> =>
-  jxTokAt(toks, pos).tok._tag === "TLt"
+  parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+): Result<Option<[Expr, number]>, PErr> =>
+  tokAt(toks, pos).tok._tag === "TLt"
     ? _Result_map(
         (claim: [Expr, number]) => Some(claim) as Option<[Expr, number]>,
         parseJsx(toks, pos, parseExpr),
       )
-    : (Ok(None as Option<[Expr, number]>) as Result<
-        Option<[Expr, number]>,
-        { message: string; start: number; end: number }
-      >);
+    : (Ok(None as Option<[Expr, number]>) as Result<Option<[Expr, number]>, PErr>);
 /**
  * Parse hook: claim a leading `<…>`; otherwise Ok(None) fall-through.
  */
@@ -710,12 +515,9 @@ export const parseJsxAtom: _Curry<
   [
     toks: LocTok[],
     pos: number,
-    parseExpr: (
-      a: LocTok[],
-      b: number,
-    ) => Result<[Expr, number], { message: string; start: number; end: number }>,
+    parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ],
-  Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
+  Result<Option<[Expr, number]>, PErr>
 > = _curry(3, parseJsxAtom$);
 const inferJsxArrElems: <A, B, C>(
   elements: SeqElem[],
@@ -959,7 +761,7 @@ const jxTypeErr: <A>(message: string, sp: SpanAt) => Result<A, BoundErr> = _curr
     }) as Result<A, BoundErr>,
 );
 const isHandlerName: (name: string) => boolean = (name: string) =>
-  _Str_startsWith("on", name) && _Str_length(name) > 2 && jxIsUpper(_Str_slice(2, 3, name));
+  _Str_startsWith("on", name) && _Str_length(name) > 2 && isUpper(_Str_slice(2, 3, name));
 const isFnOrOpen: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {

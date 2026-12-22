@@ -283,25 +283,6 @@ let composeAt = (toks, pos) =>
   let b = tokAt(toks, pos + 1) in
     a.tok == TGt && b.tok == TGt && a.end == b.start
 
-/// The operator a token writes, if it writes one.
-let operatorAt = t => switch t {
-  | TPlus => operatorOf("add")
-  | TMinus => operatorOf("sub")
-  | TStar => operatorOf("mul")
-  | TSlash => operatorOf("div")
-  | TPercent => operatorOf("mod")
-  | TAndand => operatorOf("and")
-  | TOror => operatorOf("or")
-  | TConcat => operatorOf("concat")
-  | TEqeq => operatorOf("eq")
-  | TNeq => Some(NEQ)
-  | TLt => operatorOf("lt")
-  | TLte => operatorOf("lte")
-  | TGt => operatorOf("gt")
-  | TGte => operatorOf("gte")
-  | _ => None
-}
-
 /// What can stand between two operands.
 type Infix =
   | IxPipe
@@ -310,13 +291,49 @@ type Infix =
   | IxBacktick
   | IxOp(op: Operators.OperatorInfo)
 
+let operator = fnName =>
+  operatorOf(fnName) |> Option.map(op => (IxOp(op), op.prec))
+
+// Built once: the parser asks for the infix form after every operand.
+let PIPE = Some((IxPipe, PIPE_PREC))
+let FAST_PIPE = Some((IxFastPipe, FAST_PIPE_PREC))
+let BACKTICK = Some((IxBacktick, BACKTICK_PREC))
+let COMPOSE = Some((IxCompose, COMPOSE_PREC))
+let ADD = operator("add")
+let SUB = operator("sub")
+let MUL = operator("mul")
+let DIV = operator("div")
+let MOD = operator("mod")
+let AND = operator("and")
+let OR = operator("or")
+let CONCAT = operator("concat")
+let EQ = operator("eq")
+let NOT_EQ = Some((IxOp(NEQ), NEQ.prec))
+let LT = operator("lt")
+let LTE = operator("lte")
+let GT = operator("gt")
+let GTE = operator("gte")
+
 /// The infix form at `pos`, with how tightly it binds.
 let infixAt = (toks, pos) => switch tokAt(toks, pos).tok {
-  | TPipe => Some((IxPipe, PIPE_PREC))
-  | TTarrow => Some((IxFastPipe, FAST_PIPE_PREC))
-  | TBacktick => Some((IxBacktick, BACKTICK_PREC))
-  | TGt when composeAt(toks, pos) => Some((IxCompose, COMPOSE_PREC))
-  | t => operatorAt(t) |> Option.map(op => (IxOp(op), op.prec))
+  | TPipe => PIPE
+  | TTarrow => FAST_PIPE
+  | TBacktick => BACKTICK
+  | TPlus => ADD
+  | TMinus => SUB
+  | TStar => MUL
+  | TSlash => DIV
+  | TPercent => MOD
+  | TAndand => AND
+  | TOror => OR
+  | TConcat => CONCAT
+  | TEqeq => EQ
+  | TNeq => NOT_EQ
+  | TLt => LT
+  | TLte => LTE
+  | TGt => composeAt(toks, pos) ? COMPOSE : GT
+  | TGte => GTE
+  | _ => None
 }
 
 // Every operator is a call to its prelude function, and `!=` is `not(eq(…))`.
@@ -327,7 +344,7 @@ let opCall = (op: Operators.OperatorInfo, opSpan, left, right) =>
   let whole = spanning(exprSpan(left), exprSpan(right)) in
   let call = (fnName, args) =>
     Ast.ECall(Ast.ERef(fnName, opSpan), args, Some("op"), whole) in
-    op == NEQ
+    op.fnName == NEQ.fnName
       ? call("not", [call("eq", [left, right])])
       : call(op.fnName, [left, right])
 
@@ -612,11 +629,15 @@ let parseParen = (toks, pos, hooks) =>
   let nxt = tokAt(toks, pos + 1).tok in
     nxt == TRparen
       ? Ok((Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2))
-      : switch nxt == TMinus ? None : operatorAt(nxt) {
-        | Some(op) =>
-          // `(- x)` stays unary negation, so `-` has no right section.
-          toks->parseRightSection(op, sp, pos + 1, hooks)
-        | None => let? (first, p) = parseExpr(toks, pos + 1, hooks) in
+      : switch infixAt(toks, pos + 1) {
+        | Some((IxOp(op), _)) when // `(- x)` stays unary negation, so `-` has no right section.
+nxt != TMinus => toks->parseRightSection(
+            op,
+            sp,
+            pos + 1,
+            hooks
+          )
+        | _ => let? (first, p) = parseExpr(toks, pos + 1, hooks) in
             tokAt(toks, p).tok == TComma
               ? let? (elements, p2) = sepTo(
                 TRparen,
@@ -837,16 +858,16 @@ let parseDoBlockFrom = (toks, start, pos, hooks) =>
     tokAt(toks, p1).tok == TRbrace
       ? errAt("do block needs a final expression", tokAt(toks, p1))
       : let? (exprs, p2) = toks->parseDoExprs(p1, [], hooks) in
-        tokAt(toks, p2).tok == TSemi
-          ? errAt("do block cannot end with a semicolon", tokAt(toks, p2))
-          : let? p3 = expectTok(TRbrace, toks, p2) in
-            Ok((Ast.EDo(exprs, toEnd(start, toks, p3)), p3))
+      let? p3 = expectTok(TRbrace, toks, p2) in
+        Ok((Ast.EDo(exprs, toEnd(start, toks, p3)), p3))
 
 let parseDoExprs = (toks, pos, acc, hooks) =>
   let? (expr, p) = toks->parseExpr(pos, hooks) in
   let next = Array.append(expr, acc) in
     tokAt(toks, p).tok == TSemi
-      ? toks->parseDoExprs(p + 1, next, hooks)
+      ? tokAt(toks, p + 1).tok == TRbrace
+        ? errAt("do block cannot end with a semicolon", tokAt(toks, p))
+        : toks->parseDoExprs(p + 1, next, hooks)
       : Ok((next, p))
 
 // `loop (acc = 0, i = 0) { body }` — tail-recursion loop (ADR 0056).
