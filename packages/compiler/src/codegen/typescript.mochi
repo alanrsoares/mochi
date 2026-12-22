@@ -11,6 +11,7 @@
 // `unionGenericNames`; the annotation hooks land in a later slice.
 
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 
 import {
@@ -42,12 +43,11 @@ import {
   isTsPrimTy,
   jsGenOpts,
   primOperandAt,
-  spanKey,
   typeAtTable
 } from "./gen-opts.mochi"
 import { jsDoc } from "./decls.mochi"
 import { codegenWith, runtimeDepNames } from "./codegen.mochi"
-import { inferProgramTypes, exprSpan } from "../infer/infer.mochi"
+import { inferProgramTypes } from "../infer/infer.mochi"
 import {
   bindingHooksFor,
   runBindingHooks

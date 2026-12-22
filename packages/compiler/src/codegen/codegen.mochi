@@ -4,10 +4,10 @@
 // conformance snapshots, and fixpoint pin its output (ADR 0131 / 0135).
 
 import * as Ast from "../ast/ast.mochi"
+import { localBinderNames } from "../ast/names.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { arrTempKey } from "./pattern.mochi"
-import { localBinderNames } from "../infer/local-names.mochi"
 import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors.mochi"
 import { isPrimTy, jsGenOpts, primOperandAt } from "./gen-opts.mochi"
 import { hook2, tempName } from "./gen-ctx.mochi"

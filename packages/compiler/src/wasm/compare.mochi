@@ -1,14 +1,14 @@
 // packages/compiler/src/wasm/compare.mochi — structural `==`, `compare` and hashing, one function
 // per struct type (ADR 0179, 0193, 0222).
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
-import { exprSpan } from "../infer/infer.mochi"
 import { listTy } from "./arrays.mochi"
-import { spanKey, children } from "./lift.mochi"
 import {
   RF64,
   RI32,

@@ -1,4 +1,4 @@
-import type { Expr, MatchArm, PatField, Pattern, SeqElem, TypeExpr } from "../ast/ast";
+import type { Expr, MatchArm, PatField, Pattern, SeqElem } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { GCtx } from "./gen-ctx";
 
@@ -68,7 +68,6 @@ import {
   _Array_append,
   _Array_contains,
   _Array_get,
-  _Array_prepend,
   _Map_get,
   _Map_has,
   _Option_exists,
@@ -91,6 +90,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { hasPipeHole, pipeAsCall } from "../ast/pipe";
 import * as Gen from "./gen-ctx";
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern";
 import { hook1 } from "./gen-ctx";
@@ -332,40 +332,6 @@ const curries$ = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
  * an unknown callee still applies the result (ADR 0200).
  */
 export const curries: _Curry<[ctx: GCtx, arity: number, sp: SpanAt], boolean> = _curry(3, curries$);
-const isPipeHole: (a: Expr) => boolean = (a: Expr) =>
-  ((_v) => (_v._tag === "ERef" && _v.name === "_" ? true : false))(a);
-const hasPipeHole: (right: Expr) => boolean = (right: Expr) => {
-  const $match = right;
-  switch ($match._tag) {
-    case "ECall": {
-      const { args: rargs } = $match;
-      return someOf(isPipeHole, rargs);
-    }
-    default: {
-      return false;
-    }
-  }
-};
-const fillPipeHole = (left: Expr, right: Expr, sp: SpanAt): Expr => {
-  const $match = right;
-  switch ($match._tag) {
-    case "ECall": {
-      const { fn: rfn, args: rargs, origin } = $match;
-      const atom: boolean = ((_v) => (_v._tag === "ERef" ? true : isPrimLit(left)))(left);
-      const v: Expr = atom ? left : Ast.ERef("$pipe", sp);
-      const call: Expr = Ast.ECall(
-        rfn,
-        map((a: Expr) => (isPipeHole(a) ? v : a), rargs),
-        origin,
-        sp,
-      );
-      return atom ? call : Ast.ELetIn("$pipe", sp, None as Option<TypeExpr>, left, call, sp);
-    }
-    default: {
-      return right;
-    }
-  }
-};
 export const PfCall = (_0: Expr): PipeForm => ({ _tag: "PfCall", _0 });
 export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
   _0: Expr,
@@ -373,19 +339,13 @@ export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
 ) => PipeForm;
 export const PfApply: PipeForm = { _tag: "PfApply" };
 const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt): PipeForm =>
-  hasPipeHole(right)
-    ? PfCall(fillPipeHole(left, right, sp))
+  fast || hasPipeHole(right)
+    ? PfCall(pipeAsCall(left, right, fast, sp))
     : ((_v) =>
         _v._tag === "ECall"
-          ? (({ fn: rfn, args: rargs, origin }) =>
-              fast
-                ? PfCall(Ast.ECall(rfn, _Array_prepend(left, rargs), origin, sp))
-                : ctx.flattenPipe
-                  ? PfFlat(rfn, _Array_append(left, rargs))
-                  : (PfApply as PipeForm))(_v)
-          : fast
-            ? PfCall(Ast.ECall(right, [left], None as Option<string>, sp))
-            : (PfApply as PipeForm))(right);
+          ? (({ fn, args }) =>
+              ctx.flattenPipe ? PfFlat(fn, _Array_append(left, args)) : (PfApply as PipeForm))(_v)
+          : (PfApply as PipeForm))(right);
 export const pipeForm: _Curry<
   [ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt],
   PipeForm

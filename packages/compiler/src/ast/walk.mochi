@@ -1,0 +1,172 @@
+// The direct subexpressions of an expression. A pass that treats most nodes
+// alike reads or maps them here. Each node kind has its own arm, so a new kind
+// is a compile error in this module.
+
+import * as Ast from "./ast.mochi"
+
+// Whether a call is operator sugar (ADR 0161): its callee is the prelude's,
+// never a local or a linked name. A labeled call's callee is a reference.
+let isOp = origin => switch origin { | Some("op") => true | _ => false }
+
+/// The expression of a sequence literal's element or spread.
+export let slotExpr = el => switch el {
+  | Ast.SEExpr(e) => e
+  | Ast.SESpread(e) => e
+}
+
+/// The element and spread expressions of a sequence literal, in order.
+export let elemExprs = elems => elems |> map(slotExpr)
+
+/// A sequence literal's elements with `f` applied to each expression.
+export let mapElems = (elems, f) =>
+  elems
+    |> map(el => switch el {
+      | Ast.SEExpr(x) => Ast.SEExpr(f(x))
+      | Ast.SESpread(x) => Ast.SESpread(f(x))
+    })
+
+/// The expressions of an interpolation's parts, in order.
+export let interpExprs = parts =>
+  parts
+    |> Array.flatMap(p => switch p {
+      | Ast.IPExpr(x) => [x]
+      | Ast.IPLit(_) => []
+    })
+
+/// A labeled parameter's name, whether it is optional, and its default.
+export let labelOf = p => switch p {
+  | Ast.LPLabeled(name, _, optional, dflt) => Some((name, optional, dflt))
+  | Ast.LPSpanned(inner, _) => labelOf(inner)
+  | _ => None
+}
+
+/// The defaults of a lambda's labeled parameters, in order.
+export let paramDefaults = params =>
+  params
+    |> Array.flatMap(p => switch labelOf(p) {
+      | Some((_, _, Some(d))) => [d]
+      | _ => []
+    })
+
+/// A parameter with `f` applied to its default.
+export let mapDefault = (p, f) => switch p {
+  | Ast.LPLabeled(name, annot, optional, Some(d)) => Ast.LPLabeled(
+      name,
+      annot,
+      optional,
+      Some(f(d))
+    )
+  | Ast.LPSpanned(inner, sps) => Ast.LPSpanned(mapDefault(inner, f), sps)
+  | _ => p
+}
+
+/// The direct subexpressions of an expression. An operator's callee is the
+/// prelude's, so it is not one.
+export let children = e => switch e {
+  | Ast.ERef(_, _) => []
+  | Ast.ENum(_, _, _) => []
+  | Ast.EUnit(_) => []
+  | Ast.EBool(_, _) => []
+  | Ast.EStr(_, _) => []
+  | Ast.ECall(fn, args, origin, _) => (isOp(origin) ? [] : [fn]) ++ args
+  | Ast.ELambda(params, body, _) => paramDefaults(params) ++ [body]
+  | Ast.ELetIn(_, _, _, value, body, _) => [value, body]
+  | Ast.ELetBind(_, _, _, value, body, _) => [value, body]
+  | Ast.EPipe(left, right, _, _) => [left, right]
+  | Ast.ETernary(c, t, f, _) => [c, t, f]
+  | Ast.EMatch(scrut, arms, _) => [scrut]
+      ++ Array.flatMap(
+        arm => Option.mapOr([], g => [g], arm.guard) ++ [arm.body],
+        arms
+      )
+  | Ast.ERecord(fields, spread, _) => (fields |> map(f => f.value))
+      ++ Option.mapOr([], s => [s], spread)
+  | Ast.EField(target, _, _, _) => [target]
+  | Ast.ELoop(params, body, _) => (params |> map(p => p.init)) ++ [body]
+  | Ast.ERecur(args, _) => args
+  | Ast.ETuple(es, _) => es
+  | Ast.EDo(es, _) => es
+  | Ast.EArr(elems, _) => elemExprs(elems)
+  | Ast.EList(elems, _) => elemExprs(elems)
+  | Ast.ESet(elems, _) => elemExprs(elems)
+  | Ast.EMap(entries, _) => entries |> Array.flatMap(x => [x.key, x.value])
+  | Ast.EInterp(parts, _) => interpExprs(parts)
+}
+
+/// An expression with `f` applied to each of its `children`.
+export let mapChildren = (e, f) => switch e {
+  | Ast.ERef(_, _) => e
+  | Ast.ENum(_, _, _) => e
+  | Ast.EUnit(_) => e
+  | Ast.EBool(_, _) => e
+  | Ast.EStr(_, _) => e
+  | Ast.ECall(fn, args, origin, sp) => Ast.ECall(
+      isOp(origin) ? fn : f(fn),
+      args |> map(f),
+      origin,
+      sp
+    )
+  | Ast.ELambda(params, body, sp) => Ast.ELambda(
+      params |> map(p => mapDefault(p, f)),
+      f(body),
+      sp
+    )
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
+      name,
+      ns,
+      annot,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      monad,
+      f(value),
+      f(body),
+      sp
+    )
+  | Ast.EPipe(left, right, fast, sp) => Ast.EPipe(f(left), f(right), fast, sp)
+  | Ast.ETernary(c, t, x, sp) => Ast.ETernary(f(c), f(t), f(x), sp)
+  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
+      f(scrut),
+      arms
+        |> map(a => { ...a, guard: Option.map(f, a.guard), body: f(a.body) }),
+      sp
+    )
+  | Ast.ERecord(fields, spread, sp) => Ast.ERecord(
+      fields |> map(x => { ...x, value: f(x.value) }),
+      Option.map(f, spread),
+      sp
+    )
+  | Ast.EField(target, name, optional, sp) => Ast.EField(
+      f(target),
+      name,
+      optional,
+      sp
+    )
+  | Ast.ELoop(params, body, sp) => Ast.ELoop(
+      params |> map(p => { ...p, init: f(p.init) }),
+      f(body),
+      sp
+    )
+  | Ast.ERecur(args, sp) => Ast.ERecur(args |> map(f), sp)
+  | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
+  | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
+  | Ast.EArr(elems, sp) => Ast.EArr(mapElems(elems, f), sp)
+  | Ast.EList(elems, sp) => Ast.EList(mapElems(elems, f), sp)
+  | Ast.ESet(elems, sp) => Ast.ESet(mapElems(elems, f), sp)
+  | Ast.EMap(entries, sp) => Ast.EMap(
+      entries |> map(x => { key: f(x.key), value: f(x.value) }),
+      sp
+    )
+  | Ast.EInterp(parts, sp) => Ast.EInterp(
+      parts
+        |> map(p => switch p {
+          | Ast.IPExpr(x) => Ast.IPExpr(f(x))
+          | lit => lit
+        }),
+      sp
+    )
+}

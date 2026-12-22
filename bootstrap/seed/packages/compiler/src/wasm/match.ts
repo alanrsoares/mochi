@@ -1,5 +1,4 @@
 import type { PatField, Pattern } from "../ast/ast";
-import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/parser";
 import type { WasmArr, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
@@ -39,6 +38,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { patSpan } from "../ast/spans";
 import * as Context from "./context";
 import {
   RF64,
@@ -89,66 +89,6 @@ const patKind: (p: Pattern) => string = (p: Pattern) =>
                         },
                       )
                     : "pattern")(p);
-const patSpan: (p: Pattern) => SpanAt = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PWild": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PAs": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PLit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PTuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PRecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PCtor": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "POr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const orAll: (cs: number[][]) => number[] = (cs: number[][]) =>
   ((_v) =>
     _v.length === 0

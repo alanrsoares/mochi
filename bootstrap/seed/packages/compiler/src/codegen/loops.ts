@@ -59,24 +59,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { mapChildren, slotExpr } from "../ast/walk";
 import { allOf, someOf } from "./pattern";
-import { mapKids } from "../infer/infer";
-const seqElemExpr: (el: SeqElem) => Expr = (el: SeqElem) => {
-  const $match = el;
-  switch ($match._tag) {
-    case "SEExpr": {
-      const { expr: e } = $match;
-      return e;
-    }
-    case "SESpread": {
-      const { expr: e } = $match;
-      return e;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
   while (true) {
     {
@@ -167,15 +151,15 @@ export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
       }
       if ($loopMatch._tag === "EArr") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => hasRecur(slotExpr(el)), elements);
       }
       if ($loopMatch._tag === "EList") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => hasRecur(slotExpr(el)), elements);
       }
       if ($loopMatch._tag === "ESet") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => hasRecur(seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => hasRecur(slotExpr(el)), elements);
       }
       if ($loopMatch._tag === "EMap") {
         const { entries } = $loopMatch;
@@ -530,15 +514,15 @@ const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
       }
       if ($loopMatch._tag === "EArr") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => capturesAny(names, inLam, slotExpr(el)), elements);
       }
       if ($loopMatch._tag === "EList") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => capturesAny(names, true, seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => capturesAny(names, true, slotExpr(el)), elements);
       }
       if ($loopMatch._tag === "ESet") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => capturesAny(names, inLam, slotExpr(el)), elements);
       }
       if ($loopMatch._tag === "EMap") {
         const { entries } = $loopMatch;
@@ -740,7 +724,7 @@ const tailLoop = (f: string, lam: Expr): Expr => {
   }
 };
 const tailLoopsIn: (e: Expr) => Expr = (e: Expr) => {
-  const $match = mapKids(e, tailLoopsIn);
+  const $match = mapChildren(e, tailLoopsIn);
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan: ns, annot, value, body, span: sp } = $match;

@@ -1,10 +1,11 @@
 // packages/compiler/src/wasm/context.mochi — what the code of one function can refer to: functions,
 // constructors, globals, externs and locals, with the lookups on them.
 import * as Ast from "../ast/ast.mochi"
+import { spanKey } from "../ast/spans.mochi"
+import { freeRefs } from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Code from "./code.mochi"
 import * as Layout from "./layout.mochi"
-import { spanKey, freeRefs } from "./lift.mochi"
 import {
   RRef,
   RNever,

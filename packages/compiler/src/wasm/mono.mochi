@@ -10,23 +10,14 @@
 // types only. Instance bodies are walked the same way until no new instance
 // appears. Without polymorphic recursion this ends.
 import * as Ast from "../ast/ast.mochi"
+import { spanKey } from "../ast/spans.mochi"
+import { children, mapChildren } from "../ast/walk.mochi"
+import { binders, freeRefs, groupLambda, localGroup } from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import { freeInType, widenLits } from "../infer/schemes.mochi"
 import { showType } from "../infer/types.mochi"
-import {
-  children,
-  freeRefs,
-  groupLambda,
-  localGroup,
-  mapChildren,
-  paramNames,
-  rebinds,
-  spanKey,
-  synSpan,
-  uniqueLocals,
-  withGroup
-} from "./lift.mochi"
+import { paramNames, synSpan, uniqueLocals, withGroup } from "./lift.mochi"
 import {
   globals,
   renamedGlobals,
@@ -880,7 +871,7 @@ let hoistIn = (e, c: HoistCtx) => switch e {
     // name such a capture, so the capture goes by an alias.
     let hidden = Array.length(wanted) == 0
       ? Set.empty
-      : lams ++ [rest] |> Array.flatMap(rebinds) |> Set.fromArray in
+      : lams ++ [rest] |> Array.flatMap(binders) |> Set.fromArray in
     let aliasOf = (n: string) =>
       Set.has(n, hidden) ? "${n}$cap${show(ns0.start)}" : n in
     // A capture has one type, which its parameter takes. An alias is bound

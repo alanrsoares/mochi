@@ -102,6 +102,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { exprSpan, spanKey } from "../ast/spans";
 import * as Schemes from "../infer/schemes";
 import {
   mkSt,
@@ -128,10 +129,10 @@ import {
 } from "../infer/schemes";
 import { builtinTypeDecls, keysOf } from "../ast/ctors";
 import { jsStringLit } from "./literals";
-import { isTsPrimTy, jsGenOpts, primOperandAt, spanKey, typeAtTable } from "./gen-opts";
+import { isTsPrimTy, jsGenOpts, primOperandAt, typeAtTable } from "./gen-opts";
 import { jsDoc } from "./decls";
 import { codegenWith, runtimeDepNames } from "./codegen";
-import { inferProgramTypes, exprSpan } from "../infer/infer";
+import { inferProgramTypes } from "../infer/infer";
 import { bindingHooksFor, runBindingHooks } from "../extensions/extensions";
 import {
   genericNames,
@@ -2056,37 +2057,34 @@ const scopedSpansInParts = (parts: InterpPart[], i: number): SpanAt[] =>
           : (() => {
               throw new Error("non-exhaustive match");
             })())(_Array_get(i, parts));
-const scopedNamesAt: <A, B, C, D>(
-  spans: ({ start: A; end: B } & D)[],
+const scopedNamesAt: <A>(
+  spans: SpanAt[],
   i: number,
-  names: C,
-  acc: Map<string, C>,
-) => Map<string, C> = _curry(
-  4,
-  <A, B, C, D>(spans: ({ start: A; end: B } & D)[], i: number, names: C, acc: Map<string, C>) => {
-    while (true) {
-      {
-        const $loopMatch = _Array_get(i, spans);
-        if ($loopMatch._tag === "None") {
-          return acc;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: sp } = $loopMatch;
-          const $recur0 = spans;
-          const $recur1 = i + 1;
-          const $recur2 = names;
-          const $recur3 = _Map_set(spanKey(sp), names, acc);
-          spans = $recur0;
-          i = $recur1;
-          names = $recur2;
-          acc = $recur3;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+  names: A,
+  acc: Map<string, A>,
+) => Map<string, A> = _curry(4, <A>(spans: SpanAt[], i: number, names: A, acc: Map<string, A>) => {
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, spans);
+      if ($loopMatch._tag === "None") {
+        return acc;
       }
+      if ($loopMatch._tag === "Some") {
+        const { value: sp } = $loopMatch;
+        const $recur0 = spans;
+        const $recur1 = i + 1;
+        const $recur2 = names;
+        const $recur3 = _Map_set(spanKey(sp), names, acc);
+        spans = $recur0;
+        i = $recur1;
+        names = $recur2;
+        acc = $recur3;
+        continue;
+      }
+      throw new Error("non-exhaustive match");
     }
-  },
-);
+  }
+});
 /**
  * Each annotatable node nested in a GENERIC binding's value body -> that
  * binding's letter map (ADR 0042), after record-alias pins (ADR 0106). Scoped
@@ -2152,20 +2150,20 @@ const scopedNamesFrom: <A>(
  * The TS-backend options: every hook resolved against this module's inference
  * metadata. This is where `inferProgramTypes` and `codegenWith` actually meet.
  */
-export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
+export const tsGenOpts: <A, B, C>(
   stmts: Stmt[],
-  env: Map<string, { vars: number[]; rvars: number[]; ty: Ty } & E>,
-  types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[],
-  letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[],
+  env: Map<string, { vars: number[]; rvars: number[]; ty: Ty } & A>,
+  types: ({ span: SpanAt; ty: Ty } & B)[],
+  letParams: ({ span: SpanAt; ty: Ty } & C)[],
   aliases: Map<string, AliasInfo>,
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => GenOpts = _curry(
   6,
-  <A, B, C, D, E, F, G, H, I>(
+  <A, B, C>(
     stmts: Stmt[],
-    env: Map<string, { vars: number[]; rvars: number[]; ty: Ty } & E>,
-    types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[],
-    letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[],
+    env: Map<string, { vars: number[]; rvars: number[]; ty: Ty } & A>,
+    types: ({ span: SpanAt; ty: Ty } & B)[],
+    letParams: ({ span: SpanAt; ty: Ty } & C)[],
     aliases: Map<string, AliasInfo>,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
   ) => {
@@ -2175,7 +2173,7 @@ export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
       stmts,
       env,
       0,
-      new Map<string, { vars: number[]; rvars: number[]; ty: Ty } & E>(),
+      new Map<string, { vars: number[]; rvars: number[]; ty: Ty } & A>(),
     );
     const recs: Map<string, string> = withoutAmbiguousAlias$(
       recordAliasIndex(aliases),
@@ -2282,7 +2280,7 @@ export const tsGenOpts: <A, B, C, D, E, F, G, H, I>(
             ? (({ fn: { name }, args }) =>
                 isUpperStart(name) ||
                 _Option_exists(
-                  (sc: { ty: Ty; vars: number[]; rvars: number[] } & E) =>
+                  (sc: { ty: Ty; vars: number[]; rvars: number[] } & A) =>
                     hasPhantomResult(sc, length(args)),
                   _Map_get(name, env),
                 )
@@ -2475,11 +2473,11 @@ const hasJsxStmts: (stmts: Stmt[]) => boolean = (stmts: Stmt[]) =>
  * field keys (so destructuring an imported ctor emits the right names) and the
  * `import type { … }` lines its driver computed from the emitted text.
  */
-export const emitTsModuleWith: <A, B, C, D, E, F, G, H, I>(
+export const emitTsModuleWith: <A, B, C>(
   stmts: Stmt[],
-  env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>,
-  types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[],
-  letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[],
+  env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>,
+  types: ({ span: SpanAt; ty: Ty } & B)[],
+  letParams: ({ span: SpanAt; ty: Ty } & C)[],
   aliases: Map<string, AliasInfo>,
   imported: Map<string, string[]>,
   importLines: string[],
@@ -2491,11 +2489,11 @@ export const emitTsModuleWith: <A, B, C, D, E, F, G, H, I>(
   bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
 ) => string = _curry(
   13,
-  <A, B, C, D, E, F, G, H, I>(
+  <A, B, C>(
     stmts: Stmt[],
-    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>,
-    types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[],
-    letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[],
+    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>,
+    types: ({ span: SpanAt; ty: Ty } & B)[],
+    letParams: ({ span: SpanAt; ty: Ty } & C)[],
     aliases: Map<string, AliasInfo>,
     imported: Map<string, string[]>,
     importLines: string[],
@@ -2585,11 +2583,11 @@ ${body}`,
  * The docstring-retaining default (ADR 0099); `--no-docs` callers reach for
  * `emitTsModuleWith`.
  */
-export const emitTsModule: <A, B, C, D, E, F, G, H, I>(
+export const emitTsModule: <A, B, C>(
   stmts: Stmt[],
-  env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>,
-  types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[],
-  letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[],
+  env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>,
+  types: ({ span: SpanAt; ty: Ty } & B)[],
+  letParams: ({ span: SpanAt; ty: Ty } & C)[],
   aliases: Map<string, AliasInfo>,
   imported: Map<string, string[]>,
   importLines: string[],
@@ -2599,11 +2597,11 @@ export const emitTsModule: <A, B, C, D, E, F, G, H, I>(
   runtimeImport: string,
 ) => string = _curry(
   11,
-  <A, B, C, D, E, F, G, H, I>(
+  <A, B, C>(
     stmts: Stmt[],
-    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>,
-    types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[],
-    letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[],
+    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>,
+    types: ({ span: SpanAt; ty: Ty } & B)[],
+    letParams: ({ span: SpanAt; ty: Ty } & C)[],
     aliases: Map<string, AliasInfo>,
     imported: Map<string, string[]>,
     importLines: string[],

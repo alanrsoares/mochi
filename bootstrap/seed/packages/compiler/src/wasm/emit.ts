@@ -90,11 +90,13 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { children, interpExprs } from "../ast/walk";
+import { freeRefs } from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import * as Code from "./code";
 import * as Context from "./context";
-import { interpExprs, freeRefs, children, uses } from "./lift";
+import { uses } from "./lift";
 import {
   RStr,
   RNever,

@@ -33,6 +33,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { typeSpan } from "../ast/spans";
 import * as Lexer from "../lexer/lexer";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
@@ -124,46 +125,6 @@ const hoverOf = (candidates: Candidate[], offset: number): Option<Hover> =>
     ),
   );
 const undocumented: (code: string) => Hover = (code: string) => ({ code: code, doc: None });
-const typeSpan: (t: TypeExpr) => SpanAt = (t: TypeExpr) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyName": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyArrow": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyApp": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyTuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyQual": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyLit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyUnion": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const typeParts: (t: TypeExpr) => TypeExpr[] = (t: TypeExpr) => {
   const $match = t;
   switch ($match._tag) {

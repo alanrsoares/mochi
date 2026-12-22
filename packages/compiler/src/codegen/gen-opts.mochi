@@ -2,7 +2,7 @@
 // hooks that both backends build from inferred types (ADR 0171).
 
 import * as Ast from "../ast/ast.mochi"
-import { exprSpan } from "../infer/infer.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
 import { TyCon, TyFn, TyOneOf, TySingleton } from "../infer/types.mochi"
 
 // Every hook is an `Option<fn>`. `jsGenOpts` leaves each one `None`, so the JS
@@ -90,9 +90,6 @@ export let jsGenOpts : GenOpts = {
   moduleExt: ".js",
   docs: true
 }
-
-/// Per-node types are keyed by span text, so a lookup is one Map hit.
-export let spanKey = sp => "${show(sp.start)}:${show(sp.end)}"
 
 /// Later records win when two nodes share a span — `zonkRecorded` already put
 /// them in source order, and `Map.fromEntries` keeps the last value per key.

@@ -2,6 +2,7 @@
 // spine, and the names they bind.
 
 import * as Ast from "../ast/ast.mochi"
+import { bindAll, paramBinds, splitParams } from "../ast/names.mochi"
 
 // Collapse `(x) => (y) => e` (curried lambdas), `(x, y) => e`, or a mix
 // into one flat parameter list plus a final body. mochi types treat
@@ -11,21 +12,8 @@ import * as Ast from "../ast/ast.mochi"
 // A trailing labeled group is ONE JS parameter (`$lab`, then `$lab1`, … for a
 // curried chain); `genLabeledFill` destructures it back into the body's names,
 // filling defaults there rather than at the call site (ADR 0098 §2).
-let isLabeledParam = p => switch p {
-  | Ast.LPLabeled(_, _, _, _) => true
-  | Ast.LPSpanned(inner, _) => isLabeledParam(inner)
-  | _ => false
-}
-
-let splitLamParams = (params, positional, labeled) => switch params {
-  | [] => (positional, labeled)
-  | [p, ...rest] => isLabeledParam(p)
-      ? splitLamParams(rest, positional, Array.append(p, labeled))
-      : splitLamParams(rest, Array.append(p, positional), labeled)
-}
-
 let absorbParams = (params, acc, fills, labN) =>
-  let (positional, labeled) = splitLamParams(params, [], []) in
+  let (positional, labeled) = splitParams(params) in
   let acc1 = Array.concat(acc, positional) in
     switch labeled {
       | [] => (acc1, fills, labN)
@@ -75,46 +63,11 @@ export let genParam = p => switch p {
     name
 }
 
-// Every JS binding a lambda parameter introduces — a `const` may not reuse one.
-let paramNames = p => switch p {
-  | Ast.LPSpanned(inner, _) => paramNames(inner)
-  | Ast.LPName(name, _) => [name]
-  | Ast.LPTuple(names) => names
-  | Ast.LPRecord(fields) => fields
-  | Ast.LPLabeled(name, _, _, _) => [name]
-}
+/// `acc` with the names that the labeled groups `fills` bind.
+export let fillNames = (fills, acc) =>
+  bindAll(Array.flatMap(g => Array.flatMap(paramBinds, g.labs), fills), acc)
 
-export let labelDefaults = lab => switch lab {
-  | Ast.LPSpanned(inner, _) => labelDefaults(inner)
-  | Ast.LPLabeled(_, _, _, Some(d)) => [d]
-  | _ => []
-}
-
-export let fillNames = (fills, acc) => switch fills {
-  | [] => acc
-  | [g, ...rest] => fillNames(
-      rest,
-      Array.reduce(
-        (s, lab) => switch lab {
-          | Ast.LPSpanned(inner, _) => switch inner {
-              | Ast.LPLabeled(name, _, _, _) => Set.add(name, s)
-              | _ => s
-            }
-          | Ast.LPLabeled(name, _, _, _) => Set.add(name, s)
-          | _ => s
-        },
-        acc,
-        g.labs
-      )
-    )
-}
-
-let addNames = (names, i, acc) => switch Array.get(i, names) {
-  | None => acc
-  | Some(n) => addNames(names, i + 1, Set.add(n, acc))
-}
-
-export let paramNameSet = (params, i, acc) => switch Array.get(i, params) {
-  | None => acc
-  | Some(p) => paramNameSet(params, i + 1, addNames(paramNames(p), 0, acc))
-}
+/// `acc` with every JS binding a lambda's parameters introduce: a `const` may
+/// not reuse one.
+export let paramNameSet = (params, acc) =>
+  bindAll(Array.flatMap(paramBinds, params), acc)

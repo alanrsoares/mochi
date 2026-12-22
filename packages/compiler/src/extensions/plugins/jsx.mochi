@@ -4,6 +4,8 @@
 // Parse hooks are Result/(toks, pos) + a `parseExpr` callback for `{…}` holes.
 
 import * as Ast from "../../ast/ast.mochi"
+import { slotExpr } from "../../ast/walk.mochi"
+import { exprSpan } from "../../ast/spans.mochi"
 import {
   recordBinder,
   zonk,
@@ -141,32 +143,6 @@ let jxExpectAttrName = (toks, pos) =>
     |> Result.map(((head, p1)) => jxAttrNameFrom(toks, p1, head))
 
 let jxIsUpper = s => Str.codeAt(0, s) |> Option.exists(n => n >= 65 && n <= 90)
-
-let jxExprSpan = e => switch e {
-  | Ast.ENum(_, _, sp) => sp
-  | Ast.EUnit(sp) => sp
-  | Ast.EBool(_, sp) => sp
-  | Ast.EStr(_, sp) => sp
-  | Ast.ERef(_, sp) => sp
-  | Ast.ECall(_, _, _, sp) => sp
-  | Ast.ELambda(_, _, sp) => sp
-  | Ast.ELetIn(_, _, _, _, _, sp) => sp
-  | Ast.ELetBind(_, _, _, _, _, sp) => sp
-  | Ast.EPipe(_, _, _, sp) => sp
-  | Ast.EDo(_, sp) => sp
-  | Ast.ETernary(_, _, _, sp) => sp
-  | Ast.EMatch(_, _, sp) => sp
-  | Ast.ELoop(_, _, sp) => sp
-  | Ast.ERecur(_, sp) => sp
-  | Ast.ERecord(_, _, sp) => sp
-  | Ast.EField(_, _, _, sp) => sp
-  | Ast.ETuple(_, sp) => sp
-  | Ast.EArr(_, sp) => sp
-  | Ast.EList(_, sp) => sp
-  | Ast.ESet(_, sp) => sp
-  | Ast.EMap(_, sp) => sp
-  | Ast.EInterp(_, sp) => sp
-}
 
 // ---------------------------------------------------------------- parse
 
@@ -363,14 +339,9 @@ export let parseJsxAtom = (toks, pos, parseExpr) =>
 
 // ---------------------------------------------------------------- infer
 
-let seqElemExpr = el => switch el {
-  | Ast.SEExpr(e) => e
-  | Ast.SESpread(e) => e
-}
-
 let inferJsxArrElems = (elements, st, inferExpr) => switch elements {
   | [] => Ok(st)
-  | [el, ...rest] => inferExpr(seqElemExpr(el), st)
+  | [el, ...rest] => inferExpr(slotExpr(el), st)
       |> Result.flatMap(((_, st1)) => inferJsxArrElems(rest, st1, inferExpr))
 }
 
@@ -537,7 +508,7 @@ let checkHandler = (name, value, st, api, cont) =>
       ? cont(st1)
       : jxTypeErr(
         "Expected function for event handler '${name}'",
-        jxExprSpan(value)
+        exprSpan(value)
       )
 
 let unknownProp = (tag, name, value, schema) =>
@@ -545,7 +516,7 @@ let unknownProp = (tag, name, value, schema) =>
   let did = switch hint { | Some(s) => " Did you mean '${s}'?" | None => "" } in
     jxTypeErr(
       "Property '${name}' does not exist on '<${tag}>'.${did}",
-      jxExprSpan(value)
+      exprSpan(value)
     )
 
 /// The prop type an attribute's name hovers with, as `(property) name: T`.
@@ -559,7 +530,7 @@ let inferIntrinsicFields = (tag, fields, st, api, schema) => switch fields {
   | [f, ...rest] => let cont = st1 =>
       inferIntrinsicFields(tag, rest, st1, api, schema) in
       switch mismatchHint(f.name) {
-        | Some(msg) => jxTypeErr(msg, jxExprSpan(f.value))
+        | Some(msg) => jxTypeErr(msg, exprSpan(f.value))
         | None => Str.startsWith(
             "data-",
             f.name
@@ -590,7 +561,7 @@ let inferIntrinsicFields = (tag, fields, st, api, schema) => switch fields {
                               valT,
                               expectedT,
                               st1,
-                              jxExprSpan(f.value)
+                              exprSpan(f.value)
                             ) in
                               cont(noteProp(f, expectedT, st2))
                           | None => let? (_, st1) = api.inferExpr(
@@ -611,7 +582,7 @@ let inferFragmentFields = (fields, st, api) => switch fields {
         inferFragmentFields(rest, st1, api)
       : jxTypeErr(
         "JSX fragments only accept the 'key' prop, got '${f.name}'",
-        jxExprSpan(f.value)
+        exprSpan(f.value)
       )
 }
 
@@ -636,7 +607,7 @@ let inferStringTag = (tagName, tagExpr, fields, st, api) =>
         )
       | None => Str.contains("-", tagName)
           ? inferIntrinsicFields(tagName, fields, st, api, None)
-          : unknownTagErr(tagName, jxExprSpan(tagExpr))
+          : unknownTagErr(tagName, exprSpan(tagExpr))
     }
 
 /// Each attribute of a component tag hovers with the prop type it fills.
@@ -672,7 +643,7 @@ let inferJsxCall = (tagExpr, propsExpr, restArgs, st, api) =>
                             propsForCheck,
                             from,
                             st3,
-                            jxExprSpan(propsExpr)
+                            exprSpan(propsExpr)
                           )
                             |> Result.map(st4 =>
                               (

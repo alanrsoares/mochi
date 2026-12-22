@@ -1,7 +1,9 @@
 import { assertEq, ok, test } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
+import { spanKey } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
 import { typedProgram } from "../compile/compile.mochi"
-import { children, liftProgram, spanKey, unpattern, uses } from "./lift.mochi"
+import { liftProgram, unpattern, uses } from "./lift.mochi"
 
 let liftedOf = src => switch typedProgram(src) {
   | Ok((stmts, r)) => let tys = Map.fromEntries(

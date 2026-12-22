@@ -11,7 +11,7 @@
 // the host's virtual prelude through `prelude`. symbols.spec.mochi and the DX
 // façade specs pin the behavior directly.
 import * as Ast from "../ast/ast.mochi"
-import { exprSpan, patSpan } from "../infer/infer.mochi"
+import { exprSpan, patSpan } from "../ast/spans.mochi"
 
 /// A declaration site: the file it lives in and its name span.
 export type Loc = { path: string, start: number, end: number }

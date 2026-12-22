@@ -66,11 +66,10 @@ import {
   eq,
   filter,
   map,
-  show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { exprSpan } from "../infer/infer";
+import { exprSpan, spanKey } from "../ast/spans";
 import { TyCon, TyFn, TyOneOf, TySingleton } from "../infer/types";
 
 /**
@@ -97,21 +96,13 @@ export const jsGenOpts: GenOpts = {
   docs: true,
 };
 /**
- * Per-node types are keyed by span text, so a lookup is one Map hit.
- */
-export const spanKey: <A, B, C>(sp: { start: A; end: B } & C) => string = <A, B, C>(
-  sp: { start: A; end: B } & C,
-) => `${show(sp.start)}:${show(sp.end)}`;
-/**
  * Later records win when two nodes share a span — `zonkRecorded` already put
  * them in source order, and `Map.fromEntries` keeps the last value per key.
  */
-export const typeAtTable: <A, B, C, D, E>(
-  types: ({ span: { start: A; end: B } & D; ty: C } & E)[],
-) => Map<string, C> = <A, B, C, D, E>(types: ({ span: { start: A; end: B } & D; ty: C } & E)[]) =>
-  _Map_fromEntries(
-    map((r: { span: { start: A; end: B } & D; ty: C } & E) => _tuple(spanKey(r.span), r.ty), types),
-  );
+export const typeAtTable: <A, B>(types: ({ span: SpanAt; ty: A } & B)[]) => Map<string, A> = <A, B>(
+  types: ({ span: SpanAt; ty: A } & B)[],
+) =>
+  _Map_fromEntries(map((r: { span: SpanAt; ty: A } & B) => _tuple(spanKey(r.span), r.ty), types));
 /**
  * A string, number or bool type, or a union of their literals.
  */
@@ -149,20 +140,17 @@ export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) =>
  * Two key sets, not a `Map.set` fold: `Map.set` copies the map, which made
  * the fold quadratic in a module's records.
  */
-export const primOperandAt: <A, B, C, D, E>(
+export const primOperandAt: <A, B>(
   prim: (a: A) => boolean,
-  types: ({ ty: A; span: { start: B; end: C } & D } & E)[],
+  types: ({ ty: A; span: SpanAt } & B)[],
 ) => Option<(a: Expr) => boolean> = _curry(
   2,
-  <A, B, C, D, E>(
-    prim: (a: A) => boolean,
-    types: ({ ty: A; span: { start: B; end: C } & D } & E)[],
-  ) => {
+  <A, B>(prim: (a: A) => boolean, types: ({ ty: A; span: SpanAt } & B)[]) => {
     const keysWhere = (p: (a: A) => boolean) =>
       _Set_fromArray(
         map(
-          (r: { span: { start: B; end: C } & D; ty: A } & E) => spanKey(r.span),
-          filter((r: { ty: A; span: { start: B; end: C } & D } & E) => p(r.ty), types),
+          (r: { span: SpanAt; ty: A } & B) => spanKey(r.span),
+          filter((r: { ty: A; span: SpanAt } & B) => p(r.ty), types),
         ),
       );
     const prims: Set<string> = keysWhere(prim);
@@ -179,33 +167,25 @@ export const primOperandAt: <A, B, C, D, E>(
  * parameter is wrapped in `_curry(1, …)`, so a call with more arguments
  * applies the result to the rest.
  */
-export const fnResultAt: <A, B, C, D, E, F, G>(
-  types: ({ ty: Ty; span: { start: A; end: B } & E } & F)[],
-) => Option<(a: { start: C; end: D } & G) => boolean> = <A, B, C, D, E, F, G>(
-  types: ({ ty: Ty; span: { start: A; end: B } & E } & F)[],
-) => {
+export const fnResultAt: <A>(
+  types: ({ ty: Ty; span: SpanAt } & A)[],
+) => Option<(a: SpanAt) => boolean> = <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => {
   const keys: Set<string> = _Set_fromArray(
     map(
-      (r: { span: { start: A; end: B } & E; ty: Ty } & F) => spanKey(r.span),
+      (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
       filter(
-        (r: { ty: Ty; span: { start: A; end: B } & E } & F) =>
+        (r: { ty: Ty; span: SpanAt } & A) =>
           ((_v) => (_v._tag === "TyFn" && _v.to._tag === "TyFn" ? true : false))(r.ty),
         types,
       ),
     ),
   );
-  return Some((sp: { start: C; end: D } & G) => _Set_has(spanKey(sp), keys)) as Option<
-    (a: { start: C; end: D } & G) => boolean
-  >;
+  return Some((sp: SpanAt) => _Set_has(spanKey(sp), keys)) as Option<(a: SpanAt) => boolean>;
 };
 /**
  * The JS backend's options, with `==` on proven strings, numbers and bools
  * lowered to `===` from the module's inferred `types` (ADR 0171).
  */
-export const typedJsGenOpts: <A, B, C, D>(
-  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
-) => GenOpts = <A, B, C, D>(types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[]) => ({
-  ...jsGenOpts,
-  primOperand: primOperandAt(isPrimTy, types),
-  fnResult: fnResultAt(types) as Option<(a: SpanAt) => boolean>,
-});
+export const typedJsGenOpts: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => GenOpts = <A>(
+  types: ({ ty: Ty; span: SpanAt } & A)[],
+) => ({ ...jsGenOpts, primOperand: primOperandAt(isPrimTy, types), fnResult: fnResultAt(types) });

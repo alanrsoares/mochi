@@ -82,9 +82,10 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { mapChildren } from "../ast/walk";
+import { freeRefs } from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
-import { freeRefs, mapChildren } from "./lift";
 import { preludeRenames, refKey, rename } from "./mono";
 
 const lastSegs = (k: number, path: string): string =>

@@ -81,6 +81,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { paramDefaults } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
@@ -88,7 +89,7 @@ import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
 import { hook1, tempName } from "./gen-ctx";
-import { collapseLambda, fillNames, genParam, labelDefaults, paramNameSet } from "./lam-params";
+import { collapseLambda, fillNames, genParam, paramNameSet } from "./lam-params";
 import { hasRecur, loopFitsBlock, loopState, loopStep } from "./loops";
 import {
   bindRuntime,
@@ -385,10 +386,7 @@ const genArrow$ = (
   ret: string,
 ): [string, number] =>
   (([cparams, cbody, fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) => {
-    const bound: Set<string> = fillNames(
-      fills,
-      paramNameSet(cparams, 0, _Set_fromArray([] as string[])),
-    );
+    const bound: Set<string> = fillNames(fills, paramNameSet(cparams, new Set<string>()));
     const annots: ParamAnnots = paramAnnotsFor(ctx.annotateParams, sp, length(cparams));
     const bodyJs: string = hoistsDefaults(ctx, fills, cbody)
       ? genHoistedBody(ctx, fills, cbody, bound, "")
@@ -1068,7 +1066,7 @@ const hoistsDefaults: <A>(ctx: GCtx, fills: ({ labs: LamParam[] } & A)[], body: 
     const refs: Set<string> = reduce(
       _curry(2, (s: Set<string>, d: Expr) => exprRefs(ctx, d, s)),
       _Set_fromArray([] as string[]),
-      _Array_flatMap((g: { labs: LamParam[] } & A) => _Array_flatMap(labelDefaults, g.labs), fills),
+      _Array_flatMap((g: { labs: LamParam[] } & A) => paramDefaults(g.labs), fills),
     );
     return someOf((n: string) => _Set_has(n, declared), _Set_toArray(refs));
   });

@@ -70,9 +70,18 @@ import {
 // ============================================================
 
 import * as Ast from "../ast/ast.mochi"
+import {
+  freeRefs,
+  groupLambda,
+  localBinderNames,
+  localGroup,
+  splitParams
+} from "../ast/names.mochi"
+import { pipeAsCall } from "../ast/pipe.mochi"
+import { exprSpan, patSpan, spanKey, typeSpan } from "../ast/spans.mochi"
+import { mapChildren, slotExpr } from "../ast/walk.mochi"
 import * as Layout from "../doc/doc.mochi"
 import * as Fmt from "../format/format-api.mochi"
-import { localBinderNames } from "./local-names.mochi"
 import { closestName } from "../errors/suggest.mochi"
 // The named imports below carry the VALUES; this namespace exists so the
 // threaded state can be NAMED in a type annotation. A record alias is
@@ -112,49 +121,6 @@ import { stronglyConnected } from "./scc.mochi"
 
 // --- span extractors (TS reads `.span` directly) ---
 
-/// Exported for the TS backend: hooks look node types up by span.
-export let exprSpan = e => switch e {
-  | Ast.ENum(_, _, sp) => sp
-  | Ast.EUnit(sp) => sp
-  | Ast.EBool(_, sp) => sp
-  | Ast.EStr(_, sp) => sp
-  | Ast.ERef(_, sp) => sp
-  | Ast.ECall(_, _, _, sp) => sp
-  | Ast.ELambda(_, _, sp) => sp
-  | Ast.ELetIn(_, _, _, _, _, sp) => sp
-  | Ast.ELetBind(_, _, _, _, _, sp) => sp
-  | Ast.EPipe(_, _, _, sp) => sp
-  | Ast.EDo(_, sp) => sp
-  | Ast.ETernary(_, _, _, sp) => sp
-  | Ast.EMatch(_, _, sp) => sp
-  | Ast.ELoop(_, _, sp) => sp
-  | Ast.ERecur(_, sp) => sp
-  | Ast.ERecord(_, _, sp) => sp
-  | Ast.EField(_, _, _, sp) => sp
-  | Ast.ETuple(_, sp) => sp
-  | Ast.EArr(_, sp) => sp
-  | Ast.EList(_, sp) => sp
-  | Ast.ESet(_, sp) => sp
-  | Ast.EMap(_, sp) => sp
-  | Ast.EInterp(_, sp) => sp
-}
-
-export let patSpan = p => switch p {
-  | Ast.PWild(sp) => sp
-  | Ast.PUnit(sp) => sp
-  | Ast.PBind(_, sp) => sp
-  | Ast.PAs(_, _, _, sp) => sp
-  | Ast.PLit(_, _, sp) => sp
-  | Ast.PBool(_, sp) => sp
-  | Ast.PStr(_, sp) => sp
-  | Ast.PTuple(_, sp) => sp
-  | Ast.PRecord(_, sp) => sp
-  | Ast.PCtor(_, _, _, sp) => sp
-  | Ast.PArr(_, _, sp) => sp
-  | Ast.PList(_, _, sp) => sp
-  | Ast.POr(_, sp) => sp
-}
-
 // --- inference-time error + context. unify.ts's span-less TypeErr becomes a
 // spanned IErr only at the `u()` seam below (mirrors src/infer.ts's `u`) ---
 
@@ -175,20 +141,6 @@ type IErr = {
 // Pinned so the collected-diagnostics accumulator types as `[IErr]` in the
 // emitted TS rather than an empty `never[]` (ADR 0044).
 let noErrs : [IErr] = []
-// src/ast.ts's TypeExpr nodes carry `span` as a plain field, so TS just writes
-// `s.annot.span`; a mochi variant needs the accessor. Kept local (parser.mochi has
-// its own copy) to keep this hot accessor local without another value import.
-let annotSpan = t => switch t {
-  | Ast.TyName(_, sp) => sp
-  | Ast.TyArrow(_, _, sp) => sp
-  | Ast.TyApp(_, _, sp) => sp
-  | Ast.TyTuple(_, sp) => sp
-  | Ast.TyList(_, sp) => sp
-  | Ast.TyQual(_, _, _, _, sp) => sp
-  | Ast.TyLit(_, sp) => sp
-  | Ast.TyUnion(_, sp) => sp
-}
-
 let typeErr : string -> Ast.Span -> IErr = (msg, sp) =>
   {
     message: msg,
@@ -412,7 +364,7 @@ let constrainParamAnnotsFrom = (ctx: Ctx<a>, params, paramTypes, vars, st: Types
               ctx.aliasMap,
               Set.fromArray([])
             ) in
-            let? st2 = ctx->checkFits(paramT, annotT, st1, annotSpan(te)) in
+            let? st2 = ctx->checkFits(paramT, annotT, st1, typeSpan(te)) in
               ctx->constrainParamAnnotsFrom(rest, restTypes, vars1, st2)
           | _ => ctx->constrainParamAnnotsFrom(rest, restTypes, vars, st)
         }
@@ -559,19 +511,6 @@ let rowAllOptional = row => switch row {
 let domainIsOmittableRecord = (t, st: Types.St) => switch zonk(t, st) {
   | TyRecord(row) => rowAllOptional(row)
   | _ => false
-}
-
-let isLabeledParam = p => switch p {
-  | Ast.LPLabeled(_, _, _, _) => true
-  | Ast.LPSpanned(inner, _) => isLabeledParam(inner)
-  | _ => false
-}
-
-let splitLamParams = (params, positional, labeled) => switch params {
-  | [] => (positional, labeled)
-  | [p, ...rest] => isLabeledParam(p)
-      ? splitLamParams(rest, positional, Array.append(p, labeled))
-      : splitLamParams(rest, Array.append(p, positional), labeled)
 }
 
 /// One pass per label, threading `st` but NOT `env`: a default is inferred in
@@ -858,119 +797,19 @@ let inferTwoSlotBind = (ctx: Ctx<a>, param, paramSpan, value, body, valT, ctor, 
       st3
     )
 
-// The key of a node in `St.marks`: its span.
-let markKey = (sp: Ast.Span) => "${show(sp.start)}:${show(sp.end)}"
-
 // `st` with a decision about node `e` (ADR 0204). The parser tags `let?` as
 // Result; inference marks Option when the value's head constructor is Option.
 // A field read of an optional row field is marked `optional`, so codegen
 // wraps it as `Option<T>`.
 let mark = (e, value, st: Types.St) =>
-  { ...st, marks: Map.set(markKey(exprSpan(e)), value, st.marks) }
-
-let mapSeq = (elems, f) =>
-  elems
-    |> map(el => switch el {
-      | Ast.SEExpr(x) => Ast.SEExpr(f(x))
-      | Ast.SESpread(x) => Ast.SESpread(f(x))
-    })
-
-let mapParam = (p, f) => switch p {
-  | Ast.LPLabeled(name, annot, optional, dv) => Ast.LPLabeled(
-      name,
-      annot,
-      optional,
-      Option.map(f, dv)
-    )
-  | Ast.LPSpanned(inner, spans) => Ast.LPSpanned(mapParam(inner, f), spans)
-  | other => other
-}
-
-/// An expression with `f` applied to each direct subexpression. One arm per
-/// node kind, so a new kind is a compile error here.
-export let mapKids = (e, f) => switch e {
-  | Ast.ERef(_, _) => e
-  | Ast.ENum(_, _, _) => e
-  | Ast.EUnit(_) => e
-  | Ast.EBool(_, _) => e
-  | Ast.EStr(_, _) => e
-  | Ast.ECall(fn, args, origin, sp) => Ast.ECall(
-      f(fn),
-      args |> map(f),
-      origin,
-      sp
-    )
-  | Ast.ELambda(params, body, sp) => Ast.ELambda(
-      params |> map(p => mapParam(p, f)),
-      f(body),
-      sp
-    )
-  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
-      name,
-      ns,
-      annot,
-      f(value),
-      f(body),
-      sp
-    )
-  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
-      param,
-      psp,
-      monad,
-      f(value),
-      f(body),
-      sp
-    )
-  | Ast.EPipe(left, right, fast, sp) => Ast.EPipe(f(left), f(right), fast, sp)
-  | Ast.ETernary(c, t, x, sp) => Ast.ETernary(f(c), f(t), f(x), sp)
-  | Ast.EMatch(scrut, arms, sp) => Ast.EMatch(
-      f(scrut),
-      arms
-        |> map(a => { ...a, guard: Option.map(f, a.guard), body: f(a.body) }),
-      sp
-    )
-  | Ast.ERecord(fields, spread, sp) => Ast.ERecord(
-      fields |> map(x => { ...x, value: f(x.value) }),
-      Option.map(f, spread),
-      sp
-    )
-  | Ast.EField(target, name, optional, sp) => Ast.EField(
-      f(target),
-      name,
-      optional,
-      sp
-    )
-  | Ast.ELoop(params, body, sp) => Ast.ELoop(
-      params |> map(p => { ...p, init: f(p.init) }),
-      f(body),
-      sp
-    )
-  | Ast.ERecur(args, sp) => Ast.ERecur(args |> map(f), sp)
-  | Ast.ETuple(es, sp) => Ast.ETuple(es |> map(f), sp)
-  | Ast.EDo(es, sp) => Ast.EDo(es |> map(f), sp)
-  | Ast.EArr(elems, sp) => Ast.EArr(mapSeq(elems, f), sp)
-  | Ast.EList(elems, sp) => Ast.EList(mapSeq(elems, f), sp)
-  | Ast.ESet(elems, sp) => Ast.ESet(mapSeq(elems, f), sp)
-  | Ast.EMap(entries, sp) => Ast.EMap(
-      entries |> map(x => { key: f(x.key), value: f(x.value) }),
-      sp
-    )
-  | Ast.EInterp(parts, sp) => Ast.EInterp(
-      parts
-        |> map(p => switch p {
-          | Ast.IPExpr(x) => Ast.IPExpr(f(x))
-          | lit => lit
-        }),
-      sp
-    )
-}
+  { ...st, marks: Map.set(spanKey(exprSpan(e)), value, st.marks) }
 
 // `e` with the decisions of `marks` on its nodes.
-let withMarks = (marks, e) => switch mapKids(e, x => withMarks(marks, x)) {
+let withMarks = (marks, e) => switch mapChildren(e, x => withMarks(marks, x)) {
   | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
       param,
       psp,
-      Map.get(markKey(sp), marks) |> Option.unwrapOr(monad),
+      Map.get(spanKey(sp), marks) |> Option.unwrapOr(monad),
       value,
       body,
       sp
@@ -978,7 +817,7 @@ let withMarks = (marks, e) => switch mapKids(e, x => withMarks(marks, x)) {
   | Ast.EField(target, name, optional, sp) => Ast.EField(
       target,
       name,
-      optional || Map.has(markKey(sp), marks),
+      optional || Map.has(spanKey(sp), marks),
       sp
     )
   | other => other
@@ -1153,14 +992,9 @@ let inferTupleElems = (ctx: Ctx<a>, elements, st: Types.St) => switch elements {
       Ok((Array.prepend(t, restTs), st2))
 }
 
-let seqElemExpr = el => switch el {
-  | Ast.SEExpr(e) => e
-  | Ast.SESpread(e) => e
-}
-
 let inferSeqSlotsElems = (ctx: Ctx<a>, con, elem, elements, st: Types.St) => switch elements {
   | [] => Ok(st)
-  | [slot, ...rest] => let ex = seqElemExpr(slot) in
+  | [slot, ...rest] => let ex = slotExpr(slot) in
     let? (et, st1) = ctx->inferExpr(ex, st) in
     let want = switch slot {
       | Ast.SEExpr(_) => elem
@@ -1231,42 +1065,6 @@ let inferArms = (ctx: Ctx<a>, scrutT, resultT, arms, st: Types.St) => switch arm
     let? st5 = ctx->u(resultT, bodyT, st4, exprSpan(arm.body)) in
       ctx->inferArms(scrutT, resultT, rest, st5)
 }
-// Pipe placeholder (ADR 0153): `a |> f(x, _, y)` / `a -> f(x, _, y)` is
-// `f(x, a, y)`. Every top-level `_` argument is filled;
-// codegen.mochi repeats this lowering — keep the two in step.
-let isPipeHole = a => switch a { | Ast.ERef("_", _) => true | _ => false }
-
-let hasPipeHole = right => switch right {
-  | Ast.ECall(_, rargs, _, _) => Array.length(
-      Array.filter(isPipeHole, rargs)
-    ) > 0
-  | _ => false
-}
-
-// `left` is evaluated once, before the call's arguments: anything but a plain
-// reference is bound to `$pipe` first, then every `_` reads that binding.
-let isPipeAtom = e => switch e {
-  | Ast.ERef(_, _) => true
-  | Ast.ENum(_, _, _) => true
-  | Ast.EStr(_, _) => true
-  | Ast.EBool(_, _) => true
-  | _ => false
-}
-
-let fillPipeHole = (left, right, sp) => switch right {
-  | Ast.ECall(rfn, rargs, origin, _) => let v = isPipeAtom(left)
-      ? left
-      : Ast.ERef("$pipe", sp) in
-    let call = Ast.ECall(
-      rfn,
-      rargs |> map(a => isPipeHole(a) ? v : a),
-      origin,
-      sp
-    ) in
-      isPipeAtom(left) ? call : Ast.ELetIn("$pipe", sp, None, left, call, sp)
-  | _ => right
-}
-
 let inferMatch = (ctx: Ctx<a>, scrutinee, arms, st: Types.St) =>
   let? (scrutT, st1) = ctx->inferExpr(scrutinee, st) in
   let (resultT, st2) = freshVar(st1) in
@@ -1337,7 +1135,7 @@ let inferExprRaw = (ctx: Ctx<a>, e, st: Types.St) => switch e {
   | Ast.ELambda(params, body, _) =>
     // A trailing labeled group collapses to one record parameter appended
     // after the positional prefix (ADR 0098 §2).
-    let (posParams, labParams) = splitLamParams(params, [], []) in
+    let (posParams, labParams) = splitParams(params) in
     let (paramTypes, bodyEnv, st1) = bindParamsFrom(posParams, ctx.env, st) in
     let? (annotVars, st2) = ctx->constrainParamAnnotsFrom(
       posParams,
@@ -1367,9 +1165,19 @@ let inferExprRaw = (ctx: Ctx<a>, e, st: Types.St) => switch e {
       | Ast.ELambda(_, _, _) =>
         // Adjacent lambda locals share the top-level SCC machinery (ADR 0067):
         // pre-bind monomorphically, infer dependency-first, then generalize.
-        let lets = localLetsFrom(e) in
+        let (group, tail) = localGroup(e) in
+        let lets = group
+          |> map(g =>
+            Ast.SLet(
+              g.name,
+              g.ns,
+              g.annot,
+              groupLambda(g),
+              false,
+              None,
+              g.sp
+            )) in
         let idxOf = idxOfMap(lets) in
-        let tail = localTail(e) in
         // Inside one expression the first error still wins (ADR 0004 §3):
         // report the first local failure, as src/infer.ts's
         // `inferLocalLambdaGroup` returns on it.
@@ -1395,7 +1203,7 @@ let inferExprRaw = (ctx: Ctx<a>, e, st: Types.St) => switch e {
               ctx.aliasMap,
               Set.fromArray([])
             ) in
-              ctx->checkFits(valT, at, stA, annotSpan(te))
+              ctx->checkFits(valT, at, stA, typeSpan(te))
                 |> Result.map(stB => (at, stB))
           | None => Ok((valT, st1))
         } in
@@ -1438,25 +1246,8 @@ let inferExprRaw = (ctx: Ctx<a>, e, st: Types.St) => switch e {
             ? ctx->inferOpCall(fn, args, st)
             : ctx->inferNormalCall(fn, args, st)
       }
-  | Ast.EPipe(left, right, fast, sp) =>
-    // `a |> f` is `f(a)`; the fast pipe PREPENDS into the call on its right, so
-    // `a -> f(b)` is `f(a, b)` (ADR 0069); a `_` argument takes the value in
-    // place (ADR 0153). codegen.mochi repeats this lowering — keep the two
-    // argument orders in step.
-    ctx->inferExpr(
-      hasPipeHole(right)
-        ? fillPipeHole(left, right, sp)
-        : fast
-        ? switch right {
-          | Ast.ECall(rfn, rargs, origin, _) => Ast.ECall(
-              rfn,
-              Array.prepend(left, rargs),
-              origin,
-              sp
-            )
-          | _ => Ast.ECall(right, [left], None, sp)
-        }
-        : Ast.ECall(right, [left], None, sp),
+  | Ast.EPipe(left, right, fast, sp) => ctx->inferExpr(
+      pipeAsCall(left, right, fast, sp),
       st
     )
   | Ast.EDo(exprs, _) => ctx->inferDo(exprs, st)
@@ -1712,198 +1503,6 @@ let inferOrPat = (ctx: Ctx<a>, alts, sp, st: Types.St) => switch alts {
 // inference, below.
 // ============================================================
 
-let patternBindsOpt = rest => switch rest {
-  | Some(r) => patternBinds(r)
-  | None => []
-}
-let patternBinds = p => switch p {
-  | Ast.PAs(pat, name, _, _) => Array.append(name, patternBinds(pat))
-  | Ast.PBind(name, _) => [name]
-  | Ast.PRecord(fields, _) => fields |> Array.flatMap(f => patternBinds(f.pat))
-  | Ast.PCtor(_, args, _, _) => args |> Array.flatMap(patternBinds)
-  | Ast.PTuple(elems, _) => elems |> Array.flatMap(patternBinds)
-  | Ast.PArr(elems, rest, _) => Array.concat(
-      elems |> Array.flatMap(patternBinds),
-      patternBindsOpt(rest)
-    )
-  | Ast.PList(elems, rest, _) => Array.concat(
-      elems |> Array.flatMap(patternBinds),
-      patternBindsOpt(rest)
-    )
-  | Ast.POr(alts, _) => switch Array.head(alts) {
-      | Some(first) => patternBinds(first)
-      | None => []
-    }
-  | _ => []
-}
-
-let addAllFrom = (names, set) => switch names {
-  | [] => set
-  | [n, ...rest] => addAllFrom(rest, Set.add(n, set))
-}
-
-let paramBound = (p, bound) => switch p {
-  | Ast.LPSpanned(inner, _) => paramBound(inner, bound)
-  | Ast.LPName(name, _) => Set.add(name, bound)
-  | Ast.LPTuple(names) => addAllFrom(names, bound)
-  | Ast.LPRecord(fields) => addAllFrom(fields, bound)
-  | Ast.LPLabeled(name, _, _, _) => Set.add(name, bound)
-}
-let lambdaBound = (params, bound) => switch params {
-  | [] => bound
-  | [p, ...rest] => lambdaBound(rest, paramBound(p, bound))
-}
-
-/// A labeled default names the enclosing scope, not the lambda's own params,
-/// so its refs are free in the lambda — the SCC needs that edge (ADR 0098 §2).
-let labeledDefaultRefs = (params, bound, acc) => switch params {
-  | [] => acc
-  | [p, ...rest] => switch p {
-      | Ast.LPSpanned(inner, _) => labeledDefaultRefs(
-          [inner, ...rest],
-          bound,
-          acc
-        )
-      | Ast.LPLabeled(_, _, _, Some(d)) => labeledDefaultRefs(
-          rest,
-          bound,
-          freeRefs(d, bound, acc)
-        )
-      | _ => labeledDefaultRefs(rest, bound, acc)
-    }
-}
-
-let loopBound = (params, bound) =>
-  Array.reduce((b, p) => Set.add(p.name, b), bound, params)
-
-let loopInitRefsFrom = (params, i, bound, acc) => switch Array.get(i, params) {
-  | None => acc
-  | Some(p) => loopInitRefsFrom(
-      params,
-      i + 1,
-      bound,
-      freeRefs(p.init, bound, acc)
-    )
-}
-
-let freeRefsList = (es, bound, acc) => switch es {
-  | [] => acc
-  | [e, ...rest] => freeRefsList(rest, bound, freeRefs(e, bound, acc))
-}
-let freeRefsFields = (fields, bound, acc) => switch fields {
-  | [] => acc
-  | [f, ...rest] => freeRefsFields(rest, bound, freeRefs(f.value, bound, acc))
-}
-let freeRefsEntries = (entries, bound, acc) => switch entries {
-  | [] => acc
-  | [ent, ...rest] => freeRefsEntries(
-      rest,
-      bound,
-      freeRefs(ent.value, bound, freeRefs(ent.key, bound, acc))
-    )
-}
-let freeRefsInterpParts = (parts, bound, acc) => switch parts {
-  | [] => acc
-  | [Ast.IPLit(_), ...rest] => freeRefsInterpParts(rest, bound, acc)
-  | [Ast.IPExpr(ex), ...rest] => freeRefsInterpParts(
-      rest,
-      bound,
-      freeRefs(ex, bound, acc)
-    )
-}
-let freeRefsArms = (arms, bound, acc) => switch arms {
-  | [] => acc
-  | [arm, ...rest] => let armBound = addAllFrom(
-      patternBinds(arm.pattern),
-      bound
-    ) in
-    let acc1 = switch arm.guard {
-      | Some(g) => freeRefs(g, armBound, acc)
-      | None => acc
-    } in
-      freeRefsArms(rest, bound, freeRefs(arm.body, armBound, acc1))
-}
-
-// Collect the free variable references in an expression, minus the locally
-// bound ones (lambda params, pattern binds). `bound`/`acc` are threaded
-// (not mutated) — TS's in-place `Set` mutation becomes explicit pass-through.
-let freeRefs = (e, bound, acc) => switch e {
-  | Ast.ENum(_, _, _) => acc
-  | Ast.EUnit(_) => acc
-  | Ast.EBool(_, _) => acc
-  | Ast.EStr(_, _) => acc
-  | Ast.ERef(name, _) => Set.has(name, bound) ? acc : Set.add(name, acc)
-  | Ast.ECall(_, args, Some("op"), _) => freeRefsList(args, bound, acc)
-  | Ast.ECall(fn, args, _, _) => freeRefsList(
-      args,
-      bound,
-      freeRefs(fn, bound, acc)
-    )
-  | Ast.ELambda(params, body, _) => freeRefs(
-      body,
-      lambdaBound(params, bound),
-      labeledDefaultRefs(params, bound, acc)
-    )
-  | Ast.ELetIn(name, _, _, value, body, _) => let valueBound = switch value {
-      | Ast.ELambda(_, _, _) => Set.add(name, bound)
-      | _ => bound
-    } in
-    let acc1 = freeRefs(value, valueBound, acc) in
-      freeRefs(body, Set.add(name, bound), acc1)
-  | Ast.ELetBind(param, _, _, value, body, _) => let acc1 = freeRefs(
-      value,
-      bound,
-      acc
-    ) in
-      freeRefs(body, paramBound(param, bound), acc1)
-  | Ast.EPipe(left, right, _, _) => freeRefs(
-      right,
-      bound,
-      freeRefs(left, bound, acc)
-    )
-  | Ast.EDo(exprs, _) => freeRefsList(exprs, bound, acc)
-  | Ast.ETernary(cond, thenE, elseE, _) => freeRefs(
-      elseE,
-      bound,
-      freeRefs(thenE, bound, freeRefs(cond, bound, acc))
-    )
-  | Ast.EMatch(scrutinee, arms, _) => freeRefsArms(
-      arms,
-      bound,
-      freeRefs(scrutinee, bound, acc)
-    )
-  | Ast.ELoop(params, body, _) => freeRefs(
-      body,
-      loopBound(params, bound),
-      loopInitRefsFrom(params, 0, bound, acc)
-    )
-  | Ast.ERecur(args, _) => freeRefsList(args, bound, acc)
-  | Ast.ERecord(fields, spread, _) => freeRefsFields(
-      fields,
-      bound,
-      switch spread { | Some(s) => freeRefs(s, bound, acc) | None => acc }
-    )
-  | Ast.EField(target, _, _, _) => freeRefs(target, bound, acc)
-  | Ast.ETuple(elements, _) => freeRefsList(elements, bound, acc)
-  | Ast.EArr(elements, _) => freeRefsList(
-      elements |> map(seqElemExpr),
-      bound,
-      acc
-    )
-  | Ast.EList(elements, _) => freeRefsList(
-      elements |> map(seqElemExpr),
-      bound,
-      acc
-    )
-  | Ast.ESet(elements, _) => freeRefsList(
-      elements |> map(seqElemExpr),
-      bound,
-      acc
-    )
-  | Ast.EMap(entries, _) => freeRefsEntries(entries, bound, acc)
-  | Ast.EInterp(parts, _) => freeRefsInterpParts(parts, bound, acc)
-}
-
 // Tarjan SCC lives in scc.mochi (ticket 0030).
 
 // ============================================================
@@ -2143,40 +1742,6 @@ let letsOfFrom = stmts => switch stmts {
     }
 }
 
-// Convert an adjacent lambda-local chain to the same lightweight SLet shape
-// top-level SCC inference already consumes. `ELetIn` has no `export`/doc, but
-// its annotation rides along so the group pins the declared type (ADR 0044).
-// A repeated name ends the chain: it starts the next group, as in the wasm
-// lift and the JS output (ADR 0197).
-let localLetsFrom = e =>
-  // Dogfood ADR 0067: this private collector recurses without becoming a
-  // bootstrap module binding. Its lambda RHS makes `collect` self-scoped.
-  let collect = (current, acc, seen) => switch current {
-    | Ast.ELetIn(name, nameSpan, annot, value, body, span) => switch value {
-        | Ast.ELambda(_, _, _) when !Set.has(name, seen) => collect(
-            body,
-            Array.append(
-              Ast.SLet(name, nameSpan, annot, value, false, None, span),
-              acc
-            ),
-            Set.add(name, seen)
-          )
-        | _ => acc
-      }
-    | _ => acc
-  } in
-    collect(e, [], Set.fromArray([]))
-
-// The expression after the chain `localLetsFrom` collects.
-let localTailFrom = (e, seen) => switch e {
-  | Ast.ELetIn(name, _, _, Ast.ELambda(_, _, _), body, _) when !Set.has(name, seen) => localTailFrom(
-      body,
-      Set.add(name, seen)
-    )
-  | _ => e
-}
-let localTail = e => localTailFrom(e, Set.fromArray([]))
-
 let idxOfFrom = (lets, i0, acc0) =>
   loop (i = i0, acc = acc0) {
     switch Array.get(i, lets) {
@@ -2191,9 +1756,10 @@ let idxOfFrom = (lets, i0, acc0) =>
 let idxOfMap = lets => idxOfFrom(lets, 0, #{})
 
 let depsOf = (letStmt, idxOf) => switch letStmt {
-  | Ast.SLet(_, _, _, value, _, _, _) => Set.toArray(
-      freeRefs(value, Set.fromArray([]), Set.fromArray([]))
-    )
+  | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
+      |> map(((name, _)) => name)
+      |> Set.fromArray
+      |> Set.toArray
       |> Array.flatMap(r => switch Map.get(r, idxOf) {
         | Some(j) => [j]
         | None => []
@@ -2253,7 +1819,7 @@ let inferMember : Ctx<a> -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Sp
                   ctx.aliasMap,
                   Set.fromArray([])
                 ) in
-                  switch ctx->checkFits(t, at, stA, annotSpan(te)) {
+                  switch ctx->checkFits(t, at, stA, typeSpan(te)) {
                     | Ok(stB) => Ok((at, stB))
                     | Err(e) => Err({ err: e, st: stA })
                   }

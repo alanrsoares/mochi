@@ -1,5 +1,5 @@
 import type { Expr, LamParam, Stmt } from "../ast/ast";
-import type { Ty } from "../infer/types";
+import type { SpanAt, Ty } from "../infer/types";
 import type { PErr } from "../parser/parser";
 import type { GenOpts } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
@@ -56,10 +56,10 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { localBinderNames } from "../ast/names";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import { arrTempKey } from "./pattern";
-import { localBinderNames } from "../infer/local-names";
 import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors";
 import { isPrimTy, jsGenOpts, primOperandAt } from "./gen-opts";
 import { hook2, tempName } from "./gen-ctx";
@@ -433,18 +433,18 @@ export const runtimeDepNames: <A>(
  * `types` are the inferred types, so an operation that codegen lowers without
  * its helper is no collision (ADR 0171).
  */
-export const callerOpCollisions: <A, B, C, D, E>(
+export const callerOpCollisions: <A, B>(
   stmts: Stmt[],
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
-  types: ({ ty: Ty; span: { start: B; end: C } & D } & E)[],
+  types: ({ ty: Ty; span: SpanAt } & B)[],
 ) => PErr[] = _curry(
   4,
-  <A, B, C, D, E>(
+  <A, B>(
     stmts: Stmt[],
     ns: Map<string, Map<string, string>>,
     jsDefs: Map<string, A>,
-    types: ({ ty: Ty; span: { start: B; end: C } & D } & E)[],
+    types: ({ ty: Ty; span: SpanAt } & B)[],
   ) => {
     const ctx: GCtx = {
       ...moduleCtx(

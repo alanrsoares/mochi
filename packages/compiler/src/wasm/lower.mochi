@@ -1,11 +1,12 @@
 // packages/compiler/src/wasm/lower.mochi — rewrites the typed AST into the subset `gen.mochi` compiles.
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children, mapChildren } from "../ast/walk.mochi"
+import { freeRefs } from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { exprSpan } from "../infer/infer.mochi"
 import { listTy } from "./arrays.mochi"
 import {
-  spanKey,
   unpattern,
   setRefSpan,
   jsxPropsSpan,
@@ -15,11 +16,8 @@ import {
   lowerLists,
   lowerMaps,
   ctorCallSpan,
-  freeRefs,
   uniqueLocals,
-  mapChildren,
-  liftProgram,
-  children
+  liftProgram
 } from "./lift.mochi"
 import { refKey, unprelude, monomorphize } from "./mono.mochi"
 import { unsupportedAt, indexed } from "./code.mochi"

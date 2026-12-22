@@ -55,10 +55,10 @@ import {
   show,
 } from "@mochi/compiler/runtime";
 
+import { exprSpan } from "../ast/spans";
 import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
 import * as Context from "./context";
-import { exprSpan } from "../infer/infer";
 import {
   RRef,
   unsupportedAt,

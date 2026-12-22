@@ -1,0 +1,182 @@
+// Which names an expression binds, and which it refers to. The scope rules are
+// here once: inference groups `let`s by them and closure conversion captures by
+// them, so the two cannot disagree.
+
+import * as Ast from "./ast.mochi"
+import {
+  children,
+  elemExprs,
+  interpExprs,
+  labelOf,
+  paramDefaults
+} from "./walk.mochi"
+
+/// Every name a parameter binds.
+export let paramBinds = p => switch p {
+  | Ast.LPName(name, _) => [name]
+  | Ast.LPLabeled(name, _, _, _) => [name]
+  | Ast.LPRecord(fields) => fields
+  | Ast.LPTuple(names) => names
+  | Ast.LPSpanned(inner, _) => paramBinds(inner)
+}
+
+/// The names a pattern binds. An or-pattern's alternatives bind the same names.
+export let patBinds = p => switch p {
+  | Ast.PBind(name, _) => [name]
+  | Ast.PAs(inner, name, _, _) => [name] ++ patBinds(inner)
+  | Ast.PTuple(ps, _) => Array.flatMap(patBinds, ps)
+  | Ast.PRecord(fs, _) => Array.flatMap(f => patBinds(f.pat), fs)
+  | Ast.PCtor(_, ps, _, _) => Array.flatMap(patBinds, ps)
+  | Ast.PArr(ps, rest, _) => Array.flatMap(patBinds, ps)
+      ++ Option.mapOr([], patBinds, rest)
+  | Ast.PList(ps, rest, _) => Array.flatMap(patBinds, ps)
+      ++ Option.mapOr([], patBinds, rest)
+  | Ast.POr(alts, _) => Array.head(alts) |> Option.mapOr([], patBinds)
+  | _ => []
+}
+
+/// Every name that a binder in `e` binds.
+export let binders = (e: Ast.Expr) =>
+  let own = switch e {
+    | Ast.ELambda(params, _, _) => Array.flatMap(paramBinds, params)
+    | Ast.ELetIn(n, _, _, _, _, _) => [n]
+    | Ast.ELetBind(param, _, _, _, _, _) => paramBinds(param)
+    | Ast.EMatch(_, arms, _) => arms |> Array.flatMap(a => patBinds(a.pattern))
+    | Ast.ELoop(params, _, _) => params |> map(p => p.name)
+    | _ => []
+  } in
+    own ++ (children(e) |> Array.flatMap(binders))
+
+/// Every local binder in a program. A top-level `let` is not one.
+export let localBinderNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => binders(value)
+      | Ast.SExpr(value, _) => binders(value)
+      | _ => []
+    })
+    |> Set.fromArray
+
+/// A lambda's positional parameters, and its trailing labeled group.
+export let splitParams = params =>
+  (
+    params |> Array.filter(p => Option.isNone(labelOf(p))),
+    params |> Array.filter(p => Option.isSome(labelOf(p)))
+  )
+
+/// Adjacent local lambdas, which may call each other (ADR 0067), and the
+/// expression after them. A lambda whose name is already in the group starts
+/// the next group (ADR 0197): each name in a group means one lambda.
+export let localGroup = e =>
+  loop (cur = e, acc = []) {
+    switch cur {
+      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => Array.find(
+          g => g.name == name,
+          acc
+        )
+          |> Option.isSome
+          ? (acc, cur)
+          : recur(
+            rest,
+            acc ++ [{ name, ns, annot, fn: { params, body, sp: lsp }, sp }]
+          )
+      | _ => (acc, cur)
+    }
+  }
+
+/// A group member's lambda.
+export let groupLambda = g => Ast.ELambda(g.fn.params, g.fn.body, g.fn.sp)
+
+/// `set` with `names` added.
+export let bindAll = (names, set) =>
+  names |> Array.reduce((acc, n) => Set.add(n, acc), set)
+
+/// Every reference to a name outside `bound`, with its span, in source order.
+/// An operator's callee is the prelude's, never a local. `Ns.member` is also a
+/// reference to the name `Ns.member`.
+export let freeRefs = (e, bound: Set<string>) => switch e {
+  | Ast.ERef(name, sp) => Set.has(name, bound) ? [] : [(name, sp)]
+  | Ast.ENum(_, _, _) => []
+  | Ast.EUnit(_) => []
+  | Ast.EBool(_, _) => []
+  | Ast.EStr(_, _) => []
+  | Ast.ECall(fn, args, origin, _) => (origin == Some("op")
+      ? []
+      : freeRefs(fn, bound))
+      ++ Array.flatMap(a => freeRefs(a, bound), args)
+  | Ast.ELambda(params, body, _) =>
+    // A default sees the positional parameters, not the labels (as inference
+    // scopes it).
+    let (positional, _) = splitParams(params) in
+      Array.flatMap(
+        d => freeRefs(d, bindAll(Array.flatMap(paramBinds, positional), bound)),
+        paramDefaults(params)
+      )
+        ++ freeRefs(body, bindAll(Array.flatMap(paramBinds, params), bound))
+  | Ast.ELetIn(name, _, _, value, body, _) => switch value {
+      | Ast.ELambda(_, _, _) =>
+        // A local lambda sees its whole adjacent group, itself included.
+        let (group, rest) = localGroup(e) in
+        let inner = bindAll(group |> map(g => g.name), bound) in
+          Array.flatMap(g => freeRefs(groupLambda(g), inner), group)
+            ++ freeRefs(rest, inner)
+      | _ =>
+        // Any other initializer does not see its own name.
+        freeRefs(value, bound) ++ freeRefs(body, Set.add(name, bound))
+    }
+  | Ast.EPipe(left, right, _, _) => freeRefs(left, bound)
+      ++ freeRefs(right, bound)
+  | Ast.ETernary(c, t, f, _) => freeRefs(c, bound)
+      ++ freeRefs(t, bound)
+      ++ freeRefs(f, bound)
+  | Ast.EMatch(scrut, arms, _) => freeRefs(scrut, bound)
+      ++ Array.flatMap(
+        arm =>
+          let inner = bindAll(patBinds(arm.pattern), bound) in
+            Option.mapOr([], g => freeRefs(g, inner), arm.guard)
+              ++ freeRefs(arm.body, inner),
+        arms
+      )
+  | Ast.ERecord(fields, spread, _) => Array.flatMap(
+      f => freeRefs(f.value, bound),
+      fields
+    )
+      ++ Option.mapOr([], s => freeRefs(s, bound), spread)
+  | Ast.EField(target, name, _, sp) => switch target {
+      | Ast.ERef(ns, nsp) =>
+        // A namespace member also counts by its qualified name, for
+        // `mono.mochi`. Flat arms keep the emitted `switch`.
+        Set.has(ns, bound) ? [] : [(ns, nsp), ("${ns}.${name}", sp)]
+      | _ => freeRefs(target, bound)
+    }
+  | Ast.EArr(elems, _) => Array.flatMap(
+      x => freeRefs(x, bound),
+      elemExprs(elems)
+    )
+  | Ast.EList(elems, _) => Array.flatMap(
+      x => freeRefs(x, bound),
+      elemExprs(elems)
+    )
+  | Ast.ESet(elems, _) => Array.flatMap(
+      x => freeRefs(x, bound),
+      elemExprs(elems)
+    )
+  | Ast.EMap(entries, _) => Array.flatMap(
+      x => freeRefs(x.key, bound) ++ freeRefs(x.value, bound),
+      entries
+    )
+  | Ast.ELoop(params, body, _) => Array.flatMap(
+      p => freeRefs(p.init, bound),
+      params
+    )
+      ++ freeRefs(body, bindAll(params |> map(p => p.name), bound))
+  | Ast.ELetBind(param, _, _, value, body, _) => freeRefs(value, bound)
+      ++ freeRefs(body, bindAll(paramBinds(param), bound))
+  | Ast.ERecur(args, _) => Array.flatMap(a => freeRefs(a, bound), args)
+  | Ast.ETuple(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
+  | Ast.EDo(es, _) => Array.flatMap(a => freeRefs(a, bound), es)
+  | Ast.EInterp(parts, _) => Array.flatMap(
+      a => freeRefs(a, bound),
+      interpExprs(parts)
+    )
+}

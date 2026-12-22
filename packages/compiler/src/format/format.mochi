@@ -10,6 +10,8 @@
 // `h(...)` calls back to tags through the second.
 
 import * as Ast from "../ast/ast.mochi"
+import { slotExpr } from "../ast/walk.mochi"
+import { exprSpan } from "../ast/spans.mochi"
 import {
   breakParent,
   cat,
@@ -197,34 +199,6 @@ let loosePrefix = (cts: Ctx, e) => switch e {
 /// `LPSpanned` carries binder spans for the IDE; the printer only wants the shape.
 let unspan = p => switch p { | Ast.LPSpanned(inner, _) => inner | _ => p }
 
-// --- span extractor (the AST carries `span` on every node) --------------------
-
-let exprSpan = e => switch e {
-  | Ast.ENum(_, _, sp) => sp
-  | Ast.EUnit(sp) => sp
-  | Ast.EBool(_, sp) => sp
-  | Ast.EStr(_, sp) => sp
-  | Ast.ERef(_, sp) => sp
-  | Ast.ECall(_, _, _, sp) => sp
-  | Ast.ELambda(_, _, sp) => sp
-  | Ast.ELetIn(_, _, _, _, _, sp) => sp
-  | Ast.ELetBind(_, _, _, _, _, sp) => sp
-  | Ast.EPipe(_, _, _, sp) => sp
-  | Ast.EDo(_, sp) => sp
-  | Ast.ETernary(_, _, _, sp) => sp
-  | Ast.EMatch(_, _, sp) => sp
-  | Ast.ERecord(_, _, sp) => sp
-  | Ast.EField(_, _, _, sp) => sp
-  | Ast.ETuple(_, sp) => sp
-  | Ast.EArr(_, sp) => sp
-  | Ast.EList(_, sp) => sp
-  | Ast.ESet(_, sp) => sp
-  | Ast.EMap(_, sp) => sp
-  | Ast.ELoop(_, _, sp) => sp
-  | Ast.ERecur(_, sp) => sp
-  | Ast.EInterp(_, sp) => sp
-}
-
 // --- comments ----------------------------------------------------------------
 //
 // Comments are not in the AST — the lexer drops them (`///` docs aside), so the
@@ -281,7 +255,7 @@ export let noComments : Ctx = {
 /// expression statement), and TypeScript tells them apart by node identity.
 /// The kind tag restores that: without it the comment attaches once but prints
 /// twice, at the statement and again at the expression.
-let spanKey = (kind, sp: Ast.Span) =>
+let commentKey = (kind, sp: Ast.Span) =>
   "${kind}:${show(sp.start)}:${show(sp.end)}"
 
 let STMT = "s"
@@ -365,11 +339,6 @@ export let collectComments = src => scanComments(src, 0, false, [])
 /// expression under it, and — for a `type` decl — nothing more, since the
 /// bootstrap `Ctor` record carries no span (the TS AST anchors those too, so a
 /// comment between constructors migrates to the next statement here).
-let seqElemExpr = el => switch el {
-  | Ast.SEExpr(e) => e
-  | Ast.SESpread(e) => e
-}
-
 let exprAnchors = e =>
   Array.append(
     { kind: EXPR, sp: exprSpan(e) },
@@ -428,15 +397,15 @@ let exprAnchors = e =>
       | Ast.ERecur(args, _) => Array.flatMap(exprAnchors, args)
       | Ast.ETuple(elements, _) => Array.flatMap(exprAnchors, elements)
       | Ast.EArr(elements, _) => Array.flatMap(
-          el => exprAnchors(seqElemExpr(el)),
+          el => exprAnchors(slotExpr(el)),
           elements
         )
       | Ast.EList(elements, _) => Array.flatMap(
-          el => exprAnchors(seqElemExpr(el)),
+          el => exprAnchors(slotExpr(el)),
           elements
         )
       | Ast.ESet(elements, _) => Array.flatMap(
-          el => exprAnchors(seqElemExpr(el)),
+          el => exprAnchors(slotExpr(el)),
           elements
         )
       | Ast.EMap(entries, _) => Array.flatMap(
@@ -539,12 +508,18 @@ let attachOne = (idx: AnchorIndex, src, c: Comment, tbl: Ctx) =>
   let trailed = c.trailing ? trailedBy(idx, c, src) : None in
     switch trailed {
       | Some(a) => Some(
-          { ...tbl, trailing: pushAt(spanKey(a.kind, a.sp), c, tbl.trailing) }
+          {
+            ...tbl,
+            trailing: pushAt(commentKey(a.kind, a.sp), c, tbl.trailing)
+          }
         )
       | None => switch leadTarget(idx, c) {
           | None => None
           | Some(a) => Some(
-              { ...tbl, leading: pushAt(spanKey(a.kind, a.sp), c, tbl.leading) }
+              {
+                ...tbl,
+                leading: pushAt(commentKey(a.kind, a.sp), c, tbl.leading)
+              }
             )
         }
     }
@@ -579,7 +554,7 @@ let leadingDocs = (cts: Ctx, kind, sp) =>
       c.blankAfter
         ? [txt(c.text), hardline, hardline]
         : [txt(c.text), hardline],
-    atKey(cts.leading, spanKey(kind, sp))
+    atKey(cts.leading, commentKey(kind, sp))
   )
 
 /// A trailing comment prints ` // text` after the node, then `breakParent` so
@@ -591,11 +566,11 @@ let trailingDocs = (cts: Ctx, kind, sp) =>
     // separator the enclosing list adds, else `f(x, // c)` comes back as
     // `f(x // c,)` — the comma inside the comment, output that no longer parses.
     (c: Comment) => [lineSuffix(txt(" ${c.text}")), breakParent],
-    atKey(cts.trailing, spanKey(kind, sp))
+    atKey(cts.trailing, commentKey(kind, sp))
   )
 
 let hasLead = (cts: Ctx, kind, sp) =>
-  Array.length(atKey(cts.leading, spanKey(kind, sp))) > 0
+  Array.length(atKey(cts.leading, commentKey(kind, sp))) > 0
 
 let withComments = (cts: Ctx, kind, sp, doc) =>
   let lead = cts->leadingDocs(kind, sp) in
@@ -789,9 +764,9 @@ let innerNames = e => switch e {
     )
   | Ast.EField(target, _, _, _) => innerNames(target)
   | Ast.ETuple(els, _) => Array.flatMap(innerNames, els)
-  | Ast.EArr(els, _) => Array.flatMap(el => innerNames(seqElemExpr(el)), els)
-  | Ast.EList(els, _) => Array.flatMap(el => innerNames(seqElemExpr(el)), els)
-  | Ast.ESet(els, _) => Array.flatMap(el => innerNames(seqElemExpr(el)), els)
+  | Ast.EArr(els, _) => Array.flatMap(el => innerNames(slotExpr(el)), els)
+  | Ast.EList(els, _) => Array.flatMap(el => innerNames(slotExpr(el)), els)
+  | Ast.ESet(els, _) => Array.flatMap(el => innerNames(slotExpr(el)), els)
   | Ast.EMap(entries, _) => Array.flatMap(
       (en: Ast.MapEntry) =>
         Array.concat(innerNames(en.key), innerNames(en.value)),
@@ -2040,7 +2015,7 @@ let blankBetween = gap => blankBetweenFrom(gap, 0, false)
 /// comment block rather than inside it.
 let anchorStart = (cts: Ctx, s) =>
   let sp = Ast.stmtSpan(s) in
-    switch Array.get(0, atKey(cts.leading, spanKey(STMT, sp))) {
+    switch Array.get(0, atKey(cts.leading, commentKey(STMT, sp))) {
       | Some(c) => c.start
       | None => sp.start
     }

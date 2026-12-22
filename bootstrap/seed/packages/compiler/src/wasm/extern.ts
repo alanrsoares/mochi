@@ -49,7 +49,8 @@ import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
 import * as Context from "./context";
 import * as Boundary from "./boundary";
-import { paramNames, freeRefs } from "./lift";
+import { freeRefs } from "../ast/names";
+import { paramNames } from "./lift";
 import {
   RI32,
   RStr,

@@ -14,9 +14,10 @@
 // at its own offset, so spans are unique across the graph and the span tables
 // concatenate.
 import * as Ast from "../ast/ast.mochi"
+import { mapChildren } from "../ast/walk.mochi"
+import { freeRefs } from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
-import { freeRefs, mapChildren } from "./lift.mochi"
 import { preludeRenames, refKey, rename } from "./mono.mochi"
 
 /// One inferred module of the graph, in dependency order, the entry last.

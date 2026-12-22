@@ -65,20 +65,14 @@ test(
       compileAl("packages/compiler/src/parser/parser.mochi"),
       ["parse"],
     );
-    const { inferProgram, exprSpan, mapKids } = evalNames<{
+    const { inferProgram } = evalNames<{
       inferProgram: (
         stmts: unknown,
         builtins: Map<string, unknown>,
         namespaces: Map<string, Map<string, unknown>>,
         openMode: boolean,
       ) => AlResult;
-      exprSpan: unknown;
-      mapKids: unknown;
-    }>(compileAl("packages/compiler/src/infer/infer.mochi"), [
-      "inferProgram",
-      "exprSpan",
-      "mapKids",
-    ]);
+    }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgram"]);
     const { codegen } = evalNames<{
       codegen: (
         stmts: unknown,
@@ -88,10 +82,7 @@ test(
         jsDefs: Map<string, string>,
         deps: Map<string, string[]>,
       ) => string;
-    }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegen"], {
-      exprSpan,
-      mapKids,
-    });
+    }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegen"]);
 
     const lr = lex("let twice = n => mul(n, 2)\n");
     const pr = parse(unwrapOk(lr as never));

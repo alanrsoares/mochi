@@ -68,12 +68,13 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { exprSpan, spanKey } from "../ast/spans";
+import { children, mapChildren } from "../ast/walk";
+import { freeRefs } from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
-import { exprSpan } from "../infer/infer";
 import { listTy } from "./arrays";
 import {
-  spanKey,
   unpattern,
   setRefSpan,
   jsxPropsSpan,
@@ -83,11 +84,8 @@ import {
   lowerLists,
   lowerMaps,
   ctorCallSpan,
-  freeRefs,
   uniqueLocals,
-  mapChildren,
   liftProgram,
-  children,
 } from "./lift";
 import { refKey, unprelude, monomorphize } from "./mono";
 import { unsupportedAt, indexed } from "./code";

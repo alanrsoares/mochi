@@ -99,3 +99,19 @@ test("round-trips through the formatter", () =>
     "let r = let x = 1 + 2 in x + x\n",
     formatted("let r=let  x=add(1,2)in add(x,x)")
   ))
+
+// A local name or a parameter that a top-level name shares is not a reference
+// to the top-level name, so the function below stays outside its group and is
+// polymorphic (ADR 0243).
+let viaSibling = x =>
+  let first = y => sibling(y) in let sibling = y => y in first(x)
+let sibling = (viaSibling(1), viaSibling("s"))
+
+let sized = (size, ~twin = size, ~tag: number) => (size, twin, tag)
+let size = (sized(1, ~tag=0), sized("s", ~tag=0))
+
+test("a later local sibling is not the top-level name", () =>
+  assertEq(sibling, (1, "s")))
+
+test("a parameter in a labeled default is not the top-level name", () =>
+  assertEq(size, ((1, 1, 0), ("s", "s", 0))))

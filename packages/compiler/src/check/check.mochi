@@ -13,6 +13,7 @@
 //   `SeqCheck` variant — a union beats null-vs-undefined encoding.
 
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, patSpan } from "../ast/spans.mochi"
 import { buildRegistry, primTypeNames, keysOf } from "../ast/ctors.mochi"
 import {
   checkExhaustiveM,
@@ -62,50 +63,6 @@ let someOfFrom = (f, xs, i0) =>
     }
   }
 let someOf = (f, xs) => someOfFrom(f, xs, 0)
-
-// --- span extractors (TS reads `.span` directly) ---
-
-let exprSpan = e => switch e {
-  | Ast.ENum(_, _, sp) => sp
-  | Ast.EUnit(sp) => sp
-  | Ast.EBool(_, sp) => sp
-  | Ast.EStr(_, sp) => sp
-  | Ast.ERef(_, sp) => sp
-  | Ast.ECall(_, _, _, sp) => sp
-  | Ast.ELambda(_, _, sp) => sp
-  | Ast.ELetIn(_, _, _, _, _, sp) => sp
-  | Ast.ELetBind(_, _, _, _, _, sp) => sp
-  | Ast.EPipe(_, _, _, sp) => sp
-  | Ast.EDo(_, sp) => sp
-  | Ast.ETernary(_, _, _, sp) => sp
-  | Ast.EMatch(_, _, sp) => sp
-  | Ast.ELoop(_, _, sp) => sp
-  | Ast.ERecur(_, sp) => sp
-  | Ast.ERecord(_, _, sp) => sp
-  | Ast.EField(_, _, _, sp) => sp
-  | Ast.ETuple(_, sp) => sp
-  | Ast.EArr(_, sp) => sp
-  | Ast.EList(_, sp) => sp
-  | Ast.ESet(_, sp) => sp
-  | Ast.EMap(_, sp) => sp
-  | Ast.EInterp(_, sp) => sp
-}
-
-let patSpan = p => switch p {
-  | Ast.PWild(sp) => sp
-  | Ast.PUnit(sp) => sp
-  | Ast.PBind(_, sp) => sp
-  | Ast.PAs(_, _, _, sp) => sp
-  | Ast.PLit(_, _, sp) => sp
-  | Ast.PBool(_, sp) => sp
-  | Ast.PStr(_, sp) => sp
-  | Ast.PTuple(_, sp) => sp
-  | Ast.PRecord(_, sp) => sp
-  | Ast.PCtor(_, _, _, sp) => sp
-  | Ast.PArr(_, _, sp) => sp
-  | Ast.PList(_, _, sp) => sp
-  | Ast.POr(_, sp) => sp
-}
 
 // --- pattern shape predicates ---
 

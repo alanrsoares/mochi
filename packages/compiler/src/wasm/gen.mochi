@@ -3,12 +3,12 @@
 // Every construct outside the backend's subset is an `unsupported` diagnostic
 // at its span, never a miscompile.
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children, interpExprs } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Code from "./code.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
-import { exprSpan } from "../infer/infer.mochi"
-import { spanKey, interpExprs } from "./lift.mochi"
 import { unprelude } from "./mono.mochi"
 import {
   RF64,

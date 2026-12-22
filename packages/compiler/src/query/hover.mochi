@@ -1,6 +1,7 @@
 // packages/compiler/src/query/hover.mochi — hover text at an offset: from the tokens, the parsed
 // declarations, the imports, or the inferred types. Hosts choose the order and add prelude docs.
 import * as Ast from "../ast/ast.mochi"
+import { typeSpan } from "../ast/spans.mochi"
 import * as Lexer from "../lexer/lexer.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
@@ -90,17 +91,6 @@ let hoverOf : [Candidate] -> number -> Option<Hover> = (candidates, offset) =>
     |> Option.map(c => c.text())
 
 let undocumented = (code: string) => { code, doc: None }
-
-let typeSpan = (t: Ast.TypeExpr) => switch t {
-  | Ast.TyName(_, sp) => sp
-  | Ast.TyArrow(_, _, sp) => sp
-  | Ast.TyApp(_, _, sp) => sp
-  | Ast.TyTuple(_, sp) => sp
-  | Ast.TyList(_, sp) => sp
-  | Ast.TyQual(_, _, _, _, sp) => sp
-  | Ast.TyLit(_, sp) => sp
-  | Ast.TyUnion(_, sp) => sp
-}
 
 let typeParts = (t: Ast.TypeExpr) => switch t {
   | Ast.TyArrow(from, to, _) => [from, to]

@@ -251,8 +251,11 @@ const stripped = (rel: string): string =>
 // would otherwise leave `cat` / `showTypeExpr` unbound.
 const CTOR_MODULES = [
   "ast",
+  "spans",
+  "walk",
+  "names",
+  "pipe",
   "suggest",
-  "local-names",
   "ctors",
   "usefulness",
   "types",

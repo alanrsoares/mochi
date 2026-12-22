@@ -494,42 +494,32 @@ export const symbolIndexSync: _Curry<
  * `types`. Shared with `dts.mochi`'s `compileTargetsWith`, which prints
  * every target from one inference.
  */
-export const emitJsWith: <A, B, C, D>(
+export const emitJsWith: <A>(
   stmts: Stmt[],
-  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+  types: ({ ty: Ty; span: SpanAt } & A)[],
   opts: Opts,
-) => string = _curry(
-  3,
-  <A, B, C, D>(
-    stmts: Stmt[],
-    types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
-    opts: Opts,
-  ) =>
-    codegenWith(
-      stmts,
-      new Map<string, string[]>(),
-      opts.runtime,
-      namespaceRuntime,
-      preludeJsDefs,
-      runtimeDeps,
-      { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt },
-    ),
+) => string = _curry(3, <A>(stmts: Stmt[], types: ({ ty: Ty; span: SpanAt } & A)[], opts: Opts) =>
+  codegenWith(
+    stmts,
+    new Map<string, string[]>(),
+    opts.runtime,
+    namespaceRuntime,
+    preludeJsDefs,
+    runtimeDeps,
+    { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt },
+  ),
 );
 /**
  * The JS backend's gate before emission: with `runtime: false`, a top-level
  * binding that hides a helper an operator calls is an error (ADR 0161).
  */
-export const callerOpErrors: <A, B, C, D>(
+export const callerOpErrors: <A>(
   stmts: Stmt[],
-  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+  types: ({ ty: Ty; span: SpanAt } & A)[],
   opts: Opts,
 ) => Stamped[] = _curry(
   3,
-  <A, B, C, D>(
-    stmts: Stmt[],
-    types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
-    opts: Opts,
-  ) =>
+  <A>(stmts: Stmt[], types: ({ ty: Ty; span: SpanAt } & A)[], opts: Opts) =>
     opts.runtime
       ? ([] as Stamped[])
       : map(
@@ -568,26 +558,26 @@ const noImportedKeys: Map<string, string[]> = new Map<string, string[]>();
  * The typed TypeScript a single file emits from its inference result `r`.
  * Shared with `dts.mochi`'s `compileTargetsWith`.
  */
-export const emitTsWith: <A, B, C, D, E, F, G, H, I, J>(
+export const emitTsWith: <A, B, C, D>(
   stmts: Stmt[],
   r: {
-    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>;
-    types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[];
-    letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[];
+    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>;
+    types: ({ span: SpanAt; ty: Ty } & B)[];
+    letParams: ({ span: SpanAt; ty: Ty } & C)[];
     aliases: Map<string, AliasInfo>;
-  } & J,
+  } & D,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
   4,
-  <A, B, C, D, E, F, G, H, I, J>(
+  <A, B, C, D>(
     stmts: Stmt[],
     r: {
-      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>;
-      types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[];
-      letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[];
+      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>;
+      types: ({ span: SpanAt; ty: Ty } & B)[];
+      letParams: ({ span: SpanAt; ty: Ty } & C)[];
       aliases: Map<string, AliasInfo>;
-    } & J,
+    } & D,
     runtimeImport: string,
     opts: Opts,
   ) =>

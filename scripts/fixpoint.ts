@@ -37,6 +37,10 @@ const seedRoot = BOOTSTRAP_SEED;
 // discovers the graph itself; this list is what we read back and diff.
 const MODULES = [
   "packages/compiler/src/ast/ast",
+  "packages/compiler/src/ast/spans",
+  "packages/compiler/src/ast/walk",
+  "packages/compiler/src/ast/names",
+  "packages/compiler/src/ast/pipe",
   "packages/compiler/src/doc/doc",
   "packages/compiler/src/format/format-api",
   "packages/compiler/src/check/usefulness",
@@ -54,7 +58,6 @@ const MODULES = [
   "packages/compiler/src/parser/parser",
   "packages/compiler/src/check/check",
   "packages/compiler/src/errors/suggest",
-  "packages/compiler/src/infer/local-names",
   "packages/compiler/src/infer/infer",
   "packages/compiler/src/codegen/literals",
   "packages/compiler/src/codegen/pattern",

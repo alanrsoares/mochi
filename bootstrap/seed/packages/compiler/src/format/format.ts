@@ -136,6 +136,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { slotExpr } from "../ast/walk";
+import { exprSpan } from "../ast/spans";
 import {
   breakParent,
   cat,
@@ -391,106 +393,6 @@ const unspan: (p: LamParam) => LamParam = (p: LamParam) => {
     }
   }
 };
-const exprSpan: (e: Expr) => SpanAt = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERef": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ECall": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELambda": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetIn": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EPipe": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EDo": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETernary": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMatch": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EField": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ESet": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMap": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELoop": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecur": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EInterp": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 
 export const noComments: Ctx = {
   leading: new Map<string, Comment[]>(),
@@ -509,7 +411,8 @@ export const noComments: Ctx = {
  * The kind tag restores that: without it the comment attaches once but prints
  * twice, at the statement and again at the expression.
  */
-const spanKey = (kind: string, sp: SpanAt): string => `${kind}:${show(sp.start)}:${show(sp.end)}`;
+const commentKey = (kind: string, sp: SpanAt): string =>
+  `${kind}:${show(sp.start)}:${show(sp.end)}`;
 const STMT: string = "s";
 const EXPR: string = "e";
 const CTOR: string = "c";
@@ -612,22 +515,6 @@ export const collectComments: (src: string) => Comment[] = (src: string) =>
  * bootstrap `Ctor` record carries no span (the TS AST anchors those too, so a
  * comment between constructors migrates to the next statement here).
  */
-const seqElemExpr: (el: SeqElem) => Expr = (el: SeqElem) => {
-  const $match = el;
-  switch ($match._tag) {
-    case "SEExpr": {
-      const { expr: e } = $match;
-      return e;
-    }
-    case "SESpread": {
-      const { expr: e } = $match;
-      return e;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const exprAnchors: (e: Expr) => Anchor[] = (e: Expr) =>
   _Array_append(
     { kind: EXPR, sp: exprSpan(e) },
@@ -710,19 +597,19 @@ const exprAnchors: (e: Expr) => Anchor[] = (e: Expr) =>
                                 : _v._tag === "EArr"
                                   ? (({ elements }) =>
                                       _Array_flatMap(
-                                        (el: SeqElem) => exprAnchors(seqElemExpr(el)),
+                                        (el: SeqElem) => exprAnchors(slotExpr(el)),
                                         elements,
                                       ))(_v)
                                   : _v._tag === "EList"
                                     ? (({ elements }) =>
                                         _Array_flatMap(
-                                          (el: SeqElem) => exprAnchors(seqElemExpr(el)),
+                                          (el: SeqElem) => exprAnchors(slotExpr(el)),
                                           elements,
                                         ))(_v)
                                     : _v._tag === "ESet"
                                       ? (({ elements }) =>
                                           _Array_flatMap(
-                                            (el: SeqElem) => exprAnchors(seqElemExpr(el)),
+                                            (el: SeqElem) => exprAnchors(slotExpr(el)),
                                             elements,
                                           ))(_v)
                                       : _v._tag === "EMap"
@@ -854,10 +741,13 @@ const attachOne = (idx: AnchorIndex, src: string, c: Comment, tbl: Ctx): Option<
         leadTarget(idx, c),
         () => None as Option<Ctx>,
         (a) =>
-          Some({ ...tbl, leading: pushAt(spanKey(a.kind, a.sp), c, tbl.leading) }) as Option<Ctx>,
+          Some({
+            ...tbl,
+            leading: pushAt(commentKey(a.kind, a.sp), c, tbl.leading),
+          }) as Option<Ctx>,
       ),
     (a) =>
-      Some({ ...tbl, trailing: pushAt(spanKey(a.kind, a.sp), c, tbl.trailing) }) as Option<Ctx>,
+      Some({ ...tbl, trailing: pushAt(commentKey(a.kind, a.sp), c, tbl.trailing) }) as Option<Ctx>,
   );
 };
 const attachFrom = (
@@ -911,7 +801,7 @@ export const commentsForExpr: _Curry<[src: string, e: Expr], Ctx> = _curry(2, co
 const leadingDocs = (cts: Ctx, kind: string, sp: SpanAt): Doc[] =>
   _Array_flatMap(
     (c: Comment) => (c.blankAfter ? [txt(c.text), hardline, hardline] : [txt(c.text), hardline]),
-    atKey(cts.leading, spanKey(kind, sp)),
+    atKey(cts.leading, commentKey(kind, sp)),
   );
 /**
  * A trailing comment prints ` // text` after the node, then `breakParent` so
@@ -921,10 +811,10 @@ const leadingDocs = (cts: Ctx, kind: string, sp: SpanAt): Doc[] =>
 const trailingDocs = (cts: Ctx, kind: string, sp: SpanAt): Doc[] =>
   _Array_flatMap(
     (c: Comment) => [lineSuffix(txt(` ${c.text}`)), breakParent],
-    atKey(cts.trailing, spanKey(kind, sp)),
+    atKey(cts.trailing, commentKey(kind, sp)),
   );
 const hasLead = (cts: Ctx, kind: string, sp: SpanAt): boolean =>
-  length(atKey(cts.leading, spanKey(kind, sp))) > 0;
+  length(atKey(cts.leading, commentKey(kind, sp))) > 0;
 const withComments = (cts: Ctx, kind: string, sp: SpanAt, doc: Doc): Doc => {
   const lead: Doc[] = leadingDocs(cts, kind, sp);
   const trail: Doc[] = trailingDocs(cts, kind, sp);
@@ -1278,15 +1168,15 @@ const innerNames: (e: Expr) => string[] = (e: Expr) => {
       }
       if ($loopMatch._tag === "EArr") {
         const { elements: els } = $loopMatch;
-        return _Array_flatMap((el: SeqElem) => innerNames(seqElemExpr(el)), els);
+        return _Array_flatMap((el: SeqElem) => innerNames(slotExpr(el)), els);
       }
       if ($loopMatch._tag === "EList") {
         const { elements: els } = $loopMatch;
-        return _Array_flatMap((el: SeqElem) => innerNames(seqElemExpr(el)), els);
+        return _Array_flatMap((el: SeqElem) => innerNames(slotExpr(el)), els);
       }
       if ($loopMatch._tag === "ESet") {
         const { elements: els } = $loopMatch;
-        return _Array_flatMap((el: SeqElem) => innerNames(seqElemExpr(el)), els);
+        return _Array_flatMap((el: SeqElem) => innerNames(slotExpr(el)), els);
       }
       if ($loopMatch._tag === "EMap") {
         const { entries } = $loopMatch;
@@ -3183,7 +3073,7 @@ const blankBetween: (gap: string) => boolean = (gap: string) => blankBetweenFrom
 const anchorStart = (cts: Ctx, s: Stmt): number => {
   const sp: SpanAt = Ast.stmtSpan(s);
   return _Option_match(
-    _Array_get(0, atKey(cts.leading, spanKey(STMT, sp))),
+    _Array_get(0, atKey(cts.leading, commentKey(STMT, sp))),
     () => sp.start,
     (c) => c.start,
   );

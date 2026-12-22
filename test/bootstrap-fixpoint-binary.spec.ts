@@ -30,6 +30,10 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
   ).toEqual(
     [
       "ast",
+      "spans",
+      "walk",
+      "names",
+      "pipe",
       "check",
       "driver",
       "gen-opts",
@@ -55,7 +59,6 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "extensions",
       "infer",
       "lexer",
-      "local-names",
       "module",
       "parser",
       "prelude.gen",

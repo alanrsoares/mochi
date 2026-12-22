@@ -1,9 +1,10 @@
 // The names a program's emitted code refers to, and the names it binds.
 
 import * as Ast from "../ast/ast.mochi"
+import { elemExprs, paramDefaults } from "../ast/walk.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { someOf } from "./pattern.mochi"
-import { collapseLambda, labelDefaults } from "./lam-params.mochi"
+import { collapseLambda } from "./lam-params.mochi"
 import { loopNeedsStep } from "./loops.mochi"
 import {
   bindRuntime,
@@ -33,8 +34,6 @@ import { declCurries } from "./decls.mochi"
 
 let refsOf = (ctx: Gen.GCtx, xs, acc) =>
   Array.reduce((a, x) => ctx->exprRefs(x, a), acc, xs)
-
-let slotExpr = el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }
 
 let withHelper = (helper, acc) => switch helper {
   | Some((_, ref)) => Set.add(ref, acc)
@@ -73,8 +72,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       body
     ) in
     // A labeled default is emitted inside the body, so its refs count too.
-    let defaults = fills
-      |> Array.flatMap(g => Array.flatMap(labelDefaults, g.labs)) in
+    let defaults = fills |> Array.flatMap(g => paramDefaults(g.labs)) in
       ctx->exprRefs(
         cbody,
         ctx->refsOf(
@@ -144,13 +142,13 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       ctx->exprRefs(body, ctx->refsOf(params |> map(p => p.init), steps))
   | Ast.ERecur(args, _) => ctx->refsOf(args, acc)
   | Ast.ETuple(elements, _) => ctx->refsOf(elements, acc)
-  | Ast.EArr(elements, _) => ctx->refsOf(elements |> map(slotExpr), acc)
+  | Ast.EArr(elements, _) => ctx->refsOf(elemExprs(elements), acc)
   | Ast.EList(elements, _) => ctx->refsOf(
-      elements |> map(slotExpr),
+      elemExprs(elements),
       Set.add("_list", acc)
     )
   | Ast.ESet(elements, _) => ctx->refsOf(
-      elements |> map(slotExpr),
+      elemExprs(elements),
       withHelper(ctx->setHelper(elements), acc)
     )
   | Ast.EMap(entries, _) => ctx->refsOf(

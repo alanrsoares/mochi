@@ -133,23 +133,14 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { spanKey } from "../ast/spans";
+import { children, mapChildren } from "../ast/walk";
+import { binders, freeRefs, groupLambda, localGroup } from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
-import {
-  children,
-  freeRefs,
-  groupLambda,
-  localGroup,
-  mapChildren,
-  paramNames,
-  rebinds,
-  spanKey,
-  synSpan,
-  uniqueLocals,
-  withGroup,
-} from "./lift";
+import { paramNames, synSpan, uniqueLocals, withGroup } from "./lift";
 import {
   globals,
   renamedGlobals,
@@ -1761,7 +1752,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
             const hidden: Set<string> =
               length(wanted) === 0
                 ? new Set<string>()
-                : _Set_fromArray(_Array_flatMap(rebinds, concat(lams, [rest])));
+                : _Set_fromArray(_Array_flatMap(binders, concat(lams, [rest])));
             const aliasOf: (a: string) => string = (n: string) =>
               _Set_has(n, hidden) ? `${n}$cap${show(ns0.start)}` : n;
             const typable: boolean = _Option_isNone(
