@@ -92,7 +92,6 @@ test("a curried host's .d.ts declares the host's own nested shape", () => {
   // The sidecar describes the HOST: one argument per call, no partial-application
   // overloads (mochi's `_curry` wraps this host, it is not exported by it).
   expect(dts?.js).toContain("export declare const add: (a: number) => (b: number) => number;");
-  // A flat host keeps the overload set covering every grouping `_curry` accepts.
-  expect(dts?.js).toContain("export declare const tag: {");
-  expect(dts?.js).toContain("(a: string, b: string): string;");
+  // A flat host takes all its arguments in one call.
+  expect(dts?.js).toContain("export declare const tag: (a: string, b: string) => string;");
 });
