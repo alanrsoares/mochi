@@ -1,15 +1,4 @@
-import type {
-  Expr,
-  Field,
-  LamParam,
-  LoopParam,
-  MapEntry,
-  MatchArm,
-  PatField,
-  Pattern,
-  Stmt,
-  TypeExpr,
-} from "./ast";
+import type { Expr, LamParam, LoopParam, MatchArm, PatField, Pattern, Stmt, TypeExpr } from "./ast";
 import type { SpanAt } from "../infer/types";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -21,9 +10,13 @@ import {
   _Array_flatMap,
   _Array_head,
   _List_concat,
+  _Map_delete,
+  _Map_get,
+  _Map_set,
   _Option_isNone,
   _Option_isSome,
   _Option_mapOr,
+  _PMap,
   _PSet,
   _P_MIN,
   _Set_add,
@@ -36,6 +29,8 @@ import {
   _keyOf,
   _list,
   _pBits,
+  _pDel,
+  _pDrop,
   _pEmpty,
   _pFind,
   _pFindIn,
@@ -52,14 +47,14 @@ import {
   _tuple,
   add,
   concat,
-  eq,
   filter,
   map,
   reduce,
+  show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
-import { children, elemExprs, interpExprs, labelOf, paramDefaults } from "./walk";
+import { children, labelOf, paramDefaults, withChildren } from "./walk";
 /**
  * Every name a parameter binds.
  */
@@ -95,7 +90,7 @@ export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
 /**
  * The names a pattern binds. An or-pattern's alternatives bind the same names.
  */
-export const patBinds: (p: Pattern) => string[] = (p: Pattern) => {
+const patBinds: (p: Pattern) => string[] = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {
     case "PBind": {
@@ -279,194 +274,169 @@ export const bindAll: <A>(names: A[], set: Set<A>) => Set<A> = _curry(
       names,
     ),
 );
-const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] => {
-  let $e = e;
-  let $bound = bound;
-  while (true) {
-    const e = $e,
-      bound = $bound;
-    {
-      const $loopMatch = e;
-      if ($loopMatch._tag === "ERef") {
-        const { name, span: sp } = $loopMatch;
-        return _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)];
-      }
-      if ($loopMatch._tag === "ENum") {
-        return [] as [string, SpanAt][];
-      }
-      if ($loopMatch._tag === "EUnit") {
-        return [] as [string, SpanAt][];
-      }
-      if ($loopMatch._tag === "EBool") {
-        return [] as [string, SpanAt][];
-      }
-      if ($loopMatch._tag === "EStr") {
-        return [] as [string, SpanAt][];
-      }
-      if ($loopMatch._tag === "ECall") {
-        const { fn, args, origin } = $loopMatch;
+const unbindAll$ = (names: string[], scope: Map<string, string>): Map<string, string> =>
+  reduce(
+    _curry(2, (acc: Map<string, string>, n: string) => _Map_delete(n, acc)),
+    scope,
+    names,
+  );
+/**
+ * `scope` without `names`.
+ */
+export const unbindAll: _Curry<
+  [names: string[], scope: Map<string, string>],
+  Map<string, string>
+> = _curry(2, unbindAll$);
+/**
+ * A `localGroup` with `values` in place of its lambdas, around `rest`.
+ */
+export const withGroup: <A>(
+  group: ({ name: string; ns: SpanAt; annot: Option<TypeExpr>; sp: SpanAt } & A)[],
+  values: Expr[],
+  rest: Expr,
+) => Expr = _curry(
+  3,
+  <A>(
+    group: ({ name: string; ns: SpanAt; annot: Option<TypeExpr>; sp: SpanAt } & A)[],
+    values: Expr[],
+    rest: Expr,
+  ) =>
+    ((_v) =>
+      _v[0].length >= 1 && _v[1].length >= 1
+        ? (([[g, ...gs], [v, ...vs]]) =>
+            Ast.ELetIn(g.name, g.ns, g.annot, v, withGroup(gs, vs, rest), g.sp))(_v)
+        : rest)(_tuple(group, values)),
+);
+/**
+ * Each of an expression's `children`, with the names that the expression binds
+ * in it. A local lambda also sees its adjacent group, which spans more than
+ * one expression: take a `let` of a lambda apart with `localGroup` first.
+ */
+export const scopedChildren: (e: Expr) => { expr: Expr; names: string[] }[] = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body } = $match;
+      return (([positional, ,]: [LamParam[], LamParam[]]) => {
+        const names: string[] = _Array_flatMap(paramBinds, positional);
         return concat(
-          eq(origin, Some("op") as Option<string>)
-            ? ([] as [string, SpanAt][])
-            : freeRefs$(fn, bound),
-          _Array_flatMap((a: Expr) => freeRefs$(a, bound), args),
+          map((expr: Expr) => ({ expr: expr, names: names }), paramDefaults(params)),
+          [{ expr: body, names: _Array_flatMap(paramBinds, params) }],
         );
-      }
-      if ($loopMatch._tag === "ELambda") {
-        const { params, body } = $loopMatch;
-        return (([positional, ,]: [LamParam[], LamParam[]]) =>
-          concat(
-            _Array_flatMap(
-              (d: Expr) => freeRefs$(d, bindAll(_Array_flatMap(paramBinds, positional), bound)),
-              paramDefaults(params),
+      })(splitParams(params));
+    }
+    case "ELetIn": {
+      const { name, value, body } = $match;
+      return [
+        { expr: value, names: [] as string[] },
+        { expr: body, names: [name] },
+      ];
+    }
+    case "ELetBind": {
+      const { param, value, body } = $match;
+      return [
+        { expr: value, names: [] as string[] },
+        { expr: body, names: paramBinds(param) },
+      ];
+    }
+    case "EMatch": {
+      const { scrutinee: scrut, arms } = $match;
+      return concat(
+        [{ expr: scrut, names: [] as string[] }],
+        _Array_flatMap((arm: MatchArm) => {
+          const names: string[] = patBinds(arm.pattern);
+          return concat(
+            _Option_mapOr(
+              [] as { expr: Expr; names: string[] }[],
+              (expr: Expr) => [{ expr: expr, names: names }],
+              arm.guard,
             ),
-            freeRefs$(body, bindAll(_Array_flatMap(paramBinds, params), bound)),
-          ))(splitParams(params));
-      }
-      if ($loopMatch._tag === "ELetIn") {
-        const { name, value, body } = $loopMatch;
-        return ((_v) =>
-          _v._tag === "ELambda"
-            ? (([group, rest]: [
-                {
+            [{ expr: arm.body, names: names }],
+          );
+        }, arms),
+      );
+    }
+    case "ELoop": {
+      const { params, body } = $match;
+      return concat(
+        map((p: LoopParam) => ({ expr: p.init, names: [] as string[] }), params),
+        [{ expr: body, names: map((p: LoopParam) => p.name, params) }],
+      );
+    }
+    default: {
+      return map((expr: Expr) => ({ expr: expr, names: [] as string[] }), children(e));
+    }
+  }
+};
+const mapScoped$ = (e: Expr, f: (a: Expr, b: string[]) => Expr): Expr =>
+  withChildren(
+    e,
+    map((c: { expr: Expr; names: string[] }) => f(c.expr, c.names), scopedChildren(e)),
+  );
+/**
+ * `e` with `f` applied to each of its `children` and the names that `e` binds
+ * in it.
+ */
+export const mapScoped: _Curry<[e: Expr, f: (a: Expr, b: string[]) => Expr], Expr> = _curry(
+  2,
+  mapScoped$,
+);
+const freeRefs$ = (e: Expr, bound: Set<string>): [string, SpanAt][] =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name, span: sp }) =>
+          _Set_has(name, bound) ? ([] as [string, SpanAt][]) : [_tuple(name, sp)])(_v)
+      : _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+        ? (([group, rest]: [
+            {
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              sp: SpanAt;
+            }[],
+            Expr,
+          ]) => {
+            const inner: Set<string> = bindAll(
+              map(
+                (g: {
                   name: string;
                   ns: SpanAt;
                   annot: Option<TypeExpr>;
                   fn: { params: LamParam[]; body: Expr; sp: SpanAt };
                   sp: SpanAt;
-                }[],
-                Expr,
-              ]) => {
-                const inner: Set<string> = bindAll(
-                  map(
-                    (g: {
-                      name: string;
-                      ns: SpanAt;
-                      annot: Option<TypeExpr>;
-                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                      sp: SpanAt;
-                    }) => g.name,
-                    group,
-                  ),
-                  bound,
-                );
-                return concat(
-                  _Array_flatMap(
-                    (g: {
-                      fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                      name: string;
-                      ns: SpanAt;
-                      annot: Option<TypeExpr>;
-                      sp: SpanAt;
-                    }) => freeRefs$(groupLambda(g), inner),
-                    group,
-                  ),
-                  freeRefs$(rest, inner),
-                );
-              })(localGroup(e))
-            : concat(freeRefs$(value, bound), freeRefs$(body, _Set_add(name, bound))))(value);
-      }
-      if ($loopMatch._tag === "EPipe") {
-        const { left, right } = $loopMatch;
-        return concat(freeRefs$(left, bound), freeRefs$(right, bound));
-      }
-      if ($loopMatch._tag === "ETernary") {
-        const { cond: c, thenE: t, elseE: f } = $loopMatch;
-        return concat(concat(freeRefs$(c, bound), freeRefs$(t, bound)), freeRefs$(f, bound));
-      }
-      if ($loopMatch._tag === "EMatch") {
-        const { scrutinee: scrut, arms } = $loopMatch;
-        return concat(
-          freeRefs$(scrut, bound),
-          _Array_flatMap((arm: MatchArm) => {
-            const inner: Set<string> = bindAll(patBinds(arm.pattern), bound);
-            return concat(
-              _Option_mapOr([] as [string, SpanAt][], (g: Expr) => freeRefs$(g, inner), arm.guard),
-              freeRefs$(arm.body, inner),
-            );
-          }, arms),
-        );
-      }
-      if ($loopMatch._tag === "ERecord") {
-        const { fields, spread } = $loopMatch;
-        return concat(
-          _Array_flatMap((f: Field) => freeRefs$(f.value, bound), fields),
-          _Option_mapOr([] as [string, SpanAt][], (s: Expr) => freeRefs$(s, bound), spread),
-        );
-      }
-      if ($loopMatch._tag === "EField") {
-        const { target, name, span: sp } = $loopMatch;
-        {
-          const $loopMatch = target;
-          if ($loopMatch._tag === "ERef") {
-            const { name: ns, span: nsp } = $loopMatch;
-            return _Set_has(ns, bound)
-              ? ([] as [string, SpanAt][])
-              : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)];
-          }
-          const $recur0 = target;
-          const $recur1 = bound;
-          $e = $recur0;
-          $bound = $recur1;
-          continue;
-        }
-      }
-      if ($loopMatch._tag === "EArr") {
-        const { elements: elems } = $loopMatch;
-        return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
-      }
-      if ($loopMatch._tag === "EList") {
-        const { elements: elems } = $loopMatch;
-        return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
-      }
-      if ($loopMatch._tag === "ESet") {
-        const { elements: elems } = $loopMatch;
-        return _Array_flatMap((x: Expr) => freeRefs$(x, bound), elemExprs(elems));
-      }
-      if ($loopMatch._tag === "EMap") {
-        const { entries } = $loopMatch;
-        return _Array_flatMap(
-          (x: MapEntry) => concat(freeRefs$(x.key, bound), freeRefs$(x.value, bound)),
-          entries,
-        );
-      }
-      if ($loopMatch._tag === "ELoop") {
-        const { params, body } = $loopMatch;
-        return concat(
-          _Array_flatMap((p: LoopParam) => freeRefs$(p.init, bound), params),
-          freeRefs$(
-            body,
-            bindAll(
-              map((p: LoopParam) => p.name, params),
+                }) => g.name,
+                group,
+              ),
               bound,
-            ),
-          ),
-        );
-      }
-      if ($loopMatch._tag === "ELetBind") {
-        const { param, value, body } = $loopMatch;
-        return concat(freeRefs$(value, bound), freeRefs$(body, bindAll(paramBinds(param), bound)));
-      }
-      if ($loopMatch._tag === "ERecur") {
-        const { args } = $loopMatch;
-        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), args);
-      }
-      if ($loopMatch._tag === "ETuple") {
-        const { elements: es } = $loopMatch;
-        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
-      }
-      if ($loopMatch._tag === "EDo") {
-        const { exprs: es } = $loopMatch;
-        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), es);
-      }
-      if ($loopMatch._tag === "EInterp") {
-        const { parts } = $loopMatch;
-        return _Array_flatMap((a: Expr) => freeRefs$(a, bound), interpExprs(parts));
-      }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+            );
+            return concat(
+              _Array_flatMap(
+                (g: {
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  sp: SpanAt;
+                }) => freeRefs$(groupLambda(g), inner),
+                group,
+              ),
+              freeRefs$(rest, inner),
+            );
+          })(localGroup(e))
+        : _v._tag === "EField" && _v.target._tag === "ERef"
+          ? (({ target: { name: ns, span: nsp }, name, span: sp }) =>
+              _Set_has(ns, bound)
+                ? ([] as [string, SpanAt][])
+                : [_tuple(ns, nsp), _tuple(`${ns}.${name}`, sp)])(
+              _v as Extract<Expr, { _tag: "EField" }> & {
+                target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+              },
+            )
+          : _Array_flatMap(
+              (c: { expr: Expr; names: string[] }) => freeRefs$(c.expr, bindAll(c.names, bound)),
+              scopedChildren(e),
+            ))(e);
 /**
  * Every reference to a name outside `bound`, with its span, in source order.
  * An operator's callee is the prelude's, never a local. `Ns.member` is also a
@@ -476,3 +446,85 @@ export const freeRefs: _Curry<[e: Expr, bound: Set<string>], [string, SpanAt][]>
   2,
   freeRefs$,
 );
+const uniqueLocals$ = (e: Expr, scope: Map<string, string>): Expr =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name: n, span: sp }) =>
+          _Option_mapOr(e, (u: string) => Ast.ERef(u, sp), _Map_get(n, scope)))(_v)
+      : _v._tag === "ELetIn" && _v.value._tag === "ELambda"
+        ? (([group, rest]: [
+            {
+              name: string;
+              ns: SpanAt;
+              annot: Option<TypeExpr>;
+              fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+              sp: SpanAt;
+            }[],
+            Expr,
+          ]) => {
+            const inner: Map<string, string> = reduce(
+              _curry(
+                2,
+                (
+                  m: Map<string, string>,
+                  g: {
+                    name: string;
+                    ns: SpanAt;
+                    annot: Option<TypeExpr>;
+                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                    sp: SpanAt;
+                  },
+                ) => _Map_set(g.name, uniqueName(g.name, g.ns), m),
+              ),
+              scope,
+              group,
+            );
+            return withGroup(
+              map(
+                (g: {
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  sp: SpanAt;
+                }) => ({ ...g, name: uniqueName(g.name, g.ns) }),
+                group,
+              ),
+              map(
+                (g: {
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  sp: SpanAt;
+                }) => uniqueLocals$(groupLambda(g), inner),
+                group,
+              ),
+              uniqueLocals$(rest, inner),
+            );
+          })(localGroup(e))
+        : _v._tag === "ELetIn"
+          ? (({ name, nameSpan: ns, annot, value, body, span: sp }) =>
+              Ast.ELetIn(
+                uniqueName(name, ns),
+                ns,
+                annot,
+                uniqueLocals$(value, scope),
+                uniqueLocals$(body, _Map_set(name, uniqueName(name, ns), scope)),
+                sp,
+              ))(_v)
+          : mapScoped$(
+              e,
+              _curry(2, (x: Expr, names: string[]) => uniqueLocals$(x, unbindAll$(names, scope))),
+            ))(e);
+/**
+ * `e` with each `let … in` binder and its references renamed to
+ * `name$<binder start>`, which no other binder has. A parameter, pattern or
+ * loop name hides an outer local. After this, a rewrite that moves a group
+ * boundary (eta-expansion, hoisting) cannot change what a name means.
+ */
+export const uniqueLocals: _Curry<[e: Expr, scope: Map<string, string>], Expr> = _curry(
+  2,
+  uniqueLocals$,
+);
+const uniqueName = (name: string, ns: SpanAt): string => concat(concat(name, "$"), show(ns.start));

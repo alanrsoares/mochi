@@ -1,0 +1,325 @@
+// packages/compiler/src/wasm/collections.mochi — `List`, `Map`, `Dict` and `Set`
+// syntax as calls of the helpers (`arrays.mochi`), for the wasm backend.
+//
+// Inference knows no type for the calls, so `lowerCollections` gives each new
+// node a numbered span and `collectionTys` types that span. Only this file
+// knows the numbers.
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey, synSpan } from "../ast/spans.mochi"
+import { children, mapChildren, mapElems } from "../ast/walk.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { listTy } from "./arrays.mochi"
+import { indexed } from "./code.mochi"
+
+// The element type of the `List` at `sp`, or `None` for another type.
+let elemTyAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) {
+  | Some(Types.TyCon(n, [a])) when n == listTy => Some(a)
+  | _ => None
+}
+
+// The `Map` or `Dict` literal type at `sp`: its namespace and entry type.
+type WasmMapLit = { ns: string, map: Types.Ty, entry: Types.Ty }
+
+let mapAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) |> Option.map(Schemes.widenLits) {
+  | Some(Types.TyCon("Map", [k, v])) => Some(
+      {
+        ns: "Map",
+        map: Types.TyCon("Map", [k, v]),
+        entry: Types.TyCon("tuple", [k, v])
+      }
+    )
+  | Some(Types.TyCon("Dict", [v])) => Some(
+      {
+        ns: "Dict",
+        map: Types.TyCon("Dict", [v]),
+        entry: Types.TyCon("tuple", [Types.tPrim("string"), v])
+      }
+    )
+  | _ => None
+}
+
+// Whether a lazy `List` switch lowers: some arm is a `List` pattern, each arm
+// is a `List` pattern whose rest is a name or `_`, or is a name or `_`, and
+// no arm has a guard (the checker rejects one).
+let lowerableArm = arm =>
+  Option.isNone(
+    arm.guard
+  ) && switch arm.pattern {
+    | Ast.PList(_, None, _) => true
+    | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
+    | Ast.PList(_, Some(Ast.PWild(_)), _) => true
+    | Ast.PBind(_, _) => true
+    | Ast.PWild(_) => true
+    | _ => false
+  }
+let isListPat = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
+let lazySwitch = arms =>
+  Option.isSome(
+    Array.find(a => isListPat(a.pattern), arms)
+  ) && Array.length(Array.filter(a => !lowerableArm(a), arms)) == 0
+
+/// `e` with each collection literal, each lazy `List` switch and each `++` on
+/// lists as calls of the helpers. `tyAt` gives the type at a span.
+///
+/// - `@{a, ...s}` is `List.lcons(() => a, List.lspread(() => s, List.empty))`:
+///   each element and spread computes when a pull reaches it (ADR 0212).
+/// - A lazy `List` switch binds its scrutinee once, then tries each arm in
+///   turn. See `lazyArm`.
+/// - `a ++ b` on lists is `List.concat(a, b)`.
+/// - `#{k: v, ...}` is `Map.fromEntries([(k, v), ...])`, or `Dict.fromEntries`,
+///   so only the helpers build a `Map` and its hash index (ADR 0221).
+/// - `#{a, ...s}` is `Set.fromArray([a, ...s])`: a `Set` holds its array of
+///   distinct elements (ADR 0176, 0201), so a spread of a `Set` is one of its
+///   array. The array keeps the literal's span.
+export let lowerCollections = (e, tyAt: Map<string, Types.Ty>) =>
+  let go = x => lowerCollections(x, tyAt) in
+    switch e {
+      | Ast.EList(elems, sp) => lowerListLit(mapElems(elems, go), sp)
+      | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => let v = "$ls${show(sp.start)}" in
+        let ref = Ast.ERef(v, exprSpan(scrut)) in
+        let lowered = arms |> map(a => { ...a, body: go(a.body) }) in
+          Ast.ELetIn(
+            v,
+            exprSpan(scrut),
+            None,
+            go(scrut),
+            lazyArm(lowered, 0, ref, sp),
+            sp
+          )
+      | Ast.ECall(Ast.ERef("concat", fsp), [a, b], Some("op"), sp) when Option.isSome(elemTyAt(tyAt, sp)) => Ast.ECall(
+          Ast.ERef("prelude:List.concat", fsp),
+          [go(a), go(b)],
+          None,
+          sp
+        )
+      | Ast.EMap(entries, sp) => switch mapAt(tyAt, sp) {
+          | Some(mk) => Ast.ECall(
+              Ast.ERef("prelude:${mk.ns}.fromEntries", synSpan(sp, 1)),
+              [
+                Ast.EArr(
+                  indexed(entries)
+                    |> map(ix =>
+                      let (i, x) = ix in
+                        Ast.SEExpr(
+                          Ast.ETuple(
+                            [go(x.key), go(x.value)],
+                            synSpan(sp, 3 + i)
+                          )
+                        )),
+                  synSpan(sp, 2)
+                )
+              ],
+              None,
+              sp
+            )
+          | None => mapChildren(e, go)
+        }
+      | Ast.ESet(elems, sp) => Ast.ECall(
+          Ast.ERef("prelude:Set.fromArray", setRefSpan(sp)),
+          [Ast.EArr(mapElems(elems, go), sp)],
+          None,
+          sp
+        )
+      | _ => mapChildren(e, go)
+    }
+
+// The span of the `Set.fromArray` reference for a set literal at `sp`: empty,
+// at its end. Inference records no empty span, and no other node ends with the
+// literal's closing brace (ADR 0199).
+let setRefSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+
+// The calls for a `List` literal's elements, from the last one.
+let lowerListLit = (elems, sp: Ast.Span) =>
+  let n = Array.length(elems) in
+  let at = i => i == 0 ? sp : synSpan(sp, 3 * i + 3) in
+    loop (i = n - 1, acc = Ast.ERef(
+      "prelude:List.empty",
+      n == 0 ? sp : synSpan(sp, 0)
+    )) {
+      switch Array.get(i, elems) {
+        | Some(Ast.SEExpr(x)) => recur(
+            i - 1,
+            Ast.ECall(
+              Ast.ERef("prelude:List.lcons", synSpan(sp, 3 * i + 1)),
+              [Ast.ELambda([], x, synSpan(sp, 3 * i + 2)), acc],
+              None,
+              at(i)
+            )
+          )
+        | Some(Ast.SESpread(x)) => recur(
+            i - 1,
+            Ast.ECall(
+              Ast.ERef("prelude:List.lspread", synSpan(sp, 3 * i + 1)),
+              [Ast.ELambda([], x, synSpan(sp, 3 * i + 2)), acc],
+              None,
+              at(i)
+            )
+          )
+        | None => acc
+      }
+    }
+
+// Arm `i` of a lowered lazy switch, and the arms after it. Each list arm
+// first binds the list with its first cells forced once (`lbuf`), so a
+// later arm and the rest see the same elements and compute none again. Arm
+// `@{p, q, ...r}` matches `[p, q, ..._]` on `List.lpull(2, l)`, with `r` bound
+// to `drop(2, l)`. An arm without a rest pulls one more, so `@{p}` matches
+// only a list of one.
+let lazyArm = (arms, i, ref0, sp: Ast.Span) => switch Array.get(i, arms) {
+  | Some({ pattern: Ast.PList(ps, rest, _), body }) => let k = Array.length(
+      ps
+    ) in
+    let want = Option.isSome(rest) ? k : k + 1 in
+    let b = 12 * i in
+    let num = (x, j) => Ast.ENum(x, show(x), synSpan(sp, b + j)) in
+    let rsp = exprSpan(ref0) in
+    let v = "$lb${show(sp.start)}_${show(i)}" in
+    let ref = Ast.ERef(v, rsp) in
+    let pull = Ast.ECall(
+      Ast.ERef("prelude:List.lpull", synSpan(sp, b + 1)),
+      [num(want, 2), ref],
+      None,
+      synSpan(sp, b + 3)
+    ) in
+    let bound = switch rest {
+      | Some(Ast.PBind(r, rsp)) => Ast.ELetIn(
+          r,
+          rsp,
+          None,
+          Ast.ECall(
+            Ast.ERef("prelude:drop", synSpan(sp, b + 4)),
+            [num(k, 5), ref],
+            None,
+            synSpan(sp, b + 7)
+          ),
+          body,
+          sp
+        )
+      | _ => body
+    } in
+    let hit = {
+      pattern: Ast.PArr(
+        ps,
+        rest |> Option.map(_ => Ast.PWild(sp)),
+        synSpan(sp, b + 6)
+      ),
+      guard: None,
+      body: bound
+    } in
+      Ast.ELetIn(
+        v,
+        rsp,
+        None,
+        Ast.ECall(
+          Ast.ERef("prelude:List.lbuf", synSpan(sp, b + 8)),
+          [num(want, 9), ref0],
+          None,
+          synSpan(sp, b + 10)
+        ),
+        Ast.EMatch(
+          pull,
+          i + 1 < Array.length(arms)
+            ? [
+              hit,
+              {
+                pattern: Ast.PWild(sp),
+                guard: None,
+                body: lazyArm(arms, i + 1, ref, sp)
+              }
+            ]
+            : [hit],
+          sp
+        ),
+        sp
+      )
+  | Some({ pattern: Ast.PBind(x, xsp), body }) => Ast.ELetIn(
+      x,
+      xsp,
+      None,
+      ref0,
+      body,
+      sp
+    )
+  | Some({ body }) => body
+  | None => ref0
+}
+
+let typeAt = (span, ty) => { span, ty, sym: None }
+
+let fn2 = (a, b, c) => Types.TyFn(a, Types.TyFn(b, c))
+
+// The types of the nodes that `lowerListLit` makes for a list of type `l`.
+let listLitTys = (elems, l, a, sp: Ast.Span) =>
+  let thunk = to => Types.TyFn(Types.tPrim("unit"), to) in
+    [typeAt(synSpan(sp, 0), l)]
+      ++ (indexed(elems)
+        |> Array.flatMap(ix =>
+          let (i, el) = ix in
+          let own = switch el {
+            | Ast.SEExpr(_) => thunk(a)
+            | Ast.SESpread(_) => thunk(l)
+          } in
+            [
+              typeAt(synSpan(sp, 3 * i + 1), fn2(own, l, l)),
+              typeAt(synSpan(sp, 3 * i + 2), own),
+              typeAt(synSpan(sp, 3 * i + 3), l)
+            ]))
+
+// The types of the nodes that `lazyArm` makes for arm `i` of a switch on a
+// list of type `l`.
+let lazyArmTys = (i, l, a, sp: Ast.Span) =>
+  let num = Types.tPrim("number") in
+  let arr = Types.TyCon("Array", [a]) in
+    [
+      fn2(num, l, arr),
+      num,
+      arr,
+      fn2(num, l, l),
+      num,
+      arr,
+      l,
+      fn2(num, l, l),
+      num,
+      l
+    ]
+      |> indexed
+      |> map(jt => let (j, ty) = jt in typeAt(synSpan(sp, 12 * i + j + 1), ty))
+
+/// The types of the nodes that `lowerCollections` makes for `e`, from the type
+/// of each literal and of each lazy switch's scrutinee.
+export let collectionTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.EList(elems, sp) => elemTyAt(tyAt, sp)
+        |> Option.mapOr([], a =>
+          listLitTys(elems, Types.TyCon(listTy, [a]), a, sp))
+    | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => elemTyAt(
+        tyAt,
+        exprSpan(scrut)
+      )
+        |> Option.mapOr([], a =>
+          Array.range(0, Array.length(arms))
+            |> Array.flatMap(i =>
+              lazyArmTys(i, Types.TyCon(listTy, [a]), a, sp)))
+    | Ast.EMap(entries, sp) => switch mapAt(tyAt, sp) {
+        | Some(mk) => let arr = Types.TyCon("Array", [mk.entry]) in
+            [
+              typeAt(synSpan(sp, 1), Types.TyFn(arr, mk.map)),
+              typeAt(synSpan(sp, 2), arr)
+            ]
+              ++ (Array.range(0, Array.length(entries))
+                |> map(i => typeAt(synSpan(sp, 3 + i), mk.entry)))
+        | None => []
+      }
+    | Ast.ESet(_, sp) => switch Map.get(spanKey(sp), tyAt) {
+        | Some(Types.TyCon("Set", [a])) => [
+            typeAt(
+              setRefSpan(sp),
+              Types.TyFn(Types.TyCon("Array", [a]), Types.TyCon("Set", [a]))
+            )
+          ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => collectionTys(c, tyAt), children(e))

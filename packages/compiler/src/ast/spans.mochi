@@ -57,3 +57,9 @@ export let typeSpan = (t: Ast.TypeExpr) => switch t {
 }
 
 export let spanKey = (sp: Ast.Span) => "${show(sp.start)}:${show(sp.end)}"
+
+/// The span of the `k`th node that a wasm lowering makes for the node at `sp`
+/// (ADR 0212). It ends before it starts, so no source node has it, and every
+/// span that holds `sp` holds it.
+export let synSpan = (sp: Ast.Span, k) =>
+  { start: sp.start, end: sp.start - 1 - k }

@@ -1,0 +1,26 @@
+import { assertEq, test } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { children } from "../ast/walk.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { unpattern } from "./unpattern.mochi"
+
+let letValues = src => switch typedProgram(src) {
+  | Ok((stmts, _)) => stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, v, _, _, _) => [v]
+        | _ => []
+      })
+  | Err(_) => []
+}
+
+let callOrigins = e =>
+  switch e { | Ast.ECall(_, _, o, _) => [o] | _ => [] }
+    ++ Array.flatMap(callOrigins, children(e))
+
+test("a labeled call loses its formatter tag, also with a pipe placeholder", () =>
+  letValues(
+    "let f = (x: number, ~n: number) => x + n\nlet a = 2 |> f(_, ~n=3)\nlet b = f(2, ~n=3)"
+  )
+    |> Array.flatMap(v => callOrigins(unpattern(v)))
+    |> Array.filter(o => o == Some("labeled"))
+    |> assertEq([]))

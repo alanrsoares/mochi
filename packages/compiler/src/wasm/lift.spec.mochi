@@ -3,7 +3,7 @@ import * as Ast from "../ast/ast.mochi"
 import { spanKey } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 import { typedProgram } from "../compile/compile.mochi"
-import { liftProgram, unpattern, uses } from "./lift.mochi"
+import { liftProgram } from "./lift.mochi"
 
 let liftedOf = src => switch typedProgram(src) {
   | Ok((stmts, r)) => let tys = Map.fromEntries(
@@ -22,8 +22,15 @@ let lambdaOf = l => switch l.stmt {
   | _ => None
 }
 
+// Each call of a name, with its number of arguments.
+let calls = e => switch e {
+  | Ast.ECall(Ast.ERef(name, _), args, None, _) => [(name, Array.length(args))]
+      ++ Array.flatMap(calls, args)
+  | _ => Array.flatMap(calls, children(e))
+}
+
 let usesOf = l =>
-  lambdaOf(l) |> Option.mapOr([], pb => let (_, b) = pb in uses(b))
+  lambdaOf(l) |> Option.mapOr([], pb => let (_, b) = pb in calls(b))
 
 test("a lifted name has a `#`, which no source name has", () =>
   liftedOf("export let f = (n: number) => let g = (x: number) => x + n in g(1)")
@@ -61,24 +68,3 @@ test("adjacent local lambdas share their captures and call each other directly",
       ("run#lam0", 2)
     ]
       |> ok)
-
-let letValues = src => switch typedProgram(src) {
-  | Ok((stmts, _)) => stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SLet(_, _, _, v, _, _, _) => [v]
-        | _ => []
-      })
-  | Err(_) => []
-}
-
-let callOrigins = e =>
-  switch e { | Ast.ECall(_, _, o, _) => [o] | _ => [] }
-    ++ Array.flatMap(callOrigins, children(e))
-
-test("a labeled call loses its formatter tag, also with a pipe placeholder", () =>
-  letValues(
-    "let f = (x: number, ~n: number) => x + n\nlet a = 2 |> f(_, ~n=3)\nlet b = f(2, ~n=3)"
-  )
-    |> Array.flatMap(v => callOrigins(unpattern(v)))
-    |> Array.filter(o => o == Some("labeled"))
-    |> assertEq([]))

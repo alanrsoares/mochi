@@ -1,0 +1,80 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
+import { typedProgram } from "../compile/compile.mochi"
+import { collectionTys, lowerCollections } from "./collections.mochi"
+import { aliasTys } from "./keys.mochi"
+
+// The lowered value of each top-level `let`, and the types of its new nodes.
+let lowered = src => switch typedProgram(src) {
+  | Ok((stmts, r)) => let tyAt = Map.fromEntries(
+      r.types |> map(t => (spanKey(t.span), aliasTys(t.ty)))
+    ) in
+      stmts
+        |> Array.flatMap(s => switch s {
+          | Ast.SLet(_, _, _, v, _, _, _) => [
+              (lowerCollections(v, tyAt), collectionTys(v, tyAt))
+            ]
+          | _ => []
+        })
+  | Err(_) => []
+}
+
+let nodes = e => [e] ++ Array.flatMap(nodes, children(e))
+
+let calls = e =>
+  nodes(e)
+    |> Array.flatMap(x => switch x {
+      | Ast.ECall(Ast.ERef(n, _), _, None, _) => [n]
+      | _ => []
+    })
+
+// The new nodes that have no type. A numbered span ends before it starts.
+let untyped = (e, types) =>
+  let known = Set.fromArray(types |> map(t => spanKey(t.span))) in
+    nodes(e)
+      |> map(exprSpan)
+      |> Array.filter(sp => sp.end < sp.start && !Set.has(spanKey(sp), known))
+
+testEach("each collection becomes helper calls, and each new node has a type", [
+  {
+    label: "a list with a spread",
+    src: "let f = (xs: List<number>) => @{1, ...xs, 2}",
+    want: ["prelude:List.lcons", "prelude:List.lspread", "prelude:List.lcons"]
+  },
+  {
+    label: "a lazy switch",
+    src: "let f = (xs: List<number>) => switch xs { | @{a, b, ...r} => a + b | @{a} => a | _ => 0 }",
+    want: [
+      "prelude:List.lbuf",
+      "prelude:List.lpull",
+      "prelude:drop",
+      "prelude:List.lbuf",
+      "prelude:List.lpull"
+    ]
+  },
+  {
+    label: "a map",
+    src: "let m = #{\"a\": 1, \"b\": 2}",
+    want: ["prelude:Map.fromEntries"]
+  },
+  {
+    label: "a set in a list",
+    src: "let s = @{#{1, 2}}",
+    want: ["prelude:List.lcons", "prelude:Set.fromArray"]
+  }
+], row =>
+  let made = lowered(row.src) in
+    assertEq(
+      (row.want, []),
+      (
+        made |> Array.flatMap(m => let (e, _) = m in calls(e)),
+        made |> Array.flatMap(m => let (e, types) = m in untyped(e, types))
+      )
+    ))
+
+test("a switch on an array stays as it is", () =>
+  lowered("let f = (xs: [number]) => switch xs { | [a, ..._] => a | _ => 0 }")
+    |> Array.flatMap(m => let (e, _) = m in calls(e))
+    |> assertEq([]))

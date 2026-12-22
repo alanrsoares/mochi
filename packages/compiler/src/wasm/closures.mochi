@@ -1,5 +1,7 @@
 // packages/compiler/src/wasm/closures.mochi — the closure structs and stubs of a function used as a
 // value (ADR 0168).
+import * as Ast from "../ast/ast.mochi"
+import { children } from "../ast/walk.mochi"
 import { exprSpan } from "../ast/spans.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Layout from "./layout.mochi"
@@ -61,13 +63,31 @@ let stubBody = (s: WasmStub, next: Option<WasmStub>) =>
       }
     )
 
-// The stubs of every function used as a value, from struct type `envBase`
-// and function index `stubBase` on, or a diagnostic for a function whose
-// remaining arrows are outside the slice.
-export let stubsOf = (fns: [Context.WasmFn], used, env: Map<string, Schemes.Scheme>, tys, envBase, stubBase) =>
+// Every use of a name in an expression, with the number of arguments it is
+// called with, or -1 where it is used as a value. Locals that shadow a
+// top-level name count too, which only makes a closure stub that goes unused.
+let uses = e => switch e {
+  | Ast.ERef(name, _) => [(name, -1)]
+  | Ast.ECall(Ast.ERef(name, _), args, None, _) => [(name, Array.length(args))]
+      ++ Array.flatMap(uses, args)
+  | Ast.EPipe(left, Ast.ERef(name, _), _, _) => [(name, 1)] ++ uses(left)
+  | Ast.EPipe(left, Ast.ECall(Ast.ERef(name, _), args, None, _), _, _) => [
+      (name, Array.length(args) + 1)
+    ]
+      ++ uses(left)
+      ++ Array.flatMap(uses, args)
+  | _ => Array.flatMap(uses, children(e))
+}
+
+/// The stubs of every function that a body in `fns` or an expression in `values`
+/// uses as a value, from struct type `envBase` and function index `stubBase` on,
+/// or a diagnostic for a function whose remaining arrows are outside the slice.
+export let stubsOf = (fns: [Context.WasmFn], values, env: Map<string, Schemes.Scheme>, tys, envBase, stubBase) =>
   // The fewest arguments each function is used with as a value.
   let fewest = Map.fromEntries(
-    used |> Array.sortBy(u => let (_, k) = u in -k)
+    (fns |> map(f => f.body)) ++ values
+      |> Array.flatMap(uses)
+      |> Array.sortBy(u => let (_, k) = u in -k)
   ) in
     fns
       |> Array.filter(f =>

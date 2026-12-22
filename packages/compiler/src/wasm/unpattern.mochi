@@ -1,0 +1,318 @@
+// packages/compiler/src/wasm/unpattern.mochi — the syntax that is short for
+// other syntax, written out for the wasm backend: parameter patterns, labeled
+// groups, `let?`, `let!`, pipe placeholders, nullary functions and JSX calls.
+//
+// `unpattern` makes the new nodes and `unpatternTys` types them, so the spans
+// that join the two are in this file only.
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey, synSpan } from "../ast/spans.mochi"
+import { splitParams } from "../ast/names.mochi"
+import { children, labelOf, mapChildren } from "../ast/walk.mochi"
+import { isPipeAtom, isPipeHole } from "../ast/pipe.mochi"
+import * as Types from "../infer/types.mochi"
+import { indexed } from "./code.mochi"
+
+// The empty span at the start of `sp`, which the span table has no type at.
+let startOf = (sp: Ast.Span) => { start: sp.start, end: sp.start }
+
+// A record or tuple parameter as a pattern, each name bound at its span.
+let paramPat = (p, spans: [Ast.Span], at: Ast.Span) =>
+  let bind = (i, n) =>
+    Ast.PBind(n, Array.get(i, spans) |> Option.unwrapOr(at)) in
+    switch p {
+      | Ast.LPRecord(fields) => Some(
+          Ast.PRecord(
+            indexed(fields)
+              |> map(inm =>
+                let (i, n) = inm in
+                  {
+                    label: n,
+                    labelSpan: Array.get(i, spans) |> Option.unwrapOr(at),
+                    pat: bind(i, n)
+                  }),
+            at
+          )
+        )
+      | Ast.LPTuple(names) => Some(
+          Ast.PTuple(
+            indexed(names) |> map(inm => let (i, n) = inm in bind(i, n)),
+            at
+          )
+        )
+      | _ => None
+    }
+let spannedPat = (p, at: Ast.Span) => switch p {
+  | Ast.LPSpanned(inner, spans) => paramPat(inner, spans, at)
+  | _ => paramPat(p, [], at)
+}
+
+// A `let?` binder as a pattern.
+let bindPat = (p, psp: Ast.Span) => switch p {
+  | Ast.LPSpanned(Ast.LPName(n, _), spans) => Ast.PBind(
+      n,
+      Array.head(spans) |> Option.unwrapOr(psp)
+    )
+  | Ast.LPName(n, _) => Ast.PBind(n, psp)
+  | other => spannedPat(other, psp) |> Option.unwrapOr(Ast.PWild(psp))
+}
+
+// `let? p = v in b` as `switch v { | Some(p) => b | None => None }` or
+// `switch v { | Ok(p) => b | Err($e) => Err($e) }` (ADR 0184), with `v` and `b`
+// written out. The new `None` and `Err($e)` take the `let?`'s span, which has
+// their type, and the prelude spelling, so no program name binds them
+// (ADR 0198).
+let bindSwitch = (pat, isOption, value, body, sp: Ast.Span, psp) =>
+  let at = startOf(sp) in
+  let e = "$e${show(sp.start)}" in
+  let ok = {
+    pattern: Ast.PCtor(isOption ? "Some" : "Ok", [pat], None, psp),
+    guard: None,
+    body
+  } in
+  let fail = isOption
+    ? {
+      pattern: Ast.PCtor("None", [], None, at),
+      guard: None,
+      body: Ast.ERef("prelude:None", sp)
+    }
+    : {
+      pattern: Ast.PCtor("Err", [Ast.PBind(e, at)], None, at),
+      guard: None,
+      body: Ast.ECall(Ast.ERef("prelude:Err", at), [Ast.ERef(e, at)], None, sp)
+    } in
+    Ast.EMatch(value, [ok, fail], sp)
+
+// The value of a label: its field, or the default when the field is absent.
+let labelValue = (field, dflt, sp: Ast.Span) =>
+  let at = startOf(sp) in
+  let v = "$v${show(sp.start)}" in
+    switch dflt {
+      | Some(d) => Ast.EMatch(
+          field,
+          [
+            {
+              pattern: Ast.PCtor("Some", [Ast.PBind(v, at)], None, at),
+              guard: None,
+              body: Ast.ERef(v, at)
+            },
+            { pattern: Ast.PCtor("None", [], None, at), guard: None, body: d }
+          ],
+          at
+        )
+      | None => field
+    }
+
+// A lambda with a trailing labeled group, which is one record parameter
+// (ADR 0098, ADR 0195): each label reads its field. Every value binds to a temp
+// before any label does, so a default reads the enclosing scope, as inference
+// types it.
+let labeledLambda = (params, body, sp: Ast.Span) =>
+  let at = startOf(sp) in
+  let lab = "$lab${show(sp.start)}" in
+  let temp = name => "${lab}.${name}" in
+  let (positional, _) = splitParams(params) in
+  let labels = params
+    |> Array.flatMap(p => labelOf(p) |> Option.mapOr([], l => [l]))
+    |> Array.reverse in
+  let named = labels
+    |> Array.reduce(
+      (acc, l) =>
+        let (name, _, _) = l in
+          Ast.ELetIn(name, at, None, Ast.ERef(temp(name), at), acc, at),
+      body
+    ) in
+  let bound = labels
+    |> Array.reduce(
+      (acc, l) =>
+        let (name, optional, dflt) = l in
+        let field = Ast.EField(Ast.ERef(lab, at), name, optional, at) in
+          Ast.ELetIn(
+            temp(name),
+            at,
+            None,
+            labelValue(field, dflt, sp),
+            acc,
+            at
+          ),
+      named
+    ) in
+    Ast.ELambda(positional ++ [Ast.LPName(lab, None)], bound, sp)
+
+// A lambda with each record and tuple parameter as a fresh `$p` name, and its
+// written-out `body` in a `switch` on each with the parameter's pattern
+// (ADR 0183). The lambda keeps its span, so its type still types the new
+// parameters.
+let plainLambda = (params, body, sp: Ast.Span) =>
+  let at = startOf(sp) in
+  let parts = indexed(params)
+    |> map(ip =>
+      let (i, p) = ip in
+        switch spannedPat(p, at) {
+          | Some(pat) => let n = "$p${show(sp.start)}_${show(i)}" in
+              (Ast.LPName(n, None), Some((n, pat)))
+          | None => (p, None)
+        }) in
+  let body2 = parts
+    |> Array.reverse
+    |> Array.reduce(
+      (acc, part) => switch part {
+        | (_, Some((n, pat))) => Ast.EMatch(
+            Ast.ERef(n, at),
+            [{ pattern: pat, guard: None, body: acc }],
+            at
+          )
+        | _ => acc
+      },
+      body
+    ) in
+    Ast.ELambda(parts |> map(part => let (p, _) = part in p), body2, sp)
+
+// `a |> f(x, _, y)` as `f(x, a, y)` (ADR 0153), for `->` too. A `left` that is
+// not a name or a literal is bound once, before the arguments.
+let fillHole = (left, fn, args, origin, sp: Ast.Span) =>
+  let atom = isPipeAtom(left) in
+  let name = "$pipe@${show(sp.start)}" in
+  // The reference takes `left`'s span, where inference records its type.
+  let v = atom ? unpattern(left) : Ast.ERef(name, exprSpan(left)) in
+  // A labeled call's tag is for the formatter only, as below.
+  let call = Ast.ECall(
+    unpattern(fn),
+    args |> map(a => isPipeHole(a) ? v : unpattern(a)),
+    origin == Some("labeled") ? None : origin,
+    sp
+  ) in
+    atom ? call : Ast.ELetIn(name, startOf(sp), None, unpattern(left), call, sp)
+
+/// unpattern : Expr -> Expr
+/// `e` in the syntax that the later passes know: each parameter is a plain
+/// name, each pipe fills its call, and `let?` is a `switch`. A new node takes a
+/// span that the span table types already, or one that `unpatternTys` types, or
+/// an empty one, which has no type.
+export let unpattern = e => switch e {
+  | Ast.ELetBind(param, _, monad, value, body, sp) when monad == "Task" =>
+    // `let! p = v in b` is `Task.andThen(p => b, v)` (ADR 0215).
+    Ast.ECall(
+      Ast.ERef("prelude:Task.andThen", synSpan(sp, 1)),
+      [unpattern(Ast.ELambda([param], body, synSpan(sp, 2))), unpattern(value)],
+      None,
+      sp
+    )
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => bindSwitch(
+      bindPat(param, psp),
+      monad == "Option",
+      unpattern(value),
+      unpattern(body),
+      sp,
+      psp
+    )
+  | Ast.ELambda([], body, sp) =>
+    // A nullary lambda takes one unit parameter, as its type says, and a call
+    // with no arguments passes `()` (ADR 0186).
+    Ast.ELambda([Ast.LPName("$u${show(sp.start)}", None)], unpattern(body), sp)
+  | Ast.ELambda(params, body, sp) => Option.isSome(
+      Array.find(p => Option.isSome(labelOf(p)), params)
+    )
+      ? unpattern(labeledLambda(params, body, sp))
+      : plainLambda(params, unpattern(body), sp)
+  | Ast.EPipe(left, Ast.ECall(fn, args, origin, _), _, sp) when Option.isSome(Array.find(isPipeHole, args)) => fillHole(
+      left,
+      fn,
+      args,
+      origin,
+      sp
+    )
+  | Ast.EPipe(left, Ast.ECall(fn, [], origin, csp), fast, sp) when fast == true =>
+    // `a -> f()` is `f(a)`, not a nullary call: the pipe fills the argument.
+    Ast.EPipe(
+      unpattern(left),
+      Ast.ECall(unpattern(fn), [], origin, csp),
+      fast,
+      sp
+    )
+  | Ast.ECall(fn, args, Some("labeled"), sp) =>
+    // `f(~x=e)` is `f({ x: e })`; the tag is for the formatter only.
+    unpattern(Ast.ECall(fn, args, None, sp))
+  | Ast.ECall(fn, [tag, props, Ast.EArr(kids, asp)], Some("jsx"), sp) when Array.length(jsxKids(kids)) == Array.length(kids) =>
+    // `<t a={x}>c</t>` is `h(t, { a: x }, [c])`. Inference types each child
+    // but not the array, so the children become a JS array that converts
+    // each by its own type (ADR 0228); the tag is for the formatter only.
+    unpattern(
+      Ast.ECall(
+        fn,
+        [
+          tag,
+          jsxProps(props, sp),
+          Ast.ECall(Ast.ERef("$jsx", asp), jsxKids(kids), None, asp)
+        ],
+        None,
+        sp
+      )
+    )
+  | Ast.ECall(fn, args, Some("jsx"), sp) => unpattern(
+      Ast.ECall(fn, args, None, sp)
+    )
+  | Ast.ECall(fn, [], None, sp) => Ast.ECall(
+      unpattern(fn),
+      [Ast.EUnit({ start: sp.end, end: sp.end })],
+      None,
+      sp
+    )
+  | _ => mapChildren(e, unpattern)
+}
+
+// Where a JSX element's props record has its type (ADR 0228): the plugin gives
+// the record the element's span, which holds the element's type.
+let jsxPropsSpan = (sp: Ast.Span) => { start: sp.end, end: sp.end }
+
+let jsxProps = (props, sp) => switch props {
+  | Ast.ERecord(fields, None, _) => Ast.ERecord(fields, None, jsxPropsSpan(sp))
+  | _ => props
+}
+
+// A JSX element's children, when none is a spread.
+let jsxKids = es =>
+  es |> Array.flatMap(e => switch e { | Ast.SEExpr(x) => [x] | _ => [] })
+
+// The closed record of the props' types. The plugin types each field but not
+// the record.
+let propsTy = (fields, tyAt: Map<string, Types.Ty>) =>
+  Array.reverse(fields)
+    |> Array.reduce(
+      (acc, f) =>
+        acc
+          |> Option.flatMap(r =>
+            Map.get(spanKey(exprSpan(f.value)), tyAt)
+              |> Option.map(t => Types.RowExtend(f.name, t, false, r))),
+      Some(Types.RowEmpty)
+    )
+    |> Option.map(r => Types.TyRecord(r))
+
+/// The types of the nodes that `unpattern` makes for `e`, before it runs:
+/// `Task.andThen` and the lambda of a `let!`, from the types of the value and
+/// the `let!`, and the props record of a JSX element.
+export let unpatternTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.ELetBind(_, _, monad, value, _, sp) when monad == "Task" => switch (Map.get(spanKey(exprSpan(value)), tyAt), Map.get(spanKey(sp), tyAt)) {
+        | (Some(Types.TyFn(sg, Types.TyCon(res, [a, e]))), Some(r)) => let vt = Types.TyFn(
+            sg,
+            Types.TyCon(res, [a, e])
+          ) in
+          let lam = Types.TyFn(a, r) in
+            [
+              {
+                span: synSpan(sp, 1),
+                ty: Types.TyFn(lam, Types.TyFn(vt, r)),
+                sym: None
+              },
+              { span: synSpan(sp, 2), ty: lam, sym: None }
+            ]
+        | _ => []
+      }
+    | Ast.ECall(_, [_, Ast.ERecord(fields, None, _), _], Some("jsx"), sp) => propsTy(
+        fields,
+        tyAt
+      )
+        |> Option.mapOr([], ty => [{ span: jsxPropsSpan(sp), ty, sym: None }])
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => unpatternTys(c, tyAt), children(e))

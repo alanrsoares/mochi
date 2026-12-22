@@ -91,7 +91,10 @@ groups, and `infer-pat.mochi` patterns.
 Four modules in `ast/` hold what every pass must agree on: `spans.mochi` (the span
 of a node), `walk.mochi` (its subexpressions), `names.mochi` (what binds and what
 refers) and `pipe.mochi` (the call a pipe stands for)
-([ADR 0243](adr/0243-one-inference-entry-and-shared-walks.md)).
+([ADR 0243](adr/0243-one-inference-entry-and-shared-walks.md)). `freeRefs`,
+`uniqueLocals` and closure conversion all read an expression's scopes from
+`scopedChildren` in `names.mochi`
+([ADR 0249](adr/0249-a-wasm-lowering-types-the-nodes-it-makes.md)).
 
 ## Formatting
 
@@ -172,6 +175,7 @@ The passes run in this order, all in `packages/compiler/src/wasm/`:
 | Pass | Module | Responsibility |
 |---|---|---|
 | link | `link.mochi` | renames each dependency's top-level names, so a graph is one program ([ADR 0177](adr/0177-wasm-modules-link-into-one-module.md)) |
+| write out | `unpattern.mochi`, `collections.mochi`, `eta.mochi` | parameter patterns, `let?`, `let!` and pipe placeholders as plain syntax; collection syntax as helper calls; constructors used as values as lambdas. Each module makes its nodes and types them ([ADR 0249](adr/0249-a-wasm-lowering-types-the-nodes-it-makes.md)) |
 | monomorphize | `mono.mochi` | one copy of a generic function per type instance ([ADR 0168](adr/0168-wasm-closures-and-monomorphization.md)); moves generic local lambdas to the top level ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)) |
 | lift | `lift.mochi` | turns inner lambdas into top-level functions that take their captures |
 | layout | `layout.mochi` | gives every type the program reaches a struct, array or function type; `keys.mochi` names each type |

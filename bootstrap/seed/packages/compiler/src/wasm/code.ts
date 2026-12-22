@@ -261,6 +261,21 @@ export const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) =>
     (i: number) => _Option_mapOr([] as [number, A][], (x: A) => [_tuple(i, x)], _Array_get(i, xs)),
     _Array_range(0, length(xs)),
   );
+export const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[], ys: B[]) =>
+  _Array_flatMap(
+    (i: number) =>
+      ((_v) =>
+        _v[0]._tag === "Some" && _v[1]._tag === "Some"
+          ? (([{ value: x }, { value: y }]) => [_tuple(x, y)])(
+              _v as [
+                Extract<[Option<A>, Option<B>][0], { _tag: "Some" }>,
+                Extract<[Option<A>, Option<B>][1], { _tag: "Some" }>,
+              ],
+            )
+          : ([] as [A, B][]))(_tuple(_Array_get(i, xs), _Array_get(i, ys))),
+    _Array_range(0, length(xs)),
+  ),
+);
 export const errsOf: <A, B>(r: Result<A, B[]>) => B[] = <A, B>(r: Result<A, B[]>) =>
   _Result_match(
     r,
