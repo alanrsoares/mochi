@@ -1,19 +1,11 @@
 import { assertEq, test, testEach } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
 import { render } from "../doc/doc.mochi"
-import {
-  commentsForExpr,
-  escStrBody,
-  exprD,
-  noComments,
-  externStmt,
-  formatProgram,
-  importNsStmtD,
-  importStmtD,
-  pattern,
-  strLit,
-  typeStmtD
-} from "./format.mochi"
+import { commentsForExpr, noComments } from "./comments.mochi"
+import { exprD } from "./print-expr.mochi"
+import { formatProgram } from "./format.mochi"
+import { importNsStmtD, importStmtD, typeStmtD } from "./print-stmt.mochi"
+import { escStrBody, externStmt, pattern, strLit } from "./text.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 
