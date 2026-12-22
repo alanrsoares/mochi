@@ -216,8 +216,8 @@ export let externsOf = (stmts, low, tys) =>
             |> map(r => let (n, _) = r in n)
         | _ => []
       })
-      |> // An inline helper call calls its target (ADR 0208).
-      Array.flatMap(n => switch Map.get(helperStem(n), inlineCalls) {
+      // An inline helper call calls its target (ADR 0208).
+      |> Array.flatMap(n => switch Map.get(helperStem(n), inlineCalls) {
         | Some((_, InlineCall(to))) => [n, to]
         | _ => [n]
       })

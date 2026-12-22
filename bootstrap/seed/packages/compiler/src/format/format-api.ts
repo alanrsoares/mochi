@@ -13,6 +13,15 @@ export type FormatApi = {
   strLit: (a: string) => string;
   sourceText: (a: number, b: number) => string;
 };
+/**
+ * A plugin list's two kinds of format hook (`formatHooksFor`).
+ */
+export type FormatHooks = {
+  rewrite: ((a: Expr) => Option<Expr>)[];
+  layout: ((a: Expr, b: FormatApi) => Option<Doc>)[];
+};
+
+import type { Option } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Layout from "../doc/doc";

@@ -32,6 +32,12 @@ export type Doc =
   // longer parses. Zero-width when measuring whether a line fits.
   | DLineSuffix(doc: Doc)
   | DBreakParent
+  // Prints nothing. `marksIn` lists the marks of a document, so a caller can ask
+  // what it holds.
+  | DMark(mark: Mark)
+
+/// A named stretch of the source.
+export type Mark = { kind: string, start: number, end: number }
 
 let INDENT = 2
 
@@ -45,6 +51,17 @@ export let breakParent = DBreakParent
 export let indent = doc => DIndent(doc)
 export let group = doc => DGroup(doc, forcesBreak(doc))
 export let lineSuffix = doc => DLineSuffix(doc)
+export let mark = m => DMark(m)
+
+/// The marks in a document, in print order.
+export let marksIn = d => switch d {
+  | DMark(m) => [m]
+  | DCat(parts) => Array.flatMap(marksIn, parts)
+  | DIndent(inner) => marksIn(inner)
+  | DGroup(inner, _) => marksIn(inner)
+  | DLineSuffix(inner) => marksIn(inner)
+  | _ => []
+}
 
 let joinFrom = (sep, parts, i, acc) => switch Array.get(i, parts) {
   | None => acc
@@ -114,6 +131,7 @@ let fits = (width, start) =>
             | DBreakParent =>
               // Zero-width here; it only forces the group that CONTAINS it.
               recur(rem, tail)
+            | DMark(_) => recur(rem, tail)
           }
       }
   }
@@ -136,6 +154,7 @@ let forcesBreak = d => switch d {
   | DGroup(_, breaks) => breaks
   | DLineSuffix(_) => false
   | DText(_) => false
+  | DMark(_) => false
 }
 
 let spaces = n =>
@@ -216,6 +235,7 @@ export let render = (root, width) =>
           | DBreakParent =>
             // Zero-width; its only effect is through `forcesBreak`.
             recur(out, pos, tail, sfx)
+          | DMark(_) => recur(out, pos, tail, sfx)
         }
     }
   }

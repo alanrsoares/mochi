@@ -1,12 +1,8 @@
-// Prints expressions.
+// Prints expressions. `surfaceOf` says which form a node has; this module lays
+// that form out, and asks it where parentheses go.
 
 import * as Ast from "../ast/ast.mochi"
-import {
-  FAST_PIPE_PREC,
-  NEQ,
-  operatorOf,
-  PIPE_PREC
-} from "../ast/operators.mochi"
+import { FAST_PIPE_PREC, PIPE_PREC } from "../ast/operators.mochi"
 import { showTypeExpr } from "../ast/show-type-expr.mochi"
 import { exprSpan } from "../ast/spans.mochi"
 import {
@@ -24,752 +20,373 @@ import {
   runFormatDocHooks,
   runFormatHooks
 } from "../extensions/extensions.mochi"
-import { calleeArity, etaCalleeArity } from "./arity.mochi"
+import { escStrBody, strLit } from "../lexer/str-scan.mochi"
+import * as Arity from "./arity.mochi"
 import * as Comments from "./comments.mochi"
+import { EXPR, hasCommentIn, hasLead, withComments } from "./comments.mochi"
+import * as Fmt from "./format-api.mochi"
+import * as Forms from "./surface.mochi"
 import {
-  EXPR,
-  hasLead,
-  leadingDocs,
-  trailingDocs,
-  withComments
-} from "./comments.mochi"
-import {
-  braced,
-  bracketed,
-  commaJoin,
-  escStrBody,
-  pattern,
-  strLit,
+  bodySurfaceOf,
+  isCompound,
+  isLoose,
+  isOpenEnded,
+  precOf,
+  surfaceOf,
   unspan
-} from "./text.mochi"
+} from "./surface.mochi"
+import { braced, bracketed, commaJoin, pattern } from "./text.mochi"
 
-// --- expressions -------------------------------------------------------------
-//
-// `exprCore` and the printers it dispatches to. Desugared sugar (binary and
-// unary calls, operator sections, eta-partials, `>>` composition) re-folds to
-// its surface form here; comments attach by span (`anchorIndex` below).
+/// What the printers read. `comments` has every comment of the source, and
+/// `notes` has the ones that print with each node.
+export type FmtCtx = {
+  names: Arity.FmtNames,
+  notes: Comments.FmtNotes,
+  hooks: Fmt.FormatHooks,
+  comments: [Comments.Comment],
+  src: string
+}
+
+// --- parentheses and gaps ----------------------------------------------------
 
 let parenIf = (cond, d) => cond ? cat([txt("("), d, txt(")")]) : d
 
-/// A callee / operand needs parens when dropping them would reparse to a
-/// different tree: an open-ended form binds looser than application, and a
-/// nested pipe would re-associate.
-let loosePrefix = (cts: Comments.Ctx, e) => switch e {
-  | Ast.EPipe(_, _, _, _) => true
-  | _ => cts->isOpenEnded(e)
-}
-
-/// Values whose evaluation is observationally the same once or per call —
-/// lifting one out of a lambda cannot change how often it runs.
-let isInert = e => switch e {
-  | Ast.ERef(_, _) => true
-  | Ast.ENum(_, _, _) => true
-  | Ast.EBool(_, _) => true
-  | Ast.EStr(_, _) => true
-  | Ast.EUnit(_) => true
-  | Ast.EField(target, _, _, _) => isInert(target)
-  | _ => false
-}
-
-let mentionsRef = (e, name) => switch e {
-  | Ast.ERef(n, _) => n == name
-  | Ast.EField(target, _, _, _) => mentionsRef(target, name)
-  | _ => false
-}
-
-// --- sugar re-folds ----------------------------------------------------------
-//
-// The parser desugars infix and prefix operators straight into 2-arg calls, and
-// sections / composition into `$`-prefixed lambdas. Printing those back as calls
-// would still reparse to the same tree, but `$s` and `$x` never lex as source
-// identifiers — so re-folding is required for round-trip correctness, not
-// cosmetics. The precedences are the parser's own (`ast/operators.mochi`): a
-// nested operator call gets parens only when omitting them would reparse to a
-// different tree.
-
-let isLambdaExpr = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
-
-/// False when the lambda prints as a section, which brings its own parens, or
-/// eta-contracts to a partial: that prints as a call, which needs none. Keeping
-/// this in step with `lambdaD` is what makes the layout a fixpoint (ADR 0091).
-let printsAsLambda = (cts: Comments.Ctx, e) => switch e {
-  | Ast.ELambda(params, body, _) => Option.isNone(
-      sectionParts(params, body)
-    ) && (cts.etaSkip || Option.isNone(cts->etaPartial(params, body)))
-  | _ => false
-}
-
-/// Forced parens for an infix operand: a lambda, a ternary or a `let … in`
-/// extends as far right as it can, so it would swallow what follows. A pipe is
-/// NOT here — it carries a precedence of its own.
-let isOpenEnded = (cts: Comments.Ctx, e) => switch e {
-  | Ast.ETernary(_, _, _, _) => true
-  | _ => printsAsLet(e) || cts->printsAsLambda(e)
-}
-
-// Annotated, not inferred: a match scrutinee only gets a TS type predicate when
-// its type is concrete (ADR 0031 + ADR 0026). Left to inference `args` widens to
-// `A[]`, the tuple stops being concrete, and the arm's `_tag` test emits as a
-// plain boolean — so the handler destructures an un-narrowed `Expr` and
-// `bootstrap:tsc` reports TS2339. Nesting is fine; unnamed types are not.
-let binOpFor = (fn: Ast.Expr, args: [Ast.Expr]) => switch (fn, args) {
-  | (Ast.ERef(name, _), [_, _]) => operatorOf(name)
-  | _ => None
-}
-
-let binOpOf = e => switch e {
-  | Ast.ECall(fn, args, _, _) => binOpFor(fn, args)
-  | _ => None
-}
-
-let unaryOpOf = name => switch name {
-  | "not" => Some("!")
-  | "negate" => Some("-")
-  | _ => None
-}
-
-let pipePrecOf = e => switch e {
-  | Ast.EPipe(_, _, fast, _) => Some(fast ? FAST_PIPE_PREC : PIPE_PREC)
-  | _ => None
-}
-
-/// `!=` desugars to `not(eq(a, b))`, and an explicit `!(a == b)` desugars to the
-/// exact same shape — so folding either back to `!=` is a deliberate (lossy)
-/// simplification, in the same spirit as the composition re-fold.
-let neqFor = (fn: Ast.Expr, args: [Ast.Expr]) => switch (fn, args) {
-  | (Ast.ERef("not", _), [Ast.ECall(Ast.ERef("eq", _), [l, r], _, _)]) => Some((
-      l,
-      r
-    ))
-  | _ => None
-}
-
-let neqOperands = e => switch e {
-  | Ast.ECall(fn, args, _, _) => neqFor(fn, args)
-  | _ => None
-}
-
-let infixPrec = e => switch pipePrecOf(e) {
-  | Some(p) => Some(p)
-  | None => switch binOpOf(e) {
-      | Some(info) => Some(info.prec)
-      | None => switch neqOperands(e) {
-          | Some(_) => Some(NEQ.prec)
-          | None => None
-        }
-    }
-}
-
-/// An operand of an infix operator. An open-ended form always parenthesizes;
-/// otherwise precedence decides, with the right operand also parenthesizing at
-/// EQUAL precedence, since every infix operator here is left-associative.
-let binOperandD = (cts, e, parentPrec, isRight) =>
-  cts->isOpenEnded(e)
-    ? cat([txt("("), cts->exprD(e), txt(")")])
-    : switch infixPrec(e) {
-      | Some(prec) => parenIf(
-          isRight ? prec <= parentPrec : prec < parentPrec,
-          cts->exprD(e)
-        )
-      | None => cts->exprD(e)
-    }
-
-/// A pipe's left operand parenthesizes when dropping the parens would reparse:
-/// a looser infix (`(a ++ b)->f`), a nested pipe, or an open-ended form.
-let pipeLeftD = (cts, e, parentPrec) =>
-  cts->isOpenEnded(e)
-    ? cat([txt("("), cts->exprD(e), txt(")")])
-    : switch infixPrec(e) {
-      | Some(prec) => parenIf(prec < parentPrec, cts->exprD(e))
-      | None => cts->exprD(e)
-    }
-
-/// `++` is left-associative (`concat(concat(a, b), c)`); flatten it like `|>` so
-/// a long string build breaks one segment per line instead of overflowing.
-let concatSegmentsFrom = (e, acc) => switch e {
-  | Ast.ECall(Ast.ERef("concat", _), [l, r], _, _) => concatSegmentsFrom(
-      l,
-      Array.prepend(r, acc)
-    )
-  | _ => Array.prepend(e, acc)
-}
-
-let concatD = (cts, prec, l, r) => switch concatSegmentsFrom(l, [r]) {
-  | [] => txt("")
-  | [head, ...rest] => group(
-      cat(
-        [
-          cts->binOperandD(head, prec, false),
-          indent(
-            cat(
-              rest
-                |> map(s =>
-                  cat([line, txt("++ "), cts->binOperandD(s, prec, true)]))
-            )
-          )
-        ]
-      )
-    )
-}
-
-let binaryD = (cts, fn, args) => switch neqFor(fn, args) {
-  | Some((l, r)) => Some(
-      group(
-        cat(
-          [
-            cts->binOperandD(l, NEQ.prec, false),
-            txt(" != "),
-            cts->binOperandD(r, NEQ.prec, true)
-          ]
-        )
-      )
-    )
-  | None => switch binOpFor(fn, args) {
-      | None => None
-      | Some(info) => switch args {
-          | [l, r] => info.symbol == "++"
-              ? Some(cts->concatD(info.prec, l, r))
-              : Some(
-                group(
-                  cat(
-                    [
-                      cts->binOperandD(l, info.prec, false),
-                      txt(" ${info.symbol} "),
-                      cts->binOperandD(r, info.prec, true)
-                    ]
-                  )
-                )
-              )
-          | _ => None
-        }
-    }
-}
-
-/// `not(x)` → `!x`, `negate(x)` → `-x`. Unary binds tighter than every infix
-/// operator (its operand parses at atom level), so an operator-shaped operand
-/// always needs parens regardless of precedence.
-let unaryD = (cts, fn, args) => switch (fn, args) {
-  | (Ast.ERef(name, _), [operand]) => switch unaryOpOf(name) {
-      | None => None
-      | Some(symbol) => let forced = cts->loosePrefix(
-          operand
-        ) || Option.isSome(
-          binOpOf(operand)
-        ) || Option.isSome(neqOperands(operand)) in
-          Some(cat([txt(symbol), parenIf(forced, cts->exprD(operand))]))
-    }
-  | _ => None
-}
-
-/// `x => f(a, x)` -> `f(a)` when that is a clean refactor (ADR 0091): `f` is a
-/// prelude or namespace builtin, the eta argument saturates the last slot, the
-/// prefix args are inert (so lifting them out of the lambda cannot change how
-/// often they run), and `x` is free in neither `f` nor the prefix. A `$`-prefixed
-/// param belongs to sections / compose, and an annotation is load-bearing.
-let etaPartial = (ctx: Comments.Ctx, params, body) => switch params {
-  | [only] => switch unspan(only) {
-      | Ast.LPName(name, None) => Str.startsWith("$", name)
-          ? None
-          : switch body {
-            | Ast.ECall(_, _, _, _) => let flat = switch ctx->flattenCallSpine(body) {
-                | Some(f) => f
-                | None => body
-              } in
-                switch flat {
-                  | Ast.ECall(fn, args, None, sp) => let n = Array.length(
-                      args
-                    ) in
-                      n == 0
-                        ? None
-                        : switch Array.get(n - 1, args) {
-                          | Some(Ast.ERef(lastName, _)) => lastName != name
-                              ? None
-                              : let prefix = Array.take(n - 1, args) in
-                                isInert(
-                                  fn
-                                ) && allInert(
-                                  prefix
-                                ) && !mentionsRef(
-                                  fn,
-                                  name
-                                ) && !anyMentions(prefix, name)
-                                  ? switch ctx->etaCalleeArity(fn) {
-                                    | Some(arity) => n == arity
-                                        ? Some(Ast.ECall(fn, prefix, None, sp))
-                                        : None
-                                    | None => None
-                                  }
-                                  : None
-                          | _ => None
-                        }
-                  | _ => None
-                }
-            | _ => None
-          }
-      | _ => None
-    }
-  | _ => None
-}
-
-let allInert = args => Array.length(Array.filter(a => !isInert(a), args)) == 0
-
-let anyMentions = (args, name) =>
-  Array.length(Array.filter(a => mentionsRef(a, name), args)) > 0
-
-/// `f(a)(b)` -> `f(a, b)` when `f`'s flat arity is known (ADR 0065): both lower
-/// to one `_curry`-wrapped flat function, so every grouping of the same
-/// arguments is the same call and the flat one is canonical. Purely syntactic.
-///
-/// Bails on anything it cannot see through: an unknown callee, a sugar-provenance
-/// call, a nullary group (`f()(x)` passes `unit`, which merging would drop), and
-/// over-application past the known arity, where the extra groups apply the RESULT.
-let spineGroups = (e, acc) => switch e {
-  | Ast.ECall(_, _, Some(_), _) => None
-  | Ast.ECall(fn, args, None, _) => spineGroups(fn, Array.prepend(args, acc))
-  | _ => Some((e, acc))
-}
-
-let flattenCallSpine = (ctx: Comments.Ctx, e) => switch spineGroups(e, []) {
-  | None => None
-  | Some((head, groups)) =>
-    // An eta-lambda head is substituted first, so `(x => f(a, x))(b)` flattens
-    // to `f(a, b)` in one pass rather than printing `f(a)(b)` and waiting for
-    // pass two to settle.
-    let (callee, allGroups) = switch head {
-      | Ast.ELambda(params, lbody, _) => switch ctx->etaPartial(params, lbody) {
-          | Some(Ast.ECall(efn, eargs, _, _)) => (
-              efn,
-              Array.prepend(eargs, groups)
-            )
-          | _ => (head, groups)
-        }
-      | _ => (head, groups)
-    } in
-      Array.length(allGroups) < 2 || anyEmptyGroup(allGroups)
-        ? None
-        : switch ctx->calleeArity(callee) {
-          | None => None
-          | Some(arity) => let args = Array.flatMap(g => g, allGroups) in
-              Array.length(args) > arity || anyUnit(args)
-                ? None
-                : Some(Ast.ECall(callee, args, None, exprSpan(e)))
-        }
-}
-
-let anyEmptyGroup = groups =>
-  Array.length(Array.filter(g => Array.length(g) == 0, groups)) > 0
-
-let anyUnit = args =>
+/// Plugin `format` hooks may rewrite a node before layout (ADR 0109), except
+/// when a comment sits inside it: the rewrite would drop or duplicate it.
+let hooked = (ctx: FmtCtx, e) =>
   Array.length(
-    Array.filter(a => switch a { | Ast.EUnit(_) => true | _ => false }, args)
-  ) > 0
+    ctx.hooks.rewrite
+  ) == 0 || hasCommentIn(ctx.comments, exprSpan(e))
+    ? e
+    : runFormatHooks(ctx.hooks.rewrite, e) |> Option.unwrapOr(e)
 
-/// `($s) => op($s, y)` → `(op y)` (right section); `($s) => op(x, $s)` →
-/// `(x op)` (left section) — mirrors parser.mochi's section productions.
-let isSectionParam = p => switch unspan(p) {
-  | Ast.LPName("$s", _) => true
-  | _ => false
-}
+let formOf = (ctx: FmtCtx, e) => surfaceOf(ctx.names, ctx->hooked(e))
 
-let isRef = (e, name) => switch e { | Ast.ERef(n, _) => n == name | _ => false }
+/// `doc`, which prints `e`, with the comments of `e` around it.
+let noted = (ctx: FmtCtx, e, doc) =>
+  withComments(ctx.notes, EXPR, exprSpan(e), doc)
 
-let sectionInfix = body => switch neqOperands(body) {
-  | Some((l, r)) => Some((NEQ, l, r))
-  | None => switch binOpOf(body) {
-      | None => None
-      | Some(info) => switch body {
-          | Ast.ECall(_, [l, r], _, _) => Some((info, l, r))
-          | _ => None
-        }
-    }
-}
+let isLed = (ctx: FmtCtx, e) => hasLead(ctx.notes, EXPR, exprSpan(e))
 
-let sectionParts = (params, body) => switch params {
-  | [only] => isSectionParam(only)
-      ? switch sectionInfix(body) {
-        | Some((_, l, r)) when // Both or neither: not a section.
-isRef(l, "$s") == isRef(r, "$s") => None
-        | parts => parts
-      }
-      : None
-  | _ => None
-}
+let anyLed = (ctx, exprs) =>
+  Array.find(e => ctx->isLed(e), exprs) |> Option.isSome
 
-let sectionOf = (cts, params, body) => switch sectionParts(params, body) {
-  | None => None
-  | Some((info, l, r)) => isRef(l, "$s")
-      ? Some(
+/// An operand of an infix form, without its comments. An open-ended operand
+/// always takes parentheses. Else precedence decides, and on the right EQUAL
+/// precedence takes them too: every infix form here groups to the left.
+let operandD = (ctx, e, prec, isRight) =>
+  let form = ctx->formOf(e) in
+  let looser = precOf(form)
+    |> Option.exists(p => isRight ? p <= prec : p < prec) in
+    parenIf(isOpenEnded(form) || looser, ctx->bareD(e, false))
+
+/// A stage of `>>` or `|>`, without its comments. It may be an operator, which
+/// binds tighter than the pipe.
+let stageD = (ctx, e) =>
+  let loose = switch ctx->formOf(e) {
+    | Forms.SfPipe(_, _) => true
+    | Forms.SfFastPipe(_, _, _, _) => true
+    | form => isOpenEnded(form)
+  } in
+    parenIf(loose, ctx->bareD(e, false))
+
+/// The value of a call or a field access, without its comments. A record there
+/// reads as a block.
+let targetD = (ctx, e) =>
+  let isRecord = switch e { | Ast.ERecord(_, _, _) => true | _ => false } in
+    parenIf(isRecord || isLoose(ctx->formOf(e)), ctx->bareD(e, false))
+
+/// `label`, then the value `e`. Only the value has a span, so a comment above the
+/// label belongs to the value, and prints above the label.
+let labeledD = (ctx, label, e) =>
+  ctx->noted(e, cat([txt(label), ctx->bareD(e, false)]))
+
+/// `doc`, which prints `e`, after `marker` on the same line. A comment above `e`
+/// starts its own line: after the marker it would read as a comment on what the
+/// marker follows, and move there on the next format.
+let afterD = (ctx, marker, gap, e, doc) =>
+  ctx->isLed(e)
+    ? cat([txt(marker), indent(cat([hardline, ctx->noted(e, doc)]))])
+    : cat([txt("${marker}${gap}"), ctx->noted(e, doc)])
+
+/// `firstD`, then each of `rest` after `marker`, on a line each if they overflow.
+/// A comment on one of them prints above its marker.
+let chainD = (ctx, marker, firstD, rest, stage) =>
+  let restD = rest
+    |> map(e =>
+      cat([line, ctx->noted(e, cat([txt("${marker} "), stage(e)]))])) in
+    group(cat([firstD, indent(cat(restD))]))
+
+// --- operators ---------------------------------------------------------------
+
+let infixD = (ctx, op, first, rest) =>
+  let firstD = ctx->noted(first, ctx->operandD(first, op.prec, false)) in
+  let operand = e => ctx->operandD(e, op.prec, true) in
+    op.symbol == "++"
+      ? ctx->chainD(op.symbol, firstD, rest, operand)
+      : group(
         cat(
           [
-            txt("(${info.symbol} "),
-            cts->binOperandD(r, info.prec, true),
-            txt(")")
+            firstD,
+            ...rest
+              |> map(e => ctx->afterD(" ${op.symbol}", " ", e, operand(e)))
           ]
         )
       )
-      : Some(
-        cat(
-          [
-            txt("("),
-            cts->binOperandD(l, info.prec, false),
-            txt(" ${info.symbol})")
-          ]
-        )
-      )
-}
 
-/// `($x) => g(f($x))` — the shape `>>` desugars to.
-let composeParts = (params: [Ast.LamParam], body: Ast.Expr) => switch (params, body) {
-  | ([p], Ast.ECall(right, [Ast.ECall(left, [inner], _, _)], _, _)) =>
-    // `unspan` is a call, so the param cannot be matched inline — bind and peel.
-    switch unspan(p) {
-      | Ast.LPName("$x", _) => isRef(inner, "$x") ? Some((left, right)) : None
-      | _ => None
-    }
-  | _ => None
-}
+let sectionD = (ctx, op, operand, opFirst) =>
+  let d = ctx->operandD(operand, op.prec, opFirst) in
+    opFirst
+      ? cat([ctx->afterD("(${op.symbol}", " ", operand, d), txt(")")])
+      : cat([txt("("), ctx->noted(operand, d), txt(" ${op.symbol})")])
 
-/// `>>` is left-associative, so `a >> b >> c` nests to the left; flatten it.
-let composeSegmentsFrom = (e, acc) => switch e {
-  | Ast.ELambda(params, body, _) => switch composeParts(params, body) {
-      | Some((left, right)) => composeSegmentsFrom(
-          left,
-          Array.prepend(right, acc)
-        )
-      | None => Array.prepend(e, acc)
-    }
-  | _ => Array.prepend(e, acc)
-}
-
-/// A destructuring `let (a, b) = e in body` reaches the printer as the IIFE the
-/// parser desugared it to; fold it back. Kept in step with `printsAsLet`.
-let destructureLetD = (cts, fn, args) => switch (fn, args) {
-  | (Ast.ELambda([p], lbody, _), [value]) => switch unspan(p) {
-      | Ast.LPName(_, _) => None
-      | _ => Some(cts->letLikeD("let ${cts->paramText(p)}", value, lbody))
-    }
-  | _ => None
-}
-
-let refoldCall = (cts, fn, args) => switch cts->destructureLetD(fn, args) {
-  | Some(d) => Some(d)
-  | None => switch cts->binaryD(fn, args) {
-      | Some(d) => Some(d)
-      | None => cts->unaryD(fn, args)
-    }
-}
+// --- calls -------------------------------------------------------------------
 
 /// `f(~tone="amber")` — a labeled call is lowered to a record argument tagged
 /// `origin: "labeled"` (ADR 0098 §2); print the labels back.
-let labeledFieldD = (cts, f: Ast.Field) => switch f.value {
-  | Ast.ERef(name, _) when name == f.name => txt("~${f.name}")
-  | _ => cat([txt("~${f.name}="), cts->exprD(f.value)])
+let labeledArgD = (ctx, f: Ast.Field) => switch f.value {
+  | Ast.ERef(name, _) when name == f.name => ctx->labeledD("~", f.value)
+  | _ => ctx->labeledD("~${f.name}=", f.value)
 }
 
-let callArgDocs = (cts, args, origin) => switch origin {
-  | Some("labeled") => switch Array.get(Array.length(args) - 1, args) {
-      | Some(Ast.ERecord(fields, None, _)) => Array.concat(
-          Array.take(Array.length(args) - 1, args) |> map(x => cts->exprD(x)),
-          fields |> map(f => cts->labeledFieldD(f))
-        )
-      | _ => args |> map(x => cts->exprD(x))
+/// The arguments as written, and whether a comment leads one of them.
+let argDocs = (ctx: FmtCtx, args, origin) =>
+  let plain = xs => xs |> map(x => ctx->exprD(x)) in
+    switch (origin, Array.get(Array.length(args) - 1, args)) {
+      | (Some("labeled"), Some(Ast.ERecord(fields, None, _))) => let positional = Array.take(
+          Array.length(args) - 1,
+          args
+        ) in
+          (
+            Array.concat(
+              plain(positional),
+              fields |> map(f => ctx->labeledArgD(f))
+            ),
+            ctx->anyLed(Array.concat(positional, fields |> map(f => f.value)))
+          )
+      | _ => (plain(args), ctx->anyLed(args))
     }
-  | _ => args |> map(x => cts->exprD(x))
+
+/// How the last argument shapes the call.
+type LastArg =
+  /// A lambda keeps the call on one line, and its own body breaks. The flag is
+  /// whether that body brings a closing brace for the `)` to follow.
+  | LaLambda(bool)
+  | LaOther
+
+/// A lambda that contracts to a partial call prints as a call, so it is not one.
+let lastArgOf = (ctx, args) => switch Array.get(Array.length(args) - 1, args) {
+  | Some(last) => switch last {
+      | Ast.ELambda(_, body, _) => switch ctx->formOf(last) {
+          | Forms.SfCall(_, _, _) => LaOther
+          | _ => LaLambda(ctx->hasBraces(body))
+        }
+      | _ => LaOther
+    }
+  | None => LaOther
 }
 
-let labeledParamText = (cts, name, annot, optional, defaultValue) =>
-  let ann = switch annot {
-    | Some(te) => ": ${showTypeExpr(te)}"
-    | None => ""
-  } in
-  let def = switch defaultValue {
-    | Some(d) => " = ${flat(cts->exprD(d))}"
-    | None => ""
-  } in
-    "~${name}${optional ? "?" : ""}${ann}${def}"
+let hasBraces = (ctx, body) => switch body {
+  | Ast.EMatch(_, _, _) => true
+  | Ast.ELoop(_, _, _) => true
+  | _ => switch ctx->formOf(body) { | Forms.SfDo(_) => true | _ => false }
+}
 
-let paramText = (cts, p) => switch unspan(p) {
-  | Ast.LPName(name, annot) => switch annot {
-      | Some(te) => "${name}: ${showTypeExpr(te)}"
-      | None => name
-    }
+let callD = (ctx: FmtCtx, fnD, args, origin, asCallee) =>
+  let (docs, led) = ctx->argDocs(args, origin) in
+  let ownLines = () => cat([fnD, bracketed("(", ")", docs)]) in
+    led
+      ? ownLines()
+      : switch args {
+        | [Ast.ETuple(_, _)] =>
+          // Both paren pairs stay (`Ok((value, next))`). The call is glued to the
+          // tuple, so a broken one is `Ok((\n  …\n))`, not a staircase.
+          group(cat([fnD, txt("("), ...docs, txt(")")]))
+        | _ => switch ctx->lastArgOf(args) {
+            | LaOther => ownLines()
+            | LaLambda(braces) => group(
+                cat(
+                  [
+                    fnD,
+                    txt("("),
+                    join(txt(", "), docs),
+                    braces || !asCallee ? txt(")") : cat([softline, txt(")")])
+                  ]
+                )
+              )
+          }
+      }
+
+/// A callee, without its comments. One that is itself a plain call lays out as
+/// a call; any other origin is a plugin's, which lays its own calls out.
+let calleeD = (ctx, e) => switch ctx->formOf(e) {
+  | Forms.SfCall(fn, args, origin) when origin == None || origin == Some("labeled") => ctx->callD(
+      ctx->noted(fn, ctx->calleeD(fn)),
+      args,
+      origin,
+      true
+    )
+  | _ => ctx->targetD(e)
+}
+
+// --- parameters and `let` ----------------------------------------------------
+
+let annotText = (sep, annot) => switch annot {
+  | Some(te) => "${sep}${showTypeExpr(te)}"
+  | None => ""
+}
+
+let paramText = (ctx, p) => switch p {
+  | Ast.LPName(name, annot) => "${name}${annotText(": ", annot)}"
   | Ast.LPTuple(names) => "(${Str.join(", ", names)})"
   | Ast.LPRecord(fields) => "{ ${Str.join(", ", fields)} }"
-  | Ast.LPLabeled(name, annot, optional, defaultValue) => cts->labeledParamText(
-      name,
-      annot,
-      optional,
-      defaultValue
-    )
-  | Ast.LPSpanned(_, _) =>
-    // `unspan` already stripped the wrapper; a doubly-wrapped param is not built.
-    ""
+  | Ast.LPLabeled(name, annot, optional, dflt) => let value = switch dflt {
+      | Some(d) => " = ${flat(ctx->exprD(d))}"
+      | None => ""
+    } in
+      "~${name}${optional ? "?" : ""}${annotText(": ", annot)}${value}"
+  | Ast.LPSpanned(inner, _) => ctx->paramText(inner)
 }
 
 /// A lone un-annotated name drops its parens (`x => …`); annotations and every
 /// other shape keep them (`(x: number) => …`, `(a, b) => …`, `({ x }) => …`).
-let paramsText = (cts, ps) => switch ps {
-  | [only] => switch unspan(only) {
-      | Ast.LPName(name, None) => name
-      | _ => "(${commaJoin(p => cts->paramText(p), ps)})"
-    }
-  | _ => "(${commaJoin(p => cts->paramText(p), ps)})"
+let paramsText = (ctx, ps) => switch ps |> map(unspan) {
+  | [Ast.LPName(name, None)] => name
+  | shapes => "(${commaJoin(p => ctx->paramText(p), shapes)})"
 }
 
-/// `"…${x}…"` (ADR 0023) — round-trip the sugar; holes render flat. The body is
-/// escaped per part, so it wraps in quotes directly rather than through `strLit`.
-let quoted = body => "\"" ++ body ++ "\""
-
-let interpText = (cts, parts) =>
-  let hole = ex => "$" ++ "{" ++ flat(cts->exprD(ex)) ++ "}" in
-    quoted(
-      Str.join(
-        "",
-        parts
-          |> map(p => switch p {
-            | Ast.IPLit(value) => escStrBody(value)
-            | Ast.IPExpr(ex) => hole(ex)
-          })
-      )
-    )
-
-/// `let _ = a in let _ = b in result` is sequencing, not value binding — it
-/// prints as `do { … }`, so the chain collapses to its expression list.
-let discardedFrom = (e, acc) => switch e {
-  | Ast.ELetIn("_", _, _, value, body, _) => discardedFrom(
-      body,
-      Array.append(value, acc)
-    )
-  | _ => Array.length(acc) == 0 ? None : Some(Array.append(e, acc))
-}
-
-let discardedLetExprs = e => discardedFrom(e, [])
-
-let doBlockD = (cts, exprs) =>
-  cat(
-    [
-      txt("{"),
-      indent(
-        cat(
-          [
-            hardline,
-            join(cat([txt(";"), hardline]), exprs |> map(x => cts->exprD(x)))
-          ]
-        )
-      ),
-      hardline,
-      txt("}")
-    ]
-  )
-
-let doD = (cts, exprs) => cat([txt("do "), cts->doBlockD(exprs)])
-
-let lambdaD = (cts, params, body) => switch cts->sectionOf(params, body) {
-  | Some(section) => section
-  | None =>
-    // ADR 0091: `x => f(a, x)` contracts to `f(a)` before the compose and
-    // plain forms, matching the TS printer's order.
-    switch cts.etaSkip ? None : cts->etaPartial(params, body) {
-      | Some(eta) => cts->exprD(eta)
-      | None => switch composeParts(params, body) {
-          | Some(_) =>
-            // `f >> g >> h` nests to the left; print the flattened chain, one stage
-            // per line when it overflows.
-            switch composeSegmentsFrom(Ast.ELambda(params, body, { start: 0, end: 0 }), []) {
-              | [] => txt("")
-              | [head, ...rest] => group(
-                  cat(
-                    [
-                      cts->operandD(head),
-                      indent(
-                        cat(
-                          rest
-                            |> map(s =>
-                              cat([line, txt(">> "), cts->operandD(s)]))
-                        )
-                      )
-                    ]
-                  )
-                )
-            }
-          | None => {
-              ...cts,
-              etaSkip: isLambdaExpr(body)
-            }->plainLambdaD(params, body)
-        }
-    }
-}
-
-let plainLambdaD = (cts, params, body) =>
-  let head = txt("${cts->paramsText(params)} =>") in
-    switch body {
-      | Ast.EDo(exprs, _) => cat([head, txt(" "), cts->doBlockD(exprs)])
-      | _ => switch discardedLetExprs(body) {
-          | Some(exprs) => cat([head, txt(" "), cts->doBlockD(exprs)])
-          | None => switch body {
-              | Ast.EMatch(_, _, _) when // A `switch` body brings its own braces, so it hugs the arrow instead of
-// dropping to an indented line — unless a comment leads it, which has to
-// stay on its own line.
-!(cts->hasLead(EXPR, exprSpan(body))) => cat(
-                  [head, txt(" "), cts->exprD(body)]
-                )
-              | _ => group(cat([head, indent(cat([line, cts->exprD(body)]))]))
-            }
-        }
-    }
-
-let condD = (cts, c) => switch c {
-  | Ast.ETernary(_, _, _, _) => cat([txt("("), cts->exprD(c), txt(")")])
-  | _ => parenIf(printsAsLet(c), cts->exprD(c))
-}
-
-/// A commented branch drops to its own indented line, so the comment stays
-/// own-line and the layout stays idempotent.
-let branchD = (cts, marker, e) =>
-  cts->hasLead(EXPR, exprSpan(e))
-    ? cat([txt(marker), indent(cat([hardline, cts->exprD(e)]))])
-    : cat([txt("${marker} "), cts->exprD(e)])
-
-/// Right-nested `a ? b : c ? d : e` flattens to one arm list, so a cascading
-/// conditional shares a single indent instead of staircasing.
-let ternaryArmsFrom = (e, acc) => switch e {
-  | Ast.ETernary(cond, thenE, elseE, _) => ternaryArmsFrom(
-      elseE,
-      Array.append({ cond, thenE }, acc)
-    )
-  | _ => (acc, e)
-}
-
-let ternaryRestParts = (cts, arms, i) => switch Array.get(i, arms) {
-  | None => []
-  | Some(a) => [
-      line,
-      cts->hasLead(EXPR, exprSpan(a.cond))
-        ? cat([txt(":"), indent(cat([hardline, cts->condD(a.cond)]))])
-        : cat([txt(": "), cts->condD(a.cond)]),
-      line,
-      cts->branchD("?", a.thenE),
-      ...cts->ternaryRestParts(arms, i + 1)
-    ]
-}
-
-/// Inline when it fits; else `cond` / `? then` / `: cond` / `? then` / `: else`
-/// at one indent — a flat chain, not a nested pyramid.
-let ternaryD = (cts, e) =>
-  let (arms, elseE) = ternaryArmsFrom(e, []) in
-    switch Array.get(0, arms) {
-      | None =>
-        // `ternaryD` is only reached from the ETernary arm, so `arms` is non-empty.
-        txt("")
-      | Some(first) => group(
-          cat(
-            [
-              cts->condD(first.cond),
-              indent(
-                cat(
-                  [
-                    line,
-                    cts->branchD("?", first.thenE),
-                    ...cts->ternaryRestParts(arms, 1),
-                    line,
-                    cts->branchD(":", elseE)
-                  ]
-                )
-              )
-            ]
-          )
-        )
-    }
-
-/// Does this expression PRINT as `let … in …`? A destructuring
-/// `let (a, b) = v in body` reaches the formatter as the IIFE the parser
-/// desugared it to, and the chain rule has to see through that or every
-/// destructure in a chain adds an indent step.
-let printsAsLet = e => switch e {
-  | Ast.ELetIn(_, _, _, _, _, _) => Option.isNone(discardedLetExprs(e))
-  | Ast.ELetBind(_, _, _, _, _, _) => true
-  | Ast.ECall(Ast.ELambda([p], _, _), [_], _, _) => switch unspan(p) {
-      | Ast.LPName(_, _) => false
-      | _ => true
-    }
-  | _ => false
+let letHeadText = (ctx, head) => switch head {
+  | Forms.LhName(name, annot) => "let ${name}${annotText(" : ", annot)}"
+  | Forms.LhPattern(p) => "let ${ctx->paramText(p)}"
+  | Forms.LhBind(monad, p) => "let${monad == "Task" ? "!" : "?"} ${ctx->paramText(p)}"
 }
 
 /// `let x = v in body`; when it overflows, `in` stays at the end of the value
 /// line. A chain of `let … in let … in …` stays left-aligned, but a terminal
 /// non-let body indents under `in` so a ternary branch's payload looks bound.
-let letLikeD = (cts, head, value, body) =>
+let letD = (ctx, head, value, body) =>
   // `line` must sit INSIDE `indent` — indent only affects newlines, so a
   // sibling `line` then `indent(text)` still prints at the outer column.
-  let cont = printsAsLet(body)
-    ? cat([line, cts->exprD(body)])
-    : indent(cat([line, cts->exprD(body)])) in
+  let rest = cat([line, ctx->exprD(body)]) in
+  let chained = switch ctx->formOf(body) {
+    | Forms.SfLet(_, _, _) => true
+    | _ => false
+  } in
+  // `in` comes before a comment that ends the value's line.
+  let valueD = cat([ctx->bareD(value, false), txt(" in")]) in
     group(
       cat(
         [
-          txt("${head} = "),
-          ...cts->leadingDocs(EXPR, exprSpan(value)),
-          cts->exprRaw(value),
-          txt(" in"),
-          ...cts->trailingDocs(EXPR, exprSpan(value)),
-          cont
+          ctx->afterD("${ctx->letHeadText(head)} =", " ", value, valueD),
+          chained ? rest : indent(rest)
         ]
       )
     )
 
-/// `{ x }` when the value is a same-name ref, else `{ x: e }` (ADR 0068).
-let recordFieldD = (cts, f: Ast.Field) => switch f.value {
-  | Ast.ERef(name, _) when name == f.name => cts->exprD(f.value)
-  | _ => cat([txt("${f.name}: "), cts->exprD(f.value)])
-}
+// --- lambdas and blocks ------------------------------------------------------
 
-let recordD = (cts, fields, spread) =>
-  let fieldDocs = fields |> map(f => cts->recordFieldD(f)) in
-    braced(
-      "{",
-      "}",
-      switch spread {
-        | Some(s) => Array.prepend(cat([txt("..."), cts->exprD(s)]), fieldDocs)
-        | None => fieldDocs
+let doBlockD = (ctx, exprs) =>
+  let stmts = exprs |> map(x => ctx->exprD(x)) in
+    cat(
+      [
+        txt("{"),
+        indent(cat([hardline, join(cat([txt(";"), hardline]), stmts)])),
+        hardline,
+        txt("}")
+      ]
+    )
+
+let lambdaD = (ctx: FmtCtx, params, body) =>
+  let head = "${ctx->paramsText(params)} =>" in
+  let sp = exprSpan(body) in
+  let commented = doc => withComments(ctx.notes, EXPR, sp, doc) in
+  let below = () =>
+    group(
+      cat([txt(head), indent(cat([line, commented(ctx->bareD(body, true))]))])
+    ) in
+    // A comment above the body stays on its own line.
+    hasLead(ctx.notes, EXPR, sp)
+      ? below()
+      : switch body {
+        | Ast.EMatch(_, _, _) =>
+          // A `switch` brings its own braces, so it hugs the arrow.
+          cat([txt("${head} "), ctx->exprD(body)])
+        | _ => switch ctx->formOf(body) {
+            | Forms.SfDo(exprs) => cat(
+                [txt("${head} "), commented(ctx->doBlockD(exprs))]
+              )
+            | _ => below()
+          }
       }
+
+/// `"…${x}…"` (ADR 0023) — holes render flat. The body is escaped per part, so it
+/// wraps in quotes directly rather than through `strLit`.
+let interpText = (ctx, parts) =>
+  let texts = parts
+    |> map(p => switch p {
+      | Ast.IPLit(value) => escStrBody(value)
+      | Ast.IPExpr(x) => "$" ++ "{" ++ flat(ctx->exprD(x)) ++ "}"
+    }) in
+    "\"" ++ Str.join("", texts) ++ "\""
+
+// --- branches ----------------------------------------------------------------
+
+/// A ternary's condition, without its comments.
+let condD = (ctx, c) =>
+  let loose = switch ctx->formOf(c) {
+    | Forms.SfTernary(_, _, _) => true
+    | Forms.SfLet(_, _, _) => true
+    | _ => false
+  } in
+    parenIf(loose, ctx->bareD(c, false))
+
+/// Inline when it fits; else `cond` / `? then` / `: cond` / `? then` / `: else`
+/// at one indent — a flat chain, not a nested pyramid.
+let ternaryD = (ctx, first: Forms.TernaryArm, rest: [Forms.TernaryArm], otherwise) =>
+  let branch = (marker, e) =>
+    [line, ctx->afterD(marker, " ", e, ctx->bareD(e, false))] in
+  let arms = rest
+    |> Array.flatMap(a =>
+      [
+        line,
+        ctx->afterD(":", " ", a.cond, ctx->condD(a.cond)),
+        ...branch("?", a.thenE)
+      ]) in
+    group(
+      cat(
+        [
+          ctx->noted(first.cond, ctx->condD(first.cond)),
+          indent(
+            cat(
+              [...branch("?", first.thenE), ...arms, ...branch(":", otherwise)]
+            )
+          )
+        ]
+      )
     )
 
-let seqElemD = (cts, el) => switch el {
-  | Ast.SEExpr(e) => cts->exprD(e)
-  | Ast.SESpread(e) => cat([txt("..."), cts->exprD(e)])
-}
-
-/// `|>` is left-associative, so `a |> b |> c` is pipe(pipe(a, b), c); flatten it
-/// back to source order. Do NOT walk into `->`: the fast pipe inserts first
-/// (ADR 0069) while `|>` is data-last, so flattening a mixed chain would rewrite
-/// `val->fn(a, b) |> g(c)` into `val |> fn(a, b) |> g(c)`.
-let pipeSegmentsFrom = (e, acc) => switch e {
-  | Ast.EPipe(left, right, false, _) => pipeSegmentsFrom(
-      left,
-      Array.prepend(right, acc)
-    )
-  | _ => Array.prepend(e, acc)
-}
-
-let matchArmD = (cts, a: Ast.MatchArm) =>
+let matchArmD = (ctx: FmtCtx, a: Ast.MatchArm) =>
   let guard = switch a.guard {
-    | Some(g) => " when ${flat(cts->exprD(g))}"
+    | Some(g) => " when ${flat(ctx->exprD(g))}"
     | None => ""
   } in
-  let head = txt("| ${pattern(a.pattern)}${guard} =>") in
-    cts->hasLead(EXPR, exprSpan(a.body))
-      ? cat([head, indent(cat([hardline, cts->exprD(a.body)]))])
-      : cat([head, txt(" "), indent(cts->exprD(a.body))])
+  let gap = ctx->isLed(a.body) ? hardline : txt(" ") in
+    cat(
+      [
+        txt("| ${pattern(a.pattern)}${guard} =>"),
+        indent(cat([gap, ctx->exprD(a.body)]))
+      ]
+    )
 
 /// Inline `switch s { | A => x | _ => y }` when it fits, else one arm per line.
 /// A multi-line arm body nests one level past the arm's `|`, so its own lines
 /// never align with the parent's arms.
-let matchD = (cts, scrutinee, arms) =>
+let matchD = (ctx, scrutinee, arms) =>
   group(
     cat(
       [
-        txt("switch ${flat(cts->exprD(scrutinee))} {"),
-        indent(cat(arms |> map(a => cat([line, cts->matchArmD(a)])))),
+        txt("switch ${flat(ctx->exprD(scrutinee))} {"),
+        indent(cat(arms |> map(a => cat([line, ctx->matchArmD(a)])))),
         line,
         txt("}")
       ]
@@ -778,246 +395,150 @@ let matchD = (cts, scrutinee, arms) =>
 
 /// `loop (acc = 0, i = 0) { body }` (ADR 0056) — inline when it fits, else the
 /// body indents on its own lines, brace layout matching `switch`.
-let loopD = (cts, params, body) =>
-  group(
-    cat(
-      [
-        txt("loop ("),
-        join(
-          txt(", "),
-          params |> map(p => cat([txt("${p.name} = "), cts->exprD(p.init)]))
-        ),
-        txt(") {"),
-        indent(cat([line, cts->exprD(body)])),
-        line,
-        txt("}")
-      ]
+let loopD = (ctx, params: [Ast.LoopParam], body) =>
+  let inits = params |> map(p => ctx->labeledD("${p.name} = ", p.init)) in
+  let header = ctx->anyLed(params |> map(p => p.init))
+    ? bracketed("loop (", ") {", inits)
+    : cat([txt("loop ("), join(txt(", "), inits), txt(") {")]) in
+    group(cat([header, indent(cat([line, ctx->exprD(body)])), line, txt("}")]))
+
+// --- literals ----------------------------------------------------------------
+
+/// `{ x }` when the value is a same-name ref, else `{ x: e }` (ADR 0068).
+let recordFieldD = (ctx, f: Ast.Field) => switch f.value {
+  | Ast.ERef(name, _) when name == f.name => ctx->exprD(f.value)
+  | _ => ctx->labeledD("${f.name}: ", f.value)
+}
+
+let spreadD = (ctx, e) => cat([txt("..."), ctx->exprD(e)])
+
+let recordD = (ctx, fields, spread) =>
+  let fieldDocs = fields |> map(f => ctx->recordFieldD(f)) in
+    braced(
+      "{",
+      "}",
+      switch spread {
+        | Some(s) => Array.prepend(ctx->spreadD(s), fieldDocs)
+        | None => fieldDocs
+      }
     )
+
+let elemsD = (ctx, elements) =>
+  elements
+    |> map(el => switch el {
+      | Ast.SEExpr(e) => ctx->exprD(e)
+      | Ast.SESpread(e) => ctx->spreadD(e)
+    })
+
+let entryD = (ctx, x: Ast.MapEntry) =>
+  cat(
+    [
+      ctx->exprD(x.key),
+      ctx->afterD(":", " ", x.value, ctx->bareD(x.value, false))
+    ]
   )
 
-/// A lambda argument in last position hugs its closing paren, so a `switch` or
-/// `do` body ends `})` rather than staircasing a lone closer onto its own line.
-let lastArgHugs = body => switch body {
-  | Ast.EMatch(_, _, _) => true
-  | Ast.ELoop(_, _, _) => true
-  | Ast.EDo(_, _) => true
-  | _ => Option.isSome(discardedLetExprs(body))
-}
-
-let callArgsD = (cts, fn, args, origin, asCallee) => switch cts->refoldCall(fn, args) {
-  | Some(d) => parenIf(asCallee, d)
-  | None =>
-    // `f(a)(b)` -> `f(a, b)` for a flat callable (ADR 0065). The result carries a
-    // single argument group, so this recurses at most once.
-    switch cts->flattenCallSpine(Ast.ECall(fn, args, origin, { start: 0, end: 0 })) {
-      | Some(Ast.ECall(ffn, fargs, forigin, _)) => cts->callArgsD(
-          ffn,
-          fargs,
-          forigin,
-          asCallee
-        )
-      | _ => cts->plainCallD(fn, args, origin, asCallee)
-    }
-}
-
-let plainCallD = (cts, fn, args, origin, asCallee) =>
-  let fnD = cts->calleeD(fn) in
-    switch args {
-      | [] => cat([fnD, txt("()")])
-      | [Ast.ETuple(elements, tsp)] =>
-        // A singleton tuple argument needs both paren pairs to preserve the AST
-        // (`Ok((value, next))`). Keep the call glued to the tuple so a broken
-        // tuple becomes `Ok((\n  …\n))` rather than a staircase of closers.
-        group(
-          cat([fnD, txt("("), cts->exprD(Ast.ETuple(elements, tsp)), txt(")")])
-        )
-      | _ => let argDocs = cts->callArgDocs(args, origin) in
-          switch Array.get(Array.length(args) - 1, args) {
-            | Some(Ast.ELambda(_, lbody, _)) => group(
-                cat(
-                  [
-                    fnD,
-                    txt("("),
-                    join(txt(", "), argDocs),
-                    lastArgHugs(lbody) || !asCallee
-                      ? txt(")")
-                      : cat([softline, txt(")")])
-                  ]
-                )
-              )
-            | _ => cat(
-                [
-                  fnD,
-                  group(
-                    cat(
-                      [
-                        txt("("),
-                        indent(
-                          cat([softline, join(cat([txt(","), line]), argDocs)])
-                        ),
-                        softline,
-                        txt(")")
-                      ]
-                    )
-                  )
-                ]
-              )
-          }
-    }
-
-let callD = (cts, fn, args, origin) => cts->callArgsD(fn, args, origin, false)
-
-let calleeD = (cts, e) => switch cts->hooked(e) {
-  | Ast.ECall(fn, args, origin, _) => cts->callArgsD(fn, args, origin, true)
-  | _ => parenIf(cts->loosePrefix(e), cts->exprD(e))
-}
-
-let operandD = (cts, e) => parenIf(cts->loosePrefix(e), cts->exprD(e))
-
-/// Does `refoldCall` print this call? Reads the shape only: a render here would
-/// double the work at each level of nesting.
-let refolds = e => switch e {
-  | Ast.ECall(Ast.ERef(name, _), [_], _, _) when Option.isSome(unaryOpOf(name)) => true
-  | _ => printsAsLet(
-      e
-    ) || Option.isSome(binOpOf(e)) || Option.isSome(neqOperands(e))
-}
-
-/// A record in member position is ambiguous with a block, so it parenthesizes
-/// where a callee would not. A refolded operator or `let` ends in an operand
-/// that would take the field for itself.
-let memberD = (cts, e) =>
-  let opens = switch e {
-    | Ast.ERecord(_, _, _) => true
-    | Ast.ECall(_, _, _, _) => refolds(e)
-    | _ => cts->loosePrefix(e)
-  } in
-    parenIf(opens, cts->exprD(e))
-
-/// Inline when it fits, else one `|> stage` per line indented under the head.
-let pipeD = (cts, e) => switch e {
-  | Ast.EPipe(left, Ast.ECall(rfn, rargs, rorigin, _), true, _) => cat(
-      [
-        cts->pipeLeftD(left, FAST_PIPE_PREC),
-        txt("->"),
-        cts->callD(rfn, rargs, rorigin)
-      ]
-    )
-  | _ => let segments = pipeSegmentsFrom(e, []) in
-      switch segments {
-        | [] => txt("")
-        | [head, ...rest] => group(
-            cat(
-              [
-                cts->pipeLeftD(head, PIPE_PREC),
-                indent(
-                  cat(
-                    rest |> map(s => cat([line, txt("|> "), cts->operandD(s)]))
-                  )
-                )
-              ]
-            )
-          )
-      }
-}
-
-let letBindHead = (cts, monad, param) =>
-  "let${monad == "Task" ? "!" : "?"} ${cts->paramText(param)}"
-
-/// Plugin `format` hooks may rewrite a node before layout (ADR 0109), except
-/// when a comment sits inside it: the rewrite would drop or duplicate it.
-let hooked = (cts: Comments.Ctx, e) =>
-  Array.length(cts.formatHooks) == 0
-    ? e
-    : let sp = exprSpan(e) in
-      Array.find(s => s > sp.start && s < sp.end, cts.commentStarts)
-        |> Option.isSome
-        ? e
-        : runFormatHooks(cts.formatHooks, e) |> Option.unwrapOr(e)
-
-/// What a `formatDoc` hook is handed: the printers below, bound to `cts`.
-let formatApi = (cts: Comments.Ctx) =>
-  {
-    exprD: e => cts->exprD(e),
-    memberD: e => cts->memberD(e),
-    flat,
-    strLit,
-    sourceText: (start, end) => Str.slice(start, end, cts.src)
-  }
-
-/// Every expression prints through here, so every path sees the hooks. A
-/// `formatDoc` hook sees the node after any `format` rewrite.
-let exprRaw = (cts, e) =>
-  let node = cts->hooked(e) in
-    Array.length(cts.formatDocHooks) == 0
-      ? cts->exprRawOf(node)
-      : switch runFormatDocHooks(cts.formatDocHooks, node, formatApi(cts)) {
-        | Some(doc) => doc
-        | None => cts->exprRawOf(node)
-      }
-
-let exprRawOf = (cts, e) => switch e {
+let nodeD = (ctx, e) => switch e {
   | Ast.ENum(_, raw, _) => txt(raw)
   | Ast.EUnit(_) => txt("()")
   | Ast.EBool(value, _) => txt(show(value))
   | Ast.EStr(value, _) => txt(strLit(value))
-  | Ast.EInterp(parts, _) => txt(cts->interpText(parts))
+  | Ast.EInterp(parts, _) => txt(ctx->interpText(parts))
   | Ast.ERef(name, _) => txt(name)
-  | Ast.ECall(fn, args, origin, _) => cts->callD(fn, args, origin)
-  | Ast.ELambda(params, body, _) => cts->lambdaD(params, body)
-  | Ast.EPipe(_, _, _, _) => cts->pipeD(e)
-  | Ast.EDo(exprs, _) => cts->doD(exprs)
-  | Ast.ETernary(_, _, _, _) => cts->ternaryD(e)
-  | Ast.ERecord(fields, spread, _) => cts->recordD(fields, spread)
+  | Ast.ERecord(fields, spread, _) => ctx->recordD(fields, spread)
   | Ast.EField(target, name, _, _) => cat(
-      [cts->memberD(target), txt(".${name}")]
+      [ctx->noted(target, ctx->targetD(target)), txt(".${name}")]
     )
-  | Ast.EMatch(scrutinee, arms, _) => cts->matchD(scrutinee, arms)
-  | Ast.ELetIn(name, _, annot, value, body, _) => switch discardedLetExprs(e) {
-      | Some(exprs) => cts->doD(exprs)
-      | None => let ann = switch annot {
-          | Some(te) => " : ${showTypeExpr(te)}"
-          | None => ""
-        } in
-          cts->letLikeD("let ${name}${ann}", value, body)
-    }
-  | Ast.ELetBind(param, _, monad, value, body, _) => cts->letLikeD(
-      cts->letBindHead(monad, param),
-      value,
-      body
-    )
-  | Ast.ELoop(params, body, _) => cts->loopD(params, body)
+  | Ast.EMatch(scrutinee, arms, _) => ctx->matchD(scrutinee, arms)
+  | Ast.ELoop(params, body, _) => ctx->loopD(params, body)
   | Ast.ERecur(args, _) => cat(
-      [txt("recur"), bracketed("(", ")", args |> map(x => cts->exprD(x)))]
+      [txt("recur"), bracketed("(", ")", args |> map(x => ctx->exprD(x)))]
     )
   | Ast.ETuple(elements, _) => bracketed(
       "(",
       ")",
-      elements |> map(x => cts->exprD(x))
+      elements |> map(x => ctx->exprD(x))
     )
-  | Ast.EArr(elements, _) => bracketed(
-      "[",
-      "]",
-      elements |> map(el => cts->seqElemD(el))
-    )
-  | Ast.EList(elements, _) => bracketed(
-      "@{",
-      "}",
-      elements |> map(el => cts->seqElemD(el))
-    )
-  | Ast.ESet(elements, _) => bracketed(
-      "#{",
-      "}",
-      elements |> map(el => cts->seqElemD(el))
-    )
+  | Ast.EArr(elements, _) => bracketed("[", "]", ctx->elemsD(elements))
+  | Ast.EList(elements, _) => bracketed("@{", "}", ctx->elemsD(elements))
+  | Ast.ESet(elements, _) => bracketed("#{", "}", ctx->elemsD(elements))
   | Ast.EMap(entries, _) => braced(
       "#{",
       "}",
-      entries
-        |> map(en => cat([cts->exprD(en.key), txt(": "), cts->exprD(en.value)]))
+      entries |> map(x => ctx->entryD(x))
     )
+  | _ =>
+    // `surfaceOf` gives every other node a form.
+    txt("")
 }
 
-/// Leading comments print above the node, trailing ones inline after it.
-export let exprD = (cts, e) =>
-  cts->withComments(EXPR, exprSpan(e), cts->exprRaw(e))
+// --- any expression ----------------------------------------------------------
+
+let formD = (ctx, e, form) => switch form {
+  | Forms.SfInfix(op, first, rest) => ctx->infixD(op, first, rest)
+  | Forms.SfPrefix(symbol, operand) => let d = parenIf(
+      isCompound(ctx->formOf(operand)),
+      ctx->bareD(operand, false)
+    ) in
+      ctx->afterD(symbol, "", operand, d)
+  | Forms.SfSection(op, operand, opFirst) => ctx->sectionD(op, operand, opFirst)
+  | Forms.SfCompose(first, rest) => let firstD = ctx->noted(
+      first,
+      ctx->stageD(first)
+    ) in
+      ctx->chainD(">>", firstD, rest, stageD(ctx))
+  | Forms.SfPipe(first, stages) => let firstD = ctx->noted(
+      first,
+      ctx->operandD(first, PIPE_PREC, false)
+    ) in
+      ctx->chainD("|>", firstD, stages, stageD(ctx))
+  | Forms.SfFastPipe(left, fn, args, origin) =>
+    // A comment on `fn` would split `x->f`, so it goes to the next node.
+    let leftD = ctx->noted(left, ctx->operandD(left, FAST_PIPE_PREC, false)) in
+      cat([leftD, txt("->"), ctx->callD(ctx->calleeD(fn), args, origin, false)])
+  | Forms.SfLet(head, value, body) => ctx->letD(head, value, body)
+  | Forms.SfDo(exprs) => cat([txt("do "), ctx->doBlockD(exprs)])
+  | Forms.SfTernary(first, rest, otherwise) => ctx->ternaryD(
+      first,
+      rest,
+      otherwise
+    )
+  | Forms.SfLambda(params, body) => ctx->lambdaD(params, body)
+  | Forms.SfCall(fn, args, origin) => ctx->callD(
+      ctx->noted(fn, ctx->calleeD(fn)),
+      args,
+      origin,
+      false
+    )
+  | Forms.SfNode => ctx->nodeD(e)
+}
+
+/// What a `formatDoc` hook is handed: the printers here, bound to `ctx`.
+let formatApi = (ctx: FmtCtx) =>
+  {
+    exprD: e => ctx->exprD(e),
+    memberD: e => ctx->noted(e, ctx->targetD(e)),
+    flat,
+    strLit,
+    sourceText: (start, end) => Str.slice(start, end, ctx.src)
+  }
+
+/// An expression without its own comments. Every path sees the hooks; a
+/// `formatDoc` hook sees the node after any `format` rewrite.
+let bareD = (ctx: FmtCtx, e, isBody) =>
+  let node = ctx->hooked(e) in
+    switch Array.length(ctx.hooks.layout) == 0 ? None : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx)) {
+      | Some(doc) => doc
+      | None => ctx->formD(
+          node,
+          isBody ? bodySurfaceOf(ctx.names, node) : surfaceOf(ctx.names, node)
+        )
+    }
+
+/// An expression and its comments.
+export let exprD = (ctx: FmtCtx, e) =>
+  withComments(ctx.notes, EXPR, exprSpan(e), ctx->bareD(e, false))
+
+/// `head`, then the value `e` on the same line, or below a comment above `e`.
+export let assignD = (ctx, head, e) =>
+  ctx->afterD(head, " ", e, ctx->bareD(e, false))

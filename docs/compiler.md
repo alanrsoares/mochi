@@ -88,6 +88,15 @@ of a node), `walk.mochi` (its subexpressions), `names.mochi` (what binds and wha
 refers) and `pipe.mochi` (the call a pipe stands for)
 ([ADR 0243](adr/0243-one-inference-entry-and-shared-walks.md)).
 
+## Formatting
+
+`formatProgram` in `format/format.mochi` prints a program with the comments and
+blank lines of its source. `surface.mochi` reads the sugar back from the AST: it
+gives each node one form, and the printer and the rules for parentheses both use
+that form. `print-stmt.mochi` and `print-expr.mochi` lay the forms out as a `Doc`.
+They also mark each node that prints, and `comments.mochi` attaches a comment to
+one of those marks ([ADR 0245](adr/0245-a-node-has-one-printed-form.md)).
+
 ## Two backends, one codegen
 
 Structural pattern compilation lives in `packages/compiler/src/codegen/pattern.mochi`.
@@ -211,7 +220,7 @@ inferCall live in `packages/compiler/src/extensions/plugins/jsx.mochi`, register
 the host façades). Hooks are Result/(toks, pos) shaped (no imperative `ParserApi`);
 typed and declaration emission share binding-type hooks. The JSX
 plugin's `formatDoc` hook re-folds its `h(...)` calls back into tags in
-`format.mochi` (ADR 0112), which is also the formatter used by DX.
+the formatter (ADR 0112), which DX also uses.
 `fixpoint` (below) still compares *emitted output*. The checked-in
 `bootstrap/seed/` graph is the stage-1 TypeScript snapshot. It is a
 reviewed emitted artifact with a SHA-256 manifest, not an editable source;

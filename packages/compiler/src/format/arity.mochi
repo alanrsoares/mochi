@@ -1,285 +1,95 @@
-// How many arguments a callable takes in one flat call.
+// What a program's own names mean to the formatter: which prelude names it
+// rebinds, and how many arguments a callee takes in one flat call.
+//
+// The formatter has no types and no scopes. A name that the program binds
+// anywhere is never taken for the prelude's (ADR 0065).
 
 import * as Ast from "../ast/ast.mochi"
-import { slotExpr } from "../ast/walk.mochi"
-import { namespaceRuntime, preludeJsDefs } from "../prelude/prelude.gen.mochi"
-import * as Comments from "./comments.mochi"
-import { unspan } from "./text.mochi"
+import { localBinderNames, splitParams } from "../ast/names.mochi"
+import { namespaceRuntime, runtimeArity } from "../prelude/prelude.gen.mochi"
 
-// --- flat arity (ADR 0065 / 0091) --------------------------------------------
-//
-// Two re-folds need to know how many arguments a callable takes in ONE flat
-// call: `f(a)(b)` -> `f(a, b)`, and `x => f(a, x)` -> `f(a)`. The answer comes
-// from the emitted runtime definitions rather than from types — what the
-// runtime actually accepts, which `unit` domains and callback results make
-// differ from the HM signature.
+/// `arities` has the top-level lambdas that take two or more arguments.
+export type FmtNames = { arities: Map<string, number>, bound: Set<string> }
 
-/// Digits of the leading `_curry(N,` in an emitted definition, or None.
-let curryArityFrom = (def, i, acc) => switch Str.codeAt(i, def) {
-  | None => acc
-  | Some(code) =>
-    // `0`..`9` by code: mochi's comparisons are numeric, not lexicographic.
-    code >= 48 && code <= 57
-      ? curryArityFrom(def, i + 1, "${acc}${Str.fromCode(code)}")
-      : acc
-}
+let importedNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(names, _, _) => names |> map((n: Ast.Name) => n.name)
+      | Ast.SImportNs(alias, _, _) => [alias.name]
+      | _ => []
+    })
+    |> Set.fromArray
 
-/// Count the parameters of a bare `const name = (a, b) => …` definition.
-let commaCountFrom = (s, i, acc) => switch Str.get(i, s) {
-  | None => acc
-  | Some(",") => commaCountFrom(s, i + 1, acc + 1)
-  | Some(_) => commaCountFrom(s, i + 1, acc)
-}
-
-let indexOfFrom = (needle, s, i) =>
-  i + Str.length(needle) > Str.length(s)
-    ? -1
-    : Str.slice(i, i + Str.length(needle), s) == needle
-    ? i
-    : indexOfFrom(needle, s, i + 1)
-
-/// The emitted arity of one runtime definition: `_curry(N, …)` states it, a
-/// bare `(a, b) => …` counts its outer params, anything else (a value like
-/// `pi`, a nullary ctor) is 0. Mirrors `arityOfDef` in prelude.ts.
-let arityOfDef = def =>
-  let curried = indexOfFrom("_curry(", def, 0) in
-    curried >= 0
-      ? let digits = curryArityFrom(def, curried + 7, "") in
-        Str.length(digits) == 0 ? 0 : Option.unwrapOr(0, Str.toNumber(digits))
-      : let open = indexOfFrom("= (", def, 0) in
-        open < 0
-          ? 0
-          : let close = indexOfFrom(") =>", def, open) in
-            close < 0
-              ? 0
-              : let params = Str.trim(Str.slice(open + 3, close, def)) in
-                Str.length(params) == 0 ? 0 : commaCountFrom(params, 0, 1)
-
-let runtimeArityOf = jsId => switch Map.get(jsId, preludeJsDefs) {
-  | None => None
-  | Some(def) => let n = arityOfDef(def) in n >= 2 ? Some(n) : None
-}
-
-/// `Array.map` -> its runtime's flat arity, or None when the namespace is
-/// shadowed by a local binding or the member is unknown.
-let namespaceArity = (shadowed, target, member) => switch target {
-  | Ast.ERef(nsName, _) => Set.has(nsName, shadowed)
-      ? None
-      : switch Map.get(nsName, namespaceRuntime) {
-        | None => None
-        | Some(members) => switch Map.get(member, members) {
-            | None => None
-            | Some(jsId) => runtimeArityOf(jsId)
-          }
-      }
-  | _ => None
-}
-
-/// Params codegen collapses into ONE flat JS function — `x => y => e` and
-/// `(x, y) => e` alike.
-let labeledCount = params =>
-  Array.length(
-    Array.filter(
-      p => switch unspan(p) {
-        | Ast.LPLabeled(_, _, _, _) => true
-        | _ => false
-      },
-      params
-    )
-  )
-
-/// A trailing labeled group folds into ONE record parameter (ADR 0098 §2).
-let jsArity = params =>
-  let labs = labeledCount(params) in
-    Array.length(params) - labs + (labs > 0 ? 1 : 0)
-
-let collapsedArity = e => switch e {
-  | Ast.ELambda(params, body, _) => jsArity(params) + collapsedArity(body)
-  | _ => 0
-}
-
-/// Every name a pattern binds.
-let patNames = p => switch p {
-  | Ast.PBind(name, _) => [name]
-  | Ast.PAs(inner, name, _, _) => Array.append(name, patNames(inner))
-  | Ast.PTuple(elems, _) => Array.flatMap(patNames, elems)
-  | Ast.PRecord(fields, _) => Array.flatMap(
-      (f: Ast.PatField) => patNames(f.pat),
-      fields
-    )
-  | Ast.PCtor(_, args, _, _) => Array.flatMap(patNames, args)
-  | Ast.PArr(elems, rest, _) => Array.concat(
-      Array.flatMap(patNames, elems),
-      switch rest { | Some(r) => patNames(r) | None => [] }
-    )
-  | Ast.PList(elems, rest, _) => Array.concat(
-      Array.flatMap(patNames, elems),
-      switch rest { | Some(r) => patNames(r) | None => [] }
-    )
-  | Ast.POr(alts, _) => Array.flatMap(patNames, alts)
-  | _ => []
-}
-
-let paramNames = p => switch unspan(p) {
-  | Ast.LPName(name, _) => [name]
-  | Ast.LPLabeled(name, _, _, _) => [name]
-  | Ast.LPTuple(names) => names
-  | Ast.LPRecord(fields) => fields
-  | _ => []
-}
-
-/// Every name the file binds anywhere OTHER than a top-level `let` — the
-/// over-approximation that guards against regrouping a shadowed callable.
-let innerNames = e => switch e {
-  | Ast.ELambda(params, body, _) => Array.concat(
-      Array.flatMap(paramNames, params),
-      Array.concat(
-        innerNames(body),
-        Array.flatMap(
-          p => switch unspan(p) {
-            | Ast.LPLabeled(_, _, _, Some(d)) => innerNames(d)
-            | _ => []
-          },
-          params
-        )
-      )
-    )
-  | Ast.ELetIn(name, _, _, value, body, _) => Array.append(
-      name,
-      Array.concat(innerNames(value), innerNames(body))
-    )
-  | Ast.ELetBind(param, _, _, value, body, _) => Array.concat(
-      paramNames(param),
-      Array.concat(innerNames(value), innerNames(body))
-    )
-  | Ast.EMatch(scrutinee, arms, _) => Array.concat(
-      innerNames(scrutinee),
-      Array.flatMap(
-        (a: Ast.MatchArm) =>
-          Array.concat(
-            patNames(a.pattern),
-            Array.concat(
-              switch a.guard { | Some(g) => innerNames(g) | None => [] },
-              innerNames(a.body)
-            )
-          ),
-        arms
-      )
-    )
-  | Ast.ELoop(params, body, _) => Array.concat(
-      params |> map((p: Ast.LoopParam) => p.name),
-      Array.concat(
-        Array.flatMap((p: Ast.LoopParam) => innerNames(p.init), params),
-        innerNames(body)
-      )
-    )
-  | Ast.ECall(fn, args, _, _) => Array.concat(
-      innerNames(fn),
-      Array.flatMap(innerNames, args)
-    )
-  | Ast.EPipe(l, r, _, _) => Array.concat(innerNames(l), innerNames(r))
-  | Ast.EDo(exprs, _) => Array.flatMap(innerNames, exprs)
-  | Ast.ETernary(c, t, f, _) => Array.concat(
-      innerNames(c),
-      Array.concat(innerNames(t), innerNames(f))
-    )
-  | Ast.ERecord(fields, spread, _) => Array.concat(
-      switch spread { | Some(s) => innerNames(s) | None => [] },
-      Array.flatMap((f: Ast.Field) => innerNames(f.value), fields)
-    )
-  | Ast.EField(target, _, _, _) => innerNames(target)
-  | Ast.ETuple(els, _) => Array.flatMap(innerNames, els)
-  | Ast.EArr(els, _) => Array.flatMap(el => innerNames(slotExpr(el)), els)
-  | Ast.EList(els, _) => Array.flatMap(el => innerNames(slotExpr(el)), els)
-  | Ast.ESet(els, _) => Array.flatMap(el => innerNames(slotExpr(el)), els)
-  | Ast.EMap(entries, _) => Array.flatMap(
-      (en: Ast.MapEntry) =>
-        Array.concat(innerNames(en.key), innerNames(en.value)),
-      entries
-    )
-  | Ast.ERecur(args, _) => Array.flatMap(innerNames, args)
-  | Ast.EInterp(parts, _) => Array.flatMap(
-      p => switch p { | Ast.IPLit(_) => [] | Ast.IPExpr(ex) => innerNames(ex) },
-      parts
-    )
-  | _ => []
-}
-
-export let stmtInnerNames = s => switch s {
-  | Ast.SLet(_, _, _, value, _, _, _) => innerNames(value)
-  | Ast.SExpr(value, _) => innerNames(value)
-  | Ast.SImport(names, _, _) => names |> map((n: Ast.Name) => n.name)
-  | Ast.SImportNs(alias, _, _) => [alias.name]
-  | _ => []
-}
-
-export let topLevelNames = stmts =>
-  Array.flatMap(
-    s => switch s {
+let topLevelNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
       | Ast.SLet(name, _, _, _, _, _, _) => [name]
       | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
       | _ => []
-    },
-    stmts
-  )
+    })
+    |> Set.fromArray
 
-/// Prelude builtins first — their arity is fixed by the emitted runtime — then
-/// top-level lambda bindings, which shadow the prelude entry either way: with
-/// their own arity, or with nothing when the binding is a value. An extern's
-/// host arity is a seam fact the printer must not guess at.
-let preludeArity = innerBound =>
-  Array.reduce(
-    (acc, name) =>
-      Set.has(name, innerBound)
-        ? acc
-        : switch runtimeArityOf(name) {
-          | Some(n) => Map.set(name, n, acc)
-          | None => acc
-        },
-    #{},
-    Map.keys(preludeJsDefs)
-  )
+/// The parameters that codegen collapses into one JS function: `x => y => e`
+/// and `(x, y) => e` alike. A labeled group is one parameter (ADR 0098).
+let collapsedArity = e => switch e {
+  | Ast.ELambda(params, body, _) => let (positional, labeled) = splitParams(
+      params
+    ) in
+      Array.length(
+        positional
+      ) + (Array.length(labeled) > 0 ? 1 : 0) + collapsedArity(body)
+  | _ => 0
+}
 
-let withLetArities = (stmts, innerBound, base) =>
-  Array.reduce(
-    (acc, s) => switch s {
-      | Ast.SLet(name, _, _, value, _, _, _) => Set.has(name, innerBound)
-          ? Map.delete(name, acc)
-          : let n = collapsedArity(value) in
-            n >= 2 ? Map.set(name, n, acc) : Map.delete(name, acc)
-      | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.delete(name, acc)
-      | _ => acc
-    },
-    base,
-    stmts
-  )
-
-export let buildFlatArity = (stmts, innerBound) =>
-  withLetArities(stmts, innerBound, preludeArity(innerBound))
-
-/// Flat arity of a ref or namespace member, or None when ADR 0065 cannot see it.
-export let calleeArity = (ctx: Comments.Ctx, fn) => switch fn {
-  | Ast.ERef(name, _) => Map.get(name, ctx.flatArity)
-  | Ast.EField(target, member, _, _) => namespaceArity(
-      ctx.shadowed,
-      target,
-      member
+let letArities = (stmts, inner) =>
+  stmts
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, value, _, _, _) => let n = collapsedArity(
+            value
+          ) in
+            n >= 2 && !Set.has(name, inner)
+              ? Map.set(name, n, acc)
+              : Map.delete(name, acc)
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.delete(name, acc)
+        | _ => acc
+      },
+      #{}
     )
+
+export let namesOf = stmts =>
+  let inner = Set.union(localBinderNames(stmts), importedNames(stmts)) in
+    {
+      arities: letArities(stmts, inner),
+      bound: Set.union(inner, topLevelNames(stmts))
+    }
+
+/// Whether `name` can only be the prelude's.
+export let isPrelude = (names: FmtNames, name) => !Set.has(name, names.bound)
+
+/// The flat arity of a prelude function or namespace member: two or more, or
+/// `None`.
+export let preludeArity = (names: FmtNames, fn) => switch fn {
+  | Ast.ERef(name, _) => names->isPrelude(name)
+      ? Map.get(name, runtimeArity)
+      : None
+  | Ast.EField(Ast.ERef(ns, _), member, _, _) => names->isPrelude(ns)
+      ? switch Map.get(ns, namespaceRuntime) {
+        | None => None
+        | Some(members) => switch Map.get(member, members) {
+            | None => None
+            | Some(jsId) => Map.get(jsId, runtimeArity)
+          }
+      }
+      : None
   | _ => None
 }
 
-/// Prelude and namespace arity ONLY. Same-file lets are fine for ADR 0065
-/// flattening, but eta of a generic user binding is tsc-unclean: ADR 0037 emits
-/// partial-application overloads for concrete functions only, and `fmt` cannot
-/// see schemes.
-export let etaCalleeArity = (ctx: Comments.Ctx, fn) => switch fn {
-  | Ast.ERef(name, _) => Set.has(name, ctx.shadowed)
-      ? None
-      : runtimeArityOf(name)
-  | Ast.EField(target, member, _, _) => namespaceArity(
-      ctx.shadowed,
-      target,
-      member
+/// The flat arity of any callee that this file or the prelude defines.
+export let calleeArity = (names: FmtNames, fn) => switch fn {
+  | Ast.ERef(name, _) when Map.has(name, names.arities) => Map.get(
+      name,
+      names.arities
     )
-  | _ => None
+  | _ => names->preludeArity(fn)
 }

@@ -184,8 +184,8 @@ let inferSource = (src, stmts, opts: Opts) =>
 export let typedProgramWith = (src, opts: Opts) =>
   let? stmts = src->frontend(opts.plugins) in
     inferSource(src, stmts, opts)
-      |> // Inference returns the program with its decisions on the nodes.
-      Result.map(r => (r.stmts, r))
+      // Inference returns the program with its decisions on the nodes.
+      |> Result.map(r => (r.stmts, r))
       |> Result.mapErr(es => es |> map(stampType))
 
 export let typedProgram = src => src->typedProgramWith(defaultOpts)

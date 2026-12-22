@@ -1,5 +1,6 @@
-// packages/compiler/src/lexer/str-scan.mochi — pure source scanners shared by the lexer and the
-// formatter. They carry no lexer state: given a source string and an index they
+// packages/compiler/src/lexer/str-scan.mochi — how a string literal is written: pure source
+// scanners shared by the lexer and the formatter, and the writer of a literal.
+// The scanners carry no lexer state: given a source string and an index they
 // report where a construct ends.
 //
 // The formatter needs `skipStringLiteral` to tell a real `//` comment from one
@@ -93,3 +94,27 @@ let findHoleLoop = (src, j0, depth0) =>
     }
   }
 export let findHoleEnd = (src, start) => findHoleLoop(src, start, 1)
+
+// --- writing a literal back --------------------------------------------------
+
+// Built from its code: the seed lexer predates the `\r` escape.
+let cr = Str.fromCode(13)
+
+let escChar = c => switch c {
+  | "\\" => "\\\\"
+  | "\"" => "\\\""
+  | "\n" => "\\n"
+  | "\t" => "\\t"
+  | _ when c == cr => "\\r"
+  | _ => c
+}
+
+/// The text between the quotes of a literal whose value is `s`. A `${` in the
+/// value stays text: unescaped, it would open a hole (ADR 0023).
+export let escStrBody = s =>
+  Str.split("\${", s)
+    |> map(part => Str.join("", Str.chars(part) |> map(escChar)))
+    |> Str.join("\\\${")
+
+/// The source literal whose value is `s`.
+export let strLit = s => "\"${escStrBody(s)}\""

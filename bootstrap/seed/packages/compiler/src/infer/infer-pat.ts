@@ -1,8 +1,8 @@
 import type { PatField, Pattern } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "./types";
-import type { AliasInfo, Scheme } from "./schemes";
+import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
-import type { HostPlugin } from "../extensions/plugin";
+import type { Ctx } from "./infer-ctx";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -83,18 +83,7 @@ const mergeBindingMaps: <A, B>(dest: Map<A, B>, src: Map<A, B>) => Map<A, B> = _
   <A, B>(dest: Map<A, B>, src: Map<A, B>) => mergeBindingMapsFrom(_Map_keys(src), src, dest),
 );
 const inferPatRecordFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   fields: PatField[],
   row: Row,
   bindings: Map<string, Ty>,
@@ -120,18 +109,7 @@ const inferPatRecordFrom = (
             throw new Error("non-exhaustive match");
           })())(fields);
 const inferPatRecord = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   fields: PatField[],
   st: St,
 ): Result<[Ty, Map<string, Ty>, St], IErr> =>
@@ -142,18 +120,7 @@ const inferPatRecord = (
       inferPatRecordFrom(ctx, fields, rowBase, new Map<string, Ty>(), st1),
     ))(freshRowVar(st));
 const inferPatCtorArgs = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   ctor: string,
   curT: Ty,
   args: Pattern[],
@@ -193,18 +160,7 @@ const inferPatCtorArgs = (
             throw new Error("non-exhaustive match");
           })())(args);
 const inferPatTupleFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   elems: Pattern[],
   st: St,
 ): Result<[Ty[], Map<string, Ty>, St], IErr> =>
@@ -235,18 +191,7 @@ const inferPatTupleFrom = (
             throw new Error("non-exhaustive match");
           })())(elems);
 const inferPatTuple = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   elems: Pattern[],
   st: St,
 ): Result<[Ty, Map<string, Ty>, St], IErr> =>
@@ -256,18 +201,7 @@ const inferPatTuple = (
     inferPatTupleFrom(ctx, elems, st),
   );
 const inferSeqPatElems = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   elem: Ty,
   elems: Pattern[],
   st: St,
@@ -297,18 +231,7 @@ const inferSeqPatElems = (
             throw new Error("non-exhaustive match");
           })())(elems);
 const inferSeqPat = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   con: string,
   elems: Pattern[],
   restPat: Option<Pattern>,
@@ -338,22 +261,7 @@ const inferSeqPat = (
       inferSeqPatElems(ctx, elem, elems, st1),
     );
   })(freshVar(st));
-const inferPat$ = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  p: Pattern,
-  st: St,
-): Result<[Ty, Map<string, Ty>, St], IErr> =>
+const inferPat$ = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>, St], IErr> =>
   _Result_flatMap(
     ([t, bindings, st1]) =>
       Ok(
@@ -374,40 +282,10 @@ const inferPat$ = (
  * span and type, so a pattern-bound param can be annotated by span.
  */
 export const inferPat: _Curry<
-  [
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    p: Pattern,
-    st: St,
-  ],
+  [ctx: Ctx, p: Pattern, st: St],
   Result<[Ty, Map<string, Ty>, St], IErr>
 > = _curry(3, inferPat$);
-const inferPatRaw = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  p: Pattern,
-  st: St,
-): Result<[Ty, Map<string, Ty>, St], IErr> => {
+const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>, St], IErr> => {
   const $match = p;
   switch ($match._tag) {
     case "PAs": {
@@ -523,18 +401,7 @@ const inferPatRaw = (
   }
 };
 const unifyOrPatBinding: <A>(
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   name: A,
   altBindings: Map<A, Ty>,
   bindings: Map<A, Ty>,
@@ -542,25 +409,7 @@ const unifyOrPatBinding: <A>(
   sp: SpanAt,
 ) => Result<St, IErr> = _curry(
   6,
-  <A>(
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    name: A,
-    altBindings: Map<A, Ty>,
-    bindings: Map<A, Ty>,
-    st: St,
-    sp: SpanAt,
-  ) =>
+  <A>(ctx: Ctx, name: A, altBindings: Map<A, Ty>, bindings: Map<A, Ty>, st: St, sp: SpanAt) =>
     _Option_match(
       _Map_get(name, bindings),
       () => Ok(st) as Result<St, IErr>,
@@ -573,18 +422,7 @@ const unifyOrPatBinding: <A>(
     ),
 );
 const unifyOrPatBindings: <A>(
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   names: A[],
   altBindings: Map<A, Ty>,
   bindings: Map<A, Ty>,
@@ -592,25 +430,7 @@ const unifyOrPatBindings: <A>(
   sp: SpanAt,
 ) => Result<St, IErr> = _curry(
   6,
-  <A>(
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    names: A[],
-    altBindings: Map<A, Ty>,
-    bindings: Map<A, Ty>,
-    st: St,
-    sp: SpanAt,
-  ) =>
+  <A>(ctx: Ctx, names: A[], altBindings: Map<A, Ty>, bindings: Map<A, Ty>, st: St, sp: SpanAt) =>
     ((_v) =>
       _v.length === 0
         ? (Ok(st) as Result<St, IErr>)
@@ -625,18 +445,7 @@ const unifyOrPatBindings: <A>(
             })())(names),
 );
 const inferOrPatAlts = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   alts: Pattern[],
   i: number,
   t: Ty,
@@ -668,18 +477,7 @@ const inferOrPatAlts = (
       ),
   );
 const inferOrPat = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   alts: Pattern[],
   sp: SpanAt,
   st: St,

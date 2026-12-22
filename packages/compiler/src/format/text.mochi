@@ -1,47 +1,11 @@
-// How the formatter writes a name, a string, a pattern and a declaration's
+// How the formatter writes a pattern and a declaration's
 // parts, and the bracket layouts that lists share.
 
 import * as Ast from "../ast/ast.mochi"
 import { conventionOf } from "../ast/externs.mochi"
 import { showTypeExpr } from "../ast/show-type-expr.mochi"
-import {
-  cat,
-  group,
-  hardline,
-  indent,
-  join,
-  line,
-  softline,
-  txt
-} from "../doc/doc.mochi"
-
-/// `JSON.stringify` escaping, plus `${` — which would otherwise reopen an
-/// interpolation hole on re-lex (ADR 0023), so a hole-free string round-trips
-/// even when its decoded value happens to contain that sequence.
-// Built from its code: the seed lexer predates the `\r` escape.
-let cr = Str.fromCode(13)
-let escChar = c => switch c {
-  | "\\" => "\\\\"
-  | "\"" => "\\\""
-  | "\n" => "\\n"
-  | "\t" => "\\t"
-  | _ when c == cr => "\\r"
-  | _ => c
-}
-
-let escFrom = (chars, i, acc) => switch Array.get(i, chars) {
-  | None => acc
-  | Some("$") when Array.get(i + 1, chars) |> Option.contains("{") => escFrom(
-      chars,
-      i + 2,
-      "${acc}\\\${"
-    )
-  | Some(c) => escFrom(chars, i + 1, "${acc}${escChar(c)}")
-}
-
-export let escStrBody = s => escFrom(Str.chars(s), 0, "")
-
-export let strLit = s => "\"${escStrBody(s)}\""
+import { cat, group, indent, join, line, softline, txt } from "../doc/doc.mochi"
+import { strLit } from "../lexer/str-scan.mochi"
 
 // --- patterns ----------------------------------------------------------------
 
@@ -91,21 +55,21 @@ export let ctorText = (c: Ast.Ctor) =>
       ? "${attr}${c.name}"
       : "${attr}${c.name}(${commaJoin(ctorField, c.fields)})"
 
-/// `@tag("k")` line preceding a variant type whose discriminant key is custom
-/// (ADR 0156). The parser stamps the key on every ctor, so the first decides.
-export let tagLine = ctors => switch Array.get(0, ctors) {
-  | Some(c) => c.tagKey == "_tag"
-      ? []
-      : [txt("@tag(\"${c.tagKey}\")"), hardline]
-  | None => []
+/// `@tag("k")`, the line above a variant whose discriminant key is custom (ADR
+/// 0156). The parser stamps the key on every ctor, so the first decides.
+export let tagText = ctors => switch Array.get(0, ctors) {
+  | Some(c) when c.tagKey != "_tag" => Some("@tag(${strLit(c.tagKey)})")
+  | _ => None
 }
 
-export let generics = params =>
+let generics = params =>
   Array.length(params) == 0 ? "" : "<${Str.join(", ", params)}>"
+
+export let typeHeadText = (name, params) => "type ${name}${generics(params)}"
 
 /// `extern x : T = "mod" "name"`, or a JS convention, which prints without the
 /// module string.
-export let externStmt = (name, params, typeExpr, module, imported, curried) =>
+export let externText = (name, params, typeExpr, module, imported, curried) =>
   let head = "extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = " in
     switch conventionOf(module) {
       | None =>
@@ -147,9 +111,3 @@ export let braced = (open, close, items) =>
         [txt(open), indent(cat([line, join(sepLine, items)])), line, txt(close)]
       )
     )
-
-/// `LPSpanned` carries binder spans for the IDE; the printer only wants the shape.
-export let unspan = p => switch p {
-  | Ast.LPSpanned(inner, _) => inner
-  | _ => p
-}

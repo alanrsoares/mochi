@@ -119,6 +119,20 @@ let shapeFieldsFrom = (row, vars) => switch row {
         ))
 }
 
+/// `inner[]`, where `inner` prints `elem`. A variable can print as a pinned
+/// alias field, so its text says whether it needs parentheses.
+let arrayText = (elem, inner) =>
+  let compound = switch elem {
+    | TyCon("Task", [_, _]) => true
+    | TyFn(_, _) => true
+    | TyOneOf(_) => true
+    | TyVar(_) => Array.length(
+        splitTop(" => ", inner)
+      ) > 1 || Array.length(splitTop(" | ", inner)) > 1
+    | _ => false
+  } in
+    compound ? "(${inner})[]" : "${inner}[]"
+
 let shapeJoined = (ts, vars) =>
   Str.join(", ", ts |> map(t => shapeType(t, vars)))
 
@@ -132,12 +146,7 @@ let shapeType = (t, vars) => switch widenLits(t) {
           : "{ ${Str.join("; ", Array.sort(fs))} }"
     }
   | TyCon("Array", [elem]) => let inner = shapeType(elem, vars) in
-      switch widenLits(elem) {
-        | TyCon("Task", [_, _]) => "(${inner})[]"
-        | TyFn(_, _) => "(${inner})[]"
-        | TyOneOf(_) => "(${inner})[]"
-        | _ => "${inner}[]"
-      }
+      arrayText(widenLits(elem), inner)
   | TyCon("List", [elem]) => "Iterable<${shapeType(elem, vars)}>"
   | TyCon("Dict", [elem]) => "Record<string, ${shapeType(elem, vars)}>"
   | TyCon("Task", [value, error]) => "() => Promise<Result<${shapeType(value, vars)}, ${shapeType(error, vars)}>>"
@@ -231,12 +240,7 @@ export let tsOf = (t, env: TsEnv) => tsOfRaw(widenLits(t), env)
 let tsOfRaw = (t, env: TsEnv) => switch t {
   | TyVar(id) => Option.unwrapOr("unknown", Map.get(id, env.vars))
   | TyCon("Array", [elem]) => let inner = tsOfRaw(elem, env) in
-      switch elem {
-        | TyCon("Task", [_, _]) => "(${inner})[]"
-        | TyFn(_, _) => "(${inner})[]"
-        | TyOneOf(_) => "(${inner})[]"
-        | _ => "${inner}[]"
-      }
+      arrayText(elem, inner)
   | TyCon("List", [elem]) => "Iterable<${tsOfRaw(elem, env)}>"
   | TyCon("Dict", [elem]) => "Record<string, ${tsOfRaw(elem, env)}>"
   | TyCon("Task", [value, error]) => "() => Promise<Result<${tsOfRaw(value, env)}, ${tsOfRaw(error, env)}>>"

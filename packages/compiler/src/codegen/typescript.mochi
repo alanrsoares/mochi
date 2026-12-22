@@ -506,16 +506,10 @@ let flatParamsFrom = (t, value, env, n, acc, top) => switch value {
           | _ => t
         } in
           switch body {
-            | Ast.ELambda(ps2, _, _) when // `() => (x) => …` keeps its nullary level (`collapseLambda`):
-// `mk()(3)`, so the type is `() => (x: T) => R`.
-Array.length(ps2) > 0 => let (p2, r2) = flatParamsFrom(
-                next,
-                body,
-                env,
-                n,
-                [],
-                false
-              ) in
+            | Ast.ELambda(ps2, _, _) when Array.length(ps2) > 0 =>
+              // `() => (x) => …` keeps its nullary level (`collapseLambda`):
+              // `mk()(3)`, so the type is `() => (x: T) => R`.
+              let (p2, r2) = flatParamsFrom(next, body, env, n, [], false) in
                 (acc, curriedFnType(p2, r2))
             | _ => flatParamsFrom(next, body, env, n, acc, false)
           }
@@ -1178,11 +1172,11 @@ export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schem
         let key = spanKey(exprSpan(e)) in
           Map.get(key, typeAt)
             |> Option.flatMap(t => emptyCollTs(t, envAt(key)))),
-      annotateLetin: // A `let x = v in …` (and a lowered loop param) whose value is
+      // A `let x = v in …` (and a lowered loop param) whose value is
       // polymorphic but used at ONE concrete type: annotate the IIFE param so
       // tsc contextually types the empty collections inside `v` (ADR 0035).
       // Keyed by VALUE span, which is what `infer`'s `letParams` records.
-      Some(value =>
+      annotateLetin: Some(value =>
         Map.get(spanKey(exprSpan(value)), letParamAt)
           |> Option.flatMap(t => emptyCollTs(t, recsEnv(recs)))),
       annotateCall: Some(e => switch e {

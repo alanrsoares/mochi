@@ -1,8 +1,8 @@
 import type { LamParam } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "./types";
-import type { AliasInfo, Scheme } from "./schemes";
+import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
-import type { HostPlugin } from "../extensions/plugin";
+import type { Ctx } from "./infer-ctx";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -213,18 +213,7 @@ const bindParamsFrom = (
             throw new Error("non-exhaustive match");
           })())(params);
 const constrainParamAnnotsFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   params: LamParam[],
   paramTypes: Ty[],
   vars: Map<string, Ty>,
@@ -278,18 +267,7 @@ const constrainParamAnnotsFrom = (
             throw new Error("non-exhaustive match");
           })())(params);
 const bindParams$ = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   params: LamParam[],
   st: St,
 ): Result<[Ty[], Map<string, Scheme>, Map<string, Ty>, St], IErr> =>
@@ -307,22 +285,7 @@ const bindParams$ = (
  * variables of their annotations, and the state.
  */
 export const bindParams: _Curry<
-  [
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    params: LamParam[],
-    st: St,
-  ],
+  [ctx: Ctx, params: LamParam[], st: St],
   Result<[Ty[], Map<string, Scheme>, Map<string, Ty>, St], IErr>
 > = _curry(3, bindParams$);
 const rowOfLabFields: <A>(

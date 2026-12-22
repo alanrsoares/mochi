@@ -95,6 +95,7 @@ const MODULES = [
   "packages/compiler/src/format/text",
   "packages/compiler/src/format/comments",
   "packages/compiler/src/format/arity",
+  "packages/compiler/src/format/surface",
   "packages/compiler/src/format/print-expr",
   "packages/compiler/src/format/print-stmt",
   "packages/compiler/src/format/format",

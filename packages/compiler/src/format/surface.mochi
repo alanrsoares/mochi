@@ -1,0 +1,358 @@
+// The form in which a node is written back.
+//
+// The parser turns operators, sections, `>>`, destructuring `let`s and `do`
+// into calls, lambdas and `let`s. `surfaceOf` reads that sugar back, once: the
+// printer lays out the form, and every question about parentheses asks the same
+// form. So a node that prints as an operator is never treated as a call.
+//
+// The re-folds keep the meaning (ADR 0065, 0091, 0161): a name that the program
+// binds is not an operator, and `and(a, b)` is not `a && b`, which skips `b`.
+
+import * as Ast from "../ast/ast.mochi"
+import {
+  FAST_PIPE_PREC,
+  NEQ,
+  operatorOf,
+  PIPE_PREC,
+  prefixSymbolOf
+} from "../ast/operators.mochi"
+import * as Operators from "../ast/operators.mochi"
+import { exprSpan } from "../ast/spans.mochi"
+import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
+import * as Arity from "./arity.mochi"
+
+/// What comes between `let` and `=`.
+export type LetHead =
+  | LhName(string, Option<Ast.TypeExpr>)
+  /// `let (a, b) = …`.
+  | LhPattern(Ast.LamParam)
+  /// `let? x = …` or `let! x = …`, by the monad's name.
+  | LhBind(string, Ast.LamParam)
+
+export type TernaryArm = { cond: Ast.Expr, thenE: Ast.Expr }
+
+export type Surface =
+  /// `a op b`. A `++` chain is flat: every operand after the first is in the
+  /// list. Any other operator has one.
+  | SfInfix(Operators.OperatorInfo, Ast.Expr, [Ast.Expr])
+  | SfPrefix(string, Ast.Expr)
+  /// `(op operand)`, or `(operand op)` when the flag is false.
+  | SfSection(Operators.OperatorInfo, Ast.Expr, bool)
+  /// `f >> g >> h`.
+  | SfCompose(Ast.Expr, [Ast.Expr])
+  /// `a |> f |> g`.
+  | SfPipe(Ast.Expr, [Ast.Expr])
+  /// `a->f(b)`: the piped value, then the call's parts.
+  | SfFastPipe(Ast.Expr, Ast.Expr, [Ast.Expr], Option<string>)
+  | SfLet(LetHead, Ast.Expr, Ast.Expr)
+  | SfDo([Ast.Expr])
+  /// `a ? b : c ? d : e` as one list of arms, then the last branch.
+  | SfTernary(TernaryArm, [TernaryArm], Ast.Expr)
+  | SfLambda([Ast.LamParam], Ast.Expr)
+  | SfCall(Ast.Expr, [Ast.Expr], Option<string>)
+  /// Every other node prints as it is.
+  | SfNode
+
+/// `LPSpanned` carries binder spans for the IDE; the printer wants the shape.
+export let unspan = p => switch p {
+  | Ast.LPSpanned(inner, _) => unspan(inner)
+  | _ => p
+}
+
+// --- operators ---------------------------------------------------------------
+
+/// May a call to `name` print as its operator? A written operator always may. A
+/// written call may when the name is the prelude's and both forms evaluate the
+/// same operands.
+let isOperatorCall = (names: Arity.FmtNames, name, origin) =>
+  origin == Some(
+    "op"
+  ) || (origin == None && name != "and" && name != "or" && names->isPrelude(
+    name
+  ))
+
+/// A call as an infix operator and its two operands. `!=` stands for
+/// `not(eq(a, b))`, and an explicit `!(a == b)` folds to it too.
+let infixOf = (names: Arity.FmtNames, fn: Ast.Expr, args: [Ast.Expr], origin) => switch (fn, args) {
+  | (Ast.ERef("not", _), [Ast.ECall(Ast.ERef("eq", _), [l, r], eqOrigin, _)]) => names->isOperatorCall(
+      "not",
+      origin
+    ) && names->isOperatorCall("eq", eqOrigin)
+      ? Some((NEQ, l, r))
+      : None
+  | (Ast.ERef(name, _), [l, r]) => names->isOperatorCall(name, origin)
+      ? operatorOf(name) |> Option.map(op => (op, l, r))
+      : None
+  | _ => None
+}
+
+let prefixOf = (names: Arity.FmtNames, fn: Ast.Expr, args: [Ast.Expr], origin) => switch (fn, args) {
+  | (Ast.ERef(name, _), [operand]) => names->isOperatorCall(name, origin)
+      ? prefixSymbolOf(name) |> Option.map(symbol => (symbol, operand))
+      : None
+  | _ => None
+}
+
+/// `++` groups to the left. The chain is flat, so a long one breaks at each
+/// operand.
+let concatOperands = (names, e, acc) => switch e {
+  | Ast.ECall(fn, args, origin, _) => switch names->infixOf(fn, args, origin) {
+      | Some((op, l, r)) when op.symbol == "++" => names->concatOperands(
+          l,
+          Array.prepend(r, acc)
+        )
+      | _ => (e, acc)
+    }
+  | _ => (e, acc)
+}
+
+let isRef = (e, name) => switch e { | Ast.ERef(n, _) => n == name | _ => false }
+
+/// `($s) => op($s, y)` is `(op y)`, and `($s) => op(x, $s)` is `(x op)`.
+let sectionOf = (names, params, body) => switch params {
+  | [Ast.LPName("$s", _)] => switch body {
+      | Ast.ECall(fn, args, origin, _) => switch names->infixOf(fn, args, origin) {
+          | None => None
+          | Some((op, l, r)) => isRef(l, "$s")
+              ? Some(SfSection(op, r, true))
+              : Some(SfSection(op, l, false))
+        }
+      | _ => None
+    }
+  | _ => None
+}
+
+/// `($x) => g(f($x))` is `f >> g`, which groups to the left.
+let composeStages = (e, acc) => switch e {
+  | Ast.ELambda([p], Ast.ECall(right, [Ast.ECall(left, [inner], _, _)], _, _), _) => switch unspan(p) {
+      | Ast.LPName("$x", _) when isRef(inner, "$x") => composeStages(
+          left,
+          Array.prepend(right, acc)
+        )
+      | _ => (e, acc)
+    }
+  | _ => (e, acc)
+}
+
+let pipeStages = (e, acc) => switch e {
+  | Ast.EPipe(left, right, false, _) =>
+    // Not through `->`: it inserts first and `|>` is data-last (ADR 0069), so a
+    // flat mixed chain would be another program.
+    pipeStages(left, Array.prepend(right, acc))
+  | _ => (e, acc)
+}
+
+// --- flat calls --------------------------------------------------------------
+
+/// Values that evaluate to the same thing once or per call, so a lift out of a
+/// lambda changes nothing.
+let isInert = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.ENum(_, _, _) => true
+  | Ast.EBool(_, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EUnit(_) => true
+  | Ast.EField(target, _, _, _) => isInert(target)
+  | _ => false
+}
+
+let mentions = (name, e) => switch e {
+  | Ast.ERef(n, _) => n == name
+  | Ast.EField(target, _, _, _) => mentions(name, target)
+  | _ => false
+}
+
+/// `x => f(a, x)` as `f(a)` (ADR 0091): `f` is a prelude function, `x` is its
+/// last argument, and the rest is inert and does not mention `x`. A
+/// same-file function does not contract: its TS has no partial overloads.
+let etaPartial = (names: Arity.FmtNames, params, body) => switch params {
+  | [only] => switch unspan(only) {
+      | Ast.LPName(name, None) when !Str.startsWith("$", name) => switch names->flatCall(body) |> Option.unwrapOr(body) {
+          | Ast.ECall(fn, args, None, sp) => let n = Array.length(args) in
+            let kept = Array.take(n - 1, args) in
+            let endsInParam = Array.get(n - 1, args)
+              |> Option.exists(last => isRef(last, name)) in
+            let fixed = !(Array.prepend(fn, kept)
+              |> any(e => !isInert(e) || mentions(name, e))) in
+              names->preludeArity(fn) == Some(n) && endsInParam && fixed
+                ? Some(Ast.ECall(fn, kept, None, sp))
+                : None
+          | _ => None
+        }
+      | _ => None
+    }
+  | _ => None
+}
+
+let any = (test, xs) => Array.find(test, xs) |> Option.isSome
+
+let isUnit = e => switch e { | Ast.EUnit(_) => true | _ => false }
+
+/// The callee of a curried call, and its argument groups. `None` when a group is
+/// sugar's own.
+let spineGroups = (e, acc) => switch e {
+  | Ast.ECall(_, _, Some(_), _) => None
+  | Ast.ECall(fn, args, None, _) => spineGroups(fn, Array.prepend(args, acc))
+  | _ => Some((e, acc))
+}
+
+/// `f(a)(b)` as `f(a, b)` when `f`'s flat arity is known (ADR 0065). An empty
+/// group passes `unit`, which a merge would drop, and arguments past the arity
+/// apply the result, so those calls stay as written.
+let flatCall = (names: Arity.FmtNames, e) => switch spineGroups(e, []) {
+  | None => None
+  | Some((head, written)) =>
+    // `(x => f(a, x))(b)` is `f(a, b)` at once, not after a second format.
+    let (callee, groups) = switch head {
+      | Ast.ELambda(params, body, _) => switch names->etaPartial(params, body) {
+          | Some(Ast.ECall(fn, args, _, _)) => (
+              fn,
+              Array.prepend(args, written)
+            )
+          | _ => (head, written)
+        }
+      | _ => (head, written)
+    } in
+    let args = Array.flatMap(g => g, groups) in
+    let dropsUnit = any(
+      g => Array.length(g) == 0,
+      groups
+    ) || any(isUnit, args) in
+      Array.length(groups) < 2 || dropsUnit
+        ? None
+        : switch names->calleeArity(callee) {
+          | Some(arity) when Array.length(args) <= arity => Some(
+              Ast.ECall(callee, args, None, exprSpan(e))
+            )
+          | _ => None
+        }
+}
+
+// --- the form ----------------------------------------------------------------
+
+/// `let _ = a in let _ = b in c` runs `a`, `b` and `c` in order.
+let sequence = (e, acc) => switch e {
+  | Ast.ELetIn("_", _, _, value, body, _) => sequence(
+      body,
+      Array.append(value, acc)
+    )
+  | _ => Array.append(e, acc)
+}
+
+let ternaryArms = (e, acc) => switch e {
+  | Ast.ETernary(cond, thenE, elseE, _) => ternaryArms(
+      elseE,
+      Array.append({ cond, thenE }, acc)
+    )
+  | _ => (acc, e)
+}
+
+/// The parser writes `let (a, b) = v in body` as a call of a lambda.
+let patternLet = (fn: Ast.Expr, args: [Ast.Expr]) => switch (fn, args) {
+  | (Ast.ELambda([p], body, _), [value]) => switch unspan(p) {
+      | Ast.LPTuple(_) => Some(SfLet(LhPattern(p), value, body))
+      | Ast.LPRecord(_) => Some(SfLet(LhPattern(p), value, body))
+      | _ => None
+    }
+  | _ => None
+}
+
+let callSurface = (names: Arity.FmtNames, fn, args, origin, sp) => switch patternLet(fn, args) {
+  | Some(form) => form
+  | None => switch names->infixOf(fn, args, origin) {
+      | Some((op, l, r)) => let (first, rest) = op.symbol == "++"
+          ? names->concatOperands(l, [r])
+          : (l, [r]) in
+          SfInfix(op, first, rest)
+      | None => switch names->prefixOf(fn, args, origin) {
+          | Some((symbol, operand)) => SfPrefix(symbol, operand)
+          | None => switch names->flatCall(Ast.ECall(fn, args, origin, sp)) {
+              | Some(Ast.ECall(flatFn, flatArgs, flatOrigin, _)) => names->callSurface(
+                  flatFn,
+                  flatArgs,
+                  flatOrigin,
+                  sp
+                )
+              | _ => SfCall(fn, args, origin)
+            }
+        }
+    }
+}
+
+let lambdaSurface = (names: Arity.FmtNames, e, params, body) => switch names->sectionOf(params, body) {
+  | Some(form) => form
+  | None => switch composeStages(e, []) {
+      | (_, []) => SfLambda(params, body)
+      | (first, rest) => SfCompose(first, rest)
+    }
+}
+
+export let surfaceOf = (names: Arity.FmtNames, e) => switch e {
+  | Ast.ECall(fn, args, origin, sp) => names->callSurface(fn, args, origin, sp)
+  | Ast.ELambda(params, body, _) => switch names->etaPartial(params, body) {
+      | Some(partial) => names->surfaceOf(partial)
+      | None => names->lambdaSurface(e, params, body)
+    }
+  | Ast.EPipe(left, Ast.ECall(fn, args, origin, _), true, _) =>
+    // The call is not a form of its own: `->` adds an argument to it, so
+    // `x->f(a)(b)` is not `x->f(a, b)`.
+    SfFastPipe(left, fn, args, origin)
+  | Ast.EPipe(left, right, _, _) => let (first, stages) = pipeStages(
+      left,
+      [right]
+    ) in
+      SfPipe(first, stages)
+  | Ast.EDo(exprs, _) => SfDo(exprs)
+  | Ast.ELetIn("_", _, _, _, _, _) => SfDo(sequence(e, []))
+  | Ast.ELetIn(name, _, annot, value, body, _) => SfLet(
+      LhName(name, annot),
+      value,
+      body
+    )
+  | Ast.ELetBind(param, _, monad, value, body, _) => SfLet(
+      LhBind(monad, param),
+      value,
+      body
+    )
+  | Ast.ETernary(cond, thenE, elseE, _) => let (rest, otherwise) = ternaryArms(
+      elseE,
+      []
+    ) in
+      SfTernary({ cond, thenE }, rest, otherwise)
+  | _ => SfNode
+}
+
+/// The form of a lambda's body. A lambda there does not contract:
+/// `a => b => f(a, b)` takes two arguments, and `a => f(a)` takes one.
+export let bodySurfaceOf = (names: Arity.FmtNames, e) => switch e {
+  | Ast.ELambda(params, body, _) => names->lambdaSurface(e, params, body)
+  | _ => names->surfaceOf(e)
+}
+
+// --- parentheses -------------------------------------------------------------
+
+/// How tightly an infix form binds.
+export let precOf = form => switch form {
+  | SfInfix(op, _, _) => Some(op.prec)
+  | SfPipe(_, _) => Some(PIPE_PREC)
+  | SfFastPipe(_, _, _, _) => Some(FAST_PIPE_PREC)
+  | _ => None
+}
+
+/// Does the form reach as far right as it can, and take what follows it?
+export let isOpenEnded = form => switch form {
+  | SfTernary(_, _, _) => true
+  | SfLet(_, _, _) => true
+  | SfLambda(_, _) => true
+  | SfCompose(_, _) => true
+  | _ => false
+}
+
+/// Does the form need parentheses after a prefix operator?
+export let isCompound = form => isOpenEnded(form) || Option.isSome(precOf(form))
+
+/// Does the form need parentheses before a call's `(` or a field's `.`?
+export let isLoose = form => switch form {
+  | SfPrefix(_, _) => true
+  | _ => isCompound(form)
+}

@@ -14,7 +14,12 @@ export type Doc =
   | { _tag: "DIndent"; doc: Doc }
   | { _tag: "DGroup"; doc: Doc; breaks: boolean }
   | { _tag: "DLineSuffix"; doc: Doc }
-  | { _tag: "DBreakParent" };
+  | { _tag: "DBreakParent" }
+  | { _tag: "DMark"; mark: Mark };
+/**
+ * A named stretch of the source.
+ */
+export type Mark = { kind: string; start: number; end: number };
 export type Item = { i: number; m: string; d: Doc };
 export type Work = { _tag: "WNil" } | { _tag: "WCons"; head: Item; tail: Work };
 
@@ -24,6 +29,7 @@ import {
   None,
   Some,
   _Array_append,
+  _Array_flatMap,
   _Array_get,
   _Option_match,
   _Option_unwrapOr,
@@ -49,6 +55,8 @@ export const DGroup = _curry(2, (doc, breaks) => ({ _tag: "DGroup", doc, breaks 
 ) => Doc;
 export const DLineSuffix = (doc: Doc): Doc => ({ _tag: "DLineSuffix", doc });
 export const DBreakParent: Doc = { _tag: "DBreakParent" };
+export const DMark = (mark: Mark): Doc => ({ _tag: "DMark", mark });
+
 const INDENT: number = 2;
 export const txt: (s: string) => Doc = (s: string) => DText(s);
 export const verbatim: (s: string) => Doc = (s: string) => DVerbatim(s);
@@ -60,6 +68,41 @@ export const breakParent = DBreakParent as Doc;
 export const indent: (doc: Doc) => Doc = (doc: Doc) => DIndent(doc);
 export const group: (doc: Doc) => Doc = (doc: Doc) => DGroup(doc, forcesBreak(doc));
 export const lineSuffix: (doc: Doc) => Doc = (doc: Doc) => DLineSuffix(doc);
+export const mark: (m: Mark) => Doc = (m: Mark) => DMark(m);
+/**
+ * The marks in a document, in print order.
+ */
+export const marksIn: (d: Doc) => Mark[] = (d: Doc) => {
+  while (true) {
+    {
+      const $loopMatch = d;
+      if ($loopMatch._tag === "DMark") {
+        const { mark: m } = $loopMatch;
+        return [m];
+      }
+      if ($loopMatch._tag === "DCat") {
+        const { parts } = $loopMatch;
+        return _Array_flatMap(marksIn, parts);
+      }
+      if ($loopMatch._tag === "DIndent") {
+        const { doc: inner } = $loopMatch;
+        d = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "DGroup") {
+        const { doc: inner } = $loopMatch;
+        d = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "DLineSuffix") {
+        const { doc: inner } = $loopMatch;
+        d = inner;
+        continue;
+      }
+      return [] as Mark[];
+    }
+  }
+};
 const joinFrom: <A>(sep: A, parts: A[], i: number, acc: A[]) => A[] = _curry(
   4,
   <A>(sep: A, parts: A[], i: number, acc: A[]) => {
@@ -163,9 +206,11 @@ const fits = (width: number, start: Work): boolean => {
                                     _recur(rem, WCons({ i: i, m: m, d: inner }, tail)))(_v)
                                 : _v._tag === "DBreakParent"
                                   ? _recur(rem, tail)
-                                  : (() => {
-                                      throw new Error("non-exhaustive match");
-                                    })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
+                                  : _v._tag === "DMark"
+                                    ? _recur(rem, tail)
+                                    : (() => {
+                                        throw new Error("non-exhaustive match");
+                                      })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
             : (() => {
                 throw new Error("non-exhaustive match");
               })())(work);
@@ -220,6 +265,9 @@ const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
         return false;
       }
       if ($loopMatch._tag === "DText") {
+        return false;
+      }
+      if ($loopMatch._tag === "DMark") {
         return false;
       }
       throw new Error("non-exhaustive match");
@@ -354,9 +402,11 @@ ${spaces(i)}`,
                                   ))(_v)
                               : _v._tag === "DBreakParent"
                                 ? _recur(out, pos, tail, sfx)
-                                : (() => {
-                                    throw new Error("non-exhaustive match");
-                                  })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
+                                : _v._tag === "DMark"
+                                  ? _recur(out, pos, tail, sfx)
+                                  : (() => {
+                                      throw new Error("non-exhaustive match");
+                                    })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
           : (() => {
               throw new Error("non-exhaustive match");
             })())(work);

@@ -45,9 +45,9 @@ testEach("inference accepts well-typed programs", [
     src: "type Option a = Some(value: a) | None\nlet withDefault = value => switch value { | Some(n) => n | None => 0 }"
   },
   {
-    label: // ADR 0044: the annotation pins the binding, so the literal keeps the
+    // ADR 0044: the annotation pins the binding, so the literal keeps the
     // union instead of widening to `string`.
-    "let-in binding annotation",
+    label: "let-in binding annotation",
     src: "let pick = (tone: \"rose\" | \"amber\") => tone\nlet r = let t : \"rose\" | \"amber\" = \"rose\" in pick(t)"
   }
 ], row => switch inferSrc(row.src) {
@@ -77,15 +77,15 @@ testEach("inference rejects type conflicts", [
     want: "unify"
   },
   {
-    label: // `generalizeOver` must still see a lambda parameter the `let` captures.
-    "let-in keeps a captured parameter monomorphic",
+    // `generalizeOver` must still see a lambda parameter the `let` captures.
+    label: "let-in keeps a captured parameter monomorphic",
     src: "let f = x => let y = x in (add(y, 1), not(y))",
     want: "unify"
   },
   {
-    label: // …and the enclosing top-level group, bound monomorphically until it
+    // …and the enclosing top-level group, bound monomorphically until it
     // generalizes. Its name is not a local binder.
-    "let-in keeps the enclosing group's name monomorphic",
+    label: "let-in keeps the enclosing group's name monomorphic",
     src: "let h = n => let k = h in (k(1), k(\"s\"))",
     want: "unify"
   }

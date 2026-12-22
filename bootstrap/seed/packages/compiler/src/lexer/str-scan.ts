@@ -16,9 +16,13 @@ import {
   _List_concat,
   _Option_contains,
   _Option_match,
+  _Str_chars,
+  _Str_fromCode,
   _Str_get,
+  _Str_join,
   _Str_length,
   _Str_slice,
+  _Str_split,
   _Str_trim,
   _curry,
   _done,
@@ -26,6 +30,7 @@ import {
   _list,
   _recur,
   concat,
+  map,
 } from "@mochi/compiler/runtime";
 
 const skipStrLoop = (src: string, j0: number): Option<number> => {
@@ -160,3 +165,30 @@ export const findHoleEnd: _Curry<[src: string, start: number], Option<number>> =
   2,
   findHoleEnd$,
 );
+const cr: string = _Str_fromCode(13);
+const escChar: (c: string) => string = (c: string) =>
+  ((_v) =>
+    _v === "\\"
+      ? "\\\\"
+      : _v === '"'
+        ? '\\"'
+        : _v === "\n"
+          ? "\\n"
+          : _v === "\t"
+            ? "\\t"
+            : c === cr
+              ? "\\r"
+              : c)(c);
+/**
+ * The text between the quotes of a literal whose value is `s`. A `${` in the
+ * value stays text: unescaped, it would open a hole (ADR 0023).
+ */
+export const escStrBody: (s: string) => string = (s: string) =>
+  _Str_join(
+    "\\${",
+    map((part: string) => _Str_join("", map(escChar, _Str_chars(part))), _Str_split("${", s)),
+  );
+/**
+ * The source literal whose value is `s`.
+ */
+export const strLit: (s: string) => string = (s: string) => `"${escStrBody(s)}"`;

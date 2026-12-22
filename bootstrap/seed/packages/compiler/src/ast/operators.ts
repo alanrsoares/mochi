@@ -63,3 +63,13 @@ export const operatorOf: (fnName: string) => Option<OperatorInfo> = (fnName: str
                                   prec: 20,
                                 }) as Option<OperatorInfo>)
                               : (None as Option<OperatorInfo>))(fnName);
+/**
+ * The prefix symbol that a prelude function is written as.
+ */
+export const prefixSymbolOf: (fnName: string) => Option<string> = (fnName: string) =>
+  ((_v) =>
+    _v === "not"
+      ? (Some("!") as Option<string>)
+      : _v === "negate"
+        ? (Some("-") as Option<string>)
+        : (None as Option<string>))(fnName);

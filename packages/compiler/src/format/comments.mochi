@@ -1,22 +1,23 @@
 // Which node each comment belongs to, and how it prints there.
+//
+// The lexer drops comments, so the formatter reads them back from the source.
+// Only the printer knows which nodes print: a pipe's inner stages and an
+// operator's callee have spans, but no text of their own. So the printer runs
+// first over `markingNotes`, which marks each node instead of commenting it, and
+// a comment attaches to one of those marks. It cannot attach to a node that does
+// not print, and be lost.
 
 import * as Ast from "../ast/ast.mochi"
-import { exprSpan } from "../ast/spans.mochi"
-import { slotExpr } from "../ast/walk.mochi"
-import { breakParent, cat, hardline, lineSuffix, txt } from "../doc/doc.mochi"
+import {
+  breakParent,
+  cat,
+  hardline,
+  lineSuffix,
+  mark,
+  txt
+} from "../doc/doc.mochi"
 import * as Layout from "../doc/doc.mochi"
-import { skipStringLiteral } from "../lexer/str-scan.mochi"
-import * as Fmt from "./format-api.mochi"
-import { unspan } from "./text.mochi"
-
-// --- comments ----------------------------------------------------------------
-//
-// Comments are not in the AST — the lexer drops them (`///` docs aside), so the
-// printer re-attaches them from source. TypeScript keys two WeakMaps by node
-// identity; mochi has no identity map and no mutation, so this keys by SPAN,
-// the same shape ReScript's `res_comments_table.ml` uses (leading / trailing
-// tables keyed by location). Two nodes never share a span in a parsed tree, so
-// the key is as precise as identity here.
+import { skipLineCommentTo, skipStringLiteral } from "../lexer/str-scan.mochi"
 
 export type Comment = {
   start: number,
@@ -26,69 +27,33 @@ export type Comment = {
   trailing: bool
 }
 
-/// A plugin list's two kinds of format hook (`formatHooksFor`, ADR 0112).
-export type FormatHooks = {
-  rewrite: [Ast.Expr -> Option<Ast.Expr>],
-  layout: [Ast.Expr -> Fmt.FormatApi -> Option<Layout.Doc>]
-}
-
-export type Ctx = {
+/// The comments of each node, by its kind and span.
+export type FmtNotes = {
+  marking: bool,
   leading: Map<string, [Comment]>,
-  trailing: Map<string, [Comment]>,
-  flatArity: Map<string, number>,
-  shadowed: Set<string>,
-  etaSkip: bool,
-  formatHooks: [Ast.Expr -> Option<Ast.Expr>],
-  formatDocHooks: [Ast.Expr -> Fmt.FormatApi -> Option<Layout.Doc>],
-  commentStarts: [number],
-  src: string
-}
-// Program-level facts for the ADR 0065 / 0091 re-folds: how many arguments a
-// callable takes in one flat call, and which names the file rebinds.
-// Inside a curried chain (`a => b => …`) the inner lambda does NOT
-// eta-contract: `a => b => a + b` stays written out rather than collapsing to
-// `a => add(a)`. Paren decisions consult the same flag, so pass one and pass
-// two agree on whether a lambda prints as a lambda (ADR 0091).
-export let noComments : Ctx = {
-  leading: #{},
-  trailing: #{},
-  flatArity: #{},
-  shadowed: Set.fromArray([]),
-  etaSkip: false,
-  formatHooks: [],
-  formatDocHooks: [],
-  commentStarts: [],
-  src: ""
+  trailing: Map<string, [Comment]>
 }
 
-/// A statement and its expression can carry the SAME span (`test(…)` as an
-/// expression statement), and TypeScript tells them apart by node identity.
-/// The kind tag restores that: without it the comment attaches once but prints
-/// twice, at the statement and again at the expression.
-export let commentKey = (kind, sp: Ast.Span) =>
-  "${kind}:${show(sp.start)}:${show(sp.end)}"
+export let noNotes : FmtNotes = { marking: false, leading: #{}, trailing: #{} }
 
+/// Prints a mark for each node, in place of its comments.
+export let markingNotes : FmtNotes = { ...noNotes, marking: true }
+
+/// The kinds of node that take comments. A statement and its expression can have
+/// one span, so the span alone does not tell them apart.
 export let STMT = "s"
 export let EXPR = "e"
 export let CTOR = "c"
 
-export let atKey = (table, key) => switch Map.get(key, table) {
-  | Some(cs) => cs
-  | None => []
-}
+let noteKey = (kind, sp: Ast.Span) =>
+  "${kind}:${show(sp.start)}:${show(sp.end)}"
 
-let pushAt = (key, c, table) =>
-  Map.set(key, Array.append(c, atKey(table, key)), table)
+let notesAt = (table, kind, sp) =>
+  Map.size(table) == 0
+    ? []
+    : Map.get(noteKey(kind, sp), table) |> Option.unwrapOr([])
 
-/// Scan every `//` / `///` comment, string-aware: a `//` inside a string
-/// literal (or a `${…}` hole) is not a comment. Uses the lexer's own string
-/// skipper, so the two agree exactly on where a literal ends.
-/// Index of the next newline at or after `i`, or the end of source.
-let lineEndFrom = (src, i) => switch Str.get(i, src) {
-  | None => i
-  | Some("\n") => i
-  | Some(_) => lineEndFrom(src, i + 1)
-}
+// --- reading -----------------------------------------------------------------
 
 /// Trailing horizontal whitespace, by CHAR CODE: the seed lexer predates the
 /// `\r` escape. Space 32, tab 9, carriage return 13.
@@ -104,287 +69,178 @@ let trimEndFrom = (s, n) =>
 
 export let trimEnd = s => trimEndFrom(s, Str.length(s))
 
-let commentAt = (src, i, end) =>
-  let lineEnd = lineEndFrom(src, end + 1) in
+let noComments : [Comment] = []
+
+let commentAt = (src, i, lineStart) =>
+  let end = skipLineCommentTo(src, i) in
+  let lineEnd = skipLineCommentTo(src, end + 1) in
     {
       start: i,
       end,
       text: trimEnd(Str.slice(i, end, src)),
       blankAfter: Str.trim(Str.slice(end + 1, lineEnd, src)) == "",
-      trailing: false
+      trailing: Str.trim(Str.slice(lineStart, i, src)) != ""
     }
 
-let scanComments = (src, i, lineHasToken, acc) => switch Str.get(i, src) {
-  | None => acc
-  | Some("\n") => scanComments(src, i + 1, false, acc)
-  | Some(" ") => scanComments(src, i + 1, lineHasToken, acc)
-  | Some("\t") => scanComments(src, i + 1, lineHasToken, acc)
-  | Some(_) when // Carriage return by code: see `trimEndFrom` — mochi cannot spell "\r".
-Str.codeAt(i, src) == Some(13) => scanComments(
-      src,
-      i + 1,
-      lineHasToken,
-      acc
-    )
-  | Some("\"") => switch skipStringLiteral(src, i) {
-      | Some(end) => scanComments(src, end, true, acc)
-      | None => scanComments(src, i + 1, true, acc)
+/// Every comment in the source, in order. String-aware: a `//` inside a string
+/// literal is not a comment. It uses the lexer's own scanners, so the two agree on
+/// where a literal ends.
+export let collectComments = src =>
+  loop (i = 0, lineStart = 0, acc = noComments) {
+    switch Str.get(i, src) {
+      | None => acc
+      | Some("\n") => recur(i + 1, i + 1, acc)
+      | Some("\"") => recur(
+          skipStringLiteral(src, i) |> Option.unwrapOr(i + 1),
+          lineStart,
+          acc
+        )
+      | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
+          skipLineCommentTo(src, i),
+          lineStart,
+          Array.append(commentAt(src, i, lineStart), acc)
+        )
+      | Some(_) => recur(i + 1, lineStart, acc)
     }
-  | Some("/") => Str.get(i + 1, src) == Some("/")
-      ? let end = lineEndFrom(src, i) in
-      let c = commentAt(src, i, end) in
-        scanComments(
-          src,
-          end,
-          lineHasToken,
-          Array.append({ ...c, trailing: lineHasToken }, acc)
-        )
-      : scanComments(src, i + 1, true, acc)
-  | Some(_) => scanComments(src, i + 1, true, acc)
-}
+  }
 
-export let collectComments = src => scanComments(src, 0, false, [])
+// --- attaching ---------------------------------------------------------------
 
-/// Every span-carrying node a comment may attach to: each statement, every
-/// expression under it, and — for a `type` decl — nothing more, since the
-/// bootstrap `Ctor` record carries no span (the TS AST anchors those too, so a
-/// comment between constructors migrates to the next statement here).
-export let exprAnchors = e =>
-  Array.append(
-    { kind: EXPR, sp: exprSpan(e) },
-    switch e {
-      | Ast.ECall(fn, args, _, _) => Array.concat(
-          exprAnchors(fn),
-          Array.flatMap(exprAnchors, args)
-        )
-      | Ast.ELambda(params, body, _) => Array.concat(
-          exprAnchors(body),
-          Array.flatMap(
-            p => switch unspan(p) {
-              | Ast.LPLabeled(_, _, _, Some(d)) => exprAnchors(d)
-              | _ => []
-            },
-            params
-          )
-        )
-      | Ast.ELetIn(_, _, _, value, body, _) => Array.concat(
-          exprAnchors(value),
-          exprAnchors(body)
-        )
-      | Ast.ELetBind(_, _, _, value, body, _) => Array.concat(
-          exprAnchors(value),
-          exprAnchors(body)
-        )
-      | Ast.EPipe(left, right, _, _) => Array.concat(
-          exprAnchors(left),
-          exprAnchors(right)
-        )
-      | Ast.EDo(exprs, _) => Array.flatMap(exprAnchors, exprs)
-      | Ast.ETernary(cond, thenE, elseE, _) => Array.concat(
-          exprAnchors(cond),
-          Array.concat(exprAnchors(thenE), exprAnchors(elseE))
-        )
-      | Ast.EMatch(scrutinee, arms, _) => Array.concat(
-          exprAnchors(scrutinee),
-          Array.flatMap(
-            (a: Ast.MatchArm) =>
-              Array.concat(
-                switch a.guard { | Some(g) => exprAnchors(g) | None => [] },
-                exprAnchors(a.body)
-              ),
-            arms
-          )
-        )
-      | Ast.ERecord(fields, spread, _) => Array.concat(
-          switch spread { | Some(sp) => exprAnchors(sp) | None => [] },
-          Array.flatMap(f => exprAnchors(f.value), fields)
-        )
-      | Ast.EField(target, _, _, _) => exprAnchors(target)
-      | Ast.ELoop(params, body, _) => Array.concat(
-          Array.flatMap(prm => exprAnchors(prm.init), params),
-          exprAnchors(body)
-        )
-      | Ast.ERecur(args, _) => Array.flatMap(exprAnchors, args)
-      | Ast.ETuple(elements, _) => Array.flatMap(exprAnchors, elements)
-      | Ast.EArr(elements, _) => Array.flatMap(
-          el => exprAnchors(slotExpr(el)),
-          elements
-        )
-      | Ast.EList(elements, _) => Array.flatMap(
-          el => exprAnchors(slotExpr(el)),
-          elements
-        )
-      | Ast.ESet(elements, _) => Array.flatMap(
-          el => exprAnchors(slotExpr(el)),
-          elements
-        )
-      | Ast.EMap(entries, _) => Array.flatMap(
-          en => Array.concat(exprAnchors(en.key), exprAnchors(en.value)),
-          entries
-        )
-      | Ast.EInterp(parts, _) => Array.flatMap(
-          prt => switch prt {
-            | Ast.IPLit(_) => []
-            | Ast.IPExpr(ex) => exprAnchors(ex)
-          },
-          parts
-        )
-      | _ => []
-    }
-  )
-
-/// Sorted so the tightest enclosing anchor wins: by start ascending, then by
-/// end DESCENDING, which puts the outermost node first among equal starts.
-/// Sorted by start ascending, then end DESCENDING so the outermost node comes
-/// first among anchors that share a start. One numeric key encodes both, which
-/// lets the native sort do the work: hand-rolled sorts here were quadratic
-/// (`Array.append` copies), and cost 12 seconds on a 1k-line file.
-let SPAN_SCALE = 10000000
-
-let anchorKey = a => a.sp.start * SPAN_SCALE - a.sp.end
-
-/// `sortBy` is stable, so a statement and its own expression — same span, and
-/// therefore the same key — keep collection order, statement first. That order
-/// is what decides which of the two a leading comment attaches to.
-export let sortAnchors = Array.sortBy(anchorKey)
-
-type Anchor = { kind: string, sp: Ast.Span }
-
-/// The anchors twice over: by start (`sortAnchors`) for leading comments, and
-/// stably by end for trailing ones. Both lookups bisect. The linear scans they
-/// replace also sliced the source once per anchor, and were most of the
-/// printer's time on a large file.
-type AnchorIndex = { byStart: [Anchor], byEnd: [Anchor] }
-
-export let anchorIndex = (sorted: [Anchor]) =>
-  { byStart: sorted, byEnd: Array.sortBy(a => a.sp.end, sorted) }
-
-/// The first index in `[lo, hi)` whose anchor has `key(a) >= target`, for a
-/// `key` that `anchors` is sorted by; `hi` when there is none.
-let lowerBound = (anchors: [Anchor], key, target, lo, hi) =>
+/// The first index in `[lo, hi)` whose item has `key(x) >= target`, for a `key`
+/// that `xs` is sorted by; `hi` when there is none.
+let lowerBound = (xs, key, target, lo, hi) =>
   lo >= hi
     ? lo
     : let mid = floor((lo + hi) / 2) in
-      switch Array.get(mid, anchors) {
-        | Some(a) when key(a) < target => lowerBound(
-            anchors,
+      switch Array.get(mid, xs) {
+        | Some(x) when key(x) < target => lowerBound(
+            xs,
             key,
             target,
             mid + 1,
             hi
           )
-        | _ => lowerBound(anchors, key, target, lo, mid)
+        | _ => lowerBound(xs, key, target, lo, mid)
       }
 
-let startOf = (a: Anchor) => a.sp.start
-let endOf = (a: Anchor) => a.sp.end
+let commentStart = (c: Comment) => c.start
+
+/// Whether a comment starts inside `sp`. `comments` is in source order.
+export let hasCommentIn = (comments: [Comment], sp: Ast.Span) =>
+  let n = Array.length(comments) in
+    n > 0 && (Array.get(
+      lowerBound(comments, commentStart, sp.start + 1, 0, n),
+      comments
+    )
+      |> Option.exists(c => c.start < sp.end))
+
+/// The marks twice over: by start for leading comments, and stably by end for
+/// trailing ones. Both lookups bisect.
+type MarkIndex = { byStart: [Layout.Mark], byEnd: [Layout.Mark] }
+
+/// By start, then by end DESCENDING, so the outermost node comes first among
+/// equal starts. One number holds both, which lets the native sort do the work.
+/// It is stable, so a statement stays before its own expression.
+let SPAN_SCALE = 10000000
+
+let outerFirst = (m: Layout.Mark) => m.start * SPAN_SCALE - m.end
+
+let startOf = (m: Layout.Mark) => m.start
+let endOf = (m: Layout.Mark) => m.end
 
 /// Where the line holding offset `i` starts.
-let lineStartOf = (src, i) =>
-  i <= 0
-    ? 0
-    : Str.get(i - 1, src) |> Option.contains("\n")
-    ? i
-    : lineStartOf(src, i - 1)
+let lineStartOf = (src, from) =>
+  loop (i = from) {
+    i <= 0 || (Str.get(i - 1, src) |> Option.contains("\n")) ? i : recur(i - 1)
+  }
 
 /// The node a trailing comment most tightly follows ON ITS OWN LINE: the
 /// largest `end` at or before the comment's start, with no newline between.
-/// Among anchors sharing that end, the first in `byStart` order wins; the
-/// stable sort keeps that order within `byEnd`.
-let trailedBy = (idx: AnchorIndex, c: Comment, src) =>
+/// Among marks sharing that end, the outermost wins.
+let trailedBy = (idx: MarkIndex, c: Comment, src) =>
   let n = Array.length(idx.byEnd) in
   let past = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n) in
     switch Array.get(past - 1, idx.byEnd) {
-      | Some(last) when last.sp.end >= lineStartOf(src, c.start) => Array.get(
-          lowerBound(idx.byEnd, endOf, last.sp.end, 0, n),
+      | Some(last) when last.end >= lineStartOf(src, c.start) => Array.get(
+          lowerBound(idx.byEnd, endOf, last.end, 0, n),
           idx.byEnd
         )
       | _ => None
     }
 
-/// The node an own-line comment most tightly precedes: the first anchor
-/// starting at or after the comment ends (the sort puts outermost first).
-let leadTarget = (idx: AnchorIndex, c: Comment) =>
+/// The node an own-line comment most tightly precedes: the first mark that
+/// starts at or after the comment ends, outermost first.
+let ledBy = (idx: MarkIndex, c: Comment) =>
   Array.get(
     lowerBound(idx.byStart, startOf, c.end, 0, Array.length(idx.byStart)),
     idx.byStart
   )
 
-export type Attached = { table: Ctx, tail: [Comment] }
-
-/// `None` when the comment has no anchor at all (it sits past the last node) —
-/// the program printer emits those after the final statement.
-let attachOne = (idx: AnchorIndex, src, c: Comment, tbl: Ctx) =>
-  let trailed = c.trailing ? trailedBy(idx, c, src) : None in
-    switch trailed {
-      | Some(a) => Some(
-          {
-            ...tbl,
-            trailing: pushAt(commentKey(a.kind, a.sp), c, tbl.trailing)
-          }
-        )
-      | None => switch leadTarget(idx, c) {
-          | None => None
-          | Some(a) => Some(
-              {
-                ...tbl,
-                leading: pushAt(commentKey(a.kind, a.sp), c, tbl.leading)
-              }
-            )
-        }
-    }
-export let attachFrom = (comments, i, idx: AnchorIndex, src, acc: Attached) => switch Array.get(i, comments) {
-  | None => acc
-  | Some(c) => attachFrom(
-      comments,
-      i + 1,
-      idx,
-      src,
-      switch attachOne(idx, src, c, acc.table) {
-        | Some(table) => { table, tail: acc.tail }
-        | None => { table: acc.table, tail: Array.append(c, acc.tail) }
-      }
+let addNote = (table, m: Layout.Mark, c: Comment) =>
+  let key = noteKey(m.kind, { start: m.start, end: m.end }) in
+    Map.set(
+      key,
+      Array.append(c, Map.get(key, table) |> Option.unwrapOr([])),
+      table
     )
-}
-/// Build the table for one expression: scan the source, anchor every node.
-export let commentsForExpr = (src, e) =>
-  attachFrom(
-    collectComments(src),
-    0,
-    anchorIndex(sortAnchors(exprAnchors(e))),
-    src,
-    { table: noComments, tail: [] }
-  ).table
+
+/// The comments of each marked node, and the comments after the last one. Of
+/// marks with one span, the first in `marks` takes the comment.
+export let attachComments = (comments: [Comment], marks: [Layout.Mark], src) =>
+  let byStart = Array.sortBy(outerFirst, marks) in
+  let idx : MarkIndex = { byStart, byEnd: Array.sortBy(endOf, byStart) } in
+    loop (i = 0, notes = noNotes, tail = []) {
+      switch Array.get(i, comments) {
+        | None => (notes, tail)
+        | Some(c) => switch c.trailing ? trailedBy(idx, c, src) : None {
+            | Some(m) => recur(
+                i + 1,
+                { ...notes, trailing: addNote(notes.trailing, m, c) },
+                tail
+              )
+            | None => switch ledBy(idx, c) {
+                | Some(m) => recur(
+                    i + 1,
+                    { ...notes, leading: addNote(notes.leading, m, c) },
+                    tail
+                  )
+                | None => recur(i + 1, notes, Array.append(c, tail))
+              }
+          }
+      }
+    }
+
+// --- printing ----------------------------------------------------------------
 
 /// Leading comment lines for a node: each on its own line, with a blank line
 /// kept after any comment the source separated from what follows.
-export let leadingDocs = (cts: Ctx, kind, sp) =>
-  Array.flatMap(
-    (c: Comment) =>
-      c.blankAfter
-        ? [txt(c.text), hardline, hardline]
-        : [txt(c.text), hardline],
-    atKey(cts.leading, commentKey(kind, sp))
-  )
+let leadingDocs = (notes: FmtNotes, kind, sp: Ast.Span) =>
+  notes.marking
+    ? [mark({ kind, start: sp.start, end: sp.end })]
+    : notesAt(notes.leading, kind, sp)
+      |> Array.flatMap(c =>
+        c.blankAfter
+          ? [txt(c.text), hardline, hardline]
+          : [txt(c.text), hardline])
 
 /// A trailing comment prints ` // text` after the node, then `breakParent` so
-/// whatever follows lands on a new line (otherwise it would be commented out)
-/// without emitting a newline here — the enclosing group supplies it.
-export let trailingDocs = (cts: Ctx, kind, sp) =>
-  Array.flatMap(
-    // `lineSuffix`, not plain text: the comment must print after whatever
-    // separator the enclosing list adds, else `f(x, // c)` comes back as
-    // `f(x // c,)` — the comma inside the comment, output that no longer parses.
-    (c: Comment) => [lineSuffix(txt(" ${c.text}")), breakParent],
-    atKey(cts.trailing, commentKey(kind, sp))
-  )
+/// whatever follows lands on a new line. `lineSuffix`, not plain text: the
+/// comment must print after the separator that the enclosing list adds.
+let trailingDocs = (notes: FmtNotes, kind, sp: Ast.Span) =>
+  notesAt(notes.trailing, kind, sp)
+    |> Array.flatMap(c => [lineSuffix(txt(" ${c.text}")), breakParent])
 
-export let hasLead = (cts: Ctx, kind, sp) =>
-  Array.length(atKey(cts.leading, commentKey(kind, sp))) > 0
+export let hasLead = (notes: FmtNotes, kind, sp: Ast.Span) =>
+  Array.length(notesAt(notes.leading, kind, sp)) > 0
 
-export let withComments = (cts: Ctx, kind, sp, doc) =>
-  let lead = cts->leadingDocs(kind, sp) in
-  let trail = cts->trailingDocs(kind, sp) in
-    Array.length(lead) == 0 && Array.length(trail) == 0
-      ? doc
-      : cat([...lead, doc, ...trail])
+/// Where a node's text begins in the source, its leading comments included.
+export let startWithLead = (notes: FmtNotes, kind, sp: Ast.Span) => switch notesAt(notes.leading, kind, sp) {
+  | [first, ..._] => first.start
+  | [] => sp.start
+}
+
+/// Leading comments print above the node, trailing ones inline after it.
+export let withComments = (notes: FmtNotes, kind, sp: Ast.Span, doc) => switch (leadingDocs(notes, kind, sp), trailingDocs(notes, kind, sp)) {
+  | ([], []) => doc
+  | (lead, trail) => cat([...lead, doc, ...trail])
+}

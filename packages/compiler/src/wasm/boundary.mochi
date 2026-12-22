@@ -470,8 +470,8 @@ export let crossings = (low, externs, tys) =>
       fromJs: tasks,
       values: Array.length(ids) > 0 || externBool || unions,
       unions,
-      units: // A unit that crosses inside another value, or at a type variable.
-      some(s =>
+      // A unit that crosses inside another value, or at a type variable.
+      units: some(s =>
         Array.contains(
           RUnit,
           eqParts(s)

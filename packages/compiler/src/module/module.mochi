@@ -444,11 +444,11 @@ let resolveImportsFrom = (ctx, stmts, i, path, res, recovering) => switch Array.
             depKeys,
             resV.keys
           ),
-          quals: // …and every exported TYPE of the dep becomes namable as `Alias.T`.
+          // …and every exported TYPE of the dep becomes namable as `Alias.T`.
           // Absent from `qualsByPath` (a dep that failed to publish) leaves the
           // alias unmapped, which check.mochi reads as "not graph-compiled" and
           // stays silent — same fallback as src/module.ts.
-          switch Map.get(dp, ctx.qualsByPath) {
+          quals: switch Map.get(dp, ctx.qualsByPath) {
             | Some(q) => Map.set(alias.name, q, resV.quals)
             | None => resV.quals
           },
@@ -844,10 +844,10 @@ let inferModuleWith = (ctx, loaded, opts: Compile.Opts, hover) => switch ctx->re
                               sym: hit.sym
                             }),
                         aliases: mergeMap(r.aliases, ctx.aliases),
-                        imports: // What the module's imports bound, for hover (#103): the
+                        // What the module's imports bound, for hover (#103): the
                         // scheme of each named import, and each `import * as`
                         // scope, whose `types` a hover requalifies (`D.E`).
-                        res.imports,
+                        imports: res.imports,
                         quals: res.quals
                       }
                     ]

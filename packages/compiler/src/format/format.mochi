@@ -13,33 +13,23 @@ import * as Ast from "../ast/ast.mochi"
 import { render } from "../doc/doc.mochi"
 import { formatHooksFor } from "../extensions/extensions.mochi"
 import { scanPrologue } from "../lexer/str-scan.mochi"
-import { buildFlatArity, stmtInnerNames, topLevelNames } from "./arity.mochi"
+import { namesOf } from "./arity.mochi"
 import * as Comments from "./comments.mochi"
-import {
-  anchorIndex,
-  attachFrom,
-  collectComments,
-  noComments,
-  sortAnchors,
-  trimEnd
-} from "./comments.mochi"
-import { programDoc, stmtAnchors } from "./print-stmt.mochi"
+import { collectComments, noNotes, trimEnd } from "./comments.mochi"
+import * as Fmt from "./format-api.mochi"
+import { programDoc } from "./print-stmt.mochi"
 
 let WIDTH = 80
 
 /// A comment inside an unparsable region is part of the bytes `SError` re-emits
 /// verbatim; attaching it too would print it twice.
-let inErrorSpanFrom = (stmts, i, c: Comments.Comment) => switch Array.get(i, stmts) {
-  | None => false
-  | Some(Ast.SError(sp)) => c.start >= sp.start && c.start < sp.end || inErrorSpanFrom(
-      stmts,
-      i + 1,
-      c
-    )
-  | Some(_) => inErrorSpanFrom(stmts, i + 1, c)
-}
-
-let inErrorSpan = (stmts, c: Comments.Comment) => inErrorSpanFrom(stmts, 0, c)
+let inErrorSpan = (stmts, c: Comments.Comment) =>
+  stmts
+    |> Array.find(s => switch s {
+      | Ast.SError(sp) => c.start >= sp.start && c.start < sp.end
+      | _ => false
+    })
+    |> Option.isSome
 
 /// Directives (`"use open"`, `"use client"`, …) are not statements — the
 /// parser skips them (ADR 0160) — so the printer restores the prologue's source
@@ -47,10 +37,8 @@ let inErrorSpan = (stmts, c: Comments.Comment) => inErrorSpanFrom(stmts, 0, c)
 let prologueOf = (stmts, src) =>
   scanPrologue(
     src,
-    switch Array.get(0, stmts) {
-      | Some(s) => Ast.stmtSpan(s).start
-      | None => Str.length(src)
-    }
+    Array.get(0, stmts)
+      |> Option.mapOr(Str.length(src), s => Ast.stmtSpan(s).start)
   )
 
 let prologueText = (src, stop) =>
@@ -60,40 +48,16 @@ let prologueText = (src, stop) =>
 
 /// Print an already-parsed program with comment and blank-line fidelity to `src`.
 export let formatProgram = (stmts, src) =>
-  let hooks : Comments.FormatHooks = formatHooksFor(None) in
+  let hooks : Fmt.FormatHooks = formatHooksFor(None) in
     formatProgramWith(stmts, src, hooks)
 
 /// `formatProgram` with a plugin list's format hooks (`formatHooksFor`).
-export let formatProgramWith = (stmts, src, hooks: Comments.FormatHooks) =>
-  // The two re-folds need program-level facts: a name the file rebinds must
-  // not be regrouped against the prelude entry it shadows.
-  let innerBound = Set.fromArray(Array.flatMap(stmtInnerNames, stmts)) in
-  let shadowed = Set.union(innerBound, Set.fromArray(topLevelNames(stmts))) in
+export let formatProgramWith = (stmts, src, hooks: Fmt.FormatHooks) =>
   let prologue = prologueOf(stmts, src) in
-  let comments = Array.filter(
-    c => c.start >= prologue.end && !inErrorSpan(stmts, c),
-    collectComments(src)
-  ) in
-  let base = {
-    ...noComments,
-    flatArity: buildFlatArity(stmts, innerBound),
-    shadowed,
-    formatHooks: hooks.rewrite,
-    formatDocHooks: hooks.layout,
-    commentStarts: comments |> map(c => c.start),
-    src
-  } in
-  let attached = attachFrom(
-    comments,
-    0,
-    anchorIndex(sortAnchors(Array.flatMap(stmtAnchors, stmts))),
-    src,
-    { table: base, tail: [] }
-  ) in
-  let body = render(
-    programDoc(attached.table, stmts, src, attached.tail),
-    WIDTH
-  ) in
+  let comments = collectComments(src)
+    |> Array.filter(c => c.start >= prologue.end && !inErrorSpan(stmts, c)) in
+  let ctx = { names: namesOf(stmts), notes: noNotes, hooks, comments, src } in
+  let body = render(programDoc(ctx, stmts, comments), WIDTH) in
     switch prologue.directives {
       | [] => body
       | _ => "${prologueText(src, prologue.end)}\n\n${body}"

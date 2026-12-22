@@ -32,3 +32,10 @@ export let operatorOf = fnName => switch fnName {
   | "mod" => Some({ fnName, symbol: "%", prec: 20 })
   | _ => None
 }
+
+/// The prefix symbol that a prelude function is written as.
+export let prefixSymbolOf = fnName => switch fnName {
+  | "not" => Some("!")
+  | "negate" => Some("-")
+  | _ => None
+}

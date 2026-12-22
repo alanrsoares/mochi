@@ -2,7 +2,7 @@ import { assertEq, test, testEach } from "@mochi/test"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
 import { formatProgram } from "../format/format.mochi"
-import { operatorOf } from "./operators.mochi"
+import { operatorOf, prefixSymbolOf } from "./operators.mochi"
 
 let formatted = src => switch lex(src) |> Result.flatMap(parse) {
   | Ok(stmts) => formatProgram(stmts, src)
@@ -26,4 +26,10 @@ test("only an operator's prelude function has a symbol", () =>
     [Some("%"), None, None],
     ["mod", "neq", "max"]
       |> map(n => operatorOf(n) |> Option.map(o => o.symbol))
+  ))
+
+test("only a prefix's prelude function has a prefix symbol", () =>
+  assertEq(
+    [Some("!"), Some("-"), None],
+    ["not", "negate", "sub"] |> map(prefixSymbolOf)
   ))

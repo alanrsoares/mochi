@@ -60,6 +60,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "text",
       "comments",
       "arity",
+      "surface",
       "print-expr",
       "print-stmt",
       "ctors",

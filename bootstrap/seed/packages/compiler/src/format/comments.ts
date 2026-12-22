@@ -1,17 +1,5 @@
-import type {
-  Ctor,
-  Expr,
-  Field,
-  InterpPart,
-  LamParam,
-  LoopParam,
-  MapEntry,
-  MatchArm,
-  SeqElem,
-} from "../ast/ast";
 import type { SpanAt } from "../infer/types";
-import type { Doc } from "../doc/doc";
-import type { FormatApi } from "./format-api";
+import type { Doc, Mark } from "../doc/doc";
 
 export type Comment = {
   start: number;
@@ -21,32 +9,18 @@ export type Comment = {
   trailing: boolean;
 };
 /**
- * A plugin list's two kinds of format hook (`formatHooksFor`, ADR 0112).
+ * The comments of each node, by its kind and span.
  */
-export type FormatHooks = {
-  rewrite: ((a: Expr) => Option<Expr>)[];
-  layout: ((a: Expr, b: FormatApi) => Option<Doc>)[];
-};
-export type Ctx = {
+export type FmtNotes = {
+  marking: boolean;
   leading: Map<string, Comment[]>;
   trailing: Map<string, Comment[]>;
-  flatArity: Map<string, number>;
-  shadowed: Set<string>;
-  etaSkip: boolean;
-  formatHooks: ((a: Expr) => Option<Expr>)[];
-  formatDocHooks: ((a: Expr, b: FormatApi) => Option<Doc>)[];
-  commentStarts: number[];
-  src: string;
 };
-export type Anchor = { kind: string; sp: SpanAt };
 /**
- * The anchors twice over: by start (`sortAnchors`) for leading comments, and
- * stably by end for trailing ones. Both lookups bisect. The linear scans they
- * replace also sliced the source once per anchor, and were most of the
- * printer's time on a large file.
+ * The marks twice over: by start for leading comments, and stably by end for
+ * trailing ones. Both lookups bisect.
  */
-export type AnchorIndex = { byStart: Anchor[]; byEnd: Anchor[] };
-export type Attached = { table: Ctx; tail: Comment[] };
+export type MarkIndex = { byStart: Mark[]; byEnd: Mark[] };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -54,17 +28,18 @@ import {
   None,
   Some,
   _Array_append,
-  _Array_concat,
   _Array_flatMap,
   _Array_get,
   _Array_sortBy,
   _Map_get,
   _Map_set,
+  _Map_size,
   _Option_contains,
+  _Option_exists,
   _Option_match,
+  _Option_unwrapOr,
   _PMap,
   _P_MIN,
-  _Set_fromArray,
   _Str_codeAt,
   _Str_get,
   _Str_length,
@@ -77,6 +52,7 @@ import {
   _compareRecords,
   _compareSortedKeys,
   _curry,
+  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -92,7 +68,8 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-  _setAdd,
+  _recur,
+  _tuple,
   compare,
   eq,
   floor,
@@ -101,68 +78,34 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { exprSpan } from "../ast/spans";
-import { slotExpr } from "../ast/walk";
-import { breakParent, cat, hardline, lineSuffix, txt } from "../doc/doc";
+import { breakParent, cat, hardline, lineSuffix, mark, txt } from "../doc/doc";
 import * as Layout from "../doc/doc";
-import { skipStringLiteral } from "../lexer/str-scan";
-import * as Fmt from "./format-api";
-import { unspan } from "./text";
+import { skipLineCommentTo, skipStringLiteral } from "../lexer/str-scan";
 
-export const noComments: Ctx = {
+export const noNotes: FmtNotes = {
+  marking: false,
   leading: new Map<string, Comment[]>(),
   trailing: new Map<string, Comment[]>(),
-  flatArity: new Map<string, number>(),
-  shadowed: _Set_fromArray([] as string[]),
-  etaSkip: false,
-  formatHooks: [] as ((a: Expr) => Option<Expr>)[],
-  formatDocHooks: [] as ((a: Expr, b: FormatApi) => Option<Doc>)[],
-  commentStarts: [] as number[],
-  src: "",
 };
-const commentKey$ = (kind: string, sp: SpanAt): string =>
-  `${kind}:${show(sp.start)}:${show(sp.end)}`;
 /**
- * A statement and its expression can carry the SAME span (`test(…)` as an
- * expression statement), and TypeScript tells them apart by node identity.
- * The kind tag restores that: without it the comment attaches once but prints
- * twice, at the statement and again at the expression.
+ * Prints a mark for each node, in place of its comments.
  */
-export const commentKey: _Curry<[kind: string, sp: SpanAt], string> = _curry(2, commentKey$);
+export const markingNotes = { ...noNotes, marking: true };
+/**
+ * The kinds of node that take comments. A statement and its expression can have
+ * one span, so the span alone does not tell them apart.
+ */
 export const STMT = "s";
-export const EXPR: string = "e";
+export const EXPR = "e";
 export const CTOR = "c";
-export const atKey: <A, B>(table: Map<A, B[]>, key: A) => B[] = _curry(
-  2,
-  <A, B>(table: Map<A, B[]>, key: A) =>
-    _Option_match(
-      _Map_get(key, table),
-      () => [] as B[],
-      (cs) => cs,
-    ),
-);
-const pushAt: <A, B>(key: A, c: B, table: Map<A, B[]>) => Map<A, B[]> = _curry(
+const noteKey = (kind: string, sp: SpanAt): string => `${kind}:${show(sp.start)}:${show(sp.end)}`;
+const notesAt: <A>(table: Map<string, A[]>, kind: string, sp: SpanAt) => A[] = _curry(
   3,
-  <A, B>(key: A, c: B, table: Map<A, B[]>) =>
-    _Map_set(key, _Array_append(c, atKey(table, key)), table),
+  <A>(table: Map<string, A[]>, kind: string, sp: SpanAt) =>
+    _Map_size(table) === 0
+      ? ([] as A[])
+      : _Option_unwrapOr([] as A[], _Map_get(noteKey(kind, sp), table)),
 );
-/**
- * Scan every `//` / `///` comment, string-aware: a `//` inside a string
- * literal (or a `${…}` hole) is not a comment. Uses the lexer's own string
- * skipper, so the two agree exactly on where a literal ends.
- * Index of the next newline at or after `i`, or the end of source.
- */
-const lineEndFrom = (src: string, i: number): number =>
-  ((_v) =>
-    _v._tag === "None"
-      ? i
-      : _v._tag === "Some" && _v.value === "\n"
-        ? i
-        : _v._tag === "Some"
-          ? lineEndFrom(src, i + 1)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Str_get(i, src));
 /**
  * Trailing horizontal whitespace, by CHAR CODE: the seed lexer predates the
  * `\r` escape. Space 32, tab 9, carriage return 13.
@@ -179,377 +122,268 @@ const trimEndFrom = (s: string, n: number): string =>
               ? trimEndFrom(s, n - 1)
               : _Str_slice(0, n, s))(_Str_codeAt(n - 1, s));
 export const trimEnd: (s: string) => string = (s: string) => trimEndFrom(s, _Str_length(s));
-const commentAt = (src: string, i: number, end: number): Comment => {
-  const lineEnd: number = lineEndFrom(src, end + 1);
+const noComments: Comment[] = [] as Comment[];
+const commentAt = (src: string, i: number, lineStart: number): Comment => {
+  const end: number = skipLineCommentTo(src, i);
+  const lineEnd: number = skipLineCommentTo(src, end + 1);
   return {
     start: i,
     end: end,
     text: trimEnd(_Str_slice(i, end, src)),
     blankAfter: _Str_trim(_Str_slice(end + 1, lineEnd, src)) === "",
-    trailing: false,
+    trailing: _Str_trim(_Str_slice(lineStart, i, src)) !== "",
   };
 };
-const scanComments = (src: string, i: number, lineHasToken: boolean, acc: Comment[]): Comment[] =>
-  ((_v) =>
-    _v._tag === "None"
-      ? acc
-      : _v._tag === "Some" && _v.value === "\n"
-        ? scanComments(src, i + 1, false, acc)
-        : _v._tag === "Some" && _v.value === " "
-          ? scanComments(src, i + 1, lineHasToken, acc)
-          : _v._tag === "Some" && _v.value === "\t"
-            ? scanComments(src, i + 1, lineHasToken, acc)
-            : _v._tag === "Some" && eq(_Str_codeAt(i, src), Some(13) as Option<number>)
-              ? scanComments(src, i + 1, lineHasToken, acc)
-              : _v._tag === "Some" && _v.value === '"'
-                ? _Option_match(
-                    skipStringLiteral(src, i),
-                    () => scanComments(src, i + 1, true, acc),
-                    (end) => scanComments(src, end, true, acc),
-                  )
-                : _v._tag === "Some" && _v.value === "/"
-                  ? eq(_Str_get(i + 1, src), Some("/") as Option<string>)
-                    ? ((end: number) =>
-                        ((c: Comment) =>
-                          scanComments(
-                            src,
-                            end,
-                            lineHasToken,
-                            _Array_append({ ...c, trailing: lineHasToken }, acc),
-                          ))(commentAt(src, i, end)))(lineEndFrom(src, i))
-                    : scanComments(src, i + 1, true, acc)
-                  : _v._tag === "Some"
-                    ? scanComments(src, i + 1, true, acc)
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(_Str_get(i, src));
-export const collectComments: (src: string) => Comment[] = (src: string) =>
-  scanComments(src, 0, false, [] as Comment[]);
 /**
- * Every span-carrying node a comment may attach to: each statement, every
- * expression under it, and — for a `type` decl — nothing more, since the
- * bootstrap `Ctor` record carries no span (the TS AST anchors those too, so a
- * comment between constructors migrates to the next statement here).
+ * Every comment in the source, in order. String-aware: a `//` inside a string
+ * literal is not a comment. It uses the lexer's own scanners, so the two agree on
+ * where a literal ends.
  */
-export const exprAnchors: (e: Expr) => Anchor[] = (e: Expr) =>
-  _Array_append(
-    { kind: EXPR, sp: exprSpan(e) },
-    ((_v) =>
-      _v._tag === "ECall"
-        ? (({ fn, args }) => _Array_concat(exprAnchors(fn), _Array_flatMap(exprAnchors, args)))(_v)
-        : _v._tag === "ELambda"
-          ? (({ params, body }) =>
-              _Array_concat(
-                exprAnchors(body),
-                _Array_flatMap(
-                  (p: LamParam) =>
-                    ((_v) =>
-                      _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-                        ? (({ defaultValue: { value: d } }) => exprAnchors(d))(
-                            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-                              defaultValue: Extract<
-                                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-                                { _tag: "Some" }
-                              >;
-                            },
-                          )
-                        : ([] as Anchor[]))(unspan(p)),
-                  params,
-                ),
-              ))(_v)
-          : _v._tag === "ELetIn"
-            ? (({ value, body }) => _Array_concat(exprAnchors(value), exprAnchors(body)))(_v)
-            : _v._tag === "ELetBind"
-              ? (({ value, body }) => _Array_concat(exprAnchors(value), exprAnchors(body)))(_v)
-              : _v._tag === "EPipe"
-                ? (({ left, right }) => _Array_concat(exprAnchors(left), exprAnchors(right)))(_v)
-                : _v._tag === "EDo"
-                  ? (({ exprs }) => _Array_flatMap(exprAnchors, exprs))(_v)
-                  : _v._tag === "ETernary"
-                    ? (({ cond, thenE, elseE }) =>
-                        _Array_concat(
-                          exprAnchors(cond),
-                          _Array_concat(exprAnchors(thenE), exprAnchors(elseE)),
-                        ))(_v)
-                    : _v._tag === "EMatch"
-                      ? (({ scrutinee, arms }) =>
-                          _Array_concat(
-                            exprAnchors(scrutinee),
-                            _Array_flatMap(
-                              (a: MatchArm) =>
-                                _Array_concat(
-                                  _Option_match(
-                                    a.guard,
-                                    () => [] as Anchor[],
-                                    (g) => exprAnchors(g),
-                                  ),
-                                  exprAnchors(a.body),
-                                ),
-                              arms,
-                            ),
-                          ))(_v)
-                      : _v._tag === "ERecord"
-                        ? (({ fields, spread }) =>
-                            _Array_concat(
-                              _Option_match(
-                                spread,
-                                () => [] as Anchor[],
-                                (sp) => exprAnchors(sp),
-                              ),
-                              _Array_flatMap((f: Field) => exprAnchors(f.value), fields),
-                            ))(_v)
-                        : _v._tag === "EField"
-                          ? (({ target }) => exprAnchors(target))(_v)
-                          : _v._tag === "ELoop"
-                            ? (({ params, body }) =>
-                                _Array_concat(
-                                  _Array_flatMap((prm: LoopParam) => exprAnchors(prm.init), params),
-                                  exprAnchors(body),
-                                ))(_v)
-                            : _v._tag === "ERecur"
-                              ? (({ args }) => _Array_flatMap(exprAnchors, args))(_v)
-                              : _v._tag === "ETuple"
-                                ? (({ elements }) => _Array_flatMap(exprAnchors, elements))(_v)
-                                : _v._tag === "EArr"
-                                  ? (({ elements }) =>
-                                      _Array_flatMap(
-                                        (el: SeqElem) => exprAnchors(slotExpr(el)),
-                                        elements,
-                                      ))(_v)
-                                  : _v._tag === "EList"
-                                    ? (({ elements }) =>
-                                        _Array_flatMap(
-                                          (el: SeqElem) => exprAnchors(slotExpr(el)),
-                                          elements,
-                                        ))(_v)
-                                    : _v._tag === "ESet"
-                                      ? (({ elements }) =>
-                                          _Array_flatMap(
-                                            (el: SeqElem) => exprAnchors(slotExpr(el)),
-                                            elements,
-                                          ))(_v)
-                                      : _v._tag === "EMap"
-                                        ? (({ entries }) =>
-                                            _Array_flatMap(
-                                              (en: MapEntry) =>
-                                                _Array_concat(
-                                                  exprAnchors(en.key),
-                                                  exprAnchors(en.value),
-                                                ),
-                                              entries,
-                                            ))(_v)
-                                        : _v._tag === "EInterp"
-                                          ? (({ parts }) =>
-                                              _Array_flatMap((prt: InterpPart) => {
-                                                const $match = prt;
-                                                switch ($match._tag) {
-                                                  case "IPLit": {
-                                                    return [] as Anchor[];
-                                                  }
-                                                  case "IPExpr": {
-                                                    const { expr: ex } = $match;
-                                                    return exprAnchors(ex);
-                                                  }
-                                                  default: {
-                                                    throw new Error("non-exhaustive match");
-                                                  }
-                                                }
-                                              }, parts))(_v)
-                                          : ([] as Anchor[]))(e),
-  );
+export const collectComments: (src: string) => Comment[] = (src: string) => {
+  let i: number = 0;
+  let lineStart: number = 0;
+  let acc: Comment[] = noComments;
+  while (true) {
+    const _step = ((_v) =>
+      _v._tag === "None"
+        ? _done(acc)
+        : _v._tag === "Some" && _v.value === "\n"
+          ? _recur(i + 1, i + 1, acc)
+          : _v._tag === "Some" && _v.value === '"'
+            ? _recur(_Option_unwrapOr(i + 1, skipStringLiteral(src, i)), lineStart, acc)
+            : _v._tag === "Some" && _v.value === "/" && _Option_contains("/", _Str_get(i + 1, src))
+              ? _recur(
+                  skipLineCommentTo(src, i),
+                  lineStart,
+                  _Array_append(commentAt(src, i, lineStart), acc),
+                )
+              : _v._tag === "Some"
+                ? _recur(i + 1, lineStart, acc)
+                : (() => {
+                    throw new Error("non-exhaustive match");
+                  })())(_Str_get(i, src));
+    if (_step._tag === "recur") {
+      [i, lineStart, acc] = _step.args;
+      continue;
+    }
+    return _step.value;
+  }
+};
 /**
- * Sorted so the tightest enclosing anchor wins: by start ascending, then by
- * end DESCENDING, which puts the outermost node first among equal starts.
- * Sorted by start ascending, then end DESCENDING so the outermost node comes
- * first among anchors that share a start. One numeric key encodes both, which
- * lets the native sort do the work: hand-rolled sorts here were quadratic
- * (`Array.append` copies), and cost 12 seconds on a 1k-line file.
+ * The first index in `[lo, hi)` whose item has `key(x) >= target`, for a `key`
+ * that `xs` is sorted by; `hi` when there is none.
  */
-const SPAN_SCALE: number = 10000000;
-const anchorKey: <A, B>(a: { sp: { start: number; end: number } & A } & B) => number = <A, B>(
-  a: { sp: { start: number; end: number } & A } & B,
-) => a.sp.start * SPAN_SCALE - a.sp.end;
-/**
- * `sortBy` is stable, so a statement and its own expression — same span, and
- * therefore the same key — keep collection order, statement first. That order
- * is what decides which of the two a leading comment attaches to.
- */
-export const sortAnchors: (a: Anchor[]) => Anchor[] = _Array_sortBy(anchorKey);
-
-export const anchorIndex: (sorted: Anchor[]) => AnchorIndex = (sorted: Anchor[]) => ({
-  byStart: sorted,
-  byEnd: _Array_sortBy((a: Anchor) => a.sp.end, sorted),
-});
-/**
- * The first index in `[lo, hi)` whose anchor has `key(a) >= target`, for a
- * `key` that `anchors` is sorted by; `hi` when there is none.
- */
-const lowerBound = (
-  anchors: Anchor[],
-  key: (a: Anchor) => number,
+const lowerBound: <A>(
+  xs: A[],
+  key: (a: A) => number,
   target: number,
   lo: number,
   hi: number,
-): number =>
-  lo >= hi
-    ? lo
-    : ((mid: number) =>
-        ((_v) =>
-          _v._tag === "Some" && (({ value: a }) => key(a) < target)(_v)
-            ? (({ value: a }) => lowerBound(anchors, key, target, mid + 1, hi))(_v)
-            : lowerBound(anchors, key, target, lo, mid))(_Array_get(mid, anchors)))(
-        floor((lo + hi) / 2),
-      );
-const startOf: (a: Anchor) => number = (a: Anchor) => a.sp.start;
-const endOf: (a: Anchor) => number = (a: Anchor) => a.sp.end;
+) => number = _curry(
+  5,
+  <A>(xs: A[], key: (a: A) => number, target: number, lo: number, hi: number) =>
+    lo >= hi
+      ? lo
+      : ((mid: number) =>
+          ((_v) =>
+            _v._tag === "Some" && (({ value: x }) => key(x) < target)(_v)
+              ? (({ value: x }) => lowerBound(xs, key, target, mid + 1, hi))(_v)
+              : lowerBound(xs, key, target, lo, mid))(_Array_get(mid, xs)))(floor((lo + hi) / 2)),
+);
+const commentStart: (c: Comment) => number = (c: Comment) => c.start;
+const hasCommentIn$ = (comments: Comment[], sp: SpanAt): boolean => {
+  const n: number = length(comments);
+  return (
+    n > 0 &&
+    _Option_exists(
+      (c: Comment) => c.start < sp.end,
+      _Array_get(lowerBound(comments, commentStart, sp.start + 1, 0, n), comments),
+    )
+  );
+};
+/**
+ * Whether a comment starts inside `sp`. `comments` is in source order.
+ */
+export const hasCommentIn: _Curry<[comments: Comment[], sp: SpanAt], boolean> = _curry(
+  2,
+  hasCommentIn$,
+);
+
+/**
+ * By start, then by end DESCENDING, so the outermost node comes first among
+ * equal starts. One number holds both, which lets the native sort do the work.
+ * It is stable, so a statement stays before its own expression.
+ */
+const SPAN_SCALE: number = 10000000;
+const outerFirst: (m: Mark) => number = (m: Mark) => m.start * SPAN_SCALE - m.end;
+const startOf: (m: Mark) => number = (m: Mark) => m.start;
+const endOf: (m: Mark) => number = (m: Mark) => m.end;
 /**
  * Where the line holding offset `i` starts.
  */
-const lineStartOf = (src: string, i: number): number => {
+const lineStartOf = (src: string, from: number): number => {
+  let i: number = from;
   while (true) {
-    if (i <= 0) {
-      return 0;
+    if (i <= 0 || _Option_contains("\n", _Str_get(i - 1, src))) {
+      return i;
     } else {
-      if (_Option_contains("\n", _Str_get(i - 1, src))) {
-        return i;
-      } else {
-        const $recur0 = src;
-        const $recur1 = i - 1;
-        src = $recur0;
-        i = $recur1;
-        continue;
-      }
+      i = i - 1;
+      continue;
     }
   }
 };
 /**
  * The node a trailing comment most tightly follows ON ITS OWN LINE: the
  * largest `end` at or before the comment's start, with no newline between.
- * Among anchors sharing that end, the first in `byStart` order wins; the
- * stable sort keeps that order within `byEnd`.
+ * Among marks sharing that end, the outermost wins.
  */
-const trailedBy = (idx: AnchorIndex, c: Comment, src: string): Option<Anchor> => {
+const trailedBy = (idx: MarkIndex, c: Comment, src: string): Option<Mark> => {
   const n: number = length(idx.byEnd);
   const past: number = lowerBound(idx.byEnd, endOf, c.start + 1, 0, n);
   return ((_v) =>
-    _v._tag === "Some" && (({ value: last }) => last.sp.end >= lineStartOf(src, c.start))(_v)
-      ? (({ value: last }) =>
-          _Array_get(lowerBound(idx.byEnd, endOf, last.sp.end, 0, n), idx.byEnd))(_v)
-      : (None as Option<Anchor>))(_Array_get(past - 1, idx.byEnd));
+    _v._tag === "Some" && (({ value: last }) => last.end >= lineStartOf(src, c.start))(_v)
+      ? (({ value: last }) => _Array_get(lowerBound(idx.byEnd, endOf, last.end, 0, n), idx.byEnd))(
+          _v,
+        )
+      : (None as Option<Mark>))(_Array_get(past - 1, idx.byEnd));
 };
 /**
- * The node an own-line comment most tightly precedes: the first anchor
- * starting at or after the comment ends (the sort puts outermost first).
+ * The node an own-line comment most tightly precedes: the first mark that
+ * starts at or after the comment ends, outermost first.
  */
-const leadTarget = (idx: AnchorIndex, c: Comment): Option<Anchor> =>
+const ledBy = (idx: MarkIndex, c: Comment): Option<Mark> =>
   _Array_get(lowerBound(idx.byStart, startOf, c.end, 0, length(idx.byStart)), idx.byStart);
-
-/**
- * `None` when the comment has no anchor at all (it sits past the last node) —
- * the program printer emits those after the final statement.
- */
-const attachOne = (idx: AnchorIndex, src: string, c: Comment, tbl: Ctx): Option<Ctx> => {
-  const trailed: Option<Anchor> = c.trailing ? trailedBy(idx, c, src) : (None as Option<Anchor>);
-  return _Option_match(
-    trailed,
-    () =>
-      _Option_match(
-        leadTarget(idx, c),
-        () => None as Option<Ctx>,
-        (a) =>
-          Some({
-            ...tbl,
-            leading: pushAt(commentKey$(a.kind, a.sp), c, tbl.leading),
-          }) as Option<Ctx>,
-      ),
-    (a) =>
-      Some({ ...tbl, trailing: pushAt(commentKey$(a.kind, a.sp), c, tbl.trailing) }) as Option<Ctx>,
+const addNote = (table: Map<string, Comment[]>, m: Mark, c: Comment): Map<string, Comment[]> => {
+  const key: string = noteKey(m.kind, { start: m.start, end: m.end });
+  return _Map_set(
+    key,
+    _Array_append(c, _Option_unwrapOr([] as Comment[], _Map_get(key, table))),
+    table,
   );
 };
-const attachFrom$ = (
+const attachComments$ = (
   comments: Comment[],
-  i: number,
-  idx: AnchorIndex,
+  marks: Mark[],
   src: string,
-  acc: Attached,
-): Attached => {
+): [FmtNotes, Comment[]] => {
+  const byStart: Mark[] = _Array_sortBy(outerFirst, marks);
+  const idx: MarkIndex = { byStart: byStart, byEnd: _Array_sortBy(endOf, byStart) };
+  let i: number = 0;
+  let notes: FmtNotes = noNotes;
+  let tail: Comment[] = [] as Comment[];
   while (true) {
     {
       const $loopMatch = _Array_get(i, comments);
       if ($loopMatch._tag === "None") {
-        return acc;
+        return _tuple(notes, tail);
       }
       if ($loopMatch._tag === "Some") {
         const { value: c } = $loopMatch;
-        const $recur0 = comments;
-        const $recur1 = i + 1;
-        const $recur2 = idx;
-        const $recur3 = src;
-        const $recur4 = _Option_match(
-          attachOne(idx, src, c, acc.table),
-          () => ({ table: acc.table, tail: _Array_append(c, acc.tail) }),
-          (table) => ({ table: table, tail: acc.tail }),
-        );
-        comments = $recur0;
-        i = $recur1;
-        idx = $recur2;
-        src = $recur3;
-        acc = $recur4;
-        continue;
+        {
+          const $loopMatch = c.trailing ? trailedBy(idx, c, src) : (None as Option<Mark>);
+          if ($loopMatch._tag === "Some") {
+            const { value: m } = $loopMatch;
+            const $recur0: number = i + 1;
+            const $recur1: FmtNotes = { ...notes, trailing: addNote(notes.trailing, m, c) };
+            const $recur2: Comment[] = tail;
+            i = $recur0;
+            notes = $recur1;
+            tail = $recur2;
+            continue;
+          }
+          if ($loopMatch._tag === "None") {
+            {
+              const $loopMatch = ledBy(idx, c);
+              if ($loopMatch._tag === "Some") {
+                const { value: m } = $loopMatch;
+                const $recur0: number = i + 1;
+                const $recur1: FmtNotes = { ...notes, leading: addNote(notes.leading, m, c) };
+                const $recur2: Comment[] = tail;
+                i = $recur0;
+                notes = $recur1;
+                tail = $recur2;
+                continue;
+              }
+              if ($loopMatch._tag === "None") {
+                const $recur0: number = i + 1;
+                const $recur1: FmtNotes = notes;
+                const $recur2: Comment[] = _Array_append(c, tail);
+                i = $recur0;
+                notes = $recur1;
+                tail = $recur2;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
+            }
+          }
+          throw new Error("non-exhaustive match");
+        }
       }
       throw new Error("non-exhaustive match");
     }
   }
 };
-export const attachFrom: _Curry<
-  [comments: Comment[], i: number, idx: AnchorIndex, src: string, acc: Attached],
-  Attached
-> = _curry(5, attachFrom$);
-const commentsForExpr$ = (src: string, e: Expr): Ctx =>
-  attachFrom$(collectComments(src), 0, anchorIndex(sortAnchors(exprAnchors(e))), src, {
-    table: noComments,
-    tail: [] as Comment[],
-  }).table;
 /**
- * Build the table for one expression: scan the source, anchor every node.
+ * The comments of each marked node, and the comments after the last one. Of
+ * marks with one span, the first in `marks` takes the comment.
  */
-export const commentsForExpr: _Curry<[src: string, e: Expr], Ctx> = _curry(2, commentsForExpr$);
-const leadingDocs$ = (cts: Ctx, kind: string, sp: SpanAt): Doc[] =>
-  _Array_flatMap(
-    (c: Comment) => (c.blankAfter ? [txt(c.text), hardline, hardline] : [txt(c.text), hardline]),
-    atKey(cts.leading, commentKey$(kind, sp)),
-  );
+export const attachComments: _Curry<
+  [comments: Comment[], marks: Mark[], src: string],
+  [FmtNotes, Comment[]]
+> = _curry(3, attachComments$);
 /**
  * Leading comment lines for a node: each on its own line, with a blank line
  * kept after any comment the source separated from what follows.
  */
-export const leadingDocs: _Curry<[cts: Ctx, kind: string, sp: SpanAt], Doc[]> = _curry(
-  3,
-  leadingDocs$,
-);
-const trailingDocs$ = (cts: Ctx, kind: string, sp: SpanAt): Doc[] =>
-  _Array_flatMap(
-    (c: Comment) => [lineSuffix(txt(` ${c.text}`)), breakParent],
-    atKey(cts.trailing, commentKey$(kind, sp)),
-  );
+const leadingDocs = (notes: FmtNotes, kind: string, sp: SpanAt): Doc[] =>
+  notes.marking
+    ? [mark({ kind: kind, start: sp.start, end: sp.end })]
+    : _Array_flatMap(
+        (c: Comment) =>
+          c.blankAfter ? [txt(c.text), hardline, hardline] : [txt(c.text), hardline],
+        notesAt(notes.leading, kind, sp),
+      );
 /**
  * A trailing comment prints ` // text` after the node, then `breakParent` so
- * whatever follows lands on a new line (otherwise it would be commented out)
- * without emitting a newline here — the enclosing group supplies it.
+ * whatever follows lands on a new line. `lineSuffix`, not plain text: the
+ * comment must print after the separator that the enclosing list adds.
  */
-export const trailingDocs: _Curry<[cts: Ctx, kind: string, sp: SpanAt], Doc[]> = _curry(
+const trailingDocs = (notes: FmtNotes, kind: string, sp: SpanAt): Doc[] =>
+  _Array_flatMap(
+    (c: Comment) => [lineSuffix(txt(` ${c.text}`)), breakParent],
+    notesAt(notes.trailing, kind, sp),
+  );
+const hasLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): boolean =>
+  length(notesAt(notes.leading, kind, sp)) > 0;
+export const hasLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boolean> = _curry(
   3,
-  trailingDocs$,
+  hasLead$,
 );
-const hasLead$ = (cts: Ctx, kind: string, sp: SpanAt): boolean =>
-  length(atKey(cts.leading, commentKey$(kind, sp))) > 0;
-export const hasLead: _Curry<[cts: Ctx, kind: string, sp: SpanAt], boolean> = _curry(3, hasLead$);
-const withComments$ = (cts: Ctx, kind: string, sp: SpanAt, doc: Doc): Doc => {
-  const lead: Doc[] = leadingDocs$(cts, kind, sp);
-  const trail: Doc[] = trailingDocs$(cts, kind, sp);
-  return length(lead) === 0 && length(trail) === 0 ? doc : cat([...lead, doc, ...trail]);
-};
-export const withComments: _Curry<[cts: Ctx, kind: string, sp: SpanAt, doc: Doc], Doc> = _curry(
-  4,
-  withComments$,
+const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number =>
+  ((_v) =>
+    _v.length >= 1
+      ? (([first]) => first.start)(_v)
+      : _v.length === 0
+        ? sp.start
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(notesAt(notes.leading, kind, sp));
+/**
+ * Where a node's text begins in the source, its leading comments included.
+ */
+export const startWithLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], number> = _curry(
+  3,
+  startWithLead$,
 );
+const withComments$ = (notes: FmtNotes, kind: string, sp: SpanAt, doc: Doc): Doc =>
+  ((_v) =>
+    _v[0].length === 0 && _v[1].length === 0
+      ? doc
+      : (([lead, trail]) => cat([...lead, doc, ...trail]))(_v))(
+    _tuple(leadingDocs(notes, kind, sp), trailingDocs(notes, kind, sp)),
+  );
+/**
+ * Leading comments print above the node, trailing ones inline after it.
+ */
+export const withComments: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt, doc: Doc], Doc> =
+  _curry(4, withComments$);

@@ -142,12 +142,12 @@ let gameContainer = defineContainer(
         setName: on((_s, n) => { name: n }),
         setConnected: on((_s, c) => { connected: c }),
         setLeaders: on((_s, ls) => { leaders: ls }),
-        submitScore: // Payloadless: the reaction below reads the name/score off the state.
-        on(_s => { submitted: true })
+        // Payloadless: the reaction below reads the name/score off the state.
+        submitScore: on(_s => { submitted: true })
       },
-    derive: // `derive` keeps the status predicates on the container, so every consumer
+    // `derive` keeps the status predicates on the container, so every consumer
     // reads one derived signal instead of re-deriving from `status`.
-    s =>
+    derive: s =>
       {
         playing: () => isPlayingStatus(s.status.value),
         gameOver: () => isGameOverStatus(s.status.value),

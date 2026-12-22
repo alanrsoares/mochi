@@ -935,11 +935,12 @@ let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =
     switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
       | None when !bound && Option.isNone(prelude) && Map.has(name, ctx.externs) => s
           |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
-      | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
-// locals; on strings the import, by UTF-16 code units as JS orders; on
-// bools the same in i32; on a struct type its compare function (ADR 0193).
-// Two records of different types fit one type first (ADR 0194).
-!bound && name == "compare" && Array.length(args) == 2 => s
+      | None when !bound && name == "compare" && Array.length(args) == 2 =>
+        // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
+        // locals; on strings the import, by UTF-16 code units as JS orders; on
+        // bools the same in i32; on a struct type its compare function (ADR 0193).
+        // Two records of different types fit one type first (ADR 0194).
+        s
           |> Result.map(s0 => fitPair(ctx, s0))
           |> Result.flatMap(ok => switch ok.reps {
             | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
@@ -1008,8 +1009,9 @@ let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =
                 sp
               )
           })
-      | None when // `mono.mochi` resolves `show` on a number, bool or string.
-!bound && name == "show" => s
+      | None when !bound && name == "show" =>
+        // `mono.mochi` resolves `show` on a number, bool or string.
+        s
           |> Result.flatMap(ok => switch ok.reps {
             | [RRef(i)] when Map.has(i, ctx.shows) =>
               // The show function of the type (ADR 0226).
@@ -1052,10 +1054,9 @@ let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =
           unsupportedAt("partial application of constructor '${name}'", sp)
             ++ errsOf(s)
         )
-      | None when // A prelude name with no wasm form never means a program's binding.
-Option.isSome(prelude) => Err(
-          unsupportedAt("call to '${name}'", sp) ++ errsOf(s)
-        )
+      | None when Option.isSome(prelude) =>
+        // A prelude name with no wasm form never means a program's binding.
+        Err(unsupportedAt("call to '${name}'", sp) ++ errsOf(s))
       | None => genFnCall(ctx, name, args, s, sp)
     }
 
@@ -1297,8 +1298,8 @@ let fitRec = (ctx: Context.WasmCtx, g, a: Code.WasmRec, b: Code.WasmRec, slot, k
   )
     |> Option.mapOr(g, cs =>
       {
-        code: // An ordered `b` has the labels of `a`, which then has an order too.
-        g.code
+        // An ordered `b` has the labels of `a`, which then has an order too.
+        code: g.code
           ++ keep
           ++ flat(cs)
           ++ (b.ord ? ordGet(a, [32] ++ uleb(slot)) : [])
@@ -1565,11 +1566,10 @@ let genMatch = (ctx: Context.WasmCtx, scrut, arms, extra: [Code.WasmRep]) =>
       ([], [], se ++ [srep])
     ) in
     switch (gs, errs) {
-      | (Ok(s), []) when // A scrutinee that never returns leaves the arms dead: they are checked,
-// not emitted, since their tests would not validate on its local.
-srep == RNever => Ok(
-          s
-        )
+      | (Ok(s), []) when srep == RNever =>
+        // A scrutinee that never returns leaves the arms dead: they are checked,
+        // not emitted, since their tests would not validate on its local.
+        Ok(s)
       | (Ok(s), []) => let rep = gens
           |> Array.reduce((r, g) => join(r, g.rep), RNever) in
         // An arm whose record fits the joined one but is another struct, as
@@ -1666,10 +1666,9 @@ let genRef = (ctx: Context.WasmCtx, name, extra: [Code.WasmRep], sp) => switch M
 }
 
 let genTopRef = (ctx: Context.WasmCtx, name, extra: [Code.WasmRep], sp) => switch ctorAt(ctx, name, repAt(ctx, sp)) {
-  | Some(c) when // A top-level binding of a constructor's name shadows it, as in JS.
-Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) => Ok(
-      newCtor(c, [], extra)
-    )
+  | Some(c) when Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) =>
+    // A top-level binding of a constructor's name shadows it, as in JS.
+    Ok(newCtor(c, [], extra))
   | _ => switch (Map.get(name, ctx.fns), Map.get(name, ctx.globals)) {
       | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
       | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
@@ -1753,11 +1752,9 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
         )
       | _ => genCall(ctx, name, args, extra, sp)
     }
-  | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when // A local or a top-level value is a record whose field is called.
-!Map.has(ns, ctx.scope) && !Map.has(ns, ctx.globals) => unsupported(
-      "call to '${ns}.${name}' (prelude namespaces)",
-      sp
-    )
+  | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when !Map.has(ns, ctx.scope) && !Map.has(ns, ctx.globals) =>
+    // A local or a top-level value is a record whose field is called.
+    unsupported("call to '${ns}.${name}' (prelude namespaces)", sp)
   | Ast.ECall(fn, args, None, sp) => let? gf = gen(
       { ...ctx, tail: false },
       fn,

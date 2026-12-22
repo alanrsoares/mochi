@@ -4,7 +4,7 @@ import type { Row, SpanAt, St, Ty } from "../../infer/types";
 import type { Doc } from "../../doc/doc";
 import type { FormatApi } from "../../format/format-api";
 import type { PErr } from "../../parser/cursor";
-import type { Ctx } from "../../format/comments";
+import type { Ctx } from "../../infer/infer-ctx";
 
 export type Hint = { title: string; start: number; end: number; replaceWith: string };
 export type BoundErr = {

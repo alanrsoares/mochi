@@ -297,8 +297,8 @@ let linkModule = (st: LinkState, m: LinkModule, tail: Option<string>) =>
       ...declared,
       names: Map.set(m.path, own, declared.names),
       stmts: declared.stmts ++ (linked |> map(se => let (s, _) = se in s)),
-      env: // A constructor's scheme moves to its linked name, where the emitter reads it.
-      Map.keys(own)
+      // A constructor's scheme moves to its linked name, where the emitter reads it.
+      env: Map.keys(own)
         |> map(n => (n, Map.get(n, own)))
         |> Array.reduce(
           (env, nx) =>
