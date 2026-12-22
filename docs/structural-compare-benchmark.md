@@ -1,5 +1,9 @@
 # Structural comparison benchmark
 
+> Historical report. The scripts that it names were removed in December 2026
+> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> repository history at `a1bbcca7`.
+
 ADR [0145](adr/0145-structural-ordering.md) replaces JSON-text ordering of records
 and variants with recursive field comparison. This fixes numeric ordering and
 insertion-order dependence; it does not guarantee a speedup for every shape.

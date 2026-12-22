@@ -1,5 +1,9 @@
 # Optional record reads: benchmark investigation
 
+> Historical report. The scripts that it names were removed in December 2026
+> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> repository history at `a1bbcca7`.
+
 Measured on 2026-10-02, macOS arm64, Bun 1.4.2 and Node 22.22.3.
 The initial investigation left the compiler unchanged; production validation is
 recorded below. Run `bun scripts/bench-optional-read.ts` from the repo

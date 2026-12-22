@@ -1,5 +1,9 @@
 # Builtin match dispatch benchmark
 
+> Historical report. The scripts that it names were removed in December 2026
+> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> repository history at `a1bbcca7`.
+
 ADR [0146](adr/0146-builtin-match-dispatch.md) emits flat runtime dispatch for
 eligible builtin Result and Option matches. It replaces nested ternaries at those
 sites while retaining callbacks and the existing fallback for complex patterns.

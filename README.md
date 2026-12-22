@@ -225,42 +225,41 @@ The JavaScript that Mochi emits, against equivalent handwritten JavaScript:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/benchmarks-dark.svg" />
-  <img src="apps/docs/public/benchmarks.svg" alt="Bar chart of the time per operation of Mochi output relative to handwritten JavaScript, for five workloads on Bun and Node. The table below has the timings." width="640" />
+  <img src="apps/docs/public/benchmarks.svg" alt="Bar chart of the time per operation of Mochi output relative to handwritten JavaScript, for ten workloads on Bun and Node. The table below has the timings." width="640" />
 </picture>
 
-On Node, the output runs at about the speed of handwritten JavaScript; the record
-pipeline is the slowest, at 1.1×. On Bun, the tail sum and the optional match still
-have clear overhead. The same runs in **milliseconds per operation** (lower is better):
+The first five workloads take 1.0× to 1.1× the time of handwritten JavaScript on Node, and
+1.0× to 2.1× on Bun. The last five are much slower: `Result` chains, string scans, `==` on
+records, and maps and arrays that grow in a loop. The handwritten versions change their own map or array, so
+part of that gap is the price of immutable values. The same runs in **microseconds per
+operation** (lower is better):
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| 4,000 unique IDs | 0.043 | 0.041 | 0.099 | 0.100 |
-| 4,000 records / 64 IDs | 0.009 | 0.008 | 0.025 | 0.025 |
-| Tail sum / 2 million iterations | 0.841 | 0.493 | 2.492 | 2.469 |
-| Immediate optional match / 1 million reads | 2.224 | 1.033 | 1.020 | 0.969 |
-| Record pipeline / 20,000 rows | 0.182 | 0.139 | 0.419 | 0.374 |
+| Fold a variant tree | 81.7 | 78.3 | 61.7 | 63.7 |
+| Dedupe records by ID | 33.0 | 32.9 | 83.0 | 82.6 |
+| Sum in a tail loop | 77.8 | 49.0 | 248.1 | 249.2 |
+| Match an optional field | 222.6 | 106.0 | 94.0 | 94.7 |
+| Record pipeline | 178.2 | 141.8 | 420.1 | 376.1 |
+| Chain Result steps | 1633.2 | 337.4 | 2295.5 | 276.1 |
+| Scan a string | 195.4 | 9.0 | 200.7 | 20.7 |
+| Count words in a Map | 1268.5 | 55.8 | 3426.8 | 43.2 |
+| Compare records with == | 503.6 | 23.7 | 603.6 | 23.0 |
+| Build an array by append | 1922.9 | 2.6 | 1555.7 | 4.2 |
 
 These are warmed synthetic workloads measured on December 23, 2026, on an Apple M5
-with macOS arm64, Bun 1.5.0 and Node 26.15.0. The pipeline filters, deduplicates,
-normalizes optional amounts and sums; both versions use the same collection stages.
-Each cell is the median of four fresh-process medians, with alternating
-implementation/engine order. See
-[fixtures, raw samples and run ranges](docs/runtime-comparison-benchmark.md).
+with macOS arm64, Bun 1.5.0 and Node 26.15.0. Each cell is the median of four
+fresh-process medians, with alternating implementation/engine order. See
+[the method, ranges and causes](docs/runtime-comparison-benchmark.md).
 These are microbenchmarks: they make no whole-language or application throughput claim.
 
 [CodSpeed](https://app.codspeed.io/alanrsoares/mochi) tracks compiler and tooling
-performance in CI. Its cases compile, infer, load or format source; they do not run
-the workloads above. Three reports record what single optimizations gained over
-earlier Mochi output: [record-ID dedupe](docs/dedupe-by-benchmark.md),
-[tail-switch sum](docs/tail-switch-benchmark.md) and
-[optional-field matches](docs/optional-read-benchmark.md).
+performance in CI, and the emitted JavaScript of the workloads above.
 
 ```bash
-bun run bench                     # compiler, formatter, loop and wasm suites
-bun scripts/bench-dedupe-by.ts     # previous scan vs primitive projection cache
-bun scripts/bench-tail-switch.ts   # previous steps vs scalar tail switches
-bun scripts/bench-optional-read.ts # previous wrappers vs immediate-match fusion
-bun scripts/bench-runtime-comparison.ts # current Mochi vs JS, four process rounds
+bun run bench       # compiler, formatter, emitted JavaScript and wasm suites
+bun run bench js    # emitted JavaScript only, on the workloads above
+bun scripts/bench-runtime-comparison.ts # Mochi vs handwritten JS, four process rounds
 ```
 
 See [benchmark tooling](docs/tooling.md#benchmarks) for CI coverage, profiling

@@ -1,5 +1,9 @@
 # `loop/recur` rebinding benchmark
 
+> Historical report. The scripts that it names were removed in December 2026
+> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> repository history at `a1bbcca7`.
+
 Investigation of `.scratch/issues-syntax-and-codegen-traps.md`, issue 1.
 Measured on 2026-10-02, macOS arm64, Bun 1.4.2 and Node 22.22.3, against
 `cb83290` plus the benchmark harness. The compiler was unchanged.

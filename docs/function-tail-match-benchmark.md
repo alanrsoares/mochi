@@ -1,5 +1,9 @@
 # Function-tail match benchmarks
 
+> Historical report. The scripts that it names were removed in December 2026
+> ([ADR 0251](adr/0251-benchmarks-compare-with-handwritten-js.md)). They are in the
+> repository history at `a1bbcca7`.
+
 Measured locally on 2026-10-03 with Bun 1.4.2 and Node v22.22.3. Compare actual
 compiler output before this change (`fa4a89a`) with the current compiler. Native
 switches apply to custom constructor matches; eligible builtin Result/Option
