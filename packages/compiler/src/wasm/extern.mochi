@@ -1,0 +1,297 @@
+// packages/compiler/src/wasm/extern.mochi — an `extern` as an import or an inline instruction
+// (ADR 0175, 0208, 0216).
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as Layout from "./layout.mochi"
+import * as Context from "./context.mochi"
+import * as Boundary from "./boundary.mochi"
+import { paramNames, freeRefs } from "./lift.mochi"
+import {
+  RI32,
+  RStr,
+  RRef,
+  RNever,
+  unsupported,
+  valType,
+  isRef,
+  uleb,
+  vec,
+  utf8,
+  indexed,
+  errsOf,
+  structGet,
+  arity
+} from "./code.mochi"
+import { allSome, repOf, resultOf } from "./keys.mochi"
+import { paramTys } from "./layout.mochi"
+import {
+  XRep,
+  XUnit,
+  XAny,
+  InlineCall,
+  helperStem,
+  inlineCalls
+} from "./context.mochi"
+import {
+  hostCall,
+  toJsVal,
+  fromJsVal,
+  bndReach,
+  outerRep
+} from "./boundary.mochi"
+
+// An extern's parameter type on the JS side: a bool or a struct crosses as
+// a JS value (ADR 0206).
+let jsParam = r => r == RI32 || isRef(r) ? RStr : r
+
+// An extern's position: a type variable, a unit, or a rep.
+let xPos = (t, tys) => switch t {
+  | Types.TyVar(_) => Some(XAny)
+  | Types.TyCon("unit", []) => Some(XUnit)
+  | _ => repOf(t, tys.bases) |> Option.map(r => XRep(r))
+}
+
+// The reps of an extern's `XRep` positions, as a signature.
+let xSig = (ps: [Context.WasmXPos], r: Context.WasmXPos) =>
+  let repOfX = p => switch p { | XRep(x) => [x] | _ => [] } in
+    {
+      params: Array.flatMap(repOfX, ps),
+      result: repOfX(r) |> Array.head |> Option.unwrapOr(RI32)
+    }
+
+// A `get` or `set` of field `label` on a record receiver of rep `r`: its
+// struct type and field index, when the field has rep `field`.
+let recField = (tys, r, label, field) => switch r {
+  | RRef(i) => Map.get(i, tys.names)
+      |> Option.flatMap(k => Map.get(k, tys.recs))
+      |> Option.flatMap(rec =>
+        indexed(rec.labels)
+          |> Array.find(jl =>
+            let (j, l) = jl in
+              l == label && Array.get(j, rec.fields) == Some(field))
+          |> Option.map(jl => let (j, _) = jl in (i, j)))
+  | _ => None
+}
+
+// A `get` or `set` extern on a record is a struct op in place (ADR 0216):
+// JS reads and writes the object itself, not a converted copy.
+let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) =>
+  let label = Str.slice(10, Str.length(modName), modName) in
+    switch (Str.startsWith("mochi:get:", modName), Str.startsWith("mochi:set:", modName), ps, r) {
+      | (true, _, [XRep(rcv)], XRep(f)) => recField(tys, rcv, label, f)
+          |> Option.map(ij => let (i, j) = ij in structGet(i, j))
+      | (_, true, [XRep(rcv), XRep(f)], XUnit) => recField(tys, rcv, label, f)
+          |> Option.map(ij => let (i, j) = ij in [251, 5] ++ uleb(i) ++ uleb(j))
+      | _ => None
+    }
+
+// An extern as an imported function, an imported global or a struct op,
+// or why it cannot be one. A value extern (`extern pi : number`) is an
+// immutable global: `f64` for a number, else an `externref` that converts
+// at each read as a result does (ADR 0216). A struct parameter or result converts at the boundary when every
+// struct type it reaches converts (ADR 0180, ADR 0206). The host makes the
+// `get`, `set`, `send` and `new` imports from their module names.
+let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
+  let n = Map.get(name, env) |> Option.mapOr(0, sc => arity(sc.ty)) in
+  let pos = Map.get(name, env)
+    |> Option.flatMap(sc =>
+      paramTys(sc.ty, n)
+        |> Option.flatMap(ps => allSome(ps |> map(p => xPos(p, tys))))
+        |> Option.flatMap(ps =>
+          xPos(resultOf(sc.ty), tys) |> Option.map(r => (ps, r)))) in
+  let converts = (x: Layout.WasmSig) =>
+    !isRef(
+      x.result
+    ) && Option.isNone(
+      Array.find(isRef, x.params)
+    ) || Option.isSome(bndReach(tys, x)) in
+    Option.isNone(utf8(modName)) || Option.isNone(utf8(imported))
+      ? unsupported(
+        "extern '${name}' with a lone surrogate in its module or name",
+        sp
+      )
+      : switch pos {
+        | Some(([], XRep(r))) when r != RNever && converts(xSig([], XRep(r))) => Ok(
+            {
+              name,
+              params: [],
+              result: XRep(r),
+              sig: xSig([], XRep(r)),
+              imp: None,
+              op: [],
+              val: Some(
+                { name: imported, module: modName, ty: valType(jsParam(r)) }
+              )
+            }
+          )
+        | Some((ps, r)) when n > 0 && r != XRep(RNever) => switch inlineOp(modName, ps, r, tys) {
+            | Some(op) => Ok(
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: None,
+                  op,
+                  val: None
+                }
+              )
+            | None when converts(xSig(ps, r)) => Ok(
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: Some(
+                    {
+                      name: imported,
+                      module: modName,
+                      ty: [96]
+                        ++ vec(
+                          ps
+                            |> Array.flatMap(p => switch p {
+                              | XRep(x) => [valType(jsParam(x))]
+                              | XUnit => []
+                              | XAny => [[111]]
+                            })
+                        )
+                        ++ switch r {
+                          | XRep(x) => [1] ++ valType(outerRep(x))
+                          | XUnit => [0]
+                          | XAny => [1, 111]
+                        }
+                    }
+                  ),
+                  op: [],
+                  val: None
+                }
+              )
+            | None => unsupported(
+                "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+                sp
+              )
+          }
+        | _ => unsupported(
+            "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+            sp
+          )
+      }
+
+// The prelude's `floor`, `ceil` and `abs` on a number: f64.floor 0x9C,
+// f64.ceil 0x9B, f64.abs 0x99.
+export let mathOp = name => switch name {
+  | "floor" => Some(156)
+  | "ceil" => Some(155)
+  | "abs" => Some(153)
+  | _ => None
+}
+
+/// The externs that the program calls: `ok` the resolved ones, `failed` the
+/// names of the others with their diagnostics in `errs`, and `tasks` whether a
+/// call awaits a JS promise (ADR 0215).
+export let externsOf = (stmts, low, tys) =>
+  // Each extern a function calls, other than the `"wasm"` intrinsics, is an
+  // imported function (ADR 0175): a program's own, and the `"mochi:host"`
+  // helpers of `strings.mochi`.
+  let called = Set.fromArray(
+    low.items
+      |> Array.flatMap(it => switch it.stmt {
+        | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => freeRefs(
+            body,
+            Set.fromArray(paramNames(params))
+          )
+            |> map(r => let (n, _) = r in n)
+        | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
+            |> map(r => let (n, _) = r in n)
+        | _ => []
+      })
+      |> // An inline helper call calls its target (ADR 0208).
+      Array.flatMap(n => switch Map.get(helperStem(n), inlineCalls) {
+        | Some((_, InlineCall(to))) => [n, to]
+        | _ => [n]
+      })
+  ) in
+  let found = (stmts |> map(st => (st, low.declEnv)))
+    ++ (low.lib.stmts |> map(st => (st, low.lib.env)))
+    |> Array.flatMap(se =>
+      let (st, e) = se in
+        switch st {
+          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+              (
+                name,
+                curried
+                  ? unsupported("curried extern '${name}'", sp)
+                  : externOf(name, modName, imported, e, tys, sp)
+              )
+            ]
+          | _ => []
+        }) in
+    {
+      ok: found
+        |> Array.flatMap(nr =>
+          let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }),
+      errs: found |> Array.flatMap(nr => let (_, r) = nr in errsOf(r)),
+      failed: found
+        |> Array.flatMap(nr =>
+          let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }),
+      tasks: Set.has("__wasm_jsTask", called)
+    }
+
+/// The imported functions, and the imported values, which are globals. Each
+/// comes with its extern's name.
+export let externImports = xs =>
+  xs |> Array.flatMap(x => x.imp |> Option.mapOr([], i => [(x.name, i)]))
+
+export let externVals = xs =>
+  xs |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)]))
+
+let placeOf = (name, first, entries) =>
+  indexed(entries)
+    |> Array.find(je => let (_, e) = je in let (n, _) = e in n == name)
+    |> Option.map(je => let (j, _) = je in first + j)
+
+/// How `gen` calls each extern, when its imported functions start at index
+/// `firstFn` and its imported values at global `firstGlobal`.
+export let externCalls = (xs, bnd: Boundary.WasmBnd, firstFn, firstGlobal) =>
+  let imps = externImports(xs) in
+  let vals = externVals(xs) in
+    Map.fromEntries(
+      xs
+        |> map(x =>
+          let at = placeOf(x.name, firstFn, imps) in
+          let glob = placeOf(x.name, firstGlobal, vals) in
+            (
+              x.name,
+              {
+                call: switch (at, glob) {
+                  | (Some(i), _) => [16] ++ uleb(i)
+                  | (_, Some(g)) => [35] ++ uleb(g)
+                  | _ => x.op
+                },
+                params: x.params,
+                result: x.result,
+                args: x.params
+                  |> map(p => switch p {
+                    | XRep(r) when Option.isSome(at) && jsParam(r) != r => toJsVal(
+                        bnd,
+                        r,
+                        []
+                      )
+                    | _ => []
+                  }),
+                back: switch x.result {
+                  | XRep(RI32) when Option.isSome(glob) => hostCall(
+                      bnd,
+                      "unboxBool"
+                    )
+                  | XRep(r) when Option.isSome(at) || Option.isSome(glob) && isRef(r) => fromJsVal(
+                      bnd,
+                      r,
+                      []
+                    )
+                  | _ => []
+                }
+              }
+            ))
+    )

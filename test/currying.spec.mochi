@@ -1,0 +1,91 @@
+// Every call grouping of a function of two or more arguments agrees: `f(a, b)`,
+// `f(a)(b)`, and `f(a)` passed as a value. The cases are source text because
+// `mochi fmt` prints `f(a)(b)` as `f(a, b)` (ADR 0065).
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, valueOf } from "./support.mochi"
+
+let pairSrc = "type Pair = | Pair(number, number)\nlet fst = p => switch p { | Pair(x, _) => x }\n"
+
+testEach("every grouping gives one result", [
+  { label: "prelude, flat", src: "let r = add(2, 3)", want: 5 },
+  { label: "prelude, curried", src: "let r = add(2)(3)", want: 5 },
+  {
+    label: "(x, y) =>, flat",
+    src: "let g = (x, y) => add(x, y)\nlet r = g(2, 3)",
+    want: 5
+  },
+  {
+    label: "(x, y) =>, curried",
+    src: "let g = (x, y) => add(x, y)\nlet r = g(2)(3)",
+    want: 5
+  },
+  {
+    label: "x => y =>, curried",
+    src: "let g = x => y => add(x, y)\nlet r = g(2)(3)",
+    want: 5
+  },
+  {
+    label: "x => y =>, flat",
+    src: "let g = x => y => add(x, y)\nlet r = g(2, 3)",
+    want: 5
+  },
+  {
+    label: "three, flat",
+    src: "let g = a => b => c => add(add(a, b), c)\nlet r = g(1, 2, 3)",
+    want: 6
+  },
+  {
+    label: "three, curried",
+    src: "let g = a => b => c => add(add(a, b), c)\nlet r = g(1)(2)(3)",
+    want: 6
+  },
+  {
+    label: "three, mixed",
+    src: "let g = a => b => c => add(add(a, b), c)\nlet r = g(1, 2)(3)",
+    want: 6
+  },
+  {
+    label: "constructor, flat",
+    src: pairSrc ++ "let r = fst(Pair(7, 8))",
+    want: 7
+  },
+  {
+    label: "constructor, curried",
+    src: pairSrc ++ "let r = fst(Pair(7)(8))",
+    want: 7
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+testEach("a higher-order function takes both groupings", [
+  {
+    label: "take and range, curried",
+    src: "let r = toArray(take(2)(range(0)(9)))",
+    want: [0, 1]
+  },
+  {
+    label: "take and range, flat",
+    src: "let r = toArray(take(2, range(0, 9)))",
+    want: [0, 1]
+  },
+  {
+    label: "map over a partial call",
+    src: "let r = map(add(10))([1, 2, 3])",
+    want: [11, 12, 13]
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+type Pair =
+  | Pair(number, number)
+
+test("a partial call is a first-class function", () => {
+  let addN = (x, y) => x + y in
+    assertEq([101, 102, 103], [1, 2, 3] |> map(addN(100)));
+  assertEq([Pair(0, 1), Pair(0, 2)], [1, 2] |> map(Pair(0)))
+})
+
+test("a one-argument function is not wrapped", () =>
+  let out = js("let f = x => mod(x, 2)") in
+    do {
+      has("const f = (x) => mod(x, 2);", out);
+      lacks("_curry(1", out)
+    })

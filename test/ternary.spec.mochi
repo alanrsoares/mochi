@@ -1,0 +1,62 @@
+// `cond ? then : else` (ADR 0016): right-associative, looser than `|>`.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  program
+} from "./support.mochi"
+
+test("picks the right branch, and else-chains associate right", () => {
+  let abs = n => n > 0 ? n : n * -1 in assertEq([5, 7], [abs(-5), abs(7)]);
+  let sign = n => n > 0 ? 1 : n < 0 ? -1 : 0 in
+    assertEq([1, -1, 0], [sign(9), sign(-9), sign(0)])
+})
+
+test("binds looser than |>, so a pipe stays in the condition", () =>
+  // `5 |> gt(3)` is `gt(3)(5)`, 3 > 5.
+  assertEq("small", 5 |> gt(3) ? "big" : "small"))
+
+test("branches can be lambdas and records can hold ternaries", () => {
+  let pick = b => b ? x => x + 1 : x => x * 2 in
+    assertEq([11, 20], [pick(true)(10), pick(false)(10)]);
+  let clamp = n => n < 0 ? 0 : n > 1 ? 1 : n in
+    assertEq(
+      { lo: 0, hi: 1, mid: 0.5 },
+      { lo: clamp(-3), hi: clamp(4), mid: clamp(0.5) }
+    )
+})
+
+test("an infix condition ends at the `?`", () =>
+  let f = (a, b) => a == b ? "eq" : "ne" in
+    assertEq(["eq", "ne"], [f(1, 1), f(1, 2)]))
+
+testEach("a ternary is rejected", [
+  { label: "number condition", src: "let r = 1 ? 2 : 3", want: "bool" },
+  {
+    label: "mixed branches",
+    src: "let r = true ? 1 : \"one\"",
+    want: "number"
+  },
+  { label: "missing colon", src: "let r = true ? 1", want: "parse: " }
+], c => has(c.want, errorOf(c.src)))
+
+testEach("formatting is idempotent and keeps the program", [
+  { label: "plain", src: "let f = n => gt(n, 0) ? n : 0\n" },
+  { label: "chain", src: "let f = n => gt(n, 0) ? 1 : lt(n, 0) ? -1 : 0\n" },
+  {
+    label: "in the condition",
+    src: "let f = b => (b ? true : false) ? 1 : 2\n"
+  },
+  { label: "pipe operand", src: "let r = (true ? 1 : 2) |> gt(0)\n" }
+], c =>
+  let once = formatted(c.src) in
+    do {
+      isFormatted(once);
+      assertEq(program(c.src), program(once))
+    })
+
+test("the JS conditional is parenthesized", () =>
+  has("(b ? 1 : 2)", js("let f = b => b ? 1 : 2")))

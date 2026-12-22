@@ -1,0 +1,129 @@
+// Literals: strings, booleans, arrays and `()`, their types and their patterns.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  lacks,
+  typeOf,
+  valueOf
+} from "./support.mochi"
+
+testEach("a literal compiles to its JS form", [
+  { label: "string", src: "let m = \"hello\"", want: "const m = \"hello\";\n" },
+  {
+    label: "newline",
+    src: "let m = \"a\\nb\"",
+    want: "const m = \"a\\nb\";\n"
+  },
+  { label: "return", src: "let m = \"a\\rb\"", want: "const m = \"a\\rb\";\n" },
+  { label: "true", src: "let t = true", want: "const t = true;\n" },
+  { label: "false", src: "let f = false", want: "const f = false;\n" },
+  {
+    label: "array",
+    src: "let xs = [1, 2, 3]",
+    want: "const xs = [1, 2, 3];\n"
+  },
+  { label: "empty array", src: "let xs = []", want: "const xs = [];\n" }
+], c => assertEq(c.want, js(c.src)))
+
+testEach("a literal has its type", [
+  { label: "string", src: "let x = \"hi\"", want: "string" },
+  { label: "bool", src: "let x = true", want: "bool" },
+  { label: "array", src: "let x = [1, 2, 3]", want: "[number]" },
+  { label: "empty array", src: "let x = []", want: "['a]" },
+  { label: "nested array", src: "let x = [[1], [2, 3]]", want: "[[number]]" },
+  {
+    label: "array type in an extern",
+    src: "extern head : [a] -> a = \"./h\" \"head\"\nlet x = head",
+    want: "['a] -> 'a"
+  }
+], c => assertEq(c.want, typeOf("x", c.src)))
+
+testEach("a literal mismatch is an error", [
+  {
+    label: "unterminated string",
+    src: "let m = \"oops",
+    want: "lex: unterminated string literal"
+  },
+  { label: "string as number", src: "let bad = add(\"x\", 1)", want: "type: " },
+  { label: "mixed array", src: "let bad = [1, true]", want: "type: " },
+  { label: "() called", src: "let bad = ()()", want: "type: " },
+  {
+    label: "() pattern on a number",
+    src: "let bad = switch 1 { | () => 1 }",
+    want: "type: "
+  }
+], c => has(c.want, errorOf(c.src)))
+
+testEach("array syntax survives formatting", [
+  { label: "literal", src: "let xs = [1, 2, 3]\n" },
+  { label: "type", src: "extern head : [a] -> a = \"./h\" \"head\"\n" }
+], c => isFormatted(c.src))
+
+test("\\r is one carriage return", () =>
+  assertEq(Some(13), Str.codeAt(1, "a\rb")))
+
+test("a string switch selects the matching arm", () =>
+  let f = s => switch s { | "hi" => 1 | "bye" => 2 | _ => 0 } in
+    assertEq([1, 2, 0], [f("hi"), f("bye"), f("x")]))
+
+test("a bool switch needs no catch-all", () =>
+  let sign = n => switch n > 0 { | true => 1 | false => 0 } in
+    assertEq([1, 0], [sign(5), sign(-5)]))
+
+testEach("a literal arm lowers to an equality test", [
+  {
+    label: "string",
+    src: "let f = s => switch s { | \"a\" => 1 | _ => 0 }",
+    want: "_v === \"a\"\n    ? (1)"
+  },
+  {
+    label: "true",
+    src: "let f = b => switch b { | true => 1 | false => 0 }",
+    want: "_v === true\n    ? (1)"
+  },
+  {
+    label: "false",
+    src: "let f = b => switch b { | true => 1 | false => 0 }",
+    want: "_v === false\n    ? (0)"
+  }
+], c => has(c.want, js(c.src)))
+
+testEach("a literal switch that misses a value is an error", [
+  {
+    label: "string",
+    src: "let f = s => switch s { | \"a\" => 1 | \"b\" => 2 }"
+  },
+  { label: "bool", src: "let f = b => switch b { | true => 1 }" }
+], c => has("check: ", errorOf(c.src)))
+
+// `()` is the one value of `unit` (ADR 0054).
+
+test("() emits undefined, shows and compares", () => {
+  has("undefined", js("let x = ()"));
+  assertEq("undefined", show(()));
+  assertEq(true, () == ())
+})
+
+test("ignore discards its argument", () => assertEq((), ignore({ a: 1 })))
+
+test("() aliases the nullary call and `unit` is a type name", () => {
+  let f : () -> number = _ => 1 in assertEq([1, 1], [f(), f(())]);
+  assertEq(1, valueOf("a", "let f : unit -> number = _ => 1\nlet a = f(())"))
+})
+
+test("a () pattern matches with no runtime test", () => {
+  let f = u => switch u { | () => 1 } in assertEq(1, f(()));
+  lacks("undefined ===", js("let f = u => switch u { | () => 1 }"))
+})
+
+test("the () atom leaves other parentheses alone", () => {
+  let f = () => 0 in assertEq(0, f());
+  let inc = (+ 1) in assertEq(2, inc(1));
+  assertEq(1, valueOf("r", "let r = (1)"));
+  assertEq(2, switch (1, 2) { | (_, b) => b });
+  assertEq("let r = 1\n", formatted("let r = (1)"))
+})

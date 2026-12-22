@@ -1,0 +1,132 @@
+// packages/compiler/src/wasm/binary.mochi — the wasm binary format: sections and their order.
+import * as Imports from "./imports.mochi"
+import {
+  RF64,
+  RStr,
+  RRef,
+  sleb,
+  valType,
+  uleb,
+  f64Bytes,
+  nameBytes,
+  vec,
+  utf8,
+  indexed,
+  strName,
+  OwnTy,
+  TyIndex
+} from "./code.mochi"
+
+let section = (id, content) => [id] ++ uleb(Array.length(content)) ++ content
+
+// The custom `name` section (subsection 1, function names), for stack traces.
+// An instance or lifted name `f#…` shows as `f#<index>`: short, and unique.
+let nameSection = entries =>
+  let names = vec(
+    entries
+      |> map(e =>
+        let (index, name) = e in
+          uleb(index)
+            ++ nameBytes(
+              switch Str.split("#", name) {
+                | [stem, _, ..._] => "${stem}#${show(index)}"
+                | _ => name
+              }
+            ))
+  ) in
+    section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)
+
+// A global's type: nullable for a reference, 0x63, since it starts null.
+let globalType = rep => switch rep {
+  | RRef(i) => [99] ++ sleb(i)
+  | r => valType(r)
+}
+
+// A global's initial value until the start function sets it: 0xD0 ref.null.
+let globalInit = rep => switch rep {
+  | RF64 => [68] ++ f64Bytes(0)
+  | RStr => [208, 111]
+  | RRef(i) => [208] ++ sleb(i)
+  | _ => [65, 0]
+}
+
+/// A module's bytes. `types` are its struct, array and function types, one
+/// recursive group. `strs` are its string literals and `vals` its imported
+/// values, which are its first globals, in that order. `fns` are its function
+/// definitions, whose indices follow the imported functions. `exports` pairs a
+/// name with a function index, `start` runs first, and `refs` are the functions
+/// that `ref.func` names.
+export let encodeModule = m =>
+  let structs = Array.length(m.types) in
+  let firstFn = Array.length(m.imports) in
+  let fns = indexed(m.fns) in
+  let owned = fns
+    |> Array.flatMap(jf =>
+      let (j, f) = jf in
+        switch f.sig { | OwnTy(ty) => [(j, ty)] | TyIndex(_) => [] }) in
+  let ownAt = Map.fromEntries(
+    indexed(owned) |> map(oj => let (o, jt) = oj in let (j, _) = jt in (j, o))
+  ) in
+  // The type section holds the group, the imports' types, then the functions'.
+  let typeOf = (j, f) => switch f.sig {
+    | TyIndex(i) => i
+    | OwnTy(_) => structs + firstFn + (Map.get(j, ownAt) |> Option.unwrapOr(0))
+  } in
+    [0, 97, 115, 109, 1, 0, 0, 0]
+      ++ section(
+        1,
+        vec(
+          (structs == 0 ? [] : [[78] ++ vec(m.types)])
+            ++ (m.imports |> map((im: Imports.WasmImport) => im.ty))
+            ++ (owned |> map(jt => let (_, ty) = jt in ty))
+        )
+      )
+      ++ (firstFn == 0 && Array.length(m.vals) == 0
+        ? []
+        : section(
+          2,
+          vec(
+            (indexed(m.imports)
+              |> map(im =>
+                let (i, x) = im in
+                  strName(x.module)
+                    ++ strName(x.name)
+                    ++ [0]
+                    ++ uleb(structs + i)))
+              ++ (m.strs
+                |> map(v =>
+                  nameBytes("'")
+                    ++ vec(utf8(v) |> Option.unwrapOr([]) |> map(b => [b]))
+                    ++ [3, 111, 0]))
+              ++ (m.vals
+                |> map(v =>
+                  strName(v.module) ++ strName(v.name) ++ [3] ++ v.ty ++ [0]))
+          )
+        ))
+      ++ section(
+        3,
+        vec(fns |> map(jf => let (j, f) = jf in uleb(typeOf(j, f))))
+      )
+      ++ (Array.length(m.globals) == 0
+        ? []
+        : section(
+          6,
+          vec(
+            m.globals
+              |> map(rep => globalType(rep) ++ [1] ++ globalInit(rep) ++ [11])
+          )
+        ))
+      ++ section(
+        7,
+        vec(
+          m.exports
+            |> map(e =>
+              let (name, index) = e in nameBytes(name) ++ [0] ++ uleb(index))
+        )
+      )
+      ++ (m.start |> Option.mapOr([], i => section(8, uleb(i))))
+      ++ (Array.length(m.refs) == 0
+        ? []
+        : section(9, vec([[3, 0] ++ vec(m.refs |> map(uleb))])))
+      ++ section(10, vec(m.fns |> map(f => f.body)))
+      ++ nameSection(fns |> map(jf => let (j, f) = jf in (firstFn + j, f.name)))

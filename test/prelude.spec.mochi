@@ -1,0 +1,158 @@
+// Prelude values: numbers, `Str`, `Array`, `show`, `Option`, `Result`, `Task`.
+import { assertEq, test, testTask } from "@mochi/test"
+import { errorOf } from "./support.mochi"
+
+type Tree =
+  | Tip(number)
+  | Node(Tree, Tree)
+
+let inc = n => n + 1
+
+test("number functions", () => {
+  assertEq((3, 5, 4), (min(3, 5), max(3, 5), abs(-4)));
+  assertEq((1024, -1), (pow(2, 10), sign(-9)));
+  assertEq((3, 4, 4), (floor(3.7), ceil(3.2), round(3.5)));
+  // A true modulo: JS gives -1.
+  assertEq(2, -1 % 3)
+})
+
+test("bool functions and the ordered comparisons", () => {
+  assertEq((false, false, true), (!true, true && false, true && true));
+  assertEq((true, false), (false || true, false || false));
+  assertEq([true, false, true, false], [3 >= 3, 2 >= 3, 3 <= 3, 4 <= 3])
+})
+
+test("Str splits, joins, cases and trims", () => {
+  assertEq(["a", "b", "c"], Str.split(",", "a,b,c"));
+  assertEq("a-b-c", Str.join("-", ["a", "b", "c"]));
+  assertEq(
+    ("HI", "hi", "x"),
+    (Str.toUpper("hi"), Str.toLower("HI"), Str.trim("  x  "))
+  );
+  assertEq(
+    ["hello", "world"],
+    "  Hello World  " |> Str.trim |> Str.toLower |> Str.split(" ")
+  )
+})
+
+test("Str searches, slices, replaces and joins two", () => {
+  let word = "hello" in
+    do {
+      assertEq(true, Str.contains("ell", word));
+      assertEq(
+        (true, true),
+        (Str.startsWith("he", word), Str.endsWith("lo", word))
+      );
+      assertEq(
+        ("ell", "heLLo", 5),
+        (Str.slice(1, 4, word), Str.replace("l", "L", word), Str.length(word))
+      )
+    };
+  assertEq("hello world", "world" |> Str.concat("hello "))
+})
+
+test("Str reads one character, one code and a number", () => {
+  assertEq(
+    [Some("a"), Some("c"), None],
+    [0, 2, 9] |> map(i => Str.get(i, "abc"))
+  );
+  assertEq([Some(65), None], [0, 5] |> map(i => Str.codeAt(i, "A")));
+  assertEq(Some("Z"), Str.codeAt(0, "Z") |> Option.map(Str.fromCode));
+  assertEq((["a", "b", "c"], []), (Str.chars("abc"), Str.chars("")));
+  assertEq(
+    [Some(42), Some(3.5), None],
+    ["42", "3.5", "nope"] |> map(Str.toNumber)
+  )
+})
+
+test("Array builds a new array and keeps its source", () => {
+  let xs = [1, 2, 3] in
+    do {
+      assertEq([3, 2, 1], Array.reverse(xs));
+      assertEq([1, 2, 3, 9], Array.append(9, xs));
+      assertEq([0, 1, 2, 3], Array.prepend(0, xs));
+      assertEq([1, 2, 3, 1, 2, 3], Array.concat(xs, xs));
+      assertEq(
+        ([1, 2], [3], [2, 3]),
+        (Array.take(2, xs), Array.drop(2, xs), Array.tail(xs))
+      );
+      assertEq([1, 2, 3], xs)
+    };
+  assertEq([1, 1, 2, 2], [1, 2] |> Array.flatMap(x => [x, x]));
+  assertEq([1], Array.prepend(1, []))
+})
+
+test("show prints a value as its literal", () => {
+  assertEq(["42", "3.5"], [42, 3.5] |> map(show));
+  assertEq(("true", "\"hi\""), (show(true), show("hi")));
+  assertEq(
+    ("[1, 2, 3]", "{ x: 1, y: 2 }"),
+    (show([1, 2, 3]), show({ x: 1, y: 2 }))
+  );
+  assertEq("Some([1, 2])", show(Some([1, 2])));
+  let none : Option<number> = None in assertEq("None", show(none));
+  assertEq("Node(Tip(1), Tip(2))", show(Node(Tip(1), Tip(2))))
+})
+
+test("Option maps, chains and falls back", () => {
+  let half = n => n % 2 == 0 ? Some(n / 2) : None in
+    assertEq(
+      [Some(2), None, None],
+      [Some(4), Some(3), None] |> map(Option.flatMap(half))
+    );
+  assertEq([Some(5), None], [Some(4), None] |> map(Option.map(inc)));
+  assertEq([5, 0], [Some(4), None] |> map(Option.mapOr(0, inc)));
+  assertEq([4, 0], [Some(4), None] |> map(Option.unwrapOr(0)));
+  assertEq([Some(4), Some(1)], [Some(4), None] |> map(Option.orElse(Some(1))))
+})
+
+test("Option tests its value", () => {
+  assertEq(
+    [true, false, false],
+    [Some(11), Some(3), None] |> map(Option.exists(n => n > 10))
+  );
+  assertEq(
+    [true, false, false],
+    [Some("/"), Some("x"), None] |> map(Option.contains("/"))
+  );
+  assertEq(
+    [(true, false), (false, true)],
+    [Some(1), None] |> map(o => (Option.isSome(o), Option.isNone(o)))
+  )
+})
+
+test("Result maps, chains and falls back", () => {
+  let safe = n => n > 0 ? Ok(n) : Err("neg") in
+    assertEq([Ok(5), Err("neg")], [Ok(5), Ok(-5)] |> map(Result.flatMap(safe)));
+  assertEq(
+    [42, 0],
+    [Ok(41), Err("boom")]
+      |> map(r => r |> Result.map(inc) |> Result.unwrapOr(0))
+  );
+  let failed : Result<number, string> = Err("boom") in
+    do {
+      assertEq(Err("boom!"), failed |> Result.mapErr(m => m ++ "!"));
+      assertEq((false, true), (Result.isOk(failed), Result.isErr(failed)))
+    }
+})
+
+testTask(
+  "Task maps and chains",
+  Task.of(20)
+    |> Task.map((+ 1))
+    |> Task.andThen(x => Task.of(x * 2))
+    |> Task.map(r => assertEq(42, r))
+)
+
+testTask(
+  "Task.delay takes both arguments, or one",
+  Task.delay(1, 21)
+    |> Task.andThen(Task.delay(1))
+    |> Task.map(r => assertEq(21, r))
+)
+
+test("a program may declare its own Option type", () =>
+  assertEq(
+    "",
+    errorOf("type Option a = | Some(value: a) | None\nlet a = Some(1)")
+  ))

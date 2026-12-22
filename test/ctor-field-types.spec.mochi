@@ -1,0 +1,106 @@
+// A constructor field takes any type expression (ADR 0015).
+import { assertEq, test, testEach } from "@mochi/test"
+import { dts, errorOf, formatted, has, isFormatted } from "./support.mochi"
+
+type Pt = { x: number, y: number }
+
+type Expr =
+  | ENum(value: number)
+  | ECall(fn: Expr, args: [Expr])
+  | EOpt(guard: Option<Expr>)
+  | EPair(both: (Expr, Expr))
+  | EAt(pos: Pt)
+
+type Step<a> =
+  | Done(a)
+  | More(next: a -> Step<a>)
+type Tree<a> =
+  | Tip(a)
+  | Node(kids: [Tree<a>])
+
+let exprSrc = "type Expr =\n  | ENum(value: number)\n  | ECall(fn: Expr, args: [Expr])\n  | EOpt(guard: Option Expr)\n  | EPair(both: (Expr, Expr))\n"
+
+let size = e => switch e {
+  | ENum(_) => 1
+  | ECall(f, args) => size(f) + reduce((acc, x) => acc + size(x), 0, args)
+  | EOpt(g) => g |> Option.mapOr(0, size)
+  | EPair((a, b)) => size(a) + size(b)
+  | EAt(p) => p.x + p.y
+}
+
+let count = t => switch t {
+  | Tip(_) => 1
+  | Node(kids) => reduce((acc, k) => acc + count(k), 0, kids)
+}
+
+test("array, applied, tuple and record-alias fields", () =>
+  assertEq(
+    12,
+    size(
+      ECall(
+        ENum(0),
+        [
+          ENum(2),
+          EOpt(Some(ENum(3))),
+          EPair((ENum(4), ENum(5))),
+          EAt({ x: 3, y: 4 })
+        ]
+      )
+    )
+  ))
+
+test("a function field", () =>
+  let last = s => switch s {
+    | Done(v) => v
+    | More(f) => switch f(1) {
+        | Done(v) => v
+        | More(g) => switch g(2) { | Done(v) => v | More(_) => -1 }
+      }
+  } in
+    assertEq(3, last(More(x => More(y => Done(x + y))))))
+
+test("a declared parameter in a nested field", () =>
+  assertEq(3, count(Node([Tip(1), Node([Tip(2), Tip(3)])]))))
+
+test("an undeclared parameter is an error", () =>
+  has(
+    "unknown type parameter 'a' in constructor 'Mk'",
+    errorOf("type Foo = | Mk(x: a)")
+  ))
+
+testEach("the .d.ts has the TypeScript form", [
+  {
+    label: "array",
+    src: exprSrc,
+    want: "{ _tag: \"ECall\"; fn: Expr; args: Expr[] }"
+  },
+  {
+    label: "applied",
+    src: exprSrc,
+    want: "{ _tag: \"EOpt\"; guard: Option<Expr> }"
+  },
+  {
+    label: "tuple",
+    src: exprSrc,
+    want: "{ _tag: \"EPair\"; both: [Expr, Expr] }"
+  },
+  {
+    label: "function, uncurried",
+    src: "type Step a = | Fn(op: a -> a -> a)",
+    want: "{ _tag: \"Fn\"; op: (a: A, b: A) => A }"
+  },
+  {
+    label: "List",
+    src: "type Step a = | Batch(items: List a)",
+    want: "{ _tag: \"Batch\"; items: Iterable<A> }"
+  }
+], c => has(c.want, dts(c.src)))
+
+test("the formatter prints applied types with angle brackets", () =>
+  let once = formatted(exprSrc) in
+    do {
+      has("ECall(fn: Expr, args: [Expr])", once);
+      has("EOpt(guard: Option<Expr>)", once);
+      has("EPair(both: (Expr, Expr))", once);
+      isFormatted(once)
+    })

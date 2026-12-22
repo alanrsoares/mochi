@@ -564,7 +564,8 @@ let bindLoopParams = (env: SymEnv, params, i: number, fields: Map<string, Loc>) 
     ), (e, fs) => bindLoopParams(e, params, i + 1, fs))
 }
 
-/// An adjacent run of lambda `let … in`s: one recursive scope (ADR 0067).
+/// An adjacent run of lambda `let … in`s: one recursive scope (ADR 0067). A
+/// name that is already in the run starts the next one (ADR 0197).
 type LetRun = {
   binders: [(string, Ast.Span, Option<Ast.TypeExpr>, Ast.Expr)],
   tail: Ast.Expr
@@ -572,7 +573,7 @@ type LetRun = {
 
 let letRun = (e: Ast.Expr, acc) => switch e {
   | Ast.ELetIn(name, nameSpan, annot, value, body, _) => switch value {
-      | Ast.ELambda(_, _, _) => letRun(
+      | Ast.ELambda(_, _, _) when acc |> Array.find(((bound, _, _, _)) => bound == name) |> Option.isNone => letRun(
           body,
           Array.append((name, nameSpan, annot, value), acc)
         )

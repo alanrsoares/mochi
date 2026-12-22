@@ -1,0 +1,53 @@
+// How many diagnostics a program gets, and how a mismatch names a type.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, errorsOf, has, lacks } from "./support.mochi"
+
+test("check reports each switch that is not exhaustive", () => switch errorsOf("type C = | A | B\nlet f = c => switch c { | A => 1 }\nlet g = c => switch c { | B => 2 }") {
+  | [first, second] => do {
+      has("check: ", first);
+      has("missing B", first);
+      has("missing A", second)
+    }
+  | other => assertEq([], other)
+})
+
+testEach("inference reports one error per top-level let", [
+  {
+    label: "two lets",
+    src: "let a = add(1, true)\nlet b = mul(\"x\", 2)",
+    want: [
+      "type: cannot unify number with bool",
+      "type: cannot unify number with \"x\""
+    ]
+  },
+  {
+    label: "one nested call",
+    src: "let bad = add(true, add(false, 1))",
+    want: ["type: cannot unify number with bool"]
+  }
+], c => assertEq(c.want, errorsOf(c.src)))
+
+test("a lex error is the only one", () =>
+  assertEq(1, Array.length(errorsOf("let x = ^"))))
+
+let pointSrc = "type Point = { x: number, y: number }\n"
+
+testEach("a mismatch names the record alias, not its row", [
+  {
+    label: "value",
+    src: "extern origin : Point = \"m\" \"o\"\nlet bad = add(origin, 1)"
+  },
+  {
+    label: "type argument",
+    src: "extern pts : Array Point = \"m\" \"p\"\nextern useNums : Array number -> number = \"m\" \"u\"\nlet bad = useNums(pts)"
+  },
+  {
+    label: "arity hint",
+    src: "extern needs : Point -> number = \"m\" \"n\"\nlet bad = add(needs, 1)"
+  }
+], c =>
+  let error = errorOf(pointSrc ++ c.src) in
+    do {
+      has("Point", error);
+      lacks("{ x", error)
+    })

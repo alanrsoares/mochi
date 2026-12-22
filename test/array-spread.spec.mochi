@@ -1,0 +1,43 @@
+// Collection spreads: Array, List and Set share `SeqElem` (ADR 0001). A `#{…}`
+// without colons is a Set; `#{}` stays a Map.
+import { assertEq, ok, test, testEach } from "@mochi/test"
+import { errorOf, formatted, has } from "./support.mochi"
+
+test("an array spreads at the start, at the end and more than once", () =>
+  let xs = [2, 3] in
+    do {
+      assertEq([1, 2, 3], [1, ...xs]);
+      assertEq([2, 3, 4], [...xs, 4]);
+      assertEq([2, 3, 0, 2, 3], [...xs, 0, ...xs])
+    })
+
+test("a List spreads once and more than once", () => {
+  let xs = @{2, 3} in assertEq([1, 2, 3], @{1, ...xs} |> toArray);
+  let (a, b) = (@{1}, @{3}) in assertEq([1, 2, 3], @{...a, 2, ...b} |> toArray)
+})
+
+test("a Set literal and a Set spread drop duplicates", () => {
+  assertEq([1, 2], #{1, 2, 1} |> Set.toArray |> Array.sort);
+  let s = #{1, 2} in
+    assertEq([0, 1, 2, 3], #{0, ...s, 2, 3} |> Set.toArray |> Array.sort)
+})
+
+test("#{} and a literal with colons are Maps", () => {
+  assertEq(0, #{} |> Map.size);
+  assertEq(Some(1), Map.get("a", #{ "a": 1, "b": 2 }))
+})
+
+testEach("spreading an Array into another collection is a type error", [
+  { label: "List", src: "let xs = [1]\nlet r = @{...xs}" },
+  { label: "Set", src: "let xs = [1]\nlet r = #{...xs}" }
+], c => errorOf(c.src) |> Str.startsWith("type: ") |> ok)
+
+testEach("the formatter keeps spreads", [
+  { label: "List", src: "let r = @{1, ...xs}\n" },
+  { label: "Set", src: "let r = #{1, ...s}\n" }
+], c =>
+  let once = formatted(c.src) in
+    do {
+      has("...", once);
+      assertEq(once, formatted(once))
+    })

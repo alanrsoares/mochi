@@ -1,0 +1,1898 @@
+// packages/compiler/src/wasm/gen.mochi — the code of one expression.
+//
+// Every construct outside the backend's subset is an `unsupported` diagnostic
+// at its span, never a miscompile.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Code from "./code.mochi"
+import * as Layout from "./layout.mochi"
+import * as Context from "./context.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { spanKey, interpExprs } from "./lift.mochi"
+import { unprelude } from "./mono.mochi"
+import {
+  RF64,
+  RI32,
+  RUnit,
+  RStr,
+  RRef,
+  RNever,
+  unsupportedAt,
+  unsupported,
+  sleb,
+  orF64,
+  isRef,
+  join,
+  block,
+  uleb,
+  f64Bytes,
+  flat,
+  indexed,
+  errsOf,
+  structNew,
+  structGet,
+  arrNewFixed,
+  arrNewDefault,
+  arrGet,
+  arrSet,
+  arrLen,
+  arrCopy,
+  toI32,
+  toF64,
+  get,
+  tee,
+  set,
+  upTo
+} from "./code.mochi"
+import {
+  allSome,
+  setLabel,
+  mapLabel,
+  jsUnion,
+  recKey,
+  tupleFields,
+  repKey
+} from "./keys.mochi"
+import {
+  XRep,
+  XUnit,
+  XAny,
+  globalGet,
+  arrOf,
+  arrAt,
+  collOf,
+  strConst,
+  ctorAt,
+  repAt,
+  callOp,
+  tailTo,
+  InlineOp,
+  InlineCall,
+  helperStem,
+  collRoots,
+  rootCall,
+  inlineCalls,
+  recOf,
+  fieldOf,
+  maxOrd,
+  ordGet,
+  allOk,
+  pipeCall
+} from "./context.mochi"
+import { patPlan, dispatch, bindCode } from "./match.mochi"
+import {
+  EqRecord,
+  EqArray,
+  EqVariant,
+  eqShape,
+  numHash,
+  strHash,
+  structHash
+} from "./compare.mochi"
+import { jsArrName } from "./boundary.mochi"
+import { mathOp } from "./extern.mochi"
+
+let exprKind = e => switch e {
+  | Ast.EUnit(_) => "unit"
+  | Ast.ELambda(_, _, _) => "lambda with a parameter pattern"
+  | Ast.ETuple(_, _) => "tuple"
+  | Ast.EMap(_, _) => "map literal (only of a Map or Dict type)"
+  | Ast.ESet(_, _) => "set literal"
+  | _ => "expression"
+}
+
+let extraOr = (r, fallback: [Code.WasmRep]) => switch r {
+  | Ok(g) => g.extra
+  | Err(_) => fallback
+}
+
+// Both results, or every diagnostic either one carries.
+export let both = (ra, rb, build) => switch (ra, rb) {
+  | (Ok(a), Ok(b)) => Ok(build(a, b))
+  | _ => Err(errsOf(ra) ++ errsOf(rb))
+}
+
+// 0x21 local.set, last slot first: the values sit on the stack in slot order.
+let setAll = slots =>
+  Array.reverse(slots) |> Array.flatMap(s => [33] ++ uleb(s))
+
+// Operands in order, none in tail position. A failed operand keeps the locals
+// allocated so far, so the rest still report their own diagnostics.
+let genSeq = (ctx: Context.WasmCtx, es, extra0: [Code.WasmRep]) =>
+  let inner = { ...ctx, tail: false } in
+  let (seq, errs) = es
+    |> Array.reduce(
+      (acc, e) =>
+        let (s, errs) = acc in
+          switch gen(inner, e, s.extra) {
+            | Ok(g) => (
+                {
+                  codes: s.codes ++ [g.code],
+                  reps: s.reps ++ [g.rep],
+                  extra: g.extra
+                },
+                errs
+              )
+            | Err(more) => (s, errs ++ more)
+          },
+      ({ codes: [], reps: [], extra: extra0 }, [])
+    ) in
+    switch errs { | [] => Ok(seq) | _ => Err(errs) }
+
+// Binary operator -> (opcode, result type), given the operands' type.
+// f64.add/sub/mul/div 0xA0-0xA3; f64.lt/gt/le/ge 0x63-0x66; f64.eq 0x61;
+// i32.eq 0x46. Structural `==` and ordering of variants are not in the slice.
+let binOp = (name, rep) => switch (name, rep) {
+  | ("add", RF64) => Some((160, RF64))
+  | ("sub", RF64) => Some((161, RF64))
+  | ("mul", RF64) => Some((162, RF64))
+  | ("div", RF64) => Some((163, RF64))
+  | ("lt", RF64) => Some((99, RI32))
+  | ("gt", RF64) => Some((100, RI32))
+  | ("lte", RF64) => Some((101, RI32))
+  | ("gte", RF64) => Some((102, RI32))
+  | ("eq", RF64) => Some((97, RI32))
+  | ("eq", RI32) => Some((70, RI32))
+  | ("eq", RUnit) => Some((70, RI32))
+  | _ => None
+}
+
+// An array in the `Set` or `Map` record that holds it (0xFB 0 struct.new).
+let wrapColl = (ctx: Context.WasmCtx, label, a: Code.WasmArr, code, s: Context.WasmSeq, sp) =>
+  let nameAt = j =>
+    Array.get(j, s.reps)
+      |> Option.flatMap(r => switch r {
+        | RRef(i) => Map.get(i, ctx.names)
+        | _ => None
+      }) in
+    switch (Map.get(a.idx, ctx.names), nameAt(3), nameAt(4)) {
+      | (Some(k), Some(h), Some(g)) => switch Map.get("{${label}:${k},${label}Count:number,${label}Fill:number,${label}Idx:${h},${label}Log:${g}}", ctx.recs) {
+          | Some(r) => Ok(
+              {
+                code: code ++ structNew(r.idx),
+                rep: RRef(r.idx),
+                extra: s.extra
+              }
+            )
+          | None => unsupported("type of this Set or Map", sp)
+        }
+      | _ => unsupported("type of this Set or Map", sp)
+    }
+
+// A copy of the members or entries that a `Set` or `Map` owns: the first
+// `count` of its array, after a reroot and a compaction (ADR 0223, 0227,
+// 0229). 0xAB
+// i32.trunc_f64_u.
+let unwrapColl = (ctx: Context.WasmCtx, reps, code, extra: [Code.WasmRep], sp) => switch Array.head(reps) |> Option.flatMap(r => collOf(ctx, r)) {
+  | Some(r) => switch Array.head(r.fields) {
+      | Some(RRef(ai)) => let slot = ctx.base + Array.length(extra) in
+        let count = get(slot) ++ structGet(r.idx, 1) ++ [171] in
+          Ok(
+            {
+              code: code
+                ++ rootCall(collRoots(Map.values(ctx.fns)), r.idx)
+                ++ set(slot)
+                ++ count
+                ++ arrNewDefault(ai)
+                ++ set(slot + 1)
+                ++ get(slot + 1)
+                ++ [65, 0]
+                ++ get(slot)
+                ++ structGet(r.idx, 0)
+                ++ [65, 0]
+                ++ count
+                ++ arrCopy(ai)
+                ++ get(slot + 1),
+              rep: RRef(ai),
+              extra: extra ++ [RRef(r.idx), RRef(ai)]
+            }
+          )
+      | _ => unsupported("type of this Set or Map", sp)
+    }
+  | None => unsupported("type of this Set or Map", sp)
+}
+
+// Field `j` of a `Set` or `Map` record (ADR 0227).
+let unwrapField = (ctx: Context.WasmCtx, s: Context.WasmSeq, code, j, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
+  | Some(r) => Ok(
+      {
+        code: code ++ structGet(r.idx, j),
+        rep: Array.get(j, r.fields) |> Option.unwrapOr(RNever),
+        extra: s.extra
+      }
+    )
+  | None => unsupported("type of this Set or Map", sp)
+}
+
+// A `Set` or `Map` record with its array replaced, the record back (ADR
+// 0227): 0xFB 5 struct.set on field 0.
+let relink = (ctx: Context.WasmCtx, s: Context.WasmSeq, m, xs, slot, sp) => switch Array.head(s.reps) |> Option.flatMap(r => collOf(ctx, r)) {
+  | Some(r) => Ok(
+      {
+        code: m
+          ++ tee(slot)
+          ++ xs
+          ++ [251, 5]
+          ++ uleb(r.idx)
+          ++ [0]
+          ++ get(slot),
+        rep: RRef(r.idx),
+        extra: s.extra ++ [RRef(r.idx)]
+      }
+    )
+  | None => unsupported("type of this Set or Map", sp)
+}
+
+// `a ++ b` on arrays: both into fresh locals, then a new array of the summed
+// length that each is copied into (0x6A i32.add).
+let concatArrs = (ctx: Context.WasmCtx, a: Code.WasmArr, ca, cb, extra: [Code.WasmRep]) =>
+  let sa = ctx.base + Array.length(extra) in
+  let sb = sa + 1 in
+  let d = sa + 2 in
+    {
+      code: ca
+        ++ cb
+        ++ setAll([sa, sb])
+        ++ get(sa)
+        ++ arrLen
+        ++ get(sb)
+        ++ arrLen
+        ++ [106]
+        ++ arrNewDefault(a.idx)
+        ++ tee(d)
+        ++ [65, 0]
+        ++ get(sa)
+        ++ [65, 0]
+        ++ get(sa)
+        ++ arrLen
+        ++ arrCopy(a.idx)
+        ++ get(d)
+        ++ get(sa)
+        ++ arrLen
+        ++ get(sb)
+        ++ [65, 0]
+        ++ get(sb)
+        ++ arrLen
+        ++ arrCopy(a.idx)
+        ++ get(d),
+      rep: RRef(a.idx),
+      extra: extra ++ [RRef(a.idx), RRef(a.idx), RRef(a.idx)]
+    }
+
+// The most elements one array.new_fixed takes: engines refuse more.
+let maxFixed = 10000
+
+// An array literal (ADR 0169): its elements into array.new_fixed. With
+// spreads, each run of elements is such a literal and the parts concatenate
+// left to right. A run longer than `maxFixed` is split into such runs.
+let genArr = (ctx: Context.WasmCtx, elems, extra: [Code.WasmRep], sp) => switch arrAt(ctx, sp) {
+  | Some(a) => let parts = elems
+      |> Array.reduce(
+        (acc, el) => switch (el, Array.get(Array.length(acc) - 1, acc)) {
+          | (Ast.SEExpr(x), Some(Ok(run))) when Array.length(run) < maxFixed => Array.take(
+              Array.length(acc) - 1,
+              acc
+            )
+              ++ [Ok(run ++ [x])]
+          | (Ast.SEExpr(x), _) => acc ++ [Ok([x])]
+          | (Ast.SESpread(x), _) => acc ++ [Err(x)]
+        },
+        []
+      ) in
+    let inner = { ...ctx, tail: false } in
+    // A set literal spreads a `Set`: its array (ADR 0201).
+    let spread = (x, ex) =>
+      let? g = gen(inner, x, ex) in
+        switch collOf(ctx, g.rep) {
+          | Some(_) => unwrapColl(ctx, [g.rep], g.code, g.extra, sp)
+          | None => Ok(g)
+        } in
+    let one = (part, ex) => switch part {
+      | Ok(xs) => genSeq(inner, xs, ex)
+          |> Result.map(q =>
+            {
+              code: flat(q.codes) ++ arrNewFixed(a.idx, Array.length(xs)),
+              rep: RRef(a.idx),
+              extra: q.extra
+            })
+      | Err(x) => spread(x, ex)
+    } in
+      switch parts {
+        | [] => Ok({ code: arrNewFixed(a.idx, 0), rep: RRef(a.idx), extra })
+        | [Err(x)] =>
+          // `[...xs]` is a new array, as on JS: it copies, so `==` never sees
+          // the same array (ADR 0200).
+          let? g = spread(x, extra) in
+            Ok(concatArrs(ctx, a, g.code, arrNewFixed(a.idx, 0), g.extra))
+        | [first, ...rest] => let? g0 = one(first, extra) in
+            rest
+              |> Array.reduce(
+                (acc, part) =>
+                  let? g = acc in
+                  let? h = one(part, g.extra) in
+                    Ok(concatArrs(ctx, a, g.code, h.code, h.extra)),
+                Ok(g0)
+              )
+      }
+  | None => unsupported(
+      "array (only arrays of number, bool, string, closed records, variants, functions and arrays)",
+      sp
+    )
+}
+
+// The `__wasm_` intrinsics of `arrays.mochi` (ADR 0169), on arguments in `s`.
+let genIntrinsic = (ctx: Context.WasmCtx, name, s, sp) =>
+  let slot = ctx.base + Array.length(s.extra) in
+  let firstArr = Array.head(s.reps) |> Option.flatMap(r => arrOf(ctx, r)) in
+    switch (name, s.codes, firstArr) {
+      | ("__wasm_len", [xs], _) => Ok(
+          { code: xs ++ arrLen ++ toF64, rep: RF64, extra: s.extra }
+        )
+      | ("__wasm_at", [xs, i], Some(a)) => Ok(
+          { code: xs ++ i ++ toI32 ++ arrGet(a), rep: a.elem, extra: s.extra }
+        )
+      | ("__wasm_setOf", [xs, n, f, ix, log], Some(a)) =>
+        // A `Set` or `Map` record from its five fields (ADR 0201, 0221,
+        // 0227, 0229), and each field back.
+        wrapColl(ctx, setLabel, a, xs ++ n ++ f ++ ix ++ log, s, sp)
+      | ("__wasm_mapOf", [xs, n, f, ix, log], Some(a)) => wrapColl(
+          ctx,
+          mapLabel,
+          a,
+          xs ++ n ++ f ++ ix ++ log,
+          s,
+          sp
+        )
+      | ("__wasm_setRaw", [m], _) => unwrapField(ctx, s, m, 0, sp)
+      | ("__wasm_mapRaw", [m], _) => unwrapField(ctx, s, m, 0, sp)
+      | ("__wasm_setCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
+      | ("__wasm_mapCount", [m], _) => unwrapField(ctx, s, m, 1, sp)
+      | ("__wasm_setFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_mapFill", [m], _) => unwrapField(ctx, s, m, 2, sp)
+      | ("__wasm_setIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_mapIdx", [m], _) => unwrapField(ctx, s, m, 3, sp)
+      | ("__wasm_setLog", [m], _) => unwrapField(ctx, s, m, 4, sp)
+      | ("__wasm_mapLog", [m], _) => unwrapField(ctx, s, m, 4, sp)
+      | ("__wasm_setRelink", [m, xs], _) => relink(ctx, s, m, xs, slot, sp)
+      | ("__wasm_mapRelink", [m, xs], _) => relink(ctx, s, m, xs, slot, sp)
+      | ("__wasm_hash", [x], _) => switch Array.head(s.reps) {
+          | Some(RStr) => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
+              | (Some(len), Some(code), Some(isStr)) => Ok(
+                  strHash(x, { len, code, isStr }, slot, s.extra)
+                )
+              | _ => unsupported("string operation 'hash' (import missing)", sp)
+            }
+          | Some(RRef(i)) => Ok(structHash(ctx, i, x, s.extra))
+          | r => Ok(numHash(r, x, slot, s.extra))
+        }
+      | ("__wasm_hashes", [x], _) =>
+        // Whether `__wasm_hash` spreads keys of this rep, so a bulk index
+        // build can put the keys of another rep in one collision list at once.
+        let hashes = switch Array.head(s.reps) {
+          | Some(RF64) => 1
+          | Some(RI32) => 1
+          | Some(RStr) => 1
+          | Some(RRef(i)) =>
+            // A struct key hashes by shape (ADR 0222), so a bulk build must
+            // insert it by its hash, as a lookup reads it.
+            switch eqShape(ctx, i) {
+              | EqRecord(_) => 1
+              | EqVariant(_, _) => 1
+              | EqArray(_) => 1
+              | _ => 0
+            }
+          | _ => 0
+        } in
+          Ok({ code: x ++ [26, 65, hashes], rep: RI32, extra: s.extra })
+      | ("__wasm_setElems", [xs], _) => unwrapColl(ctx, s.reps, xs, s.extra, sp)
+      | ("__wasm_mapEntries", [xs], _) => unwrapColl(
+          ctx,
+          s.reps,
+          xs,
+          s.extra,
+          sp
+        )
+      | ("__wasm_toJs", [x], _) =>
+        // A `Task`'s `Result` as its JS value, and back (ADR 0215).
+        switch s.reps {
+          | [RRef(i)] when Map.has(i, ctx.tojs) => Ok(
+              {
+                code: x
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0)),
+                rep: RStr,
+                extra: s.extra
+              }
+            )
+          | _ => unsupported("Task result that does not cross to JS", sp)
+        }
+      | ("__wasm_fromJs", [x], _) => switch repAt(ctx, sp) {
+          | RRef(i) when Map.has(i, ctx.froms) => Ok(
+              {
+                code: x
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.froms) |> Option.unwrapOr(0)),
+                rep: RRef(i),
+                extra: s.extra
+              }
+            )
+          | _ => unsupported("Task result that does not cross from JS", sp)
+        }
+      | ("__wasm_jsTask", [c], _) =>
+        // The host's `task` takes the closure's code (0x70 funcref) and the
+        // closure as an `externref` (0xFB 0x1B extern.convert_any), and gives
+        // a JS thunk that runs it through `WebAssembly.promising`.
+        switch (s.reps, Map.get("task", ctx.imports)) {
+          | ([RRef(i)], Some(imp)) => switch Map.get(i, ctx.arrows) {
+              | Some(a) => Ok(
+                  {
+                    code: c
+                      ++ [33]
+                      ++ uleb(slot)
+                      ++ [32]
+                      ++ uleb(slot)
+                      ++ structGet(a.clo, 0)
+                      ++ [32]
+                      ++ uleb(slot)
+                      ++ [251, 27, 16]
+                      ++ uleb(imp),
+                    rep: RStr,
+                    extra: s.extra ++ [RRef(i)]
+                  }
+                )
+              | None => unsupported("Task closure", sp)
+            }
+          | _ => unsupported("Task closure", sp)
+        }
+      | ("__wasm_fsqrt", [x], _) =>
+        // The prelude's `sqrt`, `min` and `max`: f64.sqrt 0x9F, f64.min 0xA4 and
+        // f64.max 0xA5, which treat NaN and -0 as `Math.sqrt`, `Math.min` and
+        // `Math.max` do.
+        Ok({ code: x ++ [159], rep: RF64, extra: s.extra })
+      | ("__wasm_fmin", [a, b], _) => Ok(
+          { code: a ++ b ++ [164], rep: RF64, extra: s.extra }
+        )
+      | ("__wasm_fmax", [a, b], _) => Ok(
+          { code: a ++ b ++ [165], rep: RF64, extra: s.extra }
+        )
+      | ("__wasm_lt", [a, b], _) =>
+        // `a < b` on numbers, or on strings by `compare` (ADR 0189); on bools
+        // i32.lt_u 0x49; on a struct type its compare function below 0
+        // (ADR 0193).
+        switch s.reps {
+          | [RF64, RF64] => Ok(
+              { code: a ++ b ++ [99], rep: RI32, extra: s.extra }
+            )
+          | [RStr, RStr] => strCall(
+              ctx,
+              "compare",
+              a ++ b,
+              [65, 0, 72],
+              RI32,
+              s.extra,
+              sp
+            )
+          | [RUnit, RUnit] => Ok(
+              { code: a ++ b ++ [73], rep: RI32, extra: s.extra }
+            )
+          | [RI32, RI32] => Ok(
+              { code: a ++ b ++ [73], rep: RI32, extra: s.extra }
+            )
+          | [RRef(i), RRef(_)] when Map.has(i, ctx.cmps) => Ok(
+              {
+                code: a
+                  ++ b
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.cmps) |> Option.unwrapOr(0))
+                  ++ [65, 0, 72],
+                rep: RI32,
+                extra: s.extra
+              }
+            )
+          | _ => unsupported(
+              "order on this type (not on functions, or a type that may hold one)",
+              sp
+            )
+        }
+      | ("__wasm_eq", [a, b], _) =>
+        // `a == b` by the operands' rep, as `==` compiles (ADR 0179): a lib
+        // helper does not depend on the span table, which a graph can lose.
+        switch s.reps |> Array.reduce(join, RNever) {
+          | RF64 => Ok({ code: a ++ b ++ [97], rep: RI32, extra: s.extra })
+          | RStr => strCall(ctx, "equals", a ++ b, [], RI32, s.extra, sp)
+          | RRef(i) when Map.has(i, ctx.eqs) => Ok(
+              {
+                code: a
+                  ++ b
+                  ++ [16]
+                  ++ uleb(Map.get(i, ctx.eqs) |> Option.unwrapOr(0)),
+                rep: RI32,
+                extra: s.extra
+              }
+            )
+          | RRef(_) => unsupported(
+              "equality on this type (not on functions, or a type that may hold one)",
+              sp
+            )
+          | _ => Ok({ code: a ++ b ++ [70], rep: RI32, extra: s.extra })
+        }
+      | ("__wasm_keyEq", [a, b], _) => switch s.reps |> Array.reduce(join, RNever) {
+          | RF64 =>
+            // SameValueZero, as a JS `Set` or `Map` finds a number key
+            // (ADR 0196): `a == b`, or both NaN. f64.eq 0x61, f64.ne 0x62,
+            // i32.and 0x71, i32.or 0x72.
+            let both = get(slot) ++ get(slot + 1) in
+              Ok(
+                {
+                  code: a
+                    ++ set(slot)
+                    ++ b
+                    ++ set(slot + 1)
+                    ++ both
+                    ++ [97]
+                    ++ get(slot)
+                    ++ get(slot)
+                    ++ [98]
+                    ++ get(slot + 1)
+                    ++ get(slot + 1)
+                    ++ [98, 113, 114],
+                  rep: RI32,
+                  extra: s.extra ++ [RF64, RF64]
+                }
+              )
+          | _ => genIntrinsic(ctx, "__wasm_eq", s, sp)
+        }
+      | ("__wasm_setKey", [x], _) =>
+        // A set stores `-0` as `0`, like a JS `Set`: `x + 0` changes no other
+        // number (0x44 f64.const 0, 0xa0 f64.add).
+        let rep = Array.head(s.reps) |> Option.unwrapOr(RNever) in
+          Ok(
+            {
+              code: rep == RF64 ? x ++ [68] ++ f64Bytes(0) ++ [160] : x,
+              rep,
+              extra: s.extra
+            }
+          )
+      | ("__wasm_new", [n], _) => switch arrAt(ctx, sp) {
+          | Some(a) => Ok(
+              {
+                code: n ++ toI32 ++ arrNewDefault(a.idx),
+                rep: RRef(a.idx),
+                extra: s.extra
+              }
+            )
+          | None => unsupported("array type of '${name}'", sp)
+        }
+      | ("__wasm_set", [xs, i, v], Some(a)) => Ok(
+          {
+            code: xs
+              ++ tee(slot)
+              ++ i
+              ++ toI32
+              ++ v
+              ++ arrSet(a.idx)
+              ++ get(slot),
+            rep: RRef(a.idx),
+            extra: s.extra ++ [RRef(a.idx)]
+          }
+        )
+      | ("__wasm_copy", [dst, at, src, from, n], Some(a)) => Ok(
+          {
+            code: dst
+              ++ tee(slot)
+              ++ at
+              ++ toI32
+              ++ src
+              ++ from
+              ++ toI32
+              ++ n
+              ++ toI32
+              ++ arrCopy(a.idx)
+              ++ get(slot),
+            rep: RRef(a.idx),
+            extra: s.extra ++ [RRef(a.idx)]
+          }
+        )
+      | ("__wasm_strLen", [x], _) => strCall(
+          ctx,
+          "length",
+          x,
+          toF64,
+          RF64,
+          s.extra,
+          sp
+        )
+      | ("__wasm_strCode", [x, i], _) => strCall(
+          ctx,
+          "charCodeAt",
+          x ++ i ++ toI32,
+          toF64,
+          RF64,
+          s.extra,
+          sp
+        )
+      | ("__wasm_strSub", [x, a, b], _) => strCall(
+          ctx,
+          "substring",
+          x ++ a ++ toI32 ++ b ++ toI32,
+          [],
+          RStr,
+          s.extra,
+          sp
+        )
+      | ("__wasm_strFrom", [n], _) => strCall(
+          ctx,
+          "fromCharCode",
+          n ++ toI32,
+          [],
+          RStr,
+          s.extra,
+          sp
+        )
+      | _ => unsupported("intrinsic '${name}'", sp)
+    }
+
+// A call to the imported function `name` on the operands in `code`, then
+// `after`, as a value of type `rep`.
+let strCall = (ctx: Context.WasmCtx, name, code, after, rep, extra: [Code.WasmRep], sp) => switch Map.get(name, ctx.imports) {
+  | Some(i) => Ok({ code: code ++ [16] ++ uleb(i) ++ after, rep, extra })
+  | None => unsupported("string operation '${name}' (import missing)", sp)
+}
+
+// A saturated call to an extern, each value converted at the boundary
+// (ADR 0206). A unit argument is dropped and a unit result is 0; a type
+// variable converts by the rep its value has at the call (ADR 0216).
+let externCall = (ctx: Context.WasmCtx, name, s: Context.WasmSeq, sp) => switch Map.get(name, ctx.externs) {
+  | Some(x) when Array.length(s.codes) == Array.length(x.params) => let host = (n, code) => switch Map.get(n, ctx.imports) {
+      | Some(i) => Ok(code ++ [16] ++ uleb(i))
+      | None => unsupported("extern '${name}' (import '${n}' missing)", sp)
+    } in
+    let toJs = (r, c) => switch r {
+      | RF64 => host("boxNum", c)
+      | RI32 => host("boxBool", c)
+      | RUnit => host("unit", c ++ [26])
+      | RStr => Ok(c)
+      | RRef(i) when Map.has(i, ctx.tojs) =>
+        // A struct type through its converter (ADR 0228).
+        Ok(c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0)))
+      | RRef(i) when Map.has(i, ctx.cbs) =>
+        // A closure as a JS function (ADR 0228): 0xFB 0x1B
+        // extern.convert_any, 0xD2 ref.func of its wrapper.
+        host(
+          "callback",
+          c ++ [251, 27, 210] ++ uleb(Map.get(i, ctx.cbs) |> Option.unwrapOr(0))
+        )
+      | _ => unsupported(
+          "extern '${name}' with a type variable at a struct type",
+          sp
+        )
+    } in
+    let? codes = allOk(
+      indexed(s.codes)
+        |> map(jc =>
+          let (j, c) = jc in
+            switch (Array.get(j, x.params), Array.get(j, s.reps)) {
+              | (Some(XUnit), _) => Ok(c ++ [26])
+              | (Some(XAny), Some(r)) => toJs(r, c)
+              | _ => Ok(c ++ (Array.get(j, x.args) |> Option.unwrapOr([])))
+            })
+    ) in
+    let call = flat(codes) ++ x.call in
+    let? out = switch x.result {
+      | XRep(r) => Ok({ code: call ++ x.back, rep: r })
+      | XUnit => Ok({ code: call ++ [65, 0], rep: RUnit })
+      | XAny => switch repAt(ctx, sp) {
+          | RUnit => Ok({ code: call ++ [26, 65, 0], rep: RUnit })
+          | RF64 => host("unboxNum", call)
+              |> Result.map(c => { code: c, rep: RF64 })
+          | RI32 => host("unboxBool", call)
+              |> Result.map(c => { code: c, rep: RI32 })
+          | RStr => Ok({ code: call, rep: RStr })
+          | _ => unsupported(
+              "extern '${name}' with a type variable at a struct type",
+              sp
+            )
+        }
+    } in
+      Ok({ code: out.code, rep: out.rep, extra: s.extra })
+  | _ => unsupported("partial application of extern '${name}'", sp)
+}
+
+// A JSX element's children as a JS array (ADR 0228): 0x10 call `arrNew`,
+// then each child converted by its rep and pushed, in order.
+let genJsArr = (ctx: Context.WasmCtx, kids, extra: [Code.WasmRep], sp) =>
+  let host = n => Map.get(n, ctx.imports) |> Option.map(i => [16] ++ uleb(i)) in
+  let conv = (r, c) => switch r {
+    | RF64 => host("boxNum") |> Option.map(h => c ++ h)
+    | RI32 => host("boxBool") |> Option.map(h => c ++ h)
+    | RUnit => host("unit") |> Option.map(h => c ++ [26] ++ h)
+    | RStr => Some(c)
+    | RRef(i) when Map.has(i, ctx.tojs) => Some(
+        c ++ [16] ++ uleb(Map.get(i, ctx.tojs) |> Option.unwrapOr(0))
+      )
+    | RRef(i) when Map.has(i, ctx.cbs) => host("callback")
+        |> Option.map(h =>
+          c
+            ++ [251, 27, 210]
+            ++ uleb(Map.get(i, ctx.cbs) |> Option.unwrapOr(0))
+            ++ h)
+    | _ => None
+  } in
+  let? s = genSeq(ctx, kids, extra) in
+  let slot = ctx.base + Array.length(s.extra) in
+    switch (host("arrNew"), host("arrPush")) {
+      | (Some(fresh), Some(push)) => let? pushes = allOk(
+          indexed(s.codes)
+            |> map(jc =>
+              let (j, c) = jc in
+                switch conv(Array.get(j, s.reps) |> Option.unwrapOr(RNever), c) {
+                  | Some(x) => Ok(get(slot) ++ x ++ push)
+                  | None => unsupported("JSX child of this type", sp)
+                })
+        ) in
+          Ok(
+            {
+              code: fresh ++ set(slot) ++ flat(pushes) ++ get(slot),
+              rep: RStr,
+              extra: s.extra ++ [RStr]
+            }
+          )
+      | _ => unsupported("JSX children (import missing)", sp)
+    }
+
+let newCtor = (c: Layout.WasmCtor, payload, extra: [Code.WasmRep]) =>
+  {
+    code: [65] ++ sleb(c.tag) ++ payload ++ structNew(c.idx),
+    rep: RRef(c.base),
+    extra
+  }
+
+// A condition as an i32: a mixed union's JS value unboxes (ADR 0217).
+let genCond = (ctx: Context.WasmCtx, c, extra: [Code.WasmRep]) =>
+  gen({ ...ctx, tail: false }, c, extra) |> Result.map(g => fitTo(ctx, g, RI32))
+
+// `a && b` is `if a then b else false`; `a || b` is `if a then true else b`.
+// 0x04 if, 0x05 else, 0x0B end; 0x41 i32.const.
+let genOp = (ctx: Context.WasmCtx, op, args, extra: [Code.WasmRep], sp) => switch (op, args) {
+  | ("and", [a, b]) => let ga = genCond(ctx, a, extra) in
+    let gb = genCond({ ...ctx, depth: ctx.depth + 1 }, b, extraOr(ga, extra)) in
+      both(ga, gb, (x, y) =>
+        {
+          code: x.code ++ [4, 127] ++ y.code ++ [5, 65, 0, 11],
+          rep: RI32,
+          extra: y.extra
+        })
+  | ("or", [a, b]) => let ga = genCond(ctx, a, extra) in
+    let gb = genCond({ ...ctx, depth: ctx.depth + 1 }, b, extraOr(ga, extra)) in
+      both(ga, gb, (x, y) =>
+        {
+          code: x.code ++ [4, 127, 65, 1, 5] ++ y.code ++ [11],
+          rep: RI32,
+          extra: y.extra
+        })
+  | ("negate", [a]) =>
+    // f64.neg 0x9A; i32.eqz 0x45.
+    let? ga = gen({ ...ctx, tail: false }, a, extra) in
+      Ok({ code: ga.code ++ [154], rep: RF64, extra: ga.extra })
+  | ("not", [a]) => let? ga = gen({ ...ctx, tail: false }, a, extra) in
+      Ok({ code: ga.code ++ [69], rep: RI32, extra: ga.extra })
+  | ("mod", [_, _]) => let? s = genSeq(ctx, args, extra) in
+      switch Map.get("floorMod", ctx.rt) {
+        | Some(f) => Ok(
+            { code: flat(s.codes) ++ callOp(ctx, f), rep: RF64, extra: s.extra }
+          )
+        | None => unsupported("operator 'mod' (runtime helper missing)", sp)
+      }
+  | ("concat", [_, _]) => let? s = genSeq(ctx, args, extra) in
+    let rep = s.reps |> Array.reduce(join, RNever) in
+      switch (s.codes, arrOf(ctx, rep)) {
+        | ([ca, cb], Some(a)) => Ok(concatArrs(ctx, a, ca, cb, s.extra))
+        | _ when rep == RStr => strCall(
+            ctx,
+            "concat",
+            flat(s.codes),
+            [],
+            RStr,
+            s.extra,
+            sp
+          )
+        | _ => unsupported("operator 'concat' (only on arrays and strings)", sp)
+      }
+  | ("eq", [_, _]) when argsRep(ctx, args) == RStr => let? s = genSeq(
+      ctx,
+      args,
+      extra
+    ) in
+      strCall(ctx, "equals", flat(s.codes), [], RI32, s.extra, sp)
+  | ("eq", [_, _]) when isRef(argsRep(ctx, args)) => let? s0 = genSeq(
+      ctx,
+      args,
+      extra
+    ) in
+    let s = fitPair(ctx, s0) in
+      switch s.reps |> Array.reduce(join, RNever) {
+        | RRef(i) when Map.has(i, ctx.eqs) => Ok(
+            {
+              code: flat(s.codes)
+                ++ [16]
+                ++ uleb(Map.get(i, ctx.eqs) |> Option.unwrapOr(0)),
+              rep: RI32,
+              extra: s.extra
+            }
+          )
+        | _ => unsupported(
+            "operator 'eq' on this type (not on functions, or a type that may hold one)",
+            sp
+          )
+      }
+  | (_, [_, _]) => let? s = genSeq(ctx, args, extra) in
+      // An operand that never returns takes the other one's type.
+      switch binOp(op, s.reps |> Array.reduce(join, RNever) |> orF64) {
+        | Some((code, rep)) => Ok(
+            { code: flat(s.codes) ++ [code], rep, extra: s.extra }
+          )
+        | None => unsupported("operator '${op}'", sp)
+      }
+  | _ => unsupported("operator '${op}'", sp)
+}
+
+// Whether an operator, `compare` or `show` takes a mixed union's JS value,
+// which a string builtin traps on (ADR 0217). A binding, an extern or a
+// top-level function of that name is not the prelude's, as `genCall`
+// resolves it.
+let mixedUse = (ctx: Context.WasmCtx, f, tag, args) =>
+  let prelude = unprelude(f) in
+  let name = prelude |> Option.unwrapOr(f) in
+  let builtin = Option.isSome(
+    prelude
+  ) || !(isBound(ctx, name) || Map.has(name, ctx.externs)) in
+  let checked = tag == Some("op")
+    ? name != "and" && name != "or"
+    : name == "compare" || name == "show" && builtin in
+    checked && (Array.find(a => mixedAt(ctx, a), args) |> Option.isSome)
+
+// `==`, `compare` and `show` on a mixed union run the runtime's on the JS
+// values, as the JS backend does: each operand boxes first (ADR 0218).
+// Another operator on one is a diagnostic.
+let genMixed = (ctx: Context.WasmCtx, name, args, extra: [Code.WasmRep], sp) =>
+  let host = (imp, rep) =>
+    let? s = genSeq(ctx, args, extra) in
+    let codes = indexed(s.codes)
+      |> map(ic =>
+        let (i, c) = ic in
+        let r = Array.get(i, s.reps) |> Option.unwrapOr(RStr) in
+          fitUnion(ctx, { code: c, rep: r, extra: s.extra }, RStr).code) in
+      switch Map.get(imp, ctx.imports) {
+        | Some(i) => Ok(
+            { code: flat(codes) ++ [16] ++ uleb(i), rep, extra: s.extra }
+          )
+        | None => unsupported("'${name}' on a union (import missing)", sp)
+      } in
+    switch (name, args) {
+      | ("eq", [_, _]) => host("eqAny", RI32)
+      | ("compare", [_, _]) =>
+        // 0xB7 f64.convert_i32_s: `compare` is a number.
+        host("compareAny", RI32)
+          |> Result.map(g => { ...g, code: g.code ++ [183], rep: RF64 })
+      | ("show", [_]) => host("show", RStr)
+      | _ => unsupported("'${name}' on a union of more than one base type", sp)
+    }
+
+// Whether the value of `e` is a mixed union's JS value (ADR 0217) or an
+// `extern type`'s (ADR 0219).
+let mixedAt = (ctx: Context.WasmCtx, e) =>
+  Map.get(spanKey(exprSpan(e)), ctx.tys)
+    |> Option.exists(t => switch t {
+      | Types.TyOneOf(ms) => jsUnion(ms)
+      | Types.TyCon("$host", []) => true
+      | _ => false
+    })
+
+// Whether a name is a local, a top-level function or value, or a function
+// that already failed: each shadows a constructor and the prelude.
+let isBound = (ctx: Context.WasmCtx, name) =>
+  Map.has(
+    name,
+    ctx.scope
+  ) || Map.has(
+    name,
+    ctx.fns
+  ) || Map.has(name, ctx.globals) || Set.has(name, ctx.failed)
+
+let argsRep = (ctx: Context.WasmCtx, args) =>
+  args |> map(a => repAt(ctx, exprSpan(a))) |> Array.reduce(join, RNever)
+
+// A saturated call to a top-level function the module defines, or a
+// saturated constructor. A binding shadows a constructor of the same name, as
+// in inference. A call to a function that already failed adds no second
+// diagnostic. A name in the prelude spelling is the prelude's, and no
+// binding or extern shadows it (ADR 0198).
+let genCall = (ctx: Context.WasmCtx, spelled, args, extra: [Code.WasmRep], sp) =>
+  let s = genSeq(ctx, args, extra) in
+  let prelude = unprelude(spelled) in
+  let name = prelude |> Option.unwrapOr(spelled) in
+  let bound = Option.isNone(prelude) && isBound(ctx, name) in
+    switch bound ? None : ctorAt(ctx, name, repAt(ctx, sp)) {
+      | None when !bound && Option.isNone(prelude) && Map.has(name, ctx.externs) => s
+          |> Result.flatMap(ok => externCall(ctx, name, ok, sp))
+      | None when // `compare` is -1, 0 or 1: on numbers `(a > b) - (a < b)` in two
+// locals; on strings the import, by UTF-16 code units as JS orders; on
+// bools the same in i32; on a struct type its compare function (ADR 0193).
+// Two records of different types fit one type first (ADR 0194).
+!bound && name == "compare" && Array.length(args) == 2 => s
+          |> Result.map(s0 => fitPair(ctx, s0))
+          |> Result.flatMap(ok => switch ok.reps {
+            | [RF64, RF64] => let slot = ctx.base + Array.length(ok.extra) in
+              let both = get(slot) ++ get(slot + 1) in
+                Ok(
+                  {
+                    code: flat(ok.codes)
+                      ++ set(slot + 1)
+                      ++ set(slot)
+                      ++ both
+                      ++ [100]
+                      ++ both
+                      ++ [99, 107, 183],
+                    rep: RF64,
+                    extra: ok.extra ++ [RF64, RF64]
+                  }
+                )
+            | [RStr, RStr] => strCall(
+                ctx,
+                "compare",
+                flat(ok.codes),
+                [183],
+                RF64,
+                ok.extra,
+                sp
+              )
+            | [RUnit, RUnit] =>
+              // Two units are equal: drop both (0x1A), then 0.
+              Ok(
+                {
+                  code: flat(ok.codes) ++ [26, 26, 68] ++ f64Bytes(0),
+                  rep: RF64,
+                  extra: ok.extra
+                }
+              )
+            | [RI32, RI32] => let slot = ctx.base + Array.length(ok.extra) in
+              let both = get(slot) ++ get(slot + 1) in
+                Ok(
+                  {
+                    code: flat(ok.codes)
+                      ++ set(slot + 1)
+                      ++ set(slot)
+                      ++ both
+                      ++ [75]
+                      ++ both
+                      ++ [73, 107, 183],
+                    rep: RF64,
+                    extra: ok.extra ++ [RI32, RI32]
+                  }
+                )
+            | [RRef(i), RRef(j)] when i == j && Map.has(i, ctx.cmps) => Ok(
+                {
+                  code: flat(ok.codes)
+                    ++ [16]
+                    ++ uleb(Map.get(i, ctx.cmps) |> Option.unwrapOr(0))
+                    ++ [183],
+                  rep: RF64,
+                  extra: ok.extra
+                }
+              )
+            | reps when Array.contains(RNever, reps) =>
+              // A dead operand makes the call dead too, with no diagnostic.
+              Ok({ code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra })
+            | _ => unsupported(
+                "call to 'compare' (not on functions, or a type that may hold one)",
+                sp
+              )
+          })
+      | None when // `mono.mochi` resolves `show` on a number, bool or string.
+!bound && name == "show" => s
+          |> Result.flatMap(ok => switch ok.reps {
+            | [RRef(i)] when Map.has(i, ctx.shows) =>
+              // The show function of the type (ADR 0226).
+              Ok(
+                {
+                  code: flat(ok.codes)
+                    ++ [16]
+                    ++ uleb(Map.get(i, ctx.shows) |> Option.unwrapOr(0)),
+                  rep: RStr,
+                  extra: ok.extra
+                }
+              )
+            | [RNever] => Ok(
+                { code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra }
+              )
+            | _ => unsupported(
+                "show of this type (not a function, a `Dict`, or a record with an optional field or more than ${show(maxOrd)} fields)",
+                sp
+              )
+          })
+      | None when !bound && Str.startsWith("__wasm_", name) => s
+          |> Result.flatMap(ok => genIntrinsic(ctx, name, ok, sp))
+      | None when !bound && Option.isSome(mathOp(name)) && Array.length(args) == 1 => s
+          |> Result.flatMap(ok => switch (mathOp(name), ok.reps) {
+            | (Some(op), [RF64]) => Ok(
+                { code: flat(ok.codes) ++ [op], rep: RF64, extra: ok.extra }
+              )
+            | (Some(_), [RNever]) =>
+              // An operand that never returns, or a failed value: the call is
+              // dead too (0x00 unreachable) and adds no diagnostic.
+              Ok({ code: flat(ok.codes) ++ [0], rep: RNever, extra: ok.extra })
+            | _ => unsupported("call to '${name}' (only on a number)", sp)
+          })
+      | Some(c) when Array.length(args) == Array.length(c.fields) => s
+          |> Result.map(ok =>
+            // A record argument fits the payload's record type (ADR 0194).
+            let fit = fitSeq(ctx, ok, c.fields) in
+              newCtor(c, flat(fit.codes), fit.extra))
+      | Some(_) => Err(
+          unsupportedAt("partial application of constructor '${name}'", sp)
+            ++ errsOf(s)
+        )
+      | None when // A prelude name with no wasm form never means a program's binding.
+Option.isSome(prelude) => Err(
+          unsupportedAt("call to '${name}'", sp) ++ errsOf(s)
+        )
+      | None => genFnCall(ctx, name, args, s, sp)
+    }
+
+let genFnCall = (ctx: Context.WasmCtx, name, args, s, sp) => switch Map.get(name, ctx.scope) {
+  | Some(l) => s
+      |> Result.flatMap(ok =>
+        applyAll(ctx, [32] ++ uleb(l.slot), l.rep, ok, sp))
+  | None => switch Map.get(name, ctx.fns) {
+      | Some(f) => let n = Array.length(f.sig.params) in
+          switch s |> Result.map(ok => fitSeq(ctx, ok, f.sig.params ++ paramsOf(ctx, f.sig.result))) {
+            | Ok(ok) when Array.length(args) < n => genPap(ctx, f, ok, sp)
+            | Ok(ok) when Array.length(args) == n => Ok(
+                {
+                  code: flat(ok.codes) ++ callOp(ctx, f),
+                  rep: f.sig.result,
+                  extra: ok.extra
+                }
+              )
+            | Ok(ok) =>
+              // Over-application: the call's result is a closure that takes
+              // the rest, which run before the call.
+              let rest = stash(
+                ctx,
+                Array.drop(n, ok.codes),
+                Array.drop(n, ok.reps),
+                ok.extra
+              ) in
+                genApply(
+                  ctx,
+                  flat(Array.take(n, ok.codes))
+                    ++ rest.code
+                    ++ [16]
+                    ++ uleb(f.index),
+                  f.sig.result,
+                  rest.gets,
+                  rest.extra,
+                  sp
+                )
+            | Err(es) => Err(es)
+          }
+      | None => switch Map.get(name, ctx.globals) {
+          | Some(g) => s
+              |> Result.flatMap(ok =>
+                applyAll(ctx, globalGet(g), g.rep, ok, sp))
+          | None => Err(
+              (Set.has(name, ctx.failed)
+                ? []
+                : unsupportedAt(
+                  "call to '${name}' (only functions of this module and closures)",
+                  sp
+                ))
+                ++ errsOf(s)
+            )
+        }
+    }
+}
+
+// A partial application of `f` to the arguments in `s` (ADR 0168): 0xD2
+// ref.func of the stub that takes the next argument, then the arguments, in
+// the struct type for that many.
+let genPap = (ctx: Context.WasmCtx, f: Context.WasmFn, s, sp) =>
+  let k = Array.length(s.codes) in
+    switch Map.get(f.name, ctx.paps) |> Option.flatMap(p => switch (Array.get(k, p.envs), Array.get(k, p.clos)) { | (Some(env), Some(clo)) => Some((p.first + k, env, clo)) | _ => None }) {
+      | Some((stub, env, clo)) => Ok(
+          {
+            code: [210] ++ uleb(stub) ++ flat(s.codes) ++ structNew(env),
+            rep: RRef(clo),
+            extra: s.extra
+          }
+        )
+      | None => unsupported("'${f.name}' as a value", sp)
+    }
+
+// Arguments run now, left to right, into fresh locals; `gets` loads them.
+let stash = (ctx: Context.WasmCtx, codes, reps: [Code.WasmRep], extra: [Code.WasmRep]) =>
+  let slots = upTo(Array.length(codes))
+    |> map(i => ctx.base + Array.length(extra) + i) in
+    {
+      code: flat(codes) ++ setAll(slots),
+      gets: slots |> map(sl => [32] ++ uleb(sl)),
+      extra: extra ++ reps
+    }
+
+// Apply the closure `code` makes to the arguments of one source call. Every
+// argument runs before the first application runs a body.
+let applyAll = (ctx: Context.WasmCtx, code, rep, s0, sp) =>
+  let s = fitSeq(ctx, s0, paramsOf(ctx, rep)) in
+    Array.length(s.codes) < 2
+      ? genApply(ctx, code, rep, s.codes, s.extra, sp)
+      : let st = stash(ctx, s.codes, s.reps, s.extra) in
+        genApply(ctx, code ++ st.code, rep, st.gets, st.extra, sp)
+
+// Apply a closure to each argument in turn: keep the closure in a fresh
+// local, push it and the argument, load its code and 0x14 call_ref it, or
+// 0x15 return_call_ref for the last argument in tail position.
+// A callee that never returns leaves 0x00 unreachable, so what follows
+// validates.
+let genApply = (ctx: Context.WasmCtx, code, rep, args, extra: [Code.WasmRep], sp) =>
+  loop (i = 0, acc = { code, rep, extra }) {
+    switch Array.get(i, args) {
+      | None => Ok(acc)
+      | Some(arg) => switch recOfArrow(ctx, acc.rep) {
+          | Some(a) => let slot = ctx.base + Array.length(acc.extra) in
+            let last = i == Array.length(args) - 1 in
+              recur(
+                i + 1,
+                {
+                  code: acc.code
+                    ++ [33]
+                    ++ uleb(slot)
+                    ++ [32]
+                    ++ uleb(slot)
+                    ++ arg
+                    ++ [32]
+                    ++ uleb(slot)
+                    ++ structGet(a.clo, 0)
+                    ++ [last && tailTo(ctx, a.result) ? 21 : 20]
+                    ++ uleb(a.code),
+                  rep: a.result,
+                  extra: acc.extra ++ [acc.rep]
+                }
+              )
+          | None when acc.rep == RNever => Ok(
+              { code: acc.code ++ [0], rep: RNever, extra: acc.extra }
+            )
+          | None => unsupported("call of a value that is not a function", sp)
+        }
+    }
+  }
+
+let recOfArrow = (ctx: Context.WasmCtx, rep) => switch rep {
+  | RRef(i) => Map.get(i, ctx.arrows)
+  | _ => None
+}
+
+// `loop (p = init, …) { body }`: inits in the outer scope, stored to fresh
+// locals, then a wasm `loop` (0x03) that `recur` branches back to.
+let genLoop = (ctx: Context.WasmCtx, params, body, extra: [Code.WasmRep]) =>
+  let inits = genSeq(ctx, params |> map(p => p.init), extra) in
+  let (ie, reps) = switch inits {
+    | Ok(s) => (s.extra, s.reps)
+    | Err(_) => (extra, params |> map(_ => RF64))
+  } in
+  let first = ctx.base + Array.length(ie) in
+  let (scope, slots) = loop (i = 0, scope = ctx.scope, slots = []) {
+    switch (Array.get(i, params), Array.get(i, reps)) {
+      | (Some(p), Some(rep)) => recur(
+          i + 1,
+          Map.set(p.name, { slot: first + i, rep }, scope),
+          slots ++ [first + i]
+        )
+      | _ => (scope, slots)
+    }
+  } in
+  let label = ctx.depth + 1 in
+  let gb = gen(
+    { ...ctx, scope, depth: label, loopAt: Some({ label, slots }) },
+    body,
+    ie ++ reps
+  ) in
+    both(inits, gb, (s, b) =>
+      {
+        code: flat(s.codes) ++ setAll(slots) ++ block(3, b.rep, b.code),
+        rep: b.rep,
+        extra: b.extra
+      })
+
+// A record value as the record type `target` (ADR 0194). `fits` lets a record
+// with fewer fields, or required ones, stand for one with optional fields: a
+// field the value lacks is `None`, and a required one fills an optional
+// field's `Some`. Other values pass unchanged.
+export let fitTo = (ctx: Context.WasmCtx, g, target) =>
+  let slot = ctx.base + Array.length(g.extra) in
+    switch (recOf(ctx, g.rep), recOf(ctx, target)) {
+      | (Some(a), Some(b)) when g.rep != target => fitRec(
+          ctx,
+          g,
+          a,
+          b,
+          slot,
+          [33] ++ uleb(slot),
+          g.extra ++ [g.rep]
+        )
+      | (None, Some(b)) when g.rep == RUnit =>
+        // `f()` passes unit where a labeled group takes a record (ADR 0195):
+        // 0x1A drop it, and every field is absent.
+        fitRec(
+          ctx,
+          g,
+          { idx: 0, labels: [], fields: [], ord: false },
+          b,
+          slot,
+          [26],
+          g.extra
+        )
+      | _ => fitUnion(ctx, g, target)
+    }
+
+// A member's value as a mixed union's JS value, and back for a number or a
+// bool (ADR 0217): the host boxes it; a data struct converts as an export's
+// value does, and a closure is `extern.convert_any` (0xFB 0x1B). The checker
+// lets a union stand for a member, as JS does.
+let fitUnion = (ctx: Context.WasmCtx, g, target) =>
+  let host = n =>
+    Map.get(n, ctx.imports)
+      |> Option.mapOr(g, i =>
+        { ...g, code: g.code ++ [16] ++ uleb(i), rep: target }) in
+    switch (g.rep, target) {
+      | (RF64, RStr) => host("boxNum")
+      | (RI32, RStr) => host("boxBool")
+      | (RUnit, RStr) => Map.get("unit", ctx.imports)
+          |> Option.mapOr(g, i =>
+            { ...g, code: g.code ++ [26, 16] ++ uleb(i), rep: target })
+      | (RRef(i), RStr) => Map.get(i, ctx.tojs)
+          |> Option.mapOr({
+            ...g,
+            code: g.code ++ [251, 27],
+            rep: RStr
+          }, c => { ...g, code: g.code ++ [16] ++ uleb(c), rep: RStr })
+      | (RStr, RF64) => host("unboxNum")
+      | (RStr, RI32) => host("unboxBool")
+      | (RStr, RUnit) => { ...g, code: g.code ++ [26, 65, 0], rep: target }
+      | _ => g
+    }
+
+// The struct `b` from the value of `g`, which `keep` stores as record `a`.
+let fitRec = (ctx: Context.WasmCtx, g, a: Code.WasmRec, b: Code.WasmRec, slot, keep, extra: [Code.WasmRep]) =>
+  allSome(
+    indexed(b.labels)
+      |> map(jl =>
+        let (j, l) = jl in
+          fitField(
+            ctx,
+            a,
+            slot,
+            l,
+            Array.get(j, b.fields) |> Option.unwrapOr(RNever)
+          ))
+  )
+    |> Option.mapOr(g, cs =>
+      {
+        code: // An ordered `b` has the labels of `a`, which then has an order too.
+        g.code
+          ++ keep
+          ++ flat(cs)
+          ++ (b.ord ? ordGet(a, [32] ++ uleb(slot)) : [])
+          ++ structNew(b.idx),
+        rep: RRef(b.idx),
+        extra
+      })
+
+// The code for field `l` of type `want`, from the record `a` in `slot`.
+let fitField = (ctx: Context.WasmCtx, a: Code.WasmRec, slot, l, want) => switch fieldOf(a, l) {
+  | Some((j, have)) when have == want => Some(
+      [32] ++ uleb(slot) ++ structGet(a.idx, j)
+    )
+  | Some((j, have)) =>
+    // An optional field takes `Some`; a union field boxes the member
+    // (ADR 0217).
+    let get = [32] ++ uleb(slot) ++ structGet(a.idx, j) in
+      switch ctorAt(ctx, have == RUnit ? "None" : "Some", want) {
+        | Some(_) when have == RUnit =>
+          // Present unit is `undefined` in JS, which reads as absent.
+          ctorAt(ctx, "None", want) |> Option.map(c => newCtor(c, [], []).code)
+        | Some(c) => Some(newCtor(c, get, []).code)
+        | None => let g = fitUnion(
+            ctx,
+            { code: get, rep: have, extra: [] },
+            want
+          ) in
+            g.rep == want ? Some(g.code) : None
+      }
+  | None => ctorAt(ctx, "None", want)
+      |> Option.map(c => newCtor(c, [], []).code)
+}
+
+// Each argument in `s` as its parameter type in `targets`.
+let fitSeq = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep]) =>
+  indexed(s.codes)
+    |> Array.reduce(
+      (acc, ic) =>
+        let (i, code) = ic in
+        let rep = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+        let g = fitTo(
+          ctx,
+          { code, rep, extra: acc.extra },
+          Array.get(i, targets) |> Option.unwrapOr(rep)
+        ) in
+          {
+            codes: acc.codes ++ [g.code],
+            reps: acc.reps ++ [g.rep],
+            extra: g.extra
+          },
+      { codes: [], reps: [], extra: s.extra }
+    )
+
+// Each value in `s` boxed or unboxed to its field type in `targets`, as a
+// union field takes a member (ADR 0217). A value whose rep is the field's
+// does not change.
+let fitUnions = (ctx: Context.WasmCtx, s, targets: [Code.WasmRep]) =>
+  indexed(s.codes)
+    |> Array.reduce(
+      (acc, ic) =>
+        let (i, code) = ic in
+        let rep = Array.get(i, s.reps) |> Option.unwrapOr(RNever) in
+        let g = fitUnion(
+          ctx,
+          { code, rep, extra: acc.extra },
+          Array.get(i, targets) |> Option.unwrapOr(rep)
+        ) in
+          {
+            codes: acc.codes ++ [g.code],
+            reps: acc.reps ++ [g.rep],
+            extra: g.extra
+          },
+      { codes: [], reps: [], extra: s.extra }
+    )
+
+// The struct field types of record `r` for `labels`, in that order.
+let fieldReps = (r: Code.WasmRec, labels: [string], reps: [Code.WasmRep]) =>
+  indexed(labels)
+    |> map(il =>
+      let (i, l) = il in
+        fieldOf(r, l)
+          |> Option.mapOr(Array.get(i, reps)
+            |> Option.unwrapOr(RNever), jr => let (_, rep) = jr in rep))
+
+// The two operands of `==` or `compare` as one record type (ADR 0194). The
+// target is the operand whose labels hold the other's, so the fit keeps
+// every field. Other operands do not change.
+let fitPair = (ctx: Context.WasmCtx, s) => switch s.reps {
+  | [ra, rb] when ra != rb => switch (recOf(ctx, ra), recOf(ctx, rb)) {
+      | (Some(a), Some(b)) => let wide = Array.find(
+          l => !Array.contains(l, a.labels),
+          b.labels
+        )
+          |> Option.isNone
+          ? ra
+          : rb in
+          fitSeq(ctx, s, [wide, wide])
+      | _ => s
+    }
+  | _ => s
+}
+
+// The parameter types of a closure type and of the closures it returns.
+let paramsOf = (ctx: Context.WasmCtx, rep) => switch recOfArrow(ctx, rep) {
+  | Some(a) => [a.param] ++ paramsOf(ctx, a.result)
+  | None => []
+}
+
+// The build order `labels` of record `r`: each label's index in the struct
+// plus 1, as base-16 digits with the first label lowest (ADR 0239).
+let ordCode = (r: Code.WasmRec, labels: [string]) =>
+  let digit = l =>
+    indexed(r.labels)
+      |> Array.find(jl => let (_, m) = jl in m == l)
+      |> Option.mapOr(0, jl => let (j, _) = jl in j + 1) in
+    r.ord
+      ? [68]
+        ++ f64Bytes(
+          labels
+            |> Array.reverse
+            |> Array.reduce((n, l) => n * 16 + digit(l), 0)
+        )
+      : []
+
+// A record literal, or `{ ...base, f: e }` (ADR 0167). The base, then the
+// fields, evaluate in source order; the struct takes the fields in sorted
+// label order, so values out of that order go through fresh locals first.
+// A field the literal leaves out comes from the base with struct.get. Each
+// value fits its field's type, as a synthetic `Map` literal entry tuple can
+// take a union value field.
+let genRecord = (ctx: Context.WasmCtx, fields: [Ast.Field], spread, extra: [Code.WasmRep], sp) =>
+  let inner = { ...ctx, tail: false } in
+  let gb = switch spread {
+    | Some(b) => gen(inner, b, extra) |> Result.map(g => Some(g))
+    | None => Ok(None)
+  } in
+  let be = switch gb { | Ok(Some(g)) => g.extra | _ => extra } in
+  let labels = fields |> map(f => f.name) in
+  let vals = genSeq(ctx, fields |> map(f => f.value), be) in
+    switch (gb, vals) {
+      | (Ok(b), Ok(s0)) => let found = switch b {
+          | Some(g) => recOf(ctx, g.rep)
+          | None =>
+            // The literal's type first: unit and bool share the i32 rep.
+            recOf(ctx, repAt(ctx, sp))
+              |> Option.orElse(
+                recKey(
+                  indexed(labels)
+                    |> map(il =>
+                      let (i, l) = il in
+                        (
+                          l,
+                          Array.get(i, s0.reps)
+                            |> Option.flatMap(r => repKey(r, ctx.names))
+                        ))
+                )
+                  |> Option.flatMap(k => Map.get(k, ctx.recs))
+              )
+        } in
+        let s = found
+          |> Option.mapOr(s0, r =>
+            fitUnions(ctx, s0, fieldReps(r, labels, s0.reps))) in
+          switch found {
+            | Some(r) when Option.isNone(b) && labels == r.labels => Ok(
+                {
+                  code: flat(s.codes) ++ ordCode(r, labels) ++ structNew(r.idx),
+                  rep: RRef(r.idx),
+                  extra: s.extra
+                }
+              )
+            | Some(r) => let first = ctx.base + Array.length(s.extra) in
+              let bslot = first + Array.length(labels) in
+              let slots = indexed(labels)
+                |> map(il => let (i, _) = il in first + i) in
+              let load = r.labels
+                |> Array.flatMap(l => switch indexed(labels) |> Array.find(il => let (_, m) = il in m == l) {
+                  | Some((i, _)) => [32] ++ uleb(first + i)
+                  | None => [32]
+                      ++ uleb(bslot)
+                      ++ (fieldOf(r, l)
+                        |> Option.mapOr([], jr =>
+                          let (j, _) = jr in structGet(r.idx, j)))
+                }) in
+                Ok(
+                  {
+                    code: (b |> Option.mapOr([], g => g.code))
+                      ++ flat(s.codes)
+                      ++ setAll(slots)
+                      ++ (b |> Option.mapOr([], _ => [33] ++ uleb(bslot)))
+                      ++ load
+                      ++ (Option.isSome(b)
+                        ? ordGet(r, get(bslot))
+                        : ordCode(r, labels))
+                      ++ structNew(r.idx),
+                    rep: RRef(r.idx),
+                    extra: s.extra
+                      ++ s.reps
+                      ++ (b |> Option.mapOr([], g => [g.rep]))
+                  }
+                )
+            | None => unsupported(
+                "record (only closed records of number, bool, string, records and variants)",
+                sp
+              )
+          }
+      | _ => Err(switch gb { | Err(es) => es | Ok(_) => [] } ++ errsOf(vals))
+    }
+
+// One arm, `out` labels inside the switch's block: each test falls to the
+// next arm (0x45 i32.eqz, 0x0D br_if 0); variables go to fresh locals; then
+// the guard; then the body, whose value 0x0C br carries out of the switch.
+let genArm = (ctx: Context.WasmCtx, arm, slot, srep, out, extra: [Code.WasmRep]) =>
+  let? plan = patPlan(ctx, arm.pattern, [32] ++ uleb(slot), srep) in
+  let first = ctx.base + Array.length(extra) in
+  let binds = indexed(plan.binds) in
+  let scope = binds
+    |> Array.reduce(
+      (m, jb) =>
+        let (j, b) = jb in Map.set(b.name, { slot: first + j, rep: b.rep }, m),
+      ctx.scope
+    ) in
+  let inner = { ...ctx, scope, depth: ctx.depth + 1 + out } in
+  let ex = extra ++ (plan.binds |> map(b => b.rep)) in
+  let gg = switch arm.guard {
+    | Some(g) => genCond(inner, g, ex)
+        |> Result.map(x => { ...x, code: x.code ++ [69, 13, 0] })
+    | None => Ok({ code: [], rep: RI32, extra: ex })
+  } in
+  let gb = gen(inner, arm.body, extraOr(gg, ex)) in
+    both(gg, gb, (g, b) =>
+      {
+        code: flat(plan.checks |> map(c => c ++ [69, 13, 0]))
+          ++ flat(
+            binds |> map(jb => let (j, bd) = jb in bindCode(bd, first + j))
+          )
+          ++ g.code
+          ++ b.code,
+        rep: b.rep,
+        extra: b.extra
+      })
+
+// `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
+// blocks so arm k starts where block k ends. A dispatch on the tag enters the
+// first arm that can match; a failed test or guard falls to the next arm. This
+// is a backtracking automaton, so no arm's code is copied. Past the last arm
+// is 0x00 unreachable, which the exhaustiveness check makes dead.
+let genMatch = (ctx: Context.WasmCtx, scrut, arms, extra: [Code.WasmRep]) =>
+  let gs = gen({ ...ctx, tail: false }, scrut, extra) in
+  let se = extraOr(gs, extra) in
+  // A failed scrutinee takes any type, as a failed `let` does, so its arms add
+  // no diagnostics of their own.
+  let srep = switch gs { | Ok(g) => g.rep | Err(_) => RNever } in
+  let slot = ctx.base + Array.length(se) in
+  let n = Array.length(arms) in
+  let (gens, errs, ex) = indexed(arms)
+    |> Array.reduce(
+      (acc, ka) =>
+        let (gens, errs, ex) = acc in
+        let (k, arm) = ka in
+          switch genArm(ctx, arm, slot, srep, n - k, ex) {
+            | Ok(g) => (gens ++ [g], errs, g.extra)
+            | Err(more) => (gens, errs ++ more, ex)
+          },
+      ([], [], se ++ [srep])
+    ) in
+    switch (gs, errs) {
+      | (Ok(s), []) when // A scrutinee that never returns leaves the arms dead: they are checked,
+// not emitted, since their tests would not validate on its local.
+srep == RNever => Ok(
+          s
+        )
+      | (Ok(s), []) => let rep = gens
+          |> Array.reduce((r, g) => join(r, g.rep), RNever) in
+        // An arm whose record fits the joined one but is another struct, as
+        // a labeled default is (ADR 0195), converts before it leaves.
+        let (fitted, ex) = indexed(gens)
+          |> Array.reduce(
+            (acc, kg) =>
+              let (done, x) = acc in
+              let (k, g) = kg in
+              let f = fitTo(ctx, { ...g, extra: x }, rep) in
+                (done ++ [f.code ++ [12] ++ uleb(n - k)], f.extra),
+            ([], ex)
+          ) in
+          Ok(
+            {
+              code: s.code
+                ++ [33]
+                ++ uleb(slot)
+                ++ block(
+                  2,
+                  rep,
+                  flat(arms |> map(_ => [2, 64]))
+                    ++ [2, 64]
+                    ++ dispatch(ctx, arms, slot, srep, n)
+                    ++ [11]
+                    ++ flat(fitted |> map(c => c ++ [11]))
+                    ++ [0]
+                ),
+              rep,
+              extra: ex
+            }
+          )
+      | _ => Err(errsOf(gs) ++ errs)
+    }
+
+// An interpolation: its parts left to right, joined by the `concat` import.
+// Inference types every hole as a string (ADR 0023); a mixed union's JS
+// value becomes one as a JS template does (ADR 0218).
+let genInterp = (ctx: Context.WasmCtx, parts, extra: [Code.WasmRep], sp) =>
+  let? s = genSeq(ctx, interpExprs(parts), extra) in
+  let (pieces, _) = parts
+    |> Array.reduce(
+      (acc, p) =>
+        let (done, i) = acc in
+          switch p {
+            | Ast.IPLit("") => acc
+            | Ast.IPLit(v) => (
+                done
+                  ++ [
+                    strConst(ctx, v)
+                      |> Option.mapOr(unsupported(
+                        "interpolation (import missing)",
+                        sp
+                      ), c => Ok(c))
+                  ],
+                i
+              )
+            | Ast.IPExpr(e) => (
+                done
+                  ++ [
+                    Ok(
+                      (Array.get(i, s.codes) |> Option.unwrapOr([]))
+                        ++ (mixedAt(ctx, e)
+                          ? Map.get("jsString", ctx.imports)
+                            |> Option.mapOr([], j => [16] ++ uleb(j))
+                          : [])
+                    )
+                  ],
+                i + 1
+              )
+          },
+      ([], 0)
+    ) in
+  let? codes = allOk(pieces) in
+    switch (codes, Map.get("concat", ctx.imports), strConst(ctx, "")) {
+      | ([], _, Some(c)) => Ok({ code: c, rep: RStr, extra: s.extra })
+      | ([first, ...rest], Some(i), _) => Ok(
+          {
+            code: first ++ flat(rest |> map(c => c ++ [16] ++ uleb(i))),
+            rep: RStr,
+            extra: s.extra
+          }
+        )
+      | _ => unsupported("interpolation (import missing)", sp)
+    }
+
+// A reference: a local (0x20 local.get), a nullary constructor, a top-level
+// function or value, or the prelude's `pi`.
+// A local skips `repAt`: most references are locals, and the type key is the
+// cost of the lookup.
+let genRef = (ctx: Context.WasmCtx, name, extra: [Code.WasmRep], sp) => switch Map.get(name, ctx.scope) {
+  | Some(l) => Ok({ code: [32] ++ uleb(l.slot), rep: l.rep, extra })
+  | None => genTopRef(ctx, name, extra, sp)
+}
+
+let genTopRef = (ctx: Context.WasmCtx, name, extra: [Code.WasmRep], sp) => switch ctorAt(ctx, name, repAt(ctx, sp)) {
+  | Some(c) when // A top-level binding of a constructor's name shadows it, as in JS.
+Array.length(c.fields) == 0 && !Map.has(name, ctx.globals) && !Map.has(name, ctx.fns) => Ok(
+      newCtor(c, [], extra)
+    )
+  | _ => switch (Map.get(name, ctx.fns), Map.get(name, ctx.globals)) {
+      | (Some(f), _) => genPap(ctx, f, { codes: [], reps: [], extra }, sp)
+      | (None, Some(g)) => Ok({ code: globalGet(g), rep: g.rep, extra })
+      | _ when Set.has(name, ctx.failed) => Err([])
+      | _ when Map.get(name, ctx.externs) |> Option.exists(x => x.params == []) => externCall(
+          ctx,
+          name,
+          { codes: [], reps: [], extra },
+          sp
+        )
+      | _ when name == "pi" && !Map.has(name, ctx.externs) => preludePi(extra)
+      | _ => unrefd(name, sp)
+    }
+}
+
+// A reference in the prelude spelling: a nullary constructor or `pi`, which
+// no binding shadows (ADR 0198).
+let genPreludeRef = (ctx: Context.WasmCtx, name, extra: [Code.WasmRep], sp) => switch ctorAt(ctx, name, repAt(ctx, sp)) {
+  | Some(c) when Array.length(c.fields) == 0 => Ok(newCtor(c, [], extra))
+  | _ when name == "pi" => preludePi(extra)
+  | _ => unrefd(name, sp)
+}
+
+// The prelude's `pi`, `Math.PI` (0x44 f64.const).
+let preludePi = (extra: [Code.WasmRep]) =>
+  Ok({ code: [68] ++ f64Bytes(pi), rep: RF64, extra })
+
+let unrefd = (name, sp: Ast.Span) =>
+  unsupported(
+    "reference to '${name}' (only locals, top-level names of the program and nullary constructors)",
+    sp
+  )
+
+export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
+  | Ast.ENum(v, _, _) =>
+    // 0x44 f64.const
+    Ok({ code: [68] ++ f64Bytes(v), rep: RF64, extra })
+  | Ast.EBool(v, _) => Ok({ code: [65, v ? 1 : 0], rep: RI32, extra })
+  | Ast.EUnit(_) => Ok({ code: [65, 0], rep: RUnit, extra })
+  | Ast.EStr(v, sp) => switch strConst(ctx, v) {
+      | Some(c) => Ok({ code: c, rep: RStr, extra })
+      | None => unsupported("string literal (import missing)", sp)
+    }
+  | Ast.EInterp(parts, sp) => genInterp(ctx, parts, extra, sp)
+  | Ast.ERef(spelled, sp) => switch unprelude(spelled) {
+      | Some(name) => genPreludeRef(ctx, name, extra, sp)
+      | None => genRef(ctx, spelled, extra, sp)
+    }
+  | Ast.ECall(Ast.ERef(f, _), args, tag, sp) when mixedUse(ctx, f, tag, args) => genMixed(
+      ctx,
+      unprelude(f) |> Option.unwrapOr(f),
+      args,
+      extra,
+      sp
+    )
+  | Ast.ECall(Ast.ERef(op, _), args, Some("op"), sp) => genOp(
+      ctx,
+      op,
+      args,
+      extra,
+      sp
+    )
+  | Ast.ECall(Ast.ERef(name, _), kids, None, sp) when name == jsArrName => genJsArr(
+      ctx,
+      kids,
+      extra,
+      sp
+    )
+  | Ast.ECall(Ast.ERef(name, rsp), args, None, sp) => switch Map.get(helperStem(name), inlineCalls) {
+      | Some((n, InlineOp(op))) when n == Array.length(args) && !Map.has(name, ctx.scope) => genOp(
+          ctx,
+          op,
+          args,
+          extra,
+          sp
+        )
+      | Some((n, InlineCall(to))) when n == Array.length(args) && !Map.has(name, ctx.scope) => gen(
+          ctx,
+          Ast.ECall(Ast.ERef(to, rsp), args, None, sp),
+          extra
+        )
+      | _ => genCall(ctx, name, args, extra, sp)
+    }
+  | Ast.ECall(Ast.EField(Ast.ERef(ns, _), name, _, _), _, None, sp) when // A local or a top-level value is a record whose field is called.
+!Map.has(ns, ctx.scope) && !Map.has(ns, ctx.globals) => unsupported(
+      "call to '${ns}.${name}' (prelude namespaces)",
+      sp
+    )
+  | Ast.ECall(fn, args, None, sp) => let? gf = gen(
+      { ...ctx, tail: false },
+      fn,
+      extra
+    ) in
+    let? s = genSeq(ctx, args, gf.extra) in
+      applyAll(ctx, gf.code, gf.rep, s, sp)
+  | Ast.EPipe(left, right, fast, sp) => gen(
+      ctx,
+      pipeCall(left, right, fast, sp),
+      extra
+    )
+  | Ast.ETernary(c, t, f, _) => let branch = { ...ctx, depth: ctx.depth + 1 } in
+    let gc = genCond(ctx, c, extra) in
+    let gt = gen(branch, t, extraOr(gc, extra)) in
+    let gf = gen(branch, f, extraOr(gt, extraOr(gc, extra))) in
+      switch (gc, gt, gf) {
+        | (Ok(a), Ok(b), Ok(d)) => let rep = join(b.rep, d.rep) in
+            Ok(
+              {
+                code: a.code ++ block(4, rep, b.code ++ [5] ++ d.code),
+                rep,
+                extra: d.extra
+              }
+            )
+        | _ => Err(errsOf(gc) ++ errsOf(gt) ++ errsOf(gf))
+      }
+  | Ast.ELetIn(name, nameSpan, annot, value, body, _) =>
+    // A new local per binder, so shadowing needs no restore. An annotated
+    // binder takes its declared record type.
+    let gv = gen({ ...ctx, tail: false }, value, extra)
+      |> Result.map(g =>
+        Option.isSome(annot) ? fitTo(ctx, g, repAt(ctx, nameSpan)) : g) in
+    let ve = extraOr(gv, extra) in
+    // A failed value's local takes any type, so its uses add no diagnostics.
+    let rep = switch gv { | Ok(g) => g.rep | Err(_) => RNever } in
+    let slot = ctx.base + Array.length(ve) in
+    let gb = gen(
+      { ...ctx, scope: Map.set(name, { slot, rep }, ctx.scope) },
+      body,
+      ve ++ [rep]
+    ) in
+      both(gv, gb, (v, b) =>
+        {
+          code: v.code ++ [33] ++ uleb(slot) ++ b.code,
+          rep: b.rep,
+          extra: b.extra
+        })
+  | Ast.EDo(es, sp) => switch Array.get(Array.length(es) - 1, es) {
+      | Some(last) =>
+        // Each statement runs and 0x1A drops its value; the last one is the
+        // block's value and keeps the tail position.
+        let gs = genSeq(ctx, Array.take(Array.length(es) - 1, es), extra) in
+        let gl = gen(ctx, last, extraOr(gs, extra)) in
+          both(gs, gl, (s, l) =>
+            {
+              code: (s.codes |> Array.flatMap(c => c ++ [26])) ++ l.code,
+              rep: l.rep,
+              extra: l.extra
+            })
+      | None => unsupported("empty do block", sp)
+    }
+  | Ast.ELoop(params, body, _) => genLoop(ctx, params, body, extra)
+  | Ast.ERecord(fields, spread, sp) => genRecord(ctx, fields, spread, extra, sp)
+  | Ast.ETuple(es, sp) => genRecord(
+      ctx,
+      tupleFields(es)
+        |> map(le => let (l, e) = le in { name: l, nameSpan: sp, value: e }),
+      None,
+      extra,
+      sp
+    )
+  | Ast.EField(target, name, _, sp) => let? g = gen(
+      { ...ctx, tail: false },
+      target,
+      extra
+    ) in
+      switch recOf(ctx, g.rep) |> Option.flatMap(r => fieldOf(r, name) |> Option.map(jr => (r, jr))) {
+        | Some((r, (j, rep))) => Ok(
+            { code: g.code ++ structGet(r.idx, j), rep, extra: g.extra }
+          )
+        | None when g.rep == RNever =>
+          // A receiver that never returns, or a failed value, has no fields:
+          // the access is dead too (0x00 unreachable) and adds no diagnostic.
+          Ok({ code: g.code ++ [0], rep: RNever, extra: g.extra })
+        | None => unsupported("field access '.${name}'", sp)
+      }
+  | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
+  | Ast.EArr(elems, sp) => genArr(ctx, elems, extra, sp)
+  | Ast.ERecur(args, sp) =>
+    // Store the new values, then 0x0C br back to the loop's label.
+    switch ctx.loopAt {
+      | Some(l) => genSeq(ctx, args, extra)
+          |> Result.map(s =>
+            {
+              code: flat(s.codes)
+                ++ setAll(l.slots)
+                ++ [12]
+                ++ uleb(ctx.depth - l.label),
+              rep: RNever,
+              extra: s.extra
+            })
+      | None => unsupported("recur outside a loop", sp)
+    }
+  | other => unsupported(exprKind(other), exprSpan(other))
+}
+
+export let ctxOf = (shared, tys: Map<string, Types.Ty>, scope: Map<string, Context.WasmLocal>, base, tail) =>
+  {
+    fns: shared.fns,
+    rt: shared.rt,
+    ctors: shared.ctors,
+    byBase: shared.byBase,
+    recs: shared.recs,
+    names: shared.names,
+    bases: shared.bases,
+    arrows: shared.arrows,
+    arrs: shared.arrs,
+    paps: shared.paps,
+    tys,
+    failed: shared.failed,
+    strs: shared.strs,
+    imports: shared.imports,
+    externs: shared.externs,
+    globals: shared.globals,
+    eqs: shared.eqs,
+    cmps: shared.cmps,
+    shows: shared.shows,
+    tojs: shared.tojs,
+    froms: shared.froms,
+    cbs: shared.cbs,
+    scope,
+    base,
+    depth: 0,
+    loopAt: None,
+    tail,
+    ret: RNever
+  }

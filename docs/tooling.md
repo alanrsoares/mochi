@@ -215,8 +215,10 @@ A spec file is top-level `test(...)` / `describe(...)` / `testEach(...)` /
 `check(...)` / `testTask(...)` / `testEachTask(...)` / `checkTask(...)`
 statements ([ADR 0087](adr/0087-expr-statements.md)).
 Compiler unit specs live next to the source (`bootstrap/*.spec.mochi`);
-black-box compiler behavior lives in the ADR 0105 conformance corpus, with
-host-facing façade and north-star tests under `test/`.
+black-box compiler behavior lives in the ADR 0105 conformance corpus.
+Language guards are `test/*.spec.mochi`: most assert a value directly, and
+`test/support.mochi` asks the frozen seed for errors, types and emitted code.
+Host-facing façade and north-star tests stay in TypeScript under `test/`.
 
 Run `bun run test:mochi:coverage` for a coverage report scoped to the colocated
 bootstrap Mochi specs, including builtin-plugin specs. It prints function and line

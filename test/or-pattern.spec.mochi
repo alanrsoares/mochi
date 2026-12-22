@@ -1,0 +1,130 @@
+// Or-patterns, `| A | B => body` (ADR 0022). Every alternative binds the same
+// names at the same positions, and a name has one type across them.
+import { assertEq, ok, test, testEach } from "@mochi/test"
+import { errorOf, formatted, has, js } from "./support.mochi"
+
+type Color =
+  | Red
+  | Green
+  | Blue
+  | Black
+type Expr =
+  | Add(number, number)
+  | Sub(number, number)
+  | Lit(number)
+type Ev =
+  | Click(x: number, y: number)
+  | Key(code: number)
+type Same =
+  | A(n: number)
+  | C(n: number)
+type W =
+  | Wrap([number])
+
+test("string and number alternatives share one body", () =>
+  let kind = t => switch t { | "let" | "const" | "var" => "kw" | _ => "id" } in
+  let small = n => switch n { | 1 | 2 | 3 => true | _ => false } in
+    do {
+      assertEq(["kw", "id"], [kind("const"), kind("x")]);
+      assertEq([true, false], [small(2), small(4)])
+    })
+
+test("nullary constructor alternatives", () =>
+  let name = c => switch c {
+    | Red | Green | Blue => "primary"
+    | Black => "ink"
+  } in
+    assertEq(["primary", "ink"], [name(Green), name(Black)]))
+
+test("constructor alternatives bind operands consistently", () =>
+  let ev = e => switch e { | Add(l, r) | Sub(l, r) => l + r | Lit(n) => n } in
+    assertEq([9, 3], [ev(Sub(4, 5)), ev(Lit(3))]))
+
+test("an or-pattern arm emits a `||` of the alternatives", () =>
+  has("||", js("let f = t => switch t { | \"a\" | \"b\" => 1 | _ => 0 }")))
+
+// Guards and per-alternative binders (#219).
+
+test("a guard applies to every alternative, not only the last", () =>
+  let f = e => switch e { | Click(x, _) | Key(x) when x > 100 => 2 | _ => 0 } in
+    assertEq(
+      [0, 2, 0, 2],
+      [f(Click(1, 0)), f(Click(500, 0)), f(Key(5)), f(Key(500))]
+    ))
+
+test("each alternative binds from its own constructor's field", () =>
+  let code = e => switch e { | Click(x, _) | Key(x) => x } in
+    assertEq([7, 9], [code(Click(7, 0)), code(Key(9))]))
+
+test("an alternative whose guard fails falls through to the next arm", () =>
+  let f = e => switch e {
+    | Click(x, _) | Key(x) when x > 100 => 1
+    | Key(_) => 2
+    | _ => 3
+  } in
+    assertEq([1, 2, 3], [f(Key(500)), f(Key(5)), f(Click(1, 0))]))
+
+test("a guarded arm whose fields share a name still guards both", () =>
+  let f = s => switch s { | A(n) | C(n) when n > 1 => true | _ => false } in
+    assertEq([false, true, false, true], [f(A(1)), f(A(2)), f(C(1)), f(C(2))]))
+
+test("alternatives bind through nested arrays", () =>
+  let f = w => switch w { | Wrap([a, 0]) | Wrap([a, 1]) => a | _ => 0 } in
+    assertEq([7, 0], [f(Wrap([7, 1])), f(Wrap([7, 2]))]))
+
+testEach("an or-pattern that covers every value is total", [
+  { label: "bool", src: "let f = b => switch b { | true | false => 1 }" },
+  {
+    label: "variant",
+    src: "type C = | Red | Green | Blue\nlet f = c => switch c { | Red | Green | Blue => 1 }"
+  }
+], c => assertEq("", errorOf(c.src)))
+
+let exprSrc = "type E = | Add(number, number) | Sub(number, number)\n"
+
+testEach("an or-pattern is rejected", [
+  {
+    label: "missing constructor",
+    src: "type C = | Red | Green | Blue\nlet f = c => switch c { | Red | Green => 1 }",
+    want: "non-exhaustive"
+  },
+  {
+    label: "different names",
+    src: exprSrc ++ "let f = e => switch e { | Add(l, r) | Sub(a, b) => 0 }",
+    want: "same name"
+  },
+  {
+    label: "different positions",
+    src: exprSrc ++ "let f = e => switch e { | Add(l, r) | Sub(r, l) => 0 }",
+    want: "position"
+  },
+  {
+    label: "catch-all alternative",
+    src: "let f = t => switch t { | \"a\" | _ => 1 | \"b\" => 2 }",
+    want: "catch-all"
+  }
+], c => has(c.want, errorOf(c.src)))
+
+testEach("an or-pattern does not compile", [
+  {
+    label: "types that do not unify",
+    src: "let f = x => switch x { | 1 | \"a\" => 0 | _ => 1 }"
+  },
+  {
+    label: "array alternative",
+    src: "let f = xs => switch xs { | [] | [_] => 0 | _ => 1 }"
+  },
+  {
+    label: "different positions in a nested array",
+    src: "type W = | Wrap([number])\nlet f = w => switch w { | Wrap([0, a]) | Wrap([b, 0]) => a | _ => 0 }"
+  }
+], c => errorOf(c.src) != "" |> ok)
+
+test("the formatter keeps an or-pattern arm", () =>
+  let once = formatted(
+    "let f = c => switch c {\n| Red | Green => 1\n| _ => 0\n}\n"
+  ) in
+    do {
+      has("| Red | Green =>", once);
+      assertEq(once, formatted(once))
+    })

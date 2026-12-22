@@ -1,0 +1,146 @@
+// Nested patterns: `Sm(Sm(n))`, `B((a, b))`, constructors inside tuples and
+// arrays (ADR 0012), and the coverage they leave (ADR 0066).
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, formatted, has } from "./support.mochi"
+
+type Opt =
+  | Sm(Opt)
+  | Leaf(number)
+  | Nn
+type Box<a> =
+  | B(a)
+  | Empty
+type Ev =
+  | E(string)
+type Flag =
+  | F(bool)
+
+let optSrc = "type Opt = | Sm(Opt) | Leaf(number) | Nn\n"
+
+test("a depth-2 constructor pattern matches through both layers", () =>
+  let f = x => switch x {
+    | Sm(Sm(_)) => 2
+    | Sm(_) => 1
+    | Leaf(n) => n
+    | Nn => 0
+  } in
+    do {
+      assertEq(2, f(Sm(Sm(Nn))));
+      assertEq(1, f(Sm(Nn)))
+    })
+
+test("depth-3 nesting binds the value and mismatches correctly", () =>
+  let f = x => switch x { | Sm(Sm(Leaf(n))) => n | _ => 0 } in
+    assertEq([7, 0, 0], [f(Sm(Sm(Leaf(7)))), f(Sm(Leaf(7))), f(Nn)]))
+
+test("a literal inside a nested constructor narrows", () =>
+  let f = x => switch x { | Sm(Leaf(0)) => 100 | Sm(Leaf(n)) => n | _ => 0 } in
+    assertEq([100, 5, 0], [f(Sm(Leaf(0))), f(Sm(Leaf(5))), f(Nn)]))
+
+test("a tuple inside a constructor destructures", () =>
+  let f = x => switch x { | B((a, b)) => a + b | Empty => 0 } in
+    assertEq(7, f(B((3, 4)))))
+
+test("a constructor inside a tuple arm guards and binds", () =>
+  let f = t => switch t { | (Leaf(n), y) => n + y | (_, y) => y } in
+    assertEq([11, 5], [f((Leaf(10), 1)), f((Nn, 5))]))
+
+test("a record inside a constructor narrows by literal field and binds the rest", () =>
+  let f = x => switch x {
+    | B({ kind: 0, v }) => v
+    | B({ kind, v: _ }) => kind
+    | Empty => 0
+  } in
+    assertEq([9, 3], [f(B({ kind: 0, v: 9 })), f(B({ kind: 3, v: 9 }))]))
+
+test("a constructor inside an array pattern", () =>
+  let f = xs => switch xs { | [Leaf(n), ..._] => n | _ => 0 } in
+    assertEq([8, 0], [f([Leaf(8), Nn]), f([Nn])]))
+
+test("a constructor inside a lazy List arm", () =>
+  let f = xs => switch xs { | @{Leaf(n), ..._} => n | _ => 0 } in
+    assertEq([6, 0], [f(@{Leaf(6), Nn}), f(@{Nn})]))
+
+test("string and bool literals in a constructor argument narrow", () =>
+  let ev = e => switch e { | E("click") => 1 | E(_) => 0 } in
+  let flag = x => switch x { | F(true) => 1 | F(_) => 0 } in
+    do {
+      assertEq([1, 0], [ev(E("click")), ev(E("scroll"))]);
+      assertEq([1, 0], [flag(F(true)), flag(F(false))])
+    })
+
+test("a nested-record catch-all destructures through both layers", () =>
+  let f = rec => switch rec { | { a: { b } } => b } in
+    assertEq(5, f({ a: { b: 5 } })))
+
+test("an as-pattern keeps the whole matched value", () =>
+  let f = value => switch value {
+    | Sm(Leaf(n)) as whole => whole == value ? n : 0
+    | Sm(_) => 0
+    | Leaf(n) => n
+    | Nn => 0
+  } in
+    assertEq(2, f(Sm(Leaf(2)))))
+
+test("a record literal is a valid body in every arm form", () =>
+  let f = o => switch o {
+    | Some(0) => { kind: "zero", n: 0 }
+    | Some(x) when x > 9 => { kind: "big", n: x }
+    | Some(x) => { kind: "some", n: x }
+    | None => { kind: "none", n: -1 }
+  } in
+    assertEq(
+      [
+        { kind: "zero", n: 0 },
+        { kind: "big", n: 10 },
+        { kind: "some", n: 5 },
+        { kind: "none", n: -1 }
+      ],
+      [f(Some(0)), f(Some(10)), f(Some(5)), f(None)]
+    ))
+
+testEach("a narrowing arm does not cover its constructor", [
+  {
+    label: "nested constructor",
+    arms: "| Sm(Sm(n)) => 1 | Leaf(n) => n | Nn => 0",
+    want: "Sm(Leaf(_))"
+  },
+  {
+    label: "literal argument",
+    arms: "| Leaf(0) => 1 | Sm(_) => 2 | Nn => 0",
+    want: "Leaf(1)"
+  }
+], c =>
+  let error = errorOf(optSrc ++ "let f = x => switch x { " ++ c.arms ++ " }") in
+    do {
+      has(c.want, error);
+      has("is not matched", error)
+    })
+
+testEach("a nested pattern is checked where it stands", [
+  {
+    label: "unknown constructor",
+    src: optSrc ++ "let f = x => switch x { | Sm(Ghost(n)) => n | _ => 0 }",
+    want: "unknown constructor 'Ghost'"
+  },
+  {
+    label: "arity",
+    src: optSrc ++ "let f = x => switch x { | Sm(Nn(1)) => 1 | _ => 0 }",
+    want: "'Nn' expects 0 arg(s), got 1"
+  },
+  {
+    label: "lazy List inside a pattern",
+    src: "type Box a = | B(a) | Empty\nlet f = x => switch x { | B(@{}) => 0 | _ => 1 }",
+    want: "lazy-List pattern cannot nest"
+  }
+], c => has(c.want, errorOf(c.src)))
+
+test("nested patterns format idempotently", () =>
+  let once = formatted(
+    optSrc
+      ++ "let f = x => switch x {\n  | Sm(Sm(Leaf(n))) => n\n  | Sm((_)) => 1\n  | _ => 0\n}\n"
+  ) in
+    do {
+      has("Sm(Sm(Leaf(n)))", once);
+      assertEq(once, formatted(once))
+    })

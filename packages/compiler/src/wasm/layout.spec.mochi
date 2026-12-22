@@ -1,0 +1,156 @@
+import { assertEq, test } from "@mochi/test"
+import * as Types from "../infer/types.mochi"
+import { repOf, repOfKey, tyKey, tyRepr } from "./keys.mochi"
+import { instsWalk, scanAll, scanTy, sigIn, sigOf } from "./layout.mochi"
+
+let num = Types.TyCon("number", [])
+let str = Types.TyCon("string", [])
+let rec = fs =>
+  Types.TyRecord(
+    Array.reduce(
+      (row, f) => let (l, t, o) = f in Types.RowExtend(l, t, o, row),
+      Types.RowEmpty,
+      Array.reverse(fs)
+    )
+  )
+let open = Types.TyRecord(Types.RowExtend("a", num, false, Types.RowVar(1)))
+let bases = Map.fromEntries([("T", 0), ("Option", -1)])
+let tys = [
+  num,
+  Types.TySingleton("string", "x"),
+  Types.TyCon("T", []),
+  Types.TyCon("U", []),
+  Types.TyCon("Array", [Types.TyCon("Array", [num])]),
+  Types.TyCon("tuple", [num, str, Types.TyCon("tuple", [])]),
+  Types.TyCon("Option", [rec([("b", num, false), ("a", str, true)])]),
+  Types.TyCon("Other", [num]),
+  Types.TyCon("Set", [str]),
+  Types.TyCon("Map", [str, num]),
+  Types.TyFn(num, Types.TyFn(rec([("f", Types.TyFn(str, num), false)]), str)),
+  open,
+  Types.TyFn(open, num),
+  Types.TyVar(3)
+]
+
+test("scanTy's key is tyKey's", () =>
+  assertEq(
+    tys |> map(t => tyKey(t, bases)),
+    tys |> map(t => scanTy(t, bases).key)
+  ))
+
+test("instsWalk's key is tyKey's", () =>
+  assertEq(
+    tys |> map(t => tyKey(t, bases)),
+    tys
+      |> map(t =>
+        let (k, _) = instsWalk(t, true, Map.fromEntries([]), bases) in k)
+  ))
+
+test("repOfKey of tyKey is repOf", () =>
+  assertEq(
+    tys |> map(t => repOf(t, bases)),
+    tys |> map(t => tyKey(t, bases) |> Option.flatMap(k => repOfKey(k, bases)))
+  ))
+
+test("tyRepr is equal exactly when the types are ==", () =>
+  let all = tys
+    ++ [
+      Types.TyCon("unit", []),
+      Types.TyOneOf([num, Types.TyFn(str, num)]),
+      Types.TyFn(Types.TyOneOf([num, str]), num),
+      Types.TySingleton("string", "a,b"),
+      Types.TySingleton("string", "a"),
+      rec([("a", num, true)]),
+      rec([("a", num, false)])
+    ] in
+    assertEq(
+      all |> Array.flatMap(a => all |> map(b => a == b)),
+      all |> Array.flatMap(a => all |> map(b => tyRepr(a) == tyRepr(b)))
+    ))
+
+test("scanTy lists the records, arrows and arrays in walk order", () =>
+  let s = scanTy(
+    Types.TyFn(
+      Types.TyCon("Array", [rec([("x", num, false)])]),
+      Types.TyFn(num, num)
+    ),
+    bases
+  ) in
+    assertEq(
+      (
+        ["{x:number}"],
+        ["([{x:number}]->(number->number))", "(number->number)"],
+        ["[{x:number}]"]
+      ),
+      (
+        s.recs |> map(r => let (k, _) = r in k),
+        s.arrows |> map(a => a.key),
+        s.arrs |> map(a => let (k, _) = a in k)
+      )
+    ))
+
+test("scanAll keys each type and lists each shape once, in walk order", () =>
+  let all = tys ++ tys in
+  let s = scanAll(all, Map.fromEntries([]), bases) in
+  let per = all |> map(t => scanTy(t, bases)) in
+  let firsts = ks => Array.dedupe(ks) in
+    assertEq(
+      (
+        all |> map(t => tyKey(t, bases)),
+        per
+          |> Array.flatMap(p => p.recs |> map(r => let (k, _) = r in k))
+          |> firsts,
+        per |> Array.flatMap(p => p.arrows |> map(a => a.key)) |> firsts,
+        per
+          |> Array.flatMap(p => p.arrs |> map(a => let (k, _) = a in k))
+          |> firsts
+      ),
+      (
+        s.keys,
+        s.recs |> map(r => let (k, _) = r in k),
+        s.arrows |> map(a => a.key),
+        s.arrs |> map(a => let (k, _) = a in k)
+      )
+    ))
+
+test("scanAll's keyAt is tyKey's for each type it met, at any depth", () =>
+  let s = scanAll(tys, Map.fromEntries([]), bases) in
+  let inner = [
+    str,
+    Types.TyCon("Array", [num]),
+    rec([("b", num, false), ("a", str, true)]),
+    Types.TyFn(rec([("f", Types.TyFn(str, num), false)]), str)
+  ] in
+    assertEq(
+      tys ++ inner |> map(t => tyKey(t, bases)),
+      tys ++ inner |> map(t => s.keyAt(t))
+    ))
+
+test("sigIn is sigOf, whether or not the scan met the type", () =>
+  let f = Types.TyFn(num, Types.TyFn(str, Types.TyCon("T", []))) in
+  let unmet = Types.TyFn(str, num) in
+  let s = scanAll([f], Map.fromEntries([]), bases) in
+  let keys = s.arrows |> map(a => a.key) in
+  let all = Map.fromEntries(
+    [("T", 0), ("Option", -1)]
+      ++ (Array.range(0, Array.length(keys))
+        |> Array.flatMap(i =>
+          Array.get(i, keys) |> Option.mapOr([], k => [(k, 10 + i)])))
+  ) in
+  let arrow = a => switch (Map.get(a.key, all), repOfKey(a.fromKey, all), repOfKey(a.toKey, all)) {
+    | (Some(i), Some(param), Some(result)) => [
+        (i, { clo: i, code: i, param, result })
+      ]
+    | _ => []
+  } in
+  let info = {
+    bases: all,
+    arrows: Map.fromEntries(s.arrows |> Array.flatMap(arrow)),
+    repSeen: (t: Types.Ty) =>
+      s.keyAt(t) |> Option.flatMap(k => repOfKey(k, all))
+  } in
+  let cases = [(f, 0), (f, 1), (f, 2), (f, 3), (unmet, 1), (num, 1)] in
+    assertEq(
+      cases |> map(c => let (t, n) = c in sigOf(t, n, all)),
+      cases |> map(c => let (t, n) = c in sigIn(t, n, info))
+    ))

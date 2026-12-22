@@ -18,7 +18,7 @@ it gets.
 ## Numbers
 
 Backed by `test/wasm-emit.spec.ts` ("number and bool operators", "%") and
-`packages/compiler/src/wasm/emit.pbt.spec.ts`.
+`packages/compiler/src/wasm/code.pbt.spec.ts`.
 
 - `number` is an IEEE 754 binary64 double. Literals keep their exact value,
   and `-0` keeps its sign.

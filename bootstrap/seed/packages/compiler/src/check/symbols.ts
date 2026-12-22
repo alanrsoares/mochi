@@ -94,7 +94,8 @@ export type BoundScope = {
   frames: ScopeFrame[];
 };
 /**
- * An adjacent run of lambda `let … in`s: one recursive scope (ADR 0067).
+ * An adjacent run of lambda `let … in`s: one recursive scope (ADR 0067). A
+ * name that is already in the run starts the next one (ADR 0197).
  */
 export type LetRun = { binders: [string, SpanAt, Option<TypeExpr>, Expr][]; tail: Expr };
 /**
@@ -110,12 +111,14 @@ import {
   _Array_append,
   _Array_concat,
   _Array_contains,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Map_get,
   _Map_keys,
   _Map_set,
   _Map_size,
+  _Option_isNone,
   _Option_match,
   _PMap,
   _P_MIN,
@@ -293,12 +296,13 @@ const bindLocal = (
     occ: occ(name, "value", def, span, "def"),
   };
 };
-const bound = (env: SymEnv, occs: SymOccurrence[], fields: Map<string, Loc>): BoundScope => ({
-  env: env,
-  occs: occs,
-  fields: fields,
-  frames: [] as ScopeFrame[],
-});
+const bound: _Curry<[env: SymEnv, occs: SymOccurrence[], fields: Map<string, Loc>], BoundScope> =
+  _curry(3, (env: SymEnv, occs: SymOccurrence[], fields: Map<string, Loc>) => ({
+    env: env,
+    occs: occs,
+    fields: fields,
+    frames: [] as ScopeFrame[],
+  }));
 /**
  * `bound`, keeping the frames of an expression walked on the way (a default).
  */
@@ -846,23 +850,22 @@ const bindLoopParams: <A>(
 );
 
 const letRun = (e: Expr, acc: [string, SpanAt, Option<TypeExpr>, Expr][]): LetRun => {
-  while (true) {
-    {
-      const $loopMatch = e;
-      if ($loopMatch._tag === "ELetIn") {
-        const { name, nameSpan, annot, value, body } = $loopMatch;
-        {
-          const $loopMatch = value;
-          if ($loopMatch._tag === "ELambda") {
-            const $recur0 = body;
-            const $recur1 = _Array_append(_tuple(name, nameSpan, annot, value), acc);
-            e = $recur0;
-            acc = $recur1;
-            continue;
-          }
-          return { binders: acc, tail: e };
-        }
-      }
+  const $match = e;
+  switch ($match._tag) {
+    case "ELetIn": {
+      const { name, nameSpan, annot, value, body } = $match;
+      return ((_v) =>
+        _v._tag === "ELambda" &&
+        _Option_isNone(
+          _Array_find(
+            ([bound, , , ,]: [string, SpanAt, Option<TypeExpr>, Expr]) => bound === name,
+            acc,
+          ),
+        )
+          ? letRun(body, _Array_append(_tuple(name, nameSpan, annot, value), acc))
+          : { binders: acc, tail: e })(value);
+    }
+    default: {
       return { binders: acc, tail: e };
     }
   }

@@ -1,7 +1,7 @@
 # 0023 — String interpolation (`"…${expr}…"`)
 
 - **Status:** Accepted
-- **Source:** `src/lexer.ts` (`tmplstart`/`tmplmid`/`tmplend`), `src/ast.ts` (`{ kind: "interp" }`), `src/codegen.ts`, `bootstrap/{lexer,parser,codegen}.mochi`, `test/interp.spec.ts`
+- **Source:** `src/lexer.ts` (`tmplstart`/`tmplmid`/`tmplend`), `src/ast.ts` (`{ kind: "interp" }`), `src/codegen.ts`, `bootstrap/{lexer,parser,codegen}.mochi`, `test/interp.spec.mochi`
 
 ## Context
 

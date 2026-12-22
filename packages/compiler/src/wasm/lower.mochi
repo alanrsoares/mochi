@@ -1,0 +1,581 @@
+// packages/compiler/src/wasm/lower.mochi — rewrites the typed AST into the subset `gen.mochi` compiles.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { listTy } from "./arrays.mochi"
+import {
+  spanKey,
+  unpattern,
+  setRefSpan,
+  jsxPropsSpan,
+  etaCtors,
+  synSpan,
+  lazySwitch,
+  lowerLists,
+  lowerMaps,
+  ctorCallSpan,
+  freeRefs,
+  uniqueLocals,
+  mapChildren,
+  liftProgram,
+  children
+} from "./lift.mochi"
+import { refKey, unprelude, monomorphize } from "./mono.mochi"
+import { unsupportedAt, indexed } from "./code.mochi"
+import {
+  distinctTys,
+  aliasTys,
+  opaqueTys,
+  mentions,
+  aliasNames,
+  resultOf
+} from "./keys.mochi"
+import { pipeCall } from "./context.mochi"
+
+// Each lifted statement with the span table of the item it comes from.
+let zipItems = (stmts, items) =>
+  indexed(stmts)
+    |> map(is =>
+      let (i, st) = is in
+        {
+          stmt: st,
+          tys: Array.get(i, items) |> Option.mapOr(#{}, it => it.tys)
+        })
+
+/// The wasm module for a checked program, its inferred env and the inferred
+/// type of every node (the span table): the variants', records' and arrows'
+/// struct and function types in one rec group (0x4E), every top-level
+/// function and lifted lambda in declaration order, `export`ed ones exported
+/// by name, one copy of a generic function per type instance (`mono.mochi`),
+/// then the runtime helpers (`runtime.mochi`), checked the same way,
+/// then the closure stubs of functions used as values (ADR 0168). A
+/// function's type index follows the struct types; a stub's is its arrow's.
+// The spans of the set literals in an expression.
+let setLits = e => switch e {
+  | Ast.ESet(_, sp) => [sp] ++ Array.flatMap(setLits, children(e))
+  | _ => Array.flatMap(setLits, children(e))
+}
+
+// The span table with the type of each set literal's `Set.fromArray`
+// reference, `[T] -> Set<T>`, which `unpattern` adds (ADR 0199).
+let withSetRefs = (stmts, typed: [Types.TypeAt]) =>
+  let spans = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) => setLits(value)
+        | _ => []
+      })
+      |> map(spanKey)
+  ) in
+    Set.size(spans) == 0
+      ? typed
+      : typed
+        ++ (typed
+          |> Array.flatMap(t => switch t.ty {
+            | Types.TyCon("Set", [el]) when Set.has(spanKey(t.span), spans) => [
+                {
+                  span: setRefSpan(t.span),
+                  ty: Types.TyFn(Types.TyCon("Array", [el]), t.ty),
+                  sym: None
+                }
+              ]
+            | _ => []
+          }))
+
+// Each JSX element's props record without a spread, with its span.
+let jsxPropLits = e => switch e {
+  | Ast.ECall(_, [_, Ast.ERecord(fields, None, _), _], Some("jsx"), sp) => [
+      (fields, sp)
+    ]
+      ++ Array.flatMap(jsxPropLits, children(e))
+  | _ => Array.flatMap(jsxPropLits, children(e))
+}
+
+// The span table with the type of each JSX props record at `jsxPropsSpan`
+// (ADR 0228): the closed record of its fields' types. The plugin types each
+// field but not the record.
+let withJsxProps = (stmts, typed: [Types.TypeAt]) =>
+  let lits = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => jsxPropLits(value)
+      | _ => []
+    }) in
+    Array.length(lits) == 0
+      ? typed
+      : let at = typed
+        |> Array.reduce(
+          (m, t) => Map.set(spanKey(t.span), t.ty, m),
+          Map.empty
+        ) in
+        typed
+          ++ (lits
+            |> Array.flatMap(fs =>
+              let (fields, sp) = fs in
+              let row = Array.reverse(fields)
+                |> Array.reduce(
+                  (acc, f) =>
+                    acc
+                      |> Option.flatMap(r =>
+                        Map.get(spanKey(exprSpan(f.value)), at)
+                          |> Option.map(t =>
+                            Types.RowExtend(f.name, t, false, r))),
+                  Some(Types.RowEmpty)
+                ) in
+                switch row {
+                  | Some(r) => [
+                      {
+                        span: jsxPropsSpan(sp),
+                        ty: Types.TyRecord(r),
+                        sym: None
+                      }
+                    ]
+                  | None => []
+                }))
+
+// A constructor's field count from its type, `a -> b -> T`: the arrows
+// before the result. A constructor's result is never a function.
+let ctorFields = ty => switch ty {
+  | Types.TyFn(_, to) => 1 + ctorFields(to)
+  | _ => 0
+}
+
+// The field count of a constructor reference with fields at `sp`, for
+// `etaCtors`. Only a constructor's name starts upper case, after the
+// namespace or the prelude prefix. A function's name may start upper case
+// too, so the reference must be free in `free` (keys of `refKey`) and name
+// no top-level `let` in `lets`.
+let ctorArity = (tyAt: Map<string, Types.Ty>, lets: Set<string>, free: Set<string>) =>
+  (c, sp) =>
+    let parts = Str.split(".", unprelude(c) |> Option.unwrapOr(c)) in
+    let name = Array.get(Array.length(parts) - 1, parts)
+      |> Option.unwrapOr(c) in
+      (Str.codeAt(0, name)
+        |> Option.exists(n =>
+          n >= 65 && n <= 90)) && Set.has(
+        refKey(c, sp),
+        free
+      ) && !Set.has(c, lets)
+        ? Map.get(spanKey(sp), tyAt)
+          |> Option.flatMap(ty =>
+            ctorFields(ty) > 0 ? Some(ctorFields(ty)) : None)
+        : None
+
+// The span table entries for the calls that `etaCtors` makes: each is the
+// result of the constructor at its lambda's span.
+let ctorCalls = (stmts, tyAt: Map<string, Types.Ty>) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => etaSpans(value)
+      | _ => []
+    })
+    |> Array.flatMap(sp => switch Map.get(spanKey(sp), tyAt) {
+      | Some(ty) => [{ span: ctorCallSpan(sp), ty: resultOf(ty), sym: None }]
+      | None => []
+    })
+
+// Whether the type at `sp` is a `List` (ADR 0212).
+let isListAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) {
+  | Some(Types.TyCon(n, _)) => n == listTy
+  | _ => false
+}
+
+// The `Map` or `Dict` literal type at `sp`: its namespace and entry type.
+type WasmMapLit = { ns: string, map: Types.Ty, entry: Types.Ty }
+
+let mapAt = (tyAt: Map<string, Types.Ty>, sp: Ast.Span) => switch Map.get(spanKey(sp), tyAt) |> Option.map(Schemes.widenLits) {
+  | Some(Types.TyCon("Map", [k, v])) => Some(
+      {
+        ns: "Map",
+        map: Types.TyCon("Map", [k, v]),
+        entry: Types.TyCon("tuple", [k, v])
+      }
+    )
+  | Some(Types.TyCon("Dict", [v])) => Some(
+      {
+        ns: "Dict",
+        map: Types.TyCon("Dict", [v]),
+        entry: Types.TyCon("tuple", [Types.tPrim("string"), v])
+      }
+    )
+  | _ => None
+}
+
+// The types of the nodes that `lowerMaps` makes (ADR 0221).
+let mapTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.EMap(entries, sp) => switch mapAt(tyAt, sp) {
+        | Some(mk) => let arr = Types.TyCon("Array", [mk.entry]) in
+            [
+              { span: synSpan(sp, 1), ty: Types.TyFn(arr, mk.map), sym: None },
+              { span: synSpan(sp, 2), ty: arr, sym: None }
+            ]
+              ++ (Array.range(0, Array.length(entries))
+                |> map(i =>
+                  { span: synSpan(sp, 3 + i), ty: mk.entry, sym: None }))
+        | None => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => mapTys(c, tyAt), children(e))
+
+// The types of the nodes that `lowerLists` makes (ADR 0212), from the type
+// of each `List` literal and each lazy switch's scrutinee.
+let listTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let at = (sp, ty) => { span: sp, ty, sym: None } in
+  let fn2 = (a, b, c) => Types.TyFn(a, Types.TyFn(b, c)) in
+  let num = Types.tPrim("number") in
+  let mine = switch e {
+    | Ast.EList(elems, sp) => switch Map.get(spanKey(sp), tyAt) {
+        | Some(Types.TyCon(n, [a])) when n == listTy => let l = Types.TyCon(
+            n,
+            [a]
+          ) in
+          let thunk = Types.TyFn(Types.tPrim("unit"), a) in
+            [at(synSpan(sp, 0), l)]
+              ++ (Array.range(0, Array.length(elems))
+                |> Array.flatMap(i => switch Array.get(i, elems) {
+                  | Some(Ast.SEExpr(_)) => [
+                      at(synSpan(sp, 3 * i + 1), fn2(thunk, l, l)),
+                      at(synSpan(sp, 3 * i + 2), thunk),
+                      at(synSpan(sp, 3 * i + 3), l)
+                    ]
+                  | _ => let lthunk = Types.TyFn(Types.tPrim("unit"), l) in
+                      [
+                        at(synSpan(sp, 3 * i + 1), fn2(lthunk, l, l)),
+                        at(synSpan(sp, 3 * i + 2), lthunk),
+                        at(synSpan(sp, 3 * i + 3), l)
+                      ]
+                }))
+        | _ => []
+      }
+    | Ast.EMatch(scrut, arms, sp) when lazySwitch(arms) => switch Map.get(spanKey(exprSpan(scrut)), tyAt) {
+        | Some(Types.TyCon(n, [a])) when n == listTy => let l = Types.TyCon(
+            n,
+            [a]
+          ) in
+          let arr = Types.TyCon("Array", [a]) in
+            Array.range(0, Array.length(arms))
+              |> Array.flatMap(i =>
+                let b = 12 * i in
+                  [
+                    at(synSpan(sp, b + 1), fn2(num, l, arr)),
+                    at(synSpan(sp, b + 2), num),
+                    at(synSpan(sp, b + 3), arr),
+                    at(synSpan(sp, b + 4), fn2(num, l, l)),
+                    at(synSpan(sp, b + 5), num),
+                    at(synSpan(sp, b + 6), arr),
+                    at(synSpan(sp, b + 7), l),
+                    at(synSpan(sp, b + 8), fn2(num, l, l)),
+                    at(synSpan(sp, b + 9), num),
+                    at(synSpan(sp, b + 10), l)
+                  ])
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => listTys(c, tyAt), children(e))
+
+// The types of the nodes that `unpattern` makes for a `let!` (ADR 0215):
+// `Task.andThen` and the lambda, from the types of the value and the `let!`.
+let taskTys = (e, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch e {
+    | Ast.ELetBind(_, _, monad, value, _, sp) when monad == "Task" => switch (Map.get(spanKey(exprSpan(value)), tyAt), Map.get(spanKey(sp), tyAt)) {
+        | (Some(Types.TyFn(sg, Types.TyCon(res, [a, e]))), Some(r)) => let vt = Types.TyFn(
+            sg,
+            Types.TyCon(res, [a, e])
+          ) in
+          let lam = Types.TyFn(a, r) in
+            [
+              {
+                span: synSpan(sp, 1),
+                ty: Types.TyFn(lam, Types.TyFn(vt, r)),
+                sym: None
+              },
+              { span: synSpan(sp, 2), ty: lam, sym: None }
+            ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine ++ Array.flatMap(c => taskTys(c, tyAt), children(e))
+
+// An extern that returns a `Task` (ADR 0215): its arity, when its declared
+// type ends in one.
+let taskArity = ty =>
+  loop (t = ty, n = 0) {
+    switch t {
+      | Types.TyCon("Task", [_, _]) => Some(n)
+      | Types.TyFn(_, b) => recur(b, n + 1)
+      | _ => None
+    }
+  }
+
+// Its import's type: the JS thunk the host gives is a `string` (externref).
+let taskRaw = ty => switch ty {
+  | Types.TyFn(a, b) => Types.TyFn(a, taskRaw(b))
+  | _ => Types.tPrim("string")
+}
+
+// A call with all its arguments to an extern that returns a `Task`, as a
+// call or a pipe. `free` holds the spans of the references to such externs
+// that no local binding shadows.
+let asTaskCall = (e, exts: Map<string, number>, free: Set<string>) =>
+  let c = switch e {
+    | Ast.EPipe(left, right, fast, sp) => pipeCall(left, right, fast, sp)
+    | _ => e
+  } in
+    switch c {
+      | Ast.ECall(Ast.ERef(n, rsp), args, _, _) when Set.has(spanKey(rsp), free) && Map.get(n, exts) == Some(Array.length(args)) => Some(
+          c
+        )
+      | _ => None
+    }
+
+// The spans of the references in `e` to an extern that returns a `Task`.
+let taskRefSpans = (e, exts: Map<string, number>) =>
+  Set.fromArray(
+    freeRefs(e, Set.empty)
+      |> Array.flatMap(r =>
+        let (n, sp) = r in Map.has(n, exts) ? [spanKey(sp)] : [])
+  )
+
+// Such a call becomes `Task.fromJs(raw(args))`: the host's thunk, awaited
+// when the task runs. The three new nodes take synthetic spans that
+// `taskCallTys` types.
+let lowerTaskCalls = (e, exts: Map<string, number>, free: Set<string>) => switch asTaskCall(e, exts, free) {
+  | Some(Ast.ECall(Ast.ERef(n, _), args, origin, csp)) => Ast.ECall(
+      Ast.ERef("prelude:Task.fromJs", synSpan(csp, 1)),
+      [
+        Ast.ECall(
+          Ast.ERef(n, synSpan(csp, 3)),
+          args |> map(a => lowerTaskCalls(a, exts, free)),
+          origin,
+          synSpan(csp, 2)
+        )
+      ],
+      None,
+      csp
+    )
+  | _ => mapChildren(e, c => lowerTaskCalls(c, exts, free))
+}
+
+let taskCallTys = (e, exts: Map<string, number>, free: Set<string>, env0: Map<string, Schemes.Scheme>, tyAt: Map<string, Types.Ty>) =>
+  let mine = switch asTaskCall(e, exts, free) {
+    | Some(Ast.ECall(Ast.ERef(n, _), _, _, csp)) => switch (Map.get(spanKey(csp), tyAt), Map.get(n, env0)) {
+        | (Some(task), Some(sc)) => let str = Types.tPrim("string") in
+            [
+              { span: synSpan(csp, 1), ty: Types.TyFn(str, task), sym: None },
+              { span: synSpan(csp, 2), ty: str, sym: None },
+              { span: synSpan(csp, 3), ty: aliasTys(taskRaw(sc.ty)), sym: None }
+            ]
+        | _ => []
+      }
+    | _ => []
+  } in
+    mine
+      ++ Array.flatMap(c => taskCallTys(c, exts, free, env0, tyAt), children(e))
+
+// A reference to a `Task` extern other than such a call: a diagnostic.
+let bareTaskRefs = (e, exts: Map<string, number>, free: Set<string>) => switch asTaskCall(e, exts, free) {
+  | Some(Ast.ECall(_, args, _, _)) => Array.flatMap(
+      a => bareTaskRefs(a, exts, free),
+      args
+    )
+  | _ => switch e {
+      | Ast.ERef(n, sp) when Set.has(spanKey(sp), free) => unsupportedAt(
+          "extern '${n}' that returns a Task, other than called with all its arguments",
+          sp
+        )
+      | _ => Array.flatMap(c => bareTaskRefs(c, exts, free), children(e))
+    }
+}
+
+// The spans of the lambdas that `etaCtors` made.
+let etaSpans = e => switch e {
+  | Ast.ELambda(_, Ast.ECall(Ast.ERef(_, rsp), _, None, csp), sp) when spanKey(rsp) == spanKey(sp) && spanKey(csp) == spanKey(ctorCallSpan(sp)) => [
+      sp
+    ]
+  | _ => Array.flatMap(etaSpans, children(e))
+}
+
+/// The program as `gen` compiles it: every function is monomorphic and at the
+/// top level. `items` pairs each statement with its span table, `env` types
+/// each name in `items` and `declEnv` each name the program declares. `types`
+/// lists every type of a node once, and `generic` names each function that got
+/// no instance.
+export let lowerProgram = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], lib0) =>
+  // The helpers' nullary lambdas and calls take a unit, as a program's do.
+  let lib = {
+    ...lib0,
+    stmts: lib0.stmts
+      |> map(s => switch s {
+        | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
+            n,
+            nsp,
+            annot,
+            unpattern(value),
+            exported,
+            doc,
+            sp
+          )
+        | other => other
+      })
+  } in
+  // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
+  // `List` the helpers' variant (ADR 0212).
+  // Each `extern type`: a type with no constructors and no alias.
+  // The JSX plugin's `VNode` is a host value too (ADR 0228), unless the
+  // program declares a type of that name.
+  let declared = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(n, _, _, _, _, _, _, _, _) => [n]
+      | _ => []
+    }) in
+  let opaque = Set.fromArray(
+    (stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SType(n, _, [], [], None, None, _, _, _) => [n]
+        | _ => []
+      }))
+      ++ (Array.contains("VNode", declared) ? [] : ["VNode"])
+  ) in
+  let replaced = Set.union(opaque, Set.fromArray(aliasNames)) in
+  let typed0 = typedIn
+    |> map(t =>
+      mentions(replaced, t.ty)
+        ? { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) }
+        : t) in
+  // Each extern that returns a `Task`, and its arity (ADR 0215).
+  let taskExts = Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.get(name, env0)
+            |> Option.flatMap(sc => taskArity(sc.ty))
+            |> Option.mapOr([], n => [(name, n)])
+        | _ => []
+      })
+  ) in
+  let env = Map.fromEntries(
+    Map.keys(env0)
+      |> Array.flatMap(n =>
+        Map.get(n, env0)
+          |> Option.mapOr([], sc =>
+            [
+              (
+                n,
+                {
+                  ...sc,
+                  ty: opaqueTys(
+                    opaque,
+                    aliasTys(Map.has(n, taskExts) ? taskRaw(sc.ty) : sc.ty)
+                  )
+                }
+              )
+            ]))
+  ) in
+  let typed1 = withJsxProps(stmts, withSetRefs(stmts, typed0)) in
+  let tyAt = typed1
+    |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in
+  let lets = Set.fromArray(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(n, _, _, _, _, _, _) => [n]
+        | _ => []
+      })
+  ) in
+  let plain = stmts
+    |> map(s => switch s {
+      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
+          lowerMaps(lowerLists(uniqueLocals(
+            lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
+            Map.empty
+          ), (lsp: Ast.Span) =>
+            isListAt(
+              tyAt,
+              lsp
+            )), (msp: Ast.Span) => mapAt(tyAt, msp) |> Option.map(mk => mk.ns))
+        ) in
+        let free = Set.fromArray(
+          freeRefs(low, Set.empty)
+            |> map(r => let (f, rsp) = r in refKey(f, rsp))
+        ) in
+          Ast.SLet(
+            n,
+            nsp,
+            annot,
+            etaCtors(low, ctorArity(tyAt, lets, free)),
+            exported,
+            doc,
+            sp
+          )
+      | other => other
+    }) in
+  let typed = typed1
+    ++ ctorCalls(plain, tyAt)
+    ++ (stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
+            ++ mapTys(value, tyAt)
+            ++ taskTys(value, tyAt)
+            ++ taskCallTys(
+              value,
+              taskExts,
+              taskRefSpans(value, taskExts),
+              env0,
+              tyAt
+            )
+        | _ => []
+      })) in
+  let mono = monomorphize(plain, env, typed, lib) in
+  let lifted = liftProgram(mono.items) in
+  let progItems = zipItems(lifted.stmts, mono.items)
+    ++ (lifted.lifted |> map(l => { stmt: l.stmt, tys: l.tys })) in
+  let progEnv = lifted.lifted
+    |> Array.reduce(
+      (m, l) =>
+        Map.set(
+          l.name,
+          {
+            vars: [],
+            rvars: [],
+            ty: l.ty,
+            eq: [],
+            ord: [],
+            eqRows: [],
+            ordRows: []
+          },
+          m
+        ),
+      mono.env
+    ) in
+  // Each use of `allTys` is a set: the span table repeats most types.
+  let allTys = distinctTys(
+    (typed |> map(t => t.ty))
+      ++ mono.instTys
+      ++ (lifted.lifted |> map(l => l.ty))
+  ) in
+  let dictName = Set.fromArray(["Dict"]) in
+  let dicts = typedIn
+    |> Array.find(t => mentions(dictName, t.ty))
+    |> Option.isSome in
+  let taskRefErrs = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => bareTaskRefs(
+          value,
+          taskExts,
+          taskRefSpans(value, taskExts)
+        )
+      | _ => []
+    }) in
+    {
+      items: progItems,
+      env: progEnv,
+      declEnv: env,
+      lib,
+      types: allTys,
+      dicts,
+      generic: mono.generic,
+      errs: mono.errs,
+      taskErrs: taskRefErrs
+    }

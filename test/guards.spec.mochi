@@ -1,0 +1,104 @@
+// Guards, `| pattern when cond => body` (ADR 0013). A guard sees the pattern's
+// names, runs after the structural tests, and never counts as coverage.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, formatted, has, isFormatted } from "./support.mochi"
+
+type Opt =
+  | Sm(Opt)
+  | Leaf(number)
+  | Nn
+
+let limit = 10
+
+test("guards run in source order and fall through when false", () =>
+  let f = n => switch n {
+    | x when x > 10 => "huge"
+    | x when x > 2 => "big"
+    | _ => "small"
+  } in
+    assertEq(["huge", "big", "small"], [f(50), f(5), f(1)]))
+
+test("a guard sees constructor binds, and an unguarded arm still covers", () =>
+  let f = o => switch o {
+    | Some(x) when x > 0 => x
+    | Some(x) => -x
+    | None => 0
+  } in
+    assertEq([3, 4, 0], [f(Some(3)), f(Some(-4)), f(None)]))
+
+test("a guard runs after a nested pattern matches", () =>
+  let f = x => switch x {
+    | Sm(Leaf(n)) when n > 1 => n
+    | Sm(_) => -1
+    | Leaf(_) => -2
+    | Nn => 0
+  } in
+    assertEq([9, -1, -1], [f(Sm(Leaf(9))), f(Sm(Leaf(1))), f(Sm(Nn))]))
+
+test("a guard on a tuple and on an array pattern", () => {
+  let bigger = p => switch p { | (a, b) when a > b => a | (_, b) => b } in
+    assertEq([5, 7], [bigger((5, 2)), bigger((1, 7))]);
+  let f = xs => switch xs {
+    | [x, ...rest] when x == 0 => length(rest)
+    | [x, ..._] => x
+    | [] => -1
+  } in
+    assertEq([2, 5, -1], [f([0, 9, 9]), f([5, 9]), f([])])
+})
+
+test("a guard that ends in a name does not start a lambda", () => {
+  let hit = n => switch n { | x when x == limit => "hit" | _ => "miss" } in
+    assertEq(["hit", "miss"], [hit(10), hit(5)]);
+  let cap = n => switch n { | x when x > limit => limit | x => x } in
+    assertEq([10, 3], [cap(99), cap(3)])
+})
+
+test("`when` is still an ordinary name", () =>
+  let when = 5 in
+  let f = n => switch n { | when => when } in assertEq(5, f(when)))
+
+test("a guarded bool arm does not close the switch", () =>
+  let f = b => switch b { | true when false => 1 | true => 2 | false => 3 } in
+    assertEq([2, 3], [f(true), f(false)]))
+
+testEach("a guarded switch is rejected", [
+  {
+    label: "lone guarded catch-all",
+    src: "let f = n => switch n { | x when gt(x)(0) => x }",
+    want: "non-exhaustive"
+  },
+  {
+    label: "guarded constructor",
+    src: "let f = o => switch o { | Some(x) when gt(x)(0) => x | None => 0 }",
+    want: "missing Some"
+  },
+  {
+    label: "guarded bool",
+    src: "let g = b => switch b { | true when false => 1 | false => 3 }",
+    want: "non-exhaustive"
+  },
+  {
+    label: "guard that is not bool",
+    src: "let f = n => switch n { | x when add(x)(1) => x | _ => 0 }",
+    want: "type: "
+  },
+  {
+    label: "lazy List",
+    src: "let f = xs => switch xs { | @{x, ...rest} when gt(x)(0) => x | @{} => 0 | _ => -1 }",
+    want: "lazy-List switch"
+  },
+  {
+    label: "arm below a catch-all",
+    src: "let f = n => switch n { | _ => 0 | x when gt(x)(2) => x }",
+    want: "unreachable arm"
+  }
+], c => has(c.want, errorOf(c.src)))
+
+test("the formatter keeps the guard and prints its operator", () =>
+  let once = formatted(
+    "let f = n => switch n {\n  | x when gt(x)(2) => x\n  | _ => 0\n}\n"
+  ) in
+    do {
+      has("| x when x > 2 => x", once);
+      isFormatted(once)
+    })

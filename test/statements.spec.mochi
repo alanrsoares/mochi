@@ -1,0 +1,103 @@
+// Top-level expression statements (ADR 0087) and `do` blocks.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  lacks
+} from "./support.mochi"
+
+test("a unit call at top level emits without a binding", () =>
+  let out = js("let f = () => ()\nf()") in
+    do {
+      has("f();", out);
+      lacks("const _ =", out)
+    })
+
+testEach("a unit statement compiles", [
+  { label: "ignore", src: "ignore(1)" },
+  { label: "semicolon", src: "ignore(1); ignore(2)" },
+  { label: "do block", src: "do { ignore(1); ignore(2) }" }
+], c => assertEq("", errorOf(c.src)))
+
+test("a semicolon separates two statements", () =>
+  has("ignore(1);\nignore(2);", js("ignore(1); ignore(2)")))
+
+test("a statement must have type ()", () =>
+  has("cannot unify", errorOf("1 + 1")))
+
+test("a do block gives its last value, and a braced record stays a record", () => {
+  assertEq(
+    42,
+    do {
+      ignore(1);
+      ignore(2);
+      42
+    }
+  );
+  let block = x => {
+    ignore(x);
+    x + 1
+  } in
+    assertEq(4, block(3));
+  let point = x => { x } in assertEq(3, point(3).x)
+})
+
+test("do keeps a final recur in the loop tail", () => {
+  assertEq(
+    2,
+    loop (i = 0) {
+      i == 2
+        ? i
+        : do {
+          ignore(i);
+          recur(i + 1)
+        }
+    }
+  );
+  assertEq(
+    2,
+    loop (i = 0) {
+      switch i {
+        | 2 => i
+        | _ => do {
+            ignore(i);
+            recur(i + 1)
+          }
+      }
+    }
+  )
+})
+
+testEach("a do block needs a final expression", [
+  { label: "empty", src: "let result = do {}" },
+  { label: "trailing semicolon", src: "let result = do { 1; }" }
+], c => has("parse: ", errorOf(c.src)))
+
+testEach("the formatter prints one statement per line", [
+  {
+    label: "statements",
+    src: "ignore(1)\nignore(2)",
+    want: "ignore(1)\nignore(2)\n"
+  },
+  {
+    label: "do",
+    src: "let result=do {f(1);g(2);3}",
+    want: "let result = do {\n  f(1);\n  g(2);\n  3\n}\n"
+  },
+  {
+    label: "discarded lets",
+    src: "let result = let _ = f(1) in let _ = g(2) in 3",
+    want: "let result = do {\n  f(1);\n  g(2);\n  3\n}\n"
+  },
+  {
+    label: "lambda block",
+    src: "let run = log => { log(1); log(2); 42 }",
+    want: "let run = log => {\n  log(1);\n  log(2);\n  42\n}\n"
+  }
+], c => assertEq(c.want, formatted(c.src)))
+
+test("a record type spread survives formatting", () =>
+  isFormatted("type A = { id: number }\ntype B = { ...A, extra: string }\n"))

@@ -54,7 +54,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/module/module.mochi` | DFS load, cycle detection, compile graph; host façade returns `ResultAsync` |
 | `prelude/` | builtin HM signatures + namespace tables; `runtime.ts` is the runtime source of truth, `js-defs.gen.ts` its stripped JS view (ADR 0075) |
 | `packages/compiler/src/dts/dts.mochi` | `.d.ts` emit (TS backend shares printers) |
-| `packages/compiler/src/wasm/emit.mochi` | wasm backend: number/bool functions, module variants (generic ones per instance), closed records, tuples, closures, generic functions, arrays and strings → module bytes; `mono.mochi` monomorphization; `lift.mochi` closure conversion; `link.mochi` links a module graph into one module; top-level values are globals; `runtime.mochi` helpers; `arrays.mochi` (arrays, `Set`, `Map`, `Dict`, `List`, `Option`, `Result`, `Task`) and `strings.mochi` helpers in Mochi; `host.ts` string, `mochi:host` and extern convention imports (ADR 0163, 0166, 0167, 0168, 0169, 0170, 0172, 0173, 0175, 0176, 0177, 0178, 0179, 0180, 0181, 0182, 0183, 0184, 0185, 0186, 0187, 0188, 0189, 0190, 0191, 0192, 0193, 0194, 0195, 0196, 0197, 0198, 0199, 0200, 0201, 0206, 0207, 0208, 0209, 0210, 0211, 0212, 0213, 0215, 0216, 0217, 0218, 0219, 0238, 0239; `docs/semantics.md`; `test/wasm-oracle.spec.ts` is the differential oracle) |
+| `packages/compiler/src/wasm/emit.mochi` | wasm backend, a stack of passes from `lower.mochi` to `binary.mochi` (`docs/compiler.md`): number/bool functions, module variants (generic ones per instance), closed records, tuples, closures, generic functions, arrays and strings → module bytes; `mono.mochi` monomorphization; `lift.mochi` closure conversion; `link.mochi` links a module graph into one module; top-level values are globals; `runtime.mochi` helpers; `arrays.mochi` (arrays, `Set`, `Map`, `Dict`, `List`, `Option`, `Result`, `Task`) and `strings.mochi` helpers in Mochi; `host.ts` string, `mochi:host` and extern convention imports (ADR 0163, 0166, 0167, 0168, 0169, 0170, 0172, 0173, 0175, 0176, 0177, 0178, 0179, 0180, 0181, 0182, 0183, 0184, 0185, 0186, 0187, 0188, 0189, 0190, 0191, 0192, 0193, 0194, 0195, 0196, 0197, 0198, 0199, 0200, 0201, 0206, 0207, 0208, 0209, 0210, 0211, 0212, 0213, 0215, 0216, 0217, 0218, 0219, 0238, 0239, 0241; `docs/semantics.md`; `test/wasm-oracle.spec.ts` is the differential oracle) |
 | `packages/compiler/src/compile/compile.mochi` · `packages/compiler/src/compile/` | single-file railway and host compile/emit façades |
 | `@mochi/cli` | host CLI — composes compiler + `@mochi/dx` (`fmt`) + `@mochi/codemod` |
 | `@mochi/codemod` · `@mochi/dx` · `@mochi/lsp` · `@mochi/vite-plugin` | codemods; format + IDE queries; LSP adapter; Vite (ADR 0048) |
@@ -88,7 +88,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 ## Definition of done
 
 1. `bun run qa:full` green.
-2. Language-visible change adds a guard: a case in `test/examples.spec.ts` and/or a
+2. Language-visible change adds a guard: a case in `test/*.spec.mochi` and/or a
    `*.pbt.spec.ts` invariant (fast-check).
 3. A decision (not just an impl) gets an ADR in `docs/adr/`.
 
@@ -102,7 +102,11 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   contracts live in the ADR 0105 conformance corpus.
 - **Smoke / integration** — `test/` only: compiler façades and bootstrap north-stars,
   module graphs, examples, playground, cross-package seams, and language guards that
-  exercise the full pipeline.
+  exercise the full pipeline. Write a language guard as `test/*.spec.mochi`: assert
+  the value directly, and use `test/support.mochi` for errors, types and emitted code.
+  `mochi fmt` rewrites some syntax (`f(1)(2)` to `f(1, 2)`), so keep a case about that
+  syntax as source text and read it with `valueOf`. Use TypeScript only when a test
+  needs a host callback, the AST, files or a process.
 - **Shared harness** — `@mochi/test-support` (`compileJs`, `compileAndEval`, `pos`,
   `memRead`, `repoRoot`/`readRepo`, `formatSrc`; `./bootstrap` for self-host diffs).
   Dev-only; not published.

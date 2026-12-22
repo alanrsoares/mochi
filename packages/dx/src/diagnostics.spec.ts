@@ -11,6 +11,14 @@ test("clean source produces no diagnostics", () => {
   expect(diagnostics("let n = add(mul(2, 3), 4)")).toEqual([]);
 });
 
+test("every check finding is published", () => {
+  const src =
+    "type C = | A | B\n" +
+    "let f = c => switch c { | A => 1 }\n" +
+    "let g = c => switch c { | B => 2 }\n";
+  expect(diagnostics(src).length).toBeGreaterThanOrEqual(2);
+});
+
 test("dependency diagnostics anchor at the importing statement", async () => {
   const path = "/virtual/main.mochi";
   const src = 'import { value } from "./dep"\n';

@@ -1,0 +1,241 @@
+// Set, Map and the `List.*` namespace. Set and Map are native in JS and in the
+// `.d.ts`, and every operation leaves its source as it was.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  dts,
+  errorOf,
+  has,
+  isFormatted,
+  js,
+  lacks,
+  typeOf,
+  valueOf
+} from "./support.mochi"
+
+let abc = #{ "a": 1, "b": 2 }
+
+test("Set builds, adds, deletes and sizes", () => {
+  let s = Set.fromArray([1, 2, 2, 3]) in
+    do {
+      assertEq([1, 2, 3], Set.toArray(s));
+      assertEq([1, 2, 3, 9], s |> Set.add(9) |> Set.toArray);
+      assertEq([2, 3], s |> Set.delete(1) |> Set.toArray);
+      assertEq((3, true, false), (Set.size(s), Set.has(2, s), Set.has(9, s)))
+    };
+  assertEq([1], Set.add(1, Set.empty) |> Set.toArray)
+})
+
+test("Set union, intersect and diff", () =>
+  let (a, b) = (Set.fromArray([1, 2, 3]), Set.fromArray([2, 3, 4])) in
+    do {
+      assertEq([1, 2, 3, 4], Set.union(a, b) |> Set.toArray |> Array.sort);
+      assertEq([2, 3], Set.intersect(a, b) |> Set.toArray);
+      assertEq([1], Set.diff(a, b) |> Set.toArray)
+    })
+
+test("Map reads, sets, deletes and lists", () => {
+  assertEq((1, 99), (Map.getOr(0, "a", abc), Map.getOr(99, "z", abc)));
+  assertEq(7, abc |> Map.set("x", 7) |> Map.getOr(0, "x"));
+  assertEq(
+    (true, false),
+    (Map.has("a", abc), Map.has("a", Map.delete("a", abc)))
+  );
+  assertEq((["a", "b"], [1, 2]), (Map.keys(abc), Map.values(abc)));
+  assertEq(2, Map.size(abc))
+})
+
+test("the empty values match the empty literals (ADR 0080)", () => {
+  assertEq((0, 0), (Set.size(Set.empty), Map.size(Map.empty)));
+  has("_list(function* () {})", js("let xs = List.empty"));
+  has("new Map()", js("let m = Map.empty"));
+  has("new Set()", js("let s = Set.empty"))
+})
+
+testEach("a collection has its type", [
+  { label: "Set", src: "let x = Set.fromArray([1])", want: "Set<number>" },
+  {
+    label: "empty Set",
+    src: "let x = Set.add(1, Set.empty)",
+    want: "Set<number>"
+  },
+  { label: "Map", src: "let x = #{ \"a\": 1 }", want: "Map<string, number>" },
+  {
+    label: "List.map",
+    src: "let x = List.map",
+    want: "('a -> 'b) -> List<'a> -> List<'b>"
+  }
+], c => assertEq(c.want, typeOf("x", c.src)))
+
+testEach("a collection has its .d.ts type", [
+  {
+    label: "Set",
+    src: "export let x = Set.fromArray([1])",
+    want: "export declare const x: Set<number>;"
+  },
+  {
+    label: "Map",
+    src: "export let x = #{ \"a\": 1 }",
+    want: "export declare const x: Map<string, number>;"
+  },
+  {
+    label: "List",
+    src: "export let x = List.map(n => n * 2)(@{1, 2})",
+    want: "Iterable<number>"
+  }
+], c => has(c.want, dts(c.src)))
+
+testEach("a collection is rejected", [
+  {
+    label: "Array as Set",
+    src: "let a = Set.has(1)([1, 2, 3])",
+    want: "type: "
+  },
+  {
+    label: "mixed Map values",
+    src: "let m = #{ \"a\": 1, \"b\": \"two\" }",
+    want: "type: "
+  },
+  {
+    label: "Array as List",
+    src: "let a = List.map(x => x)([1, 2, 3])",
+    want: "type: "
+  },
+  {
+    label: "List into map (ADR 0080)",
+    src: "let ys = @{1, 2} |> map(n => add(n, 1))",
+    want: "use List.map"
+  },
+  {
+    label: "unknown member",
+    src: "let a = List.nope(@{1})",
+    want: "has no member 'nope'"
+  }
+], c => has(c.want, errorOf(c.src)))
+
+testEach("a namespace name is reserved", [
+  { label: "List", src: "let List = 5" },
+  { label: "Str", src: "let Str = 1" },
+  { label: "Task", src: "let Task = 1" },
+  { label: "Option", src: "let Option = 1" },
+  { label: "Result", src: "let Result = 1" },
+  { label: "import", src: "import { Array } from \"./x\"\nlet a = 1" }
+], c => has("reserved collection namespace", errorOf(c.src)))
+
+test("the JS uses the native constructors and the runtime helpers", () => {
+  has("new Map([[\"a\", 1]])", js("let m = #{ \"a\": 1 }"));
+  has("_Set_fromArray([1, 2])", js("let s = Set.fromArray([1, 2])"));
+  let out = js("let a = List.map(x => x)(@{1})") in
+    do {
+      has("_List_map(", out);
+      lacks("List.map", out)
+    }
+})
+
+test("collection syntax survives formatting", () =>
+  isFormatted(
+    "let s = Set.fromArray([1, 2, 3])\nlet m = #{ \"a\": 1, \"b\": 2 }\n"
+  ))
+
+test("List operations are lazy over an infinite List", () => {
+  let nat = iterate(x => x + 1, 0) in
+    do {
+      assertEq([0, 2, 4, 6], nat |> List.map(x => x * 2) |> take(4) |> toArray);
+      assertEq([5, 6, 7], nat |> List.filter(x => x > 4) |> take(3) |> toArray)
+    };
+  assertEq([1, 2, 3, 4], List.concat(@{1, 2}, @{3, 4}) |> toArray);
+  assertEq([1, 1, 2, 2], @{1, 2} |> List.flatMap(x => @{x, x}) |> toArray)
+})
+
+// Structural comparison of Map, Set and lazy List (ADR 0138).
+
+test("Map and Set compare by content, in any insertion order", () => {
+  let ba = #{ "b": 2, "a": 1 } in
+    do {
+      assertEq((true, 0), (abc == ba, compare(abc, ba)));
+      assertEq(false, abc == #{ "a": 1, "c": 2 })
+    };
+  let (s, t) = (Set.fromArray([1, 2]), Set.fromArray([2, 1])) in
+    do {
+      assertEq((true, 0), (s == t, compare(s, t)));
+      assertEq(false, s == Set.fromArray([3]))
+    }
+})
+
+test("show prints the literal form, and does not force a List", () => {
+  assertEq("#{\"x\": 1}", show(#{ "x": 1 }));
+  assertEq("#{1, 2}", show(Set.fromArray([1, 2])));
+  assertEq("<List>", show(@{1, 2}))
+})
+
+testEach("comparing a lazy List is an error", [
+  { label: "eq", src: "let a = eq(@{1, 2}, @{1, 2})" },
+  { label: "compare", src: "let a = compare(@{1, 2}, @{1, 2})" },
+  {
+    label: "Map key, compare",
+    src: "let a = compare(#{ @{1}: 1 }, #{ @{1}: 1 })"
+  },
+  { label: "Map key, ==", src: "let a = #{ @{1}: 1 } == #{ @{1}: 1 }" },
+  { label: "Set element", src: "let a = #{ @{1} } == #{ @{1} }" },
+  {
+    label: "generic eq",
+    src: "let same = (x, y) => eq(x, y)\nlet a = same(@{1, 2}, @{1, 2})"
+  },
+  {
+    label: "generic compare",
+    src: "let cmp = (x, y) => compare(x, y)\nlet a = cmp(@{1, 2}, @{1, 2})"
+  },
+  {
+    label: "record field",
+    src: "let touch = r => r == r\nlet a = touch({ l: @{1} })"
+  },
+  {
+    label: "variant field",
+    src: "type Box = B(List<number>)\nlet a = B(@{1}) == B(@{1})"
+  },
+  {
+    label: "generic variant field",
+    src: "type Hold<a> = H(List<a>)\nlet a = H(@{1}) == H(@{1})"
+  },
+  {
+    label: "a module's own Promise",
+    src: "type Promise = Wrap(List<number>)\nlet a = Wrap(@{1}) == Wrap(@{1})"
+  },
+  {
+    label: "generic eq, Map key",
+    src: "let same = (x, y) => x == y\nlet a = same(#{ @{1}: 1 }, #{ @{1}: 1 })"
+  },
+  {
+    label: "generic compare, Map key",
+    src: "let cmp = (x, y) => compare(x, y)\nlet a = cmp(#{ @{1}: 1 }, #{ @{1}: 1 })"
+  }
+], c => has("List", errorOf(c.src)))
+
+test("a local `eq` or `compare` is not the prelude operator", () => {
+  assertEq(
+    true,
+    valueOf("a", "let eq = (x, y) => true\nlet a = eq(@{1}, @{1})")
+  );
+  assertEq(
+    true,
+    valueOf(
+      "a",
+      "let f = (compare, l: List<number>) => compare(l, l)\nlet a = f((x, y) => true, @{1})"
+    )
+  )
+})
+
+test("a generic comparison accepts what it can walk", () =>
+  let same = (x, y) => x == y in
+    do {
+      assertEq(true, same(1, 1));
+      assertEq(true, same(#{ 1: 1 }, #{ 1: 1 }))
+    })
+
+test("Task and Promise compare by identity", () => {
+  let t = Task.of(@{1}) in
+    do {
+      assertEq((true, 0), (t == t, compare(t, t)));
+      let p = Task.run(t) in assertEq((true, 0), (p == p, compare(p, p)))
+    };
+  assertEq(false, Task.of(@{1}) == Task.of(@{1}))
+})

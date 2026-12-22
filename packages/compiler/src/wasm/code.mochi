@@ -1,0 +1,237 @@
+// packages/compiler/src/wasm/code.mochi — the vocabulary every wasm pass shares: value types, the
+// bytes of integers, floats, strings and instructions, and diagnostics.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+
+/// A wasm value type in the slice: f64 for `number`, i32 for `bool`, the i32
+/// 0 for `unit` (ADR 0186), which JS reads as `undefined` (ADR 0238),
+/// externref for `string` (a JS string, ADR 0173), and `(ref $t)` for a
+/// variant (by its base struct's type index) or a record. `RNever` is a
+/// `recur`, which branches away and leaves no value.
+export type WasmRep =
+  | RF64
+  | RI32
+  | RUnit
+  | RStr
+  | RRef(base: number)
+  | RNever
+
+/// A closed record's struct type: its index, and its fields in sorted label
+/// order with their value types.
+/// `ord` marks a type with a last field that holds the build order of its
+/// labels, which `show` prints (ADR 0239).
+export type WasmRec = {
+  idx: number,
+  labels: [string],
+  fields: [WasmRep],
+  ord: bool
+}
+
+/// An array type `[T]` (ADR 0169): `(array (mut T))`, a ref element stored
+/// nullable so `array.new_default` makes any array.
+export type WasmArr = { idx: number, elem: WasmRep }
+
+// An emit failure, anchored at the source span that needs the missing feature.
+export let unsupportedAt = (what, sp: Ast.Span) =>
+  [{ message: "wasm: unsupported ${what}", start: sp.start, end: sp.end }]
+
+export let unsupported = (what, sp: Ast.Span) => Err(unsupportedAt(what, sp))
+
+/// Signed LEB128 of a non-negative integer, for `i32.const` and heap types.
+export let sleb = n =>
+  loop (rest = n, acc = []) {
+    rest < 64
+      ? acc ++ [rest]
+      : recur(floor(rest / 128), acc ++ [rest % 128 + 128])
+  }
+
+// Value-type bytes: 0x7C f64, 0x7F i32, 0x6F externref, 0x64 a non-null
+// `(ref $t)`. `RNever` reaches here only as an unreachable local, which may
+// have any type.
+export let valType = r => switch r {
+  | RF64 => [124]
+  | RI32 => [127]
+  | RUnit => [127]
+  | RStr => [111]
+  | RRef(base) => [100] ++ sleb(base)
+  | RNever => [127]
+}
+
+export let orF64 = r => r == RNever ? RF64 : r
+
+export let isRef = r => switch r { | RRef(_) => true | _ => false }
+
+// The type of a two-armed value: a `recur` arm takes the other arm's type.
+export let join = (a, b) => a == RNever ? b : a
+
+// An `if` (0x04) or `loop` (0x03) block typed by its value. A block that only
+// branches away is empty (0x40) and followed by 0x00 unreachable, so any
+// enclosing block type accepts it.
+export let block = (op, rep, body) =>
+  rep == RNever
+    ? [op, 64] ++ body ++ [11, 0]
+    : [op] ++ valType(rep) ++ body ++ [11]
+
+/// Unsigned LEB128, for sizes, counts and indices.
+export let uleb = n =>
+  loop (rest = n, acc = []) {
+    rest < 128
+      ? acc ++ [rest]
+      : recur(floor(rest / 128), acc ++ [rest % 128 + 128])
+  }
+
+// Exact powers of two for slicing the 52-bit fraction into bytes.
+let byteScales = [1, 256, 65536, 16777216, 4294967296, 1099511627776]
+
+let two48 = 281474976710656
+
+let two52 = 4503599627370496
+
+// No exponent literals in the lexer; division yields +Infinity.
+let infinity = 1 / 0
+
+// (biased exponent, fraction) of a finite nonzero magnitude. Scaling by two is
+// exact, so normalizing into [1, 2) loses no bits; a magnitude still below 1
+// at exponent -1022 is subnormal.
+let expFrac = a =>
+  let (m, e) = loop (m = a, e = 0) {
+    m >= 2
+      ? recur(m / 2, e + 1)
+      : m < 1 && e > -1022
+      ? recur(m * 2, e - 1)
+      : (m, e)
+  } in
+    m < 1 ? (0, m * two52) : (e + 1023, (m - 1) * two52)
+
+/// IEEE 754 binary64, little-endian, as `f64.const` stores it. NaN encodes as
+/// the canonical quiet NaN; `-0` keeps its sign.
+export let f64Bytes = x =>
+  let neg = x < 0 || (x == 0 && 1 / x < 0) in
+  let a = abs(x) in
+  let (biased, frac) = x != x
+    ? (2047, 2251799813685248)
+    : a == infinity
+    ? (2047, 0)
+    : a == 0
+    ? (0, 0)
+    : expFrac(a) in
+    (byteScales |> map(s => floor(frac / s) % 256))
+      ++ [
+        floor(frac / two48) % 16 + biased % 16 * 16,
+        floor(biased / 16) + (neg ? 128 : 0)
+      ]
+
+// Identifiers are ASCII (lexer `idStartChars`), so code units are UTF-8 bytes.
+export let nameBytes = s =>
+  let units = Str.chars(s)
+    |> map(c => Str.codeAt(0, c) |> Option.unwrapOr(0)) in
+    uleb(Array.length(units)) ++ units
+
+export let flat = chunks => Array.flatMap(c => c, chunks)
+
+export let vec = items => uleb(Array.length(items)) ++ flat(items)
+
+// A string's UTF-8 bytes, for an import's field name, or None when it holds
+// a lone surrogate, which UTF-8 cannot encode.
+export let utf8 = s =>
+  let unit = i =>
+    let c = Str.codeAt(i, s) |> Option.unwrapOr(0) in
+    let d = Str.codeAt(i + 1, s) |> Option.unwrapOr(0) in
+    let b = Str.codeAt(i - 1, s) |> Option.unwrapOr(0) in
+      c < 128
+        ? [c]
+        : c < 2048
+        ? [192 + floor(c / 64), 128 + c % 64]
+        : c >= 55296 && c < 56320 && d >= 56320 && d < 57344
+        ? let p = (c - 55296) * 1024 + (d - 56320) + 65536 in
+          [
+            240 + floor(p / 262144),
+            128 + floor(p / 4096) % 64,
+            128 + floor(p / 64) % 64,
+            128 + p % 64
+          ]
+        : c >= 56320 && c < 57344 && b >= 55296 && b < 56320
+        ? []
+        : c >= 55296 && c < 57344
+        ? [-1]
+        : [224 + floor(c / 4096), 128 + floor(c / 64) % 64, 128 + c % 64] in
+  // One chunk per code unit, flattened once: `acc ++` per unit is quadratic.
+  // A low surrogate after a high one is already encoded; -1 marks a lone one.
+  let bytes = Array.range(0, Str.length(s)) |> Array.flatMap(unit) in
+    Array.contains(-1, bytes) ? None : Some(bytes)
+
+// Each element with its index.
+export let indexed = xs =>
+  Array.range(0, Array.length(xs))
+    |> Array.flatMap(i => Array.get(i, xs) |> Option.mapOr([], x => [(i, x)]))
+
+export let errsOf = r => switch r { | Ok(_) => [] | Err(es) => es }
+
+// GC instructions (0xFB prefix): struct.new, struct.get, and ref.cast to a
+// non-null `(ref $t)`, whose heap type is signed.
+export let structNew = idx => [251, 0] ++ uleb(idx)
+
+export let structGet = (idx, field) => [251, 2] ++ uleb(idx) ++ uleb(field)
+
+export let refCast = idx => [251, 22] ++ sleb(idx)
+
+// Array instructions (0xFB prefix, ADR 0169): array.new_fixed, new_default,
+// get, set, len and copy. A ref element is stored nullable, so a load adds
+// 0xD4 ref.as_non_null. An index or length is an i32 from a number by
+// 0xFC 3 i32.trunc_sat_f64_u; a length back is 0xB8 f64.convert_i32_u.
+export let arrNewFixed = (idx, n) => [251, 8] ++ uleb(idx) ++ uleb(n)
+
+export let arrNewDefault = idx => [251, 7] ++ uleb(idx)
+
+export let arrGet = (a: WasmArr) =>
+  [251, 11] ++ uleb(a.idx) ++ (isRef(a.elem) ? [212] : [])
+
+export let arrSet = idx => [251, 14] ++ uleb(idx)
+
+export let arrLen = [251, 15]
+
+export let arrCopy = idx => [251, 17] ++ uleb(idx) ++ uleb(idx)
+
+export let toI32 = [252, 3]
+
+export let toF64 = [184]
+
+export let get = slot => [32] ++ uleb(slot)
+
+export let tee = slot => [34] ++ uleb(slot)
+
+export let set = slot => [33] ++ uleb(slot)
+
+// The number of parameters of a curried arrow.
+export let arity = ty => switch ty {
+  | Types.TyFn(_, b) => 1 + arity(b)
+  | _ => 0
+}
+
+// A string as a length-prefixed UTF-8 name; a lone surrogate is dropped.
+export let strName = v => vec(utf8(v) |> Option.unwrapOr([]) |> map(b => [b]))
+
+// One code-section entry: locals as (1, type) runs, the body, 0x0B end.
+export let entry = (locals: [WasmRep], code) =>
+  let body = vec(locals |> map(r => [1] ++ valType(r))) ++ code ++ [11] in
+    uleb(Array.length(body)) ++ body
+
+// 0, 1, …, n - 1.
+export let upTo = Array.range(0)
+
+// A curried arrow without its first `k` parameters.
+export let dropParams = (ty, k) =>
+  k == 0
+    ? Some(ty)
+    : switch ty { | Types.TyFn(_, b) => dropParams(b, k - 1) | _ => None }
+
+/// The type of a function definition: its own entry in the type section, or
+/// the index of one that `layout.mochi` made.
+export type WasmFnTy =
+  | OwnTy(ty: [number])
+  | TyIndex(index: number)
+
+/// From each id to its function index, for ids whose functions are next to
+/// each other from `first` on.
+export let slotsOf = (first, ids: [number]) =>
+  Map.fromEntries(indexed(ids) |> map(ji => let (j, i) = ji in (i, first + j)))

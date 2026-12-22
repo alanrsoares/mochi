@@ -1,0 +1,200 @@
+// The type of a whole program. `packages/compiler/src/infer/infer.spec.mochi`
+// tests the pass itself.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, typeOf } from "./support.mochi"
+
+let shape = "type Shape = | Circle(float) | Rect(float, float)\n"
+let props = "type Props = { id?: string, n: number }\n"
+let toned = "let f = (~tone: string = \"rose\", ~size?: number) => tone\n"
+
+testEach("the type of x", [
+  { label: "number", src: "let x = 42", want: "number" },
+  { label: "lambda", src: "let x = n => add(n, 1)", want: "number -> number" },
+  {
+    label: "nullary lambda (ADR 0014)",
+    src: "let x = () => 1",
+    want: "() -> number"
+  },
+  {
+    label: "nullary call",
+    src: "let one = () => 1\nlet x = one()",
+    want: "number"
+  },
+  { label: "identity", src: "let x = a => a", want: "'a -> 'a" },
+  { label: "application", src: "let x = square(3)", want: "number" },
+  { label: "pipe", src: "let x = 5 |> square", want: "number" },
+  {
+    label: "a user `h` is not JSX (ADR 0011)",
+    src: "let h = (a, b) => add(a, b)\nlet x = h(1, 2)",
+    want: "number"
+  },
+  {
+    label: "record",
+    src: "let x = { a: 1, b: 2 }",
+    want: "{ a: number, b: number }"
+  },
+  {
+    label: "one getter on two shapes",
+    src: "let get = p => p.a\nlet x = (get({ a: 1, b: 2 }), get({ a: true, c: 0 }))",
+    want: "(number, bool)"
+  },
+  {
+    label: "constructor",
+    src: shape ++ "let x = Rect",
+    want: "number -> number -> Shape"
+  },
+  {
+    label: "switch",
+    src: shape
+      ++ "let x = s => switch s { | Circle(r) => mul(r, r) | Rect(w, h) => mul(w, h) }",
+    want: "Shape -> number"
+  },
+  {
+    label: "recursion",
+    src: "let x = n => switch n { | 0 => 1 | _ => mul(n, x(sub(n, 1))) }",
+    want: "number -> number"
+  },
+  {
+    label: "mutual recursion",
+    src: "let x = n => switch n { | 0 => true | _ => odd(add(n, -1)) }\nlet odd = n => switch n { | 0 => false | _ => x(add(n, -1)) }",
+    want: "number -> bool"
+  },
+  {
+    label: "polymorphic forward reference",
+    src: "let x = (id(1), id(true))\nlet id = a => a",
+    want: "(number, bool)"
+  },
+  {
+    label: "-> binds tighter than ++ (ADR 0073)",
+    src: "let gen = (c, n) => \"ok\"\nlet ctx = { a: 1 }\nlet x = \"hi\" ++ ctx->gen(1)",
+    want: "string"
+  }
+], c => assertEq(c.want, typeOf("x", c.src)))
+
+test("a getter accepts any record that has the field", () => {
+  has("{ x: 'a | 'r", typeOf("f", "let f = p => p.x"));
+  has("} -> 'a", typeOf("f", "let f = p => p.x"))
+})
+
+testEach("annotations, optional fields and labels (ADR 0044, 0098)", [
+  {
+    label: "binding annotation",
+    src: "type Reg = { m: Map string number }\nlet x : Reg = { m: #{} }",
+    want: "{ m: Map<string, number> }"
+  },
+  {
+    label: "let-in annotation",
+    src: "let x = a => let n : number = a in add(n, 1)",
+    want: "number -> number"
+  },
+  {
+    label: "omitted optional field",
+    src: props ++ "let x : Props = { n: 1 }",
+    want: "{ id?: string, n: number }"
+  },
+  {
+    label: "required value for an optional field",
+    src: "type Opt = { a?: number }\nlet x : Opt = { a: 1 }",
+    want: "{ a?: number }"
+  },
+  {
+    label: "optional field read",
+    src: "type P = { id?: string }\nlet x = (p: P) => p.id",
+    want: "{ id?: string } -> Option<string>"
+  },
+  {
+    label: "required field read",
+    src: props ++ "let x = (p: Props) => p.n",
+    want: "{ id?: string, n: number } -> number"
+  },
+  {
+    label: "subset argument",
+    src: props ++ "let f = (p: Props) => p.n\nlet x = f({ n: 2 })",
+    want: "number"
+  },
+  {
+    label: "labeled lambda",
+    src: toned ++ "let x = f",
+    want: "{ tone?: string, size?: number } -> string"
+  },
+  {
+    label: "labeled call",
+    src: toned ++ "let x = f(~tone=\"amber\")",
+    want: "string"
+  },
+  {
+    label: "every label omitted",
+    src: "let f = (~tone: string = \"rose\") => tone\nlet x = f()",
+    want: "string"
+  },
+  {
+    label: "optional label",
+    src: "let x = (~size?: number) => size",
+    want: "{ size?: number } -> Option<number>"
+  },
+  {
+    label: "positional before labels",
+    src: "let x = (a: number, ~tone: string) => a",
+    want: "number -> { tone: string } -> number"
+  }
+], c => assertEq(c.want, typeOf("x", c.src)))
+
+testEach("a program does not type", [
+  {
+    label: "wrong annotation",
+    src: "let bad : number = \"hello\"",
+    want: "cannot unify"
+  },
+  {
+    label: "missing required field",
+    src: props ++ "let bad : Props = { id: \"x\" }",
+    want: "n"
+  },
+  {
+    label: "optional value for a required field",
+    src: "type Opt = { x?: number }\ntype Req = { x: number }\nlet o : Opt = {}\nlet bad : Req = o",
+    want: "x"
+  },
+  {
+    label: "missing required label",
+    src: "let f = (~tone: string) => tone\nlet r = f()",
+    want: ""
+  },
+  { label: "unbound", src: "let x = nope", want: "unbound variable 'nope'" },
+  { label: "function as number", src: "let bad = square(add)", want: "" },
+  {
+    label: "one field, two types",
+    src: "let getX = p => p.x\nlet bad = add(getX({ x: 1 }), getX({ x: true }))",
+    want: "cannot unify"
+  },
+  {
+    label: "arms of two types",
+    src: "type T = | A | B\nlet f = t => switch t { | A => 1 | B => true }",
+    want: "cannot unify"
+  },
+  {
+    label: "missing argument (CRITIQUE §4.4)",
+    src: "let x = add(add(1), 2)",
+    want: "a call may be missing an argument"
+  },
+  {
+    label: "-> on a parenthesized ++",
+    src: "let gen = (c, n) => c.x\nlet ctx = { x: 1 }\nlet s = (\"hi\" ++ ctx)->gen(1)",
+    want: "cannot unify"
+  },
+  {
+    label: "captured parameter used at two types",
+    src: "let f = x => let y = x in (add(y, 1), not(y))",
+    want: "cannot unify"
+  },
+  {
+    label: "enclosing group used at two types",
+    src: "let h = n => let k = h in (k(1), k(\"s\"))",
+    want: "cannot unify"
+  }
+], c =>
+  let error = errorOf(c.src) in
+    do {
+      has("type: ", error);
+      has(c.want, error)
+    })

@@ -1,0 +1,111 @@
+// `let? param = value in body`: monadic bind on Option or Result, by the
+// value's head constructor (ADR 0017, 0079).
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  program,
+  typeOf
+} from "./support.mochi"
+
+let half = n => n % 2 == 0 ? Ok(n / 2) : Err("odd")
+let quarter = n => let? h = half(n) in let? q = half(h) in Ok(q)
+let halfOpt = n => n % 2 == 0 ? Some(n / 2) : None
+let quarterOpt = n => let? h = halfOpt(n) in let? q = halfOpt(h) in Some(q)
+
+test("binds the payload and runs the body", () => {
+  assertEq(Ok(21), let? x = Ok(20) in Ok(x + 1));
+  assertEq(Some(21), let? x = Some(20) in Some(x + 1))
+})
+
+test("the first Err or None ends the chain", () => {
+  assertEq([Ok(5), Err("odd"), Err("odd")], [20, 10, 9] |> map(quarter));
+  assertEq([Some(5), None, None], [20, 10, 9] |> map(quarterOpt))
+})
+
+test("a tuple or record parameter destructures the payload", () => {
+  assertEq(Ok(7), let? (a, b) = Ok((3, 4)) in Ok(a + b));
+  assertEq(Some(7), let? (a, b) = Some((3, 4)) in Some(a + b));
+  assertEq(Ok(3), let? { x, y } = Ok({ x: 1, y: 2 }) in Ok(x + y));
+  assertEq(Some(3), let? { x, y } = Some({ x: 1, y: 2 }) in Some(x + y))
+})
+
+test("an unresolved value defaults to Result", () => {
+  let f = x => let? y = x in Ok(y) in assertEq(Ok(1), f(Ok(1)));
+  has("Result", errorOf("let f = x => let? y = x in Some(y)"))
+})
+
+testEach("let? is rejected", [
+  {
+    label: "plain value",
+    src: "let r = let? x = 1 in Ok(x)",
+    wants: ["let? requires Option or Result, got number"]
+  },
+  {
+    label: "plain body after Ok",
+    src: "let r = let? x = Ok(1) in add(x, 1)",
+    wants: ["Result"]
+  },
+  {
+    label: "plain body after Some",
+    src: "let r = let? x = Some(1) in add(x, 1)",
+    wants: ["Option"]
+  },
+  {
+    label: "two error types",
+    src: "let r = let? x = Err(\"s\") in Err(1)",
+    wants: ["type: ", "number"]
+  },
+  {
+    label: "Option then Result",
+    src: "let r = let? x = Some(1) in Ok(x)",
+    wants: ["Option", "Result"]
+  },
+  {
+    label: "missing in",
+    src: "let r = let? x = Ok(1) Ok(x)",
+    wants: ["parse: "]
+  }
+], c =>
+  let error = errorOf(c.src) in
+    c.wants |> Array.forEach(want => has(want, error)))
+
+testEach("the JS is the bind, with its runtime inlined", [
+  { label: "Result", ctor: "Ok", bind: "_Result_flatMap" },
+  { label: "Option", ctor: "Some", bind: "_Option_flatMap" }
+], c =>
+  let out = program(
+    "let r = let? x = " ++ c.ctor ++ "(1) in " ++ c.ctor ++ "(x)"
+  ) in
+    do {
+      has(c.bind ++ "((x) => " ++ c.ctor ++ "(x))(" ++ c.ctor ++ "(1))", out);
+      has("const " ++ c.bind ++ " =", out)
+    })
+
+testEach("formatting is idempotent and keeps the program", [
+  { label: "Result", src: "let r = let? x = Ok(1) in Ok(add(x, 1))\n" },
+  { label: "Option", src: "let r = let? x = Some(1) in Some(add(x, 1))\n" },
+  {
+    label: "tuple",
+    src: "let r = let? (a, b) = Ok((1, 2)) in Ok(add(a, b))\n"
+  },
+  {
+    label: "chain",
+    src: "let f = n => let? x = Ok(n) in let? y = Ok(add(x, 1)) in Ok(y)\n"
+  }
+], c =>
+  let once = formatted(c.src) in
+    do {
+      isFormatted(once);
+      assertEq(program(c.src), program(once))
+    })
+
+test("the result type wraps the body's payload", () => {
+  assertEq(
+    "Result<number, 'a>",
+    typeOf("r", "let r = let? x = Ok(1) in Ok(x)")
+  );
+  assertEq("Option<number>", typeOf("r", "let r = let? x = Some(1) in Some(x)"))
+})

@@ -43,7 +43,7 @@ oracle, so the reason is gone.
 - `let f = (a: number, b: number) => a == b ? a + b : a * b` emits
   `(a === b ? a + b : a * b)` from both backends, with no `add`, `mul` or
   `eq` in the preamble.
-- `test/native-operators.pbt.spec.ts` checks that the folded `==` / `!=`
+- `test/native-operators.spec.mochi` checks that the folded `==` / `!=`
   agrees with the polymorphic `eq` on any numbers, strings and bools, and that
   arrays, records and type variables keep `eq`.
 - Output pins across the specs, the two JavaScript conformance goldens and the

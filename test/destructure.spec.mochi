@@ -1,0 +1,53 @@
+// Record destructuring: `({ x, y }) =>` parameters and `let { x, y } = p`.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, js, typeOf } from "./support.mochi"
+
+let point = { x: 3, y: 4, label: 9 }
+let { x, y } = point
+
+test("a top-level let binds the matching fields", () =>
+  assertEq((3, 4), (x, y)))
+
+test("a parameter takes a record with extra fields, beside a plain one", () => {
+  let dist = ({ x, y }) => x * x + y * y in assertEq(25, dist(point));
+  let f = ({ a }, b) => a + b in assertEq(15, f({ a: 10 }, 5))
+})
+
+test("a parameter types as an open record", () =>
+  let shown = typeOf("g", "let g = ({x, y}) => add(x, y)") in
+    do {
+      has("x: number", shown);
+      has("-> number", shown)
+    })
+
+test("a parameter annotation constrains the argument", () => {
+  assertEq(
+    "number -> number",
+    typeOf("double", "let double = (n: number) => add(n, n)")
+  );
+  has(
+    "type: ",
+    errorOf("let double = (n: number) => add(n, n)\nlet r = double(\"no\")")
+  )
+})
+
+testEach("destructuring lowers to plain JS", [
+  {
+    label: "parameter",
+    src: "let f = ({x, y}) => add(x, y)",
+    want: "({ x, y }) => (x + y)"
+  },
+  {
+    label: "one temp for the source",
+    src: "let p = { a: 1 }\nlet { a } = p",
+    want: "const $d0 = p;"
+  },
+  {
+    label: "a field read per name",
+    src: "let p = { a: 1 }\nlet { a } = p",
+    want: "const a = $d0.a;"
+  }
+], c => has(c.want, js(c.src)))
+
+test("a missing field is a type error", () =>
+  has("type: ", errorOf("let p = { x: 1 }\nlet { x, y } = p")))

@@ -1,0 +1,47 @@
+// `Option` and `Result` need no declaration, `switch` knows their constructors,
+// and a program's own type of the same name wins.
+import { assertEq, test } from "@mochi/test"
+import { dts, errorOf, has, js, lacks, program, valueOf } from "./support.mochi"
+
+test("the constructors have the @onrails runtime shape", () => {
+  has("Some(5)", js("let x = Some(5)"));
+  has("({ _tag: \"Some\", value })", program("let x = Some(5)"));
+  has("({ _tag: \"Ok\", value })", program("let x = Ok(1)"));
+  has("({ _tag: \"Err\", error })", program("let x = Err(2)"))
+})
+
+test("a switch over both constructors is total", () => {
+  let orZero = o => switch o { | Some(v) => v | None => 0 } in
+    assertEq([7, 0], [orZero(Some(7)), orZero(None)]);
+  let okOrZero = r => switch r { | Ok(v) => v | Err(_) => 0 } in
+    assertEq([42, 0], [okOrZero(Ok(42)), okOrZero(Err(1))]);
+  has("missing None", errorOf("let f = o => switch o { | Some(v) => v }"))
+})
+
+test("a lookup that can miss gives an Option", () => {
+  let m = #{ "k": 9 } in
+    assertEq([Some(9), None], [Map.get("k", m), Map.get("z", m)]);
+  assertEq(Some(3), List.head(@{3, 4, 5}));
+  assertEq([Some(8), None], [Array.head([8, 9]), Array.head([])]);
+  assertEq(Some(5), [1, 2, 5] |> Array.find(x => x > 3))
+})
+
+test("a program may declare its own Option", () =>
+  assertEq(
+    Some(3),
+    valueOf("x", "type Option a = | Some(value: a) | None\nlet x = Some(3)")
+  ))
+
+test("only a constructor that the program uses is inlined", () =>
+  let out = program("let x = Some(1)") in
+    do {
+      has("const Some =", out);
+      lacks("const None =", out)
+    })
+
+test("an exported binding brings the builtin type into the .d.ts", () =>
+  let out = dts("export let look = Map.get(\"k\")(#{ \"k\": 1 })") in
+    do {
+      has("export type Option<A> =", out);
+      has("export declare const look: Option<number>;", out)
+    })

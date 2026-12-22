@@ -124,7 +124,16 @@ The passes run in this order, all in `packages/compiler/src/wasm/`:
 | link | `link.mochi` | renames each dependency's top-level names, so a graph is one program ([ADR 0177](adr/0177-wasm-modules-link-into-one-module.md)) |
 | monomorphize | `mono.mochi` | one copy of a generic function per type instance ([ADR 0168](adr/0168-wasm-closures-and-monomorphization.md)); moves generic local lambdas to the top level ([ADR 0238](adr/0238-wasm-unit-collections-and-lifted-lambdas.md)) |
 | lift | `lift.mochi` | turns inner lambdas into top-level functions that take their captures |
-| emit | `emit.mochi` | lays out the types and writes the module's bytes |
+| layout | `layout.mochi` | gives every type the program reaches a struct, array or function type; `keys.mochi` names each type |
+| generate | `gen.mochi` | the code of each function; `match.mochi` plans patterns, `extern.mochi` resolves externs and `closures.mochi` makes function values |
+| derive | `compare.mochi`, `show.mochi`, `boundary.mochi` | one `==`, `compare`, `show` or JS conversion function per struct type that needs it; `imports.mochi` picks the host functions they call |
+| encode | `binary.mochi` | the module's sections and function indices |
+
+`emit.mochi` runs the passes from `lower.mochi`, which rewrites the typed AST
+into what `gen.mochi` compiles, to `binary.mochi`. `code.mochi` holds the value
+types and instruction bytes that all of them share, and `context.mochi` what the
+code of one function can refer to
+([ADR 0241](adr/0241-wasm-emitter-is-a-stack-of-passes.md)).
 
 How values are stored:
 

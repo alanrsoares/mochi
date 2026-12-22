@@ -1,7 +1,7 @@
 # 0020 — Reject JS-reserved-word binding names (no mangling)
 
 - **Status:** Accepted
-- **Source:** `src/check.ts:441-460` (`JS_RESERVED` set + binding-position check), `test/reserved-words.spec.ts`
+- **Source:** `src/check.ts:441-460` (`JS_RESERVED` set + binding-position check), `test/names.spec.mochi`
 
 ## Context
 
