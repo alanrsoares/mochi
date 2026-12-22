@@ -22,7 +22,6 @@ import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { BoundErr } from "../extensions/plugins/jsx";
-import type { Plugin } from "../infer/infer";
 
 export type PErr = { message: string; start: number; end: number };
 /**
@@ -65,6 +64,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { exprSpan, patSpan, typeSpan } from "../ast/spans";
+import { labelOf } from "../ast/walk";
 import { parseHooksOf, resolvePluginsDefault, runParseHooks } from "../extensions/extensions";
 import * as Lexer from "../lexer/lexer";
 import {
@@ -606,149 +607,6 @@ const looksLikeLambda = (toks: LocTok[], pos: number): boolean => {
     }
   }
 };
-/**
- * The span of a node, for composite spans (TS reads `.span` directly).
- */
-const exprSpan: (e: Expr) => SpanAt = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERef": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ECall": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELambda": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetIn": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EPipe": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EDo": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETernary": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMatch": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELoop": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecur": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EField": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ESet": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMap": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EInterp": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-const tySpan: (t: TypeExpr) => SpanAt = (t: TypeExpr) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyName": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyArrow": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyApp": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyTuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyQual": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyLit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "TyUnion": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PErr> => {
   const $match = tokAt(toks, pos).tok;
   switch ($match._tag) {
@@ -901,22 +759,6 @@ const parseLamParam: _Curry<
   ],
   Result<[LamParam, number], PErr>
 > = _curry(3, parseLamParam$);
-const isLabeledParam: (p: LamParam) => boolean = (p: LamParam) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "LPLabeled") {
-        return true;
-      }
-      if ($loopMatch._tag === "LPSpanned") {
-        const { param: inner } = $loopMatch;
-        p = inner;
-        continue;
-      }
-      return false;
-    }
-  }
-};
 /**
  * True when every labeled parameter (if any) sits after every positional one.
  */
@@ -926,7 +768,7 @@ const labeledTrailing = (params: LamParam[], seen: boolean): boolean =>
       ? true
       : _v.length >= 1
         ? (([p, ...rest]) =>
-            isLabeledParam(p)
+            _Option_isSome(labelOf(p))
               ? labeledTrailing(rest, true)
               : !seen && labeledTrailing(rest, false))(_v)
         : (() => {
@@ -2441,66 +2283,6 @@ const parseGuard = (
       : (Ok(_tuple(None as Option<Expr>, pos)) as Result<[Option<Expr>, number], PErr>))(
     tokAt(toks, pos).tok,
   );
-const patSpan: (p: Pattern) => SpanAt = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PWild": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PAs": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PLit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PTuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PRecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PCtor": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "POr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const altsLoop = (
   toks: LocTok[],
   pos: number,
@@ -3140,7 +2922,7 @@ const legacyTypeArgsLoop = (
   startsTypeAtom(tokAt(toks, pos).tok)
     ? _Result_flatMap(
         ([a, p]) =>
-          legacyTypeArgsLoop(toks, p, _Array_append(a, acc), Some(tySpan(a)) as Option<SpanAt>),
+          legacyTypeArgsLoop(toks, p, _Array_append(a, acc), Some(typeSpan(a)) as Option<SpanAt>),
         parseTypeAtom(toks, pos),
       )
     : (Ok(_tuple(acc, lastSp, pos)) as Result<[TypeExpr[], Option<SpanAt>, number], PErr>);
@@ -3214,7 +2996,7 @@ const parseTypeUnionRest = (
 ): Result<[TypeExpr[], SpanAt, number], PErr> =>
   tokAt(toks, pos).tok._tag === "TBar"
     ? _Result_flatMap(
-        ([m, p]) => parseTypeUnionRest(toks, p, _Array_append(m, acc), tySpan(m)),
+        ([m, p]) => parseTypeUnionRest(toks, p, _Array_append(m, acc), typeSpan(m)),
         parseTypeApp(toks, pos + 1),
       )
     : (Ok(_tuple(acc, lastSp, pos)) as Result<[TypeExpr[], SpanAt, number], PErr>);
@@ -3224,11 +3006,11 @@ const parseTypeUnion = (toks: LocTok[], pos: number): Result<[TypeExpr, number],
       tokAt(toks, p).tok._tag === "TBar"
         ? _Result_flatMap(
             ([members, lastSp, p2]) =>
-              Ok(_tuple(Ast.TyUnion(members, spanning(tySpan(first), lastSp)), p2)) as Result<
+              Ok(_tuple(Ast.TyUnion(members, spanning(typeSpan(first), lastSp)), p2)) as Result<
                 [TypeExpr, number],
                 PErr
               >,
-            parseTypeUnionRest(toks, p, [first], tySpan(first)),
+            parseTypeUnionRest(toks, p, [first], typeSpan(first)),
           )
         : (Ok(_tuple(first, p)) as Result<[TypeExpr, number], PErr>),
     parseTypeApp(toks, pos),
@@ -3239,10 +3021,9 @@ const parseTypeExpr$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number],
       tokAt(toks, p).tok._tag === "TTarrow"
         ? _Result_flatMap(
             ([to, p2]) =>
-              Ok(_tuple(Ast.TyArrow(from, to, spanning(tySpan(from), tySpan(to))), p2)) as Result<
-                [TypeExpr, number],
-                PErr
-              >,
+              Ok(
+                _tuple(Ast.TyArrow(from, to, spanning(typeSpan(from), typeSpan(to))), p2),
+              ) as Result<[TypeExpr, number], PErr>,
             parseTypeExpr$(toks, p + 1),
           )
         : (Ok(_tuple(from, p)) as Result<[TypeExpr, number], PErr>),
@@ -3363,7 +3144,7 @@ const parseAliasField$ = (toks: LocTok[], pos: number): Result<[AliasField, numb
         ([t, p]) =>
           Ok(
             _tuple(
-              { name: "", nameSpan: tySpan(t), fieldType: t, optional: false, spread: true },
+              { name: "", nameSpan: typeSpan(t), fieldType: t, optional: false, spread: true },
               p,
             ),
           ) as Result<[AliasField, number], PErr>,

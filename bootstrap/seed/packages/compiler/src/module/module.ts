@@ -20,7 +20,8 @@ import type {
 } from "../ast/ast";
 import type { BinderSym, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
-import type { HookTok, HostPlugin, IErr, Plugin } from "../infer/infer";
+import type { IErr } from "../infer/infer-err";
+import type { HookTok, HostPlugin } from "../extensions/plugin";
 import type { Occurrence, Origins, SymIndex, SymPrelude } from "../check/symbols";
 import type { MonoLib } from "../wasm/mono";
 import type { Opts, StageErr, Stamped } from "../compile/compile";
@@ -154,15 +155,11 @@ import { lex } from "../lexer/lexer";
 import { parseWith } from "../parser/parser";
 import { checkAllWith, checkWith } from "../check/check";
 import { exportedRegistry, exportedCtorKeys, tagEntryOf } from "../ast/ctors";
-import {
-  inferProgramImports,
-  inferProgramImportsTypes,
-  exportedSchemes,
-  scopeAliases,
-} from "../infer/infer";
+import { exportedSchemes, inferProgram } from "../infer/infer";
+import { noQuals, scopeAliases, typeScope } from "../infer/type-scope";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import { codegenWith } from "../codegen/codegen";
-import * as Infer from "../infer/infer";
+import * as Plugins from "../extensions/plugin";
 import * as Compile from "../compile/compile";
 import { emitTsModuleWith, externModuleDts } from "../codegen/typescript";
 import { showType, tVar } from "../infer/types";
@@ -466,78 +463,6 @@ const withDepVariants: <A, B, C, D, E, F, G, H>(
     quals: res.quals,
     importedVariants: mergeMap(depVariants, res.importedVariants),
   }),
-);
-const exportedTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
-  _Set_fromArray(
-    _Array_flatMap(
-      (s: Stmt) =>
-        ((_v) =>
-          _v._tag === "SType" && _v.exported === true
-            ? (({ name }) => [name])(_v)
-            : ([] as string[]))(s),
-      stmts,
-    ),
-  );
-const aliasesOf: (stmts: Stmt[]) => Map<string, AliasInfo> = (stmts: Stmt[]) =>
-  reduce(
-    _curry(2, (acc: Map<string, AliasInfo>, s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SType" && _v.alias._tag === "Some"
-          ? (({ name, params, alias: { value: fields } }) =>
-              _Map_set(
-                name,
-                { params: params, fields: fields, expr: None as Option<TypeExpr> },
-                acc,
-              ))(
-              _v as Extract<Stmt, { _tag: "SType" }> & {
-                alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "Some" }>;
-              },
-            )
-          : _v._tag === "SType" && _v.aliasType._tag === "Some"
-            ? (({ name, params, aliasType: { value: te } }) =>
-                _Map_set(
-                  name,
-                  {
-                    params: params,
-                    fields: [] as AliasField[],
-                    expr: Some(te) as Option<TypeExpr>,
-                  },
-                  acc,
-                ))(
-                _v as Extract<Stmt, { _tag: "SType" }> & {
-                  aliasType: Extract<
-                    Extract<Stmt, { _tag: "SType" }>["aliasType"],
-                    { _tag: "Some" }
-                  >;
-                },
-              )
-            : acc)(s),
-    ),
-    new Map<string, AliasInfo>(),
-    stmts,
-  );
-const qualScopeOf: <A, B>(
-  stmts: Stmt[],
-  quals: Map<
-    string,
-    {
-      aliases: Map<string, { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & A>;
-    } & B
-  >,
-) => RecoveryQualScope = _curry(
-  2,
-  <A, B>(
-    stmts: Stmt[],
-    quals: Map<
-      string,
-      {
-        aliases: Map<
-          string,
-          { expr: Option<TypeExpr>; fields: AliasField[]; params: string[] } & A
-        >;
-      } & B
-    >,
-  ) => ({ types: exportedTypeNames(stmts), aliases: scopeAliases(stmts, quals) }),
 );
 const withTagEntry = (
   name: string,
@@ -1043,6 +968,56 @@ const resolveImportsFrom: <F, G, H, I>(
 );
 const openFor = (loaded: Loaded, isEntry: boolean, opts: Opts): boolean =>
   isEntry && opts.strictEntry ? opts.open : openMode(loaded.src, loaded.stmts, opts.open);
+/**
+ * Infer a module with what its imports resolved to.
+ */
+const inferResolved: <A>(
+  stmts: Stmt[],
+  res: {
+    importedVariants: Map<string, VariantInfo>;
+    quals: Map<string, RecoveryQualScope>;
+    nsImports: Map<string, Map<string, Scheme>>;
+    imports: Map<string, Scheme>;
+  } & A,
+  open: boolean,
+  plugins: Option<HostPlugin[]>,
+) => Result<
+  {
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+    stmts: Stmt[];
+    aliases: Map<string, AliasInfo>;
+    letParams: TypeAt[];
+    variants: Map<string, VariantInfo>;
+  },
+  IErr[]
+> = _curry(
+  4,
+  <A>(
+    stmts: Stmt[],
+    res: {
+      importedVariants: Map<string, VariantInfo>;
+      quals: Map<string, RecoveryQualScope>;
+      nsImports: Map<string, Map<string, Scheme>>;
+      imports: Map<string, Scheme>;
+    } & A,
+    open: boolean,
+    plugins: Option<HostPlugin[]>,
+  ) =>
+    inferProgram(
+      stmts,
+      builtins,
+      namespaces,
+      open,
+      {
+        values: res.imports,
+        namespaces: res.nsImports,
+        quals: res.quals,
+        variants: res.importedVariants,
+      },
+      plugins,
+    ),
+);
 const compileOne: <A>(
   ctx: {
     exportsByPath: Map<string, Map<string, Scheme>>;
@@ -1133,7 +1108,7 @@ const compileOne: <A>(
                             ),
                             qualsByPath: _Map_set(
                               loaded.path,
-                              qualScopeOf(loaded.stmts, res.quals),
+                              typeScope(loaded.stmts, res.quals),
                               ctx.qualsByPath,
                             ),
                             outputs: [
@@ -1161,17 +1136,7 @@ const compileOne: <A>(
                     : (() => {
                         throw new Error("non-exhaustive match");
                       })())(
-              inferProgramImportsTypes(
-                loaded.stmts,
-                builtins,
-                namespaces,
-                openFor(loaded, isEntry, opts),
-                res.imports,
-                res.nsImports,
-                res.quals,
-                opts.plugins,
-                res.importedVariants,
-              ),
+              inferResolved(loaded.stmts, res, openFor(loaded, isEntry, opts), opts.plugins),
             ),
         ),
     ),
@@ -1627,16 +1592,11 @@ const inferModuleWith: <A, B>(
             >,
           () =>
             _Result_match(
-              inferProgramImportsTypes(
+              inferResolved(
                 loaded.stmts,
-                builtins,
-                namespaces,
+                res,
                 openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
                 opts.plugins,
-                res.importedVariants,
               ),
               (es) =>
                 Err(firstAtPath(loaded.path, es)) as Result<
@@ -1679,7 +1639,7 @@ const inferModuleWith: <A, B>(
                     ),
                     qualsByPath: _Map_set(
                       loaded.path,
-                      qualScopeOf(loaded.stmts, res.quals),
+                      typeScope(loaded.stmts, res.quals),
                       ctx.qualsByPath,
                     ),
                     aliases: mergeMap(r.aliases, ctx.aliases),
@@ -2736,16 +2696,11 @@ const compileOneTs: <A, B>(
             >,
           () =>
             _Result_match(
-              inferProgramImportsTypes(
+              inferResolved(
                 loaded.stmts,
-                builtins,
-                namespaces,
+                res,
                 openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
                 opts.plugins,
-                res.importedVariants,
               ),
               (es) =>
                 Err(firstAtPath(loaded.path, es)) as Result<
@@ -2772,7 +2727,7 @@ const compileOneTs: <A, B>(
                   r.letParams,
                   aliasesForTs(
                     mergeMap(r.aliases, ctx.aliases),
-                    aliasesOf(loaded.stmts),
+                    scopeAliases(loaded.stmts, noQuals),
                     ctx.dupNames,
                   ),
                   res.keys,
@@ -2810,7 +2765,7 @@ ${body}`,
                   keysByPath: _Map_set(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath),
                   qualsByPath: _Map_set(
                     loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
+                    typeScope(loaded.stmts, res.quals),
                     ctx.qualsByPath,
                   ),
                   aliases: mergeMap(r.aliases, ctx.aliases),
@@ -2840,7 +2795,7 @@ ${body}`,
         ),
     ),
 );
-const noAliases: Map<string, AliasInfo> = aliasesOf([] as Stmt[]);
+const noAliases: Map<string, AliasInfo> = scopeAliases([] as Stmt[], noQuals);
 const externOutputs: <B, C>(
   externs: Map<string, ({ scheme: { ty: Ty } & B; imported: string; curried: boolean } & C)[]>,
 ) => ModuleOutput[] = <B, C>(
@@ -3053,16 +3008,11 @@ const dtsOne: <A, B>(
             >,
           () =>
             _Result_match(
-              inferProgramImportsTypes(
+              inferResolved(
                 loaded.stmts,
-                builtins,
-                namespaces,
+                res,
                 openMode(loaded.src, loaded.stmts, opts.open),
-                res.imports,
-                res.nsImports,
-                res.quals,
                 opts.plugins,
-                res.importedVariants,
               ),
               (es) =>
                 Err(firstAtPath(loaded.path, es)) as Result<
@@ -3091,7 +3041,7 @@ const dtsOne: <A, B>(
                   keysByPath: _Map_set(loaded.path, exportedCtorKeys(loaded.stmts), ctx.keysByPath),
                   qualsByPath: _Map_set(
                     loaded.path,
-                    qualScopeOf(loaded.stmts, res.quals),
+                    typeScope(loaded.stmts, res.quals),
                     ctx.qualsByPath,
                   ),
                   aliases: mergeMap(r.aliases, ctx.aliases),

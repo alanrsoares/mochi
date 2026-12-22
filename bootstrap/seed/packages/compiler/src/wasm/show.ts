@@ -47,12 +47,12 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { exprSpan, spanKey } from "../ast/spans";
+import { children } from "../ast/walk";
 import * as Types from "../infer/types";
 import * as Code from "./code";
 import * as Layout from "./layout";
 import * as Boundary from "./boundary";
-import { exprSpan } from "../infer/infer";
-import { spanKey, children } from "./lift";
 import {
   RF64,
   RI32,

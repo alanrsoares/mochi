@@ -1,7 +1,8 @@
 import type { Stmt } from "../ast/ast";
 import type { BinderSym, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
-import type { HostPlugin, IErr, Suggestion } from "../infer/infer";
+import type { IErr, Suggestion } from "../infer/infer-err";
+import type { HostPlugin } from "../extensions/plugin";
 import type { Origins, SymIndex, SymPrelude } from "../check/symbols";
 import type { MonoLib } from "../wasm/mono";
 
@@ -72,10 +73,12 @@ import { scanPrologue } from "../lexer/str-scan";
 import { stmtSpan } from "../ast/ast";
 import { parseRecovering } from "../parser/parser";
 import { checkAll } from "../check/check";
-import { inferProgramTypesWith } from "../infer/infer";
+import { inferProgram } from "../infer/infer";
+import { noImports } from "../infer/initial-env";
 import { typedJsGenOpts } from "../codegen/gen-opts";
 import { callerOpCollisions, codegenWith } from "../codegen/codegen";
-import * as Infer from "../infer/infer";
+import * as Plugins from "../extensions/plugin";
+import * as Errors from "../infer/infer-err";
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript";
 import { bindingHooksFor } from "../extensions/extensions";
 import { showType } from "../infer/types";
@@ -249,6 +252,32 @@ const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], St
             ))(parsed.diagnostics);
     },
   );
+/**
+ * A single file imports no other module's types.
+ */
+const inferSource = (
+  src: string,
+  stmts: Stmt[],
+  opts: Opts,
+): Result<
+  {
+    env: Map<string, Scheme>;
+    types: TypeAt[];
+    stmts: Stmt[];
+    aliases: Map<string, AliasInfo>;
+    letParams: TypeAt[];
+    variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+  },
+  IErr[]
+> =>
+  inferProgram(
+    stmts,
+    builtins,
+    namespaces,
+    openMode$(src, stmts, opts.open),
+    noImports,
+    opts.plugins,
+  );
 const typedProgramWith$ = (
   src: string,
   opts: Opts,
@@ -279,13 +308,7 @@ const typedProgramWith$ = (
             letParams: TypeAt[];
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
           }) => _tuple(r.stmts, r),
-          inferProgramTypesWith(
-            stmts,
-            builtins,
-            namespaces,
-            openMode$(src, stmts, opts.open),
-            opts.plugins,
-          ),
+          inferSource(src, stmts, opts),
         ),
       ),
     frontend(src, opts.plugins),
@@ -363,13 +386,7 @@ const typedQuery = (
         aliases: r.aliases,
         letParams: r.letParams,
       }),
-      inferProgramTypesWith(
-        stmts,
-        builtins,
-        namespaces,
-        openMode$(src, stmts, opts.open),
-        opts.plugins,
-      ),
+      inferSource(src, stmts, opts),
     ),
   );
 const inferTypesWith$ = (
@@ -494,42 +511,32 @@ export const symbolIndexSync: _Curry<
  * `types`. Shared with `dts.mochi`'s `compileTargetsWith`, which prints
  * every target from one inference.
  */
-export const emitJsWith: <A, B, C, D>(
+export const emitJsWith: <A>(
   stmts: Stmt[],
-  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+  types: ({ ty: Ty; span: SpanAt } & A)[],
   opts: Opts,
-) => string = _curry(
-  3,
-  <A, B, C, D>(
-    stmts: Stmt[],
-    types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
-    opts: Opts,
-  ) =>
-    codegenWith(
-      stmts,
-      new Map<string, string[]>(),
-      opts.runtime,
-      namespaceRuntime,
-      preludeJsDefs,
-      runtimeDeps,
-      { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt },
-    ),
+) => string = _curry(3, <A>(stmts: Stmt[], types: ({ ty: Ty; span: SpanAt } & A)[], opts: Opts) =>
+  codegenWith(
+    stmts,
+    new Map<string, string[]>(),
+    opts.runtime,
+    namespaceRuntime,
+    preludeJsDefs,
+    runtimeDeps,
+    { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt },
+  ),
 );
 /**
  * The JS backend's gate before emission: with `runtime: false`, a top-level
  * binding that hides a helper an operator calls is an error (ADR 0161).
  */
-export const callerOpErrors: <A, B, C, D>(
+export const callerOpErrors: <A>(
   stmts: Stmt[],
-  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+  types: ({ ty: Ty; span: SpanAt } & A)[],
   opts: Opts,
 ) => Stamped[] = _curry(
   3,
-  <A, B, C, D>(
-    stmts: Stmt[],
-    types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
-    opts: Opts,
-  ) =>
+  <A>(stmts: Stmt[], types: ({ ty: Ty; span: SpanAt } & A)[], opts: Opts) =>
     opts.runtime
       ? ([] as Stamped[])
       : map(
@@ -568,26 +575,26 @@ const noImportedKeys: Map<string, string[]> = new Map<string, string[]>();
  * The typed TypeScript a single file emits from its inference result `r`.
  * Shared with `dts.mochi`'s `compileTargetsWith`.
  */
-export const emitTsWith: <A, B, C, D, E, F, G, H, I, J>(
+export const emitTsWith: <A, B, C, D>(
   stmts: Stmt[],
   r: {
-    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>;
-    types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[];
-    letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[];
+    env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>;
+    types: ({ span: SpanAt; ty: Ty } & B)[];
+    letParams: ({ span: SpanAt; ty: Ty } & C)[];
     aliases: Map<string, AliasInfo>;
-  } & J,
+  } & D,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
   4,
-  <A, B, C, D, E, F, G, H, I, J>(
+  <A, B, C, D>(
     stmts: Stmt[],
     r: {
-      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & E>;
-      types: ({ span: { start: A; end: B } & F; ty: Ty } & G)[];
-      letParams: ({ span: { start: C; end: D } & H; ty: Ty } & I)[];
+      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & A>;
+      types: ({ span: SpanAt; ty: Ty } & B)[];
+      letParams: ({ span: SpanAt; ty: Ty } & C)[];
       aliases: Map<string, AliasInfo>;
-    } & J,
+    } & D,
     runtimeImport: string,
     opts: Opts,
   ) =>
@@ -625,13 +632,7 @@ const compileTsWith$ = (
             aliases: Map<string, AliasInfo>;
             variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
           }) => withDirectives$(emitTsWith(r.stmts, r, runtimeImport, opts), src, stmts),
-          inferProgramTypesWith(
-            stmts,
-            builtins,
-            namespaces,
-            openMode$(src, stmts, opts.open),
-            opts.plugins,
-          ),
+          inferSource(src, stmts, opts),
         ),
       ),
     frontend(src, opts.plugins),
@@ -639,7 +640,7 @@ const compileTsWith$ = (
 /**
  * compileTs : string -> Result string Err — the SAME railway, but the typed
  * TypeScript backend (ADR 0026 / 0090). Inference runs through
- * `inferProgramTypes` so the emitter gets the span -> type table its
+ * `inferProgram` so the emitter gets the span -> type table its
  * annotation hooks are driven from, not just the final env.
  */
 export const compileTsWith: _Curry<

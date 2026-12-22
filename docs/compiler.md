@@ -63,6 +63,20 @@ Unification failures gain their source spans at the inference seam. Compiler
 tagged diagnostics become host `Diagnostic` values (`kind: lex | parse | check | type`)
 through the façades.
 
+## Inference
+
+`inferProgram` in `infer/infer.mochi` is the one entry. It takes the program, the
+prelude's types and a `ModuleImports`, and returns the final environment, the
+program with its marks, and the type of each node. `initial-env.mochi` builds the
+scope that a module starts from. `let-groups.mochi` groups `let`s that refer to
+each other and generalizes each group. `infer-expr.mochi` infers expressions and
+groups, and `infer-pat.mochi` patterns.
+
+Four modules in `ast/` hold what every pass must agree on: `spans.mochi` (the span
+of a node), `walk.mochi` (its subexpressions), `names.mochi` (what binds and what
+refers) and `pipe.mochi` (the call a pipe stands for)
+([ADR 0243](adr/0243-one-inference-entry-and-shared-walks.md)).
+
 ## Two backends, one codegen
 
 Structural pattern compilation lives in `packages/compiler/src/codegen/pattern.mochi`.

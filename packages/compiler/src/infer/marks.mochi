@@ -1,0 +1,52 @@
+// The decisions that only inference can make about a node (ADR 0204). It notes
+// each one in the state, and writes them on the AST at the end.
+
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { mapChildren } from "../ast/walk.mochi"
+import * as Types from "./types.mochi"
+
+// `st` with a decision about node `e` (ADR 0204). The parser tags `let?` as
+// Result; inference marks Option when the value's head constructor is Option.
+// A field read of an optional row field is marked `optional`, so codegen
+// wraps it as `Option<T>`.
+export let mark = (e, value, st: Types.St) =>
+  { ...st, marks: Map.set(spanKey(exprSpan(e)), value, st.marks) }
+
+// `e` with the decisions of `marks` on its nodes.
+let withMarks = (marks, e) => switch mapChildren(e, x => withMarks(marks, x)) {
+  | Ast.ELetBind(param, psp, monad, value, body, sp) => Ast.ELetBind(
+      param,
+      psp,
+      Map.get(spanKey(sp), marks) |> Option.unwrapOr(monad),
+      value,
+      body,
+      sp
+    )
+  | Ast.EField(target, name, optional, sp) => Ast.EField(
+      target,
+      name,
+      optional || Map.has(spanKey(sp), marks),
+      sp
+    )
+  | other => other
+}
+
+// `stmts` with the decisions of `marks` on their nodes. No marks, no walk.
+export let applyMarks = (stmts, marks) =>
+  Map.size(marks) == 0
+    ? stmts
+    : stmts
+      |> map(st => switch st {
+        | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
+            name,
+            ns,
+            annot,
+            withMarks(marks, value),
+            exported,
+            doc,
+            sp
+          )
+        | Ast.SExpr(value, sp) => Ast.SExpr(withMarks(marks, value), sp)
+        | other => other
+      })

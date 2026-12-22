@@ -10,10 +10,12 @@ import { scanPrologue } from "../lexer/str-scan.mochi"
 import { stmtSpan } from "../ast/ast.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
-import { inferProgramTypesWith } from "../infer/infer.mochi"
+import { inferProgram } from "../infer/infer.mochi"
+import { noImports } from "../infer/initial-env.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
 import { callerOpCollisions, codegenWith } from "../codegen/codegen.mochi"
-import * as Infer from "../infer/infer.mochi"
+import * as Plugins from "../extensions/plugin.mochi"
+import * as Errors from "../infer/infer-err.mochi"
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
 import { showType } from "../infer/types.mochi"
@@ -75,7 +77,7 @@ export type Opts = {
   docs: bool,
   moduleExt: string,
   strictEntry: bool,
-  plugins: Option<[Infer.HostPlugin]>,
+  plugins: Option<[Plugins.HostPlugin]>,
   dtsTypeNames: Map<string, string>
 }
 
@@ -123,7 +125,7 @@ export let withDirectives = (out, src, stmts) => switch directivesOf(src, stmts)
 // Type-check gate: inference under `open`, program passed through unchanged.
 // One diagnostic shape for every stage. Lex/parse/check carry no help or
 // suggestions; infer fills those. `kind` is what the host maps onto Diagnostic.
-let noSuggestions : [Infer.Suggestion] = []
+let noSuggestions : [Errors.Suggestion] = []
 type StageErr = { message: string, start: number, end: number }
 type Stamped = {
   kind: string,
@@ -131,7 +133,7 @@ type Stamped = {
   start: number,
   end: number,
   help: Option<string>,
-  suggestions: [Infer.Suggestion]
+  suggestions: [Errors.Suggestion]
 }
 let stampStage : string -> StageErr -> Stamped = (kind, e) =>
   {
@@ -155,7 +157,7 @@ let stampType = e =>
 // lex -> parse -> check. Parse keeps every recovering diagnostic (source
 // order); `checkAll` collects every independent checker finding. Shared by
 // both backends.
-let frontend = (src, plugins: Option<[Infer.HostPlugin]>) => switch lex(src) {
+let frontend = (src, plugins: Option<[Plugins.HostPlugin]>) => switch lex(src) {
   | Err(e) => Err([stampStage("lex", e)])
   | Ok(tokens) => let parsed = parseRecovering(tokens, plugins) in
       switch parsed.diagnostics {
@@ -165,17 +167,23 @@ let frontend = (src, plugins: Option<[Infer.HostPlugin]>) => switch lex(src) {
       }
 }
 
+/// A single file imports no other module's types.
+let inferSource = (src, stmts, opts: Opts) =>
+  inferProgram(
+    stmts,
+    builtins,
+    namespaces,
+    openMode(src, stmts, opts.open),
+    noImports,
+    opts.plugins
+  )
+
 /// typedProgram : string -> Result (stmts, InferResult) Err — the AST *and* its
 /// inference, for passes that print declarations (`dts.mochi`) rather than
 /// answering span queries. `inferTypes` deliberately drops the AST.
 export let typedProgramWith = (src, opts: Opts) =>
   let? stmts = src->frontend(opts.plugins) in
-    stmts->inferProgramTypesWith(
-      builtins,
-      namespaces,
-      openMode(src, stmts, opts.open),
-      opts.plugins
-    )
+    inferSource(src, stmts, opts)
       |> // Inference returns the program with its decisions on the nodes.
       Result.map(r => (r.stmts, r))
       |> Result.mapErr(es => es |> map(stampType))
@@ -185,12 +193,7 @@ export let typedProgram = src => src->typedProgramWith(defaultOpts)
 // The span table a typed query returns: every recorded node, with its type
 // rendered once for display.
 let typedQuery = (src, stmts, opts: Opts) =>
-  stmts->inferProgramTypesWith(
-    builtins,
-    namespaces,
-    openMode(src, stmts, opts.open),
-    opts.plugins
-  )
+  inferSource(src, stmts, opts)
     |> Result.map(r =>
       {
         env: r.env,
@@ -294,16 +297,11 @@ export let emitTsWith = (stmts, r, runtimeImport, opts: Opts) =>
 
 /// compileTs : string -> Result string Err — the SAME railway, but the typed
 /// TypeScript backend (ADR 0026 / 0090). Inference runs through
-/// `inferProgramTypes` so the emitter gets the span -> type table its
+/// `inferProgram` so the emitter gets the span -> type table its
 /// annotation hooks are driven from, not just the final env.
 export let compileTsWith = (src, runtimeImport, opts: Opts) =>
   let? stmts = src->frontend(opts.plugins) in
-    stmts->inferProgramTypesWith(
-      builtins,
-      namespaces,
-      openMode(src, stmts, opts.open),
-      opts.plugins
-    )
+    inferSource(src, stmts, opts)
       |> Result.map(r =>
         r.stmts->emitTsWith(r, runtimeImport, opts)->withDirectives(src, stmts))
       |> Result.mapErr(es => es |> map(stampType))

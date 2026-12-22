@@ -1,12 +1,12 @@
 // packages/compiler/src/wasm/boundary.mochi — values that cross between wasm and JS: exports, externs,
 // callbacks and `Task` results (ADR 0180, 0206, 0215, 0228).
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Code from "./code.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
-import { exprSpan } from "../infer/infer.mochi"
-import { spanKey, children } from "./lift.mochi"
 import {
   RF64,
   RI32,

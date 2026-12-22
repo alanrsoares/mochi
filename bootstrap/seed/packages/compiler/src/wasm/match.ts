@@ -1,6 +1,5 @@
 import type { PatField, Pattern } from "../ast/ast";
-import type { SpanAt } from "../infer/types";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
 import type { WasmBind, WasmCtx, WasmPlan, WasmSlice } from "./context";
@@ -39,6 +38,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { patSpan } from "../ast/spans";
 import * as Context from "./context";
 import {
   RF64,
@@ -89,66 +89,6 @@ const patKind: (p: Pattern) => string = (p: Pattern) =>
                         },
                       )
                     : "pattern")(p);
-const patSpan: (p: Pattern) => SpanAt = (p: Pattern) => {
-  const $match = p;
-  switch ($match._tag) {
-    case "PWild": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PAs": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PLit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PTuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PRecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PCtor": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "PList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "POr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const orAll: (cs: number[][]) => number[] = (cs: number[][]) =>
   ((_v) =>
     _v.length === 0
@@ -222,7 +162,7 @@ const patPlan$ = (
   p: Pattern,
   path: number[],
   rep: WasmRep,
-): Result<WasmPlan, PErr[]> =>
+): Result<WasmPlan, HookErr[]> =>
   ((_v) =>
     _v._tag === "PTuple"
       ? (({ elems: ps, span: sp }) =>
@@ -240,13 +180,13 @@ const patPlan$ = (
             rep,
           ))(_v)
       : _v._tag === "PWild"
-        ? (Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, PErr[]>)
+        ? (Ok({ checks: [] as number[][], binds: [] as WasmBind[] }) as Result<WasmPlan, HookErr[]>)
         : _v._tag === "PBind"
           ? (({ name }) =>
               Ok({
                 checks: [] as number[][],
                 binds: [{ name: name, path: path, rep: rep, slice: None as Option<WasmSlice> }],
-              }) as Result<WasmPlan, PErr[]>)(_v)
+              }) as Result<WasmPlan, HookErr[]>)(_v)
           : _v._tag === "PAs"
             ? (({ pat: inner, name }) =>
                 _Result_map(
@@ -264,14 +204,14 @@ const patPlan$ = (
                   Ok({
                     checks: [concat(concat(concat(path, [68]), f64Bytes(v)), [97])],
                     binds: [] as WasmBind[],
-                  }) as Result<WasmPlan, PErr[]>)(_v)
+                  }) as Result<WasmPlan, HookErr[]>)(_v)
               : _v._tag === "PBool" &&
                   (({ value: v }) => rep._tag === "RI32" || rep._tag === "RNever")(_v)
                 ? (({ value: v }) =>
                     Ok({
                       checks: [v ? path : concat(path, [69])],
                       binds: [] as WasmBind[],
-                    }) as Result<WasmPlan, PErr[]>)(_v)
+                    }) as Result<WasmPlan, HookErr[]>)(_v)
                 : _v._tag === "PStr" &&
                     (({ value: v, span: sp }) => rep._tag === "RStr" || rep._tag === "RNever")(_v)
                   ? (({ value: v, span: sp }) =>
@@ -281,7 +221,7 @@ const patPlan$ = (
                               Ok({
                                 checks: [concat(concat(concat(path, c), [16]), uleb(i))],
                                 binds: [] as WasmBind[],
-                              }) as Result<WasmPlan, PErr[]>)(
+                              }) as Result<WasmPlan, HookErr[]>)(
                               _v as [
                                 Extract<[Option<number[]>, Option<number>][0], { _tag: "Some" }>,
                                 Extract<[Option<number[]>, Option<number>][1], { _tag: "Some" }>,
@@ -289,7 +229,7 @@ const patPlan$ = (
                             )
                           : (unsupported("string pattern (import missing)", sp) as Result<
                               WasmPlan,
-                              PErr[]
+                              HookErr[]
                             >))(_tuple(strConst(ctx, v), _Map_get("equals", ctx.imports))))(_v)
                   : _v._tag === "PCtor" &&
                       _v.ns._tag === "None" &&
@@ -304,7 +244,7 @@ const patPlan$ = (
                             Ok({
                               checks: [] as number[][],
                               binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                            }) as Result<WasmPlan, PErr[]>,
+                            }) as Result<WasmPlan, HookErr[]>,
                           allOk(
                             map((a: Pattern) => patPlan$(ctx, a, path, RNever as WasmRep), args),
                           ),
@@ -317,7 +257,7 @@ const patPlan$ = (
                       ? (({ ctor: name, args, span: sp }) =>
                           _Option_match(
                             ctorAt(ctx, name, rep),
-                            () => unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>,
+                            () => unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>,
                             (c) => {
                               const field: number[] = concat(path, refCast(c.idx));
                               return _Result_flatMap(
@@ -336,7 +276,7 @@ const patPlan$ = (
                                       _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
                                     ),
                                     binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                  }) as Result<WasmPlan, PErr[]>,
+                                  }) as Result<WasmPlan, HookErr[]>,
                                 allOk(
                                   map(
                                     (ja: [number, Pattern]) =>
@@ -365,13 +305,13 @@ const patPlan$ = (
                         )
                       : _v._tag === "PRecord"
                         ? (({ fields: pfs, span: sp }) =>
-                            ((sub: (a: PatField) => Result<WasmPlan, PErr[]>) =>
+                            ((sub: (a: PatField) => Result<WasmPlan, HookErr[]>) =>
                               _Result_flatMap(
                                 (subs) =>
                                   Ok({
                                     checks: _Array_flatMap((pl: WasmPlan) => pl.checks, subs),
                                     binds: _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
-                                  }) as Result<WasmPlan, PErr[]>,
+                                  }) as Result<WasmPlan, HookErr[]>,
                                 allOk(map(sub, pfs)),
                               ))((pf) =>
                               ((_v) =>
@@ -397,7 +337,7 @@ const patPlan$ = (
                                               ? (unsupported(
                                                   `record pattern field '${pf.label}'`,
                                                   pf.labelSpan,
-                                                ) as Result<WasmPlan, PErr[]>)
+                                                ) as Result<WasmPlan, HookErr[]>)
                                               : (() => {
                                                   throw new Error("non-exhaustive match");
                                                 })())(fieldOf(r, pf.label)))(
@@ -406,7 +346,7 @@ const patPlan$ = (
                                           Extract<[WasmRep, Option<WasmRec>][1], { _tag: "Some" }>,
                                         ],
                                       )
-                                    : (unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>))(
+                                    : (unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>))(
                                 _tuple(rep, recOf(ctx, rep)),
                               ),
                             ))(_v)
@@ -424,7 +364,7 @@ const patPlan$ = (
                                                 _Array_flatMap((pl: WasmPlan) => pl.binds, subs),
                                                 restBinds,
                                               ),
-                                            }) as Result<WasmPlan, PErr[]>,
+                                            }) as Result<WasmPlan, HookErr[]>,
                                           ((_v) =>
                                             _v._tag === "Some" && _v.value._tag === "PBind"
                                               ? (({ value: { name } }) =>
@@ -435,7 +375,7 @@ const patPlan$ = (
                                                       rep: RNever as WasmRep,
                                                       slice: None as Option<WasmSlice>,
                                                     },
-                                                  ]) as Result<WasmBind[], PErr[]>)(
+                                                  ]) as Result<WasmBind[], HookErr[]>)(
                                                   _v as Extract<
                                                     Option<Pattern>,
                                                     { _tag: "Some" }
@@ -452,19 +392,19 @@ const patPlan$ = (
                                               : _v._tag === "Some" && _v.value._tag === "PWild"
                                                 ? (Ok([] as WasmBind[]) as Result<
                                                     WasmBind[],
-                                                    PErr[]
+                                                    HookErr[]
                                                   >)
                                                 : _v._tag === "None"
                                                   ? (Ok([] as WasmBind[]) as Result<
                                                       WasmBind[],
-                                                      PErr[]
+                                                      HookErr[]
                                                     >)
                                                   : _v._tag === "Some"
                                                     ? (({ value: other }) =>
                                                         unsupported(
                                                           "array rest pattern",
                                                           patSpan(other),
-                                                        ) as Result<WasmBind[], PErr[]>)(_v)
+                                                        ) as Result<WasmBind[], HookErr[]>)(_v)
                                                     : (() => {
                                                         throw new Error("non-exhaustive match");
                                                       })())(rest),
@@ -506,18 +446,18 @@ const patPlan$ = (
                                                       ),
                                                       restBinds,
                                                     ),
-                                                  }) as Result<WasmPlan, PErr[]>,
+                                                  }) as Result<WasmPlan, HookErr[]>,
                                                 ((_v) =>
                                                   _v._tag === "None"
                                                     ? (Ok([] as WasmBind[]) as Result<
                                                         WasmBind[],
-                                                        PErr[]
+                                                        HookErr[]
                                                       >)
                                                     : _v._tag === "Some" &&
                                                         _v.value._tag === "PWild"
                                                       ? (Ok([] as WasmBind[]) as Result<
                                                           WasmBind[],
-                                                          PErr[]
+                                                          HookErr[]
                                                         >)
                                                       : _v._tag === "Some" &&
                                                           _v.value._tag === "PBind"
@@ -532,7 +472,7 @@ const patPlan$ = (
                                                                   arr: a.idx,
                                                                 }) as Option<WasmSlice>,
                                                               },
-                                                            ]) as Result<WasmBind[], PErr[]>)(
+                                                            ]) as Result<WasmBind[], HookErr[]>)(
                                                             _v as Extract<
                                                               Option<Pattern>,
                                                               { _tag: "Some" }
@@ -551,7 +491,9 @@ const patPlan$ = (
                                                               unsupported(
                                                                 "array rest pattern",
                                                                 patSpan(other),
-                                                              ) as Result<WasmBind[], PErr[]>)(_v)
+                                                              ) as Result<WasmBind[], HookErr[]>)(
+                                                              _v,
+                                                            )
                                                           : (() => {
                                                               throw new Error(
                                                                 "non-exhaustive match",
@@ -580,7 +522,7 @@ const patPlan$ = (
                                           Extract<[WasmRep, Option<WasmArr>][1], { _tag: "Some" }>,
                                         ],
                                       )
-                                    : (unsupported(patKind(p), sp) as Result<WasmPlan, PErr[]>))(
+                                    : (unsupported(patKind(p), sp) as Result<WasmPlan, HookErr[]>))(
                                 _tuple(rep, arrOf(ctx, rep)),
                               ))(_v)
                           : _v._tag === "POr"
@@ -593,7 +535,7 @@ const patPlan$ = (
                                       ) > 0
                                         ? (Ok({ checks: [] as number[][], binds: binds }) as Result<
                                             WasmPlan,
-                                            PErr[]
+                                            HookErr[]
                                           >)
                                         : (Ok({
                                             checks: [
@@ -602,17 +544,17 @@ const patPlan$ = (
                                               ),
                                             ],
                                             binds: binds,
-                                          }) as Result<WasmPlan, PErr[]>))(orBinds(plans)),
+                                          }) as Result<WasmPlan, HookErr[]>))(orBinds(plans)),
                                   allOk(map((a: Pattern) => patPlan$(ctx, a, path, rep), alts)),
                                 ))(_v)
                             : ((other) =>
                                 unsupported(patKind(other), patSpan(other)) as Result<
                                   WasmPlan,
-                                  PErr[]
+                                  HookErr[]
                                 >)(_v))(p);
 export const patPlan: _Curry<
   [ctx: WasmCtx, p: Pattern, path: number[], rep: WasmRep],
-  Result<WasmPlan, PErr[]>
+  Result<WasmPlan, HookErr[]>
 > = _curry(4, patPlan$);
 const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean => {
   let $ctx = ctx;

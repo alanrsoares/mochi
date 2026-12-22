@@ -1,9 +1,9 @@
 // packages/compiler/src/wasm/closures.mochi — the closure structs and stubs of a function used as a
 // value (ADR 0168).
+import { exprSpan } from "../ast/spans.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
-import { exprSpan } from "../infer/infer.mochi"
 import {
   RRef,
   unsupportedAt,

@@ -7,69 +7,18 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_flatMap,
   _Array_get,
-  _Option_match,
-  _PSet,
-  _P_MIN,
-  _Set_add,
   _Str_join,
   _curry,
-  _eqHash,
-  _hashStr,
-  _keyOf,
-  _pBits,
-  _pEmpty,
-  _pFind,
-  _pFindIn,
-  _pFrom,
-  _pHash,
-  _pIns,
-  _pLeaves,
-  _pMix,
-  _pOrder,
-  _pPut,
-  _pSame,
   _tuple,
-  add,
   length,
   map,
-  reduce,
   show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-const isLabeledParam: (p: LamParam) => boolean = (p: LamParam) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "LPLabeled") {
-        return true;
-      }
-      if ($loopMatch._tag === "LPSpanned") {
-        const { param: inner } = $loopMatch;
-        p = inner;
-        continue;
-      }
-      return false;
-    }
-  }
-};
-const splitLamParams = (
-  params: LamParam[],
-  positional: LamParam[],
-  labeled: LamParam[],
-): [LamParam[], LamParam[]] =>
-  ((_v) =>
-    _v.length === 0
-      ? _tuple(positional, labeled)
-      : _v.length >= 1
-        ? (([p, ...rest]) =>
-            isLabeledParam(p)
-              ? splitLamParams(rest, positional, _Array_append(p, labeled))
-              : splitLamParams(rest, _Array_append(p, positional), labeled))(_v)
-        : (() => {
-            throw new Error("non-exhaustive match");
-          })())(params);
+import { bindAll, paramBinds, splitParams } from "../ast/names";
 const absorbParams = (
   params: LamParam[],
   acc: LamParam[],
@@ -87,7 +36,7 @@ const absorbParams = (
               _Array_append({ labVar: labVar, labs: labeled }, fills),
               labN + 1,
             ))(labN === 0 ? "$lab" : `$lab${show(labN)}`))(labeled);
-  })(splitLamParams(params, [] as LamParam[], [] as LamParam[]));
+  })(splitParams(params));
 const collapseLambdaFrom = (
   params: LamParam[],
   body: Expr,
@@ -156,138 +105,23 @@ export const genParam: (p: LamParam) => string = (p: LamParam) => {
     }
   }
 };
-const paramNames: (p: LamParam) => string[] = (p: LamParam) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "LPSpanned") {
-        const { param: inner } = $loopMatch;
-        p = inner;
-        continue;
-      }
-      if ($loopMatch._tag === "LPName") {
-        const { name } = $loopMatch;
-        return [name];
-      }
-      if ($loopMatch._tag === "LPTuple") {
-        const { names } = $loopMatch;
-        return names;
-      }
-      if ($loopMatch._tag === "LPRecord") {
-        const { fields } = $loopMatch;
-        return fields;
-      }
-      if ($loopMatch._tag === "LPLabeled") {
-        const { name } = $loopMatch;
-        return [name];
-      }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-export const labelDefaults: (lab: LamParam) => Expr[] = (lab: LamParam) =>
-  ((_v) =>
-    _v._tag === "LPSpanned"
-      ? (({ param: inner }) => labelDefaults(inner))(_v)
-      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-        ? (({ defaultValue: { value: d } }) => [d])(
-            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
-              defaultValue: Extract<
-                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
-                { _tag: "Some" }
-              >;
-            },
-          )
-        : ([] as Expr[]))(lab);
+/**
+ * `acc` with the names that the labeled groups `fills` bind.
+ */
 export const fillNames: <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) => Set<string> =
   _curry(2, <A>(fills: ({ labs: LamParam[] } & A)[], acc: Set<string>) =>
-    ((_v) =>
-      _v.length === 0
-        ? acc
-        : _v.length >= 1
-          ? (([g, ...rest]) =>
-              fillNames(
-                rest,
-                reduce(
-                  _curry(2, (s: Set<string>, lab: LamParam) => {
-                    const $match = lab;
-                    switch ($match._tag) {
-                      case "LPSpanned": {
-                        const { param: inner } = $match;
-                        const $match$ = inner;
-                        switch ($match$._tag) {
-                          case "LPLabeled": {
-                            const { name } = $match$;
-                            return _Set_add(name, s);
-                          }
-                          default: {
-                            return s;
-                          }
-                        }
-                      }
-                      case "LPLabeled": {
-                        const { name } = $match;
-                        return _Set_add(name, s);
-                      }
-                      default: {
-                        return s;
-                      }
-                    }
-                  }),
-                  acc,
-                  g.labs,
-                ),
-              ))(_v)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(fills),
+    bindAll(
+      _Array_flatMap((g: { labs: LamParam[] } & A) => _Array_flatMap(paramBinds, g.labs), fills),
+      acc,
+    ),
   );
-const addNames: <A>(names: A[], i: number, acc: Set<A>) => Set<A> = _curry(
-  3,
-  <A>(names: A[], i: number, acc: Set<A>) => {
-    while (true) {
-      {
-        const $loopMatch = _Array_get(i, names);
-        if ($loopMatch._tag === "None") {
-          return acc;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: n } = $loopMatch;
-          const $recur0 = names;
-          const $recur1 = i + 1;
-          const $recur2 = _Set_add(n, acc);
-          names = $recur0;
-          i = $recur1;
-          acc = $recur2;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
-      }
-    }
-  },
+const paramNameSet$ = (params: LamParam[], acc: Set<string>): Set<string> =>
+  bindAll(_Array_flatMap(paramBinds, params), acc);
+/**
+ * `acc` with every JS binding a lambda's parameters introduce: a `const` may
+ * not reuse one.
+ */
+export const paramNameSet: _Curry<[params: LamParam[], acc: Set<string>], Set<string>> = _curry(
+  2,
+  paramNameSet$,
 );
-const paramNameSet$ = (params: LamParam[], i: number, acc: Set<string>): Set<string> => {
-  while (true) {
-    {
-      const $loopMatch = _Array_get(i, params);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: p } = $loopMatch;
-        const $recur0 = params;
-        const $recur1 = i + 1;
-        const $recur2 = addNames(paramNames(p), 0, acc);
-        params = $recur0;
-        i = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-export const paramNameSet: _Curry<
-  [params: LamParam[], i: number, acc: Set<string>],
-  Set<string>
-> = _curry(3, paramNameSet$);

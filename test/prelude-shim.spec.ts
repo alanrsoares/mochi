@@ -65,20 +65,17 @@ test(
       compileAl("packages/compiler/src/parser/parser.mochi"),
       ["parse"],
     );
-    const { inferProgram, exprSpan, mapKids } = evalNames<{
+    const { inferProgram, noImports } = evalNames<{
       inferProgram: (
         stmts: unknown,
         builtins: Map<string, unknown>,
         namespaces: Map<string, Map<string, unknown>>,
         openMode: boolean,
+        imports: unknown,
+        plugins: unknown,
       ) => AlResult;
-      exprSpan: unknown;
-      mapKids: unknown;
-    }>(compileAl("packages/compiler/src/infer/infer.mochi"), [
-      "inferProgram",
-      "exprSpan",
-      "mapKids",
-    ]);
+      noImports: unknown;
+    }>(compileAl("packages/compiler/src/infer/infer.mochi"), ["inferProgram", "noImports"]);
     const { codegen } = evalNames<{
       codegen: (
         stmts: unknown,
@@ -88,17 +85,16 @@ test(
         jsDefs: Map<string, string>,
         deps: Map<string, string[]>,
       ) => string;
-    }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegen"], {
-      exprSpan,
-      mapKids,
-    });
+    }>(compileAl("packages/compiler/src/codegen/codegen.mochi"), ["codegen"]);
 
     const lr = lex("let twice = n => mul(n, 2)\n");
     const pr = parse(unwrapOk(lr as never));
     const stmts = unwrapOk(pr as never);
 
     // Inference: builtins + namespaces from the shim yield an Ok scheme.
-    const ir = inferProgram(stmts, shim.builtins, shim.namespaces, true);
+    const ir = inferProgram(stmts, shim.builtins, shim.namespaces, true, noImports, {
+      _tag: "None",
+    });
     expect(ir._tag).toBe("Ok");
 
     // Codegen: the three runtime tables from the shim emit runnable JS.

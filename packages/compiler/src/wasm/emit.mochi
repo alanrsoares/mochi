@@ -6,11 +6,13 @@
 // `docs/semantics.md` the behaviour. Every unsupported construct in the module
 // is reported.
 import * as Ast from "../ast/ast.mochi"
+import { children, interpExprs } from "../ast/walk.mochi"
+import { freeRefs } from "../ast/names.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
 import * as Context from "./context.mochi"
-import { interpExprs, freeRefs, children, uses } from "./lift.mochi"
+import { uses } from "./lift.mochi"
 import {
   RStr,
   RNever,

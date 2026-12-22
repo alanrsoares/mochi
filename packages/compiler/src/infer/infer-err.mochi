@@ -1,0 +1,122 @@
+// A type error at a span, and the text of its message.
+
+import * as Ast from "../ast/ast.mochi"
+import { mkSt, rField, showType, tRecord, RowEmpty } from "./types.mochi"
+import { typeExprToType } from "./schemes.mochi"
+
+export type Suggestion = {
+  title: string,
+  start: number,
+  end: number,
+  replaceWith: string
+}
+
+let noSuggestions : [Suggestion] = []
+
+export type IErr = {
+  message: string,
+  start: number,
+  end: number,
+  help: Option<string>,
+  suggestions: [Suggestion]
+}
+
+// Pinned so the collected-diagnostics accumulator types as `[IErr]` in the
+// emitted TS rather than an empty `never[]` (ADR 0044).
+export let noErrs : [IErr] = []
+
+export let typeErr : string -> Ast.Span -> IErr = (msg, sp) =>
+  {
+    message: msg,
+    start: sp.start,
+    end: sp.end,
+    help: None,
+    suggestions: noSuggestions
+  }
+
+export let typeErrHelp : string -> Ast.Span -> string -> IErr = (msg, sp, help) =>
+  {
+    message: msg,
+    start: sp.start,
+    end: sp.end,
+    help: Some(help),
+    suggestions: noSuggestions
+  }
+
+export let typeErrSuggest : string -> Ast.Span -> string -> string -> IErr = (msg, sp, help, hint) =>
+  {
+    message: msg,
+    start: sp.start,
+    end: sp.end,
+    help: Some(help),
+    suggestions: [
+      {
+        title: "Did you mean '${hint}'?",
+        start: sp.start,
+        end: sp.end,
+        replaceWith: hint
+      }
+    ]
+  }
+
+// Record aliases expand to rows before unify, so a mismatch prints the row.
+// Where that row is exactly a nullary alias in scope, put the alias name
+// back into the message (`Point`, not `{ x: number, y: number }`).
+let lastSeg = name =>
+  let parts = Str.split(".", name) in
+    Option.unwrapOr(name, Array.get(Array.length(parts) - 1, parts))
+
+let aliasRowFrom = (fields, aliases, i) => switch Array.get(i, fields) {
+  | None => RowEmpty
+  | Some(f) => let (t, _vars, _st) = typeExprToType(
+      f.fieldType,
+      #{},
+      mkSt(0),
+      aliases,
+      Set.fromArray([])
+    ) in
+      rField(f.name, t, aliasRowFrom(fields, aliases, i + 1), f.optional)
+}
+
+let shownOfAlias : a -> b -> Option<string> = (info, aliases) =>
+  Array.length(info.params) != 0
+    ? None
+    : switch info.expr {
+      | Some(_) => None
+      | None => Array.length(info.fields) == 0
+          ? None
+          : Some(showType(tRecord(aliasRowFrom(info.fields, aliases, 0))))
+    }
+
+let longerPrint = (p, q) => Str.length(p.shown) >= Str.length(q.shown)
+
+let insertPrint = (p, xs) => switch xs {
+  | [] => [p]
+  | [q, ...rest] => longerPrint(p, q)
+      ? Array.prepend(p, xs)
+      : Array.prepend(q, insertPrint(p, rest))
+}
+
+let printsFrom = (keys, aliases, i, acc) => switch Array.get(i, keys) {
+  | None => acc
+  | Some(key) => switch Map.get(key, aliases) {
+      | None => printsFrom(keys, aliases, i + 1, acc)
+      | Some(info) => switch shownOfAlias(info, aliases) {
+          | None => printsFrom(keys, aliases, i + 1, acc)
+          | Some(shown) => printsFrom(
+              keys,
+              aliases,
+              i + 1,
+              insertPrint({ shown, name: lastSeg(key) }, acc)
+            )
+        }
+    }
+}
+
+let applyPrints = (msg, prints, i) => switch Array.get(i, prints) {
+  | None => msg
+  | Some(p) => applyPrints(Str.replace(p.shown, p.name, msg), prints, i + 1)
+}
+
+export let nameAliases = (msg, aliases) =>
+  applyPrints(msg, printsFrom(Map.keys(aliases), aliases, 0, []), 0)

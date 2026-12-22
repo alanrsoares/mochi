@@ -1,0 +1,67 @@
+// The context that Algorithm W threads, and the two ways to relate types at a
+// span.
+
+import * as Ast from "../ast/ast.mochi"
+import { typeSpan } from "../ast/spans.mochi"
+import * as Plugins from "../extensions/plugin.mochi"
+import { nameAliases, typeErr, typeErrHelp } from "./infer-err.mochi"
+import { typeExprToType } from "./schemes.mochi"
+import * as Schemes from "./schemes.mochi"
+import { fits, lazyListMsg, unify } from "./types.mochi"
+import * as Types from "./types.mochi"
+
+/// What the names of an expression mean. Annotate every `ctx` parameter with it,
+/// so the emitted TypeScript names the type (ADR 0044).
+export type Ctx = {
+  env: Map<string, Schemes.Scheme>,
+  open: bool,
+  ns: Map<string, Map<string, Schemes.Scheme>>,
+  aliasMap: Map<string, Schemes.AliasInfo>,
+  plugins: [Plugins.HostPlugin],
+  ops: Map<string, Schemes.Scheme>,
+  loopStack: [[Types.Ty]],
+  letOwner: Map<string, Ast.Span>,
+  localNames: Set<string>,
+  scopeNames: [string]
+}
+/// An unbound name is a host global.
+/// The prelude's schemes. An operator call finds its callee here even when the
+/// module binds the name again (ADR 0161).
+/// The parameter types of each loop around the expression, innermost first.
+/// The value span of each `let` in scope, for its uses to be noted (ADR 0035).
+/// Names whose entry in `env` may hold free type variables: every local binder
+/// of the module, and the group being inferred. Every other entry is closed,
+/// so `generalizeOver` reads only these.
+/// `left` and `right` are the same type.
+export let unifyAt = (ctx: Ctx, left, right, st: Types.St, sp) => switch unify(left, right, st) {
+  | Ok(newSt) => Ok(newSt)
+  | Err(e) => e.message == lazyListMsg
+      ? Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`"))
+      : Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
+}
+
+/// `actual` may be used as `expected` (ADR 0098 optional fields).
+export let fitsAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fits(actual, expected, st) {
+  | Ok(newSt) => Ok(newSt)
+  | Err(e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp))
+}
+
+/// The type that an annotation means. `vars` holds the type variables that the
+/// annotations of one lambda share.
+export let lowerAnnot = (ctx: Ctx, te, vars, st: Types.St) =>
+  typeExprToType(te, vars, st, ctx.aliasMap, Set.fromArray([]))
+
+/// `t` pinned to a binding's annotation (ADR 0044, 0081). Do this before the
+/// binding generalizes: a literal against a union then keeps the union and does
+/// not widen to `string`.
+export let pinTo = (ctx: Ctx, te, t, st: Types.St) =>
+  let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
+    ctx->fitsAt(t, annotT, st1, typeSpan(te))
+      |> Result.map(st2 => (annotT, st2))
+
+/// The same scope with another `env`.
+export let withEnv = (ctx: Ctx, env) => { ...ctx, env }
+
+/// The scope inside bindings that `letOwner` notes too (ADR 0035). It is scoped
+/// as `env` is, so a binding that shadows a name takes over its annotation.
+export let withLets = (ctx: Ctx, env, letOwner) => { ...ctx, env, letOwner }

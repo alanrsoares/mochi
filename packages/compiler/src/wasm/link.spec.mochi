@@ -1,7 +1,7 @@
 import { assertEq, test } from "@mochi/test"
 import * as Ast from "../ast/ast.mochi"
 import { typedProgram } from "../compile/compile.mochi"
-import { freeRefs } from "./lift.mochi"
+import { freeRefs } from "../ast/names.mochi"
 import { linkModules } from "./link.mochi"
 
 // A dependency and an entry that both declare the constructor `Lit` (ADR 0181).

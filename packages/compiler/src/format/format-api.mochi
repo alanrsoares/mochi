@@ -1,5 +1,5 @@
 // packages/compiler/src/format/format-api.mochi — what a plugin `formatDoc` hook prints with
-// (ADR 0112). Its own module because the plugin type (infer.mochi), the
+// (ADR 0112). Its own module because the plugin type (plugin.mochi), the
 // printer (format.mochi), and the JSX plugin all name it, and none of them may
 // import another: the printer would pull in inference, the plugin the printer.
 

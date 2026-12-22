@@ -17,6 +17,8 @@
 //   is a keyword here). Host adapters translate these shapes at the façade.
 
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, patSpan, typeSpan } from "../ast/spans.mochi"
+import { labelOf } from "../ast/walk.mochi"
 import {
   parseHooksOf,
   resolvePluginsDefault,
@@ -281,44 +283,6 @@ let looksLikeLambda = (toks, pos) => switch tokAt(toks, pos).tok {
   | _ => false
 }
 
-/// The span of a node, for composite spans (TS reads `.span` directly).
-let exprSpan = e => switch e {
-  | Ast.ENum(_, _, sp) => sp
-  | Ast.EUnit(sp) => sp
-  | Ast.EBool(_, sp) => sp
-  | Ast.EStr(_, sp) => sp
-  | Ast.ERef(_, sp) => sp
-  | Ast.ECall(_, _, _, sp) => sp
-  | Ast.ELambda(_, _, sp) => sp
-  | Ast.ELetIn(_, _, _, _, _, sp) => sp
-  | Ast.ELetBind(_, _, _, _, _, sp) => sp
-  | Ast.EPipe(_, _, _, sp) => sp
-  | Ast.EDo(_, sp) => sp
-  | Ast.ETernary(_, _, _, sp) => sp
-  | Ast.EMatch(_, _, sp) => sp
-  | Ast.ELoop(_, _, sp) => sp
-  | Ast.ERecur(_, sp) => sp
-  | Ast.ERecord(_, _, sp) => sp
-  | Ast.EField(_, _, _, sp) => sp
-  | Ast.ETuple(_, sp) => sp
-  | Ast.EArr(_, sp) => sp
-  | Ast.EList(_, sp) => sp
-  | Ast.ESet(_, sp) => sp
-  | Ast.EMap(_, sp) => sp
-  | Ast.EInterp(_, sp) => sp
-}
-
-let tySpan = t => switch t {
-  | Ast.TyName(_, sp) => sp
-  | Ast.TyArrow(_, _, sp) => sp
-  | Ast.TyApp(_, _, sp) => sp
-  | Ast.TyTuple(_, sp) => sp
-  | Ast.TyList(_, sp) => sp
-  | Ast.TyQual(_, _, _, _, sp) => sp
-  | Ast.TyLit(_, sp) => sp
-  | Ast.TyUnion(_, sp) => sp
-}
-
 // One lambda parameter: a name, `{ a, b }` record-destructuring, or `(a, b)`
 // tuple-destructuring. A lone `(x)` is just grouping, not a 1-tuple.
 let parseParam = (toks, pos) => switch tokAt(toks, pos).tok {
@@ -387,16 +351,10 @@ let parseLamParam = (toks, pos, hooks) =>
     ? toks->parseLabeledParam(pos, hooks)
     : toks->parseParam(pos)
 
-let isLabeledParam = p => switch p {
-  | Ast.LPLabeled(_, _, _, _) => true
-  | Ast.LPSpanned(inner, _) => isLabeledParam(inner)
-  | _ => false
-}
-
 /// True when every labeled parameter (if any) sits after every positional one.
 let labeledTrailing = (params, seen) => switch params {
   | [] => true
-  | [p, ...rest] => isLabeledParam(p)
+  | [p, ...rest] => Option.isSome(labelOf(p))
       ? labeledTrailing(rest, true)
       : !seen && labeledTrailing(rest, false)
 }
@@ -1128,22 +1086,6 @@ let parseGuard = (toks, pos, hooks) => switch tokAt(toks, pos).tok {
   | _ => Ok((None, pos))
 }
 
-let patSpan = p => switch p {
-  | Ast.PWild(sp) => sp
-  | Ast.PUnit(sp) => sp
-  | Ast.PBind(_, sp) => sp
-  | Ast.PAs(_, _, _, sp) => sp
-  | Ast.PLit(_, _, sp) => sp
-  | Ast.PBool(_, sp) => sp
-  | Ast.PStr(_, sp) => sp
-  | Ast.PTuple(_, sp) => sp
-  | Ast.PRecord(_, sp) => sp
-  | Ast.PCtor(_, _, _, sp) => sp
-  | Ast.PArr(_, _, sp) => sp
-  | Ast.PList(_, _, sp) => sp
-  | Ast.POr(_, sp) => sp
-}
-
 // `| B | C | …` alternatives after an arm's first pattern (ADR 0022) — the
 // same `|` token both opens an arm and separates its alts; only the absence
 // of a following bar (next is `when`/`=>`) ends the run.
@@ -1435,7 +1377,7 @@ let startsTypeAtom = t => switch t {
 let legacyTypeArgsLoop = (toks, pos, acc, lastSp) =>
   startsTypeAtom(tokAt(toks, pos).tok)
     ? let? (a, p) = toks->parseTypeAtom(pos) in
-      toks->legacyTypeArgsLoop(p, Array.append(a, acc), Some(tySpan(a)))
+      toks->legacyTypeArgsLoop(p, Array.append(a, acc), Some(typeSpan(a)))
     : Ok((acc, lastSp, pos))
 
 let parseTypeApp = (toks, pos) =>
@@ -1474,7 +1416,7 @@ let parseTypeApp = (toks, pos) =>
 let parseTypeUnionRest = (toks, pos, acc, lastSp) =>
   tokAt(toks, pos).tok == TBar
     ? let? (m, p) = toks->parseTypeApp(pos + 1) in
-      toks->parseTypeUnionRest(p, Array.append(m, acc), tySpan(m))
+      toks->parseTypeUnionRest(p, Array.append(m, acc), typeSpan(m))
     : Ok((acc, lastSp, pos))
 
 let parseTypeUnion = (toks, pos) =>
@@ -1483,9 +1425,9 @@ let parseTypeUnion = (toks, pos) =>
       ? let? (members, lastSp, p2) = toks->parseTypeUnionRest(
         p,
         [first],
-        tySpan(first)
+        typeSpan(first)
       ) in
-        Ok((Ast.TyUnion(members, spanning(tySpan(first), lastSp)), p2))
+        Ok((Ast.TyUnion(members, spanning(typeSpan(first), lastSp)), p2))
       : Ok((first, p))
 
 // Arrows are right-associative.
@@ -1493,7 +1435,7 @@ let parseTypeExpr = (toks, pos) =>
   let? (from, p) = toks->parseTypeUnion(pos) in
     tokAt(toks, p).tok == TTarrow
       ? let? (to, p2) = toks->parseTypeExpr(p + 1) in
-        Ok((Ast.TyArrow(from, to, spanning(tySpan(from), tySpan(to))), p2))
+        Ok((Ast.TyArrow(from, to, spanning(typeSpan(from), typeSpan(to))), p2))
       : Ok((from, p))
 
 // --- statements ---
@@ -1568,7 +1510,7 @@ let parseAliasField = (toks, pos) =>
       Ok((
         {
           name: "",
-          nameSpan: tySpan(t),
+          nameSpan: typeSpan(t),
           fieldType: t,
           optional: false,
           spread: true

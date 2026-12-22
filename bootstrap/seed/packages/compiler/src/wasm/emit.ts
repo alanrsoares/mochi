@@ -1,7 +1,7 @@
 import type { Expr, InterpPart, LamParam, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
 import type { Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { LiftItem } from "./lift";
 import type { MonoLib } from "./mono";
@@ -90,11 +90,13 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { children, interpExprs } from "../ast/walk";
+import { freeRefs } from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import * as Code from "./code";
 import * as Context from "./context";
-import { interpExprs, freeRefs, children, uses } from "./lift";
+import { uses } from "./lift";
 import {
   RStr,
   RNever,
@@ -191,7 +193,7 @@ const fnOf: <A, B, C>(
     exported: boolean;
     tys: Map<string, Ty>;
   },
-  PErr[]
+  HookErr[]
 > = _curry(
   10,
   <A, B, C>(
@@ -221,7 +223,7 @@ const fnOf: <A, B, C>(
             exported: boolean;
             tys: Map<string, Ty>;
           },
-          PErr[]
+          HookErr[]
         >)
       : length(names) !== length(params)
         ? (unsupported(`parameter pattern in '${name}'`, sp) as Result<
@@ -234,7 +236,7 @@ const fnOf: <A, B, C>(
               exported: boolean;
               tys: Map<string, Ty>;
             },
-            PErr[]
+            HookErr[]
           >)
         : ((_v) =>
             _v._tag === "Some" &&
@@ -256,7 +258,7 @@ const fnOf: <A, B, C>(
                       exported: boolean;
                       tys: Map<string, Ty>;
                     },
-                    PErr[]
+                    HookErr[]
                   >)(_v)
               : _v._tag === "Some"
                 ? (({ value: sig }) =>
@@ -278,7 +280,7 @@ const fnOf: <A, B, C>(
                         exported: boolean;
                         tys: Map<string, Ty>;
                       },
-                      PErr[]
+                      HookErr[]
                     >)(_v)
                 : _v._tag === "None"
                   ? (unsupported(
@@ -294,7 +296,7 @@ const fnOf: <A, B, C>(
                         exported: boolean;
                         tys: Map<string, Ty>;
                       },
-                      PErr[]
+                      HookErr[]
                     >)
                   : (() => {
                       throw new Error("non-exhaustive match");
@@ -311,11 +313,11 @@ const globalOf = (
   bases: Map<string, number>,
   tys: Map<string, Ty>,
   sp: SpanAt,
-): Result<WasmGlobal, PErr[]> =>
+): Result<WasmGlobal, HookErr[]> =>
   exported
     ? (unsupported(`exported top-level value '${name}' (exports are functions)`, sp) as Result<
         WasmGlobal,
-        PErr[]
+        HookErr[]
       >)
     : _Option_match(
         _Option_flatMap((s: Scheme) => repOf(s.ty, bases), _Map_get(name, env)),
@@ -323,11 +325,11 @@ const globalOf = (
           unsupported(
             `type of '${name}' (only number, bool, string, closed records and variants of these, monomorphic)`,
             sp,
-          ) as Result<WasmGlobal, PErr[]>,
+          ) as Result<WasmGlobal, HookErr[]>,
         (rep) =>
           Ok({ name: name, index: 0, rep: rep, body: body, tys: tys, sp: sp }) as Result<
             WasmGlobal,
-            PErr[]
+            HookErr[]
           >,
       );
 const collectFns: <A, B>(
@@ -349,7 +351,7 @@ const collectFns: <A, B>(
     tys: Map<string, Ty>;
   }[];
   failed: string[];
-  errs: PErr[];
+  errs: HookErr[];
   globals: WasmGlobal[];
 } = _curry(
   7,
@@ -377,7 +379,7 @@ const collectFns: <A, B>(
               tys: Map<string, Ty>;
             }[];
             failed: string[];
-            errs: PErr[];
+            errs: HookErr[];
             globals: WasmGlobal[];
           },
           item: { stmt: Stmt; tys: Map<string, Ty> } & A,
@@ -440,7 +442,7 @@ const collectFns: <A, B>(
           tys: Map<string, Ty>;
         }[],
         globals: [] as WasmGlobal[],
-        errs: [] as PErr[],
+        errs: [] as HookErr[],
         failed: [] as string[],
       },
       items,
@@ -471,7 +473,7 @@ const fnBody: <A>(
     fns: Map<string, WasmFn>;
   } & A,
   f: WasmFn,
-) => Result<number[], PErr[]> = _curry(
+) => Result<number[], HookErr[]> = _curry(
   2,
   <A>(
     shared: {
@@ -560,7 +562,7 @@ const initParts: <A>(
     fns: Map<string, WasmFn>;
   } & A,
   globals: WasmGlobal[],
-) => Result<WasmGen[], PErr[]> = _curry(
+) => Result<WasmGen[], HookErr[]> = _curry(
   2,
   <A>(
     shared: {
@@ -589,10 +591,10 @@ const initParts: <A>(
     globals: WasmGlobal[],
   ) =>
     reduce(
-      _curry(2, (acc: Result<WasmGen[], PErr[]>, g: WasmGlobal) => {
+      _curry(2, (acc: Result<WasmGen[], HookErr[]>, g: WasmGlobal) => {
         const ctx: WasmCtx = ctxOf(shared, g.tys, new Map<string, WasmLocal>(), 0, false);
         const fresh: WasmGen = { code: [], rep: RNever as WasmRep, extra: [] };
-        const genIn: (a: WasmRep[]) => Result<WasmGen, PErr[]> = (extra: WasmRep[]) =>
+        const genIn: (a: WasmRep[]) => Result<WasmGen, HookErr[]> = (extra: WasmRep[]) =>
           _Result_map((b: WasmGen) => fitTo(ctx, b, g.rep), gen(ctx, g.body, extra));
         const parts: WasmGen[] = _Result_match(
           acc,
@@ -606,11 +608,11 @@ const initParts: <A>(
         );
         const prev: WasmGen[] = full ? parts : _Array_take(length(parts) - 1, parts);
         const cur: WasmGen = full ? fresh : _Option_unwrapOr(fresh, last);
-        const placed: Result<[WasmGen[], WasmGen, WasmGen], PErr[]> = _Result_flatMap(
+        const placed: Result<[WasmGen[], WasmGen, WasmGen], HookErr[]> = _Result_flatMap(
           (b: WasmGen) =>
             length(b.extra) > maxLocals && length(cur.code) > 0
               ? _Result_map((b2: WasmGen) => _tuple(parts, fresh, b2), genIn([] as WasmRep[]))
-              : (Ok(_tuple(prev, cur, b)) as Result<[WasmGen[], WasmGen, WasmGen], PErr[]>),
+              : (Ok(_tuple(prev, cur, b)) as Result<[WasmGen[], WasmGen, WasmGen], HookErr[]>),
           genIn(cur.extra),
         );
         return both(
@@ -628,11 +630,15 @@ const initParts: <A>(
           ),
         );
       }),
-      Ok([] as WasmGen[]) as Result<WasmGen[], PErr[]>,
+      Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>,
       globals,
     ),
 );
-const earlyReads = (fns: WasmFn[], globals: WasmGlobal[], order: Map<string, number>): PErr[] => {
+const earlyReads = (
+  fns: WasmFn[],
+  globals: WasmGlobal[],
+  order: Map<string, number>,
+): HookErr[] => {
   const placeOf: (a: string) => Option<number> = (n: string) =>
     _Map_get(_Option_unwrapOr(n, _Array_head(_Str_split("#", n))), order);
   const isFn: Set<string> = _Set_fromArray(map((f: WasmFn) => f.name, fns));
@@ -697,7 +703,7 @@ const earlyReads = (fns: WasmFn[], globals: WasmGlobal[], order: Map<string, num
           () =>
             _Option_match(
               _Array_head(filter(laterFn, _Set_toArray(reached))),
-              () => [] as PErr[],
+              () => [] as HookErr[],
               (n) =>
                 unsupportedAt(
                   `top-level value '${g.name}' that reaches '${_Option_unwrapOr(n, _Array_head(_Str_split("#", n)))}' before it is defined`,
@@ -851,7 +857,7 @@ const stringsOf: <A, B, C>(
     roots: number[];
   } & C,
   text: string[],
-) => { names: string[]; errs: PErr[]; used: boolean } = _curry(
+) => { names: string[]; errs: HookErr[]; used: boolean } = _curry(
   3,
   <A, B, C>(
     low: { items: ({ stmt: Stmt } & A)[]; types: Ty[] } & B,
@@ -895,7 +901,7 @@ const stringsOf: <A, B, C>(
         (ls: [string, SpanAt]) =>
           (([v, sp]: [string, SpanAt]) =>
             _Option_isSome(utf8(v))
-              ? ([] as PErr[])
+              ? ([] as HookErr[])
               : unsupportedAt("string literal with a lone surrogate", sp))(ls),
         lits,
       ),
@@ -1093,7 +1099,7 @@ const emitWasm$ = (
   rtStmts: Stmt[],
   rtEnv: Map<string, Scheme>,
   lib0: MonoLib,
-): Result<number[], PErr[]> => {
+): Result<number[], HookErr[]> => {
   const low: {
     items: LiftItem[];
     env: Map<string, Scheme>;
@@ -1102,8 +1108,8 @@ const emitWasm$ = (
     types: Ty[];
     dicts: boolean;
     generic: string[];
-    errs: PErr[];
-    taskErrs: PErr[];
+    errs: HookErr[];
+    taskErrs: HookErr[];
   } = lowerProgram(stmts, env0, typedIn, lib0);
   const laid: {
     ctors: Map<string, WasmCtor>;
@@ -1115,7 +1121,7 @@ const emitWasm$ = (
     repSeen: (a: Ty) => Option<WasmRep>;
     names: Map<number, string>;
     types: number[][];
-    errs: PErr[];
+    errs: HookErr[];
     capped: boolean;
     payloads: Ty[];
     roots: number[];
@@ -1132,7 +1138,7 @@ const emitWasm$ = (
     bases: Map<string, number>;
     repSeen: (a: Ty) => Option<WasmRep>;
     names: Map<number, string>;
-    errs: PErr[];
+    errs: HookErr[];
     capped: boolean;
     payloads: Ty[];
     roots: number[];
@@ -1148,7 +1154,7 @@ const emitWasm$ = (
       op: number[];
       val: Option<WasmImport>;
     }[];
-    errs: PErr[];
+    errs: HookErr[];
     failed: string[];
     tasks: boolean;
   } = externsOf(stmts, low, tys);
@@ -1163,7 +1169,7 @@ const emitWasm$ = (
     units: boolean;
     order: boolean;
   } = crossings(low, ext.ok, tys);
-  const strs: { names: string[]; errs: PErr[]; used: boolean } = stringsOf(
+  const strs: { names: string[]; errs: HookErr[]; used: boolean } = stringsOf(
     low,
     tys,
     concat(
@@ -1193,17 +1199,18 @@ const emitWasm$ = (
     externVals(ext.ok),
   );
   const firstFn: number = length(imports);
-  const user: { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } = collectFns(
-    low.items,
-    low.env,
-    _curry(2, (ty: Ty, arity: number) => sigIn(ty, arity, tys)),
-    tys.bases,
-    firstFn,
-    true,
-    cross.wrapped,
-  );
+  const user: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
+    collectFns(
+      low.items,
+      low.env,
+      _curry(2, (ty: Ty, arity: number) => sigIn(ty, arity, tys)),
+      tys.bases,
+      firstFn,
+      true,
+      cross.wrapped,
+    );
   const firstHelper: number = firstFn + length(user.fns);
-  const helpers: { fns: WasmFn[]; failed: string[]; errs: PErr[]; globals: WasmGlobal[] } =
+  const helpers: { fns: WasmFn[]; failed: string[]; errs: HookErr[]; globals: WasmGlobal[] } =
     collectFns(
       map((st: Stmt) => ({ stmt: st, tys: new Map<string, Ty>() }), rtStmts),
       rtEnv,
@@ -1220,7 +1227,7 @@ const emitWasm$ = (
     indexed(user.globals),
   );
   const firstStub: number = firstHelper + length(helpers.fns);
-  const made: { stubs: WasmStub[]; errs: PErr[] } = stubsOf(
+  const made: { stubs: WasmStub[]; errs: HookErr[] } = stubsOf(
     user.fns,
     concat(
       _Array_flatMap((f: WasmFn) => uses(f.body), user.fns),
@@ -1314,15 +1321,15 @@ const emitWasm$ = (
     froms: convertersOf(cross.fromJs, bnd.fromJs),
     cbs: slots.callbacks,
   };
-  const userBodies: Result<number[], PErr[]>[] = tys.capped
-    ? ([] as Result<number[], PErr[]>[])
+  const userBodies: Result<number[], HookErr[]>[] = tys.capped
+    ? ([] as Result<number[], HookErr[]>[])
     : map((f: WasmFn) => fnBody(shared, f), user.fns);
-  const helperBodies: Result<number[], PErr[]>[] = tys.capped
-    ? ([] as Result<number[], PErr[]>[])
+  const helperBodies: Result<number[], HookErr[]>[] = tys.capped
+    ? ([] as Result<number[], HookErr[]>[])
     : map((f: WasmFn) => fnBody(helperCtx(shared), f), helpers.fns);
-  const inits: Result<WasmGen[], PErr[]> = hasInit
+  const inits: Result<WasmGen[], HookErr[]> = hasInit
     ? initParts(shared, globals)
-    : (Ok([] as WasmGen[]) as Result<WasmGen[], PErr[]>);
+    : (Ok([] as WasmGen[]) as Result<WasmGen[], HookErr[]>);
   const parts: WasmGen[] = _Result_unwrapOr([] as WasmGen[], inits);
   const laterParts: WasmGen[] = _Array_drop(1, parts);
   const startFns: { name: string; sig: WasmFnTy; body: number[] }[] = _Option_mapOr(
@@ -1412,8 +1419,8 @@ const emitWasm$ = (
               ),
             ),
           }),
-        ) as Result<number[], PErr[]>)
-      : ((errs) => Err(errs) as Result<number[], PErr[]>)(_v))(
+        ) as Result<number[], HookErr[]>)
+      : ((errs) => Err(errs) as Result<number[], HookErr[]>)(_v))(
     concat(
       concat(
         concat(
@@ -1452,5 +1459,5 @@ export const emitWasm: _Curry<
     rtEnv: Map<string, Scheme>,
     lib0: MonoLib,
   ],
-  Result<number[], PErr[]>
+  Result<number[], HookErr[]>
 > = _curry(6, emitWasm$);

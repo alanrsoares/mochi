@@ -4,7 +4,8 @@ import type { Row, St, Ty, TypeAt } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "../format/format-api";
 import type { AliasInfo, Scheme } from "../infer/schemes";
-import type { IErr, InferApi, TsApi } from "../infer/infer";
+import type { IErr } from "../infer/infer-err";
+import type { InferApi, TsApi } from "../extensions/plugin";
 import type { StageErr, Stamped } from "../compile/compile";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";

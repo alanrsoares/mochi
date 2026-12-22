@@ -6,7 +6,8 @@ import * as Schemes from "../infer/schemes.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
 import * as Boundary from "./boundary.mochi"
-import { paramNames, freeRefs } from "./lift.mochi"
+import { freeRefs } from "../ast/names.mochi"
+import { paramNames } from "./lift.mochi"
 import {
   RI32,
   RStr,

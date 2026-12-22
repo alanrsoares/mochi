@@ -53,6 +53,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
+import { slotExpr } from "../../ast/walk";
+import { exprSpan } from "../../ast/spans";
 import {
   recordBinder,
   zonk,
@@ -306,106 +308,6 @@ const jxExpectAttrName = (
   );
 const jxIsUpper: (s: string) => boolean = (s: string) =>
   _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(0, s));
-const jxExprSpan: (e: Expr) => SpanAt = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERef": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ECall": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELambda": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetIn": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EPipe": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EDo": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETernary": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMatch": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELoop": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecur": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EField": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ESet": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMap": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EInterp": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const makeJsxCall: <B>(
   tagExpr: Expr,
   fields: Field[],
@@ -815,22 +717,6 @@ export const parseJsxAtom: _Curry<
   ],
   Result<Option<[Expr, number]>, { message: string; start: number; end: number }>
 > = _curry(3, parseJsxAtom$);
-const seqElemExpr: (el: SeqElem) => Expr = (el: SeqElem) => {
-  const $match = el;
-  switch ($match._tag) {
-    case "SEExpr": {
-      const { expr: e } = $match;
-      return e;
-    }
-    case "SESpread": {
-      const { expr: e } = $match;
-      return e;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const inferJsxArrElems: <A, B, C>(
   elements: SeqElem[],
   st: A,
@@ -845,7 +731,7 @@ const inferJsxArrElems: <A, B, C>(
           ? (([el, ...rest]) =>
               _Result_flatMap(
                 ([, st1]: [B, A]) => inferJsxArrElems(rest, st1, inferExpr),
-                inferExpr(seqElemExpr(el), st),
+                inferExpr(slotExpr(el), st),
               ))(_v)
           : (() => {
               throw new Error("non-exhaustive match");
@@ -1111,10 +997,10 @@ const checkHandler: <A, B, C>(
       ([valT, st1]) =>
         isFnOrOpen(zonk(valT, st1))
           ? cont(st1)
-          : (jxTypeErr(
-              `Expected function for event handler '${name}'`,
-              jxExprSpan(value),
-            ) as Result<B, BoundErr>),
+          : (jxTypeErr(`Expected function for event handler '${name}'`, exprSpan(value)) as Result<
+              B,
+              BoundErr
+            >),
       api.inferExpr(value, st),
     ),
 );
@@ -1134,7 +1020,7 @@ const unknownProp: <A, B>(
     );
     return jxTypeErr(
       `Property '${name}' does not exist on '<${tag}>'.${did}`,
-      jxExprSpan(value),
+      exprSpan(value),
     ) as Result<B, BoundErr>;
   },
 );
@@ -1220,12 +1106,7 @@ const inferIntrinsicFields: <A>(
                                             ([valT, st1]) =>
                                               _Result_flatMap(
                                                 (st2) => cont(noteProp(f, expectedT, st2)),
-                                                api.unify(
-                                                  valT,
-                                                  expectedT,
-                                                  st1,
-                                                  jxExprSpan(f.value),
-                                                ),
+                                                api.unify(valT, expectedT, st1, exprSpan(f.value)),
                                               ),
                                             api.inferExpr(f.value, st),
                                           ),
@@ -1233,7 +1114,7 @@ const inferIntrinsicFields: <A>(
                             );
                           },
                         ),
-                  (msg) => jxTypeErr(msg, jxExprSpan(f.value)) as Result<St, BoundErr>,
+                  (msg) => jxTypeErr(msg, exprSpan(f.value)) as Result<St, BoundErr>,
                 ))((st1: St) => inferIntrinsicFields(tag, rest, st1, api, schema)))(_v)
           : (() => {
               throw new Error("non-exhaustive match");
@@ -1262,7 +1143,7 @@ const inferFragmentFields: <A, B, C, D>(
                   )
                 : (jxTypeErr(
                     `JSX fragments only accept the 'key' prop, got '${f.name}'`,
-                    jxExprSpan(f.value),
+                    exprSpan(f.value),
                   ) as Result<A, BoundErr>))(_v)
           : (() => {
               throw new Error("non-exhaustive match");
@@ -1308,7 +1189,7 @@ const inferStringTag: <A>(
           () =>
             _Str_contains("-", tagName)
               ? inferIntrinsicFields(tagName, fields, st, api, None as Option<Map<string, string>>)
-              : (unknownTagErr(tagName, jxExprSpan(tagExpr)) as Result<St, BoundErr>),
+              : (unknownTagErr(tagName, exprSpan(tagExpr)) as Result<St, BoundErr>),
           (schema) =>
             inferIntrinsicFields(
               tagName,
@@ -1389,7 +1270,7 @@ const inferJsxCall: <A>(
                         return _Result_map(
                           (st4: St) =>
                             _tuple(zonk(to, st4), noteComponentProps(propsExpr, expectedRow, st4)),
-                          api.unify(propsForCheck, from, st3, jxExprSpan(propsExpr)),
+                          api.unify(propsForCheck, from, st3, exprSpan(propsExpr)),
                         );
                       }
                       default: {

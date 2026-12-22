@@ -240,7 +240,7 @@ testEach("codegen emits runtime forms", [
     want: "const values = new Map([[\"a\", 1]]);"
   },
   // The parser retains `->` as a node now, so the arg-prepending lowering lives
-  // here and in infer.mochi. Pin the emitted order: the piped value comes FIRST.
+  // in pipe.mochi. Pin the emitted order: the piped value comes FIRST.
   {
     label: "fast pipe prepends the piped value",
     src: "let value = 1->mod(2)",

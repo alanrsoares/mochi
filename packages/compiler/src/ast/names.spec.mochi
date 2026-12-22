@@ -1,0 +1,90 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Ast from "./ast.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { binders, freeRefs, localBinderNames } from "./names.mochi"
+
+let parsed = src => lex(src) |> Result.flatMap(parse) |> Result.unwrapOr([])
+
+let bodies = src =>
+  parsed("let it = ${src}")
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => [value]
+      | _ => []
+    })
+
+let free = src =>
+  bodies(src)
+    |> Array.flatMap(e => freeRefs(e, Set.fromArray([])))
+    |> map(((name, _)) => name)
+
+testEach("freeRefs", [
+  { label: "a parameter is bound", src: "x => f(x, y)", want: ["f", "y"] },
+  { label: "a record parameter", src: "({ a, b }) => (a, b, c)", want: ["c"] },
+  { label: "a tuple parameter", src: "((a, b)) => (a, b, c)", want: ["c"] },
+  { label: "an operator is not a name", src: "a + 1", want: ["a"] },
+  {
+    label: "a default sees positional parameters",
+    src: "(x, ~tag = x) => tag",
+    want: []
+  },
+  {
+    label: "a default does not see labels",
+    src: "(~tag: number, ~other = tag) => other",
+    want: ["tag"]
+  },
+  {
+    label: "a local lambda sees a later sibling",
+    src: "let a = y => b(y) in let b = y => y in a(1)",
+    want: []
+  },
+  {
+    label: "a value does not see its own name",
+    src: "let a = a in a",
+    want: ["a"]
+  },
+  {
+    label: "a pattern binds in its guard and body",
+    src: "switch v { | Some(x) when x > k => x | None => d }",
+    want: ["v", "k", "d"]
+  },
+  {
+    label: "a namespace member counts twice",
+    src: "Ns.member",
+    want: ["Ns", "Ns.member"]
+  },
+  {
+    label: "a loop binds in its body only",
+    src: "loop (i = i) { recur(i + n) }",
+    want: ["i", "n"]
+  },
+  {
+    label: "literals and spreads",
+    src: "([a, ...b], @{c}, #{d, ...e}, { ...h, f: g }, \"\${i}\")",
+    want: ["a", "b", "c", "d", "e", "g", "h", "i"]
+  },
+  { label: "a ternary", src: "a ? b : c", want: ["a", "b", "c"] },
+  { label: "a pipe", src: "a |> b", want: ["a", "b"] }
+], row => assertEq(row.want, free(row.src)))
+
+testEach("binders", [
+  { label: "a lambda", src: "(x, { a, b }) => x", want: ["x", "a", "b"] },
+  { label: "a local let", src: "let a = 1 in a", want: ["a"] },
+  {
+    label: "a nested pattern",
+    src: "switch v { | (Some(x), [y, ...z]) => x | { k } as r => r | _ => 0 }",
+    want: ["x", "y", "z", "r", "k"]
+  },
+  {
+    label: "an or-pattern binds its names once",
+    src: "switch v { | Ok(x) | Err(x) => x }",
+    want: ["x"]
+  },
+  { label: "a loop", src: "loop (i = 0) { i }", want: ["i"] }
+], row => assertEq(row.want, bodies(row.src) |> Array.flatMap(binders)))
+
+test("a top-level let is not a local binder", () =>
+  assertEq(
+    ["x"],
+    parsed("let f = x => x\nf(1)") |> localBinderNames |> Set.toArray
+  ))

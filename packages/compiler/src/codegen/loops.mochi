@@ -2,13 +2,8 @@
 // tail calls that become loops (ADR 0202). Prints nothing.
 
 import * as Ast from "../ast/ast.mochi"
+import { mapChildren, slotExpr } from "../ast/walk.mochi"
 import { allOf, someOf } from "./pattern.mochi"
-import { mapKids } from "../infer/infer.mochi"
-
-let seqElemExpr = el => switch el {
-  | Ast.SEExpr(e) => e
-  | Ast.SESpread(e) => e
-}
 
 // Does this subtree contain a recur belonging to the CURRENT loop? Nested
 // loops own their recurs; lambda/letbind bodies are hard boundaries.
@@ -44,9 +39,9 @@ export let hasRecur = e => switch e {
     } || someOf(f => hasRecur(f.value), fields)
   | Ast.EField(target, _, _, _) => hasRecur(target)
   | Ast.ETuple(elements, _) => someOf(hasRecur, elements)
-  | Ast.EArr(elements, _) => someOf(el => hasRecur(seqElemExpr(el)), elements)
-  | Ast.EList(elements, _) => someOf(el => hasRecur(seqElemExpr(el)), elements)
-  | Ast.ESet(elements, _) => someOf(el => hasRecur(seqElemExpr(el)), elements)
+  | Ast.EArr(elements, _) => someOf(el => hasRecur(slotExpr(el)), elements)
+  | Ast.EList(elements, _) => someOf(el => hasRecur(slotExpr(el)), elements)
+  | Ast.ESet(elements, _) => someOf(el => hasRecur(slotExpr(el)), elements)
   | Ast.EMap(entries, _) => someOf(
       en => hasRecur(en.key) || hasRecur(en.value),
       entries
@@ -232,15 +227,15 @@ let capturesAny = (names, inLam, e) => switch e {
       elements
     )
   | Ast.EArr(elements, _) => someOf(
-      el => capturesAny(names, inLam, seqElemExpr(el)),
+      el => capturesAny(names, inLam, slotExpr(el)),
       elements
     )
   | Ast.EList(elements, _) => someOf(
-      el => capturesAny(names, true, seqElemExpr(el)),
+      el => capturesAny(names, true, slotExpr(el)),
       elements
     )
   | Ast.ESet(elements, _) => someOf(
-      el => capturesAny(names, inLam, seqElemExpr(el)),
+      el => capturesAny(names, inLam, slotExpr(el)),
       elements
     )
   | Ast.EMap(entries, _) => someOf(
@@ -360,7 +355,7 @@ let tailLoop = (f, lam) => switch lam {
   | _ => lam
 }
 
-let tailLoopsIn = e => switch mapKids(e, tailLoopsIn) {
+let tailLoopsIn = e => switch mapChildren(e, tailLoopsIn) {
   | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
       name,
       ns,

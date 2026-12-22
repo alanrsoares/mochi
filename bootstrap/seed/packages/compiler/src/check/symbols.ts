@@ -149,7 +149,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { exprSpan, patSpan } from "../infer/infer";
+import { exprSpan, patSpan } from "../ast/spans";
 
 const emptyOrigins: Origins = {
   values: new Map<string, Loc>(),

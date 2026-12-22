@@ -57,12 +57,12 @@ import {
 import { match } from "@onrails/pattern";
 
 import * as Ast from "../ast/ast";
+import { exprSpan, spanKey } from "../ast/spans";
+import { children } from "../ast/walk";
 import * as Types from "../infer/types";
 import * as Code from "./code";
 import * as Layout from "./layout";
 import * as Context from "./context";
-import { exprSpan } from "../infer/infer";
-import { spanKey, children } from "./lift";
 import {
   RF64,
   RI32,

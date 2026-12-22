@@ -448,8 +448,8 @@ export let typeExprToType = (te, vars, st: Types.St, aliases: Map<string, AliasI
       // A transparent RECORD alias must instead EXPAND (aliases are structural,
       // ADR 0005), so `D.Pair number` still accepts a record literal. Where
       // src/schemes.ts carries a nested per-alias scope, the mirror pre-seeds the
-      // importer's alias map with `"Alias.Name"` keys (infer.mochi's
-      // `qualAliasSeed`) — a dot cannot occur in a type name, so those entries can
+      // importer's alias map with `"Alias.Name"` keys (type-scope.mochi's
+      // `scopeAliases`) — a dot cannot occur in a type name, so those entries can
       // never shadow a local one. `aliasRow` still gets the BARE name so a cyclic
       // alias falls back to `con(name, args)` without leaking a qualified name
       // into a type message.

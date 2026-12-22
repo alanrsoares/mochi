@@ -1,7 +1,7 @@
 // packages/compiler/src/codegen/typescript.mochi — the TypeScript backend, in mochi (ADR 0026 / 0090).
 //
 // Not a fresh emitter: it drives the ONE shared codegen through the `GenOpts`
-// hooks (codegen.mochi) with types supplied by `inferProgramTypes`
+// hooks (codegen.mochi) with types supplied by `inferProgram`
 // (infer.mochi) and rendered by `tsOf` (ts-types.mochi). Values come from
 // codegen, types come from here, and the two meet at the hook boundary.
 //
@@ -11,6 +11,7 @@
 // `unionGenericNames`; the annotation hooks land in a later slice.
 
 import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 
 import {
@@ -42,12 +43,10 @@ import {
   isTsPrimTy,
   jsGenOpts,
   primOperandAt,
-  spanKey,
   typeAtTable
 } from "./gen-opts.mochi"
 import { jsDoc } from "./decls.mochi"
 import { codegenWith, runtimeDepNames } from "./codegen.mochi"
-import { inferProgramTypes, exprSpan } from "../infer/infer.mochi"
 import {
   bindingHooksFor,
   runBindingHooks
@@ -740,7 +739,7 @@ let aliasShapeKey = (fields: [Ast.AliasField], aliases: Map<string, Schemes.Alia
 /// is pinned at `schemeRender` (ADR 0106), not here.
 ///
 /// A dep reached through `import * as Ast` seeds only the QUALIFIED key
-/// `"Ast.Span"` (infer.mochi's `qualAliasSeed`), so index under the last
+/// `"Ast.Span"` (type-scope.mochi's `scopeAliases`), so index under the last
 /// segment: a type crosses a module boundary under its bare name, which is both
 /// what the dep's own header declares and what `groupByOwner` matches on.
 let bareName = name =>
@@ -1107,7 +1106,7 @@ let scopedNamesFrom = (stmts, env, recs: Map<string, string>, i, acc) => switch 
 }
 
 /// The TS-backend options: every hook resolved against this module's inference
-/// metadata. This is where `inferProgramTypes` and `codegenWith` actually meet.
+/// metadata. This is where `inferProgram` and `codegenWith` actually meet.
 export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schemes.AliasInfo>, bindingHooks) =>
   let typeAt = typeAtTable(types) in
   let letParamAt = typeAtTable(letParams) in
@@ -1339,11 +1338,17 @@ export let emitTsModuleWith = (stmts, env, types, letParams, aliases: Map<string
   // `_Curry` and the builtin variants live in the runtime, not inline: a decl
   // per module cost ~13 lines x every file in a graph. They are TYPES, so they
   // ride their own `import type` line, not the value import (ADR 0093).
+  // A `type` declaration can be the only text that names one.
+  let headerText = Str.join("\n", header) in
+  let wantedTypes = builtinTypeDecls
+    |> Array.reduce(
+      (acc, bt) =>
+        Str.contains("${bt.name}<", headerText) ? Set.add(bt.name, acc) : acc,
+      wanted
+    ) in
   let typeDeps = Array.concat(
-    Str.contains("_Curry<", "${Str.join("\n", header)}\n${body}")
-      ? ["_Curry"]
-      : [],
-    builtinTypeNamesFor(declared, wanted, body, 0)
+    Str.contains("_Curry<", "${headerText}\n${body}") ? ["_Curry"] : [],
+    builtinTypeNamesFor(declared, wantedTypes, body, 0)
   ) in
   let typeImportLine = Array.length(typeDeps) == 0
     ? ""

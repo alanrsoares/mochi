@@ -45,19 +45,13 @@ beforeAll(async () => {
     compileAl("packages/compiler/src/check/check.mochi"),
     ["checkAll"],
   );
-  const { inferProgramTypesWith, exprSpan, mapKids } = evalNames<{
-    inferProgramTypesWith: unknown;
-    exprSpan: unknown;
-    mapKids: unknown;
-  }>(compileAl("packages/compiler/src/infer/infer.mochi"), [
-    "inferProgramTypesWith",
-    "exprSpan",
-    "mapKids",
-  ]);
+  const { inferProgram } = evalNames<{ inferProgram: unknown }>(
+    compileAl("packages/compiler/src/infer/infer.mochi"),
+    ["inferProgram"],
+  );
   const { codegenWith } = evalNames<{ codegenWith: unknown }>(
     compileAl("packages/compiler/src/codegen/codegen.mochi"),
     ["codegenWith"],
-    { exprSpan, mapKids },
   );
   alCompile = evalNames<{ compile: (s: string) => AlResult }>(
     compileAl("packages/compiler/src/compile/compile.mochi"),
@@ -66,9 +60,8 @@ beforeAll(async () => {
       lex,
       parseRecovering,
       checkAll,
-      inferProgramTypesWith,
+      inferProgram,
       codegenWith,
-      exprSpan,
       builtins: shim.builtins,
       namespaces: shim.namespaces,
       namespaceRuntime: shim.namespaceRuntime,

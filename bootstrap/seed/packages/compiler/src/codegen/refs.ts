@@ -8,7 +8,6 @@ import type {
   MapEntry,
   MatchArm,
   Name,
-  SeqElem,
   Stmt,
 } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
@@ -56,9 +55,10 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { elemExprs, paramDefaults } from "../ast/walk";
 import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
-import { collapseLambda, labelDefaults } from "./lam-params";
+import { collapseLambda } from "./lam-params";
 import { loopNeedsStep } from "./loops";
 import {
   bindRuntime,
@@ -91,22 +91,6 @@ const refsOf = (ctx: GCtx, xs: Expr[], acc: Set<string>): Set<string> =>
     acc,
     xs,
   );
-const slotExpr: (el: SeqElem) => Expr = (el: SeqElem) => {
-  const $match = el;
-  switch ($match._tag) {
-    case "SEExpr": {
-      const { expr: e } = $match;
-      return e;
-    }
-    case "SESpread": {
-      const { expr: e } = $match;
-      return e;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
 const withHelper: <A, B>(helper: Option<[A, B]>, acc: Set<B>) => Set<B> = _curry(
   2,
   <A, B>(helper: Option<[A, B]>, acc: Set<B>) =>
@@ -169,7 +153,7 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
         { labVar: string; labs: LamParam[] }[],
       ]) => {
         const defaults: Expr[] = _Array_flatMap(
-          (g: { labs: LamParam[]; labVar: string }) => _Array_flatMap(labelDefaults, g.labs),
+          (g: { labs: LamParam[]; labVar: string }) => paramDefaults(g.labs),
           fills,
         );
         return exprRefs$(
@@ -310,15 +294,15 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "EArr": {
       const { elements } = $match;
-      return refsOf(ctx, map(slotExpr, elements), acc);
+      return refsOf(ctx, elemExprs(elements), acc);
     }
     case "EList": {
       const { elements } = $match;
-      return refsOf(ctx, map(slotExpr, elements), _Set_add("_list", acc));
+      return refsOf(ctx, elemExprs(elements), _Set_add("_list", acc));
     }
     case "ESet": {
       const { elements } = $match;
-      return refsOf(ctx, map(slotExpr, elements), withHelper(setHelper(ctx, elements), acc));
+      return refsOf(ctx, elemExprs(elements), withHelper(setHelper(ctx, elements), acc));
     }
     case "EMap": {
       const { entries } = $match;

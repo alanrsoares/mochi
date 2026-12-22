@@ -2,6 +2,7 @@
 //
 // It emits no arm bodies, so it does not depend on `gen.mochi`.
 import * as Ast from "../ast/ast.mochi"
+import { patSpan } from "../ast/spans.mochi"
 import * as Context from "./context.mochi"
 import {
   RF64,
@@ -47,24 +48,6 @@ let patKind = p => switch p {
   | Ast.PCtor(_, _, Some(_), _) => "qualified constructor pattern"
   | Ast.PCtor(name, _, None, _) => "constructor pattern '${name}' (only on a variant of a known type)"
   | _ => "pattern"
-}
-
-// The parser keeps the same helper private: the bootstrap test sandbox
-// rebuilds `Ast` from its constructors only.
-let patSpan = p => switch p {
-  | Ast.PWild(sp) => sp
-  | Ast.PUnit(sp) => sp
-  | Ast.PBind(_, sp) => sp
-  | Ast.PAs(_, _, _, sp) => sp
-  | Ast.PLit(_, _, sp) => sp
-  | Ast.PBool(_, sp) => sp
-  | Ast.PStr(_, sp) => sp
-  | Ast.PTuple(_, sp) => sp
-  | Ast.PRecord(_, sp) => sp
-  | Ast.PCtor(_, _, _, sp) => sp
-  | Ast.PArr(_, _, sp) => sp
-  | Ast.PList(_, _, sp) => sp
-  | Ast.POr(_, sp) => sp
 }
 
 let orAll = cs => switch cs {

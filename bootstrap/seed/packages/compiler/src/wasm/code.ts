@@ -1,5 +1,5 @@
 import type { SpanAt, Ty } from "../infer/types";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 
 /**
  * A wasm value type in the slice: f64 for `number`, i32 for `bool`, the i32
@@ -72,13 +72,16 @@ export const RStr: WasmRep = { _tag: "RStr" };
 export const RRef = (base: number): WasmRep => ({ _tag: "RRef", base });
 export const RNever: WasmRep = { _tag: "RNever" };
 
-const unsupportedAt$ = (what: string, sp: SpanAt): PErr[] => [
+const unsupportedAt$ = (what: string, sp: SpanAt): HookErr[] => [
   { message: `wasm: unsupported ${what}`, start: sp.start, end: sp.end },
 ];
-export const unsupportedAt: _Curry<[what: string, sp: SpanAt], PErr[]> = _curry(2, unsupportedAt$);
-export const unsupported: <A>(what: string, sp: SpanAt) => Result<A, PErr[]> = _curry(
+export const unsupportedAt: _Curry<[what: string, sp: SpanAt], HookErr[]> = _curry(
   2,
-  <A>(what: string, sp: SpanAt) => Err(unsupportedAt$(what, sp)) as Result<A, PErr[]>,
+  unsupportedAt$,
+);
+export const unsupported: <A>(what: string, sp: SpanAt) => Result<A, HookErr[]> = _curry(
+  2,
+  <A>(what: string, sp: SpanAt) => Err(unsupportedAt$(what, sp)) as Result<A, HookErr[]>,
 );
 /**
  * Signed LEB128 of a non-negative integer, for `i32.const` and heap types.

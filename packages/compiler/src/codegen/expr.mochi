@@ -2,6 +2,7 @@
 // other, so they stay in one module.
 
 import * as Ast from "../ast/ast.mochi"
+import { paramDefaults } from "../ast/walk.mochi"
 import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import * as Forms from "./forms.mochi"
@@ -20,7 +21,6 @@ import {
   collapseLambda,
   fillNames,
   genParam,
-  labelDefaults,
   paramNameSet
 } from "./lam-params.mochi"
 import { hasRecur, loopFitsBlock, loopState, loopStep } from "./loops.mochi"
@@ -227,7 +227,7 @@ let tsxCall = (ctx: Gen.GCtx, fn, args, origin) =>
 /// twin (ADR 0149).
 export let genArrow = (ctx: Gen.GCtx, params, body, sp, ret) =>
   let (cparams, cbody, fills) = collapseLambda(params, body) in
-  let bound = fillNames(fills, paramNameSet(cparams, 0, Set.fromArray([]))) in
+  let bound = fillNames(fills, paramNameSet(cparams, Set.empty)) in
   // TS backend: annotate each param from the lambda's inferred curried type
   // (ADR 0028), else strict tsc infers `any`. `sp` is the OUTER (un-collapsed)
   // lambda's span, which carries the full `A -> B -> …` type; the hook peels
@@ -650,7 +650,7 @@ let blockNames = (e, acc) => switch e {
 let hoistsDefaults = (ctx: Gen.GCtx, fills, body) =>
   let declared = fillNames(fills, blockNames(body, Set.fromArray([]))) in
   let refs = fills
-    |> Array.flatMap(g => Array.flatMap(labelDefaults, g.labs))
+    |> Array.flatMap(g => paramDefaults(g.labs))
     |> Array.reduce((s, d) => ctx->exprRefs(d, s), Set.fromArray([])) in
     someOf(n => Set.has(n, declared), Set.toArray(refs))
 

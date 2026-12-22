@@ -32,7 +32,7 @@ export type CompilerOption<T> = { _tag: "Some"; value: T } | { _tag: "None" };
 type SomeOf<O> = O extends { _tag: "Some"; value: infer T } ? T : never;
 
 /**
- * `packages/compiler/src/infer/infer.mochi`'s `HostPlugin`, as the seed reads it. Generated into
+ * `packages/compiler/src/extensions/plugin.mochi`'s `HostPlugin`, as the seed reads it. Generated into
  * `host-types.d.ts` by the freeze; every hook type below is derived from it, so
  * a hook signature changed in Mochi is a type error here (ADR 0109).
  */

@@ -1,0 +1,290 @@
+// The scope a module starts from: the prelude, the module's own constructors and
+// externs, and what it imports.
+
+import * as Ast from "../ast/ast.mochi"
+import { builtinDeclsFor } from "../ast/ctors.mochi"
+import { localBinderNames } from "../ast/names.mochi"
+import {
+  ctorScheme,
+  generalize,
+  typeExprToType,
+  variantArm
+} from "./schemes.mochi"
+import * as Schemes from "./schemes.mochi"
+import { noQuals, scopeAliases } from "./type-scope.mochi"
+import * as Scope from "./type-scope.mochi"
+import { freshVar, mkSt, recordBinder } from "./types.mochi"
+import * as Types from "./types.mochi"
+
+/// What a module gets from the modules it imports.
+export type ModuleImports = {
+  values: Map<string, Schemes.Scheme>,
+  namespaces: Map<string, Map<string, Schemes.Scheme>>,
+  quals: Map<string, Scope.QualScope>,
+  variants: Map<string, Types.VariantInfo>
+}
+/// The scheme of each imported value.
+/// The members of each `import * as Alias` (ADR 0002).
+/// The type scope of each `import * as Alias`.
+/// The payloads of imported variants, so `==` can see a `List` in one
+/// (ADR 0138).
+/// The imports of a module that imports nothing.
+export let noImports : ModuleImports = {
+  values: #{},
+  namespaces: #{},
+  quals: noQuals,
+  variants: #{}
+}
+
+/// `eq` / `compare` are born obligated: every quantified variable is the
+/// operand the runtime walks (ADR 0138). The flag lives on the scheme, not on
+/// the shared prelude var id, which other builtins reuse.
+let obligateBuiltin = (name, sc) =>
+  name == "eq"
+    ? { ...sc, eq: sc.vars, eqRows: sc.rvars }
+    : name == "compare"
+    ? { ...sc, ord: sc.vars, ordRows: sc.rvars }
+    : sc
+
+let seedBuiltinsFrom = (keys, builtins, env, st: Types.St) => switch keys {
+  | [] => env
+  | [n, ...rest] => switch Map.get(n, builtins) {
+      | Some(t) => seedBuiltinsFrom(
+          rest,
+          builtins,
+          Map.set(n, obligateBuiltin(n, generalize(env, t, st, true)), env),
+          st
+        )
+      | None => seedBuiltinsFrom(rest, builtins, env, st)
+    }
+}
+
+// Builtins are generalized, not monomorphic: a prelude type carrying type
+// vars (`map : (a -> b) -> [a] -> [b]`) becomes a scheme that instantiates
+// fresh at each use site. Monomorphic builtins (`add : number -> ...`) have
+// no free vars, so generalizing them is a no-op.
+let seedBuiltins = (builtins, env, st: Types.St) =>
+  seedBuiltinsFrom(Map.keys(builtins), builtins, env, st)
+
+let seedNsMembersFrom = (keys, members, env, st: Types.St, acc) => switch keys {
+  | [] => acc
+  | [m, ...rest] => switch Map.get(m, members) {
+      | Some(t) => seedNsMembersFrom(
+          rest,
+          members,
+          env,
+          st,
+          Map.set(m, generalize(env, t, st, true), acc)
+        )
+      | None => seedNsMembersFrom(rest, members, env, st, acc)
+    }
+}
+
+let seedNsFrom = (nsNames, namespaces, env, st: Types.St, acc) => switch nsNames {
+  | [] => acc
+  | [nsName, ...rest] => switch Map.get(nsName, namespaces) {
+      | Some(members) => seedNsFrom(
+          rest,
+          namespaces,
+          env,
+          st,
+          Map.set(
+            nsName,
+            seedNsMembersFrom(Map.keys(members), members, env, st, #{}),
+            acc
+          )
+        )
+      | None => seedNsFrom(rest, namespaces, env, st, acc)
+    }
+}
+
+// qualified-namespace members (`List.map`, ...): generalize each like a
+// builtin, so a use site instantiates it fresh. Generalized against the env that
+// holds only the builtins.
+let seedNs = (namespaces, env, st: Types.St) =>
+  seedNsFrom(Map.keys(namespaces), namespaces, env, st, #{})
+
+// `import * as Alias` namespaces (ADR 0002): each alias's members are
+// already-generalized Schemes (published by the dep module), so they overlay
+// directly onto the qualified-lookup table — no re-generalizing, unlike the
+// prelude's `Type` members above.
+let seedNsImportsFrom = (aliases, nsImports, ns) => switch aliases {
+  | [] => ns
+  | [alias, ...rest] => switch Map.get(alias, nsImports) {
+      | Some(members) => seedNsImportsFrom(
+          rest,
+          nsImports,
+          Map.set(alias, members, ns)
+        )
+      | None => seedNsImportsFrom(rest, nsImports, ns)
+    }
+}
+
+let seedNsImports = (nsImports, ns) =>
+  seedNsImportsFrom(Map.keys(nsImports), nsImports, ns)
+
+/// Remember a variant's payloads so `==` can see a `List` that is not a type
+/// argument (ADR 0138). Aliases and opaque types have no constructors.
+let noteVariant = (name, params, ctors, aliasMap: Map<string, Schemes.AliasInfo>, st: Types.St) => switch ctors {
+  | [] => st
+  | _ => let (arm, st1) = variantArm(params, ctors, st, aliasMap) in
+      { ...st1, variants: Map.set(name, { arms: [arm] }, st1.variants) }
+}
+
+/// Local arms win: a type this module declares keeps the payloads it built,
+/// and a dep's arm fills in only when this module has none (ADR 0138).
+let mergeVariantFrom = (keys, extra, acc) => switch keys {
+  | [] => acc
+  | [k, ...rest] => Map.has(k, acc)
+      ? mergeVariantFrom(rest, extra, acc)
+      : switch Map.get(k, extra) {
+        | Some(info) => mergeVariantFrom(rest, extra, Map.set(k, info, acc))
+        | None => mergeVariantFrom(rest, extra, acc)
+      }
+}
+
+let registerCtorsFrom = (ctors, typeName, params, aliasMap: Map<string, Schemes.AliasInfo>, env, st: Types.St) => switch ctors {
+  | [] => (env, st)
+  | [c, ...rest] => let (sc, st1) = ctorScheme(
+      typeName,
+      params,
+      c,
+      st,
+      aliasMap
+    ) in
+      registerCtorsFrom(
+        rest,
+        typeName,
+        params,
+        aliasMap,
+        Map.set(c.name, sc, env),
+        st1
+      )
+}
+
+// constructors first, so `let`s (in any order after their type) can use them
+let registerUserCtorsFrom = (stmts, aliasMap: Map<string, Schemes.AliasInfo>, env, st: Types.St) => switch stmts {
+  | [] => (env, st)
+  | [s, ...rest] => switch s {
+      | Ast.SType(name, _, params, ctors, _, _, _, _, _) => let (env1, st1) = registerCtorsFrom(
+          ctors,
+          name,
+          params,
+          aliasMap,
+          env,
+          st
+        ) in
+        let st2 = noteVariant(name, params, ctors, aliasMap, st1) in
+          registerUserCtorsFrom(rest, aliasMap, env1, st2)
+      | _ => registerUserCtorsFrom(rest, aliasMap, env, st)
+    }
+}
+
+let registerBuiltinCtorGroup = (ctors, typeName, params, aliasMap: Map<string, Schemes.AliasInfo>, env, st: Types.St) => switch ctors {
+  | [] => (env, st)
+  | [c, ...rest] => Map.has(c.name, env)
+      ? registerBuiltinCtorGroup(rest, typeName, params, aliasMap, env, st)
+      : let (sc, st1) = ctorScheme(typeName, params, c, st, aliasMap) in
+        registerBuiltinCtorGroup(
+          rest,
+          typeName,
+          params,
+          aliasMap,
+          Map.set(c.name, sc, env),
+          st1
+        )
+}
+
+// unless the program already declared its own type of that name — a user
+// redeclaration wins, so `Map.get : ... -> Option v` and a hand-written
+// Some/None still type-check against whichever one is in scope.
+let registerBuiltinCtorsFrom = (decls, aliasMap: Map<string, Schemes.AliasInfo>, env, st: Types.St) => switch decls {
+  | [] => (env, st)
+  | [d, ...rest] => let (env1, st1) = registerBuiltinCtorGroup(
+      d.ctors,
+      d.name,
+      d.params,
+      aliasMap,
+      env,
+      st
+    ) in
+      registerBuiltinCtorsFrom(rest, aliasMap, env1, st1)
+}
+
+// externs next — their declared type is authoritative; generalize so a
+// polymorphic signature (e.g. `a -> a`) instantiates fresh at each use site.
+let registerExternsFrom = (stmts, aliasMap: Map<string, Schemes.AliasInfo>, env, st: Types.St) => switch stmts {
+  | [] => (env, st)
+  | [s, ...rest] => switch s {
+      | Ast.SExtern(name, nameSpan, params, typeExpr, _, _, _, _, doc, _) => let (vars, st0) = Array.reduce(
+          ((vs, s), param) =>
+            let (v, s1) = freshVar(s) in (Map.set(param, v, vs), s1),
+          (#{}, st),
+          params
+        ) in
+        let (t, _, st1) = typeExprToType(
+          typeExpr,
+          vars,
+          st0,
+          aliasMap,
+          Set.fromArray([])
+        ) in
+        let sc = generalize(env, t, st1, false) in
+          registerExternsFrom(
+            rest,
+            aliasMap,
+            Map.set(name, sc, env),
+            recordBinder(nameSpan, sc.ty, "extern", name, doc, st1)
+          )
+      | _ => registerExternsFrom(rest, aliasMap, env, st)
+    }
+}
+
+// Seed each import's already-generalized scheme into the env, so a reference to
+// an imported name types with its real (possibly polymorphic) scheme instead of
+// an open-world fresh var. A module's own `let` (inferred later, in the SCCs)
+// shadows an import of the same name.
+let seedImportsFrom = (keys, imports, env) => switch keys {
+  | [] => env
+  | [k, ...rest] => switch Map.get(k, imports) {
+      | Some(sc) => seedImportsFrom(rest, imports, Map.set(k, sc, env))
+      | None => seedImportsFrom(rest, imports, env)
+    }
+}
+
+/// The context and the state in which the module's `let`s are inferred.
+export let initialCtx = (stmts, builtins, namespaces, open, imports: ModuleImports, plugins) =>
+  let st0 = mkSt(1000) in
+  let ops = seedBuiltins(builtins, #{}, st0) in
+  let aliasMap = scopeAliases(stmts, imports.quals) in
+  let (env1, st1) = registerUserCtorsFrom(stmts, aliasMap, ops, st0) in
+  let (env2, st2) = registerBuiltinCtorsFrom(
+    builtinDeclsFor(stmts),
+    aliasMap,
+    env1,
+    st1
+  ) in
+  let (env3, st3) = registerExternsFrom(stmts, aliasMap, env2, st2) in
+  let localNames = localBinderNames(stmts) in
+    (
+      {
+        env: seedImportsFrom(Map.keys(imports.values), imports.values, env3),
+        open,
+        ns: seedNsImports(imports.namespaces, seedNs(namespaces, ops, st0)),
+        aliasMap,
+        plugins,
+        ops,
+        loopStack: [],
+        letOwner: #{},
+        localNames,
+        scopeNames: Set.toArray(localNames)
+      },
+      {
+        ...st3,
+        variants: mergeVariantFrom(
+          Map.keys(imports.variants),
+          imports.variants,
+          st3.variants
+        )
+      }
+    )

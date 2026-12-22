@@ -3,6 +3,7 @@
 // printed is always counted (ADR 0242).
 
 import * as Ast from "../ast/ast.mochi"
+import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern.mochi"
 import { hook1 } from "./gen-ctx.mochi"
@@ -163,31 +164,6 @@ export let twinName = (ctx: Gen.GCtx, fn, argc) => switch fn {
 export let curries = (ctx: Gen.GCtx, arity, sp) =>
   arity >= 2 || (arity <= 1 && (ctx.fnResult |> Option.exists(f => f(sp))))
 
-// Pipe placeholder (ADR 0153): `a |> f(x, _, y)` / `a -> f(x, _, y)` is
-// `f(x, a, y)`. infer.mochi repeats this lowering — keep the two in step.
-let isPipeHole = a => switch a { | Ast.ERef("_", _) => true | _ => false }
-
-let hasPipeHole = right => switch right {
-  | Ast.ECall(_, rargs, _, _) => someOf(isPipeHole, rargs)
-  | _ => false
-}
-
-let fillPipeHole = (left, right, sp) => switch right {
-  | Ast.ECall(rfn, rargs, origin, _) => let atom = switch left {
-      | Ast.ERef(_, _) => true
-      | _ => isPrimLit(left)
-    } in
-    let v = atom ? left : Ast.ERef("$pipe", sp) in
-    let call = Ast.ECall(
-      rfn,
-      rargs |> map(a => isPipeHole(a) ? v : a),
-      origin,
-      sp
-    ) in
-      atom ? call : Ast.ELetIn("$pipe", sp, None, left, call, sp)
-  | _ => right
-}
-
 /// How a pipe prints.
 export type PipeForm =
   /// As this expression: a fast pipe IS a call (ADR 0069), and so is a pipe
@@ -199,15 +175,13 @@ export type PipeForm =
   | PfApply
 
 export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
-  hasPipeHole(right)
-    ? PfCall(fillPipeHole(left, right, sp))
+  fast || hasPipeHole(right)
+    ? PfCall(pipeAsCall(left, right, fast, sp))
     : switch right {
-      | Ast.ECall(rfn, rargs, origin, _) => fast
-          ? PfCall(Ast.ECall(rfn, Array.prepend(left, rargs), origin, sp))
-          : ctx.flattenPipe
-          ? PfFlat(rfn, Array.append(left, rargs))
+      | Ast.ECall(fn, args, _, _) => ctx.flattenPipe
+          ? PfFlat(fn, Array.append(left, args))
           : PfApply
-      | _ => fast ? PfCall(Ast.ECall(right, [left], None, sp)) : PfApply
+      | _ => PfApply
     }
 
 // ---- collections -----------------------------------------------------------

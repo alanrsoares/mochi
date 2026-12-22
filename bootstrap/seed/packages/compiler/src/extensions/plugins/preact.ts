@@ -20,6 +20,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
+import { exprSpan } from "../../ast/spans";
 import {
   tCon,
   tArrow,
@@ -44,106 +45,6 @@ const isRef = (fn: Expr, name: string): boolean => {
     }
     default: {
       return false;
-    }
-  }
-};
-const preactSpan: (e: Expr) => SpanAt = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EUnit": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EBool": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EStr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERef": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ECall": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELambda": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetIn": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELetBind": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EPipe": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EDo": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETernary": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMatch": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ELoop": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecur": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ERecord": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EField": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ETuple": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EArr": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EList": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "ESet": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EMap": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    case "EInterp": {
-      const { span: sp } = $match;
-      return sp;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
     }
   }
 };
@@ -231,7 +132,7 @@ const inferUseLazyState: <A, B, C, D, E>(
                         _tuple(tTuple([value, tArrow(setStateDomain(value), tUnit)]), st3),
                       ) as Option<[Ty, St]>;
                     },
-                    api.unify(thunkT, tArrow(tUnit, state), st2, preactSpan(thunk)),
+                    api.unify(thunkT, tArrow(tUnit, state), st2, exprSpan(thunk)),
                   ),
                 api.inferExpr(thunk, st1),
               ))(freshVar(st)),
@@ -295,12 +196,12 @@ const inferDeps: <A, B, E, F>(
             _Result_flatMap(
               ([depsT, st1]: [B, { next: number } & E]) =>
                 (([elem, st2]: [Ty, { next: number } & E]) =>
-                  api.unify(depsT, arrOf(elem), st2, preactSpan(deps)))(freshVar(st1)),
+                  api.unify(depsT, arrOf(elem), st2, exprSpan(deps)))(freshVar(st1)),
               api.inferExpr(deps, st),
             ),
         ),
       (surplus) => {
-        const sp: SpanAt = preactSpan(surplus);
+        const sp: SpanAt = exprSpan(surplus);
         return Err({
           message: `${name} takes one dependency array after its callback`,
           start: sp.start,
@@ -366,7 +267,7 @@ const inferEffectLike: <A, D, E, F>(
                               Some(_tuple(tUnit, st4)) as Option<[Ty, { next: number } & D]>,
                             inferDeps(args, st3, api, name),
                           ),
-                    api.unify(effectT, tArrow(tUnit, cleanup), st2, preactSpan(effect)),
+                    api.unify(effectT, tArrow(tUnit, cleanup), st2, exprSpan(effect)),
                   ),
                 api.inferExpr(effect, st1),
               ))(freshVar(st)),
@@ -455,7 +356,7 @@ const inferUseMemo: <A, D, E>(
                             (st4: St) => Some(_tuple(zonk(value, st4), st4)) as Option<[Ty, St]>,
                             inferDeps(args, st3, api, "useMemo"),
                           ),
-                    api.unify(thunkT, tArrow(tUnit, value), st2, preactSpan(thunk)),
+                    api.unify(thunkT, tArrow(tUnit, value), st2, exprSpan(thunk)),
                   ),
                 api.inferExpr(thunk, st1),
               ))(freshVar(st)),

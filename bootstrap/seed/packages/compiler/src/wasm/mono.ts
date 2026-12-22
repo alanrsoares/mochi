@@ -1,7 +1,7 @@
 import type { Expr, LamParam, Stmt, TypeExpr } from "../ast/ast";
 import type { BinderSym, Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme, VarSets } from "../infer/schemes";
-import type { PErr } from "../parser/parser";
+import type { HookErr } from "../extensions/plugin";
 import type { LiftItem } from "./lift";
 
 export type Subst = { tv: Map<number, Ty>; rv: Map<number, Row> };
@@ -133,23 +133,14 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { spanKey } from "../ast/spans";
+import { children, mapChildren } from "../ast/walk";
+import { binders, freeRefs, groupLambda, localGroup } from "../ast/names";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import { freeInType, widenLits } from "../infer/schemes";
 import { showType } from "../infer/types";
-import {
-  children,
-  freeRefs,
-  groupLambda,
-  localGroup,
-  mapChildren,
-  paramNames,
-  rebinds,
-  spanKey,
-  synSpan,
-  uniqueLocals,
-  withGroup,
-} from "./lift";
+import { paramNames, synSpan, uniqueLocals, withGroup } from "./lift";
 import {
   globals,
   renamedGlobals,
@@ -423,11 +414,17 @@ const canon: (t: Ty) => Ty = (t: Ty) => {
   }
 };
 const maxInsts: number = 4096;
-const fail: <B>(st: { errs: PErr[] } & B, message: string, sp: SpanAt) => { errs: PErr[] } & B =
-  _curry(3, <B>(st: { errs: PErr[] } & B, message: string, sp: SpanAt) => ({
+const fail: <B>(
+  st: { errs: HookErr[] } & B,
+  message: string,
+  sp: SpanAt,
+) => { errs: HookErr[] } & B = _curry(
+  3,
+  <B>(st: { errs: HookErr[] } & B, message: string, sp: SpanAt) => ({
     ...st,
     errs: concat(st.errs, [{ message: message, start: sp.start, end: sp.end }]),
-  }));
+  }),
+);
 const concrete: (t: Ty) => boolean = (t: Ty) => {
   const f: VarSets = freeInType(t);
   return _Set_size(f.tv) === 0 && _Set_size(f.rv) === 0;
@@ -872,7 +869,7 @@ const walk: <G>(
   st: {
     insts: Map<string, string>;
     made: Map<string, string[]>;
-    errs: PErr[];
+    errs: HookErr[];
     env: Map<string, Scheme>;
     queue: MonoInst[];
   } & G,
@@ -881,7 +878,7 @@ const walk: <G>(
   st: {
     insts: Map<string, string>;
     made: Map<string, string[]>;
-    errs: PErr[];
+    errs: HookErr[];
     env: Map<string, Scheme>;
     queue: MonoInst[];
   } & G;
@@ -897,7 +894,7 @@ const walk: <G>(
     st: {
       insts: Map<string, string>;
       made: Map<string, string[]>;
-      errs: PErr[];
+      errs: HookErr[];
       env: Map<string, Scheme>;
       queue: MonoInst[];
     } & G,
@@ -917,7 +914,7 @@ const walk: <G>(
                   st: {
                     insts: Map<string, string>;
                     made: Map<string, string[]>;
-                    errs: PErr[];
+                    errs: HookErr[];
                     env: Map<string, Scheme>;
                     queue: MonoInst[];
                   } & G;
@@ -1761,7 +1758,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
             const hidden: Set<string> =
               length(wanted) === 0
                 ? new Set<string>()
-                : _Set_fromArray(_Array_flatMap(rebinds, concat(lams, [rest])));
+                : _Set_fromArray(_Array_flatMap(binders, concat(lams, [rest])));
             const aliasOf: (a: string) => string = (n: string) =>
               _Set_has(n, hidden) ? `${n}$cap${show(ns0.start)}` : n;
             const typable: boolean = _Option_isNone(
@@ -2364,7 +2361,7 @@ const monomorphize$ = (
 ): {
   items: LiftItem[];
   env: Map<string, Scheme>;
-  errs: PErr[];
+  errs: HookErr[];
   generic: string[];
   instTys: Ty[];
 } => {
@@ -2450,7 +2447,7 @@ const monomorphize$ = (
     }, stmts),
   );
   const reserved: {
-    errs: PErr[];
+    errs: HookErr[];
     insts: Map<string, string>;
     made: Map<string, string[]>;
     queue: MonoInst[];
@@ -2460,7 +2457,7 @@ const monomorphize$ = (
       (([n, rsp]: [string, SpanAt]) =>
         fail(st, `wasm: the name '${n}' is reserved (prefix '__wasm_')`, rsp))(r),
     ),
-    { insts: new Map([]), made: new Map([]), queue: [], env: env, errs: [] as PErr[] },
+    { insts: new Map([]), made: new Map([]), queue: [], env: env, errs: [] as HookErr[] },
     filter(
       (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => _Str_startsWith("__wasm_", n))(r),
       map(
@@ -2722,7 +2719,7 @@ const monomorphize$ = (
       env: Map<string, Scheme>;
       queue: MonoInst[];
       insts: Map<string, string>;
-      errs: PErr[];
+      errs: HookErr[];
     },
   ) => Option<string> = _curry(2, (vals, st) =>
     _Array_find(
@@ -2771,14 +2768,14 @@ const monomorphize$ = (
       queue: MonoInst[];
       made: Map<string, string[]>;
       insts: Map<string, string>;
-      errs: PErr[];
+      errs: HookErr[];
     },
   ) => {
     env: Map<string, Scheme>;
     queue: MonoInst[];
     made: Map<string, string[]>;
     insts: Map<string, string>;
-    errs: PErr[];
+    errs: HookErr[];
   } = _curry(3, (n: string, own: boolean, st) =>
     _Option_match(
       _Map_get(n, env),
@@ -2815,7 +2812,7 @@ const monomorphize$ = (
       queue: MonoInst[];
       made: Map<string, string[]>;
       insts: Map<string, string>;
-      errs: PErr[];
+      errs: HookErr[];
     },
   ] = reduce(
     _curry(
@@ -2828,7 +2825,7 @@ const monomorphize$ = (
             queue: MonoInst[];
             made: Map<string, string[]>;
             insts: Map<string, string>;
-            errs: PErr[];
+            errs: HookErr[];
           },
         ],
         s: Stmt,
@@ -2840,7 +2837,7 @@ const monomorphize$ = (
             queue: MonoInst[];
             made: Map<string, string[]>;
             insts: Map<string, string>;
-            errs: PErr[];
+            errs: HookErr[];
           },
         ]) =>
           ((_v) =>
@@ -2870,7 +2867,7 @@ const monomorphize$ = (
                         st: {
                           insts: Map<string, string>;
                           made: Map<string, string[]>;
-                          errs: PErr[];
+                          errs: HookErr[];
                           env: Map<string, Scheme>;
                           queue: MonoInst[];
                         };
@@ -2891,7 +2888,7 @@ const monomorphize$ = (
       queue: MonoInst[];
       made: Map<string, string[]>;
       insts: Map<string, string>;
-      errs: PErr[];
+      errs: HookErr[];
     },
   ]) => {
     let $i: number = 0;
@@ -2902,7 +2899,7 @@ const monomorphize$ = (
       queue: MonoInst[];
       made: Map<string, string[]>;
       insts: Map<string, string>;
-      errs: PErr[];
+      errs: HookErr[];
     } = st0;
     let $instTys: Ty[][] = [map((t: TypeAt) => t.ty, hoisted.made)];
     while (true) {
@@ -2957,7 +2954,7 @@ const monomorphize$ = (
                           st: {
                             insts: Map<string, string>;
                             made: Map<string, string[]>;
-                            errs: PErr[];
+                            errs: HookErr[];
                             env: Map<string, Scheme>;
                             queue: MonoInst[];
                           };
@@ -3001,7 +2998,7 @@ const monomorphize$ = (
                 queue: MonoInst[];
                 made: Map<string, string[]>;
                 insts: Map<string, string>;
-                errs: PErr[];
+                errs: HookErr[];
               } = st;
               const $recur4: Ty[][] = instTys;
               $i = $recur0;
@@ -3027,7 +3024,7 @@ const monomorphize$ = (
                 queue: MonoInst[];
                 made: Map<string, string[]>;
                 insts: Map<string, string>;
-                errs: PErr[];
+                errs: HookErr[];
               } = defaultInst(n, false, st);
               const $recur4: Ty[][] = instTys;
               $i = $recur0;
@@ -3098,5 +3095,5 @@ const monomorphize$ = (
  */
 export const monomorphize: _Curry<
   [stmts0: Stmt[], env0: Map<string, Scheme>, typed: TypeAt[], lib: MonoLib],
-  { items: LiftItem[]; env: Map<string, Scheme>; errs: PErr[]; generic: string[]; instTys: Ty[] }
+  { items: LiftItem[]; env: Map<string, Scheme>; errs: HookErr[]; generic: string[]; instTys: Ty[] }
 > = _curry(4, monomorphize$);

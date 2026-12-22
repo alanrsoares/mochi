@@ -80,7 +80,7 @@ Empty `#{}` is Map. Array / List / Set literals share expression spreads (`[a, .
 `@{a, ...xs}`, `#{a, ...s}` — ADR 0001). `List` is lazy — its patterns lower to a
 buffered pull, not to `@onrails/pattern`.
 
-## Types & schemes (`packages/compiler/src/infer/types.mochi`, `packages/compiler/src/infer/infer.mochi`)
+## Types & schemes (`packages/compiler/src/infer/types.mochi`, `packages/compiler/src/infer/schemes.mochi`)
 
 - **Type** — `var | con | arrow | record`. Constructors `tVar`, `tCon`, `tArrow`,
   `tRecord`, `tApp` (sugar for `tCon` with args).

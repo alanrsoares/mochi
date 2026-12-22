@@ -1,0 +1,48 @@
+// A pipe as a call. `a |> f` is `f(a)`; the fast pipe `a -> f(b)` prepends, so
+// it is `f(a, b)` (ADR 0069); a `_` argument takes the value in place (ADR
+// 0153). Inference types this call and codegen prints it.
+
+import * as Ast from "./ast.mochi"
+
+/// A pipe placeholder `_`.
+export let isPipeHole = a => switch a {
+  | Ast.ERef("_", _) => true
+  | _ => false
+}
+
+/// Whether a piped value may be copied into each placeholder. Any other value
+/// is bound once, before the call's arguments.
+export let isPipeAtom = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.ENum(_, _, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EBool(_, _) => true
+  | _ => false
+}
+
+/// Whether the right side of a pipe has a placeholder.
+export let hasPipeHole = right => switch right {
+  | Ast.ECall(_, args, _, _) => Option.isSome(Array.find(isPipeHole, args))
+  | _ => false
+}
+
+/// The call that `left |> right`, or `left -> right` when `fast`, stands for.
+export let pipeAsCall = (left, right, fast, sp) => switch right {
+  | Ast.ECall(fn, args, origin, _) => hasPipeHole(right)
+      ? fillPipeHoles(left, fn, args, origin, sp)
+      : fast
+      ? Ast.ECall(fn, Array.prepend(left, args), origin, sp)
+      : Ast.ECall(right, [left], None, sp)
+  | _ => Ast.ECall(right, [left], None, sp)
+}
+
+let fillPipeHoles = (left, fn, args, origin, sp) =>
+  let atom = isPipeAtom(left) in
+  let v = atom ? left : Ast.ERef("$pipe", sp) in
+  let call = Ast.ECall(
+    fn,
+    args |> map(a => isPipeHole(a) ? v : a),
+    origin,
+    sp
+  ) in
+    atom ? call : Ast.ELetIn("$pipe", sp, None, left, call, sp)
