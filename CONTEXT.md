@@ -173,8 +173,10 @@ mechanically (the compiler can't inspect a JS export's body) and deliberate
   / `Task.recover` / `Task.fromResult` / `Task.match` / `Task.delay` / `Task.run` /
   `Task.runWith`.
   Not a tagged variant; not switchable. Only `Task.run` and `Task.runWith`
-  start it, and each yields a host **Promise** of the settled `Result` (also an open applied ctor at the
-  type level). Unlike `ResultAsync.resolve()`, `run` is not memoized — it
+  start it, and each yields a host **Promise** of the `Result` (also an open applied ctor at the
+  type level). The promise can stay pending: an aborted `Task.delay` never settles, so do not
+  await a task after you abort its signal
+  ([ADR 0155](docs/adr/0155-task-cooperative-cancellation.md)). Unlike `ResultAsync.resolve()`, `run` is not memoized — it
   re-fires the effect every call (IO-action model, not the Promise model).
   Domain IO remains `extern`; sequencing uses `Task.*`. Surface bind: `let!`
   (mirrors Result’s `let?`); infix bind deferred.

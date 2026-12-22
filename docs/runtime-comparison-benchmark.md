@@ -7,7 +7,9 @@ The emitter has changed since: it now emits native operators
 ([ADR 0171](adr/0171-native-operators-in-both-backends.md)). The results were not
 measured again.
 
-Reproduce with `bun scripts/bench-runtime-comparison.ts`. Compilation and input
+Run `bun scripts/bench-runtime-comparison.ts` to measure the output of the current
+checkout. To reproduce the results on this page, check out `bd42ab4` first.
+Compilation and input
 construction happen before timing. Standalone JS fixtures and raw samples are
 written to `.cache/bench/runtime-comparison/`. The recorded run includes generated
 code, source fixtures, engine versions, compiler revision and all timing samples
