@@ -1723,17 +1723,25 @@ let calleeD = (cts, e) => switch cts->hooked(e) {
 
 let operandD = (cts, e) => parenIf(cts->loosePrefix(e), cts->exprD(e))
 
+/// Does `refoldCall` print this call? Reads the shape only: a render here would
+/// double the work at each level of nesting.
+let refolds = e => switch e {
+  | Ast.ECall(Ast.ERef(name, _), [_], _, _) when Option.isSome(unaryOpOf(name)) => true
+  | _ => printsAsLet(
+      e
+    ) || Option.isSome(binOpOf(e)) || Option.isSome(neqOperands(e))
+}
+
 /// A record in member position is ambiguous with a block, so it parenthesizes
 /// where a callee would not. A refolded operator or `let` ends in an operand
 /// that would take the field for itself.
-let memberD = (cts, e) => switch e {
-  | Ast.ERecord(_, _, _) => cat([txt("("), cts->exprD(e), txt(")")])
-  | Ast.ECall(fn, args, _, _) => parenIf(
-      Option.isSome(cts->refoldCall(fn, args)),
-      cts->exprD(e)
-    )
-  | _ => parenIf(cts->loosePrefix(e), cts->exprD(e))
-}
+let memberD = (cts, e) =>
+  let opens = switch e {
+    | Ast.ERecord(_, _, _) => true
+    | Ast.ECall(_, _, _, _) => refolds(e)
+    | _ => cts->loosePrefix(e)
+  } in
+    parenIf(opens, cts->exprD(e))
 
 /// Inline when it fits, else one `|> stage` per line indented under the head.
 let pipeD = (cts, e) => switch e {

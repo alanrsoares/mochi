@@ -2723,24 +2723,34 @@ const calleeD = (cts: Ctx, e: Expr): Doc => {
 };
 const operandD = (cts: Ctx, e: Expr): Doc => parenIf(loosePrefix(cts, e), exprD$(cts, e));
 /**
+ * Does `refoldCall` print this call? Reads the shape only: a render here would
+ * double the work at each level of nesting.
+ */
+const refolds: (e: Expr) => boolean = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ECall" &&
+    _v.fn._tag === "ERef" &&
+    _v.args.length === 1 &&
+    (({ fn: { name } }) => _Option_isSome(unaryOpOf(name)))(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      },
+    )
+      ? (({ fn: { name } }) => true)(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          },
+        )
+      : printsAsLet(e) || _Option_isSome(binOpOf(e)) || _Option_isSome(neqOperands(e)))(e);
+/**
  * A record in member position is ambiguous with a block, so it parenthesizes
  * where a callee would not. A refolded operator or `let` ends in an operand
  * that would take the field for itself.
  */
 const memberD = (cts: Ctx, e: Expr): Doc => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERecord": {
-      return cat([txt("("), exprD$(cts, e), txt(")")]);
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return parenIf(_Option_isSome(refoldCall(cts, fn, args)), exprD$(cts, e));
-    }
-    default: {
-      return parenIf(loosePrefix(cts, e), exprD$(cts, e));
-    }
-  }
+  const opens: boolean = ((_v) =>
+    _v._tag === "ERecord" ? true : _v._tag === "ECall" ? refolds(e) : loosePrefix(cts, e))(e);
+  return parenIf(opens, exprD$(cts, e));
 };
 /**
  * Inline when it fits, else one `|> stage` per line indented under the head.

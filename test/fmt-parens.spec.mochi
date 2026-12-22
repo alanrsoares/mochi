@@ -1,7 +1,7 @@
 // Which parentheses `mochi fmt` keeps. Dropping a pair must never move code
 // into or out of a `let` body, and a section already prints its own pair.
-import { testEach } from "@mochi/test"
-import { isFormatted } from "./support.mochi"
+import { ok, test, testEach } from "@mochi/test"
+import { formatted, isFormatted } from "./support.mochi"
 
 testEach("a section keeps one pair", [
   { label: "called", src: "let r = (5 -)(2)\n" },
@@ -39,3 +39,10 @@ testEach("an operator keeps its parentheses before a call or a field", [
   { label: "infix, field", src: "let f = (a, b) => (a ++ b).x\n" },
   { label: "unary, field", src: "let f = a => (!a).x\n" }
 ], c => isFormatted(c.src))
+
+// Each level once printed its inner expression twice, so 40 levels never ended.
+test("a deeply nested `let` before a field prints in linear time", () =>
+  let nested = loop (n = 0, e = "0") {
+    n == 40 ? e : recur(n + 1, "(let (a, b) = (${e}, 0) in { x: a }).x")
+  } in
+    ok(Str.length(formatted("let r = ${nested}\n")) > 0))
