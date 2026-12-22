@@ -24,6 +24,9 @@ bun packages/cli/src/cli.ts ts <file.mochi>   # emit typed TypeScript (build --e
 bun run bootstrap:self-tsc    # north-star: self-hosted emitter emits itself with 0 tsc --strict errors
 bun run test | test:north-star | test:full | typecheck | lint | lint:fix | format | build:ext | loc
 bun run lint:mochi [globs…]     # LSP diagnostics over .mochi sources (graph-aware; not in the gate)
+bun run seed:refresh            # after a compiler change: committed seed, freeze twice, check; one line
+bun run emit:snap save|diff     # JS + TS of every .mochi program, before and after a refactor
+bun run outline:mochi <file>    # names, lengths, users and call cycles of a module, without bodies
 bun run bench [suite…]          # fmt / fmt:repo / compile timings; --save, --compare, --profile (docs/tooling.md)
 codspeed run -m simulation      # CodSpeed cases (codspeed.yml → scripts/bench-case.ts), as CI runs them
 ```
@@ -47,7 +50,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/ast/ast.mochi` · `packages/compiler/src/ast/` | core tagged AST and host DTOs; types, spans, ctors |
 | `packages/compiler/src/check/check.mochi` · `packages/compiler/src/check/symbols.mochi` | name registry, duplicate-decl, exhaustiveness; symbol index for IDE |
 | `packages/compiler/src/infer/infer.mochi` | Algorithm W (SCC), unification, schemes, type display |
-| `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS |
+| `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS; `forms.mochi` picks each node's form, `expr.mochi` prints it, `refs.mochi` counts its names (ADR 0242) |
 | `packages/compiler/src/extensions/extensions.mochi` | `CompilerPlugin` seam; `packages/compiler/src/extensions/plugins/jsx.mochi` builtin |
 | `packages/compiler/src/doc/doc.mochi` | Wadler-style `Doc` IR + layout engine, for the formatter (`packages/compiler/src/format/format.mochi`, ADR 0114) and hover type text |
 | `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, completion triggers; hosts import `@mochi/compiler/query` (ADR 0240) |

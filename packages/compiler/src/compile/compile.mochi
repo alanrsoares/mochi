@@ -11,11 +11,8 @@ import { stmtSpan } from "../ast/ast.mochi"
 import { parseRecovering } from "../parser/parser.mochi"
 import { checkAll } from "../check/check.mochi"
 import { inferProgramTypesWith } from "../infer/infer.mochi"
-import {
-  callerOpCollisions,
-  codegenWith,
-  typedJsGenOpts
-} from "../codegen/codegen.mochi"
+import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
+import { callerOpCollisions, codegenWith } from "../codegen/codegen.mochi"
 import * as Infer from "../infer/infer.mochi"
 import { emitTsModuleWith, flatHostType } from "../codegen/typescript.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"

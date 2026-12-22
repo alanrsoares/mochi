@@ -61,9 +61,41 @@ const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _cu
     }
   },
 );
-const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
+export const someOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
   2,
   <A>(f: (a: A) => boolean, xs: A[]) => someOfFrom(f, xs, 0),
+);
+const allOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _curry(
+  3,
+  <A>(f: (a: A) => boolean, xs: A[], i: number) => {
+    while (true) {
+      {
+        const $loopMatch = _Array_get(i, xs);
+        if ($loopMatch._tag === "None") {
+          return true;
+        }
+        if ($loopMatch._tag === "Some") {
+          const { value: x } = $loopMatch;
+          if (f(x)) {
+            const $recur0 = f;
+            const $recur1 = xs;
+            const $recur2 = i + 1;
+            f = $recur0;
+            xs = $recur1;
+            i = $recur2;
+            continue;
+          } else {
+            return false;
+          }
+        }
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
+);
+export const allOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
+  2,
+  <A>(f: (a: A) => boolean, xs: A[]) => allOfFrom(f, xs, 0),
 );
 export const arrTempKey: string = " arr";
 const arrTemp: (ctorKeys: Map<string, string[]>) => string = (ctorKeys: Map<string, string[]>) =>

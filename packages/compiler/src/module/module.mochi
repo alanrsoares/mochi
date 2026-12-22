@@ -21,7 +21,8 @@ import {
   exportedSchemes,
   scopeAliases
 } from "../infer/infer.mochi"
-import { codegenWith, typedJsGenOpts } from "../codegen/codegen.mochi"
+import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
+import { codegenWith } from "../codegen/codegen.mochi"
 import * as Infer from "../infer/infer.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { emitTsModuleWith, externModuleDts } from "../codegen/typescript.mochi"

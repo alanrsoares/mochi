@@ -34,7 +34,7 @@ import {
   TySingleton,
   TyVar
 } from "../infer/types.mochi"
-import { jsDoc } from "../codegen/codegen.mochi"
+import { jsDoc } from "../codegen/decls.mochi"
 import { foldAliasesAt } from "../infer/schemes.mochi"
 import { genericNames } from "./ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"

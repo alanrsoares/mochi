@@ -1,11 +1,6 @@
 import { assertEq, ok, test, testEach } from "@mochi/test"
-import {
-  codegen,
-  codegenWith,
-  jsGenOpts,
-  isTsPrimTy,
-  primOperandAt
-} from "./codegen.mochi"
+import { codegen, codegenWith } from "./codegen.mochi"
+import { isTsPrimTy, jsGenOpts, primOperandAt } from "./gen-opts.mochi"
 import { TyCon } from "../infer/types.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
@@ -657,6 +652,11 @@ testEach("a nested arm on an unnamed scrutinee type keeps the match() chain", [
   {
     label: "nested arm falls back",
     src: "type Shape = Wrap(value: Shape) | Dot\nlet f = s => switch s { | Wrap(Wrap(inner)) => inner | _ => s }",
+    want: "import { match } from \"@onrails/pattern\";"
+  },
+  {
+    label: "a labeled default imports the library too",
+    src: "type Shape = Wrap(value: Shape) | Dot\nlet f = (s, ~n = switch s { | Wrap(Wrap(inner)) => inner | _ => s }) => n",
     want: "import { match } from \"@onrails/pattern\";"
   },
   {

@@ -18,7 +18,7 @@ import type {
 import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { AliasInfo } from "../infer/schemes";
 import type { TsApi } from "../infer/infer";
-import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./codegen";
+import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./gen-opts";
 import type { TsEnv } from "../dts/ts-types";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -119,6 +119,7 @@ import {
   isUnit,
 } from "../infer/types";
 import {
+  isUpperStart,
   typeExprToType,
   collect,
   emptyVarSets,
@@ -127,17 +128,9 @@ import {
 } from "../infer/schemes";
 import { builtinTypeDecls, keysOf } from "../ast/ctors";
 import { jsStringLit } from "./literals";
-import {
-  codegenWith,
-  isUpperStart,
-  jsDoc,
-  isTsPrimTy,
-  jsGenOpts,
-  primOperandAt,
-  runtimeDepNames,
-  spanKey,
-  typeAtTable,
-} from "./codegen";
+import { isTsPrimTy, jsGenOpts, primOperandAt, spanKey, typeAtTable } from "./gen-opts";
+import { jsDoc } from "./decls";
+import { codegenWith, runtimeDepNames } from "./codegen";
 import { inferProgramTypes, exprSpan } from "../infer/infer";
 import { bindingHooksFor, runBindingHooks } from "../extensions/extensions";
 import {

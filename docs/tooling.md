@@ -120,6 +120,21 @@ CI runs `qa` and
 `qa:north-star` and `test:mochi:coverage` as parallel jobs, so none shares
 cores with another.
 
+## Compiler refactors
+
+Three scripts replace long command sequences and print only the result:
+
+```bash
+bun run outline:mochi packages/compiler/src/infer/infer.mochi  # names, users, call cycles
+bun run emit:snap save    # before the edit: keep the programs and what they emit
+bun run seed:refresh      # after the edit: committed seed, freeze twice, seed:check
+bun run emit:snap diff    # compile the same programs again; exits 1 on a difference
+```
+
+`seed:refresh` replaces uncommitted changes in `bootstrap/`. `emit:snap` compiles
+with the frozen seed, so refresh it before `diff`. Its files are in
+`.cache/emit-snap/`.
+
 ## Benchmarks
 
 ```bash

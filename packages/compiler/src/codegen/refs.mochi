@@ -1,0 +1,238 @@
+// The names a program's emitted code refers to, and the names it binds.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Gen from "./gen-ctx.mochi"
+import { someOf } from "./pattern.mochi"
+import { collapseLambda, labelDefaults } from "./lam-params.mochi"
+import { loopNeedsStep } from "./loops.mochi"
+import {
+  bindRuntime,
+  callForm,
+  CfHelper,
+  CfPlain,
+  curries,
+  FfEmpty,
+  FfMember,
+  FfRuntime,
+  fieldForm,
+  mapHelper,
+  matchForm,
+  matchLib,
+  MfBuiltin,
+  MfChain,
+  MfFused,
+  MfList,
+  PfApply,
+  PfCall,
+  PfFlat,
+  pipeForm,
+  setHelper,
+  twinName
+} from "./forms.mochi"
+import { declCurries } from "./decls.mochi"
+
+let refsOf = (ctx: Gen.GCtx, xs, acc) =>
+  Array.reduce((a, x) => ctx->exprRefs(x, a), acc, xs)
+
+let slotExpr = el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }
+
+let withHelper = (helper, acc) => switch helper {
+  | Some((_, ref)) => Set.add(ref, acc)
+  | None => acc
+}
+
+/// The names that a call to `fn` with `argc` arguments refers to besides its
+/// arguments: none for a raw twin, which has its own name.
+let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) =>
+  Option.isSome(ctx->twinName(fn, argc)) ? acc : ctx->exprRefs(fn, acc)
+
+/// `acc` with every name that the emitted form of `e` refers to: source names,
+/// prelude helpers, aliased helpers (`aliasedHelpers`) and `matchLib`. Coarse:
+/// a locally shadowed use counts too. It is only consulted against prelude
+/// names, which are never worth shadowing, so the over-count is harmless.
+export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
+  | Ast.ENum(_, _, _) => acc
+  | Ast.EUnit(_) => acc
+  | Ast.EBool(_, _) => acc
+  | Ast.EStr(_, _) => acc
+  | Ast.ERef(name, _) => Set.add(name, acc)
+  | Ast.ECall(fn, args, origin, _) => ctx->refsOf(
+      args,
+      switch ctx->callForm(fn, args, origin) {
+        | CfHelper(_, ref) => Set.add(ref, acc)
+        | CfPlain =>
+          // JSX calls (`origin`) go through `tsxCall`, which names the binding.
+          Option.isSome(origin)
+            ? ctx->exprRefs(fn, acc)
+            : ctx->calleeRefs(fn, Array.length(args), acc)
+        | _ => acc
+      }
+    )
+  | Ast.ELambda(params, body, sp) => let (cparams, cbody, fills) = collapseLambda(
+      params,
+      body
+    ) in
+    // A labeled default is emitted inside the body, so its refs count too.
+    let defaults = fills
+      |> Array.flatMap(g => Array.flatMap(labelDefaults, g.labs)) in
+      ctx->exprRefs(
+        cbody,
+        ctx->refsOf(
+          defaults,
+          ctx->curries(Array.length(cparams), sp) ? Set.add("_curry", acc) : acc
+        )
+      )
+  | Ast.ELetIn(_, _, _, value, body, _) => ctx->refsOf([value, body], acc)
+  | Ast.ELetBind(_, _, monad, value, body, _) => ctx->refsOf(
+      [value, body],
+      Set.add(bindRuntime(monad), acc)
+    )
+  | Ast.EPipe(left, right, fast, sp) => switch ctx->pipeForm(left, right, fast, sp) {
+      | PfCall(call) => ctx->exprRefs(call, acc)
+      | PfFlat(fn, args) => ctx->refsOf(
+          args,
+          ctx->calleeRefs(fn, Array.length(args), acc)
+        )
+      | PfApply => ctx->refsOf([left, right], acc)
+    }
+  | Ast.EDo(exprs, _) => ctx->refsOf(exprs, acc)
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->refsOf(
+      [cond, thenE, elseE],
+      acc
+    )
+  | Ast.EMatch(scrutinee, arms, _) => let form = ctx->matchForm(
+      scrutinee,
+      arms
+    ) in
+    let acc1 = switch form {
+      | MfFused(fused) => ctx->exprRefs(fused.target, acc)
+      | MfBuiltin(plan) => ctx->exprRefs(scrutinee, Set.add(plan.helper, acc))
+      | MfChain(_) => ctx->exprRefs(scrutinee, Set.add(matchLib, acc))
+      | _ => ctx->exprRefs(scrutinee, acc)
+    } in
+    let isList = switch form { | MfList(_) => true | _ => false } in
+    // A rest binds a `_list`, and so does a name arm of a lazy-List switch.
+    let bindsList = someOf(
+      a => switch a.pattern {
+        | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
+        | Ast.PBind(_, _) => isList
+        | _ => false
+      },
+      arms
+    ) in
+      Array.reduce(
+        (r, a) =>
+          ctx->exprRefs(
+            a.body,
+            switch a.guard { | Some(g) => ctx->exprRefs(g, r) | None => r }
+          ),
+        bindsList ? Set.add("_list", acc1) : acc1,
+        arms
+      )
+  | Ast.ERecord(fields, spread, _) => ctx->refsOf(
+      fields |> map(f => f.value),
+      switch spread { | Some(s) => ctx->exprRefs(s, acc) | None => acc }
+    )
+  | Ast.EField(target, name, optional, _) => switch ctx->fieldForm(target, name) {
+      | FfEmpty(ns) => ns == "List" ? Set.add("_list", acc) : acc
+      | FfRuntime(rt) => Set.add(rt, acc)
+      | FfMember => ctx->exprRefs(target, optional ? Set.add("_opt", acc) : acc)
+    }
+  | Ast.ELoop(params, body, _) => let steps = loopNeedsStep(body, params)
+      ? Set.add("_recur", Set.add("_done", acc))
+      : acc in
+      ctx->exprRefs(body, ctx->refsOf(params |> map(p => p.init), steps))
+  | Ast.ERecur(args, _) => ctx->refsOf(args, acc)
+  | Ast.ETuple(elements, _) => ctx->refsOf(elements, acc)
+  | Ast.EArr(elements, _) => ctx->refsOf(elements |> map(slotExpr), acc)
+  | Ast.EList(elements, _) => ctx->refsOf(
+      elements |> map(slotExpr),
+      Set.add("_list", acc)
+    )
+  | Ast.ESet(elements, _) => ctx->refsOf(
+      elements |> map(slotExpr),
+      withHelper(ctx->setHelper(elements), acc)
+    )
+  | Ast.EMap(entries, _) => ctx->refsOf(
+      entries |> Array.flatMap(en => [en.key, en.value]),
+      withHelper(ctx->mapHelper(entries), acc)
+    )
+  | Ast.EInterp(parts, _) => ctx->refsOf(
+      parts
+        |> Array.flatMap(p => switch p {
+          | Ast.IPLit(_) => []
+          | Ast.IPExpr(ex) => [ex]
+        }),
+      acc
+    )
+}
+
+// Names a module binds at top scope — anything here would shadow a
+// prelude builtin, so its runtime def must NOT be inlined (else a duplicate
+// `const` is a JS SyntaxError, e.g. a user `let hypot = …`). A ctor binds only
+// when its factory is emitted: an unused local `| Some(value: a)` drops its
+// `const Some`, and a runtime `_Map_get` still needs the builtin one.
+let boundNamesFrom = (valueRefs, stmts, i, acc) => switch Array.get(i, stmts) {
+  | None => acc
+  | Some(s) => boundNamesFrom(
+      valueRefs,
+      stmts,
+      i + 1,
+      switch s {
+        | Ast.SLet(name, _, _, _, _, _, _) => Set.add(name, acc)
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Set.add(name, acc)
+        | Ast.SType(_, _, _, ctors, _, _, exported, _, _) => Set.union(
+            acc,
+            Set.fromArray(
+              ctors
+                |> filter(c => exported || Set.has(c.name, valueRefs))
+                |> map(c => c.name)
+            )
+          )
+        | Ast.SImport(names, _, _) => Set.union(
+            acc,
+            Set.fromArray(names |> map(n => n.name))
+          )
+        | Ast.SImportNs(alias, _, _) => Set.add(alias.name, acc)
+        | Ast.SError(_) =>
+          // An unparsable region binds nothing (ADR 0045).
+          acc
+        | Ast.SExpr(_, _) => acc
+      }
+    )
+}
+
+export let boundNames = (valueRefs, stmts) =>
+  boundNamesFrom(valueRefs, stmts, 0, Set.fromArray([]))
+
+/// Names referenced in let/expr values, not patterns. `| TLet =>` does not
+/// count, so a local unused ctor factory can be dropped.
+export let sourceRefs = (ctx: Gen.GCtx, stmts) =>
+  Array.reduce(
+    (acc, s) => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
+      | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
+      | _ => acc
+    },
+    Set.fromArray([]),
+    stmts
+  )
+
+/// Names the emitted module refers to: the source's, and the `_curry` that
+/// declarations add.
+export let moduleRefs = (ctx: Gen.GCtx, stmts) =>
+  Array.reduce(
+    (acc, s) => switch s {
+      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when // A twin whose public binding was dropped is a bare arrow: no `_curry`.
+Map.get(name, ctx.rawNames) == Some(name) => let (_, cbody, _) = collapseLambda(
+          params,
+          body
+        ) in
+          ctx->exprRefs(cbody, acc)
+      | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
+      | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
+      | _ => ctx->declCurries(s) ? Set.add("_curry", acc) : acc
+    },
+    Set.fromArray([]),
+    stmts
+  )

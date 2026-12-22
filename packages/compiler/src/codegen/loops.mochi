@@ -1,0 +1,430 @@
+// `loop` / `recur` analysis and rewrites over the AST (ADR 0056), and the self
+// tail calls that become loops (ADR 0202). Prints nothing.
+
+import * as Ast from "../ast/ast.mochi"
+import { allOf, someOf } from "./pattern.mochi"
+import { mapKids } from "../infer/infer.mochi"
+
+let seqElemExpr = el => switch el {
+  | Ast.SEExpr(e) => e
+  | Ast.SESpread(e) => e
+}
+
+// Does this subtree contain a recur belonging to the CURRENT loop? Nested
+// loops own their recurs; lambda/letbind bodies are hard boundaries.
+export let hasRecur = e => switch e {
+  | Ast.ERecur(_, _) => true
+  | Ast.ELoop(_, _, _) => false
+  | Ast.ELambda(_, _, _) => false
+  | Ast.ELetBind(_, _, _, _, _, _) => false
+  | Ast.EInterp(parts, _) => someOf(
+      p => switch p { | Ast.IPExpr(x) => hasRecur(x) | Ast.IPLit(_) => false },
+      parts
+    )
+  | Ast.ECall(fn, args, _, _) => hasRecur(fn) || someOf(hasRecur, args)
+  | Ast.ELetIn(_, _, _, value, body, _) => hasRecur(value) || hasRecur(body)
+  | Ast.EPipe(left, right, _, _) => hasRecur(left) || hasRecur(right)
+  | Ast.EDo(exprs, _) => someOf(hasRecur, exprs)
+  | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(
+      cond
+    ) || (hasRecur(thenE) || hasRecur(elseE))
+  | Ast.EMatch(scrutinee, arms, _) => hasRecur(
+      scrutinee
+    ) || someOf(
+      a =>
+        switch a.guard {
+          | Some(g) => hasRecur(g)
+          | None => false
+        } || hasRecur(a.body),
+      arms
+    )
+  | Ast.ERecord(fields, spread, _) => switch spread {
+      | Some(sp) => hasRecur(sp)
+      | None => false
+    } || someOf(f => hasRecur(f.value), fields)
+  | Ast.EField(target, _, _, _) => hasRecur(target)
+  | Ast.ETuple(elements, _) => someOf(hasRecur, elements)
+  | Ast.EArr(elements, _) => someOf(el => hasRecur(seqElemExpr(el)), elements)
+  | Ast.EList(elements, _) => someOf(el => hasRecur(seqElemExpr(el)), elements)
+  | Ast.ESet(elements, _) => someOf(el => hasRecur(seqElemExpr(el)), elements)
+  | Ast.EMap(entries, _) => someOf(
+      en => hasRecur(en.key) || hasRecur(en.value),
+      entries
+    )
+  | _ => false
+}
+
+// Will this loop body need the _recur/_done step protocol? Only when a switch
+// sits in tail position with a recur inside.
+export let loopNeedsStep = (e, params) => switch e {
+  | Ast.ETernary(_, thenE, elseE, _) => loopNeedsStep(
+      thenE,
+      params
+    ) || loopNeedsStep(elseE, params)
+  | Ast.ELetIn(_, _, _, _, body, _) => loopNeedsStep(body, params)
+  | Ast.EDo(exprs, _) => loopNeedsStep(lastDoExpr(exprs), params)
+  | Ast.EMatch(_, arms, _) => hasRecur(
+      e
+    ) && (!canStatementMatch(
+      arms,
+      params
+    ) || someOf(a => loopNeedsStep(a.body, params), arms))
+  | _ => false
+}
+
+// Keep the statement path deliberately shallow. In particular, bindings that
+// shadow a mutable loop parameter must keep the expression/step boundary.
+let loopBindingSafe = (name, params) => !someOf(p => p.name == name, params)
+
+let loopPayloadSafe = (pattern, params) => switch pattern {
+  | Ast.PBind(name, _) => loopBindingSafe(name, params)
+  | Ast.PWild(_) => true
+  | _ => false
+}
+
+let loopPatternSafe = (pattern, params) => switch pattern {
+  | Ast.PCtor(_, args, _, _) => allOf(p => loopPayloadSafe(p, params), args)
+  | Ast.PBind(name, _) => loopBindingSafe(name, params)
+  | Ast.PWild(_) => true
+  | Ast.PBool(_, _) => true
+  | Ast.PLit(_, _, _) => true
+  | Ast.PStr(_, _) => true
+  | Ast.PUnit(_) => true
+  | _ => false
+}
+
+let canStatementMatch = (arms, params) =>
+  allOf(a => Option.isNone(a.guard) && loopPatternSafe(a.pattern, params), arms)
+
+let alwaysRecur = e => switch e {
+  | Ast.ERecur(_, _) => true
+  | Ast.ETernary(_, a, b, _) => alwaysRecur(a) && alwaysRecur(b)
+  | Ast.ELetIn(_, _, _, _, body, _) => alwaysRecur(body)
+  | Ast.EDo(exprs, _) => alwaysRecur(lastDoExpr(exprs))
+  | Ast.EMatch(_, arms, _) => Array.length(
+      arms
+    ) > 0 && allOf(a => alwaysRecur(a.body), arms)
+  | _ => false
+}
+
+let lastDoExpr = exprs => switch exprs {
+  | [last] => last
+  | [_, ...rest] => lastDoExpr(rest)
+  | [] => Ast.EUnit({ start: 0, end: 0 })
+}
+
+// Rewrite a loop-tail switch so every arm yields a step value: recur tails
+// already emit `_recur(...)` (genExpr), value tails wrap in `_done(...)`.
+let wrapStepTails = (e, sp) => switch e {
+  | Ast.ERecur(_, _) => e
+  | Ast.ETernary(cond, thenE, elseE, tsp) => Ast.ETernary(
+      cond,
+      wrapStepTails(thenE, sp),
+      wrapStepTails(elseE, sp),
+      tsp
+    )
+  | Ast.ELetIn(name, nameSpan, annot, value, body, lsp) => Ast.ELetIn(
+      name,
+      nameSpan,
+      annot,
+      value,
+      wrapStepTails(body, sp),
+      lsp
+    )
+  | Ast.EDo(exprs, dsp) => Ast.EDo(wrapDoStepTail(exprs, sp), dsp)
+  | Ast.EMatch(scrutinee, arms, msp) => Ast.EMatch(
+      scrutinee,
+      arms
+        |> map(a =>
+          {
+            pattern: a.pattern,
+            guard: a.guard,
+            body: wrapStepTails(a.body, sp)
+          }),
+      msp
+    )
+  | _ => Ast.ECall(Ast.ERef("_done", sp), [e], None, sp)
+}
+
+let wrapDoStepTail = (exprs, sp) => switch exprs {
+  | [last] => [wrapStepTails(last, sp)]
+  | [first, ...rest] => [first, ...wrapDoStepTail(rest, sp)]
+  | [] => []
+}
+
+/// A loop-tail switch that cannot be a statement: an expression whose arms
+/// yield `_recur(…)` / `_done(…)` steps. `always`: no arm leaves the loop.
+export type LoopStep = { body: Ast.Expr, always: bool }
+
+/// The step form of the switch `e`, or `None` when its arms are statements.
+export let loopStep = (e, arms, sp, params) =>
+  canStatementMatch(arms, params)
+    ? None
+    : Some({ body: wrapStepTails(e, sp), always: alwaysRecur(e) })
+
+// Does a closure inside `e` name one of `names`? `inLam` is true under a
+// lambda, a `let?`/`let!` body or a lazy `List` element. Coarse: a shadowed
+// name counts too, which only costs a snapshot.
+let capturesAny = (names, inLam, e) => switch e {
+  | Ast.ERef(n, _) => inLam && Array.contains(n, names)
+  | Ast.ELambda(ps, body, _) => capturesAny(
+      names,
+      true,
+      body
+    ) || someOf(p => defaultCaptures(names, p), ps)
+  | Ast.ELetBind(_, _, _, value, body, _) => capturesAny(
+      names,
+      inLam,
+      value
+    ) || capturesAny(names, true, body)
+  | Ast.ELoop(ps, body, _) => someOf(
+      p => capturesAny(names, inLam, p.init),
+      ps
+    ) || capturesAny(names, inLam, body)
+  | Ast.ERecur(args, _) => someOf(x => capturesAny(names, inLam, x), args)
+  | Ast.EInterp(parts, _) => someOf(
+      p => switch p {
+        | Ast.IPExpr(x) => capturesAny(names, inLam, x)
+        | Ast.IPLit(_) => false
+      },
+      parts
+    )
+  | Ast.ECall(fn, args, _, _) => capturesAny(
+      names,
+      inLam,
+      fn
+    ) || someOf(x => capturesAny(names, inLam, x), args)
+  | Ast.ELetIn(_, _, _, value, body, _) => capturesAny(
+      names,
+      inLam,
+      value
+    ) || capturesAny(names, inLam, body)
+  | Ast.EPipe(left, right, _, _) => capturesAny(
+      names,
+      inLam,
+      left
+    ) || capturesAny(names, inLam, right)
+  | Ast.EDo(exprs, _) => someOf(x => capturesAny(names, inLam, x), exprs)
+  | Ast.ETernary(cond, thenE, elseE, _) => capturesAny(
+      names,
+      inLam,
+      cond
+    ) || (capturesAny(names, inLam, thenE) || capturesAny(names, inLam, elseE))
+  | Ast.EMatch(scrutinee, arms, _) => capturesAny(
+      names,
+      inLam,
+      scrutinee
+    ) || someOf(
+      a =>
+        switch a.guard {
+          | Some(g) => capturesAny(names, inLam, g)
+          | None => false
+        } || capturesAny(names, inLam, a.body),
+      arms
+    )
+  | Ast.ERecord(fields, spread, _) => switch spread {
+      | Some(sp) => capturesAny(names, inLam, sp)
+      | None => false
+    } || someOf(f => capturesAny(names, inLam, f.value), fields)
+  | Ast.EField(target, _, _, _) => capturesAny(names, inLam, target)
+  | Ast.ETuple(elements, _) => someOf(
+      x => capturesAny(names, inLam, x),
+      elements
+    )
+  | Ast.EArr(elements, _) => someOf(
+      el => capturesAny(names, inLam, seqElemExpr(el)),
+      elements
+    )
+  | Ast.EList(elements, _) => someOf(
+      el => capturesAny(names, true, seqElemExpr(el)),
+      elements
+    )
+  | Ast.ESet(elements, _) => someOf(
+      el => capturesAny(names, inLam, seqElemExpr(el)),
+      elements
+    )
+  | Ast.EMap(entries, _) => someOf(
+      en =>
+        capturesAny(
+          names,
+          inLam,
+          en.key
+        ) || capturesAny(names, inLam, en.value),
+      entries
+    )
+  | _ => false
+}
+
+// A labeled default is evaluated inside the closure (`genLabeledFill`).
+let defaultCaptures = (names, p) => switch p {
+  | Ast.LPSpanned(inner, _) => defaultCaptures(names, inner)
+  | Ast.LPLabeled(_, _, _, Some(d)) => capturesAny(names, true, d)
+  | _ => false
+}
+
+// The statement body of a lowered loop: param `let`s + `while (true)`.
+// A JS closure captures a binding, not its value, and the loop assigns its
+// parameters. So when a closure in the body names a parameter, the `let`s
+// take synthetic names and each iteration binds the parameters as `const`s:
+// the closure keeps the value of its own iteration (docs/semantics.md).
+// ---- self tail calls (ADR 0202) ----
+// A named function's call to itself in tail position, with one plain argument
+// per plain parameter, becomes `recur` of a `loop` whose inits are the
+// parameters. The loop emits as `while (true)` over the arrow's own
+// parameters, so the call does not grow the stack, as on wasm.
+
+// A plain parameter's name and binder span. The span carries the
+// parameter's type, which the TS backend reads for the loop's temporaries.
+let plainParam = p => switch p {
+  | Ast.LPSpanned(Ast.LPName(name, _), [nsp]) => Some((name, nsp))
+  | _ => None
+}
+
+let plainParams = ps =>
+  let named = ps
+    |> Array.flatMap(p => plainParam(p) |> Option.mapOr([], n => [n])) in
+    Array.length(named) == Array.length(ps) ? Some(named) : None
+
+// `e` with each self tail call to `f` of `n` arguments as a `recur`, and
+// whether it had one. A binding of `f` hides the function from its scope.
+// `ps` is the parameter names. A tail call under a binder that shadows `f` or
+// a parameter stays a call: `recur` would assign the inner binding.
+let toRecur = (f, ps, e) => switch e {
+  | Ast.ECall(Ast.ERef(g, _), args, None, sp) when g == f && Array.length(args) == Array.length(ps) => (
+      Ast.ERecur(args, sp),
+      true
+    )
+  | Ast.ETernary(c, t, x, sp) => let (t2, a) = toRecur(f, ps, t) in
+    let (x2, b) = toRecur(f, ps, x) in (Ast.ETernary(c, t2, x2, sp), a || b)
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => name == f || Array.contains(
+      name,
+      ps
+    )
+      ? (e, false)
+      : let (b2, a) = toRecur(f, ps, body) in
+        (Ast.ELetIn(name, ns, annot, value, b2, sp), a)
+  | Ast.EDo(es, sp) => let last = Array.length(es) - 1 in
+      switch Array.get(last, es) {
+        | Some(x) => let (x2, a) = toRecur(f, ps, x) in
+            (Ast.EDo(Array.take(last, es) ++ [x2], sp), a)
+        | None => (e, false)
+      }
+  | Ast.EMatch(scrut, arms, sp) => let done = arms
+      |> map(arm =>
+        someOf(nm => nm == f || Array.contains(nm, ps), boundIn(arm.pattern))
+          ? (arm, false)
+          : let (b2, a) = toRecur(f, ps, arm.body) in
+            ({ ...arm, body: b2 }, a)) in
+      (
+        Ast.EMatch(scrut, done |> map(d => let (arm, _) = d in arm), sp),
+        someOf(d => let (_, a) = d in a, done)
+      )
+  | _ => (e, false)
+}
+
+// The names a pattern binds. Kept here, not shared: the bootstrap sandbox
+// links only the pipeline modules.
+let boundIn = p => switch p {
+  | Ast.PBind(name, _) => [name]
+  | Ast.PAs(inner, name, _, _) => [name] ++ boundIn(inner)
+  | Ast.PTuple(ps, _) => Array.flatMap(boundIn, ps)
+  | Ast.PRecord(fs, _) => Array.flatMap(f => boundIn(f.pat), fs)
+  | Ast.PCtor(_, ps, _, _) => Array.flatMap(boundIn, ps)
+  | Ast.PArr(ps, rest, _) => Array.flatMap(boundIn, ps)
+      ++ Option.mapOr([], boundIn, rest)
+  | Ast.PList(ps, rest, _) => Array.flatMap(boundIn, ps)
+      ++ Option.mapOr([], boundIn, rest)
+  | Ast.POr(alts, _) => Array.head(alts) |> Option.mapOr([], boundIn)
+  | _ => []
+}
+
+// The lambda named `f` with its self tail calls as a loop, or unchanged.
+let tailLoop = (f, lam) => switch lam {
+  | Ast.ELambda(ps, body, sp) => switch plainParams(ps) {
+      | Some(named) when !someOf(nn => let (nm, _) = nn in nm == f, named) => let (b2, found) = toRecur(
+          f,
+          named |> map(nn => let (nm, _) = nn in nm),
+          body
+        ) in
+        let params = named
+          |> map(nn =>
+            let (nm, nsp) = nn in
+              { name: nm, nameSpan: nsp, init: Ast.ERef(nm, nsp) }) in
+          // The step protocol allocates per iteration and nests closures,
+          // so a loop that needs it would cost more than the call it saves.
+          found && !loopNeedsStep(b2, params)
+            ? Ast.ELambda(ps, Ast.ELoop(params, b2, sp), sp)
+            : lam
+      | _ => lam
+    }
+  | _ => lam
+}
+
+let tailLoopsIn = e => switch mapKids(e, tailLoopsIn) {
+  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
+      name,
+      ns,
+      annot,
+      tailLoop(name, value),
+      body,
+      sp
+    )
+  | other => other
+}
+
+export let tailLoops = stmts =>
+  stmts
+    |> map(s => switch s {
+      | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
+          name,
+          ns,
+          annot,
+          tailLoop(name, tailLoopsIn(value)),
+          exported,
+          doc,
+          sp
+        )
+      | Ast.SExpr(value, sp) => Ast.SExpr(tailLoopsIn(value), sp)
+      | other => other
+    })
+
+// Whether each init is its own parameter's name at the name's own span: a
+// self tail call's loop (ADR 0202), whose state is the arrow's parameters.
+// A written `loop (n = n)` reads an outer `n` at another span.
+let identityLoop = params =>
+  allOf(
+    p => switch p.init {
+      | Ast.ERef(n, sp) => n == p.name && sp == p.nameSpan
+      | _ => false
+    },
+    params
+  )
+
+/// How a loop holds its state.
+/// - `identity`: the state is the enclosing arrow's own parameters.
+/// - `snapshot`: a closure in the body names a parameter, so the state takes
+///   synthetic names and each iteration binds the parameters as `const`s: the
+///   closure keeps the value of its own iteration (docs/semantics.md).
+/// - `outer`: an init names a parameter, which a `let` would read from the new
+///   binding, so the inits become the arguments of an arrow (ADR 0200).
+export type LoopState = { identity: bool, snapshot: bool, outer: bool }
+
+export let loopState = (params, body) =>
+  let names = params |> map(p => p.name) in
+  let identity = identityLoop(params) in
+  let snapshot = capturesAny(names, false, body) in
+    {
+      identity,
+      snapshot,
+      outer: !snapshot && !identity && someOf(
+        p => capturesAny(names, true, p.init),
+        params
+      )
+    }
+
+/// Can the loop's `let`s stand in a block that already binds `bound`? A clash
+/// would be a JS redeclaration (ADR 0056).
+export let loopFitsBlock = (params, bound: Set<string>) =>
+  let names = params |> map(p => p.name) in
+  let distinct = Set.size(Set.fromArray(names)) == Array.length(names) in
+    identityLoop(params) || (distinct && !someOf(n => Set.has(n, bound), names))

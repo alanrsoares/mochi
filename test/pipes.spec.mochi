@@ -124,3 +124,13 @@ test("both backends emit the native operators", () =>
       has("(n === 0) || g((n - 1))", ts(src));
       lacks("or(", ts(src))
     })
+
+test("a pipe that over-applies a function keeps its curried binding in TS", () =>
+  let src = "let f = (a: number, b: number) => { g: (c: number) => a + b + c }.g\nlet x = 1 |> f(2, 3)" in
+    do {
+      assertEq(6, valueOf("x", src));
+      has("_curry(2, f$)", ts(src))
+    })
+
+test("a fast pipe into an operator helper defines no unused helper", () =>
+  assertEq("const x = (1 + 2);", Str.trim(program("let x = 1 -> add(2)"))))
