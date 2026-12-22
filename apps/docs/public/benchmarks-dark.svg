@@ -1,58 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="474" viewBox="0 0 640 474" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="654" viewBox="0 0 640 654" role="img" aria-labelledby="title description">
   <title id="title">Mochi output compared with handwritten JavaScript</title>
-  <desc id="description">Time per operation relative to handwritten JavaScript; lower is better. Dedupe, unique IDs: Bun 1.1×, Node 1.0×. Dedupe, repeated IDs: Bun 1.1×, Node 1.0×. Sum in a tail loop: Bun 1.7×, Node 1.0×. Match optional fields: Bun 2.2×, Node 1.1×. Record pipeline: Bun 1.3×, Node 1.1×. Microbenchmarks, not application throughput.</desc>
+  <desc id="description">Time per operation relative to handwritten JavaScript; lower is better. Fold a variant tree: Bun 1.0×, Node 1.0×. Dedupe records by ID: Bun 1.0×, Node 1.0×. Sum in a tail loop: Bun 1.6×, Node 1.0×. Match an optional field: Bun 2.1×, Node 1.0×. Record pipeline: Bun 1.3×, Node 1.1×. Chain Result steps: Bun 4.8×, Node 8.3×. Scan a string: Bun 22×, Node 9.7×. Count words in a Map: Bun 23×, Node 79×. Compare records with ==: Bun 21×, Node 26×. Build an array by append: Bun 751×, Node 373×. Microbenchmarks, not application throughput.</desc>
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #f0f6fc; }
     .title { font-size: 20px; font-weight: 600; }
     .name { font-size: 15px; font-weight: 600; }
-    .value { font-size: 13px; font-weight: 600; }
+    .value { font-size: 13px; font-weight: 600; paint-order: stroke; stroke: #0d1117; stroke-width: 5px; }
     .muted { font-size: 14px; fill: #9198a1; }
     .small { font-size: 12px; fill: #9198a1; }
   </style>
-  <rect x="0.5" y="0.5" width="639" height="473" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <rect x="0.5" y="0.5" width="639" height="653" rx="6" fill="#0d1117" stroke="#30363d"/>
   <text x="32" y="42" class="title">Mochi output vs handwritten JavaScript</text>
-  <text x="32" y="66" class="muted">Time per operation, relative to handwritten JS. Shorter is better.</text>
+  <text x="32" y="66" class="muted">Time per operation, relative to handwritten JS. Log scale; left is better.</text>
   <rect x="32" y="88" width="12" height="12" rx="3" fill="#338ced"/>
   <text x="50" y="99" class="muted">Mochi on Bun</text>
   <rect x="156" y="88" width="12" height="12" rx="3" fill="#e76624"/>
   <text x="174" y="99" class="muted">Mochi on Node</text>
-  <text x="393.4" y="132" class="small" text-anchor="middle">Handwritten JS = 1×</text>
 
-  <text x="32" y="167" class="name">Dedupe, unique IDs</text>
-  <text x="32" y="185" class="small">4,000 records / 4,000 IDs</text>
-  <path d="M240 155h157.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#338ced"/>
-  <text x="409.9" y="167" class="value">1.1×</text>
-  <path d="M240 171h148.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#e76624"/>
-  <text x="401.4" y="183" class="value">1.0×</text>
+  <text x="252.0" y="132" class="small" text-anchor="middle">JS = 1×</text>
+  <path d="M252.0 142V602" stroke="#9198a1"/>
+  <text x="363.3" y="132" class="small" text-anchor="middle">10×</text>
+  <path d="M363.3 142V602" stroke="#30363d"/>
+  <text x="474.6" y="132" class="small" text-anchor="middle">100×</text>
+  <path d="M474.6 142V602" stroke="#30363d"/>
 
-  <text x="32" y="223" class="name">Dedupe, repeated IDs</text>
-  <text x="32" y="241" class="small">4,000 records / 64 IDs</text>
-  <path d="M240 211h165.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#338ced"/>
-  <text x="417.2" y="223" class="value">1.1×</text>
-  <path d="M240 227h154.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#e76624"/>
-  <text x="406.1" y="239" class="value">1.0×</text>
+  <text x="32" y="162" class="name">Fold a variant tree</text>
+  <text x="32" y="178" class="small">expression tree, depth 12</text>
+  <path d="M252 157H254.1" stroke="#338ced" stroke-width="2"/>
+  <circle cx="254.1" cy="157" r="5" fill="#338ced"/>
+  <text x="265.1" y="161.5" class="value">1.0×</text>
+  <path d="M252 173H250.5" stroke="#e76624" stroke-width="2"/>
+  <circle cx="250.5" cy="173" r="5" fill="#e76624"/>
+  <text x="263.0" y="177.5" class="value">1.0×</text>
 
-  <text x="32" y="279" class="name">Sum in a tail loop</text>
-  <text x="32" y="297" class="small">2 million iterations</text>
-  <path d="M240 267h257.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#338ced"/>
-  <text x="509.8" y="279" class="value">1.7×</text>
-  <path d="M240 283h150.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#e76624"/>
-  <text x="402.8" y="295" class="value">1.0×</text>
+  <text x="32" y="208" class="name">Dedupe records by ID</text>
+  <text x="32" y="224" class="small">4,000 records</text>
+  <path d="M252 203H252.2" stroke="#338ced" stroke-width="2"/>
+  <circle cx="252.2" cy="203" r="5" fill="#338ced"/>
+  <text x="263.2" y="207.5" class="value">1.0×</text>
+  <path d="M252 219H252.2" stroke="#e76624" stroke-width="2"/>
+  <circle cx="252.2" cy="219" r="5" fill="#e76624"/>
+  <text x="263.2" y="223.5" class="value">1.0×</text>
 
-  <text x="32" y="335" class="name">Match optional fields</text>
-  <text x="32" y="353" class="small">1 million matches / 256 records</text>
-  <path d="M240 323h326.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#338ced"/>
-  <text x="578.0" y="335" class="value">2.2×</text>
-  <path d="M240 339h157.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#e76624"/>
-  <text x="409.5" y="351" class="value">1.1×</text>
+  <text x="32" y="254" class="name">Sum in a tail loop</text>
+  <text x="32" y="270" class="small">200,000 iterations</text>
+  <path d="M252 249H274.3" stroke="#338ced" stroke-width="2"/>
+  <circle cx="274.3" cy="249" r="5" fill="#338ced"/>
+  <text x="285.3" y="253.5" class="value">1.6×</text>
+  <path d="M252 265H251.8" stroke="#e76624" stroke-width="2"/>
+  <circle cx="251.8" cy="265" r="5" fill="#e76624"/>
+  <text x="263.0" y="269.5" class="value">1.0×</text>
 
-  <text x="32" y="391" class="name">Record pipeline</text>
-  <text x="32" y="409" class="small">20,000 records / 5,000 IDs</text>
-  <path d="M240 379h197.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#338ced"/>
-  <text x="449.5" y="391" class="value">1.3×</text>
-  <path d="M240 395h167.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4H240z" fill="#e76624"/>
-  <text x="419.8" y="407" class="value">1.1×</text>
-  <path d="M240 142V422" stroke="#30363d"/>
-  <path d="M393.4 142V422" stroke="#9198a1" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="32" y="452" class="small">Bun 1.5.0 · Node 26.15.0 · macOS arm64 · December 2026 · Microbenchmarks, not app throughput</text>
+  <text x="32" y="300" class="name">Match an optional field</text>
+  <text x="32" y="316" class="small">100,000 matches</text>
+  <path d="M252 295H287.9" stroke="#338ced" stroke-width="2"/>
+  <circle cx="287.9" cy="295" r="5" fill="#338ced"/>
+  <text x="298.9" y="299.5" class="value">2.1×</text>
+  <path d="M252 311H251.6" stroke="#e76624" stroke-width="2"/>
+  <circle cx="251.6" cy="311" r="5" fill="#e76624"/>
+  <text x="263.0" y="315.5" class="value">1.0×</text>
+
+  <text x="32" y="346" class="name">Record pipeline</text>
+  <text x="32" y="362" class="small">20,000 records</text>
+  <path d="M252 341H263.1" stroke="#338ced" stroke-width="2"/>
+  <circle cx="263.1" cy="341" r="5" fill="#338ced"/>
+  <text x="274.1" y="345.5" class="value">1.3×</text>
+  <path d="M252 357H257.4" stroke="#e76624" stroke-width="2"/>
+  <circle cx="257.4" cy="357" r="5" fill="#e76624"/>
+  <text x="268.4" y="361.5" class="value">1.1×</text>
+
+  <text x="32" y="392" class="name">Chain Result steps</text>
+  <text x="32" y="408" class="small">100,000 chains</text>
+  <path d="M252 387H328.2" stroke="#338ced" stroke-width="2"/>
+  <circle cx="328.2" cy="387" r="5" fill="#338ced"/>
+  <text x="339.2" y="391.5" class="value">4.8×</text>
+  <path d="M252 403H354.4" stroke="#e76624" stroke-width="2"/>
+  <circle cx="354.4" cy="403" r="5" fill="#e76624"/>
+  <text x="365.4" y="407.5" class="value">8.3×</text>
+
+  <text x="32" y="438" class="name">Scan a string</text>
+  <text x="32" y="454" class="small">20,000 characters</text>
+  <path d="M252 433H400.9" stroke="#338ced" stroke-width="2"/>
+  <circle cx="400.9" cy="433" r="5" fill="#338ced"/>
+  <text x="411.9" y="437.5" class="value">22×</text>
+  <path d="M252 449H361.8" stroke="#e76624" stroke-width="2"/>
+  <circle cx="361.8" cy="449" r="5" fill="#e76624"/>
+  <text x="372.8" y="453.5" class="value">9.7×</text>
+
+  <text x="32" y="484" class="name">Count words in a Map</text>
+  <text x="32" y="500" class="small">4,000 words, 1,000 keys</text>
+  <path d="M252 479H402.9" stroke="#338ced" stroke-width="2"/>
+  <circle cx="402.9" cy="479" r="5" fill="#338ced"/>
+  <text x="413.9" y="483.5" class="value">23×</text>
+  <path d="M252 495H463.4" stroke="#e76624" stroke-width="2"/>
+  <circle cx="463.4" cy="495" r="5" fill="#e76624"/>
+  <text x="474.4" y="499.5" class="value">79×</text>
+
+  <text x="32" y="530" class="name">Compare records with ==</text>
+  <text x="32" y="546" class="small">20,000 comparisons</text>
+  <path d="M252 525H399.8" stroke="#338ced" stroke-width="2"/>
+  <circle cx="399.8" cy="525" r="5" fill="#338ced"/>
+  <text x="410.8" y="529.5" class="value">21×</text>
+  <path d="M252 541H409.9" stroke="#e76624" stroke-width="2"/>
+  <circle cx="409.9" cy="541" r="5" fill="#e76624"/>
+  <text x="420.9" y="545.5" class="value">26×</text>
+
+  <text x="32" y="576" class="name">Build an array by append</text>
+  <text x="32" y="592" class="small">2,000 elements</text>
+  <path d="M252 571H572.0" stroke="#338ced" stroke-width="2"/>
+  <circle cx="572.0" cy="571" r="5" fill="#338ced"/>
+  <text x="583.0" y="575.5" class="value">751×</text>
+  <path d="M252 587H538.3" stroke="#e76624" stroke-width="2"/>
+  <circle cx="538.3" cy="587" r="5" fill="#e76624"/>
+  <text x="549.3" y="591.5" class="value">373×</text>
+  <text x="32" y="632" class="small">Bun 1.5.0 · Node 26.15.0 · macOS arm64 · December 2026 · Microbenchmarks, not app throughput</text>
 </svg>

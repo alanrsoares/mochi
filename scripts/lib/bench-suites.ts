@@ -16,7 +16,7 @@ import { defaultOptions } from "@mochi/compiler/extensions";
 import { loadGraph } from "@mochi/compiler/graph";
 import { compileGraph } from "@mochi/compiler/module";
 import { format } from "@mochi/dx/format";
-import { loopCases } from "./bench-loop";
+import { jsCases } from "./bench-js";
 import { wasmAstCases } from "./bench-wasm";
 import { vendorPluginsFor } from "./plugins";
 
@@ -114,9 +114,9 @@ const singleCases = (root: string, rel: string): BenchCase[] => {
 
 /** Wall-time suites for `bun run bench`: real-sized inputs. */
 export const SUITES: Record<string, BenchSuite> = {
-  loop: {
-    describe: "compiled scalar loop/recur versus the previous array rebinding",
-    cases: async () => loopCases(),
+  js: {
+    describe: "emitted JavaScript on the workloads of the README chart",
+    cases: async () => jsCases(),
   },
   fmt: {
     describe: "format three files of different sizes through @mochi/dx/format",
@@ -159,7 +159,8 @@ export const SUITES: Record<string, BenchSuite> = {
  * unoptimized and about 60x slower, so the full cases take over 25 minutes.
  * Instruction counts are deterministic, so small inputs still show a relative
  * change: a formatter file, a plugin-heavy component, and a two-module graph
- * (`ctors.mochi` importing `ast.mochi`) for cross-module inference.
+ * (`ctors.mochi` importing `ast.mochi`) for cross-module inference. The `js`
+ * suite is the only one that runs emitted JavaScript, not the compiler.
  */
 export const CODSPEED_SUITES: Record<string, BenchSuite> = {
   fmt: {
@@ -172,5 +173,9 @@ export const CODSPEED_SUITES: Record<string, BenchSuite> = {
   compile: {
     describe: "load and compile the packages/compiler/src/ast/ctors.mochi module graph",
     cases: (root) => compileCases(root, "packages/compiler/src/ast/ctors.mochi", "compile ctors"),
+  },
+  js: {
+    describe: "emitted JavaScript, one operation of each README chart workload",
+    cases: async () => jsCases(() => 1),
   },
 };

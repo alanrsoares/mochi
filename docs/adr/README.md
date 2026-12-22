@@ -282,6 +282,7 @@ What else was on the table and why not.
 | [0248](0248-the-typescript-backend-has-one-rule-for-a-written-type.md) | The TypeScript backend has one rule for a written type | Accepted |
 | [0249](0249-a-wasm-lowering-types-the-nodes-it-makes.md) | A wasm lowering types the nodes it makes | Accepted |
 | [0250](0250-the-readme-chart-shows-current-output.md) | The README chart shows current output against handwritten JS | Accepted |
+| [0251](0251-benchmarks-compare-with-handwritten-js.md) | Runtime benchmarks compare with handwritten JS, on one workload list | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

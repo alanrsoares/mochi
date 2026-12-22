@@ -7,10 +7,12 @@ import comparison from "../docs/benchmarks/runtime-comparison.json";
 
 const read = (path: string): string => readRepo(import.meta.url, path);
 
+const micros = (ms: number): string => (ms * 1000).toFixed(1);
+
 test("published JS comparison medians and ranges match all recorded process runs", () => {
   const report = read("docs/runtime-comparison-benchmark.md");
   const readme = read("README.md");
-  expect(comparison.runs).toHaveLength(80);
+  expect(comparison.runs).toHaveLength(comparison.workloads.length * 16);
   for (const workload of comparison.workloads) {
     const medians: string[] = [];
     const ranges: string[] = [];
@@ -27,68 +29,92 @@ test("published JS comparison medians and ranges match all recorded process runs
           expect(run.median).toBe(run.samples.toSorted((a, b) => a - b)[4]!);
         }
         const sorted = runs.map((run) => run.median).toSorted((a, b) => a - b);
-        medians.push(((sorted[1]! + sorted[2]!) / 2).toFixed(3));
-        ranges.push(`${sorted[0]!.toFixed(3)}–${sorted[3]!.toFixed(3)}`);
+        medians.push(micros((sorted[1]! + sorted[2]!) / 2));
+        ranges.push(`${micros(sorted[0]!)}–${micros(sorted[3]!)}`);
       }
     }
-    const cells = `| ${medians.join(" | ")} |`;
+    const cells = `| ${workload.title} | ${medians.join(" | ")} |`;
     expect(report).toContain(cells);
     expect(readme).toContain(cells);
-    expect(report).toContain(`| ${ranges.join(" | ")} |`);
+    expect(report).toContain(`| ${workload.title} | ${ranges.join(" | ")} |`);
   }
 });
 
+type Frozen = (input: unknown) => unknown;
+const optionalMatch = (run: Frozen): void => {
+  let reads = 0;
+  const rows = Array.from({ length: 250 }, () => ({
+    get value() {
+      reads++;
+      return -7;
+    },
+  }));
+  expect(run(rows)).toBe(-700_000);
+  expect(reads).toBe(100_000);
+  for (const value of [undefined, null, 0, 7]) {
+    expect(run(Array.from({ length: 250 }, () => ({ value })))).toBe((value ?? 0) * 100_000);
+  }
+};
+// Small and edge inputs, away from the one input that the benchmark times.
+const frozenChecks: Readonly<Record<string, (run: Frozen) => void>> = {
+  "variant-tree": (run) => {
+    expect([0, 1, 2].map(run)).toEqual([1, 1, 5]);
+  },
+  dedupe: (run) => {
+    const [first, later, other] = [{ id: 1 }, { id: 1 }, { id: 2 }];
+    expect(run([])).toEqual([]);
+    const kept = run([first, later, other]) as readonly unknown[];
+    expect(kept).toHaveLength(2);
+    expect(kept[0]).toBe(first);
+    expect(kept[1]).toBe(other);
+  },
+  "tail-sum": (run) => {
+    expect([0, 1, 2, 17].map(run)).toEqual([0, 0, 1, 136]);
+  },
+  "optional-match": optionalMatch,
+  "record-pipeline": (run) => {
+    expect(run([])).toBe(0);
+    expect(
+      run([
+        { id: 1, active: false, amount: 99 },
+        { id: 1, active: true, amount: 0 },
+        { id: 1, active: true, amount: 99 },
+        { id: 2, active: true },
+        { id: 3, active: true, amount: -7 },
+      ]),
+    ).toBe(-7);
+  },
+  "result-chain": (run) => {
+    expect([0, 1, 4, 5].map(run)).toEqual([0, 1, 4, 6]);
+  },
+  "string-scan": (run) => {
+    expect(["", " ", "a b  c", "é 😀 "].map(run)).toEqual([0, 1, 3, 2]);
+  },
+  "map-count": (run) => {
+    expect(run([])).toEqual(new Map());
+    expect(run(["b", "a", "b"])).toEqual(
+      new Map([
+        ["b", 2],
+        ["a", 1],
+      ]),
+    );
+  },
+  "record-equality": (run) => {
+    const rows = (y: (i: number) => number) =>
+      Array.from({ length: 200 }, (_, i) => ({ x: 1, y: y(i) }));
+    expect(run(rows(() => 2))).toBe(20_000);
+    expect(run(rows((i) => i))).toBe(0);
+  },
+  "array-append": (run) => {
+    expect([0, 3].map(run)).toEqual([[], [0, 1, 2]]);
+  },
+};
+
 test("frozen Mochi and JS benchmark fixtures preserve representative workload behavior", () => {
-  for (const fixture of comparison.workloads) {
-    for (const code of [fixture.emitted, fixture.javascript]) {
-      const run = new Function(
-        `${code}\nreturn ${fixture.name === "optional-match" ? "read" : "run"};`,
-      )();
-      switch (fixture.name) {
-        case "unique-ids":
-        case "repeated-ids": {
-          const first = { id: 1 },
-            later = { id: 1 },
-            other = { id: 2 };
-          expect(run([])).toEqual([]);
-          const result = run([first, later, other]);
-          expect(result).toHaveLength(2);
-          expect(result[0]).toBe(first);
-          expect(result[1]).toBe(other);
-          break;
-        }
-        case "tail-sum":
-          for (const n of [0, 1, 2, 17]) expect(run(n)).toBe(n === 0 ? 0 : (n * (n - 1)) / 2);
-          break;
-        case "optional-match": {
-          let reads = 0;
-          expect(
-            run({
-              get value() {
-                reads++;
-                return -7;
-              },
-            }),
-          ).toBe(-7);
-          expect(reads).toBe(1);
-          for (const value of [undefined, null, 0, 7]) expect(run({ value })).toBe(value ?? 0);
-          break;
-        }
-        case "record-pipeline":
-          expect(run([])).toBe(0);
-          expect(
-            run([
-              { id: 1, active: false, amount: 99 },
-              { id: 1, active: true, amount: 0 },
-              { id: 1, active: true, amount: 99 },
-              { id: 2, active: true },
-              { id: 3, active: true, amount: -7 },
-            ]),
-          ).toBe(-7);
-          break;
-        default:
-          throw new Error(`No behavioral guard for benchmark ${fixture.name}`);
-      }
+  expect(Object.keys(frozenChecks)).toEqual(comparison.workloads.map((w) => w.name));
+  for (const { name, driver, emitted, javascript } of comparison.workloads) {
+    for (const code of [emitted, javascript]) {
+      frozenChecks[name]!(new Function(`${code}\n${driver ?? ""}\nreturn run;`)() as Frozen);
     }
   }
 });

@@ -142,34 +142,25 @@ with the frozen seed, so refresh it before `diff`. Its files are in
 ## Benchmarks
 
 ```bash
-bun run bench                     # every suite: loop, fmt, fmt:repo, single, compile, wasm (best of 8)
+bun run bench                     # every suite: js, fmt, fmt:repo, single, compile, wasm (best of 8)
 bun run bench compile --runs 3    # one suite, fewer runs
 bun run bench --save main         # write .cache/bench/main.json
 bun run bench --compare main      # Δ of each case's best against that baseline
 bun run bench compile --profile   # rerun under --cpu-prof; rank functions by inclusive time
-bun run bench loop --runs 12      # emitted scalar loop/recur vs previous array rebinding
-bun scripts/bench-loop-node.ts    # the same fixtures under Node, plus separate GC traces
-bun scripts/bench-tail-switch.ts  # emitted tail switches vs previous step transport, Bun/Node
-bun scripts/bench-dedupe-by.ts    # primitive projection cache vs previous equality scan, Bun/Node
+bun run bench js --compare main   # emitted JavaScript on the README workloads
+bun scripts/bench-runtime-comparison.ts  # the same workloads against handwritten JS, Bun/Node
 ```
 
-`scripts/bench.ts` runs the standard compiler, formatter and loop suites. A
+`scripts/bench.ts` runs the compiler, formatter and emitted-code suites. A
 case reports best and median wall time over `--runs` runs in one warm process;
 best is the headline, being the least noisy. Case names stay fixed across commits
 (sizes go in a note) so history lines up. `--profile` names the anonymous arrows
 of the esbuild seed bundles after their `var` binding, so the ranking reads as
 compiler passes (`generalize`, `inferMatch`) rather than `_curry` wrappers.
 
-The `loop` suite measures generated program execution, with compilation excluded.
-It compares production scalar rebinding with a reconstructed previous array
-assignment ([ADR 0134](adr/0134-scalar-direct-recur.md)). The standalone tail-switch
-benchmark compares production statement lowering with previous `_recur`/`_done`
-step transport ([ADR 0140](adr/0140-scalar-tail-switch-recur.md)). Supported shallow,
-unguarded tail switches use scalar rebinding; complex patterns and guards retain
-step transport. See the [direct-recur investigation](loop-recur-benchmark.md) and
-[tail-switch investigation](tail-switch-benchmark.md) for measurements,
-methodology and limitations. Standalone investigation scripts document their
-own workloads and sampling methods.
+The `js` suite measures emitted JavaScript, with compilation excluded. Its workloads
+are in `scripts/lib/bench-js.ts`, shared with the comparison script and the CodSpeed
+Node job. Add a workload there when a change to codegen or the runtime needs a number.
 
 The README's runtime benchmark widget is generated from recorded measurements in
 `docs/benchmarks/runtime-comparison.json`, rather than running benchmarks during a
@@ -179,14 +170,12 @@ test reject stale committed widgets. The README uses `<picture>` with
 `prefers-color-scheme` so GitHub selects the matching image for the reader's theme,
 with the light image as a fallback. The widget shows Mochi's time relative to
 handwritten JavaScript ([ADR 0250](adr/0250-the-readme-chart-shows-current-output.md)).
-The [current Mochi versus JS comparison](runtime-comparison-benchmark.md) includes
-unique/repeated ID distributions and a record-processing pipeline. Run
-`bun scripts/bench-runtime-comparison.ts` explicitly to collect four fresh-process
-rounds with alternating implementation and engine order. Raw samples and frozen
-fixtures go to `.cache/bench/runtime-comparison/results.json`; validated published
-results are recorded in `docs/benchmarks/runtime-comparison.json`. Docs builds
-do not execute this benchmark. Update the report and README together when
-publishing a new run; the saved-data guard checks their displayed medians.
+After a codegen or runtime change, run `bun scripts/bench-runtime-comparison.ts` on
+an idle machine. It takes about a minute, prints the tables of the
+[comparison report](runtime-comparison-benchmark.md) and writes
+`.cache/bench/runtime-comparison/results.json`. To publish a run, copy that file to
+`docs/benchmarks/runtime-comparison.json` and update the report and README together;
+the saved-data guard checks their numbers.
 
 CI (`.github/workflows/bench.yml`) feeds `--json` to
 [github-action-benchmark](https://github.com/benchmark-action/github-action-benchmark):
