@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "e6474e101d2b0c8870fcf43470011af9c777732b",
+  "sourceRevision": "b87a9de9858f6a5a04a8d1c304cfd6f92c43c867",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -10,7 +10,7 @@
     "packages/compiler/src/ast/ctors.ts": "a541a006469a3a36a2e21115ff504faa39a755d6336a9462da1b9091a62db68f",
     "packages/compiler/src/ast/show-type-expr.ts": "2f2e3d6a98613d0943e15f684b0c919ac8acbde2508cd6d1e3763a1dff90f00b",
     "packages/compiler/src/check/check.ts": "63d63cb3e6c9904b89a0e213daa1a81dadeb693e101f5e19837e38d7fea0a236",
-    "packages/compiler/src/check/symbols.ts": "57e1141c3c3c851aa925beadf3d43e04674af289c55bcd5bc7a527dd75b0043b",
+    "packages/compiler/src/check/symbols.ts": "6c938d6e4d310b38fafd66b5b9cc862a164cf4695d2b210af7421e4b65f4d6d6",
     "packages/compiler/src/check/usefulness.ts": "b2b815758a230957a34bb70cb744213c955ddc261837ed9c411930aa6c972f03",
     "packages/compiler/src/codegen/codegen.ts": "f757bdbe1a95707ee27c3671049dca65e7121b9a2b2c580d5b68e094a125821b",
     "packages/compiler/src/codegen/literals.ts": "b84538d0f9d6815446126854304f513614fd56ece4976e64f8d4efac042c12bb",
@@ -78,7 +78,7 @@
     "packages/compiler/src/ast/ctors.ts": "af5a8756d277fc613fc38eed0c83bffa7766763e8dd4d7a421c2c5ef5e8a7d1e",
     "packages/compiler/src/ast/show-type-expr.ts": "cd24aba05bc087a414dd8f6e3765c3316132ae06f4fcdf8667baf8bda15ff119",
     "packages/compiler/src/check/check.ts": "e6ba7508a8cf2249ff5eb449f02401d800e77cea7ff62c6c5dba599abc844d86",
-    "packages/compiler/src/check/symbols.ts": "3f161b55478e98975fc2a9640e1d955667106940d19873bdb73467277e634c0f",
+    "packages/compiler/src/check/symbols.ts": "748191a2d173ec8a0260e8e51b9219d31388b7237dc02bc631c58f57983d1024",
     "packages/compiler/src/check/usefulness.ts": "37cfd9dfa5dd16f140364035884503b6a9d0d0ef0a86aad12daacff79843e3ca",
     "packages/compiler/src/codegen/codegen.ts": "5892a64753d54d09f2dd5d65075b31f7d102dfa4f5fabeec67f10aadf26e632c",
     "packages/compiler/src/codegen/literals.ts": "bdeb4d1d00b0f0b4852b5a70dc2fb39bb62c6e1f2070e646def798beca94c9a7",

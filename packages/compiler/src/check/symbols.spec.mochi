@@ -40,6 +40,20 @@ test("lambda parameter uses resolve to the parameter declaration", () => switch 
   | Err(_) => false |> ok
 })
 
+test("a repeated local lambda name starts a new group (ADR 0197)", () =>
+  let src = "let f = n => let g = a => a in let k = a => g(a) in let g = a => k(a) in g(n)" in
+    switch indexed(src) {
+      | Ok(occurrences) =>
+        // `k` calls the first `g`, and the tail calls the second.
+        assertEq(
+          [17, 17, 56, 56],
+          occurrences
+            |> Array.filter(o => o.name == "g")
+            |> Array.map(o => o.defStart)
+        )
+      | Err(_) => ok(false)
+    })
+
 test("a let? binder resolves its body uses to itself", () => switch indexed("let f = o => let? v = o in Some(v)") {
   | Ok(occurrences) => occurrences
       |> Array.filter(o => o.name == "v")
