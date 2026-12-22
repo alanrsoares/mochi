@@ -1,0 +1,196 @@
+// The annotations that make the shared codegen's JS pass strict `tsc`. Codegen
+// asks at each node through `GenOpts`, and the answer comes from the type that
+// inference recorded for the node's span.
+//
+// One rule decides most answers: a type is written only where each of its
+// variables has a letter in scope. A generic binding puts letters in scope for its
+// own body (ADR 0042). Elsewhere only a concrete type is written.
+
+import * as Ast from "../ast/ast.mochi"
+import { exprSpan, spanKey } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
+import * as TsTypes from "../dts/ts-types.mochi"
+import { recsEnv, schemeRender, tsOf } from "../dts/ts-types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { collect, emptyVarSets, isUpperStart } from "../infer/schemes.mochi"
+import * as Types from "../infer/types.mochi"
+import { takeArrows, TyCon, TyFn } from "../infer/types.mochi"
+import {
+  isTsPrimTy,
+  jsGenOpts,
+  primOperandAt,
+  typeAtTable
+} from "./gen-opts.mochi"
+import { bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
+import { ctorFactoryTs } from "./ts-decls.mochi"
+
+/// The text of a type, if each variable and row tail in it has a letter here.
+let nameable = (t, env: TsTypes.TsEnv) =>
+  let free = collect(t, emptyVarSets) in
+    Set.toArray(Set.union(free.tv, free.rv))
+      |> Array.find(id => !Map.has(id, env.vars))
+      |> Option.isNone
+      ? Some(tsOf(t, env))
+      : None
+
+/// The type to cast a constructor's or helper's call to. Its arguments fix only
+/// the parameters that they mention, and `tsc` widens the others to `unknown`
+/// (ADR 0043, 0164). A type with no parameters needs no cast.
+let castType = (t, env: TsTypes.TsEnv) => switch t {
+  | TyCon(_, []) => None
+  | TyCon(_, _) => nameable(t, env)
+  | _ => None
+}
+
+/// Whether a call with `n` arguments has a variable in its result that none of
+/// the arguments mention (ADR 0164). A partial application is left to `tsc`.
+let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
+  | (_, TyFn(_, _)) => false
+  | (args, ret) => let seen = args
+      |> Array.reduce((acc, a) => collect(a, acc), emptyVarSets) in
+    let inResult = collect(ret, emptyVarSets).tv in
+      Array.length(
+        args
+      ) == n && (sc.vars
+        |> Array.find(id => Set.has(id, inResult) && !Set.has(id, seen.tv))
+        |> Option.isSome)
+}
+
+/// One annotation for each of a lambda's `arity` parameters.
+let paramTypes = (t, arity, textOf) =>
+  let (args, _ret) = takeArrows(t, arity) in
+    Array.range(0, arity)
+      |> map(i => Array.get(i, args) |> Option.flatMap(textOf))
+
+/// A top-level function whose type has variables. Its lambda gets the generic
+/// `head`, and `env` has the letters for its body (ADR 0032, 0034).
+type GenericFn = {
+  value: Ast.Expr,
+  ty: Types.Ty,
+  head: string,
+  env: TsTypes.TsEnv
+}
+
+let genericFns = (stmts, env: Map<string, Schemes.Scheme>, recs) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, value, _, _, _) => switch (value, Map.get(name, env)) {
+          | (Ast.ELambda(_, _, _), Some(sc)) => Str.startsWith(
+              "$",
+              name
+            ) || Array.length(sc.vars) + Array.length(sc.rvars) == 0
+              ? []
+              : let rendered = schemeRender(sc, recs) in
+                [{ value, ty: sc.ty, head: rendered.head, env: rendered.env }]
+          | _ => []
+        }
+      | _ => []
+    })
+
+let isRef = e => switch e { | Ast.ERef(_, _) => true | _ => false }
+
+/// The spans at this node where codegen can ask for a type: a lambda, a call, a
+/// scrutinee, and an empty collection.
+let askedSpans = e => switch e {
+  | Ast.ELambda(_, _, sp) => [sp]
+  | Ast.ECall(_, _, _, sp) => [sp]
+  | Ast.EMatch(scrutinee, _, _) => [exprSpan(scrutinee)]
+  | Ast.EField(target, "empty", _, sp) => isRef(target) ? [sp] : []
+  | Ast.EArr([], sp) => [sp]
+  | Ast.EList([], sp) => [sp]
+  | Ast.ESet([], sp) => [sp]
+  | Ast.EMap([], sp) => [sp]
+  | _ => []
+}
+
+let askedSpansIn = e =>
+  askedSpans(e) ++ (children(e) |> Array.flatMap(askedSpansIn))
+
+/// The TypeScript backend's options, from the results of inference. Letters go by
+/// position, so one variable can have two letters in two bindings: each binding's
+/// nodes keep its own map.
+export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
+  let env = typed.env in
+  let typeAt = typeAtTable(typed.types) in
+  let letParamAt = typeAtTable(typed.letParams) in
+  let concrete = recsEnv(recs) in
+  let generics = genericFns(stmts, env, recs) in
+  let genericAt = Map.fromEntries(
+    generics |> map((g: GenericFn) => (spanKey(exprSpan(g.value)), g))
+  ) in
+  let lettersAt = Map.fromEntries(
+    generics
+      |> Array.flatMap((g: GenericFn) =>
+        askedSpansIn(g.value) |> map(sp => (spanKey(sp), g.env)))
+  ) in
+  let envAt = key => Map.getOr(concrete, key, lettersAt) in
+  let typeTextAt = e =>
+    let key = spanKey(exprSpan(e)) in
+      Map.get(key, typeAt) |> Option.flatMap(t => nameable(t, envAt(key))) in
+  // A polymorphic value that is used at one concrete type (ADR 0035).
+  let letTypeAt = value =>
+    Map.get(spanKey(exprSpan(value)), letParamAt)
+      |> Option.flatMap(t => nameable(t, concrete)) in
+    {
+      ...jsGenOpts,
+      annotateLet: Some((name, value) =>
+        Str.startsWith("$", name)
+          ? None
+          : switch value {
+            | Ast.ELambda(_, _, _) => Map.get(name, env)
+                |> Option.map(sc =>
+                  ": ${bindingTsType(sc, value, recs, bindingHooks)}")
+            | _ => letTypeAt(value) |> Option.map(ts => ": ${ts}")
+          }),
+      annotateRaw: Some((name, value) =>
+        Str.startsWith("$", name)
+          ? None
+          : switch value {
+            | Ast.ELambda(_, _, _) => Map.get(name, env)
+                |> Option.flatMap(sc => rawReturnTs(sc, value, recs))
+            | _ => None
+          }),
+      annotateCtor: Some((s, c) => switch s {
+        | Ast.SType(name, _, params, _, _, _, _, _, _) => Some(
+            ctorFactoryTs(name, params, c, typed.aliases, recs)
+          )
+        | _ => None
+      }),
+      annotateParams: Some((sp, arity) =>
+        let key = spanKey(sp) in
+          switch Map.get(key, genericAt) {
+            | Some(g) => {
+                generics: g.head,
+                params: paramTypes(g.ty, arity, t => Some(tsOf(t, g.env)))
+              }
+            | None => {
+                generics: "",
+                params: switch Map.get(key, typeAt) {
+                  | Some(t) => paramTypes(t, arity, p =>
+                      nameable(p, envAt(key)))
+                  | None => []
+                }
+              }
+          }),
+      annotateEmpty: Some(typeTextAt),
+      annotateLetin: Some(letTypeAt),
+      annotateCall: Some(e => switch e {
+        | Ast.ECall(Ast.ERef(name, _), args, _, _) => isUpperStart(
+            name
+          ) || (Map.get(name, env)
+            |> Option.exists(sc => hasPhantomResult(sc, Array.length(args))))
+            ? let key = spanKey(exprSpan(e)) in
+              Map.get(key, typeAt)
+                |> Option.flatMap(t => castType(t, envAt(key)))
+            : None
+        | _ => None
+      }),
+      guardBaseType: Some(typeTextAt),
+      flattenPipe: true,
+      tupleHelper: true,
+      preserveInfix: true,
+      preserveJsx: true,
+      primOperand: primOperandAt(isTsPrimTy, typed.types),
+      moduleExt: "",
+      docs
+    }

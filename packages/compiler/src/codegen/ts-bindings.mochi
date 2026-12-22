@@ -1,0 +1,131 @@
+// The TypeScript type of a top-level binding, for the `.ts` and the `.d.ts`
+// backend. It follows the lambda as written, because a call can have as many
+// arguments as the lambda has parameters.
+
+import * as Ast from "../ast/ast.mochi"
+import * as TsTypes from "../dts/ts-types.mochi"
+import {
+  recsEnv,
+  rowAliasName,
+  schemeRender,
+  tsEnv,
+  tsOf
+} from "../dts/ts-types.mochi"
+import { runBindingHooks } from "../extensions/extensions.mochi"
+import { isUnit, TyFn } from "../infer/types.mochi"
+
+/// A parameter's name in the type. A pattern gets a positional name. A trailing
+/// labeled group is the one `$lab` record that the runtime receives (ADR 0098).
+let paramName = (p, i) => switch p {
+  | Ast.LPSpanned(inner, _) => paramName(inner, i)
+  | Ast.LPName(name, _) => name
+  | Ast.LPLabeled(_, _, _, _) => "$lab"
+  | _ => "_${show(i)}"
+}
+
+/// `() => R` has a `unit` parameter in its type, and none in JS.
+let dropUnit = t => switch t {
+  | TyFn(fromT, toT) when isUnit(fromT) => toT
+  | _ => t
+}
+
+/// Take one arrow for each lambda parameter, as `name: T` after those in `acc`.
+/// Returns the texts and the type that is left.
+let takeParams = (t, params, env: TsTypes.TsEnv, acc) =>
+  params
+    |> Array.reduce(
+      ((ps, rest), p) => switch rest {
+        | TyFn(fromT, toT) => (
+            Array.append(
+              "${paramName(p, Array.length(ps))}: ${tsOf(fromT, env)}",
+              ps
+            ),
+            toT
+          )
+        | _ => (ps, rest)
+      },
+      (acc, t)
+    )
+
+/// A function type that accepts each grouping of its arguments, as `_curry` does.
+/// `_Curry` states that once (ADR 0093). It erases a generic head, so only a
+/// concrete function can use it.
+let curriedFnType = (params, ret) =>
+  Array.length(params) <= 1
+    ? "(${Str.join(", ", params)}) => ${ret}"
+    : "_Curry<[${Str.join(", ", params)}], ${ret}>"
+
+/// The parameters and the result of a lambda, with directly nested lambdas joined
+/// to one level. A nullary lambda is a call level of its own, as in
+/// `collapseLambda`: `mk()(3)` needs the type `() => (x: T) => R`.
+let flatParams = (t, value, env: TsTypes.TsEnv, acc) => switch value {
+  | Ast.ELambda([], _, _) => (acc, tsOf(t, env))
+  | Ast.ELambda(params, body, _) => let (ps, rest) = takeParams(
+      t,
+      params,
+      env,
+      acc
+    ) in
+      flatParams(rest, body, env, ps)
+  | _ => (acc, tsOf(t, env))
+}
+
+let flatFn = (t, value, env: TsTypes.TsEnv) => switch value {
+  | Ast.ELambda([], body, _) => let (ps, ret) = flatParams(
+      dropUnit(t),
+      body,
+      env,
+      []
+    ) in
+      ([], Array.length(ps) == 0 ? ret : curriedFnType(ps, ret))
+  | _ => flatParams(t, value, env, [])
+}
+
+/// The type with one arrow for each written lambda.
+let nestedFn = (t, value, env: TsTypes.TsEnv) => switch value {
+  | Ast.ELambda([], body, _) => "() => ${nestedFn(dropUnit(t), body, env)}"
+  | Ast.ELambda(params, body, _) => let (ps, rest) = takeParams(
+      t,
+      params,
+      env,
+      []
+    ) in
+      "(${Str.join(", ", ps)}) => ${nestedFn(rest, body, env)}"
+  | _ => tsOf(t, env)
+}
+
+/// What a `bindingType` or `dtsBinding` hook prints types with (ADR 0055, 0109).
+export let tsApiFor = recs =>
+  {
+    tsType: t => tsOf(t, recsEnv(recs)),
+    aliasOf: row => rowAliasName(row, recs)
+  }
+
+/// The type of a binding, without the `const name:`. A plugin's `bindingType`
+/// hook can replace it (ADR 0055).
+///
+/// A concrete function takes `_Curry`. A generic one keeps its arrows, because
+/// overloads break the inference of callbacks and type arguments in `tsc`. The
+/// variables that one record alias explains print as that alias (ADR 0106). A
+/// value cannot bind the others, so they print as `unknown`.
+export let bindingTsType = (sc, value, recs, bindingHooks) => switch runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs)) {
+  | Some(ts) => ts
+  | None => let rendered = schemeRender(sc, recs) in
+      switch value {
+        | Ast.ELambda(_, _, _) => rendered.head == ""
+            ? let (params, ret) = flatFn(sc.ty, value, rendered.env) in
+              curriedFnType(params, ret)
+            : "${rendered.head}${nestedFn(sc.ty, value, rendered.env)}"
+        | _ => tsOf(sc.ty, tsEnv(rendered.pins, recs))
+      }
+}
+
+/// The result annotation of a concrete function's raw twin (ADR 0149), or `None`
+/// for no twin. A recursive arrow needs it (TS7023). A generic one gets none: a
+/// written result shows `Result<unknown, E>` gaps that `_curry` hides.
+export let rawReturnTs = (sc, value, recs) =>
+  let rendered = schemeRender(sc, recs) in
+    rendered.head == ""
+      ? let (_params, ret) = flatFn(sc.ty, value, rendered.env) in
+        Some(": ${ret}")
+      : None

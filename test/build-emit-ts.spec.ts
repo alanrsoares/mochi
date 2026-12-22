@@ -20,7 +20,8 @@ const RUNTIME = "../../packages/compiler/src/prelude/runtime";
 // `main` imports ONLY from `ops`, never from `shapes`, yet its bindings are typed
 // `Shape` — so it must emit `import type { Shape } from "./shapes"` with no value
 // edge to carry it (gap 3, TS2304). `main` also declares an `extern`, forcing a
-// `host.d.ts` (gap 3, TS2307).
+// `host.d.ts` (gap 3, TS2307). `canvas` declares an opaque type that both another
+// module and its host's `.d.ts` have to import, and a host function with no argument.
 const MODULES: Record<string, string> = {
   "shapes.mochi": `
 export type Shape =
@@ -34,8 +35,13 @@ export let scale = (k, s) => switch s {
 import { Circle, Rect, scale } from "./shapes.mochi"
 export let unit = Circle(1.0)
 export let grow = s => scale(2.0, s)`,
+  "canvas.mochi": `
+export extern type Canvas
+export extern make : () -> Canvas = "./canvas-host.js" "make"
+export extern width : Canvas -> number = "./canvas-host.js" "width"`,
   "main.mochi": `
 import { unit, grow } from "./ops.mochi"
+import { make, width } from "./canvas.mochi"
 extern log : string -> string = "./host.js" "log"
 extern tag : string -> string -> string = "./host.js" "tag"
 extern prefix : string -> string -> string = curried "./host.js" "prefix"
@@ -43,7 +49,10 @@ export let twice = s => grow(grow(s))
 let base = twice(unit)
 let noise = log("built")
 let flat = tag("a", "b")
-let curried = prefix("a")("b")`,
+let curried = prefix("a")("b")
+export let board = make()
+let size = width(board)
+let other = make(())`,
 };
 
 let outputs: CompilerModuleOutput[] = [];
@@ -62,7 +71,9 @@ beforeAll(() => {
       compilerOptions: {
         strict: true,
         noEmit: true,
-        skipLibCheck: true,
+        // The host declaration files are part of what this checks.
+        skipLibCheck: false,
+        types: [],
         target: "es2020",
         module: "esnext",
         moduleResolution: "bundler",
@@ -95,10 +106,16 @@ test("an extern module emits a self-contained `.d.ts` (gap 3)", () => {
 
 test("a `curried` host is declared in its own nested shape (ADR 0064)", () => {
   const dts = outputs.find((o) => basename(o.path) === "host.d.ts");
-  // `tag` is flat: the sidecar offers every grouping `_curry` accepts.
-  expect(dts?.js).toContain("(a: string, b: string): string;");
+  // `tag` is flat: one call takes all its arguments.
+  expect(dts?.js).toContain("export declare const tag: (a: string, b: string) => string;");
   // `prefix` is curried: one argument per call, and the emitted module adapts it.
   expect(dts?.js).toContain("export declare const prefix: (a: string) => (b: string) => string;");
   const mainTs = readFileSync(join(DIR, "main.ts"), "utf8");
   expect(mainTs).toContain("($a0, $a1) => $prefix($a0)($a1)");
+});
+
+test("an extern module's `.d.ts` imports the opaque types that it names", () => {
+  const dts = readFileSync(join(DIR, "canvas-host.d.ts"), "utf8");
+  expect(dts).toContain('import type { Canvas } from "./canvas";');
+  expect(dts).toContain("export declare const make: (a?: undefined) => Canvas;");
 });

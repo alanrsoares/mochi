@@ -1,0 +1,93 @@
+import { assertEq, test } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { tArrow, tCon, tPrim, tVar } from "../infer/types.mochi"
+import { bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
+
+let sp = { start: 0, end: 0 }
+
+let lam = (names, body) =>
+  Ast.ELambda(names |> map(n => Ast.LPName(n, None)), body, sp)
+
+let unitE = Ast.EUnit(sp)
+
+test("a concrete function binding gets a curry-compatible type", () =>
+  assertEq(
+    "_Curry<[a: number, b: number], number>",
+    bindingTsType(
+      {
+        vars: [],
+        rvars: [],
+        ty: tArrow(tPrim("number"), tArrow(tPrim("number"), tPrim("number")))
+      },
+      lam(["a", "b"], unitE),
+      #{},
+      []
+    )
+  ))
+
+test("a generic function binding keeps the nested arrow", () =>
+  assertEq(
+    "<A>(value: A) => A",
+    bindingTsType(
+      { vars: [1], rvars: [], ty: tArrow(tVar(1), tVar(1)) },
+      lam(["value"], unitE),
+      #{},
+      []
+    )
+  ))
+
+test("a non-function binding renders its type directly", () =>
+  assertEq(
+    "number[]",
+    bindingTsType(
+      { vars: [], rvars: [], ty: tCon("Array", [tPrim("number")]) },
+      unitE,
+      #{},
+      []
+    )
+  ))
+
+test("a zero-param lambda consumes the erased unit arrow", () =>
+  assertEq(
+    "() => number",
+    bindingTsType(
+      { vars: [], rvars: [], ty: tArrow(tPrim("unit"), tPrim("number")) },
+      Ast.ELambda([], unitE, sp),
+      #{},
+      []
+    )
+  ))
+
+test("a nullary lambda stays a call level of its own", () =>
+  assertEq(
+    "() => (x: number) => number",
+    bindingTsType(
+      {
+        vars: [],
+        rvars: [],
+        ty: tArrow(tPrim("unit"), tArrow(tPrim("number"), tPrim("number")))
+      },
+      Ast.ELambda([], lam(["x"], unitE), sp),
+      #{},
+      []
+    )
+  ))
+
+test("only a concrete function gets a raw twin (ADR 0149)", () => {
+  assertEq(
+    Some(": number"),
+    rawReturnTs(
+      { vars: [], rvars: [], ty: tArrow(tPrim("number"), tPrim("number")) },
+      lam(["n"], unitE),
+      #{}
+    )
+  );
+  assertEq(
+    None,
+    rawReturnTs(
+      { vars: [1], rvars: [], ty: tArrow(tVar(1), tVar(1)) },
+      lam(["x"], unitE),
+      #{}
+    )
+  )
+})

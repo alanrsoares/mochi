@@ -1,0 +1,63 @@
+// The type names that a module declares, and those that its types mention. A file
+// has to import or declare each name that it prints and does not declare.
+
+import * as Ast from "../ast/ast.mochi"
+import { builtinTypeDecls } from "../ast/ctors.mochi"
+import { RowExtend, TyCon, TyFn, TyOneOf, TyRecord } from "../infer/types.mochi"
+
+/// The type names that a module declares.
+export let declaredTypeNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
+      | _ => []
+    })
+    |> Set.fromArray
+
+let namesInAll = (ts, acc) =>
+  ts |> Array.reduce((a, t) => namesInType(t, a), acc)
+
+let namesInRow = (row, acc) => switch row {
+  | RowExtend(_, t, _, rest) => namesInRow(rest, namesInType(t, acc))
+  | _ => acc
+}
+
+let namesInType = (t, acc) => switch t {
+  | TyCon("Task", args) =>
+    // `Task a e` prints as `() => Promise<Result<a, e>>`, so it mentions `Result`.
+    namesInAll(args, Set.add("Result", Set.add("Task", acc)))
+  | TyCon(name, args) => namesInAll(args, Set.add(name, acc))
+  | TyFn(fromT, toT) => namesInType(toT, namesInType(fromT, acc))
+  | TyRecord(row) => namesInRow(row, acc)
+  | TyOneOf(members) => namesInAll(members, acc)
+  | _ => acc
+}
+
+/// Every type name that the types mention.
+export let typeNamesIn = types => namesInAll(types, Set.fromArray([]))
+
+/// The builtin variants that a module's text needs and that it does not declare.
+/// The binding types name most of them. A guard's predicate can name one that no
+/// binding type has (ADR 0031), and a type declaration can be the only text that
+/// names one, so `body` and `header` are searched too.
+export let builtinTypesUsed = (stmts, env, header, body) =>
+  let declared = declaredTypeNames(stmts) in
+  let inTypes = stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, _, _, _, _) when !Str.startsWith("$", name) => switch Map.get(name, env) {
+          | Some(sc) => [sc.ty]
+          | None => []
+        }
+      | _ => []
+    })
+    |> typeNamesIn in
+    builtinTypeDecls
+      |> map(bt => bt.name)
+      |> filter(name =>
+        !Set.has(
+          name,
+          declared
+        ) && (Set.has(
+          name,
+          inTypes
+        ) || Str.contains("${name}<", header) || Str.contains(name, body)))

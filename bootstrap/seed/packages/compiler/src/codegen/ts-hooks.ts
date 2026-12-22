@@ -1,0 +1,342 @@
+import type { Ctor, Expr, Stmt } from "../ast/ast";
+import type { SpanAt, Ty } from "../infer/types";
+import type { AliasInfo, Scheme, VarSets } from "../infer/schemes";
+import type { TsApi } from "../extensions/plugin";
+import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./gen-opts";
+import type { TsEnv } from "../dts/ts-types";
+
+/**
+ * A top-level function whose type has variables. Its lambda gets the generic
+ * `head`, and `env` has the letters for its body (ADR 0032, 0034).
+ */
+export type GenericFn = { value: Expr; ty: Ty; head: string; env: TsEnv };
+
+import type { Option, Result } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_find,
+  _Array_flatMap,
+  _Array_get,
+  _Array_range,
+  _List_concat,
+  _Map_fromEntries,
+  _Map_get,
+  _Map_getOr,
+  _Map_has,
+  _Option_exists,
+  _Option_flatMap,
+  _Option_isNone,
+  _Option_isSome,
+  _Option_map,
+  _Option_match,
+  _Set_has,
+  _Set_toArray,
+  _Set_union,
+  _Str_startsWith,
+  _curry,
+  _keyOf,
+  _list,
+  _setAdd,
+  _tuple,
+  concat,
+  length,
+  map,
+  reduce,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { exprSpan, spanKey } from "../ast/spans";
+import { children } from "../ast/walk";
+import * as TsTypes from "../dts/ts-types";
+import { recsEnv, schemeRender, tsOf } from "../dts/ts-types";
+import * as Schemes from "../infer/schemes";
+import { collect, emptyVarSets, isUpperStart } from "../infer/schemes";
+import * as Types from "../infer/types";
+import { takeArrows, TyCon, TyFn } from "../infer/types";
+import { isTsPrimTy, jsGenOpts, primOperandAt, typeAtTable } from "./gen-opts";
+import { bindingTsType, rawReturnTs } from "./ts-bindings";
+import { ctorFactoryTs } from "./ts-decls";
+/**
+ * The text of a type, if each variable and row tail in it has a letter here.
+ */
+const nameable = (t: Ty, env: TsEnv): Option<string> => {
+  const free: VarSets = collect(t, emptyVarSets);
+  return _Option_isNone(
+    _Array_find(
+      (id: number) => !_Map_has(id, env.vars),
+      _Set_toArray(_Set_union(free.tv, free.rv)),
+    ),
+  )
+    ? (Some(tsOf(t, env)) as Option<string>)
+    : (None as Option<string>);
+};
+/**
+ * The type to cast a constructor's or helper's call to. Its arguments fix only
+ * the parameters that they mention, and `tsc` widens the others to `unknown`
+ * (ADR 0043, 0164). A type with no parameters needs no cast.
+ */
+const castType = (t: Ty, env: TsEnv): Option<string> =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.args.length === 0
+      ? (None as Option<string>)
+      : _v._tag === "TyCon"
+        ? nameable(t, env)
+        : (None as Option<string>))(t);
+/**
+ * Whether a call with `n` arguments has a variable in its result that none of
+ * the arguments mention (ADR 0164). A partial application is left to `tsc`.
+ */
+const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => boolean = _curry(
+  2,
+  <A>(sc: { ty: Ty; vars: number[] } & A, n: number) =>
+    ((_v) =>
+      _v[1]._tag === "TyFn"
+        ? false
+        : (([args, ret]) =>
+            ((seen: VarSets) =>
+              ((inResult: Set<number>) =>
+                length(args) === n &&
+                _Option_isSome(
+                  _Array_find(
+                    (id: number) => _Set_has(id, inResult) && !_Set_has(id, seen.tv),
+                    sc.vars,
+                  ),
+                ))(collect(ret, emptyVarSets).tv))(
+              reduce(
+                _curry(2, (acc: VarSets, a: Ty) => collect(a, acc)),
+                emptyVarSets,
+                args,
+              ),
+            ))(_v))(takeArrows(sc.ty, n)),
+);
+/**
+ * One annotation for each of a lambda's `arity` parameters.
+ */
+const paramTypes: <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) => Option<A>[] = _curry(
+  3,
+  <A>(t: Ty, arity: number, textOf: (a: Ty) => Option<A>) =>
+    (([args, _ret]: [Ty[], Ty]) =>
+      map((i: number) => _Option_flatMap(textOf, _Array_get(i, args)), _Array_range(0, arity)))(
+      takeArrows(t, arity),
+    ),
+);
+
+const genericFns = (
+  stmts: Stmt[],
+  env: Map<string, Scheme>,
+  recs: Map<string, string>,
+): GenericFn[] =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name, value } = $match;
+        return ((_v) =>
+          _v[0]._tag === "ELambda" && _v[1]._tag === "Some"
+            ? (([, { value: sc }]) =>
+                _Str_startsWith("$", name) || length(sc.vars) + length(sc.rvars) === 0
+                  ? ([] as GenericFn[])
+                  : ((rendered) => [
+                      { value: value, ty: sc.ty, head: rendered.head, env: rendered.env },
+                    ])(schemeRender(sc, recs)))(
+                _v as [
+                  Extract<[Expr, Option<Scheme>][0], { _tag: "ELambda" }>,
+                  Extract<[Expr, Option<Scheme>][1], { _tag: "Some" }>,
+                ],
+              )
+            : ([] as GenericFn[]))(_tuple(value, _Map_get(name, env)));
+      }
+      default: {
+        return [] as GenericFn[];
+      }
+    }
+  }, stmts);
+const isRef: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * The spans at this node where codegen can ask for a type: a lambda, a call, a
+ * scrutinee, and an empty collection.
+ */
+const askedSpans: (e: Expr) => SpanAt[] = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ELambda"
+      ? (({ span: sp }) => [sp])(_v)
+      : _v._tag === "ECall"
+        ? (({ span: sp }) => [sp])(_v)
+        : _v._tag === "EMatch"
+          ? (({ scrutinee }) => [exprSpan(scrutinee)])(_v)
+          : _v._tag === "EField" && _v.name === "empty"
+            ? (({ target, span: sp }) => (isRef(target) ? [sp] : ([] as SpanAt[])))(_v)
+            : _v._tag === "EArr" && _v.elements.length === 0
+              ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "EArr" }>)
+              : _v._tag === "EList" && _v.elements.length === 0
+                ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "EList" }>)
+                : _v._tag === "ESet" && _v.elements.length === 0
+                  ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "ESet" }>)
+                  : _v._tag === "EMap" && _v.entries.length === 0
+                    ? (({ span: sp }) => [sp])(_v as Extract<Expr, { _tag: "EMap" }>)
+                    : ([] as SpanAt[]))(e);
+const askedSpansIn: (e: Expr) => SpanAt[] = (e: Expr) =>
+  concat(askedSpans(e), _Array_flatMap(askedSpansIn, children(e)));
+/**
+ * The TypeScript backend's options, from the results of inference. Letters go by
+ * position, so one variable can have two letters in two bindings: each binding's
+ * nodes keep its own map.
+ */
+export const tsGenOpts: <A, B, C>(
+  stmts: Stmt[],
+  typed: {
+    env: Map<string, Scheme>;
+    types: ({ span: SpanAt; ty: Ty } & A)[];
+    letParams: ({ span: SpanAt; ty: Ty } & B)[];
+    aliases: Map<string, AliasInfo>;
+  } & C,
+  recs: Map<string, string>,
+  docs: boolean,
+  bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
+) => GenOpts = _curry(
+  5,
+  <A, B, C>(
+    stmts: Stmt[],
+    typed: {
+      env: Map<string, Scheme>;
+      types: ({ span: SpanAt; ty: Ty } & A)[];
+      letParams: ({ span: SpanAt; ty: Ty } & B)[];
+      aliases: Map<string, AliasInfo>;
+    } & C,
+    recs: Map<string, string>,
+    docs: boolean,
+    bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
+  ) => {
+    const env: Map<string, Scheme> = typed.env;
+    const typeAt: Map<string, Ty> = typeAtTable(typed.types);
+    const letParamAt: Map<string, Ty> = typeAtTable(typed.letParams);
+    const concrete: TsEnv = recsEnv(recs);
+    const generics: GenericFn[] = genericFns(stmts, env, recs);
+    const genericAt: Map<string, GenericFn> = _Map_fromEntries(
+      map((g: GenericFn) => _tuple(spanKey(exprSpan(g.value)), g), generics),
+    );
+    const lettersAt: Map<string, TsEnv> = _Map_fromEntries(
+      _Array_flatMap(
+        (g: GenericFn) => map((sp: SpanAt) => _tuple(spanKey(sp), g.env), askedSpansIn(g.value)),
+        generics,
+      ),
+    );
+    const envAt: (a: string) => TsEnv = (key: string) => _Map_getOr(concrete, key, lettersAt);
+    const typeTextAt: (a: Expr) => Option<string> = (e: Expr) => {
+      const key: string = spanKey(exprSpan(e));
+      return _Option_flatMap((t: Ty) => nameable(t, envAt(key)), _Map_get(key, typeAt));
+    };
+    const letTypeAt: (a: Expr) => Option<string> = (value: Expr) =>
+      _Option_flatMap(
+        (t: Ty) => nameable(t, concrete),
+        _Map_get(spanKey(exprSpan(value)), letParamAt),
+      );
+    return {
+      ...jsGenOpts,
+      annotateLet: Some(
+        _curry(2, (name: string, value: Expr) =>
+          _Str_startsWith("$", name)
+            ? (None as Option<string>)
+            : ((_v) =>
+                _v._tag === "ELambda"
+                  ? _Option_map(
+                      (sc: Scheme) => `: ${bindingTsType(sc, value, recs, bindingHooks)}`,
+                      _Map_get(name, env),
+                    )
+                  : _Option_map((ts: string) => `: ${ts}`, letTypeAt(value)))(value),
+        ),
+      ) as Option<(a: string, b: Expr) => Option<string>>,
+      annotateRaw: Some(
+        _curry(2, (name: string, value: Expr) =>
+          _Str_startsWith("$", name)
+            ? (None as Option<string>)
+            : ((_v) =>
+                _v._tag === "ELambda"
+                  ? _Option_flatMap(
+                      (sc: Scheme) => rawReturnTs(sc, value, recs),
+                      _Map_get(name, env),
+                    )
+                  : (None as Option<string>))(value),
+        ),
+      ) as Option<(a: string, b: Expr) => Option<string>>,
+      annotateCtor: Some(
+        _curry(2, (s: Stmt, c: Ctor) => {
+          const $match = s;
+          switch ($match._tag) {
+            case "SType": {
+              const { name, params } = $match;
+              return Some(
+                ctorFactoryTs(name, params, c, typed.aliases, recs),
+              ) as Option<CtorFactoryTs>;
+            }
+            default: {
+              return None as Option<CtorFactoryTs>;
+            }
+          }
+        }),
+      ) as Option<(a: Stmt, b: Ctor) => Option<CtorFactoryTs>>,
+      annotateParams: Some(
+        _curry(2, (sp: SpanAt, arity: number) => {
+          const key: string = spanKey(sp);
+          return _Option_match(
+            _Map_get(key, genericAt),
+            () => ({
+              generics: "",
+              params: _Option_match(
+                _Map_get(key, typeAt),
+                () => [] as Option<string>[],
+                (t) => paramTypes(t, arity, (p: Ty) => nameable(p, envAt(key))),
+              ),
+            }),
+            (g) => ({
+              generics: g.head,
+              params: paramTypes(g.ty, arity, (t: Ty) => Some(tsOf(t, g.env)) as Option<string>),
+            }),
+          );
+        }),
+      ) as Option<(a: SpanAt, b: number) => ParamAnnots>,
+      annotateEmpty: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
+      annotateLetin: Some(letTypeAt) as Option<(a: Expr) => Option<string>>,
+      annotateCall: Some((e: Expr) =>
+        ((_v) =>
+          _v._tag === "ECall" && _v.fn._tag === "ERef"
+            ? (({ fn: { name }, args }) =>
+                isUpperStart(name) ||
+                _Option_exists(
+                  (sc: Scheme) => hasPhantomResult(sc, length(args)),
+                  _Map_get(name, env),
+                )
+                  ? ((key: string) =>
+                      _Option_flatMap((t: Ty) => castType(t, envAt(key)), _Map_get(key, typeAt)))(
+                      spanKey(exprSpan(e)),
+                    )
+                  : (None as Option<string>))(
+                _v as Extract<Expr, { _tag: "ECall" }> & {
+                  fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                },
+              )
+            : (None as Option<string>))(e),
+      ) as Option<(a: Expr) => Option<string>>,
+      guardBaseType: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,
+      flattenPipe: true,
+      tupleHelper: true,
+      preserveInfix: true,
+      preserveJsx: true,
+      primOperand: primOperandAt(isTsPrimTy, typed.types),
+      moduleExt: "",
+      docs: docs,
+    };
+  },
+);

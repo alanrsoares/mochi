@@ -1,0 +1,115 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { noQuals, scopeAliases } from "../infer/type-scope.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { builtinDeclsTs, ctorFactoryTs, typeDeclsTs } from "./ts-decls.mochi"
+import { aliasNames } from "./ts-aliases.mochi"
+
+let parsed = src => lex(src) |> Result.flatMap(parse) |> Result.unwrapOr([])
+
+let declsOf = src =>
+  let stmts = parsed(src) in
+  let aliases = scopeAliases(stmts, noQuals) in
+    typeDeclsTs(stmts, te => te, true, aliases, aliasNames(stmts, aliases))
+
+testEach("a type statement is one exported declaration", [
+  (
+    "type Light = Red | Green",
+    ["export type Light =\n  | { _tag: \"Red\" }\n  | { _tag: \"Green\" };"]
+  ),
+  // The parameter gets its letter by position.
+  (
+    "type Box<a> = Wrap(value: a)",
+    ["export type Box<A> =\n  | { _tag: \"Wrap\"; value: A };"]
+  ),
+  // A field without a name gets its position as the key.
+  (
+    "type Box<a> = Wrap(a)",
+    ["export type Box<A> =\n  | { _tag: \"Wrap\"; _0: A };"]
+  ),
+  (
+    "type Point = { x: number, y: number }",
+    ["export type Point = { x: number; y: number };"]
+  ),
+  ("type Props = { id?: string }", ["export type Props = { id?: string };"]),
+  ("type Ids = [number]", ["export type Ids = number[];"]),
+  (
+    "extern type Handle",
+    [
+      "declare const Handle: unique symbol;\nexport type Handle = { readonly [Handle]: never };"
+    ]
+  ),
+  // Another alias prints by name inside a declaration.
+  (
+    "type P = { x: number }\ntype Q = { p: P }",
+    ["export type P = { x: number };", "export type Q = { p: P };"]
+  ),
+  ("let x = 1", [])
+], ((src, out)) => assertEq(out, declsOf(src)))
+
+// ADR 0154: a later field overrides an earlier one.
+testEach("a spread is an intersection without the labels written later", [
+  (
+    "type A = { x: number }\ntype B = { ...A, y: string }",
+    "export type B = A & { y: string };"
+  ),
+  (
+    "type A = { x: number }\ntype B = { ...A, x: string }",
+    "export type B = Omit<A, \"x\"> & { x: string };"
+  ),
+  (
+    "type A = { x: number }\ntype B = { x: string, y: bool, ...A }",
+    "export type B = A & { y: boolean };"
+  ),
+  (
+    "type A = { x: number, z: number }\ntype B = { x: bool }\ntype C = { ...A, ...B }",
+    "export type C = Omit<A, \"x\"> & B;"
+  )
+], ((src, out)) =>
+  let decls = declsOf(src) in
+    assertEq(Some(out), Array.get(Array.length(decls) - 1, decls)))
+
+test("a doc comment stays on the type, not on its brand", () =>
+  assertEq(
+    [
+      "declare const H: unique symbol;\n/**\n * A handle.\n */\nexport type H = { readonly [H]: never };"
+    ],
+    declsOf("/// A handle.\nextern type H")
+  ))
+
+test("a builtin variant is declared only when it is named", () =>
+  assertEq(
+    [
+      "export type Option<A> =\n  | { _tag: \"Some\"; value: A }\n  | { _tag: \"None\" };"
+    ],
+    builtinDeclsTs(Set.fromArray(["Option", "Map"]))
+  ))
+
+let sp = { start: 0, end: 0 }
+
+let ctor = (name, fields) =>
+  { name, tagKey: "_tag", tagLit: name, fields, span: sp }
+
+test("a factory of a type with parameters is generic", () =>
+  assertEq(
+    {
+      generics: "<A>",
+      paramTypes: ["A"],
+      ret: "Box<A>",
+      retMono: "Box<never>"
+    },
+    ctorFactoryTs(
+      "Box",
+      ["a"],
+      ctor("Wrap", [{ name: Some("value"), fieldType: Ast.TyName("a", sp) }]),
+      #{},
+      #{}
+    )
+  ))
+
+test("a factory of a type without parameters is not", () =>
+  assertEq(
+    { generics: "", paramTypes: [], ret: "Light", retMono: "Light" },
+    ctorFactoryTs("Light", [], ctor("Red", []), #{}, #{})
+  ))

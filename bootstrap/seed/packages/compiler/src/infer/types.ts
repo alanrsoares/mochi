@@ -418,6 +418,19 @@ export const isUnit: (t: Ty) => boolean = (t: Ty) => {
     }
   }
 };
+const takeArrows$ = (t: Ty, n: number): [Ty[], Ty] =>
+  ((_v) =>
+    _v._tag === "TyFn" && (({ from: fromT, to: toT }) => n > 0)(_v)
+      ? (({ from: fromT, to: toT }) =>
+          (([args, ret]: [Ty[], Ty]) => _tuple(_Array_prepend(fromT, args), ret))(
+            takeArrows$(toT, n - 1),
+          ))(_v)
+      : _tuple([] as Ty[], t))(t);
+/**
+ * The first `n` parameter types of a function type and the type after them. A
+ * type with fewer arrows gives all of them.
+ */
+export const takeArrows: _Curry<[t: Ty, n: number], [Ty[], Ty]> = _curry(2, takeArrows$);
 export const rVar: (id: number) => Row = (id: number) => RowVar(id);
 const rExtend$ = (label: string, fieldType: Ty, rest: Row): Row =>
   RowExtend(label, fieldType, false, rest);

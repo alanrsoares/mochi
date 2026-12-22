@@ -119,7 +119,9 @@ prints types, externs and imports, and `codegen.mochi` assembles the module
 
 mochi emits **JavaScript** and **strict-`tsc`-clean TypeScript** from the same AST. The
 JS backend (`packages/compiler/src/codegen/codegen.mochi`) is pure and non-failing. `typescript.mochi` wraps it, feeding type
-annotations pulled from the inference table. Both outputs share expression and
+annotations pulled from the inference table through `ts-hooks.mochi`. A type is written
+only where each of its variables has a letter in scope
+([ADR 0248](adr/0248-the-typescript-backend-has-one-rule-for-a-written-type.md)). Both outputs share expression and
 pattern lowering, and both use native operators on numbers
 ([ADR 0171](adr/0171-native-operators-in-both-backends.md)); `%` calls the prelude's
 `mod`, which is floored. The main difference is that some generic nested patterns need a

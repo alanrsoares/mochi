@@ -1,7 +1,7 @@
 import type { LocTok } from "../lexer/lexer";
-import type { Stmt, TypeExpr } from "../ast/ast";
+import type { Ctor, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
-import type { AliasInfo } from "../infer/schemes";
+import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HookTok } from "../extensions/plugin";
 import type { Opts } from "../compile/compile";
 
@@ -11,7 +11,6 @@ import {
   None,
   Some,
   _Array_append,
-  _Array_flatMap,
   _Array_get,
   _Array_sort,
   _List_concat,
@@ -70,11 +69,13 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { emitTsModuleWith, externModuleDts } from "../codegen/typescript";
+import { builtinTypeDecls } from "../ast/ctors";
+import { externModuleDts } from "../codegen/ts-externs";
+import { declaredTypeNames } from "../codegen/ts-names";
+import { emitTsModule } from "../codegen/typescript";
 import * as Compile from "../compile/compile";
 import { bindingHooksFor } from "../extensions/extensions";
 import { noQuals, scopeAliases } from "../infer/type-scope";
-import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude.gen";
 import { mergeMap } from "./type-module";
 import { relSpec as $relSpec } from "./host.mjs";
 const relSpec = _curry(2, $relSpec);
@@ -282,24 +283,6 @@ const aliasesForTs: <C, D, E>(
     dupNames: string[],
   ) => addDupMarkers(dupNames, local, merged, 0),
 );
-/**
- * The type names a module declares.
- */
-export const localTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
-  _Set_fromArray(
-    _Array_flatMap((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SType": {
-          const { name } = $match;
-          return [name];
-        }
-        default: {
-          return [] as string[];
-        }
-      }
-    }, stmts),
-  );
 const groupByOwner: <A>(
   names: string[],
   ctx: {
@@ -412,51 +395,49 @@ const externBindingsInto: <A>(
       stmts,
     ),
 );
-const emitTs: <A, B, C, D, E, F, G>(
+const emitTs: <A, B, C, D, E, F>(
   m: {
     loaded: { stmts: Stmt[]; path: string; src: string } & A;
     program: {
       stmts: Stmt[];
-      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & B>;
-      types: ({ span: SpanAt; ty: Ty } & C)[];
-      letParams: ({ span: SpanAt; ty: Ty } & D)[];
-    } & E;
+      aliases: Map<string, AliasInfo>;
+      env: Map<string, Scheme>;
+      types: ({ span: SpanAt; ty: Ty } & B)[];
+      letParams: ({ span: SpanAt; ty: Ty } & C)[];
+    } & D;
     keys: Map<string, string[]>;
-  } & F,
+  } & E,
   aliases: Map<string, AliasInfo>,
-  owners: { dupNames: string[]; owner: Map<string, string> } & G,
+  owners: { dupNames: string[]; owner: Map<string, string> } & F,
   runtimeImport: string,
   opts: Opts,
 ) => string = _curry(
   5,
-  <A, B, C, D, E, F, G>(
+  <A, B, C, D, E, F>(
     m: {
       loaded: { stmts: Stmt[]; path: string; src: string } & A;
       program: {
         stmts: Stmt[];
-        env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & B>;
-        types: ({ span: SpanAt; ty: Ty } & C)[];
-        letParams: ({ span: SpanAt; ty: Ty } & D)[];
-      } & E;
+        aliases: Map<string, AliasInfo>;
+        env: Map<string, Scheme>;
+        types: ({ span: SpanAt; ty: Ty } & B)[];
+        letParams: ({ span: SpanAt; ty: Ty } & C)[];
+      } & D;
       keys: Map<string, string[]>;
-    } & F,
+    } & E,
     aliases: Map<string, AliasInfo>,
-    owners: { dupNames: string[]; owner: Map<string, string> } & G,
+    owners: { dupNames: string[]; owner: Map<string, string> } & F,
     runtimeImport: string,
     opts: Opts,
   ) => {
     const stmts: Stmt[] = m.loaded.stmts;
-    const body: string = emitTsModuleWith(
+    const body: string = emitTsModule(
       m.program.stmts,
-      m.program.env,
-      m.program.types,
-      m.program.letParams,
-      aliasesForTs(aliases, scopeAliases(stmts, noQuals), owners.dupNames),
+      {
+        ...m.program,
+        aliases: aliasesForTs(aliases, scopeAliases(stmts, noQuals), owners.dupNames),
+      },
       m.keys,
-      [] as string[],
-      namespaceRuntime,
-      preludeJsDefs,
-      runtimeDeps,
       runtimeImport,
       opts.docs,
       bindingHooksFor(opts.plugins),
@@ -464,7 +445,7 @@ const emitTs: <A, B, C, D, E, F, G>(
     const lines: string[] = crossModuleTypeImports(
       body,
       m.loaded.path,
-      localTypeNames(stmts),
+      declaredTypeNames(stmts),
       owners.owner,
     );
     return Compile.withDirectives(
@@ -478,91 +459,100 @@ ${body}`,
     );
   },
 );
-const noAliases: Map<string, AliasInfo> = scopeAliases([] as Stmt[], noQuals);
-const externOutputs: <A, B, C>(
-  externs: Map<A, ({ scheme: { ty: Ty } & B; imported: string; curried: boolean } & C)[]>,
-) => { path: A; js: string }[] = <A, B, C>(
-  externs: Map<A, ({ scheme: { ty: Ty } & B; imported: string; curried: boolean } & C)[]>,
-) =>
-  map(
-    (dp: A) => ({
-      path: dp,
-      js: externModuleDts(
+const builtinNames: Set<string> = _Set_fromArray(
+  map((bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name, builtinTypeDecls),
+);
+const externOutputs: <A, B>(
+  externs: Map<string, ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[]>,
+  typeOwner: Map<string, string>,
+) => { path: string; js: string }[] = _curry(
+  2,
+  <A, B>(
+    externs: Map<string, ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[]>,
+    typeOwner: Map<string, string>,
+  ) =>
+    map((dp: string) => {
+      const body: string = externModuleDts(
         _Map_getOr(
-          [] as ({ scheme: { ty: Ty } & B; imported: string; curried: boolean } & C)[],
+          [] as ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[],
           dp,
           externs,
         ),
-        noAliases,
-      ),
-    }),
-    _Map_keys(externs),
-  );
+      );
+      const lines: string[] = crossModuleTypeImports(body, dp, builtinNames, typeOwner);
+      return {
+        path: dp,
+        js:
+          length(lines) === 0
+            ? body
+            : `${_Str_join("\n", lines)}
+
+${body}`,
+      };
+    }, _Map_keys(externs)),
+);
 /**
  * emitTsGraph : [Typed] -> string -> Opts -> [ModuleOutput]
  * Each module's TypeScript at its `.mochi` path (the writer swaps the extension),
  * then the extern sidecars, which already carry their own.
  */
-export const emitTsGraph: <A, B, C, D, E, F>(
+export const emitTsGraph: <A, B, C, D, E>(
   mods: ({
     loaded: { stmts: Stmt[]; path: string; src: string } & A;
     program: {
       aliases: Map<string, AliasInfo>;
       stmts: Stmt[];
-      env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & B>;
-      types: ({ span: SpanAt; ty: Ty } & C)[];
-      letParams: ({ span: SpanAt; ty: Ty } & D)[];
-    } & E;
+      env: Map<string, Scheme>;
+      types: ({ span: SpanAt; ty: Ty } & B)[];
+      letParams: ({ span: SpanAt; ty: Ty } & C)[];
+    } & D;
     keys: Map<string, string[]>;
-  } & F)[],
+  } & E)[],
   runtimeImport: string,
   opts: Opts,
 ) => { path: string; js: string }[] = _curry(
   3,
-  <A, B, C, D, E, F>(
+  <A, B, C, D, E>(
     mods: ({
       loaded: { stmts: Stmt[]; path: string; src: string } & A;
       program: {
         aliases: Map<string, AliasInfo>;
         stmts: Stmt[];
-        env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & B>;
-        types: ({ span: SpanAt; ty: Ty } & C)[];
-        letParams: ({ span: SpanAt; ty: Ty } & D)[];
-      } & E;
+        env: Map<string, Scheme>;
+        types: ({ span: SpanAt; ty: Ty } & B)[];
+        letParams: ({ span: SpanAt; ty: Ty } & C)[];
+      } & D;
       keys: Map<string, string[]>;
-    } & F)[],
+    } & E)[],
     runtimeImport: string,
     opts: Opts,
   ) => {
     const owners: { owner: Map<string, string>; dups: Set<string>; dupNames: string[] } =
       typeOwnerOf(mods);
-    const done = reduce(
+    const done: {
+      aliases: Map<string, AliasInfo>;
+      outputs: { path: string; js: string }[];
+      externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
+    } = reduce(
       _curry(
         2,
         (
           st: {
             aliases: Map<string, AliasInfo>;
             outputs: { path: string; js: string }[];
-            externs: Map<
-              string,
-              {
-                imported: string;
-                scheme: { ty: Ty; vars: number[]; rvars: number[] } & B;
-                curried: boolean;
-              }[]
-            >;
+            externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
           },
           m: {
             program: {
               aliases: Map<string, AliasInfo>;
               stmts: Stmt[];
-              env: Map<string, { ty: Ty; vars: number[]; rvars: number[] } & B>;
-              types: ({ span: SpanAt; ty: Ty } & C)[];
-              letParams: ({ span: SpanAt; ty: Ty } & D)[];
-            } & E;
+              env: Map<string, Scheme>;
+              types: ({ span: SpanAt; ty: Ty } & B)[];
+              letParams: ({ span: SpanAt; ty: Ty } & C)[];
+            } & D;
             loaded: { stmts: Stmt[]; path: string; src: string } & A;
             keys: Map<string, string[]>;
-          } & F,
+          } & E,
         ) => {
           const aliases: Map<string, AliasInfo> = mergeMap(m.program.aliases, st.aliases);
           return {
@@ -577,18 +567,11 @@ export const emitTsGraph: <A, B, C, D, E, F>(
       ),
       {
         aliases: new Map<string, AliasInfo>(),
-        externs: new Map<
-          string,
-          {
-            imported: string;
-            scheme: { ty: Ty; vars: number[]; rvars: number[] } & B;
-            curried: boolean;
-          }[]
-        >(),
+        externs: new Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>(),
         outputs: [] as { path: string; js: string }[],
       },
       mods,
     );
-    return concat(done.outputs, externOutputs(done.externs));
+    return concat(done.outputs, externOutputs(done.externs, owners.owner));
   },
 );

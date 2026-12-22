@@ -279,6 +279,7 @@ What else was on the table and why not.
 | [0245](0245-a-node-has-one-printed-form.md) | The formatter decides once how a node prints | Accepted |
 | [0246](0246-the-checker-has-one-collector-per-rule.md) | The checker has one collector per rule | Accepted |
 | [0247](0247-a-module-is-typed-once.md) | A module of a graph is typed once | Accepted |
+| [0248](0248-the-typescript-backend-has-one-rule-for-a-written-type.md) | The TypeScript backend has one rule for a written type | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

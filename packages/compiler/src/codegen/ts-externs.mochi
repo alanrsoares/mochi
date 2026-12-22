@@ -1,0 +1,144 @@
+// TypeScript declarations for JS hosts. An `extern` binds a name from a module
+// with no types, so the emitted import is a TS2307 without a `.d.ts` beside that
+// module (ADR 0026, 0064).
+
+import { letterAt, plainEnv, tsOf } from "../dts/ts-types.mochi"
+import {
+  isUnit,
+  RowExtend,
+  takeArrows,
+  TyCon,
+  TyFn,
+  TyOneOf,
+  TyRecord,
+  TyVar
+} from "../infer/types.mochi"
+import { builtinDeclsTs } from "./ts-decls.mochi"
+import { typeNamesIn } from "./ts-names.mochi"
+
+/// The type variables in order of first use, which is the order of their
+/// letters. A row variable is not one: no head binds it, so the row prints closed.
+let freeVars = (t, acc) => switch t {
+  | TyVar(id) => Array.contains(id, acc) ? acc : Array.append(id, acc)
+  | TyCon(_, args) => freeVarsInAll(args, acc)
+  | TyFn(fromT, toT) => freeVars(toT, freeVars(fromT, acc))
+  | TyRecord(row) => freeVarsInRow(row, acc)
+  | TyOneOf(members) => freeVarsInAll(members, acc)
+  | _ => acc
+}
+
+let freeVarsInAll = (ts, acc) =>
+  ts |> Array.reduce((a, t) => freeVars(t, a), acc)
+
+let freeVarsInRow = (row, acc) => switch row {
+  | RowExtend(_, t, _, rest) => freeVarsInRow(rest, freeVars(t, acc))
+  | _ => acc
+}
+
+let lettersFor = ids =>
+  ids
+    |> Array.reduce((acc, id) => Map.set(id, letterAt(Map.size(acc)), acc), #{})
+
+/// A host parameter as `name: T`. A `unit` parameter that is alone in its call is
+/// optional in `alone`: `f()` passes no argument, and `f(())` passes `undefined`.
+type HostParam = { text: string, alone: string }
+
+/// The arguments of one call.
+let callText = (group: [HostParam]) => switch group {
+  | [p] => "(${p.alone})"
+  | _ => groupText(group)
+}
+
+let groupText = (group: [HostParam]) =>
+  "(${Str.join(", ", group |> map(p => p.text))})"
+
+/// The generic head, parameters and result of a host function of `arity`.
+let hostParts = (t, arity) =>
+  let names = lettersFor(freeVars(t, [])) in
+  let env = plainEnv(names) in
+  let (args, ret) = takeArrows(t, arity) in
+    {
+      head: Map.size(names) == 0
+        ? ""
+        : "<${Str.join(", ", Map.values(names))}>",
+      params: args
+        |> Array.reduce(
+          (acc, a) =>
+            let name = Str.fromCode(97 + Array.length(acc)) in
+            let text = "${name}: ${tsOf(a, env)}" in
+              Array.append(
+                { text, alone: isUnit(a) ? "${name}?: undefined" : text },
+                acc
+              ),
+          []
+        ),
+      ret: tsOf(ret, env)
+    }
+
+/// `(b: B) => (c: C) => R`, one arrow for each call.
+let callChain = (calls: [string], ret) =>
+  calls |> Array.reverse |> Array.reduce((acc, c) => "${c} => ${acc}", ret)
+
+/// Each way to split the parameters into the arguments of successive calls.
+let groupings = (params: [HostParam]) =>
+  Array.length(params) == 0
+    ? [[]]
+    : Array.range(1, Array.length(params) + 1)
+      |> Array.flatMap(n =>
+        groupings(Array.drop(n, params))
+          |> map(rest => Array.prepend(Array.take(n, params), rest)))
+
+let overload = (head, ret, groups) =>
+  let calls = groups |> map(groupText) in
+    "${head}${Array.head(calls) |> Option.unwrapOr("()")}: ${callChain(Array.drop(1, calls), ret)};"
+
+/// The type of a runtime helper, which `_curry` wraps already. A call can pass
+/// its arguments in any grouping, so there is an overload for each one, with the
+/// flat call last (ADR 0037).
+export let helperType = (t, arity) =>
+  let host = hostParts(t, arity) in
+    Array.length(host.params) <= 1
+      ? flatHostType(t, arity)
+      : "{ ${Str.join(" ", groupings(host.params) |> Array.sortBy(g => 0 - Array.length(g)) |> map(g => overload(host.head, host.ret, g)))} }"
+
+/// The type of an uncurried host function: all the arguments in one call. The
+/// emitted code wraps the host in `_curry`, and only the wrapper takes a part of
+/// them.
+let flatHostType = (t, arity) =>
+  let host = hostParts(t, arity) in
+    arity == 0
+      ? "${host.head}${host.ret}"
+      : "${host.head}${callText(host.params)} => ${host.ret}"
+
+/// The type of a curried host: one argument for each call, and no overloads.
+let curriedHostType = (t, arity) =>
+  let host = hostParts(t, arity) in
+    "${host.head}${callChain(host.params |> map(p => callText([p])), host.ret)}"
+
+/// A host value has no generic head to bind its variables, and the host is
+/// untyped JS, so they print as `any`.
+let hostValueType = t =>
+  tsOf(t, plainEnv(Map.fromEntries(freeVars(t, []) |> map(id => (id, "any")))))
+
+let arrowCount = t => switch t {
+  | TyFn(_, toT) => 1 + arrowCount(toT)
+  | _ => 0
+}
+
+/// `imported` is the name that the JS module exports, not the Mochi one.
+let externDecl = e =>
+  let t = e.scheme.ty in
+  let arity = arrowCount(t) in
+  let ts = arity == 0
+    ? hostValueType(t)
+    : e.curried
+    ? curriedHostType(t, arity)
+    : flatHostType(t, arity) in
+    "export declare const ${e.imported}: ${ts};"
+
+/// The declaration file of one JS host, with the builtin variants it names. Two
+/// Mochi names can bind one export; a second declaration would be a TS2323.
+export let externModuleDts = externs =>
+  let names = typeNamesIn(externs |> map(e => e.scheme.ty)) in
+  let decls = externs |> Array.dedupeBy(e => e.imported) |> map(externDecl) in
+    "${Str.join("\n", builtinDeclsTs(names) ++ decls)}\n"

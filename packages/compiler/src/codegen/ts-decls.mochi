@@ -1,0 +1,204 @@
+// A `type` statement as TypeScript text, for the `.ts` and the `.d.ts` backend.
+// A variant is a tagged union with the shape of its runtime values, a record
+// alias is an object type, and an opaque type is a brand.
+
+import * as Ast from "../ast/ast.mochi"
+import { builtinTypeDecls, keysOf } from "../ast/ctors.mochi"
+import * as TsTypes from "../dts/ts-types.mochi"
+import { letterAt, tsEnv, tsOf } from "../dts/ts-types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import { typeExprToType } from "../infer/schemes.mochi"
+import * as Types from "../infer/types.mochi"
+import { mkSt, RowExtend, tVar, TyRecord } from "../infer/types.mochi"
+import { jsDoc } from "./decls.mochi"
+import { jsStringLit } from "./literals.mochi"
+import { withoutOwnShape } from "./ts-aliases.mochi"
+
+/// What one declaration reads and prints its field types with. Parameters are
+/// bound by position: parameter `i` is variable `i`, and prints as letter `i`.
+/// `head` is `<A, B>`, or `""`.
+type DeclScope = {
+  vars: Map<string, Types.Ty>,
+  head: string,
+  aliases: Map<string, Schemes.AliasInfo>,
+  env: TsTypes.TsEnv
+}
+
+let declScope = (params, aliases: Map<string, Schemes.AliasInfo>, recs) =>
+  let vars = params
+    |> Array.reduce((acc, p) => Map.set(p, tVar(Map.size(acc)), acc), #{}) in
+  let names = params
+    |> Array.reduce(
+      (acc, _p) => Map.set(Map.size(acc), letterAt(Map.size(acc)), acc),
+      #{}
+    ) in
+    {
+      vars,
+      head: Array.length(params) == 0
+        ? ""
+        : "<${Str.join(", ", Map.values(names))}>",
+      aliases,
+      env: tsEnv(names, recs)
+    }
+
+let fieldType = (te, scope: DeclScope) =>
+  let (t, _vars, _st) = typeExprToType(
+    te,
+    scope.vars,
+    mkSt(Map.size(scope.vars)),
+    scope.aliases,
+    Set.fromArray([])
+  ) in
+    t
+
+/// A written type goes through `tsOf`, so TypeScript syntax has one printer.
+let fieldTs = (te, scope: DeclScope) => tsOf(fieldType(te, scope), scope.env)
+
+/// One constructor's runtime shape: its discriminant (ADR 0156), then its fields
+/// under the keys that the runtime uses.
+let ctorShape = (c: Ast.Ctor, scope: DeclScope) =>
+  let keys = keysOf(c.fields) in
+  let fields = c.fields
+    |> Array.reduce(
+      (acc, f) =>
+        let i = Array.length(acc) in
+          Array.append(
+            "${Option.unwrapOr("_${show(i)}", Array.get(i, keys))}: ${fieldTs(f.fieldType, scope)}",
+            acc
+          ),
+      []
+    ) in
+  let tag = "${c.tagKey}: ${jsStringLit(c.tagLit)}" in
+    "{ ${Str.join("; ", Array.prepend(tag, fields))} }"
+
+let unionTs = (ctors, scope: DeclScope) =>
+  "\n${Str.join("\n", ctors |> map(c => "  | ${ctorShape(c, scope)}"))}"
+
+let rowLabels = row => switch row {
+  | RowExtend(label, _, _, rest) => Array.prepend(label, rowLabels(rest))
+  | _ => []
+}
+
+/// The labels that a `...A` spread brings in.
+let spreadLabels = (te, scope: DeclScope) => switch fieldType(te, scope) {
+  | TyRecord(row) => rowLabels(row)
+  | _ => []
+}
+
+/// The text of a record alias from one field to its last. `labels` are all the
+/// labels in this part, and `spreadIn` are those that a spread brings in.
+type AliasParts = {
+  spreads: [string],
+  own: [string],
+  labels: [string],
+  spreadIn: [string]
+}
+
+/// A later field overrides an earlier one (ADR 0154). An intersection does not,
+/// so a spread omits the labels written after it, and an own field that a later
+/// spread overrides is left out.
+let aliasParts = (fields: [Ast.AliasField], scope: DeclScope) => switch fields {
+  | [] => { spreads: [], own: [], labels: [], spreadIn: [] }
+  | [f, ...rest] => let later = aliasParts(rest, scope) in
+      f.spread
+        ? let labels = spreadLabels(f.fieldType, scope) in
+        let hidden = labels |> filter(l => Array.contains(l, later.labels)) in
+        let ts = fieldTs(f.fieldType, scope) in
+          {
+            spreads: Array.prepend(
+              Array.length(hidden) == 0
+                ? ts
+                : "Omit<${ts}, ${Str.join(" | ", hidden |> map(l => "\"${l}\""))}>",
+              later.spreads
+            ),
+            own: later.own,
+            labels: labels ++ later.labels,
+            spreadIn: labels ++ later.spreadIn
+          }
+        : {
+          spreads: later.spreads,
+          own: Array.contains(f.name, later.spreadIn)
+            ? later.own
+            : Array.prepend(
+              "${f.name}${f.optional ? "?" : ""}: ${fieldTs(f.fieldType, scope)}",
+              later.own
+            ),
+          labels: Array.prepend(f.name, later.labels),
+          spreadIn: later.spreadIn
+        }
+}
+
+let recordTs = (fields, scope: DeclScope) =>
+  let parts = aliasParts(fields, scope) in
+    Array.length(parts.own) > 0
+      ? Str.join(
+        " & ",
+        Array.append("{ ${Str.join("; ", parts.own)} }", parts.spreads)
+      )
+      : Array.length(parts.spreads) > 0
+      ? Str.join(" & ", parts.spreads)
+      : "{}"
+
+/// One exported declaration for each `type` statement, in order. `rename` maps
+/// each written field type before it prints: a `.d.ts` qualifies imported names.
+export let typeDeclsTs = (stmts, rename, docs, aliases: Map<string, Schemes.AliasInfo>, recs) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, params, ctors, alias, aliasType, _, doc, _) => let scope = declScope(
+          params,
+          aliases,
+          recs
+        ) in
+        let decl = "${docs ? jsDoc(doc) : ""}export type ${name}${scope.head} =" in
+          switch (alias, aliasType) {
+            | (Some(fields), _) => let own = Array.length(params) == 0
+                ? declScope(
+                  params,
+                  aliases,
+                  withoutOwnShape(fields, aliases, recs)
+                )
+                : scope in
+              let renamed = fields
+                |> map(f => { ...f, fieldType: rename(f.fieldType) }) in
+                ["${decl} ${recordTs(renamed, own)};"]
+            | (None, Some(te)) => ["${decl} ${fieldTs(rename(te), scope)};"]
+            | (None, None) => Array.length(ctors) == 0
+                ? [
+                  "declare const ${name}: unique symbol;\n${decl} { readonly [${name}]: never };"
+                ]
+                : let renamed = ctors
+                  |> map(c =>
+                    {
+                      ...c,
+                      fields: c.fields
+                        |> map(f => { ...f, fieldType: rename(f.fieldType) })
+                    }) in
+                  ["${decl}${unionTs(renamed, scope)};"]
+          }
+      | _ => []
+    })
+
+let noAliases : Map<string, Schemes.AliasInfo> = #{}
+let noRecs : Map<string, string> = #{}
+
+/// The declarations of the builtin variants in `names`, for a file that has no
+/// runtime import to take them from.
+export let builtinDeclsTs = names =>
+  builtinTypeDecls
+    |> filter(bt => Set.has(bt.name, names))
+    |> map(bt =>
+      let scope = declScope(bt.params, noAliases, noRecs) in
+        "export type ${bt.name}${scope.head} =${unionTs(bt.ctors, scope)};")
+
+/// The types of one constructor's factory. `retMono` has `never` for each
+/// parameter, so the constant of a nullary constructor keeps its literal tag.
+export let ctorFactoryTs = (typeName, params, c: Ast.Ctor, aliases: Map<string, Schemes.AliasInfo>, recs) =>
+  let scope = declScope(params, aliases, recs) in
+    {
+      generics: scope.head,
+      paramTypes: c.fields |> map(f => fieldTs(f.fieldType, scope)),
+      ret: "${typeName}${scope.head}",
+      retMono: Array.length(params) == 0
+        ? typeName
+        : "${typeName}<${Str.join(", ", params |> map(_p => "never"))}>"
+    }

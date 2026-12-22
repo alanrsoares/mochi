@@ -1,0 +1,210 @@
+import type { Expr, LamParam } from "../ast/ast";
+import type { Row, Ty } from "../infer/types";
+import type { TsApi } from "../extensions/plugin";
+import type { TsEnv } from "../dts/ts-types";
+
+import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_append,
+  _Option_match,
+  _Str_join,
+  _curry,
+  _tuple,
+  length,
+  reduce,
+  show,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as TsTypes from "../dts/ts-types";
+import { recsEnv, rowAliasName, schemeRender, tsEnv, tsOf } from "../dts/ts-types";
+import { runBindingHooks } from "../extensions/extensions";
+import { isUnit, TyFn } from "../infer/types";
+/**
+ * A parameter's name in the type. A pattern gets a positional name. A trailing
+ * labeled group is the one `$lab` record that the runtime receives (ADR 0098).
+ */
+const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i: A) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        const $recur0 = inner;
+        const $recur1 = i;
+        p = $recur0;
+        i = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return name;
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        return "$lab";
+      }
+      return `_${show(i)}`;
+    }
+  }
+});
+/**
+ * `() => R` has a `unit` parameter in its type, and none in JS.
+ */
+const dropUnit: (t: Ty) => Ty = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyFn" && (({ from: fromT, to: toT }) => isUnit(fromT))(_v)
+      ? (({ from: fromT, to: toT }) => toT)(_v)
+      : t)(t);
+/**
+ * Take one arrow for each lambda parameter, as `name: T` after those in `acc`.
+ * Returns the texts and the type that is left.
+ */
+const takeParams = (t: Ty, params: LamParam[], env: TsEnv, acc: string[]): [string[], Ty] =>
+  reduce(
+    _curry(2, ([ps, rest]: [string[], Ty], p: LamParam) => {
+      const $match = rest;
+      switch ($match._tag) {
+        case "TyFn": {
+          const { from: fromT, to: toT } = $match;
+          return _tuple(_Array_append(`${paramName(p, length(ps))}: ${tsOf(fromT, env)}`, ps), toT);
+        }
+        default: {
+          return _tuple(ps, rest);
+        }
+      }
+    }),
+    _tuple(acc, t),
+    params,
+  );
+/**
+ * A function type that accepts each grouping of its arguments, as `_curry` does.
+ * `_Curry` states that once (ADR 0093). It erases a generic head, so only a
+ * concrete function can use it.
+ */
+const curriedFnType = (params: string[], ret: string): string =>
+  length(params) <= 1
+    ? `(${_Str_join(", ", params)}) => ${ret}`
+    : `_Curry<[${_Str_join(", ", params)}], ${ret}>`;
+/**
+ * The parameters and the result of a lambda, with directly nested lambdas joined
+ * to one level. A nullary lambda is a call level of its own, as in
+ * `collapseLambda`: `mk()(3)` needs the type `() => (x: T) => R`.
+ */
+const flatParams = (t: Ty, value: Expr, env: TsEnv, acc: string[]): [string[], string] =>
+  ((_v) =>
+    _v._tag === "ELambda" && _v.params.length === 0
+      ? _tuple(acc, tsOf(t, env))
+      : _v._tag === "ELambda"
+        ? (({ params, body }) =>
+            (([ps, rest]: [string[], Ty]) => flatParams(rest, body, env, ps))(
+              takeParams(t, params, env, acc),
+            ))(_v)
+        : _tuple(acc, tsOf(t, env)))(value);
+const flatFn = (t: Ty, value: Expr, env: TsEnv): [string[], string] =>
+  ((_v) =>
+    _v._tag === "ELambda" && _v.params.length === 0
+      ? (({ body }) =>
+          (([ps, ret]: [string[], string]) =>
+            _tuple([] as string[], length(ps) === 0 ? ret : curriedFnType(ps, ret)))(
+            flatParams(dropUnit(t), body, env, [] as string[]),
+          ))(_v as Extract<Expr, { _tag: "ELambda" }>)
+      : flatParams(t, value, env, [] as string[]))(value);
+/**
+ * The type with one arrow for each written lambda.
+ */
+const nestedFn = (t: Ty, value: Expr, env: TsEnv): string =>
+  ((_v) =>
+    _v._tag === "ELambda" && _v.params.length === 0
+      ? (({ body }) => `() => ${nestedFn(dropUnit(t), body, env)}`)(
+          _v as Extract<Expr, { _tag: "ELambda" }>,
+        )
+      : _v._tag === "ELambda"
+        ? (({ params, body }) =>
+            (([ps, rest]: [string[], Ty]) =>
+              `(${_Str_join(", ", ps)}) => ${nestedFn(rest, body, env)}`)(
+              takeParams(t, params, env, [] as string[]),
+            ))(_v)
+        : tsOf(t, env))(value);
+/**
+ * What a `bindingType` or `dtsBinding` hook prints types with (ADR 0055, 0109).
+ */
+export const tsApiFor: (recs: Map<string, string>) => TsApi = (recs: Map<string, string>) => ({
+  tsType: (t: Ty) => tsOf(t, recsEnv(recs)),
+  aliasOf: (row: Row) => rowAliasName(row, recs),
+});
+/**
+ * The type of a binding, without the `const name:`. A plugin's `bindingType`
+ * hook can replace it (ADR 0055).
+ *
+ * A concrete function takes `_Curry`. A generic one keeps its arrows, because
+ * overloads break the inference of callbacks and type arguments in `tsc`. The
+ * variables that one record alias explains print as that alias (ADR 0106). A
+ * value cannot bind the others, so they print as `unknown`.
+ */
+export const bindingTsType: <A>(
+  sc: { ty: Ty; vars: number[]; rvars: number[] } & A,
+  value: Expr,
+  recs: Map<string, string>,
+  bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
+) => string = _curry(
+  4,
+  <A>(
+    sc: { ty: Ty; vars: number[]; rvars: number[] } & A,
+    value: Expr,
+    recs: Map<string, string>,
+    bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
+  ) =>
+    _Option_match(
+      runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs)),
+      () => {
+        const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = schemeRender(
+          sc,
+          recs,
+        );
+        const $match = value;
+        switch ($match._tag) {
+          case "ELambda": {
+            return rendered.head === ""
+              ? (([params, ret]: [string[], string]) => curriedFnType(params, ret))(
+                  flatFn(sc.ty, value, rendered.env),
+                )
+              : `${rendered.head}${nestedFn(sc.ty, value, rendered.env)}`;
+          }
+          default: {
+            return tsOf(sc.ty, tsEnv(rendered.pins, recs));
+          }
+        }
+      },
+      (ts) => ts,
+    ),
+);
+/**
+ * The result annotation of a concrete function's raw twin (ADR 0149), or `None`
+ * for no twin. A recursive arrow needs it (TS7023). A generic one gets none: a
+ * written result shows `Result<unknown, E>` gaps that `_curry` hides.
+ */
+export const rawReturnTs: <A>(
+  sc: { vars: number[]; rvars: number[]; ty: Ty } & A,
+  value: Expr,
+  recs: Map<string, string>,
+) => Option<string> = _curry(
+  3,
+  <A>(
+    sc: { vars: number[]; rvars: number[]; ty: Ty } & A,
+    value: Expr,
+    recs: Map<string, string>,
+  ) => {
+    const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = schemeRender(
+      sc,
+      recs,
+    );
+    return rendered.head === ""
+      ? (([_params, ret]: [string[], string]) => Some(`: ${ret}`) as Option<string>)(
+          flatFn(sc.ty, value, rendered.env),
+        )
+      : (None as Option<string>);
+  },
+);

@@ -5,6 +5,7 @@
 import { index, indexWith, originsOf } from "../check/symbols.mochi"
 import { codegenWith } from "../codegen/codegen.mochi"
 import { typedJsGenOpts } from "../codegen/gen-opts.mochi"
+import { declaredTypeNames } from "../codegen/ts-names.mochi"
 import * as Compile from "../compile/compile.mochi"
 import {
   emitDtsFromTypedWith,
@@ -19,7 +20,7 @@ import {
 } from "../prelude/prelude.gen.mochi"
 import { checkGraph } from "./check-graph.mochi"
 import { loadGraphWith } from "./load.mochi"
-import { emitTsGraph, localTypeNames } from "./ts-graph.mochi"
+import { emitTsGraph } from "./ts-graph.mochi"
 import { mergeMap, typeGraphFrom } from "./type-module.mochi"
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph.mochi"
 // Editor queries. Hosts take them from the bundles; these imports put them
@@ -125,7 +126,7 @@ export let emitDtsForFileWith = (entry, runtimeImport, opts: Compile.Opts) =>
             m.program.stmts,
             m.program.env,
             aliases,
-            qualifierMapOf(m.imports.quals, localTypeNames(m.loaded.stmts)),
+            qualifierMapOf(m.imports.quals, declaredTypeNames(m.loaded.stmts)),
             runtimeImport,
             opts.docs,
             dtsHooksFor(opts.plugins),
