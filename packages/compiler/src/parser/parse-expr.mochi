@@ -24,14 +24,13 @@ import {
   expectId,
   keywordText,
   expectLabel,
-  expectIn,
-  sepBy,
-  sepByH,
-  listUntil,
-  listUntilH
+  expectWord,
+  sepTo,
+  listTo,
+  hooked
 } from "./cursor.mochi"
 import { parsePattern } from "./parse-pat.mochi"
-import { parseTypeExpr } from "./parse-type.mochi"
+import { parseAnnot } from "./parse-type.mochi"
 import {
   TLet,
   TSwitch,
@@ -103,38 +102,33 @@ let looksLikeLambda = (toks, pos) => switch tokAt(toks, pos).tok {
 // One lambda parameter: a name, `{ a, b }` record-destructuring, or `(a, b)`
 // tuple-destructuring. A lone `(x)` is just grouping, not a 1-tuple.
 let parseParam = (toks, pos) => switch tokAt(toks, pos).tok {
-  | TLbrace => let? (fields, p) = listUntil(TRbrace, expectId, toks, pos + 1) in
-    let? p2 = expectTok(TRbrace, toks, p) in
+  | TLbrace => let? (fields, p) = listTo(TRbrace, expectId, toks, pos + 1) in
       Ok((
         Ast.LPSpanned(
           Ast.LPRecord(fields |> map(f => f.name)),
           fields |> map(f => f.span)
         ),
-        p2
+        p
       ))
-  | TLparen => let? (names, p) = sepBy(expectId, toks, pos + 1, []) in
-    let? p2 = expectTok(TRparen, toks, p) in
+  | TLparen => let? (names, p) = sepTo(TRparen, expectId, toks, pos + 1, []) in
       Ok(
         switch names {
           | [single] => (
               Ast.LPSpanned(Ast.LPName(single.name, None), [single.span]),
-              p2
+              p
             )
           | many => (
               Ast.LPSpanned(
                 Ast.LPTuple(many |> map(n => n.name)),
                 many |> map(n => n.span)
               ),
-              p2
+              p
             )
         }
       )
   | _ => let? (nm, p) = expectId(toks, pos) in
-      tokAt(toks, p).tok == TColon
-        ? parseTypeExpr(toks, p + 1)
-          |> Result.map(((annot, p2)) =>
-            (Ast.LPSpanned(Ast.LPName(nm.name, Some(annot)), [nm.span]), p2))
-        : Ok((Ast.LPSpanned(Ast.LPName(nm.name, None), [nm.span]), p))
+    let? (annot, p2) = parseAnnot(toks, p) in
+      Ok((Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]), p2))
 }
 
 /// `~name`, `~name?`, `~name: T`, `~name = e`, `~name: T = e` (ADR 0098 §2).
@@ -145,9 +139,7 @@ let parseLabeledParam = (toks, pos, hooks) =>
   let? (nm, p1) = toks->expectLabel(p0) in
   let optional = tokAt(toks, p1).tok == TQuestion in
   let p2 = optional ? p1 + 1 : p1 in
-  let? (annot, p3) = tokAt(toks, p2).tok == TColon
-    ? parseTypeExpr(toks, p2 + 1) |> Result.map(((t, k)) => (Some(t), k))
-    : Ok((None, p2)) in
+  let? (annot, p3) = parseAnnot(toks, p2) in
     tokAt(toks, p3).tok == TEq
       ? parseExpr(toks, p3 + 1, hooks)
         |> Result.map(((d, k)) =>
@@ -195,14 +187,12 @@ let parseLambda = (toks, pos, hooks) =>
             p2
           ))
       | _ => let? p = expectTok(TLparen, toks, pos) in
-        let? (params, p2) = listUntilH(
+        let? (params, p3) = listTo(
           TRparen,
-          parseLamParam,
+          hooked(parseLamParam, hooks),
           toks,
-          p,
-          hooks
+          p
         ) in
-        let? p3 = expectTok(TRparen, toks, p2) in
           // The guard yields the whole parse, not a position: binding an
           // `errAt` through a ternary would widen its Ok slot to `unknown` in
           // the emitted TS and cost the `bootstrap:tsc` zero.
@@ -229,62 +219,61 @@ let arrowBodyIsDoBlock = (toks, pos, depth) => switch tokAt(toks, pos).tok {
   | _ => arrowBodyIsDoBlock(toks, pos + 1, depth)
 }
 
+/// `= value in body`, the rest of every local binding.
+let bindingRest = (toks, pos, hooks) =>
+  let? p = expectTok(TEq, toks, pos) in
+  let? (value, p1) = parseExpr(toks, p, hooks) in
+  let? p2 = expectWord("in", "after let binding", toks, p1) in
+  let? (body, p3) = parseExpr(toks, p2, hooks) in Ok((value, body, p3))
+
+/// `let? param = …` or `let! param = …`, from the parameter on: the Option|Result
+/// or Task bind (ADR 0005, ADR 0079). `let?` is tagged as Result; infer may
+/// rewrite it to Option.
+let parseLetBind = (toks, start, monad, pos, hooks) =>
+  let paramSpan = spanOf(tokAt(toks, pos)) in
+  let? (param, p) = parseParam(toks, pos) in
+  let? (value, body, p1) = toks->bindingRest(p, hooks) in
+    Ok((
+      Ast.ELetBind(
+        param,
+        paramSpan,
+        monad,
+        value,
+        body,
+        toEnd(start, toks, p1)
+      ),
+      p1
+    ))
+
 // let x = value in body — non-recursive local binding. `let (a, b) = v in b`
-// desugars to an applied tuple-param lambda, exactly like the TS parser.
-// `let?` / `let!` param = value in body is the Option|Result / Task bind
-// (ADR 0005, ADR 0079). Parser tags `let?` as Result; infer may rewrite Option.
+// is a call of a lambda with a tuple parameter.
 let parseLetIn = (toks, pos, hooks) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TLet, toks, pos) in
-    tokAt(toks, p).tok == TQuestion || tokAt(toks, p).tok == TBang
-      ? let monad = tokAt(toks, p).tok == TQuestion ? "Result" : "Task" in
-      let paramSpan = spanOf(tokAt(toks, p + 1)) in
-      let? (param, p1) = parseParam(toks, p + 1) in
-      let? p2 = expectTok(TEq, toks, p1) in
-      let? (value, p3) = parseExpr(toks, p2, hooks) in
-      let? p4 = expectIn(toks, p3) in
-      let? (body, p5) = parseExpr(toks, p4, hooks) in
-        Ok((
-          Ast.ELetBind(
-            param,
-            paramSpan,
-            monad,
-            value,
-            body,
-            toEnd(start, toks, p5)
-          ),
-          p5
-        ))
-      : tokAt(toks, p).tok == TLparen
-      ? let paramStart = spanOf(tokAt(toks, p)) in
-      let? (param, p1) = parseParam(toks, p) in
-      let? p2 = expectTok(TEq, toks, p1) in
-      let? (value, p3) = parseExpr(toks, p2, hooks) in
-      let? p4 = expectIn(toks, p3) in
-      let? (body, p5) = parseExpr(toks, p4, hooks) in
-      let fn = Ast.ELambda([param], body, toEnd(paramStart, toks, p5)) in
-        Ok((Ast.ECall(fn, [value], None, toEnd(start, toks, p5)), p5))
-      : let? (nm, p1) = expectId(toks, p) in
-      // Optional `: T` binding annotation, same shape as a top-level `let`
-      // (ADR 0044) — kept on the node, not folded into the value.
-      let? (annot, pA) = tokAt(toks, p1).tok == TColon
-        ? toks->parseTypeExpr(p1 + 1) |> Result.map(((ty, k)) => (Some(ty), k))
-        : Ok((None, p1)) in
-      let? p2 = expectTok(TEq, toks, pA) in
-      let? (value, p3) = parseExpr(toks, p2, hooks) in
-      let? p4 = expectIn(toks, p3) in
-      let? (body, p5) = parseExpr(toks, p4, hooks) in
-        Ok((
-          Ast.ELetIn(
-            nm.name,
-            nm.span,
-            annot,
-            value,
-            body,
-            toEnd(start, toks, p5)
-          ),
-          p5
-        ))
+    switch tokAt(toks, p).tok {
+      | TQuestion => toks->parseLetBind(start, "Result", p + 1, hooks)
+      | TBang => toks->parseLetBind(start, "Task", p + 1, hooks)
+      | TLparen => let paramStart = spanOf(tokAt(toks, p)) in
+        let? (param, p1) = parseParam(toks, p) in
+        let? (value, body, p2) = toks->bindingRest(p1, hooks) in
+        let fn = Ast.ELambda([param], body, toEnd(paramStart, toks, p2)) in
+          Ok((Ast.ECall(fn, [value], None, toEnd(start, toks, p2)), p2))
+      | _ => let? (nm, p1) = expectId(toks, p) in
+        // The annotation stays on the node; it is not folded into the value.
+        let? (annot, p2) = parseAnnot(toks, p1) in
+        let? (value, body, p3) = toks->bindingRest(p2, hooks) in
+          Ok((
+            Ast.ELetIn(
+              nm.name,
+              nm.span,
+              annot,
+              value,
+              body,
+              toEnd(start, toks, p3)
+            ),
+            p3
+          ))
+    }
 
 /// `>>` lexes as two `>` so nested type arguments close one at a time
 /// (`Map<string, Map<string, a>>`). In an expression, two touching `>` are the
@@ -571,14 +560,12 @@ let callArgsOf = parts =>
 
 // Postfix chain: calls `f(...)` and field access `.name`.
 let postfixLoop = (toks, e, pos, hooks) => switch tokAt(toks, pos).tok {
-  | TLparen => let? (parts, p) = listUntilH(
+  | TLparen => let? (parts, p2) = listTo(
       TRparen,
-      parseCallPart,
+      hooked(parseCallPart, hooks),
       toks,
-      pos + 1,
-      hooks
+      pos + 1
     ) in
-    let? p2 = expectTok(TRparen, toks, p) in
     let? (args, origin) = callArgsOf(parts) in
       toks->postfixLoop(
         Ast.ECall(e, args, origin, toEnd(exprSpan(e), toks, p2)),
@@ -631,15 +618,14 @@ let parseParen = (toks, pos, hooks) =>
           toks->parseRightSection(op, sp, pos + 1, hooks)
         | None => let? (first, p) = parseExpr(toks, pos + 1, hooks) in
             tokAt(toks, p).tok == TComma
-              ? let? (elements, p2) = sepByH(
-                parseExpr,
+              ? let? (elements, p2) = sepTo(
+                TRparen,
+                hooked(parseExpr, hooks),
                 toks,
                 p + 1,
-                [first],
-                hooks
+                [first]
               ) in
-              let? p3 = expectTok(TRparen, toks, p2) in
-                Ok((Ast.ETuple(elements, toEnd(sp, toks, p3)), p3))
+                Ok((Ast.ETuple(elements, toEnd(sp, toks, p2)), p2))
               : expectTok(TRparen, toks, p) |> Result.map(p2 => (first, p2))
       }
 
@@ -723,6 +709,9 @@ let parseField = (toks, pos, hooks) =>
         p
       ))
 
+let fieldsTo = (toks, pos, hooks) =>
+  listTo(TRbrace, hooked(parseField, hooks), toks, pos)
+
 // A leading `...base` (ADR 0021) makes this a record update: only one spread,
 // only at the front; any fields after it need a comma (mirrors src/parser.ts's
 // parseRecord). A stray/trailing/second `...` falls through to parseField's
@@ -736,12 +725,10 @@ let parseRecord = (toks, pos, hooks) =>
       let? p2 = tokAt(toks, p1).tok == TRbrace
         ? Ok(p1)
         : expectTok(TComma, toks, p1) in
-      let? (fields, p3) = listUntilH(TRbrace, parseField, toks, p2, hooks) in
-      let? p4 = expectTok(TRbrace, toks, p3) in
-        Ok((Ast.ERecord(fields, Some(spreadExpr), toEnd(start, toks, p4)), p4))
-      : let? (fields, p1) = listUntilH(TRbrace, parseField, toks, p, hooks) in
-      let? p2 = expectTok(TRbrace, toks, p1) in
-        Ok((Ast.ERecord(fields, None, toEnd(start, toks, p2)), p2))
+      let? (fields, p3) = fieldsTo(toks, p2, hooks) in
+        Ok((Ast.ERecord(fields, Some(spreadExpr), toEnd(start, toks, p3)), p3))
+      : let? (fields, p1) = fieldsTo(toks, p, hooks) in
+        Ok((Ast.ERecord(fields, None, toEnd(start, toks, p1)), p1))
 
 let parseSeqElem = (toks, pos, hooks) =>
   tokAt(toks, pos).tok == TSpread
@@ -749,71 +736,63 @@ let parseSeqElem = (toks, pos, hooks) =>
       Ok((Ast.SESpread(ex), p))
     : let? (ex, p) = toks->parseExpr(pos, hooks) in Ok((Ast.SEExpr(ex), p))
 
+/// Sequence elements up to and with `close`.
+let elemsTo = (close, toks, pos, hooks) =>
+  listTo(close, hooked(parseSeqElem, hooks), toks, pos)
+
 let parseArr = (toks, pos, hooks) =>
   let start = spanOf(toks->tokAt(pos)) in
   let? p = expectTok(TLbracket, toks, pos) in
-  let? (elements, p2) = listUntilH(TRbracket, parseSeqElem, toks, p, hooks) in
-  let? p3 = expectTok(TRbracket, toks, p2) in
-    Ok((Ast.EArr(elements, toEnd(start, toks, p3)), p3))
+  let? (elements, p2) = elemsTo(TRbracket, toks, p, hooks) in
+    Ok((Ast.EArr(elements, toEnd(start, toks, p2)), p2))
 
 // `@{…}` lazy-List literal — the `@` sigil keeps it clear of records.
 let parseList = (toks, pos, hooks) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TAt, toks, pos) in
   let? p1 = expectTok(TLbrace, toks, p) in
-  let? (elements, p2) = listUntilH(TRbrace, parseSeqElem, toks, p1, hooks) in
-  let? p3 = expectTok(TRbrace, toks, p2) in
-    Ok((Ast.EList(elements, toEnd(start, toks, p3)), p3))
+  let? (elements, p2) = elemsTo(TRbrace, toks, p1, hooks) in
+    Ok((Ast.EList(elements, toEnd(start, toks, p2)), p2))
 
 let parseMapEntry = (toks, pos, hooks) =>
   let? (key, p) = toks->parseExpr(pos, hooks) in
   let? p2 = expectTok(TColon, toks, p) in
   let? (value, p3) = toks->parseExpr(p2, hooks) in Ok(({ key, value }, p3))
 
-// `#{}` empty Map; `#{k: v}` Map; `#{a, b}` / `#{...s}` Set (ADR 0001).
+// `#{}` empty Map; `#{k: v}` Map; `#{a, b}` / `#{...s}` Set (ADR 0001). The
+// token after the first expression tells a Map from a Set.
 let parseHash = (toks, pos, hooks) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(THash, toks, pos) in
   let? p1 = expectTok(TLbrace, toks, p) in
-    tokAt(toks, p1).tok == TRbrace
-      ? let? p2 = expectTok(TRbrace, toks, p1) in
-        Ok((Ast.EMap([], toEnd(start, toks, p2)), p2))
-      : tokAt(toks, p1).tok == TSpread
-      ? let? (elements, p2) = listUntilH(
-        TRbrace,
-        parseSeqElem,
-        toks,
-        p1,
-        hooks
-      ) in
-      let? p3 = expectTok(TRbrace, toks, p2) in
-        Ok((Ast.ESet(elements, toEnd(start, toks, p3)), p3))
-      : let? (first, p2) = toks->parseExpr(p1, hooks) in
-        tokAt(toks, p2).tok == TColon
-          ? let? p3 = expectTok(TColon, toks, p2) in
-          let? (value, p4) = toks->parseExpr(p3, hooks) in
-          let? (rest, p5) = tokAt(toks, p4).tok == TComma
-            ? listUntilH(TRbrace, parseMapEntry, toks, p4 + 1, hooks)
-            : Ok(([], p4)) in
-          let? p6 = expectTok(TRbrace, toks, p5) in
-            Ok((
-              Ast.EMap(
-                Array.prepend({ key: first, value }, rest),
-                toEnd(start, toks, p6)
-              ),
-              p6
-            ))
-          : let? (rest, p3) = tokAt(toks, p2).tok == TComma
-            ? listUntilH(TRbrace, parseSeqElem, toks, p2 + 1, hooks)
-            : Ok(([], p2)) in
-          let? p4 = expectTok(TRbrace, toks, p3) in
-            Ok((
-              Ast.ESet(
-                Array.prepend(Ast.SEExpr(first), rest),
-                toEnd(start, toks, p4)
-              ),
-              p4
-            ))
+    switch tokAt(toks, p1).tok {
+      | TRbrace => Ok((Ast.EMap([], toEnd(start, toks, p1 + 1)), p1 + 1))
+      | TSpread => let? (elements, p2) = elemsTo(TRbrace, toks, p1, hooks) in
+          Ok((Ast.ESet(elements, toEnd(start, toks, p2)), p2))
+      | _ => let? (first, p2) = toks->parseExpr(p1, hooks) in
+          tokAt(toks, p2).tok == TColon
+            ? let? (value, p3) = toks->parseExpr(p2 + 1, hooks) in
+            let? (rest, p4) = tokAt(toks, p3).tok == TComma
+              ? listTo(TRbrace, hooked(parseMapEntry, hooks), toks, p3 + 1)
+              : expectTok(TRbrace, toks, p3) |> Result.map(k => ([], k)) in
+              Ok((
+                Ast.EMap(
+                  Array.prepend({ key: first, value }, rest),
+                  toEnd(start, toks, p4)
+                ),
+                p4
+              ))
+            : let? (rest, p3) = tokAt(toks, p2).tok == TComma
+              ? elemsTo(TRbrace, toks, p2 + 1, hooks)
+              : expectTok(TRbrace, toks, p2) |> Result.map(k => ([], k)) in
+              Ok((
+                Ast.ESet(
+                  Array.prepend(Ast.SEExpr(first), rest),
+                  toEnd(start, toks, p3)
+                ),
+                p3
+              ))
+    }
 
 // --- pattern matching ---
 
@@ -846,7 +825,6 @@ let armsLoop = (toks, pos, acc, hooks) =>
       armsLoop(toks, p5, Array.append({ pattern, guard, body }, acc), hooks)
     : Ok((acc, pos))
 
-// `loop (acc = 0, i = 0) { body }` — tail-recursion loop (ADR 0056).
 let parseDo = (toks, pos, hooks) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TDo, toks, pos) in toks->parseDoBlockFrom(start, p, hooks)
@@ -871,6 +849,7 @@ let parseDoExprs = (toks, pos, acc, hooks) =>
       ? toks->parseDoExprs(p + 1, next, hooks)
       : Ok((next, p))
 
+// `loop (acc = 0, i = 0) { body }` — tail-recursion loop (ADR 0056).
 let parseLoop = (toks, pos, hooks) =>
   let start = spanOf(toks->tokAt(pos)) in
   let? p = expectTok(TLoop, toks, pos) in
@@ -900,9 +879,14 @@ let parseRecur = (toks, pos, hooks) =>
   let? p1 = expectTok(TLparen, toks, p) in
     switch tokAt(toks, p1).tok {
       | TRparen => Ok((Ast.ERecur([], toEnd(start, toks, p1 + 1)), p1 + 1))
-      | _ => let? (args, p2) = sepByH(parseExpr, toks, p1, [], hooks) in
-          expectTok(TRparen, toks, p2)
-            |> Result.map(p3 => (Ast.ERecur(args, toEnd(start, toks, p3)), p3))
+      | _ => let? (args, p2) = sepTo(
+          TRparen,
+          hooked(parseExpr, hooks),
+          toks,
+          p1,
+          []
+        ) in
+          Ok((Ast.ERecur(args, toEnd(start, toks, p2)), p2))
     }
 
 let parseMatch = (toks, pos, hooks) =>

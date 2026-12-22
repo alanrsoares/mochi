@@ -175,48 +175,33 @@ export let expectStr = (toks, pos) =>
       | t => errAt("expected str, got ${tokName(t)}", lt)
     }
 
-/// Consume the contextual `in` keyword after a let binding's value.
-export let expectIn = (toks, pos) =>
+/// Consume a contextual keyword, such as `in` or `from`. It lexes as an
+/// identifier; `where` completes the message.
+export let expectWord = (word, where, toks, pos) =>
   let? (kw, p) = toks->expectId(pos) in
-    kw.name == "in"
+    kw.name == word
       ? Ok(p)
-      : errAt(
-        "expected 'in' after let binding, got '${kw.name}'",
-        tokAt(toks, p)
-      )
+      : errAt("expected '${word}' ${where}, got '${kw.name}'", tokAt(toks, p))
 
 export let isUpper = s =>
   Str.codeAt(0, s) |> Option.exists(n => n >= 65 && n <= 90)
 
-// --- generic comma-separated lists ---
+/// `item (, item)*` and then `close`, which it consumes. `acc` holds the items
+/// the caller has already read.
+export let sepTo = (close, parseItem, toks, pos, acc) =>
+  let? (item, p) = toks->parseItem(pos) in
+  let items = Array.append(item, acc) in
+    tokAt(toks, p).tok == TComma
+      ? sepTo(close, parseItem, toks, p + 1, items)
+      : expectTok(close, toks, p) |> Result.map(p2 => (items, p2))
 
-/// `item (, item)*` — at least one item; the caller peeks the closer for empty.
-export let sepBy = (parseItem, toks, pos, acc) =>
-  toks->parseItem(pos)
-    |> Result.flatMap(((item, p)) =>
-      let items = Array.append(item, acc) in
-        tokAt(toks, p).tok == TComma
-          ? sepBy(parseItem, toks, p + 1, items)
-          : Ok((items, p)))
-
-/// Like `sepBy`, but `parseItem` takes `(toks, pos, hooks)` — used when the
-/// item parser needs the plugin hook list (avoids a `_curry`-wrapped lambda
-/// that would erase the element type under `tsc --strict`).
-export let sepByH = (parseItem, toks, pos, acc, hooks) =>
-  toks->parseItem(pos, hooks)
-    |> Result.flatMap(((item, p)) =>
-      let items = Array.append(item, acc) in
-        tokAt(toks, p).tok == TComma
-          ? sepByH(parseItem, toks, p + 1, items, hooks)
-          : Ok((items, p)))
-
-/// A possibly-empty comma list ended by `close`; does NOT consume the closer.
-export let listUntil = (close, parseItem, toks, pos) =>
+/// Like `sepTo`, but the list may be empty.
+export let listTo = (close, parseItem, toks, pos) =>
   tokAt(toks, pos).tok == close
-    ? Ok(([], pos))
-    : sepBy(parseItem, toks, pos, [])
+    ? Ok(([], pos + 1))
+    : sepTo(close, parseItem, toks, pos, [])
 
-export let listUntilH = (close, parseItem, toks, pos, hooks) =>
-  tokAt(toks, pos).tok == close
-    ? Ok(([], pos))
-    : sepByH(parseItem, toks, pos, [], hooks)
+/// An item parser that also needs the plugin hooks, for `sepTo` and `listTo`.
+/// A lambda in its place would lose the item type in the emitted TypeScript.
+export let hooked = (parseItem, hooks) =>
+  (toks, pos) => parseItem(toks, pos, hooks)

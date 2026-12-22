@@ -3,6 +3,12 @@ import type { AliasField, Ctor, CtorField, Expr, Name, Stmt, TypeExpr } from "..
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "./cursor";
 
+/**
+ * What a declaration takes from the tokens before it: its start, whether it is
+ * exported, and its doc comment.
+ */
+export type DeclHead = { start: SpanAt; exported: boolean; doc: Option<string> };
+
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
@@ -12,6 +18,7 @@ import {
   _Array_append,
   _Array_prepend,
   _Option_isSome,
+  _Option_match,
   _Result_flatMap,
   _Result_map,
   _curry,
@@ -37,10 +44,11 @@ import {
   expectId,
   expectLabel,
   expectStr,
-  listUntil,
+  expectWord,
+  listTo,
 } from "./cursor";
 import { parseExpr } from "./parse-expr";
-import { parseTypeApp, parseTypeExpr } from "./parse-type";
+import { parseTypeApp, parseTypeExpr, parseAnnot } from "./parse-type";
 import {
   TLet,
   TType,
@@ -136,23 +144,19 @@ const parseCtor = (toks: LocTok[], pos: number): Result<[Ctor, number], PErr> =>
             tokAt(toks, p).tok._tag === "TLparen"
               ? _Result_flatMap(
                   ([fields, p2]) =>
-                    _Result_flatMap(
-                      (p3) =>
-                        Ok(
-                          _tuple(
-                            {
-                              name: nm.name,
-                              fields: fields,
-                              tagKey: "_tag",
-                              tagLit: tagLit,
-                              span: toEnd(nm.span, toks, p3),
-                            },
-                            p3,
-                          ),
-                        ) as Result<[Ctor, number], PErr>,
-                      expectTok(TRparen as Tok, toks, p2),
-                    ),
-                  listUntil(TRparen as Tok, parseCtorField, toks, p + 1),
+                    Ok(
+                      _tuple(
+                        {
+                          name: nm.name,
+                          fields: fields,
+                          tagKey: "_tag",
+                          tagLit: tagLit,
+                          span: toEnd(nm.span, toks, p2),
+                        },
+                        p2,
+                      ),
+                    ) as Result<[Ctor, number], PErr>,
+                  listTo(TRparen as Tok, parseCtorField, toks, p + 1),
                 )
               : (Ok(
                   _tuple(
@@ -222,19 +226,6 @@ const parseAliasField: _Curry<
   [toks: LocTok[], pos: number],
   Result<[AliasField, number], PErr>
 > = _curry(2, parseAliasField$);
-const parseAliasBody = (toks: LocTok[], pos: number): Result<[AliasField[], number], PErr> =>
-  _Result_flatMap(
-    (p) =>
-      _Result_flatMap(
-        ([fields, p2]) =>
-          _Result_flatMap(
-            (p3) => Ok(_tuple(fields, p3)) as Result<[AliasField[], number], PErr>,
-            expectTok(TRbrace as Tok, toks, p2),
-          ),
-        listUntil(TRbrace as Tok, parseAliasField, toks, p),
-      ),
-    expectTok(TLbrace as Tok, toks, pos),
-  );
 const typeParamsLoop: <B>(
   toks: LocTok[],
   pos: number,
@@ -257,21 +248,26 @@ const typeParamsLoop: <B>(
     }
   }
 });
+const angleParams = (toks: LocTok[], pos: number): Result<[string[], number], PErr> =>
+  tokAt(toks, pos).tok._tag === "TLt"
+    ? _Result_map(
+        ([names, p]: [Name[], number]) =>
+          _tuple(
+            map((n: Name) => n.name, names),
+            p,
+          ),
+        listTo(TGt as Tok, expectId, toks, pos + 1),
+      )
+    : (Ok(_tuple([] as string[], pos)) as Result<[string[], number], PErr>);
+/**
+ * A `type` also accepts the older `type Result a e`, so that the formatter can
+ * migrate it.
+ */
 const parseTypeParams = (toks: LocTok[], pos: number): Result<[string[], number], PErr> =>
   tokAt(toks, pos).tok._tag === "TLt"
-    ? _Result_flatMap(
-        ([names, p]) =>
-          _Result_map(
-            (p2: number) =>
-              _tuple(
-                map((n: Name) => n.name, names),
-                p2,
-              ),
-            expectTok(TGt as Tok, toks, p),
-          ),
-        listUntil(TGt as Tok, expectId, toks, pos + 1),
-      )
+    ? angleParams(toks, pos)
     : (typeParamsLoop(toks, pos, [] as string[]) as Result<[string[], number], PErr>);
+
 const startsTypeSynonym: (t: Tok) => boolean = (t: Tok) => {
   const $match = t;
   switch ($match._tag) {
@@ -289,9 +285,8 @@ const startsTypeSynonym: (t: Tok) => boolean = (t: Tok) => {
     }
   }
 };
-const parseType = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> => {
-  const start: SpanAt = spanOf(tokAt(toks, pos));
-  return _Result_flatMap(
+const parseType = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, number], PErr> =>
+  _Result_flatMap(
     (p) =>
       _Result_flatMap(
         ([nm, p1]) =>
@@ -299,65 +294,71 @@ const parseType = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> =>
             ([params, p2]) =>
               _Result_flatMap(
                 (p3) =>
-                  tokAt(toks, p3).tok._tag === "TLbrace"
-                    ? _Result_map(
-                        ([alias, p4]: [AliasField[], number]) =>
-                          _tuple(
-                            Ast.SType(
-                              nm.name,
-                              nm.span,
-                              params,
+                  ((
+                    decl: (
+                      a: Ctor[],
+                      b: Option<AliasField[]>,
+                      c: Option<TypeExpr>,
+                      d: number,
+                    ) => [Stmt, number],
+                  ) =>
+                    tokAt(toks, p3).tok._tag === "TLbrace"
+                      ? _Result_map(
+                          ([fields, p4]: [AliasField[], number]) =>
+                            decl(
                               [] as Ctor[],
-                              Some(alias) as Option<AliasField[]>,
+                              Some(fields) as Option<AliasField[]>,
                               None as Option<TypeExpr>,
-                              false,
-                              None as Option<string>,
-                              toEnd(start, toks, p4),
+                              p4,
                             ),
-                            p4,
-                          ),
-                        parseAliasBody(toks, p3),
-                      )
-                    : startsTypeSynonym(tokAt(toks, p3).tok)
-                      ? _Result_flatMap(
-                          ([te, p4]) =>
-                            Ok(
-                              _tuple(
-                                Ast.SType(
-                                  nm.name,
-                                  nm.span,
-                                  params,
-                                  [] as Ctor[],
-                                  None as Option<AliasField[]>,
-                                  Some(te) as Option<TypeExpr>,
-                                  false,
-                                  None as Option<string>,
-                                  toEnd(start, toks, p4),
-                                ),
+                          listTo(TRbrace as Tok, parseAliasField, toks, p3 + 1),
+                        )
+                      : startsTypeSynonym(tokAt(toks, p3).tok)
+                        ? _Result_map(
+                            ([te, p4]: [TypeExpr, number]) =>
+                              decl(
+                                [] as Ctor[],
+                                None as Option<AliasField[]>,
+                                Some(te) as Option<TypeExpr>,
                                 p4,
                               ),
-                            ) as Result<[Stmt, number], PErr>,
-                          parseTypeExpr(toks, p3),
-                        )
-                      : ((afterBar: number) =>
-                          _Result_map(
-                            ([ctors, p4]: [Ctor[], number]) =>
-                              _tuple(
-                                Ast.SType(
-                                  nm.name,
-                                  nm.span,
-                                  params,
+                            parseTypeExpr(toks, p3),
+                          )
+                        : ((afterBar: number) =>
+                            _Result_map(
+                              ([ctors, p4]: [Ctor[], number]) =>
+                                decl(
                                   ctors,
                                   None as Option<AliasField[]>,
                                   None as Option<TypeExpr>,
-                                  false,
-                                  None as Option<string>,
-                                  toEnd(start, toks, p4),
+                                  p4,
                                 ),
-                                p4,
-                              ),
-                            ctorsLoop(toks, afterBar, [] as Ctor[]),
-                          ))(tokAt(toks, p3).tok._tag === "TBar" ? p3 + 1 : p3),
+                              ctorsLoop(toks, afterBar, [] as Ctor[]),
+                            ))(tokAt(toks, p3).tok._tag === "TBar" ? p3 + 1 : p3))(
+                    _curry(
+                      4,
+                      (
+                        ctors: Ctor[],
+                        alias: Option<AliasField[]>,
+                        synonym: Option<TypeExpr>,
+                        end: number,
+                      ) =>
+                        _tuple(
+                          Ast.SType(
+                            nm.name,
+                            nm.span,
+                            params,
+                            ctors,
+                            alias,
+                            synonym,
+                            head.exported,
+                            head.doc,
+                            toEnd(head.start, toks, end),
+                          ),
+                          end,
+                        ),
+                    ),
+                  ),
                 expectTok(TEq as Tok, toks, p2),
               ),
             parseTypeParams(toks, p1),
@@ -366,47 +367,107 @@ const parseType = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> =>
       ),
     expectTok(TType as Tok, toks, pos),
   );
-};
-const startsConvention: (t: Tok) => boolean = (t: Tok) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TId": {
-      const { value: word } = $match;
-      return isConvention(word);
-    }
-    default: {
-      return false;
-    }
-  }
-};
-const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> => {
-  const start: SpanAt = spanOf(tokAt(toks, pos));
-  return _Result_flatMap(
+/**
+ * Why a convention cannot have the signature `te`, if it cannot.
+ */
+const conventionErr = (word: string, te: TypeExpr): Option<string> =>
+  ((_v) =>
+    _v === "get_index" && arrowArity(te) !== 2
+      ? (Some(
+          "'get_index' needs a signature of two parameters, like Obj -> string -> number",
+        ) as Option<string>)
+      : _v === "set_index" && arrowArity(te) !== 3
+        ? (Some(
+            "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
+          ) as Option<string>)
+        : _v === "variadic" && !isSpreadSig(te)
+          ? (Some(
+              "'variadic' needs a signature of one list parameter, like [number] -> number",
+            ) as Option<string>)
+          : (None as Option<string>))(word);
+/**
+ * What follows `=` in an `extern`: the host module and the name in it.
+ * A JS convention names a property or a global, and `global`, `new` and
+ * `variadic` may name a second one.
+ */
+const parseConvention = (toks: LocTok[], pos: number): Result<[string, string, number], PErr> =>
+  _Result_flatMap(
+    ([word, p]) =>
+      ((isIndex: boolean) =>
+        _Result_flatMap(
+          ([first, p1]) =>
+            ((hasSecond: boolean) =>
+              _Result_flatMap(
+                ([second, p2]) =>
+                  Ok(_tuple(conventionModule(word.name, first), second, p2)) as Result<
+                    [string, string, number],
+                    PErr
+                  >,
+                hasSecond
+                  ? expectStr(toks, p1)
+                  : (Ok(_tuple("", p1)) as Result<[string, number], PErr>),
+              ))(
+              ((_v) =>
+                _v._tag === "TStr"
+                  ? word.name === "global" || word.name === "new" || word.name === "variadic"
+                  : false)(tokAt(toks, p1).tok),
+            ),
+          isIndex ? (Ok(_tuple("", p)) as Result<[string, number], PErr>) : expectStr(toks, p),
+        ))(word.name === "get_index" || word.name === "set_index"),
+    expectId(toks, pos),
+  );
+const parseHost = (
+  toks: LocTok[],
+  pos: number,
+  te: TypeExpr,
+  isCurried: boolean,
+): Result<[string, string, number], PErr> =>
+  ((_v) =>
+    _v._tag === "TId" && (({ value: word }) => isConvention(word))(_v)
+      ? (({ value: word }) =>
+          isCurried
+            ? (errAt(
+                "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
+                tokAt(toks, pos),
+              ) as Result<[string, string, number], PErr>)
+            : _Option_match(
+                conventionErr(word, te),
+                () => parseConvention(toks, pos),
+                (message) =>
+                  errAt(message, tokAt(toks, pos)) as Result<[string, string, number], PErr>,
+              ))(_v)
+      : _Result_flatMap(
+          ([moduleName, p]) =>
+            _Result_flatMap(
+              ([importedName, p1]) =>
+                Ok(_tuple(moduleName, importedName, p1)) as Result<[string, string, number], PErr>,
+              expectStr(toks, p),
+            ),
+          expectStr(toks, pos),
+        ))(tokAt(toks, pos).tok);
+const parseExtern = (toks: LocTok[], pos: number, head: DeclHead): Result<[Stmt, number], PErr> =>
+  _Result_flatMap(
     (p) =>
       tokAt(toks, p).tok._tag === "TType"
         ? _Result_flatMap(
-            (p1) =>
-              _Result_flatMap(
-                ([nm, p2]) =>
-                  Ok(
-                    _tuple(
-                      Ast.SType(
-                        nm.name,
-                        nm.span,
-                        [] as string[],
-                        [] as Ctor[],
-                        None as Option<AliasField[]>,
-                        None as Option<TypeExpr>,
-                        false,
-                        None as Option<string>,
-                        toEnd(start, toks, p2),
-                      ),
-                      p2,
-                    ),
-                  ) as Result<[Stmt, number], PErr>,
-                expectId(toks, p1),
-              ),
-            expectTok(TType as Tok, toks, p),
+            ([nm, p1]) =>
+              Ok(
+                _tuple(
+                  Ast.SType(
+                    nm.name,
+                    nm.span,
+                    [] as string[],
+                    [] as Ctor[],
+                    None as Option<AliasField[]>,
+                    None as Option<TypeExpr>,
+                    head.exported,
+                    head.doc,
+                    toEnd(head.start, toks, p1),
+                  ),
+                  p1,
+                ),
+              ) as Result<[Stmt, number], PErr>,
+            expectId(toks, p + 1),
           )
         : _Result_flatMap(
             ([nm, p1]) =>
@@ -415,112 +476,32 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                   _Result_flatMap(
                     (p3) =>
                       _Result_flatMap(
-                        ([t, p4]) =>
+                        ([te, p4]) =>
                           _Result_flatMap(
                             (p5) =>
                               ((isCurried: boolean) =>
-                                ((pConv: number) =>
-                                  ((nextTok: Tok) =>
-                                    startsConvention(nextTok)
-                                      ? isCurried
-                                        ? (errAt(
-                                            "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
-                                            tokAt(toks, pConv),
-                                          ) as Result<[Stmt, number], PErr>)
-                                        : eq(nextTok, TId("get_index")) && arrowArity(t) !== 2
-                                          ? (errAt(
-                                              "'get_index' needs a signature of two parameters, like Obj -> string -> number",
-                                              tokAt(toks, pConv),
-                                            ) as Result<[Stmt, number], PErr>)
-                                          : eq(nextTok, TId("set_index")) && arrowArity(t) !== 3
-                                            ? (errAt(
-                                                "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
-                                                tokAt(toks, pConv),
-                                              ) as Result<[Stmt, number], PErr>)
-                                            : eq(nextTok, TId("variadic")) && !isSpreadSig(t)
-                                              ? (errAt(
-                                                  "'variadic' needs a signature of one list parameter, like [number] -> number",
-                                                  tokAt(toks, pConv),
-                                                ) as Result<[Stmt, number], PErr>)
-                                              : _Result_flatMap(
-                                                  ([convention, p6]) =>
-                                                    ((isIndex: boolean) =>
-                                                      _Result_flatMap(
-                                                        ([first, p7]) =>
-                                                          ((hasSecond: boolean) =>
-                                                            _Result_flatMap(
-                                                              ([second, p8]) =>
-                                                                Ok(
-                                                                  _tuple(
-                                                                    Ast.SExtern(
-                                                                      nm.name,
-                                                                      nm.span,
-                                                                      params,
-                                                                      t,
-                                                                      conventionModule(
-                                                                        convention.name,
-                                                                        first,
-                                                                      ),
-                                                                      second,
-                                                                      false,
-                                                                      false,
-                                                                      None as Option<string>,
-                                                                      toEnd(start, toks, p8),
-                                                                    ),
-                                                                    p8,
-                                                                  ),
-                                                                ) as Result<[Stmt, number], PErr>,
-                                                              hasSecond
-                                                                ? expectStr(toks, p7)
-                                                                : (Ok(_tuple("", p7)) as Result<
-                                                                    [string, number],
-                                                                    PErr
-                                                                  >),
-                                                            ))(
-                                                            ((_v) =>
-                                                              _v._tag === "TStr"
-                                                                ? convention.name === "global" ||
-                                                                  convention.name === "new" ||
-                                                                  convention.name === "variadic"
-                                                                : false)(tokAt(toks, p7).tok),
-                                                          ),
-                                                        isIndex
-                                                          ? (Ok(_tuple("", p6)) as Result<
-                                                              [string, number],
-                                                              PErr
-                                                            >)
-                                                          : expectStr(toks, p6),
-                                                      ))(
-                                                      convention.name === "get_index" ||
-                                                        convention.name === "set_index",
-                                                    ),
-                                                  expectId(toks, pConv),
-                                                )
-                                      : _Result_flatMap(
-                                          ([moduleName, p6]) =>
-                                            _Result_flatMap(
-                                              ([importedName, p7]) =>
-                                                Ok(
-                                                  _tuple(
-                                                    Ast.SExtern(
-                                                      nm.name,
-                                                      nm.span,
-                                                      params,
-                                                      t,
-                                                      moduleName,
-                                                      importedName,
-                                                      isCurried,
-                                                      false,
-                                                      None as Option<string>,
-                                                      toEnd(start, toks, p7),
-                                                    ),
-                                                    p7,
-                                                  ),
-                                                ) as Result<[Stmt, number], PErr>,
-                                              expectStr(toks, p6),
-                                            ),
-                                          expectStr(toks, pConv),
-                                        ))(tokAt(toks, pConv).tok))(isCurried ? p5 + 1 : p5))(
+                                ((hostPos: number) =>
+                                  _Result_flatMap(
+                                    ([host, imported, p6]) =>
+                                      Ok(
+                                        _tuple(
+                                          Ast.SExtern(
+                                            nm.name,
+                                            nm.span,
+                                            params,
+                                            te,
+                                            host,
+                                            imported,
+                                            isCurried,
+                                            head.exported,
+                                            head.doc,
+                                            toEnd(head.start, toks, p6),
+                                          ),
+                                          p6,
+                                        ),
+                                      ) as Result<[Stmt, number], PErr>,
+                                    parseHost(toks, hostPos, te, isCurried),
+                                  ))(isCurried ? p5 + 1 : p5))(
                                 eq(tokAt(toks, p5).tok, TId("curried")),
                               ),
                             expectTok(TEq as Tok, toks, p4),
@@ -529,181 +510,57 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                       ),
                     expectTok(TColon as Tok, toks, p2),
                   ),
-                tokAt(toks, p1).tok._tag === "TLt"
-                  ? _Result_flatMap(
-                      ([names, pParams]) =>
-                        _Result_flatMap(
-                          (pAfter) =>
-                            Ok(
-                              _tuple(
-                                map((n: Name) => n.name, names),
-                                pAfter,
-                              ),
-                            ) as Result<[string[], number], PErr>,
-                          expectTok(TGt as Tok, toks, pParams),
-                        ),
-                      listUntil(TGt as Tok, expectId, toks, p1 + 1),
-                    )
-                  : (Ok(_tuple([] as string[], p1)) as Result<[string[], number], PErr>),
+                angleParams(toks, p1),
               ),
             expectId(toks, p),
           ),
     expectTok(TExtern as Tok, toks, pos),
   );
-};
-const parseImportNs: <B>(
-  toks: LocTok[],
-  start: { start: number } & B,
-  pos: number,
-) => Result<[Stmt, number], PErr> = _curry(
-  3,
-  <B>(toks: LocTok[], start: { start: number } & B, pos: number) =>
-    _Result_flatMap(
-      ([asKw, p1]) =>
-        asKw.name === "as"
-          ? _Result_flatMap(
-              ([alias, p2]) =>
-                _Result_flatMap(
-                  ([kw, p3]) =>
-                    kw.name === "from"
-                      ? _Result_map(
-                          ([path, p4]: [string, number]) =>
-                            _tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p4)), p4),
-                          expectStr(toks, p3),
-                        )
-                      : (errAt(
-                          `expected 'from' in import, got '${kw.name}'`,
-                          tokAt(toks, p3),
-                        ) as Result<[Stmt, number], PErr>),
-                  expectId(toks, p2),
-                ),
-              expectId(toks, p1),
-            )
-          : (errAt(
-              `expected 'as' in namespace import, got '${asKw.name}'`,
-              tokAt(toks, p1),
-            ) as Result<[Stmt, number], PErr>),
-      expectId(toks, pos),
-    ),
-);
 const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
     (p) =>
       tokAt(toks, p).tok._tag === "TStar"
-        ? _Result_flatMap((p1) => parseImportNs(toks, start, p1), expectTok(TStar as Tok, toks, p))
+        ? _Result_flatMap(
+            (p1) =>
+              _Result_flatMap(
+                ([alias, p2]) =>
+                  _Result_flatMap(
+                    ([path, p3]) =>
+                      Ok(_tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3)) as Result<
+                        [Stmt, number],
+                        PErr
+                      >,
+                    parseFrom(toks, p2),
+                  ),
+                expectId(toks, p1),
+              ),
+            expectWord("as", "in namespace import", toks, p + 1),
+          )
         : _Result_flatMap(
             (p1) =>
               _Result_flatMap(
                 ([names, p2]) =>
                   _Result_flatMap(
-                    (p3) =>
-                      _Result_flatMap(
-                        ([kw, p4]) =>
-                          kw.name === "from"
-                            ? _Result_map(
-                                ([path, p5]: [string, number]) =>
-                                  _tuple(Ast.SImport(names, path, toEnd(start, toks, p5)), p5),
-                                expectStr(toks, p4),
-                              )
-                            : (errAt(
-                                `expected 'from' in import, got '${kw.name}'`,
-                                tokAt(toks, p4),
-                              ) as Result<[Stmt, number], PErr>),
-                        expectId(toks, p3),
-                      ),
-                    expectTok(TRbrace as Tok, toks, p2),
+                    ([path, p3]) =>
+                      Ok(_tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3)) as Result<
+                        [Stmt, number],
+                        PErr
+                      >,
+                    parseFrom(toks, p2),
                   ),
-                listUntil(TRbrace as Tok, expectId, toks, p1),
+                listTo(TRbrace as Tok, expectId, toks, p1),
               ),
             expectTok(TLbrace as Tok, toks, p),
           ),
     expectTok(TImport as Tok, toks, pos),
   );
 };
-const parseRecordDestructure: <B>(
+const parseFrom = (toks: LocTok[], pos: number): Result<[string, number], PErr> =>
+  _Result_flatMap((p) => expectStr(toks, p), expectWord("from", "in import", toks, pos));
+const parseRecordDestructure = (
   toks: LocTok[],
-  start: { start: number } & B,
-  pos: number,
-  tmp: number,
-  hooks: ((
-    a: LocTok[],
-    b: number,
-    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-  ) => Result<Option<[Expr, number]>, PErr>)[],
-) => Result<[Stmt[], number, number], PErr> = _curry(
-  5,
-  <B>(
-    toks: LocTok[],
-    start: { start: number } & B,
-    pos: number,
-    tmp: number,
-    hooks: ((
-      a: LocTok[],
-      b: number,
-      c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
-    ) => Result<Option<[Expr, number]>, PErr>)[],
-  ) => {
-    const openSp: SpanAt = spanOf(tokAt(toks, pos));
-    return _Result_flatMap(
-      (p) =>
-        _Result_flatMap(
-          ([fields, p1]) =>
-            ((closeSp: SpanAt) =>
-              _Result_flatMap(
-                (p2) =>
-                  _Result_flatMap(
-                    (p3) =>
-                      _Result_flatMap(
-                        ([value, p4]) =>
-                          ((whole: SpanAt) =>
-                            ((patSpan: SpanAt) =>
-                              ((tmpName: string) =>
-                                ((header: Stmt) =>
-                                  ((access: (a: Name) => Stmt) =>
-                                    Ok(
-                                      _tuple(
-                                        _Array_prepend(header, map(access, fields)),
-                                        p4,
-                                        tmp + 1,
-                                      ),
-                                    ) as Result<[Stmt[], number, number], PErr>)((f) =>
-                                    Ast.SLet(
-                                      f.name,
-                                      f.span,
-                                      None as Option<TypeExpr>,
-                                      Ast.EField(Ast.ERef(tmpName, f.span), f.name, false, f.span),
-                                      false,
-                                      None as Option<string>,
-                                      f.span,
-                                    ),
-                                  ))(
-                                  Ast.SLet(
-                                    tmpName,
-                                    patSpan,
-                                    None as Option<TypeExpr>,
-                                    value,
-                                    false,
-                                    None as Option<string>,
-                                    whole,
-                                  ),
-                                ))(`$d${show(tmp)}`))(spanning(openSp, closeSp)))(
-                            toEnd(start, toks, p4),
-                          ),
-                        parseExpr(toks, p3, hooks),
-                      ),
-                    expectTok(TEq as Tok, toks, p2),
-                  ),
-                expectTok(TRbrace as Tok, toks, p1),
-              ))(spanOf(tokAt(toks, p1))),
-          listUntil(TRbrace as Tok, expectId, toks, p),
-        ),
-      expectTok(TLbrace as Tok, toks, pos),
-    );
-  },
-);
-const parseLet = (
-  toks: LocTok[],
+  head: DeclHead,
   pos: number,
   tmp: number,
   hooks: ((
@@ -712,19 +569,79 @@ const parseLet = (
     c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Stmt[], number, number], PErr> => {
-  const start: SpanAt = spanOf(tokAt(toks, pos));
+  const openSp: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
     (p) =>
+      _Result_flatMap(
+        ([fields, p1]) =>
+          _Result_flatMap(
+            (p2) =>
+              _Result_flatMap(
+                ([value, p3]) =>
+                  ((tmpName: string) =>
+                    (() => {
+                      const bind: (a: string, b: SpanAt, c: Expr, d: SpanAt) => Stmt = _curry(
+                        4,
+                        (name: string, nameSpan: SpanAt, init: Expr, span: SpanAt) =>
+                          Ast.SLet(
+                            name,
+                            nameSpan,
+                            None as Option<TypeExpr>,
+                            init,
+                            head.exported,
+                            head.doc,
+                            span,
+                          ),
+                      );
+                      const access: (a: Name) => Stmt = (f) =>
+                        bind(
+                          f.name,
+                          f.span,
+                          Ast.EField(Ast.ERef(tmpName, f.span), f.name, false, f.span),
+                          f.span,
+                        );
+                      const header: Stmt = bind(
+                        tmpName,
+                        toEnd(openSp, toks, p1),
+                        value,
+                        toEnd(head.start, toks, p3),
+                      );
+                      return Ok(
+                        _tuple(_Array_prepend(header, map(access, fields)), p3, tmp + 1),
+                      ) as Result<[Stmt[], number, number], PErr>;
+                    })())(`$d${show(tmp)}`),
+                parseExpr(toks, p2, hooks),
+              ),
+            expectTok(TEq as Tok, toks, p1),
+          ),
+        listTo(TRbrace as Tok, expectId, toks, p),
+      ),
+    expectTok(TLbrace as Tok, toks, pos),
+  );
+};
+const parseLet = (
+  toks: LocTok[],
+  pos: number,
+  head: DeclHead,
+  tmp: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Stmt[], number, number], PErr> =>
+  _Result_flatMap(
+    (p) =>
       tokAt(toks, p).tok._tag === "TLbrace"
-        ? parseRecordDestructure(toks, start, p, tmp, hooks)
+        ? parseRecordDestructure(toks, head, p, tmp, hooks)
         : _Result_flatMap(
             ([nm, p1]) =>
               _Result_flatMap(
-                ([annot, pA]) =>
+                ([annot, p2]) =>
                   _Result_flatMap(
-                    (p2) =>
+                    (p3) =>
                       _Result_flatMap(
-                        ([value, p3]) =>
+                        ([value, p4]) =>
                           Ok(
                             _tuple(
                               [
@@ -733,81 +650,25 @@ const parseLet = (
                                   nm.span,
                                   annot,
                                   value,
-                                  false,
-                                  None as Option<string>,
-                                  toEnd(start, toks, p3),
+                                  head.exported,
+                                  head.doc,
+                                  toEnd(head.start, toks, p4),
                                 ),
                               ],
-                              p3,
+                              p4,
                               tmp,
                             ),
                           ) as Result<[Stmt[], number, number], PErr>,
-                        parseExpr(toks, p2, hooks),
+                        parseExpr(toks, p3, hooks),
                       ),
-                    expectTok(TEq as Tok, toks, pA),
+                    expectTok(TEq as Tok, toks, p2),
                   ),
-                tokAt(toks, p1).tok._tag === "TColon"
-                  ? _Result_map(
-                      ([ty, p]: [TypeExpr, number]) => _tuple(Some(ty) as Option<TypeExpr>, p),
-                      parseTypeExpr(toks, p1 + 1),
-                    )
-                  : (Ok(_tuple(None as Option<TypeExpr>, p1)) as Result<
-                      [Option<TypeExpr>, number],
-                      PErr
-                    >),
+                parseAnnot(toks, p1),
               ),
             expectId(toks, p),
           ),
     expectTok(TLet as Tok, toks, pos),
   );
-};
-const setLetMeta$ = (exported: boolean, doc: Option<string>, s: Stmt): Stmt => {
-  const $match = s;
-  switch ($match._tag) {
-    case "SLet": {
-      const { name, nameSpan, annot, value, span } = $match;
-      return Ast.SLet(name, nameSpan, annot, value, exported, doc, span);
-    }
-    default: {
-      const other = $match;
-      return other;
-    }
-  }
-};
-const setLetMeta: _Curry<[exported: boolean, doc: Option<string>, s: Stmt], Stmt> = _curry(
-  3,
-  setLetMeta$,
-);
-const setTypeMeta = (exported: boolean, doc: Option<string>, s: Stmt): Stmt => {
-  const $match = s;
-  switch ($match._tag) {
-    case "SType": {
-      const { name, nameSpan, params, ctors, alias, aliasType, span } = $match;
-      return Ast.SType(name, nameSpan, params, ctors, alias, aliasType, exported, doc, span);
-    }
-    default: {
-      const other = $match;
-      return other;
-    }
-  }
-};
-const setExternMeta = (exported: boolean, doc: Option<string>, s: Stmt): Stmt => {
-  const $match = s;
-  switch ($match._tag) {
-    case "SExtern": {
-      const { name, nameSpan, params, typeExpr: t, module: m, imported: i, curried, span } = $match;
-      return Ast.SExtern(name, nameSpan, params, t, m, i, curried, exported, doc, span);
-    }
-    case "SType": {
-      const { name, nameSpan, params, ctors, alias, aliasType, span } = $match;
-      return Ast.SType(name, nameSpan, params, ctors, alias, aliasType, exported, doc, span);
-    }
-    default: {
-      const other = $match;
-      return other;
-    }
-  }
-};
 const parseExprStmt: <B>(
   toks: LocTok[],
   pos: number,
@@ -890,6 +751,45 @@ const applyTag: <B>(
           )
         : (errAt("`@tag` must precede a variant type", lt) as Result<Stmt[], PErr>))(stmts),
 );
+/**
+ * The declaration at `pos`. The keywords before it are in `head`.
+ */
+const parseDecl = (
+  toks: LocTok[],
+  pos: number,
+  head: DeclHead,
+  tmp: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Stmt[], number, number], PErr> => {
+  const $match = tokAt(toks, pos).tok;
+  switch ($match._tag) {
+    case "TType": {
+      return _Result_map(
+        ([s, p]: [Stmt, number]) => _tuple([s], p, tmp),
+        parseType(toks, pos, head),
+      );
+    }
+    case "TExtern": {
+      return _Result_map(
+        ([s, p]: [Stmt, number]) => _tuple([s], p, tmp),
+        parseExtern(toks, pos, head),
+      );
+    }
+    case "TLet": {
+      return parseLet(toks, pos, head, tmp, hooks);
+    }
+    default: {
+      return errAt("`export` must precede let, type, or extern", tokAt(toks, pos)) as Result<
+        [Stmt[], number, number],
+        PErr
+      >;
+    }
+  }
+};
 const parseStmt$ = (
   toks: LocTok[],
   pos: number,
@@ -901,85 +801,35 @@ const parseStmt$ = (
   ) => Result<Option<[Expr, number]>, PErr>)[],
 ): Result<[Stmt[], number, number], PErr> => {
   const lt: LocTok = tokAt(toks, pos);
-  const doc: Option<string> = lt.doc;
-  const $match = lt.tok;
-  switch ($match._tag) {
-    case "TImport": {
-      return _Result_map(([s, p]: [Stmt, number]) => _tuple([s], p, tmp), parseImport(toks, pos));
-    }
-    case "TAt": {
-      return ((_v) =>
-        _v._tag === "TId" && _v.value === "tag"
-          ? _Result_flatMap(
-              ([key, p]) =>
-                _Result_flatMap(
-                  ([stmts, p2, tmp2]) =>
-                    _Result_map(
-                      (out: Stmt[]) => _tuple(out, p2, tmp2),
-                      applyTag(key, doc, lt, stmts),
+  const headOf: (a: boolean) => DeclHead = (exported) => ({
+    start: spanOf(lt),
+    exported: exported,
+    doc: lt.doc,
+  });
+  return ((_v) =>
+    _v._tag === "TImport"
+      ? _Result_map(([s, p]: [Stmt, number]) => _tuple([s], p, tmp), parseImport(toks, pos))
+      : _v._tag === "TAt"
+        ? ((_v) =>
+            _v._tag === "TId" && _v.value === "tag"
+              ? _Result_flatMap(
+                  ([key, p]) =>
+                    _Result_flatMap(
+                      ([stmts, p2, tmp2]) =>
+                        _Result_map(
+                          (out: Stmt[]) => _tuple(out, p2, tmp2),
+                          applyTag(key, lt.doc, lt, stmts),
+                        ),
+                      parseStmt$(toks, p, tmp, hooks),
                     ),
-                  parseStmt$(toks, p, tmp, hooks),
-                ),
-              parseAttr("tag", toks, pos),
-            )
-          : parseExprStmt(toks, pos, tmp, hooks))(tokAt(toks, pos + 1).tok);
-    }
-    case "TExport": {
-      const exportSp: SpanAt = spanOf(lt);
-      const $match$ = tokAt(toks, pos + 1).tok;
-      switch ($match$._tag) {
-        case "TType": {
-          return _Result_map(
-            ([s, p]: [Stmt, number]) =>
-              _tuple([widenToExport(exportSp, setTypeMeta(true, doc, s))], p, tmp),
-            parseType(toks, pos + 1),
-          );
-        }
-        case "TExtern": {
-          return _Result_map(
-            ([s, p]: [Stmt, number]) =>
-              _tuple([widenToExport(exportSp, setExternMeta(true, doc, s))], p, tmp),
-            parseExtern(toks, pos + 1),
-          );
-        }
-        case "TLet": {
-          return _Result_map(
-            ([stmts, p, tmp2]: [Stmt[], number, number]) =>
-              _tuple(widenHeadToExport(exportSp, map(setLetMeta(true, doc), stmts)), p, tmp2),
-            parseLet(toks, pos + 1, tmp, hooks),
-          );
-        }
-        default: {
-          return errAt(
-            "`export` must precede let, type, or extern",
-            tokAt(toks, pos + 1),
-          ) as Result<[Stmt[], number, number], PErr>;
-        }
-      }
-    }
-    case "TType": {
-      return _Result_map(
-        ([s, p]: [Stmt, number]) => _tuple([setTypeMeta(false, doc, s)], p, tmp),
-        parseType(toks, pos),
-      );
-    }
-    case "TExtern": {
-      return _Result_map(
-        ([s, p]: [Stmt, number]) => _tuple([setExternMeta(false, doc, s)], p, tmp),
-        parseExtern(toks, pos),
-      );
-    }
-    case "TLet": {
-      return _Result_map(
-        ([stmts, p, tmp2]: [Stmt[], number, number]) =>
-          _tuple(map(setLetMeta(false, doc), stmts), p, tmp2),
-        parseLet(toks, pos, tmp, hooks),
-      );
-    }
-    default: {
-      return parseExprStmt(toks, pos, tmp, hooks);
-    }
-  }
+                  parseAttr("tag", toks, pos),
+                )
+              : parseExprStmt(toks, pos, tmp, hooks))(tokAt(toks, pos + 1).tok)
+        : _v._tag === "TExport"
+          ? parseDecl(toks, pos + 1, headOf(true), tmp, hooks)
+          : _v._tag === "TType" || _v._tag === "TExtern" || _v._tag === "TLet"
+            ? parseDecl(toks, pos, headOf(false), tmp, hooks)
+            : parseExprStmt(toks, pos, tmp, hooks))(lt.tok);
 };
 export const parseStmt: _Curry<
   [
@@ -994,63 +844,3 @@ export const parseStmt: _Curry<
   ],
   Result<[Stmt[], number, number], PErr>
 > = _curry(4, parseStmt$);
-/**
- * `export` precedes the statement it modifies, so the keyword is outside the
- * span the inner parser built. Grow the statement to cover it. Only the FIRST
- * statement of a group: `export let { x, y } = e` desugars to a header plus one
- * field-access `let` per name, and those keep their own field spans.
- */
-const widenToExport: <A>(start: { start: number } & A, s: Stmt) => Stmt = _curry(
-  2,
-  <A>(start: { start: number } & A, s: Stmt) => {
-    const $match = s;
-    switch ($match._tag) {
-      case "SLet": {
-        const { name, nameSpan, annot, value, exported, doc, span } = $match;
-        return Ast.SLet(name, nameSpan, annot, value, exported, doc, spanning(start, span));
-      }
-      case "SType": {
-        const { name, nameSpan, params, ctors, alias, aliasType, exported, doc, span } = $match;
-        return Ast.SType(
-          name,
-          nameSpan,
-          params,
-          ctors,
-          alias,
-          aliasType,
-          exported,
-          doc,
-          spanning(start, span),
-        );
-      }
-      case "SExtern": {
-        const { name, nameSpan, params, typeExpr, module, imported, curried, exported, doc, span } =
-          $match;
-        return Ast.SExtern(
-          name,
-          nameSpan,
-          params,
-          typeExpr,
-          module,
-          imported,
-          curried,
-          exported,
-          doc,
-          spanning(start, span),
-        );
-      }
-      default: {
-        const other = $match;
-        return other;
-      }
-    }
-  },
-);
-const widenHeadToExport: <A>(start: { start: number } & A, stmts: Stmt[]) => Stmt[] = _curry(
-  2,
-  <A>(start: { start: number } & A, stmts: Stmt[]) =>
-    ((_v) =>
-      _v.length >= 1
-        ? (([head, ...rest]) => _Array_prepend(widenToExport(start, head), rest))(_v)
-        : stmts)(stmts),
-);

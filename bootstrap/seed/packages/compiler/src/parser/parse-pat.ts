@@ -13,7 +13,9 @@ import {
   _Result_flatMap,
   _Result_map,
   _curry,
+  _keyOf,
   _tuple,
+  eq,
   lt,
 } from "@mochi/compiler/runtime";
 
@@ -31,8 +33,8 @@ import {
   keywordText,
   expectLabel,
   isUpper,
-  sepBy,
-  listUntil,
+  sepTo,
+  listTo,
 } from "./cursor";
 import {
   TLparen,
@@ -61,15 +63,11 @@ const parseCtorArgs = (
   tokAt(toks, pos).tok._tag === "TLparen"
     ? _Result_flatMap(
         ([args, p]) =>
-          _Result_flatMap(
-            (p2) =>
-              Ok(_tuple(Ast.PCtor(ctor, args, ns, toEnd(nameSpan, toks, p2)), p2)) as Result<
-                [Pattern, number],
-                PErr
-              >,
-            expectTok(TRparen as Tok, toks, p),
-          ),
-        listUntil(TRparen as Tok, parsePattern, toks, pos + 1),
+          Ok(_tuple(Ast.PCtor(ctor, args, ns, toEnd(nameSpan, toks, p)), p)) as Result<
+            [Pattern, number],
+            PErr
+          >,
+        listTo(TRparen as Tok, parsePattern, toks, pos + 1),
       )
     : (Ok(_tuple(Ast.PCtor(ctor, [] as Pattern[], ns, toEnd(nameSpan, toks, pos)), pos)) as Result<
         [Pattern, number],
@@ -96,37 +94,30 @@ const parsePatternAtom = (toks: LocTok[], pos: number): Result<[Pattern, number]
                 >)
               : _Result_flatMap(
                   ([elems, p]) =>
-                    _Result_flatMap(
-                      (p2) =>
-                        Ok(
-                          ((_v) =>
-                            _v.length === 1
-                              ? (([single]) => _tuple(single, p2))(_v)
-                              : ((many) => _tuple(Ast.PTuple(many, toEnd(sp, toks, p2)), p2))(_v))(
-                            elems,
-                          ),
-                        ) as Result<[Pattern, number], PErr>,
-                      expectTok(TRparen as Tok, toks, p),
-                    ),
-                  sepBy(parsePattern, toks, pos + 1, [] as Pattern[]),
+                    Ok(
+                      ((_v) =>
+                        _v.length === 1
+                          ? (([single]) => _tuple(single, p))(_v)
+                          : ((many) => _tuple(Ast.PTuple(many, toEnd(sp, toks, p)), p))(_v))(elems),
+                    ) as Result<[Pattern, number], PErr>,
+                  sepTo(TRparen as Tok, parsePattern, toks, pos + 1, [] as Pattern[]),
                 )
             : _v._tag === "TLbrace"
               ? _Result_flatMap(
                   ([fields, p]) =>
-                    _Result_flatMap(
-                      (p2) =>
-                        Ok(_tuple(Ast.PRecord(fields, toEnd(sp, toks, p2)), p2)) as Result<
-                          [Pattern, number],
-                          PErr
-                        >,
-                      expectTok(TRbrace as Tok, toks, p),
-                    ),
-                  listUntil(TRbrace as Tok, parsePatField, toks, pos + 1),
+                    Ok(_tuple(Ast.PRecord(fields, toEnd(sp, toks, p)), p)) as Result<
+                      [Pattern, number],
+                      PErr
+                    >,
+                  listTo(TRbrace as Tok, parsePatField, toks, pos + 1),
                 )
               : _v._tag === "TLbracket"
-                ? parseArrPattern(toks, pos)
+                ? parseSeqPattern(toks, sp, pos + 1, TRbracket as Tok, Ast.PArr)
                 : _v._tag === "TAt"
-                  ? parseListPattern(toks, pos)
+                  ? _Result_flatMap(
+                      (p) => parseSeqPattern(toks, sp, p, TRbrace as Tok, Ast.PList),
+                      expectTok(TLbrace as Tok, toks, pos + 1),
+                    )
                   : _v._tag === "TId" && _v.value === "_"
                     ? (Ok(_tuple(Ast.PWild(sp), pos + 1)) as Result<[Pattern, number], PErr>)
                     : _v._tag === "TId"
@@ -224,64 +215,36 @@ const patElemsLoop = (
     }
   }
 };
-const parseArrPattern = (toks: LocTok[], pos: number): Result<[Pattern, number], PErr> => {
-  const start: SpanAt = spanOf(tokAt(toks, pos));
-  return _Result_flatMap(
-    (p) =>
-      tokAt(toks, p).tok._tag === "TRbracket"
-        ? (Ok(
-            _tuple(
-              Ast.PArr([] as Pattern[], None as Option<Pattern>, toEnd(start, toks, p + 1)),
-              p + 1,
-            ),
-          ) as Result<[Pattern, number], PErr>)
-        : _Result_flatMap(
-            ([elems, rest, p2]) =>
-              restOk(rest)
-                ? _Result_map(
-                    (p3: number) => _tuple(Ast.PArr(elems, rest, toEnd(start, toks, p3)), p3),
-                    expectTok(TRbracket as Tok, toks, p2),
-                  )
-                : (errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2)) as Result<
-                    [Pattern, number],
-                    PErr
-                  >),
-            patElemsLoop(toks, p, [] as Pattern[]),
-          ),
-    expectTok(TLbracket as Tok, toks, pos),
-  );
-};
-const parseListPattern = (toks: LocTok[], pos: number): Result<[Pattern, number], PErr> => {
-  const start: SpanAt = spanOf(tokAt(toks, pos));
-  return _Result_flatMap(
-    (p) =>
-      _Result_flatMap(
-        (p1) =>
-          tokAt(toks, p1).tok._tag === "TRbrace"
-            ? (Ok(
-                _tuple(
-                  Ast.PList([] as Pattern[], None as Option<Pattern>, toEnd(start, toks, p1 + 1)),
-                  p1 + 1,
-                ),
-              ) as Result<[Pattern, number], PErr>)
-            : _Result_flatMap(
-                ([elems, rest, p2]) =>
-                  restOk(rest)
-                    ? _Result_map(
-                        (p3: number) => _tuple(Ast.PList(elems, rest, toEnd(start, toks, p3)), p3),
-                        expectTok(TRbrace as Tok, toks, p2),
-                      )
-                    : (errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2)) as Result<
-                        [Pattern, number],
-                        PErr
-                      >),
-                patElemsLoop(toks, p1, [] as Pattern[]),
-              ),
-        expectTok(TLbrace as Tok, toks, p),
-      ),
-    expectTok(TAt as Tok, toks, pos),
-  );
-};
+/**
+ * The elements after an opening bracket, up to and with `close`.
+ */
+const parseSeqPattern = (
+  toks: LocTok[],
+  start: SpanAt,
+  pos: number,
+  close: Tok,
+  build: (a: Pattern[], b: Option<Pattern>, c: SpanAt) => Pattern,
+): Result<[Pattern, number], PErr> =>
+  eq(tokAt(toks, pos).tok, close)
+    ? (Ok(
+        _tuple(
+          build([] as Pattern[], None as Option<Pattern>, toEnd(start, toks, pos + 1)),
+          pos + 1,
+        ),
+      ) as Result<[Pattern, number], PErr>)
+    : _Result_flatMap(
+        ([elems, rest, p]) =>
+          restOk(rest)
+            ? _Result_map(
+                (p2: number) => _tuple(build(elems, rest, toEnd(start, toks, p2)), p2),
+                expectTok(close, toks, p),
+              )
+            : (errAt("list `...` rest must bind a name or `_`", tokAt(toks, p)) as Result<
+                [Pattern, number],
+                PErr
+              >),
+        patElemsLoop(toks, pos, [] as Pattern[]),
+      );
 const parsePatField$ = (toks: LocTok[], pos: number): Result<[PatField, number], PErr> => {
   const lt = tokAt(toks, pos);
   return _Result_flatMap(

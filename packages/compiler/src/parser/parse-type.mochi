@@ -11,8 +11,8 @@ import {
   expectTok,
   expectId,
   isUpper,
-  sepBy,
-  listUntil
+  sepTo,
+  listTo
 } from "./cursor.mochi"
 import {
   TTarrow,
@@ -22,6 +22,7 @@ import {
   TLbracket,
   TRbracket,
   TDot,
+  TColon,
   TLt,
   TGt,
   TComma,
@@ -41,14 +42,14 @@ let parseTypeAtom = (toks, pos) =>
             // `(a, b)` is a tuple type; a lone `(t)` is just grouping.
             let? (inner, p) = parseTypeExpr(toks, pos + 1) in
               tokAt(toks, p).tok == TComma
-                ? let? (elems, p2) = sepBy(
+                ? let? (elems, p2) = sepTo(
+                  TRparen,
                   parseTypeExpr,
                   toks,
                   p + 1,
                   [inner]
                 ) in
-                let? p3 = expectTok(TRparen, toks, p2) in
-                  Ok((Ast.TyTuple(elems, toEnd(sp, toks, p3)), p3))
+                  Ok((Ast.TyTuple(elems, toEnd(sp, toks, p2)), p2))
                 : expectTok(TRparen, toks, p) |> Result.map(p2 => (inner, p2))
       | TLbracket => let? (elem, p) = parseTypeExpr(toks, pos + 1) in
         let? p2 = expectTok(TRbracket, toks, p) in
@@ -98,34 +99,27 @@ let legacyTypeArgsLoop = (toks, pos, acc, lastSp) =>
       toks->legacyTypeArgsLoop(p, Array.append(a, acc), Some(typeSpan(a)))
     : Ok((acc, lastSp, pos))
 
+/// The arguments after `head`, whose span is `sp`. `build` makes the applied
+/// type from them and its whole span; without arguments the type is `head`.
+let applied = (toks, pos, head, sp, build) =>
+  tokAt(toks, pos).tok == TLt
+    ? let? (args, p) = listTo(TGt, parseTypeExpr, toks, pos + 1) in
+      Ok((build(args, toEnd(sp, toks, p)), p))
+    : let? (args, lastSp, p) = toks->legacyTypeArgsLoop(pos, [], None) in
+      Ok(
+        switch lastSp {
+          | None => (head, p)
+          | Some(ls) => (build(args, spanning(sp, ls)), p)
+        }
+      )
+
 export let parseTypeApp = (toks, pos) =>
   let? (head, p) = toks->parseTypeAtom(pos) in
     switch head {
-      | Ast.TyName(name, sp) when isUpper(name) => tokAt(toks, p).tok == TLt
-          ? let? (args, p1) = listUntil(TGt, parseTypeExpr, toks, p + 1) in
-          let? p2 = expectTok(TGt, toks, p1) in
-            Ok((Ast.TyApp(name, args, toEnd(sp, toks, p2)), p2))
-          : let? (args, lastSp, p2) = toks->legacyTypeArgsLoop(p, [], None) in
-            Ok(
-              switch lastSp {
-                | None => (head, p2)
-                | Some(ls) => (Ast.TyApp(name, args, spanning(sp, ls)), p2)
-              }
-            )
-      | Ast.TyQual(alias, nm, nameSpan, _, sp) => tokAt(toks, p).tok == TLt
-          ? let? (args, p1) = listUntil(TGt, parseTypeExpr, toks, p + 1) in
-          let? p2 = expectTok(TGt, toks, p1) in
-            Ok((Ast.TyQual(alias, nm, nameSpan, args, toEnd(sp, toks, p2)), p2))
-          : let? (args, lastSp, p2) = toks->legacyTypeArgsLoop(p, [], None) in
-            Ok(
-              switch lastSp {
-                | None => (head, p2)
-                | Some(ls) => (
-                    Ast.TyQual(alias, nm, nameSpan, args, spanning(sp, ls)),
-                    p2
-                  )
-              }
-            )
+      | Ast.TyName(name, sp) when isUpper(name) => applied(toks, p, head, sp, (args, whole) =>
+          Ast.TyApp(name, args, whole))
+      | Ast.TyQual(alias, nm, nameSpan, _, sp) => applied(toks, p, head, sp, (args, whole) =>
+          Ast.TyQual(alias, nm, nameSpan, args, whole))
       | _ => Ok((head, p))
     }
 
@@ -155,3 +149,9 @@ export let parseTypeExpr = (toks, pos) =>
       ? let? (to, p2) = toks->parseTypeExpr(p + 1) in
         Ok((Ast.TyArrow(from, to, spanning(typeSpan(from), typeSpan(to))), p2))
       : Ok((from, p))
+
+/// An optional `: T` after a binding or parameter name (ADR 0044).
+export let parseAnnot = (toks, pos) =>
+  tokAt(toks, pos).tok == TColon
+    ? parseTypeExpr(toks, pos + 1) |> Result.map(((t, p)) => (Some(t), p))
+    : Ok((None, pos))

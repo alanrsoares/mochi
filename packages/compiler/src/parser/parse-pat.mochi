@@ -14,8 +14,8 @@ import {
   keywordText,
   expectLabel,
   isUpper,
-  sepBy,
-  listUntil
+  sepTo,
+  listTo
 } from "./cursor.mochi"
 import {
   TLparen,
@@ -39,9 +39,8 @@ import {
 // `ns` is `Some(alias)` for a qualified `Alias.Ctor(…)` (ADR 0002), else None.
 let parseCtorArgs = (toks, ctor, ns, nameSpan, pos) =>
   tokAt(toks, pos).tok == TLparen
-    ? let? (args, p) = listUntil(TRparen, parsePattern, toks, pos + 1) in
-    let? p2 = expectTok(TRparen, toks, p) in
-      Ok((Ast.PCtor(ctor, args, ns, toEnd(nameSpan, toks, p2)), p2))
+    ? let? (args, p) = listTo(TRparen, parsePattern, toks, pos + 1) in
+      Ok((Ast.PCtor(ctor, args, ns, toEnd(nameSpan, toks, p)), p))
     : Ok((Ast.PCtor(ctor, [], ns, toEnd(nameSpan, toks, pos)), pos))
 
 let parsePatternAtom = (toks, pos) =>
@@ -57,24 +56,25 @@ let parsePatternAtom = (toks, pos) =>
           ? Ok((Ast.PUnit(toEnd(sp, toks, pos + 2)), pos + 2))
           :
             // `(p, p, …)` destructures a tuple; a lone `(p)` is just grouping.
-            let? (elems, p) = sepBy(parsePattern, toks, pos + 1, []) in
-            let? p2 = expectTok(TRparen, toks, p) in
+            let? (elems, p) = sepTo(TRparen, parsePattern, toks, pos + 1, []) in
               Ok(
                 switch elems {
-                  | [single] => (single, p2)
-                  | many => (Ast.PTuple(many, toEnd(sp, toks, p2)), p2)
+                  | [single] => (single, p)
+                  | many => (Ast.PTuple(many, toEnd(sp, toks, p)), p)
                 }
               )
-      | TLbrace => let? (fields, p) = listUntil(
+      | TLbrace => let? (fields, p) = listTo(
           TRbrace,
           parsePatField,
           toks,
           pos + 1
         ) in
-        let? p2 = expectTok(TRbrace, toks, p) in
-          Ok((Ast.PRecord(fields, toEnd(sp, toks, p2)), p2))
-      | TLbracket => parseArrPattern(toks, pos)
-      | TAt => parseListPattern(toks, pos)
+          Ok((Ast.PRecord(fields, toEnd(sp, toks, p)), p))
+      | TLbracket => toks->parseSeqPattern(sp, pos + 1, TRbracket, Ast.PArr)
+      | TAt =>
+        // `@{}` / `@{head, ...tail}` lazy-List pattern; check restricts the forms.
+        let? p = expectTok(TLbrace, toks, pos + 1) in
+          toks->parseSeqPattern(sp, p, TRbrace, Ast.PList)
       | TId("_") => Ok((Ast.PWild(sp), pos + 1))
       | TId(name) => tokAt(toks, pos + 1).tok == TDot
           ? let? (c, p1) = expectId(toks, pos + 2) in
@@ -120,31 +120,15 @@ let patElemsLoop = (toks, pos, acc) => switch tokAt(toks, pos).tok {
         : Ok((elems, None, p))
 }
 
-let parseArrPattern = (toks, pos) =>
-  let start = spanOf(tokAt(toks, pos)) in
-  let? p = expectTok(TLbracket, toks, pos) in
-    tokAt(toks, p).tok == TRbracket
-      ? Ok((Ast.PArr([], None, toEnd(start, toks, p + 1)), p + 1))
-      : let? (elems, rest, p2) = patElemsLoop(toks, p, []) in
-        restOk(rest)
-          ? expectTok(TRbracket, toks, p2)
-            |> Result.map(p3 =>
-              (Ast.PArr(elems, rest, toEnd(start, toks, p3)), p3))
-          : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2))
-
-// `@{}` / `@{head, ...tail}` lazy-List pattern; check.ts restricts the forms.
-let parseListPattern = (toks, pos) =>
-  let start = spanOf(tokAt(toks, pos)) in
-  let? p = expectTok(TAt, toks, pos) in
-  let? p1 = expectTok(TLbrace, toks, p) in
-    tokAt(toks, p1).tok == TRbrace
-      ? Ok((Ast.PList([], None, toEnd(start, toks, p1 + 1)), p1 + 1))
-      : let? (elems, rest, p2) = patElemsLoop(toks, p1, []) in
-        restOk(rest)
-          ? expectTok(TRbrace, toks, p2)
-            |> Result.map(p3 =>
-              (Ast.PList(elems, rest, toEnd(start, toks, p3)), p3))
-          : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p2))
+/// The elements after an opening bracket, up to and with `close`.
+let parseSeqPattern = (toks, start, pos, close, build) =>
+  tokAt(toks, pos).tok == close
+    ? Ok((build([], None, toEnd(start, toks, pos + 1)), pos + 1))
+    : let? (elems, rest, p) = patElemsLoop(toks, pos, []) in
+      restOk(rest)
+        ? expectTok(close, toks, p)
+          |> Result.map(p2 => (build(elems, rest, toEnd(start, toks, p2)), p2))
+        : errAt("list `...` rest must bind a name or `_`", tokAt(toks, p))
 
 // `{ x }` puns to binding `x`; `{ x: pat }` matches `x` against a full pattern.
 let parsePatField = (toks, pos) =>

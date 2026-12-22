@@ -295,7 +295,7 @@ const isOneLine: (v: string) => boolean = (v: string) =>
  * A directive is one line: a string with a line break stays a statement, so
  * its raw text never has to survive emit or formatting.
  */
-export const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
+const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
   let i: number = 0;
   while (true) {
     const _step = ((_v) =>

@@ -78,14 +78,13 @@ import {
   expectId,
   keywordText,
   expectLabel,
-  expectIn,
-  sepBy,
-  sepByH,
-  listUntil,
-  listUntilH,
+  expectWord,
+  sepTo,
+  listTo,
+  hooked,
 } from "./cursor";
 import { parsePattern } from "./parse-pat";
-import { parseTypeExpr } from "./parse-type";
+import { parseAnnot } from "./parse-type";
 import {
   TLet,
   TSwitch,
@@ -199,66 +198,54 @@ const parseParam = (toks: LocTok[], pos: number): Result<[LamParam, number], PEr
     case "TLbrace": {
       return _Result_flatMap(
         ([fields, p]) =>
-          _Result_flatMap(
-            (p2) =>
-              Ok(
-                _tuple(
-                  Ast.LPSpanned(
-                    Ast.LPRecord(map((f: Name) => f.name, fields)),
-                    map((f: Name) => f.span, fields),
-                  ),
-                  p2,
-                ),
-              ) as Result<[LamParam, number], PErr>,
-            expectTok(TRbrace as Tok, toks, p),
-          ),
-        listUntil(TRbrace as Tok, expectId, toks, pos + 1),
+          Ok(
+            _tuple(
+              Ast.LPSpanned(
+                Ast.LPRecord(map((f: Name) => f.name, fields)),
+                map((f: Name) => f.span, fields),
+              ),
+              p,
+            ),
+          ) as Result<[LamParam, number], PErr>,
+        listTo(TRbrace as Tok, expectId, toks, pos + 1),
       );
     }
     case "TLparen": {
       return _Result_flatMap(
         ([names, p]) =>
-          _Result_flatMap(
-            (p2) =>
-              Ok(
-                ((_v) =>
-                  _v.length === 1
-                    ? (([single]) =>
-                        _tuple(
-                          Ast.LPSpanned(Ast.LPName(single.name, None as Option<TypeExpr>), [
-                            single.span,
-                          ]),
-                          p2,
-                        ))(_v)
-                    : ((many) =>
-                        _tuple(
-                          Ast.LPSpanned(
-                            Ast.LPTuple(map((n: Name) => n.name, many)),
-                            map((n: Name) => n.span, many),
-                          ),
-                          p2,
-                        ))(_v))(names),
-              ) as Result<[LamParam, number], PErr>,
-            expectTok(TRparen as Tok, toks, p),
-          ),
-        sepBy(expectId, toks, pos + 1, [] as Name[]),
+          Ok(
+            ((_v) =>
+              _v.length === 1
+                ? (([single]) =>
+                    _tuple(
+                      Ast.LPSpanned(Ast.LPName(single.name, None as Option<TypeExpr>), [
+                        single.span,
+                      ]),
+                      p,
+                    ))(_v)
+                : ((many) =>
+                    _tuple(
+                      Ast.LPSpanned(
+                        Ast.LPTuple(map((n: Name) => n.name, many)),
+                        map((n: Name) => n.span, many),
+                      ),
+                      p,
+                    ))(_v))(names),
+          ) as Result<[LamParam, number], PErr>,
+        sepTo(TRparen as Tok, expectId, toks, pos + 1, [] as Name[]),
       );
     }
     default: {
       return _Result_flatMap(
         ([nm, p]) =>
-          tokAt(toks, p).tok._tag === "TColon"
-            ? _Result_map(
-                ([annot, p2]: [TypeExpr, number]) =>
-                  _tuple(
-                    Ast.LPSpanned(Ast.LPName(nm.name, Some(annot) as Option<TypeExpr>), [nm.span]),
-                    p2,
-                  ),
-                parseTypeExpr(toks, p + 1),
-              )
-            : (Ok(
-                _tuple(Ast.LPSpanned(Ast.LPName(nm.name, None as Option<TypeExpr>), [nm.span]), p),
-              ) as Result<[LamParam, number], PErr>),
+          _Result_flatMap(
+            ([annot, p2]) =>
+              Ok(_tuple(Ast.LPSpanned(Ast.LPName(nm.name, annot), [nm.span]), p2)) as Result<
+                [LamParam, number],
+                PErr
+              >,
+            parseAnnot(toks, p),
+          ),
         expectId(toks, pos),
       );
     }
@@ -307,15 +294,7 @@ const parseLabeledParam = (
                           p3,
                         ),
                       ) as Result<[LamParam, number], PErr>),
-                tokAt(toks, p2).tok._tag === "TColon"
-                  ? _Result_map(
-                      ([t, k]: [TypeExpr, number]) => _tuple(Some(t) as Option<TypeExpr>, k),
-                      parseTypeExpr(toks, p2 + 1),
-                    )
-                  : (Ok(_tuple(None as Option<TypeExpr>, p2)) as Result<
-                      [Option<TypeExpr>, number],
-                      PErr
-                    >),
+                parseAnnot(toks, p2),
               ))(optional ? p1 + 1 : p1))(tokAt(toks, p1).tok._tag === "TQuestion"),
         expectLabel(toks, p0),
       ),
@@ -401,28 +380,24 @@ const parseLambda = (
       return _Result_flatMap(
         (p) =>
           _Result_flatMap(
-            ([params, p2]) =>
-              _Result_flatMap(
-                (p3) =>
-                  labeledTrailing(params, false)
-                    ? _Result_flatMap(
-                        (p4) =>
-                          _Result_flatMap(
-                            ([body, p5]) =>
-                              Ok(
-                                _tuple(Ast.ELambda(params, body, toEnd(start, toks, p5)), p5),
-                              ) as Result<[Expr, number], PErr>,
-                            parseLambdaBody(toks, p4, hooks),
-                          ),
-                        expectTok(TArrow as Tok, toks, p3),
-                      )
-                    : (errAt(
-                        "labeled parameters must be a trailing group",
-                        tokAt(toks, p),
-                      ) as Result<[Expr, number], PErr>),
-                expectTok(TRparen as Tok, toks, p2),
-              ),
-            listUntilH(TRparen as Tok, parseLamParam, toks, p, hooks),
+            ([params, p3]) =>
+              labeledTrailing(params, false)
+                ? _Result_flatMap(
+                    (p4) =>
+                      _Result_flatMap(
+                        ([body, p5]) =>
+                          Ok(
+                            _tuple(Ast.ELambda(params, body, toEnd(start, toks, p5)), p5),
+                          ) as Result<[Expr, number], PErr>,
+                        parseLambdaBody(toks, p4, hooks),
+                      ),
+                    expectTok(TArrow as Tok, toks, p3),
+                  )
+                : (errAt("labeled parameters must be a trailing group", tokAt(toks, p)) as Result<
+                    [Expr, number],
+                    PErr
+                  >),
+            listTo(TRparen as Tok, hooked(parseLamParam, hooks), toks, p),
           ),
         expectTok(TLparen as Tok, toks, pos),
       );
@@ -483,6 +458,63 @@ const arrowBodyIsDoBlock = (toks: LocTok[], pos: number, depth: number): boolean
     }
   }
 };
+/**
+ * `= value in body`, the rest of every local binding.
+ */
+const bindingRest = (
+  toks: LocTok[],
+  pos: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Expr, Expr, number], PErr> =>
+  _Result_flatMap(
+    (p) =>
+      _Result_flatMap(
+        ([value, p1]) =>
+          _Result_flatMap(
+            (p2) =>
+              _Result_flatMap(
+                ([body, p3]) => Ok(_tuple(value, body, p3)) as Result<[Expr, Expr, number], PErr>,
+                parseExpr$(toks, p2, hooks),
+              ),
+            expectWord("in", "after let binding", toks, p1),
+          ),
+        parseExpr$(toks, p, hooks),
+      ),
+    expectTok(TEq as Tok, toks, pos),
+  );
+/**
+ * `let? param = …` or `let! param = …`, from the parameter on: the Option|Result
+ * or Task bind (ADR 0005, ADR 0079). `let?` is tagged as Result; infer may
+ * rewrite it to Option.
+ */
+const parseLetBind = (
+  toks: LocTok[],
+  start: SpanAt,
+  monad: string,
+  pos: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Expr, number], PErr> => {
+  const paramSpan: SpanAt = spanOf(tokAt(toks, pos));
+  return _Result_flatMap(
+    ([param, p]) =>
+      _Result_flatMap(
+        ([value, body, p1]) =>
+          Ok(
+            _tuple(Ast.ELetBind(param, paramSpan, monad, value, body, toEnd(start, toks, p1)), p1),
+          ) as Result<[Expr, number], PErr>,
+        bindingRest(toks, p, hooks),
+      ),
+    parseParam(toks, pos),
+  );
+};
 const parseLetIn = (
   toks: LocTok[],
   pos: number,
@@ -495,125 +527,60 @@ const parseLetIn = (
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
     (p) =>
-      tokAt(toks, p).tok._tag === "TQuestion" || tokAt(toks, p).tok._tag === "TBang"
-        ? ((monad: string) =>
-            ((paramSpan: SpanAt) =>
-              _Result_flatMap(
-                ([param, p1]) =>
+      ((_v) =>
+        _v._tag === "TQuestion"
+          ? parseLetBind(toks, start, "Result", p + 1, hooks)
+          : _v._tag === "TBang"
+            ? parseLetBind(toks, start, "Task", p + 1, hooks)
+            : _v._tag === "TLparen"
+              ? ((paramStart: SpanAt) =>
                   _Result_flatMap(
-                    (p2) =>
+                    ([param, p1]) =>
                       _Result_flatMap(
-                        ([value, p3]) =>
-                          _Result_flatMap(
-                            (p4) =>
-                              _Result_flatMap(
-                                ([body, p5]) =>
-                                  Ok(
-                                    _tuple(
-                                      Ast.ELetBind(
-                                        param,
-                                        paramSpan,
-                                        monad,
-                                        value,
-                                        body,
-                                        toEnd(start, toks, p5),
-                                      ),
-                                      p5,
-                                    ),
-                                  ) as Result<[Expr, number], PErr>,
-                                parseExpr$(toks, p4, hooks),
-                              ),
-                            expectIn(toks, p3),
-                          ),
-                        parseExpr$(toks, p2, hooks),
-                      ),
-                    expectTok(TEq as Tok, toks, p1),
-                  ),
-                parseParam(toks, p + 1),
-              ))(spanOf(tokAt(toks, p + 1))))(
-            tokAt(toks, p).tok._tag === "TQuestion" ? "Result" : "Task",
-          )
-        : tokAt(toks, p).tok._tag === "TLparen"
-          ? ((paramStart: SpanAt) =>
-              _Result_flatMap(
-                ([param, p1]) =>
-                  _Result_flatMap(
-                    (p2) =>
-                      _Result_flatMap(
-                        ([value, p3]) =>
-                          _Result_flatMap(
-                            (p4) =>
-                              _Result_flatMap(
-                                ([body, p5]) =>
-                                  ((fn: Expr) =>
-                                    Ok(
-                                      _tuple(
-                                        Ast.ECall(
-                                          fn,
-                                          [value],
-                                          None as Option<string>,
-                                          toEnd(start, toks, p5),
-                                        ),
-                                        p5,
-                                      ),
-                                    ) as Result<[Expr, number], PErr>)(
-                                    Ast.ELambda([param], body, toEnd(paramStart, toks, p5)),
-                                  ),
-                                parseExpr$(toks, p4, hooks),
-                              ),
-                            expectIn(toks, p3),
-                          ),
-                        parseExpr$(toks, p2, hooks),
-                      ),
-                    expectTok(TEq as Tok, toks, p1),
-                  ),
-                parseParam(toks, p),
-              ))(spanOf(tokAt(toks, p)))
-          : _Result_flatMap(
-              ([nm, p1]) =>
-                _Result_flatMap(
-                  ([annot, pA]) =>
-                    _Result_flatMap(
-                      (p2) =>
-                        _Result_flatMap(
-                          ([value, p3]) =>
-                            _Result_flatMap(
-                              (p4) =>
-                                _Result_flatMap(
-                                  ([body, p5]) =>
-                                    Ok(
-                                      _tuple(
-                                        Ast.ELetIn(
-                                          nm.name,
-                                          nm.span,
-                                          annot,
-                                          value,
-                                          body,
-                                          toEnd(start, toks, p5),
-                                        ),
-                                        p5,
-                                      ),
-                                    ) as Result<[Expr, number], PErr>,
-                                  parseExpr$(toks, p4, hooks),
+                        ([value, body, p2]) =>
+                          ((fn: Expr) =>
+                            Ok(
+                              _tuple(
+                                Ast.ECall(
+                                  fn,
+                                  [value],
+                                  None as Option<string>,
+                                  toEnd(start, toks, p2),
                                 ),
-                              expectIn(toks, p3),
-                            ),
-                          parseExpr$(toks, p2, hooks),
+                                p2,
+                              ),
+                            ) as Result<[Expr, number], PErr>)(
+                            Ast.ELambda([param], body, toEnd(paramStart, toks, p2)),
+                          ),
+                        bindingRest(toks, p1, hooks),
+                      ),
+                    parseParam(toks, p),
+                  ))(spanOf(tokAt(toks, p)))
+              : _Result_flatMap(
+                  ([nm, p1]) =>
+                    _Result_flatMap(
+                      ([annot, p2]) =>
+                        _Result_flatMap(
+                          ([value, body, p3]) =>
+                            Ok(
+                              _tuple(
+                                Ast.ELetIn(
+                                  nm.name,
+                                  nm.span,
+                                  annot,
+                                  value,
+                                  body,
+                                  toEnd(start, toks, p3),
+                                ),
+                                p3,
+                              ),
+                            ) as Result<[Expr, number], PErr>,
+                          bindingRest(toks, p2, hooks),
                         ),
-                      expectTok(TEq as Tok, toks, pA),
+                      parseAnnot(toks, p1),
                     ),
-                  tokAt(toks, p1).tok._tag === "TColon"
-                    ? _Result_map(
-                        ([ty, k]: [TypeExpr, number]) => _tuple(Some(ty) as Option<TypeExpr>, k),
-                        parseTypeExpr(toks, p1 + 1),
-                      )
-                    : (Ok(_tuple(None as Option<TypeExpr>, p1)) as Result<
-                        [Option<TypeExpr>, number],
-                        PErr
-                      >),
-                ),
-              expectId(toks, p),
-            ),
+                  expectId(toks, p),
+                ))(tokAt(toks, p).tok),
     expectTok(TLet as Tok, toks, pos),
   );
 };
@@ -1123,22 +1090,18 @@ const postfixLoop = (
   switch ($match._tag) {
     case "TLparen": {
       return _Result_flatMap(
-        ([parts, p]) =>
+        ([parts, p2]) =>
           _Result_flatMap(
-            (p2) =>
-              _Result_flatMap(
-                ([args, origin]) =>
-                  postfixLoop(
-                    toks,
-                    Ast.ECall(e, args, origin, toEnd(exprSpan(e), toks, p2)),
-                    p2,
-                    hooks,
-                  ),
-                callArgsOf(parts),
+            ([args, origin]) =>
+              postfixLoop(
+                toks,
+                Ast.ECall(e, args, origin, toEnd(exprSpan(e), toks, p2)),
+                p2,
+                hooks,
               ),
-            expectTok(TRparen as Tok, toks, p),
+            callArgsOf(parts),
           ),
-        listUntilH(TRparen as Tok, parseCallPart, toks, pos + 1, hooks),
+        listTo(TRparen as Tok, hooked(parseCallPart, hooks), toks, pos + 1),
       );
     }
     case "TDot": {
@@ -1208,15 +1171,11 @@ const parseParen = (
               tokAt(toks, p).tok._tag === "TComma"
                 ? _Result_flatMap(
                     ([elements, p2]) =>
-                      _Result_flatMap(
-                        (p3) =>
-                          Ok(_tuple(Ast.ETuple(elements, toEnd(sp, toks, p3)), p3)) as Result<
-                            [Expr, number],
-                            PErr
-                          >,
-                        expectTok(TRparen as Tok, toks, p2),
-                      ),
-                    sepByH(parseExpr, toks, p + 1, [first], hooks),
+                      Ok(_tuple(Ast.ETuple(elements, toEnd(sp, toks, p2)), p2)) as Result<
+                        [Expr, number],
+                        PErr
+                      >,
+                    sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p + 1, [first]),
                   )
                 : _Result_map(
                     (p2: number) => _tuple(first, p2),
@@ -1430,6 +1389,15 @@ const parseField: _Curry<
   ],
   Result<[Field, number], PErr>
 > = _curry(3, parseField$);
+const fieldsTo = (
+  toks: LocTok[],
+  pos: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[Field[], number], PErr> => listTo(TRbrace as Tok, hooked(parseField, hooks), toks, pos);
 const parseRecord = (
   toks: LocTok[],
   pos: number,
@@ -1449,21 +1417,17 @@ const parseRecord = (
                 (p2) =>
                   _Result_flatMap(
                     ([fields, p3]) =>
-                      _Result_flatMap(
-                        (p4) =>
-                          Ok(
-                            _tuple(
-                              Ast.ERecord(
-                                fields,
-                                Some(spreadExpr) as Option<Expr>,
-                                toEnd(start, toks, p4),
-                              ),
-                              p4,
-                            ),
-                          ) as Result<[Expr, number], PErr>,
-                        expectTok(TRbrace as Tok, toks, p3),
-                      ),
-                    listUntilH(TRbrace as Tok, parseField, toks, p2, hooks),
+                      Ok(
+                        _tuple(
+                          Ast.ERecord(
+                            fields,
+                            Some(spreadExpr) as Option<Expr>,
+                            toEnd(start, toks, p3),
+                          ),
+                          p3,
+                        ),
+                      ) as Result<[Expr, number], PErr>,
+                    fieldsTo(toks, p2, hooks),
                   ),
                 tokAt(toks, p1).tok._tag === "TRbrace"
                   ? (Ok(p1) as Result<number, PErr>)
@@ -1473,14 +1437,10 @@ const parseRecord = (
           )
         : _Result_flatMap(
             ([fields, p1]) =>
-              _Result_flatMap(
-                (p2) =>
-                  Ok(
-                    _tuple(Ast.ERecord(fields, None as Option<Expr>, toEnd(start, toks, p2)), p2),
-                  ) as Result<[Expr, number], PErr>,
-                expectTok(TRbrace as Tok, toks, p1),
-              ),
-            listUntilH(TRbrace as Tok, parseField, toks, p, hooks),
+              Ok(
+                _tuple(Ast.ERecord(fields, None as Option<Expr>, toEnd(start, toks, p1)), p1),
+              ) as Result<[Expr, number], PErr>,
+            fieldsTo(toks, p, hooks),
           ),
     expectTok(TLbrace as Tok, toks, pos),
   );
@@ -1515,6 +1475,19 @@ const parseSeqElem: _Curry<
   ],
   Result<[SeqElem, number], PErr>
 > = _curry(3, parseSeqElem$);
+/**
+ * Sequence elements up to and with `close`.
+ */
+const elemsTo = (
+  close: Tok,
+  toks: LocTok[],
+  pos: number,
+  hooks: ((
+    a: LocTok[],
+    b: number,
+    c: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
+  ) => Result<Option<[Expr, number]>, PErr>)[],
+): Result<[SeqElem[], number], PErr> => listTo(close, hooked(parseSeqElem, hooks), toks, pos);
 const parseArr = (
   toks: LocTok[],
   pos: number,
@@ -1529,15 +1502,11 @@ const parseArr = (
     (p) =>
       _Result_flatMap(
         ([elements, p2]) =>
-          _Result_flatMap(
-            (p3) =>
-              Ok(_tuple(Ast.EArr(elements, toEnd(start, toks, p3)), p3)) as Result<
-                [Expr, number],
-                PErr
-              >,
-            expectTok(TRbracket as Tok, toks, p2),
-          ),
-        listUntilH(TRbracket as Tok, parseSeqElem, toks, p, hooks),
+          Ok(_tuple(Ast.EArr(elements, toEnd(start, toks, p2)), p2)) as Result<
+            [Expr, number],
+            PErr
+          >,
+        elemsTo(TRbracket as Tok, toks, p, hooks),
       ),
     expectTok(TLbracket as Tok, toks, pos),
   );
@@ -1558,15 +1527,11 @@ const parseList = (
         (p1) =>
           _Result_flatMap(
             ([elements, p2]) =>
-              _Result_flatMap(
-                (p3) =>
-                  Ok(_tuple(Ast.EList(elements, toEnd(start, toks, p3)), p3)) as Result<
-                    [Expr, number],
-                    PErr
-                  >,
-                expectTok(TRbrace as Tok, toks, p2),
-              ),
-            listUntilH(TRbrace as Tok, parseSeqElem, toks, p1, hooks),
+              Ok(_tuple(Ast.EList(elements, toEnd(start, toks, p2)), p2)) as Result<
+                [Expr, number],
+                PErr
+              >,
+            elemsTo(TRbrace as Tok, toks, p1, hooks),
           ),
         expectTok(TLbrace as Tok, toks, p),
       ),
@@ -1621,85 +1586,70 @@ const parseHash = (
     (p) =>
       _Result_flatMap(
         (p1) =>
-          tokAt(toks, p1).tok._tag === "TRbrace"
-            ? _Result_flatMap(
-                (p2) =>
-                  Ok(_tuple(Ast.EMap([] as MapEntry[], toEnd(start, toks, p2)), p2)) as Result<
-                    [Expr, number],
-                    PErr
-                  >,
-                expectTok(TRbrace as Tok, toks, p1),
-              )
-            : tokAt(toks, p1).tok._tag === "TSpread"
-              ? _Result_flatMap(
-                  ([elements, p2]) =>
-                    _Result_flatMap(
-                      (p3) =>
-                        Ok(_tuple(Ast.ESet(elements, toEnd(start, toks, p3)), p3)) as Result<
-                          [Expr, number],
-                          PErr
-                        >,
-                      expectTok(TRbrace as Tok, toks, p2),
-                    ),
-                  listUntilH(TRbrace as Tok, parseSeqElem, toks, p1, hooks),
-                )
-              : _Result_flatMap(
-                  ([first, p2]) =>
-                    tokAt(toks, p2).tok._tag === "TColon"
-                      ? _Result_flatMap(
-                          (p3) =>
-                            _Result_flatMap(
-                              ([value, p4]) =>
-                                _Result_flatMap(
-                                  ([rest, p5]) =>
-                                    _Result_flatMap(
-                                      (p6) =>
-                                        Ok(
-                                          _tuple(
-                                            Ast.EMap(
-                                              _Array_prepend({ key: first, value: value }, rest),
-                                              toEnd(start, toks, p6),
-                                            ),
-                                            p6,
-                                          ),
-                                        ) as Result<[Expr, number], PErr>,
-                                      expectTok(TRbrace as Tok, toks, p5),
+          ((_v) =>
+            _v._tag === "TRbrace"
+              ? (Ok(
+                  _tuple(Ast.EMap([] as MapEntry[], toEnd(start, toks, p1 + 1)), p1 + 1),
+                ) as Result<[Expr, number], PErr>)
+              : _v._tag === "TSpread"
+                ? _Result_flatMap(
+                    ([elements, p2]) =>
+                      Ok(_tuple(Ast.ESet(elements, toEnd(start, toks, p2)), p2)) as Result<
+                        [Expr, number],
+                        PErr
+                      >,
+                    elemsTo(TRbrace as Tok, toks, p1, hooks),
+                  )
+                : _Result_flatMap(
+                    ([first, p2]) =>
+                      tokAt(toks, p2).tok._tag === "TColon"
+                        ? _Result_flatMap(
+                            ([value, p3]) =>
+                              _Result_flatMap(
+                                ([rest, p4]) =>
+                                  Ok(
+                                    _tuple(
+                                      Ast.EMap(
+                                        _Array_prepend({ key: first, value: value }, rest),
+                                        toEnd(start, toks, p4),
+                                      ),
+                                      p4,
                                     ),
-                                  tokAt(toks, p4).tok._tag === "TComma"
-                                    ? listUntilH(TRbrace as Tok, parseMapEntry, toks, p4 + 1, hooks)
-                                    : (Ok(_tuple([] as MapEntry[], p4)) as Result<
-                                        [MapEntry[], number],
-                                        PErr
-                                      >),
-                                ),
-                              parseExpr$(toks, p3, hooks),
-                            ),
-                          expectTok(TColon as Tok, toks, p2),
-                        )
-                      : _Result_flatMap(
-                          ([rest, p3]) =>
-                            _Result_flatMap(
-                              (p4) =>
-                                Ok(
-                                  _tuple(
-                                    Ast.ESet(
-                                      _Array_prepend(Ast.SEExpr(first), rest),
-                                      toEnd(start, toks, p4),
+                                  ) as Result<[Expr, number], PErr>,
+                                tokAt(toks, p3).tok._tag === "TComma"
+                                  ? listTo(
+                                      TRbrace as Tok,
+                                      hooked(parseMapEntry, hooks),
+                                      toks,
+                                      p3 + 1,
+                                    )
+                                  : _Result_map(
+                                      (k: number) => _tuple([] as MapEntry[], k),
+                                      expectTok(TRbrace as Tok, toks, p3),
                                     ),
-                                    p4,
+                              ),
+                            parseExpr$(toks, p2 + 1, hooks),
+                          )
+                        : _Result_flatMap(
+                            ([rest, p3]) =>
+                              Ok(
+                                _tuple(
+                                  Ast.ESet(
+                                    _Array_prepend(Ast.SEExpr(first), rest),
+                                    toEnd(start, toks, p3),
                                   ),
-                                ) as Result<[Expr, number], PErr>,
-                              expectTok(TRbrace as Tok, toks, p3),
-                            ),
-                          tokAt(toks, p2).tok._tag === "TComma"
-                            ? listUntilH(TRbrace as Tok, parseSeqElem, toks, p2 + 1, hooks)
-                            : (Ok(_tuple([] as SeqElem[], p2)) as Result<
-                                [SeqElem[], number],
-                                PErr
-                              >),
-                        ),
-                  parseExpr$(toks, p1, hooks),
-                ),
+                                  p3,
+                                ),
+                              ) as Result<[Expr, number], PErr>,
+                            tokAt(toks, p2).tok._tag === "TComma"
+                              ? elemsTo(TRbrace as Tok, toks, p2 + 1, hooks)
+                              : _Result_map(
+                                  (k: number) => _tuple([] as SeqElem[], k),
+                                  expectTok(TRbrace as Tok, toks, p2),
+                                ),
+                          ),
+                    parseExpr$(toks, p1, hooks),
+                  ))(tokAt(toks, p1).tok),
         expectTok(TLbrace as Tok, toks, p),
       ),
     expectTok(THash as Tok, toks, pos),
@@ -1943,11 +1893,11 @@ const parseRecur = (
                 >)
               : _Result_flatMap(
                   ([args, p2]) =>
-                    _Result_map(
-                      (p3: number) => _tuple(Ast.ERecur(args, toEnd(start, toks, p3)), p3),
-                      expectTok(TRparen as Tok, toks, p2),
-                    ),
-                  sepByH(parseExpr, toks, p1, [] as Expr[], hooks),
+                    Ok(_tuple(Ast.ERecur(args, toEnd(start, toks, p2)), p2)) as Result<
+                      [Expr, number],
+                      PErr
+                    >,
+                  sepTo(TRparen as Tok, hooked(parseExpr, hooks), toks, p1, [] as Expr[]),
                 ))(tokAt(toks, p1).tok),
         expectTok(TLparen as Tok, toks, p),
       ),

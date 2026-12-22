@@ -29,8 +29,8 @@ import {
   expectTok,
   expectId,
   isUpper,
-  sepBy,
-  listUntil,
+  sepTo,
+  listTo,
 } from "./cursor";
 import {
   TTarrow,
@@ -40,6 +40,7 @@ import {
   TLbracket,
   TRbracket,
   TDot,
+  TColon,
   TLt,
   TGt,
   TComma,
@@ -62,15 +63,11 @@ const parseTypeAtom = (toks: LocTok[], pos: number): Result<[TypeExpr, number], 
               tokAt(toks, p).tok._tag === "TComma"
                 ? _Result_flatMap(
                     ([elems, p2]) =>
-                      _Result_flatMap(
-                        (p3) =>
-                          Ok(_tuple(Ast.TyTuple(elems, toEnd(sp, toks, p3)), p3)) as Result<
-                            [TypeExpr, number],
-                            PErr
-                          >,
-                        expectTok(TRparen as Tok, toks, p2),
-                      ),
-                    sepBy(parseTypeExpr, toks, p + 1, [inner]),
+                      Ok(_tuple(Ast.TyTuple(elems, toEnd(sp, toks, p2)), p2)) as Result<
+                        [TypeExpr, number],
+                        PErr
+                      >,
+                    sepTo(TRparen as Tok, parseTypeExpr, toks, p + 1, [inner]),
                   )
                 : _Result_map(
                     (p2: number) => _tuple(inner, p2),
@@ -161,65 +158,58 @@ const legacyTypeArgsLoop = (
         parseTypeAtom(toks, pos),
       )
     : (Ok(_tuple(acc, lastSp, pos)) as Result<[TypeExpr[], Option<SpanAt>, number], PErr>);
+/**
+ * The arguments after `head`, whose span is `sp`. `build` makes the applied
+ * type from them and its whole span; without arguments the type is `head`.
+ */
+const applied = (
+  toks: LocTok[],
+  pos: number,
+  head: TypeExpr,
+  sp: SpanAt,
+  build: (a: TypeExpr[], b: SpanAt) => TypeExpr,
+): Result<[TypeExpr, number], PErr> =>
+  tokAt(toks, pos).tok._tag === "TLt"
+    ? _Result_flatMap(
+        ([args, p]) =>
+          Ok(_tuple(build(args, toEnd(sp, toks, p)), p)) as Result<[TypeExpr, number], PErr>,
+        listTo(TGt as Tok, parseTypeExpr, toks, pos + 1),
+      )
+    : _Result_flatMap(
+        ([args, lastSp, p]) =>
+          Ok(
+            _Option_match(
+              lastSp,
+              () => _tuple(head, p),
+              (ls) => _tuple(build(args, spanning(sp, ls)), p),
+            ),
+          ) as Result<[TypeExpr, number], PErr>,
+        legacyTypeArgsLoop(toks, pos, [] as TypeExpr[], None as Option<SpanAt>),
+      );
 const parseTypeApp$ = (toks: LocTok[], pos: number): Result<[TypeExpr, number], PErr> =>
   _Result_flatMap(
     ([head, p]) =>
       ((_v) =>
         _v._tag === "TyName" && (({ name, span: sp }) => isUpper(name))(_v)
           ? (({ name, span: sp }) =>
-              tokAt(toks, p).tok._tag === "TLt"
-                ? _Result_flatMap(
-                    ([args, p1]) =>
-                      _Result_flatMap(
-                        (p2) =>
-                          Ok(_tuple(Ast.TyApp(name, args, toEnd(sp, toks, p2)), p2)) as Result<
-                            [TypeExpr, number],
-                            PErr
-                          >,
-                        expectTok(TGt as Tok, toks, p1),
-                      ),
-                    listUntil(TGt as Tok, parseTypeExpr, toks, p + 1),
-                  )
-                : _Result_flatMap(
-                    ([args, lastSp, p2]) =>
-                      Ok(
-                        _Option_match(
-                          lastSp,
-                          () => _tuple(head, p2),
-                          (ls) => _tuple(Ast.TyApp(name, args, spanning(sp, ls)), p2),
-                        ),
-                      ) as Result<[TypeExpr, number], PErr>,
-                    legacyTypeArgsLoop(toks, p, [] as TypeExpr[], None as Option<SpanAt>),
-                  ))(_v)
+              applied(
+                toks,
+                p,
+                head,
+                sp,
+                _curry(2, (args: TypeExpr[], whole: SpanAt) => Ast.TyApp(name, args, whole)),
+              ))(_v)
           : _v._tag === "TyQual"
             ? (({ alias, name: nm, nameSpan, span: sp }) =>
-                tokAt(toks, p).tok._tag === "TLt"
-                  ? _Result_flatMap(
-                      ([args, p1]) =>
-                        _Result_flatMap(
-                          (p2) =>
-                            Ok(
-                              _tuple(
-                                Ast.TyQual(alias, nm, nameSpan, args, toEnd(sp, toks, p2)),
-                                p2,
-                              ),
-                            ) as Result<[TypeExpr, number], PErr>,
-                          expectTok(TGt as Tok, toks, p1),
-                        ),
-                      listUntil(TGt as Tok, parseTypeExpr, toks, p + 1),
-                    )
-                  : _Result_flatMap(
-                      ([args, lastSp, p2]) =>
-                        Ok(
-                          _Option_match(
-                            lastSp,
-                            () => _tuple(head, p2),
-                            (ls) =>
-                              _tuple(Ast.TyQual(alias, nm, nameSpan, args, spanning(sp, ls)), p2),
-                          ),
-                        ) as Result<[TypeExpr, number], PErr>,
-                      legacyTypeArgsLoop(toks, p, [] as TypeExpr[], None as Option<SpanAt>),
-                    ))(_v)
+                applied(
+                  toks,
+                  p,
+                  head,
+                  sp,
+                  _curry(2, (args: TypeExpr[], whole: SpanAt) =>
+                    Ast.TyQual(alias, nm, nameSpan, args, whole),
+                  ),
+                ))(_v)
             : (Ok(_tuple(head, p)) as Result<[TypeExpr, number], PErr>))(head),
     parseTypeAtom(toks, pos),
   );
@@ -272,3 +262,17 @@ export const parseTypeExpr: _Curry<
   [toks: LocTok[], pos: number],
   Result<[TypeExpr, number], PErr>
 > = _curry(2, parseTypeExpr$);
+const parseAnnot$ = (toks: LocTok[], pos: number): Result<[Option<TypeExpr>, number], PErr> =>
+  tokAt(toks, pos).tok._tag === "TColon"
+    ? _Result_map(
+        ([t, p]: [TypeExpr, number]) => _tuple(Some(t) as Option<TypeExpr>, p),
+        parseTypeExpr$(toks, pos + 1),
+      )
+    : (Ok(_tuple(None as Option<TypeExpr>, pos)) as Result<[Option<TypeExpr>, number], PErr>);
+/**
+ * An optional `: T` after a binding or parameter name (ADR 0044).
+ */
+export const parseAnnot: _Curry<
+  [toks: LocTok[], pos: number],
+  Result<[Option<TypeExpr>, number], PErr>
+> = _curry(2, parseAnnot$);

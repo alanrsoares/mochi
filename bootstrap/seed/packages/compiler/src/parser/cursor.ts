@@ -17,6 +17,7 @@ import {
   _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
+  _Result_map,
   _Str_codeAt,
   _curry,
   _keyOf,
@@ -385,118 +386,91 @@ export const expectStr: _Curry<
   [toks: LocTok[], pos: number],
   Result<[string, number], PErr>
 > = _curry(2, expectStr$);
-const expectIn$ = (toks: LocTok[], pos: number): Result<number, PErr> =>
+const expectWord$ = (
+  word: string,
+  where: string,
+  toks: LocTok[],
+  pos: number,
+): Result<number, PErr> =>
   _Result_flatMap(
     ([kw, p]) =>
-      kw.name === "in"
+      kw.name === word
         ? (Ok(p) as Result<number, PErr>)
-        : (errAt(`expected 'in' after let binding, got '${kw.name}'`, tokAt$(toks, p)) as Result<
+        : (errAt(`expected '${word}' ${where}, got '${kw.name}'`, tokAt$(toks, p)) as Result<
             number,
             PErr
           >),
     expectId$(toks, pos),
   );
 /**
- * Consume the contextual `in` keyword after a let binding's value.
+ * Consume a contextual keyword, such as `in` or `from`. It lexes as an
+ * identifier; `where` completes the message.
  */
-export const expectIn: _Curry<[toks: LocTok[], pos: number], Result<number, PErr>> = _curry(
-  2,
-  expectIn$,
-);
+export const expectWord: _Curry<
+  [word: string, where: string, toks: LocTok[], pos: number],
+  Result<number, PErr>
+> = _curry(4, expectWord$);
 export const isUpper: (s: string) => boolean = (s: string) =>
   _Option_exists((n: number) => n >= 65 && n <= 90, _Str_codeAt(0, s));
 /**
- * `item (, item)*` — at least one item; the caller peeks the closer for empty.
+ * `item (, item)*` and then `close`, which it consumes. `acc` holds the items
+ * the caller has already read.
  */
-export const sepBy: <B, C>(
-  parseItem: (a: LocTok[], b: number) => Result<[B, number], C>,
+export const sepTo: <B>(
+  close: Tok,
+  parseItem: (a: LocTok[], b: number) => Result<[B, number], PErr>,
   toks: LocTok[],
   pos: number,
   acc: B[],
-) => Result<[B[], number], C> = _curry(
-  4,
-  <B, C>(
-    parseItem: (a: LocTok[], b: number) => Result<[B, number], C>,
+) => Result<[B[], number], PErr> = _curry(
+  5,
+  <B>(
+    close: Tok,
+    parseItem: (a: LocTok[], b: number) => Result<[B, number], PErr>,
     toks: LocTok[],
     pos: number,
     acc: B[],
   ) =>
     _Result_flatMap(
-      ([item, p]: [B, number]) => {
-        const items = _Array_append(item, acc);
-        return tokAt$(toks, p).tok._tag === "TComma"
-          ? sepBy(parseItem, toks, p + 1, items)
-          : (Ok(_tuple(items, p)) as Result<[B[], number], C>);
-      },
+      ([item, p]) =>
+        ((items) =>
+          tokAt$(toks, p).tok._tag === "TComma"
+            ? sepTo(close, parseItem, toks, p + 1, items)
+            : _Result_map((p2: number) => _tuple(items, p2), expectTok$(close, toks, p)))(
+          _Array_append(item, acc),
+        ),
       parseItem(toks, pos),
     ),
 );
 /**
- * Like `sepBy`, but `parseItem` takes `(toks, pos, hooks)` — used when the
- * item parser needs the plugin hook list (avoids a `_curry`-wrapped lambda
- * that would erase the element type under `tsc --strict`).
+ * Like `sepTo`, but the list may be empty.
  */
-export const sepByH: <B, C, D>(
-  parseItem: (a: LocTok[], b: number, c: B) => Result<[C, number], D>,
+export const listTo: <B>(
+  close: Tok,
+  parseItem: (a: LocTok[], b: number) => Result<[B, number], PErr>,
   toks: LocTok[],
   pos: number,
-  acc: C[],
-  hooks: B,
-) => Result<[C[], number], D> = _curry(
-  5,
-  <B, C, D>(
-    parseItem: (a: LocTok[], b: number, c: B) => Result<[C, number], D>,
+) => Result<[B[], number], PErr> = _curry(
+  4,
+  <B>(
+    close: Tok,
+    parseItem: (a: LocTok[], b: number) => Result<[B, number], PErr>,
     toks: LocTok[],
     pos: number,
-    acc: C[],
-    hooks: B,
   ) =>
-    _Result_flatMap(
-      ([item, p]: [C, number]) => {
-        const items = _Array_append(item, acc);
-        return tokAt$(toks, p).tok._tag === "TComma"
-          ? sepByH(parseItem, toks, p + 1, items, hooks)
-          : (Ok(_tuple(items, p)) as Result<[C[], number], D>);
-      },
-      parseItem(toks, pos, hooks),
-    ),
+    eq(tokAt$(toks, pos).tok, close)
+      ? (Ok(_tuple([] as B[], pos + 1)) as Result<[B[], number], PErr>)
+      : sepTo(close, parseItem, toks, pos, [] as B[]),
 );
 /**
- * A possibly-empty comma list ended by `close`; does NOT consume the closer.
+ * An item parser that also needs the plugin hooks, for `sepTo` and `listTo`.
+ * A lambda in its place would lose the item type in the emitted TypeScript.
  */
-export const listUntil: <B, C>(
-  close: Tok,
-  parseItem: (a: LocTok[], b: number) => Result<[B, number], C>,
-  toks: LocTok[],
-  pos: number,
-) => Result<[B[], number], C> = _curry(
+export const hooked: <A, B, C, D>(
+  parseItem: (a: A, b: B, c: C) => D,
+  hooks: C,
+) => (toks: A, pos: B) => D = _curry(
   4,
-  <B, C>(
-    close: Tok,
-    parseItem: (a: LocTok[], b: number) => Result<[B, number], C>,
-    toks: LocTok[],
-    pos: number,
-  ) =>
-    eq(tokAt$(toks, pos).tok, close)
-      ? (Ok(_tuple([] as B[], pos)) as Result<[B[], number], C>)
-      : sepBy(parseItem, toks, pos, [] as B[]),
-);
-export const listUntilH: <B, C, D>(
-  close: Tok,
-  parseItem: (a: LocTok[], b: number, c: B) => Result<[C, number], D>,
-  toks: LocTok[],
-  pos: number,
-  hooks: B,
-) => Result<[C[], number], D> = _curry(
-  5,
-  <B, C, D>(
-    close: Tok,
-    parseItem: (a: LocTok[], b: number, c: B) => Result<[C, number], D>,
-    toks: LocTok[],
-    pos: number,
-    hooks: B,
-  ) =>
-    eq(tokAt$(toks, pos).tok, close)
-      ? (Ok(_tuple([] as C[], pos)) as Result<[C[], number], D>)
-      : sepByH(parseItem, toks, pos, [] as C[], hooks),
+  <A, B, C, D>(parseItem: (a: A, b: B, c: C) => D, hooks: C, toks: A, pos: B) =>
+    parseItem(toks, pos, hooks),
 );

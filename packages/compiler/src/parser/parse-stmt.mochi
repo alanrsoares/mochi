@@ -17,10 +17,11 @@ import {
   expectId,
   expectLabel,
   expectStr,
-  listUntil
+  expectWord,
+  listTo
 } from "./cursor.mochi"
 import { parseExpr } from "./parse-expr.mochi"
-import { parseTypeApp, parseTypeExpr } from "./parse-type.mochi"
+import { parseTypeApp, parseTypeExpr, parseAnnot } from "./parse-type.mochi"
 import {
   TLet,
   TType,
@@ -90,17 +91,16 @@ let parseCtor = (toks, pos) =>
   let? (nm, p) = expectId(toks, p0) in
   let tagLit = tagged ? lit : nm.name in
     tokAt(toks, p).tok == TLparen
-      ? let? (fields, p2) = listUntil(TRparen, parseCtorField, toks, p + 1) in
-      let? p3 = expectTok(TRparen, toks, p2) in
+      ? let? (fields, p2) = listTo(TRparen, parseCtorField, toks, p + 1) in
         Ok((
           {
             name: nm.name,
             fields,
             tagKey: "_tag",
             tagLit,
-            span: toEnd(nm.span, toks, p3)
+            span: toEnd(nm.span, toks, p2)
           },
-          p3
+          p2
         ))
       : Ok((
         { name: nm.name, fields: [], tagKey: "_tag", tagLit, span: nm.span },
@@ -146,23 +146,28 @@ let parseAliasField = (toks, pos) =>
         p3
       ))
 
-// The `{ x: T, y: U }` body of a transparent record alias.
-let parseAliasBody = (toks, pos) =>
-  let? p = expectTok(TLbrace, toks, pos) in
-  let? (fields, p2) = listUntil(TRbrace, parseAliasField, toks, p) in
-  let? p3 = expectTok(TRbrace, toks, p2) in Ok((fields, p3))
-
 let typeParamsLoop = (toks, pos, acc) => switch tokAt(toks, pos).tok {
   | TId(name) => typeParamsLoop(toks, pos + 1, Array.append(name, acc))
   | _ => Ok((acc, pos))
 }
 
 // Optional angle-bracketed type parameters: `type Result<A, E> = ...`.
+let angleParams = (toks, pos) =>
+  tokAt(toks, pos).tok == TLt
+    ? listTo(TGt, expectId, toks, pos + 1)
+      |> Result.map(((names, p)) => (names |> map(n => n.name), p))
+    : Ok(([], pos))
+
+/// A `type` also accepts the older `type Result a e`, so that the formatter can
+/// migrate it.
 let parseTypeParams = (toks, pos) =>
   tokAt(toks, pos).tok == TLt
-    ? let? (names, p) = listUntil(TGt, expectId, toks, pos + 1) in
-      expectTok(TGt, toks, p) |> Result.map(p2 => (map(n => n.name, names), p2))
+    ? angleParams(toks, pos)
     : typeParamsLoop(toks, pos, [])
+
+/// What a declaration takes from the tokens before it: its start, whether it is
+/// exported, and its doc comment.
+type DeclHead = { start: Ast.Span, exported: bool, doc: Option<string> }
 
 // `type` decl: `{` after `=` is a record alias; a string / grouping / list
 // type is a transparent TypeExpr synonym (`type Tone = "rose" | "amber"`);
@@ -174,75 +179,86 @@ let startsTypeSynonym = t => switch t {
   | _ => false
 }
 
-let parseType = (toks, pos) =>
-  let start = spanOf(tokAt(toks, pos)) in
+let parseType = (toks, pos, head: DeclHead) =>
   let? p = expectTok(TType, toks, pos) in
   let? (nm, p1) = expectId(toks, p) in
   let? (params, p2) = parseTypeParams(toks, p1) in
   let? p3 = expectTok(TEq, toks, p2) in
+  let decl = (ctors, alias, synonym, end) =>
+    (
+      Ast.SType(
+        nm.name,
+        nm.span,
+        params,
+        ctors,
+        alias,
+        synonym,
+        head.exported,
+        head.doc,
+        toEnd(head.start, toks, end)
+      ),
+      end
+    ) in
     tokAt(toks, p3).tok == TLbrace
-      ? parseAliasBody(toks, p3)
-        |> Result.map(((alias, p4)) =>
-          (
-            Ast.SType(
-              nm.name,
-              nm.span,
-              params,
-              [],
-              Some(alias),
-              None,
-              false,
-              None,
-              toEnd(start, toks, p4)
-            ),
-            p4
-          ))
+      ? listTo(TRbrace, parseAliasField, toks, p3 + 1)
+        |> Result.map(((fields, p4)) => decl([], Some(fields), None, p4))
       : startsTypeSynonym(tokAt(toks, p3).tok)
-      ? let? (te, p4) = parseTypeExpr(toks, p3) in
-        Ok((
-          Ast.SType(
-            nm.name,
-            nm.span,
-            params,
-            [],
-            None,
-            Some(te),
-            false,
-            None,
-            toEnd(start, toks, p4)
-          ),
-          p4
-        ))
+      ? parseTypeExpr(toks, p3)
+        |> Result.map(((te, p4)) => decl([], None, Some(te), p4))
       : let afterBar = tokAt(toks, p3).tok == TBar ? p3 + 1 : p3 in
         toks->ctorsLoop(afterBar, [])
-          |> Result.map(((ctors, p4)) =>
-            (
-              Ast.SType(
-                nm.name,
-                nm.span,
-                params,
-                ctors,
-                None,
-                None,
-                false,
-                None,
-                toEnd(start, toks, p4)
-              ),
-              p4
-            ))
+          |> Result.map(((ctors, p4)) => decl(ctors, None, None, p4))
 
-let startsConvention = t => switch t {
-  | TId(word) => isConvention(word)
-  | _ => false
+/// Why a convention cannot have the signature `te`, if it cannot.
+let conventionErr = (word, te) => switch word {
+  | "get_index" when arrowArity(te) != 2 => Some(
+      "'get_index' needs a signature of two parameters, like Obj -> string -> number"
+    )
+  | "set_index" when arrowArity(te) != 3 => Some(
+      "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number"
+    )
+  | "variadic" when !isSpreadSig(te) => Some(
+      "'variadic' needs a signature of one list parameter, like [number] -> number"
+    )
+  | _ => None
 }
 
-// extern name : type = "module" "export"; contextual JS conventions mirror src/parser.ts.
-let parseExtern = (toks, pos) =>
-  let start = spanOf(toks->tokAt(pos)) in
+/// What follows `=` in an `extern`: the host module and the name in it.
+/// A JS convention names a property or a global, and `global`, `new` and
+/// `variadic` may name a second one.
+let parseConvention = (toks, pos) =>
+  let? (word, p) = expectId(toks, pos) in
+  let isIndex = word.name == "get_index" || word.name == "set_index" in
+  let? (first, p1) = isIndex ? Ok(("", p)) : expectStr(toks, p) in
+  let hasSecond = switch tokAt(toks, p1).tok {
+    | TStr(_) => word.name == "global" || word.name == "new" || word.name == "variadic"
+    | _ => false
+  } in
+  let? (second, p2) = hasSecond ? expectStr(toks, p1) : Ok(("", p1)) in
+    Ok((conventionModule(word.name, first), second, p2))
+
+let parseHost = (toks, pos, te, isCurried) => switch tokAt(toks, pos).tok {
+  | TId(word) when isConvention(word) => isCurried
+      ? errAt(
+        "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
+        tokAt(toks, pos)
+      )
+      : switch conventionErr(word, te) {
+        | Some(message) => errAt(message, tokAt(toks, pos))
+        | None => parseConvention(toks, pos)
+      }
+  | _ => let? (moduleName, p) = expectStr(toks, pos) in
+    let? (importedName, p1) = expectStr(toks, p) in
+      Ok((moduleName, importedName, p1))
+}
+
+// extern type Name
+// extern name : type = "module" "export"
+// extern name : type = global "Math" "PI" — or another JS convention
+let parseExtern = (toks, pos, head: DeclHead) =>
   let? p = expectTok(TExtern, toks, pos) in
     tokAt(toks, p).tok == TType
-      ? let? p1 = expectTok(TType, toks, p) in
-      let? (nm, p2) = toks->expectId(p1) in
+      ? let? (nm, p1) = toks->expectId(p + 1) in
         Ok((
           Ast.SType(
             nm.name,
@@ -251,167 +267,93 @@ let parseExtern = (toks, pos) =>
             [],
             None,
             None,
-            false,
-            None,
-            toEnd(start, toks, p2)
+            head.exported,
+            head.doc,
+            toEnd(head.start, toks, p1)
           ),
-          p2
+          p1
         ))
       : let? (nm, p1) = expectId(toks, p) in
-      let? (params, p2) = tokAt(toks, p1).tok == TLt
-        ? let? (names, pParams) = listUntil(TGt, expectId, toks, p1 + 1) in
-        let? pAfter = expectTok(TGt, toks, pParams) in
-          Ok((map(n => n.name, names), pAfter))
-        : Ok(([], p1)) in
+      let? (params, p2) = angleParams(toks, p1) in
       let? p3 = expectTok(TColon, toks, p2) in
-      let? (t, p4) = parseTypeExpr(toks, p3) in
+      let? (te, p4) = parseTypeExpr(toks, p3) in
       let? p5 = expectTok(TEq, toks, p4) in
       // `curried` marks a host written `a => b => c` rather than `(a, b) => c`
       // (ADR 0064). It describes the artifact, so it precedes the module spec and
       // leaves the signature — which always describes mochi-side usage — alone.
       let isCurried = tokAt(toks, p5).tok == TId("curried") in
-      let pConv = isCurried ? p5 + 1 : p5 in
-      let nextTok = tokAt(toks, pConv).tok in
-        startsConvention(nextTok)
-          ? isCurried
-            ? errAt(
-              "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
-              tokAt(toks, pConv)
-            )
-            : nextTok == TId("get_index") && arrowArity(t) != 2
-            ? errAt(
-              "'get_index' needs a signature of two parameters, like Obj -> string -> number",
-              tokAt(toks, pConv)
-            )
-            : nextTok == TId("set_index") && arrowArity(t) != 3
-            ? errAt(
-              "'set_index' needs a signature of three parameters, like Obj -> string -> number -> number",
-              tokAt(toks, pConv)
-            )
-            : nextTok == TId("variadic") && !isSpreadSig(t)
-            ? errAt(
-              "'variadic' needs a signature of one list parameter, like [number] -> number",
-              tokAt(toks, pConv)
-            )
-            : let? (convention, p6) = expectId(toks, pConv) in
-            let isIndex = convention.name == "get_index" || convention.name == "set_index" in
-            let? (first, p7) = isIndex ? Ok(("", p6)) : expectStr(toks, p6) in
-            let hasSecond = switch tokAt(toks, p7).tok {
-              | TStr(_) => convention.name == "global" || convention.name == "new" || convention.name == "variadic"
-              | _ => false
-            } in
-            let? (second, p8) = hasSecond
-              ? expectStr(toks, p7)
-              : Ok(("", p7)) in
-              Ok((
-                Ast.SExtern(
-                  nm.name,
-                  nm.span,
-                  params,
-                  t,
-                  conventionModule(convention.name, first),
-                  second,
-                  false,
-                  false,
-                  None,
-                  toEnd(start, toks, p8)
-                ),
-                p8
-              ))
-          : let? (moduleName, p6) = expectStr(toks, pConv) in
-          let? (importedName, p7) = expectStr(toks, p6) in
-            Ok((
-              Ast.SExtern(
-                nm.name,
-                nm.span,
-                params,
-                t,
-                moduleName,
-                importedName,
-                isCurried,
-                false,
-                None,
-                toEnd(start, toks, p7)
-              ),
-              p7
-            ))
+      let hostPos = isCurried ? p5 + 1 : p5 in
+      let? (host, imported, p6) = parseHost(toks, hostPos, te, isCurried) in
+        Ok((
+          Ast.SExtern(
+            nm.name,
+            nm.span,
+            params,
+            te,
+            host,
+            imported,
+            isCurried,
+            head.exported,
+            head.doc,
+            toEnd(head.start, toks, p6)
+          ),
+          p6
+        ))
 
 // import { a, b } from "./mod"
 // import * as Alias from "./mod" — whole module as a user namespace (ADR 0002).
 // `as` / `from` are contextual ids (still valid ids), like `in`.
-let parseImportNs = (toks, start, pos) =>
-  let? (asKw, p1) = expectId(toks, pos) in
-    asKw.name == "as"
-      ? let? (alias, p2) = expectId(toks, p1) in
-      let? (kw, p3) = expectId(toks, p2) in
-        kw.name == "from"
-          ? expectStr(toks, p3)
-            |> Result.map(((path, p4)) =>
-              (Ast.SImportNs(alias, path, toEnd(start, toks, p4)), p4))
-          : errAt(
-            "expected 'from' in import, got '${kw.name}'",
-            tokAt(toks, p3)
-          )
-      : errAt(
-        "expected 'as' in namespace import, got '${asKw.name}'",
-        tokAt(toks, p1)
-      )
-
 let parseImport = (toks, pos) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TImport, toks, pos) in
     tokAt(toks, p).tok == TStar
-      ? let? p1 = expectTok(TStar, toks, p) in toks->parseImportNs(start, p1)
+      ? let? p1 = expectWord("as", "in namespace import", toks, p + 1) in
+      let? (alias, p2) = expectId(toks, p1) in
+      let? (path, p3) = parseFrom(toks, p2) in
+        Ok((Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3))
       : let? p1 = expectTok(TLbrace, toks, p) in
-      let? (names, p2) = listUntil(TRbrace, expectId, toks, p1) in
-      let? p3 = expectTok(TRbrace, toks, p2) in
-      let? (kw, p4) = expectId(toks, p3) in
-        kw.name == "from"
-          ? expectStr(toks, p4)
-            |> Result.map(((path, p5)) =>
-              (Ast.SImport(names, path, toEnd(start, toks, p5)), p5))
-          : errAt(
-            "expected 'from' in import, got '${kw.name}'",
-            tokAt(toks, p4)
-          )
+      let? (names, p2) = listTo(TRbrace, expectId, toks, p1) in
+      let? (path, p3) = parseFrom(toks, p2) in
+        Ok((Ast.SImport(names, path, toEnd(start, toks, p3)), p3))
+
+let parseFrom = (toks, pos) =>
+  let? p = expectWord("from", "in import", toks, pos) in expectStr(toks, p)
 
 // `let { x, y } = e` desugars to a `$dN` temp binding plus one field-access
-// `let` per name — mirrors the TS parser, including the temp counter.
-let parseRecordDestructure = (toks, start, pos, tmp, hooks) =>
+// `let` per name. `tmp` numbers the temps of a program. The temp spans the whole
+// statement; each access keeps the span of its own field.
+let parseRecordDestructure = (toks, head: DeclHead, pos, tmp, hooks) =>
   let openSp = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TLbrace, toks, pos) in
-  let? (fields, p1) = listUntil(TRbrace, expectId, toks, p) in
-  let closeSp = spanOf(tokAt(toks, p1)) in
-  let? p2 = expectTok(TRbrace, toks, p1) in
-  let? p3 = expectTok(TEq, toks, p2) in
-  let? (value, p4) = parseExpr(toks, p3, hooks) in
-  let whole = toEnd(start, toks, p4) in
-  let patSpan = spanning(openSp, closeSp) in
+  let? (fields, p1) = listTo(TRbrace, expectId, toks, p) in
+  let? p2 = expectTok(TEq, toks, p1) in
+  let? (value, p3) = parseExpr(toks, p2, hooks) in
   let tmpName = "$d${show(tmp)}" in
-  let header = Ast.SLet(tmpName, patSpan, None, value, false, None, whole) in
+  let bind = (name, nameSpan, init, span) =>
+    Ast.SLet(name, nameSpan, None, init, head.exported, head.doc, span) in
   let access = f =>
-    Ast.SLet(
+    bind(
       f.name,
       f.span,
-      None,
       Ast.EField(Ast.ERef(tmpName, f.span), f.name, false, f.span),
-      false,
-      None,
       f.span
     ) in
-    Ok((Array.prepend(header, fields |> map(access)), p4, tmp + 1))
+  let header = bind(
+    tmpName,
+    toEnd(openSp, toks, p1),
+    value,
+    toEnd(head.start, toks, p3)
+  ) in
+    Ok((Array.prepend(header, fields |> map(access)), p3, tmp + 1))
 
-let parseLet = (toks, pos, tmp, hooks) =>
-  let start = spanOf(toks->tokAt(pos)) in
+let parseLet = (toks, pos, head: DeclHead, tmp, hooks) =>
   let? p = expectTok(TLet, toks, pos) in
     tokAt(toks, p).tok == TLbrace
-      ? toks->parseRecordDestructure(start, p, tmp, hooks)
+      ? toks->parseRecordDestructure(head, p, tmp, hooks)
       : let? (nm, p1) = expectId(toks, p) in
-      let? (annot, pA) = tokAt(toks, p1).tok == TColon
-        ? toks->parseTypeExpr(p1 + 1) |> Result.map(((ty, p)) => (Some(ty), p))
-        : Ok((None, p1)) in
-      let? p2 = expectTok(TEq, toks, pA) in
-      let? (value, p3) = toks->parseExpr(p2, hooks) in
+      let? (annot, p2) = parseAnnot(toks, p1) in
+      let? p3 = expectTok(TEq, toks, p2) in
+      let? (value, p4) = toks->parseExpr(p3, hooks) in
         Ok((
           [
             Ast.SLet(
@@ -419,68 +361,14 @@ let parseLet = (toks, pos, tmp, hooks) =>
               nm.span,
               annot,
               value,
-              false,
-              None,
-              toEnd(start, toks, p3)
+              head.exported,
+              head.doc,
+              toEnd(head.start, toks, p4)
             )
           ],
-          p3,
+          p4,
           tmp
         ))
-
-// Rebuilders for the export/doc metadata the TS parser spreads on.
-let setLetMeta = (exported, doc, s) => switch s {
-  | Ast.SLet(name, nameSpan, annot, value, _, _, span) => Ast.SLet(
-      name,
-      nameSpan,
-      annot,
-      value,
-      exported,
-      doc,
-      span
-    )
-  | other => other
-}
-let setTypeMeta = (exported, doc, s) => switch s {
-  | Ast.SType(name, nameSpan, params, ctors, alias, aliasType, _, _, span) => Ast.SType(
-      name,
-      nameSpan,
-      params,
-      ctors,
-      alias,
-      aliasType,
-      exported,
-      doc,
-      span
-    )
-  | other => other
-}
-let setExternMeta = (exported, doc, s) => switch s {
-  | Ast.SExtern(name, nameSpan, params, t, m, i, curried, _, _, span) => Ast.SExtern(
-      name,
-      nameSpan,
-      params,
-      t,
-      m,
-      i,
-      curried,
-      exported,
-      doc,
-      span
-    )
-  | Ast.SType(name, nameSpan, params, ctors, alias, aliasType, _, _, span) => Ast.SType(
-      name,
-      nameSpan,
-      params,
-      ctors,
-      alias,
-      aliasType,
-      exported,
-      doc,
-      span
-    )
-  | other => other
-}
 
 // Top-level expression statement (ADR 0087). Trailing `;` is optional.
 let parseExprStmt = (toks, pos, tmp, hooks) =>
@@ -523,11 +411,19 @@ let applyTag = (key, doc, lt, stmts) => switch stmts {
   | _ => errAt("`@tag` must precede a variant type", lt)
 }
 
-// A statement can desugar to several (record destructure); the leading `///`
-// doc block rides on the first token and attaches to every produced `let`.
+/// The declaration at `pos`. The keywords before it are in `head`.
+let parseDecl = (toks, pos, head, tmp, hooks) => switch tokAt(toks, pos).tok {
+  | TType => toks->parseType(pos, head) |> Result.map(((s, p)) => ([s], p, tmp))
+  | TExtern => toks->parseExtern(pos, head)
+      |> Result.map(((s, p)) => ([s], p, tmp))
+  | TLet => toks->parseLet(pos, head, tmp, hooks)
+  | _ => errAt("`export` must precede let, type, or extern", tokAt(toks, pos))
+}
+
+// The leading `///` doc block rides on the statement's first token.
 export let parseStmt = (toks, pos, tmp, hooks) =>
   let lt = tokAt(toks, pos) in
-  let doc = lt.doc in
+  let headOf = exported => { start: spanOf(lt), exported, doc: lt.doc } in
     switch lt.tok {
       | TImport => parseImport(toks, pos)
           |> Result.map(((s, p)) => ([s], p, tmp))
@@ -536,91 +432,16 @@ export let parseStmt = (toks, pos, tmp, hooks) =>
             // `@tag(…)` is an attribute; `@{…}`/`@[…]` stay a lazy-list expression.
             let? (key, p) = parseAttr("tag", toks, pos) in
             let? (stmts, p2, tmp2) = parseStmt(toks, p, tmp, hooks) in
-              applyTag(key, doc, lt, stmts)
+              applyTag(key, lt.doc, lt, stmts)
                 |> Result.map(out => (out, p2, tmp2))
           | _ => toks->parseExprStmt(pos, tmp, hooks)
         }
-      | TExport => let exportSp = spanOf(lt) in
-          switch tokAt(toks, pos + 1).tok {
-            | TType => toks->parseType(pos + 1)
-                |> Result.map(((s, p)) =>
-                  (
-                    [widenToExport(exportSp, setTypeMeta(true, doc, s))],
-                    p,
-                    tmp
-                  ))
-            | TExtern => toks->parseExtern(pos + 1)
-                |> Result.map(((s, p)) =>
-                  (
-                    [widenToExport(exportSp, setExternMeta(true, doc, s))],
-                    p,
-                    tmp
-                  ))
-            | TLet => toks->parseLet(pos + 1, tmp, hooks)
-                |> Result.map(((stmts, p, tmp2)) =>
-                  (
-                    stmts
-                      |> map(setLetMeta(true, doc))
-                      |> widenHeadToExport(exportSp),
-                    p,
-                    tmp2
-                  ))
-            | _ => errAt(
-                "`export` must precede let, type, or extern",
-                tokAt(toks, pos + 1)
-              )
-          }
-      | TType => toks->parseType(pos)
-          |> Result.map(((s, p)) => ([setTypeMeta(false, doc, s)], p, tmp))
-      | TExtern => toks->parseExtern(pos)
-          |> Result.map(((s, p)) => ([setExternMeta(false, doc, s)], p, tmp))
-      | TLet => toks->parseLet(pos, tmp, hooks)
-          |> Result.map(((stmts, p, tmp2)) =>
-            (stmts |> map(setLetMeta(false, doc)), p, tmp2))
+      | TExport => toks->parseDecl(pos + 1, headOf(true), tmp, hooks)
+      | TType | TExtern | TLet => toks->parseDecl(
+          pos,
+          headOf(false),
+          tmp,
+          hooks
+        )
       | _ => toks->parseExprStmt(pos, tmp, hooks)
     }
-
-/// `export` precedes the statement it modifies, so the keyword is outside the
-/// span the inner parser built. Grow the statement to cover it. Only the FIRST
-/// statement of a group: `export let { x, y } = e` desugars to a header plus one
-/// field-access `let` per name, and those keep their own field spans.
-let widenToExport = (start, s) => switch s {
-  | Ast.SLet(name, nameSpan, annot, value, exported, doc, span) => Ast.SLet(
-      name,
-      nameSpan,
-      annot,
-      value,
-      exported,
-      doc,
-      spanning(start, span)
-    )
-  | Ast.SType(name, nameSpan, params, ctors, alias, aliasType, exported, doc, span) => Ast.SType(
-      name,
-      nameSpan,
-      params,
-      ctors,
-      alias,
-      aliasType,
-      exported,
-      doc,
-      spanning(start, span)
-    )
-  | Ast.SExtern(name, nameSpan, params, typeExpr, module, imported, curried, exported, doc, span) => Ast.SExtern(
-      name,
-      nameSpan,
-      params,
-      typeExpr,
-      module,
-      imported,
-      curried,
-      exported,
-      doc,
-      spanning(start, span)
-    )
-  | other => other
-}
-
-let widenHeadToExport = (start, stmts) => switch stmts {
-  | [head, ...rest] => Array.prepend(widenToExport(start, head), rest)
-  | _ => stmts
-}
