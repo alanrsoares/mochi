@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Source:** `src/ast.ts` (`SeqElem`), `src/parser.ts` (`parseArr` / `parseList` / `parseHash`),
-  `bootstrap/ast.mochi` / `bootstrap/parser.mochi`, `test/array-spread.spec.ts`
+  `bootstrap/ast.mochi` / `bootstrap/parser.mochi`, `test/array-spread.spec.mochi`
 
 ## Context
 

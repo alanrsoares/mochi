@@ -1,0 +1,172 @@
+// How `mochi fmt` groups the arguments of a call. It flattens `f(a)(b)` when it
+// knows the arity of `f` (ADR 0065), and drops the lambda from
+// `x => f(a, x)` when `f` is a builtin (ADR 0091). It knows no types and no
+// scopes, so it leaves any other callee as it is.
+import { assertEq, test, testEach } from "@mochi/test"
+import { formatted, has, isFormatted, valueOf } from "./support.mochi"
+
+let join2 = "let join2 = a => b => a\n"
+
+testEach("a curried call flattens", [
+  {
+    label: "lambda chain",
+    src: join2 ++ "let r = join2(1)(2)\n",
+    want: join2 ++ "let r = join2(1, 2)\n"
+  },
+  {
+    label: "parameter list",
+    src: "let f = (a, b) => a\nlet r = f(1)(2)\n",
+    want: "let r = f(1, 2)\n"
+  },
+  {
+    label: "three groups",
+    src: "let f = a => b => c => a\nlet r = f(1)(2)(3)\n",
+    want: "let r = f(1, 2, 3)\n"
+  },
+  {
+    label: "partial application",
+    src: "let f = a => b => c => a\nlet r = f(1)(2)\n",
+    want: "let r = f(1, 2)\n"
+  },
+  {
+    label: "past the arity",
+    src: join2 ++ "let r = join2(1)(2)(3)\n",
+    want: "let r = join2(1, 2)(3)\n"
+  },
+  {
+    label: "prelude",
+    src: "let r = map(inc)(xs)\n",
+    want: "let r = map(inc, xs)\n"
+  },
+  {
+    label: "prelude, partial",
+    src: "let r = reduce(plus)(0)\n",
+    want: "let r = reduce(plus, 0)\n"
+  },
+  {
+    label: "namespace",
+    src: "let r = Array.contains(head)(body)\n",
+    want: "let r = Array.contains(head, body)\n"
+  },
+  {
+    label: "a file with a parse error",
+    src: join2 ++ "let r = join2(1)(2)\nlet oops = ???\n",
+    want: "let r = join2(1, 2)\nlet oops = ???\n"
+  }
+], c => has(c.want, formatted(c.src)))
+
+testEach("a curried call stays", [
+  { label: "one group", src: join2 ++ "let r = join2(1)\n" },
+  {
+    label: "shadowed prelude name",
+    src: "let map = f => f\nlet r = map(inc)(xs)\n"
+  },
+  {
+    label: "imported callee",
+    src: "import { helper } from \"./m\"\nlet r = helper(1)(2)\n"
+  },
+  {
+    label: "extern callee",
+    src: "extern join2 : number -> number -> number = \"./m\" \"join2\"\nlet r = join2(1)(2)\n"
+  },
+  {
+    label: "name shadowed by a parameter",
+    src: "let f = a => b => a\nlet g = f => f(1)(2)\n"
+  },
+  { label: "arity 1", src: "let pick = t => t\nlet r = pick(1)(2)(3)\n" }
+], c => isFormatted(c.src))
+
+test("a shadowed namespace stays", () =>
+  has(
+    "Array.contains(a)(b)",
+    formatted("let r = xs => Array.contains(a)(b)\nlet Array = 1\n")
+  ))
+
+testEach("a lambda around a builtin call collapses", [
+  {
+    label: "prelude",
+    src: "let r = map(foo => add(1, foo), xs)\n",
+    want: "let r = map(add(1), xs)\n"
+  },
+  {
+    label: "curried call",
+    src: "let r = map(foo => add(1)(foo), xs)\n",
+    want: "let r = map(add(1), xs)\n"
+  },
+  {
+    label: "namespace",
+    src: "let r = xs => Array.append(item, xs)\n",
+    want: "let r = Array.append(item)\n"
+  },
+  {
+    label: "applied lambda",
+    src: "let r = (foo => Array.append(item, foo))(n)\n",
+    want: "let r = Array.append(item, n)\n"
+  },
+  {
+    label: "inside another lambda",
+    src: "let f = a => map(foo => add(a, foo), xs)\n",
+    want: "let f = a => map(add(a), xs)\n"
+  },
+  {
+    label: "infix operand, without parentheses",
+    src: "let r = 1 + (foo => Array.append(item, foo))(n)\n",
+    want: "let r = 1 + Array.append(item, n)\n"
+  }
+], c => {
+  assertEq(c.want, formatted(c.src));
+  isFormatted(c.want)
+})
+
+testEach("a lambda stays", [
+  {
+    label: "same-file callee",
+    src: "let bar = (x, y) => y\nlet r = map(foo => bar(baz, foo), xs)\n"
+  },
+  {
+    label: "imported callee",
+    src: "import { bar } from \"./m\"\nlet r = map(foo => bar(baz, foo), xs)\n"
+  },
+  {
+    label: "extern callee",
+    src: "extern bar : number -> number -> number = \"./m\" \"bar\"\nlet r = map(foo => bar(baz, foo), xs)\n"
+  },
+  { label: "unsaturated call", src: "let r = map(foo => add(foo), xs)\n" },
+  {
+    label: "prefix that runs again",
+    src: "let r = map(foo => g(1) + foo, xs)\n"
+  },
+  {
+    label: "parameter in the prefix",
+    src: "let r = map(foo => Array.append(foo, foo), xs)\n"
+  },
+  {
+    label: "annotated parameter",
+    src: "let r = map((foo: number) => Array.append(item, foo), xs)\n"
+  },
+  {
+    label: "shadowed callee",
+    src: "let r = Array => map(foo => Array.append(item, foo), xs)\n"
+  },
+  { label: "parameter not last", src: "let r = map(foo => foo + 1, xs)\n" },
+  { label: "lambda chain", src: "let plus = a => b => a + b\n" }
+], c => isFormatted(c.src))
+
+testEach("the written forms format to an operator, not to a partial", [
+  {
+    label: "prefix that runs again",
+    src: "let r = map(foo => add(g(1), foo), xs)\n",
+    want: "foo => g(1) + foo"
+  },
+  {
+    label: "parameter not last",
+    src: "let r = map(foo => add(foo, 1), xs)\n",
+    want: "foo => foo + 1"
+  }
+], c => has(c.want, formatted(c.src)))
+
+testEach("both groupings give the same value", [
+  { src: "let f = a => b => a + b\nlet r = map(f(1), [10, 20])" },
+  { src: "let f = (a, b) => a + b\nlet r = map(x => f(1, x), [10, 20])" },
+  { src: "let f = a => b => a + b\nlet r = [f(1)(10), f(1, 20)]" }
+], c => assertEq([11, 21], valueOf("r", c.src)))

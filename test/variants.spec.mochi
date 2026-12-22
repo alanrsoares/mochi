@@ -1,0 +1,36 @@
+// Generic variants and railway combinators over them.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, typeOf } from "./support.mochi"
+
+type Outcome<a, e> =
+  | Good(a)
+  | Bad(e)
+
+let outcomeSrc = "type Outcome a e = | Good(a) | Bad(e)\n"
+let flatMapGood = f => r => switch r { | Good(v) => f(v) | Bad(e) => Bad(e) }
+let goodOr = fallback => r => switch r { | Good(v) => v | Bad(_) => fallback }
+let step = n => Good(n + 1)
+
+testEach("a constructor and a combinator are polymorphic", [
+  { label: "Good", src: "let x = Good", want: "'a -> Outcome<'a, 'b>" },
+  { label: "Bad", src: "let x = Bad", want: "'a -> Outcome<'b, 'a>" },
+  {
+    label: "flatMap",
+    src: "let x = f => r => switch r { | Good(v) => f(v) | Bad(e) => Bad(e) }",
+    want: "('a -> Outcome<'b, 'c>) -> Outcome<'a, 'c> -> Outcome<'b, 'c>"
+  }
+], c => assertEq(c.want, typeOf("x", outcomeSrc ++ c.src)))
+
+test("nullary and unary constructors of one generic type unify", () =>
+  assertEq("", errorOf("type Opt a = | Sm(a) | Nn\nlet xs = [Sm(1), Nn]")))
+
+test("a generic variant switch must be exhaustive", () =>
+  has(
+    "non-exhaustive",
+    errorOf(outcomeSrc ++ "let bad = r => switch r { | Good(v) => v }")
+  ))
+
+test("a railway stays on the happy track until a Bad", () => {
+  assertEq(42, Good(41) |> flatMapGood(step) |> goodOr(0));
+  assertEq(0, Bad(404) |> flatMapGood(step) |> goodOr(0))
+})

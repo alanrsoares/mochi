@@ -1,0 +1,31 @@
+// The unqualified prelude functions: map, filter, reduce, length, compose,
+// always, identity and capitalize.
+import { assertEq, test } from "@mochi/test"
+import { typeOf } from "./support.mochi"
+
+let double = x => x * 2
+let sum = (a, b) => a + b
+
+test("map has its polymorphic type", () =>
+  assertEq("('a -> 'b) -> ['a] -> ['b]", typeOf("f", "let f = map")))
+
+test("map, filter, reduce and length over an array", () => {
+  assertEq([2, 4, 6], map(double, [1, 2, 3]));
+  assertEq([2, 4, 6], [1, 2, 3] |> map(double));
+  assertEq([3, 4], [1, 2, 3, 4] |> filter(x => x > 2));
+  assertEq(10, [1, 2, 3, 4] |> reduce(sum, 0));
+  assertEq(3, [10, 20, 30] |> length);
+  assertEq(
+    14,
+    [1, 2, 3, 4] |> map(double) |> filter(x => x > 4) |> reduce(sum, 0)
+  )
+})
+
+test("compose applies right to left", () =>
+  let f = compose(double, x => x + 1) in assertEq(22, f(10)))
+
+test("always, identity and capitalize", () => {
+  assertEq(7, always(7, 99));
+  assertEq(42, identity(42));
+  assertEq("Prelude", capitalize("prelude"))
+})

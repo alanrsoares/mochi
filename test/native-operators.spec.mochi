@@ -1,0 +1,65 @@
+// `==` on strings, numbers and bools is JavaScript's `===` (ADR 0171). It must
+// agree with the structural `eq` that a polymorphic comparison calls.
+import {
+  assertEq,
+  bool,
+  check,
+  float,
+  pair,
+  test,
+  testEach,
+  text
+} from "@mochi/test"
+import { has, js, valueOf } from "./support.mochi"
+
+type Flag =
+  | Off
+  | On
+
+let poly = (a, b) => a == b
+let numbers = (a: number, b: number) => (a == b, a != b)
+let strings = (a: string, b: string) => (a == b, a != b)
+let bools = (a: bool, b: bool) => (a == b, a != b)
+let want = (a, b) => (poly(a, b), !poly(a, b))
+
+check("numbers agree", pair(
+  float,
+  float
+), ((a, b)) => assertEq(want(a, b), numbers(a, b)))
+check("strings agree", pair(
+  text,
+  text
+), ((a, b)) => assertEq(want(a, b), strings(a, b)))
+check("bools agree", pair(
+  bool,
+  bool
+), ((a, b)) => assertEq(want(a, b), bools(a, b)))
+
+// Random pairs are seldom equal.
+check("equal numbers agree", float, a => assertEq(want(a, a), numbers(a, a)))
+check("equal strings agree", text, a => assertEq(want(a, a), strings(a, a)))
+
+testEach("a known primitive uses the native operator", [
+  { src: "let f = (a: number, b: number) => a == b", want: "(a === b)" },
+  { src: "let f = (a: string, b: string) => a != b", want: "(a !== b)" },
+  { src: "let f = (a: number, b: number) => a + b * a", want: "(a + (b * a))" },
+  { src: "let f = (a: number, b: number) => a <= b", want: "(a <= b)" }
+], c => has(c.want, js(c.src)))
+
+testEach("any other operand stays structural", [
+  { label: "type variable", src: "let f = (a, b) => a == b" },
+  { label: "array", src: "let f = (a: [number], b: [number]) => a == b" },
+  {
+    label: "record",
+    src: "type P = { x: number }\nlet f = (a: P, b: P) => a == b"
+  }
+], c => has("eq(a, b)", js(c.src)))
+
+test("a parameter with the name of a constructor stays structural", () =>
+  assertEq(
+    [true, false, false],
+    valueOf(
+      "r",
+      "type Flag = Off | On\nlet same = (Off: Flag, x: Flag) => x == Off\nlet differ = (Off: Flag, x: Flag) => x != Off\nlet r = [same(On, On), differ(On, On), same(Off, On)]"
+    )
+  ))

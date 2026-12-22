@@ -1,0 +1,104 @@
+// Lazy List `@{…}`: a pull sequence, distinct from the eager Array `[…]`. A
+// `switch` over one steps an iterator, because a sequence has no length.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  dts,
+  errorOf,
+  has,
+  isFormatted,
+  js,
+  lacks,
+  program,
+  typeOf
+} from "./support.mochi"
+
+let sum = xs => switch xs { | @{} => 0 | @{h, ...t} => h + sum(t) }
+let sumSrc = "let sum = xs => switch xs { | @{} => 0 | @{h, ...t} => add(h, sum(t)) }\nlet a = sum(@{1})"
+
+test("literals convert to and from arrays", () => {
+  assertEq([1, 2, 3], @{1, 2, 3} |> toArray);
+  assertEq([4, 5, 6], [4, 5, 6] |> fromArray |> toArray);
+  let none : List<number> = @{} in assertEq([], none |> toArray)
+})
+
+test("producers are infinite, and slicers pull only what they need", () => {
+  assertEq([0, 1, 2], iterate(x => x + 1, 0) |> take(3) |> toArray);
+  assertEq([7, 7, 7], repeat(7) |> take(3) |> toArray);
+  assertEq([0, 1, 2, 3, 4], range(0, 100) |> take(5) |> toArray);
+  assertEq([2, 3, 4], range(0, 100) |> drop(2) |> take(3) |> toArray);
+  assertEq([0, 1, 2], range(0, 100) |> takeWhile(x => x < 3) |> toArray)
+})
+
+test("cons recursion ends at the empty List", () =>
+  assertEq([10, 0], [sum(@{1, 2, 3, 4}), sum(@{})]))
+
+test("a fixed-length arm matches exactly that length", () =>
+  let f = xs => switch xs { | @{} => 0 | @{x} => x | @{_, ..._} => 99 } in
+    assertEq([0, 7, 99], [f(@{}), f(@{7}), f(@{7, 8})]))
+
+test("an arm binds several heads and a lazy tail", () =>
+  let f = xs => switch xs {
+    | @{a, b, ...t} => a + b + sum(t)
+    | @{..._} => 0
+  } in
+    assertEq([10, 0], [f(@{1, 2, 3, 4}), f(@{5})]))
+
+test("a literal head narrows, and @{...all} binds the whole List", () => {
+  let f = xs => switch xs {
+    | @{0, ..._} => 100
+    | @{h, ..._} => h
+    | @{} => -1
+  } in
+    assertEq([100, 5, -1], [f(@{0, 9}), f(@{5, 9}), f(@{})]);
+  let g = xs => switch xs { | @{...all} => toArray(all) } in
+    assertEq([9, 8], g(@{9, 8}))
+})
+
+test("a head that is an array with an aliased element binds every name", () =>
+  let f = (l: List<[number]>) => switch l {
+    | @{} => 0
+    | @{[n as t, ...r], ..._} => n + t + Array.length(r)
+    | _ => -1
+  } in
+    assertEq(11, f(@{[5, 1], [2]})))
+
+test("a switch lowers to an iterator step", () =>
+  let out = js(sumSrc) in
+    do {
+      has("[Symbol.iterator]()", out);
+      has("_it.next()", out);
+      lacks("match(", out)
+    })
+
+test("a name arm brings the `_list` helper", () =>
+  has(
+    "const _list ",
+    program("let f = l => switch l { | @{} => 0 | unused => 1 }")
+  ))
+
+testEach("these arms leave a List unmatched", [
+  { label: "@{}", src: "let f = xs => switch xs { | @{} => 0 }" },
+  {
+    label: "@{} and @{a, b}",
+    src: "let f = xs => switch xs { | @{} => 0 | @{a, b} => 1 }"
+  }
+], c => has("check: ", errorOf(c.src)))
+
+test("@{} and @{h, ...t} cover every List", () => assertEq("", errorOf(sumSrc)))
+
+test("a List is not an Array, and is an Iterable in the .d.ts", () => {
+  assertEq("List<number>", typeOf("xs", "let xs = @{1, 2, 3}"));
+  has("type: ", errorOf("let n = length(@{1, 2, 3})"));
+  has("Iterable<number>", dts("export let xs = @{1, 2, 3}"))
+})
+
+testEach("List syntax survives formatting", [
+  {
+    label: "cons",
+    src: "let f = xs => switch xs { | @{} => @{} | @{head, ...tail} => tail }\n"
+  },
+  {
+    label: "literal, fixed and rest",
+    src: "let f = xs => switch xs { | @{0, ...t} => t | @{a, b} => xs | @{...all} => all }\n"
+  }
+], c => isFormatted(c.src))

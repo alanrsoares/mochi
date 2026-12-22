@@ -1,0 +1,121 @@
+// Which words can name what: JavaScript reserved words (ADR 0020), Mochi
+// keywords as labels (ADR 0077), `$` (ADR 0047), and scope in open mode.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, errorSpan, has, isFormatted, js, ts } from "./support.mochi"
+
+testEach("a JavaScript reserved word cannot be bound", [
+  { label: "let", src: "let else = 1", word: "else" },
+  { label: "extern", src: "extern new : number = \"./m\" \"n\"", word: "new" },
+  { label: "parameter", src: "let f = default => default", word: "default" },
+  { label: "let-in", src: "let f = n => let in = n in in", word: "in" },
+  {
+    label: "pattern",
+    src: "type T = C(number)\nlet f = t => switch t { | C(class) => class }",
+    word: "class"
+  },
+  { label: "constructor field", src: "type T = X(else: number)", word: "else" },
+  {
+    label: "record pun",
+    src: "let f = r => switch r { | { else } => else }",
+    word: "else"
+  }
+], c => has("'" ++ c.word ++ "' is a JavaScript reserved word", errorOf(c.src)))
+
+test("a reserved word or a keyword can be a label", () => {
+  let p = { default: 1, class: 2, type: "button", export: 3 } in
+    do {
+      assertEq((1, 2, "button", 3), (p.default, p.class, p.type, p.export));
+      assertEq("button", switch p { | { type: t } => t })
+    };
+  has("p.type", js("let p = { type: \"button\" }\nlet t = p.type"));
+  assertEq(
+    "",
+    errorOf("type Btn = { type: string }\nlet f = (b: Btn) => b.type")
+  )
+})
+
+testEach("every keyword is a label", [
+  "let",
+  "type",
+  "extern",
+  "switch",
+  "loop",
+  "recur",
+  "do",
+  "import",
+  "export"
+], kw => assertEq("", errorOf("let p = { " ++ kw ++ ": 1 }\nlet v = p." ++ kw)))
+
+testEach("a keyword cannot be bound", [
+  { label: "field pun", src: "let p = { do }", want: "'do' is a keyword" },
+  { label: "the hint", src: "let p = { type }", want: "write 'type: <expr>'" },
+  {
+    label: "pattern pun",
+    src: "let f = r => switch r { | { type } => type }",
+    want: "'type' is a keyword"
+  },
+  { label: "let", src: "let type = 1", want: "parse: " }
+], c => has(c.want, errorOf(c.src)))
+
+test("`$` is an ordinary character in a name", () => {
+  let props = { $tone: "rose", size: 1 } in
+    do {
+      assertEq("rose", props.$tone);
+      assertEq("rose", switch props { | { $tone: v } => v });
+      let pick = ({ $tone }) => $tone in assertEq("rose", pick(props))
+    };
+  let outer = { $slot: { $tone: "rose" } } in
+    assertEq("rose", outer.$slot.$tone);
+  let id$ = x => x in assertEq(1, id$(1));
+  has("const $x = 1;", js("let $x = 1"));
+  has("{ $tone: A }", ts("let read = (p) => p.$tone"));
+  has(
+    "type: ",
+    errorOf("let props = { $tone: \"rose\" }\nlet n = props.$missing ++ \"!\"")
+  );
+  isFormatted("let read = p => p.$tone\n")
+})
+
+// `"use open"` lets a host global through. A name that the module binds is not
+// one: outside its binder it would throw `ReferenceError`.
+
+let open = src => "\"use open\"\n" ++ src
+
+testEach("open mode accepts", [
+  {
+    label: "a host global",
+    src: "let read = () => localStorage.getItem(\"k\")"
+  },
+  {
+    label: "a local with the name of a global",
+    src: "let a = () => let name = \"x\" in name"
+  }
+], c => assertEq("", errorOf(open(c.src))))
+
+testEach("open mode rejects a name outside its binder", [
+  {
+    label: "let-in",
+    src: "let go = () => {\n  let n = 1 in f(n);\n  g(n)\n}",
+    name: "n"
+  },
+  {
+    label: "lambda parameter",
+    src: "let outer = () => let apply = y => y in apply(y)",
+    name: "y"
+  },
+  {
+    label: "switch binder",
+    src: "let f = v => {\n  switch v { | Some(inner) => inner | None => 0 };\n  inner\n}",
+    name: "inner"
+  },
+  {
+    label: "sibling function",
+    src: "let a = () => let tmp = 1 in tmp\nlet b = () => tmp",
+    name: "tmp"
+  }
+], c => has("'" ++ c.name ++ "' is not in scope here", errorOf(open(c.src))))
+
+test("the scope error is at the use, not at the binder", () =>
+  let before = open("let go = () => {\n  let n = 1 in f(n);\n  g(") in
+  let at = Str.length(before) in
+    assertEq(Some((at, at + 1)), errorSpan(before ++ "n)\n}")))

@@ -88,7 +88,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 ## Definition of done
 
 1. `bun run qa:full` green.
-2. Language-visible change adds a guard: a case in `test/examples.spec.ts` and/or a
+2. Language-visible change adds a guard: a case in `test/*.spec.mochi` and/or a
    `*.pbt.spec.ts` invariant (fast-check).
 3. A decision (not just an impl) gets an ADR in `docs/adr/`.
 
@@ -102,7 +102,11 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
   contracts live in the ADR 0105 conformance corpus.
 - **Smoke / integration** — `test/` only: compiler façades and bootstrap north-stars,
   module graphs, examples, playground, cross-package seams, and language guards that
-  exercise the full pipeline.
+  exercise the full pipeline. Write a language guard as `test/*.spec.mochi`: assert
+  the value directly, and use `test/support.mochi` for errors, types and emitted code.
+  `mochi fmt` rewrites some syntax (`f(1)(2)` to `f(1, 2)`), so keep a case about that
+  syntax as source text and read it with `valueOf`. Use TypeScript only when a test
+  needs a host callback, the AST, files or a process.
 - **Shared harness** — `@mochi/test-support` (`compileJs`, `compileAndEval`, `pos`,
   `memRead`, `repoRoot`/`readRepo`, `formatSrc`; `./bootstrap` for self-host diffs).
   Dev-only; not published.

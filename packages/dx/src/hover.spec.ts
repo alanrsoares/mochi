@@ -34,6 +34,21 @@ test("hover on destructured lambda parameter declarations identifies each binder
   expect(hoverAt(record, record.indexOf("y })") + 1)?.code).toBe("(parameter) y: number");
 });
 
+test.each(["Ok", "Some"])("hover on a `let?` binder shows the %s payload type", (ctor) => {
+  const src = `let r = let? x = ${ctor}(1) in ${ctor}(x)`;
+  expect(hoverAt(src, src.indexOf("x ="))?.code).toBe("let x: number");
+});
+
+test("hover on a `let!` binder shows the Task payload type", () => {
+  const src = "let r = let! x = Task.of(1) in Task.of(x)";
+  expect(hoverAt(src, src.indexOf("x ="))?.code).toBe("let x: number");
+});
+
+test("an ignore call hovers with () as its result", () => {
+  const src = "let r = ignore(1)";
+  expect(hoverAt(src, src.indexOf("ignore"))?.code).toBe("number -> ()");
+});
+
 test("hover on a record literal reports the closed row", () => {
   const src = "let r = { x: 1, y: 2 }";
   expect(hoverAt(src, 8)?.code).toBe("{ x: number, y: number }"); // on `{`

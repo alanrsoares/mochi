@@ -1,0 +1,30 @@
+// String interpolation (ADR 0023). `\${` is a literal `${`, so the sources
+// below escape their holes.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, js } from "./support.mochi"
+
+test("holes and nested holes fill in, and escapes stay literal", () => {
+  let n = "1" in
+    do {
+      assertEq("x is 1", "x is ${n}");
+      assertEq("outer inner 1", "outer ${"inner ${n}"}");
+      assertEq("a `b $" ++ "{c} d\\e 1", "a `b \${c} d\\e ${n}")
+    };
+  assertEq(4, Str.length("\${c}"))
+})
+
+testEach("a hole lowers to a template literal", [
+  {
+    label: "one hole",
+    src: "let x = \"1\"\nlet s = \"x is \${x}\"",
+    want: "const s = `x is \${x}`;\n"
+  },
+  {
+    label: "nested",
+    src: "let n = \"1\"\nlet s = \"outer \${\"inner \${n}\"}\"",
+    want: "const s = `outer \${`inner \${n}`}`;\n"
+  }
+], c => has(c.want, js(c.src)))
+
+test("a hole must be a string", () =>
+  has("type: ", errorOf("let flag = true\nlet bad = \"x is \${flag}\"")))

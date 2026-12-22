@@ -1,0 +1,51 @@
+// Structural `==` and `compare`, and the Array operations that use them.
+import { assertEq, ok, test } from "@mochi/test"
+import { has, js, lacks, typeOf } from "./support.mochi"
+
+test("eq is polymorphic", () =>
+  assertEq("'a -> 'a -> bool", typeOf("f", "let f = eq")))
+
+test("== compares by structure", () => {
+  assertEq([true, false], [2 == 2, 2 == 3]);
+  assertEq(true, "hi" == "hi");
+  assertEq([true, false], [[1, 2, 3] == [1, 2, 3], [1, 2] == [1, 3]]);
+  assertEq(true, { x: 1, y: 2 } == { x: 1, y: 2 });
+  assertEq(false, { x: 1, y: 2 } == { x: 1, y: 9 })
+})
+
+test("functions compare by reference (ADR 0084)", () =>
+  let f = x => x in let g = x => x in assertEq([true, false], [f == f, f == g]))
+
+test("compare orders numbers and strings", () => {
+  assertEq([-1, 0, 1], [compare(1, 2), compare(2, 2), compare(2, 1)]);
+  assertEq(1, compare("b", "a"))
+})
+
+test("contains finds a record", () => {
+  assertEq([true, false], [2, 9] |> map(n => Array.contains(n, [1, 2, 3])));
+  Array.contains({ id: 2 }, [{ id: 1 }, { id: 2 }]) |> ok
+})
+
+test("sort and dedupe, by value and by projection", () => {
+  assertEq([1, 2, 3], Array.sort([3, 1, 2]));
+  assertEq(["a", "b", "c"], Array.sort(["c", "a", "b"]));
+  assertEq([3, 2, 1], [1, 3, 2] |> Array.sortBy(negate));
+  assertEq([1, 2, 3], Array.dedupe([1, 1, 2, 3, 3]));
+  assertEq([1, 2], [1, 2, 3, 4] |> Array.dedupeBy(x => x % 2))
+})
+
+test("max, min and maxBy are None on an empty array", () => {
+  assertEq(
+    (Some(5), Some(1)),
+    (Array.max([3, 1, 5, 2]), Array.min([3, 1, 5, 2]))
+  );
+  assertEq(Some(1), [3, 1, 5] |> Array.maxBy(negate));
+  let none : Option<number> = Array.max([]) in assertEq(None, none)
+})
+
+test("no dictionary argument reaches the output", () =>
+  let out = js("let same = xs => Array.contains(1)(xs)") in
+    do {
+      has("_Array_contains(1", out);
+      lacks("dict", out)
+    })

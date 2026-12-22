@@ -1,0 +1,97 @@
+// test/support.mochi — what a language spec asks the compiler about a source text.
+// A runtime case needs none of this: the spec itself is the Mochi program.
+//
+// The compiler comes in as externs on the frozen seed. An import of
+// `compile.mochi` would compile the whole compiler again for each spec.
+import { assertEq } from "@mochi/test"
+
+type Span = { start: number, end: number }
+type Diagnostic = { kind: string, message: string, span: Span }
+
+extern compile : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "compile"
+extern codegenTs : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "codegenTs"
+extern format : string -> Result<string, [Diagnostic]> = "@mochi/dx/format" "format"
+extern compileJs : string -> string = "@mochi/test-support" "compileJs"
+extern evaluated : string -> string -> a = "@mochi/test-support" "compileAndEval"
+extern emitDts : string -> Result<string, [Diagnostic]> = "@mochi/compiler" "emitDts"
+extern shownType : string -> string -> string = "@mochi/test-support" "typeOf"
+
+let told = r => switch r {
+  | Ok(out) => out
+  | Err(errors) => Array.head(errors)
+      |> Option.mapOr("no diagnostic", e => "${e.kind}: ${e.message}")
+}
+
+/// The first diagnostic as `kind: message`, or "" when `src` compiles.
+export let errorOf = src => told(compile(src) |> Result.map(_ => ""))
+
+/// Every diagnostic of `src`, as `kind: message`.
+export let errorsOf = src => switch compile(src) {
+  | Ok(_) => []
+  | Err(errors) => errors |> map(e => "${e.kind}: ${e.message}")
+}
+
+/// Where the first diagnostic of `src` is, as `(start, end)`.
+export let errorSpan = src => switch compile(src) {
+  | Err([e, ..._]) => Some((e.span.start, e.span.end))
+  | _ => None
+}
+
+/// The standalone JS of `src`, with the prelude helpers it uses.
+export let program = src => told(compile(src))
+
+/// The JS of `src` alone. Unknown names are allowed.
+export let js = src => compileJs(src)
+
+/// The typed TypeScript of `src`.
+export let ts = src => told(codegenTs(src))
+
+/// The `.d.ts` of `src`.
+export let dts = src => told(emitDts(src))
+
+/// The value that `name` has when `src` runs. Only for syntax that `mochi fmt`
+/// rewrites, such as `f(1)(2)`, and for top-level names that shadow the prelude.
+/// Write any other case as Mochi in the spec.
+export let valueOf = (name, src) => evaluated(src, name)
+
+/// What `mochi fmt` prints for `src`.
+export let formatted = src => told(format(src))
+
+// `'t12 -> 't13` as `'a -> 'b`: the ids depend on inference order.
+let lettered = shown =>
+  let digits = Set.fromArray(Str.chars("0123456789")) in
+  let idOf = part =>
+    loop (n = 0) {
+      switch Str.get(n, part) {
+        | Some(c) when Set.has(c, digits) => recur(n + 1)
+        | _ => Str.slice(0, n, part)
+      }
+    } in
+    switch Str.split("'t", shown) {
+      | [first, ...parts] => let ids = parts |> map(idOf) |> Array.dedupe in
+        let letters = Map.fromEntries(
+          Array.range(0, Array.length(ids))
+            |> map(i =>
+              (Array.get(i, ids) |> Option.unwrapOr(""), Str.fromCode(97 + i)))
+        ) in
+        let renamed = part =>
+          let id = idOf(part) in
+            Map.getOr("?", id, letters)
+              ++ Str.slice(Str.length(id), Str.length(part), part) in
+          Str.join("'", [first, ...parts |> map(renamed)])
+      | _ => shown
+    }
+
+/// The type of the top-level `name`, its variables lettered in order.
+export let typeOf = (name, src) => lettered(shownType(src, name))
+
+/// Fails with the whole `text` when it does not contain `part`.
+export let has = (part, text) =>
+  assertEq(part, Str.contains(part, text) ? part : text)
+
+/// Fails with the whole `text` when it contains `part`.
+export let lacks = (part, text) =>
+  assertEq("", Str.contains(part, text) ? text : "")
+
+/// `src` is already how the formatter prints it.
+export let isFormatted = src => assertEq(src, formatted(src))

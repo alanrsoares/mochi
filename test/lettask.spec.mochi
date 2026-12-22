@@ -1,0 +1,71 @@
+// `let! param = value in body`: monadic bind on Task (ADR 0005).
+import { assertEq, test, testEach, testTask } from "@mochi/test"
+import { errorOf, formatted, has, isFormatted, program } from "./support.mochi"
+
+testTask(
+  "binds the payload and runs the body",
+  let! r = let! x = Task.of(20) in Task.of(x + 1) in Task.of(assertEq(21, r))
+)
+
+testTask(
+  "successive binds flatten",
+  let! r = let! a = Task.of(10) in
+  let! b = Task.delay(1, a) in Task.of(b * 2) in
+    Task.of(assertEq(20, r))
+)
+
+testTask(
+  "a tuple parameter destructures the payload",
+  let! (a, b) = Task.of((3, 4)) in Task.of(assertEq(7, a + b))
+)
+
+testTask(
+  "a record parameter destructures the payload",
+  let! { x, y } = Task.of({ x: 1, y: 2 }) in Task.of(assertEq(3, x + y))
+)
+
+testEach("let! is rejected", [
+  {
+    label: "plain value",
+    src: "let r = let! x = 1 in Task.of(x)",
+    want: "Task"
+  },
+  {
+    label: "plain body",
+    src: "let r = let! x = Task.of(1) in add(x, 1)",
+    want: "Task"
+  },
+  {
+    label: "missing in",
+    src: "let r = let! x = Task.of(1) Task.of(x)",
+    want: "parse: "
+  }
+], c => has(c.want, errorOf(c.src)))
+
+testEach("formatting is idempotent and keeps the program", [
+  {
+    label: "plain",
+    src: "let r = let! x = Task.of(1) in Task.of(add(x, 1))\n"
+  },
+  {
+    label: "tuple",
+    src: "let r = let! (a, b) = Task.of((1, 2)) in Task.of(add(a, b))\n"
+  },
+  {
+    label: "chain",
+    src: "let f = n => let! x = Task.of(n) in let! y = Task.of(add(x, 1)) in Task.of(y)\n"
+  },
+  { label: "spaced let !", src: "let r = let ! x = Task.of(2) in Task.of(x)\n" }
+], c =>
+  let once = formatted(c.src) in
+    do {
+      isFormatted(once);
+      assertEq(program(c.src), program(once))
+    })
+
+test("the JS is the bind, with its runtime inlined", () =>
+  let out = program("let r = let! x = Task.of(1) in Task.of(x)") in
+    do {
+      has("_Task_andThen((x) => _Task_of(x))(_Task_of(1))", out);
+      has("const _Task_andThen =", out)
+    })

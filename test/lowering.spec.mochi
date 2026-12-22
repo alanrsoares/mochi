@@ -1,0 +1,233 @@
+// The exact JS for each form of the language, without its prelude, and the
+// prelude helpers that standalone output brings.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  errorsOf,
+  errorSpan,
+  has,
+  js,
+  lacks,
+  program,
+  valueOf
+} from "./support.mochi"
+
+let shape = "type Shape = | Circle(float) | Rect(float, float)\n"
+let color = "type Color = | Red | Green\n"
+let adder = "let add = (a, b) => plus(a, b)\n"
+
+testEach("the JS of an expression", [
+  { src: "5 |> double |> inc", want: "inc(double(5))" },
+  { src: "add(1, 2)", want: "(1 + 2)" },
+  { src: "add(mul(2, 3), 4)", want: "((2 * 3) + 4)" },
+  { src: "3 |> f |> g(9)", want: "g(9)(f(3))" },
+  { src: "x => add(x, 1)", want: "(x) => (x + 1)" },
+  { src: "x => x |> inc", want: "(x) => inc(x)" },
+  { src: "5 |> (x => double(x))", want: "((x) => double(x))(5)" },
+  { src: "-3", want: "-3" },
+  { src: "3.0", want: "3.0" },
+  { src: "{ x: 1, y: 2 }", want: "{ x: 1, y: 2 }" },
+  { src: "{ o: { x: 0, y: 0 } }", want: "{ o: { x: 0, y: 0 } }" },
+  { src: "{}", want: "{}" },
+  { src: "p => p.a.b.c", want: "(p) => p.a.b.c" },
+  { src: "{ x: 1 }.x", want: "({ x: 1 }).x" },
+  { src: "x => { v: x }", want: "(x) => ({ v: x })" },
+  { src: "{ p: point } |> render", want: "render({ p: point })" },
+  { src: "dist(a.x, b.y)", want: "dist(a.x, b.y)" },
+  { src: "obj.method(1, 2)", want: "obj.method(1, 2)" }
+], c => assertEq("const r = " ++ c.want ++ ";\n", js("let r = " ++ c.src)))
+
+testEach("the JS of a module", [
+  {
+    label: "two lets",
+    src: "let a = 1\nlet b = a |> inc",
+    want: "const a = 1;\nconst b = inc(a);\n"
+  },
+  {
+    label: "comments",
+    src: "// header\nlet x = 1 // trailing\nlet y = x",
+    want: "const x = 1;\nconst y = x;\n"
+  },
+  {
+    label: // A flat twin that saturated calls reach directly (ADR 0149).
+    "exported function of two parameters",
+    src: "export " ++ adder,
+    want: "const add$ = (a, b) => plus(a, b);\nexport const add = _curry(2, add$);\n"
+  },
+  {
+    label: "constructors",
+    src: shape ++ "let c = Circle\nlet r = Rect",
+    want: "const Circle = (_0) => ({ _tag: \"Circle\", _0 });\nconst Rect = _curry(2, (_0, _1) => ({ _tag: \"Rect\", _0, _1 }));\nconst c = Circle;\nconst r = Rect;\n"
+  },
+  { label: "unused type", src: color, want: "\n" },
+  {
+    label: "constructor with no fields",
+    src: color ++ "let r = Red",
+    want: "const Red = { _tag: \"Red\" };\nconst r = Red;\n"
+  },
+  {
+    label: "exported type",
+    src: "export " ++ color,
+    want: "export const Red = { _tag: \"Red\" };\nexport const Green = { _tag: \"Green\" };\n"
+  }
+], c => assertEq(c.want, js(c.src)))
+
+testEach("a private function keeps its curried form only when something needs it", [
+  { label: "saturated call", src: "let use = x => add(x, 1)", curried: false },
+  { label: "partial call", src: "let use = x => add(x)", curried: true },
+  { label: "value", src: "let use = map(add)", curried: true }
+], c => assertEq(c.curried, Str.contains("_curry", js(adder ++ c.src))))
+
+test("a constructor that nothing builds has no factory", () => {
+  let out = js(
+    color ++ "let name = c => switch c { | Red => 0 | Green => 1 }"
+  ) in
+    do {
+      lacks("const Red", out);
+      lacks("const Green", out);
+      has("switch ($match._tag) { case \"Red\":", out)
+    };
+  let out = js(shape ++ "let c = Circle") in
+    do {
+      has("const Circle", out);
+      lacks("const Rect", out);
+      lacks("_curry", out)
+    }
+})
+
+test("a switch in tail position is a JS switch that returns (ADR 0147)", () => {
+  let out = js(
+    shape
+      ++ "let area = s => switch s { | Circle(r) => square(r) | Rect(w, h) => mul(w, h) }"
+  ) in
+    do {
+      has("const area = (s) => { const $match = s; switch ($match._tag)", out);
+      has(
+        "case \"Circle\": { const { _0: r } = $match;  return square(r); }",
+        out
+      );
+      has(
+        "case \"Rect\": { const { _0: w, _1: h } = $match;  return (w * h); }",
+        out
+      );
+      has("default: { throw new Error(\"non-exhaustive match\"); }", out);
+      lacks("@onrails/pattern", out)
+    };
+  has(
+    "default: {  return other; }",
+    js(
+      shape ++ "let name = s => switch s { | Circle(r) => circle | _ => other }"
+    )
+  )
+})
+
+test("a negative literal is a pattern", () =>
+  has("_v === -1", js("let f = n => switch n { | -1 => 0 | _ => n }")))
+
+// A leading string that stands alone is a directive (ADR 0160).
+
+test("directives come first, and `use open` is not emitted", () => {
+  assertEq(
+    "\"use client\";\n\"use server\";\nconst x = 1;\n",
+    js("\"use client\"\n\"use server\"\nlet x = 1")
+  );
+  assertEq(
+    "const value = browserGlobal;\n",
+    js("\"use open\"\nlet value = browserGlobal")
+  );
+  assertEq("log(\"use client\");\n", js("\"use client\"->log()"))
+})
+
+testEach("a directive can come before any statement", [
+  { src: "[1]->ignore()" },
+  { src: "{ a: 1 }->ignore()" },
+  { src: "#{}->ignore()" },
+  { src: "!true->ignore()" },
+  { src: "@tag(\"kind\")\ntype Choice = Yes | No" }
+], c =>
+  assertEq(
+    true,
+    js("\"use client\"\n" ++ c.src) |> Str.startsWith("\"use client\";\n")
+  ))
+
+testEach("only the `use open` directive opens a file", [
+  { label: "none", src: "let v = browserGlobal" },
+  { label: "comment", src: "// @mochi open\nlet v = browserGlobal" },
+  { label: "a call of the string", src: "\"use open\"\n(browserGlobal)" },
+  {
+    label: "after the prologue",
+    src: "\"use client\"\n\"use open\"->log()\nexport let v = browserGlobal"
+  }
+], c =>
+  has("unbound variable 'browserGlobal'", errorsOf(c.src) |> Str.join("\n")))
+
+testEach("a string with a line break is not a directive", [
+  { label: "newline", src: "\"custom  \nvalue\"" },
+  { label: "escape", src: "\"a\\nb\"" },
+  { label: "carriage return", src: "\"custom\rvalue\"" }
+], c => has("with ()", errorOf(c.src ++ "\nlet x = 1")))
+
+testEach("an error has a kind, a message and a span", [
+  {
+    label: "lex",
+    src: "let x = ^",
+    want: "lex: unexpected char '^'",
+    span: (8, 9)
+  },
+  { label: "parse", src: "let = 5", want: "parse: ", span: (4, 5) },
+  {
+    label: "type",
+    src: "let bad = add(1, { x: 2 })",
+    want: "type: ",
+    span: (17, 25)
+  },
+  {
+    label: "field of a number",
+    src: "let bad = pi.x",
+    want: "type: ",
+    span: (10, 14)
+  },
+  {
+    label: "missing arm",
+    src: shape
+      ++ "let area = shape => switch shape { | Circle(r) => square(r) }",
+    want: "check: non-exhaustive switch on 'Shape': missing Rect",
+    span: (70, 111)
+  }
+], c => {
+  has(c.want, errorOf(c.src));
+  assertEq(Some(c.span), errorSpan(c.src))
+})
+
+testEach("a pattern is checked against its type", [
+  {
+    label: "unknown constructor",
+    src: "let f = s => switch s { | Circle(r) => r | Square(s) => s }",
+    want: "unknown constructor 'Square'"
+  },
+  {
+    label: "number of fields",
+    src: "let f = s => switch s { | Rect(w) => w | _ => 0 }",
+    want: "expects 2 arg(s), got 1"
+  }
+], c => has(c.want, errorOf(shape ++ c.src)))
+
+test("standalone output has only the helpers that it uses", () => {
+  let out = program("let n = max(min(2, 3), 4)") in
+    do {
+      has("const max = _curry(2, (a, b) => Math.max(a, b));", out);
+      has("const min = _curry(2, (a, b) => Math.min(a, b));", out);
+      has("const _curry =", out);
+      has("const n = max(min(2, 3), 4);", out);
+      lacks("const sub", out)
+    };
+  assertEq("const n = ((2 * 3) + 4);\n", program("let n = add(mul(2, 3), 4)"))
+})
+
+test("a binding that shadows a builtin replaces its helper", () =>
+  let src = "let hypot = 1\nlet r = max(hypot, 2)" in
+    do {
+      lacks("Math.hypot", program(src));
+      has("const max =", program(src));
+      assertEq(2, valueOf("r", src))
+    })

@@ -1,0 +1,126 @@
+// `->` fast pipe (ADR 0073), operator sections, and `&&` / `||` (ADR 0161).
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  errorSpan,
+  formatted,
+  has,
+  js,
+  lacks,
+  program,
+  ts,
+  valueOf
+} from "./support.mochi"
+
+test("fast pipe passes its value as the first argument, left to right", () => {
+  assertEq(42, 40->add(2));
+  assertEq(1, 40->mod(3));
+  assertEq(16, 5->add(3)->mul(2));
+  has("mod(40, 3)", program("let result = 40 -> mod(3)"))
+})
+
+test("fast pipe leaves type arrows alone", () =>
+  let apply : (number -> number) -> number = f => f(2) in
+    assertEq(44, 40->add(2) + apply(x => x)))
+
+testEach("fast pipe needs a call on its right and suggests |>", [
+  { label: "section", src: "let result = 5 -> (+ 3)" },
+  { label: "name", src: "let result = 5 -> add" }
+], c => {
+  has("use `|>`", errorOf(c.src));
+  assertEq(Some((15, 17)), errorSpan(c.src))
+})
+
+test("ordinary pipe accepts what fast pipe rejects", () => {
+  assertEq(8, 5 |> ((+ 3)));
+  let inc = x => x + 1 in assertEq(6, 5 |> inc)
+})
+
+test("fast pipe binds tighter than ++", () =>
+  let gen = (c, _) => c.x in
+  let ctx = { x: "!" } in assertEq("hi!", "hi" ++ ctx->gen(1)))
+
+testEach("the formatter keeps fast pipe snug", [
+  {
+    label: "call",
+    src: "let result=40 -> foo(2)",
+    want: "let result = 40->foo(2)\n"
+  },
+  {
+    label: "after ++",
+    src: "let s = \"hi\" ++ ctx->gen(1)",
+    want: "let s = \"hi\" ++ ctx->gen(1)\n"
+  },
+  {
+    label: "on a ++ group",
+    src: "let s = (\"hi\" ++ ctx)->gen(1)",
+    want: "let s = (\"hi\" ++ ctx)->gen(1)\n"
+  }
+], c => assertEq(c.want, formatted(c.src)))
+
+test("a left section fixes the left operand", () => {
+  assertEq(42, 21 |> ((2 *)));
+  assertEq("Hello, world", "world" |> (("Hello, " ++)));
+  assertEq(true, 20 |> ((10 <)));
+  assertEq(3, 2 |> ((5 -)))
+})
+
+test("a right section fixes the right operand", () => {
+  assertEq(15, 10 |> ((+ 5)));
+  assertEq(false, -3 |> ((> 0)));
+  assertEq([false, true], [0, 1] |> map((!= 0)));
+  // `(+ 2 * 3)` adds the whole product.
+  assertEq(7, 1 |> ((+ 2 * 3)))
+})
+
+test("left and right sections of `/` differ, and `(- 2)` is a number", () => {
+  assertEq([0.2, 5], [10 |> ((2 /)), 10 |> ((/ 2))]);
+  assertEq(-2, valueOf("a", "let a = (- 2)"))
+})
+
+test("a section is a first-class function", () => {
+  let apply = (f, x) => f(x) in assertEq(42, apply((2 *), 21));
+  has("($s: number) => number", ts("let double = (2 *)"))
+})
+
+// The right operand runs only when the left does not decide. `boom` never ends.
+
+let boom = (n: number) => boom(n + 1) && true
+
+test("&& and || skip the right operand when the left decides", () => {
+  let down = (n: number) => n == 0 || down(n - 1) in
+    assertEq([true, true], [down(0), down(3)]);
+  let up = (n: number) => n > 0 && up(n - 1) in assertEq(false, up(0));
+  assertEq([false, true], [1 > 2 && boom(0), 1 < 2 || boom(0)]);
+  assertEq(true, true || boom(0) || boom(1));
+  assertEq(false, false && boom(0) && boom(1))
+})
+
+test("the right operand decides when the left does not", () =>
+  assertEq([true, false], [1 < 2 && 2 < 3, 1 > 2 || 2 > 3]))
+
+test("&& and || share one precedence and group left to right", () => {
+  assertEq(true, false && false || true);
+  assertEq(false, true || false && false)
+})
+
+test("a section of && or || is a value", () => {
+  assertEq([true, true], [false |> ((true ||)), true |> ((|| false))]);
+  assertEq([false, false], [false |> ((&& true)), true |> ((false &&))])
+})
+
+test("`and` and `or` are first-class eager helpers", () => {
+  assertEq(false, [true, true, false] |> reduce(and, true));
+  assertEq(true, [false, false, true] |> reduce(or, false));
+  assertEq(false, valueOf("c", "let c = and(true)(false)"));
+  has("reduce(or, false,", ts("let o = [false, true] |> reduce(or, false)"))
+})
+
+test("both backends emit the native operators", () =>
+  let src = "let g = (n: number) => n == 0 || g(n - 1)" in
+    do {
+      has("|| g(", js(src));
+      lacks("or(", js(src));
+      has("(n === 0) || g((n - 1))", ts(src));
+      lacks("or(", ts(src))
+    })

@@ -1,0 +1,178 @@
+// An operator is the prelude's, whatever the module binds: `a + b` does not
+// call a user `add` (ADR 0161). A written `add(a, b)` does. The programs are
+// source text because they shadow prelude names at top level.
+// `operator-shadowing.spec.ts` tests the hosts that supply the helpers.
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, program, ts, typeOf, valueOf } from "./support.mochi"
+
+let userAdd = "let add = (x: number) => (y: number) => x * 10 + y\n"
+
+testEach("an operator ignores the user's binding", [
+  {
+    label: "+ inside add",
+    src: "let add = (x: number) => (y: number) => x + y\nlet r = add(1)(2)",
+    want: 3
+  },
+  { label: "a call of add", src: userAdd ++ "let r = add(1)(2)", want: 12 },
+  { label: "+ beside add", src: userAdd ++ "let r = 1 + 2", want: 3 },
+  {
+    label: "section",
+    src: userAdd ++ "let inc = (+ 1)\nlet r = inc(4)",
+    want: 5
+  },
+  {
+    label: "parameter sub",
+    src: "let f = (sub: number) => sub - 1\nlet r = f(5)",
+    want: 4
+  },
+  {
+    label: "parameter mul",
+    src: "let f = (mul: number) => mul * 3\nlet r = f(5)",
+    want: 15
+  },
+  { label: "let-in div", src: "let r = let div = 8 in div / 2", want: 4 },
+  {
+    label: "negate",
+    src: "let negate = (n: number) => n\nlet r = -3",
+    want: -3
+  },
+  {
+    label: "mod",
+    src: "let mod = (a: number) => (b: number) => 0\nlet r = -1 % 3",
+    want: 2
+  },
+  {
+    label: "composite Map key",
+    src: "let eq = 0\nlet m = #{ { id: 1 }: 1, { id: 2 }: 2, { id: 1 }: 3 }\nlet r = Map.size(m) + eq",
+    want: 2
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+testEach("a comparison or a bool operator ignores the user's binding", [
+  { label: "not", src: "let not = (b: bool) => b\nlet r = !true", want: false },
+  {
+    label: "!=",
+    src: "let eq = (a: number) => (b: number) => true\nlet r = 1 != 1",
+    want: false
+  },
+  {
+    label: "==",
+    src: "let eq = (a: number) => (b: number) => false\nlet r = 1 == 1",
+    want: true
+  },
+  {
+    label: "a call of eq",
+    src: "let eq = (a: number) => (b: number) => false\nlet r = eq(1)(1)",
+    want: false
+  },
+  {
+    label: "a helper that == reaches",
+    src: "let _keyOf = 0\nlet r = { a: 1 } == { a: 1 }",
+    want: true
+  },
+  {
+    label: "== on Map keys",
+    src: "let eq = 0\nlet r = #{ { id: 1 }: 1 } == #{ { id: 1 }: 1 }",
+    want: true
+  },
+  {
+    label: "&&",
+    src: "let and = (a: number) => a\nlet r = true && false",
+    want: false
+  },
+  {
+    label: "||",
+    src: "let or = (a: number) => a\nlet r = false || true",
+    want: true
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+test("++ ignores a user concat", () =>
+  assertEq(
+    "ab",
+    valueOf(
+      "r",
+      "let concat = (a: string) => (b: string) => a\nlet r = \"a\" ++ \"b\""
+    )
+  ))
+
+test("a user add keeps its own type", () =>
+  assertEq(
+    "number -> number -> number",
+    typeOf("add", "let add = (x: number) => (y: number) => x + y")
+  ))
+
+// A shadowed helper gets an alias, `_op_mod`, that no source name can capture.
+
+testEach("an alias is immune to the names around it", [
+  {
+    label: "parameter with its name",
+    src: "let mod = 0\nlet f = (_op_mod: number) => 5 % 3\nlet r = f(1)",
+    want: 2
+  },
+  {
+    label: "bindings with its name",
+    src: "let mod = 0\nlet _op_mod = 1\nlet _op_mod_2 = 2\nlet r = 9 % 4 + _op_mod + _op_mod_2",
+    want: 4
+  },
+  {
+    label: "_op_add is only a name",
+    src: "let add = 1\nlet _op_add = 7\nlet r = _op_add + 2",
+    want: 9
+  },
+  {
+    label: "a user _curry",
+    src: "let _curry = 0\nlet mod = 0\nlet r = 9 % 4",
+    want: 1
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+test("the JS defines the alias", () => {
+  let out = program("let mod = (a: number) => a\nlet m = -1 % 3") in
+    do {
+      has("const _op_mod = ", out);
+      has("_op_mod(", out)
+    };
+  let out = js("export let add = (x: number, y: number) => x + y") in
+    do {
+      has("export const add", out);
+      lacks("=> add(", out)
+    };
+  // The user's own `_op_add` is the only one.
+  assertEq(
+    2,
+    program("let add = 1\nlet _op_add = 7\nlet r = _op_add + 2")
+      |> Str.split("const _op_add ")
+      |> Array.length
+  )
+})
+
+testEach("the TypeScript imports the alias", [
+  {
+    label: "mod",
+    src: "let mod = (a: number) => a\nlet m = -1 % 3",
+    want: ["mod as _op_mod", "_op_mod("]
+  },
+  {
+    label: "taken alias",
+    src: "let mod = 0\nlet f = (_op_mod: number) => 5 % 3",
+    want: ["mod as _op_mod_2", "_op_mod_2(5, 3)"]
+  },
+  {
+    label: "Map literal",
+    src: "let eq = 0\nlet m = #{ { id: 1 }: 1 }",
+    want: ["_Map_fromEntries as _op__Map_fromEntries"]
+  }
+], c => Array.forEach(part => has(part, ts(c.src)), c.want))
+
+test("the TypeScript keeps + infix, and does not alias a name that is free", () => {
+  let out = ts("let add = (x: number) => (y: number) => x + y") in
+    do {
+      has("(x + y)", out);
+      lacks("add(x, y)", out)
+    };
+  lacks(
+    "add as _op_add",
+    ts("let add = 1\nlet _op_add = 7\nlet r = _op_add + 2")
+  )
+})

@@ -1,0 +1,170 @@
+// loop/recur (ADR 0056): diagnostics, values, and the `while` loop that a loop
+// becomes.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, js, lacks, valueOf } from "./support.mochi"
+
+testEach("a loop is rejected", [
+  { label: "no parameters", src: "let f = loop () { 1 }", want: "parse: " },
+  {
+    label: "recur outside a loop",
+    src: "let f = (x) => recur(x)",
+    want: "inside a loop"
+  },
+  {
+    label: "recur outside tail position",
+    src: "let f = loop (i = 0) { recur(i) + 1 }",
+    want: "tail position"
+  },
+  {
+    label: "recur arity",
+    src: "let f = loop (a = 0, b = 0) { a > 9 ? a : recur(a + 1) }",
+    want: "takes 2 arguments"
+  },
+  {
+    label: "duplicate parameter",
+    src: "let f = loop (a = 0, a = 1) { a }",
+    want: "duplicate loop param"
+  },
+  {
+    label: "shadowed parameter",
+    src: "let f = loop (a = 0) { let a = 1 in a > 0 ? a : recur(a) }",
+    want: "shadows a loop param"
+  },
+  {
+    label: "recur belongs to the nearest loop",
+    src: "let f = loop (a = 0, b = 0) { loop (c = 0) { c > 9 ? c : recur(a, b) } }",
+    want: "takes 1 argument"
+  },
+  {
+    label: "recur inside a lambda",
+    src: "let f = loop (i = 0) { map((x) => recur(x), [1]) }",
+    want: "inside a loop"
+  },
+  {
+    label: "recur argument type",
+    src: "let f = loop (i = 0) { i > 9 ? i : recur(\"no\") }",
+    want: "type: "
+  }
+], c => has(c.want, errorOf(c.src)))
+
+test("a loop counts, and accumulates through a switch", () => {
+  assertEq(10, loop (i = 0, n = 0) { i >= 5 ? n : recur(i + 1, n + i) });
+  let sum = xs =>
+    loop (acc = 0, i = 0) {
+      switch Array.get(i, xs) {
+        | None => acc
+        | Some(x) => recur(acc + x, i + 1)
+      }
+    } in
+    assertEq(10, sum([1, 2, 3, 4]))
+})
+
+test("recur rebinds every parameter at once", () =>
+  assertEq((3, 5), loop (a = 1, b = 2) { a > 2 ? (a, b) : recur(b, a + b) }))
+
+test("a loop body holds lets, and loops nest", () => {
+  assertEq(
+    12,
+    loop (i = 0, acc = 0) {
+      let next = acc + i * 2 in i >= 3 ? next : recur(i + 1, next)
+    }
+  );
+  assertEq(
+    6,
+    loop (row = 0, total = 0) {
+      row >= 3
+        ? total
+        : recur(
+          row + 1,
+          loop (col = 0, t = total) { col >= 2 ? t : recur(col + 1, t + 1) }
+        )
+    }
+  )
+})
+
+test("a loop runs to depths that recursion cannot", () =>
+  assertEq(1000000, loop (i = 0) { i >= 1000000 ? i : recur(i + 1) }))
+
+// A lambda captures by value (docs/semantics.md): `() => i` keeps the `i` of
+// the iteration that made it.
+test("a closure keeps the parameters of its own iteration", () => {
+  assertEq(
+    1,
+    loop (i = 0, read = () => 0) { i >= 2 ? read() : recur(i + 1, () => i) }
+  );
+  assertEq(
+    1,
+    loop (i = 0, read = (~x = 0) => x) {
+      i >= 2 ? read() : recur(i + 1, (~x = i) => x)
+    }
+  )
+})
+
+testEach("a program's names do not collide with the emitted ones", [
+  {
+    label: "recur0",
+    src: "let out = loop (recur0 = 0, read = () => 0) { recur0 >= 2 ? read() : recur(recur0 + 1, () => recur0) }",
+    want: 1
+  },
+  {
+    label: "loopMatch",
+    src: "let out = loop (loopMatch = 0, read = () => 0) { switch loopMatch >= 2 { | true => read() | false => recur(loopMatch + 1, () => loopMatch) } }",
+    want: 1
+  },
+  {
+    label: "$recur0",
+    src: "let $recur0 = 10\nlet $recur0$ = 20\nlet out = loop ($recur1 = 0, total = 0) { $recur1 >= 2 ? total : recur($recur1 + 1, total + $recur0 + $recur0$) }",
+    want: 60
+  }
+], c => assertEq(c.want, valueOf("out", c.src)))
+
+let countSrc = "let count = (n) => loop (i = 0) { i >= n ? i : recur(i + 1) }"
+
+test("a loop under a lambda is a bare block with no step helpers", () =>
+  let out = js(countSrc) in
+    do {
+      has("while (true)", out);
+      lacks("(() =>", out);
+      lacks("_done(", out);
+      lacks("_recur(", out)
+    })
+
+test("recur with several parameters uses scalar temporaries", () =>
+  let out = js(
+    "let out = loop (a = 1, b = 2) { a > 2 ? b : recur(b, a + b) }"
+  ) in
+    do {
+      has("const $recur0 = b;", out);
+      has("a = $recur0; b = $recur1; continue;", out);
+      lacks("[a, b] =", out)
+    })
+
+test("a flat switch tail uses statements", () =>
+  let out = js(
+    "let f = (xs) => loop (acc = 0, i = 0) { switch Array.get(i, xs) { | None => acc | Some(x) => recur(acc + x, i + 1) } }"
+  ) in
+    do {
+      lacks("_step", out);
+      lacks("_done(", out);
+      has("if ($loopMatch._tag === \"None\")", out);
+      has("const $recur0 = (acc + x)", out)
+    })
+
+testEach("a loop becomes an IIFE where a block cannot stand", [
+  {
+    label: "expression position",
+    src: "let pair = (loop (i = 0) { i > 2 ? i : recur(i + 1) }, 1)"
+  },
+  {
+    label: "a parameter that the lambda already has",
+    src: "let f = (i) => loop (i = 0) { i > 2 ? i : recur(i + 1) }"
+  }
+], c => has("(() =>", js(c.src)))
+
+test("Array.forEach does not become the native method", () =>
+  // The native one passes an index, which would saturate a curried callback.
+  let out = js("let go = Array.forEach((x) => ignore(x), [1])") in
+    do {
+      has("_Array_forEach", out);
+      lacks(".forEach(", out)
+    })

@@ -1,0 +1,65 @@
+// Array patterns in `switch`: `[]`, `[x]`, `[head, ...tail]`.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, isFormatted, js } from "./support.mochi"
+
+let sum = xs => switch xs { | [] => 0 | [head, ...tail] => head + sum(tail) }
+
+test("cons recursion ends at the empty array", () =>
+  assertEq([10, 0], [sum([1, 2, 3, 4]), sum([])]))
+
+test("a fixed-length arm selects by exact length", () =>
+  let label = xs => switch xs {
+    | [] => "none"
+    | [_] => "one"
+    | [_, ..._] => "many"
+  } in
+    assertEq(
+      ["none", "one", "many"],
+      [label([]), label([7]), label([7, 8, 9])]
+    ))
+
+test("head and tail bind to the right values", () =>
+  let parts = xs => switch xs {
+    | [] => (0, [])
+    | [head, ...tail] => (head, tail)
+  } in
+    assertEq((42, [1, 2]), parts([42, 1, 2])))
+
+testEach("an array arm lowers to a length test", [
+  {
+    label: "literal element",
+    src: "let f = xs => switch xs { | [0] => 1 | _ => 2 }",
+    want: "_v[0] === 0"
+  },
+  {
+    label: "empty",
+    src: "let f = xs => switch xs { | [] => 0 | _ => 1 }",
+    want: "((_v) => _v.length === 0"
+  },
+  {
+    label: "cons length",
+    src: "let f = xs => switch xs { | [] => 0 | [h, ...t] => h }",
+    want: "_v.length >= 1"
+  },
+  {
+    label: "cons binding",
+    src: "let f = xs => switch xs { | [] => 0 | [h, ...t] => h }",
+    want: "([h, ...t]) =>"
+  }
+], c => has(c.want, js(c.src)))
+
+testEach("these arms cover every array", [
+  {
+    label: "[] and cons",
+    src: "let f = xs => switch xs { | [] => 0 | [x, ...xs] => x }"
+  },
+  { label: "[...all]", src: "let f = xs => switch xs { | [...all] => all }" }
+], c => assertEq("", errorOf(c.src)))
+
+test("a lone [] arm is not exhaustive", () =>
+  has("check: ", errorOf("let f = xs => switch xs { | [] => 0 }")))
+
+test("array patterns survive formatting", () =>
+  isFormatted(
+    "let f = xs => switch xs { | [] => 0 | [head, ...tail] => head }\n"
+  ))

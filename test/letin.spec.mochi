@@ -1,0 +1,101 @@
+// `let x = value in body`: local bindings as an expression.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  js,
+  lacks,
+  typeOf,
+  valueOf
+} from "./support.mochi"
+
+test("binds a local and uses it in the body", () => {
+  assertEq(6, let x = 1 + 2 in x + x);
+  assertEq("number", typeOf("r", "let r = let x = add(1, 2) in add(x, x)"))
+})
+
+test("nested let-in chains and shadows correctly", () =>
+  assertEq(12, let x = 1 in let y = x + 10 in x + y))
+
+test("the bound value is generalized (let-polymorphism)", () =>
+  // `id` has two types in the body, as a top-level `let` could.
+  let r = let id = x => x in { a: id(1), b: id(id)(2) } in
+    assertEq({ a: 1, b: 2 }, r))
+
+let hundred = 100
+
+test("the value sees the outer scope, not the binding itself", () =>
+  assertEq(101, let hundred = hundred + 1 in hundred))
+
+test("a chain under a lambda emits sequential consts, not nested IIFEs", () =>
+  let out = js(
+    "let f = n => let a = add(n, 1) in let b = add(a, 2) in add(a, b)"
+  ) in
+    do {
+      has("const a = (n + 1); const b = (a + 2);", out);
+      lacks("((a) =>", out)
+    })
+
+test("a re-bind that shadows a lambda parameter still reads the parameter", () =>
+  // `const x = x + 1` would read the const in its own initializer.
+  let f = x => let x = x + 1 in x in assertEq(42, f(41)))
+
+test("a re-bind that shadows an earlier link still reads the earlier value", () =>
+  let f = _ => let x = 1 in let x = x + 10 in x in assertEq(11, f(0)))
+
+test("a self-referential local lambda emits as a const arrow", () =>
+  let out = js("let f = n => let go = j => go(add(j, n)) in go(0)") in
+    do {
+      has("const go =", out);
+      lacks("((go) =>", out)
+    })
+
+test("a lambda-valued local let can recurse without leaving its function", () =>
+  let count = n => let go = k => k == 0 ? 0 : 1 + go(k - 1) in go(n) in
+    assertEq(4, count(4)))
+
+test("adjacent lambda-valued local lets are mutually recursive", () =>
+  let parity = n =>
+    let even = k => k == 0 ? true : odd(k - 1) in
+    let odd = k => k == 0 ? false : even(k - 1) in even(n) in
+    assertEq(false, parity(7)))
+
+test("a repeated local lambda name starts a new group (ADR 0197)", () => {
+  // `g` cannot see the `h` past the repeated `g`.
+  has(
+    "h",
+    errorOf(
+      "let f = n => let g = a => add(h(a), 1) in let k = a => a in let g = a => k(a) in let h = a => a in g(n)"
+    )
+  );
+  // Each group still sees its earlier groups.
+  let f = n =>
+    let g = a => a + 1 in let k = a => g(a) in let g = a => k(a) * 2 in g(n) in
+    assertEq(4, f(1))
+})
+
+testEach("a later local never captures a name that an earlier value means outside", [
+  {
+    label: "lambda",
+    src: "let one = n => let f = m => m + ten in let ten = 20 in f(n)\nlet r = one(1)"
+  },
+  {
+    label: "after a lambda group",
+    src: "let two = n => let a = m => m in let f = m => a(m) + ten in let ten = 20 in f(n)\nlet r = two(1)"
+  },
+  {
+    label: "value",
+    src: "let three = n => let y = ten + n in let ten = 20 in y\nlet r = three(1)"
+  },
+  {
+    label: "top-level value",
+    src: "let r = let a = m => m in let f = m => a(m) + ten in let ten = 20 in f(1)"
+  }
+], c => assertEq(11, valueOf("r", "let ten = 10\n" ++ c.src)))
+
+test("round-trips through the formatter", () =>
+  assertEq(
+    "let r = let x = 1 + 2 in x + x\n",
+    formatted("let r=let  x=add(1,2)in add(x,x)")
+  ))

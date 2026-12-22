@@ -1,7 +1,7 @@
 # 0022 — Or-patterns (`p1 | p2 => body`) with shared bindings
 
 - **Status:** Accepted
-- **Source:** `src/ast.ts`, `bootstrap/check.mochi` (or-pattern flattening + guard sharing), `test/or-pattern.spec.ts`
+- **Source:** `src/ast.ts`, `bootstrap/check.mochi` (or-pattern flattening + guard sharing), `test/or-pattern.spec.mochi`
 
 ## Context
 

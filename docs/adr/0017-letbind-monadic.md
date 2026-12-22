@@ -1,7 +1,7 @@
 # 0017 — `let? param = value in body`: monadic bind on Result/Task
 
 - **Status:** Superseded by 0079
-- **Source:** `src/ast.ts` (`{ kind: "letbind"; monad: "Result" | "Task" }`), `test/letbind.spec.ts`, `bootstrap/parser.mochi`
+- **Source:** `src/ast.ts` (`{ kind: "letbind"; monad: "Result" | "Task" }`), `test/letbind.spec.mochi`, `bootstrap/parser.mochi`
 
 ## Context
 

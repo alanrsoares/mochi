@@ -1,0 +1,104 @@
+// Tuples `(a, b)`: values, patterns, `((a, b)) =>` parameters and
+// `let (a, b) = v in body` (ADR 0011, 0025, 0083).
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  typeOf
+} from "./support.mochi"
+
+testEach("a tuple has a type per position", [
+  {
+    label: "literal",
+    src: "let x = (1, \"a\", true)",
+    want: "(number, string, bool)"
+  },
+  {
+    label: "swap",
+    src: "let x = p => switch p { | (a, b) => (b, a) }",
+    want: "('a, 'b) -> ('b, 'a)"
+  },
+  {
+    label: "extern signature",
+    src: "extern fst : (a, b) -> a = \"./m\" \"fst\"\nlet x = fst((1, \"y\"))",
+    want: "number"
+  },
+  {
+    label: "tuple parameter",
+    src: "let x = ((a, b)) => a",
+    want: "('a, 'b) -> 'a"
+  }
+], c => assertEq(c.want, typeOf("x", c.src)))
+
+test("tuples of different arity never unify", () =>
+  has(
+    "type: ",
+    errorOf("let f = p => switch p { | 0 => (1, 2) | _ => (1, 2, 3) }")
+  ))
+
+test("switch destructures a tuple and narrows on a literal position", () => {
+  assertEq(3, switch (1, 2) { | (a, b) => a + b });
+  assertEq(9, switch (1, 9) { | (1, b) => b | (a, b) => a + b });
+  let swap = p => switch p { | (a, b) => (b, a) } in
+    assertEq((2, 1), swap((1, 2)))
+})
+
+test("a tuple parameter destructures its one argument", () =>
+  let sum = ((a, b)) => a + b in assertEq(7, sum((3, 4))))
+
+test("let (a, b) = v in body binds both positions", () => {
+  assertEq(30, let (a, b) = (10, 20) in a + b);
+  assertEq(6, let (a, rest) = (1, (2, 3)) in let (b, c) = rest in a + b + c);
+  has("([a, b]) =>", js("let r = let (a, b) = (1, 2) in a"))
+})
+
+testEach("a tuple where two arguments go names the paren rule (ADR 0083)", [
+  {
+    label: "tuple to a two-argument lambda",
+    src: "let f = (x, y) => add(x, y)\nlet r = f((3, 4))"
+  },
+  {
+    label: "two arguments to a tuple lambda",
+    src: "let f = ((x, y)) => add(x, y)\nlet r = f(3, 4)"
+  }
+], c =>
+  let error = errorOf(c.src) in
+    do {
+      has("((a, b)) => takes one tuple", error);
+      has("(a, b) => takes two arguments", error)
+    })
+
+testEach("the formatter prints tuple sugar", [
+  { label: "literal", src: "let t=( 1 ,2 , 3 )", want: "let t = (1, 2, 3)\n" },
+  {
+    label: "pattern",
+    src: "let f=p=>switch p{|(a,b)=>a}",
+    want: "let f = p => switch p { | (a, b) => a }\n"
+  },
+  {
+    label: "parameter",
+    src: "let f=((a,b))=>a",
+    want: "let f = ((a, b)) => a\n"
+  },
+  {
+    label: "let",
+    src: "let r=let ( a , b )=(1,2)in a",
+    want: "let r = let (a, b) = (1, 2) in a\n"
+  }
+], c => {
+  assertEq(c.want, formatted(c.src));
+  isFormatted(c.want)
+})
+
+test("a lone tuple argument keeps its delimiters together when it breaks", () =>
+  let once = formatted(
+    "let result = Ok((Ast.ESet(Array.prepend(Ast.SEExpr(first), rest), toEnd(start, toks, p4)), p4))"
+  ) in
+    do {
+      has("Ok((\n", once);
+      has("\n))\n", once);
+      isFormatted(once)
+    })

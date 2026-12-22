@@ -1,0 +1,111 @@
+// Record update `{ ...base, f: v }` (ADR 0021), field puns (ADR 0068), and
+// record patterns in `switch`.
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  errorOf,
+  formatted,
+  has,
+  isFormatted,
+  js,
+  typeOf
+} from "./support.mochi"
+
+type Tagged<a> =
+  | Sm(a)
+  | Nn
+
+test("an update replaces the listed fields and keeps the rest", () =>
+  let base = { x: 1, y: 2, z: 3 } in
+    do {
+      assertEq({ x: 10, y: 2, z: 30 }, { ...base, x: 10, z: 30 });
+      assertEq({ x: 1, y: 2, z: 3 }, { ...base });
+      assertEq({ x: 1, y: 2, z: 3 }, base)
+    })
+
+test("an update of an open record needs only the field it reads", () =>
+  let bump = r => { ...r, x: r.x + 1 } in
+    assertEq({ x: 6, tag: 7 }, bump({ x: 5, tag: 7 })))
+
+test("a pun reads the local of the same name", () => {
+  let x = 42 in assertEq(42, ({ x }).x);
+  has("{ x: x }", js("let x = 42\nlet r = { x }"));
+  has("...base", js("let base = { x: 1 }\nlet r = { ...base, x: 9 }"))
+})
+
+testEach("an update cannot change the shape", [
+  {
+    label: "field type",
+    src: "let base = { x: 1, y: \"hi\" }\nlet r = { ...base, x: \"no\" }"
+  },
+  { label: "new field", src: "let base = { x: 1 }\nlet r = { ...base, z: 2 }" }
+], c => has("type: ", errorOf(c.src)))
+
+testEach("the formatter prints the short form", [
+  {
+    label: "update",
+    src: "let r = {...base,x:1}",
+    want: "let r = { ...base, x: 1 }\n"
+  },
+  {
+    label: "pair",
+    src: "let x=1\nlet r={x:x}\n",
+    want: "let x = 1\nlet r = { x }\n"
+  },
+  {
+    label: "pun",
+    src: "let x=1\nlet r={x}\n",
+    want: "let x = 1\nlet r = { x }\n"
+  }
+], c => {
+  assertEq(c.want, formatted(c.src));
+  isFormatted(c.want)
+})
+
+test("a record pattern binds, renames and narrows", () => {
+  let f = p => switch p { | { x: n } => n } in assertEq(7, f({ x: 7 }));
+  let g = p => switch p {
+    | { tag: "a", n } => n
+    | { tag: "b", n } => n + 100
+    | _ => 0
+  } in
+    assertEq(
+      [5, 105, 0],
+      [g({ tag: "a", n: 5 }), g({ tag: "b", n: 5 }), g({ tag: "c", n: 5 })]
+    );
+  let h = r => switch r { | { v: Sm(x) } => x | _ => 0 } in
+    assertEq([7, 0], [h({ v: Sm(7) }), h({ v: Nn })])
+})
+
+testEach("a record arm lowers to field tests and a destructure", [
+  {
+    label: "pun",
+    src: "let f = p => switch p { | { x, y } => add(x, y) }",
+    want: "(({ x, y }) => ((x + y)))(_v)"
+  },
+  {
+    label: "rename",
+    src: "let f = p => switch p { | { x: n } => n }",
+    want: "(({ x: n }) => (n))(_v)"
+  },
+  {
+    label: "literal",
+    src: "let f = p => switch p { | { status: \"ok\" } => 1 | _ => 0 }",
+    want: "_v.status === \"ok\"\n    ? (1)"
+  },
+  {
+    label: "literal and pun",
+    src: "let f = p => switch p { | { status: \"err\", code } => code | _ => 0 }",
+    want: "_v.status === \"err\"\n    ? (({ code }) => (code))(_v)"
+  }
+], c => has(c.want, js(c.src)))
+
+test("only a literal field needs a catch-all", () => {
+  assertEq("", errorOf("let f = p => switch p { | { x, y } => add(x, y) }"));
+  has("check: ", errorOf("let f = p => switch p { | { status: \"ok\" } => 1 }"))
+})
+
+test("a record pattern types its subject as an open row", () =>
+  has(
+    "x: number",
+    typeOf("f", "let f = p => switch p { | { x } => add(x, 1) }")
+  ))

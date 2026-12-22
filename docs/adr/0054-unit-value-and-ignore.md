@@ -110,7 +110,7 @@ have unified against.
   void-returning walkers are found by grep, not by `tsc`. Bootstrap has no such
   hole — mochi's own exhaustiveness is a hard error, so a clean
   `build bootstrap/compile.mochi` proves every self-hosted site was updated.
-- Guards: `test/unit-value.spec.ts` (value, pattern, `ignore`, `eq`/`show`,
+- Guards: `test/literals.spec.mochi` (value, pattern, `ignore`, `eq`/`show`,
   `f(())` ≡ `f()`, `()()` rejected, plus parser non-regressions for `() => 0`,
   `(+ 1)`, `f()`, `(1)`, `(1, 2)`), `dts.spec.ts` (unit result → `undefined`),
   `format.spec.ts` (both round-trips), `test/module-diagnostics.spec.ts` (the

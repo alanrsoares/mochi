@@ -1,7 +1,7 @@
 # 0021 — Record update via leading spread
 
 - **Status:** Accepted
-- **Source:** `src/ast.ts` (`{ kind: "record"; spread?: Expr }`), `src/parser.ts` (`parseRecord`), `bootstrap/parser.mochi`, `test/record-update.spec.ts`
+- **Source:** `src/ast.ts` (`{ kind: "record"; spread?: Expr }`), `src/parser.ts` (`parseRecord`), `bootstrap/parser.mochi`, `test/records.spec.mochi`
 
 ## Context
 
