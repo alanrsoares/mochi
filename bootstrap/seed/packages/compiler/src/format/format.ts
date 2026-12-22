@@ -362,20 +362,17 @@ export const braced: _Curry<[open: string, close: string, items: Doc[]], Doc> = 
 const parenIf = (cond: boolean, d: Doc): Doc => (cond ? cat([txt("("), d, txt(")")]) : d);
 /**
  * A callee / operand needs parens when dropping them would reparse to a
- * different tree: a lambda or ternary binds looser than application, and a
+ * different tree: an open-ended form binds looser than application, and a
  * nested pipe would re-associate.
  */
 const loosePrefix = (cts: Ctx, e: Expr): boolean => {
   const $match = e;
   switch ($match._tag) {
-    case "ETernary": {
-      return true;
-    }
     case "EPipe": {
       return true;
     }
     default: {
-      return printsAsLambda(cts, e);
+      return isOpenEnded(cts, e);
     }
   }
 };
@@ -1569,16 +1566,19 @@ const isLambdaExpr: (e: Expr) => boolean = (e: Expr) => {
   }
 };
 /**
- * False when the lambda eta-contracts to a partial: it then prints as a call,
- * which needs no parens. Keeping this in step with `lambdaD` is what makes the
- * layout a fixpoint (ADR 0091).
+ * False when the lambda prints as a section, which brings its own parens, or
+ * eta-contracts to a partial: that prints as a call, which needs none. Keeping
+ * this in step with `lambdaD` is what makes the layout a fixpoint (ADR 0091).
  */
 const printsAsLambda = (cts: Ctx, e: Expr): boolean => {
   const $match = e;
   switch ($match._tag) {
     case "ELambda": {
       const { params, body } = $match;
-      return cts.etaSkip || _Option_isNone(etaPartial(cts, params, body));
+      return (
+        _Option_isNone(sectionParts(params, body)) &&
+        (cts.etaSkip || _Option_isNone(etaPartial(cts, params, body)))
+      );
     }
     default: {
       return false;
@@ -1586,17 +1586,18 @@ const printsAsLambda = (cts: Ctx, e: Expr): boolean => {
   }
 };
 /**
- * Forced parens for an infix operand: a lambda or ternary binds looser than
- * any operator. A pipe is NOT here — it carries a precedence of its own.
+ * Forced parens for an infix operand: a lambda, a ternary or a `let … in`
+ * extends as far right as it can, so it would swallow what follows. A pipe is
+ * NOT here — it carries a precedence of its own.
  */
-const isLambdaOrTernary = (cts: Ctx, e: Expr): boolean => {
+const isOpenEnded = (cts: Ctx, e: Expr): boolean => {
   const $match = e;
   switch ($match._tag) {
     case "ETernary": {
       return true;
     }
     default: {
-      return printsAsLambda(cts, e);
+      return printsAsLet(e) || printsAsLambda(cts, e);
     }
   }
 };
@@ -1702,12 +1703,12 @@ const infixPrec: (e: Expr) => Option<number> = (e: Expr) =>
     (p) => Some(p) as Option<number>,
   );
 /**
- * An operand of an infix operator. A lambda or ternary always parenthesizes;
+ * An operand of an infix operator. An open-ended form always parenthesizes;
  * otherwise precedence decides, with the right operand also parenthesizing at
  * EQUAL precedence, since every infix operator here is left-associative.
  */
 const binOperandD = (cts: Ctx, e: Expr, parentPrec: number, isRight: boolean): Doc =>
-  isLambdaOrTernary(cts, e)
+  isOpenEnded(cts, e)
     ? cat([txt("("), exprD$(cts, e), txt(")")])
     : _Option_match(
         infixPrec(e),
@@ -1716,10 +1717,10 @@ const binOperandD = (cts: Ctx, e: Expr, parentPrec: number, isRight: boolean): D
       );
 /**
  * A pipe's left operand parenthesizes when dropping the parens would reparse:
- * a looser infix (`(a ++ b)->f`), a nested pipe, or a lambda / ternary.
+ * a looser infix (`(a ++ b)->f`), a nested pipe, or an open-ended form.
  */
 const pipeLeftD = (cts: Ctx, e: Expr, parentPrec: number): Doc =>
-  isLambdaOrTernary(cts, e)
+  isOpenEnded(cts, e)
     ? cat([txt("("), exprD$(cts, e), txt(")")])
     : _Option_match(
         infixPrec(e),
@@ -2011,7 +2012,7 @@ const isRef = (e: Expr, name: string): boolean => {
     }
   }
 };
-const sectionParts: (body: Expr) => Option<[{ symbol: string; prec: number }, Expr, Expr]> = (
+const sectionInfix: (body: Expr) => Option<[{ symbol: string; prec: number }, Expr, Expr]> = (
   body: Expr,
 ) =>
   ((_v) =>
@@ -2036,45 +2037,50 @@ const sectionParts: (body: Expr) => Option<[{ symbol: string; prec: number }, Ex
         : (() => {
             throw new Error("non-exhaustive match");
           })())(neqOperands(body));
-const sectionOf = (cts: Ctx, params: LamParam[], body: Expr): Option<Doc> =>
+const sectionParts = (
+  params: LamParam[],
+  body: Expr,
+): Option<[{ symbol: string; prec: number }, Expr, Expr]> =>
   ((_v) =>
     _v.length === 1
       ? (([only]) =>
           isSectionParam(only)
             ? ((_v) =>
-                _v._tag === "None"
-                  ? (None as Option<Doc>)
-                  : _v._tag === "Some"
-                    ? (({ value: [info, l, r] }) =>
-                        ((lIsParam: boolean) =>
-                          ((rIsParam: boolean) =>
-                            eq(lIsParam, rIsParam)
-                              ? (None as Option<Doc>)
-                              : lIsParam
-                                ? (Some(
-                                    cat([
-                                      txt(`(${info.symbol} `),
-                                      binOperandD(cts, r, info.prec, true),
-                                      txt(")"),
-                                    ]),
-                                  ) as Option<Doc>)
-                                : (Some(
-                                    cat([
-                                      txt("("),
-                                      binOperandD(cts, l, info.prec, false),
-                                      txt(` ${info.symbol})`),
-                                    ]),
-                                  ) as Option<Doc>))(isRef(r, "$s")))(isRef(l, "$s")))(
-                        _v as Extract<
-                          Option<[{ symbol: string; prec: number }, Expr, Expr]>,
-                          { _tag: "Some" }
-                        >,
-                      )
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(sectionParts(body))
-            : (None as Option<Doc>))(_v)
-      : (None as Option<Doc>))(params);
+                _v._tag === "Some" &&
+                (({ value: [, l, r] }) => eq(isRef(l, "$s"), isRef(r, "$s")))(
+                  _v as Extract<
+                    Option<[{ symbol: string; prec: number }, Expr, Expr]>,
+                    { _tag: "Some" }
+                  >,
+                )
+                  ? (({ value: [, l, r] }) =>
+                      None as Option<[{ symbol: string; prec: number }, Expr, Expr]>)(
+                      _v as Extract<
+                        Option<[{ symbol: string; prec: number }, Expr, Expr]>,
+                        { _tag: "Some" }
+                      >,
+                    )
+                  : ((parts) => parts)(_v))(sectionInfix(body))
+            : (None as Option<[{ symbol: string; prec: number }, Expr, Expr]>))(_v)
+      : (None as Option<[{ symbol: string; prec: number }, Expr, Expr]>))(params);
+const sectionOf = (cts: Ctx, params: LamParam[], body: Expr): Option<Doc> =>
+  ((_v) =>
+    _v._tag === "None"
+      ? (None as Option<Doc>)
+      : _v._tag === "Some"
+        ? (({ value: [info, l, r] }) =>
+            isRef(l, "$s")
+              ? (Some(
+                  cat([txt(`(${info.symbol} `), binOperandD(cts, r, info.prec, true), txt(")")]),
+                ) as Option<Doc>)
+              : (Some(
+                  cat([txt("("), binOperandD(cts, l, info.prec, false), txt(` ${info.symbol})`)]),
+                ) as Option<Doc>))(
+            _v as Extract<Option<[{ symbol: string; prec: number }, Expr, Expr]>, { _tag: "Some" }>,
+          )
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(sectionParts(params, body));
 /**
  * `($x) => g(f($x))` — the shape `>>` desugars to.
  */
@@ -2400,7 +2406,7 @@ const condD = (cts: Ctx, c: Expr): Doc => {
       return cat([txt("("), exprD$(cts, c), txt(")")]);
     }
     default: {
-      return exprD$(cts, c);
+      return parenIf(printsAsLet(c), exprD$(cts, c));
     }
   }
 };
@@ -2652,7 +2658,7 @@ const callArgsD = (
           : plainCallD(cts, fn, args, origin, asCallee))(
         flattenCallSpine(cts, Ast.ECall(fn, args, origin, { start: 0, end: 0 })),
       ),
-    (d) => d,
+    (d) => parenIf(asCallee, d),
   );
 const plainCallD = (
   cts: Ctx,
@@ -2717,19 +2723,34 @@ const calleeD = (cts: Ctx, e: Expr): Doc => {
 };
 const operandD = (cts: Ctx, e: Expr): Doc => parenIf(loosePrefix(cts, e), exprD$(cts, e));
 /**
+ * Does `refoldCall` print this call? Reads the shape only: a render here would
+ * double the work at each level of nesting.
+ */
+const refolds: (e: Expr) => boolean = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ECall" &&
+    _v.fn._tag === "ERef" &&
+    _v.args.length === 1 &&
+    (({ fn: { name } }) => _Option_isSome(unaryOpOf(name)))(
+      _v as Extract<Expr, { _tag: "ECall" }> & {
+        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+      },
+    )
+      ? (({ fn: { name } }) => true)(
+          _v as Extract<Expr, { _tag: "ECall" }> & {
+            fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+          },
+        )
+      : printsAsLet(e) || _Option_isSome(binOpOf(e)) || _Option_isSome(neqOperands(e)))(e);
+/**
  * A record in member position is ambiguous with a block, so it parenthesizes
- * where a callee would not.
+ * where a callee would not. A refolded operator or `let` ends in an operand
+ * that would take the field for itself.
  */
 const memberD = (cts: Ctx, e: Expr): Doc => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERecord": {
-      return cat([txt("("), exprD$(cts, e), txt(")")]);
-    }
-    default: {
-      return parenIf(loosePrefix(cts, e), exprD$(cts, e));
-    }
-  }
+  const opens: boolean = ((_v) =>
+    _v._tag === "ERecord" ? true : _v._tag === "ECall" ? refolds(e) : loosePrefix(cts, e))(e);
+  return parenIf(opens, exprD$(cts, e));
 };
 /**
  * Inline when it fits, else one `|> stage` per line indented under the head.

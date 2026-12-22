@@ -1,0 +1,48 @@
+// Which parentheses `mochi fmt` keeps. Dropping a pair must never move code
+// into or out of a `let` body, and a section already prints its own pair.
+import { ok, test, testEach } from "@mochi/test"
+import { formatted, isFormatted } from "./support.mochi"
+
+testEach("a section keeps one pair", [
+  { label: "called", src: "let r = (5 -)(2)\n" },
+  { label: "called, right section", src: "let r = (!= 5)(2)\n" },
+  { label: "composed", src: "let f = (5 -) >> (2 *)\n" },
+  { label: "piped into", src: "let f = a => a |> (5 -)\n" },
+  { label: "operand", src: "let f = a => (5 -) == a\n" },
+  { label: "argument", src: "let f = Array.map((5 -))\n" }
+], c => isFormatted(c.src))
+
+testEach("a `let` keeps its parentheses", [
+  { label: "called", src: "let f = c => (let c = g in c)(c)\n" },
+  { label: "left operand", src: "let f = c => (let c = 1 in c) + c\n" },
+  { label: "middle operand", src: "let f = c => c + (let c = 1 in c) + c\n" },
+  { label: "`++` segment", src: "let f = c => c ++ (let c = d in c) ++ c\n" },
+  { label: "unary operand", src: "let f = c => -(let c = 1 in c) + c\n" },
+  { label: "pipe head", src: "let f = c => (let c = 1 in c) |> g(c)\n" },
+  { label: "pipe stage", src: "let f = c => c |> (let c = g in c) |> c\n" },
+  { label: "fast pipe", src: "let f = c => (let c = 1 in c)->g(c)\n" },
+  { label: "composed", src: "let f = c => (let c = g in c) >> c\n" },
+  { label: "field", src: "let f = c => (let c = d in c).x\n" },
+  { label: "condition", src: "let f = c => (let c = d in c) ? c : 1\n" },
+  { label: "destructured", src: "let f = c => (let (c, d) = e in c) + c\n" },
+  {
+    label: "destructured, called",
+    src: "let f = c => (let (c, d) = e in c)(c)\n"
+  },
+  { label: "`let?`", src: "let f = c => (let? c = d in Some(c)) |> g(c)\n" }
+], c => isFormatted(c.src))
+
+testEach("an operator keeps its parentheses before a call or a field", [
+  { label: "infix, called", src: "let f = (a, b) => (a + b)(2)\n" },
+  { label: "`!=`, called", src: "let f = (a, b) => (a != b)(2)\n" },
+  { label: "unary, called", src: "let f = a => (-a)(2)\n" },
+  { label: "infix, field", src: "let f = (a, b) => (a ++ b).x\n" },
+  { label: "unary, field", src: "let f = a => (!a).x\n" }
+], c => isFormatted(c.src))
+
+// Each level once printed its inner expression twice, so 40 levels never ended.
+test("a deeply nested `let` before a field prints in linear time", () =>
+  let nested = loop (n = 0, e = "0") {
+    n == 40 ? e : recur(n + 1, "(let (a, b) = (${e}, 0) in { x: a }).x")
+  } in
+    ok(Str.length(formatted("let r = ${nested}\n")) > 0))
