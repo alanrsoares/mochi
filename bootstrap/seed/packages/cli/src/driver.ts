@@ -2,7 +2,7 @@ import type { StageErr, Stamped } from "../../compiler/src/compile/compile";
 
 export type Diag = { message: string; start: number; end: number };
 
-import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi/compiler/runtime";
 
 import {
   Err,
@@ -95,21 +95,21 @@ const formatModuleErrors: <A>(
   );
 export const outPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.js`;
-export const tsOutPath: (path: string) => string = (path: string) =>
+const tsOutPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.ts`;
-export const dtsOutPath: (path: string) => string = (path: string) =>
+const dtsOutPath: (path: string) => string = (path: string) =>
   `${_Str_slice(0, _Str_length(path) - 6, path)}.d.mochi.ts`;
 export const formatSrc: (src: string) => Result<string, StageErr> = (src: string) =>
   _Result_flatMap(
     (toks) => Ok(formatProgram(parseRecovering(toks, None).stmts, src)) as Result<string, StageErr>,
     lex(src),
   );
-export const fmtText: (path: string) => Result<string, string> = (path: string) =>
+const fmtText: (path: string) => Result<string, string> = (path: string) =>
   _Result_flatMap(
     (src) => _Result_mapErr((e: StageErr) => formatError(path, src, e), formatSrc(src)),
     readFile(path),
   );
-const fmtOne$ = (path: string, write: boolean): Result<string, string> =>
+const fmtOne = (path: string, write: boolean): Result<string, string> =>
   _Result_flatMap(
     (out) =>
       write
@@ -117,10 +117,6 @@ const fmtOne$ = (path: string, write: boolean): Result<string, string> =>
         : (Ok(emit(out)) as Result<string, string>),
     fmtText(path),
   );
-export const fmtOne: _Curry<[path: string, write: boolean], Result<string, string>> = _curry(
-  2,
-  fmtOne$,
-);
 export const buildOne: (path: string) => Result<string, string> = (path: string) =>
   _Result_flatMap(
     (src) =>
@@ -130,7 +126,7 @@ export const buildOne: (path: string) => Result<string, string> = (path: string)
       ),
     readFile(path),
   );
-const buildOneTs$ = (path: string, runtimeImport: string): Result<string, string> =>
+const buildOneTs = (path: string, runtimeImport: string): Result<string, string> =>
   _Result_flatMap(
     (src) =>
       _Result_flatMap(
@@ -142,11 +138,7 @@ const buildOneTs$ = (path: string, runtimeImport: string): Result<string, string
       ),
     readFile(path),
   );
-export const buildOneTs: _Curry<
-  [path: string, runtimeImport: string],
-  Result<string, string>
-> = _curry(2, buildOneTs$);
-const buildOneDts$ = (path: string, runtimeImport: string): Result<string, string> =>
+const buildOneDts = (path: string, runtimeImport: string): Result<string, string> =>
   _Result_flatMap(
     (src) =>
       _Result_flatMap(
@@ -158,10 +150,6 @@ const buildOneDts$ = (path: string, runtimeImport: string): Result<string, strin
       ),
     readFile(path),
   );
-export const buildOneDts: _Curry<
-  [path: string, runtimeImport: string],
-  Result<string, string>
-> = _curry(2, buildOneDts$);
 export const writeAll: <A>(outs: ({ path: string; js: string } & A)[]) => Result<string, string> = <
   A,
 >(
@@ -198,42 +186,39 @@ const tsWritePath = (path: string, body: string): string =>
       ? `${_Str_slice(0, _Str_length(path) - 6, path)}.tsx`
       : tsOutPath(path)
     : path;
-export const writeAllTs: <A>(outs: ({ path: string; js: string } & A)[]) => Result<string, string> =
-  <A>(outs: ({ path: string; js: string } & A)[]) => {
-    let remaining = outs;
-    while (true) {
-      const _step = ((_v) =>
-        _v.length === 0
-          ? _done(Ok("") as Result<string, string>)
-          : _v.length >= 1
-            ? (([o, ...rest]) =>
-                _Result_match(
-                  writeFile(tsWritePath(o.path, o.js), o.js),
-                  (e) => _done(Err(e) as Result<string, string>),
-                  (w) => {
-                    const _printed = print(`  wrote ${w}`);
-                    return _recur(rest);
-                  },
-                ))(_v)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(remaining);
-      if (_step._tag === "recur") {
-        remaining = _step.args[0];
-        continue;
-      }
-      return _step.value;
+const writeAllTs: <A>(outs: ({ path: string; js: string } & A)[]) => Result<string, string> = <A>(
+  outs: ({ path: string; js: string } & A)[],
+) => {
+  let remaining = outs;
+  while (true) {
+    const _step = ((_v) =>
+      _v.length === 0
+        ? _done(Ok("") as Result<string, string>)
+        : _v.length >= 1
+          ? (([o, ...rest]) =>
+              _Result_match(
+                writeFile(tsWritePath(o.path, o.js), o.js),
+                (e) => _done(Err(e) as Result<string, string>),
+                (w) => {
+                  const _printed = print(`  wrote ${w}`);
+                  return _recur(rest);
+                },
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(remaining);
+    if (_step._tag === "recur") {
+      remaining = _step.args[0];
+      continue;
     }
-  };
-const buildMultiTs$ = (entry: string, runtimeImport: string): Result<string, string> =>
+    return _step.value;
+  }
+};
+const buildMultiTs = (entry: string, runtimeImport: string): Result<string, string> =>
   _Result_flatMap(
     writeAllTs,
     _Result_mapErr(formatModuleErrors, buildModulesTs(entry, runtimeImport)),
   );
-export const buildMultiTs: _Curry<
-  [entry: string, runtimeImport: string],
-  Result<string, string>
-> = _curry(2, buildMultiTs$);
 export const buildMulti: (entry: string) => Result<string, string> = (entry: string) =>
   _Result_flatMap(writeAll, _Result_mapErr(formatModuleErrors, buildModules(entry)));
 /**
@@ -255,7 +240,7 @@ const _runEntry = isCliEntry(undefined)
                 () => die("usage: mochic fmt [--write] <file.mochi>"),
                 (path) =>
                   _Result_match(
-                    fmtOne$(path, write),
+                    fmtOne(path, write),
                     (msg) => die(msg),
                     () => "",
                   ),
@@ -270,7 +255,7 @@ const _runEntry = isCliEntry(undefined)
                 () => die("usage: mochic ts <file.mochi>"),
                 (path) =>
                   _Result_match(
-                    buildOneTs$(path, "@mochi/runtime"),
+                    buildOneTs(path, "@mochi/runtime"),
                     (msg) => die(msg),
                     (out) => print(`wrote ${out}`),
                   ),
@@ -281,7 +266,7 @@ const _runEntry = isCliEntry(undefined)
                   () => die("usage: mochic dts <file.mochi>"),
                   (path) =>
                     _Result_match(
-                      buildOneDts$(path, "@mochi/runtime"),
+                      buildOneDts(path, "@mochi/runtime"),
                       (msg) => die(msg),
                       (out) => print(`wrote ${out}`),
                     ),
@@ -296,7 +281,7 @@ const _runEntry = isCliEntry(undefined)
                             () => die("usage: mochic build --emit=ts <entry.mochi>"),
                             (entry) =>
                               _Result_match(
-                                buildMultiTs$(entry, "@mochi/runtime"),
+                                buildMultiTs(entry, "@mochi/runtime"),
                                 (msg) => die(msg),
                                 () => print("build ok"),
                               ),

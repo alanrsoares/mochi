@@ -116,7 +116,7 @@ const isWildMP: (mp: MP) => boolean = (mp: MP) => {
 /**
  * Split top-level or-patterns into separate rows — each alt is its own row.
  */
-export const explodePat: (p: Pattern) => Pattern[] = (p: Pattern) => {
+const explodePat: (p: Pattern) => Pattern[] = (p: Pattern) => {
   while (true) {
     {
       const $loopMatch = p;

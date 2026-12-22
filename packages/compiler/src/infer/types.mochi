@@ -397,7 +397,7 @@ let zonkRow = (row, st: St) => switch resolveRow(row, st) {
 
 // ---- occurs checks ----
 
-export let occurs = (id, t, st: St) => switch resolve(t, st) {
+let occurs = (id, t, st: St) => switch resolve(t, st) {
   | TyVar(rid) => rid == id
   | TyCon(_, args) => someOf(a => occurs(id, a, st), args)
   | TyFn(from, to) => occurs(id, from, st) || occurs(id, to, st)
@@ -415,7 +415,7 @@ let occursRow = (id, row, st: St) => switch resolveRow(row, st) {
   | _ => false
 }
 
-export let rowVarOccurs = (id, row, st: St) => switch resolveRow(row, st) {
+let rowVarOccurs = (id, row, st: St) => switch resolveRow(row, st) {
   | RowVar(rid) => rid == id
   | RowExtend(_, fieldType, _, rest) => rowVarOccursInType(
       id,
@@ -853,7 +853,7 @@ let rewriteRow = (row, label, st: St) => switch resolveRow(row, st) {
 }
 
 /// both rows extend: pull a's label out of b, unify the field types, recurse
-export let unifyRows = (r1, r2, st: St) =>
+let unifyRows = (r1, r2, st: St) =>
   let a = resolveRow(r1, st) in
   let b = resolveRow(r2, st) in
     switch a {

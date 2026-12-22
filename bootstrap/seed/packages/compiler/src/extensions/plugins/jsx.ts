@@ -511,7 +511,7 @@ const parseJsxAtom$ = (
 /**
  * Parse hook: claim a leading `<…>`; otherwise Ok(None) fall-through.
  */
-export const parseJsxAtom: _Curry<
+const parseJsxAtom: _Curry<
   [
     toks: LocTok[],
     pos: number,
@@ -1118,7 +1118,7 @@ const inferJsxCall: <A>(
  * `api.inferExpr` is `(expr, st) -> Result` — closes over Ctx so hooks stay
  * free of a recursive Ctx type (occurs-check).
  */
-export const inferJsxCallHook: <A, B>(
+const inferJsxCallHook: <A, B>(
   _fn: A,
   args: Expr[],
   origin: Option<string>,
@@ -1366,7 +1366,7 @@ const componentSig: <A>(
     }
   },
 );
-export const componentBindingTs: <A>(
+const componentBindingTs: <A>(
   value: Expr,
   t: Ty,
   api: { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> } & A,
@@ -1514,7 +1514,7 @@ const formatJsx$ = (e: Expr, api: FormatApi): Option<Doc> =>
  * Re-fold a parser-produced `h(tag, props, children)` into a tag; a
  * hand-written `h(...)` has no `jsx` origin and keeps call formatting.
  */
-export const formatJsx: _Curry<[e: Expr, api: FormatApi], Option<Doc>> = _curry(2, formatJsx$);
+const formatJsx: _Curry<[e: Expr, api: FormatApi], Option<Doc>> = _curry(2, formatJsx$);
 export const jsxPlugin = {
   name: "jsx",
   parse: Some(parseJsxAtom),

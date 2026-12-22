@@ -320,7 +320,7 @@ export let guardParamTs = (t, env) =>
 /// that none of those args mention, so tsc has nothing to infer it from and
 /// widens it to `unknown` (ADR 0164). A result that is still a function is a
 /// partial application and is left to tsc.
-export let hasPhantomResult = (sc, n) =>
+let hasPhantomResult = (sc, n) =>
   phantomFrom(sc.ty, n, Set.fromArray(sc.vars), Set.fromArray([]))
 
 let phantomFrom = (t, n, quantified, seen) =>
@@ -489,7 +489,7 @@ export let curriedOverloads = (head, params, ret) =>
 /// signature per composition of the arity. A monomorphic arity-n binding cost
 /// 2^(n-1) lines; this costs one (ADR 0093). Only CONCRETE bindings can use it:
 /// `infer` erases a generic head, so a generic binding keeps the nested arrow.
-export let curriedFnType = (params, ret) =>
+let curriedFnType = (params, ret) =>
   Array.length(params) <= 1
     ? "(${Str.join(", ", params)}) => ${ret}"
     : "_Curry<[${Str.join(", ", params)}], ${ret}>"
@@ -1101,7 +1101,7 @@ let scopedNamesFrom = (stmts, env, recs: Map<string, string>, i, acc) => switch 
 
 /// The TS-backend options: every hook resolved against this module's inference
 /// metadata. This is where `inferProgram` and `codegenWith` actually meet.
-export let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schemes.AliasInfo>, bindingHooks) =>
+let tsGenOpts = (stmts, env, types, letParams, aliases: Map<string, Schemes.AliasInfo>, bindingHooks) =>
   let typeAt = typeAtTable(types) in
   let letParamAt = typeAtTable(letParams) in
   let genericLams = genericLambdasFrom(stmts, env, 0, #{}) in

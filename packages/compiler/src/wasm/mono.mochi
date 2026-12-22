@@ -210,7 +210,7 @@ export let rename = (e, renames: Map<string, string>) => switch e {
 /// The prelude spelling of a name. No identifier can spell `prelude:`, so no
 /// program name binds it: a reference in this spelling always means the
 /// prelude's name (ADR 0198).
-export let preludeRef = n => "prelude:${n}"
+let preludeRef = n => "prelude:${n}"
 
 /// The name that a reference in the prelude spelling means. The linker names
 /// a binding of module `prelude.mochi` `prelude:<index>.name`, and no prelude

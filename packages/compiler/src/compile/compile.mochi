@@ -95,7 +95,7 @@ export let defaultOpts : Opts = {
 
 /// The directive prologue the parser dropped (ADR 0160), as raw source text.
 /// The first statement bounds the scan, so this agrees with the parser.
-export let directivesOf = (src, stmts) =>
+let directivesOf = (src, stmts) =>
   scanPrologue(
     src,
     switch Array.get(0, stmts) {
@@ -108,7 +108,7 @@ export let directivesOf = (src, stmts) =>
 /// intentionally reaches for host globals opts itself in, so a graph can mix
 /// strict modules with one adapter without an all-or-nothing caller flag. It
 /// may sit anywhere in the parsed directive prologue (ADR 0160), never past it.
-export let openDirective = (src, stmts) =>
+let openDirective = (src, stmts) =>
   Array.contains("\"use open\"", directivesOf(src, stmts))
 
 /// The directive wins over the caller's default; it never turns open off.
@@ -334,14 +334,12 @@ export let emitWasmWith = (pre, stmts, env: Map<string, Schemes.Scheme>, types) 
 
 /// emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
 /// `emitWasmWith` on a fresh `wasmPrelude`.
-export let emitWasmTyped = (stmts, env: Map<string, Schemes.Scheme>, types) =>
+let emitWasmTyped = (stmts, env: Map<string, Schemes.Scheme>, types) =>
   let? pre = wasmPrelude() in emitWasmWith(pre, stmts, env, types)
 
-/// compileWasm : string -> Result [number] Err — the minimum wasm slice
+/// compileWasmWith : string -> Opts -> Result [number] Err — the minimum wasm slice
 /// (ADR 0163): the same front end and inference, then module bytes. A
 /// construct outside the slice is a `check` diagnostic at its span.
 export let compileWasmWith = (src, opts: Opts) =>
   let? (stmts, r) = src->typedProgramWith(opts) in
     emitWasmTyped(stmts, r.env, r.types)
-
-export let compileWasm = src => src->compileWasmWith(defaultOpts)

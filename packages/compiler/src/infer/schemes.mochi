@@ -62,7 +62,7 @@ export let tString = tPrim("string")
 
 /// surface `float`/`int`/`string`/`bool` type-expr names -> HM primitive type
 /// (used by typeExprToType, further down, for extern signatures)
-export let primType = name => switch name {
+let primType = name => switch name {
   | "float" => tNumber
   | "int" => tNumber
   | "string" => tString
@@ -334,7 +334,7 @@ export type AliasInfo = {
   expr: Option<Ast.TypeExpr>
 }
 
-export let typeExprListToType = (tes, vars, st: Types.St, aliases: Map<string, AliasInfo>, expanding) => switch tes {
+let typeExprListToType = (tes, vars, st: Types.St, aliases: Map<string, AliasInfo>, expanding) => switch tes {
   | [] => ([], vars, st)
   | [te, ...rest] => let (t, vars1, st1) = typeExprToType(
       te,
@@ -355,7 +355,7 @@ export let typeExprListToType = (tes, vars, st: Types.St, aliases: Map<string, A
 
 /// `unit` is an ordinary primitive name (ADR 0054), so `()` in TypeExpr — which the
 /// parser lowers to `TyName("unit")` — needs no special case here.
-export let typeExprName = (name, vars, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
+let typeExprName = (name, vars, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
   Array.contains(name, primTypeNames)
     ? (primType(name), vars, st)
     : switch Map.get(name, vars) {
@@ -538,7 +538,7 @@ let aliasFieldsFrom = (fields: [Ast.AliasField], vars, st: Types.St, aliases: Ma
 /// `expanding` breaks reference cycles (`type T = { self: T }`) by falling
 /// back to the bare nominal `con(name, args)` — finite, though that field
 /// then unifies nominally.
-export let aliasRow = (name, info, args, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
+let aliasRow = (name, info, args, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
   Set.has(name, expanding)
     ? (tCon(name, args), st)
     : switch info.expr {

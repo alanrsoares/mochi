@@ -67,7 +67,7 @@ let propsRow = (args, st) => switch Array.get(1, args) {
   | _ => freshRowVar(st)
 }
 
-export let inferStyledCvaCall = (fn, args, _origin, st, api) =>
+let inferStyledCvaCall = (fn, args, _origin, st, api) =>
   !isTwFactory(fn)
     ? Ok(None)
     : switch twTag(fn) {

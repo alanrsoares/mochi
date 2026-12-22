@@ -29,7 +29,7 @@ import {
 
 import { jsxPlugin } from "./plugins/jsx";
 import { preactPlugin } from "./plugins/preact";
-export const DEFAULT_PLUGINS = [jsxPlugin];
+const DEFAULT_PLUGINS = [jsxPlugin];
 /**
  * Vendor adapters remain opt-in. Exporting Preact from the self-hosted graph
  * makes the reference implementation available to hosts without making hooks
@@ -326,7 +326,7 @@ const formatDocHooksFrom: <A, B>(
  * Both kinds of format hook (ADR 0112): `rewrite` swaps a node for another
  * before layout, `layout` prints a node itself.
  */
-export const formatHooksOf: <C>(
+const formatHooksOf: <C>(
   plugins: ({
     formatDoc: Option<
       (

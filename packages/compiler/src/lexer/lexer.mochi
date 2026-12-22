@@ -418,6 +418,3 @@ let nextTok = (src, i, c) =>
     }
 
 export let lex = src => go(src, 0, [], 0, false, [])
-/// `lex`, from `start`: the caller knows `src` opens with that many spaces,
-/// which leave the state unchanged (a placed module's pad).
-export let lexFrom = (src, start) => go(src, start, [], 0, false, [])

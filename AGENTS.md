@@ -27,6 +27,7 @@ bun run lint:mochi [globs…]     # LSP diagnostics over .mochi sources (graph-a
 bun run seed:refresh            # after a compiler change: committed seed, freeze twice, check; one line
 bun run emit:snap save|diff     # JS + TS of every .mochi program, before and after a refactor
 bun run outline:mochi <file>    # names, lengths, users and call cycles of a module, without bodies
+bun run unused:mochi [paths…]   # exports no other module uses: dead, private or test only
 bun run bench [suite…]          # fmt / fmt:repo / compile timings; --save, --compare, --profile (docs/tooling.md)
 codspeed run -m simulation      # CodSpeed cases (codspeed.yml → scripts/bench-case.ts), as CI runs them
 ```

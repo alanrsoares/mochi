@@ -23,6 +23,7 @@
     "build:ext": "bun scripts/build-extension.mjs",
     "loc": "bun scripts/find-long-files.ts",
     "outline:mochi": "bun scripts/outline-mochi.ts",
+    "unused:mochi": "bun scripts/unused-mochi.ts",
     "emit:snap": "bun scripts/emit-snap.ts",
     "gen:prelude": "bun scripts/gen-prelude.ts",
     "gen:prelude-defs": "bun scripts/gen-prelude-defs.ts",
