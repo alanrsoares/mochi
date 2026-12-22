@@ -6,35 +6,35 @@ import * as Context from "./context.mochi"
 import {
   RF64,
   RI32,
-  RNever,
-  RRef,
   RStr,
-  arrCopy,
+  RRef,
+  RNever,
+  unsupported,
+  sleb,
+  valType,
+  join,
+  uleb,
+  f64Bytes,
+  vec,
+  indexed,
+  structGet,
+  refCast,
+  arrNewDefault,
   arrGet,
   arrLen,
-  arrNewDefault,
-  f64Bytes,
+  arrCopy,
   get,
-  indexed,
-  join,
-  refCast,
-  sleb,
-  structGet,
-  tee,
-  uleb,
-  unsupported,
-  valType,
-  vec
+  tee
 } from "./code.mochi"
 import { tupleFields } from "./keys.mochi"
 import {
-  allOk,
-  andAll,
   arrOf,
+  strConst,
   ctorAt,
-  fieldOf,
   recOf,
-  strConst
+  fieldOf,
+  allOk,
+  andAll
 } from "./context.mochi"
 
 let patKind = p => switch p {

@@ -27,6 +27,11 @@ export type WasmRec = { idx: number; labels: string[]; fields: WasmRep[]; ord: b
  * nullable so `array.new_default` makes any array.
  */
 export type WasmArr = { idx: number; elem: WasmRep };
+/**
+ * The type of a function definition: its own entry in the type section, or
+ * the index of one that `layout.mochi` made.
+ */
+export type WasmFnTy = { _tag: "OwnTy"; ty: number[] } | { _tag: "TyIndex"; index: number };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -39,6 +44,7 @@ import {
   _Array_get,
   _Array_range,
   _List_concat,
+  _Map_fromEntries,
   _Option_mapOr,
   _Option_unwrapOr,
   _Result_match,
@@ -323,3 +329,20 @@ const dropParams$ = (ty: Ty, k: number): Option<Ty> => {
   }
 };
 export const dropParams: _Curry<[ty: Ty, k: number], Option<Ty>> = _curry(2, dropParams$);
+export const OwnTy = (ty: number[]): WasmFnTy => ({ _tag: "OwnTy", ty });
+export const TyIndex = (index: number): WasmFnTy => ({ _tag: "TyIndex", index });
+const slotsOf$ = (first: number, ids: number[]): Map<number, number> =>
+  _Map_fromEntries(
+    map(
+      (ji: [number, number]) => (([j, i]: [number, number]) => _tuple(i, first + j))(ji),
+      indexed(ids),
+    ),
+  );
+/**
+ * From each id to its function index, for ids whose functions are next to
+ * each other from `first` on.
+ */
+export const slotsOf: _Curry<[first: number, ids: number[]], Map<number, number>> = _curry(
+  2,
+  slotsOf$,
+);

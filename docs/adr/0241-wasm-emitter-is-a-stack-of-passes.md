@@ -15,9 +15,9 @@ function's index, so a new kind of function had to change all five.
 ## Decision
 
 1. **One module per pass, in one direction.** From the bottom: `code`, `keys`,
-   `layout`, `context`, `match`, `compare`, `boundary`, `show`, `extern`, `lower`,
-   `closures`, `gen`, `binary`, `emit`. A module imports only modules before it
-   in this list.
+   `layout`, `context`, `match`, `compare`, `imports`, `boundary`, `show`,
+   `extern`, `lower`, `closures`, `gen`, `binary`, `emit`. A module imports only
+   modules before it in this list.
 2. **A pass hides its steps.** `lowerProgram` runs every rewrite, `mono` and
    `lift`. `compare`, `show` and `boundary` each decide which struct types need
    a function, and make those functions.

@@ -1,8 +1,9 @@
 import type { Expr } from "../ast/ast";
 import type { Row, Ty } from "../infer/types";
-import type { WasmArr, WasmRec, WasmRep } from "./code";
+import type { Scheme } from "../infer/schemes";
+import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
-import type { WasmCtx, WasmGen } from "./context";
+import type { WasmCtx, WasmFn, WasmGen, WasmGlobal } from "./context";
 
 /**
  * How `==` compares two values of one struct type (ADR 0179): a record by
@@ -30,6 +31,8 @@ import {
   None,
   Some,
   _Array_contains,
+  _Array_dedupe,
+  _Array_dedupeBy,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -56,6 +59,8 @@ import {
   _compareSortedKeys,
   _curry,
   _done,
+  _eqHash,
+  _hashStr,
   _keyOf,
   _list,
   _recur,
@@ -79,35 +84,36 @@ import * as Layout from "./layout";
 import * as Context from "./context";
 import { exprSpan } from "../infer/infer";
 import { listTy } from "./arrays";
-import { children, spanKey } from "./lift";
+import { spanKey, children } from "./lift";
 import {
   RF64,
   RI32,
-  RNever,
-  RRef,
   RStr,
-  arrCopy,
-  arrGet,
-  arrLen,
-  arrNewDefault,
-  arrSet,
-  entry,
+  RRef,
+  RNever,
+  sleb,
+  valType,
+  join,
+  uleb,
   f64Bytes,
   flat,
-  get,
   indexed,
-  join,
-  refCast,
-  set,
-  sleb,
   structGet,
+  refCast,
+  arrNewDefault,
+  arrGet,
+  arrSet,
+  arrLen,
+  arrCopy,
+  get,
   tee,
-  uleb,
+  set,
+  entry,
   upTo,
 } from "./code";
-import { isColl, isTupleRec, optTy, repOf, setLabel } from "./keys";
-import { keyed } from "./layout";
-import { andAll, helperStem, rootCall } from "./context";
+import { optTy, setLabel, isTupleRec, repOf, isColl } from "./keys";
+import { structFn } from "./layout";
+import { helperStem, rootCall, andAll, calls } from "./context";
 export const EqRecord = (r: WasmRec): WasmEqShape => ({ _tag: "EqRecord", r });
 export const EqArray = (a: WasmArr): WasmEqShape => ({ _tag: "EqArray", a });
 export const EqVariant = _curry(2, (base, ctors) => ({ _tag: "EqVariant", base, ctors })) as (
@@ -262,11 +268,10 @@ export const eqParts: (shape: WasmEqShape) => WasmRep[] = (shape: WasmEqShape) =
     }
   }
 };
-const eqLocal$ = (shape: WasmEqShape, strs: boolean): boolean =>
+const eqLocal = (shape: WasmEqShape, strs: boolean): boolean =>
   shape._tag !== "EqOpaque" &&
   shape._tag !== "EqList" &&
   (strs || !_Array_contains(RStr as WasmRep, eqParts(shape)));
-export const eqLocal: _Curry<[shape: WasmEqShape, strs: boolean], boolean> = _curry(2, eqLocal$);
 export const eqReach: <A>(
   tys: {
     arrs: Map<number, WasmArr>;
@@ -328,7 +333,7 @@ export const eqReach: <A>(
     }
   },
 );
-const tyRoots$ = (ty: Ty, bases: Map<string, number>): number[] =>
+const tyRoots = (ty: Ty, bases: Map<string, number>): number[] =>
   concat(
     ((_v) =>
       _v._tag === "Some" && _v.value._tag === "RRef"
@@ -340,21 +345,20 @@ const tyRoots$ = (ty: Ty, bases: Map<string, number>): number[] =>
         : ([] as number[]))(repOf(ty, bases)),
     ((_v) =>
       _v._tag === "TyCon"
-        ? (({ args }) => _Array_flatMap((a: Ty) => tyRoots$(a, bases), args))(_v)
+        ? (({ args }) => _Array_flatMap((a: Ty) => tyRoots(a, bases), args))(_v)
         : _v._tag === "TyFn"
-          ? (({ from: a, to: b }) => concat(tyRoots$(a, bases), tyRoots$(b, bases)))(_v)
+          ? (({ from: a, to: b }) => concat(tyRoots(a, bases), tyRoots(b, bases)))(_v)
           : _v._tag === "TyRecord"
             ? (({ row }) => rowRoots(row, bases))(_v)
             : ([] as number[]))(Schemes.widenLits(ty)),
   );
-export const tyRoots: _Curry<[ty: Ty, bases: Map<string, number>], number[]> = _curry(2, tyRoots$);
 const rowRoots = (row: Row, bases: Map<string, number>): number[] => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType: ft, optional: fo, rest } = $match;
       const t: Ty = optTy(ft, fo);
-      return concat(tyRoots$(t, bases), rowRoots(rest, bases));
+      return concat(tyRoots(t, bases), rowRoots(rest, bases));
     }
     default: {
       return [] as number[];
@@ -399,10 +403,8 @@ const eqRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): nu
           },
         )
       : _Array_flatMap((c: Expr) => eqRoots$(c, tys, bases), children(e)))(e);
-export const eqRoots: _Curry<
-  [e: Expr, tys: Map<string, Ty>, bases: Map<string, number>],
-  number[]
-> = _curry(3, eqRoots$);
+const eqRoots: _Curry<[e: Expr, tys: Map<string, Ty>, bases: Map<string, number>], number[]> =
+  _curry(3, eqRoots$);
 const cmpRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): number[] =>
   ((_v) =>
     _v._tag === "ECall" &&
@@ -442,11 +444,9 @@ const cmpRoots$ = (e: Expr, tys: Map<string, Ty>, bases: Map<string, number>): n
           },
         )
       : _Array_flatMap((c: Expr) => cmpRoots$(c, tys, bases), children(e)))(e);
-export const cmpRoots: _Curry<
-  [e: Expr, tys: Map<string, Ty>, bases: Map<string, number>],
-  number[]
-> = _curry(3, cmpRoots$);
-export const cmpLocal: <A>(
+const cmpRoots: _Curry<[e: Expr, tys: Map<string, Ty>, bases: Map<string, number>], number[]> =
+  _curry(3, cmpRoots$);
+const cmpLocal: <A>(
   tys: {
     arrs: Map<number, WasmArr>;
     names: Map<number, string>;
@@ -471,7 +471,7 @@ export const cmpLocal: <A>(
   ) => {
     const shape: WasmEqShape = eqShape(tys, i);
     return (
-      eqLocal$(shape, strs) &&
+      eqLocal(shape, strs) &&
       !maybeDict(tys, shape) &&
       ((_v) =>
         _v._tag === "EqVariant"
@@ -656,7 +656,7 @@ const ctorOrder: (c: WasmCtor) => number[] = (c: WasmCtor) =>
       indexed(c.keys),
     ),
   );
-const cmpBody$ = (
+const cmpBody = (
   shape: WasmEqShape,
   cmps: Map<number, number>,
   strCmp: number,
@@ -971,10 +971,6 @@ const cmpBody$ = (
                     : (() => {
                         throw new Error("non-exhaustive match");
                       })())(shape);
-export const cmpBody: _Curry<
-  [shape: WasmEqShape, cmps: Map<number, number>, strCmp: number, roots: Map<number, number>],
-  number[]
-> = _curry(4, cmpBody$);
 const cmpColl = (
   r: WasmRec,
   a: WasmArr,
@@ -1263,7 +1259,7 @@ const eqFields = (
       indexed(fields),
     ),
   );
-const eqBody$ = (
+const eqBody = (
   shape: WasmEqShape,
   eqs: Map<number, number>,
   equals: number,
@@ -1407,10 +1403,6 @@ const eqBody$ = (
     }
   }
 };
-export const eqBody: _Curry<
-  [shape: WasmEqShape, eqs: Map<number, number>, equals: number, roots: Map<number, number>],
-  number[]
-> = _curry(4, eqBody$);
 const numHash$ = (rep: Option<WasmRep>, x: number[], slot: number, extra: WasmRep[]): WasmGen =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "RF64"
@@ -1780,3 +1772,221 @@ const unordered = (r: WasmRec, found: number[], hit: number[], same: number[]): 
     ),
   );
 };
+const compared: <A>(
+  rootsOf: (a: Expr, b: Map<string, Ty>, c: Map<string, number>) => number[],
+  helpers: string[],
+  local: (a: number) => boolean,
+  fns: WasmFn[],
+  globals: WasmGlobal[],
+  env: Map<string, Scheme>,
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    bases: Map<string, number>;
+  } & A,
+) => number[] = _curry(
+  7,
+  <A>(
+    rootsOf: (a: Expr, b: Map<string, Ty>, c: Map<string, number>) => number[],
+    helpers: string[],
+    local: (a: number) => boolean,
+    fns: WasmFn[],
+    globals: WasmGlobal[],
+    env: Map<string, Scheme>,
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      bases: Map<string, number>;
+    } & A,
+  ) =>
+    _Array_dedupe(
+      _Array_flatMap(
+        (root: number) => {
+          const reach: number[] = eqReach(tys, root);
+          return _Option_isSome(_Array_find((i: number) => !local(i), reach))
+            ? ([] as number[])
+            : reach;
+        },
+        _Array_dedupe(
+          concat(
+            concat(
+              _Array_flatMap((f: WasmFn) => rootsOf(f.body, f.tys, tys.bases), fns),
+              _Array_flatMap((g: WasmGlobal) => rootsOf(g.body, g.tys, tys.bases), globals),
+            ),
+            _Array_flatMap(
+              (f: WasmFn) =>
+                _Option_mapOr(
+                  [] as number[],
+                  (sc: Scheme) => tyRoots(sc.ty, tys.bases),
+                  _Map_get(f.name, env),
+                ),
+              filter(
+                (f: WasmFn) =>
+                  _Option_isSome(_Array_find((h: string) => calls(h, f.body), helpers)),
+                fns,
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+);
+/**
+ * The struct types that need an eq function (ADR 0179). A `Set` and a `Map`
+ * compare without order (ADR 0201).
+ */
+export const eqTypes: <A>(
+  fns: WasmFn[],
+  globals: WasmGlobal[],
+  env: Map<string, Scheme>,
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    bases: Map<string, number>;
+  } & A,
+  strs: boolean,
+) => number[] = _curry(
+  5,
+  <A>(
+    fns: WasmFn[],
+    globals: WasmGlobal[],
+    env: Map<string, Scheme>,
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      bases: Map<string, number>;
+    } & A,
+    strs: boolean,
+  ) =>
+    compared(
+      eqRoots,
+      ["__wasm_eq", "__wasm_keyEq"],
+      (i: number) => eqLocal(eqShape(tys, i), strs),
+      fns,
+      globals,
+      env,
+      tys,
+    ),
+);
+/**
+ * The struct types that need a compare function, for `compare` or a sort
+ * helper (ADR 0193).
+ */
+export const cmpTypes: <A>(
+  fns: WasmFn[],
+  globals: WasmGlobal[],
+  env: Map<string, Scheme>,
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
+    bases: Map<string, number>;
+  } & A,
+  strs: boolean,
+) => number[] = _curry(
+  5,
+  <A>(
+    fns: WasmFn[],
+    globals: WasmGlobal[],
+    env: Map<string, Scheme>,
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
+      bases: Map<string, number>;
+    } & A,
+    strs: boolean,
+  ) =>
+    compared(
+      cmpRoots,
+      ["__wasm_lt"],
+      (i: number) => cmpLocal(tys, i, strs),
+      fns,
+      globals,
+      env,
+      tys,
+    ),
+);
+const pairTy: (i: number) => number[] = (i: number) =>
+  concat(concat(concat([96, 2], valType(RRef(i))), valType(RRef(i))), [1, 127]);
+/**
+ * The eq function of each struct type. `eqs` has their indices, `equals` is
+ * the import that compares strings and `roots` the collections' root calls.
+ */
+export const eqFns: <A>(
+  ids: number[],
+  tys: {
+    names: Map<number, string>;
+    arrs: Map<number, WasmArr>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
+  eqs: Map<number, number>,
+  equals: number,
+  roots: Map<number, number>,
+) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
+  5,
+  <A>(
+    ids: number[],
+    tys: {
+      names: Map<number, string>;
+      arrs: Map<number, WasmArr>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
+    eqs: Map<number, number>,
+    equals: number,
+    roots: Map<number, number>,
+  ) =>
+    map(
+      (i: number) =>
+        structFn("__eq", tys, i, pairTy(i), eqBody(eqShape(tys, i), eqs, equals, roots)),
+      ids,
+    ),
+);
+/**
+ * The compare function of each struct type, as `eqFns`.
+ */
+export const cmpFns: <A>(
+  ids: number[],
+  tys: {
+    names: Map<number, string>;
+    arrs: Map<number, WasmArr>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
+  cmps: Map<number, number>,
+  strCmp: number,
+  roots: Map<number, number>,
+) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
+  5,
+  <A>(
+    ids: number[],
+    tys: {
+      names: Map<number, string>;
+      arrs: Map<number, WasmArr>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
+    cmps: Map<number, number>,
+    strCmp: number,
+    roots: Map<number, number>,
+  ) =>
+    map(
+      (i: number) =>
+        structFn("__cmp", tys, i, pairTy(i), cmpBody(eqShape(tys, i), cmps, strCmp, roots)),
+      ids,
+    ),
+);

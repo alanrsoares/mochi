@@ -1,0 +1,32 @@
+import { assertEq, check, nat, testEach } from "@mochi/test"
+import { sleb, uleb } from "./code.mochi"
+
+// Reads LEB128 back: the value, how many bytes end a number, and the last byte.
+// A valid encoding has one ending byte, the last.
+let decoded = bytes =>
+  let high = Array.reverse(bytes) in
+    {
+      value: Array.reduce((acc, b) => acc * 128 + b % 128, 0, high),
+      ends: bytes |> Array.filter(b => b < 128) |> Array.length,
+      last: Array.head(high) |> Option.unwrapOr(255)
+    }
+
+testEach("uleb is unsigned LEB128", [
+  { label: "zero", n: 0, want: [0] },
+  { label: "the last one-byte value", n: 127, want: [127] },
+  { label: "the first two-byte value", n: 128, want: [128, 1] },
+  { label: "three bytes", n: 624485, want: [229, 142, 38] }
+], c => assertEq(c.want, uleb(c.n)))
+
+testEach("sleb keeps the sign bit clear", [
+  { label: "the last one-byte value", n: 63, want: [63] },
+  { label: "the first two-byte value", n: 64, want: [192, 0] }
+], c => assertEq(c.want, sleb(c.n)))
+
+check("uleb reads back", nat, n =>
+  let got = decoded(uleb(n)) in
+    assertEq((n, 1, true), (got.value, got.ends, got.last < 128)))
+
+check("sleb reads back as a non-negative integer", nat, n =>
+  let got = decoded(sleb(n)) in
+    assertEq((n, 1, true), (got.value, got.ends, got.last < 64)))

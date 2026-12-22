@@ -5,7 +5,7 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
 import { listTy } from "./arrays.mochi"
-import { RF64, RI32, RNever, RRef, RStr, RUnit, indexed } from "./code.mochi"
+import { RF64, RI32, RUnit, RStr, RRef, RNever, indexed } from "./code.mochi"
 
 // An optional field `l?: T` holds an `Option<T>`, `None` when absent
 // (ADR 0194).

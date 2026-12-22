@@ -1,8 +1,8 @@
-import type { Expr } from "../ast/ast";
+import type { Expr, Stmt } from "../ast/ast";
 import type { Row, Ty } from "../infer/types";
-import type { WasmArr, WasmRec, WasmRep } from "./code";
+import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { WasmArrow, WasmCtor, WasmSig } from "./layout";
-import type { WasmFn } from "./context";
+import type { WasmFn, WasmXPos } from "./context";
 import type { WasmEqShape } from "./compare";
 
 /**
@@ -21,22 +21,35 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_contains,
+  _Array_dedupe,
+  _Array_dedupeBy,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _List_concat,
+  _Map_fromEntries,
   _Map_get,
   _Map_has,
+  _Option_flatMap,
   _Option_isSome,
   _Option_mapOr,
+  _Option_match,
   _Option_unwrapOr,
+  _Set_fromArray,
+  _Set_has,
   _Str_contains,
   _Str_join,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
   _list,
+  _setAdd,
+  _tuple,
   concat,
   eq,
+  filter,
   length,
   map,
 } from "@mochi/compiler/runtime";
@@ -49,67 +62,49 @@ import * as Code from "./code";
 import * as Layout from "./layout";
 import * as Context from "./context";
 import { exprSpan } from "../infer/infer";
-import { children, spanKey } from "./lift";
+import { spanKey, children } from "./lift";
 import {
   RF64,
   RI32,
-  RRef,
-  RStr,
   RUnit,
-  arrGet,
-  arrLen,
-  arrNewDefault,
-  arrSet,
-  entry,
-  flat,
-  get,
-  indexed,
-  isRef,
-  refCast,
-  set,
+  RStr,
+  RRef,
   sleb,
-  structGet,
-  structNew,
-  uleb,
   valType,
+  isRef,
+  uleb,
+  flat,
+  vec,
+  indexed,
+  structNew,
+  structGet,
+  refCast,
+  arrNewDefault,
+  arrGet,
+  arrSet,
+  arrLen,
+  get,
+  set,
+  entry,
+  OwnTy,
+  slotsOf,
 } from "./code";
-import { isTupleRec, repOf } from "./keys";
-import { pipeCall } from "./context";
+import { mixedMembers, isTupleRec, repOf } from "./keys";
+import { sigIn, structFn } from "./layout";
+import { XRep, XAny, pipeCall } from "./context";
 import {
-  EqArray,
-  EqList,
-  EqMap,
-  EqOpaque,
   EqRecord,
-  EqSet,
+  EqArray,
   EqVariant,
-  eqReach,
+  EqSet,
+  EqMap,
+  EqList,
+  EqOpaque,
   eqShape,
+  eqParts,
+  eqReach,
 } from "./compare";
-/**
- * A function that a module imports when an export converts its values
- * (ADR 0180): JS objects and arrays, and numbers and bools as JS values.
- */
-export const bndImports = [
-  { name: "objNew", module: "mochi:host", ty: [96, 0, 1, 111] },
-  { name: "objSet", module: "mochi:host", ty: [96, 3, 111, 111, 111, 0] },
-  { name: "objGet", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
-  { name: "arrNew", module: "mochi:host", ty: [96, 0, 1, 111] },
-  { name: "arrPush", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
-  { name: "arrLen", module: "mochi:host", ty: [96, 1, 111, 1, 127] },
-  { name: "arrAt", module: "mochi:host", ty: [96, 2, 111, 127, 1, 111] },
-  { name: "boxNum", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
-  { name: "unboxNum", module: "mochi:host", ty: [96, 1, 111, 1, 124] },
-  { name: "boxBool", module: "mochi:host", ty: [96, 1, 127, 1, 111] },
-  { name: "unboxBool", module: "mochi:host", ty: [96, 1, 111, 1, 127] },
-];
-export const taskImport = { name: "task", module: "mochi:host", ty: [96, 2, 112, 111, 1, 111] };
-export const callbackImport = {
-  name: "callback",
-  module: "mochi:host",
-  ty: [96, 2, 111, 112, 1, 111],
-};
-const callbackBody$ = (a: WasmArrow, b: WasmBnd): number[] =>
+const callbackBody = (a: WasmArrow, b: WasmBnd): number[] =>
   entry(
     [RRef(a.clo)],
     concat(
@@ -124,8 +119,7 @@ const callbackBody$ = (a: WasmArrow, b: WasmBnd): number[] =>
       ),
     ),
   );
-export const callbackBody: _Curry<[a: WasmArrow, b: WasmBnd], number[]> = _curry(2, callbackBody$);
-export const taskResults: (ty: Ty) => Ty[] = (ty: Ty) =>
+const taskResults: (ty: Ty) => Ty[] = (ty: Ty) =>
   ((_v) =>
     _v._tag === "TyFn" &&
     _v.from._tag === "TyCon" &&
@@ -159,23 +153,8 @@ const taskRowResults: (row: Row) => Ty[] = (row: Row) => {
     }
   }
 };
-export const orderImport = {
-  name: "keyOrder",
-  module: "mochi:host",
-  ty: [96, 2, 111, 111, 1, 124],
-};
 const ordKey: (r: WasmRec) => string = (r: WasmRec) => _Str_join("\n", r.labels);
-export const unitImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] };
-/**
- * The runtime's `eq` and `compare` on two JS values, and a JS value as a
- * string, as a template makes it: what a mixed union needs (ADR 0218).
- */
-export const unionImports = [
-  { name: "eqAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
-  { name: "compareAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
-  { name: "jsString", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
-];
-const anyTys$ = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[] =>
+const anyTys = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[] =>
   ((_v) =>
     _v._tag === "ECall" &&
     _v.fn._tag === "ERef" &&
@@ -202,20 +181,18 @@ const anyTys$ = (e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>): Ty[
                       : ([] as Ty[]))(ja),
                 indexed(args),
               ),
-              _Array_flatMap((a: Expr) => anyTys$(a, tys, xs), args),
+              _Array_flatMap((a: Expr) => anyTys(a, tys, xs), args),
             ))(_Option_unwrapOr([] as boolean[], _Map_get(f, xs))))(
           _v as Extract<Expr, { _tag: "ECall" }> & {
             fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
           },
         )
       : _v._tag === "EPipe"
-        ? (({ left, right, fast, span: sp }) => anyTys$(pipeCall(left, right, fast, sp), tys, xs))(
+        ? (({ left, right, fast, span: sp }) => anyTys(pipeCall(left, right, fast, sp), tys, xs))(
             _v,
           )
-        : _Array_flatMap((c: Expr) => anyTys$(c, tys, xs), children(e)))(e);
-export const anyTys: _Curry<[e: Expr, tys: Map<string, Ty>, xs: Map<string, boolean[]>], Ty[]> =
-  _curry(3, anyTys$);
-export const anyReachOf: <A>(
+        : _Array_flatMap((c: Expr) => anyTys(c, tys, xs), children(e)))(e);
+const anyReachOf: <A>(
   all: {
     bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
@@ -249,7 +226,7 @@ export const anyReachOf: <A>(
   },
 );
 export const jsArrName: string = "$jsx";
-export const bndKeys: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) => {
+const bndKeys: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) => {
   const $match = shape;
   switch ($match._tag) {
     case "EqRecord": {
@@ -353,7 +330,7 @@ export const eachIndex: (step: number[]) => number[] = (step: number[]) =>
     ),
     [65, 1, 106, 33, 3, 12, 0, 11, 11],
   );
-const toJsBody$ = (shape: WasmEqShape, b: WasmBnd): number[] => {
+const toJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
   const fresh: number[] = concat(hostCall$(b, "objNew"), [33, 1]);
   const $match = shape;
   switch ($match._tag) {
@@ -453,8 +430,7 @@ const toJsBody$ = (shape: WasmEqShape, b: WasmBnd): number[] => {
     }
   }
 };
-export const toJsBody: _Curry<[shape: WasmEqShape, b: WasmBnd], number[]> = _curry(2, toJsBody$);
-const fromJsBody$ = (shape: WasmEqShape, b: WasmBnd): number[] => {
+const fromJsBody = (shape: WasmEqShape, b: WasmBnd): number[] => {
   const $match = shape;
   switch ($match._tag) {
     case "EqRecord": {
@@ -601,11 +577,7 @@ const fromJsBody$ = (shape: WasmEqShape, b: WasmBnd): number[] => {
     }
   }
 };
-export const fromJsBody: _Curry<[shape: WasmEqShape, b: WasmBnd], number[]> = _curry(
-  2,
-  fromJsBody$,
-);
-export const valueReach: <A>(
+const valueReach: <A>(
   tys: {
     bases: Map<string, number>;
     arrs: Map<number, WasmArr>;
@@ -684,7 +656,7 @@ export const bndReach: <A>(
       : (Some(reach) as Option<number[]>);
   },
 );
-export const converts: (shape: WasmEqShape) => boolean = (shape: WasmEqShape) => {
+const converts: (shape: WasmEqShape) => boolean = (shape: WasmEqShape) => {
   const $match = shape;
   switch ($match._tag) {
     case "EqRecord": {
@@ -714,7 +686,7 @@ export const converts: (shape: WasmEqShape) => boolean = (shape: WasmEqShape) =>
   }
 };
 export const outerRep: (r: WasmRep) => WasmRep = (r: WasmRep) => (isRef(r) ? (RStr as WasmRep) : r);
-const wrapBody$ = (f: WasmFn, b: WasmBnd): number[] => {
+const wrapBody = (f: WasmFn, b: WasmBnd): number[] => {
   const conv: (a: Map<number, number>, b: WasmRep, c: number[]) => number[] = _curry(
     3,
     (m: Map<number, number>, r: WasmRep, code: number[]) => {
@@ -747,4 +719,426 @@ const wrapBody$ = (f: WasmFn, b: WasmBnd): number[] => {
     ),
   );
 };
-export const wrapBody: _Curry<[f: WasmFn, b: WasmBnd], number[]> = _curry(2, wrapBody$);
+/**
+ * What crosses between wasm and JS. `ids` are the struct types that need a
+ * converter to JS and one from JS, `wrapped` the exports called through a
+ * wrapper (ADR 0180), `callbacks` the closure types JS can call (ADR 0228),
+ * and `toJs` and `fromJs` the types that `gen` converts itself: a `Task`
+ * result (ADR 0215), a mixed union's member (ADR 0217) and a value at an
+ * extern's type variable. The rest say which imports the values need.
+ */
+export const crossings: <A, B, C, D, E, F>(
+  low: {
+    env: Map<string, { ty: Ty } & B>;
+    items: ({ stmt: Stmt; tys: Map<string, Ty> } & C)[];
+    types: Ty[];
+  } & D,
+  externs: ({
+    sig: WasmSig;
+    params: WasmXPos[];
+    result: WasmXPos;
+    val: Option<A>;
+    name: string;
+  } & E)[],
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    repSeen: (a: Ty) => Option<WasmRep>;
+    bases: Map<string, number>;
+    arrows: Map<number, WasmArrow>;
+  } & F,
+) => {
+  ids: number[];
+  wrapped: Set<string>;
+  callbacks: number[];
+  toJs: number[];
+  fromJs: number[];
+  values: boolean;
+  unions: boolean;
+  units: boolean;
+  order: boolean;
+} = _curry(
+  3,
+  <A, B, C, D, E, F>(
+    low: {
+      env: Map<string, { ty: Ty } & B>;
+      items: ({ stmt: Stmt; tys: Map<string, Ty> } & C)[];
+      types: Ty[];
+    } & D,
+    externs: ({
+      sig: WasmSig;
+      params: WasmXPos[];
+      result: WasmXPos;
+      val: Option<A>;
+      name: string;
+    } & E)[],
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      repSeen: (a: Ty) => Option<WasmRep>;
+      bases: Map<string, number>;
+      arrows: Map<number, WasmArrow>;
+    } & F,
+  ) => {
+    const exportReach: [string, number[]][] = _Array_flatMap(
+      (it: { stmt: Stmt; tys: Map<string, Ty> } & C) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.value._tag === "ELambda"
+            ? (({ name, value: { params }, exported }) =>
+                _Option_mapOr(
+                  [] as [string, number[]][],
+                  (reach: number[]) => [_tuple(name, reach)],
+                  _Option_flatMap(
+                    (sig: WasmSig) =>
+                      length(filter(isRef, concat([sig.result], sig.params))) === 0
+                        ? sig.result._tag === "RUnit"
+                          ? (Some([] as number[]) as Option<number[]>)
+                          : (None as Option<number[]>)
+                        : bndReach(tys, sig),
+                    _Option_flatMap(
+                      (s: { ty: Ty } & B) => sigIn(s.ty, length(params), tys),
+                      exported ? _Map_get(name, low.env) : None,
+                    ),
+                  ),
+                ))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : ([] as [string, number[]][]))(it.stmt),
+      low.items,
+    );
+    const externReach: number[] = _Array_flatMap(
+      (
+        x: { sig: WasmSig; params: WasmXPos[]; result: WasmXPos; val: Option<A>; name: string } & E,
+      ) => _Option_unwrapOr([] as number[], bndReach(tys, x.sig)),
+      externs,
+    );
+    const externBool: boolean = _Option_isSome(
+      _Array_find(
+        (
+          x: {
+            sig: WasmSig;
+            params: WasmXPos[];
+            result: WasmXPos;
+            val: Option<A>;
+            name: string;
+          } & E,
+        ) =>
+          _Array_contains(RI32 as WasmRep, x.sig.params) ||
+          _Array_contains(XAny as WasmXPos, x.params) ||
+          x.result._tag === "XAny" ||
+          (_Option_isSome(x.val) && eq(x.result, XRep(RI32 as WasmRep))),
+        externs,
+      ),
+    );
+    const tasks: number[] = _Array_dedupe(
+      _Array_flatMap((t: Ty) => valueReach(tys, t), _Array_flatMap(taskResults, low.types)),
+    );
+    const members: Ty[] = _Array_flatMap(mixedMembers, low.types);
+    const unions: boolean = length(members) > 0;
+    const memberIds: number[] = _Array_dedupe(
+      _Array_flatMap((t: Ty) => valueReach(tys, t), members),
+    );
+    const anyFlags: Map<string, boolean[]> = _Map_fromEntries(
+      _Array_flatMap(
+        (
+          x: {
+            params: WasmXPos[];
+            name: string;
+            sig: WasmSig;
+            result: WasmXPos;
+            val: Option<A>;
+          } & E,
+        ) =>
+          _Array_contains(XAny as WasmXPos, x.params)
+            ? [
+                _tuple(
+                  x.name,
+                  map((p: WasmXPos) => p._tag === "XAny", x.params),
+                ),
+              ]
+            : ([] as [string, boolean[]][]),
+        externs,
+      ),
+    );
+    const anyAt: Ty[] = _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & C) => {
+      const $match = it.stmt;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value } = $match;
+          return anyTys(value, it.tys, anyFlags);
+        }
+        default: {
+          return [] as Ty[];
+        }
+      }
+    }, low.items);
+    const anyIds: number[] = _Array_dedupe(_Array_flatMap((t: Ty) => anyReachOf(tys, t), anyAt));
+    const callbacks: number[] = _Array_dedupe(
+      _Array_flatMap(
+        (t: Ty) =>
+          ((_v) =>
+            _v[0]._tag === "TyFn" &&
+            _v[1]._tag === "Some" &&
+            _v[1].value._tag === "RRef" &&
+            (([
+              { from: a, to: b },
+              {
+                value: { base: i },
+              },
+            ]) => _Map_has(i, tys.arrows))(
+              _v as [
+                Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
+                Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
+                  value: Extract<
+                    Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
+                    { _tag: "RRef" }
+                  >;
+                },
+              ],
+            )
+              ? (([
+                  { from: a, to: b },
+                  {
+                    value: { base: i },
+                  },
+                ]) =>
+                  ((ok: (a: Ty) => boolean) => (ok(a) && ok(b) ? [i] : ([] as number[])))((u: Ty) =>
+                    ((_v) =>
+                      _v._tag === "Some" && _v.value._tag === "RRef"
+                        ? length(valueReach(tys, u)) > 0
+                        : _v._tag === "Some"
+                          ? true
+                          : _v._tag === "None"
+                            ? false
+                            : (() => {
+                                throw new Error("non-exhaustive match");
+                              })())(repOf(u, tys.bases)),
+                  ))(
+                  _v as [
+                    Extract<[Ty, Option<WasmRep>][0], { _tag: "TyFn" }>,
+                    Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<[Ty, Option<WasmRep>][1], { _tag: "Some" }>["value"],
+                        { _tag: "RRef" }
+                      >;
+                    },
+                  ],
+                )
+              : ([] as number[]))(_tuple(t, repOf(t, tys.bases))),
+        anyAt,
+      ),
+    );
+    const ids: number[] = _Array_dedupe(
+      concat(
+        concat(
+          concat(
+            concat(
+              _Array_flatMap(
+                (nr: [string, number[]]) => (([, r]: [string, number[]]) => r)(nr),
+                exportReach,
+              ),
+              externReach,
+            ),
+            anyIds,
+          ),
+          tasks,
+        ),
+        memberIds,
+      ),
+    );
+    const some: (a: (a: WasmEqShape) => boolean) => boolean = (f: (a: WasmEqShape) => boolean) =>
+      _Option_isSome(_Array_find((i: number) => f(eqShape(tys, i)), ids));
+    return {
+      ids: ids,
+      wrapped: _Set_fromArray(
+        map((nr: [string, number[]]) => (([n, ,]: [string, number[]]) => n)(nr), exportReach),
+      ),
+      callbacks: callbacks,
+      toJs: concat(concat(tasks, memberIds), anyIds),
+      fromJs: tasks,
+      values: length(ids) > 0 || externBool || unions,
+      unions: unions,
+      units:
+        some((s: WasmEqShape) => _Array_contains(RUnit as WasmRep, eqParts(s))) ||
+        _Option_isSome(
+          _Array_find(
+            (t: Ty) => {
+              const $match = t;
+              switch ($match._tag) {
+                case "TyFn": {
+                  const { to: u } = $match;
+                  return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
+                }
+                default: {
+                  const u = $match;
+                  return eq(repOf(u, tys.bases), Some(RUnit as WasmRep) as Option<WasmRep>);
+                }
+              }
+            },
+            concat(anyAt, members),
+          ),
+        ),
+      order: some((s: WasmEqShape) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "EqRecord": {
+            const { r } = $match;
+            return r.ord;
+          }
+          default: {
+            return false;
+          }
+        }
+      }),
+    };
+  },
+);
+/**
+ * The keys and tags that the converters of `ids` read and write.
+ */
+export const crossText: <A>(
+  ids: number[],
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
+) => string[] = _curry(
+  2,
+  <A>(
+    ids: number[],
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
+  ) => _Array_flatMap((i: number) => bndKeys(eqShape(tys, i)), ids),
+);
+/**
+ * The function indices of what `crossFns` makes, from `first` on: `wraps` is
+ * each wrapped export with its wrapper.
+ */
+export const crossSlots: <A, B>(
+  cross: { ids: A[]; wrapped: Set<string>; callbacks: number[] } & B,
+  fns: WasmFn[],
+  first: number,
+) => {
+  toJs: Map<A, number>;
+  fromJs: Map<A, number>;
+  wraps: [string, number][];
+  callbacks: Map<number, number>;
+  next: number;
+} = _curry(
+  3,
+  <A, B>(
+    cross: { ids: A[]; wrapped: Set<string>; callbacks: number[] } & B,
+    fns: WasmFn[],
+    first: number,
+  ) => {
+    const wrapFirst: number = first + 2 * length(cross.ids);
+    const wraps: [string, number][] = map(
+      (jf: [number, WasmFn]) => (([j, f]: [number, WasmFn]) => _tuple(f.name, wrapFirst + j))(jf),
+      indexed(filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns)),
+    );
+    const pairs = indexed(cross.ids);
+    return {
+      toJs: _Map_fromEntries(
+        map((ji: [number, A]) => (([j, i]: [number, A]) => _tuple(i, first + 2 * j))(ji), pairs),
+      ),
+      fromJs: _Map_fromEntries(
+        map(
+          (ji: [number, A]) => (([j, i]: [number, A]) => _tuple(i, first + 2 * j + 1))(ji),
+          pairs,
+        ),
+      ),
+      wraps: wraps,
+      callbacks: slotsOf(wrapFirst + length(wraps), cross.callbacks),
+      next: wrapFirst + length(wraps) + length(cross.callbacks),
+    };
+  },
+);
+/**
+ * Two converters per struct type, then the export wrappers, then the callback
+ * wrappers. `crossSlots` counts on this order.
+ */
+export const crossFns: <A, B>(
+  cross: { ids: number[]; wrapped: Set<string>; callbacks: number[] } & A,
+  fns: WasmFn[],
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    arrows: Map<number, WasmArrow>;
+  } & B,
+  bnd: WasmBnd,
+) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
+  4,
+  <A, B>(
+    cross: { ids: number[]; wrapped: Set<string>; callbacks: number[] } & A,
+    fns: WasmFn[],
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      arrows: Map<number, WasmArrow>;
+    } & B,
+    bnd: WasmBnd,
+  ) =>
+    concat(
+      concat(
+        _Array_flatMap((i: number) => {
+          const shape: WasmEqShape = eqShape(tys, i);
+          return [
+            structFn(
+              "__toJs",
+              tys,
+              i,
+              concat(concat([96, 1], valType(RRef(i))), [1, 111]),
+              toJsBody(shape, bnd),
+            ),
+            structFn(
+              "__fromJs",
+              tys,
+              i,
+              concat([96, 1, 111, 1], valType(RRef(i))),
+              fromJsBody(shape, bnd),
+            ),
+          ];
+        }, cross.ids),
+        map(
+          (f: WasmFn) => ({
+            name: `${f.name}@export`,
+            sig: OwnTy(
+              concat(
+                concat([96], vec(map((r: WasmRep) => valType(outerRep(r)), f.sig.params))),
+                f.sig.result._tag === "RUnit" ? [0] : concat([1], valType(outerRep(f.sig.result))),
+              ),
+            ),
+            body: wrapBody(f, bnd),
+          }),
+          filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns),
+        ),
+      ),
+      _Array_flatMap(
+        (i: number) =>
+          _Option_match(
+            _Map_get(i, tys.arrows),
+            () => [] as { name: string; sig: WasmFnTy; body: number[] }[],
+            (a) => [
+              structFn("__callback", tys, i, [96, 2, 111, 111, 1, 111], callbackBody(a, bnd)),
+            ],
+          ),
+        cross.callbacks,
+      ),
+    ),
+);

@@ -224,3 +224,14 @@ export let dropParams = (ty, k) =>
   k == 0
     ? Some(ty)
     : switch ty { | Types.TyFn(_, b) => dropParams(b, k - 1) | _ => None }
+
+/// The type of a function definition: its own entry in the type section, or
+/// the index of one that `layout.mochi` made.
+export type WasmFnTy =
+  | OwnTy(ty: [number])
+  | TyIndex(index: number)
+
+/// From each id to its function index, for ids whose functions are next to
+/// each other from `first` on.
+export let slotsOf = (first, ids: [number]) =>
+  Map.fromEntries(indexed(ids) |> map(ji => let (j, i) = ji in (i, first + j)))

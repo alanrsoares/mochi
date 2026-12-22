@@ -1,0 +1,118 @@
+/**
+ * A function a module that uses strings imports (ADR 0173): its name, its
+ * module and field, and its type. `(ref extern)` is 0x64 0x6F.
+ */
+export type WasmImport = { name: string; module: string; ty: number[] };
+
+import { _List_concat, _curry, _list, concat } from "@mochi/compiler/runtime";
+
+const strImports: WasmImport[] = [
+  { name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  { name: "test", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  { name: "charCodeAt", module: "wasm:js-string", ty: [96, 2, 111, 127, 1, 127] },
+  { name: "substring", module: "wasm:js-string", ty: [96, 3, 111, 127, 127, 1, 100, 111] },
+  { name: "concat", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 100, 111] },
+  { name: "equals", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compare", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "fromCharCode", module: "wasm:js-string", ty: [96, 1, 127, 1, 100, 111] },
+];
+/**
+ * A function that a module imports when an export converts its values
+ * (ADR 0180): JS objects and arrays, and numbers and bools as JS values.
+ */
+const bndImports: WasmImport[] = [
+  { name: "objNew", module: "mochi:host", ty: [96, 0, 1, 111] },
+  { name: "objSet", module: "mochi:host", ty: [96, 3, 111, 111, 111, 0] },
+  { name: "objGet", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "arrNew", module: "mochi:host", ty: [96, 0, 1, 111] },
+  { name: "arrPush", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
+  { name: "arrLen", module: "mochi:host", ty: [96, 1, 111, 1, 127] },
+  { name: "arrAt", module: "mochi:host", ty: [96, 2, 111, 127, 1, 111] },
+  { name: "boxNum", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "unboxNum", module: "mochi:host", ty: [96, 1, 111, 1, 124] },
+  { name: "boxBool", module: "mochi:host", ty: [96, 1, 127, 1, 111] },
+  { name: "unboxBool", module: "mochi:host", ty: [96, 1, 111, 1, 127] },
+];
+const showImport: WasmImport = { name: "show", module: "mochi:host", ty: [96, 1, 111, 1, 111] };
+const showImports: WasmImport[] = [
+  { name: "showNumber", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "showString", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+];
+/**
+ * The runtime's `eq` and `compare` on two JS values, and a JS value as a
+ * string, as a template makes it: what a mixed union needs (ADR 0218).
+ */
+const unionImports: WasmImport[] = [
+  { name: "eqAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compareAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "jsString", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+];
+const taskImport: WasmImport = {
+  name: "task",
+  module: "mochi:host",
+  ty: [96, 2, 112, 111, 1, 111],
+};
+const callbackImport: WasmImport = {
+  name: "callback",
+  module: "mochi:host",
+  ty: [96, 2, 111, 112, 1, 111],
+};
+const unitImport: WasmImport = { name: "unit", module: "mochi:host", ty: [96, 0, 1, 111] };
+const orderImport: WasmImport = {
+  name: "keyOrder",
+  module: "mochi:host",
+  ty: [96, 2, 111, 111, 1, 124],
+};
+/**
+ * The imports for what a program does: use strings, pass values to JS, hold
+ * a mixed union, `show` a struct, await a `Task`, pass a callback, pass a unit
+ * inside a value, and pass a record whose build order `show` prints.
+ */
+export const hostImports: <A>(
+  need: {
+    strings: boolean;
+    values: boolean;
+    unions: boolean;
+    shows: boolean;
+    tasks: boolean;
+    callbacks: boolean;
+    units: boolean;
+    order: boolean;
+  } & A,
+) => WasmImport[] = <A>(
+  need: {
+    strings: boolean;
+    values: boolean;
+    unions: boolean;
+    shows: boolean;
+    tasks: boolean;
+    callbacks: boolean;
+    units: boolean;
+    order: boolean;
+  } & A,
+) =>
+  concat(
+    concat(
+      concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(
+                  need.strings ? strImports : ([] as WasmImport[]),
+                  need.values ? bndImports : ([] as WasmImport[]),
+                ),
+                need.unions ? [showImport] : ([] as WasmImport[]),
+              ),
+              need.shows ? showImports : ([] as WasmImport[]),
+            ),
+            need.unions ? unionImports : ([] as WasmImport[]),
+          ),
+          need.tasks ? [taskImport] : ([] as WasmImport[]),
+        ),
+        need.callbacks ? [callbackImport] : ([] as WasmImport[]),
+      ),
+      need.units ? [unitImport] : ([] as WasmImport[]),
+    ),
+    need.order ? [orderImport] : ([] as WasmImport[]),
+  );

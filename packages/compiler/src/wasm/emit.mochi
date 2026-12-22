@@ -10,130 +10,49 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
 import * as Context from "./context.mochi"
+import { interpExprs, freeRefs, children, uses } from "./lift.mochi"
 import {
-  freeRefs,
-  liftProgram,
-  unpattern,
-  paramNames,
-  etaCtors,
-  lowerLists,
-  lowerMaps,
-  uniqueLocals,
-  spanKey,
-  uses
-} from "./lift.mochi"
-import { monomorphize, refKey } from "./mono.mochi"
-import {
-  RF64,
-  RI32,
-  RNever,
-  RRef,
   RStr,
-  RUnit,
-  arity,
-  entry,
-  errsOf,
-  f64Bytes,
-  flat,
-  indexed,
-  isRef,
-  nameBytes,
-  sleb,
-  strName,
-  uleb,
-  unsupported,
+  RNever,
   unsupportedAt,
-  upTo,
-  utf8,
+  unsupported,
   valType,
-  vec
+  isRef,
+  uleb,
+  flat,
+  vec,
+  utf8,
+  indexed,
+  errsOf,
+  entry,
+  OwnTy,
+  slotsOf
 } from "./code.mochi"
+import { optTy, widenLits, repOf } from "./keys.mochi"
+import { sigOf, sigIn, collectTypes } from "./layout.mochi"
+import { collRoots } from "./context.mochi"
 import {
-  aliasNames,
-  aliasTys,
-  distinctTys,
-  mentions,
-  mixedMembers,
-  opaqueTys,
-  repOf
-} from "./keys.mochi"
-import { collectTypes, sigIn, sigOf } from "./layout.mochi"
-import {
-  InlineCall,
-  XAny,
-  XRep,
-  calls,
-  collRoots,
-  helperStem,
-  inlineCalls
-} from "./context.mochi"
-import {
-  EqRecord,
-  cmpBody,
-  cmpLocal,
-  cmpRoots,
-  eqBody,
-  eqLocal,
+  eqShape,
   eqParts,
   eqReach,
-  eqRoots,
-  eqShape,
-  tyRoots
+  eqTypes,
+  cmpTypes,
+  eqFns,
+  cmpFns
 } from "./compare.mochi"
+import { hostImports } from "./imports.mochi"
+import { crossings, crossText, crossSlots, crossFns } from "./boundary.mochi"
+import { withOrd, showText, showTypes, showFns } from "./show.mochi"
 import {
-  anyReachOf,
-  anyTys,
-  bndImports,
-  bndKeys,
-  bndReach,
-  callbackBody,
-  callbackImport,
-  fromJsBody,
-  fromJsVal,
-  hostCall,
-  orderImport,
-  outerRep,
-  taskImport,
-  taskResults,
-  toJsBody,
-  toJsVal,
-  unionImports,
-  unitImport,
-  valueReach,
-  wrapBody
-} from "./boundary.mochi"
-import {
-  showBody,
-  showImport,
-  showImports,
-  showRoots,
-  showText,
-  withOrd
-} from "./show.mochi"
-import { externOf, jsParam } from "./extern.mochi"
-import {
-  bareTaskRefs,
-  ctorArity,
-  ctorCalls,
-  hasStr,
-  isListAt,
-  listTys,
-  lowerTaskCalls,
-  mapAt,
-  mapTys,
-  strLits,
-  taskArity,
-  taskCallTys,
-  taskRaw,
-  taskRefSpans,
-  taskTys,
-  withJsxProps,
-  withSetRefs,
-  zipItems
-} from "./lower.mochi"
-import { envType, stubBody, stubsOf } from "./closures.mochi"
-import { both, ctxOf, fitTo, gen } from "./gen.mochi"
-import { nameSection, section, strImports } from "./binary.mochi"
+  externsOf,
+  externImports,
+  externVals,
+  externCalls
+} from "./extern.mochi"
+import { lowerProgram } from "./lower.mochi"
+import { envType, stubsOf, stubFns, papsOf } from "./closures.mochi"
+import { both, fitTo, gen, ctxOf } from "./gen.mochi"
+import { encodeModule } from "./binary.mochi"
 
 let paramName = p => switch p {
   | Ast.LPName(name, _) => Some(name)
@@ -280,20 +199,6 @@ let initParts = (shared, globals: [Context.WasmGlobal]) =>
       Ok([])
     )
 
-// A global's type: nullable for a reference, 0x63, since it starts null.
-let globalType = rep => switch rep {
-  | RRef(i) => [99] ++ sleb(i)
-  | r => valType(r)
-}
-
-// A global's initial value until the start function sets it: 0xD0 ref.null.
-let globalInit = rep => switch rep {
-  | RF64 => [68] ++ f64Bytes(0)
-  | RStr => [208, 111]
-  | RRef(i) => [208] ++ sleb(i)
-  | _ => [65, 0]
-}
-
 // The top-level values each top-level value may read before it is set: those
 // at or after it that its value reaches through the functions it names. JS
 // would throw there; a wasm global would give its initial value. A top-level
@@ -359,515 +264,226 @@ let topOrder = stmts =>
       })
   )
 
-export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib0) =>
-  // The helpers' nullary lambdas and calls take a unit, as a program's do.
-  let lib = {
-    ...lib0,
-    stmts: lib0.stmts
-      |> map(s => switch s {
-        | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => Ast.SLet(
-            n,
-            nsp,
-            annot,
-            unpattern(value),
-            exported,
-            doc,
-            sp
-          )
-        | other => other
-      })
-  } in
-  // A `Dict` is a `Map` with string keys from here on (ADR 0211), and a
-  // `List` the helpers' variant (ADR 0212).
-  // Each `extern type`: a type with no constructors and no alias.
-  // The JSX plugin's `VNode` is a host value too (ADR 0228), unless the
-  // program declares a type of that name.
-  let declared = stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SType(n, _, _, _, _, _, _, _, _) => [n]
-      | _ => []
-    }) in
-  let opaque = Set.fromArray(
-    (stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SType(n, _, [], [], None, None, _, _, _) => [n]
-        | _ => []
-      }))
-      ++ (Array.contains("VNode", declared) ? [] : ["VNode"])
-  ) in
-  let replaced = Set.union(opaque, Set.fromArray(aliasNames)) in
-  let typed0 = typedIn
-    |> map(t =>
-      mentions(replaced, t.ty)
-        ? { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) }
-        : t) in
-  // Each extern that returns a `Task`, and its arity (ADR 0215).
-  let taskExts = Map.fromEntries(
-    stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.get(name, env0)
-            |> Option.flatMap(sc => taskArity(sc.ty))
-            |> Option.mapOr([], n => [(name, n)])
-        | _ => []
-      })
-  ) in
-  let env = Map.fromEntries(
-    Map.keys(env0)
-      |> Array.flatMap(n =>
-        Map.get(n, env0)
-          |> Option.mapOr([], sc =>
-            [
-              (
-                n,
-                {
-                  ...sc,
-                  ty: opaqueTys(
-                    opaque,
-                    aliasTys(Map.has(n, taskExts) ? taskRaw(sc.ty) : sc.ty)
-                  )
-                }
-              )
-            ]))
-  ) in
-  let typed1 = withJsxProps(stmts, withSetRefs(stmts, typed0)) in
-  let tyAt = typed1
-    |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), Map.empty) in
-  let lets = Set.fromArray(
-    stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SLet(n, _, _, _, _, _, _) => [n]
-        | _ => []
-      })
-  ) in
-  let plain = stmts
-    |> map(s => switch s {
-      | Ast.SLet(n, nsp, annot, value, exported, doc, sp) => let low = unpattern(
-          lowerMaps(lowerLists(uniqueLocals(
-            lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
-            Map.empty
-          ), (lsp: Ast.Span) =>
-            isListAt(
-              tyAt,
-              lsp
-            )), (msp: Ast.Span) => mapAt(tyAt, msp) |> Option.map(mk => mk.ns))
-        ) in
-        let free = Set.fromArray(
-          freeRefs(low, Set.empty)
-            |> map(r => let (f, rsp) = r in refKey(f, rsp))
-        ) in
-          Ast.SLet(
-            n,
-            nsp,
-            annot,
-            etaCtors(low, ctorArity(tyAt, lets, free)),
-            exported,
-            doc,
-            sp
-          )
-      | other => other
-    }) in
-  let typed = typed1
-    ++ ctorCalls(plain, tyAt)
-    ++ (stmts
-      |> Array.flatMap(s => switch s {
-        | Ast.SLet(_, _, _, value, _, _, _) => listTys(value, tyAt)
-            ++ mapTys(value, tyAt)
-            ++ taskTys(value, tyAt)
-            ++ taskCallTys(
-              value,
-              taskExts,
-              taskRefSpans(value, taskExts),
-              env0,
-              tyAt
-            )
-        | _ => []
-      })) in
-  let mono = monomorphize(plain, env, typed, lib) in
-  let lifted = liftProgram(mono.items) in
-  let progItems = zipItems(lifted.stmts, mono.items)
-    ++ (lifted.lifted |> map(l => { stmt: l.stmt, tys: l.tys })) in
-  let progEnv = lifted.lifted
-    |> Array.reduce(
-      (m, l) =>
-        Map.set(
-          l.name,
-          {
-            vars: [],
-            rvars: [],
-            ty: l.ty,
-            eq: [],
-            ord: [],
-            eqRows: [],
-            ordRows: []
-          },
-          m
-        ),
-      mono.env
-    ) in
-  // Each use of `allTys` is a set: the span table repeats most types.
-  let allTys = distinctTys(
-    (typed |> map(t => t.ty))
-      ++ mono.instTys
-      ++ (lifted.lifted |> map(l => l.ty))
-  ) in
-  let dictName = Set.fromArray(["Dict"]) in
-  let dicts = typedIn
-    |> Array.find(t => mentions(dictName, t.ty))
-    |> Option.isSome in
-  let tys0 = collectTypes(stmts, lib.stmts, progEnv, lib.env, allTys, dicts) in
-  let distinct = Array.dedupe in
-  // Each extern a function calls, other than the `"wasm"` intrinsics, is an
-  // imported function (ADR 0175): a program's own, and the `"mochi:host"`
-  // helpers of `strings.mochi`.
-  let called = Set.fromArray(
-    progItems
-      |> Array.flatMap(it => switch it.stmt {
-        | Ast.SLet(_, _, _, Ast.ELambda(params, body, _), _, _, _) => freeRefs(
-            body,
-            Set.fromArray(paramNames(params))
-          )
-            |> map(r => let (n, _) = r in n)
-        | Ast.SLet(_, _, _, value, _, _, _) => freeRefs(value, Set.empty)
-            |> map(r => let (n, _) = r in n)
-        | _ => []
-      })
-      |> // An inline helper call calls its target (ADR 0208).
-      Array.flatMap(n => switch Map.get(helperStem(n), inlineCalls) {
-        | Some((_, InlineCall(to))) => [n, to]
-        | _ => [n]
-      })
-  ) in
-  let externs = (stmts |> map(st => (st, env)))
-    ++ (lib.stmts |> map(st => (st, lib.env)))
-    |> Array.flatMap(se =>
-      let (st, e) = se in
-        switch st {
-          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
-              (
-                name,
-                curried
-                  ? unsupported("curried extern '${name}'", sp)
-                  : externOf(name, modName, imported, e, tys0, sp)
-              )
-            ]
-          | _ => []
-        }) in
-  // An exported function whose signature holds a struct type is exported
-  // through a wrapper that converts its values (ADR 0180), when every struct
-  // type it reaches is a record, a variant or an array.
-  let bndRoots = progItems
-    |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(name, _, _, Ast.ELambda(params, _, _), exported, _, _) => (exported
-          ? Map.get(name, progEnv)
-          : None)
-          |> Option.flatMap(s => sigIn(s.ty, Array.length(params), tys0))
-          |> Option.flatMap(sig =>
-            Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) == 0
-              ? sig.result == RUnit ? Some([]) : None
-              : bndReach(tys0, sig))
-          |> Option.mapOr([], reach => [(name, reach)])
-      | _ => []
-    }) in
-  let convertible = Set.fromArray(
-    bndRoots |> map(nr => let (n, _) = nr in n)
-  ) in
-  // An extern's struct values convert the same way (ADR 0206).
-  let externReach = externs
-    |> Array.flatMap(nr => switch nr {
-      | (_, Ok(x)) => bndReach(tys0, x.sig) |> Option.unwrapOr([])
-      | _ => []
-    }) in
-  let externBool = externs
-    |> Array.find(nr => switch nr {
-      | (_, Ok(x)) => Array.contains(
-          RI32,
-          x.sig.params
-        ) || Array.contains(
-          XAny,
-          x.params
-        ) || x.result == XAny || (Option.isSome(
-          x.val
-        ) && x.result == XRep(RI32))
-      | _ => false
-    })
-    |> Option.isSome in
-  // A `show` on a struct type calls the show function of the type, and of
-  // each type it reaches (ADR 0226).
-  let showIdxs = progItems
-    |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys0)
-      | _ => []
-    })
-    |> distinct
-    |> Array.flatMap(i => eqReach(tys0, i))
-    |> distinct in
-  let tys = withOrd(tys0, showIdxs) in
-  // The `Result` of each `Task` crosses to JS and back (ADR 0215), when it
-  // converts as an export's value does.
-  let taskIdxs = allTys
-    |> Array.flatMap(taskResults)
-    |> Array.flatMap(t => valueReach(tys, t))
-    |> distinct in
-  let usesTask = Set.has("__wasm_jsTask", called) in
-  // A data struct in a mixed union is its JS value (ADR 0217).
-  let unionMembers = allTys |> Array.flatMap(mixedMembers) in
-  let usesUnion = Array.length(unionMembers) > 0 in
-  let unionIdxs = unionMembers
-    |> Array.flatMap(t => valueReach(tys, t))
-    |> distinct in
-  let anyFlags = Map.fromEntries(
-    externs
-      |> Array.flatMap(nr => switch nr {
-        | (n, Ok(x)) => Array.contains(XAny, x.params)
-            ? [(n, x.params |> map(p => p == XAny))]
-            : []
-        | _ => []
-      })
-  ) in
-  let anyAt = progItems
-    |> Array.flatMap(it => switch it.stmt {
-      | Ast.SLet(_, _, _, value, _, _, _) => anyTys(value, it.tys, anyFlags)
-      | _ => []
-    }) in
-  let anyReach = anyAt |> Array.flatMap(t => anyReachOf(tys, t)) |> distinct in
-  // Each closure type that crosses to JS as a callback, with one parameter
-  // and a result that convert (ADR 0228).
-  let cbIdxs = anyAt
-    |> Array.flatMap(t => switch (t, repOf(t, tys.bases)) {
-      | (Types.TyFn(a, b), Some(RRef(i))) when Map.has(i, tys.arrows) => let ok = u => switch repOf(u, tys.bases) {
-          | Some(RRef(_)) => Array.length(valueReach(tys, u)) > 0
-          | Some(_) => true
-          | None => false
-        } in
-          ok(a) && ok(b) ? [i] : []
-      | _ => []
-    })
-    |> distinct in
-  let bndIdxs = (bndRoots |> Array.flatMap(nr => let (_, r) = nr in r))
-    ++ externReach
-    ++ anyReach
-    ++ taskIdxs
-    ++ unionIdxs
-    |> distinct in
-  let bndLits = (bndIdxs |> Array.flatMap(i => bndKeys(eqShape(tys, i))))
-    ++ (showIdxs |> Array.flatMap(i => showText(eqShape(tys, i))))
-    |> map(k => (k, { start: 0, end: 0 })) in
-  // A module that uses strings imports the string functions and one global
-  // per distinct literal (ADR 0173); any other module imports nothing.
-  let lits = (progItems
+// The string literals a pattern tests, with their spans.
+let patStrs = p => switch p {
+  | Ast.PStr(v, sp) => [(v, sp)]
+  | Ast.PAs(inner, _, _, _) => patStrs(inner)
+  | Ast.PTuple(ps, _) => Array.flatMap(patStrs, ps)
+  | Ast.PRecord(fs, _) => Array.flatMap(f => patStrs(f.pat), fs)
+  | Ast.PCtor(_, ps, _, _) => Array.flatMap(patStrs, ps)
+  | Ast.PArr(ps, rest, _) => Array.flatMap(patStrs, ps)
+      ++ Option.mapOr([], patStrs, rest)
+  | Ast.PList(ps, rest, _) => Array.flatMap(patStrs, ps)
+      ++ Option.mapOr([], patStrs, rest)
+  | Ast.POr(alts, _) => Array.flatMap(patStrs, alts)
+  | _ => []
+}
+
+// The string literals an expression needs as constants, with their spans. An
+// interpolation also needs "" (`genInterp`).
+let strLits = e => switch e {
+  | Ast.EStr(v, sp) => [(v, sp)]
+  | Ast.EInterp(parts, sp) => [("", sp)]
+      ++ (parts
+        |> Array.flatMap(p => switch p {
+          | Ast.IPLit(v) => [(v, sp)]
+          | Ast.IPExpr(_) => []
+        }))
+      ++ Array.flatMap(strLits, interpExprs(parts))
+  | Ast.EMatch(_, arms, _) => Array.flatMap(a => patStrs(a.pattern), arms)
+      ++ Array.flatMap(strLits, children(e))
+  | _ => Array.flatMap(strLits, children(e))
+}
+
+// Whether a type mentions `string` at any depth.
+let hasStr = ty => switch widenLits(ty) {
+  | Types.TyCon("string", []) => true
+  | Types.TyCon(_, xs) => Array.find(hasStr, xs) |> Option.isSome
+  | Types.TyFn(a, b) => hasStr(a) || hasStr(b)
+  | Types.TyRecord(row) => rowHasStr(row)
+  | _ => false
+}
+
+let rowHasStr = row => switch row {
+  | Types.RowExtend(_, ft, fo, rest) => let ty = optTy(ft, fo) in
+      hasStr(ty) || rowHasStr(rest)
+  | _ => false
+}
+
+// The program's string literals, each an imported global (ADR 0173), with
+// `text`, the literals that derived functions use. `used` is whether the
+// module needs the string imports: a struct type it reaches may hold a string
+// that no node's type names (`B(string)` when only `A` is built).
+let stringsOf = (low, tys, text: [string]) =>
+  let lits = (low.items
     |> Array.flatMap(it => switch it.stmt {
       | Ast.SLet(_, _, _, Ast.ELambda(_, body, _), _, _, _) => strLits(body)
       | Ast.SLet(_, _, _, value, _, _, _) => strLits(value)
       | _ => []
     }))
-    ++ bndLits in
-  let litNames = lits |> map(ls => let (v, _) = ls in v) |> Array.dedupe in
-  let litErrs = lits
-    |> Array.flatMap(ls =>
-      let (v, sp) = ls in
-        Option.isSome(utf8(v))
-          ? []
-          : unsupportedAt("string literal with a lone surrogate", sp)) in
-  // A struct type the program reaches may hold a string in a payload that no
-  // node's type names (`B(string)` when only `A` is built): `==` and
-  // `compare` on it still need the string imports.
-  let structStr = tys.roots
-    |> distinct
+    ++ (text |> map(k => (k, { start: 0, end: 0 }))) in
+  let inStruct = tys.roots
+    |> Array.dedupe
     |> Array.flatMap(i => eqReach(tys, i))
     |> Array.find(i => Array.contains(RStr, eqParts(eqShape(tys, i))))
     |> Option.isSome in
-  let usesStr = Array.length(
-    lits
-  ) > 0 || (Array.find(hasStr, allTys) |> Option.isSome) || structStr in
-  let externOk = externs
-    |> Array.flatMap(nr =>
-      let (_, r) = nr in switch r { | Ok(x) => [x] | Err(_) => [] }) in
-  let taskRefErrs = stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SLet(_, _, _, value, _, _, _) => bareTaskRefs(
-          value,
-          taskExts,
-          taskRefSpans(value, taskExts)
-        )
-      | _ => []
-    }) in
-  let externErrs = externs
-    |> Array.flatMap(nr => let (_, r) = nr in errsOf(r)) in
-  let externFailed = externs
-    |> Array.flatMap(nr =>
-      let (n, r) = nr in switch r { | Ok(_) => [] | Err(_) => [n] }) in
-  // A unit that crosses to JS inside another value, or at a type variable.
-  let unitJs = (Array.find(
-    i => Array.contains(RUnit, eqParts(eqShape(tys, i))),
-    bndIdxs
-  )
-    |> Option.isSome) || (anyAt ++ unionMembers
-    |> Array.find(t => switch t {
-      | Types.TyFn(_, u) => repOf(u, tys.bases) == Some(RUnit)
-      | u => repOf(u, tys.bases) == Some(RUnit)
-    })
-    |> Option.isSome) in
-  let strImported = (usesStr ? strImports : [])
-    ++ (Array.length(bndIdxs) > 0 || externBool || usesUnion ? bndImports : [])
-    ++ (usesUnion ? [showImport] : [])
-    ++ (Array.length(showIdxs) > 0 ? showImports : [])
-    ++ (usesUnion ? unionImports : [])
-    ++ (usesTask ? [taskImport] : [])
-    ++ (Array.length(cbIdxs) > 0 ? [callbackImport] : [])
-    ++ (unitJs ? [unitImport] : [])
-    ++ (bndIdxs
-      |> Array.find(i => switch eqShape(tys, i) {
-        | EqRecord(r) => r.ord
-        | _ => false
-      })
-      |> Option.isSome
-      ? [orderImport]
-      : []) in
-  // Each value extern, an imported global after the string literals.
-  let externVals = externOk
-    |> Array.flatMap(x => x.val |> Option.mapOr([], v => [(x.name, v)])) in
-  let externImps = externOk
-    |> Array.flatMap(x => x.imp |> Option.mapOr([], i => [(x.name, i)])) in
-  let imported = strImported
-    ++ (externImps |> map(ni => let (_, i) = ni in i)) in
-  let k = Array.length(imported) in
+    {
+      names: lits |> map(ls => let (v, _) = ls in v) |> Array.dedupe,
+      errs: lits
+        |> Array.flatMap(ls =>
+          let (v, sp) = ls in
+            Option.isSome(utf8(v))
+              ? []
+              : unsupportedAt("string literal with a lone surrogate", sp)),
+      used: Array.length(
+        lits
+      ) > 0 || (Array.find(hasStr, low.types) |> Option.isSome) || inStruct
+    }
+
+// A runtime helper sees the other helpers and the imports, and nothing of the
+// program's.
+let helperCtx = shared =>
+  {
+    ...shared,
+    fns: shared.rt,
+    externs: #{},
+    ctors: #{},
+    recs: #{},
+    names: #{},
+    bases: #{},
+    arrows: #{},
+    arrs: #{},
+    paps: #{},
+    globals: #{},
+    eqs: #{},
+    cmps: #{},
+    shows: #{},
+    tojs: #{},
+    froms: #{},
+    cbs: #{},
+    failed: Set.empty
+  }
+
+// Each compiled function as a definition; a failed one is in the diagnostics.
+let fnDefs = (fns: [Context.WasmFn], bodies) =>
+  indexed(fns)
+    |> Array.flatMap(jf =>
+      let (j, f) = jf in
+        switch Array.get(j, bodies) {
+          | Some(Ok(body)) => [
+              {
+                name: f.name,
+                sig: OwnTy(
+                  [96]
+                    ++ vec(f.sig.params |> map(valType))
+                    ++ [1]
+                    ++ valType(f.sig.result)
+                ),
+                body
+              }
+            ]
+          | _ => []
+        })
+
+/// A program's module, or a diagnostic for each construct outside the
+/// backend's subset. `rtStmts` are the runtime helpers of `runtime.mochi` and
+/// `lib0` the helpers in Mochi of `arrays.mochi` and `strings.mochi`.
+export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types.TypeAt], rtStmts, rtEnv: Map<string, Schemes.Scheme>, lib0) =>
+  let low = lowerProgram(stmts, env0, typedIn, lib0) in
+  let laid = collectTypes(
+    stmts,
+    low.lib.stmts,
+    low.env,
+    low.lib.env,
+    low.types,
+    low.dicts
+  ) in
+  let showIds = showTypes(low.items, laid) in
+  let tys = withOrd(laid, showIds) in
+  let ext = externsOf(stmts, low, tys) in
+  let cross = crossings(low, ext.ok, tys) in
+  let strs = stringsOf(
+    low,
+    tys,
+    crossText(cross.ids, tys)
+      ++ (showIds |> Array.flatMap(i => showText(eqShape(tys, i))))
+  ) in
+  let host = hostImports(
+    {
+      strings: strs.used,
+      values: cross.values,
+      unions: cross.unions,
+      shows: Array.length(showIds) > 0,
+      tasks: ext.tasks,
+      callbacks: Array.length(cross.callbacks) > 0,
+      units: cross.units,
+      order: cross.order
+    }
+  ) in
+  let imports = host
+    ++ (externImports(ext.ok) |> map(ni => let (_, i) = ni in i)) in
+  let vals = externVals(ext.ok) |> map(nv => let (_, v) = nv in v) in
+  // The function indices, in the order that `fns` lists the definitions: the
+  // program's functions, the runtime helpers, the stubs, the start function,
+  // the derived functions, then the start function's later parts.
+  let firstFn = Array.length(imports) in
   let user = collectFns(
-    progItems,
-    progEnv,
+    low.items,
+    low.env,
     (ty: Types.Ty, arity: number) => sigIn(ty, arity, tys),
     tys.bases,
-    k,
+    firstFn,
     true,
-    convertible
+    cross.wrapped
   ) in
+  let firstHelper = firstFn + Array.length(user.fns) in
   let helpers = collectFns(
     rtStmts |> map(st => { stmt: st, tys: #{} }),
     rtEnv,
     (ty: Types.Ty, arity: number) => sigOf(ty, arity, #{}),
     #{},
-    k + Array.length(user.fns),
+    firstHelper,
     false,
     Set.empty
   ) in
-  let all = user.fns ++ helpers.fns in
-  // Top-level values are globals after the imported string literals.
+  let firstGlobal = Array.length(strs.names) + Array.length(vals) in
   let globals = indexed(user.globals)
-    |> map(ig =>
-      let (i, g) = ig in
-        {
-          ...g,
-          index: Array.length(litNames) + Array.length(externVals) + i
-        }) in
-  let stubFirst = k + Array.length(all) in
+    |> map(ig => let (i, g) = ig in { ...g, index: firstGlobal + i }) in
+  let firstStub = firstHelper + Array.length(helpers.fns) in
   let made = stubsOf(
     user.fns,
     (user.fns |> Array.flatMap(f => uses(f.body)))
       ++ (globals |> Array.flatMap(g => uses(g.body))),
-    progEnv,
+    low.env,
     tys,
     Array.length(tys.types),
-    stubFirst
+    firstStub
   ) in
-  let stubs = made.stubs in
+  let startAt = firstStub + Array.length(made.stubs) in
   let hasInit = !tys.capped && Array.length(globals) > 0 in
-  // Each struct type a `==` compares gets an eq function after the start
-  // function, with every struct type it reaches (ADR 0179). A `==` that
-  // reaches a closure gets none, so it stays a diagnostic. A `Set` and a
-  // `Map` compare without order (ADR 0201).
-  let eqIdxs = (user.fns
-    |> Array.flatMap(f => eqRoots(f.body, f.tys, tys.bases)))
-    ++ (globals |> Array.flatMap(g => eqRoots(g.body, g.tys, tys.bases)))
-    ++ (user.fns
-      |> Array.filter(f =>
-        calls("__wasm_eq", f.body) || calls("__wasm_keyEq", f.body))
-      |> Array.flatMap(f =>
-        Map.get(f.name, progEnv)
-          |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
-    |> distinct
-    |> Array.flatMap(root =>
-      let reach = eqReach(tys, root) in
-        Array.find(i => !eqLocal(eqShape(tys, i), usesStr), reach)
-          |> Option.isSome
-          ? []
-          : reach)
-    |> distinct in
-  let eqFirst = k + Array.length(
-    all
-  ) + Array.length(stubs) + (hasInit ? 1 : 0) in
-  let eqs = Map.fromEntries(
-    indexed(eqIdxs) |> map(ji => let (j, i) = ji in (i, eqFirst + j))
-  ) in
-  // Each struct type that `compare` or a sort helper orders gets a compare
-  // function after the eq functions, with every struct type it reaches
-  // (ADR 0193). A sort helper's roots come from its instance's signature.
-  let cmpIdxs = (user.fns
-    |> Array.flatMap(f => cmpRoots(f.body, f.tys, tys.bases)))
-    ++ (globals |> Array.flatMap(g => cmpRoots(g.body, g.tys, tys.bases)))
-    ++ (user.fns
-      |> Array.filter(f => calls("__wasm_lt", f.body))
-      |> Array.flatMap(f =>
-        Map.get(f.name, progEnv)
-          |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
-    |> distinct
-    |> Array.flatMap(root =>
-      let reach = eqReach(tys, root) in
-        Array.find(i => !cmpLocal(tys, i, usesStr), reach) |> Option.isSome
-          ? []
-          : reach)
-    |> distinct in
-  let cmpFirst = eqFirst + Array.length(eqIdxs) in
-  let cmps = Map.fromEntries(
-    indexed(cmpIdxs) |> map(ji => let (j, i) = ji in (i, cmpFirst + j))
-  ) in
-  let paps = Map.fromEntries(
-    stubs
-      |> Array.filter(st => st.k == 0)
-      |> map(st =>
-        // A function's stubs are next to each other, one per parameter.
-        let own = upTo(Array.length(st.f.sig.params))
-          |> Array.flatMap(k =>
-            Array.get(st.index - stubFirst + k, stubs)
-              |> Option.mapOr([], x => [x])) in
-          (
-            st.f.name,
-            {
-              first: st.index,
-              envs: own |> map(x => x.env),
-              clos: own |> map(x => x.arrow.clo)
-            }
-          ))
-  ) in
-  // Two converters per struct type an export or an extern reaches, after
-  // the compare functions (ADR 0180, ADR 0206).
-  let showFirst = cmpFirst + Array.length(cmpIdxs) in
-  let shows = Map.fromEntries(
-    indexed(showIdxs) |> map(ji => let (j, i) = ji in (i, showFirst + j))
-  ) in
-  let cvFirst = showFirst + Array.length(showIdxs) in
-  // After the export wrappers: one callback wrapper per closure type that
-  // crosses to JS (ADR 0228).
-  let cbFirst = cvFirst + 2 * Array.length(
-    bndIdxs
-  ) + Array.length(
-    user.fns |> Array.filter(f => f.exported && Set.has(f.name, convertible))
-  ) in
-  let cbs = Map.fromEntries(
-    indexed(cbIdxs) |> map(ji => let (j, i) = ji in (i, cbFirst + j))
-  ) in
+  let eqIds = eqTypes(user.fns, globals, low.env, tys, strs.used) in
+  let cmpIds = cmpTypes(user.fns, globals, low.env, tys, strs.used) in
+  let firstEq = startAt + (hasInit ? 1 : 0) in
+  let firstCmp = firstEq + Array.length(eqIds) in
+  let firstShow = firstCmp + Array.length(cmpIds) in
+  let slots = crossSlots(cross, user.fns, firstShow + Array.length(showIds)) in
+  let eqs = slotsOf(firstEq, eqIds) in
+  let cmps = slotsOf(firstCmp, cmpIds) in
+  let shows = slotsOf(firstShow, showIds) in
   let bnd = {
     imports: Map.fromEntries(
-      indexed(strImported) |> map(im => let (i, m) = im in (m.name, i))
+      indexed(host) |> map(im => let (i, m) = im in (m.name, i))
     ),
     strs: Map.fromEntries(
-      indexed(litNames) |> map(iv => let (i, v) = iv in (v, i))
+      indexed(strs.names) |> map(iv => let (i, v) = iv in (v, i))
     ),
-    toJs: Map.fromEntries(
-      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j))
-    ),
-    fromJs: Map.fromEntries(
-      indexed(bndIdxs) |> map(ji => let (j, i) = ji in (i, cvFirst + 2 * j + 1))
-    )
+    toJs: slots.toJs,
+    fromJs: slots.fromJs
   } in
+  let convertersOf = (ids: [number], m: Map<number, number>) =>
+    Map.fromEntries(
+      ids |> map(i => (i, Map.get(i, m) |> Option.unwrapOr(0)))
+    ) in
   let shared = {
     fns: tableOf(user.fns),
     rt: tableOf(helpers.fns),
@@ -878,362 +494,100 @@ export let emitWasm = (stmts, env0: Map<string, Schemes.Scheme>, typedIn: [Types
     bases: tys.bases,
     arrows: tys.arrows,
     arrs: tys.arrs,
-    paps,
-    failed: Set.fromArray(user.failed ++ mono.generic ++ externFailed),
+    paps: papsOf(made.stubs, firstStub),
+    failed: Set.fromArray(user.failed ++ low.generic ++ ext.failed),
     strs: bnd.strs,
     imports: bnd.imports,
-    externs: Map.fromEntries(
-      externOk
-        |> map(x =>
-          let at = indexed(externImps)
-            |> Array.find(ji =>
-              let (_, ni) = ji in let (n, _) = ni in n == x.name)
-            |> Option.map(ji =>
-              let (j, _) = ji in Array.length(strImported) + j) in
-          let glob = indexed(externVals)
-            |> Array.find(ji =>
-              let (_, nv) = ji in let (n, _) = nv in n == x.name)
-            |> Option.map(ji =>
-              let (j, _) = ji in Array.length(litNames) + j) in
-            (
-              x.name,
-              {
-                call: switch (at, glob) {
-                  | (Some(i), _) => [16] ++ uleb(i)
-                  | (_, Some(g)) => [35] ++ uleb(g)
-                  | _ => x.op
-                },
-                params: x.params,
-                result: x.result,
-                args: x.params
-                  |> map(p => switch p {
-                    | XRep(r) when Option.isSome(at) && jsParam(r) != r => toJsVal(
-                        bnd,
-                        r,
-                        []
-                      )
-                    | _ => []
-                  }),
-                back: switch x.result {
-                  | XRep(RI32) when Option.isSome(glob) => hostCall(
-                      bnd,
-                      "unboxBool"
-                    )
-                  | XRep(r) when Option.isSome(at) || Option.isSome(glob) && isRef(r) => fromJsVal(
-                      bnd,
-                      r,
-                      []
-                    )
-                  | _ => []
-                }
-              }
-            ))
+    externs: externCalls(
+      ext.ok,
+      bnd,
+      Array.length(host),
+      Array.length(strs.names)
     ),
     globals: Map.fromEntries(globals |> map(g => (g.name, g))),
     eqs,
     cmps,
     shows,
-    tojs: Map.fromEntries(
-      taskIdxs ++ unionIdxs ++ anyReach
-        |> map(i => (i, Map.get(i, bnd.toJs) |> Option.unwrapOr(0)))
-    ),
-    froms: Map.fromEntries(
-      taskIdxs |> map(i => (i, Map.get(i, bnd.fromJs) |> Option.unwrapOr(0)))
-    ),
-    cbs
+    tojs: convertersOf(cross.toJs, bnd.toJs),
+    froms: convertersOf(cross.fromJs, bnd.fromJs),
+    cbs: slots.callbacks
   } in
   // Past the instance cap the dropped instances' constructors fail to
   // resolve, so the bodies would only repeat the cap's diagnostic.
-  let bodies = tys.capped
+  let userBodies = tys.capped ? [] : user.fns |> map(f => fnBody(shared, f)) in
+  let helperBodies = tys.capped
     ? []
-    : (user.fns |> map(f => fnBody(shared, f)))
-      ++ (helpers.fns
-        |> map(f =>
-          fnBody(
-            {
-              ...shared,
-              fns: shared.rt,
-              externs: #{},
-              ctors: #{},
-              recs: #{},
-              names: #{},
-              bases: #{},
-              arrows: #{},
-              arrs: #{},
-              paps: #{},
-              globals: #{},
-              eqs: #{},
-              cmps: #{},
-              shows: #{},
-              tojs: #{},
-              froms: #{},
-              cbs: #{},
-              failed: Set.empty
-            },
-            f
-          ))) in
-  let stubBodies = indexed(stubs)
-    |> map(is =>
-      let (i, st) = is in
-        stubBody(
-          st,
-          Array.get(i + 1, stubs)
-            |> Option.flatMap(n => n.f.name == st.f.name ? Some(n) : None)
-        )) in
-  let initRes = hasInit ? initParts(shared, globals) : Ok([]) in
-  let laterInits = switch initRes {
-    | Ok(ps) => Array.drop(1, ps)
-    | Err(_) => []
-  } in
+    : helpers.fns |> map(f => fnBody(helperCtx(shared), f)) in
+  // The start function runs the first part and calls the later ones in order.
+  let inits = hasInit ? initParts(shared, globals) : Ok([]) in
+  let parts = inits |> Result.unwrapOr([]) in
+  let laterParts = Array.drop(1, parts) in
+  let startFns = Array.head(parts)
+    |> Option.mapOr([], p =>
+      [
+        {
+          name: "__wasm_init",
+          sig: OwnTy([96, 0, 0]),
+          body: entry(
+            p.extra,
+            p.code
+              ++ flat(
+                indexed(laterParts)
+                  |> map(jp => let (j, _) = jp in [16] ++ uleb(slots.next + j))
+              )
+          )
+        }
+      ]) in
   // A string field may hold a mixed union's or a host value (ADR 0217, 0219):
   // when the module has one, string fields compare through the runtime's.
-  let anyImport = (any, str) => switch Map.get(any, shared.imports) {
+  let anyImport = (any, str) => switch Map.get(any, bnd.imports) {
     | Some(i) => i
-    | None => Map.get(str, shared.imports) |> Option.unwrapOr(0)
+    | None => Map.get(str, bnd.imports) |> Option.unwrapOr(0)
   } in
-  let equals = anyImport("eqAny", "equals") in
   let roots = collRoots(user.fns) in
-  let eqBodies = eqIdxs
-    |> map(i => eqBody(eqShape(tys, i), eqs, equals, roots)) in
-  // After the eq functions: two converters per struct type an export
-  // reaches, to JS and from JS, then one exported wrapper per converted
-  // export (ADR 0180). Each is its name, its type and its body.
-  let strCmp = anyImport("compareAny", "compare") in
-  let cmpFns = cmpIdxs
-    |> map(i =>
-      (
-        "__cmp@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
-        [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127],
-        cmpBody(eqShape(tys, i), cmps, strCmp, roots)
-      )) in
-  let wrapped = user.fns
-    |> Array.filter(f => f.exported && Set.has(f.name, convertible)) in
-  let extraFns0 = cmpFns
-    ++ (showIdxs
-      |> map(i =>
-        (
-          "__show@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
-          [96, 1] ++ valType(RRef(i)) ++ [1, 111],
-          showBody(eqShape(tys, i), bnd, shows, roots)
-        )))
-    ++ (bndIdxs
-      |> Array.flatMap(i =>
-        let key = Map.get(i, tys.names) |> Option.unwrapOr("") in
-        let shape = eqShape(tys, i) in
-          [
-            (
-              "__toJs@${key}",
-              [96, 1] ++ valType(RRef(i)) ++ [1, 111],
-              toJsBody(shape, bnd)
-            ),
-            (
-              "__fromJs@${key}",
-              [96, 1, 111, 1] ++ valType(RRef(i)),
-              fromJsBody(shape, bnd)
-            )
-          ]))
-    ++ (wrapped
-      |> map(f =>
-        (
-          "${f.name}@export",
-          [96]
-            ++ vec(f.sig.params |> map(r => valType(outerRep(r))))
-            ++ (f.sig.result == RUnit
-              ? [0]
-              : [1] ++ valType(outerRep(f.sig.result))),
-          wrapBody(f, bnd)
-        )))
-    ++ (cbIdxs
-      |> Array.flatMap(i => switch Map.get(i, tys.arrows) {
-        | Some(a) => [
-            (
-              "__callback@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
-              [96, 2, 111, 111, 1, 111],
-              callbackBody(a, bnd)
-            )
-          ]
-        | None => []
-      })) in
-  let wrapFirst = cvFirst + 2 * Array.length(bndIdxs) in
-  // After the wrappers: the init functions past the first, which the start
-  // function calls in order (0x10 call).
-  let initFirst = cbFirst + Array.length(cbIdxs) in
-  let initFns = indexed(laterInits)
-    |> map(jp =>
-      let (j, p) = jp in
-        ("__wasm_init${show(j + 1)}", [96, 0, 0], entry(p.extra, p.code))) in
-  let init = hasInit
-    ? [
-      initRes
-        |> Result.map(ps =>
-          let first = Array.head(ps)
-            |> Option.unwrapOr({ code: [], rep: RNever, extra: [] }) in
-            entry(
-              first.extra,
-              first.code
-                ++ flat(
-                  indexed(laterInits)
-                    |> map(jp => let (j, _) = jp in [16] ++ uleb(initFirst + j))
-                )
-            ))
-    ]
-    : [] in
-  let extraFns = extraFns0 ++ initFns in
-  // The start function follows the stubs; its type, () -> (), the functions'.
-  let startFn = k + Array.length(all) + Array.length(stubs) in
-  let structTys = tys.types ++ (stubs |> map(envType)) in
-  let structs = Array.length(structTys) in
-  let recGroup = structs == 0 ? [] : [[78] ++ vec(structTys)] in
-    switch mono.errs ++ tys.errs ++ litErrs ++ taskRefErrs ++ externErrs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, bodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ Array.flatMap(errsOf, init) {
+    switch low.errs ++ tys.errs ++ strs.errs ++ low.taskErrs ++ ext.errs ++ user.errs ++ helpers.errs ++ made.errs ++ Array.flatMap(errsOf, userBodies ++ helperBodies) ++ earlyReads(user.fns, globals, topOrder(stmts)) ++ errsOf(inits) {
       | [] => Ok(
-          [0, 97, 115, 109, 1, 0, 0, 0]
-            ++ section(
-              1,
-              vec(
-                recGroup
-                  ++ (imported |> map(im => im.ty))
-                  ++ (all
-                    |> map(f =>
-                      [96]
-                        ++ vec(f.sig.params |> map(valType))
-                        ++ [1]
-                        ++ valType(f.sig.result)))
-                  ++ (hasInit ? [[96, 0, 0]] : [])
-                  ++ (eqIdxs
-                    |> map(i =>
-                      [96, 2]
-                        ++ valType(RRef(i))
-                        ++ valType(RRef(i))
-                        ++ [1, 127]))
-                  ++ (extraFns |> map(x => let (_, ty, _) = x in ty))
-              )
-            )
-            ++ (k == 0 && Array.length(externVals) == 0
-              ? []
-              : section(
-                2,
-                vec(
-                  (indexed(imported)
-                    |> map(im =>
-                      let (i, m) = im in
-                        strName(m.module)
-                          ++ strName(m.name)
-                          ++ [0]
-                          ++ uleb(structs + i)))
-                    ++ (litNames
-                      |> map(v =>
-                        nameBytes("'")
-                          ++ vec(
-                            utf8(v) |> Option.unwrapOr([]) |> map(b => [b])
-                          )
-                          ++ [3, 111, 0]))
-                    ++ (externVals
-                      |> map(nv =>
-                        let (_, v) = nv in
-                          strName(v.module)
-                            ++ strName(v.name)
-                            ++ [3]
-                            ++ v.ty
-                            ++ [0]))
+          encodeModule(
+            {
+              types: tys.types ++ (made.stubs |> map(envType)),
+              imports,
+              strs: strs.names,
+              vals,
+              fns: fnDefs(user.fns, userBodies)
+                ++ fnDefs(helpers.fns, helperBodies)
+                ++ stubFns(made.stubs)
+                ++ startFns
+                ++ eqFns(eqIds, tys, eqs, anyImport("eqAny", "equals"), roots)
+                ++ cmpFns(
+                  cmpIds,
+                  tys,
+                  cmps,
+                  anyImport("compareAny", "compare"),
+                  roots
                 )
-              ))
-            ++ section(
-              3,
-              vec(
-                (all |> map(f => uleb(structs + f.index)))
-                  ++ (stubs |> map(st => uleb(st.arrow.code)))
-                  ++ (hasInit ? [uleb(structs + k + Array.length(all))] : [])
-                  ++ (indexed(eqIdxs)
-                    |> map(ji =>
-                      let (j, _) = ji in
-                        uleb(
-                          structs + k + Array.length(
-                            all
-                          ) + (hasInit ? 1 : 0) + j
-                        )))
-                  ++ (indexed(extraFns)
-                    |> map(jx =>
-                      let (j, _) = jx in
-                        uleb(
-                          structs + k + Array.length(
-                            all
-                          ) + (hasInit ? 1 : 0) + Array.length(eqIdxs) + j
-                        )))
-              )
-            )
-            ++ (Array.length(globals) == 0
-              ? []
-              : section(
-                6,
-                vec(
-                  globals
-                    |> map(g =>
-                      globalType(g.rep) ++ [1] ++ globalInit(g.rep) ++ [11])
-                )
-              ))
-            ++ section(
-              7,
-              vec(
-                (all
-                  |> Array.filter(f =>
-                    f.exported && !Set.has(f.name, convertible))
-                  |> map(f => nameBytes(f.name) ++ [0] ++ uleb(f.index)))
-                  ++ (indexed(wrapped)
-                    |> map(jf =>
-                      let (j, f) = jf in
-                        nameBytes(f.name) ++ [0] ++ uleb(wrapFirst + j)))
-              )
-            )
-            ++ (hasInit ? section(8, uleb(startFn)) : [])
-            ++ (Array.length(stubs) + Array.length(cbIdxs) == 0
-              ? []
-              : section(
-                9,
-                vec(
-                  [
-                    [3, 0]
-                      ++ vec(
-                        (stubs |> map(st => uleb(st.index)))
-                          ++ (indexed(cbIdxs)
-                            |> map(ji => let (j, _) = ji in uleb(cbFirst + j)))
-                      )
-                  ]
-                )
-              ))
-            ++ section(
-              10,
-              vec(
-                (bodies
-                  |> Array.flatMap(b => switch b {
-                    | Ok(x) => [x]
-                    | Err(_) => []
-                  }))
-                  ++ stubBodies
-                  ++ (init
-                    |> Array.flatMap(b => switch b {
-                      | Ok(x) => [x]
-                      | Err(_) => []
-                    }))
-                  ++ eqBodies
-                  ++ (extraFns |> map(x => let (_, _, body) = x in body))
-              )
-            )
-            ++ nameSection(
-              (all |> map(f => (f.index, f.name)))
-                ++ (stubs |> map(st => (st.index, st.name)))
-                ++ (hasInit ? [(startFn, "__wasm_init")] : [])
-                ++ (indexed(eqIdxs)
-                  |> map(ji =>
-                    let (j, i) = ji in
-                      (
-                        eqFirst + j,
-                        "__eq@${Map.get(i, tys.names) |> Option.unwrapOr("")}"
-                      )))
-                ++ (indexed(extraFns)
-                  |> map(jx =>
-                    let (j, x) = jx in
-                    let (name, _, _) = x in (cmpFirst + j, name)))
-            )
+                ++ showFns(showIds, tys, bnd, shows, roots)
+                ++ crossFns(cross, user.fns, tys, bnd)
+                ++ (indexed(laterParts)
+                  |> map(jp =>
+                    let (j, p) = jp in
+                      {
+                        name: "__wasm_init${show(j + 1)}",
+                        sig: OwnTy([96, 0, 0]),
+                        body: entry(p.extra, p.code)
+                      })),
+              globals: globals |> map(g => g.rep),
+              exports: (user.fns
+                |> Array.filter(f =>
+                  f.exported && !Set.has(f.name, cross.wrapped))
+                |> map(f => (f.name, f.index)))
+                ++ slots.wraps,
+              start: hasInit ? Some(startAt) : None,
+              refs: (made.stubs |> map(st => st.index))
+                ++ (cross.callbacks
+                  |> Array.flatMap(i =>
+                    Map.get(i, slots.callbacks) |> Option.mapOr([], n => [n])))
+            }
+          )
         )
       | errs => Err(errs)
     }

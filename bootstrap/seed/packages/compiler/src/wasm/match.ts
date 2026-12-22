@@ -43,28 +43,28 @@ import * as Context from "./context";
 import {
   RF64,
   RI32,
-  RNever,
-  RRef,
   RStr,
-  arrCopy,
+  RRef,
+  RNever,
+  unsupported,
+  sleb,
+  valType,
+  join,
+  uleb,
+  f64Bytes,
+  vec,
+  indexed,
+  structGet,
+  refCast,
+  arrNewDefault,
   arrGet,
   arrLen,
-  arrNewDefault,
-  f64Bytes,
+  arrCopy,
   get,
-  indexed,
-  join,
-  refCast,
-  sleb,
-  structGet,
   tee,
-  uleb,
-  unsupported,
-  valType,
-  vec,
 } from "./code";
 import { tupleFields } from "./keys";
-import { allOk, andAll, arrOf, ctorAt, fieldOf, recOf, strConst } from "./context";
+import { arrOf, strConst, ctorAt, recOf, fieldOf, allOk, andAll } from "./context";
 const patKind: (p: Pattern) => string = (p: Pattern) =>
   ((_v) =>
     _v._tag === "PUnit"

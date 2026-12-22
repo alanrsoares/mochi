@@ -159,9 +159,9 @@ import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";
 import * as Code from "./code";
 import * as Layout from "./layout";
-import { freeRefs, spanKey } from "./lift";
-import { RNever, RRef, errsOf, indexed, isRef, structGet, uleb } from "./code";
-import { isColl, repOf } from "./keys";
+import { spanKey, freeRefs } from "./lift";
+import { RRef, RNever, isRef, uleb, indexed, errsOf, structGet } from "./code";
+import { repOf, isColl } from "./keys";
 
 export const XRep = (rep: WasmRep): WasmXPos => ({ _tag: "XRep", rep });
 export const XUnit: WasmXPos = { _tag: "XUnit" };

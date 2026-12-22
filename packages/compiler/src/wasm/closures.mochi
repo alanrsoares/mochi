@@ -6,16 +6,17 @@ import * as Context from "./context.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import {
   RRef,
-  entry,
-  indexed,
-  refCast,
-  structGet,
-  structNew,
-  uleb,
   unsupportedAt,
-  upTo,
   valType,
-  vec
+  uleb,
+  vec,
+  indexed,
+  structNew,
+  structGet,
+  refCast,
+  entry,
+  upTo,
+  TyIndex
 } from "./code.mochi"
 import { arrowsOf } from "./layout.mochi"
 
@@ -43,7 +44,7 @@ export let envType = (s: WasmStub) =>
 
 // The stub's body: cast the closure to its own struct type, then either call
 // `f` with every argument, or build the next partial application.
-export let stubBody = (s: WasmStub, next: Option<WasmStub>) =>
+let stubBody = (s: WasmStub, next: Option<WasmStub>) =>
   let cast = s.k == 0 ? [] : [32, 0] ++ refCast(s.env) ++ [33, 2] in
   let loads = upTo(s.k)
     |> Array.flatMap(i => [32, 2] ++ structGet(s.env, i + 1)) in
@@ -102,3 +103,40 @@ export let stubsOf = (fns: [Context.WasmFn], used, env: Map<string, Schemes.Sche
             },
         { stubs: [], errs: [] }
       )
+
+/// The definition of each stub.
+export let stubFns = (stubs: [WasmStub]) =>
+  indexed(stubs)
+    |> map(is =>
+      let (i, st) = is in
+        {
+          name: st.name,
+          sig: TyIndex(st.arrow.code),
+          body: stubBody(
+            st,
+            Array.get(i + 1, stubs)
+              |> Option.flatMap(n => n.f.name == st.f.name ? Some(n) : None)
+          )
+        })
+
+/// Each function used as a value, with its closure types. A function's stubs
+/// are next to each other, one per parameter, and the first of all stubs is
+/// function `first`.
+export let papsOf = (stubs: [WasmStub], first) =>
+  Map.fromEntries(
+    stubs
+      |> Array.filter(st => st.k == 0)
+      |> map(st =>
+        let own = upTo(Array.length(st.f.sig.params))
+          |> Array.flatMap(k =>
+            Array.get(st.index - first + k, stubs)
+              |> Option.mapOr([], x => [x])) in
+          (
+            st.f.name,
+            {
+              first: st.index,
+              envs: own |> map(x => x.env),
+              clos: own |> map(x => x.arrow.clo)
+            }
+          ))
+  )

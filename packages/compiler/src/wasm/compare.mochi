@@ -8,35 +8,36 @@ import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
 import { exprSpan } from "../infer/infer.mochi"
 import { listTy } from "./arrays.mochi"
-import { children, spanKey } from "./lift.mochi"
+import { spanKey, children } from "./lift.mochi"
 import {
   RF64,
   RI32,
-  RNever,
-  RRef,
   RStr,
-  arrCopy,
-  arrGet,
-  arrLen,
-  arrNewDefault,
-  arrSet,
-  entry,
+  RRef,
+  RNever,
+  sleb,
+  valType,
+  join,
+  uleb,
   f64Bytes,
   flat,
-  get,
   indexed,
-  join,
-  refCast,
-  set,
-  sleb,
   structGet,
+  refCast,
+  arrNewDefault,
+  arrGet,
+  arrSet,
+  arrLen,
+  arrCopy,
+  get,
   tee,
-  uleb,
+  set,
+  entry,
   upTo
 } from "./code.mochi"
-import { isColl, isTupleRec, optTy, repOf, setLabel } from "./keys.mochi"
-import { keyed } from "./layout.mochi"
-import { andAll, helperStem, rootCall } from "./context.mochi"
+import { optTy, setLabel, isTupleRec, repOf, isColl } from "./keys.mochi"
+import { structFn } from "./layout.mochi"
+import { helperStem, rootCall, andAll, calls } from "./context.mochi"
 
 /// How `==` compares two values of one struct type (ADR 0179): a record by
 /// its fields, an array by its elements, a variant by its tag and then its
@@ -97,7 +98,7 @@ export let eqParts = shape => switch shape {
 
 // Whether `==` on the shape alone is in the slice: a string part needs the
 // `equals` import.
-export let eqLocal = (shape, strs) =>
+let eqLocal = (shape, strs) =>
   shape != EqOpaque && shape != EqList && (strs || !Array.contains(
     RStr,
     eqParts(shape)
@@ -120,7 +121,7 @@ export let eqReach = (tys, root) =>
 
 // Every struct type in a type: the roots of an intrinsic in a lib helper,
 // read from the helper instance's signature, not from its span table.
-export let tyRoots = (ty, bases: Map<string, number>) =>
+let tyRoots = (ty, bases: Map<string, number>) =>
   switch repOf(ty, bases) { | Some(RRef(i)) => [i] | _ => [] }
     ++ switch Schemes.widenLits(ty) {
       | Types.TyCon(_, args) => Array.flatMap(a => tyRoots(a, bases), args)
@@ -137,7 +138,7 @@ let rowRoots = (row, bases: Map<string, number>) => switch row {
 
 // The struct types that a `==` in `e` compares, from the span table. A
 // saturated `eq(a, b)` is a `==` too (ADR 0208).
-export let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
   | Ast.ECall(Ast.ERef(f, _), args, origin, _) when f == "eq" && origin == Some("op") || (helperStem(f) == "__wasm_eqv" && Array.length(args) == 2) => let rep = args
       |> map(a =>
         Map.get(spanKey(exprSpan(a)), tys)
@@ -152,7 +153,7 @@ export let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>)
 // The struct types that a `compare` in `e` orders, from the span table. A
 // dependency's `compare` has the prelude spelling (ADR 0198), and a
 // saturated call to the helper is a `compare` too (ADR 0208).
-export let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
   | Ast.ECall(Ast.ERef(f, _), [a, b], _, _) when f == "compare" || f == "prelude:compare" || helperStem(f) == "__wasm_compare" => (Map.get(
       spanKey(exprSpan(a)),
       tys
@@ -167,7 +168,7 @@ export let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>
 // Whether a compare function of the shape agrees with the JS `_compare`: a
 // variant must have each constructor in the shape, and with its own tag key
 // each field name that two constructors share must have one value type.
-export let cmpLocal = (tys, i, strs) =>
+let cmpLocal = (tys, i, strs) =>
   let shape = eqShape(tys, i) in
     eqLocal(
       shape,
@@ -310,7 +311,7 @@ let ctorOrder = (c: Layout.WasmCtor) =>
 // `recOrder`. A variant compares the ranks of its tags, its constructors
 // sorted by their JS tags, then the payload in `ctorOrder`. An array
 // compares its elements in a loop, then its lengths (0x72 i32.or).
-export let cmpBody = (shape, cmps: Map<number, number>, strCmp, roots: Map<number, number>) => switch shape {
+let cmpBody = (shape, cmps: Map<number, number>, strCmp, roots: Map<number, number>) => switch shape {
   | EqRecord(r) => entry(
       [RI32],
       firstNonzero(
@@ -597,7 +598,7 @@ let eqFields = (idx, from, fields: [Code.WasmRep], cast, eqs: Map<number, number
 // of its constructor. An array compares lengths (0x15 local.tee), then each
 // element in a loop (0x03) over local 3 against the length in local 2
 // (0x4F i32.ge_u, 0x6A i32.add, 0x0C br to the loop).
-export let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
+let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
   let same = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5] in
   // Both collections read their own entries first (ADR 0227, 0229): each
   // param takes the version that holds them.
@@ -869,3 +870,75 @@ let unordered = (r: Code.WasmRec, found, hit, same) =>
         ++ set(3)
         ++ [12, 2, 5, 65, 0, 11, 11, 11, 11, 11]
     )
+
+// The struct types that `rootsOf` finds in the program, with every struct type
+// each one reaches. A root that reaches a type that is not `local` gets no
+// function, so its operator stays a diagnostic. The type of a helper instance
+// that calls one of `helpers` gives roots too.
+let compared = (rootsOf, helpers, local, fns: [Context.WasmFn], globals: [Context.WasmGlobal], env: Map<string, Schemes.Scheme>, tys) =>
+  (fns |> Array.flatMap(f => rootsOf(f.body, f.tys, tys.bases)))
+    ++ (globals |> Array.flatMap(g => rootsOf(g.body, g.tys, tys.bases)))
+    ++ (fns
+      |> Array.filter(f =>
+        helpers |> Array.find(h => calls(h, f.body)) |> Option.isSome)
+      |> Array.flatMap(f =>
+        Map.get(f.name, env)
+          |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
+    |> Array.dedupe
+    |> Array.flatMap(root =>
+      let reach = eqReach(tys, root) in
+        Array.find(i => !local(i), reach) |> Option.isSome ? [] : reach)
+    |> Array.dedupe
+
+/// The struct types that need an eq function (ADR 0179). A `Set` and a `Map`
+/// compare without order (ADR 0201).
+export let eqTypes = (fns: [Context.WasmFn], globals: [Context.WasmGlobal], env: Map<string, Schemes.Scheme>, tys, strs) =>
+  compared(
+    eqRoots,
+    ["__wasm_eq", "__wasm_keyEq"],
+    i => eqLocal(eqShape(tys, i), strs),
+    fns,
+    globals,
+    env,
+    tys
+  )
+
+/// The struct types that need a compare function, for `compare` or a sort
+/// helper (ADR 0193).
+export let cmpTypes = (fns: [Context.WasmFn], globals: [Context.WasmGlobal], env: Map<string, Schemes.Scheme>, tys, strs) =>
+  compared(
+    cmpRoots,
+    ["__wasm_lt"],
+    i => cmpLocal(tys, i, strs),
+    fns,
+    globals,
+    env,
+    tys
+  )
+
+let pairTy = i => [96, 2] ++ valType(RRef(i)) ++ valType(RRef(i)) ++ [1, 127]
+
+/// The eq function of each struct type. `eqs` has their indices, `equals` is
+/// the import that compares strings and `roots` the collections' root calls.
+export let eqFns = (ids: [number], tys, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
+  ids
+    |> map(i =>
+      structFn(
+        "__eq",
+        tys,
+        i,
+        pairTy(i),
+        eqBody(eqShape(tys, i), eqs, equals, roots)
+      ))
+
+/// The compare function of each struct type, as `eqFns`.
+export let cmpFns = (ids: [number], tys, cmps: Map<number, number>, strCmp, roots: Map<number, number>) =>
+  ids
+    |> map(i =>
+      structFn(
+        "__cmp",
+        tys,
+        i,
+        pairTy(i),
+        cmpBody(eqShape(tys, i), cmps, strCmp, roots)
+      ))

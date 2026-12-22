@@ -2,7 +2,7 @@ import type { Ctor, Stmt } from "../ast/ast";
 import type { Row, SpanAt, Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { PErr } from "../parser/parser";
-import type { WasmArr, WasmRec, WasmRep } from "./code";
+import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { Subst } from "./mono";
 
 export type WasmSig = { params: WasmRep[]; result: WasmRep };
@@ -146,34 +146,34 @@ import * as Ast from "../ast/ast";
 import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import * as Code from "./code";
-import { builtinDeclsFor, keysOf } from "../ast/ctors";
-import { applyTy, matchTy, noSubst } from "./mono";
+import { keysOf, builtinDeclsFor } from "../ast/ctors";
+import { noSubst, applyTy, matchTy } from "./mono";
 import {
-  RNever,
   RRef,
-  arity,
-  dropParams,
-  errsOf,
-  indexed,
-  sleb,
-  uleb,
-  unsupported,
+  RNever,
   unsupportedAt,
+  unsupported,
+  sleb,
   valType,
+  uleb,
   vec,
+  indexed,
+  errsOf,
+  dropParams,
+  OwnTy,
 } from "./code";
 import {
-  allSome,
-  isColl,
   optTy,
+  allSome,
+  tyRepr,
+  widenLits,
   recKey,
+  tupleFields,
+  tyKey,
   repOf,
   repOfKey,
   rowAll,
-  tupleFields,
-  tyKey,
-  tyRepr,
-  widenLits,
+  isColl,
 } from "./keys";
 
 const rowClosed: (row: Row) => boolean = (row: Row) => {
@@ -1697,3 +1697,26 @@ const recOfArrowIn = (arrows: Map<number, WasmArrow>, rep: WasmRep): Option<Wasm
     }
   }
 };
+/**
+ * The definition of a function that the emitter derives from struct type `i`.
+ */
+export const structFn: <A, B>(
+  prefix: string,
+  tys: { names: Map<A, string> } & B,
+  i: A,
+  ty: number[],
+  body: number[],
+) => { name: string; sig: WasmFnTy; body: number[] } = _curry(
+  5,
+  <A, B>(
+    prefix: string,
+    tys: { names: Map<A, string> } & B,
+    i: A,
+    ty: number[],
+    body: number[],
+  ) => ({
+    name: `${prefix}@${_Option_unwrapOr("", _Map_get(i, tys.names))}`,
+    sig: OwnTy(ty),
+    body: body,
+  }),
+);

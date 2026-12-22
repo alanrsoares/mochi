@@ -48,7 +48,7 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import * as Code from "./code";
 import { listTy } from "./arrays";
-import { RF64, RI32, RNever, RRef, RStr, RUnit, indexed } from "./code";
+import { RF64, RI32, RUnit, RStr, RRef, RNever, indexed } from "./code";
 const optTy$ = (t: Ty, o: boolean): Ty => (o ? Types.TyCon("Option", [t]) : t);
 export const optTy: _Curry<[t: Ty, o: boolean], Ty> = _curry(2, optTy$);
 const optFields: (row: Row) => Option<[string, Ty, boolean][]> = (row: Row) => {

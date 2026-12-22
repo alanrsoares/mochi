@@ -7,34 +7,34 @@ import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
-import { builtinDeclsFor, keysOf } from "../ast/ctors.mochi"
-import { applyTy, matchTy, noSubst } from "./mono.mochi"
+import { keysOf, builtinDeclsFor } from "../ast/ctors.mochi"
+import { noSubst, applyTy, matchTy } from "./mono.mochi"
 import {
-  RNever,
   RRef,
-  arity,
-  dropParams,
-  errsOf,
-  indexed,
-  sleb,
-  uleb,
-  unsupported,
+  RNever,
   unsupportedAt,
+  unsupported,
+  sleb,
   valType,
-  vec
+  uleb,
+  vec,
+  indexed,
+  errsOf,
+  dropParams,
+  OwnTy
 } from "./code.mochi"
 import {
-  allSome,
-  isColl,
   optTy,
+  allSome,
+  tyRepr,
+  widenLits,
   recKey,
+  tupleFields,
+  tyKey,
   repOf,
   repOfKey,
   rowAll,
-  tupleFields,
-  tyKey,
-  tyRepr,
-  widenLits
+  isColl
 } from "./keys.mochi"
 
 export type WasmSig = { params: [Code.WasmRep], result: Code.WasmRep }
@@ -889,3 +889,11 @@ let recOfArrowIn = (arrows: Map<number, WasmArrow>, rep) => switch rep {
   | RRef(i) => Map.get(i, arrows)
   | _ => None
 }
+
+/// The definition of a function that the emitter derives from struct type `i`.
+export let structFn = (prefix, tys, i, ty: [number], body: [number]) =>
+  {
+    name: "${prefix}@${Map.get(i, tys.names) |> Option.unwrapOr("")}",
+    sig: OwnTy(ty),
+    body
+  }

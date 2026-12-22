@@ -1,0 +1,85 @@
+import { assertEq, test } from "@mochi/test"
+import { encodeModule } from "./binary.mochi"
+import { OwnTy, RF64, TyIndex } from "./code.mochi"
+
+let header = [0, 97, 115, 109, 1, 0, 0, 0]
+
+let empty = {
+  types: [],
+  imports: [],
+  strs: [],
+  vals: [],
+  fns: [],
+  globals: [],
+  exports: [],
+  start: None,
+  refs: []
+}
+
+// The section ids of a module whose sections are each shorter than 128 bytes.
+let sectionIds = bytes =>
+  loop (rest = Array.drop(8, bytes), ids = []) {
+    switch rest {
+      | [id, size, ...tail] => recur(Array.drop(size, tail), ids ++ [id])
+      | _ => ids
+    }
+  }
+
+let sectionOf = (id, bytes) =>
+  loop (rest = Array.drop(8, bytes)) {
+    switch rest {
+      | [at, size, ...tail] => at == id
+          ? Array.take(size, tail)
+          : recur(Array.drop(size, tail))
+      | _ => []
+    }
+  }
+
+let unit = [96, 0, 0]
+
+test("an empty module keeps only the sections that are always present", () =>
+  assertEq(
+    header
+      ++ [1, 1, 0, 3, 1, 0, 7, 1, 0, 10, 1, 0]
+      ++ [0, 8, 4, 110, 97, 109, 101, 1, 1, 0],
+    encodeModule(empty)
+  ))
+
+test("sections follow the order that the format requires", () =>
+  assertEq(
+    [1, 2, 3, 6, 7, 8, 9, 10, 0],
+    sectionIds(
+      encodeModule(
+        {
+          ...empty,
+          strs: ["a"],
+          fns: [{ name: "f", sig: OwnTy(unit), body: [2, 0, 11] }],
+          vals: [{ module: "m", name: "v", ty: [111] }],
+          globals: [RF64],
+          exports: [("f", 0)],
+          start: Some(0),
+          refs: [0]
+        }
+      )
+    )
+  ))
+
+test("a function's own type follows the group's and the imports' types", () =>
+  assertEq(
+    [3, 2, 0, 3],
+    sectionOf(
+      3,
+      encodeModule(
+        {
+          ...empty,
+          types: [unit],
+          imports: [{ module: "m", name: "i", ty: unit }],
+          fns: [
+            { name: "own", sig: OwnTy(unit), body: [2, 0, 11] },
+            { name: "shared", sig: TyIndex(0), body: [2, 0, 11] },
+            { name: "own2", sig: OwnTy(unit), body: [2, 0, 11] }
+          ]
+        }
+      )
+    )
+  ))

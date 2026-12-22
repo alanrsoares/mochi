@@ -83,6 +83,7 @@ const MODULES = [
   "packages/compiler/src/wasm/context",
   "packages/compiler/src/wasm/match",
   "packages/compiler/src/wasm/compare",
+  "packages/compiler/src/wasm/imports",
   "packages/compiler/src/wasm/boundary",
   "packages/compiler/src/wasm/show",
   "packages/compiler/src/wasm/extern",

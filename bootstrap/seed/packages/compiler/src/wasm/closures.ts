@@ -1,9 +1,9 @@
 import type { Ty } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { PErr } from "../parser/parser";
-import type { WasmRep } from "./code";
+import type { WasmFnTy, WasmRep } from "./code";
 import type { WasmArrow } from "./layout";
-import type { WasmFn } from "./context";
+import type { WasmFn, WasmPap } from "./context";
 
 /**
  * One partial application of `f` to its first `k` arguments (ADR 0168): the
@@ -25,6 +25,7 @@ import {
   None,
   Some,
   _Array_flatMap,
+  _Array_get,
   _Array_sortBy,
   _Array_take,
   _List_concat,
@@ -32,6 +33,7 @@ import {
   _Map_get,
   _Option_exists,
   _Option_flatMap,
+  _Option_mapOr,
   _Option_match,
   _compare,
   _compareFieldNames,
@@ -42,6 +44,7 @@ import {
   _curry,
   _keyOf,
   _list,
+  _tuple,
   compare,
   concat,
   filter,
@@ -58,16 +61,17 @@ import * as Context from "./context";
 import { exprSpan } from "../infer/infer";
 import {
   RRef,
-  entry,
-  indexed,
-  refCast,
-  structGet,
-  structNew,
-  uleb,
   unsupportedAt,
-  upTo,
   valType,
+  uleb,
   vec,
+  indexed,
+  structNew,
+  structGet,
+  refCast,
+  entry,
+  upTo,
+  TyIndex,
 } from "./code";
 import { arrowsOf } from "./layout";
 
@@ -81,7 +85,7 @@ export const envType: (s: WasmStub) => number[] = (s: WasmStub) =>
       ),
     ),
   );
-const stubBody$ = (s: WasmStub, next: Option<WasmStub>): number[] => {
+const stubBody = (s: WasmStub, next: Option<WasmStub>): number[] => {
   const cast: number[] =
     s.k === 0 ? ([] as number[]) : concat(concat([32, 0], refCast(s.env)), [33, 2]);
   const loads: number[] = _Array_flatMap(
@@ -101,10 +105,6 @@ const stubBody$ = (s: WasmStub, next: Option<WasmStub>): number[] => {
     ),
   );
 };
-export const stubBody: _Curry<[s: WasmStub, next: Option<WasmStub>], number[]> = _curry(
-  2,
-  stubBody$,
-);
 export const stubsOf: <A>(
   fns: WasmFn[],
   used: [string, number][],
@@ -177,4 +177,57 @@ export const stubsOf: <A>(
       ),
     );
   },
+);
+/**
+ * The definition of each stub.
+ */
+export const stubFns: (stubs: WasmStub[]) => { name: string; sig: WasmFnTy; body: number[] }[] = (
+  stubs: WasmStub[],
+) =>
+  map(
+    (is: [number, WasmStub]) =>
+      (([i, st]: [number, WasmStub]) => ({
+        name: st.name,
+        sig: TyIndex(st.arrow.code),
+        body: stubBody(
+          st,
+          _Option_flatMap(
+            (n: WasmStub) =>
+              n.f.name === st.f.name ? (Some(n) as Option<WasmStub>) : (None as Option<WasmStub>),
+            _Array_get(i + 1, stubs),
+          ),
+        ),
+      }))(is),
+    indexed(stubs),
+  );
+const papsOf$ = (stubs: WasmStub[], first: number): Map<string, WasmPap> =>
+  _Map_fromEntries(
+    map(
+      (st: WasmStub) => {
+        const own: WasmStub[] = _Array_flatMap(
+          (k: number) =>
+            _Option_mapOr(
+              [] as WasmStub[],
+              (x: WasmStub) => [x],
+              _Array_get(st.index - first + k, stubs),
+            ),
+          upTo(length(st.f.sig.params)),
+        );
+        return _tuple(st.f.name, {
+          first: st.index,
+          envs: map((x: WasmStub) => x.env, own),
+          clos: map((x: WasmStub) => x.arrow.clo, own),
+        });
+      },
+      filter((st: WasmStub) => st.k === 0, stubs),
+    ),
+  );
+/**
+ * Each function used as a value, with its closure types. A function's stubs
+ * are next to each other, one per parameter, and the first of all stubs is
+ * function `first`.
+ */
+export const papsOf: _Curry<[stubs: WasmStub[], first: number], Map<string, WasmPap>> = _curry(
+  2,
+  papsOf$,
 );

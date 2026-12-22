@@ -73,6 +73,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "context",
       "match",
       "compare",
+      "imports",
       "boundary",
       "show",
       "extern",

@@ -4,17 +4,17 @@ import * as Ast from "../ast/ast.mochi"
 import * as Types from "../infer/types.mochi"
 import * as Code from "./code.mochi"
 import * as Layout from "./layout.mochi"
-import { freeRefs, spanKey } from "./lift.mochi"
+import { spanKey, freeRefs } from "./lift.mochi"
 import {
-  RNever,
   RRef,
-  errsOf,
-  indexed,
+  RNever,
   isRef,
-  structGet,
-  uleb
+  uleb,
+  indexed,
+  errsOf,
+  structGet
 } from "./code.mochi"
-import { isColl, repOf } from "./keys.mochi"
+import { repOf, isColl } from "./keys.mochi"
 
 export type WasmFn = {
   name: string,

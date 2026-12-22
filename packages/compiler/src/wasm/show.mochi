@@ -5,59 +5,49 @@ import * as Code from "./code.mochi"
 import * as Layout from "./layout.mochi"
 import * as Boundary from "./boundary.mochi"
 import { exprSpan } from "../infer/infer.mochi"
-import { children, spanKey } from "./lift.mochi"
+import { spanKey, children } from "./lift.mochi"
 import {
   RF64,
   RI32,
-  RRef,
-  RStr,
   RUnit,
-  arrGet,
-  arrLen,
-  entry,
+  RStr,
+  RRef,
+  sleb,
+  valType,
   f64Bytes,
   flat,
-  get,
   indexed,
-  refCast,
-  set,
-  sleb,
   structGet,
-  tee
+  refCast,
+  arrGet,
+  arrLen,
+  get,
+  tee,
+  set,
+  entry
 } from "./code.mochi"
-import { isColl, isTupleRec, repOf } from "./keys.mochi"
-import { maxOrd, ordGet, pipeCall, rootCall } from "./context.mochi"
+import { isTupleRec, repOf, isColl } from "./keys.mochi"
+import { structFn } from "./layout.mochi"
+import { rootCall, maxOrd, ordGet, pipeCall } from "./context.mochi"
 import {
-  EqArray,
-  EqList,
-  EqMap,
-  EqOpaque,
   EqRecord,
-  EqSet,
+  EqArray,
   EqVariant,
+  EqSet,
+  EqMap,
+  EqList,
+  EqOpaque,
+  eqShape,
   eqParts,
   eqReach,
-  eqShape,
   maybeDict
 } from "./compare.mochi"
-import { eachIndex, fnCall, hostCall, keyConst } from "./boundary.mochi"
-
-export let showImport = {
-  name: "show",
-  module: "mochi:host",
-  ty: [96, 1, 111, 1, 111]
-}
-
-// What a struct type's `show` calls on a number and a string (ADR 0226).
-export let showImports = [
-  { name: "showNumber", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
-  { name: "showString", module: "mochi:host", ty: [96, 1, 111, 1, 111] }
-]
+import { hostCall, keyConst, fnCall, eachIndex } from "./boundary.mochi"
 
 // The struct types whose values a `show` in `e` takes, from the span table,
 // when each type it reaches prints as on the JS backend: none is a function
 // or has an optional field, and a record's build order fits (ADR 0239).
-export let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
+let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
   | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
       spanKey(exprSpan(a)),
       tys
@@ -203,7 +193,7 @@ let showEach = (b: Boundary.WasmBnd, shows, head, sep, fields: [Code.WasmRep], l
 // The `show` of a struct type (ADR 0226): param 0 is the value. An array
 // joins into local 1, with its length in local 2 and the index in local 3. A
 // `Set` prints as `#{a, b}` and a `Map` as `#{k: v}`, in insertion order.
-export let showBody = (shape, b: Boundary.WasmBnd, shows: Map<number, number>, roots: Map<number, number>) => switch shape {
+let showBody = (shape, b: Boundary.WasmBnd, shows: Map<number, number>, roots: Map<number, number>) => switch shape {
   | EqRecord(r) => let load = j => get(0) ++ structGet(r.idx, j) in
       isTupleRec(r)
         ? entry(
@@ -390,3 +380,27 @@ let showItems = (b: Boundary.WasmBnd, open, item, close) =>
     )
     ++ get(1)
     ++ cat(b, keyConst(b, close))
+
+/// The struct types that need a show function: each that the program shows,
+/// and each that one reaches (ADR 0226).
+export let showTypes = (items, tys) =>
+  items
+    |> Array.flatMap(it => switch it.stmt {
+      | Ast.SLet(_, _, _, value, _, _, _) => showRoots(value, it.tys, tys)
+      | _ => []
+    })
+    |> Array.dedupe
+    |> Array.flatMap(i => eqReach(tys, i))
+    |> Array.dedupe
+
+/// The show function of each struct type. `shows` has their indices.
+export let showFns = (ids: [number], tys, bnd: Boundary.WasmBnd, shows: Map<number, number>, roots: Map<number, number>) =>
+  ids
+    |> map(i =>
+      structFn(
+        "__show",
+        tys,
+        i,
+        [96, 1] ++ valType(RRef(i)) ++ [1, 111],
+        showBody(eqShape(tys, i), bnd, shows, roots)
+      ))

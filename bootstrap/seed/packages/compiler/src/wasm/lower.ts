@@ -1,8 +1,9 @@
-import type { Expr, Field, InterpPart, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
+import type { Expr, Field, Stmt } from "../ast/ast";
 import type { BinderSym, Row, SpanAt, Ty, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { PErr } from "../parser/parser";
-import type { LiftItem } from "./lift";
+import type { LiftItem, Lifted } from "./lift";
+import type { MonoLib } from "./mono";
 
 export type WasmMapLit = { ns: string; map: Ty; entry: Ty };
 
@@ -11,14 +12,17 @@ import type { Option, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
+  _Array_contains,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_range,
   _Array_reverse,
   _List_concat,
+  _Map_fromEntries,
   _Map_get,
   _Map_has,
+  _Map_keys,
   _Map_set,
   _Option_exists,
   _Option_flatMap,
@@ -32,6 +36,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _Set_size,
+  _Set_union,
   _Str_codeAt,
   _Str_split,
   _curry,
@@ -68,23 +73,29 @@ import * as Schemes from "../infer/schemes";
 import { exprSpan } from "../infer/infer";
 import { listTy } from "./arrays";
 import {
-  children,
-  freeRefs,
-  mapChildren,
-  interpExprs,
+  spanKey,
+  unpattern,
   setRefSpan,
   jsxPropsSpan,
-  ctorCallSpan,
-  lazySwitch,
+  etaCtors,
   synSpan,
-  spanKey,
+  lazySwitch,
+  lowerLists,
+  lowerMaps,
+  ctorCallSpan,
+  freeRefs,
+  uniqueLocals,
+  mapChildren,
+  liftProgram,
+  children,
 } from "./lift";
-import { refKey, unprelude } from "./mono";
-import { indexed, unsupportedAt } from "./code";
-import { aliasTys, optTy, resultOf, widenLits } from "./keys";
+import { refKey, unprelude, monomorphize } from "./mono";
+import { unsupportedAt, indexed } from "./code";
+import { distinctTys, aliasTys, opaqueTys, mentions, aliasNames, resultOf } from "./keys";
 import { pipeCall } from "./context";
-export const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) => LiftItem[] =
-  _curry(2, <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) =>
+const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) => LiftItem[] = _curry(
+  2,
+  <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[]) =>
     map(
       (is: [number, Stmt]) =>
         (([i, st]: [number, Stmt]) => ({
@@ -97,121 +108,7 @@ export const zipItems: <D>(stmts: Stmt[], items: ({ tys: Map<string, Ty> } & D)[
         }))(is),
       indexed(stmts),
     ),
-  );
-const patStrs: (p: Pattern) => [string, SpanAt][] = (p: Pattern) => {
-  while (true) {
-    {
-      const $loopMatch = p;
-      if ($loopMatch._tag === "PStr") {
-        const { value: v, span: sp } = $loopMatch;
-        return [_tuple(v, sp)];
-      }
-      if ($loopMatch._tag === "PAs") {
-        const { pat: inner } = $loopMatch;
-        p = inner;
-        continue;
-      }
-      if ($loopMatch._tag === "PTuple") {
-        const { elems: ps } = $loopMatch;
-        return _Array_flatMap(patStrs, ps);
-      }
-      if ($loopMatch._tag === "PRecord") {
-        const { fields: fs } = $loopMatch;
-        return _Array_flatMap((f: PatField) => patStrs(f.pat), fs);
-      }
-      if ($loopMatch._tag === "PCtor") {
-        const { args: ps } = $loopMatch;
-        return _Array_flatMap(patStrs, ps);
-      }
-      if ($loopMatch._tag === "PArr") {
-        const { elems: ps, rest } = $loopMatch;
-        return concat(
-          _Array_flatMap(patStrs, ps),
-          _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
-        );
-      }
-      if ($loopMatch._tag === "PList") {
-        const { elems: ps, rest } = $loopMatch;
-        return concat(
-          _Array_flatMap(patStrs, ps),
-          _Option_mapOr([] as [string, SpanAt][], patStrs, rest),
-        );
-      }
-      if ($loopMatch._tag === "POr") {
-        const { alts } = $loopMatch;
-        return _Array_flatMap(patStrs, alts);
-      }
-      return [] as [string, SpanAt][];
-    }
-  }
-};
-export const strLits: (e: Expr) => [string, SpanAt][] = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "EStr": {
-      const { value: v, span: sp } = $match;
-      return [_tuple(v, sp)];
-    }
-    case "EInterp": {
-      const { parts, span: sp } = $match;
-      return concat(
-        concat(
-          [_tuple("", sp)],
-          _Array_flatMap((p: InterpPart) => {
-            const $match$ = p;
-            switch ($match$._tag) {
-              case "IPLit": {
-                const { value: v } = $match$;
-                return [_tuple(v, sp)];
-              }
-              case "IPExpr": {
-                return [] as [string, SpanAt][];
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
-            }
-          }, parts),
-        ),
-        _Array_flatMap(strLits, interpExprs(parts)),
-      );
-    }
-    case "EMatch": {
-      const { arms } = $match;
-      return concat(
-        _Array_flatMap((a: MatchArm) => patStrs(a.pattern), arms),
-        _Array_flatMap(strLits, children(e)),
-      );
-    }
-    default: {
-      return _Array_flatMap(strLits, children(e));
-    }
-  }
-};
-export const hasStr: (ty: Ty) => boolean = (ty: Ty) =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
-      ? true
-      : _v._tag === "TyCon"
-        ? (({ args: xs }) => _Option_isSome(_Array_find(hasStr, xs)))(_v)
-        : _v._tag === "TyFn"
-          ? (({ from: a, to: b }) => hasStr(a) || hasStr(b))(_v)
-          : _v._tag === "TyRecord"
-            ? (({ row }) => rowHasStr(row))(_v)
-            : false)(widenLits(ty));
-const rowHasStr: (row: Row) => boolean = (row: Row) => {
-  const $match = row;
-  switch ($match._tag) {
-    case "RowExtend": {
-      const { fieldType: ft, optional: fo, rest } = $match;
-      const ty: Ty = optTy(ft, fo);
-      return hasStr(ty) || rowHasStr(rest);
-    }
-    default: {
-      return false;
-    }
-  }
-};
+);
 const setLits: (e: Expr) => SpanAt[] = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -224,7 +121,7 @@ const setLits: (e: Expr) => SpanAt[] = (e: Expr) => {
     }
   }
 };
-const withSetRefs$ = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
+const withSetRefs = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
   const spans: Set<string> = _Set_fromArray(
     map(
       spanKey,
@@ -267,10 +164,6 @@ const withSetRefs$ = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
         ),
       );
 };
-export const withSetRefs: _Curry<[stmts: Stmt[], typed: TypeAt[]], TypeAt[]> = _curry(
-  2,
-  withSetRefs$,
-);
 const jsxPropLits: (e: Expr) => [Field[], SpanAt][] = (e: Expr) =>
   ((_v) =>
     _v._tag === "ECall" &&
@@ -299,7 +192,7 @@ const jsxPropLits: (e: Expr) => [Field[], SpanAt][] = (e: Expr) =>
           },
         )
       : _Array_flatMap(jsxPropLits, children(e)))(e);
-const withJsxProps$ = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
+const withJsxProps = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
   const lits: [Field[], SpanAt][] = _Array_flatMap((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {
@@ -356,10 +249,6 @@ const withJsxProps$ = (stmts: Stmt[], typed: TypeAt[]): TypeAt[] => {
         ),
       );
 };
-export const withJsxProps: _Curry<[stmts: Stmt[], typed: TypeAt[]], TypeAt[]> = _curry(
-  2,
-  withJsxProps$,
-);
 const ctorFields: (ty: Ty) => number = (ty: Ty) => {
   const $match = ty;
   switch ($match._tag) {
@@ -391,11 +280,11 @@ const ctorArity$ = (
       )
     : (None as Option<number>);
 };
-export const ctorArity: _Curry<
+const ctorArity: _Curry<
   [tyAt: Map<string, Ty>, lets: Set<string>, free: Set<string>, c: string, sp: SpanAt],
   Option<number>
 > = _curry(5, ctorArity$);
-const ctorCalls$ = (stmts: Stmt[], tyAt: Map<string, Ty>): TypeAt[] =>
+const ctorCalls = (stmts: Stmt[], tyAt: Map<string, Ty>): TypeAt[] =>
   _Array_flatMap(
     (sp: SpanAt) =>
       _Option_match(
@@ -416,11 +305,7 @@ const ctorCalls$ = (stmts: Stmt[], tyAt: Map<string, Ty>): TypeAt[] =>
       }
     }, stmts),
   );
-export const ctorCalls: _Curry<[stmts: Stmt[], tyAt: Map<string, Ty>], TypeAt[]> = _curry(
-  2,
-  ctorCalls$,
-);
-const isListAt$ = (tyAt: Map<string, Ty>, sp: SpanAt): boolean =>
+const isListAt = (tyAt: Map<string, Ty>, sp: SpanAt): boolean =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "TyCon"
       ? (({ value: { name: n } }) => n === listTy)(
@@ -429,9 +314,8 @@ const isListAt$ = (tyAt: Map<string, Ty>, sp: SpanAt): boolean =>
           },
         )
       : false)(_Map_get(spanKey(sp), tyAt));
-export const isListAt: _Curry<[tyAt: Map<string, Ty>, sp: SpanAt], boolean> = _curry(2, isListAt$);
 
-const mapAt$ = (tyAt: Map<string, Ty>, sp: SpanAt): Option<WasmMapLit> =>
+const mapAt = (tyAt: Map<string, Ty>, sp: SpanAt): Option<WasmMapLit> =>
   ((_v) =>
     _v._tag === "Some" &&
     _v.value._tag === "TyCon" &&
@@ -472,16 +356,12 @@ const mapAt$ = (tyAt: Map<string, Ty>, sp: SpanAt): Option<WasmMapLit> =>
         : (None as Option<WasmMapLit>))(
     _Option_map(Schemes.widenLits, _Map_get(spanKey(sp), tyAt)),
   );
-export const mapAt: _Curry<[tyAt: Map<string, Ty>, sp: SpanAt], Option<WasmMapLit>> = _curry(
-  2,
-  mapAt$,
-);
-const mapTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
+const mapTys = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
   const mine = ((_v) =>
     _v._tag === "EMap"
       ? (({ entries, span: sp }) =>
           _Option_match(
-            mapAt$(tyAt, sp),
+            mapAt(tyAt, sp),
             () => [],
             (mk) => {
               const arr: Ty = Types.TyCon("Array", [mk.entry]);
@@ -500,11 +380,10 @@ const mapTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
       : [])(e);
   return concat(
     mine,
-    _Array_flatMap((c: Expr) => mapTys$(c, tyAt) as TypeAt[], children(e)),
+    _Array_flatMap((c: Expr) => mapTys(c, tyAt) as TypeAt[], children(e)),
   );
 };
-export const mapTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(2, mapTys$);
-const listTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
+const listTys = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
   const at = _curry(2, (sp, ty) => ({ span: sp, ty: ty, sym: None }));
   const fn2: (a: Ty, b: Ty, c: Ty) => Ty = _curry(3, (a: Ty, b: Ty, c: Ty) =>
     Types.TyFn(a, Types.TyFn(b, c)),
@@ -615,11 +494,10 @@ const listTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
         : [])(e);
   return concat(
     mine,
-    _Array_flatMap((c: Expr) => listTys$(c, tyAt) as TypeAt[], children(e)),
+    _Array_flatMap((c: Expr) => listTys(c, tyAt) as TypeAt[], children(e)),
   );
 };
-export const listTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(2, listTys$);
-const taskTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
+const taskTys = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
   const mine = ((_v) =>
     _v._tag === "ELetBind" && (({ monad, value, span: sp }) => monad === "Task")(_v)
       ? (({ monad, value, span: sp }) =>
@@ -670,11 +548,10 @@ const taskTys$ = (e: Expr, tyAt: Map<string, Ty>): TypeAt[] => {
       : [])(e);
   return concat(
     mine,
-    _Array_flatMap((c: Expr) => taskTys$(c, tyAt) as TypeAt[], children(e)),
+    _Array_flatMap((c: Expr) => taskTys(c, tyAt) as TypeAt[], children(e)),
   );
 };
-export const taskTys: _Curry<[e: Expr, tyAt: Map<string, Ty>], TypeAt[]> = _curry(2, taskTys$);
-export const taskArity: (ty: Ty) => Option<number> = (ty: Ty) => {
+const taskArity: (ty: Ty) => Option<number> = (ty: Ty) => {
   let t: Ty = ty;
   let n: number = 0;
   while (true) {
@@ -691,7 +568,7 @@ export const taskArity: (ty: Ty) => Option<number> = (ty: Ty) => {
     return _step.value;
   }
 };
-export const taskRaw: (ty: Ty) => Ty = (ty: Ty) => {
+const taskRaw: (ty: Ty) => Ty = (ty: Ty) => {
   const $match = ty;
   switch ($match._tag) {
     case "TyFn": {
@@ -724,7 +601,7 @@ const asTaskCall = (e: Expr, exts: Map<string, number>, free: Set<string>): Opti
         )
       : (None as Option<Expr>))(c);
 };
-const taskRefSpans$ = (e: Expr, exts: Map<string, number>): Set<string> =>
+const taskRefSpans = (e: Expr, exts: Map<string, number>): Set<string> =>
   _Set_fromArray(
     _Array_flatMap(
       (r: [string, SpanAt]) =>
@@ -732,11 +609,7 @@ const taskRefSpans$ = (e: Expr, exts: Map<string, number>): Set<string> =>
       freeRefs(e, new Set<string>()),
     ),
   );
-export const taskRefSpans: _Curry<[e: Expr, exts: Map<string, number>], Set<string>> = _curry(
-  2,
-  taskRefSpans$,
-);
-const lowerTaskCalls$ = (e: Expr, exts: Map<string, number>, free: Set<string>): Expr =>
+const lowerTaskCalls = (e: Expr, exts: Map<string, number>, free: Set<string>): Expr =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "ECall" && _v.value.fn._tag === "ERef"
       ? (({
@@ -752,7 +625,7 @@ const lowerTaskCalls$ = (e: Expr, exts: Map<string, number>, free: Set<string>):
             [
               Ast.ECall(
                 Ast.ERef(n, synSpan(csp, 3)),
-                map((a: Expr) => lowerTaskCalls$(a, exts, free), args),
+                map((a: Expr) => lowerTaskCalls(a, exts, free), args),
                 origin,
                 synSpan(csp, 2),
               ),
@@ -769,10 +642,8 @@ const lowerTaskCalls$ = (e: Expr, exts: Map<string, number>, free: Set<string>):
             };
           },
         )
-      : mapChildren(e, (c: Expr) => lowerTaskCalls$(c, exts, free)))(asTaskCall(e, exts, free));
-export const lowerTaskCalls: _Curry<[e: Expr, exts: Map<string, number>, free: Set<string>], Expr> =
-  _curry(3, lowerTaskCalls$);
-const taskCallTys$ = (
+      : mapChildren(e, (c: Expr) => lowerTaskCalls(c, exts, free)))(asTaskCall(e, exts, free));
+const taskCallTys = (
   e: Expr,
   exts: Map<string, number>,
   free: Set<string>,
@@ -813,23 +684,13 @@ const taskCallTys$ = (
       : [])(asTaskCall(e, exts, free));
   return concat(
     mine,
-    _Array_flatMap((c: Expr) => taskCallTys$(c, exts, free, env0, tyAt) as TypeAt[], children(e)),
+    _Array_flatMap((c: Expr) => taskCallTys(c, exts, free, env0, tyAt) as TypeAt[], children(e)),
   );
 };
-export const taskCallTys: _Curry<
-  [
-    e: Expr,
-    exts: Map<string, number>,
-    free: Set<string>,
-    env0: Map<string, Scheme>,
-    tyAt: Map<string, Ty>,
-  ],
-  TypeAt[]
-> = _curry(5, taskCallTys$);
-const bareTaskRefs$ = (e: Expr, exts: Map<string, number>, free: Set<string>): PErr[] =>
+const bareTaskRefs = (e: Expr, exts: Map<string, number>, free: Set<string>): PErr[] =>
   ((_v) =>
     _v._tag === "Some" && _v.value._tag === "ECall"
-      ? (({ value: { args } }) => _Array_flatMap((a: Expr) => bareTaskRefs$(a, exts, free), args))(
+      ? (({ value: { args } }) => _Array_flatMap((a: Expr) => bareTaskRefs(a, exts, free), args))(
           _v as Extract<Option<Expr>, { _tag: "Some" }> & {
             value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ECall" }>;
           },
@@ -841,11 +702,9 @@ const bareTaskRefs$ = (e: Expr, exts: Map<string, number>, free: Set<string>): P
                   `extern '${n}' that returns a Task, other than called with all its arguments`,
                   sp,
                 ))(_v)
-            : _Array_flatMap((c: Expr) => bareTaskRefs$(c, exts, free), children(e)))(e))(
+            : _Array_flatMap((c: Expr) => bareTaskRefs(c, exts, free), children(e)))(e))(
     asTaskCall(e, exts, free),
   );
-export const bareTaskRefs: _Curry<[e: Expr, exts: Map<string, number>, free: Set<string>], PErr[]> =
-  _curry(3, bareTaskRefs$);
 const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) =>
   ((_v) =>
     _v._tag === "ELambda" &&
@@ -893,3 +752,280 @@ const etaSpans: (e: Expr) => SpanAt[] = (e: Expr) =>
           },
         )
       : _Array_flatMap(etaSpans, children(e)))(e);
+const lowerProgram$ = (
+  stmts: Stmt[],
+  env0: Map<string, Scheme>,
+  typedIn: TypeAt[],
+  lib0: MonoLib,
+): {
+  items: LiftItem[];
+  env: Map<string, Scheme>;
+  declEnv: Map<string, Scheme>;
+  lib: MonoLib;
+  types: Ty[];
+  dicts: boolean;
+  generic: string[];
+  errs: PErr[];
+  taskErrs: PErr[];
+} => {
+  const lib: MonoLib = {
+    ...lib0,
+    stmts: map((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+          return Ast.SLet(n, nsp, annot, unpattern(value), exported, doc, sp);
+        }
+        default: {
+          const other = $match;
+          return other;
+        }
+      }
+    }, lib0.stmts),
+  };
+  const declared: string[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { name: n } = $match;
+        return [n];
+      }
+      default: {
+        return [] as string[];
+      }
+    }
+  }, stmts);
+  const opaque: Set<string> = _Set_fromArray(
+    concat(
+      _Array_flatMap(
+        (s: Stmt) =>
+          ((_v) =>
+            _v._tag === "SType" &&
+            _v.params.length === 0 &&
+            _v.ctors.length === 0 &&
+            _v.alias._tag === "None" &&
+            _v.aliasType._tag === "None"
+              ? (({ name: n }) => [n])(
+                  _v as Extract<Stmt, { _tag: "SType" }> & {
+                    alias: Extract<Extract<Stmt, { _tag: "SType" }>["alias"], { _tag: "None" }>;
+                    aliasType: Extract<
+                      Extract<Stmt, { _tag: "SType" }>["aliasType"],
+                      { _tag: "None" }
+                    >;
+                  },
+                )
+              : ([] as string[]))(s),
+        stmts,
+      ),
+      _Array_contains("VNode", declared) ? ([] as string[]) : ["VNode"],
+    ),
+  );
+  const replaced: Set<string> = _Set_union(opaque, _Set_fromArray(aliasNames));
+  const typed0: TypeAt[] = map(
+    (t: TypeAt) => (mentions(replaced, t.ty) ? { ...t, ty: opaqueTys(opaque, aliasTys(t.ty)) } : t),
+    typedIn,
+  );
+  const taskExts: Map<string, number> = _Map_fromEntries(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SExtern": {
+          const { name } = $match;
+          return _Option_mapOr(
+            [] as [string, number][],
+            (n: number) => [_tuple(name, n)],
+            _Option_flatMap((sc: Scheme) => taskArity(sc.ty), _Map_get(name, env0)),
+          );
+        }
+        default: {
+          return [] as [string, number][];
+        }
+      }
+    }, stmts),
+  );
+  const env: Map<string, Scheme> = _Map_fromEntries(
+    _Array_flatMap(
+      (n: string) =>
+        _Option_mapOr(
+          [] as [string, Scheme][],
+          (sc: Scheme) => [
+            _tuple(n, {
+              ...sc,
+              ty: opaqueTys(opaque, aliasTys(_Map_has(n, taskExts) ? taskRaw(sc.ty) : sc.ty)),
+            }),
+          ],
+          _Map_get(n, env0),
+        ),
+      _Map_keys(env0),
+    ),
+  );
+  const typed1: TypeAt[] = withJsxProps(stmts, withSetRefs(stmts, typed0));
+  const tyAt: Map<string, Ty> = reduce(
+    _curry(2, (m: Map<string, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
+    new Map<string, Ty>(),
+    typed1,
+  );
+  const lets: Set<string> = _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { name: n } = $match;
+          return [n];
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
+  const plain: Stmt[] = map((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name: n, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
+        const low: Expr = unpattern(
+          lowerMaps(
+            lowerLists(
+              uniqueLocals(
+                lowerTaskCalls(value, taskExts, taskRefSpans(value, taskExts)),
+                new Map<string, string>(),
+              ),
+              (lsp: SpanAt) => isListAt(tyAt, lsp),
+            ),
+            (msp: SpanAt) => _Option_map((mk: WasmMapLit) => mk.ns, mapAt(tyAt, msp)),
+          ),
+        );
+        const free: Set<string> = _Set_fromArray(
+          map(
+            (r: [string, SpanAt]) => (([f, rsp]: [string, SpanAt]) => refKey(f, rsp))(r),
+            freeRefs(low, new Set<string>()),
+          ),
+        );
+        return Ast.SLet(
+          n,
+          nsp,
+          annot,
+          etaCtors(low, ctorArity(tyAt, lets, free)),
+          exported,
+          doc,
+          sp,
+        );
+      }
+      default: {
+        const other = $match;
+        return other;
+      }
+    }
+  }, stmts);
+  const typed: TypeAt[] = concat(
+    concat(typed1, ctorCalls(plain, tyAt) as TypeAt[]),
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SLet": {
+          const { value } = $match;
+          return concat(
+            concat(
+              concat(listTys(value, tyAt) as TypeAt[], mapTys(value, tyAt) as TypeAt[]),
+              taskTys(value, tyAt) as TypeAt[],
+            ),
+            taskCallTys(value, taskExts, taskRefSpans(value, taskExts), env0, tyAt) as TypeAt[],
+          );
+        }
+        default: {
+          return [] as TypeAt[];
+        }
+      }
+    }, stmts),
+  );
+  const mono: {
+    items: LiftItem[];
+    env: Map<string, Scheme>;
+    errs: PErr[];
+    generic: string[];
+    instTys: Ty[];
+  } = monomorphize(plain, env, typed, lib);
+  const lifted: { stmts: Stmt[]; lifted: Lifted[] } = liftProgram(mono.items);
+  const progItems: LiftItem[] = concat(
+    zipItems(lifted.stmts, mono.items),
+    map((l: Lifted) => ({ stmt: l.stmt, tys: l.tys }), lifted.lifted),
+  );
+  const progEnv: Map<string, Scheme> = reduce(
+    _curry(2, (m: Map<string, Scheme>, l: Lifted) =>
+      _Map_set(
+        l.name,
+        {
+          vars: [] as number[],
+          rvars: [] as number[],
+          ty: l.ty,
+          eq: [] as number[],
+          ord: [] as number[],
+          eqRows: [] as number[],
+          ordRows: [] as number[],
+        },
+        m,
+      ),
+    ),
+    mono.env,
+    lifted.lifted,
+  );
+  const allTys: Ty[] = distinctTys(
+    concat(
+      concat(
+        map((t: TypeAt) => t.ty, typed),
+        mono.instTys,
+      ),
+      map((l: Lifted) => l.ty, lifted.lifted),
+    ),
+  );
+  const dictName: Set<string> = _Set_fromArray(["Dict"]);
+  const dicts: boolean = _Option_isSome(
+    _Array_find((t: TypeAt) => mentions(dictName, t.ty), typedIn),
+  );
+  const taskRefErrs: PErr[] = _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { value } = $match;
+        return bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts));
+      }
+      default: {
+        return [] as PErr[];
+      }
+    }
+  }, stmts);
+  return {
+    items: progItems,
+    env: progEnv,
+    declEnv: env,
+    lib: lib,
+    types: allTys,
+    dicts: dicts,
+    generic: mono.generic,
+    errs: mono.errs,
+    taskErrs: taskRefErrs,
+  };
+};
+/**
+ * The program as `gen` compiles it: every function is monomorphic and at the
+ * top level. `items` pairs each statement with its span table, `env` types
+ * each name in `items` and `declEnv` each name the program declares. `types`
+ * lists every type of a node once, and `generic` names each function that got
+ * no instance.
+ */
+export const lowerProgram: _Curry<
+  [stmts: Stmt[], env0: Map<string, Scheme>, typedIn: TypeAt[], lib0: MonoLib],
+  {
+    items: LiftItem[];
+    env: Map<string, Scheme>;
+    declEnv: Map<string, Scheme>;
+    lib: MonoLib;
+    types: Ty[];
+    dicts: boolean;
+    generic: string[];
+    errs: PErr[];
+    taskErrs: PErr[];
+  }
+> = _curry(4, lowerProgram$);

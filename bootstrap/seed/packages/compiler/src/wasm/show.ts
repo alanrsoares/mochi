@@ -1,16 +1,18 @@
-import type { Expr } from "../ast/ast";
+import type { Expr, Stmt } from "../ast/ast";
 import type { Ty } from "../infer/types";
-import type { WasmArr, WasmRec, WasmRep } from "./code";
+import type { WasmArr, WasmFnTy, WasmRec, WasmRep } from "./code";
 import type { WasmCtor } from "./layout";
 import type { WasmEqShape } from "./compare";
 import type { WasmBnd } from "./boundary";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_contains,
+  _Array_dedupe,
+  _Array_dedupeBy,
   _Array_find,
   _Array_flatMap,
   _Array_get,
@@ -31,6 +33,8 @@ import {
   _Str_join,
   _Str_toNumber,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
   _list,
   _setAdd,
@@ -48,48 +52,45 @@ import * as Code from "./code";
 import * as Layout from "./layout";
 import * as Boundary from "./boundary";
 import { exprSpan } from "../infer/infer";
-import { children, spanKey } from "./lift";
+import { spanKey, children } from "./lift";
 import {
   RF64,
   RI32,
-  RRef,
-  RStr,
   RUnit,
-  arrGet,
-  arrLen,
-  entry,
+  RStr,
+  RRef,
+  sleb,
+  valType,
   f64Bytes,
   flat,
-  get,
   indexed,
-  refCast,
-  set,
-  sleb,
   structGet,
+  refCast,
+  arrGet,
+  arrLen,
+  get,
   tee,
+  set,
+  entry,
 } from "./code";
-import { isColl, isTupleRec, repOf } from "./keys";
-import { maxOrd, ordGet, pipeCall, rootCall } from "./context";
+import { isTupleRec, repOf, isColl } from "./keys";
+import { structFn } from "./layout";
+import { rootCall, maxOrd, ordGet, pipeCall } from "./context";
 import {
-  EqArray,
-  EqList,
-  EqMap,
-  EqOpaque,
   EqRecord,
-  EqSet,
+  EqArray,
   EqVariant,
+  EqSet,
+  EqMap,
+  EqList,
+  EqOpaque,
+  eqShape,
   eqParts,
   eqReach,
-  eqShape,
   maybeDict,
 } from "./compare";
-import { eachIndex, fnCall, hostCall, keyConst } from "./boundary";
-export const showImport = { name: "show", module: "mochi:host", ty: [96, 1, 111, 1, 111] };
-export const showImports = [
-  { name: "showNumber", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
-  { name: "showString", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
-];
-export const showRoots: <A>(
+import { hostCall, keyConst, fnCall, eachIndex } from "./boundary";
+const showRoots: <A>(
   e: Expr,
   tys: Map<string, Ty>,
   all: {
@@ -365,7 +366,7 @@ const showEach = (
       ),
     ),
   );
-const showBody$ = (
+const showBody = (
   shape: WasmEqShape,
   b: WasmBnd,
   shows: Map<number, number>,
@@ -530,10 +531,6 @@ const showBody$ = (
     }
   }
 };
-export const showBody: _Curry<
-  [shape: WasmEqShape, b: WasmBnd, shows: Map<number, number>, roots: Map<number, number>],
-  number[]
-> = _curry(4, showBody$);
 const showOrd = (r: WasmRec, b: WasmBnd, shows: Map<number, number>): number[] => {
   const num: (a: number) => number[] = (n: number) => concat([68], f64Bytes(n));
   const shifted: number[] = concat(concat(get(2), num(16)), [163, 156]);
@@ -660,3 +657,90 @@ const showItems = (b: WasmBnd, open: string, item: number[], close: string): num
     ),
     cat(b, keyConst(b, close)),
   );
+/**
+ * The struct types that need a show function: each that the program shows,
+ * and each that one reaches (ADR 0226).
+ */
+export const showTypes: <A, B>(
+  items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+  tys: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
+    bases: Map<string, number>;
+  } & B,
+) => number[] = _curry(
+  2,
+  <A, B>(
+    items: ({ stmt: Stmt; tys: Map<string, Ty> } & A)[],
+    tys: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
+      bases: Map<string, number>;
+    } & B,
+  ) =>
+    _Array_dedupe(
+      _Array_flatMap(
+        (i: number) => eqReach(tys, i),
+        _Array_dedupe(
+          _Array_flatMap((it: { stmt: Stmt; tys: Map<string, Ty> } & A) => {
+            const $match = it.stmt;
+            switch ($match._tag) {
+              case "SLet": {
+                const { value } = $match;
+                return showRoots(value, it.tys, tys);
+              }
+              default: {
+                return [] as number[];
+              }
+            }
+          }, items),
+        ),
+      ),
+    ),
+);
+/**
+ * The show function of each struct type. `shows` has their indices.
+ */
+export const showFns: <A>(
+  ids: number[],
+  tys: {
+    names: Map<number, string>;
+    arrs: Map<number, WasmArr>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+  } & A,
+  bnd: WasmBnd,
+  shows: Map<number, number>,
+  roots: Map<number, number>,
+) => { name: string; sig: WasmFnTy; body: number[] }[] = _curry(
+  5,
+  <A>(
+    ids: number[],
+    tys: {
+      names: Map<number, string>;
+      arrs: Map<number, WasmArr>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+    } & A,
+    bnd: WasmBnd,
+    shows: Map<number, number>,
+    roots: Map<number, number>,
+  ) =>
+    map(
+      (i: number) =>
+        structFn(
+          "__show",
+          tys,
+          i,
+          concat(concat([96, 1], valType(RRef(i))), [1, 111]),
+          showBody(eqShape(tys, i), bnd, shows, roots),
+        ),
+      ids,
+    ),
+);
