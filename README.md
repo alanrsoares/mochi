@@ -265,7 +265,8 @@ and saving/comparing local runs.
 ## Learn more
 
 - [`docs/language.md`](docs/language.md) — the language itself.
-- [`docs/compiler.md`](docs/compiler.md) — pipeline, both backends, self-hosting.
+- [`docs/compiler.md`](docs/compiler.md) — pipeline, the three backends, self-hosting.
+- [`docs/wasm.md`](docs/wasm.md) — the WasmGC backend: build, run, host requirements, limits.
 - [`docs/tooling.md`](docs/tooling.md) — CLI, LSP, formatter, `.d.ts`.
 - [`AGENTS.md`](AGENTS.md) — how to build and contribute.
 - [`CONTEXT.md`](CONTEXT.md) · [`docs/adr/`](docs/adr/) — vocabulary and decisions.

@@ -630,6 +630,18 @@ let patNames = p => switch p {
   | _ => []
 }
 
+/// Every name that a binder in `e` binds.
+export let rebinds = (e: Ast.Expr) =>
+  let own = switch e {
+    | Ast.ELambda(params, _, _) => Array.flatMap(paramBinds, params)
+    | Ast.ELetIn(n, _, _, _, _, _) => [n]
+    | Ast.ELetBind(param, _, _, _, _, _) => paramBinds(param)
+    | Ast.EMatch(_, arms, _) => arms |> Array.flatMap(a => patNames(a.pattern))
+    | Ast.ELoop(params, _, _) => params |> map(p => p.name)
+    | _ => []
+  } in
+    own ++ (children(e) |> Array.flatMap(rebinds))
+
 /// The expressions of an interpolation's parts, in order.
 export let interpExprs = parts =>
   parts

@@ -269,6 +269,8 @@ What else was on the table and why not.
 | [0235](0235-qa-gate-runs-on-belt-fanout.md) | The QA gate runs on `belt-fanout` | Accepted |
 | [0236](0236-wasm-type-keys-by-text.md) | Wasm: look a type up by its text, do not walk it again | Accepted |
 | [0237](0237-tagged-binary-releases.md) | Releases are tagged binaries | Accepted |
+| [0238](0238-wasm-unit-collections-and-lifted-lambdas.md) | Wasm: unit, collection order and lifted local lambdas | Accepted |
+| [0239](0239-wasm-show-records-in-build-order.md) | Wasm: `show` prints a record in build order | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

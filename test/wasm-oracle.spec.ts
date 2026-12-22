@@ -31,6 +31,10 @@
 // still get a diagnostic that contains its pinned text, so a fix promotes it
 // and a regression fails. A mismatch always fails. An entry marked `// gap:`
 // is a feature inside the Stage 1 subset that wasm does not compile yet.
+//
+// An agreeing case also pins its emitted module in the golden snapshot
+// (`__snapshots__/wasm-oracle.spec.ts.snap`). After an intended codegen change,
+// run `bun test test/wasm-oracle.spec.ts --update-snapshots` and review the sizes.
 import { describe, expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -62,7 +66,7 @@ const vector3Stub = `export class Vector3 {
 type Case = SourceCase | GraphCase;
 
 type Outcome =
-  | { class: "agree" }
+  | { class: "agree"; golden: string }
   | { class: "capability"; messages: readonly string[] }
   | { class: "mismatch"; detail: string };
 
@@ -672,6 +676,128 @@ let out = (
 let out = (f(@{1, 2, 3}), f(@{7}), f(List.empty))`,
   ),
   inline(
+    "set literals join records, tuples and spreads structurally",
+    `let r = { a: 1 }
+let s = #{r, { a: 1 }, { a: 2 }}
+let ts = #{(1, "a"), (1, "a")}
+let out = (
+  Set.size(s),
+  Set.has({ a: 2 }, s) ? 1 : 0,
+  Set.size(ts),
+  Set.size(#{...s, { a: 2 }, { a: 3 }}),
+  Set.size(#{"a", "b", "a"})
+)`,
+  ),
+  inline(
+    "or-patterns bind variables from the alternative that matched",
+    `type Shape = | Circle(number) | Square(number) | Rect(number, number) | Label(string)
+type Items = | Row([number]) | Col([number]) | Empty
+let size = s => switch s {
+  | Circle(n) | Square(n) => n
+  | Rect(w, 0) | Rect(w, 1) => w * 100
+  | Rect(w, h) => w * h
+  | Label(t) => Str.length(t)
+}
+let rest = xs => switch xs {
+  | Row([_, ...r]) | Col([_, ...r]) => r
+  | _ => []
+}
+let guarded = p => switch p {
+  | (n, 0) | (n, 1) when n > 5 => n
+  | (a, b) => a - b
+}
+let out = (
+  [Circle(2), Square(3), Rect(4, 0), Rect(5, 1), Rect(6, 7), Label("abc")] |> map(size),
+  [Row([1, 2]), Col([3, 4, 5]), Row([]), Empty] |> map(rest),
+  [(6, 0), (7, 1), (1, 0), (0, 2), (3, 1)] |> map(guarded)
+)`,
+  ),
+  inline(
+    "local lambdas that capture work at two types",
+    `let f = n => let pair = x => (x, n) in (pair("a"), pair(1), [true, false] |> map(pair))
+let sib = (n: number) =>
+  let k = n + 1 in
+  let pair = x => (x, n) in
+  let both = y => (pair(y), pair(k)) in
+    (both("a"), both(true))
+let rec = (n: number) =>
+  let rep = (i, x) => i <= 0 ? [] : [(x, n), ...rep(i - 1, x)] in
+    (rep(2, "a"), rep(1, true))
+let nest = (n: number) =>
+  let outer = x => (let inner = y => (y, x, n) in (inner(1), inner("s"))) in
+    (outer("a"), outer(true))
+let field = r => let pair = x => (x, r.k, r.sub.k) in (pair("a"), pair(true))
+let out = (f(1), f("z"), sib(3), rec(7), nest(2), field({ k: 1, sub: { k: "q" } }))`,
+  ),
+  inline(
+    "a moved local lambda keeps its captures under a binder of the same name",
+    `let param = (n: number) =>
+  let pair = x => (x, n) in
+  let f = (n: number) => pair(true) in
+    (pair(1), f(9))
+let pattern = (n: number) =>
+  let pair = x => (x, n) in
+    (pair("a"), switch Some(9) { | Some(n) => pair(n > 1) | None => pair(false) })
+let looped = (n: number) =>
+  let pair = x => (x, n) in
+    (pair("a"), loop (n = 3) { n > 5 ? pair(true) : recur(n + 1) })
+let letIn = (n: number) =>
+  let pair = x => (x, n) in
+    (pair("a"), let n = 9 in (pair(true), n))
+let self = (n: number) =>
+  let rep = (i, x) => i <= 0 ? [] : [(x, n), ...((n: number) => rep(n, x))(i - 1)] in
+    (rep(2, "a"), rep(1, true))
+let sibling = (n, m: string) =>
+  let pair = x => (x, n, m) in
+  let both = (y, n) => (pair(y), n) in
+    (both("a", 1), both(true, 2))
+let nested = (n: number) =>
+  let outer = x => (let inner = y => (y, x, n) in (inner(1), ((x: number) => inner("s"))(5))) in
+    ((n: number) => (outer("a"), outer(true), n))(3)
+let out = (param(7), pattern(7), looped(7), letIn(7), self(7), (sibling(7, "z"), sibling("k", "y")), nested(7))`,
+  ),
+  inline(
+    "an or-pattern binds a whole array in one alternative and a rest in the other",
+    `type R = { rest: [number] }
+type V = | A(R) | B([number])
+let whole = v => switch v { | A({ rest: r }) | B([_, ...r]) => r | _ => [] }
+let rest = v => switch v { | B([_, ...r]) | A({ rest: r }) => r | _ => [] }
+let out = [A({ rest: [4, 5] }), B([2, 3]), B([])] |> map(v => (whole(v), rest(v)))`,
+  ),
+  inline(
+    "show prints a record in build order, and present unit reads as absent",
+    `type O = { a?: unit }
+let p = { b: 1, a: "x" }
+let out = (show([p, { a: "y", b: 2 }, { ...p, b: 3 }]), show(Some({ z: p, k: true, c: () })))
+let read = (o: O) => switch o.a { | Some(_) => 1 | None => 0 }
+let opt = (read({ a: () }), read({}))`,
+    ["out", "opt"],
+  ),
+  inline(
+    "unit is one value in arrays, options, records and at the boundary",
+    `type Box = Box(value: unit, n: number)
+let log = (_: number) => ()
+let out = (log(1), [(), log(2)], Some(()), Box((), 1), { u: () })
+let shown = (show([()]), show(Some(())), show(Box((), 1)), show({ u: () }))
+let same = (() == log(3), compare((), log(4)), [()] == [log(5)], Some(()) == None)`,
+    ["out", "shown", "same"],
+  ),
+  inline(
+    "compare and show read Set, Map and own-tag values",
+    `@tag("kind") type Ev = | Key(code: number) | Click(x: number, y: number) | Blur
+let evs = [Click(2, 1), Blur, Key(3), Click(1, 9), Key(1)]
+let m = Map.fromEntries([("b", 2), ("a", 1)])
+let out = (
+  Array.sort(evs) |> show,
+  Array.sort([#{3, 1}, #{2}, #{1}, Set.empty]) |> show,
+  compare(m, Map.set("a", 0, m)),
+  show(m),
+  show([Some(#{(1, true)}), None]),
+  show(@{1, 2}),
+  show(Set.delete(1, #{1, 2, 3}))
+)`,
+  ),
+  inline(
     "Task combinators run through JSPI (ADR 0215)",
     `type ApiError = | NotFound(number) | Offline(string)
 let lookup = (id: number) =>
@@ -719,6 +845,18 @@ const sameValue = (wasm: unknown, js: unknown): boolean =>
     ? wasm === Number(js)
     : Bun.deepEquals(wasm, js, true);
 
+/**
+ * What the golden snapshot pins of an emitted module: its size, its imports and
+ * a hash of its bytes. A codegen change shows here as a size change per case.
+ */
+const golden = (bytes: Uint8Array<ArrayBuffer>): string => {
+  const imports = WebAssembly.Module.imports(wasmModule(bytes))
+    .filter((i) => i.kind === "function")
+    .map((i) => `${i.module}.${i.name}`);
+  const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex").slice(0, 12);
+  return `${bytes.length} bytes, ${hash}, imports: ${imports.join(" ") || "none"}`;
+};
+
 type Observed = Record<string, unknown>;
 
 /** Each value, with a promise (a `Task.run`) replaced by what it settles to. */
@@ -755,7 +893,7 @@ const compare = async (
   const expected = await settle(js());
   const differs = names.filter((n) => !sameValue(wasm[n], expected[n]));
   return differs.length === 0
-    ? { class: "agree" }
+    ? { class: "agree", golden: golden(bytes) }
     : {
         class: "mismatch",
         detail: differs
@@ -838,7 +976,8 @@ describe("wasm differential oracle (ADR 0192)", () => {
       const outcome = await run(c);
       const pinned = capability[c.id];
       if (pinned === undefined) {
-        expect(outcome).toEqual({ class: "agree" });
+        expect(outcome).toMatchObject({ class: "agree" });
+        if (outcome.class === "agree") expect(outcome.golden).toMatchSnapshot();
         return;
       }
       if (outcome.class !== "capability") {

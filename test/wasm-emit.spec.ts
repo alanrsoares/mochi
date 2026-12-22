@@ -1538,22 +1538,17 @@ describe("unit and nullary functions agree with the JS backend (ADR 0186)", () =
     expect(ex.main?.()).toBe(42);
   });
   test.each([
-    ["export let f = (n: number) => ()", "unit in the signature of exported 'f'"],
-    ["export let f = (g: () -> number) => g()", "unit in the signature of exported 'f'"],
-    [
-      "type Box = Wrap(value: unit)\nexport let f = (n: number) => Wrap(())",
-      "unit in the signature of exported 'f'",
-    ],
-    [
-      "type L = | Nil | Cons(L, unit)\ntype Top = Top(L)\nexport let f = (n: number) => Top(Nil)",
-      "unit in the signature of exported 'f'",
-    ],
-    [
-      "type Pair<a> = Pair(a, unit)\nexport let f = (n: number) => Pair(n, ())",
-      "unit in the signature of exported 'f'",
-    ],
-  ])("%s is a diagnostic", (src, msg) => {
-    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(msg);
+    ["()", ""],
+    ["(None, ())", ""],
+    ["Wrap(())", "type Box = Wrap(value: unit)\n"],
+    ["Top(Cons(Nil, ()))", "type L = | Nil | Cons(L, unit)\ntype Top = Top(L)\n"],
+    ["Pair(n, ())", "type Pair<a> = Pair(a, unit)\n"],
+    ["Box(())", "type Box<a> = | Box(value: unit) | Full(value: a)\n"],
+  ])("%s crosses to JS as undefined (ADR 0238)", (value, types) => {
+    const m = wasmModule(bytesOf(`${types}export let f = (n: number) => ${value}`));
+    const wasm = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, AnyFn>;
+    const js = compileAndEval(`${types}let f = (n: number) => ${value}`, "f") as AnyFn;
+    expect(wasm.f?.(1)).toStrictEqual(js(1));
   });
 });
 
@@ -1583,13 +1578,6 @@ describe("type variables no use fixes default to unit (ADR 0188)", () => {
         expect(Object.is(ex.unfixed?.(n), js.unfixed?.(n)), `unfixed(${n})`).toBe(true);
       }),
     );
-  });
-  test("a generic local lambda that captures a local stays a diagnostic", () => {
-    const r = compileWasmSyncWith(
-      'export let g = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
-      opts,
-    );
-    expect(JSON.stringify(r)).toContain("unsupported type of 'g#lam0'");
   });
   test("a generic local lambda that captures nothing compiles per type (ADR 0210)", () => {
     const src = `export let g = (n: number) =>
@@ -1631,15 +1619,76 @@ describe("an export generic only in its result defaults to unit (ADR 0188)", () 
     expect(ex.failed?.()).toEqual(js.failed?.());
     expect(ex.read?.()).toEqual(js.read?.());
   });
-  test.each([
-    ["export let wrap = x => [x]", "unsupported type of 'wrap'"],
-    ["export let pair = () => (None, ())", "unit in the signature of exported 'pair'"],
-    [
-      "type Box<a> = | Box(value: unit) | Full(value: a)\nexport let f = (n: number) => Box(())",
-      "unit in the signature of exported 'f'",
-    ],
-  ])("other generic exports stay diagnostics: %s", (src, text) => {
-    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
+  test.each([["export let wrap = x => [x]", "unsupported type of 'wrap'"]])(
+    "other generic exports stay diagnostics: %s",
+    (src, text) => {
+      expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(text);
+    },
+  );
+});
+
+const collOrderSrc = `@tag("kind") type K = | Num(value: number, z: string) | Word(value: number) | Nil
+let k = (n: number) => n % 3 == 0 ? Nil : n % 3 == 1 ? Num(floor(n / 6), show(n % 2)) : Word(floor(n / 6))
+let pairs = (xs: [number]) => xs |> map(x => (show(x % 7), x))
+let less = (xs: [number], s) => xs |> Array.reduce((acc, x) => x % 2 == 0 ? Set.delete(x, acc) : acc, s)
+export let sets = (a: [number], b: [number]) => compare(Set.fromArray(a), Set.fromArray(b))
+export let removed = (a: [number], b: [number]) => compare(less(a, Set.fromArray(a)), less(b, Set.fromArray(b)))
+export let maps = (a: [number], b: [number]) => compare(Map.fromEntries(pairs(a)), Map.fromEntries(pairs(b)))
+export let nested = (a: [number], b: [number]) => compare([Set.fromArray([a]), Set.empty], [Set.fromArray([b])])
+export let tags = (a: number, b: number) => compare(k(a), k(b))
+export let shown = (a: [number], b: [number]) => show((less(a, Set.fromArray(a)), Map.fromEntries(pairs(b)), Set.fromArray(b |> map(k))))`;
+
+const recShowSrc = `type P = { b: number, a: string, c: bool }
+let p = (n: number, s: string) => n % 2 == 0 ? { b: n, a: s, c: true } : { c: false, a: s, b: n }
+let q = (n: number, s: string) => { ...p(n, s), a: show(n) }
+let of = (x, y) => show({ y, x })
+export let shown = (n: number, s: string) => show([p(n, s), q(n + 1, s)])
+export let generic = (n: number, s: string) => of(n, s) ++ of(p(n, s), Some({ z: s, k: n }))
+export let member = (n: number, s: string) => show(#{p(n, s), { a: s, b: n, c: n % 2 == 0 }})
+export let boundary = (r: P) => show({ ...r, b: 0 })`;
+
+describe("show of a record prints its build order as the JS backend does (ADR 0239)", () => {
+  const mod = wasmModule(bytesOf(recShowSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    recShowSrc.replaceAll("export let", "let"),
+    "{ shown, generic, member, boundary }",
+  ) as Record<string, AnyFn>;
+
+  test("over any fields", () => {
+    fc.assert(
+      fc.property(fc.integer(), fc.string({ maxLength: 3 }), (n, s) => {
+        for (const f of ["shown", "generic", "member"])
+          expect([f, ex[f]?.(n, s)]).toEqual([f, js[f]?.(n, s)]);
+        for (const r of [
+          { a: s, b: n, c: true },
+          { c: false, b: n, a: s },
+        ])
+          expect(ex.boundary?.(r)).toBe(js.boundary?.(r));
+      }),
+    );
+  });
+});
+
+describe("compare and show of Set, Map and own tags agree with the JS backend (ADR 0238)", () => {
+  const mod = wasmModule(bytesOf(collOrderSrc));
+  const ex = new WebAssembly.Instance(mod, wasmImports(mod)).exports as Record<string, AnyFn>;
+  const js = compileAndEval(
+    collOrderSrc.replaceAll("export let", "let"),
+    "{ sets, removed, maps, nested, tags, shown }",
+  ) as Record<string, AnyFn>;
+  const small = fc.array(fc.integer({ min: 0, max: 9 }), { maxLength: 6 });
+
+  test("over any members", () => {
+    fc.assert(
+      fc.property(small, small, (a, b) => {
+        for (const f of ["sets", "removed", "maps", "nested", "shown"])
+          expect([f, ex[f]?.(a, b)]).toEqual([f, js[f]?.(a, b)]);
+      }),
+      { numRuns: 300 },
+    );
+    for (let a = 0; a < 18; a++)
+      for (let b = 0; b < 18; b++) expect(ex.tags?.(a, b)).toBe(js.tags?.(a, b));
   });
 });
 
@@ -1844,7 +1893,7 @@ describe("structural compare, Array.sort and sortBy agree with the JS backend (A
       "unsupported call to 'Array.sort'",
     ],
     [
-      "export let f = (n: number) => compare(Set.fromArray([n]), Set.fromArray([n]))",
+      'export let f = (n: number) => compare(Map.set("a", Dict.empty, Map.empty), Map.set("a", Dict.set("k", n, Dict.empty), Map.empty))',
       "unsupported call to 'compare'",
     ],
   ])("other types stay diagnostics: %s", (src, text) => {
@@ -1908,16 +1957,16 @@ describe("a local let its uses fix at one type is pinned to it (ADR 0190)", () =
   test.each([
     [
       'export let g = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
-      "g#lam0",
+      3,
     ],
     [
       "export let g = (n: number) => let pair = x => (x, n) in let (a, _) = pair(n) in let (b, _) = pair(true) in b ? a : 0",
-      "g#lam0",
+      1,
     ],
-  ])("uses at two types of a lambda that captures stay a diagnostic: %s", (src, name) => {
-    expect(JSON.stringify(compileWasmSyncWith(src, opts))).toContain(
-      `unsupported type of '${name}'`,
-    );
+  ])("a lambda that captures compiles per type (ADR 0238): %s", (src, want) => {
+    const m = wasmModule(bytesOf(src));
+    const x = new WebAssembly.Instance(m, wasmImports(m)).exports as Record<string, NumFn>;
+    expect(x.g?.(1)).toBe(want);
   });
 });
 
@@ -2018,7 +2067,7 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       "partial application of extern 'g'",
       86,
     ],
-    ["export let f = (n: number) => show({ a: n, b: n })", "show of this type", 30],
+    ["export let f = (n: number) => show((x: number) => x + n)", "show of this type", 30],
     // A failed scrutinee or value takes any type: its arms and uses add none.
     [
       "export let f = (n: number) => switch Map.get(() => n, Map.empty) { | Some(x) => x | None => 0 }",
@@ -2230,11 +2279,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     [
-      "export let f = (n: number) => compare(Map.set(1, n, #{}), Map.set(1, n, #{}))",
-      "call to 'compare'",
-      30,
-    ],
-    [
       "export let f = (x: number) => Set.has(() => x, Set.fromArray([() => 1])) ? x : 0",
       "call to 'Set.has'",
       30,
@@ -2277,16 +2321,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       0,
     ],
     [
-      "export let f = (n: number) => Array.length(Array.sort([Set.fromArray([n])]))",
-      "call to 'Array.sort'",
-      43,
-    ],
-    [
-      'export let f = (n: number) => let k = x => (x, n) in let (a, _) = k(n) in let (s, _) = k("ab") in a + Str.length(s)',
-      "type of 'f#lam0'",
-      38,
-    ],
-    [
       "export let g = (n: number) => let h = (x: number) => x in h == h ? 1 : n",
       "operator 'eq'",
       58,
@@ -2300,11 +2334,6 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "export let f = (s: Set<number>) => Set.size(s)",
       "function, Set, Map or optional record field in the signature of exported 'f'",
       0,
-    ],
-    [
-      "type T = | A(number) | B(number)\nexport let f = (n: number) => switch A(n) { | A(x) | B(x) => x }",
-      "or-pattern with variables",
-      79,
     ],
   ] as const)("%p", (code, message, start) => {
     const result = compileWasmSyncWith(code, opts);
@@ -2461,7 +2490,7 @@ export let mine = x => sq(x)`,
   });
 
   test("a diagnostic points into the module that has it", () => {
-    const dep = "export let ok = x => x\nlet k = (n: number) => show({ a: n, b: n })\n";
+    const dep = "export let ok = x => x\nlet k = (n: number) => show((x: number) => x + n)\n";
     const r = buildGraph(
       {
         "dep.mochi": dep,
@@ -2472,19 +2501,19 @@ export let mine = x => sq(x)`,
     expect(r._tag).toBe("Err");
     const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("dep.mochi'")) : undefined;
     expect(e?.message).toContain("dep.mochi': wasm: unsupported show of this type");
-    expect(dep.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
+    expect(dep.slice(e?.start, e?.end)).toBe("show((x: number) => x + n)");
   });
 
   // The entry sits past its dependency, so its spans are shifted (ADR 0233).
   test("a diagnostic in a later module points into it", () => {
-    const main = `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x)\nlet k = (n: number) => show({ a: n, b: n })\n`;
+    const main = `import { ok } from "./dep.mochi"\nexport let f = (x: number) => ok(x)\nlet k = (n: number) => show((x: number) => x + n)\n`;
     const r = buildGraph(
       { "dep.mochi": "export let ok = x => x\n", "main.mochi": main },
       "main.mochi",
     );
     const e = r._tag === "Err" ? r.error.find((x) => x.message.includes("main.mochi'")) : undefined;
     expect(e?.message).toContain("wasm: unsupported show of this type");
-    expect(main.slice(e?.start, e?.end)).toBe("show({ a: n, b: n })");
+    expect(main.slice(e?.start, e?.end)).toBe("show((x: number) => x + n)");
   });
 
   // Each module infers at its own offsets (ADR 0233).
@@ -2619,15 +2648,20 @@ export let f = (n: number) => viaDep(n) + inc(n) + Array.reduce((a, g) => a + g(
     expect(x.f?.(1)).toBe(1 + 2 + 2 + 100);
   });
 
-  test("an extern with a unit inside another type is a diagnostic", () => {
-    expect(
-      JSON.stringify(
-        compileWasmSyncWith(
-          'extern inspect : Option<unit> -> number = "host" "inspect"\nexport let f = (n: number) => inspect(None) + n',
-          opts,
-        ),
+  test("a unit inside another type crosses to an extern as undefined (ADR 0238)", () => {
+    const m = wasmModule(
+      bytesOf(
+        'extern inspect : Option<unit> -> number = "host" "inspect"\nexport let f = () => inspect(Some(()))',
       ),
-    ).toContain("unsupported type of extern 'inspect'");
+    );
+    const seen: unknown[] = [];
+    const host = { inspect: (o: unknown) => seen.push(o) };
+    const x = new WebAssembly.Instance(m, { ...wasmImports(m), host }).exports as Record<
+      string,
+      AnyFn
+    >;
+    expect(x.f?.()).toBe(1);
+    expect(seen).toStrictEqual([{ _tag: "Some", value: undefined }]);
   });
 
   test("an entry name does not bind a dependency's compare, pi or math (ADR 0198)", () => {
@@ -2695,7 +2729,10 @@ describe("hosts", () => {
         join(dir, "fact.mochi"),
         "export let fact = n => n <= 1 ? 1 : n * fact(n - 1)\n",
       );
-      writeFileSync(join(dir, "bad.mochi"), "export let f = (x: number) => ()\n");
+      writeFileSync(
+        join(dir, "bad.mochi"),
+        "export let f = (x: number) => Map.has(() => x, #{})\n",
+      );
       const ok = Bun.spawnSync([
         process.execPath,
         CLI,
@@ -2715,7 +2752,7 @@ describe("hosts", () => {
       ]);
       expect(bad.exitCode).toBe(1);
       expect(bad.stderr.toString()).toContain(
-        "bad.mochi:1:1: wasm: unsupported unit in the signature",
+        "bad.mochi:1:31: wasm: unsupported call to 'Map.has'",
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -2963,7 +3000,7 @@ describe("Task externs and conversions (PR #259 review)", () => {
 
   test("a show the helpers reject stays a diagnostic next to a Task of its type", () => {
     const result = compileWasmSyncWith(
-      "export let a = () => Task.run(Task.of({ a: 1, b: 2 }))\nexport let s = () => show({ a: 1, b: 2 })",
+      "type R = { a: number, b?: number }\nlet r : R = { a: 1, b: 2 }\nexport let a = () => Task.run(Task.of([1]))\nexport let s = () => show(r)",
       opts,
     );
     const messages = result._tag === "Err" ? result.error.map((d) => d.message) : [];

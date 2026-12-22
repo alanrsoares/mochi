@@ -26,3 +26,7 @@ benchmarks:
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts compile-wasm:wide-array
   - name: "graph-compile:modules"
     exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts graph-compile:modules
+  - name: "compile-wasm:example"
+    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts compile-wasm:example
+  - name: "run-wasm:data"
+    exec: env BUN_JSC_useConcurrentJIT=false BUN_JSC_useConcurrentGC=false bun scripts/bench-case.ts run-wasm:data

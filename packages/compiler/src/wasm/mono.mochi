@@ -21,7 +21,10 @@ import {
   localGroup,
   mapChildren,
   paramNames,
+  rebinds,
   spanKey,
+  synSpan,
+  uniqueLocals,
   withGroup
 } from "./lift.mochi"
 import {
@@ -285,10 +288,6 @@ let memberOf = (ns, names, g) =>
 // A variant that holds a function has none, and the emitter reports it.
 let eqDeep = t => deep(["Dict"], t)
 
-// Whether the type may have a compare function (ADR 0193): it holds no
-// function, `Set`, `Map` or `Dict`.
-let ordDeep = t => deep(["Set", "Map", "Dict"], t)
-
 // Whether the type holds no function and none of the named types.
 let deep = (no, t) => switch widenLits(t) {
   | Types.TyCon(n, args) => !Array.contains(
@@ -313,8 +312,8 @@ let arrayOk = (m, ty) => switch (m, ty) {
   | ("dedupeBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
   | ("dedupe", _) => false
   | ("dedupeBy", _) => false
-  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => ordDeep(e)
-  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => ordDeep(k)
+  | ("sort", Some(Types.TyFn(Types.TyCon("Array", [e]), _))) => eqDeep(e)
+  | ("sortBy", Some(Types.TyFn(Types.TyFn(_, k), _))) => eqDeep(k)
   | ("sort", _) => false
   | ("sortBy", _) => false
   | _ => true
@@ -716,105 +715,342 @@ let isLambda = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
 /// A moved local lambda: its top-level name and statement, and its type.
 type Hoisted = { name: string, stmt: Ast.Stmt, ty: Types.Ty }
 
+/// `global` holds the owner's free references, `moved` the names that moved
+/// lambdas have, and `tvs` the type variables that an owner's instance fixes.
 type HoistCtx = {
   owner: string,
+  tvs: Set<number>,
   global: Set<string>,
+  moved: Set<string>,
   tys: Map<string, Types.Ty>
 }
+
+/// An expression with its lambdas moved out, the moved lambdas, and the types
+/// of the nodes that the move made.
+type HoistOut = { expr: Ast.Expr, out: [Hoisted], typed: [Types.TypeAt] }
+
+/// A lambda to move: its new name, its type, and the locals it captures, each
+/// with its type.
+type HoistMove = { to: string, ty: Types.Ty, caps: [(string, Types.Ty)] }
 
 // The name of a local lambda at `lsp` that `hoistLocals` moves. A lifted
 // name has a `#` and takes its owner's place (ADR 0200).
 let hoistName = (owner, lsp: Ast.Span) => "${owner}#loc${show(lsp.start)}"
 
-// Whether `r` names a top-level binding or the prelude: `global` holds
-// the owner's free references, and a moved lambda is top-level too.
-let isGlobalRef = (c: HoistCtx, moved: [Hoisted], r) =>
-  let (n, rsp) = r in
-    Set.has(
-      refKey(n, rsp),
-      c.global
-    ) || (Array.find(h => h.name == n, moved) |> Option.isSome)
+// The span of the `k`th node that a move makes for the reference at `sp`.
+// The list, map and task lowerings use the low numbers at a shared start.
+let moveSpan = (sp: Ast.Span, k) => synSpan(sp, 1000000 + k)
 
-// `e` with each generic local lambda that captures no local moved out, and
-// the moved lambdas (ADR 0210).
+// The names that `todo` reaches through `next`, each once.
+let reachNames = (todo: [string], seen: [string], next: string -> [string]) => switch todo {
+  | [] => seen
+  | [n, ...more] => Array.contains(n, seen)
+      ? reachNames(more, seen, next)
+      : reachNames(more ++ next(n), seen ++ [n], next)
+}
+
+// Whether each type variable in `t` is one of `tvs`.
+let fixedBy = (tvs: Set<number>, t) =>
+  let free = freeInType(t) in
+    Set.size(
+      free.rv
+    ) == 0 && (Set.toArray(free.tv)
+      |> Array.find(v => !Set.has(v, tvs))
+      |> Option.isNone)
+
+// `caps` as the first parameters of a function of type `ty`.
+let withCaps = (caps: [(string, Types.Ty)], ty) =>
+  caps
+    |> Array.reverse
+    |> Array.reduce((acc, c) => let (_, t) = c in Types.TyFn(t, acc), ty)
+
+// `e` with each reference in `moves` to its top-level function, applied to
+// the captures.
+let applyMoves = (e, moves: Map<string, HoistMove>) =>
+  let capRefs = (m: HoistMove, sp) =>
+    indexed(m.caps)
+      |> map(jc =>
+        let (j, c) = jc in
+        let (n, _) = c in Ast.ERef(n, moveSpan(sp, j + 1))) in
+    switch e {
+      | Ast.ECall(Ast.ERef(n, nsp), args, None, sp) when Map.has(refKey(n, nsp), moves) => let args2 = args
+          |> map(a => applyMoves(a, moves)) in
+          Map.get(refKey(n, nsp), moves)
+            |> Option.mapOr(e, m =>
+              Array.length(m.caps) == 0
+                ? Ast.ECall(Ast.ERef(m.to, nsp), args2, None, sp)
+                : Ast.ECall(
+                  Ast.ERef(m.to, moveSpan(nsp, 0)),
+                  capRefs(m, nsp) ++ args2,
+                  None,
+                  sp
+                ))
+      | Ast.ERef(n, sp) => Map.get(refKey(n, sp), moves)
+          |> Option.mapOr(e, m =>
+            Array.length(m.caps) == 0
+              ? Ast.ERef(m.to, sp)
+              : Ast.ECall(
+                Ast.ERef(m.to, moveSpan(sp, 0)),
+                capRefs(m, sp),
+                None,
+                sp
+              ))
+      | _ => mapChildren(e, x => applyMoves(x, moves))
+    }
+
+// `e` with each generic local lambda that a closure cannot be moved out, and
+// the moved lambdas. One that captures no local moves (ADR 0210), and so does
+// one that its uses need at two types, with its captures as its first
+// parameters (ADR 0238). An outer group moves before the lambdas inside it,
+// so these see its new names.
 let hoistIn = (e, c: HoistCtx) => switch e {
-  | Ast.ELetIn(_, _, _, Ast.ELambda(_, _, _), _, _) => let (group, rest) = localGroup(
+  | Ast.ELetIn(_, ns0, _, Ast.ELambda(_, _, _), _, sp0) => let (group, rest) = localGroup(
       e
     ) in
-    let inner = group |> map(g => hoistIn(groupLambda(g), c)) in
-    let (rest2, restOut) = hoistIn(rest, c) in
-    let below = (inner |> Array.flatMap(r => let (_, o) = r in o)) ++ restOut in
-    let lams = inner |> map(r => let (l, _) = r in l) in
     let names = group |> map(g => g.name) in
-    // A member moves when its type is generic and it names no local but
-    // itself: no sibling, no capture.
-    let moves = zipPairs(group, lams)
-      |> Array.filter(gl =>
-        let (g, l) = gl in
-          (Map.get(spanKey(g.fn.sp), c.tys)
-            |> Option.exists(t =>
-              !concrete(
-                t
-              ))) && !(freeRefs(l, Set.fromArray([g.name]))
-            |> Array.find(r => !isGlobalRef(c, below, r))
-            |> Option.isSome)) in
-    let movedNames = moves |> map(gl => let (g, _) = gl in g.name) in
-    let renames = Map.fromEntries(
-      moves
-        |> Array.flatMap(gl =>
-          let (g, _) = gl in
-          let bound = Set.fromArray(names |> Array.filter(n => n != g.name)) in
-            lams ++ [rest2]
-              |> Array.flatMap(x => freeRefs(x, bound))
-              |> Array.filter(r => let (n, _) = r in n == g.name)
-              |> map(r =>
+    let lams = group |> map(groupLambda) in
+    let tyAt = sp => Map.get(spanKey(sp), c.tys) in
+    let isGeneric = g => tyAt(g.fn.sp) |> Option.exists(t => !concrete(t)) in
+    let nameOf = (r: (string, Ast.Span)) => let (n, _) = r in n in
+    // The captures and group members that each member names.
+    let refsBy = Map.fromEntries(
+      group
+        |> map(g =>
+          (
+            g.name,
+            freeRefs(groupLambda(g), Set.empty)
+              |> Array.filter(r =>
                 let (n, rsp) = r in
-                  (refKey(n, rsp), hoistName(c.owner, g.fn.sp))))
+                  // `freeRefs` gives `r.a` too, next to the local `r`.
+                  !Set.has(
+                    refKey(n, rsp),
+                    c.global
+                  ) && !Set.has(n, c.moved) && !Str.contains(".", n))
+          ))
     ) in
-    let kept = zipPairs(group, lams)
+    let localRefs = (n: string) => Map.getOr([], n, refsBy) in
+    // Each reference to member `n`, in the group's lambdas and after them.
+    let usesOf = n =>
+      let bound = Set.fromArray(names |> Array.filter(m => m != n)) in
+        lams ++ [rest]
+          |> Array.flatMap(x => freeRefs(x, bound))
+          |> Array.filter(r => nameOf(r) == n) in
+    let selfOnly = g =>
+      Array.find(r => nameOf(r) != g.name, localRefs(g.name))
+        |> Option.isNone in
+    let manyTys = g =>
+      let own = freeRefs(groupLambda(g), Set.empty)
+        |> map(r => let (_, rsp) = r in spanKey(rsp))
+        |> Set.fromArray in
+      let ts = usesOf(g.name)
+        |> Array.flatMap(r =>
+          let (_, rsp) = r in
+            Set.has(spanKey(rsp), own)
+              ? []
+              : tyAt(rsp) |> Option.mapOr([], t => [t]))
+        |> Array.dedupe in
+        Array.length(
+          ts
+        ) > 1 || (Array.find(t => !fixedBy(c.tvs, t), ts) |> Option.isSome) in
+    let plain = group |> Array.filter(g => isGeneric(g) && selfOnly(g)) in
+    // A generic sibling that a moved member names moves too.
+    let wanted = loop (ms = group
+      |> Array.filter(g => isGeneric(g) && (selfOnly(g) || manyTys(g)))) {
+      let named = ms |> Array.flatMap(m => localRefs(m.name)) |> map(nameOf) in
+      let have = ms |> map(g => g.name) in
+      let more = group
+        |> Array.filter(g =>
+          isGeneric(
+            g
+          ) && Array.contains(
+            g.name,
+            named
+          ) && !Array.contains(g.name, have)) in
+        Array.length(more) == 0 ? ms : recur(ms ++ more)
+    } in
+    let capsAll = (moved: [string], name: string) =>
+      let isMoved = (n: string) => Array.contains(n, moved) in
+      let refsOf = (n: string) => isMoved(n) ? localRefs(n) : [] in
+        // The captures of `g` and of the members that it reaches.
+        reachNames([name], [], n => refsOf(n) |> map(nameOf))
+          |> Array.flatMap(refsOf)
+          |> Array.filter(r => !isMoved(nameOf(r)))
+          |> map(r => let (n, rsp) = r in (n, tyAt(rsp))) in
+    // The names that an inner binder hides somewhere. A call under it cannot
+    // name such a capture, so the capture goes by an alias.
+    let hidden = Array.length(wanted) == 0
+      ? Set.empty
+      : lams ++ [rest] |> Array.flatMap(rebinds) |> Set.fromArray in
+    let aliasOf = (n: string) =>
+      Set.has(n, hidden) ? "${n}$cap${show(ns0.start)}" : n in
+    // A capture has one type, which its parameter takes. An alias is bound
+    // outside the group, so it cannot stand for a member.
+    let typable = Array.find(
+      g =>
+        let caps = capsAll(wanted |> map(m => m.name), g.name)
+          |> Array.dedupe in
+          Array.length(
+            caps
+          ) != Array.length(
+            caps |> map(ct => let (n, _) = ct in n) |> Array.dedupe
+          ) || (Array.find(
+            ct =>
+              let (n, t) = ct in
+                Option.isNone(
+                  t
+                ) || (Set.has(n, hidden) && Array.contains(n, names)),
+            caps
+          )
+            |> Option.isSome),
+      wanted
+    )
+      |> Option.isNone in
+    let picked = typable ? wanted : plain in
+    let pickedNames = picked |> map(g => g.name) in
+    let moveOf = g =>
+      {
+        to: hoistName(c.owner, g.fn.sp),
+        ty: tyAt(g.fn.sp) |> Option.unwrapOr(Types.tUnit),
+        caps: capsAll(pickedNames, g.name)
+          |> Array.dedupe
+          |> Array.flatMap(ct =>
+            let (n, t) = ct in t |> Option.mapOr([], x => [(aliasOf(n), x)]))
+      } in
+    let hiddenCaps : Map<string, Types.Ty> = Map.fromEntries(
+      picked
+        |> Array.flatMap(g => capsAll(pickedNames, g.name))
+        |> Array.flatMap(ct =>
+          let (n, t) = ct in
+            Set.has(n, hidden) ? t |> Option.mapOr([], x => [(n, x)]) : [])
+    ) in
+    let aliases = indexed(Map.keys(hiddenCaps)) in
+    let toAlias = Map.fromEntries(
+      Map.keys(hiddenCaps) |> map(n => (n, aliasOf(n)))
+    ) in
+    let uses = picked
+      |> Array.flatMap(g =>
+        let m = moveOf(g) in usesOf(g.name) |> map(r => (r, m))) in
+    let moves = Map.fromEntries(
+      uses
+        |> map(rm => let (r, m) = rm in let (n, rsp) = r in (refKey(n, rsp), m))
+    ) in
+    let aliasTypes : [Types.TypeAt] = aliases
+      |> Array.flatMap(jn =>
+        let (j, n) = jn in
+          Map.get(n, hiddenCaps)
+            |> Option.mapOr([], ty =>
+              [
+                { span: moveSpan(ns0, 2 * j), ty, sym: None },
+                { span: moveSpan(ns0, 2 * j + 1), ty, sym: None }
+              ])) in
+    let typed : [Types.TypeAt] = aliasTypes
+      ++ (uses
+        |> Array.flatMap(rm =>
+          let (r, m) = rm in
+          let (_, rsp) = r in
+            Array.length(m.caps) == 0
+              ? []
+              : tyAt(rsp)
+                |> Option.mapOr([], t =>
+                  // A capture's type at this use.
+                  let sub = matchTy(widenLits(m.ty), widenLits(t), noSubst)
+                    |> Option.unwrapOr(noSubst) in
+                  let caps = m.caps
+                    |> map(nt => let (n, ct) = nt in (n, applyTy(sub, ct))) in
+                    [
+                      {
+                        span: moveSpan(rsp, 0),
+                        ty: withCaps(caps, t),
+                        sym: None
+                      }
+                    ]
+                      ++ (indexed(caps)
+                        |> map(jc =>
+                          let (j, nt) = jc in
+                          let (_, ct) = nt in
+                            {
+                              span: moveSpan(rsp, j + 1),
+                              ty: ct,
+                              sym: None
+                            }))))) in
+    let c2 = {
+      ...c,
+      moved: Set.union(
+        c.moved,
+        Set.fromArray(picked |> map(g => moveOf(g).to))
+      ),
+      tys: typed
+        |> Array.reduce((m, t) => Map.set(spanKey(t.span), t.ty, m), c.tys)
+    } in
+    let inner = lams |> map(l => hoistIn(applyMoves(l, moves), c2)) in
+    let after = hoistIn(applyMoves(rest, moves), c2) in
+    let pairs = zipPairs(group, inner) in
+    let kept = pairs
       |> Array.filter(gl =>
-        let (g, _) = gl in !Array.contains(g.name, movedNames)) in
-    let out = moves
+        let (g, _) = gl in !Array.contains(g.name, pickedNames)) in
+    let out = pairs
+      |> Array.filter(gl =>
+        let (g, _) = gl in Array.contains(g.name, pickedNames))
       |> map(gl =>
         let (g, l) = gl in
-        let name = hoistName(c.owner, g.fn.sp) in
+        let m = moveOf(g) in
+        let params = m.caps
+          |> map(nt => let (n, _) = nt in Ast.LPName(n, None)) in
           {
-            name,
+            name: m.to,
             stmt: Ast.SLet(
-              name,
+              m.to,
               g.ns,
               None,
-              rename(l, renames),
+              switch uniqueLocals(l.expr, toAlias) {
+                | Ast.ELambda(ps, b, lsp) => Ast.ELambda(params ++ ps, b, lsp)
+                | x => x
+              },
               false,
               None,
               g.fn.sp
             ),
-            ty: Map.get(spanKey(g.fn.sp), c.tys) |> Option.unwrapOr(Types.tUnit)
+            ty: withCaps(m.caps, m.ty)
           }) in
-      (
-        withGroup(
-          kept |> map(gl => let (g, _) = gl in g),
-          kept |> map(gl => let (_, l) = gl in rename(l, renames)),
-          rename(rest2, renames)
-        ),
-        below ++ out
-      )
-  | _ => let rs = children(e)
-      |> map(ch =>
-        let (x2, o) = hoistIn(ch, c) in { orig: ch, expr: x2, out: o }) in
+      {
+        expr: aliases
+          |> Array.reduce(
+            (acc, jn) =>
+              let (j, n) = jn in
+                Ast.ELetIn(
+                  aliasOf(n),
+                  moveSpan(ns0, 2 * j),
+                  None,
+                  Ast.ERef(n, moveSpan(ns0, 2 * j + 1)),
+                  acc,
+                  sp0
+                ),
+            withGroup(
+              kept |> map(gl => let (g, _) = gl in g),
+              kept |> map(gl => let (_, l) = gl in l.expr),
+              after.expr
+            )
+          ),
+        out: (inner |> Array.flatMap(x => x.out)) ++ after.out ++ out,
+        typed: typed ++ (inner |> Array.flatMap(x => x.typed)) ++ after.typed
+      }
+  | _ => let rs = children(e) |> map(ch => { orig: ch, res: hoistIn(ch, c) }) in
     // A child that moved nothing is unchanged. Search only the changed
     // ones: `==` is structural, so a search of all is quadratic in deep
     // compares on a wide node such as a long array literal.
-    let changed = rs |> Array.filter(r => Array.length(r.out) > 0) in
+    let changed = rs |> Array.filter(r => Array.length(r.res.out) > 0) in
       Array.length(changed) == 0
-        ? (e, [])
-        : (
-          mapChildren(e, ch =>
+        ? { expr: e, out: [], typed: [] }
+        : {
+          expr: mapChildren(e, ch =>
             Array.find(r => r.orig == ch, changed)
-              |> Option.mapOr(ch, r => r.expr)),
-          changed |> Array.flatMap(r => r.out)
-        )
+              |> Option.mapOr(ch, r => r.res.expr)),
+          out: changed |> Array.flatMap(r => r.res.out),
+          typed: changed |> Array.flatMap(r => r.res.typed)
+        }
 }
+
+let indexed = xs => zipPairs(Array.range(0, Array.length(xs)), xs)
 
 // Pairs of the elements at each index of `xs` and `ys`.
 let zipPairs = (xs, ys) =>
@@ -824,9 +1060,9 @@ let zipPairs = (xs, ys) =>
       | _ => []
     })
 
-/// The program with each local lambda that is generic and captures no local
-/// moved to a top-level function before its owner, and `env` with its scheme
-/// (ADR 0210). Mono then compiles one copy per type that its uses need, as
+/// The program with the local lambdas that `hoistIn` moves as top-level
+/// functions before their owner, `env` with their schemes, and the types of
+/// the nodes that the moves made (ADR 0210, 0238). Mono then compiles one copy per type that its uses need, as
 /// for any generic function, where a span table holds one type per span.
 let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt]) =>
   let tys = Map.fromEntries(typed |> map(t => (spanKey(t.span), t.ty))) in
@@ -837,11 +1073,23 @@ let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt
               freeRefs(value, Set.empty)
                 |> map(r => let (g, rsp) = r in refKey(g, rsp))
             ) in
-            let (value2, out) = hoistIn(value, { owner: n, global, tys }) in
+            let moved = hoistIn(
+              value,
               {
+                owner: n,
+                tvs: Map.get(n, env)
+                  |> Option.mapOr(Set.empty, sc => freeInType(sc.ty).tv),
+                global,
+                moved: Set.empty,
+                tys
+              }
+            ) in
+            let out = moved.out in
+              {
+                made: acc.made ++ moved.typed,
                 stmts: acc.stmts
                   ++ (out |> map(h => h.stmt))
-                  ++ [Ast.SLet(n, nsp, annot, value2, exported, doc, sp)],
+                  ++ [Ast.SLet(n, nsp, annot, moved.expr, exported, doc, sp)],
                 env: out
                   |> Array.reduce(
                     (m, h) =>
@@ -864,7 +1112,7 @@ let hoistLocals = (stmts, env: Map<string, Schemes.Scheme>, typed: [Types.TypeAt
               }
           | other => { ...acc, stmts: acc.stmts ++ [other] }
         },
-        { stmts: [], env }
+        { stmts: [], env, made: [] }
       )
 
 let isGeneric = (sc: Schemes.Scheme) =>
@@ -954,7 +1202,7 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
         )
       | other => other
     }) in
-  let pinned = pinLets(stmts, typed) in
+  let pinned = pinLets(stmts, typed ++ hoisted.made) in
   let libPinned = pinLets(libStmts, lib.typed) in
   let spanTys = Map.fromEntries(
     pinned.typed |> map(t => (spanKey(t.span), t.ty))
@@ -1194,7 +1442,9 @@ export let monomorphize = (stmts0, env0: Map<string, Schemes.Scheme>, typed: [Ty
   let (items0, st0) = roots in
     // `instTys` holds one array per instance, joined at the end: a join per
     // instance copies the whole of it each time.
-    loop (i = 0, items = [], vals = #{}, st = st0, instTys = []) {
+    loop (i = 0, items = [], vals = #{}, st = st0, instTys = [
+      hoisted.made |> map(t => t.ty)
+    ]) {
       switch Array.get(i, st.queue) {
         | Some(q) => switch Map.get(q.generic, fns) {
             | Some(f) => let base = switch f.stmt {

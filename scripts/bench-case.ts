@@ -62,6 +62,13 @@ const CASES: Record<string, () => void | Promise<void>> = {
     const opts = { open: false, runtime: true, docs: true, moduleExt: ".js", strictEntry: false };
     ok("wide-array", compileWasmSyncWith(src, opts));
   },
+  "compile-wasm:example": async () => {
+    const { compileWasmSyncWith } = await import("@mochi/compiler/compile/sync");
+    const { defaultOptions } = await import("@mochi/compiler/extensions");
+    ok("example", compileWasmSyncWith(read(EXAMPLE), defaultOptions));
+  },
+  // Collections, closures, sorts and strings in the emitted module.
+  "run-wasm:data": async () => (await import("./lib/bench-wasm")).runDataKernels(repoPath(".")),
   "fmt:bootstrap-parser": async () => {
     const { format } = await import("@mochi/dx/format");
     const { vendorPluginsFor } = await import("./lib/plugins");

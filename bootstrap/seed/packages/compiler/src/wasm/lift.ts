@@ -1212,6 +1212,24 @@ const patNames: (p: Pattern) => string[] = (p: Pattern) => {
   }
 };
 /**
+ * Every name that a binder in `e` binds.
+ */
+export const rebinds: (e: Expr) => string[] = (e: Expr) => {
+  const own: string[] = ((_v) =>
+    _v._tag === "ELambda"
+      ? (({ params }) => _Array_flatMap(paramBinds, params))(_v)
+      : _v._tag === "ELetIn"
+        ? (({ name: n }) => [n])(_v)
+        : _v._tag === "ELetBind"
+          ? (({ param }) => paramBinds(param))(_v)
+          : _v._tag === "EMatch"
+            ? (({ arms }) => _Array_flatMap((a: MatchArm) => patNames(a.pattern), arms))(_v)
+            : _v._tag === "ELoop"
+              ? (({ params }) => map((p: LoopParam) => p.name, params))(_v)
+              : ([] as string[]))(e);
+  return concat(own, _Array_flatMap(rebinds, children(e)));
+};
+/**
  * The expressions of an interpolation's parts, in order.
  */
 export const interpExprs: (parts: InterpPart[]) => Expr[] = (parts: InterpPart[]) =>
