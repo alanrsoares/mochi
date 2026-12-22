@@ -187,12 +187,11 @@ export let braced = (open, close, items) =>
 let parenIf = (cond, d) => cond ? cat([txt("("), d, txt(")")]) : d
 
 /// A callee / operand needs parens when dropping them would reparse to a
-/// different tree: a lambda or ternary binds looser than application, and a
+/// different tree: an open-ended form binds looser than application, and a
 /// nested pipe would re-associate.
 let loosePrefix = (cts: Ctx, e) => switch e {
-  | Ast.ETernary(_, _, _, _) => true
   | Ast.EPipe(_, _, _, _) => true
-  | _ => cts->printsAsLambda(e)
+  | _ => cts->isOpenEnded(e)
 }
 
 /// `LPSpanned` carries binder spans for the IDE; the printer only wants the shape.
@@ -937,21 +936,22 @@ let binOpInfo = name => switch name {
 
 let isLambdaExpr = e => switch e { | Ast.ELambda(_, _, _) => true | _ => false }
 
-/// False when the lambda eta-contracts to a partial: it then prints as a call,
-/// which needs no parens. Keeping this in step with `lambdaD` is what makes the
-/// layout a fixpoint (ADR 0091).
+/// False when the lambda prints as a section, which brings its own parens, or
+/// eta-contracts to a partial: that prints as a call, which needs none. Keeping
+/// this in step with `lambdaD` is what makes the layout a fixpoint (ADR 0091).
 let printsAsLambda = (cts: Ctx, e) => switch e {
-  | Ast.ELambda(params, body, _) => cts.etaSkip || Option.isNone(
-      cts->etaPartial(params, body)
-    )
+  | Ast.ELambda(params, body, _) => Option.isNone(
+      sectionParts(params, body)
+    ) && (cts.etaSkip || Option.isNone(cts->etaPartial(params, body)))
   | _ => false
 }
 
-/// Forced parens for an infix operand: a lambda or ternary binds looser than
-/// any operator. A pipe is NOT here — it carries a precedence of its own.
-let isLambdaOrTernary = (cts: Ctx, e) => switch e {
+/// Forced parens for an infix operand: a lambda, a ternary or a `let … in`
+/// extends as far right as it can, so it would swallow what follows. A pipe is
+/// NOT here — it carries a precedence of its own.
+let isOpenEnded = (cts: Ctx, e) => switch e {
   | Ast.ETernary(_, _, _, _) => true
-  | _ => cts->printsAsLambda(e)
+  | _ => printsAsLet(e) || cts->printsAsLambda(e)
 }
 
 // Annotated, not inferred: a match scrutinee only gets a TS type predicate when
@@ -1007,11 +1007,11 @@ let infixPrec = e => switch pipePrecOf(e) {
     }
 }
 
-/// An operand of an infix operator. A lambda or ternary always parenthesizes;
+/// An operand of an infix operator. An open-ended form always parenthesizes;
 /// otherwise precedence decides, with the right operand also parenthesizing at
 /// EQUAL precedence, since every infix operator here is left-associative.
 let binOperandD = (cts, e, parentPrec, isRight) =>
-  cts->isLambdaOrTernary(e)
+  cts->isOpenEnded(e)
     ? cat([txt("("), cts->exprD(e), txt(")")])
     : switch infixPrec(e) {
       | Some(prec) => parenIf(
@@ -1022,9 +1022,9 @@ let binOperandD = (cts, e, parentPrec, isRight) =>
     }
 
 /// A pipe's left operand parenthesizes when dropping the parens would reparse:
-/// a looser infix (`(a ++ b)->f`), a nested pipe, or a lambda / ternary.
+/// a looser infix (`(a ++ b)->f`), a nested pipe, or an open-ended form.
 let pipeLeftD = (cts, e, parentPrec) =>
-  cts->isLambdaOrTernary(e)
+  cts->isOpenEnded(e)
     ? cat([txt("("), cts->exprD(e), txt(")")])
     : switch infixPrec(e) {
       | Some(prec) => parenIf(prec < parentPrec, cts->exprD(e))
@@ -1222,7 +1222,7 @@ let isSectionParam = p => switch unspan(p) {
 
 let isRef = (e, name) => switch e { | Ast.ERef(n, _) => n == name | _ => false }
 
-let sectionParts = body => switch neqOperands(body) {
+let sectionInfix = body => switch neqOperands(body) {
   | Some((l, r)) => Some(({ symbol: "!=", prec: NEQ_PREC }, l, r))
   | None => switch binOpOf(body) {
       | None => None
@@ -1233,37 +1233,38 @@ let sectionParts = body => switch neqOperands(body) {
     }
 }
 
-let sectionOf = (cts, params, body) => switch params {
+let sectionParts = (params, body) => switch params {
   | [only] => isSectionParam(only)
-      ? switch sectionParts(body) {
-        | None => None
-        | Some((info, l, r)) => let lIsParam = isRef(l, "$s") in
-          let rIsParam = isRef(r, "$s") in
-            // Both or neither: not a section.
-            lIsParam == rIsParam
-              ? None
-              : lIsParam
-              ? Some(
-                cat(
-                  [
-                    txt("(${info.symbol} "),
-                    cts->binOperandD(r, info.prec, true),
-                    txt(")")
-                  ]
-                )
-              )
-              : Some(
-                cat(
-                  [
-                    txt("("),
-                    cts->binOperandD(l, info.prec, false),
-                    txt(" ${info.symbol})")
-                  ]
-                )
-              )
+      ? switch sectionInfix(body) {
+        | Some((_, l, r)) when // Both or neither: not a section.
+isRef(l, "$s") == isRef(r, "$s") => None
+        | parts => parts
       }
       : None
   | _ => None
+}
+
+let sectionOf = (cts, params, body) => switch sectionParts(params, body) {
+  | None => None
+  | Some((info, l, r)) => isRef(l, "$s")
+      ? Some(
+        cat(
+          [
+            txt("(${info.symbol} "),
+            cts->binOperandD(r, info.prec, true),
+            txt(")")
+          ]
+        )
+      )
+      : Some(
+        cat(
+          [
+            txt("("),
+            cts->binOperandD(l, info.prec, false),
+            txt(" ${info.symbol})")
+          ]
+        )
+      )
 }
 
 /// `($x) => g(f($x))` — the shape `>>` desugars to.
@@ -1468,7 +1469,7 @@ let plainLambdaD = (cts, params, body) =>
 
 let condD = (cts, c) => switch c {
   | Ast.ETernary(_, _, _, _) => cat([txt("("), cts->exprD(c), txt(")")])
-  | _ => cts->exprD(c)
+  | _ => parenIf(printsAsLet(c), cts->exprD(c))
 }
 
 /// A commented branch drops to its own indented line, so the comment stays
@@ -1653,7 +1654,7 @@ let lastArgHugs = body => switch body {
 }
 
 let callArgsD = (cts, fn, args, origin, asCallee) => switch cts->refoldCall(fn, args) {
-  | Some(d) => d
+  | Some(d) => parenIf(asCallee, d)
   | None =>
     // `f(a)(b)` -> `f(a, b)` for a flat callable (ADR 0065). The result carries a
     // single argument group, so this recurses at most once.
@@ -1723,9 +1724,14 @@ let calleeD = (cts, e) => switch cts->hooked(e) {
 let operandD = (cts, e) => parenIf(cts->loosePrefix(e), cts->exprD(e))
 
 /// A record in member position is ambiguous with a block, so it parenthesizes
-/// where a callee would not.
+/// where a callee would not. A refolded operator or `let` ends in an operand
+/// that would take the field for itself.
 let memberD = (cts, e) => switch e {
   | Ast.ERecord(_, _, _) => cat([txt("("), cts->exprD(e), txt(")")])
+  | Ast.ECall(fn, args, _, _) => parenIf(
+      Option.isSome(cts->refoldCall(fn, args)),
+      cts->exprD(e)
+    )
   | _ => parenIf(cts->loosePrefix(e), cts->exprD(e))
 }
 

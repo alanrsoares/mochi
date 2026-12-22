@@ -32,7 +32,7 @@ testEach("fast pipe needs a call on its right and suggests |>", [
 })
 
 test("ordinary pipe accepts what fast pipe rejects", () => {
-  assertEq(8, 5 |> ((+ 3)));
+  assertEq(8, 5 |> (+ 3));
   let inc = x => x + 1 in assertEq(6, 5 |> inc)
 })
 
@@ -59,22 +59,22 @@ testEach("the formatter keeps fast pipe snug", [
 ], c => assertEq(c.want, formatted(c.src)))
 
 test("a left section fixes the left operand", () => {
-  assertEq(42, 21 |> ((2 *)));
-  assertEq("Hello, world", "world" |> (("Hello, " ++)));
-  assertEq(true, 20 |> ((10 <)));
-  assertEq(3, 2 |> ((5 -)))
+  assertEq(42, 21 |> (2 *));
+  assertEq("Hello, world", "world" |> ("Hello, " ++));
+  assertEq(true, 20 |> (10 <));
+  assertEq(3, 2 |> (5 -))
 })
 
 test("a right section fixes the right operand", () => {
-  assertEq(15, 10 |> ((+ 5)));
-  assertEq(false, -3 |> ((> 0)));
+  assertEq(15, 10 |> (+ 5));
+  assertEq(false, -3 |> (> 0));
   assertEq([false, true], [0, 1] |> map((!= 0)));
   // `(+ 2 * 3)` adds the whole product.
-  assertEq(7, 1 |> ((+ 2 * 3)))
+  assertEq(7, 1 |> (+ 2 * 3))
 })
 
 test("left and right sections of `/` differ, and `(- 2)` is a number", () => {
-  assertEq([0.2, 5], [10 |> ((2 /)), 10 |> ((/ 2))]);
+  assertEq([0.2, 5], [10 |> (2 /), 10 |> (/ 2)]);
   assertEq(-2, valueOf("a", "let a = (- 2)"))
 })
 
@@ -105,8 +105,8 @@ test("&& and || share one precedence and group left to right", () => {
 })
 
 test("a section of && or || is a value", () => {
-  assertEq([true, true], [false |> ((true ||)), true |> ((|| false))]);
-  assertEq([false, false], [false |> ((&& true)), true |> ((false &&))])
+  assertEq([true, true], [false |> (true ||), true |> (|| false)]);
+  assertEq([false, false], [false |> (&& true), true |> (false &&)])
 })
 
 test("`and` and `or` are first-class eager helpers", () => {
