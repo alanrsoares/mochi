@@ -1,0 +1,171 @@
+// packages/compiler/src/wasm/extern.mochi — an `extern` as an import or an inline instruction
+// (ADR 0175, 0208, 0216).
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as Layout from "./layout.mochi"
+import * as Context from "./context.mochi"
+import {
+  RI32,
+  RNever,
+  RRef,
+  RStr,
+  arity,
+  indexed,
+  isRef,
+  structGet,
+  uleb,
+  unsupported,
+  utf8,
+  valType,
+  vec
+} from "./code.mochi"
+import { allSome, repOf, resultOf } from "./keys.mochi"
+import { paramTys } from "./layout.mochi"
+import { XAny, XRep, XUnit } from "./context.mochi"
+import { bndReach, converts, outerRep } from "./boundary.mochi"
+
+// An extern's parameter type on the JS side: a bool or a struct crosses as
+// a JS value (ADR 0206).
+export let jsParam = r => r == RI32 || isRef(r) ? RStr : r
+
+// An extern's position: a type variable, a unit, or a rep.
+let xPos = (t, tys) => switch t {
+  | Types.TyVar(_) => Some(XAny)
+  | Types.TyCon("unit", []) => Some(XUnit)
+  | _ => repOf(t, tys.bases) |> Option.map(r => XRep(r))
+}
+
+// The reps of an extern's `XRep` positions, as a signature.
+let xSig = (ps: [Context.WasmXPos], r: Context.WasmXPos) =>
+  let repOfX = p => switch p { | XRep(x) => [x] | _ => [] } in
+    {
+      params: Array.flatMap(repOfX, ps),
+      result: repOfX(r) |> Array.head |> Option.unwrapOr(RI32)
+    }
+
+// A `get` or `set` of field `label` on a record receiver of rep `r`: its
+// struct type and field index, when the field has rep `field`.
+let recField = (tys, r, label, field) => switch r {
+  | RRef(i) => Map.get(i, tys.names)
+      |> Option.flatMap(k => Map.get(k, tys.recs))
+      |> Option.flatMap(rec =>
+        indexed(rec.labels)
+          |> Array.find(jl =>
+            let (j, l) = jl in
+              l == label && Array.get(j, rec.fields) == Some(field))
+          |> Option.map(jl => let (j, _) = jl in (i, j)))
+  | _ => None
+}
+
+// A `get` or `set` extern on a record is a struct op in place (ADR 0216):
+// JS reads and writes the object itself, not a converted copy.
+let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) =>
+  let label = Str.slice(10, Str.length(modName), modName) in
+    switch (Str.startsWith("mochi:get:", modName), Str.startsWith("mochi:set:", modName), ps, r) {
+      | (true, _, [XRep(rcv)], XRep(f)) => recField(tys, rcv, label, f)
+          |> Option.map(ij => let (i, j) = ij in structGet(i, j))
+      | (_, true, [XRep(rcv), XRep(f)], XUnit) => recField(tys, rcv, label, f)
+          |> Option.map(ij => let (i, j) = ij in [251, 5] ++ uleb(i) ++ uleb(j))
+      | _ => None
+    }
+
+// An extern as an imported function, an imported global or a struct op,
+// or why it cannot be one. A value extern (`extern pi : number`) is an
+// immutable global: `f64` for a number, else an `externref` that converts
+// at each read as a result does (ADR 0216). A struct parameter or result converts at the boundary when every
+// struct type it reaches converts (ADR 0180, ADR 0206). The host makes the
+// `get`, `set`, `send` and `new` imports from their module names.
+export let externOf = (name, modName, imported, env: Map<string, Schemes.Scheme>, tys, sp) =>
+  let n = Map.get(name, env) |> Option.mapOr(0, sc => arity(sc.ty)) in
+  let pos = Map.get(name, env)
+    |> Option.flatMap(sc =>
+      paramTys(sc.ty, n)
+        |> Option.flatMap(ps => allSome(ps |> map(p => xPos(p, tys))))
+        |> Option.flatMap(ps =>
+          xPos(resultOf(sc.ty), tys) |> Option.map(r => (ps, r)))) in
+  let converts = (x: Layout.WasmSig) =>
+    !isRef(
+      x.result
+    ) && Option.isNone(
+      Array.find(isRef, x.params)
+    ) || Option.isSome(bndReach(tys, x)) in
+    Option.isNone(utf8(modName)) || Option.isNone(utf8(imported))
+      ? unsupported(
+        "extern '${name}' with a lone surrogate in its module or name",
+        sp
+      )
+      : switch pos {
+        | Some(([], XRep(r))) when r != RNever && converts(xSig([], XRep(r))) => Ok(
+            {
+              name,
+              params: [],
+              result: XRep(r),
+              sig: xSig([], XRep(r)),
+              imp: None,
+              op: [],
+              val: Some(
+                { name: imported, module: modName, ty: valType(jsParam(r)) }
+              )
+            }
+          )
+        | Some((ps, r)) when n > 0 && r != XRep(RNever) => switch inlineOp(modName, ps, r, tys) {
+            | Some(op) => Ok(
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: None,
+                  op,
+                  val: None
+                }
+              )
+            | None when converts(xSig(ps, r)) => Ok(
+                {
+                  name,
+                  params: ps,
+                  result: r,
+                  sig: xSig(ps, r),
+                  imp: Some(
+                    {
+                      name: imported,
+                      module: modName,
+                      ty: [96]
+                        ++ vec(
+                          ps
+                            |> Array.flatMap(p => switch p {
+                              | XRep(x) => [valType(jsParam(x))]
+                              | XUnit => []
+                              | XAny => [[111]]
+                            })
+                        )
+                        ++ switch r {
+                          | XRep(x) => [1] ++ valType(outerRep(x))
+                          | XUnit => [0]
+                          | XAny => [1, 111]
+                        }
+                    }
+                  ),
+                  op: [],
+                  val: None
+                }
+              )
+            | None => unsupported(
+                "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+                sp
+              )
+          }
+        | _ => unsupported(
+            "type of extern '${name}' (a function whose records, variants and arrays convert to JS values)",
+            sp
+          )
+      }
+
+// The prelude's `floor`, `ceil` and `abs` on a number: f64.floor 0x9C,
+// f64.ceil 0x9B, f64.abs 0x99.
+export let mathOp = name => switch name {
+  | "floor" => Some(156)
+  | "ceil" => Some(155)
+  | "abs" => Some(153)
+  | _ => None
+}

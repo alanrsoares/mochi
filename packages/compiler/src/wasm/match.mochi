@@ -1,0 +1,329 @@
+// packages/compiler/src/wasm/match.mochi — a pattern as tests to run and variables to bind.
+//
+// It emits no arm bodies, so it does not depend on `gen.mochi`.
+import * as Ast from "../ast/ast.mochi"
+import * as Context from "./context.mochi"
+import {
+  RF64,
+  RI32,
+  RNever,
+  RRef,
+  RStr,
+  arrCopy,
+  arrGet,
+  arrLen,
+  arrNewDefault,
+  f64Bytes,
+  get,
+  indexed,
+  join,
+  refCast,
+  sleb,
+  structGet,
+  tee,
+  uleb,
+  unsupported,
+  valType,
+  vec
+} from "./code.mochi"
+import { tupleFields } from "./keys.mochi"
+import {
+  allOk,
+  andAll,
+  arrOf,
+  ctorAt,
+  fieldOf,
+  recOf,
+  strConst
+} from "./context.mochi"
+
+let patKind = p => switch p {
+  | Ast.PUnit(_) => "unit pattern"
+  | Ast.PStr(_, _) => "string pattern"
+  | Ast.PTuple(_, _) => "tuple pattern"
+  | Ast.PRecord(_, _) => "record pattern"
+  | Ast.PArr(_, _, _) => "array pattern"
+  | Ast.PList(_, _, _) => "list pattern"
+  | Ast.PCtor(_, _, Some(_), _) => "qualified constructor pattern"
+  | Ast.PCtor(name, _, None, _) => "constructor pattern '${name}' (only on a variant of a known type)"
+  | _ => "pattern"
+}
+
+// The parser keeps the same helper private: the bootstrap test sandbox
+// rebuilds `Ast` from its constructors only.
+let patSpan = p => switch p {
+  | Ast.PWild(sp) => sp
+  | Ast.PUnit(sp) => sp
+  | Ast.PBind(_, sp) => sp
+  | Ast.PAs(_, _, _, sp) => sp
+  | Ast.PLit(_, _, sp) => sp
+  | Ast.PBool(_, sp) => sp
+  | Ast.PStr(_, sp) => sp
+  | Ast.PTuple(_, sp) => sp
+  | Ast.PRecord(_, sp) => sp
+  | Ast.PCtor(_, _, _, sp) => sp
+  | Ast.PArr(_, _, sp) => sp
+  | Ast.PList(_, _, sp) => sp
+  | Ast.POr(_, sp) => sp
+}
+
+let orAll = cs => switch cs {
+  | [] => [65, 0]
+  | [c] => c
+  | [c, ...rest] => c ++ [4, 127, 65, 1, 5] ++ orAll(rest) ++ [11]
+}
+
+// The code that the first alternative whose tests pass gives, as one value of
+// value type `rep`: 0x04 if … 0x05 else … 0x0B. The whole or-pattern has
+// matched before a variable loads, so the last alternative needs no test.
+let orPick = (plans: [Context.WasmPlan], rep, code) => switch plans {
+  | [] => [0]
+  | [pl] => code(pl)
+  | [pl, ...rest] => andAll(pl.checks)
+      ++ [4]
+      ++ valType(rep)
+      ++ code(pl)
+      ++ [5]
+      ++ orPick(rest, rep, code)
+      ++ [11]
+}
+
+// The variables of an or-pattern: each alternative binds the same names, and
+// each loads its value from the alternative that matched.
+let orBinds = (plans: [Context.WasmPlan]) =>
+  let first = Array.head(plans) |> Option.mapOr([], pl => pl.binds) in
+    first
+      |> map(b =>
+        let at = (pl: Context.WasmPlan) =>
+          pl.binds |> Array.find(x => x.name == b.name) |> Option.unwrapOr(b) in
+        let rep = plans
+          |> Array.reduce((r, pl) => join(r, at(pl).rep), RNever) in
+          {
+            name: b.name,
+            path: orPick(plans, rep, pl => at(pl).path),
+            rep,
+            slice: // Any alternative may slice. One that does not starts at 0.
+            plans
+              |> Array.find(pl => at(pl).slice |> Option.isSome)
+              |> Option.flatMap(pl => at(pl).slice)
+              |> Option.map(sl =>
+                {
+                  arr: sl.arr,
+                  from: orPick(plans, RI32, pl =>
+                    at(pl).slice |> Option.mapOr([65, 0], x => x.from))
+                })
+          })
+
+// A pattern against the value `path` loads. A constructor tests its tag first,
+// so the casts in its payload's tests run only on a value of that constructor.
+// Literal tests are `===`: 0 matches -0 and NaN matches nothing (f64.eq 0x61).
+// A scrutinee that never returns (`RNever`) admits any literal or constructor:
+// its arms are dead, and a payload's variables take `RNever` too.
+export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
+  | Ast.PTuple(ps, sp) => patPlan(
+      ctx,
+      Ast.PRecord(
+        tupleFields(ps)
+          |> map(lq => let (l, q) = lq in { label: l, labelSpan: sp, pat: q }),
+        sp
+      ),
+      path,
+      rep
+    )
+  | Ast.PWild(_) => Ok({ checks: [], binds: [] })
+  | Ast.PBind(name, _) => Ok(
+      { checks: [], binds: [{ name, path, rep, slice: None }] }
+    )
+  | Ast.PAs(inner, name, _, _) => patPlan(ctx, inner, path, rep)
+      |> Result.map(pl =>
+        { ...pl, binds: pl.binds ++ [{ name, path, rep, slice: None }] })
+  | Ast.PLit(v, _, _) when rep == RF64 || rep == RNever => Ok(
+      { checks: [path ++ [68] ++ f64Bytes(v) ++ [97]], binds: [] }
+    )
+  | Ast.PBool(v, _) when rep == RI32 || rep == RNever => Ok(
+      { checks: [v ? path : path ++ [69]], binds: [] }
+    )
+  | Ast.PStr(v, sp) when rep == RStr || rep == RNever => switch (strConst(ctx, v), Map.get("equals", ctx.imports)) {
+      | (Some(c), Some(i)) => Ok(
+          { checks: [path ++ c ++ [16] ++ uleb(i)], binds: [] }
+        )
+      | _ => unsupported("string pattern (import missing)", sp)
+    }
+  | Ast.PCtor(_, args, None, _) when rep == RNever => let? subs = args
+      |> map(a => patPlan(ctx, a, path, RNever))
+      |> allOk in
+      Ok({ checks: [], binds: Array.flatMap(pl => pl.binds, subs) })
+  | Ast.PCtor(name, args, None, sp) => switch ctorAt(ctx, name, rep) {
+      | Some(c) => let field = path ++ refCast(c.idx) in
+        let? subs = indexed(args)
+          |> map(ja =>
+            let (j, a) = ja in
+              patPlan(
+                ctx,
+                a,
+                field ++ structGet(c.idx, j + 1),
+                Array.get(j, c.fields) |> Option.unwrapOr(RF64)
+              ))
+          |> allOk in
+          Ok(
+            {
+              checks: [
+                path ++ structGet(c.base, 0) ++ [65] ++ sleb(c.tag) ++ [70]
+              ]
+                ++ Array.flatMap(pl => pl.checks, subs),
+              binds: Array.flatMap(pl => pl.binds, subs)
+            }
+          )
+      | None => unsupported(patKind(p), sp)
+    }
+  | Ast.PRecord(pfs, sp) => let sub = pf => switch (rep, recOf(ctx, rep)) {
+      | (RNever, _) => patPlan(ctx, pf.pat, path, RNever)
+      | (_, Some(r)) => switch fieldOf(r, pf.label) {
+          | Some((j, frep)) => patPlan(
+              ctx,
+              pf.pat,
+              path ++ structGet(r.idx, j),
+              frep
+            )
+          | None => unsupported(
+              "record pattern field '${pf.label}'",
+              pf.labelSpan
+            )
+        }
+      | _ => unsupported(patKind(p), sp)
+    } in
+    let? subs = pfs |> map(sub) |> allOk in
+      Ok(
+        {
+          checks: Array.flatMap(pl => pl.checks, subs),
+          binds: Array.flatMap(pl => pl.binds, subs)
+        }
+      )
+  | Ast.PArr(elems, rest, sp) => switch (rep, arrOf(ctx, rep)) {
+      | (RNever, _) => let? subs = elems
+          |> map(e => patPlan(ctx, e, path, RNever))
+          |> allOk in
+        // A rest binds too, so the dead arm's uses of it resolve.
+        let? restBinds = switch rest {
+          | Some(Ast.PBind(name, _)) => Ok(
+              [{ name, path, rep: RNever, slice: None }]
+            )
+          | Some(Ast.PWild(_)) => Ok([])
+          | None => Ok([])
+          | Some(other) => unsupported("array rest pattern", patSpan(other))
+        } in
+          Ok(
+            {
+              checks: [],
+              binds: Array.flatMap(pl => pl.binds, subs) ++ restBinds
+            }
+          )
+      | (_, Some(a)) => let n = Array.length(elems) in
+        // The length test first, so each element's load is in bounds.
+        let? subs = indexed(elems)
+          |> map(je =>
+            let (j, e) = je in
+              patPlan(ctx, e, path ++ [65] ++ sleb(j) ++ arrGet(a), a.elem))
+          |> allOk in
+        let? restBinds = switch rest {
+          | None => Ok([])
+          | Some(Ast.PWild(_)) => Ok([])
+          | Some(Ast.PBind(name, _)) => Ok(
+              [
+                {
+                  name,
+                  path,
+                  rep: RRef(a.idx),
+                  slice: Some({ from: [65] ++ sleb(n), arr: a.idx })
+                }
+              ]
+            )
+          | Some(other) => unsupported("array rest pattern", patSpan(other))
+        } in
+          Ok(
+            {
+              checks: [
+                path
+                  ++ arrLen
+                  ++ [65]
+                  ++ sleb(n)
+                  ++ [Option.isSome(rest) ? 79 : 70]
+              ]
+                ++ Array.flatMap(pl => pl.checks, subs),
+              binds: Array.flatMap(pl => pl.binds, subs) ++ restBinds
+            }
+          )
+      | _ => unsupported(patKind(p), sp)
+    }
+  | Ast.POr(alts, _) => let? plans = alts
+      |> map(a => patPlan(ctx, a, path, rep))
+      |> allOk in
+    let binds = orBinds(plans) in
+      Array.length(Array.filter(pl => Array.length(pl.checks) == 0, plans)) > 0
+        ? Ok({ checks: [], binds })
+        : Ok({ checks: [orAll(plans |> map(pl => andAll(pl.checks)))], binds })
+  | other => unsupported(patKind(other), patSpan(other))
+}
+
+// Whether a pattern's head can match constructor tag `t`, and the
+// constructor count of the variant a head names.
+let canMatch = (ctx: Context.WasmCtx, p, rep, t) => switch p {
+  | Ast.PCtor(name, _, _, _) => ctorAt(ctx, name, rep)
+      |> Option.mapOr(false, c => c.tag == t)
+  | Ast.PWild(_) => true
+  | Ast.PBind(_, _) => true
+  | Ast.PAs(inner, _, _, _) => canMatch(ctx, inner, rep, t)
+  | Ast.POr(alts, _) => Array.length(
+      Array.filter(a => canMatch(ctx, a, rep, t), alts)
+    ) > 0
+  | _ => false
+}
+
+let headCount = (ctx: Context.WasmCtx, p, rep) => switch p {
+  | Ast.PCtor(name, _, _, _) => ctorAt(ctx, name, rep)
+      |> Option.mapOr([], c => [c.siblings])
+  | Ast.PAs(inner, _, _, _) => headCount(ctx, inner, rep)
+  | Ast.POr(alts, _) => Array.flatMap(a => headCount(ctx, a, rep), alts)
+  | _ => []
+}
+
+// 0x0E br_table on a variant's tag: tag t goes to label k, the start of the
+// first arm that can match it, or to label n, past every arm. A scrutinee
+// that no arm names by constructor starts at the first arm.
+export let dispatch = (ctx: Context.WasmCtx, arms, slot, srep, n) => switch (srep, Array.flatMap(a => headCount(ctx, a.pattern, srep), arms) |> Array.head) {
+  | (RRef(base), Some(count)) => let firstArm = t =>
+      loop (k = 0) {
+        switch Array.get(k, arms) {
+          | Some(a) => canMatch(ctx, a.pattern, srep, t) ? k : recur(k + 1)
+          | None => n
+        }
+      } in
+    let targets = loop (t = 0, acc = []) {
+      t == count ? acc : recur(t + 1, acc ++ [uleb(firstArm(t))])
+    } in
+      [32]
+        ++ uleb(slot)
+        ++ structGet(base, 0)
+        ++ [14]
+        ++ vec(targets)
+        ++ uleb(n)
+  | _ => []
+}
+
+// A pattern variable's value into its local. An array rest is a copy of the
+// elements from `from` on (0x6B i32.sub).
+export let bindCode = (b: Context.WasmBind, slot) => switch b.slice {
+  | None => b.path ++ [33] ++ uleb(slot)
+  | Some(sl) => b.path
+      ++ arrLen
+      ++ sl.from
+      ++ [107]
+      ++ arrNewDefault(sl.arr)
+      ++ tee(slot)
+      ++ [65, 0]
+      ++ b.path
+      ++ sl.from
+      ++ get(slot)
+      ++ arrLen
+      ++ arrCopy(sl.arr)
+}

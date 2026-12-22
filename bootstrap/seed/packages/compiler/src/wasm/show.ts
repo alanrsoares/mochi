@@ -1,0 +1,662 @@
+import type { Expr } from "../ast/ast";
+import type { Ty } from "../infer/types";
+import type { WasmArr, WasmRec, WasmRep } from "./code";
+import type { WasmCtor } from "./layout";
+import type { WasmEqShape } from "./compare";
+import type { WasmBnd } from "./boundary";
+
+import type { Option, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_contains,
+  _Array_find,
+  _Array_flatMap,
+  _Array_get,
+  _Array_head,
+  _List_concat,
+  _Map_fromEntries,
+  _Map_get,
+  _Map_keys,
+  _Option_flatMap,
+  _Option_isNone,
+  _Option_isSome,
+  _Option_mapOr,
+  _Option_unwrapOr,
+  _Set_fromArray,
+  _Set_has,
+  _Set_size,
+  _Str_contains,
+  _Str_join,
+  _Str_toNumber,
+  _curry,
+  _keyOf,
+  _list,
+  _setAdd,
+  _tuple,
+  concat,
+  eq,
+  length,
+  map,
+  show,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as Types from "../infer/types";
+import * as Code from "./code";
+import * as Layout from "./layout";
+import * as Boundary from "./boundary";
+import { exprSpan } from "../infer/infer";
+import { children, spanKey } from "./lift";
+import {
+  RF64,
+  RI32,
+  RRef,
+  RStr,
+  RUnit,
+  arrGet,
+  arrLen,
+  entry,
+  f64Bytes,
+  flat,
+  get,
+  indexed,
+  refCast,
+  set,
+  sleb,
+  structGet,
+  tee,
+} from "./code";
+import { isColl, isTupleRec, repOf } from "./keys";
+import { maxOrd, ordGet, pipeCall, rootCall } from "./context";
+import {
+  EqArray,
+  EqList,
+  EqMap,
+  EqOpaque,
+  EqRecord,
+  EqSet,
+  EqVariant,
+  eqParts,
+  eqReach,
+  eqShape,
+  maybeDict,
+} from "./compare";
+import { eachIndex, fnCall, hostCall, keyConst } from "./boundary";
+export const showImport = { name: "show", module: "mochi:host", ty: [96, 1, 111, 1, 111] };
+export const showImports = [
+  { name: "showNumber", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "showString", module: "mochi:host", ty: [96, 1, 111, 1, 111] },
+];
+export const showRoots: <A>(
+  e: Expr,
+  tys: Map<string, Ty>,
+  all: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
+    bases: Map<string, number>;
+  } & A,
+) => number[] = _curry(
+  3,
+  <A>(
+    e: Expr,
+    tys: Map<string, Ty>,
+    all: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
+      bases: Map<string, number>;
+    } & A,
+  ) =>
+    ((_v) =>
+      _v._tag === "ECall" &&
+      _v.fn._tag === "ERef" &&
+      _v.args.length === 1 &&
+      (({ fn: { name: f }, args: [a] }) => f === "show" || f === "prelude:show")(
+        _v as Extract<Expr, { _tag: "ECall" }> & {
+          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+        },
+      )
+        ? (({ fn: { name: f }, args: [a] }) =>
+            concat(
+              _Option_mapOr(
+                [] as number[],
+                (r: WasmRep) => {
+                  const $match = r;
+                  switch ($match._tag) {
+                    case "RRef": {
+                      const { base: i } = $match;
+                      const reach: number[] = eqReach(all, i);
+                      return _Option_isSome(_Array_find((j: number) => !showable(all, j), reach))
+                        ? ([] as number[])
+                        : [i];
+                    }
+                    default: {
+                      return [] as number[];
+                    }
+                  }
+                },
+                _Option_flatMap(
+                  (t: Ty) => repOf(t, all.bases),
+                  _Map_get(spanKey(exprSpan(a)), tys),
+                ),
+              ),
+              showRoots(a, tys, all),
+            ))(
+            _v as Extract<Expr, { _tag: "ECall" }> & {
+              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            },
+          )
+        : _v._tag === "EPipe"
+          ? (({ left, right, fast, span: sp }) =>
+              showRoots(pipeCall(left, right, fast, sp), tys, all))(_v)
+          : _Array_flatMap((c: Expr) => showRoots(c, tys, all), children(e)))(e),
+);
+const showable: <A>(
+  all: {
+    arrs: Map<number, WasmArr>;
+    names: Map<number, string>;
+    recs: Map<string, WasmRec>;
+    byBase: Map<number, WasmCtor[]>;
+    dicts: boolean;
+  } & A,
+  i: number,
+) => boolean = _curry(
+  2,
+  <A>(
+    all: {
+      arrs: Map<number, WasmArr>;
+      names: Map<number, string>;
+      recs: Map<string, WasmRec>;
+      byBase: Map<number, WasmCtor[]>;
+      dicts: boolean;
+    } & A,
+    i: number,
+  ) => {
+    const shape: WasmEqShape = eqShape(all, i);
+    return (
+      shape._tag !== "EqOpaque" &&
+      !maybeDict(all, shape) &&
+      !_Option_mapOr(false, _Str_contains("?:"), _Map_get(i, all.names)) &&
+      ((_v) =>
+        _v._tag === "EqRecord"
+          ? (({ r }) =>
+              isTupleRec(r) ||
+              length(r.labels) < 2 ||
+              (length(r.labels) <= maxOrd &&
+                _Option_isNone(
+                  _Array_find(
+                    (l: string) => l === "_tag" || _Option_isSome(_Str_toNumber(l)),
+                    r.labels,
+                  ),
+                )))(_v)
+          : true)(shape)
+    );
+  },
+);
+export const withOrd: <A>(
+  tys: { recs: Map<string, WasmRec>; types: number[][] } & A,
+  shown: number[],
+) => { recs: Map<string, WasmRec>; types: number[][] } & A = _curry(
+  2,
+  <A>(tys: { recs: Map<string, WasmRec>; types: number[][] } & A, shown: number[]) => {
+    const recs: [string, WasmRec][] = _Array_flatMap(
+      (k: string) =>
+        _Option_mapOr(
+          [] as [string, WasmRec][],
+          (r: WasmRec) => [_tuple(k, r)],
+          _Map_get(k, tys.recs),
+        ),
+      _Map_keys(tys.recs),
+    );
+    const sameKey: (a: WasmRec) => string = (r: WasmRec) => _Str_join("\n", r.labels);
+    const plain: (a: string, b: WasmRec) => boolean = _curry(
+      2,
+      (k: string, r: WasmRec) =>
+        length(r.labels) > 1 && !isTupleRec(r) && !isColl(r) && !_Str_contains("?:", k),
+    );
+    const wanted: Set<string> = _Set_fromArray(
+      _Array_flatMap(
+        (kr: [string, WasmRec]) =>
+          (([k, r]: [string, WasmRec]) =>
+            plain(k, r) && _Array_contains(r.idx, shown) ? [sameKey(r)] : ([] as string[]))(kr),
+        recs,
+      ),
+    );
+    return _Set_size(wanted) === 0
+      ? tys
+      : ((marked: [string, WasmRec][]) =>
+          ((idxs: Set<number>) => ({
+            ...tys,
+            recs: _Map_fromEntries(marked),
+            types: map(
+              (it: [number, number[]]) =>
+                ((_v) =>
+                  _v[1].length >= 2 && (([i, [st, n, ...rest]]) => _Set_has(i, idxs))(_v)
+                    ? (([i, [st, n, ...rest]]) => concat(concat([st, n + 1], rest), [124, 0]))(_v)
+                    : (([, t]) => t)(_v))(it),
+              indexed(tys.types),
+            ),
+          }))(
+            _Set_fromArray(
+              _Array_flatMap(
+                (kr: [string, WasmRec]) =>
+                  (([, r]: [string, WasmRec]) => (r.ord ? [r.idx] : ([] as number[])))(kr),
+                marked,
+              ),
+            ),
+          ))(
+          map(
+            (kr: [string, WasmRec]) =>
+              (([k, r]: [string, WasmRec]) =>
+                _tuple(k, { ...r, ord: plain(k, r) && _Set_has(sameKey(r), wanted) }))(kr),
+            recs,
+          ),
+        );
+  },
+);
+export const showText: (shape: WasmEqShape) => string[] = (shape: WasmEqShape) =>
+  concat(
+    concat(
+      ((_v) =>
+        _v._tag === "EqRecord"
+          ? (({ r }) =>
+              isTupleRec(r)
+                ? ["[", ", ", "]"]
+                : length(r.labels) === 0
+                  ? ["[object Object]"]
+                  : concat(
+                      concat(
+                        r.ord
+                          ? map((l: string) => `${l}: `, r.labels)
+                          : map((l: string) => `{ ${l}: `, r.labels),
+                        r.ord ? ["{ ", ", "] : ([] as string[]),
+                      ),
+                      [" }"],
+                    ))(_v)
+          : _v._tag === "EqVariant"
+            ? (({ ctors: cs }) =>
+                concat(
+                  [", ", ")", " }"],
+                  _Array_flatMap(
+                    (c: WasmCtor) =>
+                      concat(
+                        [ctorHead(c)],
+                        map((k: string) => `, ${k}: `, c.keys),
+                      ),
+                    cs,
+                  ),
+                ))(_v)
+            : _v._tag === "EqArray"
+              ? ["[", ", ", "]"]
+              : _v._tag === "EqSet"
+                ? ["#{", ", ", "}"]
+                : _v._tag === "EqMap"
+                  ? ["#{", ", ", ": ", "}"]
+                  : _v._tag === "EqList"
+                    ? ["<List>"]
+                    : _v._tag === "EqOpaque"
+                      ? ([] as string[])
+                      : (() => {
+                          throw new Error("non-exhaustive match");
+                        })())(shape),
+      _Array_contains(RI32 as WasmRep, eqParts(shape)) ? ["true", "false"] : ([] as string[]),
+    ),
+    _Array_contains(RUnit as WasmRep, eqParts(shape)) ? ["undefined"] : ([] as string[]),
+  );
+const ctorHead: (c: WasmCtor) => string = (c: WasmCtor) =>
+  c.tagKey !== "_tag"
+    ? `{ ${c.tagKey}: ${show(c.tagLit)}`
+    : length(c.fields) === 0
+      ? c.tagLit
+      : `${c.tagLit}(`;
+const showVal = (
+  b: WasmBnd,
+  shows: Map<number, number>,
+  rep: WasmRep,
+  code: number[],
+): number[] => {
+  const $match = rep;
+  switch ($match._tag) {
+    case "RF64": {
+      return concat(code, hostCall(b, "showNumber"));
+    }
+    case "RI32": {
+      return concat(concat(concat(keyConst(b, "true"), keyConst(b, "false")), code), [28, 1, 111]);
+    }
+    case "RUnit": {
+      return concat(concat(code, [26]), keyConst(b, "undefined"));
+    }
+    case "RRef": {
+      const { base: i } = $match;
+      return concat(code, fnCall(shows, i));
+    }
+    default: {
+      return concat(code, hostCall(b, "showString"));
+    }
+  }
+};
+const cat = (b: WasmBnd, code: number[]): number[] => concat(code, hostCall(b, "concat"));
+const showEach = (
+  b: WasmBnd,
+  shows: Map<number, number>,
+  head: string,
+  sep: (a: number) => string,
+  fields: WasmRep[],
+  load: (a: number) => number[],
+): number[] =>
+  concat(
+    keyConst(b, head),
+    flat(
+      map(
+        (jf: [number, WasmRep]) =>
+          (([j, f]: [number, WasmRep]) =>
+            concat(
+              j === 0 ? ([] as number[]) : cat(b, keyConst(b, sep(j))),
+              cat(b, showVal(b, shows, f, load(j))),
+            ))(jf),
+        indexed(fields),
+      ),
+    ),
+  );
+const showBody$ = (
+  shape: WasmEqShape,
+  b: WasmBnd,
+  shows: Map<number, number>,
+  roots: Map<number, number>,
+): number[] => {
+  const $match = shape;
+  switch ($match._tag) {
+    case "EqRecord": {
+      const { r } = $match;
+      const load: (a: number) => number[] = (j: number) => concat(get(0), structGet(r.idx, j));
+      return isTupleRec(r)
+        ? entry(
+            [] as WasmRep[],
+            concat(
+              showEach(b, shows, "[", (_: number) => ", ", r.fields, load),
+              cat(b, keyConst(b, "]")),
+            ),
+          )
+        : length(r.labels) === 0
+          ? entry([] as WasmRep[], keyConst(b, "[object Object]"))
+          : r.ord
+            ? entry([RStr as WasmRep, RF64 as WasmRep, RI32 as WasmRep], showOrd(r, b, shows))
+            : entry(
+                [] as WasmRep[],
+                concat(
+                  showEach(
+                    b,
+                    shows,
+                    `{ ${_Option_unwrapOr("", _Array_head(r.labels))}: `,
+                    (_: number) => "",
+                    r.fields,
+                    load,
+                  ),
+                  cat(b, keyConst(b, " }")),
+                ),
+              );
+    }
+    case "EqVariant": {
+      const { base, ctors: cs } = $match;
+      return entry(
+        [] as WasmRep[],
+        concat(
+          flat(
+            map((c: WasmCtor) => {
+              const load: (a: number) => number[] = (j: number) =>
+                concat(concat(get(0), refCast(c.idx)), structGet(c.idx, j + 1));
+              const text: number[] =
+                c.tagKey !== "_tag"
+                  ? concat(
+                      concat(
+                        keyConst(b, ctorHead(c)),
+                        flat(
+                          map(
+                            (jf: [number, WasmRep]) =>
+                              (([j, f]: [number, WasmRep]) =>
+                                concat(
+                                  cat(
+                                    b,
+                                    keyConst(
+                                      b,
+                                      `, ${_Option_unwrapOr("", _Array_get(j, c.keys))}: `,
+                                    ),
+                                  ),
+                                  cat(b, showVal(b, shows, f, load(j))),
+                                ))(jf),
+                            indexed(c.fields),
+                          ),
+                        ),
+                      ),
+                      cat(b, keyConst(b, " }")),
+                    )
+                  : length(c.fields) === 0
+                    ? keyConst(b, c.tagLit)
+                    : concat(
+                        showEach(b, shows, ctorHead(c), (_: number) => ", ", c.fields, load),
+                        cat(b, keyConst(b, ")")),
+                      );
+              return concat(
+                concat(
+                  concat(
+                    concat(concat(concat(get(0), structGet(base, 0)), [65]), sleb(c.tag)),
+                    [70, 4, 64],
+                  ),
+                  text,
+                ),
+                [15, 11],
+              );
+            }, cs),
+          ),
+          [0],
+        ),
+      );
+    }
+    case "EqArray": {
+      const { a } = $match;
+      return entry(
+        [RStr as WasmRep, RI32 as WasmRep, RI32 as WasmRep],
+        concat(
+          concat(concat(get(0), arrLen), [33, 2]),
+          showItems(
+            b,
+            "[",
+            showVal(b, shows, a.elem, concat(concat(get(0), get(3)), arrGet(a))),
+            "]",
+          ),
+        ),
+      );
+    }
+    case "EqSet": {
+      const { r, arr: a } = $match;
+      return entry(
+        [RStr as WasmRep, RI32 as WasmRep, RI32 as WasmRep],
+        concat(
+          collStart(r, roots),
+          showItems(
+            b,
+            "#{",
+            showVal(
+              b,
+              shows,
+              a.elem,
+              concat(concat(concat(get(0), structGet(r.idx, 0)), get(3)), arrGet(a)),
+            ),
+            "}",
+          ),
+        ),
+      );
+    }
+    case "EqMap": {
+      const { r, arr: a, entry: e } = $match;
+      const part: (a: number) => number[] = (j: number) =>
+        showVal(
+          b,
+          shows,
+          _Option_unwrapOr(RF64 as WasmRep, _Array_get(j, e.fields)),
+          concat(
+            concat(concat(concat(get(0), structGet(r.idx, 0)), get(3)), arrGet(a)),
+            structGet(e.idx, j),
+          ),
+        );
+      return entry(
+        [RStr as WasmRep, RI32 as WasmRep, RI32 as WasmRep],
+        concat(
+          collStart(r, roots),
+          showItems(
+            b,
+            "#{",
+            concat(concat(part(0), cat(b, keyConst(b, ": "))), cat(b, part(1))),
+            "}",
+          ),
+        ),
+      );
+    }
+    case "EqList": {
+      return entry([] as WasmRep[], keyConst(b, "<List>"));
+    }
+    case "EqOpaque": {
+      return entry([] as WasmRep[], [0]);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+export const showBody: _Curry<
+  [shape: WasmEqShape, b: WasmBnd, shows: Map<number, number>, roots: Map<number, number>],
+  number[]
+> = _curry(4, showBody$);
+const showOrd = (r: WasmRec, b: WasmBnd, shows: Map<number, number>): number[] => {
+  const num: (a: number) => number[] = (n: number) => concat([68], f64Bytes(n));
+  const shifted: number[] = concat(concat(get(2), num(16)), [163, 156]);
+  return concat(
+    concat(
+      concat(
+        concat(
+          concat(
+            concat(
+              concat(
+                concat(
+                  concat(
+                    concat(
+                      concat(
+                        concat(
+                          concat(
+                            concat(
+                              concat(
+                                concat(
+                                  concat(
+                                    concat(
+                                      concat(concat(keyConst(b, "{ "), set(1)), ordGet(r, get(0))),
+                                      set(2),
+                                    ),
+                                    [3, 64],
+                                  ),
+                                  get(2),
+                                ),
+                                shifted,
+                              ),
+                              num(16),
+                            ),
+                            [162, 161, 171],
+                          ),
+                          set(3),
+                        ),
+                        flat(
+                          map(
+                            (jf: [number, WasmRep]) =>
+                              (([j, f]: [number, WasmRep]) =>
+                                concat(
+                                  concat(
+                                    concat(
+                                      concat(
+                                        concat(
+                                          concat(
+                                            concat(concat(get(3), [65]), sleb(j + 1)),
+                                            [70, 4, 64],
+                                          ),
+                                          get(1),
+                                        ),
+                                        cat(
+                                          b,
+                                          keyConst(
+                                            b,
+                                            `${_Option_unwrapOr("", _Array_get(j, r.labels))}: `,
+                                          ),
+                                        ),
+                                      ),
+                                      cat(
+                                        b,
+                                        showVal(b, shows, f, concat(get(0), structGet(r.idx, j))),
+                                      ),
+                                    ),
+                                    set(1),
+                                  ),
+                                  [11],
+                                ))(jf),
+                            indexed(r.fields),
+                          ),
+                        ),
+                      ),
+                      shifted,
+                    ),
+                    tee(2),
+                  ),
+                  num(0),
+                ),
+                [100, 4, 64],
+              ),
+              get(1),
+            ),
+            cat(b, keyConst(b, ", ")),
+          ),
+          set(1),
+        ),
+        [12, 1, 11, 11],
+      ),
+      get(1),
+    ),
+    cat(b, keyConst(b, " }")),
+  );
+};
+const collStart = (r: WasmRec, roots: Map<number, number>): number[] =>
+  concat(
+    concat(
+      concat(concat(concat(get(0), rootCall(roots, r.idx)), tee(0)), structGet(r.idx, 1)),
+      [171],
+    ),
+    set(2),
+  );
+const showItems = (b: WasmBnd, open: string, item: number[], close: string): number[] =>
+  concat(
+    concat(
+      concat(
+        concat(keyConst(b, open), [33, 1]),
+        eachIndex(
+          concat(
+            concat(
+              concat(
+                concat(
+                  concat(concat(concat(get(3), [4, 64]), get(1)), cat(b, keyConst(b, ", "))),
+                  [33, 1, 11],
+                ),
+                get(1),
+              ),
+              cat(b, item),
+            ),
+            [33, 1],
+          ),
+        ),
+      ),
+      get(1),
+    ),
+    cat(b, keyConst(b, close)),
+  );

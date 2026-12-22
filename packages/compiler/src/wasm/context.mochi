@@ -1,0 +1,325 @@
+// packages/compiler/src/wasm/context.mochi — what the code of one function can refer to: functions,
+// constructors, globals, externs and locals, with the lookups on them.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Code from "./code.mochi"
+import * as Layout from "./layout.mochi"
+import { freeRefs, spanKey } from "./lift.mochi"
+import {
+  RNever,
+  RRef,
+  errsOf,
+  indexed,
+  isRef,
+  structGet,
+  uleb
+} from "./code.mochi"
+import { isColl, repOf } from "./keys.mochi"
+
+export type WasmFn = {
+  name: string,
+  index: number,
+  sig: Layout.WasmSig,
+  params: [string],
+  body: Ast.Expr,
+  exported: bool,
+  tys: Map<string, Types.Ty>
+}
+
+export type WasmLocal = { slot: number, rep: Code.WasmRep }
+
+/// A top-level value: a mutable global, set by the start function in source
+/// order (ADR 0178).
+export type WasmGlobal = {
+  name: string,
+  index: number,
+  rep: Code.WasmRep,
+  body: Ast.Expr,
+  tys: Map<string, Types.Ty>,
+  sp: Ast.Span
+}
+
+/// A position in an extern's signature (ADR 0216): a value of one rep, a
+/// unit (JS gets no argument, and the result is ignored), or a type
+/// variable (any JS value, converted at each call by the rep it has there).
+export type WasmXPos =
+  | XRep(rep: Code.WasmRep)
+  | XUnit
+  | XAny
+
+/// An extern (ADR 0175): `call` is the 0x10 call of its import, or a
+/// `struct.get`/`struct.set` on a record receiver (ADR 0216). `args` is the
+/// code that converts each `XRep` argument to a JS value and `back` the code
+/// that converts an `XRep` result back (ADR 0206).
+type WasmExtern = {
+  call: [number],
+  params: [WasmXPos],
+  result: WasmXPos,
+  args: [[number]],
+  back: [number]
+}
+
+/// The closures of one function used as a value: partial application `k`
+/// has struct type `envs[k]`, a subtype of `clos[k]`, and stub `first + k`.
+type WasmPap = { first: number, envs: [number], clos: [number] }
+
+/// A pattern variable: the code that loads its value from the scrutinee.
+export type WasmBind = {
+  name: string,
+  path: [number],
+  rep: Code.WasmRep,
+  slice: Option<WasmSlice>
+}
+
+/// An array pattern's rest: the elements from the i32 that `from` loads on, a
+/// copy into a fresh array of type `arr`.
+type WasmSlice = { from: [number], arr: number }
+
+/// A pattern's tests, each an i32 to run in order, and its variables.
+export type WasmPlan = { checks: [[number]], binds: [WasmBind] }
+
+/// The innermost `loop`: its label depth and its parameters' local slots.
+type WasmLoop = { label: number, slots: [number] }
+
+/// `fns` resolves calls, `rt` the runtime helpers operators call, `ctors`
+/// constructors and their patterns, `recs` record struct types by key,
+/// `names` each struct type's variant name, record key or arrow key by index,
+/// and `bases` the reverse, `arrows` arrow types by closure struct index,
+/// `arrs` array types by index, `paps` the closures of each function used as
+/// a value, and `tys` the function's span table. `failed`
+/// names functions whose own diagnostic is already reported. `strs` maps
+/// each string literal to its imported global and `imports` each imported
+/// function to its index (ADR 0173), and `externs` each imported extern
+/// (ADR 0175), `globals` each top-level value (ADR 0178), and `eqs` the
+/// function that compares two values of a struct type (ADR 0179), `cmps` the
+/// function that orders them (ADR 0193), `shows` the function that shows a
+/// value of a struct type (ADR 0226), and `tojs` and `froms` the converters a `Task` result
+/// crosses with (ADR 0215); `tojs` also boxes a struct into a mixed union
+/// (ADR 0217). `depth` counts
+/// enclosing labels for `br`; `tail` marks a value the function returns, and
+/// `ret` is the function's result.
+export type WasmCtx = {
+  fns: Map<string, WasmFn>,
+  rt: Map<string, WasmFn>,
+  ctors: Map<string, Layout.WasmCtor>,
+  byBase: Map<number, [Layout.WasmCtor]>,
+  recs: Map<string, Code.WasmRec>,
+  names: Map<number, string>,
+  bases: Map<string, number>,
+  arrows: Map<number, Layout.WasmArrow>,
+  arrs: Map<number, Code.WasmArr>,
+  paps: Map<string, WasmPap>,
+  tys: Map<string, Types.Ty>,
+  failed: Set<string>,
+  strs: Map<string, number>,
+  imports: Map<string, number>,
+  externs: Map<string, WasmExtern>,
+  globals: Map<string, WasmGlobal>,
+  eqs: Map<number, number>,
+  cmps: Map<number, number>,
+  shows: Map<number, number>,
+  tojs: Map<number, number>,
+  froms: Map<number, number>,
+  cbs: Map<number, number>,
+  scope: Map<string, WasmLocal>,
+  base: number,
+  depth: number,
+  loopAt: Option<WasmLoop>,
+  tail: bool,
+  ret: Code.WasmRep
+}
+
+// Per struct type that `show` takes, its converter to JS (ADR 0209).
+/// One expression's code, its value type, and every `let` local allocated so far.
+export type WasmGen = {
+  code: [number],
+  rep: Code.WasmRep,
+  extra: [Code.WasmRep]
+}
+
+export type WasmSeq = {
+  codes: [[number]],
+  reps: [Code.WasmRep],
+  extra: [Code.WasmRep]
+}
+
+// 0x23 global.get; a reference global starts null, so 0xD4 ref.as_non_null.
+export let globalGet = (g: WasmGlobal) =>
+  [35] ++ uleb(g.index) ++ (isRef(g.rep) ? [212] : [])
+
+// The array type of a value, by its value type.
+export let arrOf = (ctx: WasmCtx, rep) => switch rep {
+  | RRef(i) => Map.get(i, ctx.arrs)
+  | _ => None
+}
+
+// The array type a node's inferred type names. A set literal's array and a
+// map literal's array of entries have the type of the `Set` or `Map` they
+// make, so they take the array that it holds (ADR 0201).
+export let arrAt = (ctx: WasmCtx, sp: Ast.Span) =>
+  Map.get(spanKey(sp), ctx.tys)
+    |> Option.flatMap(t => repOf(t, ctx.bases))
+    |> Option.flatMap(r =>
+      arrOf(ctx, r)
+        |> Option.orElse(
+          collOf(ctx, r)
+            |> Option.flatMap(c => Array.head(c.fields))
+            |> Option.flatMap(f => arrOf(ctx, f))
+        ))
+
+// A value type's `Set` or `Map` record (ADR 0201).
+export let collOf = (ctx: WasmCtx, rep) =>
+  recOf(ctx, rep) |> Option.flatMap(r => isColl(r) ? Some(r) : None)
+
+// 0x23 global.get of a string literal's imported global.
+export let strConst = (ctx: WasmCtx, v) =>
+  Map.get(v, ctx.strs) |> Option.map(g => [35] ++ uleb(g))
+
+// A constructor's value: 0x41 i32.const tag, the payload, struct.new.
+// A constructor of a variant whose value type is `rep`: an instance's by its
+// key (`Some@Option<number>`), or the module's own by name when it belongs
+// to that variant, since a user `None` may shadow the builtin one.
+export let ctorAt = (ctx: WasmCtx, name, rep) => switch rep {
+  | RRef(b) => switch Map.get(b, ctx.names) |> Option.flatMap(k => Map.get("${name}@${k}", ctx.ctors)) {
+      | Some(c) => Some(c)
+      | None => switch Map.get(name, ctx.ctors) {
+          | Some(c) when c.base == b => Some(c)
+          | _ => None
+        }
+    }
+  | _ => None
+}
+
+// The value type of the node at `sp`, from the function's span table.
+export let repAt = (ctx: WasmCtx, sp: Ast.Span) =>
+  Map.get(spanKey(sp), ctx.tys)
+    |> Option.flatMap(t => repOf(t, ctx.bases))
+    |> Option.unwrapOr(RNever)
+
+// 0x10 call, or 0x12 return_call when the call's value is the function's.
+export let callOp = (ctx: WasmCtx, f: WasmFn) =>
+  [tailTo(ctx, f.sig.result) ? 18 : 16] ++ uleb(f.index)
+
+// Whether a call in tail position can be a tail call: a result that must
+// fit the function's, as a member boxes into a union, needs a plain call.
+export let tailTo = (ctx: WasmCtx, rep) =>
+  ctx.tail && (rep == ctx.ret || rep == RNever)
+
+// What a saturated call to a prelude helper is instead (ADR 0208): an
+// operator, or a call that the emitter writes inline. `add` and `abs` as
+// values are the helpers `__wasm_add` and `__wasm_abs`, but `add(a, b)` is
+// f64.add and `abs(x)` f64.abs. `and` and `or` are not here: the helpers are
+// eager, and the operators short-circuit.
+export type WasmInline =
+  | InlineOp(op: string)
+  | InlineCall(to: string)
+
+// A helper's name without its instance suffix: `__wasm_add#0` is `__wasm_add`.
+export let helperStem = name =>
+  Str.startsWith("__wasm_", name)
+    ? Str.split("#", name) |> Array.head |> Option.unwrapOr(name)
+    : name
+
+// Each `Set` or `Map` struct type that a program writes in place, with the
+// function that gives a version whose array holds its own entries and no
+// others first (ADR 0227, 0229): the compacting one where the program
+// deletes, else the reroot. A type without one has no stale versions.
+export let collRoots = (fns: [WasmFn]) =>
+  let pick = (stems: [string]) =>
+    fns
+      |> Array.flatMap(f => switch f.sig.params {
+        | [RRef(i)] when Array.contains(helperStem(f.name), stems) => [
+            (i, f.index)
+          ]
+        | _ => []
+      }) in
+    Map.fromEntries(
+      pick(["__wasm_setRoot", "__wasm_mapRoot"])
+        ++ pick(["__wasm_setDense", "__wasm_mapDense"])
+    )
+
+// A call that makes the `Set` or `Map` on the stack its array's newest
+// version (ADR 0227), when its type has a reroot function.
+export let rootCall = (roots: Map<number, number>, i) => switch Map.get(i, roots) {
+  | Some(f) => [16] ++ uleb(f)
+  | None => []
+}
+
+export let inlineCalls : Map<string, (number, WasmInline)> = #{
+  "__wasm_add": (2, InlineOp("add")),
+  "__wasm_sub": (2, InlineOp("sub")),
+  "__wasm_mul": (2, InlineOp("mul")),
+  "__wasm_div": (2, InlineOp("div")),
+  "__wasm_mod": (2, InlineOp("mod")),
+  "__wasm_ltv": (2, InlineOp("lt")),
+  "__wasm_gt": (2, InlineOp("gt")),
+  "__wasm_lte": (2, InlineOp("lte")),
+  "__wasm_gte": (2, InlineOp("gte")),
+  "__wasm_eqv": (2, InlineOp("eq")),
+  "__wasm_concatv": (2, InlineOp("concat")),
+  "__wasm_negate": (1, InlineOp("negate")),
+  "__wasm_not": (1, InlineOp("not")),
+  "__wasm_sqrt": (1, InlineCall("__wasm_fsqrt")),
+  "__wasm_min": (2, InlineCall("__wasm_fmin")),
+  "__wasm_max": (2, InlineCall("__wasm_fmax")),
+  "__wasm_pow": (2, InlineCall("__wasm_fpow")),
+  "__wasm_hypot": (2, InlineCall("__wasm_fhypot")),
+  "__wasm_abs": (1, InlineCall("prelude:abs")),
+  "__wasm_floor": (1, InlineCall("prelude:floor")),
+  "__wasm_ceil": (1, InlineCall("prelude:ceil")),
+  "__wasm_compare": (2, InlineCall("prelude:compare"))
+}
+
+// The record struct type of a value, by its value type.
+export let recOf = (ctx: WasmCtx, rep) => switch rep {
+  | RRef(i) => Map.get(i, ctx.names)
+      |> Option.flatMap(k => Map.get(k, ctx.recs))
+  | _ => None
+}
+
+// A field's index in its record's struct and its value type.
+export let fieldOf = (r: Code.WasmRec, label) =>
+  indexed(r.labels)
+    |> Array.find(il => let (_, l) = il in l == label)
+    |> Option.flatMap(il =>
+      let (j, _) = il in Array.get(j, r.fields) |> Option.map(rep => (j, rep)))
+
+// The labels a build order can hold: a base-16 digit each, exact in an f64.
+export let maxOrd = 13
+
+// The build order of the record `r` that `code` loads.
+export let ordGet = (r: Code.WasmRec, code) =>
+  r.ord ? code ++ structGet(r.idx, Array.length(r.fields)) : []
+
+// Every result, or every diagnostic any of them carries.
+export let allOk = rs => switch Array.flatMap(errsOf, rs) {
+  | [] => Ok(
+      rs |> Array.flatMap(r => switch r { | Ok(x) => [x] | Err(_) => [] })
+    )
+  | errs => Err(errs)
+}
+
+// Tests as one i32, for an or-pattern: 0x04 if (result i32) … 0x05 else … 0x0B.
+export let andAll = cs => switch cs {
+  | [] => [65, 1]
+  | [c] => c
+  | [c, ...rest] => c ++ [4, 127] ++ andAll(rest) ++ [5, 65, 0, 11]
+}
+
+// Whether `e` names `name`, as a lib helper names an intrinsic.
+export let calls = (name, e) =>
+  freeRefs(e, Set.empty)
+    |> Array.find(r => let (n, _) = r in n == name)
+    |> Option.isSome
+
+// The call that a pipe is: `a |> f(b)` is `f(b, a)`; `a -> f(b)` is
+// `f(a, b)`; `a |> f` is `f(a)`.
+export let pipeCall = (left, right, fast, sp) => switch right {
+  | Ast.ECall(fn, args, origin, _) => Ast.ECall(
+      fn,
+      fast ? [left] ++ args : args ++ [left],
+      origin,
+      sp
+    )
+  | _ => Ast.ECall(right, [left], None, sp)
+}

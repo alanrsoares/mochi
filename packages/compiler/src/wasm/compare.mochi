@@ -1,0 +1,871 @@
+// packages/compiler/src/wasm/compare.mochi — structural `==`, `compare` and hashing, one function
+// per struct type (ADR 0179, 0193, 0222).
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as Code from "./code.mochi"
+import * as Layout from "./layout.mochi"
+import * as Context from "./context.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { listTy } from "./arrays.mochi"
+import { children, spanKey } from "./lift.mochi"
+import {
+  RF64,
+  RI32,
+  RNever,
+  RRef,
+  RStr,
+  arrCopy,
+  arrGet,
+  arrLen,
+  arrNewDefault,
+  arrSet,
+  entry,
+  f64Bytes,
+  flat,
+  get,
+  indexed,
+  join,
+  refCast,
+  set,
+  sleb,
+  structGet,
+  tee,
+  uleb,
+  upTo
+} from "./code.mochi"
+import { isColl, isTupleRec, optTy, repOf, setLabel } from "./keys.mochi"
+import { keyed } from "./layout.mochi"
+import { andAll, helperStem, rootCall } from "./context.mochi"
+
+/// How `==` compares two values of one struct type (ADR 0179): a record by
+/// its fields, an array by its elements, a variant by its tag and then its
+/// payload. A `Set` and a `Map` ignore order (ADR 0201): `arr` is the array
+/// that the struct holds, and a `Map`'s `entry` is its entry tuple. A
+/// closure has no structural `==` in the slice.
+export type WasmEqShape =
+  | EqRecord(r: Code.WasmRec)
+  | EqArray(a: Code.WasmArr)
+  | EqVariant(base: number, ctors: [Layout.WasmCtor])
+  | EqSet(r: Code.WasmRec, arr: Code.WasmArr)
+  | EqMap(r: Code.WasmRec, arr: Code.WasmArr, entry: Code.WasmRec)
+  | EqList
+  | EqOpaque
+
+// The shape of a `Set` or `Map` record `r`, from the array it holds.
+let collShape = (tys, r: Code.WasmRec) =>
+  let arr = switch Array.head(r.fields) {
+    | Some(RRef(j)) => Map.get(j, tys.arrs)
+    | _ => None
+  } in
+  let entry = arr
+    |> Option.flatMap(a => switch a.elem {
+      | RRef(t) => Map.get(t, tys.names)
+          |> Option.flatMap(k => Map.get(k, tys.recs))
+      | _ => None
+    }) in
+    switch (Array.head(r.labels) == Some(setLabel), arr, entry) {
+      | (true, Some(a), _) => EqSet(r, a)
+      | (false, Some(a), Some(e)) => EqMap(r, a, e)
+      | _ => EqOpaque
+    }
+
+export let eqShape = (tys, i) => switch (Map.get(i, tys.arrs), Map.get(i, tys.names)) {
+  | (Some(a), _) => EqArray(a)
+  | (None, Some(k)) => switch Map.get(k, tys.recs) {
+      | Some(r) when isColl(r) => collShape(tys, r)
+      | Some(r) => EqRecord(r)
+      | None when Str.startsWith("${listTy}<", k) => EqList
+      | None => switch Map.get(i, tys.byBase) {
+          | Some(cs) => EqVariant(i, cs)
+          | None => EqOpaque
+        }
+    }
+  | _ => EqOpaque
+}
+
+// The value types a shape compares.
+export let eqParts = shape => switch shape {
+  | EqRecord(r) => r.fields
+  | EqArray(a) => [a.elem]
+  | EqVariant(_, cs) => Array.flatMap(c => c.fields, cs)
+  | EqSet(_, a) => [a.elem]
+  | EqMap(_, _, e) => e.fields
+  | EqList => []
+  | EqOpaque => []
+}
+
+// Whether `==` on the shape alone is in the slice: a string part needs the
+// `equals` import.
+export let eqLocal = (shape, strs) =>
+  shape != EqOpaque && shape != EqList && (strs || !Array.contains(
+    RStr,
+    eqParts(shape)
+  ))
+
+// Every struct type that `==` on struct type `root` compares, `root` first.
+export let eqReach = (tys, root) =>
+  loop (todo = [root], seen = []) {
+    switch todo {
+      | [] => seen
+      | [i, ...rest] when Array.contains(i, seen) => recur(rest, seen)
+      | [i, ...rest] => recur(
+          rest
+            ++ (eqParts(eqShape(tys, i))
+              |> Array.flatMap(r => switch r { | RRef(j) => [j] | _ => [] })),
+          seen ++ [i]
+        )
+    }
+  }
+
+// Every struct type in a type: the roots of an intrinsic in a lib helper,
+// read from the helper instance's signature, not from its span table.
+export let tyRoots = (ty, bases: Map<string, number>) =>
+  switch repOf(ty, bases) { | Some(RRef(i)) => [i] | _ => [] }
+    ++ switch Schemes.widenLits(ty) {
+      | Types.TyCon(_, args) => Array.flatMap(a => tyRoots(a, bases), args)
+      | Types.TyFn(a, b) => tyRoots(a, bases) ++ tyRoots(b, bases)
+      | Types.TyRecord(row) => rowRoots(row, bases)
+      | _ => []
+    }
+
+let rowRoots = (row, bases: Map<string, number>) => switch row {
+  | Types.RowExtend(_, ft, fo, rest) => let t = optTy(ft, fo) in
+      tyRoots(t, bases) ++ rowRoots(rest, bases)
+  | _ => []
+}
+
+// The struct types that a `==` in `e` compares, from the span table. A
+// saturated `eq(a, b)` is a `==` too (ADR 0208).
+export let eqRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), args, origin, _) when f == "eq" && origin == Some("op") || (helperStem(f) == "__wasm_eqv" && Array.length(args) == 2) => let rep = args
+      |> map(a =>
+        Map.get(spanKey(exprSpan(a)), tys)
+          |> Option.flatMap(t => repOf(t, bases))
+          |> Option.unwrapOr(RNever))
+      |> Array.reduce(join, RNever) in
+      switch rep { | RRef(i) => [i] | _ => [] }
+        ++ Array.flatMap(c => eqRoots(c, tys, bases), args)
+  | _ => Array.flatMap(c => eqRoots(c, tys, bases), children(e))
+}
+
+// The struct types that a `compare` in `e` orders, from the span table. A
+// dependency's `compare` has the prelude spelling (ADR 0198), and a
+// saturated call to the helper is a `compare` too (ADR 0208).
+export let cmpRoots = (e, tys: Map<string, Types.Ty>, bases: Map<string, number>) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), [a, b], _, _) when f == "compare" || f == "prelude:compare" || helperStem(f) == "__wasm_compare" => (Map.get(
+      spanKey(exprSpan(a)),
+      tys
+    )
+      |> Option.flatMap(t => repOf(t, bases))
+      |> Option.mapOr([], r => switch r { | RRef(i) => [i] | _ => [] }))
+      ++ cmpRoots(a, tys, bases)
+      ++ cmpRoots(b, tys, bases)
+  | _ => Array.flatMap(c => cmpRoots(c, tys, bases), children(e))
+}
+
+// Whether a compare function of the shape agrees with the JS `_compare`: a
+// variant must have each constructor in the shape, and with its own tag key
+// each field name that two constructors share must have one value type.
+export let cmpLocal = (tys, i, strs) =>
+  let shape = eqShape(tys, i) in
+    eqLocal(
+      shape,
+      strs
+    ) && !maybeDict(
+      tys,
+      shape
+    ) && switch shape {
+      | EqVariant(_, cs) => (Array.head(cs)
+          |> Option.mapOr(false, c =>
+            c.siblings == Array.length(
+              cs
+            ))) && (!ownTag(
+          cs
+        ) || (cs
+          |> Array.flatMap(c => cs |> map(d => tagOrder(c, d).typed))
+          |> Array.find(ok => !ok)
+          |> Option.isNone))
+      | _ => true
+    }
+
+// Whether a `Map` shape may hold a `Dict` (ADR 0211), which JS orders and
+// prints as a record. The two share a struct type, so in a program that names
+// `Dict`, a `Map` with string keys has no `compare` and no `show`.
+export let maybeDict = (tys, shape) => switch shape {
+  | EqMap(_, _, e) => tys.dicts && Array.head(e.fields) == Some(RStr)
+  | _ => false
+}
+
+// Whether a variant has its own tag key (`@tag("kind")`).
+let ownTag = (cs: [Layout.WasmCtor]) =>
+  Array.find(c => c.tagKey != "_tag", cs) |> Option.isSome
+
+// The rest of `tagOrder`, over the sorted keys that are left.
+let tagStep = (c: Layout.WasmCtor, d: Layout.WasmCtor, xs: [(string, number)], ys: [(string, number)], same: [(number, number)], typed: bool) => switch (xs, ys) {
+  | ([(a, i), ...xr], [(b, j), ...yr]) => a != b
+      ? { same, last: compare(a, b) < 0 ? 1 : -1, typed }
+      : i >= 0 && j >= 0
+      ? tagStep(
+        c,
+        d,
+        xr,
+        yr,
+        same ++ [(i, j)],
+        typed && Array.get(i, c.fields) == Array.get(j, d.fields)
+      )
+      : c.tagLit == d.tagLit
+      ? tagStep(c, d, xr, yr, same, typed)
+      : { same, last: compare(c.tagLit, d.tagLit), typed }
+  | ([], []) => { same, last: 0, typed }
+  | ([], _) => { same, last: -1, typed }
+  | (_, []) => { same, last: 1, typed }
+}
+
+// How the JS `_compare` orders a value of `c` against one of `d` when the
+// tag key is not `_tag`: as two records, by the sorted union of their keys.
+// `same` lists the fields to compare first, as payload indices; `last` is the
+// order when they are equal, from the first key that only one has (the value
+// with the key is the greater) or from the tags.
+let tagOrder = (c: Layout.WasmCtor, d: Layout.WasmCtor) =>
+  let keyed = (x: Layout.WasmCtor) =>
+    [(x.tagKey, -1)]
+      ++ (indexed(x.keys) |> map(ik => let (i, k) = ik in (k, i)))
+      |> Array.sortBy(ki => let (k, _) = ki in k) in
+    tagStep(c, d, keyed(c), keyed(d), [], true)
+
+// Two values of one value type, ordered as an i32 -1, 0 or 1, as the JS
+// `_compare` orders them: on numbers `(a > b) - (a < b)` (0x64 f64.gt, 0x63
+// f64.lt, 0x6B i32.sub), so NaN is 0; on strings the `compare` import; on
+// bools and unit the same in i32 (0x4B i32.gt_u, 0x49 i32.lt_u); on a
+// struct type its compare function. Each load is pure, so it runs twice.
+let cmpVal = (rep, ca, cb, cmps: Map<number, number>, strCmp) => switch rep {
+  | RF64 => ca ++ cb ++ [100] ++ ca ++ cb ++ [99, 107]
+  | RStr => ca ++ cb ++ [16] ++ uleb(strCmp)
+  | RRef(i) => ca ++ cb ++ [16] ++ uleb(Map.get(i, cmps) |> Option.unwrapOr(0))
+  | _ => ca ++ cb ++ [75] ++ ca ++ cb ++ [73, 107]
+}
+
+// The first of `cs` that is not 0, each an i32, through local `r`, or 0.
+let firstNonzero = (cs, r) => switch cs {
+  | [] => [65, 0]
+  | [c, ...rest] => c
+      ++ tee(r)
+      ++ [4, 127]
+      ++ get(r)
+      ++ [5]
+      ++ firstNonzero(rest, r)
+      ++ [11]
+}
+
+// Whether a variant field key is positional (`_0`, `_1`), as the JS
+// `_compareFieldNames` tests it.
+let positional = k =>
+  let rest = Str.slice(1, Str.length(k), k) in
+    Str.startsWith(
+      "_",
+      k
+    ) && Str.length(
+      rest
+    ) > 0 && !(Str.chars(rest)
+      |> Array.find(ch => !Str.contains(ch, "0123456789"))
+      |> Option.isSome) && (rest == "0" || !Str.startsWith("0", rest))
+
+// The sort key of a field name, as `_compareFieldNames` orders it:
+// positional names by index, then other names by code units.
+let fieldKey = k => positional(k) ? (0, Str.length(k), k) : (1, 0, k)
+
+// The JS order of a record's fields: tuple positions by index, other labels
+// by UTF-16 code units. A string `_tag` field comes first, and the other
+// fields then sort by `fieldKey`, as `_compareRecords` does. Each is its
+// struct field index.
+let recOrder = (r: Code.WasmRec) =>
+  let tuple = isTupleRec(r) in
+  let tag = indexed(r.labels)
+    |> Array.find(jl =>
+      let (j, l) = jl in l == "_tag" && Array.get(j, r.fields) == Some(RStr)) in
+    switch tag {
+      | Some((t, _)) => [
+          t,
+          ...indexed(r.labels)
+            |> Array.filter(jl => let (j, _) = jl in j != t)
+            |> Array.sortBy(jl => let (_, l) = jl in fieldKey(l))
+            |> map(jl => let (j, _) = jl in j)
+        ]
+      | None => indexed(r.labels)
+          |> Array.sortBy(jl =>
+            let (_, l) = jl in (tuple ? Str.length(l) : 0, l))
+          |> map(jl => let (j, _) = jl in j)
+    }
+
+// The JS order of a constructor's fields, as `_compareFieldNames` sorts its
+// keys. Each is its index in the payload.
+let ctorOrder = (c: Layout.WasmCtor) =>
+  indexed(c.keys)
+    |> Array.sortBy(jk => let (_, k) = jk in fieldKey(k))
+    |> map(jk => let (j, _) = jk in j)
+
+// The compare function of a shape: params 0 and 1 are the two values, and it
+// orders them as the JS `_compare` does. A record compares its fields in
+// `recOrder`. A variant compares the ranks of its tags, its constructors
+// sorted by their JS tags, then the payload in `ctorOrder`. An array
+// compares its elements in a loop, then its lengths (0x72 i32.or).
+export let cmpBody = (shape, cmps: Map<number, number>, strCmp, roots: Map<number, number>) => switch shape {
+  | EqRecord(r) => entry(
+      [RI32],
+      firstNonzero(
+        recOrder(r)
+          |> map(j =>
+            cmpVal(
+              Array.get(j, r.fields) |> Option.unwrapOr(RF64),
+              get(0) ++ structGet(r.idx, j),
+              get(1) ++ structGet(r.idx, j),
+              cmps,
+              strCmp
+            )),
+        2
+      )
+    )
+  | EqVariant(base, cs) when ownTag(cs) => let isTag = (s, c: Layout.WasmCtor) =>
+      get(s) ++ structGet(base, 0) ++ [65] ++ sleb(c.tag) ++ [70, 4, 64] in
+      // Each pair of constructors in its own branch, which returns (0x0F).
+      entry(
+        [RI32],
+        flat(
+          cs
+            |> map(c =>
+              isTag(0, c)
+                ++ flat(
+                  cs
+                    |> map(d =>
+                      let o = tagOrder(c, d) in
+                        isTag(1, d)
+                          ++ firstNonzero(
+                            (o.same
+                              |> map(ij =>
+                                let (i, j) = ij in
+                                  cmpVal(
+                                    Array.get(i, c.fields)
+                                      |> Option.unwrapOr(RF64),
+                                    get(0)
+                                      ++ refCast(c.idx)
+                                      ++ structGet(c.idx, i + 1),
+                                    get(1)
+                                      ++ refCast(d.idx)
+                                      ++ structGet(d.idx, j + 1),
+                                    cmps,
+                                    strCmp
+                                  )))
+                              ++ [[65, o.last < 0 ? 127 : o.last]],
+                            2
+                          )
+                          ++ [15, 11])
+                )
+                ++ [11])
+        )
+          ++ [0]
+      )
+  | EqVariant(base, cs) => let tag = s => get(s) ++ structGet(base, 0) in
+    let ranked = cs |> Array.sortBy(c => c.tagLit) |> map(c => c.tag) in
+    let monotone = ranked == (cs |> map(c => c.tag)) in
+    let rank = s =>
+      monotone
+        ? tag(s)
+        : [65, 0]
+          ++ flat(
+            indexed(ranked)
+              |> map(rt =>
+                let (r, t) = rt in
+                  tag(s)
+                    ++ [65]
+                    ++ sleb(t)
+                    ++ [70, 65]
+                    ++ sleb(r)
+                    ++ [108, 106])
+          ) in
+    let payload = cs => switch cs {
+      | [] => [65, 0]
+      | [c, ...rest] => tag(0)
+          ++ [65]
+          ++ sleb(c.tag)
+          ++ [70, 4, 127]
+          ++ firstNonzero(
+            ctorOrder(c)
+              |> map(j =>
+                cmpVal(
+                  Array.get(j, c.fields) |> Option.unwrapOr(RF64),
+                  get(0) ++ refCast(c.idx) ++ structGet(c.idx, j + 1),
+                  get(1) ++ refCast(c.idx) ++ structGet(c.idx, j + 1),
+                  cmps,
+                  strCmp
+                )),
+            2
+          )
+          ++ [5]
+          ++ payload(rest)
+          ++ [11]
+    } in
+      entry(
+        [RI32],
+        rank(0)
+          ++ rank(1)
+          ++ [75]
+          ++ rank(0)
+          ++ rank(1)
+          ++ [73, 107]
+          ++ tee(2)
+          ++ [4, 127]
+          ++ get(2)
+          ++ [5]
+          ++ payload(cs |> Array.filter(c => Array.length(c.fields) > 0))
+          ++ [11]
+      )
+  | EqArray(a) => let at = s => get(s) ++ get(3) ++ arrGet(a) in
+      entry(
+        [RI32, RI32, RI32, RI32],
+        get(0)
+          ++ arrLen
+          ++ set(2)
+          ++ get(1)
+          ++ arrLen
+          ++ set(4)
+          ++ [3, 127]
+          ++ get(3)
+          ++ get(2)
+          ++ [79]
+          ++ get(3)
+          ++ get(4)
+          ++ [79, 114, 4, 127]
+          ++ get(2)
+          ++ get(4)
+          ++ [75]
+          ++ get(2)
+          ++ get(4)
+          ++ [73, 107, 5]
+          ++ cmpVal(a.elem, at(0), at(1), cmps, strCmp)
+          ++ tee(5)
+          ++ [4, 127]
+          ++ get(5)
+          ++ [5]
+          ++ get(3)
+          ++ [65, 1, 106]
+          ++ set(3)
+          ++ [12, 2, 11, 11, 11]
+      )
+  | EqSet(r, a) => cmpColl(r, a, [], [a.elem], cmps, strCmp, roots)
+  | EqMap(r, a, e) => cmpColl(
+      r,
+      a,
+      upTo(Array.length(e.fields)) |> map(j => structGet(e.idx, j)),
+      e.fields,
+      cmps,
+      strCmp,
+      roots
+    )
+  | EqList => entry([], [65, 0])
+  | EqOpaque => entry([], [65, 0])
+}
+
+// The compare function of a `Set` or `Map` record: as JS does, the members in
+// sorted order, a `Map`'s entries by key with each value after its key, then
+// the sizes. `parts` loads each compared part of a member, of value type
+// `reps`; none is the member itself.
+// Locals: 2 and 3 are copies of the two arrays, 4 and 5 their sizes, 6 the
+// place, 7 a scan index, 8 the least member's index, 9 the order, 10 a member.
+// shortcut: it selects the next least member at each place, so two large
+// collections that share a long sorted prefix take quadratic time. Sort the
+// copies when a program needs more.
+let cmpColl = (r: Code.WasmRec, a: Code.WasmArr, parts, reps: [Code.WasmRep], cmps: Map<number, number>, strCmp, roots: Map<number, number>) =>
+  let at = (arr, i, j) =>
+    get(arr)
+      ++ get(i)
+      ++ arrGet(a)
+      ++ (Array.get(j, parts) |> Option.unwrapOr([])) in
+  let keyRep = Array.head(reps) |> Option.unwrapOr(RF64) in
+  let inc = i => get(i) ++ [65, 1, 106] ++ set(i) in
+  // The copy's members and size, from the version that owns them.
+  let copy = (p, arr, n) =>
+    get(p)
+      ++ rootCall(roots, r.idx)
+      ++ tee(p)
+      ++ structGet(r.idx, 1)
+      ++ [171]
+      ++ tee(n)
+      ++ arrNewDefault(a.idx)
+      ++ tee(arr)
+      ++ [65, 0]
+      ++ get(p)
+      ++ structGet(r.idx, 0)
+      ++ [65, 0]
+      ++ get(n)
+      ++ arrCopy(a.idx) in
+  let least = (arr, n) =>
+    get(6)
+      ++ set(8)
+      ++ get(6)
+      ++ [65, 1, 106]
+      ++ set(7)
+      ++ [2, 64, 3, 64]
+      ++ get(7)
+      ++ get(n)
+      ++ [79, 13, 1]
+      ++ cmpVal(keyRep, at(arr, 7, 0), at(arr, 8, 0), cmps, strCmp)
+      ++ [65, 0, 72, 4, 64]
+      ++ get(7)
+      ++ set(8)
+      ++ [11]
+      ++ inc(7)
+      ++ [12, 0, 11, 11]
+      ++ get(arr)
+      ++ get(6)
+      ++ arrGet(a)
+      ++ set(10)
+      ++ get(arr)
+      ++ get(6)
+      ++ get(arr)
+      ++ get(8)
+      ++ arrGet(a)
+      ++ arrSet(a.idx)
+      ++ get(arr)
+      ++ get(8)
+      ++ get(10)
+      ++ arrSet(a.idx) in
+    entry(
+      [RRef(a.idx), RRef(a.idx), RI32, RI32, RI32, RI32, RI32, RI32, a.elem],
+      // The same value is equal first (0xD3 ref.eq, 0x0F return).
+      [32, 0, 32, 1, 211, 4, 64, 65, 0, 15, 11]
+        ++ copy(0, 2, 4)
+        ++ copy(1, 3, 5)
+        ++ [3, 127]
+        ++ get(6)
+        ++ get(4)
+        ++ [79]
+        ++ get(6)
+        ++ get(5)
+        ++ [79, 114, 4, 127]
+        ++ get(4)
+        ++ get(5)
+        ++ [75]
+        ++ get(4)
+        ++ get(5)
+        ++ [73, 107, 5]
+        ++ least(2, 4)
+        ++ least(3, 5)
+        ++ firstNonzero(
+          indexed(reps)
+            |> map(jr =>
+              let (j, rep) = jr in
+                cmpVal(rep, at(2, 6, j), at(3, 6, j), cmps, strCmp)),
+          9
+        )
+        ++ tee(9)
+        ++ [4, 127]
+        ++ get(9)
+        ++ [5]
+        ++ inc(6)
+        ++ [12, 2, 11, 11, 11]
+    )
+
+// Two values of one value type, as an i32: f64.eq 0x61 (`===` on numbers),
+// i32.eq 0x46, the `equals` import, or the struct type's own eq function.
+// `eqs` holds every struct type a reachable shape compares.
+let eqCmp = (rep, ca, cb, eqs: Map<number, number>, equals) => switch rep {
+  | RF64 => ca ++ cb ++ [97]
+  | RStr => ca ++ cb ++ [16] ++ uleb(equals)
+  | RRef(i) => ca ++ cb ++ [16] ++ uleb(Map.get(i, eqs) |> Option.unwrapOr(0))
+  | _ => ca ++ cb ++ [70]
+}
+
+// The fields of two structs of type `idx`, from field `from` on.
+let eqFields = (idx, from, fields: [Code.WasmRep], cast, eqs: Map<number, number>, equals) =>
+  andAll(
+    indexed(fields)
+      |> map(jf =>
+        let (j, f) = jf in
+          eqCmp(
+            f,
+            get(0) ++ cast ++ structGet(idx, j + from),
+            get(1) ++ cast ++ structGet(idx, j + from),
+            eqs,
+            equals
+          ))
+  )
+
+// The eq function of a shape: params 0 and 1 are the two values. The same
+// reference is equal first (0xD3 ref.eq), as JS `===` is, so a value holding
+// NaN equals itself. A variant compares tags (0x47 i32.ne), then the payload
+// of its constructor. An array compares lengths (0x15 local.tee), then each
+// element in a loop (0x03) over local 3 against the length in local 2
+// (0x4F i32.ge_u, 0x6A i32.add, 0x0C br to the loop).
+export let eqBody = (shape, eqs: Map<number, number>, equals, roots: Map<number, number>) =>
+  let same = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5] in
+  // Both collections read their own entries first (ADR 0227, 0229): each
+  // param takes the version that holds them.
+  let rooted = (r: Code.WasmRec) => switch Map.get(r.idx, roots) {
+    | Some(_) => get(0)
+        ++ rootCall(roots, r.idx)
+        ++ set(0)
+        ++ get(1)
+        ++ rootCall(roots, r.idx)
+        ++ set(1)
+        ++ same
+    | None => same
+  } in
+    switch shape {
+      | EqRecord(r) => entry(
+          [],
+          same ++ eqFields(r.idx, 0, r.fields, [], eqs, equals) ++ [11]
+        )
+      | EqVariant(base, cs) => let tag = s => get(s) ++ structGet(base, 0) in
+        let payload = cs => switch cs {
+          | [] => [65, 1]
+          | [c, ...rest] => tag(0)
+              ++ [65]
+              ++ sleb(c.tag)
+              ++ [70, 4, 127]
+              ++ eqFields(c.idx, 1, c.fields, refCast(c.idx), eqs, equals)
+              ++ [5]
+              ++ payload(rest)
+              ++ [11]
+        } in
+          entry(
+            [],
+            same
+              ++ tag(0)
+              ++ tag(1)
+              ++ [71, 4, 127, 65, 0, 5]
+              ++ payload(cs |> Array.filter(c => Array.length(c.fields) > 0))
+              ++ [11, 11]
+          )
+      | EqArray(a) => let at = s => get(s) ++ get(3) ++ arrGet(a) in
+          entry(
+            [RI32, RI32],
+            same
+              ++ get(0)
+              ++ arrLen
+              ++ tee(2)
+              ++ get(1)
+              ++ arrLen
+              ++ [71, 4, 127, 65, 0, 5, 3, 127]
+              ++ get(3)
+              ++ get(2)
+              ++ [79, 4, 127, 65, 1, 5]
+              ++ eqCmp(a.elem, at(0), at(1), eqs, equals)
+              ++ [4, 127]
+              ++ get(3)
+              ++ [65, 1, 106, 33, 3, 12, 2, 5, 65, 0, 11, 11, 11, 11, 11]
+          )
+      | EqSet(r, a) => let at = (s, j) =>
+          get(s) ++ structGet(r.idx, 0) ++ get(j) ++ arrGet(a) in
+          unordered(
+            r,
+            keyCmp(a.elem, at(0, 3), at(1, 4), eqs, equals),
+            [65, 1],
+            rooted(r)
+          )
+      | EqMap(r, a, e) => let at = (s, j, f) =>
+          get(s)
+            ++ structGet(r.idx, 0)
+            ++ get(j)
+            ++ arrGet(a)
+            ++ structGet(e.idx, f) in
+        let rep = f => Array.get(f, e.fields) |> Option.unwrapOr(RF64) in
+          unordered(
+            r,
+            keyCmp(rep(0), at(0, 3, 0), at(1, 4, 0), eqs, equals),
+            eqCmp(rep(1), at(0, 3, 1), at(1, 4, 1), eqs, equals),
+            rooted(r)
+          )
+      | EqList => entry([], [65, 0])
+      | EqOpaque => entry([], [65, 0])
+    }
+
+// A key's hash in [0, 2^30), by its rep (ADR 0221). A number hashes its bits
+// after `x + 0` (0x44 f64.const, 0xA0 f64.add) makes `-0` into `0`, and every
+// NaN hashes to 0, so equal keys under SameValueZero hash alike: the high and
+// low words xor (0xBD i64.reinterpret_f64, 0x42 i64.const, 0x88 i64.shr_u,
+// 0xA7 i32.wrap_i64, 0x73 i32.xor), then mix (0x6C i32.mul, 0x76 i32.shr_u),
+// mask (0x71 i32.and), and 0x1B select picks 0 for NaN (0x62 f64.ne). A bool
+// is its i32. Another rep hashes to 0: its keys share one collision list,
+// which a lookup scans. 0xB8 f64.convert_i32_u.
+export let numHash = (rep, x, slot, extra: [Code.WasmRep]) => switch rep {
+  | Some(RF64) => let bits = get(slot) ++ [189] in
+    let h = bits
+      ++ [167]
+      ++ bits
+      ++ [66, 32, 136, 167, 115, 65]
+      ++ sleb(73244475)
+      ++ [108]
+      ++ set(slot + 1)
+      ++ get(slot + 1)
+      ++ get(slot + 1)
+      ++ [65, 15, 118, 115, 65]
+      ++ sleb(1073741823)
+      ++ [113] in
+      {
+        code: x
+          ++ [68]
+          ++ f64Bytes(0)
+          ++ [160]
+          ++ set(slot)
+          ++ [65, 0]
+          ++ h
+          ++ get(slot)
+          ++ get(slot)
+          ++ [98, 27, 184],
+        rep: RF64,
+        extra: extra ++ [RF64, RI32]
+      }
+  | Some(RI32) => { code: x ++ [184], rep: RF64, extra }
+  | _ => { code: x ++ [26, 68] ++ f64Bytes(0), rep: RF64, extra }
+}
+
+/// The `wasm:js-string` imports that `strHash` calls, by function index.
+type WasmStrHashImports = { len: number, code: number, isStr: number }
+
+// A string key's hash in [0, 2^30): `h * 31 + code` over its UTF-16 code
+// units, masked. An `RStr` value can be a host value or a mixed union's
+// value, on which `length` traps, so `test` guards the loop (0x04 if f64
+// 0x7C, 0x05 else) and such a value hashes to 0. Locals: the string, the
+// index, the length and the hash. 0x02 block, 0x03 loop, 0x4E i32.ge_s,
+// 0x0D br_if, 0x0C br, 0x6A i32.add.
+export let strHash = (x, imps: WasmStrHashImports, slot, extra: [Code.WasmRep]) =>
+  {
+    code: x
+      ++ set(slot)
+      ++ get(slot)
+      ++ [16]
+      ++ uleb(imps.isStr)
+      ++ [4, 124]
+      ++ get(slot)
+      ++ [16]
+      ++ uleb(imps.len)
+      ++ set(slot + 2)
+      ++ [65, 0]
+      ++ set(slot + 1)
+      ++ [65, 0]
+      ++ set(slot + 3)
+      ++ [2, 64, 3, 64]
+      ++ get(slot + 1)
+      ++ get(slot + 2)
+      ++ [78, 13, 1]
+      ++ get(slot + 3)
+      ++ [65, 31, 108]
+      ++ get(slot)
+      ++ get(slot + 1)
+      ++ [16]
+      ++ uleb(imps.code)
+      ++ [106, 65]
+      ++ sleb(1073741823)
+      ++ [113]
+      ++ set(slot + 3)
+      ++ get(slot + 1)
+      ++ [65, 1, 106]
+      ++ set(slot + 1)
+      ++ [12, 0, 11, 11]
+      ++ get(slot + 3)
+      ++ [184, 5, 68]
+      ++ f64Bytes(0)
+      ++ [11],
+    rep: RF64,
+    extra: extra ++ [RStr, RI32, RI32, RI32]
+  }
+
+// A struct key's hash (ADR 0222): a record or tuple mixes the hashes of its
+// number, bool and string fields as `h * 31 + f`, masked; a variant hashes
+// its tag; an array its length. A nested struct field adds 0, so equal
+// values still hash alike. Local `slot` holds the value, `slot + 1` the hash.
+// 0xAB i32.trunc_f64_u, 0x6A i32.add.
+export let structHash = (ctx: Context.WasmCtx, i, x, extra: [Code.WasmRep]) =>
+  let slot = ctx.base + Array.length(extra) in
+  let ex0 = extra ++ [RRef(i), RI32] in
+  let start = x ++ set(slot) ++ [65, 0] ++ set(slot + 1) in
+  let done = (code, ex) =>
+    { code: code ++ get(slot + 1) ++ [184], rep: RF64, extra: ex } in
+  let mix = (acc, h: Context.WasmGen) =>
+    {
+      code: acc.code
+        ++ get(slot + 1)
+        ++ [65, 31, 108]
+        ++ h.code
+        ++ [171, 106, 65]
+        ++ sleb(1073741823)
+        ++ [113]
+        ++ set(slot + 1),
+      rep: RF64,
+      extra: h.extra
+    } in
+    switch eqShape(ctx, i) {
+      | EqRecord(r) => let g = indexed(r.fields)
+          |> Array.reduce(
+            (acc, jf) =>
+              let (j, f) = jf in
+              let field = get(slot) ++ structGet(r.idx, j) in
+              let at = ctx.base + Array.length(acc.extra) in
+                switch f {
+                  | RStr => switch (Map.get("length", ctx.imports), Map.get("charCodeAt", ctx.imports), Map.get("test", ctx.imports)) {
+                      | (Some(len), Some(code), Some(isStr)) => mix(
+                          acc,
+                          strHash(field, { len, code, isStr }, at, acc.extra)
+                        )
+                      | _ => acc
+                    }
+                  | RF64 => mix(acc, numHash(Some(f), field, at, acc.extra))
+                  | RI32 => mix(acc, numHash(Some(f), field, at, acc.extra))
+                  | _ => acc
+                },
+            { code: start, rep: RF64, extra: ex0 }
+          ) in
+          done(g.code, g.extra)
+      | EqVariant(base, _) => done(
+          start ++ get(slot) ++ structGet(base, 0) ++ set(slot + 1),
+          ex0
+        )
+      | EqArray(_) => done(start ++ get(slot) ++ arrLen ++ set(slot + 1), ex0)
+      | _ => done(start, ex0)
+    }
+
+// A `Set` or a `Map` key, as `__wasm_keyEq` finds it (ADR 0196): on numbers
+// SameValueZero, `a == b` or both NaN (0x61 f64.eq, 0x62 f64.ne, 0x71
+// i32.and, 0x72 i32.or). Each load is pure, so it runs twice.
+let keyCmp = (rep, ca, cb, eqs: Map<number, number>, equals) => switch rep {
+  | RF64 => ca ++ cb ++ [97] ++ ca ++ ca ++ [98] ++ cb ++ cb ++ [98, 113, 114]
+  | _ => eqCmp(rep, ca, cb, eqs, equals)
+}
+
+// The eq function of a `Set` or `Map` record `r`, as the JS `eq` compares
+// them (ADR 0201): the same size, then each member `i` of the first (local 3)
+// has a member `j` of the second (local 4) that `hit` finds equal. `found`
+// tests the pair `(i, j)`; a `Set` hits there, and a `Map` compares the two
+// values, since keys are distinct. Local 2 holds the size. 0x4F i32.ge_u
+// ends each loop; 0x0C br 2 takes the next `j`, or the next `i`.
+let unordered = (r: Code.WasmRec, found, hit, same) =>
+  let size = s => get(s) ++ structGet(r.idx, 1) ++ [171] in
+    entry(
+      [RI32, RI32, RI32],
+      same
+        ++ size(0)
+        ++ tee(2)
+        ++ size(1)
+        ++ [71, 4, 127, 65, 0, 5, 3, 127]
+        ++ get(3)
+        ++ get(2)
+        ++ [79, 4, 127, 65, 1, 5, 65, 0]
+        ++ set(4)
+        ++ [3, 127]
+        ++ get(4)
+        ++ get(2)
+        ++ [79, 4, 127, 65, 0, 5]
+        ++ found
+        ++ [4, 127]
+        ++ hit
+        ++ [5]
+        ++ get(4)
+        ++ [65, 1, 106]
+        ++ set(4)
+        ++ [12, 2, 11, 11, 11, 4, 127]
+        ++ get(3)
+        ++ [65, 1, 106]
+        ++ set(3)
+        ++ [12, 2, 5, 65, 0, 11, 11, 11, 11, 11]
+    )

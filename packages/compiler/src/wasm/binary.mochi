@@ -1,0 +1,56 @@
+// packages/compiler/src/wasm/binary.mochi — the wasm binary format: sections and their order.
+import { nameBytes, uleb, vec } from "./code.mochi"
+
+export let section = (id, content) =>
+  [id] ++ uleb(Array.length(content)) ++ content
+
+/// A function a module that uses strings imports (ADR 0173): its name, its
+/// module and field, and its type. `(ref extern)` is 0x64 0x6F.
+type WasmImport = { name: string, module: string, ty: [number] }
+
+// The JS String Builtins, whose signatures a host checks exactly. An engine
+// with the builtins ignores the JS functions that `wasmImports`
+// (`wasm/host.ts`) supplies for them.
+export let strImports = [
+  { name: "length", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  { name: "test", module: "wasm:js-string", ty: [96, 1, 111, 1, 127] },
+  {
+    name: "charCodeAt",
+    module: "wasm:js-string",
+    ty: [96, 2, 111, 127, 1, 127]
+  },
+  {
+    name: "substring",
+    module: "wasm:js-string",
+    ty: [96, 3, 111, 127, 127, 1, 100, 111]
+  },
+  {
+    name: "concat",
+    module: "wasm:js-string",
+    ty: [96, 2, 111, 111, 1, 100, 111]
+  },
+  { name: "equals", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compare", module: "wasm:js-string", ty: [96, 2, 111, 111, 1, 127] },
+  {
+    name: "fromCharCode",
+    module: "wasm:js-string",
+    ty: [96, 1, 127, 1, 100, 111]
+  }
+]
+
+// The custom `name` section (subsection 1, function names), for stack traces.
+// An instance or lifted name `f#…` shows as `f#<index>`: short, and unique.
+export let nameSection = entries =>
+  let names = vec(
+    entries
+      |> map(e =>
+        let (index, name) = e in
+          uleb(index)
+            ++ nameBytes(
+              switch Str.split("#", name) {
+                | [stem, _, ..._] => "${stem}#${show(index)}"
+                | _ => name
+              }
+            ))
+  ) in
+    section(0, nameBytes("name") ++ [1] ++ uleb(Array.length(names)) ++ names)

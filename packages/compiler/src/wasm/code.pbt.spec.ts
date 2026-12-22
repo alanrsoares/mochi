@@ -3,13 +3,13 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-type EmitApi = {
+type CodeApi = {
   f64Bytes: (x: number) => number[];
   uleb: (n: number) => number[];
   sleb: (n: number) => number[];
 };
 // tsc has no declarations for `.mochi`; Bun's test preload compiles it.
-const { f64Bytes, uleb, sleb } = (await import("./emit.mochi" as string)) as EmitApi;
+const { f64Bytes, uleb, sleb } = (await import("./code.mochi" as string)) as CodeApi;
 
 const viaDataView = (x: number): number[] => {
   const view = new DataView(new ArrayBuffer(8));

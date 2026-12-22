@@ -1,0 +1,357 @@
+// packages/compiler/src/wasm/keys.mochi — one text key and one value type per Mochi type.
+//
+// Two types that share a key share a wasm struct type (ADR 0170, 0236).
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import * as Code from "./code.mochi"
+import { listTy } from "./arrays.mochi"
+import { RF64, RI32, RNever, RRef, RStr, RUnit, indexed } from "./code.mochi"
+
+// An optional field `l?: T` holds an `Option<T>`, `None` when absent
+// (ADR 0194).
+// A field's type in the struct: an optional field holds an `Option`.
+export let optTy = (t, o) => o ? Types.TyCon("Option", [t]) : t
+
+// Each field with its optional flag.
+let optFields = row => switch row {
+  | Types.RowEmpty => Some([])
+  | Types.RowExtend(label, ty, o, rest) => optFields(rest)
+      |> Option.map(fs => [(label, optTy(ty, o), o)] ++ fs)
+  | _ => None
+}
+
+export let allSome = os =>
+  let xs = os |> Array.flatMap(o => Option.mapOr([], x => [x], o)) in
+    Array.length(xs) == Array.length(os) ? Some(xs) : None
+
+// The one label of a `Set`'s and a `Map`'s record (ADR 0201).
+export let setLabel = "#set"
+
+export let mapLabel = "#map"
+
+// A `Set` or `Map` record (ADR 0221, 0227, 0229): sorted by label, its array
+// of members or entries (the one mutable field), its count, its fill (the
+// first `fill` slots are its own; a slot whose key the index does not map to
+// it is a hole that a delete left), its index, and its log cell: `WasmJR_`
+// while it is the newest version of the array, else an undo towards the
+// newer one.
+let collRec = (label, elem, key) =>
+  let ext = (l, t, rest) => Types.RowExtend(l, t, false, rest) in
+    Types.TyRecord(
+      ext(
+        label,
+        Types.TyCon("Array", [elem]),
+        ext(
+          "${label}Count",
+          Types.tPrim("number"),
+          ext(
+            "${label}Fill",
+            Types.tPrim("number"),
+            ext(
+              "${label}Idx",
+              Types.TyCon(hamtTy, [key]),
+              ext(
+                "${label}Log",
+                Types.TyCon("Array", [Types.TyCon(logTy, [elem])]),
+                Types.RowEmpty
+              )
+            )
+          )
+        )
+      )
+    )
+
+let collLabels = label =>
+  [label, "${label}Count", "${label}Fill", "${label}Idx", "${label}Log"]
+
+// A type with its literal types widened. A `Set` is a record whose one field
+// is the array of its elements (ADR 0176), and a `Map` a record whose one
+// field is the array of its `(key, value)` entries (ADR 0185). No identifier
+// can spell the labels, so each is a struct type of its own (ADR 0201).
+let unionBases = ms => ms |> map(Schemes.widenLits) |> Array.dedupe
+
+// A type's text that two types share exactly when they are `==`: every
+// name and label carries its length, so no spelling can stand for another.
+// (`showType` prints `()` for both unit and the empty tuple.)
+export let tyRepr = t => switch t {
+  | Types.TyVar(id) => "v${show(id)}"
+  | Types.TyCon(name, args) => "c${show(Str.length(name))}:${name}(${Str.join(",", args |> map(tyRepr))})"
+  | Types.TyFn(a, b) => "f(${tyRepr(a)},${tyRepr(b)})"
+  | Types.TyRecord(row) => "r(${rowRepr(row)})"
+  | Types.TySingleton(base, value) => "s${show(Str.length(base))}:${base}${show(Str.length(value))}:${value}"
+  | Types.TyOneOf(ms) => "u(${Str.join(",", ms |> map(tyRepr))})"
+}
+
+let rowRepr = row => switch row {
+  | Types.RowEmpty => "e"
+  | Types.RowVar(id) => "w${show(id)}"
+  | Types.RowExtend(l, t, o, rest) => "x${show(Str.length(l))}:${l}${o ? "?" : "!"}${tyRepr(t)};${rowRepr(rest)}"
+}
+
+// The distinct types, in first-use order. A string key hashes in full, where
+// a type's hash stops at a shallow depth and `==` walks each repeat.
+export let distinctTys = (ts: [Types.Ty]) => Array.dedupeBy(tyRepr, ts)
+
+// An `extern type`'s value: no identifier can spell the name (ADR 0219).
+let hostTy = Types.TyCon("$host", [])
+
+// Whether a union's value is a JS value: its members have more than one
+// base (ADR 0217), or their one base is a host value (ADR 0219).
+export let jsUnion = ms => switch unionBases(ms) {
+  | [Types.TyCon("$host", [])] => true
+  | bs => Array.length(bs) > 1
+}
+
+// The members of each union in `ty` whose value is a JS value.
+export let mixedMembers = ty => switch ty {
+  | Types.TyOneOf(ms) => jsUnion(ms)
+      ? ms ++ Array.flatMap(mixedMembers, ms)
+      : []
+  | Types.TyCon("$host", []) => [hostTy]
+  | Types.TyCon(_, ts) => Array.flatMap(mixedMembers, ts)
+  | Types.TyFn(a, b) => mixedMembers(a) ++ mixedMembers(b)
+  | Types.TyRecord(row) => rowAll(row)
+      |> Array.flatMap(f => let (_, t, _) = f in mixedMembers(t))
+  | _ => []
+}
+
+// Every type switch here starts with this. It widens the root only: each walk
+// widens a child when it visits it, and a deep widen at every node of every
+// walk costs time in the square of the type's depth, and an allocation for
+// each node.
+export let widenLits = ty => switch ty {
+  | Types.TySingleton(_, _) => Schemes.widenLits(ty)
+  | Types.TyCon("$host", []) => Types.TyCon("string", [])
+  | Types.TyOneOf(ms) =>
+    // A union of one base is that base; a mixed one is a JS value, an
+    // `externref` as a string is (ADR 0217).
+    switch unionBases(ms) {
+      | [w] => widenLits(w)
+      | _ => Types.TyCon("string", [])
+    }
+  | Types.TyCon("Set", [t]) => collRec(setLabel, t, t)
+  | Types.TyCon("Map", [k, v]) => collRec(
+      mapLabel,
+      Types.TyCon("tuple", [k, v]),
+      k
+    )
+  | Types.TyCon("Dict", [_]) => widenLits(aliasTys(ty))
+  | Types.TyCon("List", [_]) => aliasTys(ty)
+  | Types.TyCon("Task", [_, _]) => aliasTys(ty)
+  | Types.TyCon("Promise", [_]) => aliasTys(ty)
+  | Types.TyCon("AbortSignal", []) => aliasTys(ty)
+  | t => t
+}
+
+/// A type with each `Dict<v>` as `Map<string, v>` (ADR 0211): a `Dict` is a
+/// `Map` with string keys, so it shares the `Map` struct, `==` and helpers.
+/// Each `List<a>` is the helpers' variant `WasmList_<a>` (ADR 0212).
+/// A `Task<a, e>` is a closure `string -> Result<a, e>`, and a `Promise` or
+/// an `AbortSignal` a `string` (ADR 0215). shortcut: a JS value that is not
+/// a string travels as an `externref` typed `string`; a program cannot reach
+/// a string operation on it, since its own type stays opaque.
+export let aliasTys = ty => switch ty {
+  | Types.TyCon("Task", [a, e]) => Types.TyFn(
+      Types.tPrim("string"),
+      Types.TyCon("Result", [aliasTys(a), aliasTys(e)])
+    )
+  | Types.TyCon("Promise", [_]) => Types.tPrim("string")
+  | Types.TyCon("AbortSignal", []) => Types.tPrim("string")
+  | Types.TyCon("Dict", [v]) => Types.TyCon(
+      "Map",
+      [Types.tPrim("string"), aliasTys(v)]
+    )
+  | Types.TyCon("List", [a]) => Types.TyCon(listTy, [aliasTys(a)])
+  | Types.TyCon(n, args) => Types.TyCon(n, args |> map(aliasTys))
+  | Types.TyFn(a, b) => Types.TyFn(aliasTys(a), aliasTys(b))
+  | Types.TyRecord(row) => Types.TyRecord(aliasRow(row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(aliasTys))
+  | t => t
+}
+
+/// A type with each name in `names`, an `extern type` (ADR 0216), as
+/// `hostTy`: a host value travels as an `externref`, as a string does, and
+/// its `==`, `compare` and `show` run the runtime's (ADR 0219).
+export let opaqueTys = (names: Set<string>, ty) => switch ty {
+  | Types.TyCon(n, []) when Set.has(n, names) => hostTy
+  | Types.TyCon(n, args) => Types.TyCon(
+      n,
+      args |> map(a => opaqueTys(names, a))
+    )
+  | Types.TyFn(a, b) => Types.TyFn(opaqueTys(names, a), opaqueTys(names, b))
+  | Types.TyRecord(row) => Types.TyRecord(opaqueRow(names, row))
+  | Types.TyOneOf(ms) => Types.TyOneOf(ms |> map(m => opaqueTys(names, m)))
+  | t => t
+}
+
+let opaqueRow = (names: Set<string>, row) => switch row {
+  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
+      l,
+      opaqueTys(names, t),
+      o,
+      opaqueRow(names, rest)
+    )
+  | r => r
+}
+
+// Whether a type names one of `names`: most types do not, and one that does
+// not needs no copy.
+export let mentions = (names: Set<string>, ty) => switch ty {
+  | Types.TyCon(n, args) => Set.has(n, names) || mentionsAny(names, args)
+  | Types.TyFn(a, b) => mentions(names, a) || mentions(names, b)
+  | Types.TyRecord(row) => rowMentions(names, row)
+  | Types.TyOneOf(ms) => mentionsAny(names, ms)
+  | _ => false
+}
+
+let mentionsAny = (names: Set<string>, ts: [Types.Ty]) => switch ts {
+  | [] => false
+  | _ => Array.find(t => mentions(names, t), ts) |> Option.isSome
+}
+
+let rowMentions = (names: Set<string>, row) => switch row {
+  | Types.RowExtend(_, t, _, rest) => mentions(
+      names,
+      t
+    ) || rowMentions(names, rest)
+  | _ => false
+}
+
+// The names that `aliasTys` replaces.
+export let aliasNames = ["Task", "Promise", "AbortSignal", "Dict", "List"]
+
+let aliasRow = row => switch row {
+  | Types.RowExtend(l, t, o, rest) => Types.RowExtend(
+      l,
+      aliasTys(t),
+      o,
+      aliasRow(rest)
+    )
+  | r => r
+}
+
+// A record's key: its fields sorted by label, each with its type's key. Every
+// spelling of one record type shares the key, so it shares one struct type.
+export let recKey = fields =>
+  let parts = Array.sortBy(lk => let (l, _) = lk in l, fields)
+    |> Array.flatMap(lk =>
+      let (l, k) = lk in Option.mapOr([], k => ["${l}:${k}"], k)) in
+    Array.length(parts) == Array.length(fields)
+      ? Some("{${Str.join(",", parts)}}")
+      : None
+
+// A tuple is a closed record whose labels are its positions, "0", "1" and on
+// (ADR 0182). No identifier can spell them, and a JS array reads them.
+export let tupleFields = ts =>
+  indexed(ts) |> map(it => let (i, t) = it in (show(i), t))
+
+// A record struct's labels are sorted, so a tuple's are its positions, sorted.
+export let isTupleRec = (r: Code.WasmRec) =>
+  Array.length(
+    r.labels
+  ) > 0 && r.labels == Array.sort(
+    indexed(r.labels) |> map(il => let (i, _) = il in show(i))
+  )
+
+// The key of a type in the slice: `number`, `bool`, a variant named in
+// `bases`, an instance of a generic variant (`Option<number>`), or a closed
+// record of these. An instance has a key when `bases` has the key or, while
+// `collectTypes` finds the instances, the generic variant's name.
+export let tyKey = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyCon("number", []) => Some("number")
+  | Types.TyCon("bool", []) => Some("bool")
+  | Types.TyCon("string", []) => Some("string")
+  | Types.TyCon("unit", []) => Some("unit")
+  | Types.TyCon(name, []) when Map.has(name, bases) => Some(name)
+  | Types.TyCon("Array", [t]) => tyKey(t, bases) |> Option.map(k => "[${k}]")
+  | Types.TyCon("tuple", ts) => recKey(
+      tupleFields(ts) |> map(lt => let (l, t) = lt in (l, tyKey(t, bases)))
+    )
+  | Types.TyCon(name, [_, ..._]) => allSome(
+      tyArgs(ty) |> map(a => tyKey(a, bases))
+    )
+      |> Option.map(ks => "${name}<${Str.join(",", ks)}>")
+      |> Option.flatMap(k =>
+        Map.has(k, bases) || Map.has(name, bases) ? Some(k) : None)
+  | Types.TyRecord(row) =>
+    // `l?:` keeps `{ l?: T }` a struct type apart from `{ l: Option<T> }`:
+    // the two cross to JS differently.
+    optFields(row)
+      |> Option.flatMap(fs =>
+        recKey(
+          fs
+            |> map(lto =>
+              let (l, t, o) = lto in (o ? "${l}?" : l, tyKey(t, bases)))
+        ))
+  | Types.TyFn(a, b) => switch (tyKey(a, bases), tyKey(b, bases)) {
+      | (Some(ka), Some(kb)) => Some("(${ka}->${kb})")
+      | _ => None
+    }
+  | _ => None
+}
+
+// A value's key, from its value type: the inverse of `tyKey` through `names`.
+export let repKey = (rep, names: Map<number, string>) => switch rep {
+  | RF64 => Some("number")
+  | RI32 => Some("bool")
+  | RUnit => Some("unit")
+  | RStr => Some("string")
+  | RRef(i) => Map.get(i, names)
+  | RNever => None
+}
+
+// A type constructor's arguments.
+let tyArgs = ty => switch ty { | Types.TyCon(_, xs) => xs | _ => [] }
+
+// `bases` maps variant names, instance keys and record keys to struct type
+// indices.
+export let repOf = (ty, bases: Map<string, number>) => switch widenLits(ty) {
+  | Types.TyCon("number", []) => Some(RF64)
+  | Types.TyCon("bool", []) => Some(RI32)
+  | Types.TyCon("string", []) => Some(RStr)
+  | Types.TyCon("unit", []) => Some(RUnit)
+  | Types.TyCon(name, []) => Map.get(name, bases) |> Option.map(b => RRef(b))
+  | Types.TyCon(_, [_, ..._]) => tyKey(ty, bases)
+      |> Option.flatMap(k => Map.get(k, bases))
+      |> Option.map(b => RRef(b))
+  | Types.TyRecord(_) => tyKey(ty, bases)
+      |> Option.flatMap(k => Map.get(k, bases))
+      |> Option.map(b => RRef(b))
+  | Types.TyFn(_, _) => tyKey(ty, bases)
+      |> Option.flatMap(k => Map.get(k, bases))
+      |> Option.map(b => RRef(b))
+  | _ => None
+}
+
+// `repOf` from the type's key (`tyKey`): one lookup, not a walk of the type.
+export let repOfKey = (key: string, bases: Map<string, number>) => switch key {
+  | "number" => Some(RF64)
+  | "bool" => Some(RI32)
+  | "string" => Some(RStr)
+  | "unit" => Some(RUnit)
+  | k => Map.get(k, bases) |> Option.map(b => RRef(b))
+}
+
+// Each field of a row with its type in the struct, open rows too.
+export let rowAll = row => switch row {
+  | Types.RowExtend(label, ty, o, rest) => Array.prepend(
+      (label, optTy(ty, o), o),
+      rowAll(rest)
+    )
+  | _ => []
+}
+
+export let isColl = (r: Code.WasmRec) =>
+  r.labels == collLabels(setLabel) || r.labels == collLabels(mapLabel)
+
+// The variant that a `Map`'s hash index is (ADR 0221, `arrays.mochi`).
+let hamtTy = "WasmHamt_"
+
+// The variant that a `Set`'s or `Map`'s log cell holds (ADR 0227).
+let logTy = "WasmJ_"
+
+// The result type past every arrow.
+export let resultOf = ty => switch ty {
+  | Types.TyFn(_, to) => resultOf(to)
+  | _ => ty
+}

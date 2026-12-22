@@ -1,16 +1,7 @@
 import { assertEq, test } from "@mochi/test"
 import * as Types from "../infer/types.mochi"
-import {
-  instsWalk,
-  repOf,
-  repOfKey,
-  scanAll,
-  scanTy,
-  sigIn,
-  sigOf,
-  tyKey,
-  tyRepr
-} from "./emit.mochi"
+import { repOf, repOfKey, tyKey, tyRepr } from "./keys.mochi"
+import { instsWalk, scanAll, scanTy, sigIn, sigOf } from "./layout.mochi"
 
 let num = Types.TyCon("number", [])
 let str = Types.TyCon("string", [])

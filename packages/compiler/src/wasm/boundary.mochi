@@ -1,0 +1,437 @@
+// packages/compiler/src/wasm/boundary.mochi — values that cross between wasm and JS: exports, externs,
+// callbacks and `Task` results (ADR 0180, 0206, 0215, 0228).
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Code from "./code.mochi"
+import * as Layout from "./layout.mochi"
+import * as Context from "./context.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { children, spanKey } from "./lift.mochi"
+import {
+  RF64,
+  RI32,
+  RRef,
+  RStr,
+  RUnit,
+  arrGet,
+  arrLen,
+  arrNewDefault,
+  arrSet,
+  entry,
+  flat,
+  get,
+  indexed,
+  isRef,
+  refCast,
+  set,
+  sleb,
+  structGet,
+  structNew,
+  uleb,
+  valType
+} from "./code.mochi"
+import { isTupleRec, repOf } from "./keys.mochi"
+import { pipeCall } from "./context.mochi"
+import {
+  EqArray,
+  EqList,
+  EqMap,
+  EqOpaque,
+  EqRecord,
+  EqSet,
+  EqVariant,
+  eqReach,
+  eqShape
+} from "./compare.mochi"
+
+/// A function that a module imports when an export converts its values
+/// (ADR 0180): JS objects and arrays, and numbers and bools as JS values.
+export let bndImports = [
+  { name: "objNew", module: "mochi:host", ty: [96, 0, 1, 111] },
+  { name: "objSet", module: "mochi:host", ty: [96, 3, 111, 111, 111, 0] },
+  { name: "objGet", module: "mochi:host", ty: [96, 2, 111, 111, 1, 111] },
+  { name: "arrNew", module: "mochi:host", ty: [96, 0, 1, 111] },
+  { name: "arrPush", module: "mochi:host", ty: [96, 2, 111, 111, 0] },
+  { name: "arrLen", module: "mochi:host", ty: [96, 1, 111, 1, 127] },
+  { name: "arrAt", module: "mochi:host", ty: [96, 2, 111, 127, 1, 111] },
+  { name: "boxNum", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "unboxNum", module: "mochi:host", ty: [96, 1, 111, 1, 124] },
+  { name: "boxBool", module: "mochi:host", ty: [96, 1, 127, 1, 111] },
+  { name: "unboxBool", module: "mochi:host", ty: [96, 1, 111, 1, 127] }
+]
+
+// The runtime's `show` on a JS value (ADR 0209).
+// A wasm closure as a JS `Task` thunk (ADR 0215): its code, a `funcref`
+// (0x70), and the closure.
+export let taskImport = {
+  name: "task",
+  module: "mochi:host",
+  ty: [96, 2, 112, 111, 1, 111]
+}
+
+// A wasm closure as a JS function (ADR 0228): the closure as an
+// `externref`, and its type's callback wrapper (0x70 funcref).
+export let callbackImport = {
+  name: "callback",
+  module: "mochi:host",
+  ty: [96, 2, 111, 112, 1, 111]
+}
+
+// The callback wrapper of closure type `a` (ADR 0228): `(clo, x) -> y` on JS
+// values. It casts the closure back (0xFB 0x1A any.convert_extern, ref.cast)
+// into local 2, converts `x`, calls the closure's code (0x14 call_ref) and
+// converts the result.
+export let callbackBody = (a: Layout.WasmArrow, b: WasmBnd) =>
+  entry(
+    [RRef(a.clo)],
+    get(0)
+      ++ [251, 26]
+      ++ refCast(a.clo)
+      ++ set(2)
+      ++ get(2)
+      ++ fromJsVal(b, a.param, get(1))
+      ++ toJsVal(
+        b,
+        a.result,
+        get(2) ++ structGet(a.clo, 0) ++ [20] ++ uleb(a.code)
+      )
+  )
+
+// The `Result` types of the `Task`s a type holds: each `string -> Result`.
+export let taskResults = ty => switch ty {
+  | Types.TyFn(Types.TyCon("string", []), Types.TyCon("Result", rs)) => [
+      Types.TyCon("Result", rs)
+    ]
+      ++ Array.flatMap(taskResults, rs)
+  | Types.TyFn(a, b) => taskResults(a) ++ taskResults(b)
+  | Types.TyCon(_, args) => Array.flatMap(taskResults, args)
+  | Types.TyRecord(row) => taskRowResults(row)
+  | _ => []
+}
+
+let taskRowResults = row => switch row {
+  | Types.RowExtend(_, t, _, rest) => taskResults(t) ++ taskRowResults(rest)
+  | _ => []
+}
+
+// The build order of a JS object's fields (ADR 0239), and the literal that
+// names the struct's labels to it.
+export let orderImport = {
+  name: "keyOrder",
+  module: "mochi:host",
+  ty: [96, 2, 111, 111, 1, 124]
+}
+
+let ordKey = (r: Code.WasmRec) => Str.join("\n", r.labels)
+
+// Unit's JS value, `undefined` (ADR 0238).
+export let unitImport = {
+  name: "unit",
+  module: "mochi:host",
+  ty: [96, 0, 1, 111]
+}
+
+/// The runtime's `eq` and `compare` on two JS values, and a JS value as a
+/// string, as a template makes it: what a mixed union needs (ADR 0218).
+export let unionImports = [
+  { name: "eqAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "compareAny", module: "mochi:host", ty: [96, 2, 111, 111, 1, 127] },
+  { name: "jsString", module: "mochi:host", ty: [96, 1, 111, 1, 111] }
+]
+
+// The types that an extern's type-variable parameters take at each call,
+// and the children of a JSX element (ADR 0228): each converts to JS by its
+// own type. `xs` maps an extern to the type-variable flag of each parameter.
+export let anyTys = (e, tys: Map<string, Types.Ty>, xs: Map<string, [bool]>) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), args, _, _) when Map.has(f, xs) || f == jsArrName => let flags = Map.get(
+      f,
+      xs
+    )
+      |> Option.unwrapOr([]) in
+      (indexed(args)
+        |> Array.flatMap(ja =>
+          let (j, a) = ja in
+            f == jsArrName || Array.get(j, flags) == Some(true)
+              ? switch a {
+                | Ast.EUnit(_) =>
+                  // A childless element's `()` has no type entry.
+                  [Types.tPrim("unit")]
+                | _ => Map.get(spanKey(exprSpan(a)), tys)
+                    |> Option.mapOr([], t => [t])
+              }
+              : []))
+        ++ Array.flatMap(a => anyTys(a, tys, xs), args)
+  | Ast.EPipe(left, right, fast, sp) => anyTys(
+      pipeCall(left, right, fast, sp),
+      tys,
+      xs
+    )
+  | _ => Array.flatMap(c => anyTys(c, tys, xs), children(e))
+}
+
+// The struct types a value of type `t` at a type-variable position converts
+// through: a function's parameter and result, as a callback (ADR 0228).
+export let anyReachOf = (all, t) => switch t {
+  | Types.TyFn(a, b) => valueReach(all, a) ++ valueReach(all, b)
+  | _ => valueReach(all, t)
+}
+
+// The intrinsic that a JSX element's children become: a JS array.
+export let jsArrName = "$jsx"
+
+// The strings that the conversion of a struct type needs as literals: a
+// record's labels, and each constructor's tag key, tag and field keys.
+export let bndKeys = shape => switch shape {
+  | EqRecord(r) => r.labels ++ (r.ord ? [ordKey(r)] : [])
+  | EqVariant(_, cs) => cs |> Array.flatMap(c => [c.tagKey, c.tagLit] ++ c.keys)
+  | _ => []
+}
+
+/// What a converter calls: the imports by name, the literals' globals, and
+/// the converter functions of each struct type, to JS and from JS.
+export type WasmBnd = {
+  imports: Map<string, number>,
+  strs: Map<string, number>,
+  toJs: Map<number, number>,
+  fromJs: Map<number, number>
+}
+
+export let hostCall = (b: WasmBnd, name) =>
+  [16] ++ uleb(Map.get(name, b.imports) |> Option.unwrapOr(0))
+
+export let keyConst = (b: WasmBnd, k) =>
+  [35] ++ uleb(Map.get(k, b.strs) |> Option.unwrapOr(0))
+
+export let fnCall = (m: Map<number, number>, i) =>
+  [16] ++ uleb(Map.get(i, m) |> Option.unwrapOr(0))
+
+// A value of value type `rep`, loaded by `code`, as a JS value. A string is
+// already one.
+export let toJsVal = (b: WasmBnd, rep, code) => switch rep {
+  | RF64 => code ++ hostCall(b, "boxNum")
+  | RI32 => code ++ hostCall(b, "boxBool")
+  | RUnit => code ++ [26] ++ hostCall(b, "unit")
+  | RRef(i) => code ++ fnCall(b.toJs, i)
+  | _ => code
+}
+
+export let fromJsVal = (b: WasmBnd, rep, code) => switch rep {
+  | RF64 => code ++ hostCall(b, "unboxNum")
+  | RI32 => code ++ hostCall(b, "unboxBool")
+  | RUnit => code ++ [26, 65, 0]
+  | RRef(i) => code ++ fnCall(b.fromJs, i)
+  | _ => code
+}
+
+// Each field, loaded by `load(j)`, set on the JS object in local 1 under its key.
+let setFields = (b: WasmBnd, keys, fields: [Code.WasmRep], load) =>
+  flat(
+    indexed(fields)
+      |> map(jf =>
+        let (j, f) = jf in
+          get(1)
+            ++ keyConst(b, Array.get(j, keys) |> Option.unwrapOr(""))
+            ++ toJsVal(b, f, load(j))
+            ++ hostCall(b, "objSet"))
+  )
+
+// A loop over `i` (local 3) from 0 to the length in local 2: 0x02 block,
+// 0x03 loop, 0x4F i32.ge_u, 0x0D br_if out, `step`, then 0x6A i32.add and
+// 0x0C br back.
+export let eachIndex = step =>
+  [2, 64, 3, 64]
+    ++ get(3)
+    ++ get(2)
+    ++ [79, 13, 1]
+    ++ step
+    ++ get(3)
+    ++ [65, 1, 106, 33, 3, 12, 0, 11, 11]
+
+// The converter of a struct type to the JS backend's value: a record is an
+// object of its labels, a variant value an object of its tag key and its
+// field keys, an array a JS array. Param 0 is the value, local 1 the result.
+export let toJsBody = (shape, b: WasmBnd) =>
+  let fresh = hostCall(b, "objNew") ++ [33, 1] in
+    switch shape {
+      | EqRecord(r) => entry(
+          [RStr],
+          (isTupleRec(r) ? hostCall(b, "arrNew") ++ [33, 1] : fresh)
+            ++ setFields(b, r.labels, r.fields, j =>
+              get(0) ++ structGet(r.idx, j))
+            ++ get(1)
+        )
+      | EqVariant(base, cs) => entry(
+          [RStr],
+          flat(
+            cs
+              |> map(c =>
+                get(0)
+                  ++ structGet(base, 0)
+                  ++ [65]
+                  ++ sleb(c.tag)
+                  ++ [70, 4, 64]
+                  ++ fresh
+                  ++ get(1)
+                  ++ keyConst(b, c.tagKey)
+                  ++ keyConst(b, c.tagLit)
+                  ++ hostCall(b, "objSet")
+                  ++ setFields(b, c.keys, c.fields, j =>
+                    get(0) ++ refCast(c.idx) ++ structGet(c.idx, j + 1))
+                  ++ [11])
+          )
+            ++ get(1)
+        )
+      | EqArray(a) => entry(
+          [RStr, RI32, RI32],
+          hostCall(b, "arrNew")
+            ++ [33, 1]
+            ++ get(0)
+            ++ arrLen
+            ++ [33, 2]
+            ++ eachIndex(
+              get(1)
+                ++ toJsVal(b, a.elem, get(0) ++ get(3) ++ arrGet(a))
+                ++ hostCall(b, "arrPush")
+            )
+            ++ get(1)
+        )
+      | EqSet(_, _) => entry([], [0])
+      | EqMap(_, _, _) => entry([], [0])
+      | EqList => entry([], [0])
+      | EqOpaque => entry([], [0])
+    }
+
+// The converter of a JS value back to a struct type. A variant value whose
+// tag no constructor has traps (0x00 unreachable).
+export let fromJsBody = (shape, b: WasmBnd) => switch shape {
+  | EqRecord(r) => entry(
+      [],
+      flat(
+        indexed(r.fields)
+          |> map(jf =>
+            let (j, f) = jf in
+              fromJsVal(
+                b,
+                f,
+                get(0)
+                  ++ keyConst(b, Array.get(j, r.labels) |> Option.unwrapOr(""))
+                  ++ hostCall(b, "objGet")
+              ))
+      )
+        ++ (r.ord
+          ? get(0) ++ keyConst(b, ordKey(r)) ++ hostCall(b, "keyOrder")
+          : [])
+        ++ structNew(r.idx)
+    )
+  | EqVariant(base, cs) => let ctorFrom = cs => switch cs {
+      | [] => [0]
+      | [c, ...rest] => get(0)
+          ++ keyConst(b, c.tagKey)
+          ++ hostCall(b, "objGet")
+          ++ keyConst(b, c.tagLit)
+          ++ hostCall(b, "equals")
+          ++ [4]
+          ++ valType(RRef(base))
+          ++ [65]
+          ++ sleb(c.tag)
+          ++ flat(
+            indexed(c.fields)
+              |> map(jf =>
+                let (j, f) = jf in
+                  fromJsVal(
+                    b,
+                    f,
+                    get(0)
+                      ++ keyConst(
+                        b,
+                        Array.get(j, c.keys) |> Option.unwrapOr("")
+                      )
+                      ++ hostCall(b, "objGet")
+                  ))
+          )
+          ++ structNew(c.idx)
+          ++ [5]
+          ++ ctorFrom(rest)
+          ++ [11]
+    } in
+      entry([], ctorFrom(cs))
+  | EqArray(a) => entry(
+      [RRef(a.idx), RI32, RI32],
+      get(0)
+        ++ hostCall(b, "arrLen")
+        ++ [33, 2]
+        ++ get(2)
+        ++ arrNewDefault(a.idx)
+        ++ [33, 1]
+        ++ eachIndex(
+          get(1)
+            ++ get(3)
+            ++ fromJsVal(b, a.elem, get(0) ++ get(3) ++ hostCall(b, "arrAt"))
+            ++ arrSet(a.idx)
+        )
+        ++ get(1)
+    )
+  | EqSet(_, _) => entry([], [0])
+  | EqMap(_, _, _) => entry([], [0])
+  | EqList => entry([], [0])
+  | EqOpaque => entry([], [0])
+}
+
+// The struct types that a value of type `t` reaches, when it is a struct
+// type and each converts.
+export let valueReach = (tys, t) => switch repOf(t, tys.bases) {
+  | Some(RRef(i)) => bndReach(tys, { params: [], result: RRef(i) })
+      |> Option.unwrapOr([])
+  | _ => []
+}
+
+// The struct types that the values of an export's signature reach, when
+// there is one and each converts: a closure, a `Set` or a `Map` does not.
+export let bndReach = (tys, sig: Layout.WasmSig) =>
+  let reach = [sig.result] ++ sig.params
+    |> Array.flatMap(r => switch r {
+      | RRef(i) => eqReach(tys, i)
+      | _ => []
+    }) in
+  // shortcut: an optional field (`?:` in its key) does not convert yet; JS
+  // leaves it out when absent, so it needs a skip in both converters.
+  let opaque = Array.find(
+    i =>
+      !converts(
+        eqShape(tys, i)
+      ) || (Map.get(i, tys.names) |> Option.mapOr(false, Str.contains("?:"))),
+    reach
+  ) in
+    Array.length(reach) == 0 || Option.isSome(opaque) ? None : Some(reach)
+
+// Whether an export converts a struct type of the shape (ADR 0180).
+export let converts = shape => switch shape {
+  | EqRecord(_) => true
+  | EqArray(_) => true
+  | EqVariant(_, _) => true
+  | EqSet(_, _) => false
+  | EqMap(_, _, _) => false
+  | EqList => false
+  | EqOpaque => false
+}
+
+// An export's value type on the JS side: a struct crosses as a JS value.
+export let outerRep = r => isRef(r) ? RStr : r
+
+// The exported wrapper of `f`: it converts each struct argument from JS,
+// calls `f`, and converts a struct result to JS. A unit result is dropped: a
+// call of a function with no result is `undefined` in JS (ADR 0238).
+export let wrapBody = (f: Context.WasmFn, b: WasmBnd) =>
+  let conv = (m, r, code) => switch r {
+    | RRef(i) => code ++ fnCall(m, i)
+    | _ => code
+  } in
+    entry(
+      [],
+      flat(
+        indexed(f.sig.params)
+          |> map(jr => let (j, r) = jr in conv(b.fromJs, r, get(j)))
+      )
+        ++ conv(b.toJs, f.sig.result, [16] ++ uleb(f.index))
+        ++ (f.sig.result == RUnit ? [26] : [])
+    )

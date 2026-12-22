@@ -21,7 +21,6 @@ import type { SpanAt } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "./format-api";
 import type { Plugin } from "../infer/infer";
-import type { Inline } from "../wasm/emit";
 
 export type Comment = {
   start: number;

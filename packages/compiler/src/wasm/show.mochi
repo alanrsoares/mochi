@@ -1,0 +1,392 @@
+// packages/compiler/src/wasm/show.mochi — `show` on a struct type, one function per type (ADR 0226).
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Code from "./code.mochi"
+import * as Layout from "./layout.mochi"
+import * as Boundary from "./boundary.mochi"
+import { exprSpan } from "../infer/infer.mochi"
+import { children, spanKey } from "./lift.mochi"
+import {
+  RF64,
+  RI32,
+  RRef,
+  RStr,
+  RUnit,
+  arrGet,
+  arrLen,
+  entry,
+  f64Bytes,
+  flat,
+  get,
+  indexed,
+  refCast,
+  set,
+  sleb,
+  structGet,
+  tee
+} from "./code.mochi"
+import { isColl, isTupleRec, repOf } from "./keys.mochi"
+import { maxOrd, ordGet, pipeCall, rootCall } from "./context.mochi"
+import {
+  EqArray,
+  EqList,
+  EqMap,
+  EqOpaque,
+  EqRecord,
+  EqSet,
+  EqVariant,
+  eqParts,
+  eqReach,
+  eqShape,
+  maybeDict
+} from "./compare.mochi"
+import { eachIndex, fnCall, hostCall, keyConst } from "./boundary.mochi"
+
+export let showImport = {
+  name: "show",
+  module: "mochi:host",
+  ty: [96, 1, 111, 1, 111]
+}
+
+// What a struct type's `show` calls on a number and a string (ADR 0226).
+export let showImports = [
+  { name: "showNumber", module: "mochi:host", ty: [96, 1, 124, 1, 111] },
+  { name: "showString", module: "mochi:host", ty: [96, 1, 111, 1, 111] }
+]
+
+// The struct types whose values a `show` in `e` takes, from the span table,
+// when each type it reaches prints as on the JS backend: none is a function
+// or has an optional field, and a record's build order fits (ADR 0239).
+export let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
+  | Ast.ECall(Ast.ERef(f, _), [a], _, _) when f == "show" || f == "prelude:show" => (Map.get(
+      spanKey(exprSpan(a)),
+      tys
+    )
+      |> Option.flatMap(t => repOf(t, all.bases))
+      |> Option.mapOr([], r => switch r {
+        | RRef(i) => let reach = eqReach(all, i) in
+            Array.find(j => !showable(all, j), reach) |> Option.isSome
+              ? []
+              : [i]
+        | _ => []
+      }))
+      ++ showRoots(a, tys, all)
+  | Ast.EPipe(left, right, fast, sp) => showRoots(
+      pipeCall(left, right, fast, sp),
+      tys,
+      all
+    )
+  | _ => Array.flatMap(c => showRoots(c, tys, all), children(e))
+}
+
+let showable = (all, i) =>
+  let shape = eqShape(all, i) in
+    shape != EqOpaque && !maybeDict(
+      all,
+      shape
+    ) && !(Map.get(i, all.names)
+      |> Option.mapOr(
+        false,
+        Str.contains("?:")
+      )) && switch shape {
+      | EqRecord(r) => isTupleRec(
+          r
+        ) || Array.length(
+          r.labels
+        ) < 2 || (Array.length(
+          r.labels
+        ) <= maxOrd && (r.labels
+          |> // JS moves an integer key first, and prints a `_tag` as a variant.
+          Array.find(l => l == "_tag" || Option.isSome(Str.toNumber(l)))
+          |> Option.isNone))
+      | _ => true
+    }
+
+// `tys` with a build order in each record of two or more fields in `shown`,
+// and in each one with the same labels, which may stand for it (ADR 0239).
+export let withOrd = (tys, shown: [number]) =>
+  let recs = Map.keys(tys.recs)
+    |> Array.flatMap(k =>
+      Map.get(k, tys.recs) |> Option.mapOr([], r => [(k, r)])) in
+  let sameKey = (r: Code.WasmRec) => Str.join("\n", r.labels) in
+  let plain = (k, r: Code.WasmRec) =>
+    Array.length(
+      r.labels
+    ) > 1 && !isTupleRec(r) && !isColl(r) && !Str.contains("?:", k) in
+  let wanted = Set.fromArray(
+    recs
+      |> Array.flatMap(kr =>
+        let (k, r) = kr in
+          plain(k, r) && Array.contains(r.idx, shown) ? [sameKey(r)] : [])
+  ) in
+    Set.size(wanted) == 0
+      ? tys
+      : let marked = recs
+        |> map(kr =>
+          let (k, r) = kr in
+            (k, { ...r, ord: plain(k, r) && Set.has(sameKey(r), wanted) })) in
+      let idxs = Set.fromArray(
+        marked |> Array.flatMap(kr => let (_, r) = kr in r.ord ? [r.idx] : [])
+      ) in
+        {
+          ...tys,
+          recs: Map.fromEntries(marked),
+          types: // The order is one more immutable f64 field. `maxOrd` keeps the
+          // field count in one byte.
+          indexed(tys.types)
+            |> map(it => switch it {
+              | (i, [st, n, ...rest]) when Set.has(i, idxs) => [st, n + 1]
+                  ++ rest
+                  ++ [124, 0]
+              | (_, t) => t
+            })
+        }
+
+// The strings a struct type's `show` joins its values with (ADR 0226), as
+// the JS backend's `show` prints its JS value: a tuple and an array as
+// `[a, b]`, a record as `{ k: v }`, a variant value as `Tag(a, b)`, or with
+// its own tag key as `{ kind: "Tag", k: v }`.
+export let showText = shape =>
+  switch shape {
+    | EqRecord(r) => isTupleRec(r)
+        ? ["[", ", ", "]"]
+        : Array.length(r.labels) == 0
+        ? ["[object Object]"]
+        : (r.ord
+          ? r.labels |> map(l => "${l}: ")
+          : r.labels |> map(l => "{ ${l}: "))
+          ++ (r.ord ? ["{ ", ", "] : [])
+          ++ [" }"]
+    | EqVariant(_, cs) => [", ", ")", " }"]
+        ++ (cs
+          |> Array.flatMap(c =>
+            [ctorHead(c)] ++ (c.keys |> map(k => ", ${k}: "))))
+    | EqArray(_) => ["[", ", ", "]"]
+    | EqSet(_, _) => ["#{", ", ", "}"]
+    | EqMap(_, _, _) => ["#{", ", ", ": ", "}"]
+    | EqList => ["<List>"]
+    | EqOpaque => []
+  }
+    ++ (Array.contains(RI32, eqParts(shape)) ? ["true", "false"] : [])
+    ++ (Array.contains(RUnit, eqParts(shape)) ? ["undefined"] : [])
+
+let ctorHead = (c: Layout.WasmCtor) =>
+  c.tagKey != "_tag"
+    ? "{ ${c.tagKey}: ${show(c.tagLit)}"
+    : Array.length(c.fields) == 0
+    ? c.tagLit
+    : "${c.tagLit}("
+
+// A value of value type `rep`, loaded by `code`, as `show` prints it.
+let showVal = (b: Boundary.WasmBnd, shows: Map<number, number>, rep, code) => switch rep {
+  | RF64 => code ++ hostCall(b, "showNumber")
+  | RI32 => keyConst(b, "true") ++ keyConst(b, "false") ++ code ++ [28, 1, 111]
+  | RUnit => code ++ [26] ++ keyConst(b, "undefined")
+  | RRef(i) => code ++ fnCall(shows, i)
+  | _ => code ++ hostCall(b, "showString")
+}
+
+// The string on the stack, then `code`'s, joined (`concat`).
+let cat = (b: Boundary.WasmBnd, code) => code ++ hostCall(b, "concat")
+
+// `head`, then each value loaded by `load(j)` after `sep(j)`.
+let showEach = (b: Boundary.WasmBnd, shows, head, sep, fields: [Code.WasmRep], load) =>
+  keyConst(b, head)
+    ++ flat(
+      indexed(fields)
+        |> map(jf =>
+          let (j, f) = jf in
+            (j == 0 ? [] : cat(b, keyConst(b, sep(j))))
+              ++ cat(b, showVal(b, shows, f, load(j))))
+    )
+
+// The `show` of a struct type (ADR 0226): param 0 is the value. An array
+// joins into local 1, with its length in local 2 and the index in local 3. A
+// `Set` prints as `#{a, b}` and a `Map` as `#{k: v}`, in insertion order.
+export let showBody = (shape, b: Boundary.WasmBnd, shows: Map<number, number>, roots: Map<number, number>) => switch shape {
+  | EqRecord(r) => let load = j => get(0) ++ structGet(r.idx, j) in
+      isTupleRec(r)
+        ? entry(
+          [],
+          showEach(b, shows, "[", _ => ", ", r.fields, load)
+            ++ cat(b, keyConst(b, "]"))
+        )
+        : Array.length(r.labels) == 0
+        ? entry([], keyConst(b, "[object Object]"))
+        : r.ord
+        ? entry([RStr, RF64, RI32], showOrd(r, b, shows))
+        : entry(
+          [],
+          showEach(
+            b,
+            shows,
+            "{ ${Array.head(r.labels) |> Option.unwrapOr("")}: ",
+            _ => "",
+            r.fields,
+            load
+          )
+            ++ cat(b, keyConst(b, " }"))
+        )
+  | EqVariant(base, cs) => entry(
+      [],
+      flat(
+        cs
+          |> map(c =>
+            let load = j =>
+              get(0) ++ refCast(c.idx) ++ structGet(c.idx, j + 1) in
+            let text = c.tagKey != "_tag"
+              ? keyConst(b, ctorHead(c))
+                ++ flat(
+                  indexed(c.fields)
+                    |> map(jf =>
+                      let (j, f) = jf in
+                        cat(
+                          b,
+                          keyConst(
+                            b,
+                            ", ${Array.get(j, c.keys) |> Option.unwrapOr("")}: "
+                          )
+                        )
+                          ++ cat(b, showVal(b, shows, f, load(j))))
+                )
+                ++ cat(b, keyConst(b, " }"))
+              : Array.length(c.fields) == 0
+              ? keyConst(b, c.tagLit)
+              : showEach(b, shows, ctorHead(c), _ => ", ", c.fields, load)
+                ++ cat(b, keyConst(b, ")")) in
+              get(0)
+                ++ structGet(base, 0)
+                ++ [65]
+                ++ sleb(c.tag)
+                ++ [70, 4, 64]
+                ++ text
+                ++ [15, 11])
+      )
+        ++ [0]
+    )
+  | EqArray(a) => entry(
+      [RStr, RI32, RI32],
+      get(0)
+        ++ arrLen
+        ++ [33, 2]
+        ++ showItems(
+          b,
+          "[",
+          showVal(b, shows, a.elem, get(0) ++ get(3) ++ arrGet(a)),
+          "]"
+        )
+    )
+  | EqSet(r, a) => entry(
+      [RStr, RI32, RI32],
+      collStart(r, roots)
+        ++ showItems(
+          b,
+          "#{",
+          showVal(
+            b,
+            shows,
+            a.elem,
+            get(0) ++ structGet(r.idx, 0) ++ get(3) ++ arrGet(a)
+          ),
+          "}"
+        )
+    )
+  | EqMap(r, a, e) => let part = j =>
+      showVal(
+        b,
+        shows,
+        Array.get(j, e.fields) |> Option.unwrapOr(RF64),
+        get(0)
+          ++ structGet(r.idx, 0)
+          ++ get(3)
+          ++ arrGet(a)
+          ++ structGet(e.idx, j)
+      ) in
+      entry(
+        [RStr, RI32, RI32],
+        collStart(r, roots)
+          ++ showItems(
+            b,
+            "#{",
+            part(0) ++ cat(b, keyConst(b, ": ")) ++ cat(b, part(1)),
+            "}"
+          )
+      )
+  | EqList => entry([], keyConst(b, "<List>"))
+  | EqOpaque => entry([], [0])
+}
+
+// The fields of an ordered record in build order (ADR 0239), joined in local
+// 1. Local 2 holds the digits that are left, and local 3 the lowest one: a
+// loop (0x03) that prints its field, then divides by 16.
+let showOrd = (r: Code.WasmRec, b: Boundary.WasmBnd, shows: Map<number, number>) =>
+  let num = n => [68] ++ f64Bytes(n) in
+  let shifted = get(2) ++ num(16) ++ [163, 156] in
+    keyConst(b, "{ ")
+      ++ set(1)
+      ++ ordGet(r, get(0))
+      ++ set(2)
+      ++ [3, 64]
+      ++ get(2)
+      ++ shifted
+      ++ num(16)
+      ++ [162, 161, 171]
+      ++ set(3)
+      ++ flat(
+        indexed(r.fields)
+          |> map(jf =>
+            let (j, f) = jf in
+              get(3)
+                ++ [65]
+                ++ sleb(j + 1)
+                ++ [70, 4, 64]
+                ++ get(1)
+                ++ cat(
+                  b,
+                  keyConst(
+                    b,
+                    "${Array.get(j, r.labels) |> Option.unwrapOr("")}: "
+                  )
+                )
+                ++ cat(b, showVal(b, shows, f, get(0) ++ structGet(r.idx, j)))
+                ++ set(1)
+                ++ [11])
+      )
+      ++ shifted
+      ++ tee(2)
+      ++ num(0)
+      ++ [100, 4, 64]
+      ++ get(1)
+      ++ cat(b, keyConst(b, ", "))
+      ++ set(1)
+      ++ [12, 1, 11, 11]
+      ++ get(1)
+      ++ cat(b, keyConst(b, " }"))
+
+// The `Set` or `Map` in param 0 as the version that owns its members, and
+// its size in local 2 (ADR 0227).
+let collStart = (r: Code.WasmRec, roots: Map<number, number>) =>
+  get(0)
+    ++ rootCall(roots, r.idx)
+    ++ tee(0)
+    ++ structGet(r.idx, 1)
+    ++ [171]
+    ++ set(2)
+
+// `open`, each `item` with ", " between, then `close`: `item` is a string
+// that reads the index in local 3, and local 2 holds the count.
+let showItems = (b: Boundary.WasmBnd, open, item, close) =>
+  keyConst(b, open)
+    ++ [33, 1]
+    ++ eachIndex(
+      get(3)
+        ++ [4, 64]
+        ++ get(1)
+        ++ cat(b, keyConst(b, ", "))
+        ++ [33, 1, 11]
+        ++ get(1)
+        ++ cat(b, item)
+        ++ [33, 1]
+    )
+    ++ get(1)
+    ++ cat(b, keyConst(b, close))
