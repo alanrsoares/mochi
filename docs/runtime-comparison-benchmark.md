@@ -8,7 +8,8 @@ The emitter has changed since: it now emits native operators
 measured again.
 
 Run `bun scripts/bench-runtime-comparison.ts` to measure the output of the current
-checkout. To reproduce the results on this page, check out `bd42ab4` first.
+checkout. To reproduce the results on this page, check out `20b0c018` first: it adds
+the script to `bd42ab4` and does not change the compiler.
 Compilation and input
 construction happen before timing. Standalone JS fixtures and raw samples are
 written to `.cache/bench/runtime-comparison/`. The recorded run includes generated
