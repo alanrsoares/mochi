@@ -178,7 +178,7 @@ What else was on the table and why not.
 | [0139](0139-fuse-optional-field-matches.md) | Fuse immediate optional-field matches | Accepted |
 | [0140](0140-scalar-tail-switch-recur.md) | Scalar recur for shallow tail switches | Accepted |
 | [0141](0141-primitive-dedupe-by.md) | Cache primitive projection keys in Array.dedupeBy | Accepted |
-| [0142](0142-runtime-benchmark-comparisons.md) | Separate optimization snapshots from JS comparisons | Accepted |
+| [0142](0142-runtime-benchmark-comparisons.md) | Separate optimization snapshots from JS comparisons | Superseded in part by 0250 |
 | [0143](0143-compiler-module-layout.md) | Colocate compiler modules and retire migration names | Accepted |
 | [0144](0144-host-types-in-declarations.md) | Preserve host types in declaration output | Accepted |
 | [0145](0145-structural-ordering.md) | Structural ordering for records and variants | Accepted |
@@ -281,6 +281,7 @@ What else was on the table and why not.
 | [0247](0247-a-module-is-typed-once.md) | A module of a graph is typed once | Accepted |
 | [0248](0248-the-typescript-backend-has-one-rule-for-a-written-type.md) | The TypeScript backend has one rule for a written type | Accepted |
 | [0249](0249-a-wasm-lowering-types-the-nodes-it-makes.md) | A wasm lowering types the nodes it makes | Accepted |
+| [0250](0250-the-readme-chart-shows-current-output.md) | The README chart shows current output against handwritten JS | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

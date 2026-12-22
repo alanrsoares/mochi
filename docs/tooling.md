@@ -172,14 +172,14 @@ methodology and limitations. Standalone investigation scripts document their
 own workloads and sampling methods.
 
 The README's runtime benchmark widget is generated from recorded measurements in
-`docs/benchmarks/runtime-snapshots.json`, rather than running benchmarks during a
-build. After validating a new snapshot against its report, run
-`bun run --cwd apps/docs gen:benchmarks`. The docs build regenerates both light
-and dark SVGs; docs checks and the saved-output test reject stale committed
-widgets. The README uses `<picture>` with `prefers-color-scheme` so GitHub selects
-the matching image for the reader's theme, with the light image as a fallback.
-Its speedups compare historical Mochi implementations. The separate
-[current Mochi versus JS comparison](runtime-comparison-benchmark.md) includes
+`docs/benchmarks/runtime-comparison.json`, rather than running benchmarks during a
+build. After recording a new run, run `bun run --cwd apps/docs gen:benchmarks`. The
+docs build regenerates both light and dark SVGs; docs checks and the saved-output
+test reject stale committed widgets. The README uses `<picture>` with
+`prefers-color-scheme` so GitHub selects the matching image for the reader's theme,
+with the light image as a fallback. The widget shows Mochi's time relative to
+handwritten JavaScript ([ADR 0250](adr/0250-the-readme-chart-shows-current-output.md)).
+The [current Mochi versus JS comparison](runtime-comparison-benchmark.md) includes
 unique/repeated ID distributions and a record-processing pipeline. Run
 `bun scripts/bench-runtime-comparison.ts` explicitly to collect four fresh-process
 rounds with alternating implementation and engine order. Raw samples and frozen

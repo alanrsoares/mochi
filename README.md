@@ -221,27 +221,16 @@ Both need `belt-fanout` ([install](docs/tooling.md#qa-gate)).
 
 ## Benchmarks
 
-[CodSpeed](https://app.codspeed.io/alanrsoares/mochi) tracks compiler and tooling
-performance in CI. Its current cases compile, infer, load or format source; they
-do not run the runtime workloads below. The standalone runtime benchmarks have
-their own reproduction scripts and reports.
+The JavaScript that Mochi emits, against equivalent handwritten JavaScript:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/docs/public/benchmarks-dark.svg" />
-  <img src="apps/docs/public/benchmarks.svg" alt="Historical Mochi optimization snapshots: deduplication of 4,000 unique numeric IDs, tail-switch sum and immediate optional matches. Bun and Node timings compare earlier Mochi implementations with optimized output; full results are in the linked reports." width="640" />
+  <img src="apps/docs/public/benchmarks.svg" alt="Bar chart of the time per operation of Mochi output relative to handwritten JavaScript, for five workloads on Bun and Node. The table below has the timings." width="640" />
 </picture>
 
-Workloads and methodology: [record-ID dedupe](docs/dedupe-by-benchmark.md),
-[tail-switch sum](docs/tail-switch-benchmark.md), and
-[optional-field matches](docs/optional-read-benchmark.md).
-
-These compare earlier Mochi implementations with optimized output, not Mochi
-against handwritten JavaScript or TypeScript. They are microbenchmarks, not
-application throughput claims. Structural dedupe keys retain the existing scan;
-the reports include workload limits, repeat runs and regressions.
-
-For context, the JavaScript that Mochi emits versus equivalent handwritten
-JavaScript, in **milliseconds per operation** (lower is better):
+On Node, the output runs at about the speed of handwritten JavaScript; the record
+pipeline is the slowest, at 1.1×. On Bun, the tail sum and the optional match still
+have clear overhead. The same runs in **milliseconds per operation** (lower is better):
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
@@ -257,8 +246,14 @@ normalizes optional amounts and sums; both versions use the same collection stag
 Each cell is the median of four fresh-process medians, with alternating
 implementation/engine order. See
 [fixtures, raw samples and run ranges](docs/runtime-comparison-benchmark.md).
-On Bun, the tail sum and the optional match still have clear overhead; this table
-makes no whole-language or application throughput claim.
+These are microbenchmarks: they make no whole-language or application throughput claim.
+
+[CodSpeed](https://app.codspeed.io/alanrsoares/mochi) tracks compiler and tooling
+performance in CI. Its cases compile, infer, load or format source; they do not run
+the workloads above. Three reports record what single optimizations gained over
+earlier Mochi output: [record-ID dedupe](docs/dedupe-by-benchmark.md),
+[tail-switch sum](docs/tail-switch-benchmark.md) and
+[optional-field matches](docs/optional-read-benchmark.md).
 
 ```bash
 bun run bench                     # compiler, formatter, loop and wasm suites

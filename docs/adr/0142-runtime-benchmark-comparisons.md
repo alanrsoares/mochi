@@ -1,6 +1,6 @@
 # 0142 — Separate optimization snapshots from JS comparisons
 
-Status: Accepted
+Status: Superseded in part by [ADR 0250](0250-the-readme-chart-shows-current-output.md) (the README card)
 
 ## Context
 
