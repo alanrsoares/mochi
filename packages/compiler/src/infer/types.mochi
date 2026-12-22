@@ -131,7 +131,7 @@ export let tUnion = members =>
 // tuple: applied constructor under a reserved, unspeakable name (lowercase
 // "tuple" — user types are always Uppercase). Arity is arg count, so
 // `(a, b)` and `(a, b, c)` are distinct types that never unify.
-let TUPLE = "tuple"
+export let TUPLE = "tuple"
 export let tTuple = elems => TyCon(TUPLE, elems)
 
 /// The one-inhabitant type (ADR 0054), also the nullary-function domain (ADR

@@ -16,9 +16,9 @@ import {
   decodeModulePath,
   resolveImport,
 } from "@mochi/compiler/graph";
+import { unusedBindings } from "@mochi/compiler/query";
 import { lineCol } from "@mochi/compiler/span";
 import { parseProgram } from "@mochi/compiler/syntax";
-import { unusedBindings } from "./unused-query";
 
 /** 0-based line/character — matches the LSP `Position` shape. */
 export type Position = { line: number; character: number };
@@ -233,7 +233,7 @@ export function unusedBindingDiagnostics(
 ): PublishDiagnostic[] {
   const parsed = parseProgram(src, opts.plugins);
   if (parsed._tag === "Err" || parsed.value.diagnostics.length > 0) return [];
-  return unusedBindings(parsed.value.stmts).map((u) => ({
+  return unusedBindings([...parsed.value.stmts]).map((u) => ({
     range: spanRange(src, u.span.start, u.span.end),
     message: u.kind === "local" ? `unused local binding '${u.name}'` : `unused binding '${u.name}'`,
     severity: "warning" as const,

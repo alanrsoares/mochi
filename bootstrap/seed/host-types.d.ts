@@ -273,6 +273,7 @@ export type Doc =
   | { _tag: "DBreakParent" };
 export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> };
 export type HookTok<A> = { tok: A; start: number; end: number; doc: Option<string> };
+type HostFn<A extends unknown[], R> = (...args: A) => R;
 export type AliasInfo = { params: string[]; fields: AliasField[]; expr: Option<TypeExpr> };
 export type SeedTypeCtors = {
   tCon: _Curry<[name: string, args: Ty[]], Ty>;
@@ -293,4 +294,15 @@ export type SeedTypeCtors = {
   tBool: Ty;
   widenLits: (t: Ty) => Ty;
   foldAliases: _Curry<[t: Ty, aliases: Map<string, AliasInfo>], Ty>;
+};
+export type Unused = { name: string; span: SpanAt; kind: string };
+export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };
+export type SeedQueries = {
+  unusedBindings: (stmts: Stmt[]) => Unused[];
+  documentSymbols: (src: string) => DocSym[];
+  showHoverType: (t: Ty) => string;
+  renderHoverType: HostFn<[t: Ty, prefix: string], string>;
+  renderHoverTypeExpr: HostFn<[t: TypeExpr, prefix: string], string>;
+  renderHoverTypeDecl: (s: Stmt) => string;
+  renderHoverCtorScheme: HostFn<[owner: string, params: string[], c: Ctor], string>;
 };

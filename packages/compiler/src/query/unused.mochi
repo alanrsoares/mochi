@@ -1,0 +1,56 @@
+// packages/compiler/src/query/unused.mochi — unused bindings, for editor warnings.
+// A binding is its declaration span, so a shadowed name is its own binding.
+import * as Ast from "../ast/ast.mochi"
+import { index } from "../check/symbols.mochi"
+
+/// An unused binding, at its name. `kind` is "local" or "top-level".
+export type Unused = { name: string, span: Ast.Span, kind: string }
+
+type TopLevel = { exported: bool, span: Ast.Span }
+
+// `_` parks a name on purpose; `$` marks a synthetic one.
+let parked = (name: string) =>
+  Str.startsWith("_", name) || Str.startsWith("$", name)
+
+// The module-scope values, by the start of their name span.
+let topLevelOf = (stmts: [Ast.Stmt]) =>
+  Map.fromEntries(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SLet(_, at, _, _, exported, _, span) => [
+            (at.start, { exported, span })
+          ]
+        | Ast.SExtern(_, at, _, _, _, _, _, _, _, span) => [
+            (at.start, { exported: true, span })
+          ]
+        | _ => []
+      })
+  )
+
+/// - A local is unused when nothing refers to its declaration.
+/// - A module-scope `let` that is not exported is unused when nothing refers
+///   to it from outside its own statement, so a self-recursive function does
+///   not keep itself alive. A mutually recursive dead pair still reads as used;
+///   closing that needs reachability, not liveness.
+export let unusedBindings : [Ast.Stmt] -> [Unused] = stmts =>
+  let occurrences = index(stmts) in
+  let tops = topLevelOf(stmts) in
+  let live = occurrences
+    |> Array.filter(o =>
+      o.role == "use" && switch Map.get(o.defStart, tops) {
+        | Some(t) => o.start < t.span.start || o.end > t.span.end
+        | None => true
+      })
+    |> Array.map(o => o.defStart)
+    |> Set.fromArray in
+    occurrences
+      |> Array.flatMap(o =>
+        o.role != "def" || parked(o.name) || Set.has(o.defStart, live)
+          ? []
+          : let span = { start: o.defStart, end: o.defEnd } in
+            switch Map.get(o.defStart, tops) {
+              | None => [{ name: o.name, span, kind: "local" }]
+              | Some(t) => t.exported
+                  ? []
+                  : [{ name: o.name, span, kind: "top-level" }]
+            })

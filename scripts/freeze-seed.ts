@@ -56,6 +56,13 @@ const SYNTAX_EXPORTS = [
   "tString",
   "widenLits",
   "foldAliases",
+  "unusedBindings",
+  "documentSymbols",
+  "showHoverType",
+  "renderHoverType",
+  "renderHoverTypeExpr",
+  "renderHoverTypeDecl",
+  "renderHoverCtorScheme",
 ] as const;
 
 // `--check` re-emits into a temp directory and diffs against the committed
@@ -238,6 +245,24 @@ writeFileSync(
           {
             file: "packages/compiler/src/infer/schemes.ts",
             names: ["tNumber", "tString", "tBool", "widenLits", "foldAliases"],
+          },
+        ],
+      },
+      {
+        name: "SeedQueries",
+        saturated: true,
+        values: [
+          { file: "packages/compiler/src/query/unused.ts", names: ["unusedBindings"] },
+          { file: "packages/compiler/src/query/outline.ts", names: ["documentSymbols"] },
+          {
+            file: "packages/compiler/src/query/hover-type.ts",
+            names: [
+              "showHoverType",
+              "renderHoverType",
+              "renderHoverTypeExpr",
+              "renderHoverTypeDecl",
+              "renderHoverCtorScheme",
+            ],
           },
         ],
       },

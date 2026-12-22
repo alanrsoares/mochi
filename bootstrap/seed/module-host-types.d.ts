@@ -370,7 +370,7 @@ export type SeedModule = {
         slice: {
           outputs: {
             path: string;
-            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+            types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
             aliases: Map<string, AliasInfo>;
             imports: Map<string, Scheme>;
             quals: Map<string, RecoveryQualScope>;
@@ -399,7 +399,7 @@ export type SeedModule = {
           slice: {
             outputs: {
               path: string;
-              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+              types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
               aliases: Map<string, AliasInfo>;
               imports: Map<string, Scheme>;
               quals: Map<string, RecoveryQualScope>;
@@ -432,7 +432,7 @@ export type SeedModule = {
             slice: {
               outputs: {
                 path: string;
-                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                 aliases: Map<string, AliasInfo>;
                 imports: Map<string, Scheme>;
                 quals: Map<string, RecoveryQualScope>;
@@ -458,7 +458,7 @@ export type SeedModule = {
   ) => Result<
     {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -483,7 +483,7 @@ export type SeedModule = {
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -501,7 +501,7 @@ export type SeedModule = {
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;

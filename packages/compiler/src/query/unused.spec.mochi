@@ -1,0 +1,27 @@
+import { assertEq, test } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { unusedBindings } from "./unused.mochi"
+
+let unused = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => unusedBindings(stmts)
+      |> Array.map(u => (u.kind, u.name, u.span.start))
+  | Err(_) => []
+}
+
+test("a shadowed local is its own binding", () =>
+  assertEq([("local", "x", 15)], unused("export let f = x => let x = 1 in x")))
+
+test("self-recursion does not keep a private let alive", () =>
+  assertEq([("top-level", "go", 4)], unused("let go = n => go(n)")))
+
+test("a use from another statement does", () =>
+  assertEq([], unused("let go = n => go(n)\nexport let run = go(1)")))
+
+test("exports, externs and parked names are never unused", () =>
+  assertEq(
+    [],
+    unused(
+      "export let a = 1\nlet _b = 2\nextern c : number = \"./c.mjs\" \"c\""
+    )
+  ))

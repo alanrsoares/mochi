@@ -25,17 +25,17 @@ import {
   widenLits,
 } from "@mochi/compiler/infer/types";
 import { preludeDocForBinding } from "@mochi/compiler/prelude-virtual";
-import { spanContains, spanContainsClosed, tightestHit } from "@mochi/compiler/span";
-import { lex, parseProgram } from "@mochi/compiler/syntax";
-import { type Maybe, none, some } from "@onrails/maybe";
-import { indexSource } from "./file-index";
 import {
   renderHoverCtorScheme,
   renderHoverType,
   renderHoverTypeDecl,
   renderHoverTypeExpr,
   showHoverType,
-} from "./hover-type";
+} from "@mochi/compiler/query";
+import { spanContains, spanContainsClosed, tightestHit } from "@mochi/compiler/span";
+import { lex, parseProgram } from "@mochi/compiler/syntax";
+import { type Maybe, none, some } from "@onrails/maybe";
+import { indexSource } from "./file-index";
 
 /**
  * Hover payload: `code` is the mochi-fenced lead line (bare type, or TS-style
@@ -184,7 +184,10 @@ export const syntaxHoverAt = (stmts: readonly Stmt[], offset: number): HoverInfo
     candidates.push({ span: stmt.span, info: { code: decl, doc } });
     candidates.push({ span: stmt.nameSpan, info: { code: decl, doc } });
     for (const ctor of stmt.ctors) {
-      candidates.push({ span: ctor.span, info: { code: renderHoverCtorScheme(stmt, ctor) } });
+      candidates.push({
+        span: ctor.span,
+        info: { code: renderHoverCtorScheme(stmt.name, stmt.params, ctor) },
+      });
       for (const field of ctor.fields) collectTypeSyntax(field.fieldType, candidates);
     }
     for (const field of stmt.alias._tag === "Some" ? stmt.alias.value : []) {
