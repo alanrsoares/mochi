@@ -776,7 +776,7 @@ const zonkRow = (row: Row, st: St): Row => {
     }
   }
 };
-const occurs$ = (id: number, t: Ty, st: St): boolean => {
+const occurs = (id: number, t: Ty, st: St): boolean => {
   const $match = resolve$(t, st);
   switch ($match._tag) {
     case "TyVar": {
@@ -785,11 +785,11 @@ const occurs$ = (id: number, t: Ty, st: St): boolean => {
     }
     case "TyCon": {
       const { args } = $match;
-      return someOf((a: Ty) => occurs$(id, a, st), args);
+      return someOf((a: Ty) => occurs(id, a, st), args);
     }
     case "TyFn": {
       const { from, to } = $match;
-      return occurs$(id, from, st) || occurs$(id, to, st);
+      return occurs(id, from, st) || occurs(id, to, st);
     }
     case "TyRecord": {
       const { row } = $match;
@@ -800,27 +800,26 @@ const occurs$ = (id: number, t: Ty, st: St): boolean => {
     }
     case "TyOneOf": {
       const { members } = $match;
-      return someOf((m: Ty) => occurs$(id, m, st), members);
+      return someOf((m: Ty) => occurs(id, m, st), members);
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
 };
-export const occurs: _Curry<[id: number, t: Ty, st: St], boolean> = _curry(3, occurs$);
 const occursRow = (id: number, row: Row, st: St): boolean => {
   const $match = resolveRow(row, st);
   switch ($match._tag) {
     case "RowExtend": {
       const { fieldType, rest } = $match;
-      return occurs$(id, fieldType, st) || occursRow(id, rest, st);
+      return occurs(id, fieldType, st) || occursRow(id, rest, st);
     }
     default: {
       return false;
     }
   }
 };
-const rowVarOccurs$ = (id: number, row: Row, st: St): boolean => {
+const rowVarOccurs = (id: number, row: Row, st: St): boolean => {
   const $match = resolveRow(row, st);
   switch ($match._tag) {
     case "RowVar": {
@@ -829,7 +828,7 @@ const rowVarOccurs$ = (id: number, row: Row, st: St): boolean => {
     }
     case "RowExtend": {
       const { fieldType, rest } = $match;
-      return rowVarOccursInType(id, fieldType, st) || rowVarOccurs$(id, rest, st);
+      return rowVarOccursInType(id, fieldType, st) || rowVarOccurs(id, rest, st);
     }
     case "RowEmpty": {
       return false;
@@ -839,10 +838,6 @@ const rowVarOccurs$ = (id: number, row: Row, st: St): boolean => {
     }
   }
 };
-export const rowVarOccurs: _Curry<[id: number, row: Row, st: St], boolean> = _curry(
-  3,
-  rowVarOccurs$,
-);
 const rowVarOccursInType = (id: number, t: Ty, st: St): boolean => {
   const $match = resolve$(t, st);
   switch ($match._tag) {
@@ -859,7 +854,7 @@ const rowVarOccursInType = (id: number, t: Ty, st: St): boolean => {
     }
     case "TyRecord": {
       const { row } = $match;
-      return rowVarOccurs$(id, row, st);
+      return rowVarOccurs(id, row, st);
     }
     case "TySingleton": {
       return false;
@@ -1354,7 +1349,7 @@ const unify$ = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
         }
         case "TyRecord": {
           const { row: brow } = $match$;
-          return unifyRows$(arow, brow, st);
+          return unifyRows(arow, brow, st);
         }
         case "TySingleton": {
           return unifyLitUnion(ra, rb, st);
@@ -1813,7 +1808,7 @@ const imposeRow = (
   }
 };
 const bindVar = (id: number, t: Ty, st: St): Result<St, TypeErr> =>
-  occurs$(id, t, st)
+  occurs(id, t, st)
     ? (fail(`infinite type: 't${show(id)} occurs in ${showType(zonk$(t, st))}`) as Result<
         St,
         TypeErr
@@ -1871,7 +1866,10 @@ const rewriteRow = (row: Row, label: string, st: St): Result<[Ty, boolean, Row, 
     }
   }
 };
-const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
+/**
+ * both rows extend: pull a's label out of b, unify the field types, recurse
+ */
+const unifyRows = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
   const a: Row = resolveRow(r1, st);
   const b: Row = resolveRow(r2, st);
   const $match = a;
@@ -1914,10 +1912,7 @@ const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
           return _Result_flatMap(
             ([btype, bopt, brest, s1]: [Ty, boolean, Row, St]) =>
               eq(aopt, bopt)
-                ? _Result_flatMap(
-                    (s2: St) => unifyRows$(arest, brest, s2),
-                    unify$(atype, btype, s1),
-                  )
+                ? _Result_flatMap((s2: St) => unifyRows(arest, brest, s2), unify$(atype, btype, s1))
                 : (fail(
                     aopt
                       ? `record field '${alabel}' is optional but required on the other side`
@@ -1936,19 +1931,12 @@ const unifyRows$ = (r1: Row, r2: Row, st: St): Result<St, TypeErr> => {
     }
   }
 };
-/**
- * both rows extend: pull a's label out of b, unify the field types, recurse
- */
-export const unifyRows: _Curry<[r1: Row, r2: Row, st: St], Result<St, TypeErr>> = _curry(
-  3,
-  unifyRows$,
-);
 const bindRowVar = (id: number, row: Row, st: St): Result<St, TypeErr> =>
   ((_v) =>
     _v._tag === "RowVar" && (({ id: rid }) => rid === id)(_v)
       ? (({ id: rid }) => Ok(st) as Result<St, TypeErr>)(_v)
       : ((r) =>
-          rowVarOccurs$(id, r, st)
+          rowVarOccurs(id, r, st)
             ? (fail("infinite record type") as Result<St, TypeErr>)
             : ((wantEq: boolean) =>
                 ((wantOrd: boolean) =>

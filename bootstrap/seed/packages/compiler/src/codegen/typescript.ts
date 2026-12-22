@@ -700,10 +700,11 @@ export const guardParamTs: _Curry<[t: Ty, env: TsEnv], Option<string>> = _curry(
  * widens it to `unknown` (ADR 0164). A result that is still a function is a
  * partial application and is left to tsc.
  */
-export const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => boolean =
-  _curry(2, <A>(sc: { ty: Ty; vars: number[] } & A, n: number) =>
+const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => boolean = _curry(
+  2,
+  <A>(sc: { ty: Ty; vars: number[] } & A, n: number) =>
     phantomFrom(sc.ty, n, _Set_fromArray(sc.vars), _Set_fromArray([] as number[])),
-  );
+);
 const phantomFrom = (t: Ty, n: number, quantified: Set<number>, seen: Set<number>): boolean => {
   let $t = t;
   let $n = n;
@@ -977,10 +978,6 @@ const curriedOverloads$ = (head: string, params: string[], ret: string): string 
  */
 export const curriedOverloads: _Curry<[head: string, params: string[], ret: string], string> =
   _curry(3, curriedOverloads$);
-const curriedFnType$ = (params: string[], ret: string): string =>
-  length(params) <= 1
-    ? `(${_Str_join(", ", params)}) => ${ret}`
-    : `_Curry<[${_Str_join(", ", params)}], ${ret}>`;
 /**
  * The CONCRETE curry-compatible function type. Same contract as
  * `curriedOverloads` — every partial-application grouping `_curry` accepts must
@@ -989,10 +986,10 @@ const curriedFnType$ = (params: string[], ret: string): string =>
  * 2^(n-1) lines; this costs one (ADR 0093). Only CONCRETE bindings can use it:
  * `infer` erases a generic head, so a generic binding keeps the nested arrow.
  */
-export const curriedFnType: _Curry<[params: string[], ret: string], string> = _curry(
-  2,
-  curriedFnType$,
-);
+const curriedFnType = (params: string[], ret: string): string =>
+  length(params) <= 1
+    ? `(${_Str_join(", ", params)}) => ${ret}`
+    : `_Curry<[${_Str_join(", ", params)}], ${ret}>`;
 /**
  * Walk the value's lambda spine and the type's arrow spine together,
  * collecting one rendered `name: T` per param. An outer zero-param lambda
@@ -1017,7 +1014,7 @@ const flatParamsFrom = (
               ((_v) =>
                 _v._tag === "ELambda" && (({ params: ps2 }) => length(ps2) > 0)(_v)
                   ? (({ params: ps2 }) =>
-                      (([p2, r2]: [string[], string]) => _tuple(acc, curriedFnType$(p2, r2)))(
+                      (([p2, r2]: [string[], string]) => _tuple(acc, curriedFnType(p2, r2)))(
                         flatParamsFrom(next, body, env, n, [] as string[], false),
                       ))(_v)
                   : flatParamsFrom(next, body, env, n, acc, false))(body))(
@@ -1190,7 +1187,7 @@ const coreBindingTsType: <A>(
     switch ($match._tag) {
       case "ELambda": {
         return rendered.head === ""
-          ? (([params, ret]: [string[], string]) => curriedFnType$(params, ret))(
+          ? (([params, ret]: [string[], string]) => curriedFnType(params, ret))(
               flatParamsFrom(sc.ty, value, rendered.env, 0, [] as string[], true),
             )
           : `${rendered.head}${declType(sc.ty, value, rendered.env)}`;
@@ -2149,7 +2146,7 @@ const scopedNamesFrom: <A>(
  * The TS-backend options: every hook resolved against this module's inference
  * metadata. This is where `inferProgram` and `codegenWith` actually meet.
  */
-export const tsGenOpts: <A, B, C>(
+const tsGenOpts: <A, B, C>(
   stmts: Stmt[],
   env: Map<string, { vars: number[]; rvars: number[]; ty: Ty } & A>,
   types: ({ span: SpanAt; ty: Ty } & B)[],

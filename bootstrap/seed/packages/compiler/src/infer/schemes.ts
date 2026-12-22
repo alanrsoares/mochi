@@ -135,7 +135,7 @@ export const tString: Ty = tPrim("string");
  * surface `float`/`int`/`string`/`bool` type-expr names -> HM primitive type
  * (used by typeExprToType, further down, for extern signatures)
  */
-export const primType: (name: string) => Ty = (name: string) =>
+const primType: (name: string) => Ty = (name: string) =>
   ((_v) =>
     _v === "float"
       ? tNumber
@@ -773,7 +773,7 @@ export const isUpperStart: (s: string) => boolean = (s: string) =>
     (c) => c >= 65 && c <= 90,
   );
 
-const typeExprListToType$ = (
+const typeExprListToType = (
   tes: TypeExpr[],
   vars: Map<string, Ty>,
   st: St,
@@ -788,22 +788,16 @@ const typeExprListToType$ = (
             (([t, vars1, st1]: [Ty, Map<string, Ty>, St]) =>
               (([restTs, vars2, st2]: [Ty[], Map<string, Ty>, St]) =>
                 _tuple(_Array_prepend(t, restTs), vars2, st2))(
-                typeExprListToType$(rest, vars1, st1, aliases, expanding),
+                typeExprListToType(rest, vars1, st1, aliases, expanding),
               ))(typeExprToType$(te, vars, st, aliases, expanding)))(_v)
         : (() => {
             throw new Error("non-exhaustive match");
           })())(tes);
-export const typeExprListToType: _Curry<
-  [
-    tes: TypeExpr[],
-    vars: Map<string, Ty>,
-    st: St,
-    aliases: Map<string, AliasInfo>,
-    expanding: Set<string>,
-  ],
-  [Ty[], Map<string, Ty>, St]
-> = _curry(5, typeExprListToType$);
-const typeExprName$ = (
+/**
+ * `unit` is an ordinary primitive name (ADR 0054), so `()` in TypeExpr — which the
+ * parser lowers to `TyName("unit")` — needs no special case here.
+ */
+const typeExprName = (
   name: string,
   vars: Map<string, Ty>,
   st: St,
@@ -823,25 +817,11 @@ const typeExprName$ = (
                 : (([v, st1]: [Ty, St]) => _tuple(v, _Map_set(name, v, vars), st1))(freshVar(st)),
             (info) =>
               (([t, st1]: [Ty, St]) => _tuple(t, vars, st1))(
-                aliasRow$(name, info, [] as Ty[], st, aliases, expanding),
+                aliasRow(name, info, [] as Ty[], st, aliases, expanding),
               ),
           ),
         (v) => _tuple(v, vars, st),
       );
-/**
- * `unit` is an ordinary primitive name (ADR 0054), so `()` in TypeExpr — which the
- * parser lowers to `TyName("unit")` — needs no special case here.
- */
-export const typeExprName: _Curry<
-  [
-    name: string,
-    vars: Map<string, Ty>,
-    st: St,
-    aliases: Map<string, AliasInfo>,
-    expanding: Set<string>,
-  ],
-  [Ty, Map<string, Ty>, St]
-> = _curry(5, typeExprName$);
 const typeExprToType$ = (
   te: TypeExpr,
   vars: Map<string, Ty>,
@@ -866,15 +846,15 @@ const typeExprToType$ = (
           () => _tuple(tCon(ctor, args), vars1, st1),
           (info) =>
             (([t, st2]: [Ty, St]) => _tuple(t, vars1, st2))(
-              aliasRow$(ctor, info, args, st1, aliases, expanding),
+              aliasRow(ctor, info, args, st1, aliases, expanding),
             ),
-        ))(typeExprListToType$(argTes, vars, st, aliases, expanding));
+        ))(typeExprListToType(argTes, vars, st, aliases, expanding));
     }
     case "TyTuple": {
       const { elems: elemTes } = $match;
       return (([elems, vars1, st1]: [Ty[], Map<string, Ty>, St]) =>
         _tuple(tTuple(elems), vars1, st1))(
-        typeExprListToType$(elemTes, vars, st, aliases, expanding),
+        typeExprListToType(elemTes, vars, st, aliases, expanding),
       );
     }
     case "TyList": {
@@ -886,7 +866,7 @@ const typeExprToType$ = (
     }
     case "TyName": {
       const { name } = $match;
-      return typeExprName$(name, vars, st, aliases, expanding);
+      return typeExprName(name, vars, st, aliases, expanding);
     }
     case "TyQual": {
       const { alias, name, args: argTes } = $match;
@@ -896,9 +876,9 @@ const typeExprToType$ = (
           () => _tuple(tCon(name, args), vars1, st1),
           (info) =>
             (([t, st2]: [Ty, St]) => _tuple(t, vars1, st2))(
-              aliasRow$(name, info, args, st1, aliases, expanding),
+              aliasRow(name, info, args, st1, aliases, expanding),
             ),
-        ))(typeExprListToType$(argTes, vars, st, aliases, expanding));
+        ))(typeExprListToType(argTes, vars, st, aliases, expanding));
     }
     case "TyLit": {
       const { value } = $match;
@@ -907,7 +887,7 @@ const typeExprToType$ = (
     case "TyUnion": {
       const { members } = $match;
       return (([ts, vars1, st1]: [Ty[], Map<string, Ty>, St]) => _tuple(tUnion(ts), vars1, st1))(
-        typeExprListToType$(members, vars, st, aliases, expanding),
+        typeExprListToType(members, vars, st, aliases, expanding),
       );
     }
     default: {
@@ -1033,7 +1013,14 @@ const aliasFieldsFrom = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(fields);
-const aliasRow$ = (
+/**
+ * Expand a record alias to its structural row. `args` binds its type params
+ * positionally; params past `args.length` become fresh generic vars.
+ * `expanding` breaks reference cycles (`type T = { self: T }`) by falling
+ * back to the bare nominal `con(name, args)` — finite, though that field
+ * then unifies nominally.
+ */
+const aliasRow = (
   name: string,
   info: AliasInfo,
   args: Ty[],
@@ -1058,24 +1045,6 @@ const aliasRow$ = (
               typeExprToType$(te, local, st1, aliases, _Set_add(name, expanding)),
             ))(aliasLocalVarsFrom(info.params, args, st)),
       );
-/**
- * Expand a record alias to its structural row. `args` binds its type params
- * positionally; params past `args.length` become fresh generic vars.
- * `expanding` breaks reference cycles (`type T = { self: T }`) by falling
- * back to the bare nominal `con(name, args)` — finite, though that field
- * then unifies nominally.
- */
-export const aliasRow: _Curry<
-  [
-    name: string,
-    info: AliasInfo,
-    args: Ty[],
-    st: St,
-    aliases: Map<string, AliasInfo>,
-    expanding: Set<string>,
-  ],
-  [Ty, St]
-> = _curry(6, aliasRow$);
 const pvarsFrom: <A>(params: A[], st: St) => [Map<A, Ty>, Ty[], St] = _curry(
   2,
   <A>(params: A[], st: St) =>
@@ -1555,7 +1524,7 @@ const foldTemplatesFrom = (
                   i + 1,
                   _Array_append({ name: name, ids: ids, tpl: tpl }, acc),
                 ))(
-                aliasRow$(
+                aliasRow(
                   name,
                   info,
                   map((id: number) => TyVar(id), ids),

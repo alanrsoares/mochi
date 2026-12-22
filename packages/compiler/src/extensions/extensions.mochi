@@ -12,7 +12,7 @@
 import { jsxPlugin } from "./plugins/jsx.mochi"
 import { preactPlugin } from "./plugins/preact.mochi"
 
-export let DEFAULT_PLUGINS = [jsxPlugin]
+let DEFAULT_PLUGINS = [jsxPlugin]
 
 /// Vendor adapters remain opt-in. Exporting Preact from the self-hosted graph
 /// makes the reference implementation available to hosts without making hooks
@@ -110,7 +110,7 @@ let formatDocHooksFrom = (plugins, i, acc) => switch Array.get(i, plugins) {
 
 /// Both kinds of format hook (ADR 0112): `rewrite` swaps a node for another
 /// before layout, `layout` prints a node itself.
-export let formatHooksOf = plugins =>
+let formatHooksOf = plugins =>
   {
     rewrite: plugins->formatHooksFrom(0, []),
     layout: plugins->formatDocHooksFrom(0, [])

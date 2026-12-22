@@ -584,7 +584,7 @@ type GraphRecovery = { outputs: [ModuleOutput], errors: [MErr] }
 
 // Pin the empty recovery seed. Without this named shape, every empty map and
 // list generalizes independently, making the exported resumable state unusable
-// by `recoverGraphFrom` in strict emitted TypeScript.
+// by `recoverGraphFromWith` in strict emitted TypeScript.
 type RecoveryAliasInfo = {
   params: [string],
   fields: [Ast.AliasField],
@@ -716,13 +716,10 @@ export let freshRecoveryGraphState : () -> RecoveryGraphState = () =>
     errors: []
   }
 
-/// recoverGraphFrom : RecoveryGraphState -> [Loaded] -> RecoveryGraphState
+/// recoverGraphFromWith : RecoveryGraphState -> [Loaded] -> Compile.Opts -> RecoveryGraphState
 /// Advance a graph recovery state by a dependency-ordered suffix.
-export let recoverGraphFromWith = (state, graph, opts: Compile.Opts) =>
+let recoverGraphFromWith = (state, graph, opts: Compile.Opts) =>
   state.ctx->compileAllRecovering(graph, state.errors, opts)
-
-export let recoverGraphFrom = (state, graph) =>
-  state->recoverGraphFromWith(graph, defaultOpts)
 
 // --- per-module slices (ADR 0111) ---------------------------------------------
 // A module reads only its own imports' entries out of a graph state, and every
@@ -1265,11 +1262,11 @@ let compileAllTs = (ctx, graph, opts) => switch graph {
     }
 }
 
-/// compileGraphTs : [Loaded] -> string -> Result [ModuleOutput] MErr
+/// compileGraphTsWith : [Loaded] -> string -> Compile.Opts -> Result [ModuleOutput] MErr
 /// Emit the whole ordered graph as typed TypeScript (ADR 0090). Outputs are the
 /// `.mochi` module paths (the writer swaps the extension) followed by the extern
 /// sidecars, which already carry their own `.d.ts` / `.d.mts` extension.
-export let compileGraphTsWith = (graph, runtimeImport, opts: Compile.Opts) =>
+let compileGraphTsWith = (graph, runtimeImport, opts: Compile.Opts) =>
   let noted = typeOwnerOf(graph) in
     compileAllTs(
       {
@@ -1288,9 +1285,6 @@ export let compileGraphTsWith = (graph, runtimeImport, opts: Compile.Opts) =>
       graph,
       opts
     )
-
-export let compileGraphTs = (graph, runtimeImport) =>
-  graph->compileGraphTsWith(runtimeImport, defaultOpts)
 
 // Walk the graph exactly as inference does, so a module's imports, registry and
 // qualified type scopes are in place, and emit `.d.ts` for ONE target path. The
@@ -1788,7 +1782,7 @@ export let compileGraphWasmCached = (cache, graph, opts: Compile.Opts) =>
 /// The dependency-ordered graph as one wasm module (ADR 0177): each module
 /// inferred with its imports, then linked into one program and emitted. Only
 /// the entry's exports are the module's exports.
-export let compileGraphWasmWith = (graph, opts: Compile.Opts) =>
+let compileGraphWasmWith = (graph, opts: Compile.Opts) =>
   compileGraphWasmCached(emptyWasmCache, graph, opts)
     |> Result.map(b => b.bytes)
 

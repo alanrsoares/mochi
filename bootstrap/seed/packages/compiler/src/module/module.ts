@@ -1341,10 +1341,10 @@ export const freshRecoveryGraphState: () => RecoveryGraphState = () => ({
   errors: [] as MErr[],
 });
 /**
- * recoverGraphFrom : RecoveryGraphState -> [Loaded] -> RecoveryGraphState
+ * recoverGraphFromWith : RecoveryGraphState -> [Loaded] -> Compile.Opts -> RecoveryGraphState
  * Advance a graph recovery state by a dependency-ordered suffix.
  */
-export const recoverGraphFromWith: <A>(
+const recoverGraphFromWith: <A>(
   state: { ctx: RecoveryCtx; errors: MErr[] } & A,
   graph: Loaded[],
   opts: Opts,
@@ -1352,14 +1352,6 @@ export const recoverGraphFromWith: <A>(
   3,
   <A>(state: { ctx: RecoveryCtx; errors: MErr[] } & A, graph: Loaded[], opts: Opts) =>
     compileAllRecovering(state.ctx, graph, state.errors, opts),
-);
-export const recoverGraphFrom: <A>(
-  state: { ctx: RecoveryCtx; errors: MErr[] } & A,
-  graph: Loaded[],
-) => RecoveryGraphState = _curry(
-  2,
-  <A>(state: { ctx: RecoveryCtx; errors: MErr[] } & A, graph: Loaded[]) =>
-    recoverGraphFromWith(state, graph, defaultOpts),
 );
 const recoverModuleWith$ = (
   state: RecoveryGraphState,
@@ -2868,12 +2860,12 @@ const compileAllTs: <A>(
             })())(graph),
 );
 /**
- * compileGraphTs : [Loaded] -> string -> Result [ModuleOutput] MErr
+ * compileGraphTsWith : [Loaded] -> string -> Compile.Opts -> Result [ModuleOutput] MErr
  * Emit the whole ordered graph as typed TypeScript (ADR 0090). Outputs are the
  * `.mochi` module paths (the writer swaps the extension) followed by the extern
  * sidecars, which already carry their own `.d.ts` / `.d.mts` extension.
  */
-export const compileGraphTsWith: <A>(
+const compileGraphTsWith: <A>(
   graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
   runtimeImport: string,
   opts: Opts,
@@ -2904,14 +2896,6 @@ export const compileGraphTsWith: <A>(
       opts,
     );
   },
-);
-export const compileGraphTs: <A>(
-  graph: ({ stmts: Stmt[]; path: string; src: string } & A)[],
-  runtimeImport: string,
-) => Result<ModuleOutput[], MErr> = _curry(
-  2,
-  <A>(graph: ({ stmts: Stmt[]; path: string; src: string } & A)[], runtimeImport: string) =>
-    compileGraphTsWith(graph, runtimeImport, defaultOpts),
 );
 const dtsOne: <A, B>(
   ctx: {
@@ -4571,7 +4555,13 @@ export const compileGraphWasmCached: <A>(
     );
   },
 );
-const compileGraphWasmWith$ = (graph: Loaded[], opts: Opts): Result<number[], MErr[]> =>
+/**
+ * compileGraphWasm : [Loaded] -> Result [number] [MErr]
+ * The dependency-ordered graph as one wasm module (ADR 0177): each module
+ * inferred with its imports, then linked into one program and emitted. Only
+ * the entry's exports are the module's exports.
+ */
+const compileGraphWasmWith = (graph: Loaded[], opts: Opts): Result<number[], MErr[]> =>
   _Result_map(
     (b: {
       bytes: number[];
@@ -4607,21 +4597,11 @@ const compileGraphWasmWith$ = (graph: Loaded[], opts: Opts): Result<number[], ME
     }) => b.bytes,
     compileGraphWasmCached(emptyWasmCache, graph, opts),
   );
-/**
- * compileGraphWasm : [Loaded] -> Result [number] [MErr]
- * The dependency-ordered graph as one wasm module (ADR 0177): each module
- * inferred with its imports, then linked into one program and emitted. Only
- * the entry's exports are the module's exports.
- */
-export const compileGraphWasmWith: _Curry<
-  [graph: Loaded[], opts: Opts],
-  Result<number[], MErr[]>
-> = _curry(2, compileGraphWasmWith$);
 const buildWasmWith$ = (entry: string, opts: Opts): Result<number[], MErr[]> =>
   _Result_match(
     loadGraphWith$(entry, opts.plugins),
     (e) => Err([e]) as Result<number[], MErr[]>,
-    (graph) => compileGraphWasmWith$(graph, opts),
+    (graph) => compileGraphWasmWith(graph, opts),
   );
 /**
  * buildWasm : string -> Result [number] [MErr]

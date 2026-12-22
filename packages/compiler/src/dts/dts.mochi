@@ -545,23 +545,9 @@ let qualsFromAliases = (aliases, quals, local, acc, i) => switch Array.get(i, al
 }
 
 /// The graph's contribution to the qualify map: what each namespace alias
-/// exports. `emitDtsFromTyped` merges this file's own written quals over it.
+/// exports. `emitDtsFromTypedWith` merges this file's own written quals over it.
 export let qualifierMapOf = (quals, local) =>
   qualsFromAliases(Map.keys(quals), quals, local, #{}, 0)
-
-/// Source -> `.d.ts` text. Infers first; type errors surface as diagnostics.
-export let emitDtsFromTyped = (stmts, env, aliases, qualify, runtimeImport) =>
-  emitDtsFromTypedWith(
-    stmts,
-    env,
-    aliases,
-    qualify,
-    runtimeImport,
-    true,
-    [],
-    bindingHooksFor(None),
-    #{}
-  )
 
 /// Source -> `.d.ts` text under caller options. Infers first; type errors
 /// surface as diagnostics.

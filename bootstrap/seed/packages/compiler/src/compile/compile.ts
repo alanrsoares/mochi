@@ -144,7 +144,11 @@ export const defaultOpts: Opts = {
   plugins: None as Option<HostPlugin[]>,
   dtsTypeNames: new Map<string, string>(),
 };
-const directivesOf$ = (src: string, stmts: Stmt[]): string[] =>
+/**
+ * The directive prologue the parser dropped (ADR 0160), as raw source text.
+ * The first statement bounds the scan, so this agrees with the parser.
+ */
+const directivesOf = (src: string, stmts: Stmt[]): string[] =>
   scanPrologue(
     src,
     _Option_match(
@@ -154,27 +158,15 @@ const directivesOf$ = (src: string, stmts: Stmt[]): string[] =>
     ),
   ).directives;
 /**
- * The directive prologue the parser dropped (ADR 0160), as raw source text.
- * The first statement bounds the scan, so this agrees with the parser.
- */
-export const directivesOf: _Curry<[src: string, stmts: Stmt[]], string[]> = _curry(
-  2,
-  directivesOf$,
-);
-const openDirective$ = (src: string, stmts: Stmt[]): boolean =>
-  _Array_contains('"use open"', directivesOf$(src, stmts));
-/**
  * The `"use open"` file-local directive (ADR 0072). A file that
  * intentionally reaches for host globals opts itself in, so a graph can mix
  * strict modules with one adapter without an all-or-nothing caller flag. It
  * may sit anywhere in the parsed directive prologue (ADR 0160), never past it.
  */
-export const openDirective: _Curry<[src: string, stmts: Stmt[]], boolean> = _curry(
-  2,
-  openDirective$,
-);
+const openDirective = (src: string, stmts: Stmt[]): boolean =>
+  _Array_contains('"use open"', directivesOf(src, stmts));
 const openMode$ = (src: string, stmts: Stmt[], requested: boolean): boolean =>
-  requested || openDirective$(src, stmts);
+  requested || openDirective(src, stmts);
 /**
  * The directive wins over the caller's default; it never turns open off.
  */
@@ -190,7 +182,7 @@ const withDirectives$ = (out: string, src: string, stmts: Stmt[]): string =>
           "\n",
           map((d: string) => `${d};`, ds),
         )}
-${out}`)(_v))(filter((d: string) => d !== '"use open"', directivesOf$(src, stmts)));
+${out}`)(_v))(filter((d: string) => d !== '"use open"', directivesOf(src, stmts)));
 /**
  * Emitted JS/TS with the host directives (`"use client"`, …) put first, where
  * a bundler looks for them. `"use open"` is Mochi-only, so it never emits.
@@ -702,27 +694,23 @@ export const emitWasmWith: <A>(
       emitWasm(stmts, env, types, pre.rtStmts, pre.rtEnv, pre.lib),
     ),
 );
-const emitWasmTyped$ = (
+/**
+ * emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
+ * `emitWasmWith` on a fresh `wasmPrelude`.
+ */
+const emitWasmTyped = (
   stmts: Stmt[],
   env: Map<string, Scheme>,
   types: TypeAt[],
 ): Result<number[], Stamped[]> =>
   _Result_flatMap((pre) => emitWasmWith(pre, stmts, env, types), wasmPrelude());
-/**
- * emitWasmTyped : [Stmt] -> Env -> [TypeAt] -> Result [number] [Stamped]
- * `emitWasmWith` on a fresh `wasmPrelude`.
- */
-export const emitWasmTyped: _Curry<
-  [stmts: Stmt[], env: Map<string, Scheme>, types: TypeAt[]],
-  Result<number[], Stamped[]>
-> = _curry(3, emitWasmTyped$);
 const compileWasmWith$ = (src: string, opts: Opts): Result<number[], Stamped[]> =>
   _Result_flatMap(
-    ([stmts, r]) => emitWasmTyped$(stmts, r.env, r.types),
+    ([stmts, r]) => emitWasmTyped(stmts, r.env, r.types),
     typedProgramWith$(src, opts),
   );
 /**
- * compileWasm : string -> Result [number] Err — the minimum wasm slice
+ * compileWasmWith : string -> Opts -> Result [number] Err — the minimum wasm slice
  * (ADR 0163): the same front end and inference, then module bytes. A
  * construct outside the slice is a `check` diagnostic at its span.
  */
@@ -730,5 +718,3 @@ export const compileWasmWith: _Curry<
   [src: string, opts: Opts],
   Result<number[], Stamped[]>
 > = _curry(2, compileWasmWith$);
-export const compileWasm: (src: string) => Result<number[], Stamped[]> = (src: string) =>
-  compileWasmWith$(src, defaultOpts);

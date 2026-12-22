@@ -1101,7 +1101,7 @@ const qualsFromAliases: <A>(
 );
 /**
  * The graph's contribution to the qualify map: what each namespace alias
- * exports. `emitDtsFromTyped` merges this file's own written quals over it.
+ * exports. `emitDtsFromTypedWith` merges this file's own written quals over it.
  */
 export const qualifierMapOf: <A>(
   quals: Map<string, { types: Set<string> } & A>,
@@ -1110,58 +1110,6 @@ export const qualifierMapOf: <A>(
   2,
   <A>(quals: Map<string, { types: Set<string> } & A>, local: Set<string>) =>
     qualsFromAliases(_Map_keys(quals), quals, local, new Map<string, string>(), 0),
-);
-/**
- * Source -> `.d.ts` text. Infers first; type errors surface as diagnostics.
- */
-export const emitDtsFromTyped: <A>(
-  stmts: Stmt[],
-  env: Map<
-    string,
-    {
-      ty: Ty;
-      rvars: number[];
-      vars: number[];
-      eqRows: number[];
-      ordRows: number[];
-      ord: number[];
-      eq: number[];
-    } & A
-  >,
-  aliases: Map<string, AliasInfo>,
-  qualify: Map<string, string>,
-  runtimeImport: string,
-) => string = _curry(
-  5,
-  <A>(
-    stmts: Stmt[],
-    env: Map<
-      string,
-      {
-        ty: Ty;
-        rvars: number[];
-        vars: number[];
-        eqRows: number[];
-        ordRows: number[];
-        ord: number[];
-        eq: number[];
-      } & A
-    >,
-    aliases: Map<string, AliasInfo>,
-    qualify: Map<string, string>,
-    runtimeImport: string,
-  ) =>
-    emitDtsFromTypedWith(
-      stmts,
-      env,
-      aliases,
-      qualify,
-      runtimeImport,
-      true,
-      [] as ((a: string, b: Expr, c: Ty, d: TsApi) => Option<string>)[],
-      bindingHooksFor(None),
-      new Map<string, string>(),
-    ),
 );
 const emitDtsTextWith$ = (
   src: string,

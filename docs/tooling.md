@@ -122,9 +122,10 @@ cores with another.
 
 ## Compiler refactors
 
-Three scripts replace long command sequences and print only the result:
+Four scripts replace long command sequences and print only the result:
 
 ```bash
+bun run unused:mochi      # exports that no other module uses
 bun run outline:mochi packages/compiler/src/infer/infer-expr.mochi  # names, users, call cycles
 bun run emit:snap save    # before the edit: keep the programs and what they emit
 bun run seed:refresh      # after the edit: committed seed, freeze twice, seed:check

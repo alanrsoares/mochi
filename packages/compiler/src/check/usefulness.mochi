@@ -61,7 +61,7 @@ let isWildMP = mp => switch mp { | MWild => true | _ => false }
 // --- AST → matrix patterns ---
 
 /// Split top-level or-patterns into separate rows — each alt is its own row.
-export let explodePat = p => switch p {
+let explodePat = p => switch p {
   | Ast.PAs(pat, _, _, _) => explodePat(pat)
   | Ast.POr(alts, _) => alts |> Array.flatMap(explodePat)
   | _ => [p]

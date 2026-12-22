@@ -461,7 +461,7 @@ export const rename: _Curry<[e: Expr, renames: Map<string, string>], Expr> = _cu
  * program name binds it: a reference in this spelling always means the
  * prelude's name (ADR 0198).
  */
-export const preludeRef: (n: string) => string = (n: string) => `prelude:${n}`;
+const preludeRef: (n: string) => string = (n: string) => `prelude:${n}`;
 /**
  * The name that a reference in the prelude spelling means. The linker names
  * a binding of module `prelude.mochi` `prelude:<index>.name`, and no prelude

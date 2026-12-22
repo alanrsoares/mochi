@@ -167,9 +167,11 @@ export const primOperandAt: <A, B>(
  * parameter is wrapped in `_curry(1, …)`, so a call with more arguments
  * applies the result to the rest.
  */
-export const fnResultAt: <A>(
+const fnResultAt: <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => Option<(a: SpanAt) => boolean> = <
+  A,
+>(
   types: ({ ty: Ty; span: SpanAt } & A)[],
-) => Option<(a: SpanAt) => boolean> = <A>(types: ({ ty: Ty; span: SpanAt } & A)[]) => {
+) => {
   const keys: Set<string> = _Set_fromArray(
     map(
       (r: { span: SpanAt; ty: Ty } & A) => spanKey(r.span),
