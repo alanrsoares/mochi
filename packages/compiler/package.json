@@ -16,7 +16,7 @@
     "./extensions": "./src/extensions/options.ts",
     "./module": "./src/module/host.ts",
     "./ctors": "./src/ast/host-ctors.ts",
-    "./doc": "./src/doc/index.ts",
+    "./query": "./src/query/index.ts",
     "./errors": "./src/errors/index.ts",
     "./plugins/jsx-schema": "./src/extensions/plugins/jsx-schema.ts",
     "./prelude": "./src/prelude/index.ts",

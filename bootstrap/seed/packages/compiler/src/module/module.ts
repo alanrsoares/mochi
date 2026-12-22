@@ -14,10 +14,11 @@ import type {
   PatField,
   Pattern,
   SeqElem,
+  Span,
   Stmt,
   TypeExpr,
 } from "../ast/ast";
-import type { BinderSym, SpanAt, Ty, TypeAt } from "../infer/types";
+import type { BinderSym, Ty, TypeAt } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HookTok, HostPlugin, IErr, Plugin } from "../infer/infer";
 import type { Occurrence, Origins, SymIndex, SymPrelude } from "../check/symbols";
@@ -28,9 +29,9 @@ import type { LinkModule } from "../wasm/link";
 export type Loaded = { path: string; src: string; stmts: Stmt[] };
 export type ModuleOutput = { path: string; js: string };
 export type ExportOrigins = {
-  values: Map<string, SpanAt>;
-  types: Map<string, SpanAt>;
-  ctors: Map<string, SpanAt>;
+  values: Map<string, Span>;
+  types: Map<string, Span>;
+  ctors: Map<string, Span>;
 };
 export type MErr = { kind: string; message: string; start: number; end: number };
 export type Acc = { state: Map<string, string>; order: Loaded[] };
@@ -170,6 +171,11 @@ import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { openMode } from "../compile/compile";
 import { linkModules } from "../wasm/link";
+import * as HoverQuery from "../query/hover";
+import * as OutlineQuery from "../query/outline";
+import * as ScopeQuery from "../query/scope";
+import * as TriggerQuery from "../query/trigger";
+import * as UnusedQuery from "../query/unused";
 import {
   builtins,
   namespaces,
@@ -1497,7 +1503,7 @@ const inferModuleWith: <A, B>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -1518,7 +1524,7 @@ const inferModuleWith: <A, B>(
       aliases: Map<string, AliasInfo>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -1540,7 +1546,7 @@ const inferModuleWith: <A, B>(
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -1579,7 +1585,7 @@ const inferModuleWith: <A, B>(
               aliases: Map<string, AliasInfo>;
               outputs: {
                 path: string;
-                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                 aliases: Map<string, AliasInfo>;
                 imports: Map<string, Scheme>;
                 quals: Map<string, RecoveryQualScope>;
@@ -1606,7 +1612,7 @@ const inferModuleWith: <A, B>(
                   aliases: Map<string, AliasInfo>;
                   outputs: {
                     path: string;
-                    types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                    types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                     aliases: Map<string, AliasInfo>;
                     imports: Map<string, Scheme>;
                     quals: Map<string, RecoveryQualScope>;
@@ -1643,7 +1649,7 @@ const inferModuleWith: <A, B>(
                       aliases: Map<string, AliasInfo>;
                       outputs: {
                         path: string;
-                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                         aliases: Map<string, AliasInfo>;
                         imports: Map<string, Scheme>;
                         quals: Map<string, RecoveryQualScope>;
@@ -1711,7 +1717,7 @@ const inferModuleWith: <A, B>(
                       aliases: Map<string, AliasInfo>;
                       outputs: {
                         path: string;
-                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                         aliases: Map<string, AliasInfo>;
                         imports: Map<string, Scheme>;
                         quals: Map<string, RecoveryQualScope>;
@@ -1736,7 +1742,7 @@ const inferModule: <A, B>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -1756,7 +1762,7 @@ const inferModule: <A, B>(
       aliases: Map<string, AliasInfo>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -1778,7 +1784,7 @@ const inferModule: <A, B>(
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -1798,7 +1804,7 @@ const inferOne: <A, B>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -1817,7 +1823,7 @@ const inferOne: <A, B>(
     aliases: Map<string, AliasInfo>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -1835,7 +1841,7 @@ const inferOne: <A, B>(
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -1856,7 +1862,7 @@ const inferOne: <A, B>(
           aliases: Map<string, AliasInfo>;
           outputs: {
             path: string;
-            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+            types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
             aliases: Map<string, AliasInfo>;
             imports: Map<string, Scheme>;
             quals: Map<string, RecoveryQualScope>;
@@ -1878,7 +1884,7 @@ const inferAll: <A>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -1896,7 +1902,7 @@ const inferAll: <A>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -1915,7 +1921,7 @@ const inferAll: <A>(
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -1936,7 +1942,7 @@ const inferAll: <A>(
               qualsByPath: Map<string, RecoveryQualScope>;
               outputs: {
                 path: string;
-                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                 aliases: Map<string, AliasInfo>;
                 imports: Map<string, Scheme>;
                 quals: Map<string, RecoveryQualScope>;
@@ -1959,7 +1965,7 @@ const inferAll: <A>(
                       qualsByPath: Map<string, RecoveryQualScope>;
                       outputs: {
                         path: string;
-                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                         aliases: Map<string, AliasInfo>;
                         imports: Map<string, Scheme>;
                         quals: Map<string, RecoveryQualScope>;
@@ -2010,7 +2016,7 @@ export const inferGraphTypesFromWith: <A>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -2028,7 +2034,7 @@ export const inferGraphTypesFromWith: <A>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -2047,7 +2053,7 @@ export const inferGraphTypesFromWith: <A>(
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -2067,7 +2073,7 @@ export const inferGraphTypesFrom: <A>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -2084,7 +2090,7 @@ export const inferGraphTypesFrom: <A>(
     qualsByPath: Map<string, RecoveryQualScope>;
     outputs: {
       path: string;
-      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
       aliases: Map<string, AliasInfo>;
       imports: Map<string, Scheme>;
       quals: Map<string, RecoveryQualScope>;
@@ -2103,7 +2109,7 @@ export const inferGraphTypesFrom: <A>(
       qualsByPath: Map<string, RecoveryQualScope>;
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -2233,7 +2239,7 @@ export const inferGraphTypesWith: <A>(
 ) => Result<
   {
     path: string;
-    types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+    types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
     aliases: Map<string, AliasInfo>;
     imports: Map<string, Scheme>;
     quals: Map<string, RecoveryQualScope>;
@@ -2245,7 +2251,7 @@ export const inferGraphTypesWith: <A>(
       Ok(state.outputs) as Result<
         {
           path: string;
-          types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+          types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
           aliases: Map<string, AliasInfo>;
           imports: Map<string, Scheme>;
           quals: Map<string, RecoveryQualScope>;
@@ -2260,7 +2266,7 @@ export const inferGraphTypes: <A>(
 ) => Result<
   {
     path: string;
-    types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+    types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
     aliases: Map<string, AliasInfo>;
     imports: Map<string, Scheme>;
     quals: Map<string, RecoveryQualScope>;
@@ -3253,7 +3259,7 @@ const inPlaced: <A>(
         atPath(kind, p.path, { message: e.message, start: e.start - p.base, end: e.end - p.base }),
     ),
 );
-const shSp = (sp: SpanAt, d: number): SpanAt => ({ start: sp.start + d, end: sp.end + d });
+const shSp = (sp: Span, d: number): Span => ({ start: sp.start + d, end: sp.end + d });
 const shTy = (t: TypeExpr, d: number): TypeExpr => {
   const $match = t;
   switch ($match._tag) {
@@ -3430,7 +3436,7 @@ const shParam = (p: LamParam, d: number): LamParam => {
       const { param: q, nameSpans: sps } = $match;
       return Ast.LPSpanned(
         shParam(q, d),
-        map((sp: SpanAt) => shSp(sp, d), sps),
+        map((sp: Span) => shSp(sp, d), sps),
       );
     }
     default: {
@@ -3781,7 +3787,7 @@ export const emptyWasmCache: {
       slice: {
         outputs: {
           path: string;
-          types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+          types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
           aliases: Map<string, AliasInfo>;
           imports: Map<string, Scheme>;
           quals: Map<string, RecoveryQualScope>;
@@ -3797,13 +3803,13 @@ export const emptyWasmCache: {
   >;
 } = { prelude: None, mods: new Map() };
 const atBase: <A, B, C, D, E>(
-  k: { typed: ({ span: SpanAt } & D)[]; env: A; stmts: Stmt[]; deps: B } & E,
+  k: { typed: ({ span: Span } & D)[]; env: A; stmts: Stmt[]; deps: B } & E,
   path: C,
   base: number,
-) => { path: C; deps: B; stmts: Stmt[]; env: A; typed: ({ span: SpanAt } & D)[] } = _curry(
+) => { path: C; deps: B; stmts: Stmt[]; env: A; typed: ({ span: Span } & D)[] } = _curry(
   3,
   <A, B, C, D, E>(
-    k: { typed: ({ span: SpanAt } & D)[]; env: A; stmts: Stmt[]; deps: B } & E,
+    k: { typed: ({ span: Span } & D)[]; env: A; stmts: Stmt[]; deps: B } & E,
     path: C,
     base: number,
   ) => ({
@@ -3814,7 +3820,7 @@ const atBase: <A, B, C, D, E>(
     typed:
       base === 0
         ? k.typed
-        : map((t: { span: SpanAt } & D) => ({ ...t, span: shSp(t.span, base) }), k.typed),
+        : map((t: { span: Span } & D) => ({ ...t, span: shSp(t.span, base) }), k.typed),
   }),
 );
 const inferPlaced = (
@@ -3830,7 +3836,7 @@ const inferPlaced = (
       slice: {
         outputs: {
           path: string;
-          types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+          types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
           aliases: Map<string, AliasInfo>;
           imports: Map<string, Scheme>;
           quals: Map<string, RecoveryQualScope>;
@@ -3859,7 +3865,7 @@ const inferPlaced = (
         slice: {
           outputs: {
             path: string;
-            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+            types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
             aliases: Map<string, AliasInfo>;
             imports: Map<string, Scheme>;
             quals: Map<string, RecoveryQualScope>;
@@ -3877,7 +3883,7 @@ const inferPlaced = (
     ctx: {
       outputs: {
         path: string;
-        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
         aliases: Map<string, AliasInfo>;
         imports: Map<string, Scheme>;
         quals: Map<string, RecoveryQualScope>;
@@ -3910,7 +3916,7 @@ const inferPlaced = (
                 slice: {
                   outputs: {
                     path: string;
-                    types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                    types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                     aliases: Map<string, AliasInfo>;
                     imports: Map<string, Scheme>;
                     quals: Map<string, RecoveryQualScope>;
@@ -3928,7 +3934,7 @@ const inferPlaced = (
             ctx: {
               outputs: {
                 path: string;
-                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                 aliases: Map<string, AliasInfo>;
                 imports: Map<string, Scheme>;
                 quals: Map<string, RecoveryQualScope>;
@@ -3961,7 +3967,7 @@ const inferPlaced = (
               slice: {
                 outputs: {
                   path: string;
-                  types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                  types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                   aliases: Map<string, AliasInfo>;
                   imports: Map<string, Scheme>;
                   quals: Map<string, RecoveryQualScope>;
@@ -3987,7 +3993,7 @@ const inferPlaced = (
                   slice: {
                     outputs: {
                       path: string;
-                      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                       aliases: Map<string, AliasInfo>;
                       imports: Map<string, Scheme>;
                       quals: Map<string, RecoveryQualScope>;
@@ -4011,7 +4017,7 @@ const inferPlaced = (
                           outputs: {
                             path: string;
                             types: {
-                              span: SpanAt;
+                              span: Span;
                               ty: Ty;
                               display: string;
                               sym: Option<BinderSym>;
@@ -4038,7 +4044,7 @@ const inferPlaced = (
                           outputs: {
                             path: string;
                             types: {
-                              span: SpanAt;
+                              span: Span;
                               ty: Ty;
                               display: string;
                               sym: Option<BinderSym>;
@@ -4073,7 +4079,7 @@ const inferPlaced = (
                           outputs: {
                             path: string;
                             types: {
-                              span: SpanAt;
+                              span: Span;
                               ty: Ty;
                               display: string;
                               sym: Option<BinderSym>;
@@ -4098,7 +4104,7 @@ const inferPlaced = (
                               outputs: {
                                 path: string;
                                 types: {
-                                  span: SpanAt;
+                                  span: Span;
                                   ty: Ty;
                                   display: string;
                                   sym: Option<BinderSym>;
@@ -4130,12 +4136,7 @@ const inferPlaced = (
                         aliases: Map<string, AliasInfo>;
                         outputs: {
                           path: string;
-                          types: {
-                            span: SpanAt;
-                            ty: Ty;
-                            display: string;
-                            sym: Option<BinderSym>;
-                          }[];
+                          types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                           aliases: Map<string, AliasInfo>;
                           imports: Map<string, Scheme>;
                           quals: Map<string, RecoveryQualScope>;
@@ -4170,7 +4171,7 @@ const inferPlaced = (
                           outputs: {
                             path: string;
                             types: {
-                              span: SpanAt;
+                              span: Span;
                               ty: Ty;
                               display: string;
                               sym: Option<BinderSym>;
@@ -4195,7 +4196,7 @@ const inferPlaced = (
                               outputs: {
                                 path: string;
                                 types: {
-                                  span: SpanAt;
+                                  span: Span;
                                   ty: Ty;
                                   display: string;
                                   sym: Option<BinderSym>;
@@ -4234,7 +4235,7 @@ const inferPlaced = (
                       aliases: Map<string, AliasInfo>;
                       outputs: {
                         path: string;
-                        types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                        types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                         aliases: Map<string, AliasInfo>;
                         imports: Map<string, Scheme>;
                         quals: Map<string, RecoveryQualScope>;
@@ -4253,7 +4254,7 @@ const inferPlaced = (
                           outputs: {
                             path: string;
                             types: {
-                              span: SpanAt;
+                              span: Span;
                               ty: Ty;
                               display: string;
                               sym: Option<BinderSym>;
@@ -4293,7 +4294,7 @@ const inferPlaced = (
           slice: {
             outputs: {
               path: string;
-              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+              types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
               aliases: Map<string, AliasInfo>;
               imports: Map<string, Scheme>;
               quals: Map<string, RecoveryQualScope>;
@@ -4319,7 +4320,7 @@ const inferPlaced = (
           aliases: Map<string, AliasInfo>;
           outputs: {
             path: string;
-            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+            types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
             aliases: Map<string, AliasInfo>;
             imports: Map<string, Scheme>;
             quals: Map<string, RecoveryQualScope>;
@@ -4337,7 +4338,7 @@ const inferPlaced = (
             slice: {
               outputs: {
                 path: string;
-                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                 aliases: Map<string, AliasInfo>;
                 imports: Map<string, Scheme>;
                 quals: Map<string, RecoveryQualScope>;
@@ -4376,7 +4377,7 @@ export const compileGraphWasmCached: <A>(
         slice: {
           outputs: {
             path: string;
-            types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+            types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
             aliases: Map<string, AliasInfo>;
             imports: Map<string, Scheme>;
             quals: Map<string, RecoveryQualScope>;
@@ -4409,7 +4410,7 @@ export const compileGraphWasmCached: <A>(
           slice: {
             outputs: {
               path: string;
-              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+              types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
               aliases: Map<string, AliasInfo>;
               imports: Map<string, Scheme>;
               quals: Map<string, RecoveryQualScope>;
@@ -4443,7 +4444,7 @@ export const compileGraphWasmCached: <A>(
           slice: {
             outputs: {
               path: string;
-              types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+              types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
               aliases: Map<string, AliasInfo>;
               imports: Map<string, Scheme>;
               quals: Map<string, RecoveryQualScope>;
@@ -4489,7 +4490,7 @@ export const compileGraphWasmCached: <A>(
                   slice: {
                     outputs: {
                       path: string;
-                      types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                      types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                       aliases: Map<string, AliasInfo>;
                       imports: Map<string, Scheme>;
                       quals: Map<string, RecoveryQualScope>;
@@ -4528,12 +4529,7 @@ export const compileGraphWasmCached: <A>(
                       slice: {
                         outputs: {
                           path: string;
-                          types: {
-                            span: SpanAt;
-                            ty: Ty;
-                            display: string;
-                            sym: Option<BinderSym>;
-                          }[];
+                          types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                           aliases: Map<string, AliasInfo>;
                           imports: Map<string, Scheme>;
                           quals: Map<string, RecoveryQualScope>;
@@ -4577,7 +4573,7 @@ export const compileGraphWasmCached: <A>(
                             outputs: {
                               path: string;
                               types: {
-                                span: SpanAt;
+                                span: Span;
                                 ty: Ty;
                                 display: string;
                                 sym: Option<BinderSym>;
@@ -4641,7 +4637,7 @@ const compileGraphWasmWith$ = (graph: Loaded[], opts: Opts): Result<number[], ME
             slice: {
               outputs: {
                 path: string;
-                types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
+                types: { span: Span; ty: Ty; display: string; sym: Option<BinderSym> }[];
                 aliases: Map<string, AliasInfo>;
                 imports: Map<string, Scheme>;
                 quals: Map<string, RecoveryQualScope>;

@@ -397,7 +397,7 @@ export const tUnion: (members: Ty[]) => Ty = (members: Ty[]) => {
           ? (([only]) => only)(_v)
           : TyOneOf(flat))(flat);
 };
-const TUPLE: string = "tuple";
+export const TUPLE: string = "tuple";
 export const tTuple: (elems: Ty[]) => Ty = (elems: Ty[]) => TyCon(TUPLE, elems);
 /**
  * The one-inhabitant type (ADR 0054), also the nullary-function domain (ADR

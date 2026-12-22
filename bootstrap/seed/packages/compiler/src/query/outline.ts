@@ -1,0 +1,67 @@
+import type { Ctor, Stmt } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
+
+/**
+ * One outline entry. `kind` is "let", "extern", "type" or "ctor"; `detail` is
+ * the type that owns a ctor.
+ */
+export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };
+
+import type { Option, Result } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_flatMap,
+  _Array_prepend,
+  _Result_match,
+  _Str_length,
+  _Str_startsWith,
+  _curry,
+  map,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { lex } from "../lexer/lexer";
+import { parseRecovering } from "../parser/parser";
+
+const ctorSym = (owner: string, c: Ctor): DocSym => ({
+  name: c.name,
+  kind: "ctor",
+  span: { start: c.span.start, end: c.span.start + _Str_length(c.name) },
+  detail: Some(owner) as Option<string>,
+});
+const stmtSyms: (s: Stmt) => DocSym[] = (s: Stmt) => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SLet": {
+      const { name, nameSpan: span } = $match;
+      return _Str_startsWith("$", name)
+        ? ([] as DocSym[])
+        : [{ name: name, kind: "let", span: span, detail: None as Option<string> }];
+    }
+    case "SExtern": {
+      const { name, nameSpan: span } = $match;
+      return [{ name: name, kind: "extern", span: span, detail: None as Option<string> }];
+    }
+    case "SType": {
+      const { name, nameSpan: span, ctors } = $match;
+      return _Array_prepend(
+        { name: name, kind: "type", span: span, detail: None as Option<string> },
+        map((c: Ctor) => ctorSym(name, c), ctors),
+      );
+    }
+    default: {
+      return [] as DocSym[];
+    }
+  }
+};
+/**
+ * The outline of `src`, from the recovering parse. Empty when it does not lex.
+ */
+export const documentSymbols: (src: string) => DocSym[] = (src: string) =>
+  _Result_match(
+    lex(src),
+    () => [] as DocSym[],
+    (toks) => _Array_flatMap(stmtSyms, parseRecovering(toks, None).stmts),
+  );

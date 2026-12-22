@@ -56,6 +56,19 @@ const SYNTAX_EXPORTS = [
   "tString",
   "widenLits",
   "foldAliases",
+  "unusedBindings",
+  "documentSymbols",
+  "tokenHoverAt",
+  "syntaxHoverAt",
+  "importHoverAt",
+  "typeHoverAt",
+  "occurrenceAt",
+  "occurrencesOf",
+  "bindingNamed",
+  "bindingsAt",
+  "memberTriggerAt",
+  "attrTriggerAt",
+  "identPrefixAt",
 ] as const;
 
 // `--check` re-emits into a temp directory and diffs against the committed
@@ -238,6 +251,26 @@ writeFileSync(
           {
             file: "packages/compiler/src/infer/schemes.ts",
             names: ["tNumber", "tString", "tBool", "widenLits", "foldAliases"],
+          },
+        ],
+      },
+      {
+        name: "SeedQueries",
+        saturated: true,
+        values: [
+          { file: "packages/compiler/src/query/unused.ts", names: ["unusedBindings"] },
+          { file: "packages/compiler/src/query/outline.ts", names: ["documentSymbols"] },
+          {
+            file: "packages/compiler/src/query/hover.ts",
+            names: ["tokenHoverAt", "syntaxHoverAt", "importHoverAt", "typeHoverAt"],
+          },
+          {
+            file: "packages/compiler/src/query/scope.ts",
+            names: ["occurrenceAt", "occurrencesOf", "bindingNamed", "bindingsAt"],
+          },
+          {
+            file: "packages/compiler/src/query/trigger.ts",
+            names: ["memberTriggerAt", "attrTriggerAt", "identPrefixAt"],
           },
         ],
       },

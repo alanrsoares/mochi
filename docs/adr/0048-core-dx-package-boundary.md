@@ -1,6 +1,6 @@
 # 0048 — Core vs DX package boundary (bootstrap = core)
 
-- **Status:** Accepted
+- **Status:** Accepted; decision 2 amended by [ADR 0240](0240-editor-queries-in-mochi.md)
 - **Date:** 2026-07-27
 - **Source:** conversation (owner decision); `bootstrap/`; `packages/{compiler,dx,lsp,vite-plugin}`;
   [ADR 0011](0011-language-plugins.md); [ADR 0025](0025-doc-ir-layout-engine.md);

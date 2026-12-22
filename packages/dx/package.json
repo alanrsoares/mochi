@@ -12,7 +12,6 @@
     "./file-index": "./src/file-index.ts",
     "./module-index": "./src/module-index.ts",
     "./complete": "./src/complete.ts",
-    "./complete-triggers": "./src/complete-triggers.ts",
     "./completion-query": "./src/completion-query.ts",
     "./nav": "./src/nav.ts",
     "./diagnostics": "./src/diagnostics.ts"

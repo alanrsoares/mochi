@@ -271,6 +271,7 @@ What else was on the table and why not.
 | [0237](0237-tagged-binary-releases.md) | Releases are tagged binaries | Accepted |
 | [0238](0238-wasm-unit-collections-and-lifted-lambdas.md) | Wasm: unit, collection order and lifted local lambdas | Accepted |
 | [0239](0239-wasm-show-records-in-build-order.md) | Wasm: `show` prints a record in build order | Accepted |
+| [0240](0240-editor-queries-in-mochi.md) | Pure editor queries are Mochi, in the compiler core | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

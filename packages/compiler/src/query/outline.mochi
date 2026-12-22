@@ -1,0 +1,42 @@
+// packages/compiler/src/query/outline.mochi — a file's top-level outline, for editors.
+import * as Ast from "../ast/ast.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parseRecovering } from "../parser/parser.mochi"
+
+/// One outline entry. `kind` is "let", "extern", "type" or "ctor"; `detail` is
+/// the type that owns a ctor.
+export type DocSym = {
+  name: string,
+  kind: string,
+  span: Ast.Span,
+  detail: Option<string>
+}
+
+// A ctor's span covers its fields too, and it starts at its name.
+let ctorSym = (owner: string, c: Ast.Ctor) =>
+  {
+    name: c.name,
+    kind: "ctor",
+    span: { start: c.span.start, end: c.span.start + Str.length(c.name) },
+    detail: Some(owner)
+  }
+
+let stmtSyms : Ast.Stmt -> [DocSym] = s => switch s {
+  | Ast.SLet(name, span, _, _, _, _, _) =>
+    // `$` marks a synthetic destructure binding.
+    Str.startsWith("$", name) ? [] : [{ name, kind: "let", span, detail: None }]
+  | Ast.SExtern(name, span, _, _, _, _, _, _, _, _) => [
+      { name, kind: "extern", span, detail: None }
+    ]
+  | Ast.SType(name, span, _, ctors, _, _, _, _, _) => Array.prepend(
+      { name, kind: "type", span, detail: None },
+      ctors |> Array.map(c => ctorSym(name, c))
+    )
+  | _ => []
+}
+
+/// The outline of `src`, from the recovering parse. Empty when it does not lex.
+export let documentSymbols : string -> [DocSym] = src => switch lex(src) {
+  | Err(_) => []
+  | Ok(toks) => parseRecovering(toks, None).stmts |> Array.flatMap(stmtSyms)
+}

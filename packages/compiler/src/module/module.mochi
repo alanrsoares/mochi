@@ -36,6 +36,13 @@ import {
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions.mochi"
 import { openMode } from "../compile/compile.mochi"
 import { linkModules } from "../wasm/link.mochi"
+// Editor queries. Hosts take them from the syntax bundle; these imports put them
+// in the graph that `driver.mochi` reaches, which is what the seed freezes.
+import * as HoverQuery from "../query/hover.mochi"
+import * as OutlineQuery from "../query/outline.mochi"
+import * as ScopeQuery from "../query/scope.mochi"
+import * as TriggerQuery from "../query/trigger.mochi"
+import * as UnusedQuery from "../query/unused.mochi"
 
 // Prelude tables from the generated shim (as in compile.mochi). Threaded opaquely
 // into inferProgramImports / codegen; module.mochi never inspects them.

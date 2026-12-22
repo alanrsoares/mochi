@@ -1,0 +1,62 @@
+import { assertEq, test } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import {
+  rExtend,
+  rVar,
+  tArrow,
+  tCon,
+  tLit,
+  tPrim,
+  tRecord,
+  tTuple,
+  tUnion,
+  tUnit,
+  tVar
+} from "../infer/types.mochi"
+import {
+  renderHoverType,
+  renderHoverTypeDecl,
+  showHoverType
+} from "./hover-type.mochi"
+
+let num = tPrim("number")
+
+let decl = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok([s]) => renderHoverTypeDecl(s)
+  | _ => "error"
+}
+
+test("a type prints on one line at any width", () =>
+  assertEq(
+    "('t1 -> [number]) -> { a: (number, ()), | 'r2 }",
+    showHoverType(
+      tArrow(
+        tArrow(tVar(1), tCon("Array", [num])),
+        tRecord(rExtend("a", tTuple([num, tUnit]), rVar(2)))
+      )
+    )
+  ))
+
+test("a union of literals keeps its quotes", () =>
+  assertEq("\"a\" | \"b\"", showHoverType(tUnion([tLit("a"), tLit("b")]))))
+
+test("a wide type breaks after its prefix", () =>
+  assertEq(
+    true,
+    Str.contains(
+      "\n",
+      renderHoverType(
+        tCon("Wide", Array.range(0, 12) |> Array.map(_ => tPrim("number"))),
+        "let x: "
+      )
+    )
+  ))
+
+test("a declaration prints its params, fields and ctors", () => {
+  assertEq("type Box<a> = { it: a }", decl("type Box<a> = { it: a }"));
+  assertEq(
+    "type T = A | B(x: number, string)",
+    decl("type T = A | B(x: number, string)")
+  )
+})

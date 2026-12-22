@@ -1,0 +1,180 @@
+// packages/compiler/src/query/hover-type.mochi — width-aware type text for editor hovers.
+// Diagnostics keep the one-line printer, `showType`.
+import * as Ast from "../ast/ast.mochi"
+import * as Types from "../infer/types.mochi"
+import { TUPLE, UNIT } from "../infer/types.mochi"
+import * as Layout from "../doc/doc.mochi"
+import {
+  cat,
+  flat,
+  group,
+  indent,
+  join,
+  line,
+  render,
+  softline,
+  txt
+} from "../doc/doc.mochi"
+
+let HOVER_WIDTH = 72
+
+let comma = cat([txt(","), line])
+
+let delimited = (open: string, close: string, parts: [Layout.Doc]) =>
+  Array.length(parts) == 0
+    ? txt(open ++ close)
+    : group(
+      cat(
+        [
+          txt(open),
+          indent(cat([softline, join(comma, parts)])),
+          softline,
+          txt(close)
+        ]
+      )
+    )
+
+let recordDoc = (fields: [Layout.Doc]) =>
+  Array.length(fields) == 0
+    ? txt("{}")
+    : group(
+      cat([txt("{"), indent(cat([line, join(comma, fields)])), line, txt("}")])
+    )
+
+let appliedDoc = (name: string, args: [Layout.Doc]) =>
+  Array.length(args) == 0 ? txt(name) : delimited(name ++ "<", ">", args)
+
+let arrowDoc = (from: Layout.Doc, parenFrom: bool, to: Layout.Doc) =>
+  group(
+    cat(
+      [
+        parenFrom ? delimited("(", ")", [from]) : from,
+        txt(" ->"),
+        indent(cat([line, to]))
+      ]
+    )
+  )
+
+let orBar = cat([line, txt("| ")])
+
+let unionDoc = (members: [Layout.Doc]) => switch members {
+  | [] => txt("never")
+  | [only] => only
+  | [first, ...rest] => group(
+      cat([first, indent(cat([orBar, join(orBar, rest)]))])
+    )
+}
+
+let rowFields = (row: Types.Row) => switch row {
+  | Types.RowExtend(label, fieldType, _, rest) => Array.prepend(
+      cat([txt(label ++ ": "), typeDoc(fieldType)]),
+      rowFields(rest)
+    )
+  | Types.RowVar(id) => [txt("| 'r${show(id)}")]
+  | Types.RowEmpty => []
+}
+
+let typeDoc = (t: Types.Ty) => switch t {
+  | Types.TyVar(id) => txt("'t${show(id)}")
+  | Types.TySingleton(base, value) => txt(
+      base == "string" ? show(value) : value
+    )
+  | Types.TyCon(name, args) => switch args {
+      | [elem] when name == "Array" => cat([txt("["), typeDoc(elem), txt("]")])
+      | [] when name == UNIT => txt("()")
+      | _ => name == TUPLE
+          ? delimited("(", ")", args |> Array.map(typeDoc))
+          : appliedDoc(name, args |> Array.map(typeDoc))
+    }
+  | Types.TyFn(from, to) => let parens = switch from {
+      | Types.TyFn(_, _) => true
+      | _ => false
+    } in
+      arrowDoc(typeDoc(from), parens, typeDoc(to))
+  | Types.TyRecord(row) => recordDoc(rowFields(row))
+  | Types.TyOneOf(members) => unionDoc(members |> Array.map(typeDoc))
+}
+
+let typeExprDoc = (t: Ast.TypeExpr) => switch t {
+  | Ast.TyName(name, _) => txt(name == "unit" ? "()" : name)
+  | Ast.TyApp(ctor, args, _) => appliedDoc(ctor, args |> Array.map(typeExprDoc))
+  | Ast.TyTuple(elems, _) => delimited(
+      "(",
+      ")",
+      elems |> Array.map(typeExprDoc)
+    )
+  | Ast.TyList(elem, _) => cat([txt("["), typeExprDoc(elem), txt("]")])
+  | Ast.TyQual(alias, name, _, args, _) => appliedDoc(
+      "${alias}.${name}",
+      args |> Array.map(typeExprDoc)
+    )
+  | Ast.TyLit(value, _) => txt(show(value))
+  | Ast.TyUnion(members, _) => unionDoc(members |> Array.map(typeExprDoc))
+  | Ast.TyArrow(from, to, _) => let parens = switch from {
+      | Ast.TyArrow(_, _, _) => true
+      | _ => false
+    } in
+      arrowDoc(typeExprDoc(from), parens, typeExprDoc(to))
+}
+
+let ctorDoc = (c: Ast.Ctor) =>
+  Array.length(c.fields) == 0
+    ? txt(c.name)
+    : delimited(
+      c.name ++ "(",
+      ")",
+      c.fields
+        |> Array.map(f => switch f.name {
+          | None => typeExprDoc(f.fieldType)
+          | Some(n) => cat([txt(n ++ ": "), typeExprDoc(f.fieldType)])
+        })
+    )
+
+let aliasFieldDoc = (f: Ast.AliasField) =>
+  cat([txt(f.spread ? "..." : f.name ++ ": "), typeExprDoc(f.fieldType)])
+
+/// A type on one line, whatever its width (import schemes).
+export let showHoverType = (t: Types.Ty) => flat(typeDoc(t))
+
+/// A type as a hover signature, after `prefix`.
+export let renderHoverType = (t: Types.Ty, prefix: string) =>
+  render(cat([txt(prefix), typeDoc(t)]), HOVER_WIDTH)
+
+/// Parsed type syntax in the same layout, after `prefix`.
+export let renderHoverTypeExpr = (t: Ast.TypeExpr, prefix: string) =>
+  render(cat([txt(prefix), typeExprDoc(t)]), HOVER_WIDTH)
+
+/// A type declaration, laid out by structure when it is long. Empty for any
+/// other statement.
+export let renderHoverTypeDecl = (s: Ast.Stmt) => switch s {
+  | Ast.SType(name, _, params, ctors, alias, aliasType, _, _, _) => let ps = Array.length(
+      params
+    ) == 0
+      ? ""
+      : "<${Str.join(", ", params)}>" in
+    let body = switch alias {
+      | Some(fields) => recordDoc(fields |> Array.map(aliasFieldDoc))
+      | None => switch aliasType {
+          | Some(t) => typeExprDoc(t)
+          | None => Array.length(ctors) == 0
+              ? txt("never")
+              : join(orBar, ctors |> Array.map(ctorDoc))
+        }
+    } in
+      render(
+        group(cat([txt("type ${name}${ps} ="), indent(cat([line, body]))])),
+        HOVER_WIDTH
+      )
+  | _ => ""
+}
+
+/// A ctor's curried function type, from the fields it was declared with.
+export let renderHoverCtorScheme = (owner: string, params: [string], c: Ast.Ctor) =>
+  let result = appliedDoc(owner, params |> Array.map(p => txt(p))) in
+  let t = c.fields
+    |> Array.reverse
+    |> Array.reduce(
+      (to, f) => arrowDoc(typeExprDoc(f.fieldType), false, to),
+      result
+    ) in
+    render(cat([txt("constructor ${c.name}: "), t]), HOVER_WIDTH)
