@@ -1,5 +1,6 @@
 // `==` on strings, numbers and bools is JavaScript's `===` (ADR 0171). It must
-// agree with the structural `eq` that a polymorphic comparison calls.
+// agree with the structural `eq` that a polymorphic comparison calls. So must
+// `==` on closed records, which compares their fields (ADR 0252).
 import {
   assertEq,
   bool,
@@ -16,7 +17,12 @@ type Flag =
   | Off
   | On
 
+type Tag = { id: number, on: bool }
+type Item = { tag: Tag, name: string, marks: [number] }
+
 let poly = (a, b) => a == b
+let items = (a: Item, b: Item) => (a == b, a != b)
+let item = (id, name) => { tag: { id, on: id > 0 }, name, marks: [id] }
 let numbers = (a: number, b: number) => (a == b, a != b)
 let strings = (a: string, b: string) => (a == b, a != b)
 let bools = (a: bool, b: bool) => (a == b, a != b)
@@ -35,6 +41,21 @@ check("bools agree", pair(
   bool
 ), ((a, b)) => assertEq(want(a, b), bools(a, b)))
 
+check("records agree", pair(
+  float,
+  text
+), ((id, name)) =>
+  let a = item(id, name) in
+  let others = [a, item(id, name), item(id + 1, name), item(id, "${name}!")] in
+    assertEq(others |> map(b => want(a, b)), others |> map(b => items(a, b))))
+
+test("a record that holds NaN equals itself, and not a copy", () =>
+  let a = item(0 / 0, "n") in
+    assertEq(
+      [(true, false), (false, true)],
+      [items(a, a), items(a, item(0 / 0, "n"))]
+    ))
+
 // Random pairs are seldom equal.
 check("equal numbers agree", float, a => assertEq(want(a, a), numbers(a, a)))
 check("equal strings agree", text, a => assertEq(want(a, a), strings(a, a)))
@@ -50,10 +71,48 @@ testEach("any other operand stays structural", [
   { label: "type variable", src: "let f = (a, b) => a == b" },
   { label: "array", src: "let f = (a: [number], b: [number]) => a == b" },
   {
-    label: "record",
-    src: "type P = { x: number }\nlet f = (a: P, b: P) => a == b"
+    label: "optional field",
+    src: "type P = { x: number, y?: number }\nlet f = (a: P, b: P) => a == b"
+  },
+  { label: "open record", src: "let f = (a, b) => a.x == 1 && a == b" },
+  {
+    label: "more than eight fields",
+    src: "type P = { a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number }\nlet f = (a: P, b: P) => a == b"
   }
 ], c => has("eq(a, b)", js(c.src)))
+
+let point = "type P = { x: number, y: number }\ntype Q = { p: P, t: string }\n"
+
+testEach("a closed record compares its fields", [
+  {
+    src: "let f = (a: P, b: P) => a == b",
+    want: "(a === b || (a.x === b.x && a.y === b.y))"
+  },
+  {
+    src: "let f = (a: P, b: P) => a != b",
+    want: "!(a === b || (a.x === b.x && a.y === b.y))"
+  },
+  {
+    src: "let f = (a: Q, b: Q) => a == b",
+    want: "(a === b || (eq(a.p, b.p) && a.t === b.t))"
+  },
+  {
+    src: "let f = (a: Q, b: Q) => a.p == b.p",
+    want: "(a.p === b.p || (a.p.x === b.p.x && a.p.y === b.p.y))"
+  }
+], c => has(c.want, js("${point}${c.src}")))
+
+test("an operand that is not a path is read once", () =>
+  has("eq(f(1), a)", js("${point}let g = (f: number -> P, a: P) => f(1) == a")))
+
+test("a field that needs eq reaches it when the module binds the name", () =>
+  assertEq(
+    [true, false],
+    valueOf(
+      "r",
+      "${point}let eq = (a, b) => false\nlet same = (a: Q, b: Q) => a == b\nlet q = n => { p: { x: n, y: 1 }, t: \"t\" }\nlet r = [same(q(1), q(1)), same(q(1), q(2))]"
+    )
+  ))
 
 test("a parameter with the name of a constructor stays structural", () =>
   assertEq(

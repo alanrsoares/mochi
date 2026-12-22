@@ -26,6 +26,7 @@ export type GCtx = {
   preserveInfix: bool,
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
+  recordOperand: Option<Ast.Expr -> Option<[Hooks.EqField]>>,
   fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   rawNames: Map<string, string>,

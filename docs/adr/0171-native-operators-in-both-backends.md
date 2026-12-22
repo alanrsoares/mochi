@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-16
 - **Amends:** [ADR 0100](0100-readable-ts-and-tsx-emit.md) (the JavaScript backend's rewrites), [ADR 0115](0115-curry-fast-paths-and-exact-comparisons.md) (rejected alternative: typed `eq`)
+- **Amended by:** [ADR 0252](0252-typed-equality-compares-record-fields.md) (closed records)
 - **Refs:** issue [#227](https://github.com/alanrsoares/mochi/issues/227), [semantics](../semantics.md)
 
 ## Context

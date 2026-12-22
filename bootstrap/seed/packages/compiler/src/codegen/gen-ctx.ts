@@ -1,7 +1,7 @@
 import type { Ctor, Expr, Stmt } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { TSt } from "../infer/scc";
-import type { CtorFactoryTs, GenOpts, ParamAnnots } from "./gen-opts";
+import type { CtorFactoryTs, EqField, GenOpts, ParamAnnots } from "./gen-opts";
 
 /**
  * Everything threaded through the generators: the `GenOpts` knobs, flattened,
@@ -28,6 +28,7 @@ export type GCtx = {
   preserveInfix: boolean;
   preserveJsx: boolean;
   primOperand: Option<(a: Expr) => boolean>;
+  recordOperand: Option<(a: Expr) => Option<EqField[]>>;
   fnResult: Option<(a: SpanAt) => boolean>;
   moduleExt: string;
   rawNames: Map<string, string>;

@@ -19,6 +19,7 @@ import {
   isTsPrimTy,
   jsGenOpts,
   primOperandAt,
+  recordOperandAt,
   typeAtTable
 } from "./gen-opts.mochi"
 import { bindingTsType, rawReturnTs } from "./ts-bindings.mochi"
@@ -191,6 +192,7 @@ export let tsGenOpts = (stmts, typed, recs, docs, bindingHooks) =>
       preserveInfix: true,
       preserveJsx: true,
       primOperand: primOperandAt(isTsPrimTy, typed.types),
+      recordOperand: recordOperandAt(isTsPrimTy, typed.types),
       moduleExt: "",
       docs
     }

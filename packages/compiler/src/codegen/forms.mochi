@@ -4,6 +4,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
+import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern.mochi"
 import { hook1 } from "./gen-ctx.mochi"
@@ -66,6 +67,26 @@ let primOperands = (ctx: Gen.GCtx, left, right) =>
 let isFreeNullaryCtor = (ctx: Gen.GCtx, c) =>
   isNullaryCtor(c, ctx.keys) && !Set.has(c, ctx.localBinders)
 
+/// A name or a field path: the output may read it once per field.
+let isPath = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.EField(target, name, false, _) => switch ctx->fieldForm(target, name) {
+      | FfMember => ctx->isPath(target)
+      | _ => false
+    }
+  | _ => false
+}
+
+/// The fields to compare for `==` on two paths that inference types as the
+/// same closed record (ADR 0252).
+let recordFields = (ctx: Gen.GCtx, left, right) =>
+  !(ctx->isPath(left) && ctx->isPath(right))
+    ? None
+    : switch (hook1(ctx.recordOperand, left), hook1(ctx.recordOperand, right)) {
+      | (Some(fs), Some(gs)) when fs == gs => Some(fs)
+      | _ => None
+    }
+
 /// How a call prints. General `eq` is structural and `mod` is true modulo, so
 /// neither has an infix form. A written `and(a, b)` evaluates both sides,
 /// unlike `&&`, so only the operator does (ADR 0161, 0171).
@@ -74,6 +95,9 @@ export type CallForm =
   | CfInfix(string, Ast.Expr, Ast.Expr)
   /// `(value.tag op "Ctor")`: `==` against a nullary ctor (ADR 0115).
   | CfTagTest(string, Ast.Expr, string)
+  /// `(left === right || (left.x === right.x && …))`, negated for `!==`. The
+  /// last value is the helper for the fields that are not `prim`.
+  | CfRecord(string, Ast.Expr, Ast.Expr, [Hooks.EqField], (string, string))
   | CfNot(Ast.Expr)
   /// An operator that calls its helper: the callee, and the name it refers to.
   | CfHelper(string, string)
@@ -99,7 +123,10 @@ let eqForm = (ctx: Gen.GCtx, left, right, op) => switch (left, right) {
   | (Ast.ERef(c, _), _) when ctx->isFreeNullaryCtor(c) => Some(
       CfTagTest(op, right, c)
     )
-  | _ => ctx->primOperands(left, right) ? Some(CfInfix(op, left, right)) : None
+  | _ => ctx->primOperands(left, right)
+      ? Some(CfInfix(op, left, right))
+      : ctx->recordFields(left, right)
+        |> Option.map(fs => CfRecord(op, left, right, fs, ctx->helperUse("eq")))
 }
 
 /// Does a call to `fn` reach the prelude function? Not when the module binds

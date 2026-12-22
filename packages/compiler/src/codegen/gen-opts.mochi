@@ -3,7 +3,16 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { exprSpan, spanKey } from "../ast/spans.mochi"
-import { TyCon, TyFn, TyOneOf, TySingleton } from "../infer/types.mochi"
+import {
+  RowEmpty,
+  RowExtend,
+  RowVar,
+  TyCon,
+  TyFn,
+  TyOneOf,
+  TyRecord,
+  TySingleton
+} from "../infer/types.mochi"
 
 // Every hook is an `Option<fn>`. `jsGenOpts` leaves each one `None`, so the JS
 // backend's output stays stable; codegen.spec.mochi and fixpoint guard that.
@@ -35,6 +44,10 @@ export type ParamAnnots = { generics: string, params: [Option<string>] }
 //   at once.
 // - `tupleHelper` — emit `_tuple(a, b)` instead of `[a, b]` (ADR 0036).
 // - `moduleExt` — relative-import suffix: `".js"` for JS, `""` for TS.
+
+/// One field of a closed record that `==` compares. `prim`: by `===`, not `eq`.
+export type EqField = { label: string, prim: bool }
+
 /// Structural stand-ins for a ctor and its fields. NOT `Ast.Ctor`: naming the
 /// imported alias makes the record nominal across the module boundary, and the
 /// frozen stage-1 seed cannot expand a cross-module record alias against an
@@ -64,6 +77,7 @@ export type GenOpts = {
   preserveInfix: bool,
   preserveJsx: bool,
   primOperand: Option<Ast.Expr -> bool>,
+  recordOperand: Option<Ast.Expr -> Option<[EqField]>>,
   fnResult: Option<Ast.Span -> bool>,
   moduleExt: string,
   docs: bool
@@ -86,6 +100,7 @@ export let jsGenOpts : GenOpts = {
   preserveInfix: false,
   preserveJsx: false,
   primOperand: None,
+  recordOperand: None,
   fnResult: None,
   moduleExt: ".js",
   docs: true
@@ -134,6 +149,43 @@ export let primOperandAt = (prim, types) =>
       let key = spanKey(exprSpan(e)) in
         Set.has(key, prims) && !Set.has(key, others))
 
+/// The fields of a closed row. `None`: the row is open, or has an optional
+/// field, which may be absent or `undefined` and only `eq` tells them apart.
+let closedFields = (prim, row) => switch row {
+  | RowEmpty => Some([])
+  | RowVar(_) => None
+  | RowExtend(label, ty, optional, rest) => optional
+      ? None
+      : closedFields(prim, rest)
+        |> Option.map(fs => Array.prepend({ label, prim: prim(ty) }, fs))
+}
+
+/// The fields that `==` compares on a type (ADR 0252). `None`: call `eq`. A
+/// record of more than eight fields calls it too, to keep the output short.
+export let eqFields = (prim, t) => switch t {
+  | TyRecord(row) => switch closedFields(prim, row) {
+      | Some(fs) when Array.length(fs) > 0 && Array.length(fs) <= 8 => Some(fs)
+      | _ => None
+    }
+  | _ => None
+}
+
+/// The `recordOperand` hook (ADR 0252): the fields of the closed record that
+/// inference types the node at this expression's span as. Every type at the
+/// span must be such a record, as in `primOperandAt`.
+export let recordOperandAt = (prim, types) =>
+  let isRecord = t => Option.isSome(eqFields(prim, t)) in
+  let records = typeAtTable(types |> Array.filter(r => isRecord(r.ty))) in
+  let others = types
+    |> Array.filter(r => !isRecord(r.ty) && Map.has(spanKey(r.span), records))
+    |> Array.map(r => spanKey(r.span))
+    |> Set.fromArray in
+    Some(e =>
+      let key = spanKey(exprSpan(e)) in
+        Set.has(key, others)
+          ? None
+          : Map.get(key, records) |> Option.flatMap(t => eqFields(prim, t)))
+
 /// The `fnResult` hook (ADR 0200): does inference type the lambda at this
 /// span as a function whose result is a function? Such a lambda with one JS
 /// parameter is wrapped in `_curry(1, …)`, so a call with more arguments
@@ -148,11 +200,12 @@ let fnResultAt = types =>
     |> Set.fromArray in
     Some(sp => Set.has(spanKey(sp), keys))
 
-/// The JS backend's options, with `==` on proven strings, numbers and bools
-/// lowered to `===` from the module's inferred `types` (ADR 0171).
+/// The JS backend's options, with `==` on proven strings, numbers, bools and
+/// closed records lowered from the module's inferred `types` (ADR 0171, 0252).
 export let typedJsGenOpts = types =>
   {
     ...jsGenOpts,
     primOperand: primOperandAt(isPrimTy, types),
+    recordOperand: recordOperandAt(isPrimTy, types),
     fnResult: fnResultAt(types)
   }

@@ -126,7 +126,9 @@ annotations pulled from the inference table through `ts-hooks.mochi`. A type is 
 only where each of its variables has a letter in scope
 ([ADR 0248](adr/0248-the-typescript-backend-has-one-rule-for-a-written-type.md)). Both outputs share expression and
 pattern lowering, and both use native operators on numbers
-([ADR 0171](adr/0171-native-operators-in-both-backends.md)); `%` calls the prelude's
+([ADR 0171](adr/0171-native-operators-in-both-backends.md)), and `==` on two values of
+one closed record type compares the fields
+([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)); `%` calls the prelude's
 `mod`, which is floored. The main difference is that some generic nested patterns need a
 TS matcher fallback.
 The self-hosted graph typechecks under

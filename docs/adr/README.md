@@ -283,6 +283,7 @@ What else was on the table and why not.
 | [0249](0249-a-wasm-lowering-types-the-nodes-it-makes.md) | A wasm lowering types the nodes it makes | Accepted |
 | [0250](0250-the-readme-chart-shows-current-output.md) | The README chart shows current output against handwritten JS | Accepted |
 | [0251](0251-benchmarks-compare-with-handwritten-js.md) | Runtime benchmarks compare with handwritten JS, on one workload list | Accepted |
+| [0252](0252-typed-equality-compares-record-fields.md) | Typed `==` on closed records compares their fields | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

@@ -761,7 +761,10 @@ const identityLoop: <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } 
       switch ($match._tag) {
         case "ERef": {
           const { name: n, span: sp } = $match;
-          return n === p.name && eq(sp, p.nameSpan);
+          return (
+            n === p.name &&
+            (sp === p.nameSpan || (sp.start === p.nameSpan.start && sp.end === p.nameSpan.end))
+          );
         }
         default: {
           return false;

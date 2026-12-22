@@ -11,6 +11,7 @@ import {
   callForm,
   CfHelper,
   CfPlain,
+  CfRecord,
   curries,
   FfEmpty,
   FfMember,
@@ -59,6 +60,9 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
       args,
       switch ctx->callForm(fn, args, origin) {
         | CfHelper(_, ref) => Set.add(ref, acc)
+        | CfRecord(_, _, _, fields, (_, ref)) => someOf(f => !f.prim, fields)
+            ? Set.add(ref, acc)
+            : acc
         | CfPlain =>
           // JSX calls (`origin`) go through `tsxCall`, which names the binding.
           Option.isSome(origin)

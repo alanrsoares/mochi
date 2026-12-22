@@ -9,7 +9,12 @@ import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { arrTempKey } from "./pattern.mochi"
 import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors.mochi"
-import { isPrimTy, jsGenOpts, primOperandAt } from "./gen-opts.mochi"
+import {
+  isPrimTy,
+  jsGenOpts,
+  primOperandAt,
+  recordOperandAt
+} from "./gen-opts.mochi"
 import { hook2, tempName } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { tailLoops } from "./loops.mochi"
@@ -167,6 +172,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     preserveInfix: opts.preserveInfix,
     preserveJsx: opts.preserveJsx,
     primOperand: opts.primOperand,
+    recordOperand: opts.recordOperand,
     fnResult: opts.fnResult,
     moduleExt: opts.moduleExt,
     docs: opts.docs,
@@ -270,7 +276,8 @@ export let callerOpCollisions = (stmts, ns, jsDefs, types) =>
   // binding hides one.
   let ctx = {
     ...moduleCtx(stmts, #{}, ns, jsDefs, #{}, jsGenOpts, false),
-    primOperand: primOperandAt(isPrimTy, types)
+    primOperand: primOperandAt(isPrimTy, types),
+    recordOperand: recordOperandAt(isPrimTy, types)
   } in
   let used = Set.fromArray(ctx->opUses(stmts)) in
     Array.flatMap(

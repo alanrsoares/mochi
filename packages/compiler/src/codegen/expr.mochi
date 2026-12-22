@@ -31,6 +31,7 @@ import {
   CfInfix,
   CfNot,
   CfPlain,
+  CfRecord,
   CfTagTest,
   curries,
   FfEmpty,
@@ -141,6 +142,20 @@ let keyAt = (ctx: Gen.GCtx, ctor, i) => switch Map.get(ctor, ctx.keys) {
   | None => "_${show(i)}"
 }
 
+/// `==` on two closed records, field by field (ADR 0252). The identity test
+/// comes first: a record that holds `NaN` is equal to itself.
+let recordEq = (op, left, right, fields: [Hooks.EqField], eqName) =>
+  let tests = fields
+    |> map(f =>
+      let at = isJsIdent(f.label)
+        ? ".${f.label}"
+        : "[${jsStringLit(f.label)}]" in
+        f.prim
+          ? "${left}${at} === ${right}${at}"
+          : "${eqName}(${left}${at}, ${right}${at})") in
+  let same = "(${left} === ${right} || (${Str.join(" && ", tests)}))" in
+    op == "===" ? same : "!${same}"
+
 /// A call in the form that `callForm` chose. An applied parametric ctor
 /// (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
 /// to `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
@@ -155,6 +170,13 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
       | CfInfix(op, left, right) => "(${ctx->genExpr(left)} ${op} ${ctx->genExpr(right)})"
       | CfTagTest(op, value, ctor) => let (key, lit) = ctx.keys->tagOf(ctor) in
           "(${ctx->genMember(value)}.${key} ${op} ${jsStringLit(lit)})"
+      | CfRecord(op, left, right, fields, (eqName, _)) => recordEq(
+          op,
+          ctx->genExpr(left),
+          ctx->genExpr(right),
+          fields,
+          eqName
+        )
       | CfNot(operand) => "!(${ctx->genExpr(operand)})"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
