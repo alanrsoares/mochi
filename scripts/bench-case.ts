@@ -72,7 +72,7 @@ const CASES: Record<string, () => void | Promise<void>> = {
   "fmt:bootstrap-parser": async () => {
     const { format } = await import("@mochi/dx/format");
     const { vendorPluginsFor } = await import("./lib/plugins");
-    const rel = "packages/compiler/src/parser/parser.mochi";
+    const rel = "packages/compiler/src/parser/parse-expr.mochi";
     ok(rel, format(read(rel), { plugins: vendorPluginsFor(rel) }));
   },
 };

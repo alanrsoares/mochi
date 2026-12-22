@@ -63,6 +63,17 @@ Unification failures gain their source spans at the inference seam. Compiler
 tagged diagnostics become host `Diagnostic` values (`kind: lex | parse | check | type`)
 through the façades.
 
+## Parsing
+
+`parser/parser.mochi` has the entries and the recovery. `parse-stmt.mochi`,
+`parse-expr.mochi`, `parse-pat.mochi` and `parse-type.mochi` each parse one part,
+and all of them read tokens through `cursor.mochi`, as the JSX plugin does.
+
+`ast/operators.mochi` holds the symbol and precedence of each operator, for the
+parser and the formatter. `ast/externs.mochi` reads and writes the text that stands
+for a JS convention in an `extern`
+([ADR 0244](adr/0244-parser-parts-and-shared-token-reading.md)).
+
 ## Inference
 
 `inferProgram` in `infer/infer.mochi` is the one entry. It takes the program, the
