@@ -1,22 +1,24 @@
 /**
- * The symbol index over the frozen bootstrap core (ADR 0118): the
- * `packages/compiler/src/check/symbols.mochi` occurrences, shaped as the def/use queries nav
- * asks of them. Imports resolve through the `origins` the caller passes;
- * builtins resolve to the virtual prelude. Browser-safe: it runs on the
- * synchronous bundle, so docs-site hover can use it. The graph-wide variant
- * is `bootstrap-module-index.ts`.
+ * The symbol index over the frozen bootstrap core (ADR 0118), with the def/use
+ * lookups of `packages/compiler/src/query/scope.mochi` bound to one file.
+ * Imports resolve through the `origins` the caller passes; builtins resolve to
+ * the virtual prelude. Browser-safe: it runs on the synchronous bundle, so
+ * docs-site hover can use it. The graph-wide variant is `module-index.ts`.
  */
 import { resolve } from "node:path";
 import { symbolIndexSync } from "@mochi/compiler/compile/sync";
-import type {
-  CompilerExportOrigins,
-  CompilerLoc,
-  CompilerSymOccurrence,
-} from "@mochi/compiler/graph";
+import type { CompilerExportOrigins, CompilerSymOccurrence } from "@mochi/compiler/graph";
 import type { Stmt } from "@mochi/compiler/infer/types";
 import { preludeSymbols } from "@mochi/compiler/prelude-virtual";
+import {
+  type BindingSite,
+  bindingNamed,
+  bindingsAt,
+  occurrenceAt,
+  occurrencesOf,
+  type Binding as SeedBinding,
+} from "@mochi/compiler/query";
 import type { Location, Span } from "@mochi/compiler/span";
-import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
 import { parseProgram } from "@mochi/compiler/syntax";
 
 export type SymbolSpace = CompilerSymOccurrence["space"];
@@ -54,21 +56,13 @@ export const mergeOrigins = (into: CompilerExportOrigins, from: CompilerExportOr
   for (const [name, at] of from.ctors) into.ctors.set(name, at);
 };
 
-export const sameBinding = (a: Binding, b: Binding): boolean =>
-  a.space === b.space &&
-  a.name === b.name &&
-  a.def.path === b.def.path &&
-  a.def.span.start === b.def.span.start &&
-  a.def.span.end === b.def.span.end;
+/** `space` and `role` are open strings in the seed; the symbol index only writes these. */
+const toBinding = (b: SeedBinding): Binding => ({ ...b, space: b.space as SymbolSpace });
 
-const toOccurrence = (o: CompilerSymOccurrence): Occurrence => ({
-  binding: {
-    name: o.name,
-    space: o.space,
-    def: { path: o.defPath, span: { start: o.defStart, end: o.defEnd } },
-  },
-  span: { start: o.start, end: o.end },
-  role: o.role,
+const toOccurrence = (o: BindingSite): Occurrence => ({
+  binding: toBinding(o.binding),
+  span: o.span,
+  role: o.role as Occurrence["role"],
 });
 
 /**
@@ -91,53 +85,18 @@ export const indexStmts = (
   // shim would need `process` to resolve it.
   const key = path.startsWith("<") ? path : resolve(path);
   const index = symbolIndexSync(key, origins, prelude, stmts);
-  const all = index.occurrences.map(toOccurrence);
-  const at = (offset: number): Occurrence | null => {
-    const hit = tightestHit(all, offset);
-    return hit._tag === "Some" ? hit.value : null;
+  return {
+    at: (offset) => {
+      const hit = occurrenceAt(index, offset);
+      return hit._tag === "Some" ? toOccurrence(hit.value) : null;
+    },
+    occurrences: (binding) => occurrencesOf(index, binding).map(toOccurrence),
+    binding: (space, name) => {
+      const hit = bindingNamed(index, prelude.origins, space, name);
+      return hit._tag === "Some" ? toBinding(hit.value) : null;
+    },
+    bindingsAt: (offset) => bindingsAt(index, prelude.origins, offset).map(toBinding),
   };
-  const occurrences = (binding: Binding): Occurrence[] =>
-    all
-      .filter((o) => sameBinding(o.binding, binding))
-      .sort((a, c) =>
-        a.role !== c.role ? (a.role === "def" ? -1 : 1) : a.span.start - c.span.start,
-      );
-  const scopes = {
-    value: [index.top.values, prelude.origins.values],
-    type: [index.top.types, prelude.origins.types],
-    ctor: [index.top.ctors, prelude.origins.ctors],
-    field: [index.fields],
-  } as const;
-  const binding = (space: SymbolSpace, name: string): Binding | null => {
-    for (const scope of scopes[space]) {
-      const def = scope.get(name);
-      if (def)
-        return { name, space, def: { path: def.path, span: { start: def.start, end: def.end } } };
-    }
-    return null;
-  };
-  const toBinding = (name: string, def: CompilerLoc): Binding => ({
-    name,
-    space: "value",
-    def: { path: def.path, span: { start: def.start, end: def.end } },
-  });
-  // Module scope is the same at every offset: build it once, on first ask.
-  let moduleScope: Map<string, Binding> | undefined;
-  const bindingsAt = (offset: number): Binding[] => {
-    moduleScope ??= new Map(
-      [prelude.origins.values, index.top.values].flatMap((scope) =>
-        [...scope].map(([name, def]) => [name, toBinding(name, def)] as const),
-      ),
-    );
-    const visible = new Map(moduleScope);
-    const frames = index.frames
-      .filter((f) => spanContainsClosed(f, offset))
-      .toSorted((a, c) => c.end - c.start - (a.end - a.start) || a.start - c.start);
-    for (const frame of frames)
-      for (const [name, def] of frame.binds) visible.set(name, toBinding(name, def));
-    return [...visible.values()];
-  };
-  return { at, occurrences, binding, bindingsAt };
 };
 
 /** Index `src` at `path`; null when it does not lex. */

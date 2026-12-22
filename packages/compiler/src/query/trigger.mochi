@@ -1,0 +1,144 @@
+// packages/compiler/src/query/trigger.mochi — what a cursor is completing, read off the text
+// before it, so an incomplete edit (`Task.`, `<Badge $tone="`) still triggers.
+
+/// `receiver.prefix` ending at the cursor. `recvStart` and `dotStart` are offsets.
+export type MemberTrigger = {
+  receiver: string,
+  prefix: string,
+  recvStart: number,
+  dotStart: number
+}
+
+/// The cursor is in an open tag that starts at `tagStart`: on an attribute's
+/// name, or inside its string value.
+export type AttrTrigger =
+  | AttrName(tag: string, prefix: string, tagStart: number)
+  | AttrValue(tag: string, attr: string, prefix: string, tagStart: number)
+
+let isDigit = (c: number) => c >= 48 && c <= 57
+let isLetter = (c: number) =>
+  c >= 65 && c <= 90 || (c >= 97 && c <= 122) || c == 95
+
+let isWord = (c: number) => isLetter(c) || isDigit(c)
+
+let codeIs = (test, i: number, s: string) =>
+  Str.codeAt(i, s) |> Option.exists(test)
+
+let charIs = (c: string, i: number, s: string) =>
+  Str.get(i, s) |> Option.contains(c)
+
+let isSpaceAt = (i: number, s: string) =>
+  Str.get(i, s) |> Option.exists(c => Str.trim(c) == "")
+
+// The start of the run of letters and digits that ends at `end`.
+let wordStart = (s: string, end: number) =>
+  loop (i = end) { codeIs(isWord, i - 1, s) ? recur(i - 1) : i }
+
+let skipDigits = (s: string, start: number) =>
+  loop (i = start) { codeIs(isDigit, i, s) ? recur(i + 1) : i }
+
+// The start of the identifier that ends at `end`; `end` when there is none.
+let identStart = (s: string, end: number) => skipDigits(s, wordStart(s, end))
+
+let skipSpaceBack = (s: string, end: number) =>
+  loop (i = end) { isSpaceAt(i - 1, s) ? recur(i - 1) : i }
+
+// A `$` directly before `start` belongs to a prop name (`$tone`).
+let withDollar = (s: string, start: number) =>
+  charIs("$", start - 1, s) ? start - 1 : start
+
+// The last index of `c` in `s`, or -1.
+let lastIndexOf = (c: string, s: string) =>
+  loop (i = Str.length(s) - 1) { i < 0 || charIs(c, i, s) ? i : recur(i - 1) }
+
+/// The identifier being typed at `offset`, or "".
+export let identPrefixAt : string -> number -> string = (src, offset) =>
+  let text = Str.slice(0, offset, src) in
+  let end = Str.length(text) in Str.slice(identStart(text, end), end, text)
+
+export let memberTriggerAt : string -> number -> Option<MemberTrigger> = (src, offset) =>
+  let text = Str.slice(0, offset, src) in
+  let end = Str.length(text) in
+  let dotStart = wordStart(text, end) - 1 in
+  let recvStart = identStart(text, dotStart) in
+    charIs(".", dotStart, text) && recvStart < dotStart
+      ? Some(
+        {
+          receiver: Str.slice(recvStart, dotStart, text),
+          prefix: Str.slice(dotStart + 1, end, text),
+          recvStart,
+          dotStart
+        }
+      )
+      : None
+
+// The `<` of the tag still open at the end of `s`, or -1 when a `>` closed it.
+let openTagStart = (s: string) =>
+  loop (i = Str.length(s) - 1) {
+    i < 0 || charIs(">", i, s) ? -1 : charIs("<", i, s) ? i : recur(i - 1)
+  }
+
+let wordEnd = (s: string, start: number) =>
+  loop (i = start) { codeIs(isWord, i, s) ? recur(i + 1) : i }
+
+let trimBlanks = (s: string) =>
+  let end = loop (i = Str.length(s)) {
+    charIs(" ", i - 1, s) || charIs("\t", i - 1, s) ? recur(i - 1) : i
+  } in
+    Str.slice(0, end, s)
+
+// The attribute and the value typed so far, when `quote` opened the value.
+let valueAfter = (quote: string, attrs: string) =>
+  let q = lastIndexOf(quote, attrs) in
+  let eq = skipSpaceBack(attrs, q) - 1 in
+  let nameEnd = skipSpaceBack(attrs, eq) in
+  let start = identStart(attrs, nameEnd) in
+    q >= 0 && charIs("=", eq, attrs) && start < nameEnd
+      ? Some((
+        Str.slice(withDollar(attrs, start), nameEnd, attrs),
+        Str.slice(q + 1, Str.length(attrs), attrs)
+      ))
+      : None
+
+let startsName = (attrs: string, i: number) =>
+  i == 0 || isSpaceAt(i - 1, attrs) || charIs("/", i - 1, attrs)
+
+// The attribute name typed so far: "" after a separator, `None` in any other place.
+let nameAtEnd = (attrs: string) =>
+  let end = Str.length(attrs) in
+  let word = wordStart(attrs, end) in
+  let start = withDollar(attrs, word) in
+    word == end
+      ? startsName(attrs, end) ? Some("") : None
+      : startsName(attrs, start) && codeIs(isLetter, word, attrs)
+      ? Some(Str.slice(start, end, attrs))
+      : None
+
+let afterEquals = (attrs: string) =>
+  charIs("=", skipSpaceBack(attrs, Str.length(attrs)) - 1, attrs)
+
+/// The attribute under a cursor inside an unclosed JSX open tag: its name
+/// (`<Tag $to`) or its string value (`<Tag $tone="ro`).
+export let attrTriggerAt : string -> number -> Option<AttrTrigger> = (src, offset) =>
+  let text = Str.slice(0, offset, src) in
+  let tagStart = openTagStart(text) in
+  let tagEnd = wordEnd(text, tagStart + 1) in
+    tagStart < 0 || !codeIs(isLetter, tagStart + 1, text)
+      ? None
+      : let tag = Str.slice(tagStart + 1, tagEnd, text) in
+      // A newline after `$tone="` is still value position (cursor at EOL).
+      let rest = trimBlanks(Str.slice(tagEnd, Str.length(text), text)) in
+      let attrs = Str.endsWith("\n", rest)
+        ? Str.slice(0, Str.length(rest) - 1, rest)
+        : rest in
+      let value = switch valueAfter("\"", attrs) {
+        | Some(v) => Some(v)
+        | None => valueAfter("'", attrs)
+      } in
+        switch value {
+          | Some((attr, prefix)) => Some(AttrValue(tag, attr, prefix, tagStart))
+          | None => afterEquals(attrs)
+              ? None
+              : nameAtEnd(attrs)
+                |> Option.map(prefix => AttrName(tag, prefix, tagStart))
+        }

@@ -1,0 +1,86 @@
+import { assertEq, test } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { mono } from "../infer/schemes.mochi"
+import { tArrow, tCon, tLit, tPrim } from "../infer/types.mochi"
+import {
+  importHoverAt,
+  syntaxHoverAt,
+  tokenHoverAt,
+  typeHoverAt
+} from "./hover.mochi"
+
+let parsed = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => stmts
+  | Err(_) => []
+}
+
+let codeOf = Option.map(h => h.code)
+
+let syntax = (src, offset) => syntaxHoverAt(parsed(src), offset) |> codeOf
+
+test("the narrowest written type wins", () =>
+  let src = "let f : number -> [string] = g" in
+    do {
+      assertEq(Some("type number -> [string]"), syntax(src, 15));
+      assertEq(Some("type [string]"), syntax(src, 18));
+      assertEq(Some("type string"), syntax(src, 20));
+      assertEq(None, syntax(src, 4))
+    })
+
+test("a declaration hovers with its doc, a ctor with its scheme", () =>
+  let src = "/// Two.\ntype T = A | B(x: number)" in
+    do {
+      assertEq(
+        Some({ code: "type T = A | B(x: number)", doc: Some("Two.") }),
+        syntaxHoverAt(parsed(src), 14)
+      );
+      assertEq(Some("constructor B: number -> T"), syntax(src, 22))
+    })
+
+test("an extern shows its host source", () =>
+  assertEq(
+    Some("extern f: number\n= \"./m\" \"g\""),
+    syntax("extern f : number = \"./m\" \"g\"", 7)
+  ))
+
+test("an import hovers with the scheme it binds", () =>
+  let stmts = parsed(
+    "import { a, b } from \"./m\"\nimport * as M from \"./n\""
+  ) in
+  let imports = #{ "a": mono(tPrim("number")) } in
+  let code = offset => importHoverAt(stmts, imports, offset) |> codeOf in
+    do {
+      assertEq(Some("import { a }: number\nfrom \"./m\""), code(9));
+      assertEq(None, code(12));
+      assertEq(Some("namespace M\nfrom \"./n\""), code(39))
+    })
+
+test("two touching `>` compose; one does not", () =>
+  let token = (src, offset) => switch lex(src) {
+    | Ok(toks) => tokenHoverAt(toks, offset) |> codeOf
+    | Err(_) => None
+  } in
+    do {
+      assertEq(Some(">>"), token("f >> g", 2));
+      assertEq(Some(">>"), token("f >> g", 3));
+      assertEq(None, token("a > b", 2));
+      assertEq(Some("\"use open\""), token("\"use open\"", 1))
+    })
+
+test("an inferred type widens literals and qualifies imported names", () =>
+  let types = [
+    {
+      span: { start: 0, end: 9 },
+      ty: tArrow(tLit("a"), tCon("E", [tCon("E", [])])),
+      sym: Some({ kind: "let", name: "f", doc: None })
+    },
+    { span: { start: 4, end: 5 }, ty: tPrim("number"), sym: None }
+  ] in
+  let code = offset =>
+    typeHoverAt(types, #{}, #{ "E": "D.E" }, offset) |> codeOf in
+    do {
+      assertEq(Some("let f: string -> D.E<D.E>"), code(9));
+      assertEq(Some("number"), code(5));
+      assertEq(None, code(10))
+    })

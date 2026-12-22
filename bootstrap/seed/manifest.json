@@ -1,9 +1,9 @@
 {
-  "sourceRevision": "c04a24049dc451ea40a1f8bc43461cc6aa20178f",
+  "sourceRevision": "217b5838395e5c56cff9b22c72d14d4e0bf42d5f",
   "emitted": {
     "compile-host-types.d.ts": "fd8dbf19d6e23e9128673ef8b606289e8eaf28e241a118a72237f0736de82189",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
-    "host-types.d.ts": "671d938f064de71fcd4d5aeec27c9eb4956431bb281f0b2624d0347b9a0758a9",
+    "host-types.d.ts": "f5035e94121a703955c1cfd210db5d217c41060e4d88e1ab81ecc0a7aa77f149",
     "module-host-types.d.ts": "232113ae6e22a3fe2cf84aba6e8cc408639f47bed121f9b18af557cede526d36",
     "packages/cli/src/driver.ts": "98d615584fcf4c62d987b5c4185a068d40e7ae3b4ca36757def146c6d6b2994c",
     "packages/compiler/src/ast/ast.ts": "e6c49d6f0f786c5376f6d3368fa6024d410c82ee16bc85eb82c6b09a4495933b",
@@ -36,11 +36,14 @@
     "packages/compiler/src/lexer/str-scan.ts": "ec42d25e16bfefce80621abd58152b78a4c5afedfedaa78a9bc31a3c35a8079d",
     "packages/compiler/src/module/host.d.mts": "6f27fc7b7e685aee0f421e35324b376e74c73b85a64b966a1674abbdd090067d",
     "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
-    "packages/compiler/src/module/module.ts": "de25d733a5b8b271e09990fe788f2b517afe3ad33315b93b849999b705377d93",
+    "packages/compiler/src/module/module.ts": "5004e5363b76ae54d2441d9f8af3407d2a7e61007ea8ce87372e237314e07403",
     "packages/compiler/src/parser/parser.ts": "097cae21e7f9dbc55a646c9cd199819e11435b0c15272dd2889c449fc787e36a",
     "packages/compiler/src/prelude/prelude.gen.ts": "3222c4230dd7bd87a4357d0fd4ac5c51ab11f716d4ae1b57f52603e09fa91fed",
     "packages/compiler/src/query/hover-type.ts": "fb66eac237d352de65c08bbda83ba6a9691ee5c7680cdd4eb0564c89eaad9676",
+    "packages/compiler/src/query/hover.ts": "5ea5578aa8370cc8469cc3ab7915d6308f3528bf878b3da4911d9fd4bc945879",
     "packages/compiler/src/query/outline.ts": "1cbf5c857cab41350004c9e0aeb86a91042615c485a0c56f00a50b2f643725f0",
+    "packages/compiler/src/query/scope.ts": "4251d71f77d8c20d8bc8a1420d0035a5b20ae2a5d0c3220631f2fcec7ce06c9a",
+    "packages/compiler/src/query/trigger.ts": "971c066b2a5832f3573ba454fecfd28c7329479e15f202c95a577a27923b949d",
     "packages/compiler/src/query/unused.ts": "fc575162974e513e9b7a20fbfc9216a27b171fb3316057b4c5eedb447be9f902",
     "packages/compiler/src/wasm/arrays.ts": "1810a714e029c74ff4fcad8141d158162103c8742b098f9762239729e6ef8c93",
     "packages/compiler/src/wasm/emit.ts": "8b128ab542ce431b2c497d58df3ed9b0e38a40acc1ffcee417148bb52cf555d3",
@@ -49,12 +52,12 @@
     "packages/compiler/src/wasm/mono.ts": "8393186fa5bf2fb9d53d0c7919b1e1db14ed0b48226484de3bafe9cb1ef985f0",
     "packages/compiler/src/wasm/runtime.ts": "0c5b61c633580a148321d5aaa0feb94892e44b7c8b30d08f62ebc31176128627",
     "packages/compiler/src/wasm/strings.ts": "7855642205bc2b6bd0fcb70d050f84398a32d53fc7bd3f2f6579771233936052",
-    "syntax.bundle.d.mts": "6eb95d7c91f9e092c7e80aab2d269b32eaf3f6483630f13dead0d795c0443964"
+    "syntax.bundle.d.mts": "0b8855732b3a40a673cbfe74d303690ead206604eab1f4f524f1c076bd9069e4"
   },
   "files": {
     "compile-host-types.d.ts": "4c9a29cb52e7dfea6039808d65a1a026a2cb6afdd306a1af5743303d894d1dcf",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
-    "host-types.d.ts": "9bb763cd4158d777efa4432d6c3fb299411c54c421bfc70968c2acf24daf986e",
+    "host-types.d.ts": "d0f3fd233270220ae63cd72229d2b3b9fd5f9d9577f263ddc1aacf4dc914a23e",
     "module-host-types.d.ts": "e397eac011df966434fc2cc21119d02d2d57c802024d8682d324e7857358d74c",
     "packages/cli/src/driver.ts": "e06d44b28b1dcc6ba29ede37a3192bdf80849d01b9ddcd7ad27563bdab316c62",
     "packages/compiler/src/ast/ast.ts": "505a686174117884da03b786d320959722d77fdfa76b7340b577acc692324e17",
@@ -87,11 +90,14 @@
     "packages/compiler/src/lexer/str-scan.ts": "e13c97d1125affedf17055385c6a1cd9a3bf92ee835f7bf05e7a388c0833c9e1",
     "packages/compiler/src/module/host.d.mts": "29630e71b730d3d2b683efd7e25d861d91050674d0f609cf85220eeb27b7a35c",
     "packages/compiler/src/module/host.mjs": "cd6f14314ea91daf6dcd6eac9f024fee7cccc56f54cab58f8cbe9ec821fcef67",
-    "packages/compiler/src/module/module.ts": "a5597a9cec86d8815b9445e09e241ed482365063043559dfda9577b74396f06d",
+    "packages/compiler/src/module/module.ts": "02e568b8bc74a151f48b67a9cad0665574f00609983379dfa78c84ed4301e739",
     "packages/compiler/src/parser/parser.ts": "b8a7465dbef7be24eee30d72ad8259bd936b0b22a85ecef1683654a2e6e3dc09",
     "packages/compiler/src/prelude/prelude.gen.ts": "4bdaf8780b65a66d285e9b965bc90ed12ff355c7ea9d5b174281407e1001aa51",
     "packages/compiler/src/query/hover-type.ts": "0db92ce7a5ddba93272eace59ae9f5bae75151cc06a92265c01b7ec1516bf5b0",
+    "packages/compiler/src/query/hover.ts": "13e93b8fed8c5d94b3dc73ac85c1a6d8eb6beea3e818dec619ee66759c9d568e",
     "packages/compiler/src/query/outline.ts": "e4bf806b02b42957d03707185a1339b13f685b5e77de7cad986e3b9ed6f182b4",
+    "packages/compiler/src/query/scope.ts": "786300c8b2d9b6695f2ace0b5aba9d6768e79392b67a26dde5982bb0400d7963",
+    "packages/compiler/src/query/trigger.ts": "7eaf7ab8a651c34c11beb9e014f6d8ec84981dd8683c98c7f2556e87d55fa77f",
     "packages/compiler/src/query/unused.ts": "8dfe2b4b2cdedf8f0ee0ec73828811dff3e469f664528e1b4267b69dce96a5ac",
     "packages/compiler/src/wasm/arrays.ts": "115ca57509d15eb7f4f685dbbf4dd37eb28dc5ab257486b5e4ca8bdbbd0155d5",
     "packages/compiler/src/wasm/emit.ts": "4af935a8faa9bbaf4235fe41ab942f68cc2dfe8ef076a743c0a9726bd2e19709",
@@ -100,6 +106,6 @@
     "packages/compiler/src/wasm/mono.ts": "230fb9aaa71e33ae79491c3ea09f2632bcd41f09fd8a240d0b7bb8faf1ceacbc",
     "packages/compiler/src/wasm/runtime.ts": "7a882560ae0dda3ad71812461fce0ec4039b2d61702ceb4d2f5bb428cbbf6c0c",
     "packages/compiler/src/wasm/strings.ts": "4a3ada4e05d16891d2a0d4eb2a843d08f22a796db0732431c9e86914d9c1b2d5",
-    "syntax.bundle.d.mts": "6eb95d7c91f9e092c7e80aab2d269b32eaf3f6483630f13dead0d795c0443964"
+    "syntax.bundle.d.mts": "0b8855732b3a40a673cbfe74d303690ead206604eab1f4f524f1c076bd9069e4"
   }
 }

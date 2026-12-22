@@ -1,0 +1,74 @@
+import { assertEq, test } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { indexWith } from "../check/symbols.mochi"
+import {
+  bindingNamed,
+  bindingsAt,
+  occurrenceAt,
+  occurrencesOf
+} from "./scope.mochi"
+
+let at = start => { path: "/prelude", start, end: start + 1 }
+let prelude = {
+  values: #{ "map": at(1), "x": at(2) },
+  types: #{ "Option": at(3) },
+  ctors: #{}
+}
+let origins = { values: #{}, types: #{}, ctors: #{} }
+
+let indexed = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => indexWith(
+      "/m.mochi",
+      origins,
+      { origins: prelude, members: #{} },
+      stmts
+    )
+  | Err(_) => indexWith(
+      "/m.mochi",
+      origins,
+      { origins: prelude, members: #{} },
+      []
+    )
+}
+
+let sites = (src, offset) =>
+  let idx = indexed(src) in
+    switch occurrenceAt(idx, offset) {
+      | Some(o) => occurrencesOf(idx, o.binding)
+          |> Array.map(s => (s.role, s.span.start))
+      | None => []
+    }
+
+// Where each name visible at `offset` is declared, for the names asked.
+let visible = (src, offset, names) =>
+  bindingsAt(indexed(src), prelude, offset)
+    |> Array.filter(b => Array.contains(b.name, names))
+    |> Array.map(b => (b.name, b.def.span.start))
+
+let shadowed = "let x = 1\nlet f = () => let x = 2 in x"
+
+test("a binding's sites leave out a shadowing one", () => {
+  assertEq([("def", 4)], sites(shadowed, 4));
+  assertEq([("def", 28), ("use", 37)], sites(shadowed, 37))
+})
+
+test("the end of a name is outside it", () =>
+  assertEq([], sites("let abc = 1", 7)))
+
+test("an inner binder shadows module scope, which shadows the prelude", () => {
+  assertEq([("map", 1), ("x", 28)], visible(shadowed, 37, ["x", "map"]));
+  assertEq([("map", 1), ("x", 4)], visible(shadowed, 8, ["x", "map"]))
+})
+
+test("a name resolves in its own space, then in the prelude", () =>
+  let idx = indexed("type T = A\nlet x = 1") in
+  let start = (space, name) =>
+    bindingNamed(idx, prelude, space, name)
+      |> Option.map(b => b.def.span.start) in
+    do {
+      assertEq(Some(15), start("value", "x"));
+      assertEq(Some(3), start("type", "Option"));
+      assertEq(Some(9), start("ctor", "A"));
+      assertEq(None, start("value", "A2"))
+    })

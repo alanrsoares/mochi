@@ -7,9 +7,10 @@
 ## Context
 
 ADR 0048 keeps editor queries in `@mochi/dx`, in TypeScript. Some of them only
-walk the AST or a type: unused bindings, the document outline and hover type
-text. As TypeScript they needed a second copy of core knowledge, such as a
-`Doc` layout engine that only hover used.
+read the source text, the AST or a type: unused bindings, the document outline,
+hover text, scope and occurrence lookups, and what a cursor is completing. As
+TypeScript they needed a second copy of core knowledge, such as a `Doc` layout
+engine that only hover used.
 
 ## Decision
 
@@ -26,6 +27,11 @@ text. As TypeScript they needed a second copy of core knowledge, such as a
 - The fixpoint, strict-TypeScript and seed checks cover these queries.
 - The TypeScript `Doc` engine and its `@mochi/compiler/doc` export are gone.
 - A change to a query needs `bun run seed:freeze`.
+- A `kind` or `space` field is an open `string` in the seed's types, so the host
+  narrows it. A result with distinct shapes is a variant instead: the attribute
+  trigger is `AttrName` or `AttrValue`.
+- Hover renders only the declaration under the cursor. The TypeScript version
+  rendered every declaration in the file for each request.
 - The outline now lists a constructor that has no leading `|` or has an `@as`
   tag. The TypeScript version looked for the `|` token and missed both.
 

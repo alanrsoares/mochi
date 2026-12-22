@@ -58,11 +58,17 @@ const SYNTAX_EXPORTS = [
   "foldAliases",
   "unusedBindings",
   "documentSymbols",
-  "showHoverType",
-  "renderHoverType",
-  "renderHoverTypeExpr",
-  "renderHoverTypeDecl",
-  "renderHoverCtorScheme",
+  "tokenHoverAt",
+  "syntaxHoverAt",
+  "importHoverAt",
+  "typeHoverAt",
+  "occurrenceAt",
+  "occurrencesOf",
+  "bindingNamed",
+  "bindingsAt",
+  "memberTriggerAt",
+  "attrTriggerAt",
+  "identPrefixAt",
 ] as const;
 
 // `--check` re-emits into a temp directory and diffs against the committed
@@ -255,14 +261,16 @@ writeFileSync(
           { file: "packages/compiler/src/query/unused.ts", names: ["unusedBindings"] },
           { file: "packages/compiler/src/query/outline.ts", names: ["documentSymbols"] },
           {
-            file: "packages/compiler/src/query/hover-type.ts",
-            names: [
-              "showHoverType",
-              "renderHoverType",
-              "renderHoverTypeExpr",
-              "renderHoverTypeDecl",
-              "renderHoverCtorScheme",
-            ],
+            file: "packages/compiler/src/query/hover.ts",
+            names: ["tokenHoverAt", "syntaxHoverAt", "importHoverAt", "typeHoverAt"],
+          },
+          {
+            file: "packages/compiler/src/query/scope.ts",
+            names: ["occurrenceAt", "occurrencesOf", "bindingNamed", "bindingsAt"],
+          },
+          {
+            file: "packages/compiler/src/query/trigger.ts",
+            names: ["memberTriggerAt", "attrTriggerAt", "identPrefixAt"],
           },
         ],
       },

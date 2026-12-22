@@ -19,23 +19,45 @@ import type { Row, Stmt, Ty } from "@mochi/compiler/infer/types";
 import { INTRINSIC_ELEMENTS } from "@mochi/compiler/plugins/jsx-schema";
 import { preludeEnv, preludeNamespaces } from "@mochi/compiler/prelude";
 import { isPreludePath } from "@mochi/compiler/prelude-virtual";
-import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
 import {
-  dedupeSort,
-  filterPrefix,
+  type AttrTrigger,
+  attrTriggerAt,
   identPrefixAt,
-  type JsxAttrTrigger,
-  jsxAttrTriggerAt,
   type MemberTrigger,
   memberTriggerAt,
-  rewriteJsxTagToRef,
-  withoutMemberSuffix,
-} from "./complete-triggers";
+} from "@mochi/compiler/query";
+import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
 import { type FileIndex, indexStmts, parseStmts } from "./file-index";
 import { indexModule } from "./module-index";
 import { documentSymbolsAt } from "./nav";
 
 type ReadFile = (path: string) => Promise<string>;
+
+/** `… = r.` / `… = Task.m` without its `.prefix`, so the receiver typechecks alone. */
+const withoutMemberSuffix = (src: string, trigger: MemberTrigger): string =>
+  src.slice(0, trigger.dotStart) + src.slice(trigger.dotStart + 1 + trigger.prefix.length);
+
+/**
+ * Incomplete JSX open tag → replace from `<Tag` through EOF with the bare tag
+ * name so typecheck can resolve the component scheme (drops the broken tail;
+ * imports / prior lets remain).
+ */
+const rewriteJsxTagToRef = (src: string, tagStart: number, tag: string): string =>
+  `${src.slice(0, tagStart)}${tag}`;
+
+const filterPrefix = (items: CompletionItem[], prefix: string): CompletionItem[] =>
+  !prefix ? items : items.filter((i) => i.label.startsWith(prefix));
+
+const dedupeSort = (items: CompletionItem[]): CompletionItem[] => {
+  const seen = new Set<string>();
+  const out: CompletionItem[] = [];
+  for (const i of items) {
+    if (seen.has(i.label)) continue;
+    seen.add(i.label);
+    out.push(i);
+  }
+  return out.toSorted((a, b) => a.label.localeCompare(b.label));
+};
 
 /** A recorded type, as the seed builds it. */
 const tyOf = (at: CompilerTypeAt): Ty => at.ty as Ty;
@@ -140,10 +162,10 @@ const valueItems = (
 };
 
 /** Intrinsic tags complete from the generated HTML schema (ADR 0097). */
-const intrinsicAttrItems = (trigger: JsxAttrTrigger): CompletionItem[] | null => {
+const intrinsicAttrItems = (trigger: AttrTrigger): CompletionItem[] | null => {
   const schema = INTRINSIC_ELEMENTS[trigger.tag];
   if (!schema) return null;
-  if (trigger.kind === "name")
+  if (trigger._tag === "AttrName")
     return filterPrefix(
       Object.keys(schema).map((label) => ({ label, kind: "field" as const, detail: "prop" })),
       trigger.prefix,
@@ -158,9 +180,9 @@ const intrinsicAttrItems = (trigger: JsxAttrTrigger): CompletionItem[] | null =>
 };
 
 /** A component's prop names, or the literal members its attr accepts. */
-const propItems = (trigger: JsxAttrTrigger, row: Row): CompletionItem[] => {
+const propItems = (trigger: AttrTrigger, row: Row): CompletionItem[] => {
   const fields = rowFields(row);
-  if (trigger.kind === "name")
+  if (trigger._tag === "AttrName")
     return filterPrefix(
       fields.map(({ label }) => ({ label, kind: "field" as const, detail: "prop" })),
       trigger.prefix,
@@ -239,7 +261,7 @@ const memberItems = (
  * the incomplete open tag is cut back to. Candidates run lazily, in order.
  */
 const jsxItems = (
-  trigger: JsxAttrTrigger,
+  trigger: AttrTrigger,
   candidates: readonly (() => Ty | null)[],
 ): CompletionItem[] => {
   const intrinsic = intrinsicAttrItems(trigger);
@@ -254,7 +276,7 @@ const jsxItems = (
 /** The single-file candidates for a tag's type, in `jsxItems` order. */
 const singleTagTypes = (
   src: string,
-  trigger: JsxAttrTrigger,
+  trigger: AttrTrigger,
   plugins: readonly CompilerPlugin[] | undefined,
 ): (() => Ty | null)[] => {
   let direct: CompilerInferResult | null | undefined;
@@ -298,8 +320,9 @@ export const completeAt = (
   offset: number,
   opts: CompilerCompleteOptions = {},
 ): CompletionItem[] => {
-  const member = memberTriggerAt(src, offset);
-  if (member)
+  const memberHit = memberTriggerAt(src, offset);
+  if (memberHit._tag === "Some") {
+    const member = memberHit.value;
     return dedupeSort(
       memberItems(
         member,
@@ -308,8 +331,10 @@ export const completeAt = (
         opts.plugins,
       ),
     );
-  const jsx = jsxAttrTriggerAt(src, offset);
-  if (jsx) return dedupeSort(jsxItems(jsx, singleTagTypes(src, jsx, opts.plugins)));
+  }
+  const jsxHit = attrTriggerAt(src, offset);
+  if (jsxHit._tag === "Some")
+    return dedupeSort(jsxItems(jsxHit.value, singleTagTypes(src, jsxHit.value, opts.plugins)));
   return dedupeSort(valuesAt(src, offset, (stmts) => indexStmts("<complete>", stmts)));
 };
 
@@ -343,8 +368,9 @@ export const moduleCompleteAt = async (
   readFile: ReadFile,
   opts: CompilerCompleteOptions = {},
 ): Promise<CompletionItem[]> => {
-  const member = memberTriggerAt(src, offset);
-  if (member) {
+  const memberHit = memberTriggerAt(src, offset);
+  if (memberHit._tag === "Some") {
+    const member = memberHit.value;
     const namespace =
       preludeNamespaceMembers(member.receiver) ??
       (await importedNamespaceMembers(path, src, member.receiver, readFile));
@@ -353,8 +379,9 @@ export const moduleCompleteAt = async (
       : await graphTypeAt(path, withoutMemberSuffix(src, member), member.recvStart, readFile, opts);
     return dedupeSort(memberItems(member, namespace, () => receiver, opts.plugins));
   }
-  const jsx = jsxAttrTriggerAt(src, offset);
-  if (jsx) {
+  const jsxHit = attrTriggerAt(src, offset);
+  if (jsxHit._tag === "Some") {
+    const jsx = jsxHit.value;
     // An imported component only types through the graph: its use site, then
     // the bare tag reference. The single-file answers cover a graph that
     // cannot type the buffer at all.

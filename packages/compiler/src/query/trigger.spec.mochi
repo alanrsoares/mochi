@@ -1,0 +1,40 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import {
+  AttrName,
+  AttrValue,
+  attrTriggerAt,
+  identPrefixAt,
+  memberTriggerAt
+} from "./trigger.mochi"
+
+let atEnd = (trigger, src) => trigger(src, Str.length(src))
+
+let member = src =>
+  atEnd(memberTriggerAt, src)
+    |> Option.map(t => (t.receiver, t.prefix, t.recvStart, t.dotStart))
+
+test("a member trigger splits the receiver from the typed prefix", () => {
+  assertEq(Some(("Task", "", 8, 12)), member("let x = Task."));
+  assertEq(Some(("Task", "ma", 0, 4)), member("Task.ma"));
+  assertEq(None, member("let x = 1.5"));
+  assertEq(None, member("Task"))
+})
+
+test("only the text before the cursor counts", () => {
+  assertEq("an", identPrefixAt("let z = answer", 10));
+  assertEq(None, attrTriggerAt("a <b", 3))
+})
+
+testEach("an open tag completes a name or a string value", [
+  ("<Tag ", Some(AttrName("Tag", "", 0))),
+  ("<Tag $to", Some(AttrName("Tag", "$to", 0))),
+  ("<Tag a=\"x\" b", Some(AttrName("Tag", "b", 0))),
+  ("<Tag $tone=\"ro", Some(AttrValue("Tag", "$tone", "ro", 0))),
+  ("<Tag a = 'x y", Some(AttrValue("Tag", "a", "x y", 0))),
+  ("<Tag a=\"\n", Some(AttrValue("Tag", "a", "", 0))),
+  ("<Tag a=", None),
+  ("<Tag 1a", None),
+  ("<Tag a>", None),
+  ("<", None),
+  ("a < 1", None)
+], ((src, want)) => assertEq(want, atEnd(attrTriggerAt, src)))

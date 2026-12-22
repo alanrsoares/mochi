@@ -1,0 +1,171 @@
+import type { SpanAt } from "../infer/types";
+import type { Loc, Origins, ScopeFrame, SymIndex, SymOccurrence } from "../check/symbols";
+
+export type Location = { path: string; span: SpanAt };
+/**
+ * A binding: its space and declaration site are its identity, never its name alone.
+ */
+export type Binding = { name: string; space: string; def: Location };
+/**
+ * One site of a binding. `role` is "def" or "use".
+ */
+export type BindingSite = { binding: Binding; span: SpanAt; role: string };
+
+import type { Option, _Curry } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_concat,
+  _Array_flatMap,
+  _Array_head,
+  _Array_minBy,
+  _Array_sortBy,
+  _Map_fromEntries,
+  _Map_get,
+  _Map_keys,
+  _Map_values,
+  _Option_match,
+  _compare,
+  _compareFieldNames,
+  _compareFirstKey,
+  _compareKeyUnion,
+  _compareRecords,
+  _compareSortedKeys,
+  _curry,
+  _keyOf,
+  _tuple,
+  compare,
+  eq,
+  filter,
+  map,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import * as Symbols from "../check/symbols";
+
+const inside$ = (offset: number, sp: SpanAt): boolean => offset >= sp.start && offset < sp.end;
+/**
+ * Half-open: a cursor after the last character is outside.
+ */
+export const inside: _Curry<[offset: number, sp: SpanAt], boolean> = _curry(2, inside$);
+const touches$ = (offset: number, sp: SpanAt): boolean => offset >= sp.start && offset <= sp.end;
+/**
+ * Closed: a cursor parked on the end offset still hits.
+ */
+export const touches: _Curry<[offset: number, sp: SpanAt], boolean> = _curry(2, touches$);
+/**
+ * The narrowest of `items`; a tie keeps the first.
+ */
+export const tightest: <A>(spanOf: (a: A) => SpanAt, items: A[]) => Option<A> = _curry(
+  2,
+  <A>(spanOf: (a: A) => SpanAt, items: A[]) =>
+    _Array_minBy((x: A) => {
+      const sp: SpanAt = spanOf(x);
+      return sp.end - sp.start;
+    }, items),
+);
+const bindingAt = (space: string, name: string, def: Loc): Binding => ({
+  name: name,
+  space: space,
+  def: { path: def.path, span: { start: def.start, end: def.end } },
+});
+const occurrenceOf: (o: SymOccurrence) => BindingSite = (o: SymOccurrence) => ({
+  binding: bindingAt(o.space, o.name, { path: o.defPath, start: o.defStart, end: o.defEnd }),
+  span: { start: o.start, end: o.end },
+  role: o.role,
+});
+const occurrenceAt$ = (idx: SymIndex, offset: number): Option<BindingSite> =>
+  tightest(
+    (o: BindingSite) => o.span,
+    map(
+      occurrenceOf,
+      filter(
+        (o: SymOccurrence) => inside$(offset, { start: o.start, end: o.end }),
+        idx.occurrences,
+      ),
+    ),
+  );
+/**
+ * The tightest occurrence that contains `offset`.
+ */
+export const occurrenceAt: _Curry<[idx: SymIndex, offset: number], Option<BindingSite>> = _curry(
+  2,
+  occurrenceAt$,
+);
+const occurrencesOf$ = (idx: SymIndex, binding: Binding): BindingSite[] =>
+  _Array_sortBy(
+    (o: BindingSite) => _tuple(o.role === "def" ? 0 : 1, o.span.start),
+    filter((o: BindingSite) => eq(o.binding, binding), map(occurrenceOf, idx.occurrences)),
+  );
+/**
+ * Every site of `binding` in the file: the def first, then in source order.
+ */
+export const occurrencesOf: _Curry<[idx: SymIndex, binding: Binding], BindingSite[]> = _curry(
+  2,
+  occurrencesOf$,
+);
+const bindingNamed$ = (
+  idx: SymIndex,
+  prelude: Origins,
+  space: string,
+  name: string,
+): Option<Binding> => {
+  const scopes: Map<string, Loc>[] = ((_v) =>
+    _v === "value"
+      ? [idx.top.values, prelude.values]
+      : _v === "type"
+        ? [idx.top.types, prelude.types]
+        : _v === "ctor"
+          ? [idx.top.ctors, prelude.ctors]
+          : [idx.fields])(space);
+  return _Array_head(
+    _Array_flatMap(
+      (scope: Map<string, Loc>) =>
+        _Option_match(
+          _Map_get(name, scope),
+          () => [] as Binding[],
+          (def) => [bindingAt(space, name, def)],
+        ),
+      scopes,
+    ),
+  );
+};
+/**
+ * The module-scope binding of `name` in `space`, else the prelude's.
+ */
+export const bindingNamed: _Curry<
+  [idx: SymIndex, prelude: Origins, space: string, name: string],
+  Option<Binding>
+> = _curry(4, bindingNamed$);
+const valuesIn: (scope: Map<string, Loc>) => [string, Binding][] = (scope: Map<string, Loc>) =>
+  _Array_flatMap(
+    (name: string) =>
+      _Option_match(
+        _Map_get(name, scope),
+        () => [] as [string, Binding][],
+        (def) => [_tuple(name, bindingAt("value", name, def))],
+      ),
+    _Map_keys(scope),
+  );
+const bindingsAt$ = (idx: SymIndex, prelude: Origins, offset: number): Binding[] => {
+  const locals: Map<string, Loc>[] = map(
+    (f: ScopeFrame) => f.binds,
+    _Array_sortBy(
+      (f: ScopeFrame) => _tuple(f.start - f.end, f.start),
+      filter((f: ScopeFrame) => touches$(offset, { start: f.start, end: f.end }), idx.frames),
+    ),
+  );
+  return _Map_values(
+    _Map_fromEntries(
+      _Array_flatMap(valuesIn, _Array_concat([prelude.values, idx.top.values], locals)),
+    ),
+  );
+};
+/**
+ * The values visible at `offset`: the prelude, then module scope, then each
+ * local scope around it, widest first, so an inner binder shadows an outer
+ * one of the same name (ADR 0120).
+ */
+export const bindingsAt: _Curry<[idx: SymIndex, prelude: Origins, offset: number], Binding[]> =
+  _curry(3, bindingsAt$);

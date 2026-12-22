@@ -1,0 +1,91 @@
+// packages/compiler/src/query/scope.mochi — what a cursor offset names, read off the symbol
+// index: the occurrence under it, that binding's other sites, and the values in scope there.
+import * as Ast from "../ast/ast.mochi"
+import * as Symbols from "../check/symbols.mochi"
+
+export type Location = { path: string, span: Ast.Span }
+
+/// A binding: its space and declaration site are its identity, never its name alone.
+export type Binding = { name: string, space: string, def: Location }
+
+/// One site of a binding. `role` is "def" or "use".
+export type BindingSite = { binding: Binding, span: Ast.Span, role: string }
+
+/// Half-open: a cursor after the last character is outside.
+export let inside : number -> Ast.Span -> bool = (offset, sp) =>
+  offset >= sp.start && offset < sp.end
+
+/// Closed: a cursor parked on the end offset still hits.
+export let touches : number -> Ast.Span -> bool = (offset, sp) =>
+  offset >= sp.start && offset <= sp.end
+
+/// The narrowest of `items`; a tie keeps the first.
+export let tightest = (spanOf, items) =>
+  Array.minBy(x => let sp : Ast.Span = spanOf(x) in sp.end - sp.start, items)
+
+let bindingAt : string -> string -> Symbols.Loc -> Binding = (space, name, def) =>
+  {
+    name,
+    space,
+    def: { path: def.path, span: { start: def.start, end: def.end } }
+  }
+
+let occurrenceOf : Symbols.SymOccurrence -> BindingSite = o =>
+  {
+    binding: bindingAt(
+      o.space,
+      o.name,
+      { path: o.defPath, start: o.defStart, end: o.defEnd }
+    ),
+    span: { start: o.start, end: o.end },
+    role: o.role
+  }
+
+/// The tightest occurrence that contains `offset`.
+export let occurrenceAt : Symbols.SymIndex -> number -> Option<BindingSite> = (idx, offset) =>
+  idx.occurrences
+    |> Array.filter(o => inside(offset, { start: o.start, end: o.end }))
+    |> Array.map(occurrenceOf)
+    |> tightest(o => o.span)
+
+/// Every site of `binding` in the file: the def first, then in source order.
+export let occurrencesOf : Symbols.SymIndex -> Binding -> [BindingSite] = (idx, binding) =>
+  idx.occurrences
+    |> Array.map(occurrenceOf)
+    |> Array.filter(o => o.binding == binding)
+    |> Array.sortBy(o => (o.role == "def" ? 0 : 1, o.span.start))
+
+/// The module-scope binding of `name` in `space`, else the prelude's.
+export let bindingNamed : Symbols.SymIndex -> Symbols.Origins -> string -> string -> Option<Binding> = (idx, prelude, space, name) =>
+  let scopes = switch space {
+    | "value" => [idx.top.values, prelude.values]
+    | "type" => [idx.top.types, prelude.types]
+    | "ctor" => [idx.top.ctors, prelude.ctors]
+    | _ => [idx.fields]
+  } in
+    scopes
+      |> Array.flatMap(scope => switch Map.get(name, scope) {
+        | Some(def) => [bindingAt(space, name, def)]
+        | None => []
+      })
+      |> Array.head
+
+let valuesIn = (scope: Map<string, Symbols.Loc>) =>
+  Map.keys(scope)
+    |> Array.flatMap(name => switch Map.get(name, scope) {
+      | Some(def) => [(name, bindingAt("value", name, def))]
+      | None => []
+    })
+
+/// The values visible at `offset`: the prelude, then module scope, then each
+/// local scope around it, widest first, so an inner binder shadows an outer
+/// one of the same name (ADR 0120).
+export let bindingsAt : Symbols.SymIndex -> Symbols.Origins -> number -> [Binding] = (idx, prelude, offset) =>
+  let locals = idx.frames
+    |> Array.filter(f => touches(offset, { start: f.start, end: f.end }))
+    |> Array.sortBy(f => (f.start - f.end, f.start))
+    |> Array.map(f => f.binds) in
+    Array.concat([prelude.values, idx.top.values], locals)
+      |> Array.flatMap(valuesIn)
+      |> Map.fromEntries
+      |> Map.values

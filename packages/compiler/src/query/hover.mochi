@@ -1,0 +1,262 @@
+// packages/compiler/src/query/hover.mochi — hover text at an offset: from the tokens, the parsed
+// declarations, the imports, or the inferred types. Hosts choose the order and add prelude docs.
+import * as Ast from "../ast/ast.mochi"
+import * as Lexer from "../lexer/lexer.mochi"
+import * as Types from "../infer/types.mochi"
+import * as Schemes from "../infer/schemes.mochi"
+import {
+  renderHoverCtorScheme,
+  renderHoverType,
+  renderHoverTypeDecl,
+  renderHoverTypeExpr,
+  showHoverType
+} from "./hover-type.mochi"
+import { inside, tightest, touches } from "./scope.mochi"
+
+/// `code` is the Mochi lead text; `doc` is prose from a `///` comment or a hint.
+export type Hover = { code: string, doc: Option<string> }
+
+// `text` is a function: only the tightest candidate is rendered.
+type Candidate = { span: Ast.Span, text: () -> Hover }
+
+let hinted = (code: string, doc: string) => Some({ code, doc: Some(doc) })
+
+let tokenHint = (tok: Lexer.Tok) => switch tok {
+  | Lexer.TLet => hinted("let binding", "Declares a value binding.")
+  | Lexer.TExtern => hinted("extern binding", "Declares a typed host binding.")
+  | Lexer.TImport => hinted(
+      "import",
+      "Brings exports from another Mochi module into scope."
+    )
+  | Lexer.TExport => hinted(
+      "export",
+      "Makes a declaration available to importing modules."
+    )
+  | Lexer.TLoop => hinted("loop", "Starts a tail-recursive loop expression.")
+  | Lexer.TRecur => hinted(
+      "recur",
+      "Continues the nearest loop with replacement values."
+    )
+  | Lexer.TDo => hinted(
+      "do",
+      "Sequences expressions and returns the last result."
+    )
+  | Lexer.TPipe => hinted(
+      "|>",
+      "Pipes the left value into the function on the right."
+    )
+  | Lexer.TConcat => hinted("++", "Concatenates strings.")
+  | Lexer.TSpread => hinted(
+      "...",
+      "Splices a collection into a collection literal or pattern."
+    )
+  | Lexer.TAt => hinted("@{…}", "A lazy List literal or pattern.")
+  | Lexer.THash => hinted(
+      "#{…}",
+      "A Set literal, or a Map literal when entries use `:`."
+    )
+  | Lexer.TStr("use open") => hinted(
+      "\"use open\"",
+      "Permits unresolved names as host globals in this module."
+    )
+  | _ => None
+}
+
+let isGt = (t: Lexer.LocTok) => switch t.tok {
+  | Lexer.TGt => true
+  | _ => false
+}
+
+// `>>` lexes as two touching `>` (the parser glues them in expressions).
+let composes = (toks: [Lexer.LocTok], at: Lexer.LocTok) =>
+  isGt(
+    at
+  ) && (toks
+    |> Array.find(t => isGt(t) && (t.start == at.end || t.end == at.start))
+    |> Option.isSome)
+
+/// A static hint for a keyword or operator.
+export let tokenHoverAt : [Lexer.LocTok] -> number -> Option<Hover> = (toks, offset) => switch Array.find(t => inside(offset, { start: t.start, end: t.end }), toks) {
+  | None => None
+  | Some(t) => composes(toks, t)
+      ? hinted(">>", "Composes two functions right-to-left.")
+      : tokenHint(t.tok)
+}
+
+let hoverOf : [Candidate] -> number -> Option<Hover> = (candidates, offset) =>
+  candidates
+    |> Array.filter(c => touches(offset, c.span))
+    |> tightest(c => c.span)
+    |> Option.map(c => c.text())
+
+let undocumented = (code: string) => { code, doc: None }
+
+let typeSpan = (t: Ast.TypeExpr) => switch t {
+  | Ast.TyName(_, sp) => sp
+  | Ast.TyArrow(_, _, sp) => sp
+  | Ast.TyApp(_, _, sp) => sp
+  | Ast.TyTuple(_, sp) => sp
+  | Ast.TyList(_, sp) => sp
+  | Ast.TyQual(_, _, _, _, sp) => sp
+  | Ast.TyLit(_, sp) => sp
+  | Ast.TyUnion(_, sp) => sp
+}
+
+let typeParts = (t: Ast.TypeExpr) => switch t {
+  | Ast.TyArrow(from, to, _) => [from, to]
+  | Ast.TyApp(_, args, _) => args
+  | Ast.TyQual(_, _, _, args, _) => args
+  | Ast.TyTuple(elems, _) => elems
+  | Ast.TyList(elem, _) => [elem]
+  | Ast.TyUnion(members, _) => members
+  | Ast.TyLit(_, _) => []
+  | Ast.TyName(_, _) => []
+}
+
+// A written type and every type inside it, the outer one first.
+let inType : Ast.TypeExpr -> [Candidate] = t =>
+  Array.prepend(
+    {
+      span: typeSpan(t),
+      text: () => undocumented(renderHoverTypeExpr(t, "type "))
+    },
+    typeParts(t) |> Array.flatMap(inType)
+  )
+
+let inAliasField : Ast.AliasField -> [Candidate] = f =>
+  Array.prepend(
+    {
+      span: f.nameSpan,
+      text: () =>
+        undocumented(renderHoverTypeExpr(f.fieldType, "(property) ${f.name}: "))
+    },
+    inType(f.fieldType)
+  )
+
+let inCtor : string -> [string] -> Ast.Ctor -> [Candidate] = (owner, params, c) =>
+  Array.prepend(
+    {
+      span: c.span,
+      text: () => undocumented(renderHoverCtorScheme(owner, params, c))
+    },
+    c.fields |> Array.flatMap(f => inType(f.fieldType))
+  )
+
+let inStmt : Ast.Stmt -> [Candidate] = s => switch s {
+  | Ast.SLet(_, _, Some(annot), _, _, _, _) => inType(annot)
+  | Ast.SExtern(name, nameSpan, _, typeExpr, from, imported, _, _, doc, _) => Array.append(
+      {
+        span: nameSpan,
+        text: () =>
+          let head = renderHoverTypeExpr(typeExpr, "extern ${name}: ") in
+            { code: "${head}\n= ${show(from)} ${show(imported)}", doc }
+      },
+      inType(typeExpr)
+    )
+  | Ast.SType(name, nameSpan, params, ctors, alias, aliasType, _, doc, span) => let decl = () =>
+      { code: renderHoverTypeDecl(s), doc } in
+    let fields = switch alias {
+      | Some(fs) => fs |> Array.flatMap(inAliasField)
+      | None => []
+    } in
+    let body = switch aliasType { | Some(t) => inType(t) | None => [] } in
+      [
+        { span, text: decl },
+        { span: nameSpan, text: decl },
+        ...ctors |> Array.flatMap(inCtor(name, params)),
+        ...fields,
+        ...body
+      ]
+  | _ => []
+}
+
+/// A declaration or written type. It comes from the recovered parse, not from
+/// inference, so it stays readable while another expression is incomplete.
+export let syntaxHoverAt : [Ast.Stmt] -> number -> Option<Hover> = (stmts, offset) =>
+  hoverOf(stmts |> Array.flatMap(inStmt), offset)
+
+/// A named import with the scheme it binds; `import * as` with its source.
+export let importHoverAt : [Ast.Stmt] -> Map<string, Schemes.Scheme> -> number -> Option<Hover> = (stmts, imports, offset) =>
+  hoverOf(
+    stmts
+      |> Array.flatMap(s => switch s {
+        | Ast.SImportNs(alias, from, _) => [
+            {
+              span: alias.span,
+              text: () =>
+                undocumented("namespace ${alias.name}\nfrom ${show(from)}")
+            }
+          ]
+        | Ast.SImport(names, from, _) => names
+            |> Array.flatMap(n => switch Map.get(n.name, imports) {
+              | None => []
+              | Some(scheme) => [
+                  {
+                    span: n.span,
+                    text: () =>
+                      undocumented(
+                        "import { ${n.name} }: ${showHoverType(scheme.ty)}\nfrom ${show(from)}"
+                      )
+                  }
+                ]
+            })
+        | _ => []
+      }),
+    offset
+  )
+
+// Type names renamed through `names` (`E` → `D.E`).
+let qualified : Map<string, string> -> Types.Ty -> Types.Ty = (names, t) => switch t {
+  | Types.TyCon(name, args) => Types.TyCon(
+      Map.getOr(name, name, names),
+      args |> Array.map(qualified(names))
+    )
+  | Types.TyFn(from, to) => Types.TyFn(
+      qualified(names, from),
+      qualified(names, to)
+    )
+  | Types.TyRecord(row) => Types.TyRecord(qualifiedRow(names, row))
+  | Types.TyOneOf(members) => Types.TyOneOf(
+      members |> Array.map(qualified(names))
+    )
+  | _ => t
+}
+
+let qualifiedRow : Map<string, string> -> Types.Row -> Types.Row = (names, row) => switch row {
+  | Types.RowExtend(label, fieldType, optional, rest) => Types.RowExtend(
+      label,
+      qualified(names, fieldType),
+      optional,
+      qualifiedRow(names, rest)
+    )
+  | _ => row
+}
+
+// TS-style lead: `kind name: ` for a named binder, nothing for a bare type.
+let leadOf = (sym: Option<Types.BinderSym>) => switch sym {
+  | None => ""
+  | Some(s) => switch s.kind {
+      | "let" => "let ${s.name}: "
+      | "extern" => "extern ${s.name}: "
+      | "parameter" => "(parameter) ${s.name}: "
+      | "property" => "(property) ${s.name}: "
+      | _ => ""
+    }
+}
+
+/// The tightest inferred type: aliases folded back to their names, literals
+/// widened, imported names written through `names`. A binder or field read
+/// carries its symbol (ADR 0119), so it leads with that and has its doc.
+export let typeHoverAt : [Types.TypeAt] -> Map<string, Schemes.AliasInfo> -> Map<string, string> -> number -> Option<Hover> = (types, aliases, names, offset) =>
+  types
+    |> Array.filter(t =>
+      touches(offset, { start: t.span.start, end: t.span.end }))
+    |> tightest(t => t.span)
+    |> Option.map(t =>
+      let ty = Schemes.foldAliases(t.ty, aliases)
+        |> Schemes.widenLits
+        |> qualified(names) in
+        {
+          code: renderHoverType(ty, leadOf(t.sym)),
+          doc: Option.flatMap(s => s.doc, t.sym)
+        })

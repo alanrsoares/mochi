@@ -171,8 +171,10 @@ import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
 import { openMode } from "../compile/compile";
 import { linkModules } from "../wasm/link";
-import * as HoverQuery from "../query/hover-type";
+import * as HoverQuery from "../query/hover";
 import * as OutlineQuery from "../query/outline";
+import * as ScopeQuery from "../query/scope";
+import * as TriggerQuery from "../query/trigger";
 import * as UnusedQuery from "../query/unused";
 import {
   builtins,

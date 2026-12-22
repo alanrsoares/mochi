@@ -297,12 +297,72 @@ export type SeedTypeCtors = {
 };
 export type Unused = { name: string; span: SpanAt; kind: string };
 export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };
+export type Hover = { code: string; doc: Option<string> };
+export type Scheme = {
+  vars: number[];
+  rvars: number[];
+  ty: Ty;
+  eq: number[];
+  ord: number[];
+  eqRows: number[];
+  ordRows: number[];
+};
+export type SymIndex = {
+  occurrences: SymOccurrence[];
+  top: Origins;
+  fields: Map<string, Loc>;
+  frames: ScopeFrame[];
+};
+export type SymOccurrence = {
+  name: string;
+  space: string;
+  defPath: string;
+  defStart: number;
+  defEnd: number;
+  start: number;
+  end: number;
+  role: string;
+};
+export type Origins = {
+  values: Map<string, Loc>;
+  types: Map<string, Loc>;
+  ctors: Map<string, Loc>;
+};
+export type Loc = { path: string; start: number; end: number };
+export type ScopeFrame = { start: number; end: number; binds: Map<string, Loc> };
+export type BindingSite = { binding: Binding; span: SpanAt; role: string };
+export type Binding = { name: string; space: string; def: Location };
+export type Location = { path: string; span: SpanAt };
+export type MemberTrigger = {
+  receiver: string;
+  prefix: string;
+  recvStart: number;
+  dotStart: number;
+};
+export type AttrTrigger =
+  | { _tag: "AttrName"; tag: string; prefix: string; tagStart: number }
+  | { _tag: "AttrValue"; tag: string; attr: string; prefix: string; tagStart: number };
 export type SeedQueries = {
   unusedBindings: (stmts: Stmt[]) => Unused[];
   documentSymbols: (src: string) => DocSym[];
-  showHoverType: (t: Ty) => string;
-  renderHoverType: HostFn<[t: Ty, prefix: string], string>;
-  renderHoverTypeExpr: HostFn<[t: TypeExpr, prefix: string], string>;
-  renderHoverTypeDecl: (s: Stmt) => string;
-  renderHoverCtorScheme: HostFn<[owner: string, params: string[], c: Ctor], string>;
+  tokenHoverAt: HostFn<[toks: LocTok[], offset: number], Option<Hover>>;
+  syntaxHoverAt: HostFn<[stmts: Stmt[], offset: number], Option<Hover>>;
+  importHoverAt: HostFn<
+    [stmts: Stmt[], imports: Map<string, Scheme>, offset: number],
+    Option<Hover>
+  >;
+  typeHoverAt: HostFn<
+    [types: TypeAt[], aliases: Map<string, AliasInfo>, names: Map<string, string>, offset: number],
+    Option<Hover>
+  >;
+  occurrenceAt: HostFn<[idx: SymIndex, offset: number], Option<BindingSite>>;
+  occurrencesOf: HostFn<[idx: SymIndex, binding: Binding], BindingSite[]>;
+  bindingNamed: HostFn<
+    [idx: SymIndex, prelude: Origins, space: string, name: string],
+    Option<Binding>
+  >;
+  bindingsAt: HostFn<[idx: SymIndex, prelude: Origins, offset: number], Binding[]>;
+  memberTriggerAt: HostFn<[src: string, offset: number], Option<MemberTrigger>>;
+  attrTriggerAt: HostFn<[src: string, offset: number], Option<AttrTrigger>>;
+  identPrefixAt: HostFn<[src: string, offset: number], string>;
 };
