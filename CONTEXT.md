@@ -117,8 +117,7 @@ buffered pull, not to `@onrails/pattern`.
   or written `~x?` is an optional row field, `f(~k=v)` is parsed straight into
   `f({ k: v })` (`origin: "labeled"`), and `f()` applies `{}` when every label is
   omittable. Defaults are filled in the **callee**. The self-hosted inference,
-  codegen and formatter passes own their labeled-parameter lowering;
-  `packages/compiler/src/ast/labeled.ts` provides helpers for host AST tooling.
+  codegen and formatter passes own their labeled-parameter lowering.
 
 ## Diagnostics & editor DX
 
