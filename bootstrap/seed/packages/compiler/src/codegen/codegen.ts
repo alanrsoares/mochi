@@ -64,7 +64,7 @@ import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors";
 import { isPrimTy, jsGenOpts, primOperandAt, recordOperandAt } from "./gen-opts";
 import { hook2, tempName } from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
-import { tailLoops } from "./loops";
+import { rewriteLoops } from "./loops";
 import { matchLib } from "./forms";
 import { genExtern, genImport, genType, jsDoc } from "./decls";
 import { boundNames, sourceRefs } from "./refs";
@@ -329,7 +329,7 @@ const codegenWith$ = (
   runtimeDeps: Map<string, string[]>,
   opts: GenOpts,
 ): string => {
-  const stmts: Stmt[] = tailLoops(stmts0);
+  const stmts: Stmt[] = rewriteLoops(ns, stmts0);
   const named: GCtx = moduleCtx(
     stmts,
     imported,
@@ -417,7 +417,7 @@ export const runtimeDepNames: <A>(
     jsDefs: Map<string, A>,
     runtimeDeps: Map<string, string[]>,
   ) => {
-    const stmts: Stmt[] = tailLoops(stmts0);
+    const stmts: Stmt[] = rewriteLoops(ns, stmts0);
     return runtimeImports(
       moduleCtx(stmts, imported, ns, jsDefs, runtimeDeps, jsGenOpts, false),
       stmts,

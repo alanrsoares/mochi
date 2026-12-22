@@ -40,15 +40,14 @@ const charsEq = (a: string, i: number, b: string, j: number): boolean =>
       : false)(_tuple(_Str_get(i, a), _Str_get(j, b)));
 const initRow: (n: number) => number[] = (n: number) => {
   let j: number = 0;
-  let row: number[] = [] as number[];
+  const row: number[] = [] as number[];
   while (true) {
     if (j > n) {
       return row;
     } else {
       const $recur0: number = j + 1;
-      const $recur1: number[] = _Array_append(j, row);
+      row.push(j);
       j = $recur0;
-      row = $recur1;
       continue;
     }
   }

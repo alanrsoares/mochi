@@ -653,15 +653,14 @@ export const dispatch: <A>(
                 ))(
                 (() => {
                   let t: number = 0;
-                  let acc: number[][] = [] as number[][];
+                  const acc: number[][] = [] as number[][];
                   while (true) {
                     if (t === count) {
                       return acc;
                     } else {
                       const $recur0: number = t + 1;
-                      const $recur1: number[][] = concat(acc, [uleb(firstArm(t))]);
+                      acc.push(uleb(firstArm(t)));
                       t = $recur0;
-                      acc = $recur1;
                       continue;
                     }
                   }

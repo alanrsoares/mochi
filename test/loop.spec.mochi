@@ -168,3 +168,121 @@ test("Array.forEach does not become the native method", () =>
       has("_Array_forEach", out);
       lacks(".forEach(", out)
     })
+
+// Arrays that a loop grows in place (ADR 0253).
+let upTo = (n: number) =>
+  loop (i = 0, acc = []) { i >= n ? acc : recur(i + 1, Array.append(i, acc)) }
+
+let distinct = (xs: Array<number>) =>
+  loop (i = 0, seen = []) {
+    switch Array.get(i, xs) {
+      | None => seen
+      | Some(x) => Array.contains(x, seen)
+          ? recur(i + 1, seen)
+          : recur(i + 1, seen ++ [x])
+    }
+  }
+
+let lengths = (n: number) =>
+  loop (i = 0, acc = [9]) {
+    i >= n ? acc : recur(i + 1, Array.append(Array.length(acc), acc))
+  }
+
+let replaced = (n: number) =>
+  loop (i = 0, acc = []) {
+    i >= n ? acc : i == 2 ? recur(i + 1, [7]) : recur(i + 1, acc ++ [i, i])
+  }
+
+test("an owned array may be read, replaced and extended", () => {
+  assertEq(([0, 1], [0, 1, 2]), (upTo(2), upTo(3)));
+  assertEq([3, 1, 2], distinct([3, 1, 3, 2, 1]));
+  assertEq([9, 1, 2], lengths(2));
+  assertEq([7, 3, 3], replaced(4))
+})
+
+let prefixes = (n: number) =>
+  loop (i = 0, acc = [], all = []) {
+    i >= n ? all : recur(i + 1, Array.append(i, acc), Array.append(acc, all))
+  }
+
+let sizes = (n: number) =>
+  loop (i = 0, acc = [], fs = []) {
+    i >= n
+      ? fs |> map(f => f())
+      : recur(
+        i + 1,
+        Array.append(i, acc),
+        Array.append(() => Array.length(acc), fs)
+      )
+  }
+
+let given = [1]
+let grown = loop (i = 0, acc = given) {
+  i >= 2 ? acc : recur(i + 1, Array.append(i, acc))
+}
+
+let oldLengths = loop (acc = [], n = 0) {
+  Array.length(acc) >= 2
+    ? n
+    : recur(Array.append(0, acc), n * 10 + Array.length(acc))
+}
+
+test("an array that other code holds keeps its value", () => {
+  assertEq([[], [0], [0, 1]], prefixes(3));
+  assertEq([0, 1, 2], sizes(3));
+  assertEq(([1], [1, 0, 1]), (given, grown));
+  assertEq(1, oldLengths)
+})
+
+testEach("a loop pushes to an array that it owns", [
+  { label: "Array.append", next: "Array.append(i, acc)", want: "acc.push(i);" },
+  { label: "a pipe", next: "acc |> Array.append(i)", want: "acc.push(i);" },
+  { label: "++ of a literal", next: "acc ++ [i, 1]", want: "acc.push(i, 1);" },
+  { label: "a leading spread", next: "[...acc, i]", want: "acc.push(i);" },
+  {
+    label: "++ of an array",
+    next: "acc ++ xs",
+    want: "for (const $item of xs) acc.push($item);"
+  }
+], c =>
+  has(
+    c.want,
+    js(
+      "let f = (xs) => loop (i = 0, acc = []) { i > 3 ? acc : recur(i + 1, ${c.next}) }"
+    )
+  ))
+
+test("an array that a loop only pushes to is a const", () =>
+  has(
+    "let i = 0; const acc = [];",
+    js(
+      "let f = (n) => loop (i = 0, acc = []) { i > n ? acc : recur(i + 1, acc ++ [i]) }"
+    )
+  ))
+
+testEach("a loop copies an array that other code may hold", [
+  {
+    label: "the start value has a name",
+    src: "let f = (xs) => loop (i = 0, acc = xs) { i > 3 ? acc : recur(i + 1, Array.append(i, acc)) }"
+  },
+  {
+    label: "an unknown function gets it",
+    src: "let f = (g) => loop (i = 0, acc = []) { i > 3 ? acc : recur(g(acc), Array.append(i, acc)) }"
+  },
+  {
+    label: "a local name holds it",
+    src: "let f = (g) => loop (i = 0, acc = []) { i > 3 ? acc : let old = acc in recur(g(old), Array.append(i, acc)) }"
+  },
+  {
+    label: "a closure reads it",
+    src: "let f = (g) => loop (i = 0, acc = []) { i > 3 ? acc : recur(g(() => Array.length(acc)), Array.append(i, acc)) }"
+  },
+  {
+    label: "a partial application holds it",
+    src: "let f = (g) => loop (i = 0, acc = []) { i > 3 ? acc : recur(g(acc |> Array.contains), Array.append(i, acc)) }"
+  },
+  {
+    label: "a later argument reads it",
+    src: "let f = loop (acc = [], n = 0) { n > 3 ? acc : recur(Array.append(n, acc), Array.length(acc)) }"
+  }
+], c => lacks(".push(", js(c.src)))

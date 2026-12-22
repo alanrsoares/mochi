@@ -88,15 +88,14 @@ export const unsupported: <A>(what: string, sp: SpanAt) => Result<A, HookErr[]> 
  */
 export const sleb: (n: number) => number[] = (n: number) => {
   let rest: number = n;
-  let acc: number[] = [] as number[];
+  const acc: number[] = [] as number[];
   while (true) {
     if (rest < 64) {
       return concat(acc, [rest]);
     } else {
       const $recur0: number = floor(rest / 128);
-      const $recur1: number[] = concat(acc, [mod(rest, 128) + 128]);
+      acc.push(mod(rest, 128) + 128);
       rest = $recur0;
-      acc = $recur1;
       continue;
     }
   }
@@ -156,15 +155,14 @@ export const block: _Curry<[op: number, rep: WasmRep, body: number[]], number[]>
  */
 export const uleb: (n: number) => number[] = (n: number) => {
   let rest: number = n;
-  let acc: number[] = [] as number[];
+  const acc: number[] = [] as number[];
   while (true) {
     if (rest < 128) {
       return concat(acc, [rest]);
     } else {
       const $recur0: number = floor(rest / 128);
-      const $recur1: number[] = concat(acc, [mod(rest, 128) + 128]);
+      acc.push(mod(rest, 128) + 128);
       rest = $recur0;
-      acc = $recur1;
       continue;
     }
   }

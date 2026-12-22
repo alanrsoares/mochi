@@ -23,7 +23,16 @@ import {
   genParam,
   paramNameSet
 } from "./lam-params.mochi"
-import { hasRecur, loopFitsBlock, loopState, loopStep } from "./loops.mochi"
+import {
+  GrowAll,
+  GrowPush,
+  growOf,
+  hasRecur,
+  loopFitsBlock,
+  loopState,
+  loopStep,
+  onlyGrows
+} from "./loops.mochi"
 import {
   bindRuntime,
   callForm,
@@ -522,26 +531,49 @@ let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) => switch ctx->fused
 
 let loopParamNames = params => Str.join(", ", params |> map(p => p.name))
 
+// An append to an array that the loop owns (ADR 0253).
+let genGrow = (ctx: Gen.GCtx, name, grow) => switch grow {
+  | GrowPush(xs) => "${name}.push(${Str.join(", ", xs |> map(x => ctx->genExpr(x)))});"
+  | GrowAll(xs) =>
+    // `push(...xs)` overflows the stack on a long array.
+    let item = ctx->tempName("$item") in
+      "for (const ${item} of ${ctx->genExpr(xs)}) ${name}.push(${item});"
+}
+
 let genRecurTemps = (ctx: Gen.GCtx, args, params, i) => switch (Array.get(i, args), Array.get(i, params)) {
-  | (Some(a), Some(p)) => let name = ctx->tempName("$recur${show(i)}") in
-      // Reuse the loop parameter's monomorphic annotation to break TS
-      // inference cycles through the subsequent assignment.
-      "const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${ctx->genExpr(a)}; ${ctx->genRecurTemps(args, params, i + 1)}"
+  | (Some(a), Some(p)) => let step = switch growOf(a) {
+      | Some(grow) => ctx->genGrow(p.name, grow)
+      | None => let name = ctx->tempName("$recur${show(i)}") in
+          // Reuse the loop parameter's monomorphic annotation to break TS
+          // inference cycles through the subsequent assignment.
+          "const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${ctx->genExpr(a)};"
+    } in
+      "${step} ${ctx->genRecurTemps(args, params, i + 1)}"
   | _ => ""
 }
 
-let genRecurAssignments = (ctx: Gen.GCtx, params, i) => switch Array.get(i, params) {
-  | None => ""
-  | Some(p) => "${p.name} = ${ctx->tempName("$recur${show(i)}")}; ${ctx->genRecurAssignments(params, i + 1)}"
+let genRecurAssignments = (ctx: Gen.GCtx, args, params, i) => switch (Array.get(i, args), Array.get(i, params)) {
+  | (Some(a), Some(p)) => let rest = ctx->genRecurAssignments(
+      args,
+      params,
+      i + 1
+    ) in
+      Option.isSome(growOf(a))
+        ? rest
+        : "${p.name} = ${ctx->tempName("$recur${show(i)}")}; ${rest}"
+  | _ => ""
 }
 
 // Lower one loop-body tail to statements inside `while (true)`.
 let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
   | Ast.ERecur(args, _) => switch (params, args) {
-      | ([p], [a]) => "${p.name} = ${ctx->genExpr(a)}; continue;"
+      | ([p], [a]) => switch growOf(a) {
+          | Some(grow) => "${ctx->genGrow(p.name, grow)} continue;"
+          | None => "${p.name} = ${ctx->genExpr(a)}; continue;"
+        }
       | (_, _) =>
         // Every loop tail sits in a block of its own, so the temps need none.
-        "${ctx->genRecurTemps(args, params, 0)}${ctx->genRecurAssignments(params, 0)}continue;"
+        "${ctx->genRecurTemps(args, params, 0)}${ctx->genRecurAssignments(args, params, 0)}continue;"
     }
   | Ast.ETernary(cond, thenE, elseE, _) => hasRecur(e)
       ? "if (${ctx->genExpr(cond)}) { ${ctx->genLoopTail(thenE, params)} } else { ${ctx->genLoopTail(elseE, params)} }"
@@ -605,7 +637,13 @@ let genLoopBlock = (ctx: Gen.GCtx, params, body) =>
     ? ""
     : Str.join(
       " ",
-      state |> map(p => "let ${typed(p)} = ${ctx->genExpr(p.init)};")
+      Array.range(0, Array.length(state))
+        |> Array.flatMap(k => switch Array.get(k, state) {
+          | Some(p) => [
+              "${onlyGrows(body, k) ? "const" : "let"} ${typed(p)} = ${ctx->genExpr(p.init)};"
+            ]
+          | None => []
+        })
     ) in
   let binds = kind.snapshot
     ? "const ${Str.join(", ", params |> map(p => "${p.name} = ${ctx->tempName("$${p.name}")}"))}; "

@@ -1,8 +1,10 @@
 // `loop` / `recur` analysis and rewrites over the AST (ADR 0056), and the self
-// tail calls that become loops (ADR 0202). Prints nothing.
+// tail calls that become loops (ADR 0202), and the arrays a loop grows in place
+// (ADR 0253). Prints nothing.
 
 import * as Ast from "../ast/ast.mochi"
-import { mapChildren, slotExpr } from "../ast/walk.mochi"
+import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
+import { children, mapChildren, slotExpr } from "../ast/walk.mochi"
 import { allOf, someOf } from "./pattern.mochi"
 
 // Does this subtree contain a recur belonging to the CURRENT loop? Nested
@@ -355,33 +357,244 @@ let tailLoop = (f, lam) => switch lam {
   | _ => lam
 }
 
-let tailLoopsIn = e => switch mapChildren(e, tailLoopsIn) {
-  | Ast.ELetIn(name, ns, annot, value, body, sp) => Ast.ELetIn(
+// ---- arrays that a loop grows in place (ADR 0253) ----
+// A parameter that starts as an array literal holds an array that no other code
+// has. When each use on a path to `recur` only reads it at once or appends to
+// it, no code can see the old array after `recur`, so the append is a `push`.
+
+/// How a `recur` argument grows its parameter's own array.
+export type Grow =
+  /// `acc.push(x, y)`.
+  | GrowPush([Ast.Expr])
+  /// Push each element of an array.
+  | GrowAll(Ast.Expr)
+
+// Callees that stand for a `Grow`. Not identifiers, so no source name meets them.
+let pushMark = "@push"
+let pushAllMark = "@pushAll"
+
+/// The `Grow` that `ownLoop` put at a `recur` argument.
+export let growOf = arg => switch arg {
+  | Ast.ECall(Ast.ERef("@push", _), xs, _, _) => Some(GrowPush(xs))
+  | Ast.ECall(Ast.ERef("@pushAll", _), [xs], _, _) => Some(GrowAll(xs))
+  | _ => None
+}
+
+// Array helpers that read an array at once and do not return it, with the
+// number of arguments each one takes.
+let arrayReads = #{
+  "length": 1,
+  "_Array_head": 1,
+  "_Array_get": 2,
+  "_Array_contains": 2
+}
+
+let isName = (n, e) => switch e { | Ast.ERef(m, _) => m == n | _ => false }
+
+// `a |> f(x)` as `f(x, a)`: the two are equal for a prelude helper.
+let flatPipe = e => switch e {
+  | Ast.EPipe(left, right, fast, sp) => switch right {
+      | Ast.ECall(fn, args, origin, _) when !fast && !hasPipeHole(right) => Ast.ECall(
+          fn,
+          Array.append(left, args),
+          origin,
+          sp
+        )
+      | _ => pipeAsCall(left, right, fast, sp)
+    }
+  | _ => e
+}
+
+// The prelude helper that `Ns.member` names.
+let helperOf = (ns, fn) => switch fn {
+  | Ast.EField(Ast.ERef(target, _), member, _, _) => Map.get(target, ns)
+      |> Option.flatMap(Map.get(member))
+      |> Option.unwrapOr("")
+  | _ => ""
+}
+
+let mentions = (n, e) => capturesAny([n], true, e)
+
+// Does `e` use the array `n` only through `arrayReads`? A closure or a lazy
+// `List` may read it after a later `push`, so it must not name it at all.
+let onlyReads = (ns, n, e) => switch flatPipe(e) {
+  | Ast.ERef(m, _) => m != n
+  | Ast.ELambda(_, _, _) => !mentions(n, e)
+  | Ast.ELetBind(_, _, _, _, _, _) => !mentions(n, e)
+  | Ast.EList(_, _) => !mentions(n, e)
+  | Ast.ELoop(_, _, _) => !mentions(n, e)
+  | Ast.ECall(fn, args, _, _) when Map.get(helperOf(ns, fn), arrayReads) == Some(Array.length(args)) => allOf(
+      a => isName(n, a) || onlyReads(ns, n, a),
+      args
+    )
+  | other => allOf(x => onlyReads(ns, n, x), children(other))
+}
+
+// `xs` added to the end of the array, as a call that `growOf` reads.
+let growBy = (xs, sp) => switch xs {
+  | Ast.EArr(els, _) when allOf(isPlainSlot, els) => Ast.ECall(
+      Ast.ERef(pushMark, sp),
+      els |> map(slotExpr),
+      None,
+      sp
+    )
+  | _ => Ast.ECall(Ast.ERef(pushAllMark, sp), [xs], None, sp)
+}
+
+let isPlainSlot = el => switch el {
+  | Ast.SEExpr(_) => true
+  | Ast.SESpread(_) => false
+}
+
+// The `recur` argument that `n` takes, when `n` still owns its array after it:
+// `n` itself, a new array, or an append to `n` as a `Grow`.
+let ownedArg = (ns, n, e) =>
+  let grown = switch flatPipe(e) {
+    | Ast.ECall(fn, [x, xs], _, sp) when isName(n, xs) && helperOf(ns, fn) == "_Array_append" => Some(
+        growBy(Ast.EArr([Ast.SEExpr(x)], sp), sp)
+      )
+    | Ast.ECall(Ast.ERef("concat", _), [xs, ys], Some("op"), sp) when isName(n, xs) => Some(
+        growBy(ys, sp)
+      )
+    | Ast.EArr([Ast.SESpread(xs), ...rest], sp) when isName(n, xs) => Some(
+        growBy(Ast.EArr(rest, sp), sp)
+      )
+    | Ast.EArr(_, _) => Some(e)
+    | _ => None
+  } in
+    isName(n, e)
+      ? Some(e)
+      : grown |> Option.flatMap(g => onlyReads(ns, n, g) ? Some(g) : None)
+
+// The arguments with an append to parameter `k` as a `Grow`. The `push` runs in
+// its argument's place, so no later argument may read `n`.
+let ownedRecur = (ns, k, n, args) =>
+  let before = Array.take(k, args) in
+  let after = Array.drop(k + 1, args) in
+    !allOf(x => onlyReads(ns, n, x), before ++ after)
+      ? None
+      : Array.get(k, args)
+        |> Option.flatMap(a => ownedArg(ns, n, a))
+        |> Option.flatMap(a =>
+          Option.isSome(growOf(a)) && someOf(x => mentions(n, x), after)
+            ? None
+            : Some(before ++ [a] ++ after))
+
+// The loop tail `e` with each append to parameter `k`, named `n`, as a `Grow`.
+// `None`: other code may hold the array. A tail with no `recur` leaves the loop,
+// so it may use the array in any way.
+let ownedTail = (ns, k, n, e) =>
+  !hasRecur(e)
+    ? Some(e)
+    : switch e {
+      | Ast.ERecur(args, sp) => ownedRecur(ns, k, n, args)
+          |> Option.map(as2 => Ast.ERecur(as2, sp))
+      | Ast.ETernary(c, t, x, sp) when onlyReads(ns, n, c) => switch (ownedTail(ns, k, n, t), ownedTail(ns, k, n, x)) {
+          | (Some(t2), Some(x2)) => Some(Ast.ETernary(c, t2, x2, sp))
+          | _ => None
+        }
+      | Ast.ELetIn(name, nsp, annot, value, body, sp) when name != n && onlyReads(ns, n, value) => ownedTail(
+          ns,
+          k,
+          n,
+          body
+        )
+          |> Option.map(b => Ast.ELetIn(name, nsp, annot, value, b, sp))
+      | Ast.EDo(es, sp) => let last = Array.length(es) - 1 in
+        let steps = Array.take(last, es) in
+          allOf(x => onlyReads(ns, n, x), steps)
+            ? ownedTail(ns, k, n, lastDoExpr(es))
+              |> Option.map(x => Ast.EDo(steps ++ [x], sp))
+            : None
+      | Ast.EMatch(scrut, arms, sp) when onlyReads(ns, n, scrut) => let done = arms
+          |> Array.flatMap(arm =>
+            ownedArm(ns, k, n, arm) |> Option.mapOr([], a => [a])) in
+          Array.length(done) == Array.length(arms)
+            ? Some(Ast.EMatch(scrut, done, sp))
+            : None
+      | _ => None
+    }
+
+let ownedArm = (ns, k, n, arm) =>
+  Array.contains(
+    n,
+    boundIn(arm.pattern)
+  ) || (arm.guard |> Option.exists(g => !onlyReads(ns, n, g)))
+    ? None
+    : ownedTail(ns, k, n, arm.body) |> Option.map(b => { ...arm, body: b })
+
+let isArrayLit = e => switch e { | Ast.EArr(_, _) => true | _ => false }
+
+// A loop body with each owned array grown in place. The step protocol carries
+// the arguments as values, so a loop that needs it keeps the copies.
+let ownLoop = (ns, params, body) =>
+  loopNeedsStep(body, params)
+    ? body
+    : Array.range(0, Array.length(params))
+      |> Array.reduce(
+        (b, k) => switch Array.get(k, params) {
+          | Some(p) when isArrayLit(p.init) => ownedTail(ns, k, p.name, b)
+              |> Option.unwrapOr(b)
+          | _ => b
+        },
+        body
+      )
+
+let loopsIn = (ns, e) => switch mapChildren(e, x => loopsIn(ns, x)) {
+  | Ast.ELetIn(name, nsp, annot, value, body, sp) => Ast.ELetIn(
       name,
-      ns,
+      nsp,
       annot,
       tailLoop(name, value),
       body,
       sp
     )
+  | Ast.ELoop(params, body, sp) => Ast.ELoop(
+      params,
+      ownLoop(ns, params, body),
+      sp
+    )
   | other => other
 }
 
-export let tailLoops = stmts =>
+/// The statements with self tail calls as loops, and with the arrays that a loop
+/// owns grown in place. `ns`: the prelude helper of each `Ns.member`.
+export let rewriteLoops = (ns: Map<string, Map<string, string>>, stmts) =>
   stmts
     |> map(s => switch s {
-      | Ast.SLet(name, ns, annot, value, exported, doc, sp) => Ast.SLet(
+      | Ast.SLet(name, nsp, annot, value, exported, doc, sp) => Ast.SLet(
           name,
-          ns,
+          nsp,
           annot,
-          tailLoop(name, tailLoopsIn(value)),
+          tailLoop(name, loopsIn(ns, value)),
           exported,
           doc,
           sp
         )
-      | Ast.SExpr(value, sp) => Ast.SExpr(tailLoopsIn(value), sp)
+      | Ast.SExpr(value, sp) => Ast.SExpr(loopsIn(ns, value), sp)
       | other => other
     })
+
+// The arguments of each `recur` of the loop whose tail is `e`.
+let tailRecurs = e => switch e {
+  | Ast.ERecur(args, _) => [args]
+  | Ast.ETernary(_, t, x, _) => tailRecurs(t) ++ tailRecurs(x)
+  | Ast.ELetIn(_, _, _, _, body, _) => tailRecurs(body)
+  | Ast.EDo(es, _) => tailRecurs(lastDoExpr(es))
+  | Ast.EMatch(_, arms, _) => arms |> Array.flatMap(a => tailRecurs(a.body))
+  | _ => []
+}
+
+/// Does each `recur` of the loop only push to parameter `k`? Its binding is then
+/// a `const`.
+export let onlyGrows = (body, k) =>
+  let recurs = tailRecurs(body) in
+    Array.length(
+      recurs
+    ) > 0 && allOf(
+      args => Array.get(k, args) |> Option.flatMap(growOf) |> Option.isSome,
+      recurs
+    )
 
 // Whether each init is its own parameter's name at the name's own span: a
 // self tail call's loop (ADR 0202), whose state is the arrow's parameters.

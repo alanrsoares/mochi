@@ -60,7 +60,7 @@ import { braced, ctorText, externText, tagText, typeHeadText } from "./text";
 
 const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
   let i: number = 0;
-  let units: StmtUnit[] = [] as StmtUnit[];
+  const units: StmtUnit[] = [] as StmtUnit[];
   while (true) {
     {
       const $loopMatch = _Array_get(i, stmts);
@@ -75,12 +75,8 @@ const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
               ? (({ name }) => destructured(stmts, i + 1, name))(_v)
               : ([] as string[]))(stmt);
           const $recur0: number = i + 1 + length(fields);
-          const $recur1: StmtUnit[] = _Array_append(
-            { stmt: stmt, fields: fields, span: Ast.stmtSpan(stmt) },
-            units,
-          );
+          units.push({ stmt: stmt, fields: fields, span: Ast.stmtSpan(stmt) });
           i = $recur0;
-          units = $recur1;
           continue;
         }
       }
@@ -365,7 +361,7 @@ const programDoc$ = (
     })(
       (() => {
         let i: number = 0;
-        let parts: Doc[] = [] as Doc[];
+        const parts: Doc[] = [] as Doc[];
         let prevEnd: Option<number> = None as Option<number>;
         while (true) {
           {
@@ -387,10 +383,10 @@ const programDoc$ = (
                       stmtD({ ...ctx, notes: own }, unit),
                     );
                     const $recur0: number = i + 1;
-                    const $recur1: Doc[] = [...parts, ...separator(ctx.src, prevEnd, start), doc];
+                    for (const $item of [...separator(ctx.src, prevEnd, start), doc])
+                      parts.push($item);
                     const $recur2: Option<number> = Some(unit.span.end) as Option<number>;
                     i = $recur0;
-                    parts = $recur1;
                     prevEnd = $recur2;
                     continue;
                   }

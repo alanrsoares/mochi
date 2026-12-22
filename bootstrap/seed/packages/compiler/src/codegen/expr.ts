@@ -13,7 +13,7 @@ import type {
 import type { SpanAt } from "../infer/types";
 import type { EqField, ParamAnnots } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
-import type { LoopState } from "./loops";
+import type { Grow, LoopState } from "./loops";
 import type { BuiltinMatchPlan, CallForm, FusedMatch } from "./forms";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -30,6 +30,7 @@ import {
   _Array_get,
   _Array_head,
   _Array_prepend,
+  _Array_range,
   _Array_take,
   _List_concat,
   _Map_get,
@@ -90,7 +91,16 @@ import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
 import { hook1, tempName } from "./gen-ctx";
 import { collapseLambda, fillNames, genParam, paramNameSet } from "./lam-params";
-import { hasRecur, loopFitsBlock, loopState, loopStep } from "./loops";
+import {
+  GrowAll,
+  GrowPush,
+  growOf,
+  hasRecur,
+  loopFitsBlock,
+  loopState,
+  loopStep,
+  onlyGrows,
+} from "./loops";
 import {
   bindRuntime,
   callForm,
@@ -857,13 +867,39 @@ const loopParamNames: <A>(params: ({ name: string } & A)[]) => string = <A>(
     ", ",
     map((p: { name: string } & A) => p.name, params),
   );
+const genGrow = (ctx: GCtx, name: string, grow: Grow): string => {
+  const $match = grow;
+  switch ($match._tag) {
+    case "GrowPush": {
+      const { _0: xs } = $match;
+      return `${name}.push(${_Str_join(
+        ", ",
+        map((x: Expr) => genExpr$(ctx, x), xs),
+      )});`;
+    }
+    case "GrowAll": {
+      const { _0: xs } = $match;
+      const item: string = tempName(ctx, "$item");
+      return `for (const ${item} of ${genExpr$(ctx, xs)}) ${name}.push(${item});`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const genRecurTemps = (ctx: GCtx, args: Expr[], params: LoopParam[], i: number): string =>
   ((_v) =>
     _v[0]._tag === "Some" && _v[1]._tag === "Some"
       ? (([{ value: a }, { value: p }]) =>
-          ((name: string) =>
-            `const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${genExpr$(ctx, a)}; ${genRecurTemps(ctx, args, params, i + 1)}`)(
-            tempName(ctx, `$recur${show(i)}`),
+          ((step: string) => `${step} ${genRecurTemps(ctx, args, params, i + 1)}`)(
+            _Option_match(
+              growOf(a),
+              () => {
+                const name: string = tempName(ctx, `$recur${show(i)}`);
+                return `const ${suffixOr(name, hook1(ctx.annotateLetin, p.init))} = ${genExpr$(ctx, a)};`;
+              },
+              (grow) => genGrow(ctx, p.name, grow),
+            ),
           ))(
           _v as [
             Extract<[Option<Expr>, Option<LoopParam>][0], { _tag: "Some" }>,
@@ -871,15 +907,28 @@ const genRecurTemps = (ctx: GCtx, args: Expr[], params: LoopParam[], i: number):
           ],
         )
       : "")(_tuple(_Array_get(i, args), _Array_get(i, params)));
-const genRecurAssignments: <A>(ctx: GCtx, params: ({ name: string } & A)[], i: number) => string =
-  _curry(3, <A>(ctx: GCtx, params: ({ name: string } & A)[], i: number) =>
-    _Option_match(
-      _Array_get(i, params),
-      () => "",
-      (p) =>
-        `${p.name} = ${tempName(ctx, `$recur${show(i)}`)}; ${genRecurAssignments(ctx, params, i + 1)}`,
-    ),
-  );
+const genRecurAssignments: <A>(
+  ctx: GCtx,
+  args: Expr[],
+  params: ({ name: string } & A)[],
+  i: number,
+) => string = _curry(4, <A>(ctx: GCtx, args: Expr[], params: ({ name: string } & A)[], i: number) =>
+  ((_v) =>
+    _v[0]._tag === "Some" && _v[1]._tag === "Some"
+      ? (([{ value: a }, { value: p }]) =>
+          ((rest: string) =>
+            _Option_isSome(growOf(a))
+              ? rest
+              : `${p.name} = ${tempName(ctx, `$recur${show(i)}`)}; ${rest}`)(
+            genRecurAssignments(ctx, args, params, i + 1),
+          ))(
+          _v as [
+            Extract<[Option<Expr>, Option<{ name: string } & A>][0], { _tag: "Some" }>,
+            Extract<[Option<Expr>, Option<{ name: string } & A>][1], { _tag: "Some" }>,
+          ],
+        )
+      : "")(_tuple(_Array_get(i, args), _Array_get(i, params))),
+);
 const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
   const $match = e;
   switch ($match._tag) {
@@ -887,8 +936,13 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
       const { args } = $match;
       return ((_v) =>
         _v[0].length === 1 && _v[1].length === 1
-          ? (([[p], [a]]) => `${p.name} = ${genExpr$(ctx, a)}; continue;`)(_v)
-          : `${genRecurTemps(ctx, args, params, 0)}${genRecurAssignments(ctx, params, 0)}continue;`)(
+          ? (([[p], [a]]) =>
+              _Option_match(
+                growOf(a),
+                () => `${p.name} = ${genExpr$(ctx, a)}; continue;`,
+                (grow) => `${genGrow(ctx, p.name, grow)} continue;`,
+              ))(_v)
+          : `${genRecurTemps(ctx, args, params, 0)}${genRecurAssignments(ctx, args, params, 0)}continue;`)(
         _tuple(params, args),
       );
     }
@@ -963,7 +1017,17 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
       ? ""
       : _Str_join(
           " ",
-          map((p: LoopParam) => `let ${typed(p)} = ${genExpr$(ctx, p.init)};`, state),
+          _Array_flatMap(
+            (k: number) =>
+              _Option_match(
+                _Array_get(k, state),
+                () => [] as string[],
+                (p) => [
+                  `${onlyGrows(body, k) ? "const" : "let"} ${typed(p)} = ${genExpr$(ctx, p.init)};`,
+                ],
+              ),
+            _Array_range(0, length(state)),
+          ),
         );
   const binds: string = kind.snapshot
     ? `const ${_Str_join(

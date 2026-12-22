@@ -252,7 +252,7 @@ const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], R
   row: Row,
 ) => {
   let r: Row = row;
-  let acc: { label: string; ty: Ty; optional: boolean }[] = [] as {
+  const acc: { label: string; ty: Ty; optional: boolean }[] = [] as {
     label: string;
     ty: Ty;
     optional: boolean;
@@ -263,11 +263,8 @@ const rowParts: (row: Row) => [{ label: string; ty: Ty; optional: boolean }[], R
       if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType: ty, optional, rest } = $loopMatch;
         const $recur0: Row = rest;
-        const $recur1: { label: string; ty: Ty; optional: boolean }[] = concat(acc, [
-          { label: label, ty: ty, optional: optional },
-        ]);
+        acc.push({ label: label, ty: ty, optional: optional });
         r = $recur0;
-        acc = $recur1;
         continue;
       }
       {

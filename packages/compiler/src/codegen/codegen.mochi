@@ -17,7 +17,7 @@ import {
 } from "./gen-opts.mochi"
 import { hook2, tempName } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
-import { tailLoops } from "./loops.mochi"
+import { rewriteLoops } from "./loops.mochi"
 import { matchLib } from "./forms.mochi"
 import { genExtern, genImport, genType, jsDoc } from "./decls.mochi"
 import { boundNames, sourceRefs } from "./refs.mochi"
@@ -206,7 +206,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
 /// `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
 /// the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
 export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
-  let stmts = tailLoops(stmts0) in
+  let stmts = rewriteLoops(ns, stmts0) in
   let named = moduleCtx(
     stmts,
     imported,
@@ -254,7 +254,7 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
 /// `import { … } from "@mochi/runtime"` line.
 export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
   // The helpers of the code that codegen emits, after its rewrites.
-  let stmts = tailLoops(stmts0) in
+  let stmts = rewriteLoops(ns, stmts0) in
     moduleCtx(
       stmts,
       imported,
