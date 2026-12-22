@@ -76,7 +76,8 @@ The tail sum gains 8.6x on Bun and 2.7x on Node from native operators
 ([ADR 0171](adr/0171-native-operators-in-both-backends.md)) and later emitter changes.
 The other three workloads differ by less than 5%.
 
-The optional-read timings are not a remeasurement of the historical card: batch
+The optional-read timings are not a remeasurement of the
+[October investigation](optional-read-benchmark.md): batch
 warming, edge probes and the shared host driver differ from that original
 experiment. Preserve the two experiments' context rather than combining their
 timings into a new before/after ratio. The old investigation scripts retain their
