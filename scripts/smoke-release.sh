@@ -50,6 +50,15 @@ expect "wasm output runs" 0 "15" node run-wasm.js
 ts_output() { "$mochi" ts lib.mochi | tr -d '\r' | sed -e '/^$/d' -e 's/=> (\(.*\));$/=> \1;/'; }
 expect "TS output" 0 "export const double: (x: number) => number = (x: number) => x * 2;" ts_output
 
+# A type from another folder: its import needs `/` on Windows too.
+mkdir -p shapes app
+echo 'export type Side = Side(number)
+export let one = Side(1)' > shapes/side.mochi
+echo 'import { one } from "../shapes/side.mochi"
+export let sides = (n: number) => [one]' > app/sides.mochi
+"$mochi" build --emit=ts app/sides.mochi
+expect "TS type import" 0 'import type { Side } from "../shapes/side";' grep "import type" app/sides.ts
+
 echo 'let x: number = "s"' > bad.mochi
 type_error() { "$mochi" bad.mochi 2>&1; }
 expect "type error" 1 'bad.mochi:1:8: cannot unify "s" with number' type_error
