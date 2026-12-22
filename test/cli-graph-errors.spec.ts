@@ -62,3 +62,13 @@ test.each(["js", "ts", "wasm"])("mochi build --emit=%s reports an unreadable ent
     expect(err).toContain("cannot read module");
   }
 });
+
+test.each([[[]], [["ts"]], [["fmt"]]] as const)("mochi %p reports a missing file", (command) => {
+  expect(stderrOf(...command, "nope.mochi")).toBe("nope.mochi: cannot read file (ENOENT)");
+});
+
+test("mochi --help prints the usage and succeeds", () => {
+  const run = Bun.spawnSync([process.execPath, CLI, "--help"], { cwd: dir });
+  expect(run.exitCode).toBe(0);
+  expect(run.stdout.toString()).toStartWith("usage: mochi");
+});

@@ -45,7 +45,7 @@ export const portableHostSource = (): string => source;
 const embedSeedPlugin: BunPlugin = {
   name: "embed-mochi-seed",
   setup(build) {
-    build.onLoad({ filter: /seed\/loader\.ts$/ }, (args) => {
+    build.onLoad({ filter: /seed[\\/]loader\.ts$/ }, (args) => {
       if (resolve(args.path) !== SEED_LOADER_PATH) return;
       return {
         loader: "ts",

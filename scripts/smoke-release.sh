@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Runs the release binaries on a small program, in a folder outside the repo.
+#   scripts/smoke-release.sh <folder with the binaries> <expected version>
+set -euo pipefail
+bin=$(cd "$1" && pwd)
+version=$2
+ext=""
+[ -f "$bin/mochi.exe" ] && ext=".exe"
+mochi="$bin/mochi$ext"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+expect() { # <name> <wanted exit code> <wanted output> <command...>
+  local name=$1 code=$2 wanted=$3 actual status=0
+  shift 3
+  actual=$("$@") || status=$?
+  [ "$status" = "$code" ] && [ "$actual" = "$wanted" ] || {
+    printf 'FAIL %s\n  wanted (exit %s): %s\n  actual (exit %s): %s\n' "$name" "$code" "$wanted" "$status" "$actual" >&2
+    exit 1
+  }
+  echo "ok   $name"
+}
+
+expect "mochi --version" 0 "mochi $version" "$mochi" --version
+expect "mochi-lsp --version" 0 "mochi-lsp $version" "$bin/mochi-lsp$ext" --version
+
+echo 'export let double = x => x * 2' > lib.mochi
+cat > main.mochi <<'M'
+import { double } from "./lib.mochi"
+type Shape = Circle(number) | Square(number)
+let area = s => switch s { | Circle(r) => 3 * r * r | Square(a) => a * a }
+export let total = (n: number) => double(n) + area(Square(n))
+M
+echo '{"type":"module"}' > package.json
+echo 'import { total } from "./main.js"; console.log(total(3));' > run.js
+"$mochi" build main.mochi
+expect "JS output runs" 0 "15" node run.js
+
+"$mochi" build --emit=wasm main.mochi
+cat > run-wasm.js <<'J'
+import { readFileSync } from "node:fs";
+const { instance } = await WebAssembly.instantiate(readFileSync("main.wasm"));
+console.log(instance.exports.total(3));
+J
+expect "wasm output runs" 0 "15" node run-wasm.js
+
+"$mochi" ts main.mochi > /dev/null 2>&1 && { echo "FAIL ts accepts an unresolved import" >&2; exit 1; }
+# The CLI formats with Biome when it is on PATH, which drops the parentheses.
+ts_output() { "$mochi" ts lib.mochi | tr -d '\r' | sed -e '/^$/d' -e 's/=> (\(.*\));$/=> \1;/'; }
+expect "TS output" 0 "export const double: (x: number) => number = (x: number) => x * 2;" ts_output
+
+echo 'let x: number = "s"' > bad.mochi
+type_error() { "$mochi" bad.mochi 2>&1; }
+expect "type error" 1 'bad.mochi:1:8: cannot unify "s" with number' type_error

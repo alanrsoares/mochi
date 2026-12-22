@@ -1,0 +1,2 @@
+# Windows checkouts keep LF: the smoke script and the seed hashes need it.
+* text=auto eol=lf

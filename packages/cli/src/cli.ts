@@ -50,6 +50,11 @@ if (cmd === "--version" || cmd === "-V") {
   process.exit(0);
 }
 
+if (cmd === "--help" || cmd === "-h") {
+  await new Promise<void>((done) => process.stdout.write(`${USAGE}\n`, () => done()));
+  process.exit(0);
+}
+
 function formatted(source: string, language: OutputLanguage): string {
   const result = formatOutput(source, { language });
   if (isErr(result)) {
@@ -73,6 +78,16 @@ function requireArg(path: string | undefined, usage: string): string {
     process.exit(1);
   }
   return path;
+}
+
+/** The text of a source file. A missing file or a directory is an error, not a crash. */
+async function readSource(path: string): Promise<string> {
+  try {
+    return await Bun.file(path).text();
+  } catch (e) {
+    console.error(`${path}: cannot read file (${(e as NodeJS.ErrnoException).code ?? e})`);
+    process.exit(1);
+  }
 }
 
 function die(es: Diagnostic | Diagnostic[], src?: string): never {
@@ -252,7 +267,7 @@ await match(cmd)
       write ? rest[1] : rest[0],
       `usage: mochi fmt [--write] <file.mochi>\n${USAGE}`,
     );
-    const src = await Bun.file(path).text();
+    const src = await readSource(path);
     const r = format(src);
     if (isErr(r)) die(r.error, src);
     if (write) await Bun.write(path, r.value);
@@ -295,7 +310,7 @@ await match(cmd)
       rest.find((a) => !a.startsWith("-")),
       `usage: mochi ts [--open] [--no-docs] <file.mochi>\n${USAGE}`,
     );
-    const src = await Bun.file(path).text();
+    const src = await readSource(path);
     const result = compileTsSyncWith(src, "@mochi/runtime", {
       open,
       runtime: true,
@@ -351,7 +366,7 @@ await match(cmd)
       path?.startsWith("-") ? rest.find((a) => !a.startsWith("-")) : path,
       USAGE,
     );
-    const src = await Bun.file(file).text();
+    const src = await readSource(file);
     const result = compileSyncWith(src, {
       open,
       runtime: true,

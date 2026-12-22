@@ -108,6 +108,16 @@ bun run mochi build app.mochi    # compile a whole module graph
 bun run mochi fmt --write app.mochi
 ```
 
+Or, from the first release on, use the `mochi` and `mochi-lsp` binaries, which need no
+Bun or clone. Each [release](https://github.com/alanrsoares/mochi/releases) has one
+archive per platform (`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`,
+`windows-x64`):
+
+```bash
+curl -fsSL https://github.com/alanrsoares/mochi/releases/latest/download/mochi-macos-arm64.tar.gz | tar xz
+./mochi --version
+```
+
 Run the local playground with `bun run docs:dev`, or browse its
 [source](apps/docs).
 
@@ -259,3 +269,7 @@ and saving/comparing local runs.
 - [`docs/tooling.md`](docs/tooling.md) — CLI, LSP, formatter, `.d.ts`.
 - [`AGENTS.md`](AGENTS.md) — how to build and contribute.
 - [`CONTEXT.md`](CONTEXT.md) · [`docs/adr/`](docs/adr/) — vocabulary and decisions.
+
+## License
+
+[MIT](LICENSE)
