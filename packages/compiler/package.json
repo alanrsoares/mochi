@@ -15,7 +15,6 @@
     "./wasm/portable": "./src/wasm/portable.ts",
     "./extensions": "./src/extensions/options.ts",
     "./module": "./src/module/host.ts",
-    "./ctors": "./src/ast/host-ctors.ts",
     "./query": "./src/query/index.ts",
     "./errors": "./src/errors/index.ts",
     "./plugins/jsx-schema": "./src/extensions/plugins/jsx-schema.ts",
@@ -23,7 +22,6 @@
     "./prelude-virtual": "./src/prelude/prelude-virtual.ts",
     "./runtime": "./src/prelude/runtime.ts",
     "./span": "./src/ast/span.ts",
-    "./host-suggest": "./src/errors/host-suggest.ts",
     "./types": "./src/ast/types.ts"
   },
   "dependencies": {
