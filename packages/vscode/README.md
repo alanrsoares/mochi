@@ -4,7 +4,8 @@ TextMate grammar for `.mochi` files: comments, `let`/`type`/`switch`/`do`/`loop`
 `|>`, lambda `=>`, type `->`, match bars `|`, variant constructors (Uppercase idents),
 primitive types (`float`/`int`/`string`/`bool`), numbers, and JSX (tags,
 components, attributes, `{…}` holes, fragments). Plus a language server —
-diagnostics, hover, and inlay type hints — built with `bun run build:ext` from
+diagnostics, hover, completion, go to definition and type definition, references, rename,
+quick fixes, symbols and formatting — built with `bun run build:ext` from
 the repo root.
 
 ## Commands
@@ -23,12 +24,10 @@ extension setting can force them without a supporting font.
 
 The language server discovers `mochi.plugins.ts` by walking upward from each open
 `.mochi` file (same vendor list Vite / `gen-mochi-dts` import).
-The manifest must be plain ESM JavaScript (`.mjs`) — the server runs under the
-editor's Node runtime, so a `.mts` manifest would depend on Node's type-stripping
-support, which isn't a guaranteed contract. Export `default` or named `plugins`
+A `mochi.plugins.mjs` beside it is the fallback. Export `default` or named `plugins`
 (self-hosted-core plugins, ADR 0123):
 
-```js
+```ts
 import { styledCvaPlugin } from "@mochi/plugin-styled-cva";
 
 export default [styledCvaPlugin];

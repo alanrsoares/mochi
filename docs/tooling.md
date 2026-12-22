@@ -64,6 +64,9 @@ npm, so it type-checks and runs only inside this workspace.
 
 ## Mochi in a Bun TypeScript codebase
 
+The `@mochi/*` packages are not on npm yet, so this setup works only for apps inside
+this repo's workspace.
+
 Three pieces, one per phase ([ADR 0108](adr/0108-bun-mochi-loader.md)):
 
 - **Run** — bunfig `preload = ["@mochi/bun/preload"]` (or `bun --preload
@@ -102,8 +105,8 @@ bun run fixpoint       # self-host reproduces itself (stage2 ≡ stage3)
 bun run bootstrap:self-tsc  # count tsc --strict errors on the self-host (north-star: 0)
 ```
 
-`qa` / `test` omit the three graph-sized north-star specs
-(`test/bootstrap-{fixpoint-binary,seed-alias,self-tsc}.spec.ts`);
+`qa` / `test` omit the four graph-sized north-star specs
+(`test/bootstrap-{fixpoint-binary,seed-alias,self-tsc,wasm}.spec.ts`);
 `test:north-star` runs only those, and `test:full` runs both.
 
 `qa` and `qa:north-star` run their tasks at the same time with
@@ -138,7 +141,7 @@ with the frozen seed, so refresh it before `diff`. Its files are in
 ## Benchmarks
 
 ```bash
-bun run bench                     # every suite: loop, fmt, fmt:repo, single, compile (best of 8)
+bun run bench                     # every suite: loop, fmt, fmt:repo, single, compile, wasm (best of 8)
 bun run bench compile --runs 3    # one suite, fewer runs
 bun run bench --save main         # write .cache/bench/main.json
 bun run bench --compare main      # Δ of each case's best against that baseline
@@ -229,20 +232,20 @@ It re-exports `@mochi/bun/preload`, the same loader any Bun process that imports
 A spec file is top-level `test(...)` / `describe(...)` / `testEach(...)` /
 `check(...)` / `testTask(...)` / `testEachTask(...)` / `checkTask(...)`
 statements ([ADR 0087](adr/0087-expr-statements.md)).
-Compiler unit specs live next to the source (`bootstrap/*.spec.mochi`);
+Compiler unit specs live next to the source (`packages/{compiler,cli}/src/**/*.spec.mochi`);
 black-box compiler behavior lives in the ADR 0105 conformance corpus.
 Language guards are `test/*.spec.mochi`: most assert a value directly, and
 `test/support.mochi` asks the frozen seed for errors, types and emitted code.
 Host-facing façade and north-star tests stay in TypeScript under `test/`.
 
 Run `bun run test:mochi:coverage` for a coverage report scoped to the colocated
-bootstrap Mochi specs, including builtin-plugin specs. It prints function and line
+compiler Mochi specs, including builtin-plugin specs. It prints function and line
 coverage, including uncovered Mochi line ranges, and writes LCOV data to
 `coverage/mochi/lcov.info` for CI or editor integrations. It enforces a 65% function
-coverage floor and a 62% line coverage floor for `bootstrap/**/*.mochi`. Bun 1.4.4
+coverage floor and a 62% line coverage floor for `packages/{compiler,cli}/src/**/*.mochi`. Bun 1.4.4
 attributes line hits to comments, imports, and lines past EOF, so the line ratio sits
 about 2.7 points under the Bun 1.4.2 reading of the same sources; the function ratio
-does not move. Façade suites and non-bootstrap Mochi specs intentionally sit outside
+does not move. Façade suites and other Mochi specs intentionally sit outside
 this scoped gate. `bun run qa:full` runs the gate in CI.
 
 `bun install` runs `prepare` → `scripts/setup-hooks.ts` →
@@ -299,7 +302,8 @@ unbound names), filtered to the diagnostics overlapping the requested range. A f
 - **Diagnostics** — the same structured `Diagnostic` values the compiler produces,
   with spans. Compiler APIs expose these values to machine consumers; the CLI
   renders them as text and has no `--json` diagnostics option. Check/infer may emit
-  **several** diagnostics in one run (ADR 0004); lex/parse still stop at the first.
+  **several** diagnostics in one run (ADR 0004), and so does the parser
+  ([ADR 0045](adr/0045-parser-error-recovery.md)); the lexer stops at its first error.
   The LSP maps each to a `PublishDiagnostic` (range + message + `related` from labels;
   help is appended to the message). Suggestions ride along for code actions
   ([ADR 0003](adr/0003-rich-diagnostics.md), [ADR 0004](adr/0004-multi-error-diagnostics.md),
@@ -324,9 +328,9 @@ unbound names), filtered to the diagnostics overlapping the requested range. A f
   conformance runner checks their expected diagnostics (ADR 0105). A clean repo exits 0.
   Dependency inference is shared across files through a bootstrap graph cache, one per
   manifest, holding one slice per module ([ADR 0111](adr/0111-bootstrap-graph-per-module-slices.md)),
-  so each module is inferred about once per sweep (~45s for `bootstrap/`, most of it the
+  so each module is inferred about once per sweep (most of the time is the
   first cold graph). It is still seconds, not sub-second, so this is not wired into
-  `lint` (biome) or the `check` gate — it is the standalone sweep, and the shape a
+  `lint` (biome) or the `qa` gate — it is the standalone sweep, and the shape a
   `mochi check` command would take.
 - **`.d.ts`** — HM types lowered to TypeScript declarations, including declarations for
   `extern` host modules.
@@ -338,7 +342,7 @@ synthetic destructure temporaries (both excluded from hover and exports).
 Completion (`completeAt` / `moduleCompleteAt`, [ADR 0013](adr/0013-lsp-completion.md))
 lists prelude/`import * as` members, record fields, plugin-backed `tw.*` tags, JSX
 props, and the values visible at the cursor; the LSP is a thin adapter with
-`triggerCharacters: ["."]`. It runs on the self-hosted core
+`triggerCharacters: [".", '"', "'", "=", " "]`. It runs on the self-hosted core
 ([ADR 0120](adr/0120-bootstrap-completion.md)); a `CompilerPlugin`'s host-only
 `completeMembers` hook lists members of an opaque receiver such as `tw`
 ([ADR 0121](adr/0121-bootstrap-complete-members.md)).
@@ -351,7 +355,7 @@ Apps keep one typed manifest — `mochi.plugins.ts` — read by Vite, `gen-mochi
 and the LSP (the extension walks upward from each open `.mochi` file; loads only
 in a **trusted** workspace and only when the manifest resolves inside a workspace
 folder). Export `default` or named `plugins` as the self-hosted-core list
-(`CompilerPlugin[]`, from each vendor's `/bootstrap` entry); the build and every
+(`CompilerPlugin[]`, from each vendor package's main entry); the build and every
 editor query read it ([ADR 0110](adr/0110-plugin-manifest-bootstrap-first.md),
 [ADR 0123](adr/0123-manifest-drops-dx-plugins.md)). Vite may
 also import a project-specific alias (`docsVendorPlugins`, …). A legacy `mochi.plugins.mjs`

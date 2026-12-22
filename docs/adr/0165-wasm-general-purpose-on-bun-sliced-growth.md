@@ -1,6 +1,6 @@
 # 0165 — Wasm is a general-purpose target on Bun, grown slice by slice
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Amends:** [ADR 0162](0162-wasmgc-stage-1-design.md) (gates, measure of progress, binaryen)
 - **Refs:** [0053](0053-path-to-wasm3.md), [0105](0105-bootstrap-conformance-oracle.md), [0163](0163-minimum-wasm-emit-slice.md), umbrella [#214](https://github.com/alanrsoares/mochi/issues/214)

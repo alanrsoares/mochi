@@ -27,7 +27,7 @@ the compiler's own passes rather than a separate model of your code. Write
 ## One language, two clean outputs
 
 Same source. JavaScript with only the runtime helpers it uses; TypeScript with
-inferred annotations. Runtime helper definitions are omitted below.
+inferred annotations. Both use the native operators of JavaScript.
 
 <table>
 <tr><th><code>app.mochi</code></th></tr>
@@ -58,11 +58,11 @@ const greet = (user) => ((_v) => _v === true
   : _v === false
   ? `Sorry, ${user.name}`
   : (() => { throw new Error("non-exhaustive match"); })())(
-    gt(user.age, 17)
+    user.age > 17
   );
 
 const birthday = (user) =>
-  ({ ...user, age: add(user.age, 1) });
+  ({ ...user, age: user.age + 1 });
 ```
 
 </td><td>
@@ -105,13 +105,17 @@ bun install
 bun run mochi app.mochi          # compile to JS on stdout
 bun run mochi ts app.mochi       # compile to strict-clean TypeScript
 bun run mochi build app.mochi    # compile a whole module graph
+bun run mochi build --emit=wasm app.mochi  # or one WebAssembly module
 bun run mochi fmt --write app.mochi
 ```
 
-Or, from the first release on, use the `mochi` and `mochi-lsp` binaries, which need no
-Bun or clone. Each [release](https://github.com/alanrsoares/mochi/releases) has one
-archive per platform (`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`,
-`windows-x64`):
+The WebAssembly backend uses WasmGC and runs on current Bun, Node and browsers;
+[`docs/wasm.md`](docs/wasm.md) lists what it needs and its limits.
+
+There is no release yet, so a clone is the only way to run mochi today. From the first
+release on, the `mochi` and `mochi-lsp` binaries will need no Bun or clone. Each
+[release](https://github.com/alanrsoares/mochi/releases) will have one archive per
+platform (`macos-arm64`, `macos-x64`, `linux-x64`, `linux-arm64`, `windows-x64`):
 
 ```bash
 curl -fsSL https://github.com/alanrsoares/mochi/releases/latest/download/mochi-macos-arm64.tar.gz | tar xz
@@ -194,7 +198,11 @@ real programs — a CLI, Game of Life, Snake, async, multi-file module graphs.
   `.d.mochi.ts` sidecars, and enable `allowArbitraryExtensions` in `tsconfig.json`.
   Use the Bun preload or Vite plugin to run `.mochi` imports
   ([setup](docs/tooling.md#mochi-in-a-bun-typescript-codebase)).
-- **Vite plugin** for `.mochi` files in an existing app.
+- **Vite plugin** for `.mochi` files in an app.
+
+The `@mochi/*` packages are not on npm yet, so the Bun preload, the Vite plugin and the
+vendor plugins work only for apps inside this repo's workspace, such as
+[`apps/docs`](apps/docs) and [`examples/snake`](examples/snake).
 
 ## Is it real?
 
@@ -232,8 +240,11 @@ against handwritten JavaScript or TypeScript. They are microbenchmarks, not
 application throughput claims. Structural dedupe keys retain the existing scan;
 the reports include workload limits, repeat runs and regressions.
 
-For context, current emitted Mochi versus equivalent handwritten JavaScript,
-in **milliseconds per operation** (lower is better):
+For context, the JavaScript that Mochi emitted in October 2026 versus equivalent
+handwritten JavaScript, in **milliseconds per operation** (lower is better). The
+emitter has changed since: arithmetic is now native in both backends
+([ADR 0171](docs/adr/0171-native-operators-in-both-backends.md)), and these numbers were
+not measured again.
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
@@ -248,11 +259,11 @@ Bun 1.4.2 and Node 22.22.3. The pipeline filters, deduplicates, normalizes optio
 amounts and sums; both versions use the same collection stages. Each cell is the
 median of four fresh-process medians, with alternating implementation/engine
 order. See [fixtures, raw samples and run ranges](docs/runtime-comparison-benchmark.md).
-The tail sum still has substantial overhead on Bun; this table makes no
+The tail sum had substantial overhead on Bun; this table makes no
 whole-language or application throughput claim.
 
 ```bash
-bun run bench                     # compiler, formatter and direct-loop suites
+bun run bench                     # compiler, formatter, loop and wasm suites
 bun scripts/bench-dedupe-by.ts     # previous scan vs primitive projection cache
 bun scripts/bench-tail-switch.ts   # previous steps vs scalar tail switches
 bun scripts/bench-optional-read.ts # previous wrappers vs immediate-match fusion

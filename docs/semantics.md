@@ -12,8 +12,8 @@ The differential oracle, `test/wasm-oracle.spec.ts`
 ([ADR 0192](adr/0192-wasm-differential-oracle.md)), backs the rules as a whole.
 It runs the runtime cases of `test/conformance/` and the programs of
 `test/examples.spec.ts` on both backends and compares the values they compute.
-A case that wasm does not compile yet is in its allowlist, with the diagnostic
-it gets.
+A case that wasm does not compile goes in its allowlist, with the diagnostic it
+gets. The allowlist is empty now.
 
 ## Numbers
 

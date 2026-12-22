@@ -40,7 +40,7 @@ let SiteHeader = props =>
         >
           {"mochi"}
         </span>
-        <HeaderBadge label="v0.1.0" className="hidden sm:inline-flex" />
+        <HeaderBadge label="pre-release" className="hidden sm:inline-flex" />
       </div>
       <nav
         className="flex items-center gap-3 md:gap-5 font-mono text-xs text-mute"
@@ -221,7 +221,7 @@ export let App : Props -> VNode = props =>
             <SectionEyebrow>{"interop"}</SectionEyebrow>
             <SectionTitle>{"Use Mochi in your existing app"}</SectionTitle>
             <p className="mt-2 text-sm text-mute leading-relaxed max-w-xl">
-              {"Keep your UI in TypeScript. Import a Mochi function for filtering and sorting, with inferred types checked at the boundary."}
+              {"Keep your UI in TypeScript. Import a Mochi function for filtering and sorting, with inferred types checked at the boundary. The packages are not on npm yet, so this works inside the mochi repo for now."}
             </p>
           </div>
           <span className="font-mono text-2xs text-mute whitespace-nowrap">

@@ -1,13 +1,13 @@
 # 0053 — Path to Wasm 3.0 (WasmGC third backend; no Rust rewrite)
 
-- **Status:** Proposed (draft)
+- **Status:** Accepted; the backend ships ([`wasm.md`](../wasm.md))
 - **Date:** 2026-07-28
 - **Source:** conversation (owner direction); formerly `docs/PATH_TO_WASM3.md`;
   [`compiler.md`](../compiler.md); [ADR 0026](0026-codegen-ts-strict-clean-backend.md);
   [ADR 0052](0052-js-bundles-via-host-not-compiler.md)
 - **Note:** Phase 2 spike done ([Stage 0 report](../wasm/stage0-report.md)); the Stage 1
-  design and the gate amendments are in [ADR 0162](0162-wasmgc-stage-1-design.md). No
-  implementation work is scheduled. This pins the decision space so later
+  design and the gate amendments are in [ADR 0162](0162-wasmgc-stage-1-design.md). The slices
+  started with [ADR 0163](0163-minimum-wasm-emit-slice.md). This pins the decision space so later
   ADRs (semantics, core IR, emit) start from shared ground.
 
 ## Context

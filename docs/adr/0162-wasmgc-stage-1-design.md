@@ -1,6 +1,6 @@
 # 0162 — WasmGC Stage 1 design, from the Stage 0 findings
 
-- **Status:** Proposed
+- **Status:** Accepted, as amended by the slices from [ADR 0163](0163-minimum-wasm-emit-slice.md) on
 - **Date:** 2026-12-09
 - **Source:** [Stage 0 report](../wasm/stage0-report.md) ([#216](https://github.com/alanrsoares/mochi/pull/216), spike at tag `wasm-stage0-spike`, `c5ed7ee`); umbrella [#214](https://github.com/alanrsoares/mochi/issues/214)
 - **Amends:** [ADR 0053](0053-path-to-wasm3.md) (records that the phase 2 spike ran before the gates; reorders phase 1; pins the phase 3 design)

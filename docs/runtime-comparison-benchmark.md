@@ -1,8 +1,11 @@
-# Current Mochi output versus handwritten JavaScript
+# Mochi output versus handwritten JavaScript
 
-This comparison measures warmed execution of current generated JavaScript and
-equivalent handwritten JavaScript on synthetic workloads. Historical optimization
+This comparison measures warmed execution of the JavaScript that Mochi generated at
+revision `bd42ab4` (October 2026) and equivalent handwritten JavaScript on synthetic workloads. Historical optimization
 speedups are a separate experiment; they do not measure competitiveness with JS.
+The emitter has changed since: it now emits native operators
+([ADR 0171](adr/0171-native-operators-in-both-backends.md)). The results were not
+measured again.
 
 Reproduce with `bun scripts/bench-runtime-comparison.ts`. Compilation and input
 construction happen before timing. Standalone JS fixtures and raw samples are
