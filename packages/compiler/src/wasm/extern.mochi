@@ -6,6 +6,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
 import * as Boundary from "./boundary.mochi"
+import { conventionOf } from "../ast/externs.mochi"
 import { freeRefs } from "../ast/names.mochi"
 import { paramNames } from "./lift.mochi"
 import {
@@ -77,15 +78,23 @@ let recField = (tys, r, label, field) => switch r {
 
 // A `get` or `set` extern on a record is a struct op in place (ADR 0216):
 // JS reads and writes the object itself, not a converted copy.
-let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) =>
-  let label = Str.slice(10, Str.length(modName), modName) in
-    switch (Str.startsWith("mochi:get:", modName), Str.startsWith("mochi:set:", modName), ps, r) {
-      | (true, _, [XRep(rcv)], XRep(f)) => recField(tys, rcv, label, f)
-          |> Option.map(ij => let (i, j) = ij in structGet(i, j))
-      | (_, true, [XRep(rcv), XRep(f)], XUnit) => recField(tys, rcv, label, f)
-          |> Option.map(ij => let (i, j) = ij in [251, 5] ++ uleb(i) ++ uleb(j))
-      | _ => None
-    }
+let inlineOp = (modName, ps: [Context.WasmXPos], r: Context.WasmXPos, tys) => switch (conventionOf(modName), ps, r) {
+  | (Some({ word: "get", target }), [XRep(rcv)], XRep(f)) => recField(
+      tys,
+      rcv,
+      target,
+      f
+    )
+      |> Option.map(ij => let (i, j) = ij in structGet(i, j))
+  | (Some({ word: "set", target }), [XRep(rcv), XRep(f)], XUnit) => recField(
+      tys,
+      rcv,
+      target,
+      f
+    )
+      |> Option.map(ij => let (i, j) = ij in [251, 5] ++ uleb(i) ++ uleb(j))
+  | _ => None
+}
 
 // An extern as an imported function, an imported global or a struct op,
 // or why it cannot be one. A value extern (`extern pi : number`) is an

@@ -1,6 +1,15 @@
 // Expressions. The functions here call each other, so they stay in one module.
 
 import * as Ast from "../ast/ast.mochi"
+import * as Operators from "../ast/operators.mochi"
+import {
+  BACKTICK_PREC,
+  COMPOSE_PREC,
+  FAST_PIPE_PREC,
+  NEQ,
+  operatorOf,
+  PIPE_PREC
+} from "../ast/operators.mochi"
 import { exprSpan, patSpan } from "../ast/spans.mochi"
 import { labelOf } from "../ast/walk.mochi"
 import { runParseHooks } from "../extensions/extensions.mochi"
@@ -277,7 +286,6 @@ let parseLetIn = (toks, pos, hooks) =>
           p5
         ))
 
-// Binding powers — mirrors src/parser.ts's minBp precedence-climbing table.
 /// `>>` lexes as two `>` so nested type arguments close one at a time
 /// (`Map<string, Map<string, a>>`). In an expression, two touching `>` are the
 /// composition operator.
@@ -286,253 +294,173 @@ let composeAt = (toks, pos) =>
   let b = tokAt(toks, pos + 1) in
     a.tok == TGt && b.tok == TGt && a.end == b.start
 
-let PIPE_BP = 5
-let COMPOSE_BP = 6
-let OR_BP = 7
-let AND_BP = 7
-let CMP_BP = 8
-let CONCAT_BP = 10
-let ADD_BP = 10
-let BACKTICK_BP = 15
-let MUL_BP = 20
-// Method-call tightness (ADR 0073): above every infix so `a ++ x->f(y)` is
-// `a ++ f(x, y)`. `|>` stays PIPE_BP (pipeline-loose).
-let FAST_PIPE_BP = 21
+/// The operator a token writes, if it writes one.
+let operatorAt = t => switch t {
+  | TPlus => operatorOf("add")
+  | TMinus => operatorOf("sub")
+  | TStar => operatorOf("mul")
+  | TSlash => operatorOf("div")
+  | TPercent => operatorOf("mod")
+  | TAndand => operatorOf("and")
+  | TOror => operatorOf("or")
+  | TConcat => operatorOf("concat")
+  | TEqeq => operatorOf("eq")
+  | TNeq => Some(NEQ)
+  | TLt => operatorOf("lt")
+  | TLte => operatorOf("lte")
+  | TGt => operatorOf("gt")
+  | TGte => operatorOf("gte")
+  | _ => None
+}
 
-// `fnName(left, right)`, desugared infix call — every binary operator below
-// (except `>>`, whose desugaring is a lambda, and `!=`, which wraps this in
-// `not(...)`) bottoms out here.
+/// What can stand between two operands.
+type Infix =
+  | IxPipe
+  | IxFastPipe
+  | IxCompose
+  | IxBacktick
+  | IxOp(op: Operators.OperatorInfo)
+
+/// The infix form at `pos`, with how tightly it binds.
+let infixAt = (toks, pos) => switch tokAt(toks, pos).tok {
+  | TPipe => Some((IxPipe, PIPE_PREC))
+  | TTarrow => Some((IxFastPipe, FAST_PIPE_PREC))
+  | TBacktick => Some((IxBacktick, BACKTICK_PREC))
+  | TGt when composeAt(toks, pos) => Some((IxCompose, COMPOSE_PREC))
+  | t => operatorAt(t) |> Option.map(op => (IxOp(op), op.prec))
+}
+
+// Every operator is a call to its prelude function, and `!=` is `not(eq(…))`.
 //
 // The call carries `origin: Some("op")` (ADR 0161): the name is a prelude
 // operator, never a user binding that happens to share it (`let add = …`).
-let mkBinCall = (fnName, opSpan, left, right) =>
-  Ast.ECall(
-    Ast.ERef(fnName, opSpan),
-    [left, right],
-    Some("op"),
-    spanning(exprSpan(left), exprSpan(right))
-  )
+let opCall = (op: Operators.OperatorInfo, opSpan, left, right) =>
+  let whole = spanning(exprSpan(left), exprSpan(right)) in
+  let call = (fnName, args) =>
+    Ast.ECall(Ast.ERef(fnName, opSpan), args, Some("op"), whole) in
+    op == NEQ
+      ? call("not", [call("eq", [left, right])])
+      : call(op.fnName, [left, right])
 
-// Haskell-style operator sections — `(x +)` / `(+ x)` desugar to a one-param
-// lambda over the same prelude builtin every infix already lowers to (mirrors
-// src/parser.ts's OP_FN / sectionLeft / tryParseRightSection).
-let opFnName = t => switch t {
-  | TPlus => "add"
-  | TMinus => "sub"
-  | TStar => "mul"
-  | TSlash => "div"
-  | TPercent => "mod"
-  | TAndand => "and"
-  | TOror => "or"
-  | TConcat => "concat"
-  | TEqeq => "eq"
-  | TLt => "lt"
-  | TLte => "lte"
-  | TGt => "gt"
-  | TGte => "gte"
-  | _ => "eq"
-}
+// Haskell-style operator sections: `(x +)` and `(+ x)` are one-parameter
+// lambdas over the same call. `$s` never lexes as a source identifier.
+let section = (bodyOf, opSpan, whole) =>
+  Ast.ELambda([Ast.LPName("$s", None)], bodyOf(Ast.ERef("$s", opSpan)), whole)
 
-let isSectionOp = t => switch t {
-  | TPlus => true
-  | TMinus => true
-  | TStar => true
-  | TSlash => true
-  | TPercent => true
-  | TAndand => true
-  | TOror => true
-  | TConcat => true
-  | TEqeq => true
-  | TNeq => true
-  | TLt => true
-  | TLte => true
-  | TGt => true
-  | TGte => true
-  | _ => false
-}
-
-let sectionBody = (opTok, x, y, opSpan) =>
-  let full = spanning(exprSpan(x), exprSpan(y)) in
-    opTok == TNeq
-      ? Ast.ECall(
-        Ast.ERef("not", opSpan),
-        [mkBinCall("eq", opSpan, x, y)],
-        Some("op"),
-        full
-      )
-      : mkBinCall(opFnName(opTok), opSpan, x, y)
-
-// `(provided op)` — missing right operand becomes the lambda's param.
-let sectionLeft = (provided, opLt) =>
-  let opSpan = spanOf(opLt) in
-  let paramRef = Ast.ERef("$s", opSpan) in
-    Ast.ELambda(
-      [Ast.LPName("$s", None)],
-      sectionBody(opLt.tok, provided, paramRef, opSpan),
-      spanning(exprSpan(provided), opSpan)
-    )
-
-// `(op provided)` — called from just after `(`. `(- x)` stays unary negation.
-let parseRightSection = (toks, lparenSpan, pos, hooks) =>
-  let lt = tokAt(toks, pos) in
+// `(op provided)` — called from just after `(`.
+let parseRightSection = (toks, op, lparenSpan, pos, hooks) =>
+  let opSpan = spanOf(tokAt(toks, pos)) in
   let? (y, p1) = parseExpr(toks, pos + 1, hooks) in
   let? p2 = expectTok(TRparen, toks, p1) in
-  let paramRef = Ast.ERef("$s", spanOf(lt)) in
     Ok((
-      Ast.ELambda(
-        [Ast.LPName("$s", None)],
-        sectionBody(lt.tok, paramRef, y, spanOf(lt)),
+      section(
+        x => opCall(op, opSpan, x, y),
+        opSpan,
         toEnd(lparenSpan, toks, p2)
       ),
       p2
     ))
 
-// Shared left-section / bin-call fork used by every sectionable infix group.
-let binCallOrLeftSection = (toks, left, lt, pos, bp, fnName, hooks) =>
-  tokAt(toks, pos + 1).tok == TRparen
-    ? Ok({ left: sectionLeft(left, lt), p: pos + 1, matched: true })
-    : let? (right, p) = toks->parseExprBp(bp + 1, pos + 1, hooks) in
-      Ok({ left: mkBinCall(fnName, spanOf(lt), left, right), p, matched: true })
-
-let isCmpTok = t => switch t {
-  | TEqeq => true
-  | TNeq => true
-  | TLt => true
-  | TLte => true
-  | TGt => true
-  | TGte => true
-  | _ => false
-}
-
-let cmpFnName = t => switch t {
-  | TLt => "lt"
-  | TLte => "lte"
-  | TGt => "gt"
-  | TGte => "gte"
-  | _ => "eq"
-}
-
-// One step of the infix chain: tries every operator group at `left`'s
-// position, in precedence order, and reports whether one matched (so
-// `infixLoop` knows whether to keep going). Mirrors src/parser.ts's
-// `parseInfix` — `minBp` gates each group exactly like there.
-let parseInfix = (toks, minBp, left, pos, hooks) =>
+// Parses the infix form `infix`, which starts at `pos`, onto `left`.
+let parseInfix = (toks, infix, left, pos, hooks) =>
   let lt = tokAt(toks, pos) in
-    lt.tok == TPipe && PIPE_BP >= minBp
-      ? let? (right, p) = parseAtomOrCall(toks, pos + 1, hooks) in
-        Ok(
-          {
-            left: Ast.EPipe(
+    switch infix {
+      | IxPipe => let? (right, p) = parseAtomOrCall(toks, pos + 1, hooks) in
+          Ok((
+            Ast.EPipe(
               left,
               right,
               false,
               spanning(exprSpan(left), exprSpan(right))
             ),
-            p,
-            matched: true
-          }
-        )
-      : lt.tok == TTarrow && FAST_PIPE_BP >= minBp
-      ? let? (right, p) = parseAtomOrCall(toks, pos + 1, hooks) in
-        // Retained as a node, not desugared: the arg-prepending lowering happens
-        // in infer/codegen, so the formatter can still print `a -> f(b)`.
-        switch right {
-          | Ast.ECall(_, _, _, rightSpan) => Ok(
-              {
-                left: Ast.EPipe(
+            p
+          ))
+      | IxFastPipe => let? (right, p) = parseAtomOrCall(toks, pos + 1, hooks) in
+          // Retained as a node, not desugared: the arg-prepending lowering happens
+          // in infer/codegen, so the formatter can still print `a -> f(b)`.
+          switch right {
+            | Ast.ECall(_, _, _, rightSpan) => Ok((
+                Ast.EPipe(
                   left,
                   right,
                   true,
                   spanning(exprSpan(left), rightSpan)
                 ),
-                p,
-                matched: true
-              }
-            )
-          | _ => errAt(
-              "fast pipe needs a call on the right, like `a -> f(b)`; use `|>` for a bare function or operator section, like `a |> f` or `a |> (+ 3)`",
-              lt
-            )
-        }
-      : composeAt(toks, pos) && COMPOSE_BP >= minBp
-      ? let? (right, p) = toks->parseExprBp(COMPOSE_BP + 1, pos + 2, hooks) in
-      let opSpan = { start: lt.start, end: lt.start + 2 } in
-      let xRef = Ast.ERef("$x", opSpan) in
-      // Its own span: the span table keys types by span, and `left` has one.
-      let innerCall = Ast.ECall(
-        left,
-        [xRef],
-        None,
-        spanning(exprSpan(left), opSpan)
-      ) in
-      let outerCall = Ast.ECall(
-        right,
-        [innerCall],
-        None,
-        spanning(exprSpan(left), exprSpan(right))
-      ) in
-      let fn = Ast.ELambda(
-        [Ast.LPName("$x", None)],
-        outerCall,
-        spanning(exprSpan(left), exprSpan(right))
-      ) in
-        Ok({ left: fn, p, matched: true })
-      : isCmpTok(lt.tok) && !composeAt(toks, pos) && CMP_BP >= minBp
-      ? tokAt(toks, pos + 1).tok == TRparen
-        ? Ok({ left: sectionLeft(left, lt), p: pos + 1, matched: true })
-        : let? (right, p) = toks->parseExprBp(CMP_BP + 1, pos + 1, hooks) in
-        let opSpan = spanOf(lt) in
-        let inner = mkBinCall(cmpFnName(lt.tok), opSpan, left, right) in
-        let result = lt.tok == TNeq
-          ? Ast.ECall(
-            Ast.ERef("not", opSpan),
-            [inner],
-            Some("op"),
-            spanning(exprSpan(left), exprSpan(right))
-          )
-          : inner in
-          Ok({ left: result, p, matched: true })
-      : lt.tok == TAndand || lt.tok == TOror && (lt.tok == TAndand
-        ? AND_BP
-        : OR_BP) >= minBp
-      ? let bp = lt.tok == TAndand ? AND_BP : OR_BP in
-      let fnName = lt.tok == TAndand ? "and" : "or" in
-        toks->binCallOrLeftSection(left, lt, pos, bp, fnName, hooks)
-      : lt.tok == TConcat && CONCAT_BP >= minBp
-      ? toks->binCallOrLeftSection(left, lt, pos, CONCAT_BP, "concat", hooks)
-      : lt.tok == TBacktick && BACKTICK_BP >= minBp
-      ? let? (fnExpr, p1) = parseAtomOrCall(toks, pos + 1, hooks) in
-      let? p2 = expectTok(TBacktick, toks, p1) in
-      let? (right, p3) = toks->parseExprBp(BACKTICK_BP + 1, p2, hooks) in
-        Ok(
-          {
-            left: Ast.ECall(
+                p
+              ))
+            | _ => errAt(
+                "fast pipe needs a call on the right, like `a -> f(b)`; use `|>` for a bare function or operator section, like `a |> f` or `a |> (+ 3)`",
+                lt
+              )
+          }
+      | IxCompose => let? (right, p) = toks->parseExprBp(
+          COMPOSE_PREC + 1,
+          pos + 2,
+          hooks
+        ) in
+        let opSpan = { start: lt.start, end: lt.start + 2 } in
+        let whole = spanning(exprSpan(left), exprSpan(right)) in
+        // Its own span: the span table keys types by span, and `left` has one.
+        let innerCall = Ast.ECall(
+          left,
+          [Ast.ERef("$x", opSpan)],
+          None,
+          spanning(exprSpan(left), opSpan)
+        ) in
+          Ok((
+            Ast.ELambda(
+              [Ast.LPName("$x", None)],
+              Ast.ECall(right, [innerCall], None, whole),
+              whole
+            ),
+            p
+          ))
+      | IxBacktick => let? (fnExpr, p1) = parseAtomOrCall(
+          toks,
+          pos + 1,
+          hooks
+        ) in
+        let? p2 = expectTok(TBacktick, toks, p1) in
+        let? (right, p3) = toks->parseExprBp(BACKTICK_PREC + 1, p2, hooks) in
+          Ok((
+            Ast.ECall(
               fnExpr,
               [left, right],
               None,
               spanning(exprSpan(left), exprSpan(right))
             ),
-            p: p3,
-            matched: true
-          }
-        )
-      : lt.tok == TPlus || lt.tok == TMinus && ADD_BP >= minBp
-      ? let fnName = lt.tok == TPlus ? "add" : "sub" in
-        toks->binCallOrLeftSection(left, lt, pos, ADD_BP, fnName, hooks)
-      : lt.tok == TStar || (lt.tok == TSlash || lt.tok == TPercent) && MUL_BP >= minBp
-      ? let fnName = lt.tok == TStar
-        ? "mul"
-        : lt.tok == TSlash
-        ? "div"
-        : "mod" in
-        toks->binCallOrLeftSection(left, lt, pos, MUL_BP, fnName, hooks)
-      : Ok({ left, p: pos, matched: false })
+            p3
+          ))
+      | IxOp(op) => let opSpan = spanOf(lt) in
+          tokAt(toks, pos + 1).tok == TRparen
+            ? Ok((
+              section(
+                y => opCall(op, opSpan, left, y),
+                opSpan,
+                spanning(exprSpan(left), opSpan)
+              ),
+              pos + 1
+            ))
+            : let? (right, p) = toks->parseExprBp(
+              op.prec + 1,
+              pos + 1,
+              hooks
+            ) in
+              Ok((opCall(op, opSpan, left, right), p))
+    }
 
-let infixLoop = (toks, minBp, left, pos, hooks) =>
-  let? res = toks->parseInfix(minBp, left, pos, hooks) in
-    res.matched
-      ? toks->infixLoop(minBp, res.left, res.p, hooks)
-      : Ok((res.left, res.p))
+// Every infix form is left-associative: a form that binds at least as tightly
+// as `minBp` takes what is parsed so far as its left operand.
+let infixLoop = (toks, minBp, left, pos, hooks) => switch infixAt(toks, pos) {
+  | Some((infix, prec)) when prec >= minBp => let? (next, p) = toks->parseInfix(
+      infix,
+      left,
+      pos,
+      hooks
+    ) in
+      toks->infixLoop(minBp, next, p, hooks)
+  | _ => Ok((left, pos))
+}
 
 // cond ? then : else — binds looser than every operator (only tried at
 // minBp 0), right-associative via the recursive parseExpr in the else
@@ -690,6 +618,31 @@ let parseAtomOrCall = (toks, pos, hooks) =>
       : let? (e, p) = toks->parseAtom(pos, hooks) in
         toks->postfixLoop(e, p, hooks)
 
+// `()` is the unit value (ADR 0054), `(+ x)` a right section, `(a, b)` a tuple
+// and a lone `(a)` grouping. `() => e` and `f()` never reach here.
+let parseParen = (toks, pos, hooks) =>
+  let sp = spanOf(tokAt(toks, pos)) in
+  let nxt = tokAt(toks, pos + 1).tok in
+    nxt == TRparen
+      ? Ok((Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2))
+      : switch nxt == TMinus ? None : operatorAt(nxt) {
+        | Some(op) =>
+          // `(- x)` stays unary negation, so `-` has no right section.
+          toks->parseRightSection(op, sp, pos + 1, hooks)
+        | None => let? (first, p) = parseExpr(toks, pos + 1, hooks) in
+            tokAt(toks, p).tok == TComma
+              ? let? (elements, p2) = sepByH(
+                parseExpr,
+                toks,
+                p + 1,
+                [first],
+                hooks
+              ) in
+              let? p3 = expectTok(TRparen, toks, p2) in
+                Ok((Ast.ETuple(elements, toEnd(sp, toks, p3)), p3))
+              : expectTok(TRparen, toks, p) |> Result.map(p2 => (first, p2))
+      }
+
 let parseAtom = (toks, pos, hooks) =>
   let lt = toks->tokAt(pos) in
   let sp = spanOf(lt) in
@@ -714,30 +667,7 @@ let parseAtom = (toks, pos, hooks) =>
                 | TBool(value) => Ok((Ast.EBool(value, sp), pos + 1))
                 | TStr(value) => Ok((Ast.EStr(value, sp), pos + 1))
                 | TId(name) => Ok((Ast.ERef(name, sp), pos + 1))
-                | TLparen =>
-                  // `()` is the unit value (ADR 0054) — checked first: a right section
-                  // needs an operator here, and `() => e` / `f()` were already routed
-                  // to the lambda / postfix-call paths.
-                  // `(+ x)` right section before ordinary grouping/tuple — `(- x)` stays
-                  // unary negation (minus is excluded here).
-                  let nxt = tokAt(toks, pos + 1) in
-                    nxt.tok == TRparen
-                      ? Ok((Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2))
-                      : isSectionOp(nxt.tok) && nxt.tok != TMinus
-                      ? toks->parseRightSection(sp, pos + 1, hooks)
-                      : let? (first, p) = parseExpr(toks, pos + 1, hooks) in
-                        tokAt(toks, p).tok == TComma
-                          ? let? (elements, p2) = sepByH(
-                            parseExpr,
-                            toks,
-                            p + 1,
-                            [first],
-                            hooks
-                          ) in
-                          let? p3 = expectTok(TRparen, toks, p2) in
-                            Ok((Ast.ETuple(elements, toEnd(sp, toks, p3)), p3))
-                          : expectTok(TRparen, toks, p)
-                            |> Result.map(p2 => (first, p2))
+                | TLparen => toks->parseParen(pos, hooks)
                 | t => errAt("unexpected token ${tokName(t)}", lt)
               }
           }

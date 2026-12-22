@@ -1,0 +1,44 @@
+// What an `extern` says about its host. A JS convention, such as
+// `extern now : () -> number = send "now"`, has no module: the AST holds it in
+// the module field as `mochi:<word>:<target>`. Only this module knows that text.
+
+import * as Ast from "./ast.mochi"
+
+let words = [
+  "global",
+  "send",
+  "get",
+  "set",
+  "new",
+  "variadic",
+  "get_index",
+  "set_index"
+]
+
+/// Whether a word after `=` in an `extern` names a JS convention.
+export let isConvention = word => Array.contains(word, words)
+
+/// The module field of a convention. `target` is the property or global it uses.
+export let conventionModule = (word, target) => "mochi:${word}:${target}"
+
+/// The convention that a module field holds, or `None` for a real module.
+export let conventionOf = modName =>
+  Str.startsWith("mochi:", modName)
+    ? words
+      |> Array.find(w => Str.startsWith(conventionModule(w, ""), modName))
+      |> Option.map(word =>
+        {
+          word,
+          target: Str.slice(
+            Str.length(conventionModule(word, "")),
+            Str.length(modName),
+            modName
+          )
+        })
+    : None
+
+/// The number of arrows in a signature (`a -> b -> c` has 2).
+export let arrowArity = te => switch te {
+  | Ast.TyArrow(_, to, _) => 1 + arrowArity(to)
+  | _ => 0
+}

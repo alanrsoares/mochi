@@ -34,6 +34,8 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "walk",
       "names",
       "pipe",
+      "operators",
+      "externs",
       "check",
       "driver",
       "gen-opts",

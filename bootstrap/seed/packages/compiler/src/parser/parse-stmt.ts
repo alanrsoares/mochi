@@ -25,7 +25,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { patSpan, typeSpan } from "../ast/spans";
+import { arrowArity, conventionModule, isConvention } from "../ast/externs";
+import { typeSpan } from "../ast/spans";
 import {
   tokAt,
   spanOf,
@@ -74,21 +75,6 @@ const isSpreadSig: (te: TypeExpr) => boolean = (te: TypeExpr) =>
       : _v._tag === "TyArrow" && _v.from._tag === "TyList"
         ? true
         : false)(te);
-/**
- * Top-level arrow spine length (`a -> b -> c` → 2).
- */
-const arrowArity: (te: TypeExpr) => number = (te: TypeExpr) => {
-  const $match = te;
-  switch ($match._tag) {
-    case "TyArrow": {
-      const { to } = $match;
-      return 1 + arrowArity(to);
-    }
-    default: {
-      return 0;
-    }
-  }
-};
 const parseCtorField$ = (toks: LocTok[], pos: number): Result<[CtorField, number], PErr> => {
   const isLabel: boolean = ((_v) =>
     _v._tag === "TId" ? tokAt(toks, pos + 1).tok._tag === "TColon" : false)(tokAt(toks, pos).tok);
@@ -381,6 +367,18 @@ const parseType = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> =>
     expectTok(TType as Tok, toks, pos),
   );
 };
+const startsConvention: (t: Tok) => boolean = (t: Tok) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TId": {
+      const { value: word } = $match;
+      return isConvention(word);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> => {
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
@@ -423,14 +421,7 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                               ((isCurried: boolean) =>
                                 ((pConv: number) =>
                                   ((nextTok: Tok) =>
-                                    eq(nextTok, TId("global")) ||
-                                    eq(nextTok, TId("send")) ||
-                                    eq(nextTok, TId("get")) ||
-                                    eq(nextTok, TId("set")) ||
-                                    eq(nextTok, TId("new")) ||
-                                    eq(nextTok, TId("variadic")) ||
-                                    eq(nextTok, TId("get_index")) ||
-                                    eq(nextTok, TId("set_index"))
+                                    startsConvention(nextTok)
                                       ? isCurried
                                         ? (errAt(
                                             "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
@@ -466,7 +457,10 @@ const parseExtern = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
                                                                       nm.span,
                                                                       params,
                                                                       t,
-                                                                      `mochi:${convention.name}:${first}`,
+                                                                      conventionModule(
+                                                                        convention.name,
+                                                                        first,
+                                                                      ),
                                                                       second,
                                                                       false,
                                                                       false,

@@ -1,7 +1,12 @@
 // Top-level statements. One can desugar to several, so `parseStmt` returns a list.
 
 import * as Ast from "../ast/ast.mochi"
-import { patSpan, typeSpan } from "../ast/spans.mochi"
+import {
+  arrowArity,
+  conventionModule,
+  isConvention
+} from "../ast/externs.mochi"
+import { typeSpan } from "../ast/spans.mochi"
 import {
   tokAt,
   spanOf,
@@ -46,12 +51,6 @@ let isSpreadSig = te => switch te {
   | Ast.TyArrow(Ast.TyList(_, _), Ast.TyArrow(_, _, _), _) => false
   | Ast.TyArrow(Ast.TyList(_, _), _, _) => true
   | _ => false
-}
-
-/// Top-level arrow spine length (`a -> b -> c` → 2).
-let arrowArity = te => switch te {
-  | Ast.TyArrow(_, to, _) => 1 + arrowArity(to)
-  | _ => 0
 }
 
 // A constructor field: `type` (positional) or `label: type` — one token of
@@ -232,6 +231,11 @@ let parseType = (toks, pos) =>
               p4
             ))
 
+let startsConvention = t => switch t {
+  | TId(word) => isConvention(word)
+  | _ => false
+}
+
 // extern name : type = "module" "export"; contextual JS conventions mirror src/parser.ts.
 let parseExtern = (toks, pos) =>
   let start = spanOf(toks->tokAt(pos)) in
@@ -268,19 +272,7 @@ let parseExtern = (toks, pos) =>
       let isCurried = tokAt(toks, p5).tok == TId("curried") in
       let pConv = isCurried ? p5 + 1 : p5 in
       let nextTok = tokAt(toks, pConv).tok in
-        nextTok == TId(
-          "global"
-        ) || nextTok == TId(
-          "send"
-        ) || nextTok == TId(
-          "get"
-        ) || nextTok == TId(
-          "set"
-        ) || nextTok == TId(
-          "new"
-        ) || nextTok == TId(
-          "variadic"
-        ) || nextTok == TId("get_index") || nextTok == TId("set_index")
+        startsConvention(nextTok)
           ? isCurried
             ? errAt(
               "'curried' applies to a module extern, not a JS convention — give the host's module and export instead",
@@ -317,7 +309,7 @@ let parseExtern = (toks, pos) =>
                   nm.span,
                   params,
                   t,
-                  "mochi:${convention.name}:${first}",
+                  conventionModule(convention.name, first),
                   second,
                   false,
                   false,

@@ -20,6 +20,7 @@ import type {
 import type { SpanAt } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi } from "./format-api";
+import type { OperatorInfo } from "../ast/operators";
 
 export type Comment = {
   start: number;
@@ -135,6 +136,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { conventionOf } from "../ast/externs";
+import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC } from "../ast/operators";
 import { slotExpr } from "../ast/walk";
 import { exprSpan } from "../ast/spans";
 import {
@@ -292,18 +295,6 @@ const tagLine: <A>(ctors: ({ tagKey: string } & A)[]) => Doc[] = <A>(
   );
 const generics: (params: string[]) => string = (params: string[]) =>
   length(params) === 0 ? "" : `<${_Str_join(", ", params)}>`;
-/**
- * `extern x : T = "mod" "name"`, or one of the host conventions
- * (`global`/`send`/`get`/`set`/`new`/`variadic`/`get_index`/`set_index`), which print without the module string.
- */
-const conventionOf: (module: string) => Option<string> = (module: string) =>
-  _Array_get(
-    0,
-    filter(
-      (c: string) => _Str_startsWith(`mochi:${c}:`, module),
-      ["global", "send", "get", "set", "new", "variadic", "get_index", "set_index"],
-    ),
-  );
 const externStmt$ = (
   name: string,
   params: string[],
@@ -313,22 +304,26 @@ const externStmt$ = (
   curried: boolean,
 ): string => {
   const head: string = `extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = `;
-  return _Option_match(
-    conventionOf(module),
-    () => `${head}${curried ? "curried " : ""}${strLit(module)} ${strLit(imported)}`,
-    (convention) => {
-      const first: string = _Str_slice(
-        _Str_length(`mochi:${convention}:`),
-        _Str_length(module),
-        module,
-      );
-      const second: string = imported === "" ? "" : ` ${strLit(imported)}`;
-      return convention === "get_index" || convention === "set_index"
-        ? `${head}${convention}`
-        : `${head}${convention} ${strLit(first)}${second}`;
-    },
-  );
+  return ((_v) =>
+    _v._tag === "None"
+      ? `${head}${curried ? "curried " : ""}${strLit(module)} ${strLit(imported)}`
+      : _v._tag === "Some" && _v.value.word === "get_index"
+        ? `${head}get_index`
+        : _v._tag === "Some" && _v.value.word === "set_index"
+          ? `${head}set_index`
+          : _v._tag === "Some"
+            ? (({ value: { word, target } }) =>
+                ((second: string) => `${head}${word} ${strLit(target)}${second}`)(
+                  imported === "" ? "" : ` ${strLit(imported)}`,
+                ))(_v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(conventionOf(module));
 };
+/**
+ * `extern x : T = "mod" "name"`, or a JS convention, which prints without the
+ * module string.
+ */
 export const externStmt: _Curry<
   [
     name: string,
@@ -1395,54 +1390,6 @@ const etaCalleeArity = (ctx: Ctx, fn: Expr): Option<number> => {
     }
   }
 };
-const PIPE_PREC: number = 5;
-const FAST_PIPE_PREC: number = 21;
-const NEQ_PREC: number = 8;
-const CONCAT_PREC: number = 10;
-const binOpInfo: (name: string) => Option<{ symbol: string; prec: number }> = (name: string) =>
-  ((_v) =>
-    _v === "or"
-      ? (Some({ symbol: "||", prec: 7 }) as Option<{ symbol: string; prec: number }>)
-      : _v === "and"
-        ? (Some({ symbol: "&&", prec: 7 }) as Option<{ symbol: string; prec: number }>)
-        : _v === "eq"
-          ? (Some({ symbol: "==", prec: 8 }) as Option<{ symbol: string; prec: number }>)
-          : _v === "lt"
-            ? (Some({ symbol: "<", prec: 8 }) as Option<{ symbol: string; prec: number }>)
-            : _v === "lte"
-              ? (Some({ symbol: "<=", prec: 8 }) as Option<{ symbol: string; prec: number }>)
-              : _v === "gt"
-                ? (Some({ symbol: ">", prec: 8 }) as Option<{ symbol: string; prec: number }>)
-                : _v === "gte"
-                  ? (Some({ symbol: ">=", prec: 8 }) as Option<{ symbol: string; prec: number }>)
-                  : _v === "concat"
-                    ? (Some({ symbol: "++", prec: 10 }) as Option<{ symbol: string; prec: number }>)
-                    : _v === "add"
-                      ? (Some({ symbol: "+", prec: 10 }) as Option<{
-                          symbol: string;
-                          prec: number;
-                        }>)
-                      : _v === "sub"
-                        ? (Some({ symbol: "-", prec: 10 }) as Option<{
-                            symbol: string;
-                            prec: number;
-                          }>)
-                        : _v === "mul"
-                          ? (Some({ symbol: "*", prec: 20 }) as Option<{
-                              symbol: string;
-                              prec: number;
-                            }>)
-                          : _v === "div"
-                            ? (Some({ symbol: "/", prec: 20 }) as Option<{
-                                symbol: string;
-                                prec: number;
-                              }>)
-                            : _v === "mod"
-                              ? (Some({ symbol: "%", prec: 20 }) as Option<{
-                                  symbol: string;
-                                  prec: number;
-                                }>)
-                              : (None as Option<{ symbol: string; prec: number }>))(name);
 const isLambdaExpr: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -1490,14 +1437,14 @@ const isOpenEnded = (cts: Ctx, e: Expr): boolean => {
     }
   }
 };
-const binOpFor = (fn: Expr, args: Expr[]): Option<{ symbol: string; prec: number }> =>
+const binOpFor = (fn: Expr, args: Expr[]): Option<OperatorInfo> =>
   ((_v) =>
     _v[0]._tag === "ERef" && _v[1].length === 2
-      ? (([{ name }]) => binOpInfo(name))(
+      ? (([{ name }]) => operatorOf(name))(
           _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
         )
-      : (None as Option<{ symbol: string; prec: number }>))(_tuple(fn, args));
-const binOpOf: (e: Expr) => Option<{ symbol: string; prec: number }> = (e: Expr) => {
+      : (None as Option<OperatorInfo>))(_tuple(fn, args));
+const binOpOf: (e: Expr) => Option<OperatorInfo> = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
     case "ECall": {
@@ -1505,7 +1452,7 @@ const binOpOf: (e: Expr) => Option<{ symbol: string; prec: number }> = (e: Expr)
       return binOpFor(fn, args);
     }
     default: {
-      return None as Option<{ symbol: string; prec: number }>;
+      return None as Option<OperatorInfo>;
     }
   }
 };
@@ -1585,7 +1532,7 @@ const infixPrec: (e: Expr) => Option<number> = (e: Expr) =>
           _Option_match(
             neqOperands(e),
             () => None as Option<number>,
-            () => Some(NEQ_PREC) as Option<number>,
+            () => Some(NEQ.prec) as Option<number>,
           ),
         (info) => Some(info.prec) as Option<number>,
       ),
@@ -1629,7 +1576,7 @@ const concatSegmentsFrom = (e: Expr, acc: Expr[]): Expr[] =>
           },
         )
       : _Array_prepend(e, acc))(e);
-const concatD = (cts: Ctx, l: Expr, r: Expr): Doc =>
+const concatD = (cts: Ctx, prec: number, l: Expr, r: Expr): Doc =>
   ((_v) =>
     _v.length === 0
       ? txt("")
@@ -1637,11 +1584,11 @@ const concatD = (cts: Ctx, l: Expr, r: Expr): Doc =>
         ? (([head, ...rest]) =>
             group(
               cat([
-                binOperandD(cts, head, CONCAT_PREC, false),
+                binOperandD(cts, head, prec, false),
                 indent(
                   cat(
                     map(
-                      (s: Expr) => cat([line, txt("++ "), binOperandD(cts, s, CONCAT_PREC, true)]),
+                      (s: Expr) => cat([line, txt("++ "), binOperandD(cts, s, prec, true)]),
                       rest,
                     ),
                   ),
@@ -1658,9 +1605,9 @@ const binaryD = (cts: Ctx, fn: Expr, args: Expr[]): Option<Doc> =>
           Some(
             group(
               cat([
-                binOperandD(cts, l, NEQ_PREC, false),
+                binOperandD(cts, l, NEQ.prec, false),
                 txt(" != "),
-                binOperandD(cts, r, NEQ_PREC, true),
+                binOperandD(cts, r, NEQ.prec, true),
               ]),
             ),
           ) as Option<Doc>)(_v as Extract<Option<[Expr, Expr]>, { _tag: "Some" }>)
@@ -1673,7 +1620,7 @@ const binaryD = (cts: Ctx, fn: Expr, args: Expr[]): Option<Doc> =>
                 _v.length === 2
                   ? (([l, r]) =>
                       info.symbol === "++"
-                        ? (Some(concatD(cts, l, r)) as Option<Doc>)
+                        ? (Some(concatD(cts, info.prec, l, r)) as Option<Doc>)
                         : (Some(
                             group(
                               cat([
@@ -1901,35 +1848,29 @@ const isRef = (e: Expr, name: string): boolean => {
     }
   }
 };
-const sectionInfix: (body: Expr) => Option<[{ symbol: string; prec: number }, Expr, Expr]> = (
-  body: Expr,
-) =>
+const sectionInfix: (body: Expr) => Option<[OperatorInfo, Expr, Expr]> = (body: Expr) =>
   ((_v) =>
     _v._tag === "Some"
-      ? (({ value: [l, r] }) =>
-          Some(_tuple({ symbol: "!=", prec: NEQ_PREC }, l, r)) as Option<
-            [{ symbol: string; prec: number }, Expr, Expr]
-          >)(_v as Extract<Option<[Expr, Expr]>, { _tag: "Some" }>)
+      ? (({ value: [l, r] }) => Some(_tuple(NEQ, l, r)) as Option<[OperatorInfo, Expr, Expr]>)(
+          _v as Extract<Option<[Expr, Expr]>, { _tag: "Some" }>,
+        )
       : _v._tag === "None"
         ? _Option_match(
             binOpOf(body),
-            () => None as Option<[{ symbol: string; prec: number }, Expr, Expr]>,
+            () => None as Option<[OperatorInfo, Expr, Expr]>,
             (info) =>
               ((_v) =>
                 _v._tag === "ECall" && _v.args.length === 2
                   ? (({ args: [l, r] }) =>
-                      Some(_tuple(info, l, r)) as Option<
-                        [{ symbol: string; prec: number }, Expr, Expr]
-                      >)(_v as Extract<Expr, { _tag: "ECall" }>)
-                  : (None as Option<[{ symbol: string; prec: number }, Expr, Expr]>))(body),
+                      Some(_tuple(info, l, r)) as Option<[OperatorInfo, Expr, Expr]>)(
+                      _v as Extract<Expr, { _tag: "ECall" }>,
+                    )
+                  : (None as Option<[OperatorInfo, Expr, Expr]>))(body),
           )
         : (() => {
             throw new Error("non-exhaustive match");
           })())(neqOperands(body));
-const sectionParts = (
-  params: LamParam[],
-  body: Expr,
-): Option<[{ symbol: string; prec: number }, Expr, Expr]> =>
+const sectionParts = (params: LamParam[], body: Expr): Option<[OperatorInfo, Expr, Expr]> =>
   ((_v) =>
     _v.length === 1
       ? (([only]) =>
@@ -1937,21 +1878,14 @@ const sectionParts = (
             ? ((_v) =>
                 _v._tag === "Some" &&
                 (({ value: [, l, r] }) => eq(isRef(l, "$s"), isRef(r, "$s")))(
-                  _v as Extract<
-                    Option<[{ symbol: string; prec: number }, Expr, Expr]>,
-                    { _tag: "Some" }
-                  >,
+                  _v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>,
                 )
-                  ? (({ value: [, l, r] }) =>
-                      None as Option<[{ symbol: string; prec: number }, Expr, Expr]>)(
-                      _v as Extract<
-                        Option<[{ symbol: string; prec: number }, Expr, Expr]>,
-                        { _tag: "Some" }
-                      >,
+                  ? (({ value: [, l, r] }) => None as Option<[OperatorInfo, Expr, Expr]>)(
+                      _v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>,
                     )
                   : ((parts) => parts)(_v))(sectionInfix(body))
-            : (None as Option<[{ symbol: string; prec: number }, Expr, Expr]>))(_v)
-      : (None as Option<[{ symbol: string; prec: number }, Expr, Expr]>))(params);
+            : (None as Option<[OperatorInfo, Expr, Expr]>))(_v)
+      : (None as Option<[OperatorInfo, Expr, Expr]>))(params);
 const sectionOf = (cts: Ctx, params: LamParam[], body: Expr): Option<Doc> =>
   ((_v) =>
     _v._tag === "None"
@@ -1965,7 +1899,7 @@ const sectionOf = (cts: Ctx, params: LamParam[], body: Expr): Option<Doc> =>
               : (Some(
                   cat([txt("("), binOperandD(cts, l, info.prec, false), txt(` ${info.symbol})`)]),
                 ) as Option<Doc>))(
-            _v as Extract<Option<[{ symbol: string; prec: number }, Expr, Expr]>, { _tag: "Some" }>,
+            _v as Extract<Option<[OperatorInfo, Expr, Expr]>, { _tag: "Some" }>,
           )
         : (() => {
             throw new Error("non-exhaustive match");

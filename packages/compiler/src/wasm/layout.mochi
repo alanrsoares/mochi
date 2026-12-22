@@ -8,6 +8,7 @@ import * as Types from "../infer/types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
 import * as Code from "./code.mochi"
 import { keysOf, builtinDeclsFor } from "../ast/ctors.mochi"
+import { conventionOf } from "../ast/externs.mochi"
 import { noSubst, applyTy, matchTy } from "./mono.mochi"
 import {
   RRef,
@@ -788,15 +789,14 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   let muts = Set.fromArray(
     stmts
       |> Array.flatMap(st => switch st {
-        | Ast.SExtern(name, _, _, _, modName, _, _, _, _, _) when Str.startsWith("mochi:set:", modName) => Map.get(
-            name,
-            env
-          )
-            |> Option.flatMap(sc => paramTys(sc.ty, 1))
-            |> Option.flatMap(Array.head)
-            |> Option.flatMap(t => tyKey(t, bases))
-            |> Option.mapOr([], k =>
-              ["${k}.${Str.slice(10, Str.length(modName), modName)}"])
+        | Ast.SExtern(name, _, _, _, modName, _, _, _, _, _) => switch conventionOf(modName) {
+            | Some({ word: "set", target }) => Map.get(name, env)
+                |> Option.flatMap(sc => paramTys(sc.ty, 1))
+                |> Option.flatMap(Array.head)
+                |> Option.flatMap(t => tyKey(t, bases))
+                |> Option.mapOr([], k => ["${k}.${target}"])
+            | _ => []
+          }
         | _ => []
       })
   ) in

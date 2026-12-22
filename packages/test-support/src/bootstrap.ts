@@ -255,6 +255,8 @@ const CTOR_MODULES = [
   "walk",
   "names",
   "pipe",
+  "operators",
+  "externs",
   "suggest",
   "ctors",
   "usefulness",

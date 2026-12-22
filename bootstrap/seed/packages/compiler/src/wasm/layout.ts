@@ -103,8 +103,6 @@ import {
   _Set_has,
   _Str_join,
   _Str_length,
-  _Str_slice,
-  _Str_startsWith,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -147,6 +145,7 @@ import * as Types from "../infer/types";
 import * as Schemes from "../infer/schemes";
 import * as Code from "./code";
 import { keysOf, builtinDeclsFor } from "../ast/ctors";
+import { conventionOf } from "../ast/externs";
 import { noSubst, applyTy, matchTy } from "./mono";
 import {
   RRef,
@@ -1429,29 +1428,37 @@ export const collectTypes: <A>(
           indexed(fnShapes),
         );
         const muts: Set<string> = _Set_fromArray(
-          _Array_flatMap(
-            (st: Stmt) =>
-              ((_v) =>
-                _v._tag === "SExtern" &&
-                (({ name, module: modName }) => _Str_startsWith("mochi:set:", modName))(_v)
-                  ? (({ name, module: modName }) =>
-                      _Option_mapOr(
-                        [] as string[],
-                        (k: string) => [`${k}.${_Str_slice(10, _Str_length(modName), modName)}`],
-                        _Option_flatMap(
-                          (t: Ty) => tyKey(t, bases),
+          _Array_flatMap((st: Stmt) => {
+            const $match = st;
+            switch ($match._tag) {
+              case "SExtern": {
+                const { name, module: modName } = $match;
+                return ((_v) =>
+                  _v._tag === "Some" && _v.value.word === "set"
+                    ? (({ value: { target } }) =>
+                        _Option_mapOr(
+                          [] as string[],
+                          (k: string) => [`${k}.${target}`],
                           _Option_flatMap(
-                            _Array_head,
+                            (t: Ty) => tyKey(t, bases),
                             _Option_flatMap(
-                              (sc: Scheme) => paramTys$(sc.ty, 1),
-                              _Map_get(name, env),
+                              _Array_head,
+                              _Option_flatMap(
+                                (sc: Scheme) => paramTys$(sc.ty, 1),
+                                _Map_get(name, env),
+                              ),
                             ),
                           ),
-                        ),
-                      ))(_v)
-                  : ([] as string[]))(st),
-            stmts,
-          ),
+                        ))(
+                        _v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>,
+                      )
+                    : ([] as string[]))(conventionOf(modName));
+              }
+              default: {
+                return [] as string[];
+              }
+            }
+          }, stmts),
         );
         const recList: [string, WasmRec][] = map(
           (ik: [number, [string, [string, Ty][]]]) =>

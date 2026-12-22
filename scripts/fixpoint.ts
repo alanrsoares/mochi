@@ -41,6 +41,8 @@ const MODULES = [
   "packages/compiler/src/ast/walk",
   "packages/compiler/src/ast/names",
   "packages/compiler/src/ast/pipe",
+  "packages/compiler/src/ast/operators",
+  "packages/compiler/src/ast/externs",
   "packages/compiler/src/doc/doc",
   "packages/compiler/src/format/format-api",
   "packages/compiler/src/check/usefulness",
