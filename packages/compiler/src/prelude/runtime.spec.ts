@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 import {
   _Array_dedupe,
   _Array_dedupeBy,
+  _built,
   _curry,
   _Dict_empty,
   _Dict_entries,
@@ -522,8 +523,8 @@ test("a persistent Map agrees with the copy-on-write Map over branching historie
     v: fc.integer({ min: 0, max: 3 }),
   });
   fc.assert(
-    fc.property(fc.array(op, { maxLength: 40 }), (ops: MapOp[]) => {
-      const mine: AnyMap[] = [bigMap(520)];
+    fc.property(fc.array(op, { maxLength: 40 }), fc.boolean(), (ops: MapOp[], built) => {
+      const mine: AnyMap[] = [built ? _built(bigMap(520)) : bigMap(520)];
       const refs: AnyMap[] = [bigMap(520)];
       for (const o of ops) {
         const i = o.from % mine.length;
@@ -557,6 +558,21 @@ test("Map.get and Map.getOr tell a stored undefined from a missing key", () => {
   }
 });
 
+// ADR 0254: without the kept trie, each write to a large fold result is O(N).
+test("a large built Map makes its trie once", () => {
+  const kept = (m: object) => (m as { _pTrie?: unknown })._pTrie;
+  const base: AnyMap = _built(bigMap(600));
+  expect(kept(base)).toBeNull();
+  _Map_set("a", 1, base);
+  const trie = kept(base);
+  expect(trie).toBeInstanceOf(_PMap);
+  _Map_delete(0, _Map_set("b", 2, base));
+  expect(kept(base)).toBe(trie);
+  expect(Object.keys(base)).toEqual([]);
+  sameEntries(base, bigMap(600));
+  expect(kept(_built(bigMap(8)))).toBeUndefined();
+});
+
 test("a persistent Map goes native below half the threshold and renumbers after churn", () => {
   let m: AnyMap = bigMap(600);
   let r: AnyMap = bigMap(600);
@@ -575,25 +591,30 @@ test("a persistent Map goes native below half the threshold and renumbers after 
 
 test("a persistent Set agrees with the copy-on-write Set", () => {
   fc.assert(
-    fc.property(fc.array(fc.tuple(fc.boolean(), mapKey), { maxLength: 60 }), (ops) => {
-      let s: AnySet = new Set(Array.from({ length: 515 }, (_, i) => i));
-      let r: AnySet = new Set(s);
-      for (const [del, k] of ops) {
-        s = del ? _Set_delete(k, s) : _Set_add(k, s);
-        const key = refKey(r, k);
-        r = new Set(r);
-        if (del) r.delete(key);
-        else r.add(key);
-      }
-      expect(s.size).toBe(r.size);
-      const a = [...s];
-      const b = [...r];
-      a.forEach((x, i) => {
-        expect(Object.is(x, b[i])).toBe(true);
-      });
-      for (const [, k] of ops) expect(_Set_has(k, s)).toBe(r.has(refKey(r, k)));
-      expect(eq(s, r)).toBe(true);
-    }),
+    fc.property(
+      fc.array(fc.tuple(fc.boolean(), mapKey), { maxLength: 60 }),
+      fc.boolean(),
+      (ops, built) => {
+        const start: AnySet = new Set(Array.from({ length: 515 }, (_, i) => i));
+        let s: AnySet = built ? _built(start) : start;
+        let r: AnySet = new Set(start);
+        for (const [del, k] of ops) {
+          s = del ? _Set_delete(k, s) : _Set_add(k, s);
+          const key = refKey(r, k);
+          r = new Set(r);
+          if (del) r.delete(key);
+          else r.add(key);
+        }
+        expect(s.size).toBe(r.size);
+        const a = [...s];
+        const b = [...r];
+        a.forEach((x, i) => {
+          expect(Object.is(x, b[i])).toBe(true);
+        });
+        for (const [, k] of ops) expect(_Set_has(k, s)).toBe(r.has(refKey(r, k)));
+        expect(eq(s, r)).toBe(true);
+      },
+    ),
     { numRuns: 200 },
   );
 });

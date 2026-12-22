@@ -28,6 +28,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _Set_union,
+  _built,
   _curry,
   _done,
   _eqHash,
@@ -43,6 +44,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -360,10 +362,11 @@ const lowerProgram$ = (
       _Map_keys(env0),
     ),
   );
-  const tyAt: Map<string, Ty> = reduce(
-    _curry(2, (m: Map<string, Ty>, t: TypeAt) => _Map_set(spanKey(t.span), t.ty, m)),
-    new Map<string, Ty>(),
-    typed0,
+  const tyAt: Map<string, Ty> = _built(
+    typed0.reduce(
+      (m: Map<string, Ty>, t: TypeAt) => m.set(spanKey(t.span), t.ty),
+      new Map<string, Ty>(),
+    ),
   );
   const lets: Set<string> = _Set_fromArray(
     _Array_flatMap((s: Stmt) => {

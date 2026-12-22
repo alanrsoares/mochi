@@ -2,6 +2,7 @@ import type { Expr, Stmt, TypeExpr } from "../ast/ast";
 import type { SpanAt, Ty } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { TsApi } from "../extensions/plugin";
+import type { GenOpts } from "./gen-opts";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -71,13 +72,19 @@ const infixHelpers: Set<string> = _Set_fromArray([
  * it: `_tuple` is only in the text (ADR 0036), and an operator's helper only in
  * the AST. An aliased operator is `helper as alias` (ADR 0161).
  */
-const helpersUsed = (stmts: Stmt[], ctorKeys: Map<string, string[]>, body: string): string[] => {
+const helpersUsed = (
+  stmts: Stmt[],
+  ctorKeys: Map<string, string[]>,
+  prim: Option<(a: Expr) => boolean>,
+  body: string,
+): string[] => {
   const found: string[] = runtimeDepNames(
     stmts,
     ctorKeys,
     namespaceRuntime,
     preludeJsDefs,
     runtimeDeps,
+    prim,
   );
   return filter(
     (name: string) =>
@@ -132,6 +139,7 @@ export const emitTsModule: <A, B, C>(
       "\n",
       typeDeclsTs(stmts, (te: TypeExpr) => te, docs, typed.aliases, recs),
     );
+    const opts: GenOpts = tsGenOpts(stmts, typed, recs, docs, bindingHooks);
     const body: string = codegenWith(
       stmts,
       ctorKeys,
@@ -139,7 +147,7 @@ export const emitTsModule: <A, B, C>(
       namespaceRuntime,
       preludeJsDefs,
       runtimeDeps,
-      tsGenOpts(stmts, typed, recs, docs, bindingHooks),
+      opts,
     );
     const curry: string[] =
       _Str_contains("_Curry<", header) || _Str_contains("_Curry<", body)
@@ -150,7 +158,7 @@ export const emitTsModule: <A, B, C>(
       anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
       header,
       importLine("import type", types, runtimeImport),
-      importLine("import", helpersUsed(stmts, ctorKeys, body), runtimeImport),
+      importLine("import", helpersUsed(stmts, ctorKeys, opts.primOperand, body), runtimeImport),
       body,
     ];
     return `${_Str_join(

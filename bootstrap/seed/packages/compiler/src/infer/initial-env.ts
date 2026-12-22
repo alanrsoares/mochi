@@ -42,6 +42,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,

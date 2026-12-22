@@ -35,6 +35,7 @@ import {
   _Str_split,
   _Str_startsWith,
   _Str_trim,
+  _built,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -55,6 +56,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -304,8 +306,8 @@ const groupByOwner: <A>(
       ts: string;
     } & A,
   ) =>
-    reduce(
-      _curry(2, (acc: Map<string, string[]>, name: string) => {
+    _built(
+      names.reduce((acc: Map<string, string[]>, name: string) => {
         const owner: string = _Map_getOr("", name, ctx.typeOwner);
         return owner === ctx.importer ||
           _Set_has(name, ctx.localTypes) ||
@@ -313,12 +315,10 @@ const groupByOwner: <A>(
           !occursAsWord(name, ctx.ts)
           ? acc
           : ((spec: string) =>
-              _Map_set(spec, _Array_append(name, _Map_getOr([] as string[], spec, acc)), acc))(
+              acc.set(spec, _Array_append(name, _Map_getOr([] as string[], spec, acc))))(
               relSpec(ctx.importer, owner),
             );
-      }),
-      new Map<string, string[]>(),
-      names,
+      }, new Map<string, string[]>()),
     ),
 );
 /**

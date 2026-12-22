@@ -43,6 +43,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -64,6 +65,7 @@ import { loopNeedsStep } from "./loops";
 import {
   bindRuntime,
   callForm,
+  CfFold,
   CfHelper,
   CfPlain,
   CfRecord,
@@ -134,22 +136,28 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ECall": {
       const { fn, args, origin } = $match;
+      const form: CallForm = callForm(ctx, fn, args, origin);
       return refsOf(
         ctx,
-        args,
         ((_v) =>
-          _v._tag === "CfHelper"
-            ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
-            : _v._tag === "CfRecord"
-              ? (({ _3: fields, _4: [, ref] }) =>
-                  someOf((f: EqField) => !f.prim, fields) ? _Set_add(ref, acc) : acc)(
-                  _v as Extract<CallForm, { _tag: "CfRecord" }>,
-                )
-              : _v._tag === "CfPlain"
-                ? _Option_isSome(origin)
-                  ? exprRefs$(ctx, fn, acc)
-                  : calleeRefs(ctx, fn, length(args), acc)
-                : acc)(callForm(ctx, fn, args, origin)),
+          _v._tag === "CfFold" ? (({ _1: body, _3: init, _4: xs }) => [body, init, xs])(_v) : args)(
+          form,
+        ),
+        ((_v) =>
+          _v._tag === "CfFold"
+            ? (({ _5: [, ref] }) => _Set_add(ref, acc))(_v as Extract<CallForm, { _tag: "CfFold" }>)
+            : _v._tag === "CfHelper"
+              ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
+              : _v._tag === "CfRecord"
+                ? (({ _3: fields, _4: [, ref] }) =>
+                    someOf((f: EqField) => !f.prim, fields) ? _Set_add(ref, acc) : acc)(
+                    _v as Extract<CallForm, { _tag: "CfRecord" }>,
+                  )
+                : _v._tag === "CfPlain"
+                  ? _Option_isSome(origin)
+                    ? exprRefs$(ctx, fn, acc)
+                    : calleeRefs(ctx, fn, length(args), acc)
+                  : acc)(form),
       );
     }
     case "ELambda": {

@@ -9,6 +9,7 @@ import { loopNeedsStep } from "./loops.mochi"
 import {
   bindRuntime,
   callForm,
+  CfFold,
   CfHelper,
   CfPlain,
   CfRecord,
@@ -56,21 +57,30 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.add(name, acc)
-  | Ast.ECall(fn, args, origin, _) => ctx->refsOf(
+  | Ast.ECall(fn, args, origin, _) => let form = ctx->callForm(
+      fn,
       args,
-      switch ctx->callForm(fn, args, origin) {
-        | CfHelper(_, ref) => Set.add(ref, acc)
-        | CfRecord(_, _, _, fields, (_, ref)) => someOf(f => !f.prim, fields)
-            ? Set.add(ref, acc)
-            : acc
-        | CfPlain =>
-          // JSX calls (`origin`) go through `tsxCall`, which names the binding.
-          Option.isSome(origin)
-            ? ctx->exprRefs(fn, acc)
-            : ctx->calleeRefs(fn, Array.length(args), acc)
-        | _ => acc
-      }
-    )
+      origin
+    ) in
+      ctx->refsOf(
+        switch form {
+          | CfFold(_, body, _, init, xs, _) => [body, init, xs]
+          | _ => args
+        },
+        switch form {
+          | CfFold(_, _, _, _, _, (_, ref)) => Set.add(ref, acc)
+          | CfHelper(_, ref) => Set.add(ref, acc)
+          | CfRecord(_, _, _, fields, (_, ref)) => someOf(f => !f.prim, fields)
+              ? Set.add(ref, acc)
+              : acc
+          | CfPlain =>
+            // JSX calls (`origin`) go through `tsxCall`, which names the binding.
+            Option.isSome(origin)
+              ? ctx->exprRefs(fn, acc)
+              : ctx->calleeRefs(fn, Array.length(args), acc)
+          | _ => acc
+        }
+      )
   | Ast.ELambda(params, body, sp) => let (cparams, cbody, fills) = collapseLambda(
       params,
       body

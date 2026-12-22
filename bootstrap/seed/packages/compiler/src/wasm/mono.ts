@@ -90,6 +90,7 @@ import {
   _Str_slice,
   _Str_split,
   _Str_startsWith,
+  _built,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -111,6 +112,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -2760,15 +2762,17 @@ const monomorphize$ = (
       () => st,
       (sc) => {
         const subst: Subst = {
-          tv: reduce(
-            _curry(2, (m: Map<number, Ty>, v: number) => _Map_set(v, Types.tUnit, m)),
-            new Map<number, Ty>(),
-            sc.vars,
+          tv: _built(
+            sc.vars.reduce(
+              (m: Map<number, Ty>, v: number) => m.set(v, Types.tUnit),
+              new Map<number, Ty>(),
+            ),
           ),
-          rv: reduce(
-            _curry(2, (m: Map<number, Row>, v: number) => _Map_set(v, Types.RowEmpty, m)),
-            new Map<number, Row>(),
-            sc.rvars,
+          rv: _built(
+            sc.rvars.reduce(
+              (m: Map<number, Row>, v: number) => m.set(v, Types.RowEmpty),
+              new Map<number, Row>(),
+            ),
           ),
         };
         const t: Ty = applyTy$(subst, sc.ty);

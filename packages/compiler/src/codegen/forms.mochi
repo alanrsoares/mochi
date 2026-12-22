@@ -99,6 +99,10 @@ export type CallForm =
   /// last value is the helper for the fields that are not `prim`.
   | CfRecord(string, Ast.Expr, Ast.Expr, [Hooks.EqField], (string, string))
   | CfNot(Ast.Expr)
+  /// A fold that owns its `Map` or `Set` (ADR 0254), as the native `reduce`: the
+  /// callback's parameters, body and span, the start value, the array, and the
+  /// helper that marks the result.
+  | CfFold([Ast.LamParam], Ast.Expr, Ast.Span, Ast.Expr, Ast.Expr, (string, string))
   /// An operator that calls its helper: the callee, and the name it refers to.
   | CfHelper(string, string)
   | CfPlain
@@ -147,6 +151,14 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
     !(ctx->isPreludeCall(fn, origin))
       ? CfPlain
       : switch (fn, args) {
+        | (Ast.ERef("@fold", _), [Ast.ELambda(ps, body, sp), init, xs]) => CfFold(
+            ps,
+            body,
+            sp,
+            init,
+            xs,
+            ctx->helperUse("_built")
+          )
         | (Ast.ERef("and", _), [left, right]) when origin == Some("op") => CfInfix(
             "&&",
             left,

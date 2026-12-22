@@ -19,9 +19,7 @@ import {
   _Option_match,
   _Option_unwrapOr,
   _PMap,
-  _PSet,
   _P_MIN,
-  _Set_add,
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
@@ -29,6 +27,7 @@ import {
   _Str_join,
   _Str_split,
   _Str_startsWith,
+  _built,
   _curry,
   _eqHash,
   _hashStr,
@@ -42,12 +41,12 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
   _setAdd,
   _tuple,
-  add,
   filter,
   length,
   map,
@@ -329,7 +328,7 @@ const codegenWith$ = (
   runtimeDeps: Map<string, string[]>,
   opts: GenOpts,
 ): string => {
-  const stmts: Stmt[] = rewriteLoops(ns, stmts0);
+  const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: opts.primOperand }, stmts0);
   const named: GCtx = moduleCtx(
     stmts,
     imported,
@@ -346,15 +345,13 @@ const codegenWith$ = (
     0,
   );
   const publicRefs: Set<string> = sourceRefs(ctx1, stmts);
-  const exportedNames: Set<string> = reduce(
-    _curry(2, (acc: Set<string>, s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SLet" && _v.exported === true ? (({ name }) => _Set_add(name, acc))(_v) : acc)(
-        s,
-      ),
+  const exportedNames: Set<string> = _built(
+    stmts.reduce(
+      (acc: Set<string>, s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.exported === true ? (({ name }) => acc.add(name))(_v) : acc)(s),
+      _Set_fromArray([] as string[]),
     ),
-    _Set_fromArray([] as string[]),
-    stmts,
   );
   const ctx: GCtx = {
     ...ctx1,
@@ -400,7 +397,8 @@ export const codegenWith: _Curry<
 > = _curry(7, codegenWith$);
 /**
  * The runtime helpers a program references, for the TS backend's
- * `import { … } from "@mochi/runtime"` line.
+ * `import { … } from "@mochi/runtime"` line. `prim` is the `primOperand` that the
+ * module is emitted with: the two must rewrite the same folds.
  */
 export const runtimeDepNames: <A>(
   stmts0: Stmt[],
@@ -408,16 +406,18 @@ export const runtimeDepNames: <A>(
   ns: Map<string, Map<string, string>>,
   jsDefs: Map<string, A>,
   runtimeDeps: Map<string, string[]>,
+  prim: Option<(a: Expr) => boolean>,
 ) => string[] = _curry(
-  5,
+  6,
   <A>(
     stmts0: Stmt[],
     imported: Map<string, string[]>,
     ns: Map<string, Map<string, string>>,
     jsDefs: Map<string, A>,
     runtimeDeps: Map<string, string[]>,
+    prim: Option<(a: Expr) => boolean>,
   ) => {
-    const stmts: Stmt[] = rewriteLoops(ns, stmts0);
+    const stmts: Stmt[] = rewriteLoops({ ns: ns, prim: prim }, stmts0);
     return runtimeImports(
       moduleCtx(stmts, imported, ns, jsDefs, runtimeDeps, jsGenOpts, false),
       stmts,
