@@ -730,6 +730,41 @@ let field = r => let pair = x => (x, r.k, r.sub.k) in (pair("a"), pair(true))
 let out = (f(1), f("z"), sib(3), rec(7), nest(2), field({ k: 1, sub: { k: "q" } }))`,
   ),
   inline(
+    "a moved local lambda keeps its captures under a binder of the same name",
+    `let param = (n: number) =>
+  let pair = x => (x, n) in
+  let f = (n: number) => pair(true) in
+    (pair(1), f(9))
+let pattern = (n: number) =>
+  let pair = x => (x, n) in
+    (pair("a"), switch Some(9) { | Some(n) => pair(n > 1) | None => pair(false) })
+let looped = (n: number) =>
+  let pair = x => (x, n) in
+    (pair("a"), loop (n = 3) { n > 5 ? pair(true) : recur(n + 1) })
+let letIn = (n: number) =>
+  let pair = x => (x, n) in
+    (pair("a"), let n = 9 in (pair(true), n))
+let self = (n: number) =>
+  let rep = (i, x) => i <= 0 ? [] : [(x, n), ...((n: number) => rep(n, x))(i - 1)] in
+    (rep(2, "a"), rep(1, true))
+let sibling = (n, m: string) =>
+  let pair = x => (x, n, m) in
+  let both = (y, n) => (pair(y), n) in
+    (both("a", 1), both(true, 2))
+let nested = (n: number) =>
+  let outer = x => (let inner = y => (y, x, n) in (inner(1), ((x: number) => inner("s"))(5))) in
+    ((n: number) => (outer("a"), outer(true), n))(3)
+let out = (param(7), pattern(7), looped(7), letIn(7), self(7), (sibling(7, "z"), sibling("k", "y")), nested(7))`,
+  ),
+  inline(
+    "an or-pattern binds a whole array in one alternative and a rest in the other",
+    `type R = { rest: [number] }
+type V = | A(R) | B([number])
+let whole = v => switch v { | A({ rest: r }) | B([_, ...r]) => r | _ => [] }
+let rest = v => switch v { | B([_, ...r]) | A({ rest: r }) => r | _ => [] }
+let out = [A({ rest: [4, 5] }), B([2, 3]), B([])] |> map(v => (whole(v), rest(v)))`,
+  ),
+  inline(
     "show prints a record in build order, and present unit reads as absent",
     `type O = { a?: unit }
 let p = { b: 1, a: "x" }

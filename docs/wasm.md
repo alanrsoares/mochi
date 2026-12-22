@@ -2,8 +2,9 @@
 
 `mochi build --emit=wasm` compiles a program and its modules to one
 WebAssembly module. It is a supported target beside JavaScript and TypeScript:
-a program that compiles gives the JS backend's results. This page tells how to
-build and run a module, what a host needs, and what does not compile.
+a program that compiles gives the JS backend's results, except for the three
+differences in [Known limits](#known-limits). This page tells how to build and
+run a module, what a host needs, and what does not compile.
 
 [`semantics.md`](semantics.md) has the exact rules, each with its test.
 [`compiler.md`](compiler.md#the-wasmgc-backend) has the emitter's design.
@@ -19,7 +20,7 @@ export let label = (s: Shape) => "area ${show(area(s))}"
 ```sh
 bun run mochi build --emit=wasm app.mochi             # writes app.wasm
 bun run mochi build --emit=wasm --watch app.mochi     # builds again after each change
-bun run mochi build --emit=wasm --portable app.mochi  # also for a host with no JS
+bun run mochi build --emit=wasm --portable lib.mochi  # also for a host with no JS
 ```
 
 A JS host makes the imports with `@mochi/compiler/wasm/host`:
@@ -28,7 +29,9 @@ A JS host makes the imports with `@mochi/compiler/wasm/host`:
 import { wasmImports, wasmModule } from "@mochi/compiler/wasm/host";
 
 const mod = wasmModule(await Bun.file("app.wasm").arrayBuffer());
-const { label } = new WebAssembly.Instance(mod, wasmImports(mod)).exports;
+const { label } = new WebAssembly.Instance(mod, wasmImports(mod)).exports as {
+  label: (shape: { _tag: "Rect"; w: number; h: number }) => string;
+};
 label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
 ```
 
@@ -36,10 +39,11 @@ label({ _tag: "Rect", w: 2, h: 3 }); // "area 6"
   the object from `wasmImports`. The other externs need nothing.
 - A host that cannot pass compile options, such as a Cloudflare Worker,
   embeds `wasmImportsSource`. `test/wasm-workerd.spec.ts` is an example.
-- `--portable` writes `app.strings.wasm`, `app.literals.wasm` and
-  `app.host.wasm`, and prints the wasmtime command
+- `--portable` writes `lib.strings.wasm`, `lib.literals.wasm` and
+  `lib.host.wasm` beside `lib.wasm`, and prints the wasmtime command
   ([ADR 0234](adr/0234-wasm-cli-watch-and-portable.md)). It fails when the
-  program needs a JS object, as an export of a record does.
+  program needs a JS object. An export that takes or returns a record, a
+  variant or an array needs one, so it fails for `label` above.
 
 ## Host requirements
 
@@ -81,9 +85,10 @@ difference:
   `List` or a record with an optional field, and cannot be generic in a
   parameter.
 - `==`, `compare` and `show` do not work on a function, or on a type that may
-  hold one. `compare` and `show` do not work on a `Dict`.
-- `show` does not work on a record with an optional field or with more than 13
-  fields.
+  hold one. `compare` and `show` do not work on a `Dict`,
+  nor on a `Map` with string keys in a program that also uses `Dict`.
+- `show` does not work on a record with an optional field, with more than 13
+  fields, or with two or more fields of which one is named `_tag` or a number.
 - A program can make at most 4,096 instances of generic functions, and a type
   cannot hold itself at other type arguments.
 

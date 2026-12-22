@@ -1341,9 +1341,9 @@ const compileTargetsWith$ = (
       ([stmts, r]: [
         Stmt[],
         {
+          types: TypeAt[];
           stmts: Stmt[];
           env: Map<string, Scheme>;
-          types: TypeAt[];
           aliases: Map<string, AliasInfo>;
           letParams: TypeAt[];
           variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -1355,9 +1355,9 @@ const compileTargetsWith$ = (
                 [
                   Stmt[],
                   {
+                    types: TypeAt[];
                     stmts: Stmt[];
                     env: Map<string, Scheme>;
-                    types: TypeAt[];
                     aliases: Map<string, AliasInfo>;
                     letParams: TypeAt[];
                     variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
@@ -1370,16 +1370,16 @@ const compileTargetsWith$ = (
                   [
                     Stmt[],
                     {
+                      types: TypeAt[];
                       stmts: Stmt[];
                       env: Map<string, Scheme>;
-                      types: TypeAt[];
                       aliases: Map<string, AliasInfo>;
                       letParams: TypeAt[];
                       variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
                     },
                   ],
                   Stamped[]
-                >)(_v))(callerOpErrors(stmts, opts)),
+                >)(_v))(callerOpErrors(stmts, r.types, opts)),
       typedProgramWith(src, opts),
     ),
   );

@@ -588,7 +588,7 @@ export let emitDtsText = (src, runtimeImport) =>
 /// Ports src/compile/compile-targets.ts.
 export let compileTargetsWith = (src, runtimeImport, opts) =>
   typedProgramWith(src, opts)
-    |> Result.flatMap(((stmts, r)) => switch callerOpErrors(stmts, opts) {
+    |> Result.flatMap(((stmts, r)) => switch callerOpErrors(stmts, r.types, opts) {
       | [] => Ok((stmts, r))
       | es => Err(es)
     })

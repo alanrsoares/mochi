@@ -254,16 +254,16 @@ export let emitJsWith = (stmts, types, opts: Opts) =>
 
 /// The JS backend's gate before emission: with `runtime: false`, a top-level
 /// binding that hides a helper an operator calls is an error (ADR 0161).
-export let callerOpErrors = (stmts, opts: Opts) =>
+export let callerOpErrors = (stmts, types, opts: Opts) =>
   opts.runtime
     ? []
-    : callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs)
+    : callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs, types)
       |> map(e => stampStage("type", e))
 
 /// compileWith : string -> Opts -> Result string Err
 export let compileWith = (src, opts: Opts) =>
   let? (prog, r) = src->typedProgramWith(opts) in
-    switch callerOpErrors(prog, opts) {
+    switch callerOpErrors(prog, r.types, opts) {
       | [] => Ok(prog->emitJsWith(r.types, opts)->withDirectives(src, prog))
       | es => Err(es)
     }

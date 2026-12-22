@@ -3433,12 +3433,16 @@ export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
 /// the caller's scope. A top-level binding of that name hides it, so an
 /// operator on that helper could only call the binding (ADR 0161). One error
 /// per such binding, at its statement; the compile drivers reject the program.
-export let callerOpCollisions = (stmts, ns, jsDefs) =>
+/// `types` are the inferred types, so an operation that codegen lowers without
+/// its helper is no collision (ADR 0171).
+export let callerOpCollisions = (stmts, ns, jsDefs, types) =>
   // No runtime deps: the caller's helpers are not inlined, so only a direct
   // binding hides one.
-  let used = Set.fromArray(
-    opDepCtx(stmts, #{}, ns, jsDefs, #{})->opUses(stmts)
-  ) in
+  let ctx = {
+    ...opDepCtx(stmts, #{}, ns, jsDefs, #{}),
+    primOperand: primOperandAt(isPrimTy, types)
+  } in
+  let used = Set.fromArray(ctx->opUses(stmts)) in
     Array.flatMap(
       s =>
         Set.toArray(boundNames(Set.fromArray([]), [s]))

@@ -190,6 +190,19 @@ test("an alias never takes the name of a free host global the module reads", () 
   expect(evalWith(src, "[n, x]", { runtime: true }, { _op_mod: 42 })).toEqual([1, 42]);
 });
 
+test("with `runtime: false` only a set literal that calls the helper collides with its name", () => {
+  const compileSet = (members: string) =>
+    compileSyncWith(`let _Set_fromArray = 0\nlet x = 1\nlet s = #{${members}}`, {
+      open: false,
+      runtime: false,
+      docs: true,
+      moduleExt: ".js",
+      strictEntry: false,
+    });
+  expect(unwrapOk(compileSet("x"))).toContain("new Set([x])");
+  expect(unwrapErr(compileSet("(x, 2)"))[0]?.message).toContain("`_Set_fromArray` hides");
+});
+
 test("with `runtime: false` a top-level binding that hides an operator's helper is an error", () => {
   const src = "let mod = 0\nlet n = 9 % 4";
   const r = compileSyncWith(src, {

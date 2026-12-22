@@ -514,20 +514,27 @@ export const emitJsWith: <A, B, C, D>(
       { ...typedJsGenOpts(types), docs: opts.docs, moduleExt: opts.moduleExt },
     ),
 );
-const callerOpErrors$ = (stmts: Stmt[], opts: Opts): Stamped[] =>
-  opts.runtime
-    ? ([] as Stamped[])
-    : map(
-        (e: StageErr) => stampStage$("type", e),
-        callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs),
-      );
 /**
  * The JS backend's gate before emission: with `runtime: false`, a top-level
  * binding that hides a helper an operator calls is an error (ADR 0161).
  */
-export const callerOpErrors: _Curry<[stmts: Stmt[], opts: Opts], Stamped[]> = _curry(
-  2,
-  callerOpErrors$,
+export const callerOpErrors: <A, B, C, D>(
+  stmts: Stmt[],
+  types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+  opts: Opts,
+) => Stamped[] = _curry(
+  3,
+  <A, B, C, D>(
+    stmts: Stmt[],
+    types: ({ ty: Ty; span: { start: A; end: B } & C } & D)[],
+    opts: Opts,
+  ) =>
+    opts.runtime
+      ? ([] as Stamped[])
+      : map(
+          (e: StageErr) => stampStage$("type", e),
+          callerOpCollisions(stmts, namespaceRuntime, preludeJsDefs, types),
+        ),
 );
 const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
   _Result_flatMap(
@@ -538,7 +545,9 @@ const compileWith$ = (src: string, opts: Opts): Result<string, Stamped[]> =>
               string,
               Stamped[]
             >)
-          : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(callerOpErrors$(prog, opts)),
+          : ((es) => Err(es) as Result<string, Stamped[]>)(_v))(
+        callerOpErrors(prog, r.types, opts),
+      ),
     typedProgramWith$(src, opts),
   );
 /**
