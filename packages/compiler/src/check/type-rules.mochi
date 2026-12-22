@@ -1,0 +1,202 @@
+// The rules of the types a module declares and writes: constructor fields name
+// declared parameters, `@tag` keys are usable, and `Alias.T` resolves.
+
+import * as Ast from "../ast/ast.mochi"
+import { checkErr, primTypeNames, keysOf } from "../ast/ctors.mochi"
+import { children, typeChildren } from "../ast/walk.mochi"
+
+let isUpperStart = s => switch Str.codeAt(0, s) {
+  | Some(c) => c >= 65 && c <= 90
+  | None => false
+}
+
+// Lowercase leaves that are neither a declared param nor a primitive: stray
+// type variables (they would be existential). `Alias.Name` is always a
+// constructor (ADR 0046), so only its arguments can hide one.
+let strayTypeVars = (params, te) => switch te {
+  | Ast.TyName(name, sp) => isUpperStart(
+      name
+    ) || Array.contains(name, primTypeNames) || Array.contains(name, params)
+      ? []
+      : [{ name, sp }]
+  | _ => Array.flatMap(t => strayTypeVars(params, t), typeChildren(te))
+}
+
+let fieldVarErrs = (name, params, ctor: Ast.Ctor) =>
+  Array.flatMap(
+    f => switch Array.head(strayTypeVars(params, f.fieldType)) {
+      | Some(stray) => [
+          checkErr(
+            "unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name} ${Str.join(" ", Array.append(stray.name, params))} = ...",
+            stray.sp
+          )
+        ]
+      | None => []
+    },
+    ctor.fields
+  )
+
+// --- custom discriminants (ADR 0156) ---
+
+// A `@tag` key is emitted bare (`{ type: … }`, `x.type`), so it must be a plain
+// identifier; no regex in the prelude, so scan the characters.
+let identChar = (c, first) =>
+  c == "_" || c == "$" || Str.toLower(
+    c
+  ) != Str.toUpper(c) || (!first && Str.contains(c, "0123456789"))
+
+let identFrom = (s, i) =>
+  i >= Str.length(s)
+    ? true
+    : identChar(
+      Option.unwrapOr("", Str.get(i, s)),
+      i == 0
+    ) && identFrom(s, i + 1)
+
+// Two ctors of one type sharing a literal would make `switch` arms unreachable.
+let dupTags = (ctors, seen: Set<string>) => switch ctors {
+  | [] => []
+  | [c, ...rest] => Set.has(c.tagLit, seen)
+      ? [
+        checkErr(
+          "duplicate discriminant \"${c.tagLit}\" — constructor '${c.name}' reuses it",
+          c.span
+        ),
+        ...dupTags(rest, seen)
+      ]
+      : dupTags(rest, Set.add(c.tagLit, seen))
+}
+
+let ctorTagErrs = (name, nameSpan, ctors) => switch Array.get(0, ctors) {
+  | None => []
+  | Some(first) => [
+      ...first.tagKey == "_tag" || identFrom(first.tagKey, 0)
+        ? []
+        : [
+          checkErr(
+            "`@tag(\"${first.tagKey}\")` on '${name}' is not a valid property name",
+            nameSpan
+          )
+        ],
+      ...Array.flatMap(
+        c =>
+          Array.contains(first.tagKey, keysOf(c.fields))
+            ? [
+              checkErr(
+                "constructor '${c.name}' has a field named '${first.tagKey}', which is also `${name}`'s discriminant",
+                c.span
+              )
+            ]
+            : [],
+        ctors
+      ),
+      ...dupTags(ctors, Set.fromArray([]))
+    ]
+}
+
+// --- qualified type names (ADR 0046) ---
+
+// Every `Alias.Name` written inside a type expression, applied args included.
+let qualRefs = te =>
+  [
+    ...switch te {
+      | Ast.TyQual(alias, name, nameSpan, _, sp) => [
+          { alias, name, nameSpan, qualSpan: sp }
+        ]
+      | _ => []
+    },
+    ...Array.flatMap(qualRefs, typeChildren(te))
+  ]
+
+// Every `let … in` annotation inside an expression (ADR 0044).
+let letAnnots = e =>
+  [
+    ...switch e { | Ast.ELetIn(_, _, Some(te), _, _, _) => [te] | _ => [] },
+    ...Array.flatMap(letAnnots, children(e))
+  ]
+
+// The type expressions a program WRITES — the positions typeExprToType lowers.
+// `let … in` annotations included.
+let writtenTypeExprs = stmts =>
+  Array.flatMap(
+    s => switch s {
+      | Ast.SExtern(_, _, _, te, _, _, _, _, _, _) => [te]
+      | Ast.SLet(_, _, annot, value, _, _, _) => [
+          ...switch annot { | Some(te) => [te] | None => [] },
+          ...letAnnots(value)
+        ]
+      | Ast.SExpr(value, _) => letAnnots(value)
+      | Ast.SType(_, _, _, ctors, alias, aliasType, _, _, _) => [
+          ...Array.flatMap(c => map(f => f.fieldType, c.fields), ctors),
+          ...switch alias {
+            | Some(fields) => map(f => f.fieldType, fields)
+            | None => []
+          },
+          ...switch aliasType { | Some(te) => [te] | None => [] }
+        ]
+      | _ => []
+    },
+    stmts
+  )
+
+// `Alias.T` resolves through the import graph: the alias must be a namespace
+// import of THIS module, and the dep must EXPORT a type of that name. `quals`
+// is the alias → dep-type-scope map the module driver threads in; a declared
+// alias missing from it means this module was not compiled through a graph
+// (plain single-file `check`), so stay silent rather than accuse the user.
+let qualifiedNameErrs = (stmts, quals) =>
+  let nsAliases = Set.fromArray(
+    Array.flatMap(
+      s => switch s { | Ast.SImportNs(alias, _, _) => [alias.name] | _ => [] },
+      stmts
+    )
+  ) in
+    Array.flatMap(
+      q =>
+        Set.has(q.alias, nsAliases)
+          ? switch Map.get(q.alias, quals) {
+            | None => []
+            | Some(dep) => Set.has(q.name, dep.types)
+                ? []
+                : [
+                  checkErr(
+                    "module alias '${q.alias}' has no exported type '${q.name}' — export it from the imported module ('export type ${q.name} = …')",
+                    q.nameSpan
+                  )
+                ]
+          }
+          : [
+            checkErr(
+              "unknown module alias '${q.alias}' in type '${q.alias}.${q.name}' — a qualified type name needs a matching 'import * as ${q.alias} from \"…\"'",
+              q.qualSpan
+            )
+          ],
+      Array.flatMap(qualRefs, writtenTypeExprs(stmts))
+    )
+
+/// Every invalid type declaration and unresolved qualified type name.
+export let typeErrs = (stmts, quals) =>
+  [
+    ...Array.flatMap(
+      s => switch s {
+        | Ast.SType(name, _, params, ctors, _, _, _, _, _) => Array.flatMap(
+            c => fieldVarErrs(name, params, c),
+            ctors
+          )
+        | _ => []
+      },
+      stmts
+    ),
+    ...Array.flatMap(
+      s => switch s {
+        | Ast.SType(name, nameSpan, _, ctors, _, _, _, _, _) => ctorTagErrs(
+            name,
+            nameSpan,
+            ctors
+          )
+        | _ => []
+      },
+      stmts
+    ),
+    ...qualifiedNameErrs(stmts, quals)
+  ]

@@ -193,14 +193,15 @@ const seedRegDeclsFrom: <C, D, E>(
     }
   },
 );
-const ctorErr: <D>(message: string, sp: { end: number; start: number } & D) => PErr = _curry(
-  2,
-  <D>(message: string, sp: { end: number; start: number } & D) => ({
+/**
+ * A checker error at a span.
+ */
+export const checkErr: <D>(message: string, sp: { end: number; start: number } & D) => PErr =
+  _curry(2, <D>(message: string, sp: { end: number; start: number } & D) => ({
     message: message,
     start: sp.start,
     end: sp.end,
-  }),
-);
+  }));
 const ctorsInto: <A, E, F>(
   ctors: ({ name: string; fields: A[] } & E)[],
   i: number,
@@ -221,7 +222,7 @@ const ctorsInto: <A, E, F>(
       () => Ok(acc) as Result<Map<string, CtorInfo>, PErr>,
       (c) =>
         _Map_has(c.name, acc)
-          ? (Err(ctorErr(`duplicate constructor '${c.name}'`, sp)) as Result<
+          ? (Err(checkErr(`duplicate constructor '${c.name}'`, sp)) as Result<
               Map<string, CtorInfo>,
               PErr
             >)
@@ -241,7 +242,7 @@ const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PE
       : _v._tag === "Some" && _v.value._tag === "SType"
         ? (({ value: { name, ctors, span: sp } }) =>
             _Map_has(name, reg.types)
-              ? (Err(ctorErr(`duplicate type '${name}'`, sp)) as Result<Registry, PErr>)
+              ? (Err(checkErr(`duplicate type '${name}'`, sp)) as Result<Registry, PErr>)
               : _Result_flatMap(
                   (cs: Map<string, CtorInfo>) =>
                     buildLoop(stmts, i + 1, {

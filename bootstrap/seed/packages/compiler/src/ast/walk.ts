@@ -7,6 +7,8 @@ import type {
   MapEntry,
   MatchArm,
   SeqElem,
+  Stmt,
+  TypeExpr,
 } from "./ast";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -407,3 +409,64 @@ const mapChildren$ = (e: Expr, f: (a: Expr) => Expr): Expr => {
  * An expression with `f` applied to each of its `children`.
  */
 export const mapChildren: _Curry<[e: Expr, f: (a: Expr) => Expr], Expr> = _curry(2, mapChildren$);
+/**
+ * The top-level expressions of a program, in order.
+ */
+export const stmtExprs: (stmts: Stmt[]) => Expr[] = (stmts: Stmt[]) =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { value } = $match;
+        return [value];
+      }
+      case "SExpr": {
+        const { value } = $match;
+        return [value];
+      }
+      default: {
+        return [] as Expr[];
+      }
+    }
+  }, stmts);
+/**
+ * The direct parts of a type expression.
+ */
+export const typeChildren: (te: TypeExpr) => TypeExpr[] = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyName": {
+      return [] as TypeExpr[];
+    }
+    case "TyArrow": {
+      const { from, to } = $match;
+      return [from, to];
+    }
+    case "TyApp": {
+      const { args } = $match;
+      return args;
+    }
+    case "TyTuple": {
+      const { elems } = $match;
+      return elems;
+    }
+    case "TyList": {
+      const { elem } = $match;
+      return [elem];
+    }
+    case "TyQual": {
+      const { args } = $match;
+      return args;
+    }
+    case "TyLit": {
+      return [] as TypeExpr[];
+    }
+    case "TyUnion": {
+      const { members } = $match;
+      return members;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};

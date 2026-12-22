@@ -1,0 +1,248 @@
+// The rules of the names a module binds: none is reserved, and no two
+// top-level names are equal.
+
+import * as Ast from "../ast/ast.mochi"
+import { checkErr } from "../ast/ctors.mochi"
+import { paramBinds } from "../ast/names.mochi"
+import { typeSpan } from "../ast/spans.mochi"
+import { children } from "../ast/walk.mochi"
+
+// Collection namespaces are built-in; binding one would shadow `List.map` and
+// desync codegen. Option/Result type redeclarations stay legal (builtin
+// variant contract: user redeclarations win).
+let reservedNames = [
+  "Array",
+  "List",
+  "Set",
+  "Map",
+  "Dict",
+  "Option",
+  "Result",
+  "Task",
+  "Str"
+]
+let redeclarableTypes = ["Option", "Result"]
+
+let namespaceErrs = (name, sp, verb) =>
+  Array.contains(name, reservedNames)
+    ? [
+      checkErr(
+        "'${name}' is a reserved collection namespace and cannot be ${verb}",
+        sp
+      )
+    ]
+    : []
+
+let stmtNamespaceErrs = s => switch s {
+  | Ast.SType(name, _, _, _, _, _, _, _, sp) => Array.contains(
+      name,
+      redeclarableTypes
+    )
+      ? []
+      : namespaceErrs(name, sp, "bound")
+  | Ast.SLet(name, _, _, _, _, _, sp) => namespaceErrs(name, sp, "bound")
+  | Ast.SExtern(name, _, _, _, _, _, _, _, _, sp) => namespaceErrs(
+      name,
+      sp,
+      "bound"
+    )
+  | Ast.SImport(names, _, _) => Array.flatMap(
+      n => namespaceErrs(n.name, n.span, "imported"),
+      names
+    )
+  | Ast.SImportNs(alias, _, _) => namespaceErrs(
+      alias.name,
+      alias.span,
+      "imported"
+    )
+  | _ => []
+}
+
+// Binding names lower unchanged into JavaScript. Object keys and field names
+// remain legal; only positions codegen emits as identifiers are rejected.
+let jsReserved = [
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "import",
+  "in",
+  "instanceof",
+  "new",
+  "null",
+  "return",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+  "let",
+  "static",
+  "implements",
+  "interface",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "await",
+  // Restricted identifiers in strict mode (ES modules are strict).
+  "eval",
+  "arguments"
+]
+
+let reservedWord = (name, sp) =>
+  Array.contains(name, jsReserved)
+    ? [
+      checkErr(
+        "'${name}' is a JavaScript reserved word and can't be used as a binding name; rename it",
+        sp
+      )
+    ]
+    : []
+
+let reservedInPattern = pat => switch pat {
+  | Ast.PAs(inner, name, nameSp, _) => [
+      ...reservedInPattern(inner),
+      ...reservedWord(name, nameSp)
+    ]
+  | Ast.PBind(name, sp) => reservedWord(name, sp)
+  | Ast.PTuple(elems, _) => Array.flatMap(reservedInPattern, elems)
+  | Ast.PRecord(fields, _) => Array.flatMap(
+      field => reservedInPattern(field.pat),
+      fields
+    )
+  | Ast.PCtor(_, args, _, _) => Array.flatMap(reservedInPattern, args)
+  | Ast.PArr(elems, rest, _) => [
+      ...Array.flatMap(reservedInPattern, elems),
+      ...switch rest { | Some(value) => reservedInPattern(value) | None => [] }
+    ]
+  | Ast.PList(elems, rest, _) => [
+      ...Array.flatMap(reservedInPattern, elems),
+      ...switch rest { | Some(value) => reservedInPattern(value) | None => [] }
+    ]
+  | Ast.POr(alts, _) => Array.flatMap(reservedInPattern, alts)
+  | _ => []
+}
+
+let reservedInParams = (params, sp) =>
+  Array.flatMap(
+    name => reservedWord(name, sp),
+    Array.flatMap(paramBinds, params)
+  )
+
+let reservedInExpr = e =>
+  [
+    ...switch e {
+      | Ast.ELambda(params, _, sp) => reservedInParams(params, sp)
+      | Ast.ELetIn(name, nameSp, _, _, _, _) => reservedWord(name, nameSp)
+      | Ast.ELetBind(param, paramSp, _, _, _, _) => reservedInParams(
+          [param],
+          paramSp
+        )
+      | Ast.EMatch(_, arms, _) => Array.flatMap(
+          arm => reservedInPattern(arm.pattern),
+          arms
+        )
+      | Ast.ELoop(params, _, _) => Array.flatMap(
+          p => reservedWord(p.name, p.nameSpan),
+          params
+        )
+      | _ => []
+    },
+    ...Array.flatMap(reservedInExpr, children(e))
+  ]
+
+let stmtWordErrs = stmt => switch stmt {
+  | Ast.SLet(name, nameSp, _, value, _, _, _) => [
+      ...reservedWord(name, nameSp),
+      ...reservedInExpr(value)
+    ]
+  | Ast.SExpr(value, _) => reservedInExpr(value)
+  | Ast.SExtern(name, nameSp, _, _, _, _, _, _, _, _) => reservedWord(
+      name,
+      nameSp
+    )
+  | Ast.SType(_, _, _, ctors, _, _, _, _, _) => Array.flatMap(
+      field => switch field.name {
+        | Some(name) => reservedWord(name, typeSpan(field.fieldType))
+        | None => []
+      },
+      Array.flatMap(c => c.fields, ctors)
+    )
+  | _ => []
+}
+
+// Every top-level value lowers to one module-scope JS binding, so a second
+// declaration of a name is a syntax error in the emitted module (#228).
+// Constructor-vs-constructor clashes keep buildRegistry's own diagnostic.
+let topName = (name, span, ctor) => { name, span, ctor }
+
+let topNames = stmts =>
+  Array.flatMap(
+    s => switch s {
+      | Ast.SLet(name, nameSpan, _, _, _, _, _) => [
+          topName(name, nameSpan, false)
+        ]
+      | Ast.SExtern(name, nameSpan, _, _, _, _, _, _, _, _) => [
+          topName(name, nameSpan, false)
+        ]
+      | Ast.SType(_, _, _, ctors, _, _, _, _, _) => ctors
+          |> map(c => topName(c.name, c.span, true))
+      | Ast.SImport(names, _, _) => names
+          |> map(n => topName(n.name, n.span, false))
+      | Ast.SImportNs(alias, _, _) => [topName(alias.name, alias.span, false)]
+      | _ => []
+    },
+    stmts
+  )
+
+let duplicateErrs = stmts =>
+  let names = topNames(stmts) in
+    loop (i = 0, seen = #{}, errors = []) {
+      switch Array.get(i, names) {
+        | None => errors
+        | Some(n) => switch Map.get(n.name, seen) {
+            | None => recur(i + 1, Map.set(n.name, n.ctor, seen), errors)
+            | Some(prevCtor) => recur(
+                i + 1,
+                seen,
+                prevCtor && n.ctor
+                  ? errors
+                  : [
+                    ...errors,
+                    checkErr("duplicate top-level name '${n.name}'", n.span)
+                  ]
+              )
+          }
+      }
+    }
+
+/// Every name in a program that is reserved or declared twice.
+export let nameErrs = stmts =>
+  [
+    ...Array.flatMap(stmtNamespaceErrs, stmts),
+    ...Array.flatMap(stmtWordErrs, stmts),
+    ...duplicateErrs(stmts)
+  ]

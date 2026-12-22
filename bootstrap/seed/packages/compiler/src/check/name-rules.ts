@@ -1,0 +1,359 @@
+import type {
+  Ctor,
+  CtorField,
+  Expr,
+  LamParam,
+  LoopParam,
+  MatchArm,
+  Name,
+  PatField,
+  Pattern,
+  Stmt,
+} from "../ast/ast";
+import type { SpanAt } from "../infer/types";
+import type { PErr } from "../parser/cursor";
+
+import type { Option, Result } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_contains,
+  _Array_flatMap,
+  _Array_get,
+  _Map_get,
+  _Map_set,
+  _Option_match,
+  _PMap,
+  _P_MIN,
+  _curry,
+  _eqHash,
+  _hashStr,
+  _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
+  map,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { checkErr } from "../ast/ctors";
+import { paramBinds } from "../ast/names";
+import { typeSpan } from "../ast/spans";
+import { children } from "../ast/walk";
+const reservedNames: string[] = [
+  "Array",
+  "List",
+  "Set",
+  "Map",
+  "Dict",
+  "Option",
+  "Result",
+  "Task",
+  "Str",
+];
+const redeclarableTypes: string[] = ["Option", "Result"];
+const namespaceErrs: <C>(
+  name: string,
+  sp: { end: number; start: number } & C,
+  verb: string,
+) => PErr[] = _curry(3, <C>(name: string, sp: { end: number; start: number } & C, verb: string) =>
+  _Array_contains(name, reservedNames)
+    ? [checkErr(`'${name}' is a reserved collection namespace and cannot be ${verb}`, sp)]
+    : ([] as PErr[]),
+);
+const stmtNamespaceErrs: (s: Stmt) => PErr[] = (s: Stmt) => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SType": {
+      const { name, span: sp } = $match;
+      return _Array_contains(name, redeclarableTypes)
+        ? ([] as PErr[])
+        : namespaceErrs(name, sp, "bound");
+    }
+    case "SLet": {
+      const { name, span: sp } = $match;
+      return namespaceErrs(name, sp, "bound");
+    }
+    case "SExtern": {
+      const { name, span: sp } = $match;
+      return namespaceErrs(name, sp, "bound");
+    }
+    case "SImport": {
+      const { names } = $match;
+      return _Array_flatMap((n: Name) => namespaceErrs(n.name, n.span, "imported"), names);
+    }
+    case "SImportNs": {
+      const { alias } = $match;
+      return namespaceErrs(alias.name, alias.span, "imported");
+    }
+    default: {
+      return [] as PErr[];
+    }
+  }
+};
+const jsReserved: string[] = [
+  "break",
+  "case",
+  "catch",
+  "class",
+  "const",
+  "continue",
+  "debugger",
+  "default",
+  "delete",
+  "do",
+  "else",
+  "enum",
+  "export",
+  "extends",
+  "false",
+  "finally",
+  "for",
+  "function",
+  "if",
+  "import",
+  "in",
+  "instanceof",
+  "new",
+  "null",
+  "return",
+  "super",
+  "switch",
+  "this",
+  "throw",
+  "true",
+  "try",
+  "typeof",
+  "var",
+  "void",
+  "while",
+  "with",
+  "yield",
+  "let",
+  "static",
+  "implements",
+  "interface",
+  "package",
+  "private",
+  "protected",
+  "public",
+  "await",
+  "eval",
+  "arguments",
+];
+const reservedWord: <C>(name: string, sp: { end: number; start: number } & C) => PErr[] = _curry(
+  2,
+  <C>(name: string, sp: { end: number; start: number } & C) =>
+    _Array_contains(name, jsReserved)
+      ? [
+          checkErr(
+            `'${name}' is a JavaScript reserved word and can't be used as a binding name; rename it`,
+            sp,
+          ),
+        ]
+      : ([] as PErr[]),
+);
+const reservedInPattern: (pat: Pattern) => PErr[] = (pat: Pattern) => {
+  const $match = pat;
+  switch ($match._tag) {
+    case "PAs": {
+      const { pat: inner, name, nameSpan: nameSp } = $match;
+      return [...reservedInPattern(inner), ...reservedWord(name, nameSp)];
+    }
+    case "PBind": {
+      const { name, span: sp } = $match;
+      return reservedWord(name, sp);
+    }
+    case "PTuple": {
+      const { elems } = $match;
+      return _Array_flatMap(reservedInPattern, elems);
+    }
+    case "PRecord": {
+      const { fields } = $match;
+      return _Array_flatMap((field: PatField) => reservedInPattern(field.pat), fields);
+    }
+    case "PCtor": {
+      const { args } = $match;
+      return _Array_flatMap(reservedInPattern, args);
+    }
+    case "PArr": {
+      const { elems, rest } = $match;
+      return [
+        ..._Array_flatMap(reservedInPattern, elems),
+        ..._Option_match(
+          rest,
+          () => [] as PErr[],
+          (value) => reservedInPattern(value),
+        ),
+      ];
+    }
+    case "PList": {
+      const { elems, rest } = $match;
+      return [
+        ..._Array_flatMap(reservedInPattern, elems),
+        ..._Option_match(
+          rest,
+          () => [] as PErr[],
+          (value) => reservedInPattern(value),
+        ),
+      ];
+    }
+    case "POr": {
+      const { alts } = $match;
+      return _Array_flatMap(reservedInPattern, alts);
+    }
+    default: {
+      return [] as PErr[];
+    }
+  }
+};
+const reservedInParams: <C>(params: LamParam[], sp: { end: number; start: number } & C) => PErr[] =
+  _curry(2, <C>(params: LamParam[], sp: { end: number; start: number } & C) =>
+    _Array_flatMap((name: string) => reservedWord(name, sp), _Array_flatMap(paramBinds, params)),
+  );
+const reservedInExpr: (e: Expr) => PErr[] = (e: Expr) => [
+  ...((_v) =>
+    _v._tag === "ELambda"
+      ? (({ params, span: sp }) => reservedInParams(params, sp))(_v)
+      : _v._tag === "ELetIn"
+        ? (({ name, nameSpan: nameSp }) => reservedWord(name, nameSp))(_v)
+        : _v._tag === "ELetBind"
+          ? (({ param, paramSpan: paramSp }) => reservedInParams([param], paramSp))(_v)
+          : _v._tag === "EMatch"
+            ? (({ arms }) =>
+                _Array_flatMap((arm: MatchArm) => reservedInPattern(arm.pattern), arms))(_v)
+            : _v._tag === "ELoop"
+              ? (({ params }) =>
+                  _Array_flatMap((p: LoopParam) => reservedWord(p.name, p.nameSpan), params))(_v)
+              : ([] as PErr[]))(e),
+  ..._Array_flatMap(reservedInExpr, children(e)),
+];
+const stmtWordErrs: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
+  const $match = stmt;
+  switch ($match._tag) {
+    case "SLet": {
+      const { name, nameSpan: nameSp, value } = $match;
+      return [...reservedWord(name, nameSp), ...reservedInExpr(value)];
+    }
+    case "SExpr": {
+      const { value } = $match;
+      return reservedInExpr(value);
+    }
+    case "SExtern": {
+      const { name, nameSpan: nameSp } = $match;
+      return reservedWord(name, nameSp);
+    }
+    case "SType": {
+      const { ctors } = $match;
+      return _Array_flatMap(
+        (field: CtorField) =>
+          _Option_match(
+            field.name,
+            () => [] as PErr[],
+            (name) => reservedWord(name, typeSpan(field.fieldType)),
+          ),
+        _Array_flatMap((c: Ctor) => c.fields, ctors),
+      );
+    }
+    default: {
+      return [] as PErr[];
+    }
+  }
+};
+const topName: <A, B, C>(name: A, span: B, ctor: C) => { name: A; span: B; ctor: C } = _curry(
+  3,
+  <A, B, C>(name: A, span: B, ctor: C) => ({ name: name, span: span, ctor: ctor }),
+);
+const topNames: (stmts: Stmt[]) => { name: string; span: SpanAt; ctor: boolean }[] = (
+  stmts: Stmt[],
+) =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SLet": {
+        const { name, nameSpan } = $match;
+        return [topName(name, nameSpan, false)];
+      }
+      case "SExtern": {
+        const { name, nameSpan } = $match;
+        return [topName(name, nameSpan, false)];
+      }
+      case "SType": {
+        const { ctors } = $match;
+        return map((c: Ctor) => topName(c.name, c.span, true), ctors);
+      }
+      case "SImport": {
+        const { names } = $match;
+        return map((n: Name) => topName(n.name, n.span, false), names);
+      }
+      case "SImportNs": {
+        const { alias } = $match;
+        return [topName(alias.name, alias.span, false)];
+      }
+      default: {
+        return [] as { name: string; span: SpanAt; ctor: boolean }[];
+      }
+    }
+  }, stmts);
+const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
+  const names: { name: string; span: SpanAt; ctor: boolean }[] = topNames(stmts);
+  let i: number = 0;
+  let seen: Map<string, boolean> = new Map<string, boolean>();
+  let errors: PErr[] = [] as PErr[];
+  while (true) {
+    {
+      const $loopMatch = _Array_get(i, names);
+      if ($loopMatch._tag === "None") {
+        return errors;
+      }
+      if ($loopMatch._tag === "Some") {
+        const { value: n } = $loopMatch;
+        {
+          const $loopMatch = _Map_get(n.name, seen);
+          if ($loopMatch._tag === "None") {
+            const $recur0: number = i + 1;
+            const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
+            const $recur2: PErr[] = errors;
+            i = $recur0;
+            seen = $recur1;
+            errors = $recur2;
+            continue;
+          }
+          if ($loopMatch._tag === "Some") {
+            const { value: prevCtor } = $loopMatch;
+            const $recur0: number = i + 1;
+            const $recur1: Map<string, boolean> = seen;
+            const $recur2: PErr[] =
+              prevCtor && n.ctor
+                ? errors
+                : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
+            i = $recur0;
+            seen = $recur1;
+            errors = $recur2;
+            continue;
+          }
+          throw new Error("non-exhaustive match");
+        }
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * Every name in a program that is reserved or declared twice.
+ */
+export const nameErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => [
+  ..._Array_flatMap(stmtNamespaceErrs, stmts),
+  ..._Array_flatMap(stmtWordErrs, stmts),
+  ...duplicateErrs(stmts),
+];

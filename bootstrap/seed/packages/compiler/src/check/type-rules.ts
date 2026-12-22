@@ -1,0 +1,327 @@
+import type { AliasField, Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
+import type { SpanAt } from "../infer/types";
+import type { PErr } from "../parser/cursor";
+
+import type { Option } from "@mochi/compiler/runtime";
+
+import {
+  None,
+  Some,
+  _Array_append,
+  _Array_contains,
+  _Array_flatMap,
+  _Array_get,
+  _Array_head,
+  _Map_get,
+  _Option_match,
+  _Option_unwrapOr,
+  _PSet,
+  _P_MIN,
+  _Set_add,
+  _Set_fromArray,
+  _Set_has,
+  _Str_codeAt,
+  _Str_contains,
+  _Str_get,
+  _Str_join,
+  _Str_length,
+  _Str_toLower,
+  _Str_toUpper,
+  _curry,
+  _eqHash,
+  _hashStr,
+  _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOrder,
+  _pPut,
+  _pSame,
+  _setAdd,
+  add,
+  map,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../ast/ast";
+import { checkErr, primTypeNames, keysOf } from "../ast/ctors";
+import { children, typeChildren } from "../ast/walk";
+const isUpperStart: (s: string) => boolean = (s: string) =>
+  _Option_match(
+    _Str_codeAt(0, s),
+    () => false,
+    (c) => c >= 65 && c <= 90,
+  );
+const strayTypeVars = (params: string[], te: TypeExpr): { name: string; sp: SpanAt }[] => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyName": {
+      const { name, span: sp } = $match;
+      return isUpperStart(name) ||
+        _Array_contains(name, primTypeNames) ||
+        _Array_contains(name, params)
+        ? ([] as { name: string; sp: SpanAt }[])
+        : [{ name: name, sp: sp }];
+    }
+    default: {
+      return _Array_flatMap((t: TypeExpr) => strayTypeVars(params, t), typeChildren(te));
+    }
+  }
+};
+const fieldVarErrs = (name: string, params: string[], ctor: Ctor): PErr[] =>
+  _Array_flatMap(
+    (f: CtorField) =>
+      _Option_match(
+        _Array_head(strayTypeVars(params, f.fieldType)),
+        () => [] as PErr[],
+        (stray) => [
+          checkErr(
+            `unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name} ${_Str_join(" ", _Array_append(stray.name, params))} = ...`,
+            stray.sp,
+          ),
+        ],
+      ),
+    ctor.fields,
+  );
+const identChar = (c: string, first: boolean): boolean =>
+  c === "_" ||
+  c === "$" ||
+  _Str_toLower(c) !== _Str_toUpper(c) ||
+  (!first && _Str_contains(c, "0123456789"));
+const identFrom = (s: string, i: number): boolean =>
+  i >= _Str_length(s)
+    ? true
+    : identChar(_Option_unwrapOr("", _Str_get(i, s)), i === 0) && identFrom(s, i + 1);
+const dupTags: <C, D>(
+  ctors: ({ tagLit: string; name: string; span: { end: number; start: number } & C } & D)[],
+  seen: Set<string>,
+) => PErr[] = _curry(
+  2,
+  <C, D>(
+    ctors: ({ tagLit: string; name: string; span: { end: number; start: number } & C } & D)[],
+    seen: Set<string>,
+  ) =>
+    ((_v) =>
+      _v.length === 0
+        ? ([] as PErr[])
+        : _v.length >= 1
+          ? (([c, ...rest]) =>
+              _Set_has(c.tagLit, seen)
+                ? [
+                    checkErr(
+                      `duplicate discriminant "${c.tagLit}" — constructor '${c.name}' reuses it`,
+                      c.span,
+                    ),
+                    ...dupTags(rest, seen),
+                  ]
+                : dupTags(rest, _Set_add(c.tagLit, seen)))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(ctors),
+);
+const ctorTagErrs: <C, D, E, F>(
+  name: string,
+  nameSpan: { end: number; start: number } & C,
+  ctors: ({
+    tagKey: string;
+    fields: ({ name: Option<string> } & D)[];
+    name: string;
+    span: { end: number; start: number } & E;
+    tagLit: string;
+  } & F)[],
+) => PErr[] = _curry(
+  3,
+  <C, D, E, F>(
+    name: string,
+    nameSpan: { end: number; start: number } & C,
+    ctors: ({
+      tagKey: string;
+      fields: ({ name: Option<string> } & D)[];
+      name: string;
+      span: { end: number; start: number } & E;
+      tagLit: string;
+    } & F)[],
+  ) =>
+    _Option_match(
+      _Array_get(0, ctors),
+      () => [] as PErr[],
+      (first) => [
+        ...(first.tagKey === "_tag" || identFrom(first.tagKey, 0)
+          ? ([] as PErr[])
+          : [
+              checkErr(
+                `\`@tag("${first.tagKey}")\` on '${name}' is not a valid property name`,
+                nameSpan,
+              ),
+            ]),
+        ..._Array_flatMap(
+          (
+            c: {
+              fields: ({ name: Option<string> } & D)[];
+              name: string;
+              span: { end: number; start: number } & E;
+              tagKey: string;
+              tagLit: string;
+            } & F,
+          ) =>
+            _Array_contains(first.tagKey, keysOf(c.fields))
+              ? [
+                  checkErr(
+                    `constructor '${c.name}' has a field named '${first.tagKey}', which is also \`${name}\`'s discriminant`,
+                    c.span,
+                  ),
+                ]
+              : ([] as PErr[]),
+          ctors,
+        ),
+        ...dupTags(ctors, _Set_fromArray([] as string[])),
+      ],
+    ),
+);
+const qualRefs: (
+  te: TypeExpr,
+) => { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[] = (te: TypeExpr) => [
+  ...((_v) =>
+    _v._tag === "TyQual"
+      ? (({ alias, name, nameSpan, span: sp }) => [
+          { alias: alias, name: name, nameSpan: nameSpan, qualSpan: sp },
+        ])(_v)
+      : ([] as { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }[]))(te),
+  ..._Array_flatMap(qualRefs, typeChildren(te)),
+];
+const letAnnots: (e: Expr) => TypeExpr[] = (e: Expr) => [
+  ...((_v) =>
+    _v._tag === "ELetIn" && _v.annot._tag === "Some"
+      ? (({ annot: { value: te } }) => [te])(
+          _v as Extract<Expr, { _tag: "ELetIn" }> & {
+            annot: Extract<Extract<Expr, { _tag: "ELetIn" }>["annot"], { _tag: "Some" }>;
+          },
+        )
+      : ([] as TypeExpr[]))(e),
+  ..._Array_flatMap(letAnnots, children(e)),
+];
+const writtenTypeExprs: (stmts: Stmt[]) => TypeExpr[] = (stmts: Stmt[]) =>
+  _Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SExtern": {
+        const { typeExpr: te } = $match;
+        return [te];
+      }
+      case "SLet": {
+        const { annot, value } = $match;
+        return [
+          ..._Option_match(
+            annot,
+            () => [] as TypeExpr[],
+            (te) => [te],
+          ),
+          ...letAnnots(value),
+        ];
+      }
+      case "SExpr": {
+        const { value } = $match;
+        return letAnnots(value);
+      }
+      case "SType": {
+        const { ctors, alias, aliasType } = $match;
+        return [
+          ..._Array_flatMap((c: Ctor) => map((f: CtorField) => f.fieldType, c.fields), ctors),
+          ..._Option_match(
+            alias,
+            () => [] as TypeExpr[],
+            (fields) => map((f: AliasField) => f.fieldType, fields),
+          ),
+          ..._Option_match(
+            aliasType,
+            () => [] as TypeExpr[],
+            (te) => [te],
+          ),
+        ];
+      }
+      default: {
+        return [] as TypeExpr[];
+      }
+    }
+  }, stmts);
+const qualifiedNameErrs: <A>(
+  stmts: Stmt[],
+  quals: Map<string, { types: Set<string> } & A>,
+) => PErr[] = _curry(2, <A>(stmts: Stmt[], quals: Map<string, { types: Set<string> } & A>) => {
+  const nsAliases: Set<string> = _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SImportNs": {
+          const { alias } = $match;
+          return [alias.name];
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
+  return _Array_flatMap(
+    (q: { alias: string; name: string; nameSpan: SpanAt; qualSpan: SpanAt }) =>
+      _Set_has(q.alias, nsAliases)
+        ? _Option_match(
+            _Map_get(q.alias, quals),
+            () => [] as PErr[],
+            (dep) =>
+              _Set_has(q.name, dep.types)
+                ? ([] as PErr[])
+                : [
+                    checkErr(
+                      `module alias '${q.alias}' has no exported type '${q.name}' — export it from the imported module ('export type ${q.name} = …')`,
+                      q.nameSpan,
+                    ),
+                  ],
+          )
+        : [
+            checkErr(
+              `unknown module alias '${q.alias}' in type '${q.alias}.${q.name}' — a qualified type name needs a matching 'import * as ${q.alias} from "…"'`,
+              q.qualSpan,
+            ),
+          ],
+    _Array_flatMap(qualRefs, writtenTypeExprs(stmts)),
+  );
+});
+/**
+ * Every invalid type declaration and unresolved qualified type name.
+ */
+export const typeErrs: <A>(
+  stmts: Stmt[],
+  quals: Map<string, { types: Set<string> } & A>,
+) => PErr[] = _curry(2, <A>(stmts: Stmt[], quals: Map<string, { types: Set<string> } & A>) => [
+  ..._Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { name, params, ctors } = $match;
+        return _Array_flatMap((c: Ctor) => fieldVarErrs(name, params, c), ctors);
+      }
+      default: {
+        return [] as PErr[];
+      }
+    }
+  }, stmts),
+  ..._Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { name, nameSpan, ctors } = $match;
+        return ctorTagErrs(name, nameSpan, ctors);
+      }
+      default: {
+        return [] as PErr[];
+      }
+    }
+  }, stmts),
+  ...qualifiedNameErrs(stmts, quals),
+]);
