@@ -52,7 +52,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Check the version
         run: |
-          version=$(jq -r .version packages/cli/package.json)
+          version=$(bun -p 'require("./packages/cli/package.json").version')
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::tag $GITHUB_REF_NAME does not match version $version in packages/cli/package.json"
             exit 1
