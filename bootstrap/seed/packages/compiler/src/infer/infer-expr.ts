@@ -11,9 +11,10 @@ import type {
   TypeExpr,
 } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "./types";
-import type { AliasInfo, Scheme } from "./schemes";
+import type { Scheme } from "./schemes";
 import type { IErr } from "./infer-err";
-import type { HostPlugin, InferApi } from "../extensions/plugin";
+import type { InferApi } from "../extensions/plugin";
+import type { Ctx } from "./infer-ctx";
 
 /**
  * A group member that failed to type: its diagnostic, and the state the rest
@@ -123,18 +124,7 @@ import {
 } from "./types";
 import * as Types from "./types";
 const inferLoopParamsFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   params: LoopParam[],
   i: number,
   envAcc: Map<string, Scheme>,
@@ -166,18 +156,7 @@ const inferLoopParamsFrom = (
       ),
   );
 const unifyRecurArgsFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   args: Expr[],
   frame: Ty[],
   i: number,
@@ -201,23 +180,7 @@ const unifyRecurArgsFrom = (
         inferExpr$(ctx, a, st),
       ),
   );
-const inferRecur = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  args: Expr[],
-  sp: SpanAt,
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferRecur = (ctx: Ctx, args: Expr[], sp: SpanAt, st: St): Result<[Ty, St], IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Err(typeErr("'recur' is only legal inside a loop body", sp)) as Result<[Ty, St], IErr>)
@@ -290,18 +253,7 @@ const domainIsOmittableRecord = (t: Ty, st: St): boolean => {
  * the positional-only scope, so one label's default cannot read another's.
  */
 const labFieldsFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   labs: LamParam[],
   env: Map<string, Scheme>,
   vars: Map<string, Ty>,
@@ -405,18 +357,7 @@ const labFieldsFrom = (
             throw new Error("non-exhaustive match");
           })())(labs);
 const inferCallArgs = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   fnT: Ty,
   args: Expr[],
   st: St,
@@ -452,21 +393,8 @@ const inferCallArgs = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(args);
-const isBuiltinCall = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  name: string,
-): boolean => _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
+const isBuiltinCall = (ctx: Ctx, name: string): boolean =>
+  _Map_has(name, ctx.letOwner) === false && _Set_has(name, ctx.localNames) === false;
 const reachesList: (t: Ty) => boolean = (t: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "List"
@@ -493,18 +421,7 @@ const rowReachesList: (row: Row) => boolean = (row: Row) => {
   }
 };
 const checkEqEligible = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   fn: Expr,
   fnT: Ty,
   st: St,
@@ -536,18 +453,7 @@ const checkEqEligible = (
   }
 };
 const inferTupleLet = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   param: LamParam,
   body: Expr,
   lamSpan: SpanAt,
@@ -572,18 +478,7 @@ const inferTupleLet = (
     inferExpr$(ctx, value, st),
   );
 const inferAppliedAt = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   fn: Expr,
   fnT: Ty,
   args: Expr[],
@@ -618,44 +513,12 @@ const inferAppliedAt = (
             ),
           inferCallArgs(ctx, fnT, args, st1, exprSpan(fn)),
         ))(args);
-const inferApplied = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  fn: Expr,
-  args: Expr[],
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferApplied = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([fnT, st1]) => inferAppliedAt(ctx, fn, fnT, args, false, st1),
     inferExpr$(ctx, fn, st),
   );
-const inferOpCall = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  fn: Expr,
-  args: Expr[],
-  st: St,
-): Result<[Ty, St], IErr> => {
+const inferOpCall = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
@@ -675,23 +538,7 @@ const inferOpCall = (
     }
   }
 };
-const inferNormalCall = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  fn: Expr,
-  args: Expr[],
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferNormalCall = (ctx: Ctx, fn: Expr, args: Expr[], st: St): Result<[Ty, St], IErr> =>
   ((_v) =>
     _v[0]._tag === "ELambda" && _v[0].params.length === 1 && _v[1].length === 1
       ? (([
@@ -709,18 +556,7 @@ const inferNormalCall = (
         )
       : inferApplied(ctx, fn, args, st))(_tuple(fn, args));
 const inferTernary = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   cond: Expr,
   thenE: Expr,
   elseE: Expr,
@@ -747,18 +583,7 @@ const inferTernary = (
     inferExpr$(ctx, cond, st),
   );
 const inferBindBody = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   param: LamParam,
   paramSpan: SpanAt,
   body: Expr,
@@ -790,18 +615,7 @@ const inferBindBody = (
       unifyAt(ctx, paramT, payloadT, st1, paramSpan),
     ))(bindParam(param, ctx.env, st));
 const inferTwoSlotBind = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   param: LamParam,
   paramSpan: SpanAt,
   value: Expr,
@@ -826,18 +640,7 @@ const inferTwoSlotBind = (
         unifyAt(ctx, valT, tCon(ctor, [payloadT, errT]), st2, exprSpan(value)),
       ))(freshVar(st1)))(freshVar(st));
 const inferQuestionBind = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   bind: Expr,
   param: LamParam,
   paramSpan: SpanAt,
@@ -903,18 +706,7 @@ const inferQuestionBind = (
   }
 };
 const inferLetBind = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   bind: Expr,
   param: LamParam,
   paramSpan: SpanAt,
@@ -930,22 +722,7 @@ const inferLetBind = (
         : inferQuestionBind(ctx, bind, param, paramSpan, value, body, valT, st1),
     inferExpr$(ctx, value, st),
   );
-const inferRecordRow = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  fields: Field[],
-  st: St,
-): Result<[Row, St], IErr> =>
+const inferRecordRow = (ctx: Ctx, fields: Field[], st: St): Result<[Row, St], IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Ok(_tuple(RowEmpty as Row, st)) as Result<[Row, St], IErr>)
@@ -1022,18 +799,7 @@ const rowEndsEmpty: (row: Row) => boolean = (row: Row) => {
   }
 };
 const inferFieldAccess = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   field: Expr,
   target: Expr,
   name: string,
@@ -1070,18 +836,7 @@ const inferFieldAccess = (
     inferExpr$(ctx, target, st),
   );
 const inferDuckField = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   targetT: Ty,
   name: string,
   sp: SpanAt,
@@ -1094,18 +849,7 @@ const inferDuckField = (
         unifyAt(ctx, targetT, tRecord(rExtend(name, fieldT, restRow)), st3, sp),
       ))(freshRowVar(st2)))(freshVar(st));
 const inferNsField = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   tname: string,
   name: string,
   sp: SpanAt,
@@ -1117,22 +861,7 @@ const inferNsField = (
     (sc) =>
       (([t, st1]: [Ty, St]) => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>)(instantiate(sc, st)),
   );
-const inferInterpParts = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  parts: InterpPart[],
-  st: St,
-): Result<St, IErr> =>
+const inferInterpParts = (ctx: Ctx, parts: InterpPart[], st: St): Result<St, IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Ok(st) as Result<St, IErr>)
@@ -1153,22 +882,7 @@ const inferInterpParts = (
           : (() => {
               throw new Error("non-exhaustive match");
             })())(parts);
-const inferTupleElems = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  elements: Expr[],
-  st: St,
-): Result<[Ty[], St], IErr> =>
+const inferTupleElems = (ctx: Ctx, elements: Expr[], st: St): Result<[Ty[], St], IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Ok(_tuple([] as Ty[], st)) as Result<[Ty[], St], IErr>)
@@ -1187,18 +901,7 @@ const inferTupleElems = (
             throw new Error("non-exhaustive match");
           })())(elements);
 const inferSeqSlotsElems = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   con: string,
   elem: Ty,
   elements: SeqElem[],
@@ -1232,18 +935,7 @@ const inferSeqSlotsElems = (
             throw new Error("non-exhaustive match");
           })())(elements);
 const inferSeqSlots = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   con: string,
   elements: SeqElem[],
   st: St,
@@ -1253,24 +945,7 @@ const inferSeqSlots = (
       (st2) => Ok(_tuple(tCon(con, [elem]), st2)) as Result<[Ty, St], IErr>,
       inferSeqSlotsElems(ctx, con, elem, elements, st1),
     ))(freshVar(st));
-const inferMapEntries = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  k: Ty,
-  v: Ty,
-  entries: MapEntry[],
-  st: St,
-): Result<St, IErr> =>
+const inferMapEntries = (ctx: Ctx, k: Ty, v: Ty, entries: MapEntry[], st: St): Result<St, IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Ok(st) as Result<St, IErr>)
@@ -1295,22 +970,7 @@ const inferMapEntries = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(entries);
-const inferMapExpr = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  entries: MapEntry[],
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferMapExpr = (ctx: Ctx, entries: MapEntry[], st: St): Result<[Ty, St], IErr> =>
   (([k, st1]: [Ty, St]) =>
     (([v, st2]: [Ty, St]) =>
       _Result_flatMap(
@@ -1341,24 +1001,7 @@ const mergeEnvBindings: <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) => Map<A,
   <A>(bindings: Map<A, Ty>, env: Map<A, Scheme>) =>
     mergeEnvBindingsFrom(_Map_keys(bindings), bindings, env),
 );
-const inferArms = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  scrutT: Ty,
-  resultT: Ty,
-  arms: MatchArm[],
-  st: St,
-): Result<St, IErr> =>
+const inferArms = (ctx: Ctx, scrutT: Ty, resultT: Ty, arms: MatchArm[], st: St): Result<St, IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Ok(st) as Result<St, IErr>)
@@ -1368,18 +1011,7 @@ const inferArms = (
               ([patT, bindings, st1]) =>
                 _Result_flatMap(
                   (st2) =>
-                    ((armCtx: {
-                      env: Map<string, Scheme>;
-                      open: boolean;
-                      ns: Map<string, Map<string, Scheme>>;
-                      aliasMap: Map<string, AliasInfo>;
-                      plugins: HostPlugin[];
-                      ops: Map<string, Scheme>;
-                      loopStack: Ty[][];
-                      letOwner: Map<string, SpanAt>;
-                      localNames: Set<string>;
-                      scopeNames: string[];
-                    }) =>
+                    ((armCtx: Ctx) =>
                       _Result_flatMap(
                         (st3) =>
                           _Result_flatMap(
@@ -1407,23 +1039,7 @@ const inferArms = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(arms);
-const inferMatch = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  scrutinee: Expr,
-  arms: MatchArm[],
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferMatch = (ctx: Ctx, scrutinee: Expr, arms: MatchArm[], st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([scrutT, st1]) =>
       (([resultT, st2]: [Ty, St]) =>
@@ -1433,22 +1049,7 @@ const inferMatch = (
         ))(freshVar(st1)),
     inferExpr$(ctx, scrutinee, st),
   );
-const inferExpr$ = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  e: Expr,
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferExpr$ = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> =>
   _Result_flatMap(
     ([t, st1]) =>
       Ok(
@@ -1468,41 +1069,11 @@ const inferExpr$ = (
  * TypeScript backend can annotate lambda parameters and empty literals
  * (ADR 0090).
  */
-export const inferExpr: _Curry<
-  [
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    e: Expr,
-    st: St,
-  ],
-  Result<[Ty, St], IErr>
-> = _curry(3, inferExpr$);
-const inferExprRaw = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  e: Expr,
-  st: St,
-): Result<[Ty, St], IErr> => {
+export const inferExpr: _Curry<[ctx: Ctx, e: Expr, st: St], Result<[Ty, St], IErr>> = _curry(
+  3,
+  inferExpr$,
+);
+const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
   const $match = e;
   switch ($match._tag) {
     case "ENum": {
@@ -1624,22 +1195,7 @@ const inferExprRaw = (
                 ),
               group,
             );
-            return (([localCtx, localSt, localErrs]: [
-              {
-                env: Map<string, Scheme>;
-                open: boolean;
-                ns: Map<string, Map<string, Scheme>>;
-                aliasMap: Map<string, AliasInfo>;
-                plugins: HostPlugin[];
-                ops: Map<string, Scheme>;
-                loopStack: Ty[][];
-                letOwner: Map<string, SpanAt>;
-                localNames: Set<string>;
-                scopeNames: string[];
-              },
-              St,
-              IErr[],
-            ]) =>
+            return (([localCtx, localSt, localErrs]: [Ctx, St, IErr[]]) =>
               _Option_match(
                 _Array_get(0, localErrs),
                 () => inferExpr$(localCtx, tail, localSt),
@@ -1655,18 +1211,7 @@ const inferExprRaw = (
                   ((widen: boolean) =>
                     ((sc: Scheme) =>
                       ((vsp: SpanAt) =>
-                        (($ctx: {
-                          env: Map<string, Scheme>;
-                          open: boolean;
-                          ns: Map<string, Map<string, Scheme>>;
-                          aliasMap: Map<string, AliasInfo>;
-                          plugins: HostPlugin[];
-                          ops: Map<string, Scheme>;
-                          loopStack: Ty[][];
-                          letOwner: Map<string, SpanAt>;
-                          localNames: Set<string>;
-                          scopeNames: string[];
-                        }) =>
+                        (($ctx: Ctx) =>
                           inferExpr$(
                             $ctx,
                             body,
@@ -1844,22 +1389,7 @@ const inferExprRaw = (
     }
   }
 };
-const inferDo = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  exprs: Expr[],
-  st: St,
-): Result<[Ty, St], IErr> =>
+const inferDo = (ctx: Ctx, exprs: Expr[], st: St): Result<[Ty, St], IErr> =>
   ((_v) =>
     _v.length === 0
       ? (Err(typeErr("internal: empty do block", { start: 0, end: 0 })) as Result<[Ty, St], IErr>)
@@ -1873,18 +1403,7 @@ const inferDo = (
             })())(exprs);
 
 const inferMember = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   name: string,
   annot: Option<TypeExpr>,
   value: Expr,
@@ -1920,18 +1439,7 @@ const inferMember = (
             throw new Error("non-exhaustive match");
           })())(inferExpr$(ctx, value, st));
 const inferGroupFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
   group: Stmt[],
   st: St,
   errs: IErr[],
@@ -1966,74 +1474,15 @@ const inferGroupFrom = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(group);
-const inferGroups$ = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  groups: Stmt[][],
-  st: St,
-  errs: IErr[],
-): [
-  {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  St,
-  IErr[],
-] =>
+const inferGroups$ = (ctx: Ctx, groups: Stmt[][], st: St, errs: IErr[]): [Ctx, St, IErr[]] =>
   ((_v) =>
     _v.length === 0
       ? _tuple(ctx, st, errs)
       : _v.length >= 1
         ? (([group, ...rest]) =>
-            (([inner, st1]: [
-              {
-                env: Map<string, Scheme>;
-                open: boolean;
-                ns: Map<string, Map<string, Scheme>>;
-                aliasMap: Map<string, AliasInfo>;
-                plugins: HostPlugin[];
-                ops: Map<string, Scheme>;
-                loopStack: Ty[][];
-                letOwner: Map<string, SpanAt>;
-                localNames: Set<string>;
-                scopeNames: string[];
-              },
-              St,
-            ]) =>
+            (([inner, st1]: [Ctx, St]) =>
               (([bodyTypes, st2, errs1]: [Map<string, Ty>, St, IErr[]]) =>
-                (([after, st3]: [
-                  {
-                    env: Map<string, Scheme>;
-                    open: boolean;
-                    ns: Map<string, Map<string, Scheme>>;
-                    aliasMap: Map<string, AliasInfo>;
-                    plugins: HostPlugin[];
-                    ops: Map<string, Scheme>;
-                    loopStack: Ty[][];
-                    letOwner: Map<string, SpanAt>;
-                    localNames: Set<string>;
-                    scopeNames: string[];
-                  },
-                  St,
-                ]) => inferGroups$(after, rest, st3, errs1))(
+                (([after, st3]: [Ctx, St]) => inferGroups$(after, rest, st3, errs1))(
                   closeGroup(ctx, inner, group, bodyTypes, st2),
                 ))(inferGroupFrom(inner, group, st1, errs)))(openGroup(ctx, group, st)))(_v)
         : (() => {
@@ -2045,37 +1494,6 @@ const inferGroups$ = (
  * others (ADR 0004 §3).
  */
 export const inferGroups: _Curry<
-  [
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    groups: Stmt[][],
-    st: St,
-    errs: IErr[],
-  ],
-  [
-    {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    St,
-    IErr[],
-  ]
+  [ctx: Ctx, groups: Stmt[][], st: St, errs: IErr[]],
+  [Ctx, St, IErr[]]
 > = _curry(4, inferGroups$);

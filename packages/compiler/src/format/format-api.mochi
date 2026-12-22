@@ -16,3 +16,9 @@ export type FormatApi = {
   strLit: string -> string,
   sourceText: number -> number -> string
 }
+
+/// A plugin list's two kinds of format hook (`formatHooksFor`).
+export type FormatHooks = {
+  rewrite: [Ast.Expr -> Option<Ast.Expr>],
+  layout: [Ast.Expr -> FormatApi -> Option<Layout.Doc>]
+}

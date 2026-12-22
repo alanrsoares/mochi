@@ -221,11 +221,9 @@ export let sourceRefs = (ctx: Gen.GCtx, stmts) =>
 export let moduleRefs = (ctx: Gen.GCtx, stmts) =>
   Array.reduce(
     (acc, s) => switch s {
-      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when // A twin whose public binding was dropped is a bare arrow: no `_curry`.
-Map.get(name, ctx.rawNames) == Some(name) => let (_, cbody, _) = collapseLambda(
-          params,
-          body
-        ) in
+      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when Map.get(name, ctx.rawNames) == Some(name) =>
+        // A twin whose public binding was dropped is a bare arrow: no `_curry`.
+        let (_, cbody, _) = collapseLambda(params, body) in
           ctx->exprRefs(cbody, acc)
       | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
       | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)

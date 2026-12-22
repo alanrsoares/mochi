@@ -1,0 +1,205 @@
+// Prints statements, with the blank lines and comments between them.
+
+import * as Ast from "../ast/ast.mochi"
+import { showTypeExpr } from "../ast/show-type-expr.mochi"
+import {
+  cat,
+  group,
+  hardline,
+  indent,
+  join,
+  marksIn,
+  txt,
+  verbatim
+} from "../doc/doc.mochi"
+import { strLit } from "../lexer/str-scan.mochi"
+import * as Comments from "./comments.mochi"
+import {
+  attachComments,
+  CTOR,
+  hasCommentIn,
+  markingNotes,
+  noNotes,
+  startWithLead,
+  STMT,
+  withComments
+} from "./comments.mochi"
+import * as Print from "./print-expr.mochi"
+import { assignD, exprD } from "./print-expr.mochi"
+import {
+  braced,
+  ctorText,
+  externText,
+  tagText,
+  typeHeadText
+} from "./text.mochi"
+
+// --- one statement -----------------------------------------------------------
+
+/// A statement that prints. `fields` has the names of `let { x, y } = e`, which
+/// the parser writes as a `$` temporary and then a `let` for each field. The
+/// temporary has the span of the whole statement.
+type StmtUnit = { stmt: Ast.Stmt, fields: [string], span: Ast.Span }
+
+let unitsOf = stmts =>
+  loop (i = 0, units = []) {
+    switch Array.get(i, stmts) {
+      | None => units
+      | Some(stmt) => let fields = switch stmt {
+          | Ast.SLet(name, _, _, _, _, _, _) when Str.startsWith("$", name) => destructured(
+              stmts,
+              i + 1,
+              name
+            )
+          | _ => []
+        } in
+          recur(
+            i + 1 + Array.length(fields),
+            Array.append({ stmt, fields, span: Ast.stmtSpan(stmt) }, units)
+          )
+    }
+  }
+
+/// The names that `let x = tmp.x` statements read from `tmp`, from `from` on.
+let destructured = (stmts, from, tmp) =>
+  loop (i = from, names = []) {
+    switch Array.get(i, stmts) {
+      | Some(Ast.SLet(name, _, _, Ast.EField(Ast.ERef(target, _), field, _, _), _, _, _)) when target == tmp && field == name => recur(
+          i + 1,
+          Array.append(name, names)
+        )
+      | _ => names
+    }
+  }
+
+let aliasFieldText = (f: Ast.AliasField) =>
+  f.spread
+    ? "...${showTypeExpr(f.fieldType)}"
+    : "${f.name}${f.optional ? "?" : ""}: ${showTypeExpr(f.fieldType)}"
+
+/// What follows `type Name`. A Doc rather than a flat string: a long record
+/// alias breaks one field per line, and a comment can print above a constructor.
+let typeBodyD = (ctx: Print.FmtCtx, ctors, alias, aliasType) => switch (alias, aliasType) {
+  | (Some(fields), _) => cat(
+      [txt(" = "), braced("{", "}", fields |> map(f => txt(aliasFieldText(f))))]
+    )
+  | (None, Some(te)) => txt(" = ${showTypeExpr(te)}")
+  | (None, None) => let arms = ctors
+      |> map((c: Ast.Ctor) =>
+        cat(
+          [
+            hardline,
+            withComments(ctx.notes, CTOR, c.span, txt("| ${ctorText(c)}"))
+          ]
+        )) in
+      cat([txt(" ="), indent(cat(arms))])
+}
+
+let exported = isExported => isExported ? "export " : ""
+
+let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
+  | Ast.SImport(names, from, _) => group(
+      cat(
+        [
+          txt("import "),
+          braced("{", "}", names |> map((n: Ast.Name) => txt(n.name))),
+          txt(" from ${strLit(from)}")
+        ]
+      )
+    )
+  | Ast.SImportNs(alias, from, _) => txt(
+      "import * as ${alias.name} from ${strLit(from)}"
+    )
+  | Ast.SType(name, _, params, ctors, alias, aliasType, isExported, _, _) => let opaque = Array.length(
+      ctors
+    ) == 0 && Option.isNone(alias) && Option.isNone(aliasType) in
+    let head = "${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}" in
+      cat(
+        [
+          ...tagText(ctors) |> Option.mapOr([], tag => [txt(tag), hardline]),
+          txt(head),
+          opaque ? txt("") : ctx->typeBodyD(ctors, alias, aliasType)
+        ]
+      )
+  | Ast.SExtern(name, _, params, te, module, imported, curried, isExported, _, _) => txt(
+      "${exported(isExported)}${externText(name, params, te, module, imported, curried)}"
+    )
+  | Ast.SError(sp) =>
+    // ADR 0045: the span covers every byte skipped during recovery, so
+    // re-emitting it verbatim is what makes `fmt` on a broken file never destroy
+    // code it could not parse.
+    verbatim(Str.slice(sp.start, sp.end, ctx.src))
+  | Ast.SExpr(value, _) => ctx->exprD(value)
+  | Ast.SLet(name, _, annot, value, isExported, _, _) => let ann = switch annot {
+      | Some(te) => " : ${showTypeExpr(te)}"
+      | None => ""
+    } in
+    let binder = Str.startsWith("$", name)
+      ? "{ ${Str.join(", ", unit.fields)} }"
+      : "${name}${ann}" in
+      ctx->assignD("${exported(isExported)}let ${binder} =", value)
+}
+
+// --- a program ---------------------------------------------------------------
+
+/// Whether two newlines in `gap` have only blanks between them. Any run of blank
+/// lines collapses to one; a doc comment is not blank, so `let a\n/// d\nlet b`
+/// reads as adjacent.
+let hasBlankLine = gap => switch Str.split("\n", gap) {
+  | [_, ...rest] => Array.take(Array.length(rest) - 1, rest)
+      |> Array.find(l => Str.trim(l) == "")
+      |> Option.isSome
+  | _ => false
+}
+
+/// The break before what starts at `start`, after what ended at `prevEnd`.
+let separator = (src, prevEnd, start) => switch prevEnd {
+  | None => []
+  | Some(end) => hasBlankLine(Str.slice(end, start, src))
+      ? [hardline, hardline]
+      : [hardline]
+}
+
+/// The nodes of a statement that print. Only a comment inside the statement can
+/// attach to more than the statement itself.
+let unitMarks = (ctx: Print.FmtCtx, comments, unit: StmtUnit) =>
+  [
+    { kind: STMT, start: unit.span.start, end: unit.span.end },
+    ...hasCommentIn(comments, unit.span)
+      ? marksIn({ ...ctx, notes: markingNotes }->stmtD(unit))
+      : []
+  ]
+
+/// Every statement, with its comments and the blank lines that the source had.
+export let programDoc = (ctx: Print.FmtCtx, stmts, comments: [Comments.Comment]) =>
+  let units = unitsOf(stmts) in
+  let marks = units |> Array.flatMap(u => ctx->unitMarks(comments, u)) in
+  let (notes, tail) = attachComments(comments, marks, ctx.src) in
+  let (parts, lastEnd) = loop (i = 0, parts = [], prevEnd = None) {
+    switch Array.get(i, units) {
+      | None => (parts, prevEnd)
+      | Some(unit) => let own = hasCommentIn(comments, unit.span)
+          ? notes
+          : noNotes in
+        let start = startWithLead(notes, STMT, unit.span) in
+        let doc = withComments(
+          notes,
+          STMT,
+          unit.span,
+          { ...ctx, notes: own }->stmtD(unit)
+        ) in
+          recur(
+            i + 1,
+            [...parts, ...separator(ctx.src, prevEnd, start), doc],
+            Some(unit.span.end)
+          )
+    }
+  } in
+  let tailD = switch tail {
+    | [] => []
+    | [first, ..._] => [
+        ...separator(ctx.src, lastEnd, first.start),
+        join(hardline, tail |> map(c => txt(c.text)))
+      ]
+  } in
+    cat([...parts, ...tailD, hardline])

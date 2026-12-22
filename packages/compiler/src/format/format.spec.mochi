@@ -1,36 +1,22 @@
 import { assertEq, test, testEach } from "@mochi/test"
-import * as Ast from "../ast/ast.mochi"
-import { render } from "../doc/doc.mochi"
-import {
-  commentsForExpr,
-  escStrBody,
-  exprD,
-  noComments,
-  externStmt,
-  formatProgram,
-  importNsStmtD,
-  importStmtD,
-  pattern,
-  strLit,
-  typeStmtD
-} from "./format.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parse } from "../parser/parser.mochi"
+import { formatProgram } from "./format.mochi"
 
-let WIDTH = 80
-
-// Parse a source line and print the piece under test back out, so each case is a
-// round-trip through the real parser rather than a hand-built AST.
-let firstStmt = src =>
-  lex(src) |> Result.flatMap(parse) |> Result.map(Array.get(0))
-
-let matchArmPattern = src => switch firstStmt("let f = x => switch x { | ${src} => 0 }") {
-  | Ok(Some(Ast.SLet(_, _, _, Ast.ELambda(_, Ast.EMatch(_, arms, _), _), _, _, _))) => switch Array.get(0, arms) {
-      | Some(arm) => pattern(arm.pattern)
-      | None => "no arms"
-    }
-  | _ => "unexpected shape"
+// Every case goes through the parser and the whole formatter.
+let fmt = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => formatProgram(stmts, src)
+  | Err(e) => e.message
 }
+
+let sameText = src => assertEq("${src}\n", fmt(src))
+
+let LET = "let value = "
+
+/// An expression, printed as the value of a `let`.
+let exprText = src =>
+  let out = fmt("${LET}${src}") in
+    Str.slice(Str.length(LET), Str.length(out) - 1, out)
 
 testEach("a pattern round-trips", [
   "_",
@@ -50,134 +36,84 @@ testEach("a pattern round-trips", [
   "@{a, ...rest}",
   "1 | 2",
   "Circle(r) as c"
-], src => assertEq(matchArmPattern(src), src))
+], src => sameText("let f = x => switch x { | ${src} => 0 }"))
 
 test("a string pattern escapes through strLit", () =>
-  assertEq(matchArmPattern("\"a\\nb\""), "\"a\\nb\""))
+  sameText("let f = x => switch x { | \"a\\nb\" => 0 }"))
 
-testEach("an extern statement round-trips", [
-  "extern log : string -> () = \"./host.mjs\" \"log\"",
-  "extern id<a> : a -> a = \"./host.mjs\" \"id\"",
-  "extern send : a -> b = curried \"./host.mjs\" \"send\""
-], src => switch firstStmt(src) {
-  | Ok(Some(Ast.SExtern(name, _, params, te, module, imported, curried, _, _, _))) => assertEq(
-      externStmt(name, params, te, module, imported, curried),
-      src
-    )
-  | _ => assertEq("an extern statement", "unexpected shape")
-})
-
-let typeText = src => switch firstStmt(src) {
-  | Ok(Some(Ast.SType(name, _, params, ctors, alias, aliasType, _, _, _))) => render(
-      typeStmtD(noComments, name, params, ctors, alias, aliasType),
-      WIDTH
-    )
-  | _ => "unexpected shape"
-}
+testEach(
+  "an extern statement round-trips",
+  [
+    "extern log : string -> () = \"./host.mjs\" \"log\"",
+    "extern id<a> : a -> a = \"./host.mjs\" \"id\"",
+    "extern send : a -> b = curried \"./host.mjs\" \"send\""
+  ],
+  sameText
+)
 
 test("a record alias prints padded braces", () =>
   assertEq(
-    typeText("type Point = { x: number, y: number }"),
-    "type Point = { x: number, y: number }"
+    "type Point = { x: number, y: number }\n",
+    fmt("type Point = { x: number, y: number }")
   ))
 
 test("an optional alias field keeps its `?`", () =>
   assertEq(
-    typeText("type Box = { value: number, label?: string }"),
-    "type Box = { value: number, label?: string }"
+    "type Box = { value: number, label?: string }\n",
+    fmt("type Box = { value: number, label?: string }")
   ))
 
 // `type Id = number` is a ONE-CONSTRUCTOR VARIANT, not an alias — the parser
 // reads `number` as a constructor name. A transparent alias needs a shape no
 // constructor could be, such as a literal union. Both formatters agree here.
 test("a bare name after `=` is a constructor, not an alias", () =>
-  assertEq(typeText("type Id = number"), "type Id =\n  | number"))
+  assertEq("type Id =\n  | number\n", fmt("type Id = number")))
 
 test("a transparent alias prints its target", () =>
   assertEq(
-    typeText("type Tone = \"rose\" | \"amber\""),
-    "type Tone = \"rose\" | \"amber\""
+    "type Tone = \"rose\" | \"amber\"\n",
+    fmt("type Tone = \"rose\" | \"amber\"")
   ))
 
 test("an opaque extern type has no body", () =>
-  assertEq(typeText("extern type Handle"), "extern type Handle"))
+  assertEq("extern type Handle\n", fmt("extern type Handle")))
 
 test("a variant prints one arm per line, indented", () =>
   assertEq(
-    typeText("type Shape = | Circle(r: number) | Square(s: number)"),
-    "type Shape =\n  | Circle(r: number)\n  | Square(s: number)"
+    "type Shape =\n  | Circle(r: number)\n  | Square(s: number)\n",
+    fmt("type Shape = | Circle(r: number) | Square(s: number)")
   ))
 
 test("a generic variant keeps its parameters", () =>
   assertEq(
-    typeText("type Box<a> = | Full(value: a) | Empty"),
-    "type Box<a> =\n  | Full(value: a)\n  | Empty"
+    "type Box<a> =\n  | Full(value: a)\n  | Empty\n",
+    fmt("type Box<a> = | Full(value: a) | Empty")
   ))
 
 // A wide alias must break one field per line rather than run past the width.
 test("a wide record alias breaks one field per line", () =>
   assertEq(
-    typeText(
+    "type Wide = {\n  alpha: string,\n  bravo: string,\n  charlie: string,\n  delta: string,\n  echo: string\n}\n",
+    fmt(
       "type Wide = { alpha: string, bravo: string, charlie: string, delta: string, echo: string }"
-    ),
-    "type Wide = {\n  alpha: string,\n  bravo: string,\n  charlie: string,\n  delta: string,\n  echo: string\n}"
+    )
   ))
-
-let importText = src => switch firstStmt(src) {
-  | Ok(Some(Ast.SImport(names, from, _))) => render(
-      importStmtD(names, from),
-      WIDTH
-    )
-  | Ok(Some(Ast.SImportNs(alias, from, _))) => render(
-      importNsStmtD(alias.name, from),
-      WIDTH
-    )
-  | _ => "unexpected shape"
-}
 
 test("a named import prints padded braces", () =>
   assertEq(
-    importText("import { a, b } from \"./m.mochi\""),
-    "import { a, b } from \"./m.mochi\""
+    "import { a, b } from \"./m.mochi\"\n",
+    fmt("import { a, b } from \"./m.mochi\"")
   ))
 
 test("a namespace import prints its alias", () =>
   assertEq(
-    importText("import * as M from \"./m.mochi\""),
-    "import * as M from \"./m.mochi\""
+    "import * as M from \"./m.mochi\"\n",
+    fmt("import * as M from \"./m.mochi\"")
   ))
-
-test("escStrBody re-escapes an interpolation opener", () =>
-  assertEq(escStrBody("a\${b}"), "a\\\${b}"))
-
-test("strLit wraps and escapes", () => assertEq(strLit("a\"b"), "\"a\\\"b\""))
 
 // --- expressions -------------------------------------------------------------
 
-// Already-formatted source must print back byte-identical: parse it, print the
-// bound value, compare. Sugar the printer does not re-fold yet (binary and
-// unary calls, operator sections, `>>`, labeled calls) is not listed here —
-// those cases arrive with the re-fold slice.
-let exprText = src => switch firstStmt("let value = ${src}") {
-  | Ok(Some(Ast.SLet(_, _, _, value, _, _, _))) => render(
-      exprD(noComments, value),
-      WIDTH
-    )
-  | _ => "unexpected shape"
-}
-
-// Comments live in the source, not the AST — the printer re-attaches them by
-// span, so the table is built from the same text the parser saw.
-let commentedText = src =>
-  let wrapped = "let value = ${src}" in
-    switch firstStmt(wrapped) {
-      | Ok(Some(Ast.SLet(_, _, _, value, _, _, _))) => render(
-          exprD(commentsForExpr(wrapped, value), value),
-          WIDTH
-        )
-      | _ => "unexpected shape"
-    }
-
+// Already-formatted source must print back byte-identical.
 testEach("an expression round-trips", [
   "42",
   "true",
@@ -237,19 +173,14 @@ testEach("an expression round-trips", [
   "switch x { | Some(n) when n == 0 => n | _ => 0 }",
   "loop (i = 0) { recur(i) }",
   "recur(1)"
-], src => assertEq(exprText(src), src))
+], src => assertEq(src, exprText(src)))
 
 // A curried call flattens (ADR 0065) and then re-folds to its operator in the
 // same pass, so formatting is idempotent.
 test("a curried prelude binary prints as its operator", () =>
-  assertEq(
-    Ok("let f = x => x > 2\n"),
-    lex("let f = x => gt(x)(2)")
-      |> Result.flatMap(parse)
-      |> Result.map(stmts => formatProgram(stmts, "let f = x => gt(x)(2)"))
-  ))
+  assertEq("x => x > 2", exprText("x => gt(x)(2)")))
 
-// A `do` block always breaks (`hardline` between exprs), like the TS printer.
+// A `do` block always breaks (`hardline` between exprs).
 test("a do block prints one expression per line", () =>
   assertEq("do {\n  f();\n  g()\n}", exprText("do { f(); g() }")))
 
@@ -287,17 +218,80 @@ test("an overflowing pipe chain breaks one stage per line", () =>
 // --- comments ----------------------------------------------------------------
 
 test("an own-line comment leads the node it precedes", () =>
-  assertEq("f(\n  // why\n  x\n)", commentedText("f(\n  // why\n  x\n)")))
+  assertEq("f(\n  // why\n  x\n)", exprText("f(\n  // why\n  x\n)")))
 
 test("a trailing comment stays on the line of the node it follows", () =>
-  assertEq("f(\n  x, // why\n  y\n)", commentedText("f(\n  x, // why\n  y\n)")))
+  assertEq("f(\n  x, // why\n  y\n)", exprText("f(\n  x, // why\n  y\n)")))
 
-// The blank line keeps the line's indentation, exactly as the TS printer does.
+// The blank line keeps the line's indentation.
 test("a blank line after a comment survives", () =>
-  assertEq("f(\n  // why\n  \n  x\n)", commentedText("f(\n  // why\n\n  x\n)")))
+  assertEq("f(\n  // why\n  \n  x\n)", exprText("f(\n  // why\n\n  x\n)")))
 
 test("a comment inside a string literal is not a comment", () =>
-  assertEq("\"a // b\"", commentedText("\"a // b\"")))
+  assertEq("\"a // b\"", exprText("\"a // b\"")))
 
 test("no comments in source leaves the layout untouched", () =>
-  assertEq(exprText("f(x, y)"), commentedText("f(x, y)")))
+  assertEq(exprText("f(x, y)"), exprText("f(x, y)")))
+
+// The blanks between two comments, and the tail of the file, keep one line.
+test("a carriage return does not hide a blank line", () =>
+  assertEq("let a = 1\n\nlet b = 2\n", fmt("let a = 1\r\n\r\nlet b = 2\r\n")))
+
+testEach(
+  "a comment stays with the code it is about",
+  [
+    "let a =\n  // why\n  b",
+    "let f = x => switch x {\n  | Some(n) when n > 0 =>\n    // why\n    n\n  | _ => 0\n}",
+    "let a = {\n  // why\n  x: 1,\n  y: 2\n}",
+    "let a = f(\n  // why\n  ~x=1\n)",
+    "let a = x\n  // why\n  |> f",
+    "let a = b +\n  // why\n  c",
+    "let a = b\n  ?\n    // why\n    c\n  : d",
+    "type T =\n  // why\n  | A\n  | B // so",
+    "let f = x => {\n  g(x);\n  // why\n  h(x)\n}",
+    "let f = x =>\n  let y = g(x) in // why\n    y"
+  ],
+  sameText
+)
+
+// Neither form can hold a comment, so it moves to the nearest node that prints.
+testEach("a comment that has no place of its own is not lost", [
+  {
+    src: "let f = x => switch x {\n  | n when\n    // why\n    n > 0 => n\n  | _ => 0\n}",
+    want: "let f = x => switch x {\n  | n when n > 0 =>\n    // why\n    n\n  | _ => 0\n}\n"
+  },
+  {
+    src: "let a = x\n  // why\n  ->f(1)",
+    want: "let a = x->f(\n  // why\n  1\n)\n"
+  },
+  {
+    src: "let { x, y } =\n  // why\n  r",
+    want: "let { x, y } =\n  // why\n  r\n"
+  }
+], row => assertEq(row.want, fmt(row.src)))
+
+// --- meaning -----------------------------------------------------------------
+
+testEach(
+  "a name the program binds is not the operator's function",
+  [
+    "let add = (a, b) => a\nlet r = add(2, 3)",
+    "let f = (eq, a, b) => eq(a, b)",
+    "let f = (not, a) => not(a)"
+  ],
+  sameText
+)
+
+// `&&` and `||` skip the right side, and their functions do not (ADR 0161).
+testEach(
+  "a form that means something else is not folded",
+  [
+    "let a = and(p, q)",
+    "let a = or(p, q)",
+    "let a = 1->f(2)(3)",
+    "let a = 1->negate(2)",
+    "let g = f->add(1, 2)",
+    "type T = \"x\\\${y}\""
+  ],
+  sameText
+)

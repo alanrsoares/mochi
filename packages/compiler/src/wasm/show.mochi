@@ -86,8 +86,8 @@ let showable = (all, i) =>
         ) < 2 || (Array.length(
           r.labels
         ) <= maxOrd && (r.labels
-          |> // JS moves an integer key first, and prints a `_tag` as a variant.
-          Array.find(l => l == "_tag" || Option.isSome(Str.toNumber(l)))
+          // JS moves an integer key first, and prints a `_tag` as a variant.
+          |> Array.find(l => l == "_tag" || Option.isSome(Str.toNumber(l)))
           |> Option.isNone))
       | _ => true
     }
@@ -121,9 +121,9 @@ export let withOrd = (tys, shown: [number]) =>
         {
           ...tys,
           recs: Map.fromEntries(marked),
-          types: // The order is one more immutable f64 field. `maxOrd` keeps the
+          // The order is one more immutable f64 field. `maxOrd` keeps the
           // field count in one byte.
-          indexed(tys.types)
+          types: indexed(tys.types)
             |> map(it => switch it {
               | (i, [st, n, ...rest]) when Set.has(i, idxs) => [st, n + 1]
                   ++ rest

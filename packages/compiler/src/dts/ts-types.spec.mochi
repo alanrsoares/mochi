@@ -211,3 +211,12 @@ test("two aliases that both explain a row pin nothing", () =>
     #{ "x: number; y: number": "NumPt", "x: string; y: string": "StrPt" }
   ) in
     assertEq(0, Map.size(rendered.pins)))
+
+test("an array of a pinned function type keeps its parentheses", () =>
+  let ty = tRecord(rExtend("run", tCon("Array", [tVar(0)]), RowEmpty)) in
+  let hooks = #{ "run: ((a: number) => string)[]": "Hooks" } in
+  let rendered = schemeRender({ vars: [0], rvars: [], ty }, hooks) in
+    assertEq(
+      "((a: number) => string)[]",
+      tsOf(tCon("Array", [tVar(0)]), rendered.env)
+    ))

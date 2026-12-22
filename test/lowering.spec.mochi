@@ -49,8 +49,8 @@ testEach("the JS of a module", [
     want: "const x = 1;\nconst y = x;\n"
   },
   {
-    label: // A flat twin that saturated calls reach directly (ADR 0149).
-    "exported function of two parameters",
+    // A flat twin that saturated calls reach directly (ADR 0149).
+    label: "exported function of two parameters",
     src: "export " ++ adder,
     want: "const add$ = (a, b) => plus(a, b);\nexport const add = _curry(2, add$);\n"
   },

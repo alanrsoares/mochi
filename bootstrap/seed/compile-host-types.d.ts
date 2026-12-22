@@ -249,7 +249,9 @@ export type Doc =
   | { _tag: "DIndent"; doc: Doc }
   | { _tag: "DGroup"; doc: Doc; breaks: boolean }
   | { _tag: "DLineSuffix"; doc: Doc }
-  | { _tag: "DBreakParent" };
+  | { _tag: "DBreakParent" }
+  | { _tag: "DMark"; mark: Mark };
+export type Mark = { kind: string; start: number; end: number };
 export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> };
 export type Origins = {
   values: Map<string, Loc>;

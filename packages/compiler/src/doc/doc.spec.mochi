@@ -9,6 +9,8 @@ import {
   join,
   line,
   lineSuffix,
+  mark,
+  marksIn,
   render,
   softline,
   txt,
@@ -108,3 +110,16 @@ test("lineSuffix flushes before the next newline", () =>
 
 test("lineSuffix flushes at end of input", () =>
   assertEq("x // end", render(cat([txt("x"), lineSuffix(txt(" // end"))]), 80)))
+
+test("a mark takes no width, and marksIn returns the marks in print order", () =>
+  let outer = { kind: "e", start: 0, end: 9 } in
+  let inner = { kind: "e", start: 2, end: 3 } in
+  let doc = group(
+    cat(
+      [mark(outer), txt("f("), indent(cat([mark(inner), txt("x")])), txt(")")]
+    )
+  ) in
+    do {
+      assertEq([outer, inner], marksIn(doc));
+      assertEq("f(x)", render(doc, 4))
+    })

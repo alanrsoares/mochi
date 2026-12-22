@@ -1,0 +1,113 @@
+// How the formatter writes a pattern and a declaration's
+// parts, and the bracket layouts that lists share.
+
+import * as Ast from "../ast/ast.mochi"
+import { conventionOf } from "../ast/externs.mochi"
+import { showTypeExpr } from "../ast/show-type-expr.mochi"
+import { cat, group, indent, join, line, softline, txt } from "../doc/doc.mochi"
+import { strLit } from "../lexer/str-scan.mochi"
+
+// --- patterns ----------------------------------------------------------------
+
+export let commaJoin = (f, xs) => Str.join(", ", xs |> map(f))
+
+/// `{ x }` when the field puns to its own name, else `{ label: pat }`.
+let patField = (f: Ast.PatField) => switch f.pat {
+  | Ast.PBind(name, _) when name == f.label => f.label
+  | _ => "${f.label}: ${pattern(f.pat)}"
+}
+
+let restOf = rest => switch rest {
+  | None => []
+  | Some(p) => ["...${pattern(p)}"]
+}
+
+export let pattern = p => switch p {
+  | Ast.PAs(inner, name, _, _) => "${pattern(inner)} as ${name}"
+  | Ast.PWild(_) => "_"
+  | Ast.PUnit(_) => "()"
+  | Ast.PBind(name, _) => name
+  | Ast.PLit(_, raw, _) => raw
+  | Ast.PBool(value, _) => show(value)
+  | Ast.PStr(value, _) => strLit(value)
+  | Ast.PRecord(fields, _) => "{ ${commaJoin(patField, fields)} }"
+  | Ast.PTuple(elems, _) => "(${commaJoin(pattern, elems)})"
+  | Ast.PCtor(ctorName, args, ns, _) => let head = switch ns {
+      | None => ctorName
+      | Some(alias) => "${alias}.${ctorName}"
+    } in
+      Array.length(args) == 0 ? head : "${head}(${commaJoin(pattern, args)})"
+  | Ast.PArr(elems, rest, _) => "[${Str.join(", ", Array.concat(elems |> map(pattern), restOf(rest)))}]"
+  | Ast.PList(elems, rest, _) => "@{${Str.join(", ", Array.concat(elems |> map(pattern), restOf(rest)))}}"
+  | Ast.POr(alts, _) => Str.join(" | ", alts |> map(pattern))
+}
+
+// --- declarations ------------------------------------------------------------
+
+let ctorField = (f: Ast.CtorField) => switch f.name {
+  | None => showTypeExpr(f.fieldType)
+  | Some(name) => "${name}: ${showTypeExpr(f.fieldType)}"
+}
+
+export let ctorText = (c: Ast.Ctor) =>
+  let attr = c.tagLit == c.name ? "" : "@as(${strLit(c.tagLit)}) " in
+    Array.length(c.fields) == 0
+      ? "${attr}${c.name}"
+      : "${attr}${c.name}(${commaJoin(ctorField, c.fields)})"
+
+/// `@tag("k")`, the line above a variant whose discriminant key is custom (ADR
+/// 0156). The parser stamps the key on every ctor, so the first decides.
+export let tagText = ctors => switch Array.get(0, ctors) {
+  | Some(c) when c.tagKey != "_tag" => Some("@tag(${strLit(c.tagKey)})")
+  | _ => None
+}
+
+let generics = params =>
+  Array.length(params) == 0 ? "" : "<${Str.join(", ", params)}>"
+
+export let typeHeadText = (name, params) => "type ${name}${generics(params)}"
+
+/// `extern x : T = "mod" "name"`, or a JS convention, which prints without the
+/// module string.
+export let externText = (name, params, typeExpr, module, imported, curried) =>
+  let head = "extern ${name}${generics(params)} : ${showTypeExpr(typeExpr)} = " in
+    switch conventionOf(module) {
+      | None =>
+        // `curried` describes the host's shape, not the type (ADR 0064).
+        "${head}${curried ? "curried " : ""}${strLit(module)} ${strLit(imported)}"
+      | Some({ word: "get_index" }) => "${head}get_index"
+      | Some({ word: "set_index" }) => "${head}set_index"
+      | Some({ word, target }) => let second = imported == ""
+          ? ""
+          : " ${strLit(imported)}" in
+          "${head}${word} ${strLit(target)}${second}"
+    }
+
+// --- shared layouts ----------------------------------------------------------
+
+let sepLine = cat([txt(","), line])
+
+/// `[a, b]` / `(a, b)` — tight brackets; breaks one item per line.
+export let bracketed = (open, close, items) =>
+  Array.length(items) == 0
+    ? txt("${open}${close}")
+    : group(
+      cat(
+        [
+          txt(open),
+          indent(cat([softline, join(sepLine, items)])),
+          softline,
+          txt(close)
+        ]
+      )
+    )
+
+/// `{ a: 1, b: 2 }` / `#{ k: v }` — padded braces; breaks one entry per line.
+export let braced = (open, close, items) =>
+  Array.length(items) == 0
+    ? txt("${open}${close}")
+    : group(
+      cat(
+        [txt(open), indent(cat([line, join(sepLine, items)])), line, txt(close)]
+      )
+    )

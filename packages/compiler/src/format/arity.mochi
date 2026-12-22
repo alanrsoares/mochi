@@ -1,0 +1,95 @@
+// What a program's own names mean to the formatter: which prelude names it
+// rebinds, and how many arguments a callee takes in one flat call.
+//
+// The formatter has no types and no scopes. A name that the program binds
+// anywhere is never taken for the prelude's (ADR 0065).
+
+import * as Ast from "../ast/ast.mochi"
+import { localBinderNames, splitParams } from "../ast/names.mochi"
+import { namespaceRuntime, runtimeArity } from "../prelude/prelude.gen.mochi"
+
+/// `arities` has the top-level lambdas that take two or more arguments.
+export type FmtNames = { arities: Map<string, number>, bound: Set<string> }
+
+let importedNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(names, _, _) => names |> map((n: Ast.Name) => n.name)
+      | Ast.SImportNs(alias, _, _) => [alias.name]
+      | _ => []
+    })
+    |> Set.fromArray
+
+let topLevelNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SLet(name, _, _, _, _, _, _) => [name]
+      | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => [name]
+      | _ => []
+    })
+    |> Set.fromArray
+
+/// The parameters that codegen collapses into one JS function: `x => y => e`
+/// and `(x, y) => e` alike. A labeled group is one parameter (ADR 0098).
+let collapsedArity = e => switch e {
+  | Ast.ELambda(params, body, _) => let (positional, labeled) = splitParams(
+      params
+    ) in
+      Array.length(
+        positional
+      ) + (Array.length(labeled) > 0 ? 1 : 0) + collapsedArity(body)
+  | _ => 0
+}
+
+let letArities = (stmts, inner) =>
+  stmts
+    |> Array.reduce(
+      (acc, s) => switch s {
+        | Ast.SLet(name, _, _, value, _, _, _) => let n = collapsedArity(
+            value
+          ) in
+            n >= 2 && !Set.has(name, inner)
+              ? Map.set(name, n, acc)
+              : Map.delete(name, acc)
+        | Ast.SExtern(name, _, _, _, _, _, _, _, _, _) => Map.delete(name, acc)
+        | _ => acc
+      },
+      #{}
+    )
+
+export let namesOf = stmts =>
+  let inner = Set.union(localBinderNames(stmts), importedNames(stmts)) in
+    {
+      arities: letArities(stmts, inner),
+      bound: Set.union(inner, topLevelNames(stmts))
+    }
+
+/// Whether `name` can only be the prelude's.
+export let isPrelude = (names: FmtNames, name) => !Set.has(name, names.bound)
+
+/// The flat arity of a prelude function or namespace member: two or more, or
+/// `None`.
+export let preludeArity = (names: FmtNames, fn) => switch fn {
+  | Ast.ERef(name, _) => names->isPrelude(name)
+      ? Map.get(name, runtimeArity)
+      : None
+  | Ast.EField(Ast.ERef(ns, _), member, _, _) => names->isPrelude(ns)
+      ? switch Map.get(ns, namespaceRuntime) {
+        | None => None
+        | Some(members) => switch Map.get(member, members) {
+            | None => None
+            | Some(jsId) => Map.get(jsId, runtimeArity)
+          }
+      }
+      : None
+  | _ => None
+}
+
+/// The flat arity of any callee that this file or the prelude defines.
+export let calleeArity = (names: FmtNames, fn) => switch fn {
+  | Ast.ERef(name, _) when Map.has(name, names.arities) => Map.get(
+      name,
+      names.arities
+    )
+  | _ => names->preludeArity(fn)
+}

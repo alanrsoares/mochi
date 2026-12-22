@@ -1,7 +1,7 @@
 import type { Stmt } from "../ast/ast";
 import type { SpanAt, St, Ty } from "./types";
-import type { AliasInfo, Scheme } from "./schemes";
-import type { HostPlugin } from "../extensions/plugin";
+import type { Scheme } from "./schemes";
+import type { Ctx } from "./infer-ctx";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -142,36 +142,7 @@ const preBindGroupFrom = (
         : (() => {
             throw new Error("non-exhaustive match");
           })())(group);
-const openGroup$ = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  group: Stmt[],
-  st: St,
-): [
-  {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  St,
-] =>
+const openGroup$ = (ctx: Ctx, group: Stmt[], st: St): [Ctx, St] =>
   (([env, st1]: [Map<string, Scheme>, St]) => {
     const names: string[] = _Array_flatMap((s: Stmt) => {
       const $match = s;
@@ -191,39 +162,10 @@ const openGroup$ = (
  * The scope inside a group. Its names are in `scopeNames` because a `let … in`
  * inside a member must see their free variables.
  */
-export const openGroup: _Curry<
-  [
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    group: Stmt[],
-    st: St,
-  ],
-  [
-    {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    St,
-  ]
-> = _curry(3, openGroup$);
+export const openGroup: _Curry<[ctx: Ctx, group: Stmt[], st: St], [Ctx, St]> = _curry(
+  3,
+  openGroup$,
+);
 const dropGroupFrom: <A>(group: Stmt[], env: Map<string, A>) => Map<string, A> = _curry(
   2,
   <A>(group: Stmt[], env: Map<string, A>) =>
@@ -313,48 +255,12 @@ const noteGroupLets = (
             throw new Error("non-exhaustive match");
           })())(group);
 const closeGroup$ = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  inner: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
+  ctx: Ctx,
+  inner: Ctx,
   group: Stmt[],
   bodyTypes: Map<string, Ty>,
   st: St,
-): [
-  {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  St,
-] => {
+): [Ctx, St] => {
   const env: Map<string, Scheme> = generalizeGroupFrom(
     group,
     bodyTypes,
@@ -372,48 +278,6 @@ const closeGroup$ = (
  * typed.
  */
 export const closeGroup: _Curry<
-  [
-    ctx: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    inner: {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    group: Stmt[],
-    bodyTypes: Map<string, Ty>,
-    st: St,
-  ],
-  [
-    {
-      env: Map<string, Scheme>;
-      open: boolean;
-      ns: Map<string, Map<string, Scheme>>;
-      aliasMap: Map<string, AliasInfo>;
-      plugins: HostPlugin[];
-      ops: Map<string, Scheme>;
-      loopStack: Ty[][];
-      letOwner: Map<string, SpanAt>;
-      localNames: Set<string>;
-      scopeNames: string[];
-    },
-    St,
-  ]
+  [ctx: Ctx, inner: Ctx, group: Stmt[], bodyTypes: Map<string, Ty>, st: St],
+  [Ctx, St]
 > = _curry(5, closeGroup$);

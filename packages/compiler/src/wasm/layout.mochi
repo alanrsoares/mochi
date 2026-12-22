@@ -843,8 +843,8 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
   ) in
     {
       ctors,
-      byBase: // Each variant's constructors in tag order, by its struct type.
-      Map.fromEntries(
+      // Each variant's constructors in tag order, by its struct type.
+      byBase: Map.fromEntries(
         variants
           |> Array.flatMap(v =>
             let cs = v.ctors

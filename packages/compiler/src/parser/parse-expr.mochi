@@ -630,13 +630,9 @@ let parseParen = (toks, pos, hooks) =>
     nxt == TRparen
       ? Ok((Ast.EUnit(toEnd(sp, toks, pos + 2)), pos + 2))
       : switch infixAt(toks, pos + 1) {
-        | Some((IxOp(op), _)) when // `(- x)` stays unary negation, so `-` has no right section.
-nxt != TMinus => toks->parseRightSection(
-            op,
-            sp,
-            pos + 1,
-            hooks
-          )
+        | Some((IxOp(op), _)) when nxt != TMinus =>
+          // `(- x)` stays unary negation, so `-` has no right section.
+          toks->parseRightSection(op, sp, pos + 1, hooks)
         | _ => let? (first, p) = parseExpr(toks, pos + 1, hooks) in
             tokAt(toks, p).tok == TComma
               ? let? (elements, p2) = sepTo(

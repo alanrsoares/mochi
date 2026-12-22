@@ -6,6 +6,7 @@ import type { FormatApi } from "../format/format-api";
 import type { AliasInfo, Scheme, VarSets } from "./schemes";
 import type { IErr } from "./infer-err";
 import type { HookErr, HostPlugin, InferApi, TsApi } from "../extensions/plugin";
+import type { Ctx } from "./infer-ctx";
 import type { ModuleImports } from "./initial-env";
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -65,23 +66,7 @@ import { applyMarks } from "./marks";
 import { freeInType } from "./schemes";
 import { recordedTypes, showType, tUnit, zonk } from "./types";
 import * as Types from "./types";
-const inferExprStmtsFrom = (
-  ctx: {
-    env: Map<string, Scheme>;
-    open: boolean;
-    ns: Map<string, Map<string, Scheme>>;
-    aliasMap: Map<string, AliasInfo>;
-    plugins: HostPlugin[];
-    ops: Map<string, Scheme>;
-    loopStack: Ty[][];
-    letOwner: Map<string, SpanAt>;
-    localNames: Set<string>;
-    scopeNames: string[];
-  },
-  stmts: Stmt[],
-  st: St,
-  errs: IErr[],
-): [St, IErr[]] =>
+const inferExprStmtsFrom = (ctx: Ctx, stmts: Stmt[], st: St, errs: IErr[]): [St, IErr[]] =>
   ((_v) =>
     _v.length === 0
       ? _tuple(st, errs)
@@ -249,22 +234,7 @@ const inferProgram$ = (
     },
     St,
   ]) =>
-    (([after, st1, errs]: [
-      {
-        env: Map<string, Scheme>;
-        open: boolean;
-        ns: Map<string, Map<string, Scheme>>;
-        aliasMap: Map<string, AliasInfo>;
-        plugins: HostPlugin[];
-        ops: Map<string, Scheme>;
-        loopStack: Ty[][];
-        letOwner: Map<string, SpanAt>;
-        localNames: Set<string>;
-        scopeNames: string[];
-      },
-      St,
-      IErr[],
-    ]) =>
+    (([after, st1, errs]: [Ctx, St, IErr[]]) =>
       (([st2, errs1]: [St, IErr[]]) =>
         ((_v) =>
           _v.length === 0

@@ -1,0 +1,93 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import * as Ast from "../ast/ast.mochi"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import { namesOf } from "./arity.mochi"
+import {
+  isLoose,
+  isOpenEnded,
+  precOf,
+  SfCall,
+  SfCompose,
+  SfDo,
+  SfFastPipe,
+  SfInfix,
+  SfLambda,
+  SfLet,
+  SfNode,
+  SfPipe,
+  SfPrefix,
+  SfSection,
+  SfTernary,
+  surfaceOf
+} from "./surface.mochi"
+
+/// The form of the last `let` in a program.
+let formOf = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => switch Array.get(Array.length(stmts) - 1, stmts) {
+      | Some(Ast.SLet(_, _, _, value, _, _, _)) => surfaceOf(
+          namesOf(stmts),
+          value
+        )
+      | _ => SfNode
+    }
+  | Err(_) => SfNode
+}
+
+let nameOf = form => switch form {
+  | SfInfix(op, _, rest) => "infix ${op.symbol} ${show(Array.length(rest))}"
+  | SfPrefix(symbol, _) => "prefix ${symbol}"
+  | SfSection(op, _, opFirst) => "section ${op.symbol} ${show(opFirst)}"
+  | SfCompose(_, rest) => "compose ${show(Array.length(rest))}"
+  | SfPipe(_, stages) => "pipe ${show(Array.length(stages))}"
+  | SfFastPipe(_, _, args, _) => "fast pipe ${show(Array.length(args))}"
+  | SfLet(_, _, _) => "let"
+  | SfDo(exprs) => "do ${show(Array.length(exprs))}"
+  | SfTernary(_, rest, _) => "ternary ${show(Array.length(rest))}"
+  | SfLambda(params, _) => "lambda ${show(Array.length(params))}"
+  | SfCall(_, args, _) => "call ${show(Array.length(args))}"
+  | SfNode => "node"
+}
+
+testEach("each node has one form", [
+  { src: "let v = a + b", want: "infix + 1" },
+  { src: "let v = a ++ b ++ c", want: "infix ++ 2" },
+  { src: "let v = add(a)(b)", want: "infix + 1" },
+  { src: "let v = a != b", want: "infix != 1" },
+  { src: "let v = and(a, b)", want: "call 2" },
+  { src: "let add = f\nlet v = add(a, b)", want: "call 2" },
+  { src: "let v = !a", want: "prefix !" },
+  { src: "let v = (+ 1)", want: "section + true" },
+  { src: "let v = (2 *)", want: "section * false" },
+  { src: "let v = f >> g >> h", want: "compose 2" },
+  { src: "let v = a |> f |> g", want: "pipe 2" },
+  { src: "let v = a->f(1)", want: "fast pipe 1" },
+  { src: "let v = let x = 1 in x", want: "let" },
+  { src: "let v = do { f(); g() }", want: "do 2" },
+  { src: "let v = a ? 1 : b ? 2 : 3", want: "ternary 1" },
+  { src: "let v = (a, b) => a", want: "lambda 2" },
+  { src: "let v = Array.map(f)(xs)", want: "call 2" },
+  { src: "let v = { x: 1 }", want: "node" }
+], row => assertEq(row.want, nameOf(formOf(row.src))))
+
+test("the form answers where parentheses go", () => {
+  assertEq(
+    [true, true, true, false],
+    [
+      "let v = x => x",
+      "let v = a ? b : c",
+      "let v = let x = 1 in x",
+      "let v = a + b"
+    ]
+      |> map(s => isOpenEnded(formOf(s)))
+  );
+  assertEq(
+    [true, true, false, false],
+    ["let v = a + b", "let v = !a", "let v = f(a)", "let v = [a]"]
+      |> map(s => isLoose(formOf(s)))
+  );
+  assertEq(
+    true,
+    precOf(formOf("let v = a * b")) != precOf(formOf("let v = a + b"))
+  )
+})

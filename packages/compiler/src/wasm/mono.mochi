@@ -419,9 +419,10 @@ let walk = (stmt, name, tys: Map<string, Types.Ty>, generic: Map<string, Types.T
                         ...acc,
                         renames: Map.set(refKey(g, rsp), inst, acc.renames)
                       }
-                    | None when // JS evaluates a value once: a second instance would
-// call its externs again.
-Set.has(f, effectful) && Map.has(f, acc.st.made) => {
+                    | None when Set.has(f, effectful) && Map.has(f, acc.st.made) =>
+                      // JS evaluates a value once: a second instance would
+                      // call its externs again.
+                      {
                         ...acc,
                         st: fail(
                           acc.st,
@@ -542,8 +543,8 @@ let defaults = (tys: Map<string, Types.Ty>, keep) =>
           tys: Map.fromEntries(
             pairs |> map(p => let (k, t, o) = p in (k, o |> Option.unwrapOr(t)))
           ),
-          changed: // `s` sets only open variables, so a type it touches changes.
-          pairs
+          // `s` sets only open variables, so a type it touches changes.
+          changed: pairs
             |> Array.flatMap(p =>
               let (_, _, o) = p in Option.mapOr([], t2 => [t2], o))
         }

@@ -2,7 +2,7 @@ import type { LocTok } from "../lexer/lexer";
 import type { Expr } from "../ast/ast";
 import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
-import type { FormatApi } from "../format/format-api";
+import type { FormatApi, FormatHooks } from "../format/format-api";
 import type { PErr } from "../parser/cursor";
 import type { BoundErr } from "./plugins/jsx";
 
@@ -326,18 +326,59 @@ const formatDocHooksFrom: <A, B>(
  * Both kinds of format hook (ADR 0112): `rewrite` swaps a node for another
  * before layout, `layout` prints a node itself.
  */
-export const formatHooksOf: <A, B, C>(
-  plugins: ({ formatDoc: Option<A>; format: Option<B> } & C)[],
-) => { rewrite: B[]; layout: A[] } = <A, B, C>(
-  plugins: ({ formatDoc: Option<A>; format: Option<B> } & C)[],
+export const formatHooksOf: <C>(
+  plugins: ({
+    formatDoc: Option<
+      (
+        a: Expr,
+        b: {
+          exprD: (a: Expr) => Doc;
+          memberD: (a: Expr) => Doc;
+          flat: (a: Doc) => string;
+          strLit: (a: string) => string;
+          sourceText: (a: number, b: number) => string;
+        },
+      ) => Option<Doc>
+    >;
+    format: Option<(a: Expr) => Option<Expr>>;
+  } & C)[],
+) => FormatHooks = <C>(
+  plugins: ({
+    formatDoc: Option<
+      (
+        a: Expr,
+        b: {
+          exprD: (a: Expr) => Doc;
+          memberD: (a: Expr) => Doc;
+          flat: (a: Doc) => string;
+          strLit: (a: string) => string;
+          sourceText: (a: number, b: number) => string;
+        },
+      ) => Option<Doc>
+    >;
+    format: Option<(a: Expr) => Option<Expr>>;
+  } & C)[],
 ) => ({
-  rewrite: formatHooksFrom(plugins, 0, [] as B[]),
-  layout: formatDocHooksFrom(plugins, 0, [] as A[]),
+  rewrite: formatHooksFrom(plugins, 0, [] as ((a: Expr) => Option<Expr>)[]),
+  layout: formatDocHooksFrom(
+    plugins,
+    0,
+    [] as ((
+      a: Expr,
+      b: {
+        exprD: (a: Expr) => Doc;
+        memberD: (a: Expr) => Doc;
+        flat: (a: Doc) => string;
+        strLit: (a: string) => string;
+        sourceText: (a: number, b: number) => string;
+      },
+    ) => Option<Doc>)[],
+  ),
 });
 /**
  * The format hooks a caller's `pluginsOpt` resolves to (builtins included).
  */
-export const formatHooksFor: <B, C, D, E, F>(
+export const formatHooksFor: <B, D, E, F>(
   pluginsOpt: Option<
     {
       name: string;
@@ -360,7 +401,7 @@ export const formatHooksFor: <B, C, D, E, F>(
           } & E,
         ) => Result<Option<[Ty, St]>, BoundErr>
       >;
-      format: Option<C>;
+      format: Option<(a: Expr) => Option<Expr>>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
       dtsBinding: Option<D>;
       bindingType: Option<
@@ -372,7 +413,7 @@ export const formatHooksFor: <B, C, D, E, F>(
       >;
     }[]
   >,
-) => { rewrite: C[]; layout: ((a: Expr, b: FormatApi) => Option<Doc>)[] } = <B, C, D, E, F>(
+) => FormatHooks = <B, D, E, F>(
   pluginsOpt: Option<
     {
       name: string;
@@ -395,7 +436,7 @@ export const formatHooksFor: <B, C, D, E, F>(
           } & E,
         ) => Result<Option<[Ty, St]>, BoundErr>
       >;
-      format: Option<C>;
+      format: Option<(a: Expr) => Option<Expr>>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
       dtsBinding: Option<D>;
       bindingType: Option<

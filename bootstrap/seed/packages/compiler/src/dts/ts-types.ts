@@ -243,6 +243,23 @@ const shapeFieldsFrom = (row: Row, vars: Map<number, string>): Option<string[]> 
     }
   }
 };
+/**
+ * `inner[]`, where `inner` prints `elem`. A variable can print as a pinned
+ * alias field, so its text says whether it needs parentheses.
+ */
+const arrayText = (elem: Ty, inner: string): string => {
+  const compound: boolean = ((_v) =>
+    _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
+      ? true
+      : _v._tag === "TyFn"
+        ? true
+        : _v._tag === "TyOneOf"
+          ? true
+          : _v._tag === "TyVar"
+            ? length(splitTop(" => ", inner)) > 1 || length(splitTop(" | ", inner)) > 1
+            : false)(elem);
+  return compound ? `(${inner})[]` : `${inner}[]`;
+};
 const shapeJoined = (ts: Ty[], vars: Map<number, string>): string =>
   _Str_join(
     ", ",
@@ -263,15 +280,7 @@ const shapeType = (t: Ty, vars: Map<number, string>): string =>
           ))(_v)
       : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
         ? (({ args: [elem] }) =>
-            ((inner: string) =>
-              ((_v) =>
-                _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
-                  ? `(${inner})[]`
-                  : _v._tag === "TyFn"
-                    ? `(${inner})[]`
-                    : _v._tag === "TyOneOf"
-                      ? `(${inner})[]`
-                      : `${inner}[]`)(widenLits(elem)))(shapeType(elem, vars)))(
+            ((inner: string) => arrayText(widenLits(elem), inner))(shapeType(elem, vars)))(
             _v as Extract<Ty, { _tag: "TyCon" }>,
           )
         : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1
@@ -404,16 +413,7 @@ const tsOfRaw = (t: Ty, env: TsEnv): string =>
     _v._tag === "TyVar"
       ? (({ id }) => _Option_unwrapOr("unknown", _Map_get(id, env.vars)))(_v)
       : _v._tag === "TyCon" && _v.name === "Array" && _v.args.length === 1
-        ? (({ args: [elem] }) =>
-            ((inner: string) =>
-              ((_v) =>
-                _v._tag === "TyCon" && _v.name === "Task" && _v.args.length === 2
-                  ? `(${inner})[]`
-                  : _v._tag === "TyFn"
-                    ? `(${inner})[]`
-                    : _v._tag === "TyOneOf"
-                      ? `(${inner})[]`
-                      : `${inner}[]`)(elem))(tsOfRaw(elem, env)))(
+        ? (({ args: [elem] }) => ((inner: string) => arrayText(elem, inner))(tsOfRaw(elem, env)))(
             _v as Extract<Ty, { _tag: "TyCon" }>,
           )
         : _v._tag === "TyCon" && _v.name === "List" && _v.args.length === 1

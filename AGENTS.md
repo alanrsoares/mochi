@@ -52,7 +52,8 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/infer/infer.mochi` | Algorithm W (SCC), unification, schemes, type display; one entry, `inferProgram`; `infer-expr.mochi` infers expressions and groups, `initial-env.mochi` seeds the scope (ADR 0243) |
 | `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS; `forms.mochi` picks each node's form, `expr.mochi` prints it, `refs.mochi` counts its names (ADR 0242) |
 | `packages/compiler/src/extensions/extensions.mochi` | `CompilerPlugin` seam, typed in `plugin.mochi`; `packages/compiler/src/extensions/plugins/jsx.mochi` builtin |
-| `packages/compiler/src/doc/doc.mochi` | Wadler-style `Doc` IR + layout engine, for the formatter (`packages/compiler/src/format/format.mochi`, ADR 0114) and hover type text |
+| `packages/compiler/src/format/format.mochi` | the formatter (ADR 0114): `surface.mochi` says how a node prints, `print-expr` and `print-stmt` lay it out, `comments` attaches comments to the nodes that print (ADR 0245) |
+| `packages/compiler/src/doc/doc.mochi` | Wadler-style `Doc` IR + layout engine, for the formatter and hover type text |
 | `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, completion triggers; hosts import `@mochi/compiler/query` (ADR 0240) |
 | `packages/compiler/src/module/module.mochi` | DFS load, cycle detection, compile graph; host façade returns `ResultAsync` |
 | `prelude/` | builtin HM signatures + namespace tables; `runtime.ts` is the runtime source of truth, `js-defs.gen.ts` its stripped JS view (ADR 0075) |

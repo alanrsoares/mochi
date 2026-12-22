@@ -85,8 +85,8 @@ let orBinds = (plans: [Context.WasmPlan]) =>
             name: b.name,
             path: orPick(plans, rep, pl => at(pl).path),
             rep,
-            slice: // Any alternative may slice. One that does not starts at 0.
-            plans
+            // Any alternative may slice. One that does not starts at 0.
+            slice: plans
               |> Array.find(pl => at(pl).slice |> Option.isSome)
               |> Option.flatMap(pl => at(pl).slice)
               |> Option.map(sl =>
