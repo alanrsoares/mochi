@@ -1,19 +1,48 @@
-import type {
-  Expr,
-  Field,
-  InterpPart,
-  LoopParam,
-  MapEntry,
-  MatchArm,
-  PatField,
-  Pattern,
-  SeqElem,
-  TypeExpr,
-} from "../ast/ast";
+import type { Expr, MatchArm, PatField, Pattern, SeqElem, TypeExpr } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { GCtx } from "./gen-ctx";
 
-export type OptionalMatch = { binding: string; present: Expr; absent: Expr };
+/**
+ * How a call prints. General `eq` is structural and `mod` is true modulo, so
+ * neither has an infix form. A written `and(a, b)` evaluates both sides,
+ * unlike `&&`, so only the operator does (ADR 0161, 0171).
+ */
+export type CallForm =
+  | { _tag: "CfInfix"; _0: string; _1: Expr; _2: Expr }
+  | { _tag: "CfTagTest"; _0: string; _1: Expr; _2: string }
+  | { _tag: "CfNot"; _0: Expr }
+  | { _tag: "CfHelper"; _0: string; _1: string }
+  | { _tag: "CfPlain" };
+/**
+ * How a pipe prints.
+ */
+export type PipeForm =
+  | { _tag: "PfCall"; _0: Expr }
+  | { _tag: "PfFlat"; _0: Expr; _1: Expr[] }
+  | { _tag: "PfApply" };
+/**
+ * How a field access prints.
+ */
+export type FieldForm =
+  | { _tag: "FfEmpty"; _0: string }
+  | { _tag: "FfRuntime"; _0: string }
+  | { _tag: "FfMember" };
+/**
+ * `switch rec.field { | Some(x) => … | None => … }` over an optional field:
+ * the arms test the member itself, so no Option is built. Constructor layout
+ * and namespace checks keep local and imported variants on the normal path.
+ */
+export type FusedMatch = {
+  target: Expr;
+  field: string;
+  binding: string;
+  present: Expr;
+  absent: Expr;
+};
+/**
+ * `switch r { | Ok(x) => … | Err(e) => … }`, or the Option pair, as one call
+ * of the runtime's own dispatch.
+ */
 export type BuiltinMatchPlan = {
   helper: string;
   leftBinding: string;
@@ -21,26 +50,42 @@ export type BuiltinMatchPlan = {
   rightBinding: string;
   right: Expr;
 };
+/**
+ * How a match prints. An arm list is after the or-pattern split.
+ */
+export type MatchForm =
+  | { _tag: "MfFused"; _0: FusedMatch }
+  | { _tag: "MfBuiltin"; _0: BuiltinMatchPlan }
+  | { _tag: "MfList"; _0: MatchArm[] }
+  | { _tag: "MfTernary"; _0: MatchArm[] }
+  | { _tag: "MfChain"; _0: MatchArm[] };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
+  _Array_append,
+  _Array_contains,
   _Array_get,
+  _Array_prepend,
   _Map_get,
   _Map_has,
   _Option_exists,
   _Option_isNone,
   _Option_isSome,
   _Option_match,
-  _Set_fromArray,
+  _Option_unwrapOr,
   _Set_has,
+  _Set_toArray,
+  _Str_length,
+  _Str_slice,
+  _Str_startsWith,
   _curry,
   _keyOf,
-  _setAdd,
   _tuple,
   eq,
+  filter,
   length,
   map,
 } from "@mochi/compiler/runtime";
@@ -49,15 +94,6 @@ import * as Ast from "../ast/ast";
 import * as Gen from "./gen-ctx";
 import { allOf, patSlot, someOf, splitOrArms } from "./pattern";
 import { hook1 } from "./gen-ctx";
-/**
- * `new Map<K, V>()` when annotated, `new Map()` otherwise.
- */
-const emptyNsCtor = (con: string, ann: Option<string>): string =>
-  _Option_match(
-    ann,
-    () => `new ${con}()`,
-    (t) => `new ${t}()`,
-  );
 /**
  * A 0-field ctor reference (`None`), per this program's ctor-key table.
  */
@@ -68,72 +104,30 @@ export const isNullaryCtor: <A, B>(name: A, keys: Map<A, B[]>) => boolean = _cur
 );
 export const bindRuntime: (monad: string) => string = (monad: string) =>
   monad === "Option" ? "_Option_flatMap" : monad === "Result" ? "_Result_flatMap" : "_Task_andThen";
-export const isPrimLitKey: (k: Expr) => boolean = (k: Expr) => {
-  const $match = k;
-  switch ($match._tag) {
-    case "ENum": {
-      return true;
-    }
-    case "EStr": {
-      return true;
-    }
-    case "EBool": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-};
-const nsRuntimeId$ = (ctx: GCtx, target: Expr, name: string): Option<string> => {
-  const $match = target;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name: refName } = $match;
-      return _Option_match(
-        _Map_get(refName, ctx.ns),
-        () => None as Option<string>,
-        (members) => _Map_get(name, members),
-      );
-    }
-    default: {
-      return None as Option<string>;
-    }
-  }
-};
-export const nsRuntimeId: _Curry<[ctx: GCtx, target: Expr, name: string], Option<string>> = _curry(
-  3,
-  nsRuntimeId$,
-);
-const emptyNsEmit$ = (target: Expr, name: string, ann: Option<string>): Option<string> => {
-  const $match = target;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name: refName } = $match;
-      return name === "empty"
-        ? refName === "Set"
-          ? (Some(emptyNsCtor("Set", ann)) as Option<string>)
-          : refName === "Map"
-            ? (Some(emptyNsCtor("Map", ann)) as Option<string>)
-            : refName === "List"
-              ? (Some("_list(function* () {})") as Option<string>)
-              : (None as Option<string>)
-        : (None as Option<string>);
-    }
-    default: {
-      return None as Option<string>;
-    }
-  }
-};
 /**
- * `Set.empty` / `Map.empty` / `List.empty` lower to the same runtime as
- * `@{}` / `#{}` (ADR 0080). `ann` is the resolved element typing when the TS
- * backend supplies one — a bare `new Set()` infers `Set<never>` (ADR 0035).
+ * Marks a use of an aliased helper in the reference set. Not an identifier,
+ * so it cannot be mistaken for a source name.
  */
-export const emptyNsEmit: _Curry<
-  [target: Expr, name: string, ann: Option<string>],
-  Option<string>
-> = _curry(3, emptyNsEmit$);
+const aliasMark: string = "@op:";
+/**
+ * A prelude helper that an operator or a literal calls: the text that calls
+ * it, and the name it adds to the reference set. When the module binds the
+ * same name at any scope, the helper goes by a generated alias (ADR 0161).
+ */
+const helperUse = (ctx: GCtx, name: string): [string, string] =>
+  _Option_match(
+    _Map_get(name, ctx.opAliases),
+    () => _tuple(name, name),
+    (alias) => _tuple(alias, `${aliasMark}${name}`),
+  );
+/**
+ * The helpers of `refs` that go by an alias, by their prelude name.
+ */
+export const aliasedHelpers: (refs: Set<string>) => string[] = (refs: Set<string>) =>
+  map(
+    (n: string) => _Str_slice(_Str_length(aliasMark), _Str_length(n), n),
+    filter(_Str_startsWith(aliasMark), _Set_toArray(refs)),
+  );
 /**
  * A string, number or bool literal.
  */
@@ -154,10 +148,6 @@ const isPrimLit: (e: Expr) => boolean = (e: Expr) => {
     }
   }
 };
-const primOperands$ = (ctx: GCtx, left: Expr, right: Expr): boolean =>
-  isPrimLit(left) ||
-  isPrimLit(right) ||
-  _Option_exists((f: (a: Expr) => boolean) => f(left) && f(right), ctx.primOperand);
 /**
  * Operands whose `==` is JavaScript's `===`: a string, number or bool
  * literal on either side, or both nodes typed as one by inference
@@ -165,105 +155,174 @@ const primOperands$ = (ctx: GCtx, left: Expr, right: Expr): boolean =>
  * structural comparison into `===`. The runtime `eq` returns `x === y`
  * whenever either side is not an object.
  */
-export const primOperands: _Curry<[ctx: GCtx, left: Expr, right: Expr], boolean> = _curry(
-  3,
-  primOperands$,
-);
-const isFreeNullaryCtor$ = (ctx: GCtx, c: string): boolean =>
-  isNullaryCtor(c, ctx.keys) && !_Set_has(c, ctx.localBinders);
+const primOperands = (ctx: GCtx, left: Expr, right: Expr): boolean =>
+  isPrimLit(left) ||
+  isPrimLit(right) ||
+  _Option_exists((f: (a: Expr) => boolean) => f(left) && f(right), ctx.primOperand);
 /**
  * A nullary ctor that no local binder shadows: `(Off: Flag, x) => x == Off`
  * compares against the parameter, so it keeps the structural `eq`.
  */
-export const isFreeNullaryCtor: _Curry<[ctx: GCtx, c: string], boolean> = _curry(
-  2,
-  isFreeNullaryCtor$,
-);
+const isFreeNullaryCtor = (ctx: GCtx, c: string): boolean =>
+  isNullaryCtor(c, ctx.keys) && !_Set_has(c, ctx.localBinders);
+export const CfInfix = _curry(3, (_0, _1, _2) => ({ _tag: "CfInfix", _0, _1, _2 })) as (
+  _0: string,
+  _1: Expr,
+  _2: Expr,
+) => CallForm;
+export const CfTagTest = _curry(3, (_0, _1, _2) => ({ _tag: "CfTagTest", _0, _1, _2 })) as (
+  _0: string,
+  _1: Expr,
+  _2: string,
+) => CallForm;
+export const CfNot = (_0: Expr): CallForm => ({ _tag: "CfNot", _0 });
+export const CfHelper = _curry(2, (_0, _1) => ({ _tag: "CfHelper", _0, _1 })) as (
+  _0: string,
+  _1: string,
+) => CallForm;
+export const CfPlain: CallForm = { _tag: "CfPlain" };
+const infixOps: Map<string, string> = new Map([
+  ["add", "+"],
+  ["sub", "-"],
+  ["mul", "*"],
+  ["div", "/"],
+  ["lt", "<"],
+  ["lte", "<="],
+  ["gt", ">"],
+  ["gte", ">="],
+]);
 /**
- * Does `eqTest` lower this comparison?
+ * Structural `eq` as a JavaScript comparison, where the two agree exactly
+ * (ADR 0115). `op` is `===` or `!==`.
  */
-const eqFolds = (ctx: GCtx, left: Expr, right: Expr): boolean =>
+const eqForm = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<CallForm> =>
   ((_v) =>
     _v[1]._tag === "ERef" &&
-    (([, { name: c }]) => isFreeNullaryCtor$(ctx, c))(
+    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
       _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
     )
-      ? (([, { name: c }]) => true)(
+      ? (([, { name: c }]) => Some(CfTagTest(op, left, c)) as Option<CallForm>)(
           _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
         )
       : _v[0]._tag === "ERef" &&
-          (([{ name: c }]) => isFreeNullaryCtor$(ctx, c))(
+          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
             _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
           )
-        ? (([{ name: c }]) => true)(
+        ? (([{ name: c }]) => Some(CfTagTest(op, right, c)) as Option<CallForm>)(
             _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
           )
-        : primOperands$(ctx, left, right))(_tuple(left, right));
-const isUserCall$ = (ctx: GCtx, fn: Expr): boolean => {
+        : primOperands(ctx, left, right)
+          ? (Some(CfInfix(op, left, right)) as Option<CallForm>)
+          : (None as Option<CallForm>))(_tuple(left, right));
+/**
+ * Does a call to `fn` reach the prelude function? Not when the module binds
+ * the name, except for an operator (`origin` is `Some("op")`, ADR 0161).
+ */
+const isPreludeCall = (ctx: GCtx, fn: Expr, origin: Option<string>): boolean => {
   const $match = fn;
   switch ($match._tag) {
     case "ERef": {
       const { name } = $match;
-      return _Set_has(name, ctx.userNames);
+      return eq(origin, Some("op") as Option<string>) || !_Set_has(name, ctx.userNames);
     }
     default: {
-      return false;
+      return true;
+    }
+  }
+};
+const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): CallForm => {
+  const helper: CallForm = ((_v) =>
+    _v[0]._tag === "Some" && _v[0].value === "op" && _v[1]._tag === "ERef"
+      ? (([, { name }]) =>
+          (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, name)))(
+          _v as [
+            Extract<[Option<string>, Expr][0], { _tag: "Some" }>,
+            Extract<[Option<string>, Expr][1], { _tag: "ERef" }>,
+          ],
+        )
+      : (CfPlain as CallForm))(_tuple(origin, fn));
+  return !isPreludeCall(ctx, fn, origin)
+    ? (CfPlain as CallForm)
+    : ((_v) =>
+        _v[0]._tag === "ERef" &&
+        _v[0].name === "and" &&
+        _v[1].length === 2 &&
+        (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
+          _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+        )
+          ? (([, [left, right]]) => CfInfix("&&", left, right))(
+              _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+            )
+          : _v[0]._tag === "ERef" &&
+              _v[0].name === "or" &&
+              _v[1].length === 2 &&
+              (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
+                _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+              )
+            ? (([, [left, right]]) => CfInfix("||", left, right))(
+                _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+              )
+            : _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
+              ? (([, [left, right]]) => _Option_unwrapOr(helper, eqForm(ctx, left, right, "===")))(
+                  _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+                )
+              : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
+                ? (([, [operand]]) =>
+                    ((_v) =>
+                      _v._tag === "ECall" &&
+                      _v.fn._tag === "ERef" &&
+                      _v.fn.name === "eq" &&
+                      _v.args.length === 2 &&
+                      (({ fn: { span: esp }, args: [left, right], origin: eqOrigin }) =>
+                        isPreludeCall(ctx, Ast.ERef("eq", esp), eqOrigin))(
+                        _v as Extract<Expr, { _tag: "ECall" }> & {
+                          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                        },
+                      )
+                        ? (({ fn: { span: esp }, args: [left, right], origin: eqOrigin }) =>
+                            _Option_unwrapOr(CfNot(operand), eqForm(ctx, left, right, "!==")))(
+                            _v as Extract<Expr, { _tag: "ECall" }> & {
+                              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                            },
+                          )
+                        : CfNot(operand))(operand))(
+                    _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+                  )
+                : _v[0]._tag === "ERef" && _v[1].length === 2
+                  ? (([{ name }, [left, right]]) =>
+                      _Option_match(
+                        _Map_get(name, infixOps),
+                        () => helper,
+                        (op) => CfInfix(op, left, right),
+                      ))(_v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]])
+                  : helper)(_tuple(fn, args));
+};
+export const callForm: _Curry<
+  [ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>],
+  CallForm
+> = _curry(4, callForm$);
+const twinName$ = (ctx: GCtx, fn: Expr, argc: number): Option<string> => {
+  const $match = fn;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name } = $match;
+      return ((_v) =>
+        _v._tag === "Some" && (({ value: n }) => n === argc)(_v)
+          ? (({ value: n }) => _Map_get(name, ctx.rawNames))(_v)
+          : (None as Option<string>))(_Map_get(name, ctx.rawArity));
+    }
+    default: {
+      return None as Option<string>;
     }
   }
 };
 /**
- * A call to a name the module binds itself, not the prelude function.
+ * The raw twin that a call with `argc` arguments names: the callee is a
+ * top-level function of exactly that arity (ADR 0149).
  */
-export const isUserCall: _Curry<[ctx: GCtx, fn: Expr], boolean> = _curry(2, isUserCall$);
-const numericOps: Set<string> = _Set_fromArray([
-  "add",
-  "sub",
-  "mul",
-  "div",
-  "lt",
-  "lte",
-  "gt",
-  "gte",
-]);
-const folds$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): boolean =>
-  !(!eq(origin, Some("op") as Option<string>) && isUserCall$(ctx, fn)) &&
-  ((_v) =>
-    _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
-      ? (([, [left, right]]) => eqFolds(ctx, left, right))(
-          _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-        )
-      : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
-        ? true
-        : _v[0]._tag === "ERef" && _v[1].length === 2
-          ? (([{ name }]) => _Set_has(name, numericOps))(
-              _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-            )
-          : false)(_tuple(fn, args));
-/**
- * Does `nativeInfix` lower this call? Then the call names no prelude helper.
- */
-export const folds: _Curry<[ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>], boolean> =
-  _curry(4, folds$);
-/**
- * Is this call an operator whose JS lowering never names its prelude helper?
- */
-export const isShortCircuit: <A>(fn: Expr, args: A[], origin: Option<string>) => boolean = _curry(
+export const twinName: _Curry<[ctx: GCtx, fn: Expr, argc: number], Option<string>> = _curry(
   3,
-  <A>(fn: Expr, args: A[], origin: Option<string>) =>
-    ((_v) =>
-      _v[0]._tag === "Some" &&
-      _v[0].value === "op" &&
-      _v[1]._tag === "ERef" &&
-      _v[1].name === "and" &&
-      _v[2].length === 2
-        ? true
-        : _v[0]._tag === "Some" &&
-            _v[0].value === "op" &&
-            _v[1]._tag === "ERef" &&
-            _v[1].name === "or" &&
-            _v[2].length === 2
-          ? true
-          : false)(_tuple(origin, fn, args)),
+  twinName$,
 );
 const curries$ = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
   arity >= 2 || (arity <= 1 && _Option_exists((f: (a: SpanAt) => boolean) => f(sp), ctx.fnResult));
@@ -275,7 +334,7 @@ const curries$ = (ctx: GCtx, arity: number, sp: SpanAt): boolean =>
 export const curries: _Curry<[ctx: GCtx, arity: number, sp: SpanAt], boolean> = _curry(3, curries$);
 const isPipeHole: (a: Expr) => boolean = (a: Expr) =>
   ((_v) => (_v._tag === "ERef" && _v.name === "_" ? true : false))(a);
-export const hasPipeHole: (right: Expr) => boolean = (right: Expr) => {
+const hasPipeHole: (right: Expr) => boolean = (right: Expr) => {
   const $match = right;
   switch ($match._tag) {
     case "ECall": {
@@ -287,60 +346,87 @@ export const hasPipeHole: (right: Expr) => boolean = (right: Expr) => {
     }
   }
 };
-const isPipeAtom: (e: Expr) => boolean = (e: Expr) => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      return true;
-    }
-    case "ENum": {
-      return true;
-    }
-    case "EStr": {
-      return true;
-    }
-    case "EBool": {
-      return true;
-    }
-    default: {
-      return false;
-    }
-  }
-};
-const fillPipeHole$ = (left: Expr, right: Expr, sp: SpanAt): Expr => {
+const fillPipeHole = (left: Expr, right: Expr, sp: SpanAt): Expr => {
   const $match = right;
   switch ($match._tag) {
     case "ECall": {
       const { fn: rfn, args: rargs, origin } = $match;
-      const v: Expr = isPipeAtom(left) ? left : Ast.ERef("$pipe", sp);
+      const atom: boolean = ((_v) => (_v._tag === "ERef" ? true : isPrimLit(left)))(left);
+      const v: Expr = atom ? left : Ast.ERef("$pipe", sp);
       const call: Expr = Ast.ECall(
         rfn,
         map((a: Expr) => (isPipeHole(a) ? v : a), rargs),
         origin,
         sp,
       );
-      return isPipeAtom(left)
-        ? call
-        : Ast.ELetIn("$pipe", sp, None as Option<TypeExpr>, left, call, sp);
+      return atom ? call : Ast.ELetIn("$pipe", sp, None as Option<TypeExpr>, left, call, sp);
     }
     default: {
       return right;
     }
   }
 };
-export const fillPipeHole: _Curry<[left: Expr, right: Expr, sp: SpanAt], Expr> = _curry(
+export const PfCall = (_0: Expr): PipeForm => ({ _tag: "PfCall", _0 });
+export const PfFlat = _curry(2, (_0, _1) => ({ _tag: "PfFlat", _0, _1 })) as (
+  _0: Expr,
+  _1: Expr[],
+) => PipeForm;
+export const PfApply: PipeForm = { _tag: "PfApply" };
+const pipeForm$ = (ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt): PipeForm =>
+  hasPipeHole(right)
+    ? PfCall(fillPipeHole(left, right, sp))
+    : ((_v) =>
+        _v._tag === "ECall"
+          ? (({ fn: rfn, args: rargs, origin }) =>
+              fast
+                ? PfCall(Ast.ECall(rfn, _Array_prepend(left, rargs), origin, sp))
+                : ctx.flattenPipe
+                  ? PfFlat(rfn, _Array_append(left, rargs))
+                  : (PfApply as PipeForm))(_v)
+          : fast
+            ? PfCall(Ast.ECall(right, [left], None as Option<string>, sp))
+            : (PfApply as PipeForm))(right);
+export const pipeForm: _Curry<
+  [ctx: GCtx, left: Expr, right: Expr, fast: boolean, sp: SpanAt],
+  PipeForm
+> = _curry(5, pipeForm$);
+export const FfEmpty = (_0: string): FieldForm => ({ _tag: "FfEmpty", _0 });
+export const FfRuntime = (_0: string): FieldForm => ({ _tag: "FfRuntime", _0 });
+export const FfMember: FieldForm = { _tag: "FfMember" };
+const fieldForm$ = (ctx: GCtx, target: Expr, name: string): FieldForm => {
+  const $match = target;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: ns } = $match;
+      return name === "empty" && _Array_contains(ns, ["Set", "Map", "List"])
+        ? FfEmpty(ns)
+        : _Option_match(
+            _Map_get(ns, ctx.ns),
+            () => FfMember as FieldForm,
+            (members) =>
+              _Option_match(
+                _Map_get(name, members),
+                () => FfMember as FieldForm,
+                (rt) => FfRuntime(rt),
+              ),
+          );
+    }
+    default: {
+      return FfMember as FieldForm;
+    }
+  }
+};
+export const fieldForm: _Curry<[ctx: GCtx, target: Expr, name: string], FieldForm> = _curry(
   3,
-  fillPipeHole$,
+  fieldForm$,
 );
-const primMembers$ = (ctx: GCtx, elements: SeqElem[]): boolean =>
+const primMembers = (ctx: GCtx, elements: SeqElem[]): boolean =>
   allOf((el: SeqElem) => {
     const $match = el;
     switch ($match._tag) {
       case "SEExpr": {
         const { expr: ex } = $match;
-        return (
-          isPrimLitKey(ex) || _Option_exists((f: (a: Expr) => boolean) => f(ex), ctx.primOperand)
-        );
+        return isPrimLit(ex) || _Option_exists((f: (a: Expr) => boolean) => f(ex), ctx.primOperand);
       }
       case "SESpread": {
         return false;
@@ -350,10 +436,28 @@ const primMembers$ = (ctx: GCtx, elements: SeqElem[]): boolean =>
       }
     }
   }, elements);
-export const primMembers: _Curry<[ctx: GCtx, elements: SeqElem[]], boolean> = _curry(
+const setHelper$ = (ctx: GCtx, elements: SeqElem[]): Option<[string, string]> =>
+  primMembers(ctx, elements)
+    ? (None as Option<[string, string]>)
+    : (Some(helperUse(ctx, "_Set_fromArray")) as Option<[string, string]>);
+/**
+ * The helper that builds a set literal. `None`: native `new Set`, which keeps
+ * members by identity, so only primitive members may use it.
+ */
+export const setHelper: _Curry<[ctx: GCtx, elements: SeqElem[]], Option<[string, string]>> = _curry(
   2,
-  primMembers$,
+  setHelper$,
 );
+/**
+ * The helper that builds a map literal, which merges composite keys by `==`
+ * (ADR 0221). `None`: native `new Map`.
+ */
+export const mapHelper: <A>(ctx: GCtx, entries: ({ key: Expr } & A)[]) => Option<[string, string]> =
+  _curry(2, <A>(ctx: GCtx, entries: ({ key: Expr } & A)[]) =>
+    allOf((en: { key: Expr } & A) => isPrimLit(en.key), entries)
+      ? (None as Option<[string, string]>)
+      : (Some(helperUse(ctx, "_Map_fromEntries")) as Option<[string, string]>),
+  );
 export const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
   while (true) {
     {
@@ -392,20 +496,20 @@ export const isCatchAll: (p: Pattern) => boolean = (p: Pattern) => {
     }
   }
 };
-export const isPList: (p: Pattern) => boolean = (p: Pattern) => {
+/**
+ * A narrowing `@{}` / `@{h, ...t}` arm (a lone `@{...all}` is a catch-all).
+ */
+export const isListArm: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {
     case "PList": {
-      return true;
+      return !isCatchAll(p);
     }
     default: {
       return false;
     }
   }
 };
-export const isListMatch: <A>(arms: ({ pattern: Pattern } & A)[]) => boolean = <A>(
-  arms: ({ pattern: Pattern } & A)[],
-) => someOf((a: { pattern: Pattern } & A) => isPList(a.pattern) && !isCatchAll(a.pattern), arms);
 const isShallowArm$ = (ctx: GCtx, p: Pattern): boolean => {
   const $match = p;
   switch ($match._tag) {
@@ -455,31 +559,32 @@ const isShallowPat: (p: Pattern) => boolean = (p: Pattern) => {
  * TypeScript backend could not type an arm's bindings: a nested pattern on a
  * scrutinee whose type it cannot name keeps the `match()` form.
  */
-export const ternaryTypes: <A, B>(
-  ctx: GCtx,
-  arms: ({ pattern: Pattern } & B)[],
-  base: Option<A>,
-) => boolean = _curry(
-  3,
-  <A, B>(ctx: GCtx, arms: ({ pattern: Pattern } & B)[], base: Option<A>) =>
-    _Option_isNone(ctx.guardBaseType) ||
-    _Option_isSome(base) ||
-    allOf((a: { pattern: Pattern } & B) => isShallowArm$(ctx, a.pattern), arms),
-);
+const ternaryTypes: <A>(ctx: GCtx, scrutinee: Expr, arms: ({ pattern: Pattern } & A)[]) => boolean =
+  _curry(
+    3,
+    <A>(ctx: GCtx, scrutinee: Expr, arms: ({ pattern: Pattern } & A)[]) =>
+      _Option_isNone(ctx.guardBaseType) ||
+      allOf((a: { pattern: Pattern } & A) => isShallowArm$(ctx, a.pattern), arms) ||
+      _Option_isSome(hook1(ctx.guardBaseType, scrutinee)),
+  );
 
 const isOptionalNone: (pattern: Pattern) => boolean = (pattern: Pattern) =>
   ((_v) =>
     _v._tag === "PCtor" && _v.ctor === "None"
       ? (({ args, ns }) => length(args) === 0 && _Option_isNone(ns))(_v)
       : false)(pattern);
-const optionalMatchPair: <A, C, E, F>(
-  present: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-  absent: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
-) => Option<OptionalMatch> = _curry(
-  2,
-  <A, C, E, F>(
-    present: { guard: Option<A>; pattern: Pattern; body: Expr } & E,
-    absent: { guard: Option<C>; pattern: Pattern; body: Expr } & F,
+const fusedPair: <C, E, G, H>(
+  target: Expr,
+  field: string,
+  present: { guard: Option<C>; pattern: Pattern; body: Expr } & G,
+  absent: { guard: Option<E>; pattern: Pattern; body: Expr } & H,
+) => Option<FusedMatch> = _curry(
+  4,
+  <C, E, G, H>(
+    target: Expr,
+    field: string,
+    present: { guard: Option<C>; pattern: Pattern; body: Expr } & G,
+    absent: { guard: Option<E>; pattern: Pattern; body: Expr } & H,
   ) =>
     _Option_isSome(present.guard) || _Option_isSome(absent.guard) || !isOptionalNone(absent.pattern)
       ? None
@@ -491,10 +596,12 @@ const optionalMatchPair: <A, C, E, F>(
                       _v._tag === "Some" && _v.value._tag === "PBind"
                         ? (({ value: { name } }) =>
                             Some({
+                              target: target,
+                              field: field,
                               binding: name,
                               present: present.body,
                               absent: absent.body,
-                            }) as Option<OptionalMatch>)(
+                            }) as Option<FusedMatch>)(
                             _v as Extract<Option<Pattern>, { _tag: "Some" }> & {
                               value: Extract<
                                 Extract<Option<Pattern>, { _tag: "Some" }>["value"],
@@ -504,44 +611,79 @@ const optionalMatchPair: <A, C, E, F>(
                           )
                         : _v._tag === "Some" && _v.value._tag === "PWild"
                           ? (Some({
+                              target: target,
+                              field: field,
                               binding: "",
                               present: present.body,
                               absent: absent.body,
-                            }) as Option<OptionalMatch>)
+                            }) as Option<FusedMatch>)
                           : None)(_Array_get(0, args))
                   : None)(_v)
             : None)(present.pattern),
 );
-export const optionalMatch: <A, C>(
+export const fusedMatch: <A, C>(
+  ctx: GCtx,
+  scrutinee: Expr,
   arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-) => Option<OptionalMatch> = <A, C>(
-  arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-) =>
-  ((_v) =>
-    _v.length === 2
-      ? (([a, b]) =>
-          _Option_match(
-            optionalMatchPair(a, b),
-            () => optionalMatchPair(b, a),
-            (plan) => Some(plan) as Option<OptionalMatch>,
-          ))(_v)
-      : None)(arms);
-const fusesOptionalMatch$ = (ctx: GCtx, arms: MatchArm[]): boolean =>
-  ((_v) =>
-    _v[0]._tag === "Some" &&
-    _v[0].value.length === 1 &&
-    _v[0].value[0] === "value" &&
-    _v[1]._tag === "Some" &&
-    _v[1].value.length === 0
-      ? _Option_isSome(optionalMatch(arms))
-      : false)(_tuple(_Map_get("Some", ctx.keys), _Map_get("None", ctx.keys)));
-/**
- * Whether an optional-field scrutinee lowers through the fused Some/None path
- * (builtin Option layout, two plain arms), so it never builds an Option.
- */
-export const fusesOptionalMatch: _Curry<[ctx: GCtx, arms: MatchArm[]], boolean> = _curry(
-  2,
-  fusesOptionalMatch$,
+) => Option<FusedMatch> = _curry(
+  3,
+  <A, C>(
+    ctx: GCtx,
+    scrutinee: Expr,
+    arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+  ) =>
+    ((_v) =>
+      _v[0]._tag === "EField" &&
+      _v[0].optional === true &&
+      _v[1].length === 2 &&
+      _v[2]._tag === "Some" &&
+      _v[2].value.length === 1 &&
+      _v[2].value[0] === "value" &&
+      _v[3]._tag === "Some" &&
+      _v[3].value.length === 0
+        ? (([{ target, name: field }, [a, b], ,]) =>
+            _Option_match(
+              fusedPair(target, field, a, b),
+              () => fusedPair(target, field, b, a),
+              (fused) => Some(fused) as Option<FusedMatch>,
+            ))(
+            _v as [
+              Extract<
+                [
+                  Expr,
+                  ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+                  Option<string[]>,
+                  Option<string[]>,
+                ][0],
+                { _tag: "EField" }
+              >,
+              [
+                Expr,
+                ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+                Option<string[]>,
+                Option<string[]>,
+              ][1],
+              Extract<
+                [
+                  Expr,
+                  ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+                  Option<string[]>,
+                  Option<string[]>,
+                ][2],
+                { _tag: "Some" }
+              >,
+              Extract<
+                [
+                  Expr,
+                  ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
+                  Option<string[]>,
+                  Option<string[]>,
+                ][3],
+                { _tag: "Some" }
+              >,
+            ],
+          )
+        : None)(_tuple(scrutinee, arms, _Map_get("Some", ctx.keys), _Map_get("None", ctx.keys))),
 );
 
 const builtinPayload = (pattern: Pattern, ctor: string, arity: number): Option<string> =>
@@ -666,29 +808,53 @@ const builtinOptionPair: <A, C, E, F>(
         ? builtinPair(ctx, left, right, "_Option_match", "None", "Some", 0)
         : None)(_tuple(_Map_get("None", ctx.keys), _Map_get("Some", ctx.keys))),
 );
-export const builtinMatchPlan: <A, C>(
+const builtinMatchPlan: <A, C>(
   ctx: GCtx,
-  scrutinee: Expr,
   arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
 ) => Option<BuiltinMatchPlan> = _curry(
-  3,
-  <A, C>(
-    ctx: GCtx,
-    scrutinee: Expr,
-    arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[],
-  ) =>
+  2,
+  <A, C>(ctx: GCtx, arms: ({ guard: Option<A>; pattern: Pattern; body: Expr } & C)[]) =>
     ((_v) =>
-      _v._tag === "EField" && _v.optional === true && _Option_isSome(optionalMatch(arms))
-        ? None
-        : ((_v) =>
-            _v.length === 2
-              ? (([left, right]) =>
-                  _Option_match(
-                    builtinMatchPair(ctx, left, right),
-                    () => builtinMatchPair(ctx, right, left),
-                    (plan) => Some(plan) as Option<BuiltinMatchPlan>,
-                  ))(_v)
-              : None)(arms))(scrutinee),
+      _v.length === 2
+        ? (([left, right]) =>
+            _Option_match(
+              builtinMatchPair(ctx, left, right),
+              () => builtinMatchPair(ctx, right, left),
+              (plan) => Some(plan) as Option<BuiltinMatchPlan>,
+            ))(_v)
+        : None)(arms),
+);
+/**
+ * The reference that a `match()` chain adds: the library it imports. Not an
+ * identifier, so it cannot be mistaken for a source name.
+ */
+export const matchLib = "@onrails/pattern";
+export const MfFused = (_0: FusedMatch): MatchForm => ({ _tag: "MfFused", _0 });
+export const MfBuiltin = (_0: BuiltinMatchPlan): MatchForm => ({ _tag: "MfBuiltin", _0 });
+export const MfList = (_0: MatchArm[]): MatchForm => ({ _tag: "MfList", _0 });
+export const MfTernary = (_0: MatchArm[]): MatchForm => ({ _tag: "MfTernary", _0 });
+export const MfChain = (_0: MatchArm[]): MatchForm => ({ _tag: "MfChain", _0 });
+const matchForm$ = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): MatchForm => {
+  const arms: MatchArm[] = splitOrArms(ctx.keys, arms0);
+  return _Option_match(
+    fusedMatch(ctx, scrutinee, arms),
+    () =>
+      _Option_match(
+        builtinMatchPlan(ctx, arms),
+        () =>
+          someOf((a: MatchArm) => isListArm(a.pattern), arms)
+            ? MfList(arms)
+            : ternaryTypes(ctx, scrutinee, arms)
+              ? MfTernary(arms)
+              : MfChain(arms),
+        (plan) => MfBuiltin(plan),
+      ),
+    (fused) => MfFused(fused),
+  );
+};
+export const matchForm: _Curry<[ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]], MatchForm> = _curry(
+  3,
+  matchForm$,
 );
 export const isFlatSub: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;
@@ -716,203 +882,3 @@ export const isFlatSub: (p: Pattern) => boolean = (p: Pattern) => {
     }
   }
 };
-const usesMatchLibArm = (ctx: GCtx, a: MatchArm): boolean =>
-  _Option_match(
-    a.guard,
-    () => false,
-    (g) => usesMatchLib$(ctx, g),
-  ) || usesMatchLib$(ctx, a.body);
-const usesMatchLib$ = (ctx: GCtx, e: Expr): boolean => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ENum": {
-      return false;
-    }
-    case "EUnit": {
-      return false;
-    }
-    case "EBool": {
-      return false;
-    }
-    case "EStr": {
-      return false;
-    }
-    case "ERef": {
-      return false;
-    }
-    case "ECall": {
-      const { fn, args } = $match;
-      return usesMatchLib$(ctx, fn) || someOf((x: Expr) => usesMatchLib$(ctx, x), args);
-    }
-    case "ELambda": {
-      const { body } = $match;
-      return usesMatchLib$(ctx, body);
-    }
-    case "ELetIn": {
-      const { value, body } = $match;
-      return usesMatchLib$(ctx, value) || usesMatchLib$(ctx, body);
-    }
-    case "ELetBind": {
-      const { value, body } = $match;
-      return usesMatchLib$(ctx, value) || usesMatchLib$(ctx, body);
-    }
-    case "EPipe": {
-      const { left, right } = $match;
-      return usesMatchLib$(ctx, left) || usesMatchLib$(ctx, right);
-    }
-    case "EDo": {
-      const { exprs } = $match;
-      return someOf((x: Expr) => usesMatchLib$(ctx, x), exprs);
-    }
-    case "ETernary": {
-      const { cond, thenE, elseE } = $match;
-      return usesMatchLib$(ctx, cond) || usesMatchLib$(ctx, thenE) || usesMatchLib$(ctx, elseE);
-    }
-    case "EMatch": {
-      const { scrutinee, arms: arms0 } = $match;
-      const arms: MatchArm[] = splitOrArms(ctx.keys, arms0);
-      return (
-        (!isListMatch(arms) && !ternaryTypes(ctx, arms, hook1(ctx.guardBaseType, scrutinee))) ||
-        usesMatchLib$(ctx, scrutinee) ||
-        someOf((a: MatchArm) => usesMatchLibArm(ctx, a), arms)
-      );
-    }
-    case "ELoop": {
-      const { params, body } = $match;
-      return (
-        someOf((p: LoopParam) => usesMatchLib$(ctx, p.init), params) || usesMatchLib$(ctx, body)
-      );
-    }
-    case "ERecur": {
-      const { args } = $match;
-      return someOf((x: Expr) => usesMatchLib$(ctx, x), args);
-    }
-    case "ERecord": {
-      const { fields, spread } = $match;
-      return (
-        _Option_match(
-          spread,
-          () => false,
-          (s) => usesMatchLib$(ctx, s),
-        ) || someOf((f: Field) => usesMatchLib$(ctx, f.value), fields)
-      );
-    }
-    case "EField": {
-      const { target } = $match;
-      return usesMatchLib$(ctx, target);
-    }
-    case "ETuple": {
-      const { elements } = $match;
-      return someOf((x: Expr) => usesMatchLib$(ctx, x), elements);
-    }
-    case "EArr": {
-      const { elements } = $match;
-      return someOf(
-        (el: SeqElem) =>
-          usesMatchLib$(
-            ctx,
-            ((_v) =>
-              _v._tag === "SEExpr"
-                ? (({ expr: e }) => e)(_v)
-                : _v._tag === "SESpread"
-                  ? (({ expr: e }) => e)(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(el),
-          ),
-        elements,
-      );
-    }
-    case "EList": {
-      const { elements } = $match;
-      return someOf(
-        (el: SeqElem) =>
-          usesMatchLib$(
-            ctx,
-            ((_v) =>
-              _v._tag === "SEExpr"
-                ? (({ expr: e }) => e)(_v)
-                : _v._tag === "SESpread"
-                  ? (({ expr: e }) => e)(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(el),
-          ),
-        elements,
-      );
-    }
-    case "ESet": {
-      const { elements } = $match;
-      return someOf(
-        (el: SeqElem) =>
-          usesMatchLib$(
-            ctx,
-            ((_v) =>
-              _v._tag === "SEExpr"
-                ? (({ expr: e }) => e)(_v)
-                : _v._tag === "SESpread"
-                  ? (({ expr: e }) => e)(_v)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(el),
-          ),
-        elements,
-      );
-    }
-    case "EMap": {
-      const { entries } = $match;
-      return someOf(
-        (en: MapEntry) => usesMatchLib$(ctx, en.key) || usesMatchLib$(ctx, en.value),
-        entries,
-      );
-    }
-    case "EInterp": {
-      const { parts } = $match;
-      return someOf((p: InterpPart) => {
-        const $match$ = p;
-        switch ($match$._tag) {
-          case "IPLit": {
-            return false;
-          }
-          case "IPExpr": {
-            const { expr: ex } = $match$;
-            return usesMatchLib$(ctx, ex);
-          }
-          default: {
-            throw new Error("non-exhaustive match");
-          }
-        }
-      }, parts);
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
-export const usesMatchLib: _Curry<[ctx: GCtx, e: Expr], boolean> = _curry(2, usesMatchLib$);
-/**
- * A call that lowers to the raw twin (`genCalleeFor`, ADR 0149) and so never
- * names the public binding. JSX calls (`origin`) go through `tsxCall` and do.
- */
-export const isTwinCall: <A>(ctx: GCtx, fn: Expr, argc: number, origin: Option<A>) => boolean =
-  _curry(4, <A>(ctx: GCtx, fn: Expr, argc: number, origin: Option<A>) => {
-    const $match = fn;
-    switch ($match._tag) {
-      case "ERef": {
-        const { name } = $match;
-        return _Option_match(
-          origin,
-          () =>
-            _Option_match(
-              _Map_get(name, ctx.rawArity),
-              () => false,
-              (n) => n === argc,
-            ),
-          () => false,
-        );
-      }
-      default: {
-        return false;
-      }
-    }
-  });

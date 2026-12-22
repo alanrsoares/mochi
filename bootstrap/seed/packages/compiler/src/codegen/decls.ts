@@ -1,4 +1,4 @@
-import type { Name, Stmt, TypeExpr } from "../ast/ast";
+import type { Ctor, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -28,6 +28,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import * as Gen from "./gen-ctx";
+import { someOf } from "./pattern";
 import { jsStringLit } from "./literals";
 import { keysOf } from "../ast/ctors";
 import { hook2 } from "./gen-ctx";
@@ -160,7 +161,7 @@ export const genType: _Curry<[ctx: GCtx, s: Stmt], string> = _curry(2, genType$)
 /**
  * Top-level arrow spine length (`a -> b -> c` → 2).
  */
-export const typeExprArity: (te: TypeExpr) => number = (te: TypeExpr) => {
+const typeExprArity: (te: TypeExpr) => number = (te: TypeExpr) => {
   const $match = te;
   switch ($match._tag) {
     case "TyArrow": {
@@ -336,6 +337,30 @@ const genImport$ = (s: Stmt, ext: string): string => {
   }
 };
 export const genImport: _Curry<[s: Stmt, ext: string], string> = _curry(2, genImport$);
+const declCurries$ = (ctx: GCtx, s: Stmt): boolean => {
+  const $match = s;
+  switch ($match._tag) {
+    case "SType": {
+      const { ctors, exported } = $match;
+      return someOf(
+        (c: Ctor) => length(c.fields) >= 2 && (exported || _Set_has(c.name, ctx.valueRefs)),
+        ctors,
+      );
+    }
+    case "SExtern": {
+      const { typeExpr } = $match;
+      return typeExprArity(typeExpr) >= 2;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * Does the declaration print a `_curry`? A constructor with two fields or
+ * more does, if its factory is emitted, and so does a multi-argument extern.
+ */
+export const declCurries: _Curry<[ctx: GCtx, s: Stmt], boolean> = _curry(2, declCurries$);
 const jsDocLine: (l: string) => string = (l: string) =>
   _Str_length(l) > 0 ? ` * ${_Str_replace("*/", "*\\/", l)}` : " *";
 export const jsDoc: (docOpt: Option<string>) => string = (docOpt: Option<string>) =>

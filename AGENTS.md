@@ -47,7 +47,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/ast/ast.mochi` · `packages/compiler/src/ast/` | core tagged AST and host DTOs; types, spans, ctors |
 | `packages/compiler/src/check/check.mochi` · `packages/compiler/src/check/symbols.mochi` | name registry, duplicate-decl, exhaustiveness; symbol index for IDE |
 | `packages/compiler/src/infer/infer.mochi` | Algorithm W (SCC), unification, schemes, type display |
-| `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS |
+| `packages/compiler/src/codegen/codegen.mochi` · `packages/compiler/src/codegen/typescript.mochi` | **pure, non-failing** AST → JS / strict-clean TS; `forms.mochi` picks each node's form, `expr.mochi` prints it, `refs.mochi` counts its names (ADR 0242) |
 | `packages/compiler/src/extensions/extensions.mochi` | `CompilerPlugin` seam; `packages/compiler/src/extensions/plugins/jsx.mochi` builtin |
 | `packages/compiler/src/doc/doc.mochi` | Wadler-style `Doc` IR + layout engine, for the formatter (`packages/compiler/src/format/format.mochi`, ADR 0114) and hover type text |
 | `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, completion triggers; hosts import `@mochi/compiler/query` (ADR 0240) |

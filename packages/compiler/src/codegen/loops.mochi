@@ -93,10 +93,10 @@ let loopPatternSafe = (pattern, params) => switch pattern {
   | _ => false
 }
 
-export let canStatementMatch = (arms, params) =>
+let canStatementMatch = (arms, params) =>
   allOf(a => Option.isNone(a.guard) && loopPatternSafe(a.pattern, params), arms)
 
-export let alwaysRecur = e => switch e {
+let alwaysRecur = e => switch e {
   | Ast.ERecur(_, _) => true
   | Ast.ETernary(_, a, b, _) => alwaysRecur(a) && alwaysRecur(b)
   | Ast.ELetIn(_, _, _, _, body, _) => alwaysRecur(body)
@@ -115,7 +115,7 @@ let lastDoExpr = exprs => switch exprs {
 
 // Rewrite a loop-tail switch so every arm yields a step value: recur tails
 // already emit `_recur(...)` (genExpr), value tails wrap in `_done(...)`.
-export let wrapStepTails = (e, sp) => switch e {
+let wrapStepTails = (e, sp) => switch e {
   | Ast.ERecur(_, _) => e
   | Ast.ETernary(cond, thenE, elseE, tsp) => Ast.ETernary(
       cond,
@@ -152,10 +152,20 @@ let wrapDoStepTail = (exprs, sp) => switch exprs {
   | [] => []
 }
 
+/// A loop-tail switch that cannot be a statement: an expression whose arms
+/// yield `_recur(…)` / `_done(…)` steps. `always`: no arm leaves the loop.
+export type LoopStep = { body: Ast.Expr, always: bool }
+
+/// The step form of the switch `e`, or `None` when its arms are statements.
+export let loopStep = (e, arms, sp, params) =>
+  canStatementMatch(arms, params)
+    ? None
+    : Some({ body: wrapStepTails(e, sp), always: alwaysRecur(e) })
+
 // Does a closure inside `e` name one of `names`? `inLam` is true under a
 // lambda, a `let?`/`let!` body or a lazy `List` element. Coarse: a shadowed
 // name counts too, which only costs a snapshot.
-export let capturesAny = (names, inLam, e) => switch e {
+let capturesAny = (names, inLam, e) => switch e {
   | Ast.ERef(n, _) => inLam && Array.contains(n, names)
   | Ast.ELambda(ps, body, _) => capturesAny(
       names,
@@ -381,7 +391,7 @@ export let tailLoops = stmts =>
 // Whether each init is its own parameter's name at the name's own span: a
 // self tail call's loop (ADR 0202), whose state is the arrow's parameters.
 // A written `loop (n = n)` reads an outer `n` at another span.
-export let identityLoop = params =>
+let identityLoop = params =>
   allOf(
     p => switch p.init {
       | Ast.ERef(n, sp) => n == p.name && sp == p.nameSpan
@@ -389,3 +399,32 @@ export let identityLoop = params =>
     },
     params
   )
+
+/// How a loop holds its state.
+/// - `identity`: the state is the enclosing arrow's own parameters.
+/// - `snapshot`: a closure in the body names a parameter, so the state takes
+///   synthetic names and each iteration binds the parameters as `const`s: the
+///   closure keeps the value of its own iteration (docs/semantics.md).
+/// - `outer`: an init names a parameter, which a `let` would read from the new
+///   binding, so the inits become the arguments of an arrow (ADR 0200).
+export type LoopState = { identity: bool, snapshot: bool, outer: bool }
+
+export let loopState = (params, body) =>
+  let names = params |> map(p => p.name) in
+  let identity = identityLoop(params) in
+  let snapshot = capturesAny(names, false, body) in
+    {
+      identity,
+      snapshot,
+      outer: !snapshot && !identity && someOf(
+        p => capturesAny(names, true, p.init),
+        params
+      )
+    }
+
+/// Can the loop's `let`s stand in a block that already binds `bound`? A clash
+/// would be a JS redeclaration (ADR 0056).
+export let loopFitsBlock = (params, bound: Set<string>) =>
+  let names = params |> map(p => p.name) in
+  let distinct = Set.size(Set.fromArray(names)) == Array.length(names) in
+    identityLoop(params) || (distinct && !someOf(n => Set.has(n, bound), names))

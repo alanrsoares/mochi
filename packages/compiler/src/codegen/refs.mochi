@@ -2,246 +2,169 @@
 
 import * as Ast from "../ast/ast.mochi"
 import * as Gen from "./gen-ctx.mochi"
-import { allOf, someOf } from "./pattern.mochi"
-import { collapseLambda } from "./lam-params.mochi"
+import { someOf } from "./pattern.mochi"
+import { collapseLambda, labelDefaults } from "./lam-params.mochi"
 import { loopNeedsStep } from "./loops.mochi"
 import {
   bindRuntime,
-  builtinMatchPlan,
+  callForm,
+  CfHelper,
+  CfPlain,
   curries,
-  emptyNsEmit,
-  folds,
-  fusesOptionalMatch,
-  hasPipeHole,
-  isListMatch,
-  isPrimLitKey,
-  isShortCircuit,
-  isTwinCall,
-  nsRuntimeId,
-  primMembers
+  FfEmpty,
+  FfMember,
+  FfRuntime,
+  fieldForm,
+  mapHelper,
+  matchForm,
+  matchLib,
+  MfBuiltin,
+  MfChain,
+  MfFused,
+  MfList,
+  PfApply,
+  PfCall,
+  PfFlat,
+  pipeForm,
+  setHelper,
+  twinName
 } from "./forms.mochi"
-import { typeExprArity } from "./decls.mochi"
+import { declCurries } from "./decls.mochi"
 
-/// Marks a use of an aliased operator in the reference set. Not an identifier,
-/// so it cannot be mistaken for a source name.
-export let opMarker = "@op:"
+let refsOf = (ctx: Gen.GCtx, xs, acc) =>
+  Array.reduce((a, x) => ctx->exprRefs(x, a), acc, xs)
 
-// A name referenced anywhere in an expression. Coarse — counts locally
-// shadowed uses too, but only ever consulted against prelude names, never
-// worth shadowing, so the over-count is harmless.
-let loopInitRefsFrom = (ctx: Gen.GCtx, params, i, acc) => switch Array.get(i, params) {
+let slotExpr = el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }
+
+let withHelper = (helper, acc) => switch helper {
+  | Some((_, ref)) => Set.add(ref, acc)
   | None => acc
-  | Some(p) => ctx->loopInitRefsFrom(params, i + 1, ctx->exprRefs(p.init, acc))
 }
 
-let exprRefsListFrom = (ctx: Gen.GCtx, xs, i, acc) => switch Array.get(i, xs) {
-  | None => acc
-  | Some(x) => ctx->exprRefsListFrom(xs, i + 1, ctx->exprRefs(x, acc))
-}
+/// The names that a call to `fn` with `argc` arguments refers to besides its
+/// arguments: none for a raw twin, which has its own name.
+let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) =>
+  Option.isSome(ctx->twinName(fn, argc)) ? acc : ctx->exprRefs(fn, acc)
 
-let exprRefsInterpPartsFrom = (ctx: Gen.GCtx, parts, i, acc) => switch Array.get(i, parts) {
-  | None => acc
-  | Some(p) => ctx->exprRefsInterpPartsFrom(
-      parts,
-      i + 1,
-      switch p {
-        | Ast.IPLit(_) => acc
-        | Ast.IPExpr(ex) => ctx->exprRefs(ex, acc)
-      }
-    )
-}
-
-let exprRefsArmsFrom = (ctx: Gen.GCtx, arms, i, acc) => switch Array.get(i, arms) {
-  | None => acc
-  | Some(a) => let acc1 = switch a.guard {
-      | Some(g) => ctx->exprRefs(g, acc)
-      | None => acc
-    } in
-      ctx->exprRefsArmsFrom(arms, i + 1, ctx->exprRefs(a.body, acc1))
-}
-
-let exprRefsFieldsFrom = (ctx: Gen.GCtx, fields, i, acc) => switch Array.get(i, fields) {
-  | None => acc
-  | Some(f) => ctx->exprRefsFieldsFrom(
-      fields,
-      i + 1,
-      ctx->exprRefs(f.value, acc)
-    )
-}
-
-let exprRefsEntriesFrom = (ctx: Gen.GCtx, entries, i, acc) => switch Array.get(i, entries) {
-  | None => acc
-  | Some(en) => ctx->exprRefsEntriesFrom(
-      entries,
-      i + 1,
-      ctx->exprRefs(en.value, ctx->exprRefs(en.key, acc))
-    )
-}
-
+/// `acc` with every name that the emitted form of `e` refers to: source names,
+/// prelude helpers, aliased helpers (`aliasedHelpers`) and `matchLib`. Coarse:
+/// a locally shadowed use counts too. It is only consulted against prelude
+/// names, which are never worth shadowing, so the over-count is harmless.
 export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
   | Ast.ENum(_, _, _) => acc
   | Ast.EUnit(_) => acc
   | Ast.EBool(_, _) => acc
   | Ast.EStr(_, _) => acc
   | Ast.ERef(name, _) => Set.add(name, acc)
-  | Ast.ECall(fn, args, origin, _) when isShortCircuit(fn, args, origin) => ctx->exprRefsListFrom(
+  | Ast.ECall(fn, args, origin, _) => ctx->refsOf(
       args,
-      0,
-      acc
+      switch ctx->callForm(fn, args, origin) {
+        | CfHelper(_, ref) => Set.add(ref, acc)
+        | CfPlain =>
+          // JSX calls (`origin`) go through `tsxCall`, which names the binding.
+          Option.isSome(origin)
+            ? ctx->exprRefs(fn, acc)
+            : ctx->calleeRefs(fn, Array.length(args), acc)
+        | _ => acc
+      }
     )
-  | Ast.ECall(fn, args, origin, _) when ctx->folds(fn, args, origin) => ctx->exprRefsListFrom(
-      args,
-      0,
-      acc
-    )
-  | Ast.ECall(Ast.ERef(name, _), args, Some("op"), _) when Map.has(name, ctx.opAliases) => ctx->exprRefsListFrom(
-      args,
-      0,
-      Set.add("${opMarker}${name}", acc)
-    )
-  | Ast.ECall(fn, args, origin, _) => ctx->isTwinCall(
-      fn,
-      Array.length(args),
-      origin
-    )
-      ? ctx->exprRefsListFrom(args, 0, acc)
-      : ctx->exprRefsListFrom(args, 0, ctx->exprRefs(fn, acc))
-  | Ast.ELambda(params, body, lsp) => let (cparams, cbody, fills) = collapseLambda(
+  | Ast.ELambda(params, body, sp) => let (cparams, cbody, fills) = collapseLambda(
       params,
       body
     ) in
-    let acc2 = ctx->curries(Array.length(cparams), lsp)
-      ? Set.add("_curry", acc)
-      : acc in // see `curries`
     // A labeled default is emitted inside the body, so its refs count too.
-    let acc3 = Array.reduce(
-      (a, g) =>
-        Array.reduce(
-          (b, lab) => switch lab {
-            | Ast.LPSpanned(Ast.LPLabeled(_, _, _, Some(d)), _) => ctx->exprRefs(
-                d,
-                b
-              )
-            | Ast.LPLabeled(_, _, _, Some(d)) => ctx->exprRefs(d, b)
-            | _ => b
-          },
-          a,
-          g.labs
-        ),
-      acc2,
-      fills
-    ) in
-      ctx->exprRefs(cbody, acc3)
-  | Ast.ELetIn(_, _, _, value, body, _) => ctx->exprRefs(
-      body,
-      ctx->exprRefs(value, acc)
-    )
-  | Ast.ELetBind(_, _, monad, value, body, _) => ctx->exprRefs(
-      body,
-      ctx->exprRefs(value, Set.add(bindRuntime(monad), acc))
-    )
-  | Ast.EPipe(left, right, fast, _) => let acc1 = ctx->exprRefs(left, acc) in
-      // Mirrors genExpr: a fast pipe (and `|>` under `flattenPipe`) into a
-      // saturated twin call never names the public binding.
-      switch right {
-        | Ast.ECall(rfn, rargs, origin, _) when !hasPipeHole(right) && (fast || ctx.flattenPipe) && ctx->isTwinCall(rfn, Array.length(rargs) + 1, origin) => ctx->exprRefsListFrom(
-            rargs,
-            0,
-            acc1
-          )
-        | _ => ctx->exprRefs(right, acc1)
-      }
-  | Ast.EDo(exprs, _) => ctx->exprRefsListFrom(exprs, 0, acc)
-  | Ast.ETernary(cond, thenE, elseE, _) => ctx->exprRefs(
-      elseE,
-      ctx->exprRefs(thenE, ctx->exprRefs(cond, acc))
-    )
-  | Ast.EMatch(scrutinee, arms, _) => let acc1 = switch scrutinee {
-      | Ast.EField(target, _, true, _) when // A fused optional match reads the member directly: no `_opt` wrapper.
-ctx->fusesOptionalMatch(arms) => ctx->exprRefs(
-          target,
-          acc
+    let defaults = fills
+      |> Array.flatMap(g => Array.flatMap(labelDefaults, g.labs)) in
+      ctx->exprRefs(
+        cbody,
+        ctx->refsOf(
+          defaults,
+          ctx->curries(Array.length(cparams), sp) ? Set.add("_curry", acc) : acc
         )
+      )
+  | Ast.ELetIn(_, _, _, value, body, _) => ctx->refsOf([value, body], acc)
+  | Ast.ELetBind(_, _, monad, value, body, _) => ctx->refsOf(
+      [value, body],
+      Set.add(bindRuntime(monad), acc)
+    )
+  | Ast.EPipe(left, right, fast, sp) => switch ctx->pipeForm(left, right, fast, sp) {
+      | PfCall(call) => ctx->exprRefs(call, acc)
+      | PfFlat(fn, args) => ctx->refsOf(
+          args,
+          ctx->calleeRefs(fn, Array.length(args), acc)
+        )
+      | PfApply => ctx->refsOf([left, right], acc)
+    }
+  | Ast.EDo(exprs, _) => ctx->refsOf(exprs, acc)
+  | Ast.ETernary(cond, thenE, elseE, _) => ctx->refsOf(
+      [cond, thenE, elseE],
+      acc
+    )
+  | Ast.EMatch(scrutinee, arms, _) => let form = ctx->matchForm(
+      scrutinee,
+      arms
+    ) in
+    let acc1 = switch form {
+      | MfFused(fused) => ctx->exprRefs(fused.target, acc)
+      | MfBuiltin(plan) => ctx->exprRefs(scrutinee, Set.add(plan.helper, acc))
+      | MfChain(_) => ctx->exprRefs(scrutinee, Set.add(matchLib, acc))
       | _ => ctx->exprRefs(scrutinee, acc)
     } in
+    let isList = switch form { | MfList(_) => true | _ => false } in
     // A rest binds a `_list`, and so does a name arm of a lazy-List switch.
-    let acc2 = someOf(
+    let bindsList = someOf(
       a => switch a.pattern {
         | Ast.PList(_, Some(Ast.PBind(_, _)), _) => true
-        | Ast.PBind(_, _) => isListMatch(arms)
+        | Ast.PBind(_, _) => isList
         | _ => false
       },
       arms
-    )
-      ? Set.add("_list", acc1)
-      : acc1 in
-      ctx->exprRefsArmsFrom(
-        arms,
-        0,
-        switch ctx->builtinMatchPlan(scrutinee, arms) {
-          | Some(plan) => Set.add(plan.helper, acc2)
-          | None => acc2
-        }
+    ) in
+      Array.reduce(
+        (r, a) =>
+          ctx->exprRefs(
+            a.body,
+            switch a.guard { | Some(g) => ctx->exprRefs(g, r) | None => r }
+          ),
+        bindsList ? Set.add("_list", acc1) : acc1,
+        arms
       )
-  | Ast.ERecord(fields, spread, _) => ctx->exprRefsFieldsFrom(
-      fields,
-      0,
+  | Ast.ERecord(fields, spread, _) => ctx->refsOf(
+      fields |> map(f => f.value),
       switch spread { | Some(s) => ctx->exprRefs(s, acc) | None => acc }
     )
-  | Ast.EField(target, name, optional, _) => switch emptyNsEmit(target, name, None) {
-      | Some(_) => switch target {
-          | Ast.ERef("List", _) => Set.add("_list", acc)
-          | _ => acc
-        }
-      | None => switch ctx->nsRuntimeId(target, name) {
-          | Some(rt) => Set.add(
-              rt,
-              acc
-            ) // its runtime deps get pulled in by preludePreamble's closure
-          | None => ctx->exprRefs(target, optional ? Set.add("_opt", acc) : acc)
-        }
+  | Ast.EField(target, name, optional, _) => switch ctx->fieldForm(target, name) {
+      | FfEmpty(ns) => ns == "List" ? Set.add("_list", acc) : acc
+      | FfRuntime(rt) => Set.add(rt, acc)
+      | FfMember => ctx->exprRefs(target, optional ? Set.add("_opt", acc) : acc)
     }
-  | Ast.ELoop(params, body, _) =>
-    // A switch in tail position with a recur lowers via the step protocol.
-    let acc1 = loopNeedsStep(body, params)
+  | Ast.ELoop(params, body, _) => let steps = loopNeedsStep(body, params)
       ? Set.add("_recur", Set.add("_done", acc))
       : acc in
-    let acc2 = ctx->loopInitRefsFrom(params, 0, acc1) in
-      ctx->exprRefs(body, acc2)
-  | Ast.ERecur(args, _) => ctx->exprRefsListFrom(args, 0, acc)
-  | Ast.ETuple(elements, _) => ctx->exprRefsListFrom(elements, 0, acc)
-  | Ast.EArr(elements, _) => ctx->exprRefsListFrom(
-      elements
-        |> map(el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }),
-      0,
+      ctx->exprRefs(body, ctx->refsOf(params |> map(p => p.init), steps))
+  | Ast.ERecur(args, _) => ctx->refsOf(args, acc)
+  | Ast.ETuple(elements, _) => ctx->refsOf(elements, acc)
+  | Ast.EArr(elements, _) => ctx->refsOf(elements |> map(slotExpr), acc)
+  | Ast.EList(elements, _) => ctx->refsOf(
+      elements |> map(slotExpr),
+      Set.add("_list", acc)
+    )
+  | Ast.ESet(elements, _) => ctx->refsOf(
+      elements |> map(slotExpr),
+      withHelper(ctx->setHelper(elements), acc)
+    )
+  | Ast.EMap(entries, _) => ctx->refsOf(
+      entries |> Array.flatMap(en => [en.key, en.value]),
+      withHelper(ctx->mapHelper(entries), acc)
+    )
+  | Ast.EInterp(parts, _) => ctx->refsOf(
+      parts
+        |> Array.flatMap(p => switch p {
+          | Ast.IPLit(_) => []
+          | Ast.IPExpr(ex) => [ex]
+        }),
       acc
     )
-  | Ast.EList(elements, _) => ctx->exprRefsListFrom(
-      elements
-        |> map(el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }),
-      0,
-      Set.add("_list", acc)
-    ) // `@{...}` literal calls List core runtime
-  | Ast.ESet(elements, _) => ctx->exprRefsListFrom(
-      elements
-        |> map(el => switch el { | Ast.SEExpr(e) => e | Ast.SESpread(e) => e }),
-      0,
-      ctx->primMembers(elements)
-        ? acc
-        : Map.has("_Set_fromArray", ctx.opAliases)
-        ? Set.add("${opMarker}_Set_fromArray", acc)
-        : Set.add("_Set_fromArray", acc)
-    ) // a literal with composite members calls `_Set_fromArray`
-  | Ast.EMap(entries, _) => ctx->exprRefsEntriesFrom(
-      entries,
-      0,
-      allOf(en => isPrimLitKey(en.key), entries)
-        ? acc
-        : Map.has("_Map_fromEntries", ctx.opAliases)
-        ? Set.add("${opMarker}_Map_fromEntries", acc)
-        : Set.add("_Map_fromEntries", acc)
-    ) // a composite-key literal calls `_Map_fromEntries`, as genExpr emits
-  | Ast.EInterp(parts, _) => ctx->exprRefsInterpPartsFrom(parts, 0, acc)
 }
 
 // Names a module binds at top scope — anything here would shadow a
@@ -282,56 +205,34 @@ let boundNamesFrom = (valueRefs, stmts, i, acc) => switch Array.get(i, stmts) {
 export let boundNames = (valueRefs, stmts) =>
   boundNamesFrom(valueRefs, stmts, 0, Set.fromArray([]))
 
-/// Names referenced in let/expr values — not patterns. `| TLet =>` does not
+/// Names referenced in let/expr values, not patterns. `| TLet =>` does not
 /// count, so a local unused ctor factory can be dropped.
-export let collectValueRefs = (ctx: Gen.GCtx, stmts, i, acc) => switch Array.get(i, stmts) {
-  | None => acc
-  | Some(s) => ctx->collectValueRefs(
-      stmts,
-      i + 1,
-      switch s {
-        | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
-        | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
-        | _ => acc
-      }
-    )
-}
+export let sourceRefs = (ctx: Gen.GCtx, stmts) =>
+  Array.reduce(
+    (acc, s) => switch s {
+      | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
+      | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
+      | _ => acc
+    },
+    Set.fromArray([]),
+    stmts
+  )
 
-let refsForStmt = (ctx: Gen.GCtx, s) => switch s {
-  | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when // A twin whose public binding was dropped is a bare arrow: no `_curry`.
+/// Names the emitted module refers to: the source's, and the `_curry` that
+/// declarations add.
+export let moduleRefs = (ctx: Gen.GCtx, stmts) =>
+  Array.reduce(
+    (acc, s) => switch s {
+      | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when // A twin whose public binding was dropped is a bare arrow: no `_curry`.
 Map.get(name, ctx.rawNames) == Some(name) => let (_, cbody, _) = collapseLambda(
-      params,
-      body
-    ) in
-      ctx->exprRefs(cbody, Set.fromArray([]))
-  | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, Set.fromArray([]))
-  | Ast.SExpr(value, _) => ctx->exprRefs(value, Set.fromArray([]))
-  | Ast.SType(_, _, _, ctors, _, _, exported, _, _) =>
-    // A multi-field constructor lowers to `_curry(...)` in genType (which
-    // exprRefs never walks), so seed the dep here — but only for factories
-    // that will actually be emitted (exported, or used as a value).
-    someOf(
-      c =>
-        Array.length(
-          c.fields
-        ) >= 2 && (exported || Set.has(c.name, ctx.valueRefs)),
-      ctors
-    )
-      ? Set.add("_curry", Set.fromArray([]))
-      : Set.fromArray([])
-  | Ast.SExtern(_, _, _, typeExpr, _, _, _, _, _, _) =>
-    // Multi-arg externs wrap the host import in `_curry` (genExtern).
-    typeExprArity(typeExpr) >= 2
-      ? Set.add("_curry", Set.fromArray([]))
-      : Set.fromArray([])
-  | _ => Set.fromArray([])
-}
-
-export let collectRefsFrom = (ctx: Gen.GCtx, stmts, i, acc) => switch Array.get(i, stmts) {
-  | None => acc
-  | Some(s) => ctx->collectRefsFrom(
-      stmts,
-      i + 1,
-      Set.union(acc, ctx->refsForStmt(s))
-    )
-}
+          params,
+          body
+        ) in
+          ctx->exprRefs(cbody, acc)
+      | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
+      | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
+      | _ => ctx->declCurries(s) ? Set.add("_curry", acc) : acc
+    },
+    Set.fromArray([]),
+    stmts
+  )

@@ -655,6 +655,11 @@ testEach("a nested arm on an unnamed scrutinee type keeps the match() chain", [
     want: "import { match } from \"@onrails/pattern\";"
   },
   {
+    label: "a labeled default imports the library too",
+    src: "type Shape = Wrap(value: Shape) | Dot\nlet f = (s, ~n = switch s { | Wrap(Wrap(inner)) => inner | _ => s }) => n",
+    want: "import { match } from \"@onrails/pattern\";"
+  },
+  {
     label: "shallow tail arms use statements",
     src: "type Shape = Wrap(value: Shape) | Dot\nlet f = s => switch s { | Wrap(x) => x | Dot => Dot }",
     want: "switch ($match._tag)"

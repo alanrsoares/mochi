@@ -273,6 +273,7 @@ What else was on the table and why not.
 | [0239](0239-wasm-show-records-in-build-order.md) | Wasm: `show` prints a record in build order | Accepted |
 | [0240](0240-editor-queries-in-mochi.md) | Pure editor queries are Mochi, in the compiler core | Accepted |
 | [0241](0241-wasm-emitter-is-a-stack-of-passes.md) | The wasm emitter is a stack of passes, not one module | Accepted |
+| [0242](0242-codegen-asks-for-a-form-once.md) | Codegen asks once which form a node takes | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

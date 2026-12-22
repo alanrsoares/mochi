@@ -4,23 +4,22 @@
 // conformance snapshots, and fixpoint pin its output (ADR 0131 / 0135).
 
 import * as Ast from "../ast/ast.mochi"
+import * as Hooks from "./gen-opts.mochi"
 import * as Gen from "./gen-ctx.mochi"
-import { arrTempKey, someOf } from "./pattern.mochi"
+import { arrTempKey } from "./pattern.mochi"
 import { localBinderNames } from "../infer/local-names.mochi"
 import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors.mochi"
 import { isPrimTy, jsGenOpts, primOperandAt } from "./gen-opts.mochi"
 import { hook2, tempName } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { tailLoops } from "./loops.mochi"
-import { usesMatchLib } from "./forms.mochi"
+import { matchLib } from "./forms.mochi"
 import { genExtern, genImport, genType, jsDoc } from "./decls.mochi"
-import { boundNames, collectValueRefs } from "./refs.mochi"
+import { boundNames, sourceRefs } from "./refs.mochi"
 import {
-  noOpAliases,
-  opAliasPreamble,
   opUses,
-  preludePreamble,
-  runtimeRefNames,
+  preamble,
+  runtimeImports,
   withOpAliases
 } from "./helpers.mochi"
 import { genArrow, genExpr } from "./expr.mochi"
@@ -148,25 +147,13 @@ let genStmtAllFrom = (ctx: Gen.GCtx, stmts, i) => switch Array.get(i, stmts) {
   | Some(s) => Array.prepend(ctx->genStmt(s), ctx->genStmtAllFrom(stmts, i + 1))
 }
 
-/// `useRuntime`: inline the prelude builtins the program uses, so the emitted
-/// module runs standalone. `ns`/`jsDefs`/`runtimeDeps` are the TS prelude's
-/// `namespaceRuntime`/`preludeJsDefs`/`runtimeDeps` tables, converted to
-/// mochi Maps — the same tables the TS codegen consults, not a fork of them.
-/// Emit one program under explicit backend options. The JS backend calls
-/// `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
-/// the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
-export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
-  let stmts = tailLoops(stmts0) in
-  let keys0 = ctorKeysFromStmts(stmts, imported) in
-  let keys = seedBuiltinCtorKeys(stmts, keys0) in
-  let userNames0 = Set.union(
-    boundNames(Set.fromArray([]), stmts),
-    localBinderNames(stmts)
-  ) in
-  let ctx0 = {
-    keys,
-    customCtorKeys: keys0,
-    ns,
+/// What the program's names decide, before the raw twins: ctor keys, the names
+/// it binds and reads, and the operator aliases. `caller`: the module reads
+/// each prelude helper from the caller's scope (`withOpAliases`).
+let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, caller) =>
+  let customCtorKeys = ctorKeysFromStmts(stmts, imported) in
+  let localBinders = localBinderNames(stmts) in
+  let ctx : Gen.GCtx = {
     annotateLet: opts.annotateLet,
     annotateRaw: opts.annotateRaw,
     annotateCtor: opts.annotateCtor,
@@ -182,34 +169,52 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     primOperand: opts.primOperand,
     fnResult: opts.fnResult,
     moduleExt: opts.moduleExt,
+    docs: opts.docs,
+    keys: seedBuiltinCtorKeys(stmts, customCtorKeys),
+    customCtorKeys,
+    ns,
     rawNames: #{},
     rawArity: #{},
-    arity: arityTable(localBinderNames(stmts), stmts),
+    arity: arityTable(localBinders, stmts),
     valueRefs: Set.fromArray([]),
     publicRefs: Set.fromArray([]),
-    userNames: userNames0,
-    localBinders: localBinderNames(stmts),
-    opAliases: noOpAliases,
-    docs: opts.docs
-  }->withOpAliases(
+    userNames: Set.union(boundNames(Set.fromArray([]), stmts), localBinders),
+    localBinders,
+    opAliases: #{}
+  } in
+  let aliased = ctx->withOpAliases(stmts, jsDefs, runtimeDeps, caller) in
+  let valueRefs = aliased->sourceRefs(stmts) in
+    // An operator call on a name that the module binds at any scope is the
+    // user's function, so `callForm` leaves it a call.
+    {
+      ...aliased,
+      valueRefs,
+      userNames: Set.union(boundNames(valueRefs, stmts), localBinders)
+    }
+
+/// `useRuntime`: inline the prelude builtins the program uses, so the emitted
+/// module runs standalone. `ns`/`jsDefs`/`runtimeDeps` are the TS prelude's
+/// `namespaceRuntime`/`preludeJsDefs`/`runtimeDeps` tables, converted to
+/// mochi Maps — the same tables the TS codegen consults, not a fork of them.
+/// Emit one program under explicit backend options. The JS backend calls
+/// `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
+/// the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
+export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
+  let stmts = tailLoops(stmts0) in
+  let named = moduleCtx(
     stmts,
+    imported,
+    ns,
     jsDefs,
     runtimeDeps,
+    opts,
     !useRuntime && !opts.preserveInfix
   ) in
-  let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
-  // Names the module binds at any scope. An operator call on one of them is
-  // the user's function, so `nativeInfix` leaves it a call.
-  let userNames = Set.union(
-    boundNames(valueRefs, stmts),
-    localBinderNames(stmts)
-  ) in
-  let named = { ...ctx0, valueRefs, userNames } in
   let ctx1 = {
     ...named,
-    keys: Map.set(arrTempKey, [named->tempName("$arr")], keys)
-  }->withRawTwins(localBinderNames(stmts), stmts, 0) in
-  let publicRefs = ctx1->collectValueRefs(stmts, 0, Set.fromArray([])) in
+    keys: Map.set(arrTempKey, [named->tempName("$arr")], named.keys)
+  }->withRawTwins(named.localBinders, stmts, 0) in
+  let publicRefs = ctx1->sourceRefs(stmts) in
   let exportedNames = Array.reduce(
     (acc, s) => switch s {
       | Ast.SLet(name, _, _, _, true, _, _) => Set.add(name, acc)
@@ -232,79 +237,27 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
       Map.keys(ctx1.rawNames)
     )
   } in
-  let needsMatch = someOf(
-    s => switch s {
-      | Ast.SLet(_, _, _, value, _, _, _) => ctx->usesMatchLib(value)
-      | Ast.SExpr(value, _) => ctx->usesMatchLib(value)
-      | _ => false
-    },
-    stmts
-  ) in
-  let header = needsMatch
-    ? "import { match } from \"@onrails/pattern\";\n\n"
+  let header = Set.has(matchLib, publicRefs)
+    ? "import { match } from \"${matchLib}\";\n\n"
     : "" in
-  let preamble = (useRuntime
-    ? ctx->preludePreamble(stmts, jsDefs, runtimeDeps)
-    : "")
-    ++ ctx->opAliasPreamble(stmts, useRuntime, jsDefs, runtimeDeps) in
+  let helpers = ctx->preamble(stmts, useRuntime, jsDefs, runtimeDeps) in
   let body = Str.join("\n", ctx->genStmtAllFrom(stmts, 0)) in
-    "${header}${preamble}${body}\n"
-
-/// The ctx `runtimeDepNames` and `callerOpCollisions` read: the one
-/// `codegenWith` builds, with every module-bound helper aliased.
-let opDepCtx = (stmts, imported, ns, jsDefs, runtimeDeps) =>
-  let keys0 = ctorKeysFromStmts(stmts, imported) in
-  let keys = stmts->seedBuiltinCtorKeys(keys0) in
-  let userNames0 = Set.union(
-    boundNames(Set.fromArray([]), stmts),
-    localBinderNames(stmts)
-  ) in
-  let ctx0 : Gen.GCtx = {
-    keys,
-    customCtorKeys: keys0,
-    ns,
-    annotateLet: None,
-    annotateRaw: None,
-    annotateCtor: None,
-    annotateParams: None,
-    annotateEmpty: None,
-    annotateLetin: None,
-    annotateCall: None,
-    guardBaseType: None,
-    flattenPipe: false,
-    tupleHelper: false,
-    preserveInfix: false,
-    preserveJsx: false,
-    primOperand: None,
-    fnResult: None,
-    moduleExt: ".js",
-    rawNames: #{},
-    rawArity: #{},
-    arity: #{},
-    valueRefs: Set.fromArray([]),
-    publicRefs: Set.fromArray([]),
-    userNames: userNames0,
-    localBinders: localBinderNames(stmts),
-    opAliases: noOpAliases,
-    docs: false
-  }->withOpAliases(stmts, jsDefs, runtimeDeps, false) in
-  let valueRefs = collectValueRefs(ctx0, stmts, 0, Set.fromArray([])) in
-    { ...ctx0, valueRefs }
+    "${header}${helpers}${body}\n"
 
 /// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi/runtime"` line. Builds the same ctx `codegenWith`
-/// does, so the two agree on ctor keys and namespace ids.
+/// `import { … } from "@mochi/runtime"` line.
 export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
   // The helpers of the code that codegen emits, after its rewrites.
   let stmts = tailLoops(stmts0) in
-  let ctx = opDepCtx(stmts, imported, ns, jsDefs, runtimeDeps) in
-    // `helper as alias` for each aliased operator call: the import renames the
-    // runtime's own helper, so no module name can reach it.
-    Array.concat(
-      ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps),
-      ctx->opUses(stmts)
-        |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
-    )
+    moduleCtx(
+      stmts,
+      imported,
+      ns,
+      jsDefs,
+      runtimeDeps,
+      jsGenOpts,
+      false
+    )->runtimeImports(stmts, jsDefs, runtimeDeps)
 
 /// The JS backend with `runtime: false` reads each prelude helper by name from
 /// the caller's scope. A top-level binding of that name hides it, so an
@@ -316,7 +269,7 @@ export let callerOpCollisions = (stmts, ns, jsDefs, types) =>
   // No runtime deps: the caller's helpers are not inlined, so only a direct
   // binding hides one.
   let ctx = {
-    ...opDepCtx(stmts, #{}, ns, jsDefs, #{}),
+    ...moduleCtx(stmts, #{}, ns, jsDefs, #{}, jsGenOpts, false),
     primOperand: primOperandAt(isPrimTy, types)
   } in
   let used = Set.fromArray(ctx->opUses(stmts)) in

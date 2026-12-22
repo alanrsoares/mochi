@@ -69,7 +69,14 @@ Structural pattern compilation lives in `packages/compiler/src/codegen/pattern.m
 Its three operations render ordered tests, binding slots, and refined TS types
 from a checked pattern and constructor field keys. Both emitters and lazy-List
 arm elements use this interface; expression emission and iterator pulling stay
-in `codegen.mochi` ([ADR 0135](adr/0135-structural-pattern-codegen.md)).
+in `expr.mochi` ([ADR 0135](adr/0135-structural-pattern-codegen.md)).
+
+`forms.mochi` decides which JavaScript form a call, pipe, field access or match
+takes. `expr.mochi` prints that form, and `refs.mochi` counts the names in it, so
+the prelude helpers a module defines or imports are the ones its code calls.
+`loops.mochi` turns `loop` and self tail calls into statements, `decls.mochi`
+prints types, externs and imports, and `codegen.mochi` assembles the module
+([ADR 0242](adr/0242-codegen-asks-for-a-form-once.md)).
 
 mochi emits **JavaScript** and **strict-`tsc`-clean TypeScript** from the same AST. The
 JS backend (`packages/compiler/src/codegen/codegen.mochi`) is pure and non-failing. `typescript.mochi` wraps it, feeding type

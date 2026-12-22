@@ -25,7 +25,7 @@ export type LamParam =
 
 export type Field = { name: string, nameSpan: Span, value: Expr }
 type MapEntry = { key: Expr, value: Expr }
-type MatchArm = { pattern: Pattern, guard: Option<Expr>, body: Expr }
+export type MatchArm = { pattern: Pattern, guard: Option<Expr>, body: Expr }
 
 // One `name = init` binder in a `loop (...)` head (ADR 0056).
 type LoopParam = { name: string, nameSpan: Span, init: Expr }

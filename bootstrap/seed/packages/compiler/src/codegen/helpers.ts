@@ -7,8 +7,10 @@ import {
   None,
   Some,
   _Array_append,
+  _Array_concat,
   _Array_get,
   _Array_sort,
+  _List_concat,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -25,9 +27,6 @@ import {
   _Set_toArray,
   _Set_union,
   _Str_join,
-  _Str_length,
-  _Str_slice,
-  _Str_startsWith,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -38,6 +37,7 @@ import {
   _eqHash,
   _hashStr,
   _keyOf,
+  _list,
   _pBits,
   _pEmpty,
   _pFind,
@@ -54,6 +54,7 @@ import {
   _tuple,
   add,
   compare,
+  concat,
   eq,
   filter,
   length,
@@ -64,7 +65,8 @@ import {
 
 import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
-import { boundNames, collectRefsFrom, collectValueRefs, opMarker } from "./refs";
+import { aliasedHelpers } from "./forms";
+import { boundNames, moduleRefs, sourceRefs } from "./refs";
 /**
  * `base`, or `base_2`, `base_3`, ... : the first no source binding and no
  * prelude helper uses. A `$` suffix would meet the raw twins (`f$`, ADR 0149).
@@ -108,7 +110,7 @@ const freshName: <A>(
  * name would shadow it there, so that name gets no alias. The caller's
  * helpers are not inlined, so only a direct binding counts there.
  */
-export const noOpAliases: Map<string, string> = new Map<string, string>();
+const noOpAliases: Map<string, string> = new Map<string, string>();
 const opAliasMap: <A>(
   userNames: Set<string>,
   taken: Set<string>,
@@ -203,7 +205,7 @@ const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A
  * backend inlines their defs (`preludePreamble`); the TS backend imports them
  * from the typed runtime instead (ADR 0026 / 0075), so both start here.
  */
-export const runtimeRefNames: <A>(
+const runtimeRefNames: <A>(
   ctx: GCtx,
   stmts: Stmt[],
   jsDefs: Map<string, A>,
@@ -211,13 +213,13 @@ export const runtimeRefNames: <A>(
 ) => string[] = _curry(
   4,
   <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, runtimeDeps: Map<string, string[]>) => {
-    const refs0: Set<string> = collectRefsFrom(ctx, stmts, 0, _Set_fromArray([] as string[]));
+    const refs0: Set<string> = moduleRefs(ctx, stmts);
     const refs: Set<string> = closeRefsFrom(_Set_toArray(refs0), 0, refs0, runtimeDeps);
     const bound: Set<string> = boundNames(ctx.valueRefs, stmts);
     return filter((n: string) => _Set_has(n, refs) && !_Set_has(n, bound), _Map_keys(jsDefs));
   },
 );
-const preludePreamble$ = (
+const preludePreamble = (
   ctx: GCtx,
   stmts: Stmt[],
   jsDefs: Map<string, string>,
@@ -231,20 +233,8 @@ const preludePreamble$ = (
 
 `;
 };
-export const preludePreamble: _Curry<
-  [ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, string>, runtimeDeps: Map<string, string[]>],
-  string
-> = _curry(4, preludePreamble$);
 const opUses$ = (ctx: GCtx, stmts: Stmt[]): string[] =>
-  _Array_sort(
-    map(
-      (n: string) => _Str_slice(_Str_length(opMarker), _Str_length(n), n),
-      filter(
-        _Str_startsWith(opMarker),
-        _Set_toArray(collectRefsFrom(ctx, stmts, 0, _Set_fromArray([] as string[]))),
-      ),
-    ),
-  );
+  _Array_sort(aliasedHelpers(moduleRefs(ctx, stmts)));
 /**
  * The helpers an aliased operator call names, by their prelude name.
  */
@@ -296,12 +286,7 @@ export const withOpAliases: <A>(
     runtimeDeps: Map<string, string[]>,
     caller: boolean,
   ) => {
-    const refs: Set<string> = collectValueRefs(
-      { ...ctx, opAliases: noOpAliases },
-      stmts,
-      0,
-      _Set_fromArray([] as string[]),
-    );
+    const refs: Set<string> = sourceRefs({ ...ctx, opAliases: noOpAliases }, stmts);
     return {
       ...ctx,
       opAliases: opAliasMap(
@@ -315,7 +300,7 @@ export const withOpAliases: <A>(
     };
   },
 );
-const opAliasPreamble$ = (
+const opAliasPreamble = (
   ctx: GCtx,
   stmts: Stmt[],
   useRuntime: boolean,
@@ -331,7 +316,21 @@ const opAliasPreamble$ = (
 
 `;
 };
-export const opAliasPreamble: _Curry<
+const preamble$ = (
+  ctx: GCtx,
+  stmts: Stmt[],
+  useRuntime: boolean,
+  jsDefs: Map<string, string>,
+  runtimeDeps: Map<string, string[]>,
+): string =>
+  concat(
+    useRuntime ? preludePreamble(ctx, stmts, jsDefs, runtimeDeps) : "",
+    opAliasPreamble(ctx, stmts, useRuntime, jsDefs, runtimeDeps),
+  );
+/**
+ * The JS backend's helper definitions, before the module's own code.
+ */
+export const preamble: _Curry<
   [
     ctx: GCtx,
     stmts: Stmt[],
@@ -340,4 +339,22 @@ export const opAliasPreamble: _Curry<
     runtimeDeps: Map<string, string[]>,
   ],
   string
-> = _curry(5, opAliasPreamble$);
+> = _curry(5, preamble$);
+/**
+ * The TS backend's import names. `helper as alias` for each aliased operator
+ * call: the import renames the runtime's own helper, so no module name can
+ * reach it.
+ */
+export const runtimeImports: <A>(
+  ctx: GCtx,
+  stmts: Stmt[],
+  jsDefs: Map<string, A>,
+  runtimeDeps: Map<string, string[]>,
+) => string[] = _curry(
+  4,
+  <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, runtimeDeps: Map<string, string[]>) =>
+    _Array_concat(
+      runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
+      map((b: string) => `${b} as ${_Map_getOr(b, b, ctx.opAliases)}`, opUses$(ctx, stmts)),
+    ),
+);

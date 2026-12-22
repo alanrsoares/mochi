@@ -3,12 +3,8 @@
 
 import * as Gen from "./gen-ctx.mochi"
 import { someOf } from "./pattern.mochi"
-import {
-  boundNames,
-  collectRefsFrom,
-  collectValueRefs,
-  opMarker
-} from "./refs.mochi"
+import { aliasedHelpers } from "./forms.mochi"
+import { boundNames, moduleRefs, sourceRefs } from "./refs.mochi"
 
 /// `base`, or `base_2`, `base_3`, ... : the first no source binding and no
 /// prelude helper uses. A `$` suffix would meet the raw twins (`f$`, ADR 0149).
@@ -27,7 +23,7 @@ let freshName = (taken: Set<string>, jsDefs, base, k) =>
 /// caller's helper at the top of the module: a top-level binding of the same
 /// name would shadow it there, so that name gets no alias. The caller's
 /// helpers are not inlined, so only a direct binding counts there.
-export let noOpAliases : Map<string, string> = #{}
+let noOpAliases : Map<string, string> = #{}
 
 let opAliasMap = (userNames: Set<string>, taken: Set<string>, topNames: Set<string>, jsDefs, runtimeDeps, caller) =>
   let bound = Set.toArray(userNames) |> filter(n => Map.has(n, jsDefs)) in
@@ -73,24 +69,20 @@ let closeRefsFrom = (queue, i, refs, runtimeDeps) => switch Array.get(i, queue) 
 /// over `runtimeDeps` and minus anything the program binds itself. The JS
 /// backend inlines their defs (`preludePreamble`); the TS backend imports them
 /// from the typed runtime instead (ADR 0026 / 0075), so both start here.
-export let runtimeRefNames = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
-  let refs0 = ctx->collectRefsFrom(stmts, 0, Set.fromArray([])) in
+let runtimeRefNames = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
+  let refs0 = ctx->moduleRefs(stmts) in
   let refs = closeRefsFrom(Set.toArray(refs0), 0, refs0, runtimeDeps) in
   let bound = boundNames(ctx.valueRefs, stmts) in
     Map.keys(jsDefs) |> filter(n => Set.has(n, refs) && !Set.has(n, bound))
 
-export let preludePreamble = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
+let preludePreamble = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
   let names = ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps) in
   let defs = names |> map(n => Map.getOr("", n, jsDefs)) in
     Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
 
 /// The helpers an aliased operator call names, by their prelude name.
 export let opUses = (ctx: Gen.GCtx, stmts) =>
-  Array.sort(
-    Set.toArray(ctx->collectRefsFrom(stmts, 0, Set.fromArray([])))
-      |> filter(Str.startsWith(opMarker))
-      |> map(n => Str.slice(Str.length(opMarker), Str.length(n), n))
-  )
+  Array.sort(aliasedHelpers(ctx->moduleRefs(stmts)))
 
 /// An alias's definition for the JS backend. Self-contained: the helper and
 /// everything it reaches are defined inside the closure, so neither a user
@@ -115,10 +107,7 @@ let opAliasDef = (ctx: Gen.GCtx, useRuntime, jsDefs, runtimeDeps, base) =>
 /// `ctx` with its operator aliases. The alias names avoid every source binder
 /// and every source reference, so a free host global keeps its meaning.
 export let withOpAliases = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps, caller) =>
-  let refs = {
-    ...ctx,
-    opAliases: noOpAliases
-  }->collectValueRefs(stmts, 0, Set.fromArray([])) in
+  let refs = { ...ctx, opAliases: noOpAliases }->sourceRefs(stmts) in
     {
       ...ctx,
       opAliases: opAliasMap(
@@ -131,10 +120,24 @@ export let withOpAliases = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps, caller) =
       )
     }
 
-export let opAliasPreamble = (ctx: Gen.GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
-  // The TS backend imports its aliases instead (`runtimeDepNames`).
+let opAliasPreamble = (ctx: Gen.GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
+  // The TS backend imports its aliases instead (`runtimeImports`).
   let defs = ctx.preserveInfix
     ? []
     : ctx->opUses(stmts)
       |> map(b => ctx->opAliasDef(useRuntime, jsDefs, runtimeDeps, b)) in
     Array.length(defs) == 0 ? "" : "${Str.join("\n", defs)}\n\n"
+
+/// The JS backend's helper definitions, before the module's own code.
+export let preamble = (ctx: Gen.GCtx, stmts, useRuntime, jsDefs, runtimeDeps) =>
+  (useRuntime ? ctx->preludePreamble(stmts, jsDefs, runtimeDeps) : "")
+    ++ ctx->opAliasPreamble(stmts, useRuntime, jsDefs, runtimeDeps)
+
+/// The TS backend's import names. `helper as alias` for each aliased operator
+/// call: the import renames the runtime's own helper, so no module name can
+/// reach it.
+export let runtimeImports = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
+  Array.concat(
+    ctx->runtimeRefNames(stmts, jsDefs, runtimeDeps),
+    ctx->opUses(stmts) |> map(b => "${b} as ${Map.getOr(b, b, ctx.opAliases)}")
+  )

@@ -13,7 +13,23 @@ import type {
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 
-import type { Option, _Curry } from "@mochi/compiler/runtime";
+/**
+ * A loop-tail switch that cannot be a statement: an expression whose arms
+ * yield `_recur(…)` / `_done(…)` steps. `always`: no arm leaves the loop.
+ */
+export type LoopStep = { body: Expr; always: boolean };
+/**
+ * How a loop holds its state.
+ * - `identity`: the state is the enclosing arrow's own parameters.
+ * - `snapshot`: a closure in the body names a parameter, so the state takes
+ *   synthetic names and each iteration binds the parameters as `const`s: the
+ *   closure keeps the value of its own iteration (docs/semantics.md).
+ * - `outer`: an init names a parameter, which a `let` would read from the new
+ *   binding, so the inits become the arguments of an arrow (ADR 0200).
+ */
+export type LoopState = { identity: boolean; snapshot: boolean; outer: boolean };
+
+import type { Option } from "@mochi/compiler/runtime";
 
 import {
   None,
@@ -27,12 +43,17 @@ import {
   _Option_isNone,
   _Option_mapOr,
   _Option_match,
+  _Set_fromArray,
+  _Set_has,
+  _Set_size,
   _curry,
   _keyOf,
   _list,
+  _setAdd,
   _tuple,
   concat,
   eq,
+  identity,
   length,
   map,
 } from "@mochi/compiler/runtime";
@@ -264,7 +285,7 @@ const loopPatternSafe: <A>(pattern: Pattern, params: ({ name: string } & A)[]) =
     }
   },
 );
-export const canStatementMatch: <A, B, C>(
+const canStatementMatch: <A, B, C>(
   arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
   params: ({ name: string } & C)[],
 ) => boolean = _curry(
@@ -279,7 +300,7 @@ export const canStatementMatch: <A, B, C>(
       arms,
     ),
 );
-export const alwaysRecur: (e: Expr) => boolean = (e: Expr) => {
+const alwaysRecur: (e: Expr) => boolean = (e: Expr) => {
   while (true) {
     {
       const $loopMatch = e;
@@ -319,7 +340,7 @@ const lastDoExpr: (exprs: Expr[]) => Expr = (exprs: Expr[]) =>
           : (() => {
               throw new Error("non-exhaustive match");
             })())(exprs);
-const wrapStepTails$ = (e: Expr, sp: SpanAt): Expr => {
+const wrapStepTails = (e: Expr, sp: SpanAt): Expr => {
   const $match = e;
   switch ($match._tag) {
     case "ERecur": {
@@ -327,11 +348,11 @@ const wrapStepTails$ = (e: Expr, sp: SpanAt): Expr => {
     }
     case "ETernary": {
       const { cond, thenE, elseE, span: tsp } = $match;
-      return Ast.ETernary(cond, wrapStepTails$(thenE, sp), wrapStepTails$(elseE, sp), tsp);
+      return Ast.ETernary(cond, wrapStepTails(thenE, sp), wrapStepTails(elseE, sp), tsp);
     }
     case "ELetIn": {
       const { name, nameSpan, annot, value, body, span: lsp } = $match;
-      return Ast.ELetIn(name, nameSpan, annot, value, wrapStepTails$(body, sp), lsp);
+      return Ast.ELetIn(name, nameSpan, annot, value, wrapStepTails(body, sp), lsp);
     }
     case "EDo": {
       const { exprs, span: dsp } = $match;
@@ -345,7 +366,7 @@ const wrapStepTails$ = (e: Expr, sp: SpanAt): Expr => {
           (a: MatchArm) => ({
             pattern: a.pattern,
             guard: a.guard,
-            body: wrapStepTails$(a.body, sp),
+            body: wrapStepTails(a.body, sp),
           }),
           arms,
         ),
@@ -357,11 +378,10 @@ const wrapStepTails$ = (e: Expr, sp: SpanAt): Expr => {
     }
   }
 };
-export const wrapStepTails: _Curry<[e: Expr, sp: SpanAt], Expr> = _curry(2, wrapStepTails$);
 const wrapDoStepTail = (exprs: Expr[], sp: SpanAt): Expr[] =>
   ((_v) =>
     _v.length === 1
-      ? (([last]) => [wrapStepTails$(last, sp)])(_v)
+      ? (([last]) => [wrapStepTails(last, sp)])(_v)
       : _v.length >= 1
         ? (([first, ...rest]) => [first, ...wrapDoStepTail(rest, sp)])(_v)
         : _v.length === 0
@@ -369,7 +389,28 @@ const wrapDoStepTail = (exprs: Expr[], sp: SpanAt): Expr[] =>
           : (() => {
               throw new Error("non-exhaustive match");
             })())(exprs);
-const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
+
+/**
+ * The step form of the switch `e`, or `None` when its arms are statements.
+ */
+export const loopStep: <A, B, C>(
+  e: Expr,
+  arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
+  sp: SpanAt,
+  params: ({ name: string } & C)[],
+) => Option<LoopStep> = _curry(
+  4,
+  <A, B, C>(
+    e: Expr,
+    arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
+    sp: SpanAt,
+    params: ({ name: string } & C)[],
+  ) =>
+    canStatementMatch(arms, params)
+      ? (None as Option<LoopStep>)
+      : (Some({ body: wrapStepTails(e, sp), always: alwaysRecur(e) }) as Option<LoopStep>),
+);
+const capturesAny = (names: string[], inLam: boolean, e: Expr): boolean => {
   let $names = names;
   let $inLam = inLam;
   let $e = e;
@@ -386,23 +427,23 @@ const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
       if ($loopMatch._tag === "ELambda") {
         const { params: ps, body } = $loopMatch;
         return (
-          capturesAny$(names, true, body) || someOf((p: LamParam) => defaultCaptures(names, p), ps)
+          capturesAny(names, true, body) || someOf((p: LamParam) => defaultCaptures(names, p), ps)
         );
       }
       if ($loopMatch._tag === "ELetBind") {
         const { value, body } = $loopMatch;
-        return capturesAny$(names, inLam, value) || capturesAny$(names, true, body);
+        return capturesAny(names, inLam, value) || capturesAny(names, true, body);
       }
       if ($loopMatch._tag === "ELoop") {
         const { params: ps, body } = $loopMatch;
         return (
-          someOf((p: LoopParam) => capturesAny$(names, inLam, p.init), ps) ||
-          capturesAny$(names, inLam, body)
+          someOf((p: LoopParam) => capturesAny(names, inLam, p.init), ps) ||
+          capturesAny(names, inLam, body)
         );
       }
       if ($loopMatch._tag === "ERecur") {
         const { args } = $loopMatch;
-        return someOf((x: Expr) => capturesAny$(names, inLam, x), args);
+        return someOf((x: Expr) => capturesAny(names, inLam, x), args);
       }
       if ($loopMatch._tag === "EInterp") {
         const { parts } = $loopMatch;
@@ -411,7 +452,7 @@ const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
           switch ($match._tag) {
             case "IPExpr": {
               const { expr: x } = $match;
-              return capturesAny$(names, inLam, x);
+              return capturesAny(names, inLam, x);
             }
             case "IPLit": {
               return false;
@@ -425,40 +466,40 @@ const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
       if ($loopMatch._tag === "ECall") {
         const { fn, args } = $loopMatch;
         return (
-          capturesAny$(names, inLam, fn) || someOf((x: Expr) => capturesAny$(names, inLam, x), args)
+          capturesAny(names, inLam, fn) || someOf((x: Expr) => capturesAny(names, inLam, x), args)
         );
       }
       if ($loopMatch._tag === "ELetIn") {
         const { value, body } = $loopMatch;
-        return capturesAny$(names, inLam, value) || capturesAny$(names, inLam, body);
+        return capturesAny(names, inLam, value) || capturesAny(names, inLam, body);
       }
       if ($loopMatch._tag === "EPipe") {
         const { left, right } = $loopMatch;
-        return capturesAny$(names, inLam, left) || capturesAny$(names, inLam, right);
+        return capturesAny(names, inLam, left) || capturesAny(names, inLam, right);
       }
       if ($loopMatch._tag === "EDo") {
         const { exprs } = $loopMatch;
-        return someOf((x: Expr) => capturesAny$(names, inLam, x), exprs);
+        return someOf((x: Expr) => capturesAny(names, inLam, x), exprs);
       }
       if ($loopMatch._tag === "ETernary") {
         const { cond, thenE, elseE } = $loopMatch;
         return (
-          capturesAny$(names, inLam, cond) ||
-          capturesAny$(names, inLam, thenE) ||
-          capturesAny$(names, inLam, elseE)
+          capturesAny(names, inLam, cond) ||
+          capturesAny(names, inLam, thenE) ||
+          capturesAny(names, inLam, elseE)
         );
       }
       if ($loopMatch._tag === "EMatch") {
         const { scrutinee, arms } = $loopMatch;
         return (
-          capturesAny$(names, inLam, scrutinee) ||
+          capturesAny(names, inLam, scrutinee) ||
           someOf(
             (a: MatchArm) =>
               _Option_match(
                 a.guard,
                 () => false,
-                (g) => capturesAny$(names, inLam, g),
-              ) || capturesAny$(names, inLam, a.body),
+                (g) => capturesAny(names, inLam, g),
+              ) || capturesAny(names, inLam, a.body),
             arms,
           )
         );
@@ -469,8 +510,8 @@ const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
           _Option_match(
             spread,
             () => false,
-            (sp) => capturesAny$(names, inLam, sp),
-          ) || someOf((f: Field) => capturesAny$(names, inLam, f.value), fields)
+            (sp) => capturesAny(names, inLam, sp),
+          ) || someOf((f: Field) => capturesAny(names, inLam, f.value), fields)
         );
       }
       if ($loopMatch._tag === "EField") {
@@ -485,25 +526,25 @@ const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
       }
       if ($loopMatch._tag === "ETuple") {
         const { elements } = $loopMatch;
-        return someOf((x: Expr) => capturesAny$(names, inLam, x), elements);
+        return someOf((x: Expr) => capturesAny(names, inLam, x), elements);
       }
       if ($loopMatch._tag === "EArr") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => capturesAny$(names, inLam, seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
       }
       if ($loopMatch._tag === "EList") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => capturesAny$(names, true, seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => capturesAny(names, true, seqElemExpr(el)), elements);
       }
       if ($loopMatch._tag === "ESet") {
         const { elements } = $loopMatch;
-        return someOf((el: SeqElem) => capturesAny$(names, inLam, seqElemExpr(el)), elements);
+        return someOf((el: SeqElem) => capturesAny(names, inLam, seqElemExpr(el)), elements);
       }
       if ($loopMatch._tag === "EMap") {
         const { entries } = $loopMatch;
         return someOf(
           (en: MapEntry) =>
-            capturesAny$(names, inLam, en.key) || capturesAny$(names, inLam, en.value),
+            capturesAny(names, inLam, en.key) || capturesAny(names, inLam, en.value),
           entries,
         );
       }
@@ -511,16 +552,12 @@ const capturesAny$ = (names: string[], inLam: boolean, e: Expr): boolean => {
     }
   }
 };
-export const capturesAny: _Curry<[names: string[], inLam: boolean, e: Expr], boolean> = _curry(
-  3,
-  capturesAny$,
-);
 const defaultCaptures = (names: string[], p: LamParam): boolean =>
   ((_v) =>
     _v._tag === "LPSpanned"
       ? (({ param: inner }) => defaultCaptures(names, inner))(_v)
       : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
-        ? (({ defaultValue: { value: d } }) => capturesAny$(names, true, d))(
+        ? (({ defaultValue: { value: d } }) => capturesAny(names, true, d))(
             _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
               defaultValue: Extract<
                 Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
@@ -733,18 +770,62 @@ export const tailLoops: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
       }
     }
   }, stmts);
-export const identityLoop: <A>(
-  params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[],
-) => boolean = <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) =>
-  allOf((p: { init: Expr; name: string; nameSpan: SpanAt } & A) => {
-    const $match = p.init;
-    switch ($match._tag) {
-      case "ERef": {
-        const { name: n, span: sp } = $match;
-        return n === p.name && eq(sp, p.nameSpan);
+const identityLoop: <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) => boolean =
+  <A>(params: ({ init: Expr; name: string; nameSpan: SpanAt } & A)[]) =>
+    allOf((p: { init: Expr; name: string; nameSpan: SpanAt } & A) => {
+      const $match = p.init;
+      switch ($match._tag) {
+        case "ERef": {
+          const { name: n, span: sp } = $match;
+          return n === p.name && eq(sp, p.nameSpan);
+        }
+        default: {
+          return false;
+        }
       }
-      default: {
-        return false;
-      }
-    }
-  }, params);
+    }, params);
+
+export const loopState: <A>(
+  params: ({ name: string; init: Expr; nameSpan: SpanAt } & A)[],
+  body: Expr,
+) => LoopState = _curry(
+  2,
+  <A>(params: ({ name: string; init: Expr; nameSpan: SpanAt } & A)[], body: Expr) => {
+    const names: string[] = map(
+      (p: { name: string; init: Expr; nameSpan: SpanAt } & A) => p.name,
+      params,
+    );
+    const identity: boolean = identityLoop(params);
+    const snapshot: boolean = capturesAny(names, false, body);
+    return {
+      identity: identity,
+      snapshot: snapshot,
+      outer:
+        !snapshot &&
+        !identity &&
+        someOf(
+          (p: { init: Expr; name: string; nameSpan: SpanAt } & A) =>
+            capturesAny(names, true, p.init),
+          params,
+        ),
+    };
+  },
+);
+/**
+ * Can the loop's `let`s stand in a block that already binds `bound`? A clash
+ * would be a JS redeclaration (ADR 0056).
+ */
+export const loopFitsBlock: <A>(
+  params: ({ name: string; init: Expr; nameSpan: SpanAt } & A)[],
+  bound: Set<string>,
+) => boolean = _curry(
+  2,
+  <A>(params: ({ name: string; init: Expr; nameSpan: SpanAt } & A)[], bound: Set<string>) => {
+    const names: string[] = map(
+      (p: { name: string; init: Expr; nameSpan: SpanAt } & A) => p.name,
+      params,
+    );
+    const distinct: boolean = _Set_size(_Set_fromArray(names)) === length(names);
+    return identityLoop(params) || (distinct && !someOf((n: string) => _Set_has(n, bound), names));
+  },
+);

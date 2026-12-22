@@ -13,7 +13,8 @@ import type {
 import type { SpanAt } from "../infer/types";
 import type { ParamAnnots } from "./gen-opts";
 import type { GCtx } from "./gen-ctx";
-import type { BuiltinMatchPlan, OptionalMatch } from "./forms";
+import type { LoopState } from "./loops";
+import type { BuiltinMatchPlan, FusedMatch } from "./forms";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -32,7 +33,6 @@ import {
   _Array_take,
   _List_concat,
   _Map_get,
-  _Map_getOr,
   _Option_contains,
   _Option_isNone,
   _Option_isSome,
@@ -84,40 +84,44 @@ import * as Ast from "../ast/ast";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
-import { allOf, patConds, patReads, patSlot, patTarget, someOf, splitOrArms } from "./pattern";
+import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
 import { hook1, tempName } from "./gen-ctx";
 import { collapseLambda, fillNames, genParam, labelDefaults, paramNameSet } from "./lam-params";
-import {
-  alwaysRecur,
-  canStatementMatch,
-  capturesAny,
-  hasRecur,
-  identityLoop,
-  wrapStepTails,
-} from "./loops";
+import { hasRecur, loopFitsBlock, loopState, loopStep } from "./loops";
 import {
   bindRuntime,
-  builtinMatchPlan,
+  callForm,
+  CfHelper,
+  CfInfix,
+  CfNot,
+  CfPlain,
+  CfTagTest,
   curries,
-  emptyNsEmit,
-  fillPipeHole,
-  hasPipeHole,
+  FfEmpty,
+  FfMember,
+  FfRuntime,
+  fieldForm,
+  fusedMatch,
   isCatchAll,
   isFlatSub,
-  isFreeNullaryCtor,
-  isListMatch,
+  isListArm,
   isNullaryCtor,
-  isPList,
-  isPrimLitKey,
   isShallowArm,
-  isUserCall,
-  nsRuntimeId,
-  optionalMatch,
-  primMembers,
-  primOperands,
-  ternaryTypes,
+  mapHelper,
+  matchForm,
+  MfBuiltin,
+  MfChain,
+  MfFused,
+  MfList,
+  MfTernary,
+  PfApply,
+  PfCall,
+  PfFlat,
+  pipeForm,
+  setHelper,
+  twinName,
 } from "./forms";
 import { exprRefs } from "./refs";
 /**
@@ -238,167 +242,48 @@ const keyAt = (ctx: GCtx, ctor: string, i: number): string =>
     (ks) => _Option_unwrapOr(`_${show(i)}`, _Array_get(i, ks)),
   );
 /**
- * Structural `eq` as a JavaScript comparison, where the two agree exactly
- * (ADR 0115): against a primitive operand it is `===`, and against a nullary
- * ctor (a bare `{ _tag }`) it is a tag test. `op` is `===` or `!==`.
+ * A call in the form that `callForm` chose. An applied parametric ctor
+ * (`Ok("")`), or a helper returning one, leaves a type param its arguments do not determine free, so tsc widens it
+ * to `unknown`. Cast the call to its resolved type (ADR 0043 / 0164). Gated
+ * on a bare-ref callee; the hook decides which callees need it.
  */
-const eqTest = (ctx: GCtx, left: Expr, right: Expr, op: string): Option<string> =>
-  ((_v) =>
-    _v[1]._tag === "ERef" &&
-    (([, { name: c }]) => isFreeNullaryCtor(ctx, c))(
-      _v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>],
-    )
-      ? (([, { name: c }]) =>
-          (([key, lit]: [string, string]) =>
-            Some(`(${genMember(ctx, left)}.${key} ${op} ${jsStringLit(lit)})`) as Option<string>)(
-            tagOf(ctx.keys, c),
-          ))(_v as [[Expr, Expr][0], Extract<[Expr, Expr][1], { _tag: "ERef" }>])
-      : _v[0]._tag === "ERef" &&
-          (([{ name: c }]) => isFreeNullaryCtor(ctx, c))(
-            _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
-          )
-        ? (([{ name: c }]) =>
-            (([key, lit]: [string, string]) =>
-              Some(
-                `(${genMember(ctx, right)}.${key} ${op} ${jsStringLit(lit)})`,
-              ) as Option<string>)(tagOf(ctx.keys, c)))(
-            _v as [Extract<[Expr, Expr][0], { _tag: "ERef" }>, [Expr, Expr][1]],
-          )
-        : primOperands(ctx, left, right)
-          ? (Some(`(${genExpr$(ctx, left)} ${op} ${genExpr$(ctx, right)})`) as Option<string>)
-          : (None as Option<string>))(_tuple(left, right));
-/**
- * The calls whose saturated runtime behavior is exactly JavaScript's infix
- * behavior: the numeric operators, `not`, and the `eq` / `!=` cases of
- * `eqTest`. Both backends emit them as JavaScript's own (ADR 0171). General
- * `eq` is structural and `mod` is true modulo, so neither belongs here.
- * `and` / `or` evaluate both sides, unlike `&&` / `||`; the operators
- * `&&` / `||` are `shortCircuit`'s. An operator call (`origin` is
- * `Some("op")`, ADR 0161) is the prelude function even where the module
- * binds the name, so a user binding does not stop the re-fold.
- */
-const nativeInfix = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
-  !eq(origin, Some("op") as Option<string>) && isUserCall(ctx, fn)
-    ? (None as Option<string>)
-    : ((_v) =>
-        _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
-          ? (([, [left, right]]) => eqTest(ctx, left, right, "==="))(
-              _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-            )
-          : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
-            ? (([, [operand]]) =>
-                ((_v) =>
-                  _v._tag === "ECall" &&
-                  _v.fn._tag === "ERef" &&
-                  _v.fn.name === "eq" &&
-                  _v.args.length === 2 &&
-                  (({ args: [left, right], origin: eqOrigin }) =>
-                    eq(eqOrigin, Some("op") as Option<string>) || !_Set_has("eq", ctx.userNames))(
-                    _v as Extract<Expr, { _tag: "ECall" }> & {
-                      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                    },
-                  )
-                    ? (({ args: [left, right], origin: eqOrigin }) =>
-                        _Option_match(
-                          eqTest(ctx, left, right, "!=="),
-                          () => Some(`!(${genExpr$(ctx, operand)})`) as Option<string>,
-                          (test) => Some(test) as Option<string>,
-                        ))(
-                        _v as Extract<Expr, { _tag: "ECall" }> & {
-                          fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                        },
-                      )
-                    : (Some(`!(${genExpr$(ctx, operand)})`) as Option<string>))(operand))(
-                _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-              )
-            : _v[0]._tag === "ERef" && _v[1].length === 2
-              ? (([{ name }, [left, right]]) =>
-                  ((_v) =>
-                    _v === "add"
-                      ? (Some(
-                          `(${genExpr$(ctx, left)} + ${genExpr$(ctx, right)})`,
-                        ) as Option<string>)
-                      : _v === "sub"
-                        ? (Some(
-                            `(${genExpr$(ctx, left)} - ${genExpr$(ctx, right)})`,
-                          ) as Option<string>)
-                        : _v === "mul"
-                          ? (Some(
-                              `(${genExpr$(ctx, left)} * ${genExpr$(ctx, right)})`,
-                            ) as Option<string>)
-                          : _v === "div"
-                            ? (Some(
-                                `(${genExpr$(ctx, left)} / ${genExpr$(ctx, right)})`,
-                              ) as Option<string>)
-                            : _v === "lt"
-                              ? (Some(
-                                  `(${genExpr$(ctx, left)} < ${genExpr$(ctx, right)})`,
-                                ) as Option<string>)
-                              : _v === "lte"
-                                ? (Some(
-                                    `(${genExpr$(ctx, left)} <= ${genExpr$(ctx, right)})`,
-                                  ) as Option<string>)
-                                : _v === "gt"
-                                  ? (Some(
-                                      `(${genExpr$(ctx, left)} > ${genExpr$(ctx, right)})`,
-                                    ) as Option<string>)
-                                  : _v === "gte"
-                                    ? (Some(
-                                        `(${genExpr$(ctx, left)} >= ${genExpr$(ctx, right)})`,
-                                      ) as Option<string>)
-                                    : (None as Option<string>))(name))(
-                  _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                )
-              : (None as Option<string>))(_tuple(fn, args));
-/**
- * The `&&` / `||` operators, lowered to JavaScript's own so the right operand
- * runs only when the left does not decide (ADR 0161). Only the operator form:
- * a written `and(a, b)` and a bare `and` / `or` value stay the eager curried
- * helpers.
- */
-const shortCircuit = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): Option<string> =>
-  ((_v) =>
-    _v[0]._tag === "Some" &&
-    _v[0].value === "op" &&
-    _v[1]._tag === "ERef" &&
-    _v[1].name === "and" &&
-    _v[2].length === 2
-      ? (([, , [left, right]]) =>
-          Some(`(${genExpr$(ctx, left)} && ${genExpr$(ctx, right)})`) as Option<string>)(
-          _v as [
-            Extract<[Option<string>, Expr, Expr[]][0], { _tag: "Some" }>,
-            Extract<[Option<string>, Expr, Expr[]][1], { _tag: "ERef" }>,
-            [Option<string>, Expr, Expr[]][2],
-          ],
-        )
-      : _v[0]._tag === "Some" &&
-          _v[0].value === "op" &&
-          _v[1]._tag === "ERef" &&
-          _v[1].name === "or" &&
-          _v[2].length === 2
-        ? (([, , [left, right]]) =>
-            Some(`(${genExpr$(ctx, left)} || ${genExpr$(ctx, right)})`) as Option<string>)(
-            _v as [
-              Extract<[Option<string>, Expr, Expr[]][0], { _tag: "Some" }>,
-              Extract<[Option<string>, Expr, Expr[]][1], { _tag: "ERef" }>,
-              [Option<string>, Expr, Expr[]][2],
-            ],
-          )
-        : (None as Option<string>))(_tuple(origin, fn, args));
-/**
- * The prelude helper an operator call names. When the module binds the same
- * name at any scope, the helper goes by a generated alias instead (ADR 0161):
- * the JS preamble defines it self-contained, the TS import line renames it.
- */
-const opCallee = (ctx: GCtx, fn: Expr): string => {
-  const $match = fn;
+const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<string>): string => {
+  const applied: (a: string) => string = (callee: string) =>
+    castOr(
+      `${callee}(${_Str_join(
+        ", ",
+        map((a: Expr) => genExpr$(ctx, a), args),
+      )})`,
+      isRefCallee(fn) ? hook1(ctx.annotateCall, e) : (None as Option<string>),
+    );
+  const $match = callForm(ctx, fn, args, origin);
   switch ($match._tag) {
-    case "ERef": {
-      const { name } = $match;
-      return _Option_unwrapOr(name, _Map_get(name, ctx.opAliases));
+    case "CfInfix": {
+      const { _0: op, _1: left, _2: right } = $match;
+      return `(${genExpr$(ctx, left)} ${op} ${genExpr$(ctx, right)})`;
+    }
+    case "CfTagTest": {
+      const { _0: op, _1: value, _2: ctor } = $match;
+      return (([key, lit]: [string, string]) =>
+        `(${genMember(ctx, value)}.${key} ${op} ${jsStringLit(lit)})`)(tagOf(ctx.keys, ctor));
+    }
+    case "CfNot": {
+      const { _0: operand } = $match;
+      return `!(${genExpr$(ctx, operand)})`;
+    }
+    case "CfHelper": {
+      const { _0: callee } = $match;
+      return applied(callee);
+    }
+    case "CfPlain": {
+      return _Option_match(
+        overApplied(ctx, fn, args, origin),
+        () => applied(genCalleeFor(ctx, fn, length(args))),
+        (split) => split,
+      );
     }
     default: {
-      return genCallee(ctx, fn);
+      throw new Error("non-exhaustive match");
     }
   }
 };
@@ -575,33 +460,12 @@ const overApplied = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>):
  * callee is a top-level function of exactly that arity (ADR 0149), else the
  * ordinary callee.
  */
-const genCalleeFor = (ctx: GCtx, fn: Expr, argc: number): string => {
-  const $match = fn;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name } = $match;
-      return ((_v) =>
-        _v[0]._tag === "Some" &&
-        _v[1]._tag === "Some" &&
-        (([{ value: n }, { value: raw }]) => n === argc)(
-          _v as [
-            Extract<[Option<number>, Option<string>][0], { _tag: "Some" }>,
-            Extract<[Option<number>, Option<string>][1], { _tag: "Some" }>,
-          ],
-        )
-          ? (([{ value: n }, { value: raw }]) => raw)(
-              _v as [
-                Extract<[Option<number>, Option<string>][0], { _tag: "Some" }>,
-                Extract<[Option<number>, Option<string>][1], { _tag: "Some" }>,
-              ],
-            )
-          : genCallee(ctx, fn))(_tuple(_Map_get(name, ctx.rawArity), _Map_get(name, ctx.rawNames)));
-    }
-    default: {
-      return genCallee(ctx, fn);
-    }
-  }
-};
+const genCalleeFor = (ctx: GCtx, fn: Expr, argc: number): string =>
+  _Option_match(
+    twinName(ctx, fn, argc),
+    () => genCallee(ctx, fn),
+    (raw) => raw,
+  );
 const genExpr$ = (ctx: GCtx, e: Expr): string =>
   ((_v) =>
     _v._tag === "ENum"
@@ -624,36 +488,7 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                 ? (({ fn, args, origin }) =>
                     _Option_match(
                       tsxCall(ctx, fn, args, origin),
-                      () =>
-                        _Option_match(
-                          shortCircuit(ctx, fn, args, origin),
-                          () =>
-                            _Option_match(
-                              nativeInfix(ctx, fn, args, origin),
-                              () =>
-                                _Option_match(
-                                  overApplied(ctx, fn, args, origin),
-                                  () => {
-                                    const callee: string = eq(origin, Some("op") as Option<string>)
-                                      ? opCallee(ctx, fn)
-                                      : genCalleeFor(ctx, fn, length(args));
-                                    const inner: string = `${callee}(${_Str_join(
-                                      ", ",
-                                      map((a: Expr) => genExpr$(ctx, a), args),
-                                    )})`;
-                                    return castOr(
-                                      inner,
-                                      isRefCallee(fn)
-                                        ? hook1(ctx.annotateCall, e)
-                                        : (None as Option<string>),
-                                    );
-                                  },
-                                  (split) => split,
-                                ),
-                              (infix) => infix,
-                            ),
-                          (logic) => logic,
-                        ),
+                      () => genCall(ctx, e, fn, args, origin),
                       (jsx) => jsx,
                     ))(_v)
                 : _v._tag === "ELambda"
@@ -682,39 +517,20 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                             ))(_v)
                         : _v._tag === "EPipe"
                           ? (({ left, right, fast, span: sp }) =>
-                              hasPipeHole(right)
-                                ? genExpr$(ctx, fillPipeHole(left, right, sp))
-                                : fast
-                                  ? ((_v) =>
-                                      _v._tag === "ECall"
-                                        ? (({ fn: rfn, args: rargs, origin }) =>
-                                            genExpr$(
-                                              ctx,
-                                              Ast.ECall(
-                                                rfn,
-                                                _Array_prepend(left, rargs),
-                                                origin,
-                                                sp,
-                                              ),
-                                            ))(_v)
-                                        : genExpr$(
-                                            ctx,
-                                            Ast.ECall(right, [left], None as Option<string>, sp),
-                                          ))(right)
-                                  : ((_v) =>
-                                      _v._tag === "ECall" &&
-                                      (({ fn: rfn, args: rargs }) => ctx.flattenPipe)(_v)
-                                        ? (({ fn: rfn, args: rargs }) =>
-                                            `${genCalleeFor(ctx, rfn, length(rargs) + 1)}(${_Str_join(
-                                              ", ",
-                                              map(
-                                                (a: Expr) => genExpr$(ctx, a),
-                                                _Array_append(left, rargs),
-                                              ),
-                                            )})`)(_v)
-                                        : `${genCallee(ctx, right)}(${genExpr$(ctx, left)})`)(
-                                      right,
-                                    ))(_v)
+                              ((_v) =>
+                                _v._tag === "PfCall"
+                                  ? (({ _0: call }) => genExpr$(ctx, call))(_v)
+                                  : _v._tag === "PfFlat"
+                                    ? (({ _0: fn, _1: args }) =>
+                                        `${genCalleeFor(ctx, fn, length(args))}(${_Str_join(
+                                          ", ",
+                                          map((a: Expr) => genExpr$(ctx, a), args),
+                                        )})`)(_v)
+                                    : _v._tag === "PfApply"
+                                      ? `${genCallee(ctx, right)}(${genExpr$(ctx, left)})`
+                                      : (() => {
+                                          throw new Error("non-exhaustive match");
+                                        })())(pipeForm(ctx, left, right, fast, sp)))(_v)
                           : _v._tag === "EDo"
                             ? (({ exprs }) => genDo(ctx, exprs))(_v)
                             : _v._tag === "ETernary"
@@ -758,23 +574,24 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                                           ))(_v)
                                       : _v._tag === "EField"
                                         ? (({ target, name, optional }) =>
-                                            _Option_match(
-                                              emptyNsEmit(
-                                                target,
-                                                name,
-                                                hook1(ctx.annotateEmpty, e),
-                                              ),
-                                              () =>
-                                                _Option_match(
-                                                  nsRuntimeId(ctx, target, name),
-                                                  () => {
-                                                    const member: string = `${genMember(ctx, target)}.${name}`;
-                                                    return optional ? `_opt(${member})` : member;
-                                                  },
-                                                  (rt) => rt,
-                                                ),
-                                              (js) => js,
-                                            ))(_v)
+                                            ((_v) =>
+                                              _v._tag === "FfEmpty" && _v._0 === "List"
+                                                ? "_list(function* () {})"
+                                                : _v._tag === "FfEmpty"
+                                                  ? (({ _0: ns }) =>
+                                                      `new ${_Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()`)(
+                                                      _v,
+                                                    )
+                                                  : _v._tag === "FfRuntime"
+                                                    ? (({ _0: rt }) => rt)(_v)
+                                                    : _v._tag === "FfMember"
+                                                      ? ((member: string) =>
+                                                          optional ? `_opt(${member})` : member)(
+                                                          `${genMember(ctx, target)}.${name}`,
+                                                        )
+                                                      : (() => {
+                                                          throw new Error("non-exhaustive match");
+                                                        })())(fieldForm(ctx, target, name)))(_v)
                                         : _v._tag === "ETuple"
                                           ? (({ elements }) =>
                                               ((elems: string) =>
@@ -808,9 +625,22 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                                               : _v._tag === "ESet"
                                                 ? (({ elements }) =>
                                                     ((items: string) =>
-                                                      primMembers(ctx, elements)
-                                                        ? `new Set([${items}])`
-                                                        : `${_Map_getOr("_Set_fromArray", "_Set_fromArray", ctx.opAliases)}([${items}])`)(
+                                                      ((_v) =>
+                                                        _v._tag === "None"
+                                                          ? `new Set([${items}])`
+                                                          : _v._tag === "Some"
+                                                            ? (({ value: [callee] }) =>
+                                                                `${callee}([${items}])`)(
+                                                                _v as Extract<
+                                                                  Option<[string, string]>,
+                                                                  { _tag: "Some" }
+                                                                >,
+                                                              )
+                                                            : (() => {
+                                                                throw new Error(
+                                                                  "non-exhaustive match",
+                                                                );
+                                                              })())(setHelper(ctx, elements)))(
                                                       _Str_join(
                                                         ", ",
                                                         map(
@@ -826,22 +656,34 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                                                           ? hook1(ctx.annotateEmpty, e)
                                                           : (None as Option<string>),
                                                         () => {
-                                                          const prim: boolean = allOf(
-                                                            (en: MapEntry) => isPrimLitKey(en.key),
-                                                            entries,
-                                                          );
+                                                          const helper: Option<[string, string]> =
+                                                            mapHelper(ctx, entries);
                                                           const pairs: string = _Str_join(
                                                             ", ",
                                                             map((en: MapEntry) => {
                                                               const kv: string = `${genExpr$(ctx, en.key)}, ${genExpr$(ctx, en.value)}`;
-                                                              return ctx.tupleHelper && !prim
+                                                              return ctx.tupleHelper &&
+                                                                _Option_isSome(helper)
                                                                 ? `_tuple(${kv})`
                                                                 : `[${kv}]`;
                                                             }, entries),
                                                           );
-                                                          return prim
-                                                            ? `new Map([${pairs}])`
-                                                            : `${_Map_getOr("_Map_fromEntries", "_Map_fromEntries", ctx.opAliases)}([${pairs}])`;
+                                                          return ((_v) =>
+                                                            _v._tag === "None"
+                                                              ? `new Map([${pairs}])`
+                                                              : _v._tag === "Some"
+                                                                ? (({ value: [callee] }) =>
+                                                                    `${callee}([${pairs}])`)(
+                                                                    _v as Extract<
+                                                                      Option<[string, string]>,
+                                                                      { _tag: "Some" }
+                                                                    >,
+                                                                  )
+                                                                : (() => {
+                                                                    throw new Error(
+                                                                      "non-exhaustive match",
+                                                                    );
+                                                                  })())(helper);
                                                         },
                                                         (t) => `new ${t}()`,
                                                       ))(_v)
@@ -951,6 +793,11 @@ const genMember = (ctx: GCtx, e: Expr): string => {
     }
   }
 };
+/**
+ * `const slot = root; `, or nothing for a pattern that binds nothing.
+ */
+const bindTo = (slot: string, root: string): string =>
+  slot === "" ? "" : `const ${slot} = ${root}; `;
 const genLoopMatchArms = (
   ctx: GCtx,
   arms: MatchArm[],
@@ -963,7 +810,7 @@ const genLoopMatchArms = (
     () => 'throw new Error("non-exhaustive match");',
     (a) => {
       const slot: string = patSlot(ctx.keys, a.pattern);
-      const bind: string = slot === "" ? "" : `const ${slot} = ${root}; `;
+      const bind: string = bindTo(slot, root);
       const tail: string = genLoopTail(ctx, a.body, params);
       const body: string = `{ ${bind}${tail} }`;
       return isCatchAll(a.pattern)
@@ -978,44 +825,16 @@ const genLoopMatchArms = (
   );
 const genLoopMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[], params: LoopParam[]): string =>
   _Option_match(
-    genOptionalLoopMatch(ctx, scrutinee, arms, params),
+    fusedMatch(ctx, scrutinee, arms),
     () => {
       const root: string = tempName(ctx, "$loopMatch");
       return `{ const ${root} = ${genExpr$(ctx, scrutinee)}; ${genLoopMatchArms(ctx, arms, 0, root, params)} }`;
     },
-    (fused) => fused,
+    (fused) => {
+      const value: string = tempName(ctx, "$optional");
+      return `{ const ${value} = ${genMember(ctx, fused.target)}.${fused.field}; if (${value} != null) { ${bindTo(fused.binding, value)}${genLoopTail(ctx, fused.present, params)} } else { ${genLoopTail(ctx, fused.absent, params)} } }`;
+    },
   );
-const genOptionalLoopMatch = (
-  ctx: GCtx,
-  scrutinee: Expr,
-  arms: MatchArm[],
-  params: LoopParam[],
-): Option<string> =>
-  ((_v) =>
-    _v._tag === "EField" && _v.optional === true
-      ? (({ target, name }) =>
-          ((_v) =>
-            _v[0]._tag === "Some" &&
-            _v[0].value.length === 1 &&
-            _v[0].value[0] === "value" &&
-            _v[1]._tag === "Some" &&
-            _v[1].value.length === 0
-              ? _Option_match(
-                  optionalMatch(arms),
-                  () => None as Option<string>,
-                  (plan) => {
-                    const value: string = tempName(ctx, "$optional");
-                    const bind: string =
-                      plan.binding === "" ? "" : `const ${plan.binding} = ${value}; `;
-                    return Some(
-                      `{ const ${value} = ${genMember(ctx, target)}.${name}; if (${value} != null) { ${bind}${genLoopTail(ctx, plan.present, params)} } else { ${genLoopTail(ctx, plan.absent, params)} } }`,
-                    ) as Option<string>;
-                  },
-                )
-              : (None as Option<string>))(
-            _tuple(_Map_get("Some", ctx.keys), _Map_get("None", ctx.keys)),
-          ))(_v)
-      : (None as Option<string>))(scrutinee);
 const loopParamNames: <A>(params: ({ name: string } & A)[]) => string = <A>(
   params: ({ name: string } & A)[],
 ) =>
@@ -1079,18 +898,20 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
     case "EMatch": {
       const { scrutinee, arms, span: sp } = $match;
       return hasRecur(e)
-        ? canStatementMatch(arms, params)
-          ? genLoopMatch(ctx, scrutinee, arms, params)
-          : ((step: string) =>
-              ((rebind: string) =>
-                alwaysRecur(e)
-                  ? `const _step = ${step}; ${rebind} continue;`
-                  : `const _step = ${step}; if (_step._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return _step.value;`)(
-                ((_v) =>
-                  _v.length === 1
-                    ? (([p]) => `${p.name} = _step.args[0];`)(_v)
-                    : `[${loopParamNames(params)}] = _step.args;`)(params),
-              ))(genExpr$(ctx, wrapStepTails(e, sp)))
+        ? _Option_match(
+            loopStep(e, arms, sp, params),
+            () => genLoopMatch(ctx, scrutinee, arms, params),
+            (step) => {
+              const rebind: string = ((_v) =>
+                _v.length === 1
+                  ? (([p]) => `${p.name} = _step.args[0];`)(_v)
+                  : `[${loopParamNames(params)}] = _step.args;`)(params);
+              const head: string = `const _step = ${genExpr$(ctx, step.body)};`;
+              return step.always
+                ? `${head} ${rebind} continue;`
+                : `${head} if (_step._tag === ${jsStringLit("recur")}) { ${rebind} continue; } return _step.value;`;
+            },
+          )
         : `return ${genExpr$(ctx, e)};`;
     }
     default: {
@@ -1110,82 +931,39 @@ const genDoLoopTail = (ctx: GCtx, exprs: Expr[], params: LoopParam[]): string =>
               throw new Error("non-exhaustive match");
             })())(exprs);
 const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
-  const snap: boolean = capturesAny(
-    map((p: LoopParam) => p.name, params),
-    false,
-    body,
-  );
-  const state: LoopParam[] = snap
+  const kind: LoopState = loopState(params, body);
+  const state: LoopParam[] = kind.snapshot
     ? map((p: LoopParam) => ({ ...p, name: tempName(ctx, `$${p.name}`) }), params)
     : params;
-  const tailCtx: GCtx = snap
+  const tailCtx: GCtx = kind.snapshot
     ? {
         ...ctx,
         userNames: _Set_union(ctx.userNames, _Set_fromArray(map((p: LoopParam) => p.name, state))),
       }
     : ctx;
-  const same: boolean = identityLoop(params);
-  const outer: boolean =
-    !snap &&
-    !same &&
-    someOf(
-      (p: LoopParam) =>
-        capturesAny(
-          map((q: LoopParam) => q.name, params),
-          true,
-          p.init,
-        ),
-      params,
-    );
   const typed: (a: LoopParam) => string = (p) =>
-    same ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, p.init));
+    kind.identity ? p.name : suffixOr(p.name, hook1(ctx.annotateLetin, p.init));
   const decls: string =
-    same && !snap
+    kind.identity && !kind.snapshot
       ? ""
       : _Str_join(
           " ",
           map((p: LoopParam) => `let ${typed(p)} = ${genExpr$(ctx, p.init)};`, state),
         );
-  const binds: string = snap
+  const binds: string = kind.snapshot
     ? `const ${_Str_join(
         ", ",
         map((p: LoopParam) => `${p.name} = ${tempName(ctx, `$${p.name}`)}`, params),
       )}; `
     : "";
   const run: string = `while (true) { ${binds}${genLoopTail(tailCtx, body, state)} }`;
-  return outer
+  return kind.outer
     ? `return ((${_Str_join(", ", map(typed, state))}) => { ${run} })(${_Str_join(
         ", ",
         map((p: LoopParam) => genExpr$(ctx, p.init), state),
       )});`
     : `${decls} ${run}`;
 };
-const loopParamFree: <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) => boolean =
-  _curry(3, <A, B>(params: ({ name: A } & B)[], i: number, seen: Set<A>) => {
-    while (true) {
-      {
-        const $loopMatch = _Array_get(i, params);
-        if ($loopMatch._tag === "None") {
-          return true;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: p } = $loopMatch;
-          if (_Set_has(p.name, seen)) {
-            return false;
-          } else {
-            const $recur0 = params;
-            const $recur1 = i + 1;
-            const $recur2 = seen;
-            params = $recur0;
-            i = $recur1;
-            seen = $recur2;
-            continue;
-          }
-        }
-        throw new Error("non-exhaustive match");
-      }
-    }
-  });
 const genLambdaBody = (ctx: GCtx, e: Expr): string => {
   const $match = e;
   switch ($match._tag) {
@@ -1417,41 +1195,35 @@ const letBlockGo = (
   }
 };
 const genLambdaBodyIn = (ctx: GCtx, e: Expr, bound: Set<string>, prefix: string): string =>
-  (([decls, rest, seen]: [string[], Expr, Set<string>]) =>
-    length(decls) === 0
-      ? ((_v) =>
-          _v._tag === "ELoop"
-            ? (({ params, body }) =>
-                loopParamFree(params, 0, bound) || identityLoop(params)
-                  ? `{ ${prefix}${genLoopBlock(ctx, params, body)} }`
-                  : prefix === ""
-                    ? genLambdaBody(ctx, e)
-                    : `{ ${prefix}return ${genLambdaBody(ctx, e)}; }`)(_v)
-            : _v._tag === "EMatch"
-              ? (({ scrutinee, arms }) =>
-                  canFunctionMatch(ctx, scrutinee, arms)
-                    ? `{ ${prefix}${genFunctionMatch(ctx, scrutinee, arms)} }`
-                    : prefix === ""
-                      ? genLambdaBody(ctx, e)
-                      : `{ ${prefix}return ${genLambdaBody(ctx, e)}; }`)(_v)
-              : prefix === ""
-                ? genLambdaBody(ctx, e)
-                : `{ ${prefix}return ${genLambdaBody(ctx, e)}; }`)(e)
-      : ((block: string) =>
-          ((_v) =>
-            _v._tag === "ELoop"
-              ? (({ params, body }) =>
-                  loopParamFree(params, 0, seen)
-                    ? `{ ${prefix}${block} ${genLoopBlock(ctx, params, body)} }`
-                    : `{ ${prefix}${block} return ${genExpr$(ctx, rest)}; }`)(_v)
-              : _v._tag === "EMatch"
-                ? (({ scrutinee, arms }) =>
-                    canFunctionMatch(ctx, scrutinee, arms)
-                      ? `{ ${prefix}${block} ${genFunctionMatch(ctx, scrutinee, arms)} }`
-                      : `{ ${prefix}${block} return ${genExpr$(ctx, rest)}; }`)(_v)
-                : `{ ${prefix}${block} return ${genExpr$(ctx, rest)}; }`)(rest))(
-          _Str_join(" ", decls),
-        ))(letBlockLoop(ctx, e, bound, [] as string[]));
+  (([decls, rest, seen]: [string[], Expr, Set<string>]) => {
+    const block: string = `${prefix}${_Str_join(" ", decls)}${length(decls) === 0 ? "" : " "}`;
+    return _Option_match(
+      genBlockTail(ctx, rest, seen),
+      () =>
+        block === ""
+          ? genLambdaBody(ctx, e)
+          : `{ ${block}return ${length(decls) === 0 ? genLambdaBody(ctx, e) : genExpr$(ctx, rest)}; }`,
+      (tail) => `{ ${block}${tail} }`,
+    );
+  })(letBlockLoop(ctx, e, bound, [] as string[]));
+const genBlockTail = (ctx: GCtx, e: Expr, bound: Set<string>): Option<string> => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ELoop": {
+      const { params, body } = $match;
+      return loopFitsBlock(params, bound)
+        ? (Some(genLoopBlock(ctx, params, body)) as Option<string>)
+        : (None as Option<string>);
+    }
+    case "EMatch": {
+      const { scrutinee, arms } = $match;
+      return genFunctionMatch(ctx, scrutinee, arms);
+    }
+    default: {
+      return None as Option<string>;
+    }
+  }
+};
 const functionMatchArms: <A, B>(
   arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
   tags: Set<string>,
@@ -1492,12 +1264,6 @@ const functionMatchArms: <A, B>(
               throw new Error("non-exhaustive match");
             })())(arms),
 );
-const canFunctionMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): boolean =>
-  _Option_isNone(builtinMatchPlan(ctx, scrutinee, arms)) &&
-  ((_v) =>
-    _v._tag === "EField" && _v.optional === true
-      ? false
-      : functionMatchArms(arms, _Set_fromArray([] as string[])))(scrutinee);
 const functionPatternNames: (pattern: Pattern) => string[] = (pattern: Pattern) => {
   const $match = pattern;
   switch ($match._tag) {
@@ -1526,27 +1292,10 @@ const functionPatternNames: (pattern: Pattern) => string[] = (pattern: Pattern) 
   }
 };
 const genFunctionTail = (ctx: GCtx, e: Expr, bound: Set<string>): string =>
-  (([decls, rest, seen]: [string[], Expr, Set<string>]) => {
-    const prefix: string = _Str_join(" ", decls);
-    const $match = rest;
-    switch ($match._tag) {
-      case "EMatch": {
-        const { scrutinee, arms } = $match;
-        return canFunctionMatch(ctx, scrutinee, arms)
-          ? `${prefix} ${genFunctionMatch(ctx, scrutinee, arms)}`
-          : `${prefix} return ${genExpr$(ctx, rest)};`;
-      }
-      case "ELoop": {
-        const { params, body } = $match;
-        return loopParamFree(params, 0, seen)
-          ? `${prefix} ${genLoopBlock(ctx, params, body)}`
-          : `${prefix} return ${genExpr$(ctx, rest)};`;
-      }
-      default: {
-        return `${prefix} return ${genExpr$(ctx, rest)};`;
-      }
-    }
-  })(letBlockLoop(ctx, e, bound, [] as string[]));
+  (([decls, rest, seen]: [string[], Expr, Set<string>]) =>
+    `${_Str_join(" ", decls)} ${_Option_unwrapOr(`return ${genExpr$(ctx, rest)};`, genBlockTail(ctx, rest, seen))}`)(
+    letBlockLoop(ctx, e, bound, [] as string[]),
+  );
 const genFunctionCases = (ctx: GCtx, arms: MatchArm[], root: string): string =>
   _Str_join(
     " ",
@@ -1559,7 +1308,7 @@ const genFunctionCases = (ctx: GCtx, arms: MatchArm[], root: string): string =>
               ))(_v)
           : "default:")(a.pattern);
       const slot: string = patSlot(ctx.keys, a.pattern);
-      const bind: string = slot === "" ? "" : `const ${slot} = ${root}; `;
+      const bind: string = bindTo(slot, root);
       const bound: Set<string> = _Set_fromArray(functionPatternNames(a.pattern));
       return `${label} { ${bind}${genFunctionTail(ctx, a.body, bound)} }`;
     }, arms),
@@ -1587,7 +1336,23 @@ const switchKey: <A>(ctx: GCtx, arms: ({ pattern: Pattern } & A)[]) => string = 
               throw new Error("non-exhaustive match");
             })())(arms),
 );
-const genFunctionMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
+/**
+ * A constructor `switch`, for a match whose arms fit one. The flat runtime
+ * dispatch and an optional field's own test come first.
+ */
+const genFunctionMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): Option<string> => {
+  const optional: boolean = ((_v) =>
+    _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(scrutinee);
+  return optional || !functionMatchArms(arms, _Set_fromArray([] as string[]))
+    ? (None as Option<string>)
+    : ((_v) =>
+        _v._tag === "MfBuiltin"
+          ? (None as Option<string>)
+          : (Some(genSwitch(ctx, scrutinee, arms)) as Option<string>))(
+        matchForm(ctx, scrutinee, arms),
+      );
+};
+const genSwitch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
   const root: string = tempName(ctx, "$match");
   const nestedCtx: GCtx = { ...ctx, userNames: _Set_add(root, ctx.userNames) };
   const fallback: string = someOf((a: MatchArm) => isCatchAll(a.pattern), arms)
@@ -1702,7 +1467,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
     () =>
       _tuple([] as string[], '(() => { throw new Error("non-exhaustive lazy-list switch"); })()'),
     (a) =>
-      isPList(a.pattern) && !isCatchAll(a.pattern)
+      isListArm(a.pattern)
         ? (([restLines, fallback]: [string[], string]) =>
             _tuple(_Array_prepend(genListArm(ctx, a.pattern, a.body), restLines), fallback))(
             listMatchLoop(ctx, arms, i + 1),
@@ -1775,31 +1540,21 @@ const matchArmsLoop = (
   ctx: GCtx,
   arms: MatchArm[],
   i: number,
-  base: Option<string>,
 ): [string[], Option<[Pattern, Expr]>] =>
   _Option_match(
     _Array_get(i, arms),
     () => _tuple([] as string[], None as Option<[Pattern, Expr]>),
     (a) =>
       (([restLines, restCatch]: [string[], Option<[Pattern, Expr]>]) =>
-        _Option_match(
-          a.guard,
-          () =>
-            isCatchAll(a.pattern)
-              ? _tuple(restLines, Some(_tuple(a.pattern, a.body)) as Option<[Pattern, Expr]>)
-              : _tuple(
-                  _Array_prepend(`  ${genWithArm(ctx, a.pattern, a.body, base)}`, restLines),
-                  restCatch,
-                ),
-          (g) =>
-            _tuple(
+        _Option_isNone(a.guard) && isCatchAll(a.pattern)
+          ? _tuple(restLines, Some(_tuple(a.pattern, a.body)) as Option<[Pattern, Expr]>)
+          : _tuple(
               _Array_prepend(
-                `  ${genGuardArm(ctx, a.pattern, a.body, Some(g) as Option<Expr>, base)}`,
+                `  ${_Option_isSome(a.guard) ? genGuardArm(ctx, a.pattern, a.body, a.guard) : genWithArm(ctx, a.pattern, a.body)}`,
                 restLines,
               ),
               restCatch,
-            ),
-        ))(matchArmsLoop(ctx, arms, i + 1, base)),
+            ))(matchArmsLoop(ctx, arms, i + 1)),
   );
 /**
  * Any eager-array arm? Decides the ADR 0038 close-out below.
@@ -1879,55 +1634,38 @@ const ternArms = (ctx: GCtx, arms: MatchArm[], i: number, base: Option<string>):
     : ${ternArms(ctx, arms, i + 1, base)}`;
     },
   );
-const genOptionalMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): Option<string> =>
-  ((_v) =>
-    _v._tag === "EField" && _v.optional === true
-      ? (({ target, name }) =>
-          ((_v) =>
-            _v[0]._tag === "Some" &&
-            _v[0].value.length === 1 &&
-            _v[0].value[0] === "value" &&
-            _v[1]._tag === "Some" &&
-            _v[1].value.length === 0
-              ? _Option_match(
-                  optionalMatch(arms),
-                  () => None as Option<string>,
-                  (plan) => Some(genOptionalBranches(ctx, target, name, plan)) as Option<string>,
-                )
-              : (None as Option<string>))(
-            _tuple(_Map_get("Some", ctx.keys), _Map_get("None", ctx.keys)),
-          ))(_v)
-      : (None as Option<string>))(scrutinee);
-const genOptionalBranches = (
-  ctx: GCtx,
-  target: Expr,
-  name: string,
-  plan: OptionalMatch,
-): string => {
+const genFusedMatch = (ctx: GCtx, fused: FusedMatch): string => {
   const value: string = tempName(ctx, "$optional");
-  const bind: string = plan.binding === "" ? "" : `const ${plan.binding} = ${value}; `;
-  return `((${value}) => { if (${value} != null) { ${bind}return ${genExpr$(ctx, plan.present)}; } return ${genExpr$(ctx, plan.absent)}; })(${genMember(ctx, target)}.${name})`;
+  return `((${value}) => { if (${value} != null) { ${bindTo(fused.binding, value)}return ${genExpr$(ctx, fused.present)}; } return ${genExpr$(ctx, fused.absent)}; })(${genMember(ctx, fused.target)}.${fused.field})`;
 };
 const genMatch = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): string => {
-  const arms: MatchArm[] = splitOrArms(ctx.keys, arms0);
-  return _Option_match(
-    genOptionalMatch(ctx, scrutinee, arms),
-    () => genOrdinaryMatch(ctx, scrutinee, arms),
-    (fused) => fused,
-  );
+  const $match = matchForm(ctx, scrutinee, arms0);
+  switch ($match._tag) {
+    case "MfFused": {
+      const { _0: fused } = $match;
+      return genFusedMatch(ctx, fused);
+    }
+    case "MfBuiltin": {
+      const { _0: plan } = $match;
+      return genBuiltinMatch(ctx, scrutinee, plan);
+    }
+    case "MfList": {
+      const { _0: arms } = $match;
+      return genListMatch(ctx, scrutinee, arms);
+    }
+    case "MfTernary": {
+      const { _0: arms } = $match;
+      return `((_v) => ${ternArms(ctx, arms, 0, hook1(ctx.guardBaseType, scrutinee))})(${genExpr$(ctx, scrutinee)})`;
+    }
+    case "MfChain": {
+      const { _0: arms } = $match;
+      return genMatchChain(ctx, scrutinee, arms);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
-const genOrdinaryMatch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string =>
-  _Option_match(
-    builtinMatchPlan(ctx, scrutinee, arms),
-    () =>
-      isListMatch(arms)
-        ? genListMatch(ctx, scrutinee, arms)
-        : ((base: Option<string>) =>
-            ternaryTypes(ctx, arms, base)
-              ? `((_v) => ${ternArms(ctx, arms, 0, base)})(${genExpr$(ctx, scrutinee)})`
-              : genMatchChain(ctx, scrutinee, arms, base))(hook1(ctx.guardBaseType, scrutinee)),
-    (plan) => genBuiltinMatch(ctx, scrutinee, plan),
-  );
 const genBuiltinHandler = (ctx: GCtx, binding: string, body: Expr): string => {
   const bound: Set<string> =
     binding === "" ? _Set_fromArray([] as string[]) : _Set_fromArray([binding]);
@@ -1938,12 +1676,7 @@ const genBuiltinMatch = (ctx: GCtx, scrutinee: Expr, plan: BuiltinMatchPlan): st
 /**
  * The `@onrails/pattern` chain.
  */
-const genMatchChain = (
-  ctx: GCtx,
-  scrutinee: Expr,
-  arms: MatchArm[],
-  base: Option<string>,
-): string =>
+const genMatchChain = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string =>
   (([armLines, catchAll]: [string[], Option<[Pattern, Expr]>]) => {
     const tail: string = ((_v) =>
       _v._tag === "Some"
@@ -1952,7 +1685,7 @@ const genMatchChain = (
             _v as Extract<Option<[Pattern, Expr]>, { _tag: "Some" }>,
           )
         : _v._tag === "None"
-          ? _Option_isSome(ctx.guardBaseType) && hasArrArm(arms)
+          ? hasArrArm(arms)
             ? '  .otherwise(() => { throw new Error("non-exhaustive match"); })'
             : "  .exhaustive()"
           : (() => {
@@ -1962,16 +1695,9 @@ const genMatchChain = (
       "\n",
       _Array_concat(_Array_prepend(`match(${genExpr$(ctx, scrutinee)})`, armLines), [tail]),
     );
-  })(matchArmsLoop(ctx, arms, 0, base));
-const genGuardArm = (
-  ctx: GCtx,
-  p: Pattern,
-  body: Expr,
-  guardOpt: Option<Expr>,
-  base: Option<string>,
-): string => {
-  const root: string = _Option_isSome(base) ? "_g" : "_v";
-  const conds0: string[] = patConds(ctx.keys, p, root);
+  })(matchArmsLoop(ctx, arms, 0));
+const genGuardArm = (ctx: GCtx, p: Pattern, body: Expr, guardOpt: Option<Expr>): string => {
+  const conds0: string[] = patConds(ctx.keys, p, "_v");
   const slot: string = ((_v) =>
     _v._tag === "PAs" ? (({ pat }) => patSlot(ctx.keys, pat))(_v) : patSlot(ctx.keys, p))(p);
   const conds: string[] = _Option_match(
@@ -1984,14 +1710,14 @@ const genGuardArm = (
           const { name } = $match;
           return _Array_append(
             slot === ""
-              ? `((${name}) => ${genExpr$(ctx, g)})(${root})`
-              : `((${name}) => ((${slot}) => ${genExpr$(ctx, g)})(${name}))(${root})`,
+              ? `((${name}) => ${genExpr$(ctx, g)})(_v)`
+              : `((${name}) => ((${slot}) => ${genExpr$(ctx, g)})(${name}))(_v)`,
             conds0,
           );
         }
         default: {
           return _Array_append(
-            slot === "" ? `(${genExpr$(ctx, g)})` : `((${slot}) => ${genExpr$(ctx, g)})(${root})`,
+            slot === "" ? `(${genExpr$(ctx, g)})` : `((${slot}) => ${genExpr$(ctx, g)})(_v)`,
             conds0,
           );
         }
@@ -2006,16 +1732,7 @@ const genGuardArm = (
           _v,
         )
       : `${slot === "" ? "()" : `(${slot})`} => ${genLambdaBody(ctx, body)}`)(p);
-  return _Option_match(
-    base,
-    () => `.with((_v) => ${test}, ${handler})`,
-    (b) => {
-      const target: string = patTarget(ctx.keys, p, b);
-      return target === b
-        ? `.with((_v) => { const _g: any = _v; return ${test}; }, ${handler})`
-        : `.with((_v): _v is ${target} => { const _g: any = _v; return ${test}; }, ${handler})`;
-    },
-  );
+  return `.with((_v) => ${test}, ${handler})`;
 };
 const recordLits: <A>(fields: ({ pat: Pattern; label: string } & A)[], i: number) => string[] =
   _curry(2, <A>(fields: ({ pat: Pattern; label: string } & A)[], i: number) =>
@@ -2073,20 +1790,20 @@ const ctorArgParts = (ctx: GCtx, ctor: string, args: Pattern[], i: number): [str
         }
       })(ctorArgParts(ctx, ctor, args, i + 1)),
   );
-const genWithArm = (ctx: GCtx, p: Pattern, body: Expr, base: Option<string>): string => {
+const genWithArm = (ctx: GCtx, p: Pattern, body: Expr): string => {
   const $match = p;
   switch ($match._tag) {
     case "PAs": {
-      return genGuardArm(ctx, p, body, None as Option<Expr>, base);
+      return genGuardArm(ctx, p, body, None as Option<Expr>);
     }
     case "PArr": {
-      return genGuardArm(ctx, p, body, None as Option<Expr>, base);
+      return genGuardArm(ctx, p, body, None as Option<Expr>);
     }
     case "PTuple": {
-      return genGuardArm(ctx, p, body, None as Option<Expr>, base);
+      return genGuardArm(ctx, p, body, None as Option<Expr>);
     }
     case "POr": {
-      return genGuardArm(ctx, p, body, None as Option<Expr>, base);
+      return genGuardArm(ctx, p, body, None as Option<Expr>);
     }
     case "PLit": {
       return `.with(${litValue(p)}, () => ${genLambdaBody(ctx, body)})`;
@@ -2105,7 +1822,7 @@ const genWithArm = (ctx: GCtx, p: Pattern, body: Expr, base: Option<string>): st
               `.with({ ${_Str_join(", ", lits)} }, ${slot === "" ? "()" : `(${slot})`} => ${genLambdaBody(ctx, body)})`)(
               patSlot(ctx.keys, p),
             ))(recordLits(fields, 0))
-        : genGuardArm(ctx, p, body, None as Option<Expr>, base);
+        : genGuardArm(ctx, p, body, None as Option<Expr>);
     }
     case "PCtor": {
       const { ctor: ctor0, args, ns } = $match;
@@ -2121,10 +1838,10 @@ const genWithArm = (ctx: GCtx, p: Pattern, body: Expr, base: Option<string>): st
                   length(binds) === 0 ? "()" : `({ ${_Str_join(", ", binds)} })`;
                 return `.with({ ${patObj} }, ${param} => ${genLambdaBody(ctx, body)})`;
               })(tagOf(ctx.keys, ctor)))(ctorArgParts(ctx, ctor, args, 0)))(ctorKeyOf(ctor0, ns))
-        : genGuardArm(ctx, p, body, None as Option<Expr>, base);
+        : genGuardArm(ctx, p, body, None as Option<Expr>);
     }
     default: {
-      return genGuardArm(ctx, p, body, None as Option<Expr>, base);
+      return genGuardArm(ctx, p, body, None as Option<Expr>);
     }
   }
 };

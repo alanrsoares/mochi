@@ -1,7 +1,7 @@
 // Or-patterns, `| A | B => body` (ADR 0022). Every alternative binds the same
 // names at the same positions, and a name has one type across them.
 import { assertEq, ok, test, testEach } from "@mochi/test"
-import { errorOf, formatted, has, js } from "./support.mochi"
+import { errorOf, formatted, has, js, program, valueOf } from "./support.mochi"
 
 type Color =
   | Red
@@ -127,4 +127,11 @@ test("the formatter keeps an or-pattern arm", () =>
     do {
       has("| Red | Green =>", once);
       assertEq(once, formatted(once))
+    })
+
+test("one arm for both builtin constructors defines the dispatch it calls", () =>
+  let src = "let f = (r: Result<number, number>) => switch r { | Ok(x) | Err(x) => x }\nlet both = [f(Ok(1)), f(Err(2))]" in
+    do {
+      assertEq([1, 2], valueOf("both", src));
+      has("const _Result_match =", program(src))
     })

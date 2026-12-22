@@ -3,6 +3,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import * as Gen from "./gen-ctx.mochi"
+import { someOf } from "./pattern.mochi"
 import { jsStringLit } from "./literals.mochi"
 import { keysOf } from "../ast/ctors.mochi"
 import { hook2 } from "./gen-ctx.mochi"
@@ -72,7 +73,7 @@ export let genType = (ctx: Gen.GCtx, s) => switch s {
 }
 
 /// Top-level arrow spine length (`a -> b -> c` → 2).
-export let typeExprArity = te => switch te {
+let typeExprArity = te => switch te {
   | Ast.TyArrow(_, to, _) => 1 + typeExprArity(to)
   | _ => 0
 }
@@ -182,6 +183,22 @@ export let genImport = (s, ext) => switch s {
   | Ast.SImportNs(alias, from, _) => let path = rewriteImportPath(from, ext) in
       "import * as ${alias.name} from ${jsStringLit(path)};"
   | _ => ""
+}
+
+/// Does the declaration print a `_curry`? A constructor with two fields or
+/// more does, if its factory is emitted, and so does a multi-argument extern.
+export let declCurries = (ctx: Gen.GCtx, s) => switch s {
+  | Ast.SType(_, _, _, ctors, _, _, exported, _, _) => someOf(
+      c =>
+        Array.length(
+          c.fields
+        ) >= 2 && (exported || Set.has(c.name, ctx.valueRefs)),
+      ctors
+    )
+  | Ast.SExtern(_, _, _, typeExpr, _, _, _, _, _, _) => typeExprArity(
+      typeExpr
+    ) >= 2
+  | _ => false
 }
 
 let jsDocLine = l =>
