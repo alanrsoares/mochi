@@ -132,8 +132,10 @@ let translate = (p, dx, dy) => { x: p.x + dx, y: p.y + dy }
 A field marked `?` may be omitted at construction. Reading it yields `Option<T>`;
 a required field still yields `T`. A record that *has* the field may be used where
 an optional field is expected; the reverse is not
-([ADR 0098](adr/0098-optional-record-fields-and-labeled-props.md) §1). JS emit
-leaves the field absent at runtime.
+([ADR 0098](adr/0098-optional-record-fields-and-labeled-props.md) §1). The
+same holds for what an annotated lambda returns
+([ADR 0270](adr/0270-a-lambda-returns-its-annotated-type.md)). JS emit leaves the field
+absent at runtime.
 
 A record literal, a record type and a constructor name each field once: `{ a: 1, a: 2 }` is an
 error. A field that replaces one of a `...` spread is not.
@@ -192,7 +194,7 @@ really returns nothing should say `-> ()`, and then its calls need no `ignore` a
 ## Pattern matching
 
 `switch` is exhaustive — a missing case is a compile error, including for imported
-variants. Arms match constructors, literals, wildcards, a binding catch-all, records
+variants and for a string union ([ADR 0269](adr/0269-a-switch-over-a-string-union-is-exhaustive.md)). Arms match constructors, literals, wildcards, a binding catch-all, records
 (including nested patterns and literal-field narrowing), tuples, and lists:
 
 ```mochi

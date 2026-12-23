@@ -2298,6 +2298,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "function, Set, Map or optional record field in the signature of exported 'f'",
       24,
     ],
+    [
+      'extern type VNode\nextern h : a -> b -> c -> VNode = "preact" "h"\ntype P = { label: string, size?: string }\nlet B = (p: P) => <b>{p.label}</b>\nexport let f = (s: string) => <B label={s} />',
+      "extern 'h' with a type variable at a struct type",
+      172,
+    ],
     ["export let k = 1", "exported top-level value 'k'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",
@@ -3053,6 +3058,46 @@ export let app = (n: number) =>
       const [wasm, js] = run(src, "app", n);
       expect(wasm).toEqual(js);
     }
+  });
+  test("a child whose branches are text, a number or markup (ADR 0271)", () => {
+    const src = `extern type VNode
+extern h : a -> b -> c -> VNode = "preact" "h"
+type Row = | Empty | Count(number) | Named(string)
+let cell = (row: Row, on: bool) => <td>{switch row {
+  | Empty => ""
+  | Count(n) => on ? n : <i>{n}</i>
+  | Named(s) => <b>{s}</b>
+}}</td>
+export let app = (n: number, s: string) =>
+  <tr>
+    {n > 1 ? "" : <b>x</b>}
+    {n > 1 ? n : <b>x</b>}
+    {n > 1 ? s : n}
+    {n > 5 ? <i /> : n > 1 ? s : 7}
+    {n > 5 ? 1 : n > 1 ? 2 : <b>x</b>}
+    {n > 5 ? 1 : switch n { | 3 => <b>x</b> | m => m }}
+    {cell(Empty, true)}
+    {cell(Count(n), n > 1)}
+    {cell(Count(2), false)}
+    {cell(Named(s), true)}
+  </tr>`;
+    for (const n of [0, 3, 9]) {
+      const [wasm, js] = run(src, "app", n, "text");
+      expect(wasm).toEqual(js);
+    }
+  });
+  test("a child with a number or a variant of the module in its branches", () => {
+    const src = `type VNode = | N(number)
+extern h : a -> b -> c -> VNode = "preact" "h"
+export let cond = (n: number) => <p>{n > 0 ? n : N(n)}</p>
+export let sw = (n: number) => <p>{switch n { | 0 => N(n) | _ => n }}</p>`;
+    expect(compileWasmSyncWith(src, opts)._tag).toBe("Ok");
+  });
+  // The union unifies with `number`, so the type of the node has no string.
+  test("a union in a conditional of type number is an error, not NaN", () => {
+    const src = `let f = (c: bool, x: string | number) => c ? 1 : x
+export let out = () => f(false, "a")`;
+    expect(compileWasmSyncWith(src, opts)._tag).toBe("Err");
   });
   test("a closure and a record at type-variable extern parameters", () => {
     const src = `extern twice : a -> b -> string = "app:host" "twice"

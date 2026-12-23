@@ -15,6 +15,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import * as Ctors from "../ast/ctors.mochi"
+import { spanKey } from "../ast/spans.mochi"
 
 // A pattern, stripped of spans: a witness is a shape that occurs in no source
 // location, so it has nothing to carry.
@@ -23,7 +24,9 @@ type MP =
   | MCtor(name: string, args: [MP])
   | MBool(value: bool)
   | MNum(value: number)
-  | MStr(value: string)
+  // `members` holds every string of the column's type (ADR 0269), or nothing when
+  // the type holds any string.
+  | MStr(value: string, members: [string])
   | MTuple(elems: [MP])
   | MRecord(labels: [string], pats: [MP])
   // `rest` true → matches every length ≥ `Array.length(elems)`.
@@ -49,6 +52,14 @@ type URes =
   | USome(row: [MP], fuel: number)
   | UFuel
 
+/// What a string pattern says about the other strings of its type (ADR 0269).
+export type StrDomain =
+  /// The arms name every string. This finds the gaps that no type can close.
+  | StrNamed
+  /// The members of a string union, by the span of the pattern. A pattern that
+  /// is not here has a type with any string.
+  | StrMembers(Map<string, [string]>)
+
 export type ExhaustVerdict =
   | ExOk
   | ExWitness(witness: MP)
@@ -67,8 +78,13 @@ let explodePat = p => switch p {
   | _ => [p]
 }
 
-let toMP = p => switch p {
-  | Ast.PAs(pat, _, _, _) => toMP(pat)
+let membersOf = (domain, value, sp) => switch domain {
+  | StrNamed => [value]
+  | StrMembers(known) => Map.getOr([], spanKey(sp), known)
+}
+
+let toMP = (p, domain) => switch p {
+  | Ast.PAs(pat, _, _, _) => toMP(pat, domain)
   | Ast.PWild(_) =>
     // `_` and a binding always match; `()` does too — `unit` has one inhabitant,
     // so the type decides and the pattern discriminates nothing (ADR 0054).
@@ -77,17 +93,20 @@ let toMP = p => switch p {
   | Ast.PBind(_, _) => MWild
   | Ast.PLit(v, _, _) => MNum(v)
   | Ast.PBool(v, _) => MBool(v)
-  | Ast.PStr(v, _) => MStr(v)
-  | Ast.PTuple(elems, _) => MTuple(elems |> map(toMP))
+  | Ast.PStr(v, sp) => MStr(v, membersOf(domain, v, sp))
+  | Ast.PTuple(elems, _) => MTuple(elems |> map(el => toMP(el, domain)))
   | Ast.PCtor(name, args, ns, _) => MCtor(
       switch ns { | Some(alias) => "${alias}.${name}" | None => name },
-      args |> map(toMP)
+      args |> map(a => toMP(a, domain))
     )
   | Ast.PRecord(fields, _) => MRecord(
       fields |> map(f => f.label),
-      fields |> map(f => toMP(f.pat))
+      fields |> map(f => toMP(f.pat, domain))
     )
-  | Ast.PArr(elems, rest, _) => MArr(elems |> map(toMP), Option.isSome(rest))
+  | Ast.PArr(elems, rest, _) => MArr(
+      elems |> map(el => toMP(el, domain)),
+      Option.isSome(rest)
+    )
   | Ast.PList(_, _, _) =>
     // A lazy List pulls from its generator as it matches, so it cannot be
     // reasoned about positionally; check.mochi routes those switches to the
@@ -104,7 +123,7 @@ let headOf = mp => switch mp {
   | MCtor(n, _) => Some(HCtor(n))
   | MBool(v) => Some(HBool(v))
   | MNum(v) => Some(HNum(v))
-  | MStr(v) => Some(HStr(v))
+  | MStr(v, _) => Some(HStr(v))
   | MTuple(elems) => Some(HTuple(Array.length(elems)))
   | MRecord(_, _) => Some(HRecord)
   | MArr(elems, _) => Some(HArr(Array.length(elems)))
@@ -217,7 +236,10 @@ let specializeRow = (h, mp, labels) => switch h {
     }
   | HBool(v) => switch mp { | MBool(b) => b == v ? Some([]) : None | _ => None }
   | HNum(v) => switch mp { | MNum(x) => x == v ? Some([]) : None | _ => None }
-  | HStr(v) => switch mp { | MStr(x) => x == v ? Some([]) : None | _ => None }
+  | HStr(v) => switch mp {
+      | MStr(x, _) => x == v ? Some([]) : None
+      | _ => None
+    }
   | HTuple(_) => switch mp { | MTuple(elems) => Some(elems) | _ => None }
   | HRecord => switch mp {
       | MRecord(ls, ps) => Some(labels |> map(l => fieldOf(l, ls, ps)))
@@ -268,7 +290,7 @@ let rebuild = (h, args, labels) => switch h {
   | HArr(_) => MArr(args, false)
   | HBool(v) => MBool(v)
   | HNum(v) => MNum(v)
-  | HStr(v) => MStr(v)
+  | HStr(v) => MStr(v, [])
 }
 
 // --- witnesses for infinite signatures ---
@@ -405,9 +427,13 @@ let usefulHead = (m, col, heads, h0, width, reg: Ctors.Registry, fuel) => switch
       MNum(freshNum(takenNums(heads), 0)),
       useful(defaultM(m), width - 1, reg, fuel)
     )
-  | HStr(_) => prependWitness(
-      MStr(freshStr(takenStrs(heads), 0)),
-      useful(defaultM(m), width - 1, reg, fuel)
+  | HStr(_) => usefulStr(
+      m,
+      col,
+      Array.dedupe(takenStrs(heads)),
+      width,
+      reg,
+      fuel
     )
 }
 
@@ -465,6 +491,35 @@ let usefulBool = (m, heads, width, reg: Ctors.Registry, fuel) =>
         useful(defaultM(m), width - 1, reg, fuel)
       )
 
+// A string that no row names: the first missing member of the union, or any new
+// string when a row's type holds every string.
+let missingStr = (col, names) =>
+  let named = Set.fromArray(names) in
+  let members = col
+    |> Array.flatMap(mp => switch mp { | MStr(_, ms) => [ms] | _ => [] }) in
+    Array.contains([], members)
+      ? Some(freshStr(names, 0))
+      : members
+        |> Array.flatMap(ms => ms)
+        |> Array.find(s => !Set.has(s, named))
+
+let usefulStr = (m, col, names, width, reg: Ctors.Registry, fuel) => switch missingStr(col, names) {
+  | None => tryHeads(
+      m,
+      names |> map(s => HStr(s)),
+      names |> map(_ => 0),
+      [],
+      width,
+      reg,
+      fuel,
+      0
+    )
+  | Some(s) => prependWitness(
+      MStr(s, []),
+      useful(defaultM(m), width - 1, reg, fuel)
+    )
+}
+
 let usefulArr = (m, col, width, reg: Ctors.Registry, fuel) =>
   let shape = arrShapeOf(col) in
     arrComplete(shape)
@@ -491,7 +546,7 @@ export let showWitness = mp => switch mp {
   | MOpaque => "_"
   | MBool(v) => show(v)
   | MNum(v) => show(v)
-  | MStr(v) => show(v)
+  | MStr(v, _) => show(v)
   | MCtor(n, args) => Array.length(args) == 0
       ? n
       : "${n}(${Str.join(", ", args |> map(showWitness))})"
@@ -512,11 +567,17 @@ export let isWideWitnessM = mp => switch mp {
   | _ => false
 }
 
+export let tooComplex = "switch too complex to prove exhaustive — add a `_` catch-all arm"
+
+export let notMatched = w =>
+  "non-exhaustive switch: '${showWitness(w)}' is not matched"
+
 /// Is this set of (unguarded) arm patterns total? Guarded arms must not be
 /// passed — a guard can be false, so such an arm proves nothing.
-export let checkExhaustiveM = (patterns, reg: Ctors.Registry) =>
+/// `domain` says what a string pattern leaves open.
+export let checkExhaustiveM = (patterns, domain, reg: Ctors.Registry) =>
   let rows = patterns
-    |> Array.flatMap(p => explodePat(p) |> map(alt => [toMP(alt)])) in
+    |> Array.flatMap(p => explodePat(p) |> map(alt => [toMP(alt, domain)])) in
     switch useful(rows, 1, reg, 20000) {
       | UFuel => ExFuel
       | UNone(_) => ExOk

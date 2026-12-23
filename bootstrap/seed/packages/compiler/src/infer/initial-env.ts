@@ -2,6 +2,7 @@ import type { Tok } from "../lexer/lexer";
 import type { CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, VariantArm, VariantInfo } from "./types";
 import type { Doc } from "../doc/doc";
+import type { Registry } from "../ast/ctors";
 import type { AliasInfo, Scheme } from "./schemes";
 import type { Ctx } from "./infer-ctx";
 
@@ -13,6 +14,7 @@ export type ModuleImports = {
   namespaces: Map<string, Map<string, Scheme>>;
   quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
   variants: Map<string, VariantInfo>;
+  reg: Registry;
 };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -53,7 +55,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { builtinDeclsFor } from "../ast/ctors";
+import * as Ctors from "../ast/ctors";
+import { builtinDeclsFor, emptyRegistry } from "../ast/ctors";
 import { localBinderNames } from "../ast/names";
 import { ctorScheme, generalize, typeExprToType, variantArm } from "./schemes";
 import * as Schemes from "./schemes";
@@ -68,6 +71,7 @@ import * as Types from "./types";
  * The type scope of each `import * as Alias`.
  * The payloads of imported variants, so `==` can see a `List` in one
  * (ADR 0138).
+ * The constructors that patterns can name, for exhaustiveness.
  * The imports of a module that imports nothing.
  */
 export const noImports = {
@@ -75,6 +79,7 @@ export const noImports = {
   namespaces: new Map<string, Map<string, Scheme>>(),
   quals: noQuals,
   variants: new Map<string, VariantInfo>(),
+  reg: emptyRegistry,
 };
 /**
  * `eq` / `compare` are born obligated: every quantified variable is the
@@ -602,7 +607,135 @@ const initialCtx$ = (
               suggestions: { title: string; start: number; end: number; replaceWith: string }[];
             }
           >;
+          inferMixed: (
+            a: Expr,
+            b: (a: Ty) => boolean,
+            c: {
+              tv: Map<number, Map<number, Ty>>;
+              rv: Map<number, Map<number, Row>>;
+              next: number;
+              recorded: {
+                cur: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[];
+                full: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[][];
+              };
+              letSpans: Map<string, { start: number; end: number }>;
+              letUses: Map<string, Ty[]>;
+              eqVars: Set<number>;
+              ordVars: Set<number>;
+              eqRows: Set<number>;
+              ordRows: Set<number>;
+              variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+              marks: Map<string, string>;
+            },
+          ) => Result<
+            [
+              Ty,
+              {
+                tv: Map<number, Map<number, Ty>>;
+                rv: Map<number, Map<number, Row>>;
+                next: number;
+                recorded: {
+                  cur: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[];
+                  full: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[][];
+                };
+                letSpans: Map<string, { start: number; end: number }>;
+                letUses: Map<string, Ty[]>;
+                eqVars: Set<number>;
+                ordVars: Set<number>;
+                eqRows: Set<number>;
+                ordRows: Set<number>;
+                variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                marks: Map<string, string>;
+              },
+            ],
+            {
+              message: string;
+              start: number;
+              end: number;
+              help: Option<string>;
+              suggestions: { title: string; start: number; end: number; replaceWith: string }[];
+            }
+          >;
           unify: (
+            a: Ty,
+            b: Ty,
+            c: {
+              tv: Map<number, Map<number, Ty>>;
+              rv: Map<number, Map<number, Row>>;
+              next: number;
+              recorded: {
+                cur: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[];
+                full: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[][];
+              };
+              letSpans: Map<string, { start: number; end: number }>;
+              letUses: Map<string, Ty[]>;
+              eqVars: Set<number>;
+              ordVars: Set<number>;
+              eqRows: Set<number>;
+              ordRows: Set<number>;
+              variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+              marks: Map<string, string>;
+            },
+            d: { start: number; end: number },
+          ) => Result<
+            {
+              tv: Map<number, Map<number, Ty>>;
+              rv: Map<number, Map<number, Row>>;
+              next: number;
+              recorded: {
+                cur: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[];
+                full: {
+                  span: { start: number; end: number };
+                  ty: Ty;
+                  sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                }[][];
+              };
+              letSpans: Map<string, { start: number; end: number }>;
+              letUses: Map<string, Ty[]>;
+              eqVars: Set<number>;
+              ordVars: Set<number>;
+              eqRows: Set<number>;
+              ordRows: Set<number>;
+              variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+              marks: Map<string, string>;
+            },
+            {
+              message: string;
+              start: number;
+              end: number;
+              help: Option<string>;
+              suggestions: { title: string; start: number; end: number; replaceWith: string }[];
+            }
+          >;
+          passTo: (
             a: Ty,
             b: Ty,
             c: {
@@ -883,7 +1016,135 @@ export const initialCtx: _Curry<
                 suggestions: { title: string; start: number; end: number; replaceWith: string }[];
               }
             >;
+            inferMixed: (
+              a: Expr,
+              b: (a: Ty) => boolean,
+              c: {
+                tv: Map<number, Map<number, Ty>>;
+                rv: Map<number, Map<number, Row>>;
+                next: number;
+                recorded: {
+                  cur: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[];
+                  full: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[][];
+                };
+                letSpans: Map<string, { start: number; end: number }>;
+                letUses: Map<string, Ty[]>;
+                eqVars: Set<number>;
+                ordVars: Set<number>;
+                eqRows: Set<number>;
+                ordRows: Set<number>;
+                variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                marks: Map<string, string>;
+              },
+            ) => Result<
+              [
+                Ty,
+                {
+                  tv: Map<number, Map<number, Ty>>;
+                  rv: Map<number, Map<number, Row>>;
+                  next: number;
+                  recorded: {
+                    cur: {
+                      span: { start: number; end: number };
+                      ty: Ty;
+                      sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                    }[];
+                    full: {
+                      span: { start: number; end: number };
+                      ty: Ty;
+                      sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                    }[][];
+                  };
+                  letSpans: Map<string, { start: number; end: number }>;
+                  letUses: Map<string, Ty[]>;
+                  eqVars: Set<number>;
+                  ordVars: Set<number>;
+                  eqRows: Set<number>;
+                  ordRows: Set<number>;
+                  variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                  marks: Map<string, string>;
+                },
+              ],
+              {
+                message: string;
+                start: number;
+                end: number;
+                help: Option<string>;
+                suggestions: { title: string; start: number; end: number; replaceWith: string }[];
+              }
+            >;
             unify: (
+              a: Ty,
+              b: Ty,
+              c: {
+                tv: Map<number, Map<number, Ty>>;
+                rv: Map<number, Map<number, Row>>;
+                next: number;
+                recorded: {
+                  cur: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[];
+                  full: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[][];
+                };
+                letSpans: Map<string, { start: number; end: number }>;
+                letUses: Map<string, Ty[]>;
+                eqVars: Set<number>;
+                ordVars: Set<number>;
+                eqRows: Set<number>;
+                ordRows: Set<number>;
+                variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                marks: Map<string, string>;
+              },
+              d: { start: number; end: number },
+            ) => Result<
+              {
+                tv: Map<number, Map<number, Ty>>;
+                rv: Map<number, Map<number, Row>>;
+                next: number;
+                recorded: {
+                  cur: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[];
+                  full: {
+                    span: { start: number; end: number };
+                    ty: Ty;
+                    sym: Option<{ kind: string; name: string; doc: Option<string> }>;
+                  }[][];
+                };
+                letSpans: Map<string, { start: number; end: number }>;
+                letUses: Map<string, Ty[]>;
+                eqVars: Set<number>;
+                ordVars: Set<number>;
+                eqRows: Set<number>;
+                ordRows: Set<number>;
+                variants: Map<string, { arms: { params: Ty[]; fields: Ty[] }[] }>;
+                marks: Map<string, string>;
+              },
+              {
+                message: string;
+                start: number;
+                end: number;
+                help: Option<string>;
+                suggestions: { title: string; start: number; end: number; replaceWith: string }[];
+              }
+            >;
+            passTo: (
               a: Ty,
               b: Ty,
               c: {

@@ -2,7 +2,8 @@
 // externs, and what it imports.
 
 import * as Ast from "../ast/ast.mochi"
-import { builtinDeclsFor } from "../ast/ctors.mochi"
+import * as Ctors from "../ast/ctors.mochi"
+import { builtinDeclsFor, emptyRegistry } from "../ast/ctors.mochi"
 import { localBinderNames } from "../ast/names.mochi"
 import {
   ctorScheme,
@@ -21,19 +22,22 @@ export type ModuleImports = {
   values: Map<string, Schemes.Scheme>,
   namespaces: Map<string, Map<string, Schemes.Scheme>>,
   quals: Map<string, Scope.QualScope>,
-  variants: Map<string, Types.VariantInfo>
+  variants: Map<string, Types.VariantInfo>,
+  reg: Ctors.Registry
 }
 /// The scheme of each imported value.
 /// The members of each `import * as Alias` (ADR 0002).
 /// The type scope of each `import * as Alias`.
 /// The payloads of imported variants, so `==` can see a `List` in one
 /// (ADR 0138).
+/// The constructors that patterns can name, for exhaustiveness.
 /// The imports of a module that imports nothing.
 export let noImports : ModuleImports = {
   values: #{},
   namespaces: #{},
   quals: noQuals,
-  variants: #{}
+  variants: #{},
+  reg: emptyRegistry
 }
 
 /// `eq` / `compare` are born obligated: every quantified variable is the

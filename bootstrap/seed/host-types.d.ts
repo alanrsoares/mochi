@@ -246,7 +246,9 @@ export type VariantInfo = { arms: VariantArm[] };
 export type VariantArm = { params: Ty[]; fields: Ty[] };
 export type InferApi = {
   inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+  inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], IErr>;
   unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
 };
 export type IErr = {
   message: string;
@@ -400,7 +402,7 @@ export type MemberTrigger = {
 export type AttrTrigger =
   | { _tag: "AttrName"; tag: string; prefix: string; tagStart: number }
   | { _tag: "AttrValue"; tag: string; attr: string; prefix: string; tagStart: number };
-export type CompletionItem = { label: string; kind: string; detail: Option<string> };
+export type CompletionItem = { label: string; kind: string; detail?: string };
 export type SeedQueries = {
   unusedBindings: (stmts: Stmt[]) => Unused[];
   documentSymbols: (src: string) => DocSym[];

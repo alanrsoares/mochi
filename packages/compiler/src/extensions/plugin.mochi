@@ -9,9 +9,15 @@ import * as Types from "../infer/types.mochi"
 import * as Lexer from "../lexer/lexer.mochi"
 
 /// The API an `inferCall` plugin hook is handed (ADR 0011 6).
+/// `inferMixed` infers an expression whose own branches may have different types
+/// when the function accepts each of them (ADR 0271).
+/// `passTo` relates an argument to a parameter as a call does: the argument may
+/// leave out an optional field (ADR 0098).
 export type InferApi = {
   inferExpr: Ast.Expr -> Types.St -> Result<(Types.Ty, Types.St), Errors.IErr>,
-  unify: Types.Ty -> Types.Ty -> Types.St -> Ast.Span -> Result<Types.St, Errors.IErr>
+  inferMixed: Ast.Expr -> (Types.Ty -> bool) -> Types.St -> Result<(Types.Ty, Types.St), Errors.IErr>,
+  unify: Types.Ty -> Types.Ty -> Types.St -> Ast.Span -> Result<Types.St, Errors.IErr>,
+  passTo: Types.Ty -> Types.Ty -> Types.St -> Ast.Span -> Result<Types.St, Errors.IErr>
 }
 
 /// A located token as the PARSE hook sees it. Inference never inspects one, so

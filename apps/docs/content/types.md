@@ -79,6 +79,18 @@ let greet = (user: User) => "Hello, ${user.name}"
 let a = greet(ada) // => "Hello, Ada"
 ```
 
+A field with `?` may be absent. When you read it, you get an `Option`:
+
+```mochi
+type Item = { label: string, detail?: string }
+
+let plain : string -> Item = label => { label }
+let full : string -> string -> Item = (label, detail) => { label, detail }
+
+let a = plain("tea").detail // => None
+let b = full("tea", "green").detail // => Some("green")
+```
+
 Type names and type parameters start with a capital letter. A parameter goes in angle brackets:
 
 ```mochi
@@ -96,14 +108,14 @@ type Size = "small" | "medium" | "large"
 
 let pixels = (size: Size) => switch size {
   | "small" => 12
+  | "medium" => 16
   | "large" => 24
-  | _ => 16
 }
 
 let a = pixels("medium") // => 16
 ```
 
-A `switch` on strings needs a last case, `_`, also when the type lists them all. When you want the compiler to check each case, or when each case needs its own data, use [variants](variants).
+The compiler checks that the `switch` has every string of the type. For any other `string`, a `switch` needs a last case, `_`. When each case needs its own data, use [variants](variants).
 
 ## There is no any
 

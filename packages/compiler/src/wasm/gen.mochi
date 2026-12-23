@@ -1541,12 +1541,21 @@ let genArm = (ctx: Context.WasmCtx, arm, slot, srep, out, extra: [Code.WasmRep])
         extra: b.extra
       })
 
+// The type of a value with a branch of each type in `reps`. Branches that differ
+// are a mixed union when the type of the node says so (ADR 0217, 0271).
+let branchRep = (ctx: Context.WasmCtx, reps: [Code.WasmRep], sp) =>
+  let rep = reps |> Array.reduce((acc, r) => join(acc, r), RNever) in
+  let differ = reps
+    |> Array.find(r => r != rep && r != RNever)
+    |> Option.isSome in
+    differ && repAt(ctx, sp) == RStr ? RStr : rep
+
 // `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
 // blocks so arm k starts where block k ends. A dispatch on the tag enters the
 // first arm that can match; a failed test or guard falls to the next arm. This
 // is a backtracking automaton, so no arm's code is copied. Past the last arm
 // is 0x00 unreachable, which the exhaustiveness check makes dead.
-let genMatch = (ctx: Context.WasmCtx, scrut, arms, extra: [Code.WasmRep]) =>
+let genMatch = (ctx: Context.WasmCtx, scrut, arms, extra: [Code.WasmRep], sp) =>
   let gs = gen({ ...ctx, tail: false }, scrut, extra) in
   let se = extraOr(gs, extra) in
   // A failed scrutinee takes any type, as a failed `let` does, so its arms add
@@ -1570,8 +1579,7 @@ let genMatch = (ctx: Context.WasmCtx, scrut, arms, extra: [Code.WasmRep]) =>
         // A scrutinee that never returns leaves the arms dead: they are checked,
         // not emitted, since their tests would not validate on its local.
         Ok(s)
-      | (Ok(s), []) => let rep = gens
-          |> Array.reduce((r, g) => join(r, g.rep), RNever) in
+      | (Ok(s), []) => let rep = branchRep(ctx, gens |> map(g => g.rep), sp) in
         // An arm whose record fits the joined one but is another struct, as
         // a labeled default is (ADR 0195), converts before it leaves.
         let (fitted, ex) = indexed(gens)
@@ -1767,17 +1775,27 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
       pipeCall(left, right, fast, sp),
       extra
     )
-  | Ast.ETernary(c, t, f, _) => let branch = { ...ctx, depth: ctx.depth + 1 } in
+  | Ast.ETernary(c, t, f, sp) => let branch = {
+      ...ctx,
+      depth: ctx.depth + 1
+    } in
     let gc = genCond(ctx, c, extra) in
     let gt = gen(branch, t, extraOr(gc, extra)) in
     let gf = gen(branch, f, extraOr(gt, extraOr(gc, extra))) in
       switch (gc, gt, gf) {
-        | (Ok(a), Ok(b), Ok(d)) => let rep = join(b.rep, d.rep) in
+        | (Ok(a), Ok(b), Ok(d)) => let rep = branchRep(
+            ctx,
+            [b.rep, d.rep],
+            sp
+          ) in
+          let box = g => rep == RStr ? fitTo(ctx, g, rep) : g in
+          let b1 = box({ ...b, extra: d.extra }) in
+          let d1 = box({ ...d, extra: b1.extra }) in
             Ok(
               {
-                code: a.code ++ block(4, rep, b.code ++ [5] ++ d.code),
+                code: a.code ++ block(4, rep, b1.code ++ [5] ++ d1.code),
                 rep,
-                extra: d.extra
+                extra: d1.extra
               }
             )
         | _ => Err(errsOf(gc) ++ errsOf(gt) ++ errsOf(gf))
@@ -1842,7 +1860,7 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
           Ok({ code: g.code ++ [0], rep: RNever, extra: g.extra })
         | None => unsupported("field access '.${name}'", sp)
       }
-  | Ast.EMatch(scrut, arms, _) => genMatch(ctx, scrut, arms, extra)
+  | Ast.EMatch(scrut, arms, sp) => genMatch(ctx, scrut, arms, extra, sp)
   | Ast.EArr(elems, sp) => genArr(ctx, elems, extra, sp)
   | Ast.ERecur(args, sp) =>
     // Store the new values, then 0x0C br back to the loop's label.

@@ -10,6 +10,7 @@ import { noErrs } from "./infer-err.mochi"
 import { inferExpr, inferGroups } from "./infer-expr.mochi"
 import { initialCtx } from "./initial-env.mochi"
 import * as Start from "./initial-env.mochi"
+import { literalErrs } from "./literal-switches.mochi"
 import { letGroups } from "./let-groups.mochi"
 import { applyMarks } from "./marks.mochi"
 import { freeInType } from "./schemes.mochi"
@@ -112,7 +113,10 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
     noErrs
   ) in
   let (st2, errs1) = after->inferExprStmtsFrom(stmts, st1, errs) in
-    switch errs1 {
+  let errs2 = Array.length(errs1) == 0
+    ? after->literalErrs(stmts, imports.reg, st2)
+    : errs1 in
+    switch errs2 {
       | [] => Ok(
           {
             env: after.env,
@@ -123,7 +127,7 @@ export let inferProgram = (stmts, builtins, namespaces, open, imports: Start.Mod
             variants: st2.variants
           }
         )
-      | _ => Err(errs1)
+      | _ => Err(errs2)
     }
 
 // The schemes a module PUBLISHES: exported let/extern bindings and the ctors of

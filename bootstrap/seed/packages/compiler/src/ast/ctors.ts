@@ -18,7 +18,9 @@ import {
   _Map_delete,
   _Map_get,
   _Map_has,
+  _Map_keys,
   _Map_set,
+  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -53,7 +55,7 @@ import {
 
 import * as Ast from "./ast";
 
-const emptyRegistry: Registry = {
+export const emptyRegistry: Registry = {
   ctors: new Map<string, CtorInfo>(),
   types: new Map<string, string[]>(),
 };
@@ -384,16 +386,42 @@ const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PE
           : (() => {
               throw new Error("non-exhaustive match");
             })())(_Array_get(i, stmts));
-/**
- * The failing builder — check's entry point: duplicate-decl detection lives
- * here, at the single derivation, so no later pass can see a registry check
- * didn't vouch for.
- */
-export const buildRegistry: (stmts: Stmt[]) => Result<Registry, PErr> = (stmts: Stmt[]) =>
+const buildRegistry: (stmts: Stmt[]) => Result<Registry, PErr> = (stmts: Stmt[]) =>
   _Result_map(
     (reg: Registry) => seedRegDeclsFrom(builtinDeclsFor(stmts), 0, reg),
     buildLoop(stmts, 0, emptyRegistry),
   );
+const mergeMissing: <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _curry(
+  3,
+  <A, B>(keys: A[], from: Map<A, B>, into: Map<A, B>) =>
+    ((_v) =>
+      _v.length === 0
+        ? into
+        : _v.length >= 1
+          ? (([k, ...rest]) =>
+              _Option_match(
+                _Map_get(k, from),
+                () => mergeMissing(rest, from, into),
+                (v) => mergeMissing(rest, from, _Map_has(k, into) ? into : _Map_set(k, v, into)),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(keys),
+);
+const mergeRegistry = (own: Registry, imported: Registry): Registry => ({
+  ctors: mergeMissing(_Map_keys(imported.ctors), imported.ctors, own.ctors),
+  types: mergeMissing(_Map_keys(imported.types), imported.types, own.types),
+});
+const moduleRegistry$ = (stmts: Stmt[], imported: Registry): Result<Registry, PErr> =>
+  _Result_map((own: Registry) => mergeRegistry(own, imported), buildRegistry(stmts));
+/**
+ * The constructors that a module's patterns can name: its own, the builtins, and
+ * the ones it imports.
+ */
+export const moduleRegistry: _Curry<
+  [stmts: Stmt[], imported: Registry],
+  Result<Registry, PErr>
+> = _curry(2, moduleRegistry$);
 const exportedRegLoop = (stmts: Stmt[], i0: number, reg0: Registry): Registry => {
   let i: number = i0;
   let reg: Registry = reg0;

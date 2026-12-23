@@ -43,6 +43,7 @@ import {
   _Map_keys,
   _Option_contains,
   _Option_exists,
+  _Option_isNone,
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
@@ -74,7 +75,6 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../../ast/ast";
-import { slotExpr } from "../../ast/walk";
 import { exprSpan } from "../../ast/spans";
 import {
   recordBinder,
@@ -87,6 +87,8 @@ import {
   TyFn,
   TyVar,
   TyCon,
+  TyOneOf,
+  TySingleton,
   TyRecord,
   RowExtend,
   RowEmpty,
@@ -627,47 +629,89 @@ const parseJsxAtom: _Curry<
   ],
   Result<Option<[Expr, number]>, PErr>
 > = _curry(3, parseJsxAtom$);
-const inferJsxArrElems: <A, B, C>(
+const isChildType: (t: Ty) => boolean = (t: Ty) =>
+  ((_v) =>
+    _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
+      ? true
+      : _v._tag === "TyCon" && _v.name === "number" && _v.args.length === 0
+        ? true
+        : _v._tag === "TyCon" && _v.name === "VNode" && _v.args.length === 0
+          ? true
+          : _v._tag === "TySingleton"
+            ? true
+            : _v._tag === "TyOneOf"
+              ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isChildType(m), members)))(
+                  _v,
+                )
+              : false)(t);
+const inferJsxArrElems: <A, B, C, D>(
   elements: SeqElem[],
   st: A,
-  inferExpr: (a: Expr, b: A) => Result<[B, A], C>,
+  api: {
+    inferMixed: (a: Expr, b: (a: Ty) => boolean, c: A) => Result<[B, A], C>;
+    inferExpr: (a: Expr, b: A) => Result<[B, A], C>;
+  } & D,
 ) => Result<A, C> = _curry(
   3,
-  <A, B, C>(elements: SeqElem[], st: A, inferExpr: (a: Expr, b: A) => Result<[B, A], C>) =>
+  <A, B, C, D>(
+    elements: SeqElem[],
+    st: A,
+    api: {
+      inferMixed: (a: Expr, b: (a: Ty) => boolean, c: A) => Result<[B, A], C>;
+      inferExpr: (a: Expr, b: A) => Result<[B, A], C>;
+    } & D,
+  ) =>
     ((_v) =>
       _v.length === 0
         ? (Ok(st) as Result<A, C>)
         : _v.length >= 1
           ? (([el, ...rest]) =>
-              _Result_flatMap(
-                ([, st1]: [B, A]) => inferJsxArrElems(rest, st1, inferExpr),
-                inferExpr(slotExpr(el), st),
+              ((typed) =>
+                _Result_flatMap(([, st1]: [B, A]) => inferJsxArrElems(rest, st1, api), typed))(
+                ((_v) =>
+                  _v._tag === "SEExpr"
+                    ? (({ expr: child }) => api.inferMixed(child, isChildType, st))(_v)
+                    : _v._tag === "SESpread"
+                      ? (({ expr: items }) => api.inferExpr(items, st))(_v)
+                      : (() => {
+                          throw new Error("non-exhaustive match");
+                        })())(el),
               ))(_v)
           : (() => {
               throw new Error("non-exhaustive match");
             })())(elements),
 );
-const inferJsxChildren: <A, B, C>(
+const inferJsxChildren: <A, B, C, D>(
   children: Expr[],
   st: A,
-  inferExpr: (a: Expr, b: A) => Result<[B, A], C>,
+  api: {
+    inferMixed: (a: Expr, b: (a: Ty) => boolean, c: A) => Result<[B, A], C>;
+    inferExpr: (a: Expr, b: A) => Result<[B, A], C>;
+  } & D,
 ) => Result<A, C> = _curry(
   3,
-  <A, B, C>(children: Expr[], st: A, inferExpr: (a: Expr, b: A) => Result<[B, A], C>) =>
+  <A, B, C, D>(
+    children: Expr[],
+    st: A,
+    api: {
+      inferMixed: (a: Expr, b: (a: Ty) => boolean, c: A) => Result<[B, A], C>;
+      inferExpr: (a: Expr, b: A) => Result<[B, A], C>;
+    } & D,
+  ) =>
     ((_v) =>
       _v.length === 0
         ? (Ok(st) as Result<A, C>)
         : _v.length >= 1 && _v[0]._tag === "EArr"
           ? (([{ elements }, ...rest]) =>
               _Result_flatMap(
-                (st1: A) => inferJsxChildren(rest, st1, inferExpr),
-                inferJsxArrElems(elements, st, inferExpr),
+                (st1: A) => inferJsxChildren(rest, st1, api),
+                inferJsxArrElems(elements, st, api),
               ))(_v as [Extract<Expr[][number], { _tag: "EArr" }>, ...Expr[]])
           : _v.length >= 1
             ? (([child, ...rest]) =>
                 _Result_flatMap(
-                  ([, st1]: [B, A]) => inferJsxChildren(rest, st1, inferExpr),
-                  inferExpr(child, st),
+                  ([, st1]: [B, A]) => inferJsxChildren(rest, st1, api),
+                  api.inferExpr(child, st),
                 ))(_v)
             : (() => {
                 throw new Error("non-exhaustive match");
@@ -1171,8 +1215,10 @@ const inferJsxCall: <A>(
   restArgs: Expr[],
   st: St,
   api: {
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
   } & A,
 ) => Result<[Ty, St], BoundErr> = _curry(
   5,
@@ -1182,8 +1228,10 @@ const inferJsxCall: <A>(
     restArgs: Expr[],
     st: St,
     api: {
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
     } & A,
   ) =>
     _Result_flatMap(
@@ -1210,7 +1258,7 @@ const inferJsxCall: <A>(
                         return _Result_map(
                           (st4: St) =>
                             _tuple(zonk(to, st4), noteComponentProps(propsExpr, expectedRow, st4)),
-                          api.unify(propsForCheck, from, st3, exprSpan(propsExpr)),
+                          api.passTo(propsForCheck, from, st3, exprSpan(propsExpr)),
                         );
                       }
                       default: {
@@ -1244,7 +1292,7 @@ const inferJsxCall: <A>(
                   }
                 }
               },
-              inferJsxChildren(restArgs, st2, api.inferExpr),
+              inferJsxChildren(restArgs, st2, api),
             ),
           api.inferExpr(propsExpr, st1),
         ),
@@ -1262,8 +1310,10 @@ const inferJsxCallHook: <A, B>(
   origin: Option<string>,
   st: St,
   api: {
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
   } & B,
 ) => Result<Option<[Ty, St]>, BoundErr> = _curry(
   5,
@@ -1273,8 +1323,10 @@ const inferJsxCallHook: <A, B>(
     origin: Option<string>,
     st: St,
     api: {
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      inferMixed: (a: Expr, b: (a: Ty) => boolean, c: St) => Result<[Ty, St], BoundErr>;
     } & B,
   ) => {
     const $match = origin;
@@ -1390,10 +1442,12 @@ const propFieldsFrom: <A>(
       {
         const $loopMatch = row;
         if ($loopMatch._tag === "RowExtend") {
-          const { label, fieldType, rest } = $loopMatch;
+          const { label, fieldType, optional, rest } = $loopMatch;
           const $recur0 = rest;
           const $recur1 = api;
-          acc.push(`${label}: ${componentPropFieldTs(label, fieldType, api)}`);
+          acc.push(
+            `${label}${optional ? "?" : ""}: ${componentPropFieldTs(label, fieldType, api)}`,
+          );
           row = $recur0;
           api = $recur1;
           continue;
@@ -1407,7 +1461,12 @@ const propFieldsFrom: <A>(
   },
 );
 const hasField = (fields: string[], name: string): boolean =>
-  _Option_isSome(_Array_find((f: string) => _Str_startsWith(`${name}:`, f), fields));
+  _Option_isSome(
+    _Array_find(
+      (f: string) => _Str_startsWith(`${name}:`, f) || _Str_startsWith(`${name}?:`, f),
+      fields,
+    ),
+  );
 /**
  * An open prop row takes the conventional host extras rather than an index
  * signature, which would fight `onX: () => void` under `--strict`.

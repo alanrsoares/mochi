@@ -98,7 +98,7 @@ testEach("a literal switch that misses a value is an error", [
     src: "let f = s => switch s { | \"a\" => 1 | \"b\" => 2 }"
   },
   { label: "bool", src: "let f = b => switch b { | true => 1 }" }
-], c => has("check: ", errorOf(c.src)))
+], c => has("non-exhaustive switch", errorOf(c.src)))
 
 // `()` is the one value of `unit` (ADR 0054).
 

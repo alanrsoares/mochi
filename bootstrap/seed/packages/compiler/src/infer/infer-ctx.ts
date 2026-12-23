@@ -23,19 +23,9 @@ export type Ctx = {
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
-import {
-  Err,
-  Ok,
-  _Result_map,
-  _Set_fromArray,
-  _curry,
-  _keyOf,
-  _setAdd,
-  _tuple,
-} from "@mochi/compiler/runtime";
+import { Err, Ok, _Set_fromArray, _curry, _keyOf, _setAdd } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { typeSpan } from "../ast/spans";
 import * as Plugins from "../extensions/plugin";
 import { nameAliases, typeErr, typeErrHelp } from "./infer-err";
 import { typeExprToType } from "./schemes";
@@ -117,20 +107,6 @@ export const lowerAnnot: _Curry<
   [ctx: Ctx, te: TypeExpr, vars: Map<string, Ty>, st: St],
   [Ty, Map<string, Ty>, St]
 > = _curry(4, lowerAnnot$);
-const pinTo$ = (ctx: Ctx, te: TypeExpr, t: Ty, st: St): Result<[Ty, St], IErr> =>
-  (([annotT, , st1]: [Ty, Map<string, Ty>, St]) =>
-    _Result_map((st2: St) => _tuple(annotT, st2), fitsAt$(ctx, t, annotT, st1, typeSpan(te))))(
-    lowerAnnot$(ctx, te, new Map<string, Ty>(), st),
-  );
-/**
- * `t` pinned to a binding's annotation (ADR 0044, 0081). Do this before the
- * binding generalizes: a literal against a union then keeps the union and does
- * not widen to `string`.
- */
-export const pinTo: _Curry<
-  [ctx: Ctx, te: TypeExpr, t: Ty, st: St],
-  Result<[Ty, St], IErr>
-> = _curry(4, pinTo$);
 const withEnv$ = (ctx: Ctx, env: Map<string, Scheme>): Ctx => ({ ...ctx, env: env });
 /**
  * The same scope with another `env`.

@@ -182,6 +182,20 @@ test("importing one ctor still exhausts the whole owning type (ADR 0082)", async
   if (isErr(r)) expect(unwrapErr(r)[0]!.message).toContain("non-exhaustive");
 });
 
+test("a string union inside an imported variant closes a switch (ADR 0269)", () => {
+  const boxes =
+    'export type Size = "small" | "large"\nexport type Box = | Box(size: Size) | Empty\n';
+  const main = (arms: string) => ({
+    "/p/boxes.mochi": boxes,
+    "/p/main.mochi": `import * as B from "./boxes"\nlet f = b => switch b { | B.Empty => 0 ${arms} }\nlet g = (s: B.Size) => switch s { | "small" => 1 | "large" => 2 }\n`,
+  });
+  const one = '| B.Box("small") => 1';
+  expect(isErr(build(main(`${one} | B.Box("large") => 2`), "/p/main.mochi"))).toBe(false);
+  const r = build(main(one), "/p/main.mochi");
+  expect(isErr(r)).toBe(true);
+  if (isErr(r)) expect(unwrapErr(r)[0]!.message).toContain("'B.Box(\"large\")' is not matched");
+});
+
 test("a namespace import requires qualified ctor patterns (ADR 0082)", async () => {
   const files = {
     "/p/shapes.mochi": SHAPE,

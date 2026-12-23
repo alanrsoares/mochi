@@ -23,7 +23,6 @@ export type Published = {
 export type ImportErr = { message: string; start: number; end: number };
 export type Resolved = {
   mod: ModuleImports;
-  reg: Registry;
   keys: Map<string, string[]>;
   errors: StageErr[];
   clash: boolean;
@@ -93,7 +92,6 @@ import { atPath, resolveImport, typeErrAt } from "./load";
 
 const nothing: Resolved = {
   mod: noImports,
-  reg: { ctors: new Map<string, CtorInfo>(), types: new Map<string, string[]>() },
   keys: new Map<string, string[]>(),
   errors: [] as StageErr[],
   clash: false,
@@ -198,13 +196,16 @@ const withKeys = (
 };
 const withCtor = (name: string, info: CtorInfo, dep: Published, res: Resolved): Resolved => ({
   ...res,
-  reg: {
-    ctors: _Map_set(name, info, res.reg.ctors),
-    types: _Option_match(
-      _Map_get(info.owner, dep.reg.types),
-      () => res.reg.types,
-      (cs) => _Map_set(info.owner, cs, res.reg.types),
-    ),
+  mod: {
+    ...res.mod,
+    reg: {
+      ctors: _Map_set(name, info, res.mod.reg.ctors),
+      types: _Option_match(
+        _Map_get(info.owner, dep.reg.types),
+        () => res.mod.reg.types,
+        (cs) => _Map_set(info.owner, cs, res.mod.reg.types),
+      ),
+    },
   },
   keys: withKeys(name, name, dep.keys, res.keys),
 });
@@ -238,7 +239,7 @@ const importCtor = (name: string, span: SpanAt, dep: Published, res: Resolved): 
             )
           : (() => {
               throw new Error("non-exhaustive match");
-            })())(_tuple(_Map_get(name, dep.reg.ctors), _Map_get(name, res.reg.ctors)));
+            })())(_tuple(_Map_get(name, dep.reg.ctors), _Map_get(name, res.mod.reg.ctors)));
 const importName = (
   name: string,
   span: SpanAt,
@@ -311,28 +312,28 @@ const importAlias = (alias: string, dep: Option<Published>, res: Resolved): Reso
           ...res.mod,
           namespaces: _Map_set(alias, d.values, res.mod.namespaces),
           quals: _Map_set(alias, d.quals, res.mod.quals),
-        },
-        reg: {
-          ctors: reduce(
-            _curry(2, (acc: Map<string, CtorInfo>, k: string) => {
-              const $match$ = _Map_get(k, d.reg.ctors);
-              switch ($match$._tag) {
-                case "Some": {
-                  const { value: info } = $match$;
-                  return _Map_set(`${alias}.${k}`, info, acc);
+          reg: {
+            ctors: reduce(
+              _curry(2, (acc: Map<string, CtorInfo>, k: string) => {
+                const $match$ = _Map_get(k, d.reg.ctors);
+                switch ($match$._tag) {
+                  case "Some": {
+                    const { value: info } = $match$;
+                    return _Map_set(`${alias}.${k}`, info, acc);
+                  }
+                  case "None": {
+                    return acc;
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
                 }
-                case "None": {
-                  return acc;
-                }
-                default: {
-                  throw new Error("non-exhaustive match");
-                }
-              }
-            }),
-            res.reg.ctors,
-            _Map_keys(d.reg.ctors),
-          ),
-          types: mergeMap(d.reg.types, res.reg.types),
+              }),
+              res.mod.reg.ctors,
+              _Map_keys(d.reg.ctors),
+            ),
+            types: mergeMap(d.reg.types, res.mod.reg.types),
+          },
         },
         keys: reduce(
           _curry(2, (acc: Map<string, string[]>, k: string) =>
@@ -418,7 +419,7 @@ const typeModule$ = (
         }>,
       }
     : _Result_match(
-        checkAllWith(parsed.stmts, res.reg, res.mod.quals),
+        checkAllWith(parsed.stmts, res.mod.reg, res.mod.quals),
         (es) => ({
           errors: concat(
             missing,

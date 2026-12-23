@@ -209,6 +209,39 @@ describe("component prop contracts (ADR 0055)", () => {
     expect(isErr(extra)).toBe(true);
   });
 
+  // An element passes its props as a call passes an argument (ADR 0098).
+  const OPTIONAL = `
+    type BadgeProps = { label: string, size?: string }
+    type BoxProps = { children?: VNode }
+    let Badge = (p: BadgeProps) => <b className={p.size |> Option.unwrapOr("m")}>{p.label}</b>
+    let Tag = (~label: string, ~tone: string = "rose", ~n?: number) => <i title={tone}>{label}</i>
+    let Dot = (~tone: string = "gray") => <i title={tone} />
+    let Box = (p: BoxProps) => <p />
+  `;
+
+  it.each([
+    ['<Badge label="x" />', 'h(Badge, { label: "x" }, [])'],
+    ['<Badge label="x" size="l" />', 'h(Badge, { label: "x", size: "l" }, [])'],
+    ['<Tag label="x" />', 'h(Tag, { label: "x" }, [])'],
+    ['<Tag label="x" n={2} />', 'h(Tag, { label: "x", n: 2 }, [])'],
+    ["<Dot />", "h(Dot, {}, [])"],
+    ["<Box />", "h(Box, {}, [])"],
+    ["<Box><b /></Box>", 'h(Box, {}, [h("b", {}, [])])'],
+  ])("may leave out an optional prop: %s", (element, call) => {
+    const r = compile(`${OPTIONAL}\nlet el = ${element}`);
+    expect(isErr(r) ? r.error : r.value).toContain(call);
+  });
+
+  it.each([
+    ["<Badge />", "record missing field 'label'"],
+    ['<Badge label="x" sise="l" />', "record has extra field 'sise'"],
+    ['<Badge label="x" size={1} />', "cannot unify number with string"],
+    ["<Tag />", "record missing field 'label'"],
+  ])("still checks the other props: %s", (element, message) => {
+    const r = compile(`${OPTIONAL}\nlet el = ${element}`);
+    expect(isErr(r) ? r.error.map((d) => d.message) : []).toContain(message);
+  });
+
   it("`: a` externs still opt out of attr checking", () => {
     const src = `
       extern Icon : a = "./icon" "Icon"
@@ -227,6 +260,44 @@ describe("component prop contracts (ADR 0055)", () => {
     if (!isErr(r)) {
       expect(r.value).toContain('h("Fragment", {}, [])');
     }
+  });
+});
+
+// A child is text, a number or markup, and so is each branch in a child hole.
+describe("branches of a child (ADR 0271)", () => {
+  const PRE = 'type S = | A | B(number) | C\ntype U = "a" | "b"\n';
+  const errorsIn = (body: string) => {
+    const r = compile(`${PRE}let f = (c: bool, n: number, s: S, u: U) => ${body}`);
+    return isErr(r) ? r.error.map((d) => d.message) : [];
+  };
+
+  it.each([
+    '<p>{c ? "" : <b>x</b>}</p>',
+    "<p>{c ? <b>x</b> : n}</p>",
+    '<p>{c ? "none" : n}</p>',
+    '<p>{c ? "" : n > 1 ? n : <i />}</p>',
+    '<p>{switch s { | A => "" | B(x) => x | C => <i /> }}</p>',
+    '<p>{switch s { | A => "" | B(x) => c ? x : <i /> | C => "c" }}</p>',
+    '<>{c ? "" : <b>x</b>}</>',
+    "<p>{c ? u : <b>x</b>}{c ? n : u}</p>",
+  ])("may differ: %s", (body) => {
+    expect(errorsIn(body)).toEqual([]);
+  });
+
+  it.each([
+    ['<p>{c ? "" : true}</p>', 'cannot unify "" with bool'],
+    ['<p>{c ? "" : Some(1)}</p>', 'cannot unify "" with Option'],
+    ['c ? "" : <b />', 'cannot unify "" with VNode'],
+    ['<p>{let x = c ? "" : <b /> in x}</p>', 'cannot unify "" with VNode'],
+    ['<p title={c ? "" : n} />', 'cannot unify "" with number'],
+    ['<p>{c ? show(c ? "" : <b />) : ""}</p>', 'cannot unify "" with VNode'],
+    // A variable takes the type of the first branch, not every type of a child.
+    [
+      'let g = y => <p>{switch n { | 0 => "" | 1 => <b /> | _ => y }}{Str.toUpper(y)}</p> in g(<i />)',
+      "cannot unify string with VNode",
+    ],
+  ])("one type elsewhere: %s", (body, message) => {
+    expect(errorsIn(body).join("\n")).toContain(message);
   });
 });
 

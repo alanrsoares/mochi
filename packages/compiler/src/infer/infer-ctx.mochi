@@ -2,7 +2,6 @@
 // span.
 
 import * as Ast from "../ast/ast.mochi"
-import { typeSpan } from "../ast/spans.mochi"
 import * as Plugins from "../extensions/plugin.mochi"
 import { nameAliases, typeErr, typeErrHelp } from "./infer-err.mochi"
 import { typeExprToType } from "./schemes.mochi"
@@ -50,14 +49,6 @@ export let fitsAt = (ctx: Ctx, actual, expected, st: Types.St, sp) => switch fit
 /// annotations of one lambda share.
 export let lowerAnnot = (ctx: Ctx, te, vars, st: Types.St) =>
   typeExprToType(te, vars, st, ctx.aliasMap, Set.fromArray([]))
-
-/// `t` pinned to a binding's annotation (ADR 0044, 0081). Do this before the
-/// binding generalizes: a literal against a union then keeps the union and does
-/// not widen to `string`.
-export let pinTo = (ctx: Ctx, te, t, st: Types.St) =>
-  let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
-    ctx->fitsAt(t, annotT, st1, typeSpan(te))
-      |> Result.map(st2 => (annotT, st2))
 
 /// The same scope with another `env`.
 export let withEnv = (ctx: Ctx, env) => { ...ctx, env }

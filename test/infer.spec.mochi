@@ -4,6 +4,7 @@ import { assertEq, test, testEach } from "@mochi/test"
 import { errorOf, has, typeOf } from "./support.mochi"
 
 let shape = "type Shape = | Circle(float) | Rect(float, float)\n"
+let opt = "type Item = { name: string, note?: string }\n"
 let props = "type Props = { id?: string, n: number }\n"
 let toned = "let f = (~tone: string = \"rose\", ~size?: number) => tone\n"
 
@@ -98,6 +99,53 @@ testEach("annotations, optional fields and labels (ADR 0044, 0098)", [
     want: "{ a?: number }"
   },
   {
+    label: "a lambda returns a required value for an optional field",
+    src: opt ++ "let x : string -> Item = name => { name, note: \"n\" }",
+    want: "string -> { name: string, note?: string }"
+  },
+  {
+    label: "a lambda omits an optional field after two parameters",
+    src: opt ++ "let x : string -> number -> Item = (name, n) => { name }",
+    want: "string -> number -> { name: string, note?: string }"
+  },
+  {
+    label: "a lambda that returns a lambda",
+    src: opt
+      ++ "let x : string -> number -> Item = name => n => { name, note: show(n) }",
+    want: "string -> number -> { name: string, note?: string }"
+  },
+  {
+    label: "a local lambda",
+    src: opt
+      ++ "let x = let f : string -> Item = name => { name, note: \"n\" } in f(\"a\").note",
+    want: "Option<string>"
+  },
+  {
+    label: "a generic lambda returns its parameter",
+    src: "let x : a -> a = v => v",
+    want: "'a -> 'a"
+  },
+  {
+    label: "a generic lambda that calls itself",
+    src: "let x : a -> number -> a = (v, n) => n == 0 ? v : x(v, n - 1)",
+    want: "'a -> number -> 'a"
+  },
+  {
+    label: "a generic lambda omits an optional field",
+    src: "type Box<A> = { v: A, n?: number }\nlet x : a -> Box<a> = v => { v }",
+    want: "'a -> { v: 'a, n?: number }"
+  },
+  {
+    label: "a lambda that calls itself returns a string union",
+    src: "type S = \"a\" | \"b\"\nlet x : number -> S = n => n == 0 ? \"a\" : n == 1 ? \"b\" : x(n - 2)",
+    want: "number -> \"a\" | \"b\""
+  },
+  {
+    label: "a record reads its own optional field",
+    src: "type N = { size?: number, get: unit -> number }\nlet x : N = { size: 2, get: () => x.size + 1 }",
+    want: "{ size?: number, get: () -> number }"
+  },
+  {
     label: "optional field read",
     src: "type P = { id?: string }\nlet x = (p: P) => p.id",
     want: "{ id?: string } -> Option<string>"
@@ -154,6 +202,28 @@ testEach("a program does not type", [
     label: "optional value for a required field",
     src: "type Opt = { x?: number }\ntype Req = { x: number }\nlet o : Opt = {}\nlet bad : Req = o",
     want: "x"
+  },
+  {
+    label: "a lambda that returns a field the type does not have",
+    src: opt ++ "let bad : string -> Item = name => { name, noted: 1 }",
+    want: "record has extra field 'noted'"
+  },
+  {
+    label: "a lambda that omits a required field",
+    src: opt ++ "let bad : string -> Item = name => { note: name }",
+    want: "record missing field 'name'"
+  },
+  {
+    label: "a recursive lambda that reads its result as required",
+    src: opt
+      ++ "let bad : number -> Item = n => n == 0 ? { name: \"\", note: \"\" } : bad(n - 1)",
+    want: "record field 'note' is required but optional"
+  },
+  {
+    label: "a function value keeps its own result type",
+    src: opt
+      ++ "let mk = (name: string) => { name, note: \"n\" }\nlet bad : string -> Item = mk",
+    want: "record field 'note' is required but optional"
   },
   {
     label: "missing required label",

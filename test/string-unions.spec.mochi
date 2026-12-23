@@ -1,0 +1,124 @@
+// A `switch` over a string union is exhaustive when it names every member (ADR 0269).
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, errorsOf, has, isFormatted } from "./support.mochi"
+
+type Size = "small" | "large"
+type Shape =
+  | Box(size: Size, count: number)
+  | Dot
+
+let pixels = (size: Size) => switch size { | "small" => 1 | "large" => 2 }
+
+test("every member is every value", () =>
+  assertEq([1, 2], [pixels("small"), pixels("large")]))
+
+let area = (shape: Shape) => switch shape {
+  | Box("small", n) => n
+  | Box("large", 0) => 0
+  | Box("large", n) => n * 4
+  | Dot => 1
+}
+let pair = (a: Size, b: Option<Size>) => switch (a, b) {
+  | ("small", None) => 1
+  | ("large", None) => 2
+  | (_, Some("small")) => 3
+  | (_, Some("large")) => 4
+}
+
+test("a union inside a constructor or a tuple closes too", () => {
+  assertEq(
+    [3, 0, 8, 1],
+    [
+      area(Box("small", 3)),
+      area(Box("large", 0)),
+      area(Box("large", 2)),
+      area(Dot)
+    ]
+  );
+  assertEq(
+    [1, 2, 3, 4],
+    [
+      pair("small", None),
+      pair("large", None),
+      pair("large", Some("small")),
+      pair("small", Some("large"))
+    ]
+  )
+})
+
+let types = "type Size = \"small\" | \"large\"\ntype Shape = | Box(Size, number) | Dot\ntype Row = { size: Size, n: number }\n"
+
+testEach("the error names a missing member", [
+  {
+    label: "at the top",
+    src: "let f = (s: Size) => switch s { | \"small\" => 1 }",
+    want: "\"large\""
+  },
+  {
+    label: "a guarded arm proves nothing",
+    src: "let f = (s: Size) => switch s { | \"small\" when 1 > 2 => 1 | \"large\" => 2 }",
+    want: "\"small\""
+  },
+  {
+    label: "in a constructor",
+    src: "let f = (s: Shape) => switch s { | Box(\"small\", _) => 1 | Dot => 2 }",
+    want: "Box(\"large\", _)"
+  },
+  {
+    label: "in an Option",
+    src: "let f = (s: Option<Size>) => switch s { | Some(\"large\") => 1 | None => 2 }",
+    want: "Some(\"small\")"
+  },
+  {
+    label: "in a tuple",
+    src: "let f = (a: Size, b: Size) => switch (a, b) { | (\"small\", _) => 1 | (\"large\", \"small\") => 2 }",
+    want: "(\"large\", \"large\")"
+  },
+  {
+    label: "in a record",
+    src: "let f = (r: Row) => switch r { | { size: \"small\" } => 1 }",
+    want: "{ size: \"large\" }"
+  },
+  {
+    label: "in an array",
+    src: "let f = (xs: [Size]) => switch xs { | [] => 0 | [\"small\", ..._] => 1 }",
+    want: "[\"large\"]"
+  },
+  {
+    label: "a gap beside a member",
+    src: "let f = (s: Shape) => switch s { | Box(\"small\", _) => 1 | Box(\"large\", 0) => 2 | Dot => 3 }",
+    want: "Box(\"large\", 1)"
+  }
+], row =>
+  has(
+    "non-exhaustive switch: '${row.want}' is not matched",
+    errorOf(types ++ row.src)
+  ))
+
+test("a string that is not a union has always one more value", () => {
+  assertEq(
+    "type: non-exhaustive switch: '\"\"' is not matched",
+    errorOf("let f = s => switch s { | \"a\" => 1 | \"b\" => 2 }")
+  );
+  assertEq(
+    "type: non-exhaustive switch: '\"\"' is not matched",
+    errorOf("let f = (s: string) => switch s { | \"a\" => 1 | \"b\" => 2 }")
+  )
+})
+
+test("each switch reports its own gap", () =>
+  assertEq(
+    [
+      "type: non-exhaustive switch: '\"large\"' is not matched",
+      "type: non-exhaustive switch: '\"small\"' is not matched"
+    ],
+    errorsOf(
+      types
+        ++ "let f = (s: Size) => switch s { | \"small\" => 1 }\nlet g = (s: Size) => switch s { | \"large\" => 1 }"
+    )
+  ))
+
+test("the formatter keeps a switch with no catch-all", () =>
+  isFormatted(
+    "type Size = \"small\" | \"large\"\nlet f = (s: Size) => switch s { | \"small\" => 1 | \"large\" => 2 }\n"
+  ))

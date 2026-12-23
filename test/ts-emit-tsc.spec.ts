@@ -28,6 +28,24 @@ let go = (_, n, _) => n > 3 ? n : go(0, n + 1, "x")
 export let out = go(0, 0, "")
 let shown = (~size = 1, ~name?) => switch name { | Some(n) => n ++ show(size + 1) | None => "" }
 export let text = shown(~name = "a")`,
+  // ADR 0269: every member of a string union is an arm, so there is no catch-all.
+  stringUnionSwitch: `
+type Size = "small" | "large"
+type Shape = | Box(size: Size, count: number) | Dot
+let pixels = (size: Size) => switch size { | "small" => 1 | "large" => 2 }
+let area = (shape: Shape) => switch shape { | Box("small", n) => n | Box("large", n) => n * 4 | Dot => 1 }
+let pair = (a: Size, b: Option<Size>) => switch (a, b) { | (_, None) => 0 | ("small", Some("small")) => 1 | (_, Some("large")) => 2 | ("large", Some("small")) => 3 }
+let total : number = pixels("small") + area(Box("large", 2)) + pair("large", None)`,
+  // ADR 0270: a lambda returns a record that has or omits an optional field.
+  optionalFieldResult: `
+type Item = { label: string, detail?: string }
+let item : string -> number -> Item = (label, n) => { label, detail: show(n) }
+let curried : string -> number -> Item = label => n => { label, detail: show(n) }
+let bare : string -> Item = label => { label }
+let each : Option<string> -> Item = o => switch o { | Some(d) => { label: "s", detail: d } | None => { label: "n", detail: "none" } }
+let local = (k: number) => let f : string -> Item = label => { label, detail: show(k) } in Array.map(f, ["a", "b"]) |> Array.map((i: Item) => i.detail)
+let part = item("p")
+let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b").detail, each(Some("d")).detail, local(4))`,
   // An aliased element before a rest reads the array twice (`$arr` defaults).
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
@@ -488,6 +506,7 @@ let Button : Props -> VNode = props => <button>{props.body}{props.label}</button
 let Curried : Props -> string -> VNode = (props, suffix) => <div>{props.label ++ suffix}</div>
 let child = <span />
 let app = Button({ label: "Save", disabled: false, body: child })
+let Tag = (~label: string, ~tone: string = "rose", ~size?: number) => <i title={tone}>{label}</i>
 `,
         { runtimeImport: RUNTIME_IMPORT, dtsTypeNames: { VNode: 'import("preact").VNode' } },
       ),
@@ -497,9 +516,12 @@ let app = Button({ label: "Save", disabled: false, body: child })
     `${DIR}jsx-consumer.ts`,
     `
 import type { VNode } from "preact";
-import { Button, Curried, app, child } from "./jsx";
+import { Button, Curried, Tag, app, child } from "./jsx";
 const props = { label: "Save", disabled: false, body: child };
 const nodes: VNode[] = [app, Button(props), Curried(props)("!"), Curried(props, "!")];
+const tags: VNode[] = [Tag({ label: "a" }), Tag({ label: "a", tone: "b", size: 1 })];
+// @ts-expect-error A label with no default is required.
+Tag({ tone: "b" });
 // @ts-expect-error JSX results must not accept an arbitrary scalar.
 const badNode: typeof app = 42;
 // @ts-expect-error The checked prop contract survives the host mapping.

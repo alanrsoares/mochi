@@ -45,7 +45,16 @@ A child is markup, a string or a number. Use `show` for other values.
 
 ## Conditions
 
-Both sides of a condition must be markup. `<></>` is the empty markup:
+In the braces of a child, each side of a condition can be markup, a string or a number. The empty string shows nothing:
+
+```mochi
+let Inbox = props =>
+  <p>Inbox {props.count == 0 ? "" : <b>{props.count}</b>}</p>
+
+let app = <Inbox count={3} />
+```
+
+In all other places, both sides must have the same type. `<></>` is the empty markup:
 
 ```mochi
 let Badge = props => props.count > 0 ? <b>{props.count}</b> : <></>
@@ -85,6 +94,15 @@ let Button = (props: ButtonProps) =>
   <button onClick={props.onClick}>{props.label}</button>
 
 let app = <Button label="Save" onClick={() => ()} />
+```
+
+An element can leave out a prop that has a `?` or a default value:
+
+```mochi
+let Badge = (~label: string, ~tone: string = "gray", ~count?: number) =>
+  <b className={tone}>{label} {count |> Option.mapOr("", show)}</b>
+
+let app = <p><Badge label="Inbox" count={3} /> <Badge label="Sent" tone="blue" /></p>
 ```
 
 ## What it compiles to

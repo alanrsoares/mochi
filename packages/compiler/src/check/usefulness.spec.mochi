@@ -13,27 +13,38 @@ let lightReg = {
 }
 let emptyReg = { ctors: #{}, types: #{} }
 
-test("all variant constructors are exhaustive", () => switch U.checkExhaustiveM([Ast.PCtor("Red", [], None, sp), Ast.PCtor("Green", [], None, sp), Ast.PCtor("Blue", [], None, sp)], lightReg) {
+test("all variant constructors are exhaustive", () => switch U.checkExhaustiveM([Ast.PCtor("Red", [], None, sp), Ast.PCtor("Green", [], None, sp), Ast.PCtor("Blue", [], None, sp)], U.StrNamed, lightReg) {
   | U.ExOk => true |> ok
   | _ => false |> ok
 })
 
-test("a missing variant produces a constructor witness", () => switch U.checkExhaustiveM([Ast.PCtor("Red", [], None, sp)], lightReg) {
+test("a missing variant produces a constructor witness", () => switch U.checkExhaustiveM([Ast.PCtor("Red", [], None, sp)], U.StrNamed, lightReg) {
   | U.ExWitness(w) => w |> U.showWitness |> assertEq("Green")
   | _ => false |> ok
 })
 
-test("both boolean patterns are exhaustive", () => switch U.checkExhaustiveM([Ast.PBool(true, sp), Ast.PBool(false, sp)], emptyReg) {
+test("both boolean patterns are exhaustive", () => switch U.checkExhaustiveM([Ast.PBool(true, sp), Ast.PBool(false, sp)], U.StrNamed, emptyReg) {
   | U.ExOk => true |> ok
   | _ => false |> ok
 })
 
-test("array empty plus rest covers every length", () => switch U.checkExhaustiveM([Ast.PArr([], None, sp), Ast.PArr([Ast.PBind("head", sp)], Some(Ast.PBind("tail", sp)), sp)], emptyReg) {
+test("array empty plus rest covers every length", () => switch U.checkExhaustiveM([Ast.PArr([], None, sp), Ast.PArr([Ast.PBind("head", sp)], Some(Ast.PBind("tail", sp)), sp)], U.StrNamed, emptyReg) {
   | U.ExOk => true |> ok
   | _ => false |> ok
 })
 
-test("a literal number arm leaves a concrete witness", () => switch U.checkExhaustiveM([Ast.PLit(0, "0", sp)], emptyReg) {
+test("a literal number arm leaves a concrete witness", () => switch U.checkExhaustiveM([Ast.PLit(0, "0", sp)], U.StrNamed, emptyReg) {
   | U.ExWitness(w) => w |> U.showWitness |> assertEq("1")
   | _ => false |> ok
 })
+
+test("a string column is open unless its type names every string", () =>
+  let arms = [Ast.PStr("a", { start: 1, end: 4 })] in
+  let gap = members => switch U.checkExhaustiveM(arms, U.StrMembers(members), emptyReg) {
+    | U.ExWitness(w) => U.showWitness(w)
+    | _ => "none"
+  } in
+    assertEq(
+      ["\"\"", "\"b\"", "none"],
+      [gap(#{}), gap(#{ "1:4": ["a", "b"] }), gap(#{ "1:4": ["a"] })]
+    ))

@@ -54,7 +54,7 @@ const rewriteJsxTagToRef = (src: string, tagStart: number, tag: string): string 
 const toItem = ({ label, kind, detail }: QueryCompletionItem): CompletionItem => ({
   label,
   kind: kind as CompletionKind,
-  detail: detail._tag === "Some" ? detail.value : undefined,
+  detail,
 });
 
 const toItems = (items: readonly QueryCompletionItem[]): CompletionItem[] => items.map(toItem);

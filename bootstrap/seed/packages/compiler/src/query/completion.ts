@@ -6,7 +6,7 @@ import type { AttrTrigger } from "./trigger";
 /**
  * `kind` is "value", "member", "field", "method", "literal", "type" or "ctor".
  */
-export type CompletionItem = { label: string; kind: string; detail: Option<string> };
+export type CompletionItem = { label: string; kind: string; detail?: string };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
@@ -38,20 +38,20 @@ import { builtins, namespaces } from "../prelude/prelude.gen";
 import { outlineOf } from "./outline";
 import * as Trigger from "./trigger";
 
+const item$ = (kind: string, detail: string, label: string): CompletionItem => ({
+  label: label,
+  kind: kind,
+  detail: detail,
+});
+const item: _Curry<[kind: string, detail: string, label: string], CompletionItem> = _curry(
+  3,
+  item$,
+);
+const bareItem = (kind: string, label: string): CompletionItem => ({ label: label, kind: kind });
 const itemsOf = (kind: string, detail: string, labels: string[]): CompletionItem[] =>
-  map(
-    (label: string) => ({ label: label, kind: kind, detail: Some(detail) as Option<string> }),
-    labels,
-  );
+  map(item(kind, detail), labels);
 const memberItems$ = (receiver: string, labels: string[]): CompletionItem[] =>
-  map(
-    (label: string) => ({
-      label: label,
-      kind: "member",
-      detail: Some(`${receiver}.${label}`) as Option<string>,
-    }),
-    labels,
-  );
+  map((label: string) => item$("member", `${receiver}.${label}`, label), labels);
 /**
  * The members `labels` of the namespace that `receiver` names.
  */
@@ -85,10 +85,10 @@ const fieldItem: (_0: [string, Ty]) => CompletionItem = ([label, ty]: [string, T
   const $match = ty;
   switch ($match._tag) {
     case "TyFn": {
-      return { label: label, kind: "method", detail: Some("method") as Option<string> };
+      return item$("method", "method", label);
     }
     default: {
-      return { label: label, kind: "field", detail: None as Option<string> };
+      return bareItem("field", label);
     }
   }
 };
@@ -221,11 +221,7 @@ const importItems: (s: Stmt) => CompletionItem[] = (s: Stmt) => {
 };
 const declItems: (stmts: Stmt[]) => CompletionItem[] = (stmts: Stmt[]) =>
   map(
-    (s: DocSym) => ({
-      label: s.name,
-      kind: s.kind,
-      detail: Some(_Option_unwrapOr(s.kind, s.detail)) as Option<string>,
-    }),
+    (s: DocSym) => item$(s.kind, _Option_unwrapOr(s.kind, s.detail), s.name),
     filter((s: DocSym) => s.kind === "type" || s.kind === "ctor", outlineOf(stmts)),
   );
 const valueItems$ = (stmts: Stmt[], locals: string[]): CompletionItem[] =>

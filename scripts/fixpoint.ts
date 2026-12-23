@@ -82,6 +82,7 @@ const MODULES = [
   "packages/compiler/src/infer/initial-env",
   "packages/compiler/src/infer/let-groups",
   "packages/compiler/src/infer/infer-expr",
+  "packages/compiler/src/infer/literal-switches",
   "packages/compiler/src/infer/infer",
   "packages/compiler/src/codegen/literals",
   "packages/compiler/src/codegen/pattern",

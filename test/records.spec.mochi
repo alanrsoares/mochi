@@ -101,7 +101,10 @@ testEach("a record arm lowers to field tests and a destructure", [
 
 test("only a literal field needs a catch-all", () => {
   assertEq("", errorOf("let f = p => switch p { | { x, y } => add(x, y) }"));
-  has("check: ", errorOf("let f = p => switch p { | { status: \"ok\" } => 1 }"))
+  has(
+    "non-exhaustive switch",
+    errorOf("let f = p => switch p { | { status: \"ok\" } => 1 }")
+  )
 })
 
 test("a record pattern types its subject as an open row", () =>
