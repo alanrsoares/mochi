@@ -31,7 +31,6 @@ import {
   _Array_append,
   _Array_flatMap,
   _Array_get,
-  _Option_match,
   _Option_unwrapOr,
   _Str_length,
   _Str_split,
@@ -107,25 +106,25 @@ const joinFrom: <A>(sep: A, parts: A[], i: number, acc: A[]) => A[] = _curry(
   4,
   <A>(sep: A, parts: A[], i: number, acc: A[]) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, parts);
-        if ($loopMatch._tag === "None") {
-          return acc;
+      if (Number.isInteger(i) && i >= 0 && i < parts.length) {
+        {
+          const $loopMatch = parts[i];
+          {
+            const p = $loopMatch;
+            const $recur0 = sep;
+            const $recur1 = parts;
+            const $recur2 = i + 1;
+            const $recur3 =
+              i === 0 ? _Array_append(p, acc) : _Array_append(p, _Array_append(sep, acc));
+            sep = $recur0;
+            parts = $recur1;
+            i = $recur2;
+            acc = $recur3;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: p } = $loopMatch;
-          const $recur0 = sep;
-          const $recur1 = parts;
-          const $recur2 = i + 1;
-          const $recur3 =
-            i === 0 ? _Array_append(p, acc) : _Array_append(p, _Array_append(sep, acc));
-          sep = $recur0;
-          parts = $recur1;
-          i = $recur2;
-          acc = $recur3;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },
@@ -148,20 +147,20 @@ const consParts = (parts: Doc[], i: number, m: string, tail: Work): Work => {
     if (k < 0) {
       return w;
     } else {
-      {
-        const $loopMatch = _Array_get(k, parts);
-        if ($loopMatch._tag === "None") {
-          return w;
+      if (Number.isInteger(k) && k >= 0 && k < parts.length) {
+        {
+          const $loopMatch = parts[k];
+          {
+            const d = $loopMatch;
+            const $recur0: number = k - 1;
+            const $recur1: Work = WCons({ i: i, m: m, d: d }, w);
+            k = $recur0;
+            w = $recur1;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: d } = $loopMatch;
-          const $recur0: number = k - 1;
-          const $recur1: Work = WCons({ i: i, m: m, d: d }, w);
-          k = $recur0;
-          w = $recur1;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return w;
       }
     }
   }
@@ -317,20 +316,20 @@ const consItems = (items: Item[], tail: Work): Work => {
     if (k < 0) {
       return w;
     } else {
-      {
-        const $loopMatch = _Array_get(k, items);
-        if ($loopMatch._tag === "None") {
-          return w;
+      if (Number.isInteger(k) && k >= 0 && k < items.length) {
+        {
+          const $loopMatch = items[k];
+          {
+            const it = $loopMatch;
+            const $recur0: number = k - 1;
+            const $recur1: Work = WCons(it, w);
+            k = $recur0;
+            w = $recur1;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: it } = $loopMatch;
-          const $recur0: number = k - 1;
-          const $recur1: Work = WCons(it, w);
-          k = $recur0;
-          w = $recur1;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return w;
       }
     }
   }

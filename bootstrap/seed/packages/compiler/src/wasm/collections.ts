@@ -20,10 +20,8 @@ import {
   _Option_mapOr,
   _Option_match,
   _curry,
-  _done,
   _keyOf,
   _list,
-  _recur,
   concat,
   eq,
   filter,
@@ -246,53 +244,40 @@ const lowerListLit = (elems: SeqElem[], sp: SpanAt): Expr => {
   let i: number = n - 1;
   let acc: Expr = Ast.ERef("prelude:List.empty", n === 0 ? sp : synSpan(sp, 0));
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "Some" && _v.value._tag === "SEExpr"
-        ? (({ value: { expr: x } }) =>
-            _recur(
-              i - 1,
-              Ast.ECall(
-                Ast.ERef("prelude:List.lcons", synSpan(sp, 3 * i + 1)),
-                [Ast.ELambda([] as LamParam[], x, synSpan(sp, 3 * i + 2)), acc],
-                None as Option<string>,
-                at(i),
-              ),
-            ))(
-            _v as Extract<Option<SeqElem>, { _tag: "Some" }> & {
-              value: Extract<
-                Extract<Option<SeqElem>, { _tag: "Some" }>["value"],
-                { _tag: "SEExpr" }
-              >;
-            },
-          )
-        : _v._tag === "Some" && _v.value._tag === "SESpread"
-          ? (({ value: { expr: x } }) =>
-              _recur(
-                i - 1,
-                Ast.ECall(
-                  Ast.ERef("prelude:List.lspread", synSpan(sp, 3 * i + 1)),
-                  [Ast.ELambda([] as LamParam[], x, synSpan(sp, 3 * i + 2)), acc],
-                  None as Option<string>,
-                  at(i),
-                ),
-              ))(
-              _v as Extract<Option<SeqElem>, { _tag: "Some" }> & {
-                value: Extract<
-                  Extract<Option<SeqElem>, { _tag: "Some" }>["value"],
-                  { _tag: "SESpread" }
-                >;
-              },
-            )
-          : _v._tag === "None"
-            ? _done(acc)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(_Array_get(i, elems));
-    if (_step._tag === "recur") {
-      [i, acc] = _step.args;
-      continue;
+    if (Number.isInteger(i) && i >= 0 && i < elems.length) {
+      {
+        const $loopMatch = elems[i];
+        if ($loopMatch._tag === "SEExpr") {
+          const { expr: x } = $loopMatch;
+          const $recur0: number = i - 1;
+          const $recur1: Expr = Ast.ECall(
+            Ast.ERef("prelude:List.lcons", synSpan(sp, 3 * i + 1)),
+            [Ast.ELambda([] as LamParam[], x, synSpan(sp, 3 * i + 2)), acc],
+            None as Option<string>,
+            at(i),
+          );
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+        if ($loopMatch._tag === "SESpread") {
+          const { expr: x } = $loopMatch;
+          const $recur0: number = i - 1;
+          const $recur1: Expr = Ast.ECall(
+            Ast.ERef("prelude:List.lspread", synSpan(sp, 3 * i + 1)),
+            [Ast.ELambda([] as LamParam[], x, synSpan(sp, 3 * i + 2)), acc],
+            None as Option<string>,
+            at(i),
+          );
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+        throw new Error("non-exhaustive match");
+      }
+    } else {
+      return acc;
     }
-    return _step.value;
   }
 };
 const lazyArm: <A>(

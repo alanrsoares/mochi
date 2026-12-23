@@ -292,26 +292,26 @@ const typeEqList = (as_: Ty[], bs: Ty[], i: number): boolean => {
 };
 const memberEqIn = (t: Ty, xs: Ty[], i: number): boolean => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, xs);
-      if ($loopMatch._tag === "None") {
-        return false;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: x } = $loopMatch;
-        if (typeEq(t, x)) {
-          return true;
-        } else {
-          const $recur0 = t;
-          const $recur1 = xs;
-          const $recur2 = i + 1;
-          t = $recur0;
-          xs = $recur1;
-          i = $recur2;
-          continue;
+    if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+      {
+        const $loopMatch = xs[i];
+        {
+          const x = $loopMatch;
+          if (typeEq(t, x)) {
+            return true;
+          } else {
+            const $recur0 = t;
+            const $recur1 = xs;
+            const $recur2 = i + 1;
+            t = $recur0;
+            xs = $recur1;
+            i = $recur2;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return false;
     }
   }
 };
@@ -377,35 +377,35 @@ const rowEq = (a: Row, b: Row): boolean => {
 };
 const flattenUnionFrom = (members: Ty[], acc: Ty[], i: number): Ty[] => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, members);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: t } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < members.length) {
+      {
+        const $loopMatch = members[i];
         {
-          const $loopMatch = t;
-          if ($loopMatch._tag === "TyOneOf") {
-            const { members: ms } = $loopMatch;
+          const t = $loopMatch;
+          {
+            const $loopMatch = t;
+            if ($loopMatch._tag === "TyOneOf") {
+              const { members: ms } = $loopMatch;
+              const $recur0 = members;
+              const $recur1 = flattenUnionFrom(ms, acc, 0);
+              const $recur2 = i + 1;
+              members = $recur0;
+              acc = $recur1;
+              i = $recur2;
+              continue;
+            }
             const $recur0 = members;
-            const $recur1 = flattenUnionFrom(ms, acc, 0);
+            const $recur1 = memberEqIn(t, acc, 0) ? acc : _Array_append(t, acc);
             const $recur2 = i + 1;
             members = $recur0;
             acc = $recur1;
             i = $recur2;
             continue;
           }
-          const $recur0 = members;
-          const $recur1 = memberEqIn(t, acc, 0) ? acc : _Array_append(t, acc);
-          const $recur2 = i + 1;
-          members = $recur0;
-          acc = $recur1;
-          i = $recur2;
-          continue;
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -553,26 +553,26 @@ const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _cu
   3,
   <A>(f: (a: A) => boolean, xs: A[], i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, xs);
-        if ($loopMatch._tag === "None") {
-          return false;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (f(x)) {
-            return true;
-          } else {
-            const $recur0 = f;
-            const $recur1 = xs;
-            const $recur2 = i + 1;
-            f = $recur0;
-            xs = $recur1;
-            i = $recur2;
-            continue;
+      if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+        {
+          const $loopMatch = xs[i];
+          {
+            const x = $loopMatch;
+            if (f(x)) {
+              return true;
+            } else {
+              const $recur0 = f;
+              const $recur1 = xs;
+              const $recur2 = i + 1;
+              f = $recur0;
+              xs = $recur1;
+              i = $recur2;
+              continue;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return false;
       }
     }
   },
@@ -1035,58 +1035,68 @@ const isLitOnlyUnion: (members: Ty[]) => boolean = (members: Ty[]) =>
  */
 const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, ids);
-      if ($loopMatch._tag === "None") {
-        return st;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: id } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < ids.length) {
+      {
+        const $loopMatch = ids[i];
         {
-          const $loopMatch = idGet(id, st.tv);
-          if ($loopMatch._tag === "Some") {
-            const { value: t } = $loopMatch;
-            {
-              const $loopMatch = resolve$(t, st);
-              if ($loopMatch._tag === "TySingleton") {
-                const { base, value } = $loopMatch;
-                {
-                  const $loopMatch = lit;
-                  if ($loopMatch._tag === "TySingleton") {
-                    const { base: lbase, value: lvalue } = $loopMatch;
-                    if (base === lbase && value === lvalue) {
-                      const $recur0 = ids;
-                      const $recur1 = i + 1;
-                      const $recur2 = lit;
-                      const $recur3 = { ...st, tv: idSet(id, tPrim(base), st.tv) };
-                      ids = $recur0;
-                      i = $recur1;
-                      lit = $recur2;
-                      st = $recur3;
-                      continue;
-                    } else {
-                      const $recur0 = ids;
-                      const $recur1 = i + 1;
-                      const $recur2 = lit;
-                      const $recur3 = st;
-                      ids = $recur0;
-                      i = $recur1;
-                      lit = $recur2;
-                      st = $recur3;
-                      continue;
+          const id = $loopMatch;
+          {
+            const $loopMatch = idGet(id, st.tv);
+            if ($loopMatch._tag === "Some") {
+              const { value: t } = $loopMatch;
+              {
+                const $loopMatch = resolve$(t, st);
+                if ($loopMatch._tag === "TySingleton") {
+                  const { base, value } = $loopMatch;
+                  {
+                    const $loopMatch = lit;
+                    if ($loopMatch._tag === "TySingleton") {
+                      const { base: lbase, value: lvalue } = $loopMatch;
+                      if (base === lbase && value === lvalue) {
+                        const $recur0 = ids;
+                        const $recur1 = i + 1;
+                        const $recur2 = lit;
+                        const $recur3 = { ...st, tv: idSet(id, tPrim(base), st.tv) };
+                        ids = $recur0;
+                        i = $recur1;
+                        lit = $recur2;
+                        st = $recur3;
+                        continue;
+                      } else {
+                        const $recur0 = ids;
+                        const $recur1 = i + 1;
+                        const $recur2 = lit;
+                        const $recur3 = st;
+                        ids = $recur0;
+                        i = $recur1;
+                        lit = $recur2;
+                        st = $recur3;
+                        continue;
+                      }
                     }
+                    const $recur0 = ids;
+                    const $recur1 = i + 1;
+                    const $recur2 = lit;
+                    const $recur3 = st;
+                    ids = $recur0;
+                    i = $recur1;
+                    lit = $recur2;
+                    st = $recur3;
+                    continue;
                   }
-                  const $recur0 = ids;
-                  const $recur1 = i + 1;
-                  const $recur2 = lit;
-                  const $recur3 = st;
-                  ids = $recur0;
-                  i = $recur1;
-                  lit = $recur2;
-                  st = $recur3;
-                  continue;
                 }
+                const $recur0 = ids;
+                const $recur1 = i + 1;
+                const $recur2 = lit;
+                const $recur3 = st;
+                ids = $recur0;
+                i = $recur1;
+                lit = $recur2;
+                st = $recur3;
+                continue;
               }
+            }
+            if ($loopMatch._tag === "None") {
               const $recur0 = ids;
               const $recur1 = i + 1;
               const $recur2 = lit;
@@ -1097,93 +1107,83 @@ const widenLitBindingsFrom = (ids: number[], i: number, lit: Ty, st: St): St => 
               st = $recur3;
               continue;
             }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "None") {
-            const $recur0 = ids;
-            const $recur1 = i + 1;
-            const $recur2 = lit;
-            const $recur3 = st;
-            ids = $recur0;
-            i = $recur1;
-            lit = $recur2;
-            st = $recur3;
-            continue;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return st;
     }
   }
 };
 const widenLitBindings = (lit: Ty, st: St): St => widenLitBindingsFrom(idKeys(st.tv), 0, lit, st);
 const litInUnionFrom = (lit: Ty, members: Ty[], i: number, st: St): Result<St, TypeErr> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, members);
-      if ($loopMatch._tag === "None") {
-        return fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`) as Result<
-          St,
-          TypeErr
-        >;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: m } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < members.length) {
+      {
+        const $loopMatch = members[i];
         {
-          const $loopMatch = m;
-          if ($loopMatch._tag === "TySingleton") {
-            const { base, value } = $loopMatch;
-            {
-              const $loopMatch = lit;
-              if ($loopMatch._tag === "TySingleton") {
-                const { base: lbase, value: lvalue } = $loopMatch;
-                if (base === lbase && value === lvalue) {
-                  return Ok(st) as Result<St, TypeErr>;
-                } else {
-                  const $recur0 = lit;
-                  const $recur1 = members;
-                  const $recur2 = i + 1;
-                  const $recur3 = st;
-                  lit = $recur0;
-                  members = $recur1;
-                  i = $recur2;
-                  st = $recur3;
-                  continue;
-                }
-              }
-              const $recur0 = lit;
-              const $recur1 = members;
-              const $recur2 = i + 1;
-              const $recur3 = st;
-              lit = $recur0;
-              members = $recur1;
-              i = $recur2;
-              st = $recur3;
-              continue;
-            }
-          }
+          const m = $loopMatch;
           {
-            const $loopMatch = unify$(lit, m, st);
-            if ($loopMatch._tag === "Ok") {
-              const { value: st1 } = $loopMatch;
-              return Ok(st1) as Result<St, TypeErr>;
+            const $loopMatch = m;
+            if ($loopMatch._tag === "TySingleton") {
+              const { base, value } = $loopMatch;
+              {
+                const $loopMatch = lit;
+                if ($loopMatch._tag === "TySingleton") {
+                  const { base: lbase, value: lvalue } = $loopMatch;
+                  if (base === lbase && value === lvalue) {
+                    return Ok(st) as Result<St, TypeErr>;
+                  } else {
+                    const $recur0 = lit;
+                    const $recur1 = members;
+                    const $recur2 = i + 1;
+                    const $recur3 = st;
+                    lit = $recur0;
+                    members = $recur1;
+                    i = $recur2;
+                    st = $recur3;
+                    continue;
+                  }
+                }
+                const $recur0 = lit;
+                const $recur1 = members;
+                const $recur2 = i + 1;
+                const $recur3 = st;
+                lit = $recur0;
+                members = $recur1;
+                i = $recur2;
+                st = $recur3;
+                continue;
+              }
             }
-            if ($loopMatch._tag === "Err") {
-              const $recur0 = lit;
-              const $recur1 = members;
-              const $recur2 = i + 1;
-              const $recur3 = st;
-              lit = $recur0;
-              members = $recur1;
-              i = $recur2;
-              st = $recur3;
-              continue;
+            {
+              const $loopMatch = unify$(lit, m, st);
+              if ($loopMatch._tag === "Ok") {
+                const { value: st1 } = $loopMatch;
+                return Ok(st1) as Result<St, TypeErr>;
+              }
+              if ($loopMatch._tag === "Err") {
+                const $recur0 = lit;
+                const $recur1 = members;
+                const $recur2 = i + 1;
+                const $recur3 = st;
+                lit = $recur0;
+                members = $recur1;
+                i = $recur2;
+                st = $recur3;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
             }
-            throw new Error("non-exhaustive match");
           }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return fail(`cannot unify ${showType(lit)} with ${showType(TyOneOf(members))}`) as Result<
+        St,
+        TypeErr
+      >;
     }
   }
 };
@@ -1213,36 +1213,37 @@ const unifyConcreteAgainstUnionFrom = (
   st: St,
 ): Result<St, TypeErr> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, members);
-      if ($loopMatch._tag === "None") {
-        return fail(
-          `cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`,
-        ) as Result<St, TypeErr>;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: m } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < members.length) {
+      {
+        const $loopMatch = members[i];
         {
-          const $loopMatch = unify$(member, m, st);
-          if ($loopMatch._tag === "Ok") {
-            const { value: st1 } = $loopMatch;
-            return Ok(st1) as Result<St, TypeErr>;
+          const m = $loopMatch;
+          {
+            const $loopMatch = unify$(member, m, st);
+            if ($loopMatch._tag === "Ok") {
+              const { value: st1 } = $loopMatch;
+              return Ok(st1) as Result<St, TypeErr>;
+            }
+            if ($loopMatch._tag === "Err") {
+              const $recur0 = member;
+              const $recur1 = members;
+              const $recur2 = i + 1;
+              const $recur3 = st;
+              member = $recur0;
+              members = $recur1;
+              i = $recur2;
+              st = $recur3;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "Err") {
-            const $recur0 = member;
-            const $recur1 = members;
-            const $recur2 = i + 1;
-            const $recur3 = st;
-            member = $recur0;
-            members = $recur1;
-            i = $recur2;
-            st = $recur3;
-            continue;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return fail(`cannot unify ${showType(member)} with ${showType(TyOneOf(members))}`) as Result<
+        St,
+        TypeErr
+      >;
     }
   }
 };
@@ -1547,39 +1548,39 @@ const imposeArgsFrom = (
   st: St,
 ): Result<St, TypeErr> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, args);
-      if ($loopMatch._tag === "None") {
-        return Ok(st) as Result<St, TypeErr>;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: a } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < args.length) {
+      {
+        const $loopMatch = args[i];
         {
-          const $loopMatch = impose(wantEq, wantOrd, a, seen, st);
-          if ($loopMatch._tag === "Ok") {
-            const { value: st1 } = $loopMatch;
-            const $recur0 = wantEq;
-            const $recur1 = wantOrd;
-            const $recur2 = args;
-            const $recur3 = i + 1;
-            const $recur4 = seen;
-            const $recur5 = st1;
-            wantEq = $recur0;
-            wantOrd = $recur1;
-            args = $recur2;
-            i = $recur3;
-            seen = $recur4;
-            st = $recur5;
-            continue;
+          const a = $loopMatch;
+          {
+            const $loopMatch = impose(wantEq, wantOrd, a, seen, st);
+            if ($loopMatch._tag === "Ok") {
+              const { value: st1 } = $loopMatch;
+              const $recur0 = wantEq;
+              const $recur1 = wantOrd;
+              const $recur2 = args;
+              const $recur3 = i + 1;
+              const $recur4 = seen;
+              const $recur5 = st1;
+              wantEq = $recur0;
+              wantOrd = $recur1;
+              args = $recur2;
+              i = $recur3;
+              seen = $recur4;
+              st = $recur5;
+              continue;
+            }
+            if ($loopMatch._tag === "Err") {
+              const { error: e } = $loopMatch;
+              return Err(e) as Result<St, TypeErr>;
+            }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "Err") {
-            const { error: e } = $loopMatch;
-            return Err(e) as Result<St, TypeErr>;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return Ok(st) as Result<St, TypeErr>;
     }
   }
 };
@@ -1665,39 +1666,39 @@ const imposeArmFields = (
   st: St,
 ): Result<St, TypeErr> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, fields);
-      if ($loopMatch._tag === "None") {
-        return Ok(st) as Result<St, TypeErr>;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: f } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < fields.length) {
+      {
+        const $loopMatch = fields[i];
         {
-          const $loopMatch = impose(wantEq, wantOrd, f, seen, st);
-          if ($loopMatch._tag === "Ok") {
-            const { value: st1 } = $loopMatch;
-            const $recur0 = wantEq;
-            const $recur1 = wantOrd;
-            const $recur2 = fields;
-            const $recur3 = i + 1;
-            const $recur4 = seen;
-            const $recur5 = st1;
-            wantEq = $recur0;
-            wantOrd = $recur1;
-            fields = $recur2;
-            i = $recur3;
-            seen = $recur4;
-            st = $recur5;
-            continue;
+          const f = $loopMatch;
+          {
+            const $loopMatch = impose(wantEq, wantOrd, f, seen, st);
+            if ($loopMatch._tag === "Ok") {
+              const { value: st1 } = $loopMatch;
+              const $recur0 = wantEq;
+              const $recur1 = wantOrd;
+              const $recur2 = fields;
+              const $recur3 = i + 1;
+              const $recur4 = seen;
+              const $recur5 = st1;
+              wantEq = $recur0;
+              wantOrd = $recur1;
+              fields = $recur2;
+              i = $recur3;
+              seen = $recur4;
+              st = $recur5;
+              continue;
+            }
+            if ($loopMatch._tag === "Err") {
+              const { error: e } = $loopMatch;
+              return Err(e) as Result<St, TypeErr>;
+            }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "Err") {
-            const { error: e } = $loopMatch;
-            return Err(e) as Result<St, TypeErr>;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return Ok(st) as Result<St, TypeErr>;
     }
   }
 };
@@ -1725,69 +1726,69 @@ const imposeArmsFrom = (
       i = $i,
       seen = $seen,
       st = $st;
-    {
-      const $loopMatch = _Array_get(i, arms);
-      if ($loopMatch._tag === "None") {
-        return Ok(st) as Result<St, TypeErr>;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: arm } = $loopMatch;
-        if (length(arm.params) === length(args)) {
-          {
-            const $loopMatch = imposeArmFields(
-              wantEq,
-              wantOrd,
-              map(
-                (f: Ty) => substTy(f, bindArmParams(arm.params, args, new Map<number, Ty>())),
-                arm.fields,
-              ),
-              0,
-              seen,
-              st,
-            );
-            if ($loopMatch._tag === "Ok") {
-              const { value: st1 } = $loopMatch;
-              const $recur0 = wantEq;
-              const $recur1 = wantOrd;
-              const $recur2 = arms;
-              const $recur3 = args;
-              const $recur4 = i + 1;
-              const $recur5 = seen;
-              const $recur6 = st1;
-              $wantEq = $recur0;
-              $wantOrd = $recur1;
-              $arms = $recur2;
-              $args = $recur3;
-              $i = $recur4;
-              $seen = $recur5;
-              $st = $recur6;
-              continue;
+    if (Number.isInteger(i) && i >= 0 && i < arms.length) {
+      {
+        const $loopMatch = arms[i];
+        {
+          const arm = $loopMatch;
+          if (length(arm.params) === length(args)) {
+            {
+              const $loopMatch = imposeArmFields(
+                wantEq,
+                wantOrd,
+                map(
+                  (f: Ty) => substTy(f, bindArmParams(arm.params, args, new Map<number, Ty>())),
+                  arm.fields,
+                ),
+                0,
+                seen,
+                st,
+              );
+              if ($loopMatch._tag === "Ok") {
+                const { value: st1 } = $loopMatch;
+                const $recur0 = wantEq;
+                const $recur1 = wantOrd;
+                const $recur2 = arms;
+                const $recur3 = args;
+                const $recur4 = i + 1;
+                const $recur5 = seen;
+                const $recur6 = st1;
+                $wantEq = $recur0;
+                $wantOrd = $recur1;
+                $arms = $recur2;
+                $args = $recur3;
+                $i = $recur4;
+                $seen = $recur5;
+                $st = $recur6;
+                continue;
+              }
+              if ($loopMatch._tag === "Err") {
+                const { error: e } = $loopMatch;
+                return Err(e) as Result<St, TypeErr>;
+              }
+              throw new Error("non-exhaustive match");
             }
-            if ($loopMatch._tag === "Err") {
-              const { error: e } = $loopMatch;
-              return Err(e) as Result<St, TypeErr>;
-            }
-            throw new Error("non-exhaustive match");
+          } else {
+            const $recur0 = wantEq;
+            const $recur1 = wantOrd;
+            const $recur2 = arms;
+            const $recur3 = args;
+            const $recur4 = i + 1;
+            const $recur5 = seen;
+            const $recur6 = st;
+            $wantEq = $recur0;
+            $wantOrd = $recur1;
+            $arms = $recur2;
+            $args = $recur3;
+            $i = $recur4;
+            $seen = $recur5;
+            $st = $recur6;
+            continue;
           }
-        } else {
-          const $recur0 = wantEq;
-          const $recur1 = wantOrd;
-          const $recur2 = arms;
-          const $recur3 = args;
-          const $recur4 = i + 1;
-          const $recur5 = seen;
-          const $recur6 = st;
-          $wantEq = $recur0;
-          $wantOrd = $recur1;
-          $arms = $recur2;
-          $args = $recur3;
-          $i = $recur4;
-          $seen = $recur5;
-          $st = $recur6;
-          continue;
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return Ok(st) as Result<St, TypeErr>;
     }
   }
 };

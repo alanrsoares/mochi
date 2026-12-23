@@ -131,6 +131,10 @@ export type CallForm =
   /// A read of one character in a loop that scans a string (ADR 0255): the
   /// native method, the absent value, the index and the string.
   | CfChar(string, string, Ast.Expr, Ast.Expr)
+  /// Does the array have an element at the index (ADR 0260)?
+  | CfHas(Ast.Expr, Ast.Expr)
+  /// The element at an index that `CfHas` tested.
+  | CfAt(Ast.Expr, Ast.Expr)
   /// An operator that calls its helper: the callee, and the name it refers to.
   | CfHelper(string, string)
   | CfPlain
@@ -191,6 +195,8 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
           )
         | (Ast.ERef("@codeAt", _), [i, s]) => CfChar("charCodeAt", "-1", i, s)
         | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
+        | (Ast.ERef("@has", _), [i, xs]) => CfHas(i, xs)
+        | (Ast.ERef("@at", _), [i, xs]) => CfAt(i, xs)
         | (Ast.ERef("and", _), [left, right]) when origin == Some("op") => CfInfix(
             "&&",
             left,

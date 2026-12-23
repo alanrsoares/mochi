@@ -37,8 +37,10 @@ import {
   bindRuntime,
   bindTwin,
   callForm,
+  CfAt,
   CfChar,
   CfFold,
+  CfHas,
   CfHelper,
   CfInfix,
   CfNot,
@@ -200,13 +202,21 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
           "${built}(${ctx->genMember(xs)}.reduce(${arrow}, ${ctx->genExpr(init)}))"
       | CfChar(method, absent, index, text) => let i = ctx->genExpr(index) in
         let s = ctx->genMember(text) in
-          "(${ctx->hostName("Number")}.isInteger(${i}) && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})"
+          "(${ctx->genInBounds(i, s)} ? ${s}.${method}(${i}) : ${absent})"
+      | CfHas(index, xs) => ctx->genInBounds(
+          ctx->genExpr(index),
+          ctx->genMember(xs)
+        )
+      | CfAt(index, xs) => "${ctx->genMember(xs)}[${ctx->genExpr(index)}]"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
           | Some(split) => split
           | None => applied(ctx->genCalleeFor(fn, Array.length(args)))
         }
     }
+
+let genInBounds = (ctx: Gen.GCtx, i, xs) =>
+  "${ctx->hostName("Number")}.isInteger(${i}) && ${i} >= 0 && ${i} < ${xs}.length"
 
 let jsxHasSpread = children => switch children {
   | [] => false

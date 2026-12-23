@@ -14,7 +14,6 @@ import {
   _Map_get,
   _Option_flatMap,
   _Option_isSome,
-  _Option_match,
   _Option_unwrapOr,
   _Str_join,
   _curry,
@@ -37,26 +36,26 @@ const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _cu
   3,
   <A>(f: (a: A) => boolean, xs: A[], i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, xs);
-        if ($loopMatch._tag === "None") {
-          return false;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (f(x)) {
-            return true;
-          } else {
-            const $recur0 = f;
-            const $recur1 = xs;
-            const $recur2 = i + 1;
-            f = $recur0;
-            xs = $recur1;
-            i = $recur2;
-            continue;
+      if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+        {
+          const $loopMatch = xs[i];
+          {
+            const x = $loopMatch;
+            if (f(x)) {
+              return true;
+            } else {
+              const $recur0 = f;
+              const $recur1 = xs;
+              const $recur2 = i + 1;
+              f = $recur0;
+              xs = $recur1;
+              i = $recur2;
+              continue;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return false;
       }
     }
   },
@@ -69,26 +68,26 @@ const allOfFrom: <A>(f: (a: A) => boolean, xs: A[], i: number) => boolean = _cur
   3,
   <A>(f: (a: A) => boolean, xs: A[], i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, xs);
-        if ($loopMatch._tag === "None") {
-          return true;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (f(x)) {
-            const $recur0 = f;
-            const $recur1 = xs;
-            const $recur2 = i + 1;
-            f = $recur0;
-            xs = $recur1;
-            i = $recur2;
-            continue;
-          } else {
-            return false;
+      if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+        {
+          const $loopMatch = xs[i];
+          {
+            const x = $loopMatch;
+            if (f(x)) {
+              const $recur0 = f;
+              const $recur1 = xs;
+              const $recur2 = i + 1;
+              f = $recur0;
+              xs = $recur1;
+              i = $recur2;
+              continue;
+            } else {
+              return false;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return true;
       }
     }
   },

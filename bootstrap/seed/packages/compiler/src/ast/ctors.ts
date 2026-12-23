@@ -19,7 +19,6 @@ import {
   _Map_get,
   _Map_has,
   _Map_set,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
@@ -27,7 +26,6 @@ import {
   _Result_map,
   _Str_split,
   _curry,
-  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -46,7 +44,6 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-  _recur,
   _tuple,
   filter,
   length,
@@ -281,29 +278,29 @@ const seedRegDeclsFrom: <C, D, E>(
     reg: Registry,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, decls);
-        if ($loopMatch._tag === "None") {
-          return reg;
+      if (Number.isInteger(i) && i >= 0 && i < decls.length) {
+        {
+          const $loopMatch = decls[i];
+          {
+            const bt = $loopMatch;
+            const $recur0 = decls;
+            const $recur1 = i + 1;
+            const $recur2 = {
+              ctors: seedRegCtorsFrom(bt.ctors, 0, bt.name, reg.ctors),
+              types: _Map_set(
+                bt.name,
+                map((c: { name: string; fields: C[] } & D) => c.name, bt.ctors),
+                reg.types,
+              ),
+            };
+            decls = $recur0;
+            i = $recur1;
+            reg = $recur2;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: bt } = $loopMatch;
-          const $recur0 = decls;
-          const $recur1 = i + 1;
-          const $recur2 = {
-            ctors: seedRegCtorsFrom(bt.ctors, 0, bt.name, reg.ctors),
-            types: _Map_set(
-              bt.name,
-              map((c: { name: string; fields: C[] } & D) => c.name, bt.ctors),
-              reg.types,
-            ),
-          };
-          decls = $recur0;
-          i = $recur1;
-          reg = $recur2;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return reg;
       }
     }
   },
@@ -401,33 +398,33 @@ const exportedRegLoop = (stmts: Stmt[], i0: number, reg0: Registry): Registry =>
   let i: number = i0;
   let reg: Registry = reg0;
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "None"
-        ? _done(reg)
-        : _v._tag === "Some" && _v.value._tag === "SType" && _v.value.exported === true
-          ? (({ value: { name, ctors } }) =>
-              _recur(i + 1, {
-                ctors: seedRegCtorsFrom(ctors, 0, name, reg.ctors),
-                types: _Map_set(
-                  name,
-                  map((c: Ctor) => c.name, ctors),
-                  reg.types,
-                ),
-              }))(
-              _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-              },
-            )
-          : _v._tag === "Some"
-            ? _recur(i + 1, reg)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(_Array_get(i, stmts));
-    if (_step._tag === "recur") {
-      [i, reg] = _step.args;
-      continue;
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        if ($loopMatch._tag === "SType" && $loopMatch.exported === true) {
+          const { name, ctors } = $loopMatch;
+          const $recur0: number = i + 1;
+          const $recur1: Registry = {
+            ctors: seedRegCtorsFrom(ctors, 0, name, reg.ctors),
+            types: _Map_set(
+              name,
+              map((c: Ctor) => c.name, ctors),
+              reg.types,
+            ),
+          };
+          i = $recur0;
+          reg = $recur1;
+          continue;
+        }
+        const $recur0: number = i + 1;
+        const $recur1: Registry = reg;
+        i = $recur0;
+        reg = $recur1;
+        continue;
+      }
+    } else {
+      return reg;
     }
-    return _step.value;
   }
 };
 export const exportedRegistry: (stmts: Stmt[]) => Registry = (stmts: Stmt[]) =>

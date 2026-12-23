@@ -867,27 +867,43 @@ const walkInterp = (
   parts: InterpPart[],
   i: number,
   fields: Map<string, Loc>,
-): Walked =>
-  ((_v) =>
-    _v._tag === "None"
-      ? none(fields)
-      : _v._tag === "Some" && _v.value._tag === "IPLit"
-        ? walkInterp(env, parts, i + 1, fields)
-        : _v._tag === "Some" && _v.value._tag === "IPExpr"
-          ? (({ value: { expr: e } }) =>
-              andThen(walkExpr(env, e, fields), (fs: Map<string, Loc>) =>
-                walkInterp(env, parts, i + 1, fs),
-              ))(
-              _v as Extract<Option<InterpPart>, { _tag: "Some" }> & {
-                value: Extract<
-                  Extract<Option<InterpPart>, { _tag: "Some" }>["value"],
-                  { _tag: "IPExpr" }
-                >;
-              },
-            )
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, parts));
+): Walked => {
+  let $env = env;
+  let $parts = parts;
+  let $i = i;
+  let $fields = fields;
+  while (true) {
+    const env = $env,
+      parts = $parts,
+      i = $i,
+      fields = $fields;
+    if (Number.isInteger(i) && i >= 0 && i < parts.length) {
+      {
+        const $loopMatch = parts[i];
+        if ($loopMatch._tag === "IPLit") {
+          const $recur0 = env;
+          const $recur1 = parts;
+          const $recur2 = i + 1;
+          const $recur3 = fields;
+          $env = $recur0;
+          $parts = $recur1;
+          $i = $recur2;
+          $fields = $recur3;
+          continue;
+        }
+        if ($loopMatch._tag === "IPExpr") {
+          const { expr: e } = $loopMatch;
+          return andThen(walkExpr(env, e, fields), (fs: Map<string, Loc>) =>
+            walkInterp(env, parts, i + 1, fs),
+          );
+        }
+        throw new Error("non-exhaustive match");
+      }
+    } else {
+      return none(fields);
+    }
+  }
+};
 const walkRecordFields = (
   env: SymEnv,
   rfs: Field[],
@@ -1394,84 +1410,84 @@ const bindImports: <A>(
     i: number,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, names);
-        if ($loopMatch._tag === "None") {
-          return acc;
+      if (Number.isInteger(i) && i >= 0 && i < names.length) {
+        {
+          const $loopMatch = names[i];
+          {
+            const n = $loopMatch;
+            const $recur0 = env;
+            const $recur1 = origins;
+            const $recur2 = bindImport(env, origins, acc, n.name, n.span);
+            const $recur3 = names;
+            const $recur4 = i + 1;
+            env = $recur0;
+            origins = $recur1;
+            acc = $recur2;
+            names = $recur3;
+            i = $recur4;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: n } = $loopMatch;
-          const $recur0 = env;
-          const $recur1 = origins;
-          const $recur2 = bindImport(env, origins, acc, n.name, n.span);
-          const $recur3 = names;
-          const $recur4 = i + 1;
-          env = $recur0;
-          origins = $recur1;
-          acc = $recur2;
-          names = $recur3;
-          i = $recur4;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },
 );
 const bindCtors = (env: SymEnv, acc: TopScope, ctors: Ctor[], i: number): TopScope => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, ctors);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: c } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < ctors.length) {
+      {
+        const $loopMatch = ctors[i];
         {
-          const def: Loc = locOf(env, c.span);
-          const $recur0 = env;
-          const $recur1 = topThen(
-            acc,
-            [occ(c.name, "ctor", def, c.span, "def")],
-            withCtor(acc.top, c.name, def),
-            acc.fields,
-          );
-          const $recur2 = ctors;
-          const $recur3 = i + 1;
-          env = $recur0;
-          acc = $recur1;
-          ctors = $recur2;
-          i = $recur3;
-          continue;
+          const c = $loopMatch;
+          {
+            const def: Loc = locOf(env, c.span);
+            const $recur0 = env;
+            const $recur1 = topThen(
+              acc,
+              [occ(c.name, "ctor", def, c.span, "def")],
+              withCtor(acc.top, c.name, def),
+              acc.fields,
+            );
+            const $recur2 = ctors;
+            const $recur3 = i + 1;
+            env = $recur0;
+            acc = $recur1;
+            ctors = $recur2;
+            i = $recur3;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
 const touchAliasFields = (env: SymEnv, acc: TopScope, afs: AliasField[], i: number): TopScope => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, afs);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: f } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < afs.length) {
+      {
+        const $loopMatch = afs[i];
         {
-          const w: Walked = touchField(env, f.name, f.nameSpan, acc.fields);
-          const $recur0 = env;
-          const $recur1 = topThen(acc, w.occs, acc.top, w.fields);
-          const $recur2 = afs;
-          const $recur3 = i + 1;
-          env = $recur0;
-          acc = $recur1;
-          afs = $recur2;
-          i = $recur3;
-          continue;
+          const f = $loopMatch;
+          {
+            const w: Walked = touchField(env, f.name, f.nameSpan, acc.fields);
+            const $recur0 = env;
+            const $recur1 = topThen(acc, w.occs, acc.top, w.fields);
+            const $recur2 = afs;
+            const $recur3 = i + 1;
+            env = $recur0;
+            acc = $recur1;
+            afs = $recur2;
+            i = $recur3;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -1492,66 +1508,66 @@ const bindTopLevels = (
   acc: TopScope,
 ): TopScope => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, stmts);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: stmt } = $loopMatch;
-        const $recur0 = env;
-        const $recur1 = origins;
-        const $recur2 = stmts;
-        const $recur3 = i + 1;
-        const $recur4 = ((_v) =>
-          _v._tag === "SImportNs"
-            ? (({ alias }) => bindTopValue(env, acc, alias.name, alias.span))(_v)
-            : _v._tag === "SImport"
-              ? (({ names }) => bindImports(env, origins, acc, names, 0))(_v)
-              : _v._tag === "SType"
-                ? (({ name, nameSpan, ctors, alias }) =>
-                    ((def: Loc) =>
-                      ((withCtors: TopScope) => {
-                        const $match = alias;
-                        switch ($match._tag) {
-                          case "Some": {
-                            const { value: afs } = $match;
-                            return touchAliasFields(env, withCtors, afs, 0);
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        {
+          const stmt = $loopMatch;
+          const $recur0 = env;
+          const $recur1 = origins;
+          const $recur2 = stmts;
+          const $recur3 = i + 1;
+          const $recur4 = ((_v) =>
+            _v._tag === "SImportNs"
+              ? (({ alias }) => bindTopValue(env, acc, alias.name, alias.span))(_v)
+              : _v._tag === "SImport"
+                ? (({ names }) => bindImports(env, origins, acc, names, 0))(_v)
+                : _v._tag === "SType"
+                  ? (({ name, nameSpan, ctors, alias }) =>
+                      ((def: Loc) =>
+                        ((withCtors: TopScope) => {
+                          const $match = alias;
+                          switch ($match._tag) {
+                            case "Some": {
+                              const { value: afs } = $match;
+                              return touchAliasFields(env, withCtors, afs, 0);
+                            }
+                            case "None": {
+                              return withCtors;
+                            }
+                            default: {
+                              throw new Error("non-exhaustive match");
+                            }
                           }
-                          case "None": {
-                            return withCtors;
-                          }
-                          default: {
-                            throw new Error("non-exhaustive match");
-                          }
-                        }
-                      })(
-                        bindCtors(
-                          env,
-                          topThen(
-                            acc,
-                            [occ(name, "type", def, nameSpan, "def")],
-                            withType(acc.top, name, def),
-                            acc.fields,
+                        })(
+                          bindCtors(
+                            env,
+                            topThen(
+                              acc,
+                              [occ(name, "type", def, nameSpan, "def")],
+                              withType(acc.top, name, def),
+                              acc.fields,
+                            ),
+                            ctors,
+                            0,
                           ),
-                          ctors,
-                          0,
-                        ),
-                      ))(locOf(env, nameSpan)))(_v)
-                : _v._tag === "SLet"
-                  ? (({ name, nameSpan }) =>
-                      parked(name) ? acc : bindTopValue(env, acc, name, nameSpan))(_v)
-                  : _v._tag === "SExtern"
-                    ? (({ name, nameSpan }) => bindTopValue(env, acc, name, nameSpan))(_v)
-                    : acc)(stmt);
-        env = $recur0;
-        origins = $recur1;
-        stmts = $recur2;
-        i = $recur3;
-        acc = $recur4;
-        continue;
+                        ))(locOf(env, nameSpan)))(_v)
+                  : _v._tag === "SLet"
+                    ? (({ name, nameSpan }) =>
+                        parked(name) ? acc : bindTopValue(env, acc, name, nameSpan))(_v)
+                    : _v._tag === "SExtern"
+                      ? (({ name, nameSpan }) => bindTopValue(env, acc, name, nameSpan))(_v)
+                      : acc)(stmt);
+          env = $recur0;
+          origins = $recur1;
+          stmts = $recur2;
+          i = $recur3;
+          acc = $recur4;
+          continue;
+        }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -1642,64 +1658,85 @@ export const indexWith: _Curry<
   [path: string, origins: Origins, prelude: SymPrelude, stmts: Stmt[]],
   SymIndex
 > = _curry(4, indexWith$);
-const originsFrom = (path: string, stmts: Stmt[], i: number, acc: Origins): Origins =>
-  ((_v) =>
-    _v._tag === "None"
-      ? acc
-      : _v._tag === "Some" && _v.value._tag === "SLet" && _v.value.exported === true
-        ? (({ value: { name, nameSpan } }) =>
-            originsFrom(
-              path,
-              stmts,
-              i + 1,
-              withValue(acc, name, { path: path, start: nameSpan.start, end: nameSpan.end }),
-            ))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SLet" }>;
-            },
-          )
-        : _v._tag === "Some" && _v.value._tag === "SExtern" && _v.value.exported === true
-          ? (({ value: { name, nameSpan } }) =>
-              originsFrom(
-                path,
-                stmts,
-                i + 1,
-                withValue(acc, name, { path: path, start: nameSpan.start, end: nameSpan.end }),
-              ))(
-              _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                value: Extract<
-                  Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                  { _tag: "SExtern" }
-                >;
-              },
-            )
-          : _v._tag === "Some" && _v.value._tag === "SType" && _v.value.exported === true
-            ? (({ value: { name, nameSpan, ctors } }) =>
-                originsFrom(
-                  path,
-                  stmts,
-                  i + 1,
-                  reduce(
-                    _curry(2, (o: Origins, c: Ctor) => {
-                      const at: Loc = { path: path, start: c.span.start, end: c.span.end };
-                      return withValue(withCtor(o, c.name, at), c.name, at);
-                    }),
-                    withType(acc, name, { path: path, start: nameSpan.start, end: nameSpan.end }),
-                    ctors,
-                  ),
-                ))(
-                _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                    { _tag: "SType" }
-                  >;
-                },
-              )
-            : _v._tag === "Some"
-              ? originsFrom(path, stmts, i + 1, acc)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_Array_get(i, stmts));
+const originsFrom = (path: string, stmts: Stmt[], i: number, acc: Origins): Origins => {
+  let $path = path;
+  let $stmts = stmts;
+  let $i = i;
+  let $acc = acc;
+  while (true) {
+    const path = $path,
+      stmts = $stmts,
+      i = $i,
+      acc = $acc;
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        if ($loopMatch._tag === "SLet" && $loopMatch.exported === true) {
+          const { name, nameSpan } = $loopMatch;
+          const $recur0 = path;
+          const $recur1 = stmts;
+          const $recur2 = i + 1;
+          const $recur3 = withValue(acc, name, {
+            path: path,
+            start: nameSpan.start,
+            end: nameSpan.end,
+          });
+          $path = $recur0;
+          $stmts = $recur1;
+          $i = $recur2;
+          $acc = $recur3;
+          continue;
+        }
+        if ($loopMatch._tag === "SExtern" && $loopMatch.exported === true) {
+          const { name, nameSpan } = $loopMatch;
+          const $recur0 = path;
+          const $recur1 = stmts;
+          const $recur2 = i + 1;
+          const $recur3 = withValue(acc, name, {
+            path: path,
+            start: nameSpan.start,
+            end: nameSpan.end,
+          });
+          $path = $recur0;
+          $stmts = $recur1;
+          $i = $recur2;
+          $acc = $recur3;
+          continue;
+        }
+        if ($loopMatch._tag === "SType" && $loopMatch.exported === true) {
+          const { name, nameSpan, ctors } = $loopMatch;
+          const $recur0 = path;
+          const $recur1 = stmts;
+          const $recur2 = i + 1;
+          const $recur3 = reduce(
+            _curry(2, (o: Origins, c: Ctor) => {
+              const at: Loc = { path: path, start: c.span.start, end: c.span.end };
+              return withValue(withCtor(o, c.name, at), c.name, at);
+            }),
+            withType(acc, name, { path: path, start: nameSpan.start, end: nameSpan.end }),
+            ctors,
+          );
+          $path = $recur0;
+          $stmts = $recur1;
+          $i = $recur2;
+          $acc = $recur3;
+          continue;
+        }
+        const $recur0 = path;
+        const $recur1 = stmts;
+        const $recur2 = i + 1;
+        const $recur3 = acc;
+        $path = $recur0;
+        $stmts = $recur1;
+        $i = $recur2;
+        $acc = $recur3;
+        continue;
+      }
+    } else {
+      return acc;
+    }
+  }
+};
 const originsOf$ = (path: string, stmts: Stmt[]): Origins =>
   originsFrom(path, stmts, 0, emptyOrigins);
 /**

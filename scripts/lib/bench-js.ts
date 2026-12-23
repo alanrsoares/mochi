@@ -189,6 +189,25 @@ const read = n => {
     batch: 16,
   },
   {
+    name: "array-scan",
+    title: "Scan an array",
+    size: "20,000 numbers",
+    source: `let run = (xs: Array<number>) => loop (i = 0, sum = 0) {
+  switch Array.get(i, xs) {
+    | None => sum
+    | Some(x) => recur(i + 1, sum + x)
+  }
+}`,
+    javascript: `const run = xs => {
+  let sum = 0;
+  for (let i = 0; i < xs.length; i++) sum += xs[i];
+  return sum;
+};`,
+    input: "Array.from({ length: 20000 }, (_, i) => i % 7)",
+    expected: "input.reduce((a, b) => a + b, 0)",
+    batch: 16,
+  },
+  {
     name: "map-count",
     title: "Count words in a Map",
     size: "4,000 words, 1,000 keys",

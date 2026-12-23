@@ -112,27 +112,27 @@ const startsAtBoundary: (part: string) => boolean = (part: string) =>
   _Str_length(part) === 0 ? true : !isIdentChar(_Option_unwrapOr("", _Str_get(0, part)));
 const occursAsWordFrom = (parts: string[], i: number): boolean => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, parts);
-      if ($loopMatch._tag === "None") {
-        return false;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: after } = $loopMatch;
-        if (
-          _Option_mapOr(false, endsAtBoundary, _Array_get(i - 1, parts)) &&
-          startsAtBoundary(after)
-        ) {
-          return true;
-        } else {
-          const $recur0 = parts;
-          const $recur1 = i + 1;
-          parts = $recur0;
-          i = $recur1;
-          continue;
+    if (Number.isInteger(i) && i >= 0 && i < parts.length) {
+      {
+        const $loopMatch = parts[i];
+        {
+          const after = $loopMatch;
+          if (
+            _Option_mapOr(false, endsAtBoundary, _Array_get(i - 1, parts)) &&
+            startsAtBoundary(after)
+          ) {
+            return true;
+          } else {
+            const $recur0 = parts;
+            const $recur1 = i + 1;
+            parts = $recur0;
+            i = $recur1;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return false;
     }
   }
 };
@@ -272,40 +272,40 @@ const addDupMarkers: <A, B, E>(
     i: number,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, names);
-        if ($loopMatch._tag === "None") {
-          return acc;
+      if (Number.isInteger(i) && i >= 0 && i < names.length) {
+        {
+          const $loopMatch = names[i];
+          {
+            const name = $loopMatch;
+            const $recur0 = names;
+            const $recur1 = local;
+            const $recur2 = nullaryDeclared(name, local)
+              ? acc
+              : _Map_set(
+                  `dup.${name}`,
+                  {
+                    params: ["_"],
+                    fields: [] as {
+                      fieldType: TypeExpr;
+                      name: string;
+                      nameSpan: { end: number; start: number };
+                      optional: boolean;
+                      spread: boolean;
+                    }[],
+                    expr: None,
+                  },
+                  acc,
+                );
+            const $recur3 = i + 1;
+            names = $recur0;
+            local = $recur1;
+            acc = $recur2;
+            i = $recur3;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: name } = $loopMatch;
-          const $recur0 = names;
-          const $recur1 = local;
-          const $recur2 = nullaryDeclared(name, local)
-            ? acc
-            : _Map_set(
-                `dup.${name}`,
-                {
-                  params: ["_"],
-                  fields: [] as {
-                    fieldType: TypeExpr;
-                    name: string;
-                    nameSpan: { end: number; start: number };
-                    optional: boolean;
-                    spread: boolean;
-                  }[],
-                  expr: None,
-                },
-                acc,
-              );
-          const $recur3 = i + 1;
-          names = $recur0;
-          local = $recur1;
-          acc = $recur2;
-          i = $recur3;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },

@@ -18,7 +18,6 @@ import {
   Some,
   _Array_append,
   _Array_concat,
-  _Array_get,
   _Array_prepend,
   _Array_sort,
   _Map_delete,
@@ -137,22 +136,22 @@ const genericNamesFrom: <A>(ids: A[], i: number, names: Map<A, string>) => Map<A
   3,
   <A>(ids: A[], i: number, names: Map<A, string>) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, ids);
-        if ($loopMatch._tag === "None") {
-          return names;
+      if (Number.isInteger(i) && i >= 0 && i < ids.length) {
+        {
+          const $loopMatch = ids[i];
+          {
+            const id = $loopMatch;
+            const $recur0 = ids;
+            const $recur1 = i + 1;
+            const $recur2 = _Map_set(id, letterAt(i), names);
+            ids = $recur0;
+            i = $recur1;
+            names = $recur2;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: id } = $loopMatch;
-          const $recur0 = ids;
-          const $recur1 = i + 1;
-          const $recur2 = _Map_set(id, letterAt(i), names);
-          ids = $recur0;
-          i = $recur1;
-          names = $recur2;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return names;
       }
     }
   },
@@ -633,44 +632,44 @@ const agreeList = (
       if (i >= length(useTs)) {
         return Some(subst) as Option<Map<string, string>>;
       } else {
-        {
-          const $loopMatch = _Array_get(i, useTs);
-          if ($loopMatch._tag === "None") {
-            return None as Option<Map<string, string>>;
-          }
-          if ($loopMatch._tag === "Some") {
-            const { value: u } = $loopMatch;
+        if (Number.isInteger(i) && i >= 0 && i < useTs.length) {
+          {
+            const $loopMatch = useTs[i];
             {
-              const $loopMatch = _Array_get(i, aliasTs);
-              if ($loopMatch._tag === "None") {
+              const u = $loopMatch;
+              if (Number.isInteger(i) && i >= 0 && i < aliasTs.length) {
+                {
+                  const $loopMatch = aliasTs[i];
+                  {
+                    const a = $loopMatch;
+                    {
+                      const $loopMatch = typesAgree(u, a, subst);
+                      if ($loopMatch._tag === "None") {
+                        return None as Option<Map<string, string>>;
+                      }
+                      if ($loopMatch._tag === "Some") {
+                        const { value: subst1 } = $loopMatch;
+                        const $recur0 = useTs;
+                        const $recur1 = aliasTs;
+                        const $recur2 = subst1;
+                        const $recur3 = i + 1;
+                        useTs = $recur0;
+                        aliasTs = $recur1;
+                        subst = $recur2;
+                        i = $recur3;
+                        continue;
+                      }
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                }
+              } else {
                 return None as Option<Map<string, string>>;
               }
-              if ($loopMatch._tag === "Some") {
-                const { value: a } = $loopMatch;
-                {
-                  const $loopMatch = typesAgree(u, a, subst);
-                  if ($loopMatch._tag === "None") {
-                    return None as Option<Map<string, string>>;
-                  }
-                  if ($loopMatch._tag === "Some") {
-                    const { value: subst1 } = $loopMatch;
-                    const $recur0 = useTs;
-                    const $recur1 = aliasTs;
-                    const $recur2 = subst1;
-                    const $recur3 = i + 1;
-                    useTs = $recur0;
-                    aliasTs = $recur1;
-                    subst = $recur2;
-                    i = $recur3;
-                    continue;
-                  }
-                  throw new Error("non-exhaustive match");
-                }
-              }
-              throw new Error("non-exhaustive match");
             }
           }
-          throw new Error("non-exhaustive match");
+        } else {
+          return None as Option<Map<string, string>>;
         }
       }
     }
@@ -815,44 +814,44 @@ const agreeFields = (
       if (i >= length(useFs)) {
         return Some(subst) as Option<Map<string, string>>;
       } else {
-        {
-          const $loopMatch = _Array_get(i, useFs);
-          if ($loopMatch._tag === "None") {
-            return None as Option<Map<string, string>>;
-          }
-          if ($loopMatch._tag === "Some") {
-            const { value: u } = $loopMatch;
+        if (Number.isInteger(i) && i >= 0 && i < useFs.length) {
+          {
+            const $loopMatch = useFs[i];
             {
-              const $loopMatch = _Array_get(i, aliasFs);
-              if ($loopMatch._tag === "None") {
+              const u = $loopMatch;
+              if (Number.isInteger(i) && i >= 0 && i < aliasFs.length) {
+                {
+                  const $loopMatch = aliasFs[i];
+                  {
+                    const a = $loopMatch;
+                    {
+                      const $loopMatch = fieldAgree(u, a, subst);
+                      if ($loopMatch._tag === "None") {
+                        return None as Option<Map<string, string>>;
+                      }
+                      if ($loopMatch._tag === "Some") {
+                        const { value: subst1 } = $loopMatch;
+                        const $recur0 = useFs;
+                        const $recur1 = aliasFs;
+                        const $recur2 = subst1;
+                        const $recur3 = i + 1;
+                        useFs = $recur0;
+                        aliasFs = $recur1;
+                        subst = $recur2;
+                        i = $recur3;
+                        continue;
+                      }
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                }
+              } else {
                 return None as Option<Map<string, string>>;
               }
-              if ($loopMatch._tag === "Some") {
-                const { value: a } = $loopMatch;
-                {
-                  const $loopMatch = fieldAgree(u, a, subst);
-                  if ($loopMatch._tag === "None") {
-                    return None as Option<Map<string, string>>;
-                  }
-                  if ($loopMatch._tag === "Some") {
-                    const { value: subst1 } = $loopMatch;
-                    const $recur0 = useFs;
-                    const $recur1 = aliasFs;
-                    const $recur2 = subst1;
-                    const $recur3 = i + 1;
-                    useFs = $recur0;
-                    aliasFs = $recur1;
-                    subst = $recur2;
-                    i = $recur3;
-                    continue;
-                  }
-                  throw new Error("non-exhaustive match");
-                }
-              }
-              throw new Error("non-exhaustive match");
             }
           }
-          throw new Error("non-exhaustive match");
+        } else {
+          return None as Option<Map<string, string>>;
         }
       }
     }
@@ -939,65 +938,65 @@ const uniqueSubst = (
   found: Option<Map<string, string>>,
 ): Option<Map<string, string>> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, keys);
-      if ($loopMatch._tag === "None") {
-        return found;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: k } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < keys.length) {
+      {
+        const $loopMatch = keys[i];
         {
-          const $loopMatch = keyAgrees(useFs, useLabel, k);
-          if ($loopMatch._tag === "None") {
-            const $recur0 = useFs;
-            const $recur1 = useLabel;
-            const $recur2 = keys;
-            const $recur3 = i + 1;
-            const $recur4 = found;
-            useFs = $recur0;
-            useLabel = $recur1;
-            keys = $recur2;
-            i = $recur3;
-            found = $recur4;
-            continue;
-          }
-          if ($loopMatch._tag === "Some") {
-            const { value: subst } = $loopMatch;
-            {
-              const $loopMatch = found;
-              if ($loopMatch._tag === "None") {
-                const $recur0 = useFs;
-                const $recur1 = useLabel;
-                const $recur2 = keys;
-                const $recur3 = i + 1;
-                const $recur4 = Some(subst) as Option<Map<string, string>>;
-                useFs = $recur0;
-                useLabel = $recur1;
-                keys = $recur2;
-                i = $recur3;
-                found = $recur4;
-                continue;
-              }
-              if ($loopMatch._tag === "Some") {
-                const $recur0 = useFs;
-                const $recur1 = useLabel;
-                const $recur2 = keys;
-                const $recur3 = i + 1;
-                const $recur4 = Some(new Map([["*", ""]])) as Option<Map<string, string>>;
-                useFs = $recur0;
-                useLabel = $recur1;
-                keys = $recur2;
-                i = $recur3;
-                found = $recur4;
-                continue;
-              }
-              throw new Error("non-exhaustive match");
+          const k = $loopMatch;
+          {
+            const $loopMatch = keyAgrees(useFs, useLabel, k);
+            if ($loopMatch._tag === "None") {
+              const $recur0 = useFs;
+              const $recur1 = useLabel;
+              const $recur2 = keys;
+              const $recur3 = i + 1;
+              const $recur4 = found;
+              useFs = $recur0;
+              useLabel = $recur1;
+              keys = $recur2;
+              i = $recur3;
+              found = $recur4;
+              continue;
             }
+            if ($loopMatch._tag === "Some") {
+              const { value: subst } = $loopMatch;
+              {
+                const $loopMatch = found;
+                if ($loopMatch._tag === "None") {
+                  const $recur0 = useFs;
+                  const $recur1 = useLabel;
+                  const $recur2 = keys;
+                  const $recur3 = i + 1;
+                  const $recur4 = Some(subst) as Option<Map<string, string>>;
+                  useFs = $recur0;
+                  useLabel = $recur1;
+                  keys = $recur2;
+                  i = $recur3;
+                  found = $recur4;
+                  continue;
+                }
+                if ($loopMatch._tag === "Some") {
+                  const $recur0 = useFs;
+                  const $recur1 = useLabel;
+                  const $recur2 = keys;
+                  const $recur3 = i + 1;
+                  const $recur4 = Some(new Map([["*", ""]])) as Option<Map<string, string>>;
+                  useFs = $recur0;
+                  useLabel = $recur1;
+                  keys = $recur2;
+                  i = $recur3;
+                  found = $recur4;
+                  continue;
+                }
+                throw new Error("non-exhaustive match");
+              }
+            }
+            throw new Error("non-exhaustive match");
           }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return found;
     }
   }
 };
@@ -1091,20 +1090,30 @@ const idForLetter: <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => Op
   4,
   <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, ids);
-        if ($loopMatch._tag === "None") {
-          return None;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: id } = $loopMatch;
+      if (Number.isInteger(i) && i >= 0 && i < ids.length) {
+        {
+          const $loopMatch = ids[i];
           {
-            const $loopMatch = _Map_get(id, vars);
-            if ($loopMatch._tag === "Some") {
-              const { value: name } = $loopMatch;
-              if (eq(name, letter)) {
-                return Some(id) as Option<B>;
-              } else {
+            const id = $loopMatch;
+            {
+              const $loopMatch = _Map_get(id, vars);
+              if ($loopMatch._tag === "Some") {
+                const { value: name } = $loopMatch;
+                if (eq(name, letter)) {
+                  return Some(id) as Option<B>;
+                } else {
+                  const $recur0 = letter;
+                  const $recur1 = ids;
+                  const $recur2 = vars;
+                  const $recur3 = i + 1;
+                  letter = $recur0;
+                  ids = $recur1;
+                  vars = $recur2;
+                  i = $recur3;
+                  continue;
+                }
+              }
+              if ($loopMatch._tag === "None") {
                 const $recur0 = letter;
                 const $recur1 = ids;
                 const $recur2 = vars;
@@ -1115,22 +1124,12 @@ const idForLetter: <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => Op
                 i = $recur3;
                 continue;
               }
+              throw new Error("non-exhaustive match");
             }
-            if ($loopMatch._tag === "None") {
-              const $recur0 = letter;
-              const $recur1 = ids;
-              const $recur2 = vars;
-              const $recur3 = i + 1;
-              letter = $recur0;
-              ids = $recur1;
-              vars = $recur2;
-              i = $recur3;
-              continue;
-            }
-            throw new Error("non-exhaustive match");
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return None;
       }
     }
   },
@@ -1173,72 +1172,72 @@ const mergeSubst: <A, B, C>(
     i: number,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, letters);
-        if ($loopMatch._tag === "None") {
-          return st;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: letter } = $loopMatch;
+      if (Number.isInteger(i) && i >= 0 && i < letters.length) {
+        {
+          const $loopMatch = letters[i];
           {
-            const $loopMatch = _Map_get(letter, subst);
-            if ($loopMatch._tag === "None") {
-              const $recur0 = letters;
-              const $recur1 = subst;
-              const $recur2 = vars;
-              const $recur3 = ids;
-              const $recur4 = st;
-              const $recur5 = i + 1;
-              letters = $recur0;
-              subst = $recur1;
-              vars = $recur2;
-              ids = $recur3;
-              st = $recur4;
-              i = $recur5;
-              continue;
-            }
-            if ($loopMatch._tag === "Some") {
-              const { value: concrete } = $loopMatch;
-              {
-                const $loopMatch = idForLetter(letter, ids, vars, 0);
-                if ($loopMatch._tag === "None") {
-                  const $recur0 = letters;
-                  const $recur1 = subst;
-                  const $recur2 = vars;
-                  const $recur3 = ids;
-                  const $recur4 = st;
-                  const $recur5 = i + 1;
-                  letters = $recur0;
-                  subst = $recur1;
-                  vars = $recur2;
-                  ids = $recur3;
-                  st = $recur4;
-                  i = $recur5;
-                  continue;
-                }
-                if ($loopMatch._tag === "Some") {
-                  const { value: id } = $loopMatch;
-                  const $recur0 = letters;
-                  const $recur1 = subst;
-                  const $recur2 = vars;
-                  const $recur3 = ids;
-                  const $recur4 = notePin(id, concrete, st);
-                  const $recur5 = i + 1;
-                  letters = $recur0;
-                  subst = $recur1;
-                  vars = $recur2;
-                  ids = $recur3;
-                  st = $recur4;
-                  i = $recur5;
-                  continue;
-                }
-                throw new Error("non-exhaustive match");
+            const letter = $loopMatch;
+            {
+              const $loopMatch = _Map_get(letter, subst);
+              if ($loopMatch._tag === "None") {
+                const $recur0 = letters;
+                const $recur1 = subst;
+                const $recur2 = vars;
+                const $recur3 = ids;
+                const $recur4 = st;
+                const $recur5 = i + 1;
+                letters = $recur0;
+                subst = $recur1;
+                vars = $recur2;
+                ids = $recur3;
+                st = $recur4;
+                i = $recur5;
+                continue;
               }
+              if ($loopMatch._tag === "Some") {
+                const { value: concrete } = $loopMatch;
+                {
+                  const $loopMatch = idForLetter(letter, ids, vars, 0);
+                  if ($loopMatch._tag === "None") {
+                    const $recur0 = letters;
+                    const $recur1 = subst;
+                    const $recur2 = vars;
+                    const $recur3 = ids;
+                    const $recur4 = st;
+                    const $recur5 = i + 1;
+                    letters = $recur0;
+                    subst = $recur1;
+                    vars = $recur2;
+                    ids = $recur3;
+                    st = $recur4;
+                    i = $recur5;
+                    continue;
+                  }
+                  if ($loopMatch._tag === "Some") {
+                    const { value: id } = $loopMatch;
+                    const $recur0 = letters;
+                    const $recur1 = subst;
+                    const $recur2 = vars;
+                    const $recur3 = ids;
+                    const $recur4 = notePin(id, concrete, st);
+                    const $recur5 = i + 1;
+                    letters = $recur0;
+                    subst = $recur1;
+                    vars = $recur2;
+                    ids = $recur3;
+                    st = $recur4;
+                    i = $recur5;
+                    continue;
+                  }
+                  throw new Error("non-exhaustive match");
+                }
+              }
+              throw new Error("non-exhaustive match");
             }
-            throw new Error("non-exhaustive match");
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return st;
       }
     }
   },
@@ -1310,24 +1309,24 @@ const pinInTys: <A, B>(
     i: number,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, ts);
-        if ($loopMatch._tag === "None") {
-          return st;
+      if (Number.isInteger(i) && i >= 0 && i < ts.length) {
+        {
+          const $loopMatch = ts[i];
+          {
+            const t = $loopMatch;
+            const $recur0 = ts;
+            const $recur1 = env;
+            const $recur2 = pinInTy(t, env, st);
+            const $recur3 = i + 1;
+            ts = $recur0;
+            env = $recur1;
+            st = $recur2;
+            i = $recur3;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: t } = $loopMatch;
-          const $recur0 = ts;
-          const $recur1 = env;
-          const $recur2 = pinInTy(t, env, st);
-          const $recur3 = i + 1;
-          ts = $recur0;
-          env = $recur1;
-          st = $recur2;
-          i = $recur3;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return st;
       }
     }
   },
@@ -1418,42 +1417,42 @@ const pinAliasVars: <A, B>(
 const overlayPins: <A, B>(ids: A[], pins: Map<A, B>, names: Map<A, B>, i: number) => Map<A, B> =
   _curry(4, <A, B>(ids: A[], pins: Map<A, B>, names: Map<A, B>, i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, ids);
-        if ($loopMatch._tag === "None") {
-          return names;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: id } = $loopMatch;
+      if (Number.isInteger(i) && i >= 0 && i < ids.length) {
+        {
+          const $loopMatch = ids[i];
           {
-            const $loopMatch = _Map_get(id, pins);
-            if ($loopMatch._tag === "Some") {
-              const { value: concrete } = $loopMatch;
-              const $recur0 = ids;
-              const $recur1 = pins;
-              const $recur2 = _Map_set(id, concrete, names);
-              const $recur3 = i + 1;
-              ids = $recur0;
-              pins = $recur1;
-              names = $recur2;
-              i = $recur3;
-              continue;
+            const id = $loopMatch;
+            {
+              const $loopMatch = _Map_get(id, pins);
+              if ($loopMatch._tag === "Some") {
+                const { value: concrete } = $loopMatch;
+                const $recur0 = ids;
+                const $recur1 = pins;
+                const $recur2 = _Map_set(id, concrete, names);
+                const $recur3 = i + 1;
+                ids = $recur0;
+                pins = $recur1;
+                names = $recur2;
+                i = $recur3;
+                continue;
+              }
+              if ($loopMatch._tag === "None") {
+                const $recur0 = ids;
+                const $recur1 = pins;
+                const $recur2 = names;
+                const $recur3 = i + 1;
+                ids = $recur0;
+                pins = $recur1;
+                names = $recur2;
+                i = $recur3;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
             }
-            if ($loopMatch._tag === "None") {
-              const $recur0 = ids;
-              const $recur1 = pins;
-              const $recur2 = names;
-              const $recur3 = i + 1;
-              ids = $recur0;
-              pins = $recur1;
-              names = $recur2;
-              i = $recur3;
-              continue;
-            }
-            throw new Error("non-exhaustive match");
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return names;
       }
     }
   });

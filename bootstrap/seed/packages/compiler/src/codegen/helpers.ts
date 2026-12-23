@@ -18,7 +18,6 @@ import {
   _Map_has,
   _Map_keys,
   _Map_set,
-  _Option_match,
   _Option_unwrapOr,
   _PMap,
   _PSet,
@@ -159,36 +158,36 @@ const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A
   4,
   <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(j, deps);
-        if ($loopMatch._tag === "None") {
-          return _tuple(refs, queue);
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: d } = $loopMatch;
-          if (_Set_has(d, refs)) {
-            const $recur0 = deps;
-            const $recur1 = j + 1;
-            const $recur2 = refs;
-            const $recur3 = queue;
-            deps = $recur0;
-            j = $recur1;
-            refs = $recur2;
-            queue = $recur3;
-            continue;
-          } else {
-            const $recur0 = deps;
-            const $recur1 = j + 1;
-            const $recur2 = _Set_add(d, refs);
-            const $recur3 = _Array_append(d, queue);
-            deps = $recur0;
-            j = $recur1;
-            refs = $recur2;
-            queue = $recur3;
-            continue;
+      if (Number.isInteger(j) && j >= 0 && j < deps.length) {
+        {
+          const $loopMatch = deps[j];
+          {
+            const d = $loopMatch;
+            if (_Set_has(d, refs)) {
+              const $recur0 = deps;
+              const $recur1 = j + 1;
+              const $recur2 = refs;
+              const $recur3 = queue;
+              deps = $recur0;
+              j = $recur1;
+              refs = $recur2;
+              queue = $recur3;
+              continue;
+            } else {
+              const $recur0 = deps;
+              const $recur1 = j + 1;
+              const $recur2 = _Set_add(d, refs);
+              const $recur3 = _Array_append(d, queue);
+              deps = $recur0;
+              j = $recur1;
+              refs = $recur2;
+              queue = $recur3;
+              continue;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return _tuple(refs, queue);
       }
     }
   },

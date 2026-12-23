@@ -146,7 +146,7 @@ test("a flat switch tail uses statements", () =>
     do {
       lacks("_step", out);
       lacks("_done(", out);
-      has("if ($loopMatch._tag === \"None\")", out);
+      has("const $loopMatch = xs[i]", out);
       has("const $recur0 = (acc + x)", out)
     })
 

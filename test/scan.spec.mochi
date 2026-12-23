@@ -1,5 +1,5 @@
-// A loop that scans a string reads raw characters (ADR 0255), and gives the
-// value that the `Option` form gives.
+// A loop that scans a string or an array reads raw characters or elements
+// (ADR 0255, 0260), and gives the value that the `Option` form gives.
 import {
   array,
   assertEq,
@@ -117,6 +117,152 @@ test("a literal payload keeps a switch tail as statements", () =>
     "let f = (xs) => loop (i = 0) { switch Array.get(i, xs) { | None => i | Some(0) => i | Some(_) => recur(i + 1) } }"
   ) in
     do {
-      has("$loopMatch.value === 0", out);
+      has("$loopMatch === 0", out);
       lacks("_step", out)
     })
+
+// ---- arrays (ADR 0260) ----
+
+type Size = { w: number, h: number }
+type Shape =
+  | Circle(number)
+  | Box(Size)
+let boxes = (xs: [Size]) =>
+  loop (i = 0, sum = 0) {
+    switch Array.get(i, xs) {
+      | None => sum
+      | Some({ w, h }) => recur(i + 1, sum + w * h)
+    }
+  }
+let inStep = (xs: [Size], ys: [Shape]) =>
+  loop (i = 0, sum = 0) {
+    switch Array.get(i, ys) {
+      | None => sum
+      | Some(Box({ w, h })) => switch Array.get(i, xs) {
+          | Some(size) => recur(i + 1, sum + size.w * w * h)
+          | None => sum
+        }
+      | Some(Circle(r)) => recur(i + 1, sum + r)
+    }
+  }
+
+let nested = (shapes: [Shape]) =>
+  loop (i = 0, sum = 0) {
+    switch Array.get(i, shapes) {
+      | None => sum
+      | Some(Circle(r)) when r > 10 => recur(i + 1, sum + 100)
+      | Some(Circle(r)) => recur(i + 1, sum + r)
+      | Some(Box({ w, h })) => recur(i + 1, sum + w * h)
+    }
+  }
+let opts = (xs: [Option<number>]) =>
+  loop (i = 0, sum = 0) {
+    switch Array.get(i, xs) {
+      | Some(Some(n)) => recur(i + 1, sum + n)
+      | Some(None) => recur(i + 1, sum + 1)
+      | None => sum
+    }
+  }
+let guarded = (xs: [number]) =>
+  loop (i = 0) {
+    switch Array.get(i, xs) {
+      | Some(x) when x > 3 => i
+      | None => -1
+      | _ => recur(i + 1)
+    }
+  }
+let shared = (xs: [number]) =>
+  loop (i = 0) {
+    switch Array.get(i, xs) { | Some(3) => recur(i + 1) | _ => i }
+  }
+let shadow = (xs: [[number]]) =>
+  loop (i = 0) {
+    switch Array.get(i, xs) {
+      | Some(xs) => Array.length(xs) == 0 ? i : recur(i + 1)
+      | None => 0 - i
+    }
+  }
+let own = (n: number) =>
+  loop (i = 0, acc = [1]) {
+    i >= n
+      ? acc
+      : switch Array.get(i, acc) {
+        | Some(x) => recur(i + 1, Array.append(x + 1, acc))
+        | None => acc
+      }
+  }
+
+test("an array scan gives the value of the Option form", () => {
+  assertEq(
+    (107, 3, 1, -1, 2, 1, -1),
+    (
+      nested([Circle(1), Circle(20), Box({ w: 2, h: 3 })]),
+      opts([Some(2), None]),
+      guarded([1, 5]),
+      guarded([1]),
+      shared([3, 3, 4]),
+      shadow([[1], []]),
+      shadow([[1]])
+    )
+  );
+  assertEq([1, 2, 3, 4, 5], own(4));
+  assertEq(10, boxes([{ w: 2, h: 5 }]));
+  assertEq(
+    3,
+    inStep([{ w: 2, h: 5 }, { w: 1, h: 1 }], [Box({ w: 1, h: 1 }), Circle(1)])
+  )
+})
+
+let total = (xs: [number], i: number, acc: number) => switch Array.get(i, xs) {
+  | None => acc
+  | Some(x) => total(xs, i + 1, acc + x)
+}
+
+check("an array scan reads each element", array(
+  int
+), xs => assertEq(xs |> Array.reduce((a, b) => a + b, 0), total(xs, 0, 0)))
+
+test("an array scan stops at an index that has no element", () =>
+  assertEq(
+    (0, 0, 6),
+    (total([1, 2], -1, 0), total([1, 2], 0.5, 0), total([1, 2, 3], 0, 0))
+  ))
+
+let arrayScanOf = arms =>
+  "let f = (xs) => loop (i = 0) { switch Array.get(i, xs) { ${arms} } }"
+
+testEach("an array scan makes no Option and no step", [
+  "| None => i | Some(x) => recur(i + x)",
+  "| Some(x) => recur(i + x) | _ => i",
+  "| Some(0) => i | None => i | _ => recur(i + 1)",
+  "| None => i | Some(Some(x)) => recur(i + x) | Some(None) => i"
+], arms =>
+  let out = js(arrayScanOf(arms)) in
+    do {
+      has("const $loopMatch = xs[i]", out);
+      lacks("_Array_get", out);
+      lacks("_step", out)
+    })
+
+testEach("an array switch that needs the Option keeps it", [
+  "| None => i | Some(x) when x > 9 => recur(i + 1) | Some(_) => i",
+  "| Some(0) => recur(i + 1) | _ => i",
+  "| Some(x) => recur(i + x) | other => Option.unwrapOr(i, other)"
+], arms => has("_Array_get", js(arrayScanOf(arms))))
+
+test("a loop that scans the array it grows still pushes", () =>
+  has(
+    ".push(",
+    js(
+      "let f = n => loop (i = 0, acc = [1]) { i >= n ? acc : switch Array.get(i, acc) { | Some(x) => recur(i + 1, Array.append(x + 1, acc)) | None => acc } }"
+    )
+  ))
+
+test("an array scan of a nested pattern does not grow the stack", () =>
+  assertEq(200000, circles(Array.range(0, 200000) |> map(_ => Circle(1)), 0)))
+
+let circles = (xs: [Shape], i: number) => switch Array.get(i, xs) {
+  | Some(Circle(_)) => circles(xs, i + 1)
+  | Some(Box(_)) => -1
+  | None => i
+}

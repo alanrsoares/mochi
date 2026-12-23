@@ -21,7 +21,6 @@ import {
   _Set_toArray,
   _Str_startsWith,
   _curry,
-  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -40,7 +39,6 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-  _recur,
   _setAdd,
   _tuple,
   map,
@@ -59,25 +57,26 @@ const idxOfFrom = (lets: Stmt[], i0: number, acc0: Map<string, number>): Map<str
   let i: number = i0;
   let acc: Map<string, number> = acc0;
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "None"
-        ? _done(acc)
-        : _v._tag === "Some" && _v.value._tag === "SLet"
-          ? (({ value: { name } }) => _recur(i + 1, _Map_set(name, i, acc)))(
-              _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SLet" }>;
-              },
-            )
-          : _v._tag === "Some"
-            ? _recur(i + 1, acc)
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(_Array_get(i, lets));
-    if (_step._tag === "recur") {
-      [i, acc] = _step.args;
-      continue;
+    if (Number.isInteger(i) && i >= 0 && i < lets.length) {
+      {
+        const $loopMatch = lets[i];
+        if ($loopMatch._tag === "SLet") {
+          const { name } = $loopMatch;
+          const $recur0: number = i + 1;
+          const $recur1: Map<string, number> = _Map_set(name, i, acc);
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+        const $recur0: number = i + 1;
+        const $recur1: Map<string, number> = acc;
+        i = $recur0;
+        acc = $recur1;
+        continue;
+      }
+    } else {
+      return acc;
     }
-    return _step.value;
   }
 };
 const depsOf: <A>(letStmt: Stmt, idxOf: Map<string, A>) => A[] = _curry(

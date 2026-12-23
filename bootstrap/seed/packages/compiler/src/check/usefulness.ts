@@ -295,26 +295,26 @@ const indexOfLabel: <A>(l: A, labels: A[], i: number) => number = _curry(
   3,
   <A>(l: A, labels: A[], i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, labels);
-        if ($loopMatch._tag === "None") {
-          return 0 - 1;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (eq(x, l)) {
-            return i;
-          } else {
-            const $recur0 = l;
-            const $recur1 = labels;
-            const $recur2 = i + 1;
-            l = $recur0;
-            labels = $recur1;
-            i = $recur2;
-            continue;
+      if (Number.isInteger(i) && i >= 0 && i < labels.length) {
+        {
+          const $loopMatch = labels[i];
+          {
+            const x = $loopMatch;
+            if (eq(x, l)) {
+              return i;
+            } else {
+              const $recur0 = l;
+              const $recur1 = labels;
+              const $recur2 = i + 1;
+              l = $recur0;
+              labels = $recur1;
+              i = $recur2;
+              continue;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return 0 - 1;
       }
     }
   },
@@ -796,60 +796,60 @@ const tryHeads = (
   i: number,
 ): URes => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, heads);
-      if ($loopMatch._tag === "None") {
-        return UNone(fuel);
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: h } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < heads.length) {
+      {
+        const $loopMatch = heads[i];
         {
-          const arity: number = _Option_unwrapOr(0, _Array_get(i, arities));
+          const h = $loopMatch;
           {
-            const $loopMatch = useful(
-              specializeM(m, h, arity, labels),
-              arity + width - 1,
-              reg,
-              fuel,
-            );
-            if ($loopMatch._tag === "UFuel") {
-              return UFuel as URes;
-            }
-            if ($loopMatch._tag === "UNone") {
-              const { fuel: f2 } = $loopMatch;
-              const $recur0 = m;
-              const $recur1 = heads;
-              const $recur2 = arities;
-              const $recur3 = labels;
-              const $recur4 = width;
-              const $recur5 = reg;
-              const $recur6 = f2;
-              const $recur7 = i + 1;
-              m = $recur0;
-              heads = $recur1;
-              arities = $recur2;
-              labels = $recur3;
-              width = $recur4;
-              reg = $recur5;
-              fuel = $recur6;
-              i = $recur7;
-              continue;
-            }
-            if ($loopMatch._tag === "USome") {
-              const { row, fuel: f2 } = $loopMatch;
-              return USome(
-                _Array_prepend(
-                  rebuild(h, _Array_take(arity, row), labels),
-                  _Array_drop(arity, row),
-                ),
-                f2,
+            const arity: number = _Option_unwrapOr(0, _Array_get(i, arities));
+            {
+              const $loopMatch = useful(
+                specializeM(m, h, arity, labels),
+                arity + width - 1,
+                reg,
+                fuel,
               );
+              if ($loopMatch._tag === "UFuel") {
+                return UFuel as URes;
+              }
+              if ($loopMatch._tag === "UNone") {
+                const { fuel: f2 } = $loopMatch;
+                const $recur0 = m;
+                const $recur1 = heads;
+                const $recur2 = arities;
+                const $recur3 = labels;
+                const $recur4 = width;
+                const $recur5 = reg;
+                const $recur6 = f2;
+                const $recur7 = i + 1;
+                m = $recur0;
+                heads = $recur1;
+                arities = $recur2;
+                labels = $recur3;
+                width = $recur4;
+                reg = $recur5;
+                fuel = $recur6;
+                i = $recur7;
+                continue;
+              }
+              if ($loopMatch._tag === "USome") {
+                const { row, fuel: f2 } = $loopMatch;
+                return USome(
+                  _Array_prepend(
+                    rebuild(h, _Array_take(arity, row), labels),
+                    _Array_drop(arity, row),
+                  ),
+                  f2,
+                );
+              }
+              throw new Error("non-exhaustive match");
             }
-            throw new Error("non-exhaustive match");
           }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return UNone(fuel);
     }
   }
 };

@@ -668,21 +668,21 @@ export const dispatch: <A>(
               ))((t: number) => {
               let k: number = 0;
               while (true) {
-                {
-                  const $loopMatch = _Array_get(k, arms);
-                  if ($loopMatch._tag === "Some") {
-                    const { value: a } = $loopMatch;
-                    if (canMatch(ctx, a.pattern, srep, t)) {
-                      return k;
-                    } else {
-                      k = k + 1;
-                      continue;
+                if (Number.isInteger(k) && k >= 0 && k < arms.length) {
+                  {
+                    const $loopMatch = arms[k];
+                    {
+                      const a = $loopMatch;
+                      if (canMatch(ctx, a.pattern, srep, t)) {
+                        return k;
+                      } else {
+                        k = k + 1;
+                        continue;
+                      }
                     }
                   }
-                  if ($loopMatch._tag === "None") {
-                    return n;
-                  }
-                  throw new Error("non-exhaustive match");
+                } else {
+                  return n;
                 }
               }
             }))(
