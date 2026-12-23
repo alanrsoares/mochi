@@ -25,6 +25,9 @@ let words = ["pear", "fig", "apple"]
 
 let sorted = Array.sort(words) // => ["apple", "fig", "pear"]
 let shortest = words |> Array.minBy(Str.length) // => Some("fig")
+let place = words |> Array.findIndex(word => word == "fig") // => Some(1)
+let long = words |> Array.some(word => Str.length(word) > 4) // => true
+let numbered = words |> Array.mapIndexed((word, i) => "${show(i + 1)} ${word}") // => ["1 pear", "2 fig", "3 apple"]
 let more = Array.append("kiwi", words) // => ["pear", "fig", "apple", "kiwi"]
 let numbers = Array.range(1, 4) // => [1, 2, 3]
 ```

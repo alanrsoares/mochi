@@ -60,6 +60,7 @@ filter Keeps the items for which the function gives true.
 reduce Combines the items into one value, from left to right. The second argument is the start.
 length The number of items.
 Array.map Calls the function for each item, and collects the results.
+Array.mapIndexed Calls the function for each item and its position, and collects the results. The first position is 0.
 Array.filter Keeps the items for which the function gives true.
 Array.reduce Combines the items into one value, from left to right. The second argument is the start.
 Array.flatMap Calls the function for each item, and joins the arrays that it gives.
@@ -71,6 +72,9 @@ Array.tail All items but the first.
 Array.take The first items, up to a number.
 Array.drop The items after the first ones.
 Array.find The first item for which the function gives true.
+Array.findIndex The position of the first item for which the function gives true.
+Array.some True if the function gives true for one item or more.
+Array.every True if the function gives true for all items. An empty array gives true.
 Array.contains True if an item is equal to the value.
 Array.append Adds an item at the end.
 Array.prepend Adds an item at the start.

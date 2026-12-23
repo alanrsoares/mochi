@@ -159,15 +159,10 @@ export let pagePath = slug => slug == "introduction" ? "docs/" : "docs/${slug}/"
 type Neighbours = { prev: Option<Page>, next: Option<Page> }
 
 /// The pages before and after `slug` in reading order.
-export let neighbours : string -> Neighbours = slug =>
-  loop (i = 0) {
-    switch Array.get(i, allPages) {
-      | None => { prev: None, next: None }
-      | Some(page) => page.slug == slug
-          ? {
-            prev: Array.get(i - 1, allPages),
-            next: Array.get(i + 1, allPages)
-          }
-          : recur(i + 1)
+export let neighbours : string -> Neighbours = slug => switch Array.findIndex(page => page.slug == slug, allPages) {
+  | None => { prev: None, next: None }
+  | Some(i) => {
+      prev: Array.get(i - 1, allPages),
+      next: Array.get(i + 1, allPages)
     }
-  }
+}

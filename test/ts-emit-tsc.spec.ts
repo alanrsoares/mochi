@@ -68,6 +68,15 @@ export let area = (s: Shape) => switch s { | Circle({ r }) => r | Dot => across(
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
 export let h = (p: Option<[number]>) => switch p { | Some([n as t, ...tail] as all) => n + t + Array.length(tail) + Array.length(all) | _ => 0 }`,
+  // ADR 0276: the position is a number, whole call or partial.
+  arrayPosition: `
+type Row = { name: string }
+export let place = Array.findIndex(x => x > 1, [1, 2])
+export let hasBig = Array.some(x => x > 1)
+export let allBig = [1, 2] |> Array.every(x => x > 1)
+export let shifted = Array.mapIndexed(add)
+export let ranked = (rows: [Row]) => rows |> Array.mapIndexed((row, i) => { name: row.name, rank: i + 1 })
+export let pairs = Array.mapIndexed(x => i => (i, x), ["a"])`,
   // ADR 0260: a scan reads the raw element, whose type is not the `Option`'s.
   arrayScan: `
 type Size = { w: number, h: number }

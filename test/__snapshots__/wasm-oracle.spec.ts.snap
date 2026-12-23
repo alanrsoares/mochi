@@ -193,3 +193,5 @@ exports[`wasm differential oracle (ADR 0192) examples.spec/a lambda returns a re
 exports[`wasm differential oracle (ADR 0192) conformance/runtime-block-let 1`] = `"3317 bytes, 0f15e1098440, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool mochi:host.showNumber"`;
 
 exports[`wasm differential oracle (ADR 0192) conformance/runtime-record-type 1`] = `"3094 bytes, a620ede3438c, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;
+
+exports[`wasm differential oracle (ADR 0192) examples.spec/Array.findIndex, some, every and mapIndexed (ADR 0276) 1`] = `"5832 bytes, 778f6061294b, imports: mochi:host.objNew mochi:host.objSet mochi:host.objGet mochi:host.arrNew mochi:host.arrPush mochi:host.arrLen mochi:host.arrAt mochi:host.boxNum mochi:host.unboxNum mochi:host.boxBool mochi:host.unboxBool"`;

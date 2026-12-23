@@ -279,6 +279,16 @@ export const namespaces = new Map([
         ),
       ],
       [
+        "mapIndexed",
+        Types.TyFn(
+          Types.TyFn(Types.TyVar(0), Types.TyFn(Types.TyCon("number", [] as Ty[]), Types.TyVar(1))),
+          Types.TyFn(
+            Types.TyCon("Array", [Types.TyVar(0)]),
+            Types.TyCon("Array", [Types.TyVar(1)]),
+          ),
+        ),
+      ],
+      [
         "find",
         Types.TyFn(
           Types.TyFn(Types.TyVar(0), Types.TyCon("bool", [] as Ty[])),
@@ -286,6 +296,30 @@ export const namespaces = new Map([
             Types.TyCon("Array", [Types.TyVar(0)]),
             Types.TyCon("Option", [Types.TyVar(0)]),
           ),
+        ),
+      ],
+      [
+        "findIndex",
+        Types.TyFn(
+          Types.TyFn(Types.TyVar(0), Types.TyCon("bool", [] as Ty[])),
+          Types.TyFn(
+            Types.TyCon("Array", [Types.TyVar(0)]),
+            Types.TyCon("Option", [Types.TyCon("number", [] as Ty[])]),
+          ),
+        ),
+      ],
+      [
+        "some",
+        Types.TyFn(
+          Types.TyFn(Types.TyVar(0), Types.TyCon("bool", [] as Ty[])),
+          Types.TyFn(Types.TyCon("Array", [Types.TyVar(0)]), Types.TyCon("bool", [] as Ty[])),
+        ),
+      ],
+      [
+        "every",
+        Types.TyFn(
+          Types.TyFn(Types.TyVar(0), Types.TyCon("bool", [] as Ty[])),
+          Types.TyFn(Types.TyCon("Array", [Types.TyVar(0)]), Types.TyCon("bool", [] as Ty[])),
         ),
       ],
       [
@@ -1081,7 +1115,11 @@ export const namespaceRuntime = new Map([
       ["head", "_Array_head"],
       ["get", "_Array_get"],
       ["forEach", "_Array_forEach"],
+      ["mapIndexed", "_Array_mapIndexed"],
       ["find", "_Array_find"],
+      ["findIndex", "_Array_findIndex"],
+      ["some", "_Array_some"],
+      ["every", "_Array_every"],
       ["reverse", "_Array_reverse"],
       ["range", "_Array_range"],
       ["concat", "_Array_concat"],
@@ -1608,6 +1646,17 @@ export const preludeJsDefs = new Map([
     "const _Array_find$ = (p, xs) => {\n  for (const x of xs)\n    if (p(x))\n      return Some(x);\n  return None;\n};",
   ],
   ["_Array_find", "const _Array_find = _curry(2, _Array_find$);"],
+  [
+    "_Array_findIndex$",
+    "const _Array_findIndex$ = (p, xs) => {\n  const i = xs.findIndex((x) => p(x));\n  return i < 0 ? None : Some(i);\n};",
+  ],
+  ["_Array_findIndex", "const _Array_findIndex = _curry(2, _Array_findIndex$);"],
+  ["_Array_some$", "const _Array_some$ = (p, xs) => xs.some((x) => p(x));"],
+  ["_Array_some", "const _Array_some = _curry(2, _Array_some$);"],
+  ["_Array_every$", "const _Array_every$ = (p, xs) => xs.every((x) => p(x));"],
+  ["_Array_every", "const _Array_every = _curry(2, _Array_every$);"],
+  ["_Array_mapIndexed$", "const _Array_mapIndexed$ = (f, xs) => xs.map((x, i) => f(x)(i));"],
+  ["_Array_mapIndexed", "const _Array_mapIndexed = _curry(2, _Array_mapIndexed$);"],
   ["_Array_reverse", "const _Array_reverse = (xs) => [...xs].reverse();"],
   [
     "_Array_range$",
@@ -1844,6 +1893,10 @@ export const runtimeArity = new Map([
   ["_Array_forEach", 2],
   ["_Array_get", 2],
   ["_Array_find", 2],
+  ["_Array_findIndex", 2],
+  ["_Array_some", 2],
+  ["_Array_every", 2],
+  ["_Array_mapIndexed", 2],
   ["_Array_range", 2],
   ["_Array_concat", 2],
   ["_Array_append", 2],
@@ -2041,6 +2094,11 @@ export const runtimeDeps = new Map([
   ["_Array_get", ["_curry", "_Array_get$"]],
   ["_Array_find$", ["Some", "None"]],
   ["_Array_find", ["_curry", "_Array_find$"]],
+  ["_Array_findIndex$", ["Some", "None"]],
+  ["_Array_findIndex", ["_curry", "_Array_findIndex$"]],
+  ["_Array_some", ["_curry", "_Array_some$"]],
+  ["_Array_every", ["_curry", "_Array_every$"]],
+  ["_Array_mapIndexed", ["_curry", "_Array_mapIndexed$"]],
   ["_Array_range", ["_curry", "_Array_range$"]],
   ["_Array_concat", ["_curry", "_Array_concat$"]],
   ["_Array_append", ["_curry", "_Array_append$"]],

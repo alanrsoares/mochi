@@ -1187,6 +1187,51 @@ const _namespaces = {
         }
       }
     },
+    "mapIndexed": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyVar",
+          "id": 0
+        },
+        "to": {
+          "_tag": "TyFn",
+          "from": {
+            "_tag": "TyCon",
+            "name": "number",
+            "args": []
+          },
+          "to": {
+            "_tag": "TyVar",
+            "id": 1
+          }
+        }
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "Array",
+          "args": [
+            {
+              "_tag": "TyVar",
+              "id": 0
+            }
+          ]
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Array",
+          "args": [
+            {
+              "_tag": "TyVar",
+              "id": 1
+            }
+          ]
+        }
+      }
+    },
     "find": {
       "_tag": "TyFn",
       "from": {
@@ -1222,6 +1267,111 @@ const _namespaces = {
               "id": 0
             }
           ]
+        }
+      }
+    },
+    "findIndex": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyVar",
+          "id": 0
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "bool",
+          "args": []
+        }
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "Array",
+          "args": [
+            {
+              "_tag": "TyVar",
+              "id": 0
+            }
+          ]
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "Option",
+          "args": [
+            {
+              "_tag": "TyCon",
+              "name": "number",
+              "args": []
+            }
+          ]
+        }
+      }
+    },
+    "some": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyVar",
+          "id": 0
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "bool",
+          "args": []
+        }
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "Array",
+          "args": [
+            {
+              "_tag": "TyVar",
+              "id": 0
+            }
+          ]
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "bool",
+          "args": []
+        }
+      }
+    },
+    "every": {
+      "_tag": "TyFn",
+      "from": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyVar",
+          "id": 0
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "bool",
+          "args": []
+        }
+      },
+      "to": {
+        "_tag": "TyFn",
+        "from": {
+          "_tag": "TyCon",
+          "name": "Array",
+          "args": [
+            {
+              "_tag": "TyVar",
+              "id": 0
+            }
+          ]
+        },
+        "to": {
+          "_tag": "TyCon",
+          "name": "bool",
+          "args": []
         }
       }
     },
@@ -4313,7 +4463,11 @@ const _namespaceRuntime = {
     "head": "_Array_head",
     "get": "_Array_get",
     "forEach": "_Array_forEach",
+    "mapIndexed": "_Array_mapIndexed",
     "find": "_Array_find",
+    "findIndex": "_Array_findIndex",
+    "some": "_Array_some",
+    "every": "_Array_every",
     "reverse": "_Array_reverse",
     "range": "_Array_range",
     "concat": "_Array_concat",
@@ -4638,6 +4792,14 @@ const _preludeJsDefs = {
   "_Array_get": "const _Array_get = _curry(2, _Array_get$);",
   "_Array_find$": "const _Array_find$ = (p, xs) => {\n  for (const x of xs)\n    if (p(x))\n      return Some(x);\n  return None;\n};",
   "_Array_find": "const _Array_find = _curry(2, _Array_find$);",
+  "_Array_findIndex$": "const _Array_findIndex$ = (p, xs) => {\n  const i = xs.findIndex((x) => p(x));\n  return i < 0 ? None : Some(i);\n};",
+  "_Array_findIndex": "const _Array_findIndex = _curry(2, _Array_findIndex$);",
+  "_Array_some$": "const _Array_some$ = (p, xs) => xs.some((x) => p(x));",
+  "_Array_some": "const _Array_some = _curry(2, _Array_some$);",
+  "_Array_every$": "const _Array_every$ = (p, xs) => xs.every((x) => p(x));",
+  "_Array_every": "const _Array_every = _curry(2, _Array_every$);",
+  "_Array_mapIndexed$": "const _Array_mapIndexed$ = (f, xs) => xs.map((x, i) => f(x)(i));",
+  "_Array_mapIndexed": "const _Array_mapIndexed = _curry(2, _Array_mapIndexed$);",
   "_Array_reverse": "const _Array_reverse = (xs) => [...xs].reverse();",
   "_Array_range$": "const _Array_range$ = (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi; i++) {\n    out.push(i);\n    if (i + 1 === i)\n      break;\n  }\n  return out;\n};",
   "_Array_range": "const _Array_range = _curry(2, _Array_range$);",
@@ -5334,6 +5496,26 @@ const _runtimeDeps = {
   "_Array_find": [
     "_curry",
     "_Array_find$"
+  ],
+  "_Array_findIndex$": [
+    "Some",
+    "None"
+  ],
+  "_Array_findIndex": [
+    "_curry",
+    "_Array_findIndex$"
+  ],
+  "_Array_some": [
+    "_curry",
+    "_Array_some$"
+  ],
+  "_Array_every": [
+    "_curry",
+    "_Array_every$"
+  ],
+  "_Array_mapIndexed": [
+    "_curry",
+    "_Array_mapIndexed$"
   ],
   "_Array_range": [
     "_curry",

@@ -156,7 +156,11 @@ export const preludeNamespaces: Record<string, Record<string, Type>> = {
     head: tArrow(arr(a), opt(a)), // [a] -> Option a
     get: tArrow(tNumber, tArrow(arr(a), opt(a))), // number -> [a] -> Option a (bounds-safe)
     forEach: tArrow(tArrow(a, tUnit), tArrow(arr(a), tUnit)), // (a -> unit) -> [a] -> unit — effect iteration (ADR 0056)
+    mapIndexed: tArrow(tArrow(a, tArrow(tNumber, b)), tArrow(arr(a), arr(b))), // (a -> number -> b) -> [a] -> [b] (ADR 0276)
     find: tArrow(tArrow(a, tBool), tArrow(arr(a), opt(a))), // (a -> bool) -> [a] -> Option a
+    findIndex: tArrow(tArrow(a, tBool), tArrow(arr(a), opt(tNumber))), // (a -> bool) -> [a] -> Option number
+    some: tArrow(tArrow(a, tBool), tArrow(arr(a), tBool)), // (a -> bool) -> [a] -> bool
+    every: tArrow(tArrow(a, tBool), tArrow(arr(a), tBool)), // (a -> bool) -> [a] -> bool
     reverse: tArrow(arr(a), arr(a)), // [a] -> [a]
     range: tArrow(tNumber, tArrow(tNumber, arr(tNumber))), // number -> number -> [number] (eager `range`, ADR 0203)
     concat: tArrow(arr(a), tArrow(arr(a), arr(a))), // [a] -> [a] -> [a]
@@ -304,7 +308,11 @@ export const namespaceRuntime: Record<string, Record<string, string>> = {
     head: "_Array_head",
     get: "_Array_get",
     forEach: "_Array_forEach",
+    mapIndexed: "_Array_mapIndexed",
     find: "_Array_find",
+    findIndex: "_Array_findIndex",
+    some: "_Array_some",
+    every: "_Array_every",
     reverse: "_Array_reverse",
     range: "_Array_range",
     concat: "_Array_concat",
