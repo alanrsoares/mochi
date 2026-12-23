@@ -1,0 +1,117 @@
+/// The rules of Flappy Mochi: pure functions from one game state to the next.
+/// The stage is 360 by 640 units, and `tick` runs 60 times a second.
+
+export type Skewer = { x: number, gap: number, half: number, passed: bool }
+
+export type Phase =
+  | Ready
+  | Playing
+  | Over
+
+export type Game = {
+  y: number,
+  vy: number,
+  skewers: [Skewer],
+  score: number,
+  phase: Phase,
+  seed: number,
+  time: number,
+  sinceFlap: number,
+  sincePoint: number,
+  travel: number
+}
+/// Ticks since the phase began.
+/// Ticks since the last flap, for the flame.
+/// Ticks since the last point, for the sparkles.
+/// Distance flown, for the scenery.
+export let ground = 584
+export let mochiX = 112
+export let dangoRadius = 25
+/// Smaller than the picture, so that a near miss is a miss.
+export let mochiRadius = 17
+/// From the middle of Mochi to the paws.
+let feet = 36
+
+let spacing = 214
+let gravity = 0.36
+let lift = -6.4
+
+let next = seed => (seed * 1103 + 12345) % 65536
+
+/// The course becomes faster and narrower up to 30 points, then stays the same.
+let level = score => score < 30 ? score : 30
+let speedAt = score => 2.3 + level(score) * 0.03
+
+let skewerAt = (x, seed, score) =>
+  { x, gap: 160 + seed % 270, half: 86 - level(score) * 0.5, passed: false }
+
+export let start : number -> Game = seed =>
+  {
+    y: 290,
+    vy: 0,
+    skewers: [
+      skewerAt(480, next(seed), 0),
+      skewerAt(480 + spacing, next(next(seed)), 0)
+    ],
+    score: 0,
+    phase: Ready,
+    seed: next(next(seed)),
+    time: 0,
+    sinceFlap: 99,
+    sincePoint: 99,
+    travel: 0
+  }
+
+/// A tap. After a crash there is a short wait, so that a late tap does not start a new game.
+export let flap : Game -> Game = g => switch g.phase {
+  | Over => g.time > 30 ? start(g.seed) : g
+  | _ => { ...g, vy: lift, phase: Playing, sinceFlap: 0 }
+}
+
+export let hits : number -> Skewer -> bool = (y, s) =>
+  s.x - dangoRadius < mochiX + mochiRadius && s.x + dangoRadius > mochiX - mochiRadius && (y - mochiRadius < s.gap - s.half || y + mochiRadius > s.gap + s.half)
+
+let play : Game -> Game = g =>
+  let speed = speedAt(g.score) in
+  let vy = g.vy + gravity in
+  let y = g.y + vy in
+  let move : Skewer -> Skewer = s =>
+    { ...s, x: s.x - speed, passed: s.x - speed < mochiX } in
+  let moved = map(move, g.skewers) in
+  let onStage = filter(s => s.x > -40, moved) in
+  let seed = next(g.seed) in
+  let isNew = Array.length(onStage) < Array.length(moved) in
+  let skewers = isNew
+    ? [...onStage, skewerAt(spacing * 2 - 40, seed, g.score)]
+    : onStage in
+  let isPassed : Skewer -> bool = s => s.passed in
+  let points = Array.length(
+    filter(isPassed, moved)
+  ) - Array.length(filter(isPassed, g.skewers)) in
+  let isOver = y + feet > ground || Array.length(
+    filter(s => hits(y, s), skewers)
+  ) > 0 in
+    {
+      ...g,
+      y: y < 20 ? 20 : y,
+      vy: y < 20 ? 0 : vy,
+      skewers,
+      seed: isNew ? seed : g.seed,
+      score: g.score + points,
+      phase: isOver ? Over : Playing,
+      time: isOver ? 0 : g.time + 1,
+      sinceFlap: g.sinceFlap + 1,
+      sincePoint: points > 0 ? 0 : g.sincePoint + 1,
+      travel: g.travel + speed
+    }
+
+let fall : Game -> Game = g =>
+  let vy = g.vy + gravity in
+  let floor = ground - feet in
+    { ...g, vy, y: g.y + vy > floor ? floor : g.y + vy, time: g.time + 1 }
+
+export let tick : Game -> Game = g => switch g.phase {
+  | Playing => play(g)
+  | Over => fall(g)
+  | Ready => { ...g, time: g.time + 1, travel: g.travel + 1.2 }
+}

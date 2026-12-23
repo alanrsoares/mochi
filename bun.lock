@@ -68,6 +68,19 @@
         "vite": "catalog:",
       },
     },
+    "examples/flappy-mochi": {
+      "name": "@mochi/example-flappy-mochi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mochi/compiler": "workspace:*",
+      },
+      "devDependencies": {
+        "@mochi/test": "workspace:*",
+        "@mochi/vite-plugin": "workspace:*",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "examples/snake": {
       "name": "@mochi/example-snake",
       "version": "0.1.0",
@@ -475,6 +488,8 @@
     "@mochi/docs": ["@mochi/docs@workspace:apps/docs"],
 
     "@mochi/dx": ["@mochi/dx@workspace:packages/dx"],
+
+    "@mochi/example-flappy-mochi": ["@mochi/example-flappy-mochi@workspace:examples/flappy-mochi"],
 
     "@mochi/example-snake": ["@mochi/example-snake@workspace:examples/snake"],
 

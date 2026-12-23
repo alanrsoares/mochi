@@ -1,0 +1,48 @@
+import { assertEq, ok, test } from "@mochi/test"
+import * as Rules from "./rules.mochi"
+import { Over, Playing, Ready } from "./rules.mochi"
+
+/// Flaps below the middle of the next gap, for at most `limit` ticks.
+let autopilot = (seed, limit) =>
+  loop (g = Rules.flap(Rules.start(seed)), i = 0) {
+    let ahead = filter(
+      (s: Rules.Skewer) => s.x > Rules.mochiX - 42,
+      g.skewers
+    ) in
+    let target = switch Array.get(0, ahead) {
+      | Some(s) => s.gap + 24
+      | None => 300
+    } in
+      g.phase == Over || i == limit
+        ? g
+        : recur(Rules.tick(g.y > target ? Rules.flap(g) : g), i + 1)
+  }
+
+test("a game that nobody plays ends on the counter", () =>
+  let g = loop (g = Rules.flap(Rules.start(7)), i = 0) {
+    g.phase == Over || i == 500 ? g : recur(Rules.tick(g), i + 1)
+  } in
+    do {
+      assertEq(Over, g.phase);
+      assertEq(0, g.score)
+    })
+
+test("each course can be flown past the hardest level", () =>
+  ignore(
+    map(seed => ok(autopilot(seed, 6000).score > 40), [1, 7, 99, 4242, 60000])
+  ))
+
+test("the point comes when Mochi passes the skewer, and once", () =>
+  let near = { x: Rules.mochiX + 1, gap: 290, half: 86, passed: false } in
+  let after = Rules.tick({ ...Rules.flap(Rules.start(7)), skewers: [near] }) in
+    do {
+      assertEq(1, after.score);
+      assertEq(1, Rules.tick(after).score)
+    })
+
+test("a tap right after the crash does not start a new game", () =>
+  let over = { ...Rules.start(7), phase: Over, time: 30 } in
+    do {
+      assertEq(Over, Rules.flap(over).phase);
+      assertEq(Ready, Rules.flap({ ...over, time: 31 }).phase)
+    })

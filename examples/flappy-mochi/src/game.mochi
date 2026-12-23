@@ -1,0 +1,263 @@
+/// Draws Flappy Mochi. This is the entry of the WebAssembly module: `main.ts`
+/// calls `start`, `flap`, `tick` and `draw`, and `stage.ts` holds the canvas.
+import * as Rules from "./rules.mochi"
+import { Over, Playing, Ready } from "./rules.mochi"
+
+/// One picture of a sheet, with its middle at x, y: sheet, number, x, y.
+extern sprite : string -> number -> number -> number -> () = "./stage.ts" "sprite"
+/// A wide picture that repeats over the stage: name, offset, top.
+extern scenery : string -> number -> number -> () = "./stage.ts" "scenery"
+/// A filled box: x, y, width, height, color.
+extern box : number -> number -> number -> number -> string -> () = "./stage.ts" "box"
+/// A falling petal: x, y, whether it is wide. The host leaves it out for reduced motion.
+extern petal : number -> number -> bool -> () = "./stage.ts" "petal"
+/// Text with its middle at x and its top at y: text, x, y, size.
+extern label : string -> number -> number -> number -> () = "./stage.ts" "label"
+
+let width = 360
+let height = 640
+/// The pictures move in steps of one pixel, which is this many units.
+let pixel = 2.5
+
+export let start : number -> Rules.Game = seed => Rules.start(seed)
+export let flap : Rules.Game -> Rules.Game = g => Rules.flap(g)
+export let tick : Rules.Game -> Rules.Game = g => Rules.tick(g)
+
+/// Goes from 0 to 1 and back in `period` ticks.
+let swing = (time, period) =>
+  let t = time % period / period in t < 0.5 ? t * 2 : 2 - t * 2
+
+/// Counts 0, 1, … `count - 1` and starts again, one step in `ticks`.
+let cycle = (time, ticks, count) => floor(time / ticks) % count
+
+/// Calls `draw` with 0, 1, … `count - 1`.
+let times = (count, draw) =>
+  ignore(
+    loop (i = 0) {
+      i == count
+        ? i
+        : do {
+          draw(i);
+          recur(i + 1)
+        }
+    }
+  )
+
+// Pictures of the dango sheet: 0 to 2 are pink, white and green.
+let smiling = 3
+let surprised = 4
+
+/// Dango from `from` in steps of `step`, until they leave the stage. The first one,
+/// beside the gap, has a face.
+let stack = (x, from, step, face) =>
+  loop (i = 0) {
+    let y = from + step * i in
+      y < -30 || y > Rules.ground + 30
+        ? i
+        : do {
+          sprite("dango", i == 0 ? face : i % 3, x, y);
+          recur(i + 1)
+        }
+  }
+
+let stick = (x, y, h) => {
+  box(x - 5, y, 10, h, "#3a2140");
+  box(x - pixel, y + pixel, 5, h - 5, "#e0ad72")
+}
+
+let drawSkewer : Rules.Skewer -> number = s =>
+  let above = s.gap - s.half - 25 in
+  let below = s.gap + s.half + 25 in
+  let isNear = s.x - Rules.mochiX < 90 && s.x - Rules.mochiX > -50 in
+  let face = isNear ? surprised : smiling in
+    do {
+      stick(s.x, -20, above + 60);
+      stick(s.x, below - 40, height);
+      ignore(stack(s.x, above, -45, face));
+      stack(s.x, below, 45, face)
+    }
+
+/// A star that grows, shrinks and goes out: big, plus and dot are pictures 0, 1 and 2.
+let twinkle = (time, x, y, delay) => switch cycle(time + delay, 9, 12) {
+  | 0 => sprite("sparkle", 2, x, y)
+  | 1 => sprite("sparkle", 1, x, y)
+  | 2 => sprite("sparkle", 0, x, y)
+  | 3 => sprite("sparkle", 1, x, y)
+  | 4 => sprite("sparkle", 2, x, y)
+  | _ => ()
+}
+
+let drawSky : Rules.Game -> () = g => {
+  scenery("sky", 0, 0);
+  twinkle(g.time, 40, 70, 0);
+  twinkle(g.time, 330, 170, 70);
+  twinkle(g.time, 62, 215, 35);
+  twinkle(g.time, 270, 40, 88);
+  twinkle(g.time, 300, 300, 50);
+  times(3, i =>
+    sprite(
+      "cloud",
+      i % 2,
+      (i * 190 + 4800 - g.travel * (0.12 + i * 0.03) % 480) % 480 - 60,
+      130 + i * 85 % 200
+    ));
+  scenery("far", g.travel * 0.1, 335);
+  scenery("mid", g.travel * 0.25, 360);
+  scenery("near", g.travel * 0.5, 470)
+}
+
+let petals = travel =>
+  times(9, i =>
+    let fallen = (travel * (0.4 + i % 3 * 0.16) + i * 83) % (height + 40) in
+    let drift = i * 137 + 1200 - fallen * 0.5 + swing(
+      travel + i * 40,
+      160
+    ) * 26 in
+      petal(
+        drift % (width + 40) - 20,
+        fallen - 20,
+        cycle(travel, 24, 2) == i % 2
+      ))
+
+/// The counter of the dango shop, with its curtain. Each panel waves after the one before.
+let drawCounter : Rules.Game -> () = g => {
+  box(0, Rules.ground, width, 60, "#241d47");
+  times(9, i =>
+    sprite(
+      "noren",
+      (cycle(g.time, 9, 4) + floor(g.travel / 45) + i) % 4,
+      i * 45 - g.travel % 45 + 22.5,
+      Rules.ground + 35
+    ));
+  box(0, Rules.ground - pixel, width, pixel, "#3a2140");
+  box(0, Rules.ground, width, 5, "#ffd59a");
+  box(0, Rules.ground + 5, width, 7.5, "#dc9a58");
+  box(0, Rules.ground + 12.5, width, pixel, "#3a2140")
+}
+
+/// The mochi sheet has one part of the body in each picture. The second half has a light
+/// contour for each part. All the contours go first, so they make one line round Mochi.
+let contours = 23
+
+let drawMochi : Rules.Game -> () = g =>
+  let isOver = g.phase == Over in
+  let isRising = !isOver && g.vy < -1 in
+  let isFalling = isOver || g.vy > 4 in
+  let y = g.phase == Ready ? g.y + swing(g.time, 90) * 14 - 7 : g.y in
+  let isBoosting = !isOver && (g.phase == Ready || g.sinceFlap < 18) in
+  let head = isRising ? -2 : isFalling ? 3 : cycle(g.time, 16, 2) in
+  let rump = isRising ? 1 : isFalling ? -2 : 0 in
+  let paddle = isOver ? 0 : cycle(g.time, 7, 2) in
+  let wag = cycle(g.time, 5, 4) in
+  let ears = isRising ? 1 : isFalling ? 0 : cycle(g.time, 12, 2) in
+  let face = isOver ? 20 : g.sinceFlap < 14 ? 19 : g.time % 150 < 8 ? 18 : 17 in
+  let draw = layer =>
+    let part = (n, dy) =>
+      sprite("mochi", layer + n, Rules.mochiX, y + dy * pixel) in
+      do {
+        part(3 + (isOver ? 2 : wag == 3 ? 1 : wag), rump);
+        part(7 + paddle, rump);
+        part(6, rump);
+        part(9, 0);
+        part(11 - paddle, rump);
+        part(12 + ears, head);
+        part(14 + ears, head);
+        part(16, head);
+        part(face, head);
+        part(isRising ? 21 : 22, head + paddle)
+      } in
+    do {
+      isBoosting
+        ? sprite(
+          "mochi",
+          cycle(g.time, 3, 3),
+          Rules.mochiX - 5,
+          y + rump * pixel
+        )
+        : ();
+      draw(contours);
+      draw(0)
+    }
+
+/// Stars go round the head after a crash.
+let drawDizzy : Rules.Game -> () = g =>
+  times(3, i =>
+    let turn = g.time + i * 24 in
+      sprite(
+        "sparkle",
+        turn % 72 < 36 ? 0 : 1,
+        Rules.mochiX - 12 + swing(turn, 72) * 70,
+        g.y - 74 + swing(turn + 18, 72) * 14
+      ))
+
+let drawSparkles = (y, since) =>
+  since < 24
+    ? do {
+      sprite(
+        "sparkle",
+        floor(since / 8),
+        Rules.mochiX + 50 + since,
+        y - 34 - since
+      );
+      sprite(
+        "sparkle",
+        floor(since / 8),
+        Rules.mochiX + 64 + since * 0.6,
+        y + 4 + since * 0.4
+      )
+    }
+    : ()
+
+/// The letters of the title: picture, column and line. A wave runs through them.
+let drawTitle = time =>
+  let letters = [
+    (0, 0, 0),
+    (1, 1, 0),
+    (2, 2, 0),
+    (3, 3, 0),
+    (3, 4, 0),
+    (4, 5, 0),
+    (5, 0.5, 1),
+    (6, 1.5, 1),
+    (7, 2.5, 1),
+    (8, 3.5, 1),
+    (9, 4.5, 1)
+  ] in
+    ignore(
+      map(
+        ((n, column, line)) =>
+          let wave = (time + 120 - column * 7 - line * 20) % 120 in
+          let hop = wave < 24 ? swing(wave, 24) * 15 : 0 in
+            sprite("title", n, 55 + column * 50, 62 + line * 62 - hop),
+        letters
+      )
+    )
+
+/// Draws one frame and returns the score.
+export let draw : Rules.Game -> number = g => {
+  drawSky(g);
+  ignore(map(drawSkewer, g.skewers));
+  petals(g.travel);
+  drawCounter(g);
+  drawMochi(g);
+  drawSparkles(g.y, g.sincePoint);
+  switch g.phase {
+    | Ready => do {
+        drawTitle(g.time);
+        label("Tap or press Space", 180, 350, 1)
+      }
+    | Playing => label(show(g.score), 180, 40, 3)
+    | Over => do {
+        drawDizzy(g);
+        label("Bonk!", 180, 60, 3);
+        label(
+          g.score == 1 ? "1 skewer" : "${show(g.score)} skewers",
+          180,
+          150,
+          1
+        );
+        label("Tap to fly again", 180, 350, 1)
+      }
+  };
+  g.score
+}

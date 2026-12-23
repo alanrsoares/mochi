@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flappy Mochi</title>
+    <meta name="description" content="A small game written in Mochi and compiled to WebAssembly." />
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) auto;
+        justify-items: center;
+        align-items: center;
+        background: #2e2552;
+        color: #fce2c9;
+        font: 600 1rem Outfit, ui-rounded, system-ui, sans-serif;
+      }
+      canvas {
+        display: block;
+        width: min(100vw, calc((100dvh - 2.5rem) * 9 / 16));
+        aspect-ratio: 9 / 16;
+        border-radius: 12px;
+        image-rendering: pixelated;
+        cursor: pointer;
+        touch-action: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+      #note { margin: 0; line-height: 2.5rem; }
+    </style>
+  </head>
+  <body>
+    <canvas role="img" aria-label="Flappy Mochi, a game. Press Space to fly."></canvas>
+    <p id="note" role="status">Loading</p>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
