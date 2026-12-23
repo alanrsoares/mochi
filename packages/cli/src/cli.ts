@@ -6,7 +6,7 @@
  * fallback.
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   expandMochiGlobs,
@@ -39,8 +39,14 @@ import { isErr, trySync, unwrapOr } from "@onrails/result";
 import pkg from "../package.json";
 import { formatOutput, type OutputLanguage } from "./format-output";
 
-const USAGE =
-  "usage: mochi [--open] [--no-docs] <file.mochi>  |  mochi fmt [--write] <file.mochi>  |  mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>  |  mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>  |  mochi build --emit=wasm [--watch] [--portable] <entry.mochi>  |  mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>  |  mochi ts [--open] [--no-docs] <file.mochi>  |  mochi --version";
+const USAGE = `usage: mochi [--open] [--no-docs] <file.mochi>
+       mochi build [--emit=ts|wasm] [--open] [--no-docs] <entry.mochi>
+       mochi build --emit=wasm [--watch] [--portable] <entry.mochi>
+       mochi ts [--open] [--no-docs] <file.mochi>
+       mochi dts [--write] [--open] [--no-docs] <file.mochi|dir>
+       mochi fmt [--write] <file.mochi>
+       mochi codemod <transform.ts> [--write|--check] [--strict] <globs…>
+       mochi --version | --help`;
 
 const [cmd, ...rest] = process.argv.slice(2);
 
@@ -95,16 +101,27 @@ function die(es: Diagnostic | Diagnostic[], src?: string): never {
   process.exit(1);
 }
 
+/** The source line of an error with a mark under the span, which can go past the line. */
+function excerpt(src: string, line: number, col: number, length: number): string {
+  const text = (src.split("\n")[line - 1] ?? "").trimEnd();
+  const gutter = " ".repeat(String(line).length);
+  // Tabs stay tabs, so that the mark is under the same column in each terminal.
+  const indent = text.slice(0, col - 1).replace(/[^\t]/g, " ");
+  const mark = "^".repeat(Math.max(1, Math.min(length, text.length - col + 1)));
+  return `${line} | ${text}\n${gutter} | ${indent}${mark}`;
+}
+
 /**
  * Print each error at its place in the file that has it: `entry`, or a module it
- * imports. A caller that has read `entry` passes `entrySrc`, since a pipe reads once.
+ * imports. The first line stays `path:line:col: message`, which editors read. A caller that has read `entry` passes `entrySrc`, since a pipe reads once.
  */
 function printCompiler(
   entry: string,
   errors: readonly CompilerDiagnostic[],
   entrySrc?: string,
 ): void {
-  for (const { path = entry, message, start } of errors.map(decodeModulePath)) {
+  for (const error of errors.map(decodeModulePath)) {
+    const { path = entry, message, start, end, help, suggestions = [] } = error;
     const src =
       path === entry && entrySrc !== undefined
         ? entrySrc
@@ -117,6 +134,10 @@ function printCompiler(
     const line = before.split("\n").length;
     const col = start - before.lastIndexOf("\n");
     console.error(`${path === resolve(entry) ? entry : path}:${line}:${col}: ${message}`);
+    if (src !== "") console.error(excerpt(src, line, col, end - start));
+    // A suggestion repeats its help, so it prints only where there is none.
+    if (help?._tag === "Some") console.error(`help: ${help.value}`);
+    else for (const { title } of suggestions) console.error(`help: ${title}`);
   }
 }
 
@@ -366,6 +387,11 @@ await match(cmd)
       path?.startsWith("-") ? rest.find((a) => !a.startsWith("-")) : path,
       USAGE,
     );
+    // A bare word that is no file is a wrong command, not a missing source.
+    if (/^[\w-]+$/.test(file) && !existsSync(file)) {
+      console.error(`unknown command '${file}'\n${USAGE}`);
+      process.exit(1);
+    }
     const src = await readSource(file);
     const result = compileSyncWith(src, {
       open,
