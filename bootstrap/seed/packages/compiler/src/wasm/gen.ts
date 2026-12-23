@@ -3293,14 +3293,17 @@ const genArm = (
           ))(indexed(plan.binds)))(ctx.base + length(extra)),
     patPlan(ctx, arm.pattern, concat([32], uleb(slot)), srep),
   );
-const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep =>
-  _Array_contains(RStr as WasmRep, reps) && repAt(ctx, sp)._tag === "RStr"
-    ? (RStr as WasmRep)
-    : reduce(
-        _curry(2, (acc: WasmRep, r: WasmRep) => join(acc, r)),
-        RNever as WasmRep,
-        reps,
-      );
+const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep => {
+  const rep: WasmRep = reduce(
+    _curry(2, (acc: WasmRep, r: WasmRep) => join(acc, r)),
+    RNever as WasmRep,
+    reps,
+  );
+  const differ: boolean = _Option_isSome(
+    _Array_find((r: WasmRep) => !eq(r, rep) && r._tag !== "RNever", reps),
+  );
+  return differ && repAt(ctx, sp)._tag === "RStr" ? (RStr as WasmRep) : rep;
+};
 const genMatch = (
   ctx: WasmCtx,
   scrut: Expr,
