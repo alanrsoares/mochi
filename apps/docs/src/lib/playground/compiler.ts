@@ -1,137 +1,77 @@
 /**
- * Main-thread façade over the playground compile worker, with sync fallback
- * when Workers are unavailable (tests, older browsers).
+ * The compiler of the page: a worker, or the same compile on the page where there are
+ * no workers. The page loads the compiler only for that second case.
  *
- * `compile` returns a mochi `Task<A, E>` — `() => Promise<Result<a, e>>` with the
- * prelude's `{ _tag: "Ok" | "Err" }` shape (ADR 0006). Callers kick off with
- * `compile(src)()` (same as `Task.run`).
+ * `compile` returns a Mochi `Task` (ADR 0006); `compile(source)()` starts it.
  */
-import { type CompileTargets, compileTargets, type Diagnostic } from "@mochi/compiler";
-import { preactDtsTypeNames } from "@mochi/plugin-preact";
-import { isErr } from "@onrails/result";
-import { pretty } from "../pretty";
-import { err, ok, type Result, type Task } from "../task";
+import { err, type Result, type Task } from "../task";
 import type { CompileWorkerRequest, CompileWorkerResponse } from "./compile.worker";
-import { wasmSummary } from "./wasm-summary";
+import type { PlaygroundCompileErr, PlaygroundCompileOk } from "./compile-sync";
 
-export type PlaygroundCompileOk = CompileTargets & { wasm: string; ms: number };
-export type PlaygroundCompileErr = {
-  diagnostics?: Diagnostic[];
-  message?: string;
-  ms: number;
-};
-
-type Pending = {
-  resolve: (result: Result<PlaygroundCompileOk, PlaygroundCompileErr>) => void;
-};
+type CompileTask = Task<PlaygroundCompileOk, PlaygroundCompileErr>;
+type Settle = (result: Result<PlaygroundCompileOk, PlaygroundCompileErr>) => void;
 
 export type PlaygroundCompiler = {
-  compile: (source: string) => Task<PlaygroundCompileOk, PlaygroundCompileErr>;
+  compile: (source: string) => CompileTask;
   dispose: () => void;
 };
 
-const syncCompile = (source: string): Result<PlaygroundCompileOk, PlaygroundCompileErr> => {
-  const start = performance.now();
-  try {
-    const result = compileTargets(source, {
-      runtimeImport: "@mochi/compiler/runtime",
-      dtsTypeNames: preactDtsTypeNames,
-    });
-    const ms = performance.now() - start;
-    if (isErr(result)) return err({ diagnostics: result.error, ms });
-    return ok({ ...result.value, wasm: "", ms });
-  } catch (e: unknown) {
-    return err({
-      message: e instanceof Error ? e.message : String(e),
-      ms: performance.now() - start,
-    });
-  }
-};
+/** How long a program can run in the worker, which gives the WebAssembly view. */
+const RUN_LIMIT_MS = 3000;
 
-/**
- * Sync compile as a `Task` — used by the mochi façade (`compile.mochi`)
- * and as the Worker-less fallback. Building the Task runs no effect; calling it does.
- */
-export const compileSyncTask =
-  (source: string): Task<PlaygroundCompileOk, PlaygroundCompileErr> =>
-  async () => {
-    const result = syncCompile(source);
-    if (result._tag === "Err") return result;
-    const [js, ts, dts] = await Promise.all([
-      pretty(result.value.js),
-      pretty(result.value.ts),
-      pretty(result.value.dts),
-    ]);
-    return ok({ js, ts, dts, wasm: wasmSummary(source), ms: result.value.ms });
-  };
+const compileOnPage =
+  (source: string): CompileTask =>
+  async () =>
+    (await import("./compile-sync")).compileSyncTask(source)();
 
-export const createPlaygroundCompiler = (): PlaygroundCompiler => {
-  if (typeof Worker === "undefined") {
-    return {
-      compile: compileSyncTask,
-      dispose: () => undefined,
-    };
-  }
-
+export const createPlaygroundCompiler = (runLimitMs = RUN_LIMIT_MS): PlaygroundCompiler => {
   let seq = 0;
-  const pending = new Map<number, Pending>();
   let worker: Worker | null = null;
+  let canWork = typeof Worker !== "undefined";
+  let runTimer: ReturnType<typeof setTimeout> | undefined;
+  const pending = new Map<number, Settle>();
 
-  try {
-    worker = new Worker(new URL("./compile.worker.ts", import.meta.url), {
-      type: "module",
-    });
-  } catch {
-    return {
-      compile: compileSyncTask,
-      dispose: () => undefined,
-    };
-  }
-
-  worker.onmessage = (event: MessageEvent<CompileWorkerResponse>) => {
-    const msg = event.data;
-    const entry = pending.get(msg.id);
-    if (!entry) return;
-    pending.delete(msg.id);
-    if (msg.ok) {
-      entry.resolve(ok({ js: msg.js, ts: msg.ts, dts: msg.dts, wasm: msg.wasm, ms: msg.ms }));
-      return;
-    }
-    if ("diagnostics" in msg) {
-      entry.resolve(err({ diagnostics: msg.diagnostics, ms: msg.ms }));
-      return;
-    }
-    entry.resolve(err({ message: msg.message, ms: msg.ms }));
-  };
-
-  worker.onerror = () => {
-    // Fall back for any subsequent call; in-flight requests get a generic error.
-    for (const [id, entry] of pending) {
-      pending.delete(id);
-      entry.resolve(err({ message: "Playground compile worker failed", ms: 0 }));
-    }
+  /** Ends the worker and every compile that waits for it. The next compile gets a new one. */
+  const stop = (message: string): void => {
+    clearTimeout(runTimer);
     worker?.terminate();
     worker = null;
+    for (const settle of pending.values()) settle(err({ message, ms: 0 }));
+    pending.clear();
+  };
+
+  const start = (): Worker => {
+    const next = new Worker(new URL("./compile.worker.ts", import.meta.url), { type: "module" });
+    next.onmessage = ({ data }: MessageEvent<CompileWorkerResponse>) => {
+      clearTimeout(runTimer);
+      if ("running" in data) {
+        runTimer = setTimeout(
+          () => stop("The program did not finish. Look for a loop that has no end."),
+          runLimitMs,
+        );
+        return;
+      }
+      pending.get(data.id)?.(data.result);
+      pending.delete(data.id);
+    };
+    next.onerror = () => {
+      canWork = false;
+      stop("The compiler could not start in the background. Run the source again.");
+    };
+    return next;
   };
 
   return {
     compile: (source) => () => {
-      if (!worker) return compileSyncTask(source)();
+      if (!canWork) return compileOnPage(source)();
+      worker ??= start();
       seq += 1;
-      const id = seq;
+      const request: CompileWorkerRequest = { id: seq, source };
       return new Promise((resolve) => {
-        pending.set(id, { resolve });
-        const request: CompileWorkerRequest = { id, source };
+        pending.set(request.id, resolve);
         worker?.postMessage(request);
       });
     },
-    dispose: () => {
-      for (const [id, entry] of pending) {
-        pending.delete(id);
-        entry.resolve(err({ message: "Playground compile cancelled", ms: 0 }));
-      }
-      worker?.terminate();
-      worker = null;
-    },
+    dispose: () => stop("The compile was cancelled."),
   };
 };

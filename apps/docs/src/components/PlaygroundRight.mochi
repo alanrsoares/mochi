@@ -36,6 +36,7 @@ export let PlaygroundRight : PlaygroundRightProps -> VNode = props =>
   </section>
 
 export type PlaygroundExamplesProps = {
+  hasDraft: bool,
   onPreset: any -> (),
   presetKey: string,
   presetOptions: [VNode]
@@ -52,7 +53,9 @@ export let PlaygroundExamples : PlaygroundExamplesProps -> VNode = props =>
       onChange={props.onPreset}
       className="min-w-0 flex-1 rounded-lg border border-line bg-foam px-3 py-2 text-base text-ink focus-visible:outline-2 focus-visible:outline-fur sm:text-sm"
     >
-      <option value="" disabled={true}>{"Your code"}</option>
+      <option value="" disabled={props.presetKey != "" && !props.hasDraft}>
+        {"Your code"}
+      </option>
       {props.presetOptions}
     </select>
   </div>
