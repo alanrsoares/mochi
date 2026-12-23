@@ -859,7 +859,12 @@ let functionPatternNames = pattern => switch pattern {
 
 let genFunctionTail = (ctx: Gen.GCtx, e, bound) =>
   let (decls, rest, seen) = ctx->letBlockLoop(e, bound, []) in
-    "${Str.join(" ", decls)} ${Option.unwrapOr("return ${ctx->genExpr(rest)};", ctx->genBlockTail(rest, seen))}"
+  // One form only: printing both doubles the work at each nested match.
+  let tail = switch ctx->genBlockTail(rest, seen) {
+    | Some(block) => block
+    | None => "return ${ctx->genExpr(rest)};"
+  } in
+    "${Str.join(" ", decls)} ${tail}"
 
 let genFunctionCases = (ctx: Gen.GCtx, arms, root) =>
   Str.join(

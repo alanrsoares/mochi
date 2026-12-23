@@ -1479,10 +1479,14 @@ const functionPatternNames: (pattern: Pattern) => string[] = (pattern: Pattern) 
   }
 };
 const genFunctionTail = (ctx: GCtx, e: Expr, bound: Set<string>): string =>
-  (([decls, rest, seen]: [string[], Expr, Set<string>]) =>
-    `${_Str_join(" ", decls)} ${_Option_unwrapOr(`return ${genExpr$(ctx, rest)};`, genBlockTail(ctx, rest, seen))}`)(
-    letBlockLoop(ctx, e, bound, [] as string[]),
-  );
+  (([decls, rest, seen]: [string[], Expr, Set<string>]) => {
+    const tail: string = _Option_match(
+      genBlockTail(ctx, rest, seen),
+      () => `return ${genExpr$(ctx, rest)};`,
+      (block) => block,
+    );
+    return `${_Str_join(" ", decls)} ${tail}`;
+  })(letBlockLoop(ctx, e, bound, [] as string[]));
 const genFunctionCases = (ctx: GCtx, arms: MatchArm[], root: string): string =>
   _Str_join(
     " ",
