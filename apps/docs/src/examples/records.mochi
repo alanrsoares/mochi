@@ -1,5 +1,0 @@
-// A record update preserves fields the function never mentions.
-let birthday = person => { ...person, age: person.age + 1 }
-//  ^?
-let next = birthday({ name: "Ada", age: 36, id: 42 })
-//  ^?

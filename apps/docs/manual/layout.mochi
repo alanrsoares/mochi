@@ -7,7 +7,7 @@ extern h<A, B, C, D> : A -> B -> C -> D = "./html" "h"
 
 type Page = { slug: string, title: string, summary: string }
 type Heading = { id: string, text: string, level: number }
-type Span = { text: string, kind: string, start: number }
+export type Span = { text: string, kind: string, start: number }
 
 export type SampleProps = {
   label: string,
@@ -17,7 +17,9 @@ export type SampleProps = {
   playgroundHref: string
 }
 
-let Code = props =>
+export type CodeProps = { spans: [Span] }
+
+export let Code : CodeProps -> VNode = props =>
   <pre
     tabIndex={0}
     className="overflow-x-auto px-4 py-3.5 font-mono text-[0.8125rem] leading-relaxed text-ink"
@@ -177,6 +179,32 @@ let Neighbour = props => switch props.page {
     </a>
 }
 
+/// What every page starts with: a skip link, and the place of the header. A
+/// script puts the header there, so without it the name of the site is a link.
+/// `current` is the id of the nav item of the page, or "".
+export let shell = (base, current, content) =>
+  <div className="site-grain min-h-screen bg-paper text-ink">
+    <a
+      href="#content"
+      className="sr-only focus:not-sr-only focus:absolute focus:z-[60] focus:bg-foam focus:p-3"
+    >
+      {"Skip to content"}
+    </a>
+    <div
+      id="site-header"
+      data-current={current}
+      className="sticky top-0 z-50 h-[58px] border-line border-b-2 bg-paper"
+    >
+      <a
+        href={base}
+        className="mx-auto flex h-14 max-w-6xl items-center px-6 font-bold font-display text-lg"
+      >
+        {"mochi"}
+      </a>
+    </div>
+    {content}
+  </div>
+
 export type ManualPageProps = {
   base: string,
   page: Page,
@@ -189,24 +217,9 @@ export type ManualPageProps = {
 }
 
 export let ManualPage : ManualPageProps -> VNode = props =>
-  <div className="site-grain min-h-screen bg-paper text-ink">
-    <a
-      href="#content"
-      className="sr-only focus:not-sr-only focus:absolute focus:z-[60] focus:bg-foam focus:p-3"
-    >
-      {"Skip to content"}
-    </a>
-    <div
-      id="site-header"
-      className="sticky top-0 z-50 h-[58px] border-line border-b-2 bg-paper"
-    >
-      <a
-        href={props.base}
-        className="mx-auto flex h-14 max-w-6xl items-center px-6 font-bold font-display text-lg"
-      >
-        {"mochi"}
-      </a>
-    </div>
+  shell(
+    props.base,
+    "docs",
     <div
       className="mx-auto max-w-6xl px-4 sm:px-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-12 xl:grid-cols-[13rem_minmax(0,1fr)_11rem]"
     >
@@ -279,4 +292,4 @@ export let ManualPage : ManualPageProps -> VNode = props =>
           </div>
         </nav>}
     </div>
-  </div>
+  )

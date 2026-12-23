@@ -43,6 +43,24 @@ const highlight = (language: string, code: string): readonly TokenSpan[] =>
       ? highlightJsCode(code)
       : plain(code);
 
+export type Target = { readonly id: string; readonly label: string; readonly code: TokenSpan[] };
+
+/** Each text output of the compiler for `code`, as the landing page shows them. */
+export const targetsOf = async (code: string): Promise<readonly Target[]> => {
+  const result = compileTargets(code, { runtime: false });
+  if (isErr(result)) return [];
+  const { js, ts, dts } = result.value;
+  const target = async (id: string, label: string, output: string): Promise<Target> => {
+    const text = await prettier.format(output, { parser: "typescript", printWidth: 60 });
+    return { id, label, code: [...highlightJsCode(text.trim())] };
+  };
+  return Promise.all([
+    target("js", "JavaScript", js),
+    target("ts", "TypeScript", ts),
+    target("dts", "Declarations", dts),
+  ]);
+};
+
 export type Claim = { readonly name: string; readonly value: string };
 
 /** Each `// => value`, with the name of the `let` that it is about. */

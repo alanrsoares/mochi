@@ -1,4 +1,4 @@
-/** The script of a manual page. The text is in the HTML; this adds the header and the copy buttons. */
+/** The script of the landing page and of the manual. The text is in the HTML; this adds the header and the copy buttons. */
 import { render } from "preact";
 import { SiteHeader } from "./components/SiteChrome.mochi";
 import { initColorScheme } from "./lib/color-scheme";
@@ -9,7 +9,7 @@ const header = document.getElementById("site-header");
 if (header) {
   header.textContent = "";
   header.className = "contents";
-  render(<SiteHeader current="docs" wide={false} />, header);
+  render(<SiteHeader current={header.dataset.current ?? ""} wide={false} />, header);
 }
 
 const addCopyButton = (sample: Element): void => {

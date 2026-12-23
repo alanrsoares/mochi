@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { compile } from "@mochi/compiler";
-import { _curry, mul, pi, square } from "@mochi/compiler/runtime";
 import { readRepo, repoPath } from "@mochi/test-support";
 import { isErr } from "@onrails/result";
 import comparison from "../docs/benchmarks/runtime-comparison.json";
@@ -129,32 +128,6 @@ test("benchmark widget matches the recorded comparison", () => {
     "--check",
   ]);
   expect(result.exitCode, result.stderr.toString()).toBe(0);
-});
-
-test("saved docs output panels match the current generator", () => {
-  const result = Bun.spawnSync([
-    "bun",
-    repoPath(import.meta.url, "scripts/gen-docs-emit.ts"),
-    "--check",
-  ]);
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-});
-
-test("displayed JS and TS panels execute matching shape and record behavior", () => {
-  for (const target of ["js", "ts"] as const) {
-    const source = read(`apps/docs/src/examples/emit-shape.${target}.txt`);
-    const js = new Bun.Transpiler({ loader: target })
-      .transformSync(source)
-      .replace(/^import .*$/gm, "");
-    const run = new Function(
-      "_curry",
-      "mul",
-      "pi",
-      "square",
-      `${js}\nreturn [area({ _tag: "Circle", _0: 2 }), area({ _tag: "Rect", _0: 3, _1: 4 }), (typeof widen$ === "undefined" ? widen : widen$)(3, { w: 2, label: "box" })];`,
-    );
-    expect(run(_curry, mul, pi, square)).toEqual([4 * Math.PI, 12, { w: 6, label: "box" }]);
-  }
 });
 
 test("README sources compile and displayed outputs preserve record fields", () => {

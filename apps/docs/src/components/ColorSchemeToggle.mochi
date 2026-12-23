@@ -15,7 +15,7 @@ extern readPref : () -> string = "../lib/color-scheme" "readPref"
 extern resolveScheme : string -> string = "../lib/color-scheme" "resolveScheme"
 extern setPref : string -> string = "../lib/color-scheme" "setPref"
 
-/// Cleanup return stays OPAQUE — see HeroCarousel `startHeroTick` note.
+/// The type of the cleanup is `A`: see the note in AboutScrolly.
 extern listenStorage<A> : (string -> ()) -> A = "../lib/color-scheme" "listenStorage"
 
 export type Props = {}

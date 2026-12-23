@@ -1,0 +1,67 @@
+"use open"
+
+// The coloured text of the playground, on one glyph grid with the editor. Bold and
+// italic change the width of a letter there, so this uses only the colour of a token.
+import {
+  highlightMochiCode,
+  splitSpansIntoLines,
+  tokenClass
+} from "../lib/highlight"
+
+type Span = { text: string, kind: string, start: number }
+
+export type ErrorSpan = { start: number, end: number }
+
+export type Props = {
+  code: string,
+  lang: string,
+  errorSpans: [ErrorSpan],
+  lineHeightPx: number
+}
+
+extern highlightJsCode : string -> [Span] = "../lib/highlight-js" "highlightJsCode"
+
+let colorOf = kind =>
+  tokenClass(kind)
+    |> Str.split(" ")
+    |> filter(name => name != "font-bold" && name != "italic")
+    |> Str.join(" ")
+
+let hasError : [ErrorSpan] -> Span -> bool = (errors, span) =>
+  let isOver = error =>
+    span.start < error.end && span.start + Str.length(
+      span.text
+    ) > error.start in
+    span.start >= 0 && Array.length(filter(isOver, errors)) > 0
+
+export let HighlightedCode : Props -> VNode = props =>
+  let height = show(props.lineHeightPx) ++ "px" in
+  let spans : [Span] = props.lang == "mochi"
+    ? highlightMochiCode(props.code)
+    : highlightJsCode(props.code) in
+    <code
+      className="block font-mono font-normal text-base sm:text-xs"
+      style={{ lineHeight: height }}
+    >
+      {map(
+        line =>
+          <div
+            className="block overflow-hidden whitespace-pre"
+            style={{ height, lineHeight: height }}
+          >
+            {map(
+              span =>
+                <span
+                  className={colorOf(span.kind)
+                    ++ (hasError(props.errorSpans, span)
+                      ? " bg-fur/15 underline decoration-fur decoration-wavy underline-offset-2"
+                      : "")}
+                >
+                  {span.text}
+                </span>,
+              line
+            )}
+          </div>,
+        splitSpansIntoLines(spans)
+      )}
+    </code>

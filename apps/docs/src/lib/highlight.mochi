@@ -1,9 +1,8 @@
 "use open"
 
-// Pure highlight / twoslash helpers. UI + RegExp JS highlighter stay in
-// HighlightCode.tsx (hooks / DOM / regex).
+// Tokens to coloured spans. The JavaScript highlighter is in highlight-js.ts, because it
+// needs a regular expression.
 extern lex<A, B> : string -> Result<A, B> = "./lex-tokens" "lexTokens"
-extern hoverAt<A> : string -> number -> Option<A> = "@mochi/dx/hover" "hoverAtOption"
 
 /// Closed token shape — pins bootstrap/TS schemes (open-row link mismatch
 /// under Array.append([]) / spread, same class as packages/compiler/src/infer/scc.mochi ADR note).
@@ -29,7 +28,6 @@ let punct = Set.fromArray(
     "dot"
   ]
 )
-let hoverable = Set.fromArray(["type", "plain", "keyword"])
 
 let isUpperId = s => switch Str.codeAt(0, s) {
   | None => false
@@ -79,9 +77,7 @@ export let tokenClass = kind => switch kind {
   | _ => "text-ink"
 }
 
-export let isHoverable = kind => Set.has(kind, hoverable)
-
-/// Plain span sentinel: `start: -1` means no byte offset (not hoverable).
+/// Plain span sentinel: `start: -1` means no byte offset (a gap).
 let plainSpan = (text, start) => { text, kind: "plain", start }
 
 /// The text between two tokens: space, and the comments that the lexer drops.
@@ -122,87 +118,6 @@ export let highlightMochiCode = code => switch lex(code) {
   | Err(_) => [plainSpan(code, -1)]
   | Ok(tokens) => highlightGo(code, tokens, 0, 0, [])
 }
-
-/// Twoslash query line: trimmed form starts with `//` and contains `^?`.
-let isTwoslashLine = line =>
-  Str.startsWith("//", Str.trim(line)) && Str.contains("^?", line)
-
-/// Local `let-in` is non-recursive (language.md). Keep self-recursion at
-/// top-level `let` so `const go = … go …` self-binds.
-let caretColAt = (line, j) =>
-  loop (i = j) {
-    switch Str.get(i, line) {
-      | None => 0
-      | Some("^") => i
-      | Some(_) => recur(i + 1)
-    }
-  }
-
-let caretCol = line => caretColAt(line, 0)
-
-let collectTwoslash = (lines, i, clean, queries) =>
-  loop (j = i, kept = clean, found = queries) {
-    switch Array.get(j, lines) {
-      | None => { clean: kept, queries: found }
-      | Some(line) => isTwoslashLine(line) && Array.length(kept) > 0
-          ? recur(
-            j + 1,
-            kept,
-            [
-              ...found,
-              { lineIndex: Array.length(kept) - 1, caretCol: caretCol(line) }
-            ]
-          )
-          : recur(j + 1, [...kept, line], found)
-    }
-  }
-
-let sumLineOffsets = (cleanLines, lineIndex, j, acc) =>
-  loop (i = j, total = acc) {
-    i >= lineIndex
-      ? total
-      : switch Array.get(i, cleanLines) {
-        | None => total
-        | Some(ln) => recur(i + 1, total + Str.length(ln) + 1)
-      }
-  }
-
-let offsetAt = (cleanLines, lineIndex, col) =>
-  let base = sumLineOffsets(cleanLines, lineIndex, 0, 0) in
-    switch Array.get(lineIndex, cleanLines) {
-      | None => base
-      | Some(line) => let last = Str.length(line) - 1 in
-        let clamped = last < 0 ? 0 : col < 0 ? 0 : col > last ? last : col in
-          base + clamped
-    }
-
-let annotate = (cleanCode, cleanLines, queries, i, acc) =>
-  loop (j = i, out = acc) {
-    switch Array.get(j, queries) {
-      | None => out
-      | Some(q) => let off = offsetAt(cleanLines, q.lineIndex, q.caretCol) in
-          switch hoverAt(cleanCode, off) {
-            | None => recur(j + 1, out)
-            | Some(hover) => recur(j + 1, Map.set(q.lineIndex, hover, out))
-          }
-    }
-  }
-
-/// Strip `// ^?` lines; resolve hovers against the cleaned source.
-export let processTwoslash = code =>
-  let lines = Str.split("\n", code) in
-  let collected = collectTwoslash(lines, 0, [], []) in
-  let cleanCode = Str.join("\n", collected.clean) in
-    {
-      cleanCode,
-      annotations: annotate(
-        cleanCode,
-        collected.clean,
-        collected.queries,
-        0,
-        #{}
-      )
-    }
 
 /// Push a split fragment onto the line grid. `p > 0` starts a new line;
 /// empty `part` still carries a zero-length token (avoids bare `[]`).

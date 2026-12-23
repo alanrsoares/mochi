@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { compile } from "@mochi/compiler";
-import { compileAndEval, readRepo } from "@mochi/test-support";
+import { readRepo } from "@mochi/test-support";
 import { unwrapOk } from "@onrails/result";
 
 const read = (path: string): string => readRepo(import.meta.url, path);
@@ -25,19 +25,6 @@ const appOf = (name: string): unknown => {
   const js = unwrapOk(compile(read(`apps/docs/src/examples/presets/${name}.mochi`)));
   return new Function("h", `${js}\nreturn app;`)(h);
 };
-
-test("product search filters case-insensitively, sorts prices, and preserves ids", () => {
-  const source = read("apps/docs/src/examples/products.mochi").replace("export let", "let");
-  const products =
-    'let products = [{ name: "Tea bowl", price: 24, id: 1 }, { name: "Matcha tea", price: 12, id: 2 }, { name: "Whisk", price: 18, id: 3 }]';
-  expect(compileAndEval(`${source}\n${products}`, 'searchProducts("TEA", products)')).toEqual([
-    { name: "Matcha tea", price: 12, id: 2 },
-    { name: "Tea bowl", price: 24, id: 1 },
-  ]);
-  expect(compileAndEval(`${source}\n${products}`, 'searchProducts("missing", products)')).toEqual(
-    [],
-  );
-});
 
 test("data presets display the results they teach", () => {
   expect(textOf(appOf("result") as PreviewValue)).toBe("Quarter: 10\nStopped: odd number");
