@@ -151,6 +151,7 @@ const jsReserved: string[] = [
   "await",
   "eval",
   "arguments",
+  "globalThis",
 ];
 const reservedWord: <C>(name: string, sp: { end: number; start: number } & C) => PErr[] = _curry(
   2,

@@ -196,7 +196,8 @@ const paramAt = (params: string[], f: CtorField, i: number): number =>
       : _v.length >= 1
         ? (([p, ...rest]) =>
             ((_v) =>
-              _v._tag === "TyName" && (({ name: n }) => n === p)(_v)
+              _v._tag === "TyName" &&
+              (({ name: n }) => n === p && !_Array_contains(n, primTypeNames))(_v)
                 ? (({ name: n }) => i)(_v)
                 : paramAt(rest, f, i + 1))(f.fieldType))(_v)
         : (() => {

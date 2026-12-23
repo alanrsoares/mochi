@@ -1,7 +1,7 @@
 // A module may bind a name that the emitted code reads: a host global or a prelude
 // helper. The emitted code keeps its own meaning of the name (ADR 0256).
 import { assertEq, test, testEach } from "@mochi/test"
-import { has, js, lacks, program, ts, valueOf } from "./support.mochi"
+import { errorOf, has, js, lacks, program, ts, valueOf } from "./support.mochi"
 
 testEach("a constructor named like a host global does not reach a helper", [
   { name: "Number", use: "Str.codeAt(0, \"A\") == Some(65)" },
@@ -65,3 +65,9 @@ test("a scan loop reads the host's Number", () =>
 
 test("a module that hides nothing has its helpers at the top", () =>
   lacks("globalThis", program("let r = Str.codeAt(0, \"A\")")))
+
+test("a module cannot bind globalThis", () =>
+  has(
+    "'globalThis' is a JavaScript reserved word",
+    errorOf("let globalThis = 1")
+  ))

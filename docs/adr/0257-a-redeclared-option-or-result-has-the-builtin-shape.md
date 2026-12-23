@@ -22,7 +22,8 @@ prelude's. The values were different:
 
 - A module's own `Option` or `Result` must have the builtin's shape: the same number
   of type parameters, the same constructors, and the same payload in each. The names
-  of the parameters and the order of the constructors are free. Another shape is a
+  of the parameters and the order of the constructors are free, but a
+  parameter cannot have the name of a primitive. Another shape is a
   check error, which shows the correct declaration.
 - A payload without a label takes the builtin's label: `value`, or `error` for `Err`.
   The checker puts it in the program that it returns (`labelBuiltins`), so every later

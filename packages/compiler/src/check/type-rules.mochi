@@ -101,11 +101,12 @@ let ctorTagErrs = (name, nameSpan, ctors) => switch Array.get(0, ctors) {
 
 // --- a module's own `Option` or `Result` (ADR 0257) ---
 
-// The position of the type parameter that a payload is, or -1.
+// The position of the type parameter that a payload is, or -1. A primitive's
+// name is the primitive, also when a parameter has that name.
 let paramAt = (params, f: Ast.CtorField, i) => switch params {
   | [] => -1
   | [p, ...rest] => switch f.fieldType {
-      | Ast.TyName(n, _) when n == p => i
+      | Ast.TyName(n, _) when n == p && !Array.contains(n, primTypeNames) => i
       | _ => paramAt(rest, f, i + 1)
     }
 }

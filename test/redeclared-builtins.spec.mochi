@@ -52,6 +52,7 @@ testEach("another shape is an error", [
   "type Option<a> = Some(a, a) | None",
   "type Option<a> = Some([a]) | None",
   "type Option = Some(number) | None",
+  "type Option<string> = Some(string) | None",
   "type Option<a> = { value: a }",
   "type Result<e, a> = Ok(a) | Err(e)",
   "type Result<a> = Ok(a) | Err(string)",

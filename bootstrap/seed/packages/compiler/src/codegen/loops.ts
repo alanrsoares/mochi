@@ -1121,18 +1121,13 @@ const loopsIn = (own: Own, e: Expr): Expr => {
     }
   }
 };
-const isAtom: (e: Expr) => boolean = (e: Expr) => {
-  while (true) {
-    {
-      const $loopMatch = e;
-      if ($loopMatch._tag === "ERef") {
-        return true;
-      }
-      if ($loopMatch._tag === "EField" && $loopMatch.optional === false) {
-        const { target } = $loopMatch;
-        e = target;
-        continue;
-      }
+const isRef: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      return true;
+    }
+    default: {
       return false;
     }
   }
@@ -1141,7 +1136,7 @@ const rawRead = (own: Own, e: Expr): Option<[Expr, Pattern]> =>
   ((_v) =>
     _v._tag === "ECall" &&
     _v.args.length === 2 &&
-    (({ fn, args: [i, s], span: sp }) => isAtom(i) && isAtom(s))(
+    (({ fn, args: [i, s], span: sp }) => isRef(i) && isRef(s))(
       _v as Extract<Expr, { _tag: "ECall" }>,
     )
       ? (({ fn, args: [i, s], span: sp }) =>

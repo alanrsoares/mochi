@@ -32,8 +32,8 @@ if ($loopMatch === 32) { … }
 
 This applies when:
 
-- the index and the string are names or field paths, because the output reads each
-  one more than once;
+- the index and the string are names, because the output reads each one more than
+  once and a field of a host object can be a getter;
 - no arm has a guard;
 - each arm is `None`, `_`, `Some(x)`, `Some(_)` or `Some` of a literal that is not
   negative or empty. An arm that names the whole `Option` needs the `Option`.

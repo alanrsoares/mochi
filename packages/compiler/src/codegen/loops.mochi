@@ -635,17 +635,13 @@ let loopsIn = (own, e) => switch mapChildren(e, x => loopsIn(own, x)) {
 // A raw character code is never negative and a character is never empty, so `-1`
 // and `""` can stand for `None`, and the arms match the raw value.
 
-// A name or a field path, which the output may read more than once.
-let isAtom = e => switch e {
-  | Ast.ERef(_, _) => true
-  | Ast.EField(target, _, false, _) => isAtom(target)
-  | _ => false
-}
+// The output reads the operand more than once, and a field can be a host getter.
+let isRef = e => switch e { | Ast.ERef(_, _) => true | _ => false }
 
 // The raw read that `e` stands for, as a call that `callForm` reads, and the
 // pattern of its absent value.
 let rawRead = (own, e) => switch flatPipe(e) {
-  | Ast.ECall(fn, [i, s], _, sp) when isAtom(i) && isAtom(s) => switch helperOf(own, fn) {
+  | Ast.ECall(fn, [i, s], _, sp) when isRef(i) && isRef(s) => switch helperOf(own, fn) {
       | "_Str_codeAt" => Some((
           Ast.ECall(Ast.ERef("@codeAt", sp), [i, s], None, sp),
           Ast.PLit(-1, "-1", sp)

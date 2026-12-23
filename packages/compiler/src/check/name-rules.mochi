@@ -109,7 +109,9 @@ let jsReserved = [
   "await",
   // Restricted identifiers in strict mode (ES modules are strict).
   "eval",
-  "arguments"
+  "arguments",
+  // Emitted code reads host names through it (ADR 0256).
+  "globalThis"
 ]
 
 let reservedWord = (name, sp) =>
