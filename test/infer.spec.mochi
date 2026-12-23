@@ -121,6 +121,31 @@ testEach("annotations, optional fields and labels (ADR 0044, 0098)", [
     want: "Option<string>"
   },
   {
+    label: "a generic lambda returns its parameter",
+    src: "let x : a -> a = v => v",
+    want: "'a -> 'a"
+  },
+  {
+    label: "a generic lambda that calls itself",
+    src: "let x : a -> number -> a = (v, n) => n == 0 ? v : x(v, n - 1)",
+    want: "'a -> number -> 'a"
+  },
+  {
+    label: "a generic lambda omits an optional field",
+    src: "type Box<A> = { v: A, n?: number }\nlet x : a -> Box<a> = v => { v }",
+    want: "'a -> { v: 'a, n?: number }"
+  },
+  {
+    label: "a lambda that calls itself returns a string union",
+    src: "type S = \"a\" | \"b\"\nlet x : number -> S = n => n == 0 ? \"a\" : n == 1 ? \"b\" : x(n - 2)",
+    want: "number -> \"a\" | \"b\""
+  },
+  {
+    label: "a record reads its own optional field",
+    src: "type N = { size?: number, get: unit -> number }\nlet x : N = { size: 2, get: () => x.size + 1 }",
+    want: "{ size?: number, get: () -> number }"
+  },
+  {
     label: "optional field read",
     src: "type P = { id?: string }\nlet x = (p: P) => p.id",
     want: "{ id?: string } -> Option<string>"
