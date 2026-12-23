@@ -120,15 +120,11 @@ let curriedHostType = (t, arity) =>
 let hostValueType = t =>
   tsOf(t, plainEnv(Map.fromEntries(freeVars(t, []) |> map(id => (id, "any")))))
 
-let arrowCount = t => switch t {
-  | TyFn(_, toT) => 1 + arrowCount(toT)
-  | _ => 0
-}
-
-/// `imported` is the name that the JS module exports, not the Mochi one.
+/// `imported` is the name that the JS module exports, not the Mochi one, and
+/// `arity` the number of arguments that the host takes.
 let externDecl = e =>
   let t = e.scheme.ty in
-  let arity = arrowCount(t) in
+  let arity = e.arity in
   let ts = arity == 0
     ? hostValueType(t)
     : e.curried

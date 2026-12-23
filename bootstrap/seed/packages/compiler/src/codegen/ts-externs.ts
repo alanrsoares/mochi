@@ -245,26 +245,17 @@ const hostValueType: (t: Ty) => string = (t: Ty) =>
     t,
     plainEnv(_Map_fromEntries(map((id: number) => _tuple(id, "any"), freeVars(t, [] as number[])))),
   );
-const arrowCount: (t: Ty) => number = (t: Ty) => {
-  const $match = t;
-  switch ($match._tag) {
-    case "TyFn": {
-      const { to: toT } = $match;
-      return 1 + arrowCount(toT);
-    }
-    default: {
-      return 0;
-    }
-  }
-};
 /**
- * `imported` is the name that the JS module exports, not the Mochi one.
+ * `imported` is the name that the JS module exports, not the Mochi one, and
+ * `arity` the number of arguments that the host takes.
  */
 const externDecl: <A, B>(
-  e: { scheme: { ty: Ty } & A; curried: boolean; imported: string } & B,
-) => string = <A, B>(e: { scheme: { ty: Ty } & A; curried: boolean; imported: string } & B) => {
+  e: { scheme: { ty: Ty } & A; arity: number; curried: boolean; imported: string } & B,
+) => string = <A, B>(
+  e: { scheme: { ty: Ty } & A; arity: number; curried: boolean; imported: string } & B,
+) => {
   const t: Ty = e.scheme.ty;
-  const arity: number = arrowCount(t);
+  const arity: number = e.arity;
   const ts: string =
     arity === 0 ? hostValueType(t) : e.curried ? curriedHostType(t, arity) : flatHostType(t, arity);
   return `export declare const ${e.imported}: ${ts};`;
@@ -274,20 +265,22 @@ const externDecl: <A, B>(
  * Mochi names can bind one export; a second declaration would be a TS2323.
  */
 export const externModuleDts: <A, B>(
-  externs: ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[],
+  externs: ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[],
 ) => string = <A, B>(
-  externs: ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[],
+  externs: ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[],
 ) => {
   const names: Set<string> = typeNamesIn(
     map(
-      (e: { scheme: { ty: Ty } & A; imported: string; curried: boolean } & B) => e.scheme.ty,
+      (e: { scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B) =>
+        e.scheme.ty,
       externs,
     ),
   );
   const decls: string[] = map(
     externDecl,
     _Array_dedupeBy(
-      (e: { imported: string; scheme: { ty: Ty } & A; curried: boolean } & B) => e.imported,
+      (e: { imported: string; scheme: { ty: Ty } & A; arity: number; curried: boolean } & B) =>
+        e.imported,
       externs,
     ),
   );

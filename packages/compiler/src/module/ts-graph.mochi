@@ -5,6 +5,7 @@
 
 import * as Ast from "../ast/ast.mochi"
 import { builtinTypeDecls } from "../ast/ctors.mochi"
+import { hostArity } from "../ast/externs.mochi"
 import { externModuleDts } from "../codegen/ts-externs.mochi"
 import { declaredTypeNames } from "../codegen/ts-names.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
@@ -173,7 +174,7 @@ let externBindingsInto = (stmts, path, env, acc) =>
   stmts
     |> Array.reduce(
       (a, s) => switch s {
-        | Ast.SExtern(name, _, _, _, hostModule, imported, curried, _, _, _) => Str.startsWith(
+        | Ast.SExtern(name, _, _, typeExpr, hostModule, imported, curried, _, _, _) => Str.startsWith(
             "mochi:",
             hostModule
           )
@@ -185,7 +186,12 @@ let externBindingsInto = (stmts, path, env, acc) =>
                     |> Map.set(
                       dp,
                       Array.append(
-                        { imported, scheme: sc, curried },
+                        {
+                          imported,
+                          scheme: sc,
+                          curried,
+                          arity: hostArity(hostModule, typeExpr)
+                        },
                         Map.getOr([], dp, a)
                       )
                     )

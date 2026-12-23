@@ -1,4 +1,4 @@
-import type { Ctor, Name, Stmt } from "../ast/ast";
+import type { Ctor, Name, Stmt, TypeExpr } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -12,6 +12,7 @@ import {
   _Option_unwrapOr,
   _Set_has,
   _Str_concat,
+  _Str_contains,
   _Str_endsWith,
   _Str_join,
   _Str_length,
@@ -31,7 +32,7 @@ import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { jsStringLit } from "./literals";
 import { keysOf } from "../ast/ctors";
-import { arrowArity, conventionOf } from "../ast/externs";
+import { arrowArity, conventionOf, hostArity, takesUnit } from "../ast/externs";
 import { hook2 } from "./gen-ctx";
 /**
  * `k0: T0, k1: T1` — a typed factory's parameter list.
@@ -219,7 +220,16 @@ const externApplied: (n: number) => string = (n: number) => {
   }
 };
 /**
- * An extern that names a JS convention: an inline function or value.
+ * `fn`, a host of `arity`, for a signature with `total` parameters. A host that
+ * returns a function gets the wrapper at arity 1 too, so that a call with more
+ * arguments passes the rest to the result (ADR 0200, 0267).
+ */
+const curriedHost = (arity: number, total: number, fn: string): string =>
+  arity >= 2 || total > arity ? `_curry(${show(arity)}, ${fn})` : fn;
+/**
+ * An extern that names a JS convention: an inline function or value. A method
+ * of a global keeps that object as `this`, and its `?.` lets a module load on a
+ * host that lacks the method.
  */
 const genConvention = (
   name: string,
@@ -227,15 +237,20 @@ const genConvention = (
   target: string,
   imported: string,
   arity: number,
+  typeExpr: TypeExpr,
 ): string => {
   const key: string = jsStringLit(target);
   const base: string = `globalThis[${key}]`;
   const global: string = imported === "" ? base : `${base}[${jsStringLit(imported)}]`;
+  const total: number = arrowArity(typeExpr);
   return ((_v) =>
     _v === "global"
-      ? `const ${name} = ${global};`
+      ? ((fn: string) =>
+          `const ${name} = ${arity === 0 ? global : curriedHost(arity, total, fn)};`)(
+          imported === "" ? global : `${global}?.bind(${base})`,
+        )
       : _v === "get"
-        ? `const ${name} = ($receiver) => $receiver[${key}];`
+        ? `const ${name} = ${curriedHost(1, total, `($receiver) => $receiver[${key}]`)};`
         : _v === "set"
           ? `const ${name} = _curry(2, ($receiver, $value) => ($receiver[${key}] = $value));`
           : _v === "new"
@@ -243,16 +258,16 @@ const genConvention = (
                 ((raw: string) =>
                   ((ctor: string) =>
                     ((importLine: string) =>
-                      arity === 0
-                        ? `${importLine}const ${name} = () => ${ctor};`
-                        : `${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${ctor});`)(
+                      arity === 0 || takesUnit(typeExpr)
+                        ? `${importLine}const ${name} = () => ${ctor}();`
+                        : `${importLine}const ${name} = _curry(${show(arity)}, (${args}) => ${ctor}(${args}));`)(
                       imported === ""
                         ? ""
                         : `import { ${imported} as ${raw} } from ${key};
 `,
-                    ))(imported === "" ? `new ${base}(${args})` : `new ${raw}(${args})`))(
-                  _Str_concat("$", name),
-                ))(externArgs(arity))
+                    ))(imported === "" ? `new ${base}` : `new ${raw}`))(_Str_concat("$", name)))(
+                externArgs(arity),
+              )
             : _v === "variadic"
               ? `const ${name} = ($a0) => ${global}(...$a0);`
               : _v === "get_index"
@@ -261,18 +276,31 @@ const genConvention = (
                   ? `const ${name} = _curry(3, ($receiver, $key, $value) => ($receiver[$key] = $value));`
                   : _v === "send"
                     ? ((args: string) =>
-                        ((fn: string) =>
-                          arity < 2
-                            ? `const ${name} = ${fn};`
-                            : `const ${name} = _curry(${show(arity)}, ${fn});`)(
+                        ((fn: string) => `const ${name} = ${curriedHost(arity, total, fn)};`)(
                           args === ""
                             ? `($receiver) => $receiver[${key}]()`
                             : `($receiver, ${args}) => $receiver[${key}](${args})`,
-                        ))(externArgs(arity - 1))
+                        ))(methodTakesUnit(typeExpr) ? "" : externArgs(arity - 1))
                     : "")(word);
 };
 /**
- * extern → ESM import. Arity ≥ 2 wraps the host in `_curry` (ADR 0005 / #24).
+ * Whether the method of a `send` signature takes `()`, after the receiver.
+ */
+const methodTakesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      const { to } = $match;
+      return takesUnit(to);
+    }
+    default: {
+      return false;
+    }
+  }
+};
+/**
+ * extern → ESM import. A host with two arguments or more, or one that returns
+ * a function, gets a `_curry` (ADR 0005, 0267).
  * `imported == "default"` emits a default import (ADR 0009 / styled-cva).
  */
 export const genExtern: (s: Stmt) => string = (s: Stmt) => {
@@ -280,16 +308,17 @@ export const genExtern: (s: Stmt) => string = (s: Stmt) => {
   switch ($match._tag) {
     case "SExtern": {
       const { name, typeExpr, module: modName, imported, curried } = $match;
-      const arity: number = arrowArity(typeExpr);
+      const arity: number = hostArity(modName, typeExpr);
       return ((_v) =>
         _v._tag === "Some"
-          ? (({ value: { word, target } }) => genConvention(name, word, target, imported, arity))(
+          ? (({ value: { word, target } }) =>
+              genConvention(name, word, target, imported, arity, typeExpr))(
               _v as Extract<Option<{ word: string; target: string }>, { _tag: "Some" }>,
             )
           : _v._tag === "None"
             ? imported === "default"
               ? `import ${name} from ${jsStringLit(modName)};`
-              : arity <= 1
+              : arrowArity(typeExpr) <= 1
                 ? ((spec: string) => `import { ${spec} } from ${jsStringLit(modName)};`)(
                     imported === name ? name : `${imported} as ${name}`,
                   )
@@ -354,8 +383,7 @@ const declCurries$ = (ctx: GCtx, s: Stmt): boolean => {
       );
     }
     case "SExtern": {
-      const { typeExpr } = $match;
-      return arrowArity(typeExpr) >= 2;
+      return _Str_contains("_curry(", genExtern(s));
     }
     default: {
       return false;
@@ -364,7 +392,8 @@ const declCurries$ = (ctx: GCtx, s: Stmt): boolean => {
 };
 /**
  * Does the declaration print a `_curry`? A constructor with two fields or
- * more does, if its factory is emitted, and so does a multi-argument extern.
+ * more does, if its factory is emitted. An extern says so in its own text, so
+ * the two cannot disagree.
  */
 export const declCurries: _Curry<[ctx: GCtx, s: Stmt], boolean> = _curry(2, declCurries$);
 const jsDocLine: (l: string) => string = (l: string) =>

@@ -463,6 +463,16 @@ all work either way. `curried` only changes how the host is reached: mochi adapt
 `_curry(2, ($a0, $a1) => $makeAdder($a0)($a1))` instead of wrapping it directly. Without
 it, a curried host would receive both arguments at once and never invoke its callback.
 
+A `()` in an extern's signature is a call of its own, because no JS host takes one
+([ADR 0267](adr/0267-a-unit-parameter-ends-the-call-to-a-host.md)). So a host that returns a
+function, such as an effect that returns its cleanup, needs no convention:
+
+```mochi
+extern startTick : (() -> ()) -> number -> () -> () = "./fx" "startTick"  // host is (f, ms) => () => void
+```
+
+`startTick(f, 100)` calls the host, and calling its result stops the timer.
+
 For a host class, declare an opaque foreign type and use the two-string `new`
 form. It imports the constructor from the package while keeping the host value
 nominal in Mochi—there is no invented Mochi representation of a `Vector3`.

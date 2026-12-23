@@ -45,7 +45,7 @@ import * as Schemes from "../infer/schemes";
 import * as Layout from "./layout";
 import * as Context from "./context";
 import * as Boundary from "./boundary";
-import { conventionOf } from "../ast/externs";
+import { arrowArity, conventionOf, hostArity } from "../ast/externs";
 import { freeRefs, paramBinds } from "../ast/names";
 import {
   RI32,
@@ -584,9 +584,9 @@ export const externsOf: <A, B, C, D>(
         (([st, e]: [Stmt, Map<string, Scheme>]) =>
           ((_v) =>
             _v._tag === "SExtern" &&
-            (({ name, module: modName, imported, curried, span: sp }) =>
+            (({ name, typeExpr: te, module: modName, imported, curried, span: sp }) =>
               modName !== "wasm" && _Set_has(name, called))(_v)
-              ? (({ name, module: modName, imported, curried, span: sp }) => [
+              ? (({ name, typeExpr: te, module: modName, imported, curried, span: sp }) => [
                   _tuple(
                     name,
                     curried
@@ -602,7 +602,23 @@ export const externsOf: <A, B, C, D>(
                           },
                           HookErr[]
                         >)
-                      : externOf(name, modName, imported, e, tys, sp),
+                      : hostArity(modName, te) < arrowArity(te)
+                        ? (unsupported(
+                            `extern '${name}' whose host returns a function`,
+                            sp,
+                          ) as Result<
+                            {
+                              name: string;
+                              params: WasmXPos[];
+                              result: WasmXPos;
+                              sig: WasmSig;
+                              imp: Option<WasmImport>;
+                              op: number[];
+                              val: Option<WasmImport>;
+                            },
+                            HookErr[]
+                          >)
+                        : externOf(name, modName, imported, e, tys, sp),
                   ),
                 ])(_v)
               : ([] as [

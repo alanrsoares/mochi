@@ -25,7 +25,7 @@ extern setName : a -> string -> () = set "name"
 extern trim : string -> string = send "trim"
 extern Date : number -> a = new "Date"`;
   const out = js(src);
-  expect(out).toContain('const random = globalThis["Math"]["random"];');
+  expect(out).toContain('const random = globalThis["Math"]["random"]?.bind(globalThis["Math"]);');
   expect(out).toContain('const getName = ($receiver) => $receiver["name"];');
   expect(out).toContain(
     'const setName = _curry(2, ($receiver, $value) => ($receiver["name"] = $value));',
@@ -33,6 +33,79 @@ extern Date : number -> a = new "Date"`;
   expect(out).toContain('const trim = ($receiver) => $receiver["trim"]();');
   expect(out).toContain('const Date = _curry(1, ($a0) => new globalThis["Date"]($a0));');
   expect(unwrapOk(format(src))).toBe(`${src}\n`);
+});
+
+// ADR 0267: each of these compiled and then did the wrong thing.
+const TICK = `extern tick : (() -> ()) -> number -> (() -> ()) = "./fx" "tick"\n`;
+
+test("a host that returns a function runs at its last real argument", () => {
+  const log: string[] = [];
+  const $tick = (f: () => void, ms: number) => {
+    log.push(`start ${ms}`);
+    f();
+    return () => log.push("stop");
+  };
+  expect(js(TICK)).toContain("const tick = _curry(2, $tick);");
+  compileAndEval(`${TICK}let r = tick(() => (), 100)`, "r", { $tick });
+  expect(log).toEqual(["start 100"]);
+  compileAndEval(`${TICK}let r = tick(() => ())(100)()`, "r", { $tick });
+  compileAndEval(`${TICK}let r = tick(() => (), 100, ())`, "r", { $tick });
+  expect(log.slice(1)).toEqual(["start 100", "stop", "start 100", "stop"]);
+});
+
+test("a one-argument host that returns a function takes the unit in a second call", () => {
+  const src = `extern on : string -> () -> string = "./fx" "on"\n`;
+  const $on = (...args: string[]) => {
+    expect(args).toEqual(["x"]);
+    return () => `off ${args[0]}`;
+  };
+  expect(compileAndEval(`${src}let r = on("x", ())`, "r", { $on })).toBe("off x");
+  expect(compileAndEval(`${src}let r = on("x")()`, "r", { $on })).toBe("off x");
+});
+
+test("a constructor with one argument has the helper that it calls", () => {
+  const src = `extern type Url
+extern url : string -> Url = new "URL"
+extern host : Url -> string = get "host"
+let r = host(url("https://mochi.dev/x"))`;
+  expect(js(src)).toContain("const _curry =");
+  expect(compileAndEval(src, "r")).toBe("mochi.dev");
+});
+
+test("a unit parameter passes no argument to a constructor or a method", () => {
+  const src = `extern type Date
+extern today : () -> Date = new "Date"
+extern time : Date -> () -> number = send "getTime"
+let r = time(today(), ()) > 0`;
+  expect(js(src)).toContain('const today = () => new globalThis["Date"]();');
+  expect(js(src)).toContain('_curry(2, ($receiver) => $receiver["getTime"]())');
+  expect(compileAndEval(src, "r")).toBe(true);
+});
+
+test("a method of a global object keeps its this", () => {
+  const src = `extern resolved : number -> a = global "Promise" "resolve"
+let r = resolved(1)`;
+  expect(compileAndEval(src, "r")).toBeInstanceOf(Promise);
+});
+
+test("a missing method of a global does not stop the module from loading", () => {
+  const src = `extern share : string -> () = global "Math" "notHere"\nlet r = 1`;
+  expect(compileAndEval(src, "r")).toBe(1);
+});
+
+test("a global function with two parameters is curried", () => {
+  const src = `extern parseInt : string -> number -> number = global "parseInt"
+extern pow : number -> number -> number = global "Math" "pow"
+let part = parseInt("11")
+let r = [part(2), parseInt("11", 16), pow(2)(5), pow(2, 5)]`;
+  expect(compileAndEval(src, "r")).toEqual([3, 17, 32, 32]);
+});
+
+test("the TypeScript backend prints the same host", () => {
+  const src = `extern pow : number -> number -> number = global "Math" "pow"\nlet r = pow(2, 5)`;
+  expect(unwrapOk(compileTargets(src)).ts).toContain(
+    'const pow = _curry(2, globalThis["Math"]["pow"]?.bind(globalThis["Math"]));',
+  );
 });
 
 test("module constructors retain opaque host types at the extern boundary", () => {

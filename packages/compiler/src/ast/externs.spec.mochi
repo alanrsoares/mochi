@@ -1,5 +1,6 @@
 import { assertEq, test, testEach } from "@mochi/test"
-import { conventionModule, conventionOf } from "./externs.mochi"
+import * as Ast from "./ast.mochi"
+import { conventionModule, conventionOf, hostArity } from "./externs.mochi"
 
 testEach("a convention reads back from its module field", [
   { word: "get", target: "size" },
@@ -14,3 +15,27 @@ test("a module is not a convention", () =>
     [None, None, None, None],
     ["./dep", "mochi:host", "mochi:getter:x", "get"] |> map(conventionOf)
   ))
+
+let sp = { start: 0, end: 0 }
+let num = Ast.TyName("number", sp)
+let unit = Ast.TyName("unit", sp)
+
+let fn = (params, ret) =>
+  params
+    |> Array.reverse
+    |> Array.reduce((to, from) => Ast.TyArrow(from, to, sp), ret)
+
+// A `()` is a call of its own (ADR 0267).
+testEach("the arity of a host ends before a unit parameter", [
+  ("./m", num, 0),
+  ("./m", fn([num, num], unit), 2),
+  ("./m", fn([num, num, unit], unit), 2),
+  ("./m", fn([num, unit, num], num), 1),
+  ("./m", fn([unit], num), 1),
+  ("./m", fn([unit, num], num), 1),
+  // The receiver of a method does not count as an argument.
+  (conventionModule("send", "f"), fn([num], num), 1),
+  (conventionModule("send", "f"), fn([num, unit], num), 2),
+  (conventionModule("send", "f"), fn([num, num, unit], num), 2),
+  (conventionModule("get", "f"), fn([num, num], num), 1)
+], ((modName, te, arity)) => assertEq(arity, hostArity(modName, te)))
