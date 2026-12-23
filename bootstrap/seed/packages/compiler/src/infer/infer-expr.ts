@@ -782,7 +782,7 @@ const rWithTail = (row: Row, tail: Row): Row => {
     }
   }
 };
-const lookupField = (row: Row, name: string): Option<[Ty, boolean]> => {
+const lookupField$ = (row: Row, name: string): Option<[Ty, boolean]> => {
   while (true) {
     {
       const $loopMatch = row;
@@ -802,6 +802,10 @@ const lookupField = (row: Row, name: string): Option<[Ty, boolean]> => {
     }
   }
 };
+export const lookupField: _Curry<[row: Row, name: string], Option<[Ty, boolean]>> = _curry(
+  2,
+  lookupField$,
+);
 const rowEndsEmpty: (row: Row) => boolean = (row: Row) => {
   while (true) {
     {
@@ -853,7 +857,7 @@ const inferFieldAccess = (
                     : inferDuckField(ctx, targetT, name, sp, st1)
                   : (() => {
                       throw new Error("non-exhaustive match");
-                    })())(lookupField(row, name));
+                    })())(lookupField$(row, name));
           }
           default: {
             return inferDuckField(ctx, targetT, name, sp, st1);

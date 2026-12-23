@@ -38,7 +38,7 @@ Number literals in type position stay reserved (ADR 0012).
 - `extern` / annotations / JSX `$tone` can name the same union the `.d.ts`
   already printed.
 - `type Shape = Circle | Rect` is unchanged.
-- Exhaustiveness of string-union `switch` is not claimed here.
+- Exhaustiveness of string-union `switch` is not claimed here. [ADR 0269](0269-a-switch-over-a-string-union-is-exhaustive.md) adds it.
 
 ## Alternatives rejected
 

@@ -465,7 +465,7 @@ let rWithTail = (row, tail) => switch row {
 // with `name` in it, unless target is a bare namespace ref (`List.map`) —
 // then it's a qualified lookup into ctx.ns, not row inference. An optional
 // field on a known record yields `Option<T>` (ADR 0098).
-let lookupField = (row, name) => switch row {
+export let lookupField = (row, name) => switch row {
   | RowExtend(label, fieldType, optional, rest) => label == name
       ? Some((fieldType, optional))
       : lookupField(rest, name)

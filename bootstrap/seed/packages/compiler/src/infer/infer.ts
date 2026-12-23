@@ -47,6 +47,7 @@ import {
   _pSame,
   _tuple,
   filter,
+  length,
   map,
 } from "@mochi/compiler/runtime";
 
@@ -60,6 +61,7 @@ import { noErrs } from "./infer-err";
 import { inferExpr, inferGroups } from "./infer-expr";
 import { initialCtx } from "./initial-env";
 import * as Start from "./initial-env";
+import { literalErrs } from "./literal-switches";
 import { letGroups } from "./let-groups";
 import { applyMarks } from "./marks";
 import { freeInType } from "./schemes";
@@ -242,8 +244,10 @@ const inferProgram$ = (
     St,
   ]) =>
     (([after, st1, errs]: [Ctx, St, IErr[]]) =>
-      (([st2, errs1]: [St, IErr[]]) =>
-        ((_v) =>
+      (([st2, errs1]: [St, IErr[]]) => {
+        const errs2: IErr[] =
+          length(errs1) === 0 ? literalErrs(after, stmts, imports.reg, st2) : errs1;
+        return ((_v) =>
           _v.length === 0
             ? (Ok({
                 env: after.env,
@@ -263,7 +267,7 @@ const inferProgram$ = (
                 },
                 IErr[]
               >)
-            : (Err(errs1) as Result<
+            : (Err(errs2) as Result<
                 {
                   env: Map<string, Scheme>;
                   types: TypeAt[];
@@ -273,7 +277,8 @@ const inferProgram$ = (
                   variants: Map<string, VariantInfo>;
                 },
                 IErr[]
-              >))(errs1))(inferExprStmtsFrom(after, stmts, st1, errs)))(
+              >))(errs2);
+      })(inferExprStmtsFrom(after, stmts, st1, errs)))(
       inferGroups(ctx, letGroups(filter(isLet, stmts)), st, noErrs),
     ))(
     initialCtx(stmts, builtins, namespaces, open, imports, resolvePluginsDefault(plugins)) as [

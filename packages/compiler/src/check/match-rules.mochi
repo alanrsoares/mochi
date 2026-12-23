@@ -8,10 +8,12 @@ import { checkErr } from "../ast/ctors.mochi"
 import {
   checkExhaustiveM,
   isWideWitnessM,
-  showWitness,
+  notMatched,
+  tooComplex,
   ExOk,
   ExWitness,
-  ExFuel
+  ExFuel,
+  StrNamed
 } from "./usefulness.mochi"
 
 type CErr = { message: string, start: number, end: number }
@@ -391,14 +393,11 @@ let namedUnguarded = leaves =>
           : [])
   )
 
-let matrixVerdict = (arms: [Ast.MatchArm], leaves, ownerOpt, mSpan, reg) => switch checkExhaustiveM(unguardedPatterns(arms), reg) {
+// Only a type can say that some strings are all the strings, so inference finds
+// the string that no arm names (`literalErrs`, ADR 0269).
+let matrixVerdict = (arms: [Ast.MatchArm], leaves, ownerOpt, mSpan, reg) => switch checkExhaustiveM(unguardedPatterns(arms), StrNamed, reg) {
   | ExOk => None
-  | ExFuel => Some(
-      checkErr(
-        "switch too complex to prove exhaustive — add a `_` catch-all arm",
-        mSpan
-      )
-    )
+  | ExFuel => Some(checkErr(tooComplex, mSpan))
   | ExWitness(w) => let own = Option.unwrapOr("", ownerOpt) in
     let named = namedUnguarded(leaves) in
     let absent = Map.getOr([], own, reg.types)
@@ -413,12 +412,7 @@ let matrixVerdict = (arms: [Ast.MatchArm], leaves, ownerOpt, mSpan, reg) => swit
             mSpan
           )
         )
-        : Some(
-          checkErr(
-            "non-exhaustive switch: '${showWitness(w)}' is not matched",
-            mSpan
-          )
-        )
+        : Some(checkErr(notMatched(w), mSpan))
 }
 
 // Flatten an or-pattern arm into one leaf per alternative, each sharing the

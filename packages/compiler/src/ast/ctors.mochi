@@ -20,7 +20,7 @@ export type Registry = {
   types: Map<string, [string]>
 }
 
-let emptyRegistry : Registry = { ctors: #{}, types: #{} }
+export let emptyRegistry : Registry = { ctors: #{}, types: #{} }
 
 /// The primitive type names legal in a ctor field / type expression. Shared by
 /// check (stray-type-var validation) and any future prim consumer — previously
@@ -189,12 +189,37 @@ let buildLoop = (stmts, i, reg) => switch Array.get(i, stmts) {
   | Some(_) => stmts->buildLoop(i + 1, reg)
 }
 
-/// The failing builder — check's entry point: duplicate-decl detection lives
-/// here, at the single derivation, so no later pass can see a registry check
-/// didn't vouch for.
-export let buildRegistry = stmts =>
+// The failing builder: duplicate-decl detection lives
+// here, at the single derivation, so no later pass can see a registry check
+// didn't vouch for.
+let buildRegistry = stmts =>
   stmts->buildLoop(0, emptyRegistry)
     |> Result.map(reg => seedRegDeclsFrom(stmts->builtinDeclsFor(), 0, reg))
+
+// Merge every key of `from` that `into` lacks (the importer's own decls win on
+// a name clash). Generic over the map's value type.
+let mergeMissing = (keys, from, into) => switch keys {
+  | [] => into
+  | [k, ...rest] => switch Map.get(k, from) {
+      | Some(v) => mergeMissing(
+          rest,
+          from,
+          Map.has(k, into) ? into : Map.set(k, v, into)
+        )
+      | None => mergeMissing(rest, from, into)
+    }
+}
+
+let mergeRegistry = (own: Registry, imported: Registry) =>
+  {
+    ctors: mergeMissing(Map.keys(imported.ctors), imported.ctors, own.ctors),
+    types: mergeMissing(Map.keys(imported.types), imported.types, own.types)
+  }
+
+/// The constructors that a module's patterns can name: its own, the builtins, and
+/// the ones it imports.
+export let moduleRegistry = (stmts, imported) =>
+  buildRegistry(stmts) |> Result.map(own => mergeRegistry(own, imported))
 
 // The registry a module publishes: only its EXPORTED variant types (and their
 // full ctor sets), no builtin seed, no dup-check — threaded into an importer's

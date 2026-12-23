@@ -300,6 +300,7 @@ What else was on the table and why not.
 | [0266](0266-the-manual-is-static-html-with-compiled-samples.md) | The manual is static HTML with compiled samples | Accepted |
 | [0267](0267-a-unit-parameter-ends-the-call-to-a-host.md) | A unit parameter ends the call to a host | Accepted |
 | [0268](0268-jsx-text-is-text.md) | JSX text is text | Accepted |
+| [0269](0269-a-switch-over-a-string-union-is-exhaustive.md) | A `switch` over a string union is exhaustive | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

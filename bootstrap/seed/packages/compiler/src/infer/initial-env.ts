@@ -2,6 +2,7 @@ import type { Tok } from "../lexer/lexer";
 import type { CtorField, Expr, Stmt, TypeExpr } from "../ast/ast";
 import type { Row, St, Ty, VariantArm, VariantInfo } from "./types";
 import type { Doc } from "../doc/doc";
+import type { Registry } from "../ast/ctors";
 import type { AliasInfo, Scheme } from "./schemes";
 import type { Ctx } from "./infer-ctx";
 
@@ -13,6 +14,7 @@ export type ModuleImports = {
   namespaces: Map<string, Map<string, Scheme>>;
   quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
   variants: Map<string, VariantInfo>;
+  reg: Registry;
 };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
@@ -53,7 +55,8 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { builtinDeclsFor } from "../ast/ctors";
+import * as Ctors from "../ast/ctors";
+import { builtinDeclsFor, emptyRegistry } from "../ast/ctors";
 import { localBinderNames } from "../ast/names";
 import { ctorScheme, generalize, typeExprToType, variantArm } from "./schemes";
 import * as Schemes from "./schemes";
@@ -68,6 +71,7 @@ import * as Types from "./types";
  * The type scope of each `import * as Alias`.
  * The payloads of imported variants, so `==` can see a `List` in one
  * (ADR 0138).
+ * The constructors that patterns can name, for exhaustiveness.
  * The imports of a module that imports nothing.
  */
 export const noImports = {
@@ -75,6 +79,7 @@ export const noImports = {
   namespaces: new Map<string, Map<string, Scheme>>(),
   quals: noQuals,
   variants: new Map<string, VariantInfo>(),
+  reg: emptyRegistry,
 };
 /**
  * `eq` / `compare` are born obligated: every quantified variable is the

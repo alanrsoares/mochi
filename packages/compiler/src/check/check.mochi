@@ -2,7 +2,7 @@
 // every error of its rules; this module runs them in order. `usefulness.mochi`
 // decides if a `switch` is exhaustive.
 
-import { buildRegistry, labelBuiltins } from "../ast/ctors.mochi"
+import { labelBuiltins, moduleRegistry } from "../ast/ctors.mochi"
 import { loopErrs } from "./loop-rules.mochi"
 import { matchErrs } from "./match-rules.mochi"
 import { nameErrs } from "./name-rules.mochi"
@@ -16,26 +16,6 @@ type QualScope = { types: Set<string> }
 
 let emptyQuals : Map<string, QualScope> = #{}
 
-// Merge every key of `from` that `into` lacks (the importer's own decls win on
-// a name clash). Generic over the map's value type.
-let mergeMissing = (keys, from, into) => switch keys {
-  | [] => into
-  | [k, ...rest] => switch Map.get(k, from) {
-      | Some(v) => mergeMissing(
-          rest,
-          from,
-          Map.has(k, into) ? into : Map.set(k, v, into)
-        )
-      | None => mergeMissing(rest, from, into)
-    }
-}
-
-let mergeRegistry = (own, imported) =>
-  {
-    ctors: mergeMissing(Map.keys(imported.ctors), imported.ctors, own.ctors),
-    types: mergeMissing(Map.keys(imported.types), imported.types, own.types)
-  }
-
 /// Every error of a module. `imported` holds the exported variant types of its
 /// dependencies, so a `switch` on one must cover every constructor, also those
 /// the module never names. `quals` maps each namespace alias to the types its
@@ -48,9 +28,9 @@ export let checkAllWith = (stmts, imported, quals) =>
     ...nameErrs(stmts),
     ...typeErrs(stmts, quals),
     ...loopErrs(stmts),
-    ...switch buildRegistry(stmts) {
+    ...switch moduleRegistry(stmts, imported) {
       | Err(e) => [e]
-      | Ok(own) => matchErrs(stmts, mergeRegistry(own, imported))
+      | Ok(reg) => matchErrs(stmts, reg)
     }
   ] in
     Array.length(errors) == 0 ? Ok(labelBuiltins(stmts)) : Err(errors)

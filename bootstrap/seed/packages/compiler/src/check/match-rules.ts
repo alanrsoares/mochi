@@ -2,6 +2,7 @@ import type { Expr, MatchArm, PatField, Pattern, Stmt } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
 import type { Registry } from "../ast/ctors";
+import type { StrDomain } from "./usefulness";
 
 export type CErr = { message: string; start: number; end: number };
 export type SeqCheck = { _tag: "SeqNotSeq" } | { _tag: "SeqTotal" } | { _tag: "SeqFail"; e: PErr };
@@ -72,10 +73,12 @@ import { checkErr } from "../ast/ctors";
 import {
   checkExhaustiveM,
   isWideWitnessM,
-  showWitness,
+  notMatched,
+  tooComplex,
   ExOk,
   ExWitness,
   ExFuel,
+  StrNamed,
 } from "./usefulness";
 
 const firstSomeFrom: <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => Option<B> = _curry(
@@ -968,15 +971,13 @@ const matrixVerdict: <A, D, E>(
     mSpan: { end: number; start: number } & E,
     reg: Registry,
   ) => {
-    const $match = checkExhaustiveM(unguardedPatterns(arms), reg);
+    const $match = checkExhaustiveM(unguardedPatterns(arms), StrNamed as StrDomain, reg);
     switch ($match._tag) {
       case "ExOk": {
         return None;
       }
       case "ExFuel": {
-        return Some(
-          checkErr("switch too complex to prove exhaustive — add a `_` catch-all arm", mSpan),
-        ) as Option<PErr>;
+        return Some(checkErr(tooComplex, mSpan)) as Option<PErr>;
       }
       case "ExWitness": {
         const { witness: w } = $match;
@@ -993,9 +994,7 @@ const matrixVerdict: <A, D, E>(
                 mSpan,
               ),
             ) as Option<PErr>)
-          : (Some(
-              checkErr(`non-exhaustive switch: '${showWitness(w)}' is not matched`, mSpan),
-            ) as Option<PErr>);
+          : (Some(checkErr(notMatched(w), mSpan)) as Option<PErr>);
       }
       default: {
         throw new Error("non-exhaustive match");

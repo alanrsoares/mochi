@@ -276,6 +276,7 @@ const CTOR_MODULES = [
   "initial-env",
   "let-groups",
   "infer-expr",
+  "literal-switches",
   "lexer",
   "str-scan",
   "cursor",

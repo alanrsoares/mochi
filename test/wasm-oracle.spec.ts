@@ -407,6 +407,15 @@ let box : Box = { opts: make(2), n: 1 }
 let out = (sizeOr(make(5)), sizeOr(make(0)), viaFlag(flag), viaSize(sizeOr), sizeOr(spread), flag(full), sizeOr(box.opts), sizeOr(fresh(6)))`,
   ),
   inline(
+    "a switch over every member of a string union",
+    `type Size = "small" | "large"
+type Shape = | Box(size: Size, count: number) | Dot
+let pixels = (size: Size) => switch size { | "small" => 1 | "large" => 2 }
+let area = (shape: Shape) => switch shape { | Box("small", n) => n | Box("large", n) => n * 4 | Dot => 1 }
+let pair = (a: Size, b: Option<Size>) => switch (a, b) { | (_, None) => 0 | ("small", Some("small")) => 1 | (_, Some("large")) => 2 | ("large", Some("small")) => 3 }
+let out = (pixels("small"), pixels("large"), area(Box("large", 2)), area(Dot), pair("large", Some("small")), pair("small", None))`,
+  ),
+  inline(
     "labeled params with defaults",
     `let f = (~tone: string = "rose", ~size?: number) => (tone, size)
 let a = f()

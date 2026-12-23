@@ -192,7 +192,7 @@ really returns nothing should say `-> ()`, and then its calls need no `ignore` a
 ## Pattern matching
 
 `switch` is exhaustive — a missing case is a compile error, including for imported
-variants. Arms match constructors, literals, wildcards, a binding catch-all, records
+variants and for a string union ([ADR 0269](adr/0269-a-switch-over-a-string-union-is-exhaustive.md)). Arms match constructors, literals, wildcards, a binding catch-all, records
 (including nested patterns and literal-field narrowing), tuples, and lists:
 
 ```mochi

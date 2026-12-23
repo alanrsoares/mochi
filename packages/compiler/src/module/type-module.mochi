@@ -43,19 +43,12 @@ type ImportErr = { message: string, start: number, end: number }
 // same constructor, so the registry cannot be trusted.
 type Resolved = {
   mod: Env.ModuleImports,
-  reg: Ctors.Registry,
   keys: Map<string, [string]>,
   errors: [ImportErr],
   clash: bool
 }
 
-let nothing : Resolved = {
-  mod: noImports,
-  reg: { ctors: #{}, types: #{} },
-  keys: #{},
-  errors: [],
-  clash: false
-}
+let nothing : Resolved = { mod: noImports, keys: #{}, errors: [], clash: false }
 
 // The value of a name that has no scheme: `forall a. a`, a fresh type at each
 // use, so one missing export does not start a chain of type errors.
@@ -114,17 +107,20 @@ let withKeys = (name, as_, from: Map<string, [string]>, into: Map<string, [strin
 let withCtor = (name, info: Ctors.CtorInfo, dep: Published, res: Resolved) =>
   {
     ...res,
-    reg: {
-      ctors: Map.set(name, info, res.reg.ctors),
-      types: switch Map.get(info.owner, dep.reg.types) {
-        | Some(cs) => Map.set(info.owner, cs, res.reg.types)
-        | None => res.reg.types
+    mod: {
+      ...res.mod,
+      reg: {
+        ctors: Map.set(name, info, res.mod.reg.ctors),
+        types: switch Map.get(info.owner, dep.reg.types) {
+          | Some(cs) => Map.set(info.owner, cs, res.mod.reg.types)
+          | None => res.mod.reg.types
+        }
       }
     },
     keys: withKeys(name, name, dep.keys, res.keys)
   }
 
-let importCtor = (name, span: Ast.Span, dep: Published, res: Resolved) => switch (Map.get(name, dep.reg.ctors), Map.get(name, res.reg.ctors)) {
+let importCtor = (name, span: Ast.Span, dep: Published, res: Resolved) => switch (Map.get(name, dep.reg.ctors), Map.get(name, res.mod.reg.ctors)) {
   | (None, _) => res
   | (Some(info), Some(prior)) when prior.owner != info.owner => {
       ...withError("duplicate constructor '${name}'", span, res),
@@ -167,18 +163,18 @@ let importAlias = (alias, dep: Option<Published>, res: Resolved) => switch dep {
       mod: {
         ...res.mod,
         namespaces: Map.set(alias, d.values, res.mod.namespaces),
-        quals: Map.set(alias, d.quals, res.mod.quals)
-      },
-      reg: {
-        ctors: Map.keys(d.reg.ctors)
-          |> Array.reduce(
-            (acc, k) => switch Map.get(k, d.reg.ctors) {
-              | Some(info) => Map.set("${alias}.${k}", info, acc)
-              | None => acc
-            },
-            res.reg.ctors
-          ),
-        types: mergeMap(d.reg.types, res.reg.types)
+        quals: Map.set(alias, d.quals, res.mod.quals),
+        reg: {
+          ctors: Map.keys(d.reg.ctors)
+            |> Array.reduce(
+              (acc, k) => switch Map.get(k, d.reg.ctors) {
+                | Some(info) => Map.set("${alias}.${k}", info, acc)
+                | None => acc
+              },
+              res.mod.reg.ctors
+            ),
+          types: mergeMap(d.reg.types, res.mod.reg.types)
+        }
       },
       keys: Map.keys(d.keys)
         |> filter(k => !Str.startsWith("@", k))
@@ -222,7 +218,7 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
   let missing = res.errors |> map(e => atPath("check", parsed.path, e)) in
     res.clash
       ? { errors: missing, typed: None }
-      : switch checkAllWith(parsed.stmts, res.reg, res.mod.quals) {
+      : switch checkAllWith(parsed.stmts, res.mod.reg, res.mod.quals) {
         | Err(es) => {
             errors: missing
               ++ (es |> map(e => atPath("check", parsed.path, e))),

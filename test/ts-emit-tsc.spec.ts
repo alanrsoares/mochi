@@ -28,6 +28,14 @@ let go = (_, n, _) => n > 3 ? n : go(0, n + 1, "x")
 export let out = go(0, 0, "")
 let shown = (~size = 1, ~name?) => switch name { | Some(n) => n ++ show(size + 1) | None => "" }
 export let text = shown(~name = "a")`,
+  // ADR 0269: every member of a string union is an arm, so there is no catch-all.
+  stringUnionSwitch: `
+type Size = "small" | "large"
+type Shape = | Box(size: Size, count: number) | Dot
+let pixels = (size: Size) => switch size { | "small" => 1 | "large" => 2 }
+let area = (shape: Shape) => switch shape { | Box("small", n) => n | Box("large", n) => n * 4 | Dot => 1 }
+let pair = (a: Size, b: Option<Size>) => switch (a, b) { | (_, None) => 0 | ("small", Some("small")) => 1 | (_, Some("large")) => 2 | ("large", Some("small")) => 3 }
+let total : number = pixels("small") + area(Box("large", 2)) + pair("large", None)`,
   // An aliased element before a rest reads the array twice (`$arr` defaults).
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
