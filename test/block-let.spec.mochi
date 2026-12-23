@@ -58,6 +58,20 @@ test("the JS is the same as with `in`", () =>
     js("let f = n => { let a = n + 1; let b = a; a * b }")
   ))
 
+test("a let in a loop reads the outer value of its own name", () => {
+  let n = 3;
+  let total = loop (i = 0, sum = 0) {
+    i > 1
+      ? sum
+      : do {
+        let n = n + 1;
+        let n = n * 2;
+        recur(i + 1, sum + n)
+      }
+  };
+  assertEq(16, total)
+})
+
 // `mochi fmt` can rewrite these, so they are source text.
 testEach("a block of one expression groups it", [
   ("do { x => x + 1 }(3)", 4),

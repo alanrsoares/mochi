@@ -1146,7 +1146,7 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
     case "ELetIn": {
       const { name, value, body } = $match;
       return hasRecur(e)
-        ? `{ const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${genExpr$(ctx, value)}; ${genLoopTail(ctx, body, params)} }`
+        ? genLetBlock(ctx, name, value, genLoopTail(ctx, body, params))
         : `return ${genExpr$(ctx, e)};`;
     }
     case "EDo": {
@@ -1178,6 +1178,13 @@ const genLoopTail = (ctx: GCtx, e: Expr, params: LoopParam[]): string => {
       return `return ${genExpr$(ctx, e)};`;
     }
   }
+};
+const genLetBlock = (ctx: GCtx, name: string, value: Expr, rest: string): string => {
+  const hides: boolean =
+    !isLambdaExpr(value) && _Set_has(name, exprRefs(ctx, value, _Set_fromArray([] as string[])));
+  const first: string = hides ? tempName(ctx, "$let") : name;
+  const inner: string = hides ? `{ const ${name} = ${first}; ${rest} }` : rest;
+  return `{ const ${suffixOr(first, hook1(ctx.annotateLetin, value))} = ${genExpr$(ctx, value)}; ${inner} }`;
 };
 const genDoLoopTail = (ctx: GCtx, exprs: Expr[], params: LoopParam[]): string =>
   ((_v) =>

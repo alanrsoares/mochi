@@ -644,9 +644,8 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
       ?
         // A let-in in loop-tail position stays a JS block rather than flattening
         // into the loop body: consecutive `let _ = … in` effects and shadowing
-        // rebinds would otherwise redeclare the same `const`. It takes the same
-        // ADR 0035 annotation the IIFE form does.
-        "{ const ${suffixOr(name, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)}; ${ctx->genLoopTail(body, params)} }"
+        // rebinds would otherwise redeclare the same `const`.
+        ctx->genLetBlock(name, value, ctx->genLoopTail(body, params))
       : "return ${ctx->genExpr(e)};"
   | Ast.EDo(exprs, _) => hasRecur(e)
       ? "{ ${ctx->genDoLoopTail(exprs, params)} }"
@@ -666,6 +665,17 @@ let genLoopTail = (ctx: Gen.GCtx, e, params) => switch e {
       : "return ${ctx->genExpr(e)};"
   | _ => "return ${ctx->genExpr(e)};"
 }
+
+// A let-in as a block around the statements `rest`, with the ADR 0035 annotation
+// the IIFE form has. In `let b = b + 1` the value reads the outer `b`, so the
+// new `b` goes in an inner block.
+let genLetBlock = (ctx: Gen.GCtx, name, value, rest) =>
+  let hides = !isLambdaExpr(
+    value
+  ) && Set.has(name, ctx->exprRefs(value, Set.fromArray([]))) in
+  let first = hides ? ctx->tempName("$let") : name in
+  let inner = hides ? "{ const ${name} = ${first}; ${rest} }" : rest in
+    "{ const ${suffixOr(first, hook1(ctx.annotateLetin, value))} = ${ctx->genExpr(value)}; ${inner} }"
 
 let genDoLoopTail = (ctx: Gen.GCtx, exprs, params) => switch exprs {
   | [last] => ctx->genLoopTail(last, params)
