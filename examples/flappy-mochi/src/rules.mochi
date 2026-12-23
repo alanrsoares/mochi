@@ -1,6 +1,9 @@
 /// The rules of Flappy Mochi: pure functions from one game state to the next.
 /// The stage is 360 by 640 units, and `tick` runs 60 times a second.
 
+/// A ring that runs out over the water: its place, its age in ticks and its strength.
+export type Ring = { x: number, age: number, force: number }
+
 export type Skewer = { x: number, gap: number, half: number, passed: bool }
 
 export type Phase =
@@ -8,6 +11,8 @@ export type Phase =
   | Playing
   | Over
 
+/// `time`, `sinceFlap` and `sincePoint` count ticks: from the start of the phase, the last
+/// flap and the last point. `travel` is the distance flown, for the scenery.
 export type Game = {
   y: number,
   vy: number,
@@ -18,19 +23,18 @@ export type Game = {
   time: number,
   sinceFlap: number,
   sincePoint: number,
-  travel: number
+  travel: number,
+  rings: [Ring]
 }
-/// Ticks since the phase began.
-/// Ticks since the last flap, for the flame.
-/// Ticks since the last point, for the sparkles.
-/// Distance flown, for the scenery.
-export let ground = 584
+
+/// The surface of the lake.
+export let ground = 560
 export let mochiX = 112
 export let dangoRadius = 25
 /// Smaller than the picture, so that a near miss is a miss.
 export let mochiRadius = 17
 /// From the middle of Mochi to the paws.
-let feet = 36
+let feet = 26
 
 let spacing = 214
 let gravity = 0.36
@@ -59,13 +63,29 @@ export let start : number -> Game = seed =>
     time: 0,
     sinceFlap: 99,
     sincePoint: 99,
-    travel: 0
+    travel: 0,
+    rings: []
   }
+
+let ringAt : number -> Ring = force => { x: mochiX, age: 0, force }
+
+/// Rings drift with the lake, and are gone after three seconds.
+let drift : number -> [Ring] -> [Ring] = (speed, rings) =>
+  filter(
+    (r: Ring) => r.age < 180,
+    map((r: Ring) => { ...r, x: r.x - speed, age: r.age + 1 }, rings)
+  )
 
 /// A tap. After a crash there is a short wait, so that a late tap does not start a new game.
 export let flap : Game -> Game = g => switch g.phase {
   | Over => g.time > 30 ? start(g.seed) : g
-  | _ => { ...g, vy: lift, phase: Playing, sinceFlap: 0 }
+  | _ => {
+      ...g,
+      vy: lift,
+      phase: Playing,
+      sinceFlap: 0,
+      rings: [...g.rings, ringAt(0.35 + 0.65 * g.y / ground)]
+    }
 }
 
 export let hits : number -> Skewer -> bool = (y, s) =>
@@ -102,16 +122,34 @@ let play : Game -> Game = g =>
       time: isOver ? 0 : g.time + 1,
       sinceFlap: g.sinceFlap + 1,
       sincePoint: points > 0 ? 0 : g.sincePoint + 1,
-      travel: g.travel + speed
+      travel: g.travel + speed,
+      rings: drift(speed, g.rings)
     }
 
+/// Mochi floats a little below the surface.
+let afloat = ground - 12
+
+/// After a crash Mochi falls into the lake. `sincePoint` then counts from the splash.
 let fall : Game -> Game = g =>
   let vy = g.vy + gravity in
-  let floor = ground - feet in
-    { ...g, vy, y: g.y + vy > floor ? floor : g.y + vy, time: g.time + 1 }
+  let isWet = g.y + vy > afloat in
+  let isSplash = isWet && g.y < afloat in
+    {
+      ...g,
+      vy: isWet ? 0 : vy,
+      y: isWet ? afloat : g.y + vy,
+      time: g.time + 1,
+      sincePoint: isSplash ? 0 : g.sincePoint + 1,
+      rings: isSplash ? [...drift(0, g.rings), ringAt(1.6)] : drift(0, g.rings)
+    }
 
 export let tick : Game -> Game = g => switch g.phase {
   | Playing => play(g)
   | Over => fall(g)
-  | Ready => { ...g, time: g.time + 1, travel: g.travel + 1.2 }
+  | Ready => {
+      ...g,
+      time: g.time + 1,
+      travel: g.travel + 1.2,
+      rings: drift(1.2, g.rings)
+    }
 }

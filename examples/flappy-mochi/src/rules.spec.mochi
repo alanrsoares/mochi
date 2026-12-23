@@ -18,7 +18,7 @@ let autopilot = (seed, limit) =>
         : recur(Rules.tick(g.y > target ? Rules.flap(g) : g), i + 1)
   }
 
-test("a game that nobody plays ends on the counter", () =>
+test("a game that nobody plays ends in the lake", () =>
   let g = loop (g = Rules.flap(Rules.start(7)), i = 0) {
     g.phase == Over || i == 500 ? g : recur(Rules.tick(g), i + 1)
   } in
@@ -45,4 +45,16 @@ test("a tap right after the crash does not start a new game", () =>
     do {
       assertEq(Over, Rules.flap(over).phase);
       assertEq(Ready, Rules.flap({ ...over, time: 31 }).phase)
+    })
+
+test("after a crash Mochi makes one splash, and then floats", () =>
+  let over = { ...Rules.start(7), phase: Over, time: 0 } in
+  let g = loop (g = over, i = 0) {
+    i == 100 ? g : recur(Rules.tick(g), i + 1)
+  } in
+    do {
+      ok(g.y < Rules.ground && g.y > Rules.ground - 20);
+      assertEq(0, g.vy);
+      assertEq(1, Array.length(g.rings));
+      ok(g.sincePoint < 100)
     })

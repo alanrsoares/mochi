@@ -30,10 +30,8 @@ const saveBest = (best: number): void => {
 };
 
 const run = async (canvas: HTMLCanvasElement, note: HTMLElement): Promise<void> => {
-  const [stage, bytes] = await Promise.all([
-    createStage(canvas),
-    fetch(gameUrl).then((response) => response.arrayBuffer()),
-  ]);
+  const stage = createStage(canvas);
+  const bytes = await fetch(gameUrl).then((response) => response.arrayBuffer());
   const module = wasmModule(bytes);
   const instance = new WebAssembly.Instance(module, {
     ...wasmImports(module),
@@ -86,5 +84,5 @@ if (canvas && note)
   run(canvas, note).catch((error: unknown) => {
     console.error(error);
     note.textContent =
-      "The game did not start. It needs a browser that has WebAssembly with garbage collection.";
+      "The game did not start. It needs a browser that has WebGL 2 and WebAssembly with garbage collection.";
   });
