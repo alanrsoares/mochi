@@ -286,3 +286,60 @@ testEach("a loop copies an array that other code may hold", [
     src: "let f = loop (acc = [], n = 0) { n > 3 ? acc : recur(Array.append(n, acc), Array.length(acc)) }"
   }
 ], c => lacks(".push(", js(c.src)))
+
+// A self tail call grows the array that its callers give it (ADR 0262).
+let countUp = (i: number, n: number, acc) =>
+  i >= n ? acc : countUp(i + 1, n, Array.append(i, acc))
+
+let kept = [7]
+let extendFrom = (i: number, acc: Array<number>) =>
+  i >= 2 ? acc : extendFrom(i + 1, Array.append(i, acc))
+
+let branches = (i: number, acc: Array<number>) =>
+  i >= 2
+    ? [acc]
+    : i == 1
+    ? Array.append(acc, branches(i + 1, Array.append(8, acc)))
+    : branches(i + 1, Array.append(i, acc))
+
+test("a self tail call grows a new array for each call", () => {
+  assertEq(([0, 1], [0, 1, 2]), (countUp(0, 2, []), countUp(0, 3, [])));
+  assertEq(200000, Array.length(countUp(0, 200000, [])));
+  assertEq(([7, 0, 1], [7]), (extendFrom(0, kept), kept));
+  assertEq([[0, 8], [0]], branches(0, []))
+})
+
+let goSrc = "let go = (i, acc) => i > 3 ? acc : go(i + 1, Array.append(i, acc))"
+
+testEach("a self tail call pushes to an array that each caller gives it", [
+  { label: "a top-level function", src: "${goSrc}\nlet out = go(0, [])" },
+  { label: "a pipe", src: "${goSrc}\nlet out = [] |> go(0)" },
+  {
+    label: "a local function",
+    src: "let f = n => let go = (i, acc) => i > n ? acc : go(i + 1, Array.append(i, acc)) in go(0, [1])"
+  }
+], c => has("acc.push(i);", js(c.src)))
+
+testEach("a self tail call copies an array that a caller may hold", [
+  {
+    label: "an exported function",
+    src: "export ${goSrc}\nlet out = go(0, [])"
+  },
+  {
+    label: "one caller gives a name",
+    src: "${goSrc}\nlet xs = [1]\nlet out = (go(0, []), go(0, xs))"
+  },
+  {
+    label: "the function is a value",
+    src: "${goSrc}\nlet g = go\nlet out = go(0, [])"
+  },
+  { label: "a partial call", src: "${goSrc}\nlet out = map(go(0), [[1]])" },
+  {
+    label: "a local function before it gives a name",
+    src: "let run = kept => let pass = xs => go(0, xs) in let go = (i, acc) => i >= 2 ? acc : go(i + 1, Array.append(i, acc)) in (pass(kept), kept)"
+  },
+  {
+    label: "the function gives it to another call of itself",
+    src: "let go = (i, acc) => i > 3 ? acc : i == 1 ? Array.append(9, go(i + 1, acc)) : go(i + 1, Array.append(i, acc))\nlet out = go(0, [])"
+  }
+], c => lacks(".push(", js(c.src)))

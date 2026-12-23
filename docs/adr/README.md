@@ -293,6 +293,7 @@ What else was on the table and why not.
 | [0259](0259-a-tail-match-on-result-or-option-is-a-switch.md) | A tail match on `Result` or `Option` is a `switch` | Accepted |
 | [0260](0260-a-loop-scans-an-array-by-raw-elements.md) | A loop scans an array by raw elements | Accepted |
 | [0261](0261-a-guarded-loop-arm-falls-through.md) | A guarded loop arm falls through | Accepted |
+| [0262](0262-a-tail-call-and-a-fold-append-in-place.md) | A self tail call and a fold append in place | Accepted |
 | [0263](0263-a-parameter-list-has-each-name-once.md) | A parameter list has each name once | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have

@@ -4,6 +4,7 @@
 - **Date:** 2026-12-23
 - **Extends:** [ADR 0253](0253-a-loop-grows-its-own-array-in-place.md)
 - **Amends:** [ADR 0159](0159-persistent-map-set.md) (a large collection that a fold built is native)
+- **Amended by:** [ADR 0262](0262-a-tail-call-and-a-fold-append-in-place.md) (a fold from an array literal)
 - **Refs:** [ADR 0171](0171-native-operators-in-both-backends.md), [ADR 0242](0242-codegen-asks-for-a-form-once.md)
 
 ## Context

@@ -193,7 +193,7 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
         ),
         ((_v) =>
           _v._tag === "CfFold"
-            ? (({ _5: [, ref] }) => _Set_add(ref, acc))(_v as Extract<CallForm, { _tag: "CfFold" }>)
+            ? (({ _5: built }) => withHelper(built, acc))(_v)
             : _v._tag === "CfHelper"
               ? (({ _1: ref }) => _Set_add(ref, acc))(_v)
               : _v._tag === "CfRecord"

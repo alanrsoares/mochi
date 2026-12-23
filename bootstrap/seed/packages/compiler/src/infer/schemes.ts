@@ -1264,12 +1264,8 @@ const closedFieldsOf = (
       if ($loopMatch._tag === "RowExtend") {
         const { label, fieldType, optional, rest } = $loopMatch;
         const $recur0 = rest;
-        const $recur1 = _Array_append(
-          { label: label, fieldType: fieldType, optional: optional },
-          acc,
-        );
+        acc.push({ label: label, fieldType: fieldType, optional: optional });
         row = $recur0;
-        acc = $recur1;
         continue;
       }
       throw new Error("non-exhaustive match");

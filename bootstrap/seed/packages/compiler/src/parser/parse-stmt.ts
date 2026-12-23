@@ -238,10 +238,9 @@ const typeParamsLoop: <B>(
         const { value: name } = $loopMatch;
         const $recur0 = toks;
         const $recur1 = pos + 1;
-        const $recur2 = _Array_append(name, acc);
+        acc.push(name);
         toks = $recur0;
         pos = $recur1;
-        acc = $recur2;
         continue;
       }
       return Ok(_tuple(acc, pos)) as Result<[string[], number], B>;

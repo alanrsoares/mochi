@@ -1285,13 +1285,9 @@ const propFieldsFrom: <A>(
           const { label, fieldType, rest } = $loopMatch;
           const $recur0 = rest;
           const $recur1 = api;
-          const $recur2 = _Array_append(
-            `${label}: ${componentPropFieldTs(label, fieldType, api)}`,
-            acc,
-          );
+          acc.push(`${label}: ${componentPropFieldTs(label, fieldType, api)}`);
           row = $recur0;
           api = $recur1;
-          acc = $recur2;
           continue;
         }
         if ($loopMatch._tag === "RowVar") {
@@ -1383,11 +1379,10 @@ const extraParamsFrom: <A>(
           const $recur0 = toT;
           const $recur1 = api;
           const $recur2 = i + 1;
-          const $recur3 = _Array_append(`_${show(i)}: ${extraParamTs(fromT, api)}`, acc);
+          acc.push(`_${show(i)}: ${extraParamTs(fromT, api)}`);
           t = $recur0;
           api = $recur1;
           i = $recur2;
-          acc = $recur3;
           continue;
         }
         return acc;

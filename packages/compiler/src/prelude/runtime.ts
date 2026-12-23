@@ -864,6 +864,16 @@ export const _PSet = (() => {
   });
   return PSet;
 })();
+// An append to the array that a fold owns (ADR 0262). `push(...ys)` overflows the
+// stack on a long array.
+export const _push = <A>(xs: A[], x: NoInfer<A>): A[] => {
+  xs.push(x);
+  return xs;
+};
+export const _pushAll = <A>(xs: A[], ys: Iterable<NoInfer<A>>): A[] => {
+  for (const y of ys) xs.push(y);
+  return xs;
+};
 // A fold that owns its `Map` or `Set` builds it with native writes (ADR 0254).
 // A large result is marked: `_pOf` makes its trie once and keeps it, so each
 // later write to the same value copies a path and not the whole collection.
