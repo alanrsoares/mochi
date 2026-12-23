@@ -48,6 +48,7 @@ const BUNDLES: readonly BundleSpec[] = [
       'export { documentSymbols } from "./packages/compiler/src/query/outline.ts";',
       'export { importHoverAt, syntaxHoverAt, tokenHoverAt, typeHoverAt } from "./packages/compiler/src/query/hover.ts";',
       'export { bindingNamed, bindingsAt, occurrenceAt, occurrencesOf } from "./packages/compiler/src/query/scope.ts";',
+      'export { componentItems, fieldItems, intrinsicItems, memberItems, preludeMemberItems, valueItems } from "./packages/compiler/src/query/completion.ts";',
       'export { attrTriggerAt, identPrefixAt, memberTriggerAt } from "./packages/compiler/src/query/trigger.ts";',
     ],
     flags: ["--target", "browser", "--format", "esm"],

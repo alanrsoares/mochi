@@ -665,7 +665,7 @@ const jsxPropsWithSynthesizedChildren = (
  * A kind string from the generated schema as an HM type. `event` and `any` are
  * SHAPE checks rather than unifications, so they carry no expected type here.
  */
-const attrKindType: (kind: string) => Option<Ty> = (kind: string) =>
+export const attrKindType: (kind: string) => Option<Ty> = (kind: string) =>
   kind === "string"
     ? (Some(tPrim("string")) as Option<Ty>)
     : kind === "number"

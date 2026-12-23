@@ -118,6 +118,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "hover",
       "outline",
       "trigger",
+      "completion",
       "unused",
       "code",
       "keys",
