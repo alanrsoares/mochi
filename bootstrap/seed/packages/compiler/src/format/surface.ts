@@ -518,9 +518,8 @@ const sequence = (e: Expr, acc: Expr[]): Expr[] => {
       if ($loopMatch._tag === "ELetIn" && $loopMatch.name === "_") {
         const { value, body } = $loopMatch;
         const $recur0 = body;
-        const $recur1 = _Array_append(value, acc);
+        acc.push(value);
         e = $recur0;
-        acc = $recur1;
         continue;
       }
       return _Array_append(e, acc);
@@ -534,9 +533,8 @@ const ternaryArms = (e: Expr, acc: TernaryArm[]): [TernaryArm[], Expr] => {
       if ($loopMatch._tag === "ETernary") {
         const { cond, thenE, elseE } = $loopMatch;
         const $recur0 = elseE;
-        const $recur1 = _Array_append({ cond: cond, thenE: thenE }, acc);
+        acc.push({ cond: cond, thenE: thenE });
         e = $recur0;
-        acc = $recur1;
         continue;
       }
       return _tuple(acc, e);

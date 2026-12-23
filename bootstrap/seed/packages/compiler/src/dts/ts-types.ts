@@ -571,13 +571,12 @@ const splitTopAt = (
           const $recur2 = i + n;
           const $recur3 = 0;
           const $recur4 = i + n;
-          const $recur5 = _Array_append(_Str_slice(start, i, s), acc);
+          acc.push(_Str_slice(start, i, s));
           sep = $recur0;
           s = $recur1;
           i = $recur2;
           depth = $recur3;
           start = $recur4;
-          acc = $recur5;
           continue;
         } else {
           const $recur0 = sep;

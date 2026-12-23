@@ -38,6 +38,7 @@ import {
   _Option_isNone,
   _Option_isSome,
   _Option_map,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _PSet,
@@ -388,11 +389,16 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
           : _v._tag === "CfNot"
             ? (({ _0: operand }) => `!(${genExpr$(ctx, operand)})`)(_v)
             : _v._tag === "CfFold"
-              ? (({ _0: ps, _1: body, _2: sp, _3: init, _4: xs, _5: [built] }) =>
-                  (([arrow, ,]: [string, number]) =>
-                    `${built}(${genMember(ctx, xs)}.reduce(${arrow}, ${genExpr$(ctx, init)}))`)(
-                    genArrow$(ctx, ps, body, sp, ""),
-                  ))(_v as Extract<CallForm, { _tag: "CfFold" }>)
+              ? (({ _0: ps, _1: body, _2: sp, _3: init, _4: xs, _5: built }) =>
+                  (([arrow, ,]: [string, number]) => {
+                    const fold: string = `${genMember(ctx, xs)}.reduce(${arrow}, ${genExpr$(ctx, init)})`;
+                    return _Option_mapOr(
+                      fold,
+                      (b: [string, string]) =>
+                        (([name, ,]: [string, string]) => `${name}(${fold})`)(b),
+                      built,
+                    );
+                  })(genArrow$(ctx, ps, body, sp, "")))(_v)
               : _v._tag === "CfChar"
                 ? (({ _0: method, _1: absent, _2: index, _3: text }) =>
                     ((i: string) =>

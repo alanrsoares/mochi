@@ -87,7 +87,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
           | _ => args
         },
         switch form {
-          | CfFold(_, _, _, _, _, (_, ref)) => Set.add(ref, acc)
+          | CfFold(_, _, _, _, _, built) => withHelper(built, acc)
           | CfHelper(_, ref) => Set.add(ref, acc)
           | CfRecord(_, _, _, fields, (_, ref)) => someOf(f => !f.prim, fields)
               ? Set.add(ref, acc)

@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Extends:** [ADR 0056](0056-language-loops.md), [ADR 0202](0202-js-self-tail-calls-are-loops.md)
+- **Amended by:** [ADR 0262](0262-a-tail-call-and-a-fold-append-in-place.md) (a self tail call whose callers give it a literal)
 - **Refs:** [ADR 0159](0159-persistent-map-set.md), [ADR 0251](0251-benchmarks-compare-with-handwritten-js.md)
 
 ## Context

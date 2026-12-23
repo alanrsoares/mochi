@@ -57,6 +57,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _tuple,
   compare,
   concat,
@@ -161,15 +162,11 @@ const hostParts = (t: Ty, arity: number): { head: string; params: HostParam[]; r
   const env: TsEnv = plainEnv(names);
   return (([args, ret]: [Ty[], Ty]) => ({
     head: _Map_size(names) === 0 ? "" : `<${_Str_join(", ", _Map_values(names))}>`,
-    params: reduce(
-      _curry(2, (acc: HostParam[], a: Ty) => {
-        const name: string = _Str_fromCode(97 + length(acc));
-        const text: string = `${name}: ${tsOf(a, env)}`;
-        return _Array_append({ text: text, alone: isUnit(a) ? `${name}?: undefined` : text }, acc);
-      }),
-      [] as HostParam[],
-      args,
-    ),
+    params: args.reduce((acc: HostParam[], a: Ty) => {
+      const name: string = _Str_fromCode(97 + length(acc));
+      const text: string = `${name}: ${tsOf(a, env)}`;
+      return _push(acc, { text: text, alone: isUnit(a) ? `${name}?: undefined` : text });
+    }, [] as HostParam[]),
     ret: tsOf(ret, env),
   }))(takeArrows(t, arity));
 };
