@@ -9,6 +9,7 @@ export type {
   AttrTrigger,
   Binding,
   BindingSite,
+  CompletionItem as QueryCompletionItem,
   Hover,
   MemberTrigger,
 } from "../../../../bootstrap/seed/host-types";
@@ -28,3 +29,9 @@ export const bindingsAt = seed.bindingsAt;
 export const memberTriggerAt = seed.memberTriggerAt;
 export const attrTriggerAt = seed.attrTriggerAt;
 export const identPrefixAt = seed.identPrefixAt;
+export const componentItems = seed.componentItems;
+export const fieldItems = seed.fieldItems;
+export const intrinsicItems = seed.intrinsicItems;
+export const memberItems = seed.memberItems;
+export const preludeMemberItems = seed.preludeMemberItems;
+export const valueItems = seed.valueItems;

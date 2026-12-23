@@ -364,6 +364,7 @@ export type MemberTrigger = {
 export type AttrTrigger =
   | { _tag: "AttrName"; tag: string; prefix: string; tagStart: number }
   | { _tag: "AttrValue"; tag: string; attr: string; prefix: string; tagStart: number };
+export type CompletionItem = { label: string; kind: string; detail: Option<string> };
 export type SeedQueries = {
   unusedBindings: (stmts: Stmt[]) => Unused[];
   documentSymbols: (src: string) => DocSym[];
@@ -387,4 +388,10 @@ export type SeedQueries = {
   memberTriggerAt: HostFn<[src: string, offset: number], Option<MemberTrigger>>;
   attrTriggerAt: HostFn<[src: string, offset: number], Option<AttrTrigger>>;
   identPrefixAt: HostFn<[src: string, offset: number], string>;
+  componentItems: HostFn<[trigger: AttrTrigger, ty: Ty], Option<CompletionItem[]>>;
+  fieldItems: (ty: Ty) => CompletionItem[];
+  intrinsicItems: (trigger: AttrTrigger) => Option<CompletionItem[]>;
+  memberItems: HostFn<[receiver: string, labels: string[]], CompletionItem[]>;
+  preludeMemberItems: (receiver: string) => Option<CompletionItem[]>;
+  valueItems: HostFn<[stmts: Stmt[], locals: string[]], CompletionItem[]>;
 };

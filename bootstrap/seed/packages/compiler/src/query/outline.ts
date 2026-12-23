@@ -56,6 +56,11 @@ const stmtSyms: (s: Stmt) => DocSym[] = (s: Stmt) => {
   }
 };
 /**
+ * The outline of parsed statements.
+ */
+export const outlineOf: (stmts: Stmt[]) => DocSym[] = (stmts: Stmt[]) =>
+  _Array_flatMap(stmtSyms, stmts);
+/**
  * The outline of `src`, from the recovering parse. Empty when it does not lex.
  */
 export const documentSymbols: (src: string) => DocSym[] = (src: string) => {
@@ -66,7 +71,7 @@ export const documentSymbols: (src: string) => DocSym[] = (src: string) => {
     }
     case "Ok": {
       const { value: toks } = $match;
-      return _Array_flatMap(stmtSyms, parseRecovering(toks, None).stmts);
+      return outlineOf(parseRecovering(toks, None).stmts);
     }
     default: {
       throw new Error("non-exhaustive match");

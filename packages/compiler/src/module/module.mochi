@@ -25,6 +25,7 @@ import { mergeMap, typeGraphFrom } from "./type-module.mochi"
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph.mochi"
 // Editor queries. Hosts take them from the bundles; these imports put them
 // in the graph that `driver.mochi` reaches, which is what the seed freezes.
+import * as CompletionQuery from "../query/completion.mochi"
 import * as HoverQuery from "../query/hover.mochi"
 import * as OutlineQuery from "../query/outline.mochi"
 import * as ScopeQuery from "../query/scope.mochi"

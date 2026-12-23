@@ -35,8 +35,12 @@ let stmtSyms : Ast.Stmt -> [DocSym] = s => switch s {
   | _ => []
 }
 
+/// The outline of parsed statements.
+export let outlineOf : [Ast.Stmt] -> [DocSym] = stmts =>
+  stmts |> Array.flatMap(stmtSyms)
+
 /// The outline of `src`, from the recovering parse. Empty when it does not lex.
 export let documentSymbols : string -> [DocSym] = src => switch lex(src) {
   | Err(_) => []
-  | Ok(toks) => parseRecovering(toks, None).stmts |> Array.flatMap(stmtSyms)
+  | Ok(toks) => outlineOf(parseRecovering(toks, None).stmts)
 }
