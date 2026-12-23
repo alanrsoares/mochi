@@ -308,6 +308,13 @@ let doBlockD = (ctx, exprs) =>
     [txt("{"), indent(cat([hardline, ctx->stmtsD(exprs)])), hardline, txt("}")]
   )
 
+/// After `=>`, the parser reads `{` as a block only when it finds a `;` there, so
+/// a block with one expression keeps its `do`: `n => { n }` is a record.
+let needsDo = exprs => switch exprs {
+  | [only] => Option.isNone(restOfBlock(only))
+  | _ => false
+}
+
 let lambdaD = (ctx: FmtCtx, params, body) =>
   let head = "${ctx->paramsText(params)} =>" in
   let sp = exprSpan(body) in
@@ -325,7 +332,10 @@ let lambdaD = (ctx: FmtCtx, params, body) =>
           cat([txt("${head} "), ctx->exprD(body)])
         | _ => switch ctx->formOf(body) {
             | Forms.SfDo(exprs) => cat(
-                [txt("${head} "), commented(ctx->doBlockD(exprs))]
+                [
+                  txt(needsDo(exprs) ? "${head} do " : "${head} "),
+                  commented(ctx->doBlockD(exprs))
+                ]
               )
             | _ => below()
           }

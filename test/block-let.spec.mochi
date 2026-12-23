@@ -98,7 +98,11 @@ testEach(
     "let f = n => {\n  let a = 1;\n  let b = 2 in\n    do {\n      let c = b;\n      a + c\n    }\n}\n",
     "let f = n => {\n  let _ = n;\n  let? a = n;\n  let (b, c) = a;\n  { b, c }\n}\n",
     "let f = n => {\n  // one\n  let a = n; // two\n  // three\n  let b = a; // four\n  log(b) // five\n}\n",
-    "let a = do {\n  let b = 1;\n  b\n}\n"
+    "let a = do {\n  let b = 1;\n  b\n}\n",
+    "let f = n => do {\n  n\n}\n",
+    "let f = n => do {\n  { n }\n}\n",
+    "let f = n => do {\n  let a = n in a\n}\n",
+    "let f = n => do {\n  // one\n  log(n)\n}\n"
   ],
   isFormatted
 )

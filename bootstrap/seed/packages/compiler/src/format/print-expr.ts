@@ -46,6 +46,7 @@ import {
   _Array_take,
   _List_concat,
   _Option_exists,
+  _Option_isNone,
   _Option_isSome,
   _Option_match,
   _Option_unwrapOr,
@@ -487,6 +488,12 @@ const stmtD = (ctx: FmtCtx, e: Expr): Doc => {
 };
 const doBlockD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
   cat([txt("{"), indent(cat([hardline, stmtsD(ctx, exprs)])), hardline, txt("}")]);
+/**
+ * After `=>`, the parser reads `{` as a block only when it finds a `;` there, so
+ * a block with one expression keeps its `do`: `n => { n }` is a record.
+ */
+const needsDo: (exprs: Expr[]) => boolean = (exprs: Expr[]) =>
+  ((_v) => (_v.length === 1 ? (([only]) => _Option_isNone(restOfBlock(only)))(_v) : false))(exprs);
 const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
   const head: string = `${paramsText(ctx, params)} =>`;
   const sp: SpanAt = exprSpan(body);
@@ -500,7 +507,11 @@ const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
           ? cat([txt(`${head} `), exprD$(ctx, body)])
           : ((_v) =>
               _v._tag === "SfDo"
-                ? (({ _0: exprs }) => cat([txt(`${head} `), commented(doBlockD(ctx, exprs))]))(_v)
+                ? (({ _0: exprs }) =>
+                    cat([
+                      txt(needsDo(exprs) ? `${head} do ` : `${head} `),
+                      commented(doBlockD(ctx, exprs)),
+                    ]))(_v)
                 : below())(formOf(ctx, body)))(body);
 };
 /**

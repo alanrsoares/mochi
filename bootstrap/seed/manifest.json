@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "7b8f92ccce0cc1e1f9ca91912e82b661820ccd0c",
+  "sourceRevision": "52de058a6ffd0ab6da08ebd6075e25a9fb9861f7",
   "emitted": {
     "compile-host-types.d.ts": "0bc9a500105a4cc08ba971f07c1d71430568594cf41ef94af1f663e6669d061b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -58,7 +58,7 @@
     "packages/compiler/src/format/comments.ts": "9a8a8d13eb99732d66fda1d00a29271d66292ed9e9a9d7a366968da40d30f541",
     "packages/compiler/src/format/format-api.ts": "a1ea79620fbcd5a90fdffec0e468fd585936e504da09c369dd6fee2f51ac7d8b",
     "packages/compiler/src/format/format.ts": "5b042970cd61139d2e0ade9b9e4d0ea94a459b9c6a54939a2c536da171db4ae5",
-    "packages/compiler/src/format/print-expr.ts": "5aaf942259f6e95972b6a353ae0e6c076cdd2e54d9ae011fd38aa9427ce9ed3d",
+    "packages/compiler/src/format/print-expr.ts": "2248ad6ef8f799292e615159efd26ceda404ffbe95c73664a97b4b69be85f1ec",
     "packages/compiler/src/format/print-stmt.ts": "64661285d0ba3c699558dae35e9bd3168a140540230a03a43b45e0c5056322d3",
     "packages/compiler/src/format/surface.ts": "5c4ea1f1ee00550e2ba781482062fc705b0aca16fcd0842006b54b679a08ba21",
     "packages/compiler/src/format/text.ts": "fd8ca38f1f9d1af274343a77f7ca9e1f968e463ea6e9c3bab5b9904dbe089a9f",
@@ -187,7 +187,7 @@
     "packages/compiler/src/format/comments.ts": "a736a48849a9791a923e40345f060abfcd8f61a0eebf2231fa864afb1a0c69d3",
     "packages/compiler/src/format/format-api.ts": "e6c324ae5f465825f968cf650235872aaec8f73478e4b6ad6578e1498a50a747",
     "packages/compiler/src/format/format.ts": "076f4df2f4bdd3a3bbe39f9e2ed55d6ccbe7a2d32499d4bbe748ab0e2ed94cd8",
-    "packages/compiler/src/format/print-expr.ts": "c409c0fc033318520138d5714279ea4ca104e793633fe2ed9c09346fa88236f0",
+    "packages/compiler/src/format/print-expr.ts": "37d34506fc170c5f4c0d0129e6e7e38101caad2b3c21fe4f446a84fbdb3abb96",
     "packages/compiler/src/format/print-stmt.ts": "feb17cd09ccfafe34ac5fd010138b8f5b6f2b5f5aefd52895ddcd4420b1b56c9",
     "packages/compiler/src/format/surface.ts": "b7ce94de2ab454825c4f592c2ee0f7ad5e1ad4e9a0097837ca2f3415b0d1a919",
     "packages/compiler/src/format/text.ts": "f0aaccd1cefcf38cdb026ca2e6b2edf0bcdfff1980f0b1f11423474b9d28cea9",
