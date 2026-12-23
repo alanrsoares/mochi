@@ -343,7 +343,7 @@ let jsxPropsWithSynthesizedChildren = (propsT, propsExpr, expectedRow, restArgs)
 
 /// A kind string from the generated schema as an HM type. `event` and `any` are
 /// SHAPE checks rather than unifications, so they carry no expected type here.
-let attrKindType = kind =>
+export let attrKindType = kind =>
   kind == "string"
     ? Some(tPrim("string"))
     : kind == "number"

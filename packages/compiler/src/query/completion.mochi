@@ -1,0 +1,121 @@
+// packages/compiler/src/query/completion.mochi — the items a cursor can complete to, from a
+// type, a tag or the values in scope. The host filters by prefix, dedupes and sorts.
+import * as Ast from "../ast/ast.mochi"
+import { attrKindType } from "../extensions/plugins/jsx.mochi"
+import { intrinsicElements } from "../extensions/plugins/jsx-schema.gen.mochi"
+import * as Types from "../infer/types.mochi"
+import { builtins, namespaces } from "../prelude/prelude.gen.mochi"
+import { outlineOf } from "./outline.mochi"
+import * as Trigger from "./trigger.mochi"
+
+/// `kind` is "value", "member", "field", "method", "literal", "type" or "ctor".
+export type CompletionItem = {
+  label: string,
+  kind: string,
+  detail: Option<string>
+}
+
+let itemsOf : string -> string -> [string] -> [CompletionItem] = (kind, detail, labels) =>
+  labels |> Array.map(label => { label, kind, detail: Some(detail) })
+
+/// The members `labels` of the namespace that `receiver` names.
+export let memberItems : string -> [string] -> [CompletionItem] = (receiver, labels) =>
+  labels
+    |> Array.map(label =>
+      { label, kind: "member", detail: Some("${receiver}.${label}") })
+
+/// The members of a prelude namespace; `None` when `receiver` is not one.
+export let preludeMemberItems : string -> Option<[CompletionItem]> = receiver =>
+  Map.get(receiver, namespaces)
+    |> Option.map(members => memberItems(receiver, Map.keys(members)))
+
+// A row's fields, in declaration order. An open tail has none.
+let rowFields : Types.Row -> [(string, Types.Ty)] = row => switch row {
+  | Types.RowExtend(label, fieldType, _, rest) => Array.prepend(
+      (label, fieldType),
+      rowFields(rest)
+    )
+  | _ => []
+}
+
+let fieldItem : (string, Types.Ty) -> CompletionItem = ((label, ty)) => switch ty {
+  | Types.TyFn(_, _) => { label, kind: "method", detail: Some("method") }
+  | _ => { label, kind: "field", detail: None }
+}
+
+/// The fields of a record type; none for any other type.
+export let fieldItems : Types.Ty -> [CompletionItem] = ty => switch ty {
+  | Types.TyRecord(row) => rowFields(row) |> Array.map(fieldItem)
+  | _ => []
+}
+
+// The string literals of a union, or of one literal type.
+let stringLits : Types.Ty -> [string] = ty => switch ty {
+  | Types.TySingleton("string", value) => [value]
+  | Types.TyOneOf(members) => members |> Array.flatMap(stringLits)
+  | _ => []
+}
+
+/// The attributes of an intrinsic tag, or the values that one accepts
+/// (ADR 0097); `None` when the tag is not in the HTML schema.
+export let intrinsicItems : Trigger.AttrTrigger -> Option<[CompletionItem]> = trigger => switch trigger {
+  | Trigger.AttrName(tag, _, _) => Map.get(tag, intrinsicElements)
+      |> Option.map(attrs => itemsOf("field", "prop", Map.keys(attrs)))
+  | Trigger.AttrValue(tag, attr, _, _) => Map.get(tag, intrinsicElements)
+      |> Option.map(attrs =>
+        Map.get(attr, attrs)
+          |> Option.flatMap(attrKindType)
+          |> Option.mapOr([], stringLits)
+          |> itemsOf("literal", attr))
+}
+
+/// The props of a component of type `ty`, or the string literals that one
+/// accepts; `None` when `ty` is not a function of a record.
+export let componentItems : Trigger.AttrTrigger -> Types.Ty -> Option<[CompletionItem]> = (trigger, ty) => switch ty {
+  | Types.TyFn(Types.TyRecord(row), _) => let fields = rowFields(row) in
+      switch trigger {
+        | Trigger.AttrName(_, _, _) => Some(
+            itemsOf("field", "prop", fields |> Array.map(((label, _)) => label))
+          )
+        | Trigger.AttrValue(_, attr, _, _) => Some(
+            fields
+              |> Array.find(((label, _)) => label == attr)
+              |> Option.mapOr([], ((_, propType)) => stringLits(propType))
+              |> itemsOf("literal", attr)
+          )
+      }
+  | _ => None
+}
+
+let importItems : Ast.Stmt -> [CompletionItem] = s => switch s {
+  | Ast.SImportNs(alias, _, _) => itemsOf("value", "import *", [alias.name])
+  | Ast.SImport(names, _, _) => itemsOf(
+      "value",
+      "import",
+      names |> Array.map(n => n.name)
+    )
+  | _ => []
+}
+
+let declItems : [Ast.Stmt] -> [CompletionItem] = stmts =>
+  outlineOf(stmts)
+    |> Array.filter(s => s.kind == "type" || s.kind == "ctor")
+    |> Array.map(s =>
+      {
+        label: s.name,
+        kind: s.kind,
+        detail: Some(s.detail |> Option.unwrapOr(s.kind))
+      })
+
+/// Every value and type name in reach: the prelude, the file's types and
+/// imports, then `locals`. The first item of a label is the one to keep, so an
+/// imported name is an import and not a local.
+export let valueItems : [Ast.Stmt] -> [string] -> [CompletionItem] = (stmts, locals) =>
+  [
+    itemsOf("value", "prelude", Map.keys(builtins)),
+    itemsOf("value", "namespace", Map.keys(namespaces)),
+    declItems(stmts),
+    stmts |> Array.flatMap(importItems),
+    itemsOf("value", "local", locals)
+  ]
+    |> Array.flatMap(identity)
