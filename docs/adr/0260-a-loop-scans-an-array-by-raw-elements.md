@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Amends:** [ADR 0255](0255-a-loop-scans-a-string-by-raw-characters.md) (it rejected `Array.get`)
+- **Amended by:** [ADR 0261](0261-a-guarded-loop-arm-falls-through.md) (guards, and a `_` for both sides)
 - **Refs:** [ADR 0140](0140-scalar-tail-switch-recur.md), [ADR 0202](0202-js-self-tail-calls-are-loops.md), [ADR 0251](0251-benchmarks-compare-with-handwritten-js.md)
 
 ## Context

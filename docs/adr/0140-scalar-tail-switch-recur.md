@@ -4,6 +4,7 @@
 - **Date:** 2026-10-03
 - **Amends:** ADR 0056's tail-switch step protocol; extends ADR 0134.
 - **Amended by:** [ADR 0255](0255-a-loop-scans-a-string-by-raw-characters.md) (a payload may be a literal)
+- **Amended by:** [ADR 0261](0261-a-guarded-loop-arm-falls-through.md) (a guard needs no steps)
 
 ## Context
 

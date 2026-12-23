@@ -133,7 +133,7 @@ test("flat tail switch uses scalar statements without step helpers", () => switc
 })
 
 testEach("unsupported tail switch patterns retain step helpers", [
-  "switch i { | x when x >= 3 => i | _ => recur(i + 1) }",
+  "switch Some(Some(i)) { | Some(Some(x)) when x >= 3 => i | _ => recur(i + 1) }",
   "switch Some(i) { | Some(i) => i >= 3 ? i : recur(i + 1) | None => i }",
   "switch [i] { | [x] => x >= 3 ? x : recur(x + 1) | _ => i }"
 ], body => switch genSrc("let out = loop (i = 0) { ${body} }") {
@@ -530,8 +530,13 @@ testEach("a self tail call is a loop (ADR 0202)", [
     loops: false
   },
   {
-    label: "a switch arm with a guard, which needs the step protocol",
+    label: "a switch arm with a guard (ADR 0261)",
     src: "let go = (n: number) => switch n {\n  | m when m > 3 => m\n  | m => go(m + 1)\n}",
+    loops: true
+  },
+  {
+    label: "a switch on an array pattern, which needs the step protocol",
+    src: "let go = (n: number) => switch [n] {\n  | [m] => m > 3 ? m : go(m + 1)\n  | _ => n\n}",
     loops: false
   }
 ], row =>

@@ -52,7 +52,6 @@ import {
   _compareRecords,
   _compareSortedKeys,
   _curry,
-  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -69,7 +68,6 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-  _recur,
   _tuple,
   compare,
   eq,
@@ -167,29 +165,48 @@ export const collectComments: (src: string) => Comment[] = (src: string) => {
   let lineStart: number = 0;
   let acc: Comment[] = noComments;
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "None"
-        ? _done(acc)
-        : _v._tag === "Some" && _v.value === "\n"
-          ? _recur(i + 1, i + 1, acc)
-          : _v._tag === "Some" && _v.value === '"'
-            ? _recur(_Option_unwrapOr(i + 1, skipStringLiteral(src, i)), lineStart, acc)
-            : _v._tag === "Some" && _v.value === "/" && _Option_contains("/", _Str_get(i + 1, src))
-              ? _recur(
-                  skipLineCommentTo(src, i),
-                  lineStart,
-                  _Array_append(commentAt(src, i, lineStart), acc),
-                )
-              : _v._tag === "Some"
-                ? _recur(i + 1, lineStart, acc)
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(_Str_get(i, src));
-    if (_step._tag === "recur") {
-      [i, lineStart, acc] = _step.args;
+    {
+      const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
+      if ($loopMatch === "") {
+        return acc;
+      }
+      if ($loopMatch === "\n") {
+        const $recur0: number = i + 1;
+        const $recur1: number = i + 1;
+        const $recur2: Comment[] = acc;
+        i = $recur0;
+        lineStart = $recur1;
+        acc = $recur2;
+        continue;
+      }
+      if ($loopMatch === '"') {
+        const $recur0: number = _Option_unwrapOr(i + 1, skipStringLiteral(src, i));
+        const $recur1: number = lineStart;
+        const $recur2: Comment[] = acc;
+        i = $recur0;
+        lineStart = $recur1;
+        acc = $recur2;
+        continue;
+      }
+      if ($loopMatch === "/") {
+        if (_Option_contains("/", _Str_get(i + 1, src))) {
+          const $recur0: number = skipLineCommentTo(src, i);
+          const $recur1: number = lineStart;
+          const $recur2: Comment[] = _Array_append(commentAt(src, i, lineStart), acc);
+          i = $recur0;
+          lineStart = $recur1;
+          acc = $recur2;
+          continue;
+        }
+      }
+      const $recur0: number = i + 1;
+      const $recur1: number = lineStart;
+      const $recur2: Comment[] = acc;
+      i = $recur0;
+      lineStart = $recur1;
+      acc = $recur2;
       continue;
     }
-    return _step.value;
   }
 };
 /**
@@ -204,14 +221,49 @@ const lowerBound: <A>(
   hi: number,
 ) => number = _curry(
   5,
-  <A>(xs: A[], key: (a: A) => number, target: number, lo: number, hi: number) =>
-    lo >= hi
-      ? lo
-      : ((mid: number) =>
-          ((_v) =>
-            _v._tag === "Some" && (({ value: x }) => key(x) < target)(_v)
-              ? (({ value: x }) => lowerBound(xs, key, target, mid + 1, hi))(_v)
-              : lowerBound(xs, key, target, lo, mid))(_Array_get(mid, xs)))(floor((lo + hi) / 2)),
+  <A>(xs: A[], key: (a: A) => number, target: number, lo: number, hi: number) => {
+    while (true) {
+      if (lo >= hi) {
+        return lo;
+      } else {
+        {
+          const mid: number = floor((lo + hi) / 2);
+          {
+            if (Number.isInteger(mid) && mid >= 0 && mid < xs.length) {
+              const $loopMatch = xs[mid];
+              {
+                const x = $loopMatch;
+                if (key(x) < target) {
+                  const $recur0 = xs;
+                  const $recur1 = key;
+                  const $recur2 = target;
+                  const $recur3 = mid + 1;
+                  const $recur4 = hi;
+                  xs = $recur0;
+                  key = $recur1;
+                  target = $recur2;
+                  lo = $recur3;
+                  hi = $recur4;
+                  continue;
+                }
+              }
+            }
+            const $recur0 = xs;
+            const $recur1 = key;
+            const $recur2 = target;
+            const $recur3 = lo;
+            const $recur4 = mid;
+            xs = $recur0;
+            key = $recur1;
+            target = $recur2;
+            lo = $recur3;
+            hi = $recur4;
+            continue;
+          }
+        }
+      }
+    }
+  },
 );
 const commentStart: (c: Comment) => number = (c: Comment) => c.start;
 const hasCommentIn$ = (comments: Comment[], sp: SpanAt): boolean => {

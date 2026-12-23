@@ -96,7 +96,7 @@ let loopPatternSafe = (pattern, params) => switch pattern {
 }
 
 let canStatementMatch = (arms, params) =>
-  allOf(a => Option.isNone(a.guard) && loopPatternSafe(a.pattern, params), arms)
+  allOf(a => loopPatternSafe(a.pattern, params), arms)
 
 let alwaysRecur = e => switch e {
   | Ast.ERecur(_, _) => true
@@ -349,11 +349,11 @@ let tailLoop = (own, f, lam) => switch lam {
           named |> map(nn => let (nm, _) = nn in nm),
           body
         ) in
-        let scanned = scanTail(own, b2) in
         let params = named
           |> map(nn =>
             let (nm, nsp) = nn in
               { name: nm, nameSpan: nsp, init: Ast.ERef(nm, nsp) }) in
+        let scanned = scanTail(own, params, true, b2) in
           // The step protocol allocates per iteration and nests closures,
           // so a loop that needs it would cost more than the call it saves.
           found && !loopNeedsStep(scanned, params)
@@ -443,7 +443,7 @@ let onlyReads = (own, n, e) => switch flatPipe(e) {
   | Ast.ELetBind(_, _, _, _, _, _) => !mentions(n, e)
   | Ast.EList(_, _) => !mentions(n, e)
   | Ast.ELoop(_, _, _) => !mentions(n, e)
-  | Ast.ECall(Ast.ERef(m, _), [i, _], _, _) when m == hasMark || m == atMark => !isName(
+  | Ast.ECall(Ast.ERef(m, _), [i, _], _, _) when Array.contains(m, [hasMark, atMark, scanMark]) => !isName(
       n,
       i
     )
@@ -629,7 +629,7 @@ let loopsIn = (own, e) => switch mapChildren(e, x => loopsIn(own, x)) {
     )
   | Ast.ELoop(params, body, sp) => Ast.ELoop(
       params,
-      ownLoop(own, params, scanTail(own, body)),
+      ownLoop(own, params, scanTail(own, params, true, body)),
       sp
     )
   | other => ownFold(own, other)
@@ -667,6 +667,12 @@ let isCharLit = p => switch p {
   | _ => false
 }
 
+let opCall = (op, left, right, sp) =>
+  Ast.ECall(Ast.ERef(op, sp), [left, right], Some("op"), sp)
+
+// The guard `g`, tested only when `test` holds.
+let guardAfter = (test, g, sp) => Some(opCall("and", test, g, sp))
+
 let isTotalPat = p => switch p {
   | Ast.PBind(_, _) => true
   | Ast.PWild(_) => true
@@ -690,32 +696,55 @@ let absentArm = (none, arms) => switch arms {
     }
 }
 
+// A guarded arm over the raw value, in front of a `_` that also takes the absent
+// value. `Some(c)` must not see that value, so the guard tests for it first.
+let presentArm = (none, a) => switch (a.pattern, a.guard) {
+  | (Ast.PBind(c, sp), Some(g)) => let test = switch none {
+      | Ast.PStr(_, _) => opCall("gt", Ast.ERef(c, sp), Ast.EStr("", sp), sp)
+      | _ => opCall("gte", Ast.ERef(c, sp), Ast.ENum(0, "0", sp), sp)
+    } in
+      Some({ ...a, guard: guardAfter(test, g, sp) })
+  | (Ast.PWild(_), _) => None
+  | _ => Some(a)
+}
+
+// `f` of each item, or `None` when one of them has no result.
+let mapAll = (f, xs) =>
+  let ys = xs |> Array.flatMap(x => f(x) |> Option.mapOr([], y => [y])) in
+    Array.length(ys) == Array.length(xs) ? Some(ys) : None
+
 // The arms over an `Option` as arms over the raw value. The absent arm goes
 // first, so that `Some(c)` can match all the rest. `None`: an arm needs the
-// `Option` itself, or has a guard.
+// `Option` itself, or `None` or `_` has a guard.
 let rawArms = (none, arms, absent, present) => switch arms {
   | [] => None
-  | [a, ...rest] => Option.isSome(a.guard)
-      ? None
-      : switch a.pattern {
-        | Ast.PCtor("None", [], None, _) => rawArms(
-            none,
-            rest,
-            absent |> Option.orElse(Some({ ...a, pattern: none })),
-            present
-          )
-        | Ast.PCtor("Some", [p], None, _) => isTotalPat(p)
-            ? absent
-              |> Option.orElse(absentArm(none, rest))
-              |> Option.map(x => [x] ++ present ++ [{ ...a, pattern: p }])
-            : isCharLit(p)
-            ? rawArms(none, rest, absent, present ++ [{ ...a, pattern: p }])
-            : None
-        | Ast.PWild(_) => Some(
-            Option.mapOr([], x => [x], absent) ++ present ++ [a]
-          )
-        | _ => None
-      }
+  | [a, ...rest] => switch a.pattern {
+      | Ast.PCtor("Some", [p], None, _) when Option.isSome(a.guard) => isTotalPat(
+          p
+        ) || isCharLit(p)
+          ? rawArms(none, rest, absent, present ++ [{ ...a, pattern: p }])
+          : None
+      | _ when Option.isSome(a.guard) => None
+      | Ast.PCtor("None", [], None, _) => rawArms(
+          none,
+          rest,
+          absent |> Option.orElse(Some({ ...a, pattern: none })),
+          present
+        )
+      | Ast.PCtor("Some", [p], None, _) => isTotalPat(p)
+          ? absent
+            |> Option.orElse(absentArm(none, rest))
+            |> Option.map(x => [x] ++ present ++ [{ ...a, pattern: p }])
+          : isCharLit(p)
+          ? rawArms(none, rest, absent, present ++ [{ ...a, pattern: p }])
+          : None
+      | Ast.PWild(_) => switch absent {
+          | Some(x) => Some([x] ++ present ++ [a])
+          | None => mapAll(x => presentArm(none, x), present)
+              |> Option.map(xs => xs ++ [a])
+        }
+      | _ => None
+    }
 }
 
 // ---- loops that scan an array (ADR 0260) ----
@@ -726,50 +755,79 @@ let rawArms = (none, arms, absent, present) => switch arms {
 let hasMark = "@has"
 let atMark = "@at"
 
-// The arms over an `Option` as the body for `None` and the arms over the element.
-// `None`: an arm needs the `Option` itself or has a guard, or a `_` takes both
-// `None` and an element, so its body would print twice, and nested ones
-// exponentially often.
-let elementArms = (arms, absent, present) => switch arms {
-  | [] => absent |> Option.map(body => (body, present))
-  | [a, ...rest] => Option.isSome(a.guard)
-      ? None
-      : switch a.pattern {
-        | Ast.PCtor("Some", [p], None, _) => elementArms(
-            rest,
-            absent,
-            present ++ [{ ...a, pattern: p }]
-          )
-        | Ast.PCtor("None", [], None, _) => elementArms(
-            rest,
-            absent |> Option.orElse(Some(a.body)),
-            present
-          )
-        | Ast.PWild(_) => switch absent {
-            | Some(body) => Some((body, present ++ [a]))
-            | None => someOf(x => isTotalPat(x.pattern), present)
-                ? Some((a.body, present))
-                : None
-          }
-        | _ => None
-      }
+// The scrutinee of a switch whose last arm is also for an index out of bounds.
+let scanMark = "@scan"
+
+/// The index and the array of a scan whose last arm also takes `None`.
+export let sharedScan = e => switch e {
+  | Ast.ECall(Ast.ERef("@scan", _), [i, xs], _, _) => Some((i, xs))
+  | _ => None
 }
 
-let scanArray = (own, scrut, arms, sp) => switch flatPipe(scrut) {
-  | Ast.ECall(fn, [i, xs], _, csp) when isRef(i) && isRef(xs) && helperOf(own, fn) == "_Array_get" => elementArms(
+/// Is `e` the raw read of a scan? The type at its span is still the `Option` that
+/// the source reads.
+export let isRawRead = e => switch e {
+  | Ast.ECall(Ast.ERef(name, _), _, _, _) => Array.contains(
+      name,
+      [atMark, "@codeAt", "@charAt"]
+    )
+  | _ => false
+}
+
+// The switch over an `Option` as one over the raw element. `read` is the call of a
+// mark. `None`: an arm needs the `Option` itself, or `None` or `_` has a guard.
+// `flat`: can arms with these patterns be statements? Then a `_` that takes both
+// `None` and an element prints once, after the arms. An expression would print it
+// twice, and double nested ones.
+let elementSwitch = (read, flat, arms, absent, present, sp) =>
+  let split = (body, some) =>
+    Some(
+      Ast.ETernary(read(hasMark), Ast.EMatch(read(atMark), some, sp), body, sp)
+    ) in
+    switch arms {
+      | [] => absent |> Option.flatMap(body => split(body, present))
+      | [a, ...rest] => switch a.pattern {
+          | Ast.PCtor("Some", [p], None, _) => elementSwitch(
+              read,
+              flat,
+              rest,
+              absent,
+              present ++ [{ ...a, pattern: p }],
+              sp
+            )
+          | _ when Option.isSome(a.guard) => None
+          | Ast.PCtor("None", [], None, _) => elementSwitch(
+              read,
+              flat,
+              rest,
+              absent |> Option.orElse(Some(a.body)),
+              present,
+              sp
+            )
+          | Ast.PWild(_) => switch absent {
+              | Some(body) => split(body, present ++ [a])
+              | None => someOf(
+                  x => Option.isNone(x.guard) && isTotalPat(x.pattern),
+                  present
+                )
+                  ? split(a.body, present)
+                  : flat(present)
+                  ? Some(Ast.EMatch(read(scanMark), present ++ [a], sp))
+                  : None
+            }
+          | _ => None
+        }
+    }
+
+let scanArray = (own, flat, scrut, arms, sp) => switch flatPipe(scrut) {
+  | Ast.ECall(fn, [i, xs], _, csp) when isRef(i) && isRef(xs) && helperOf(own, fn) == "_Array_get" => elementSwitch(
+      mark => Ast.ECall(Ast.ERef(mark, csp), [i, xs], None, csp),
+      flat,
       arms,
       None,
-      []
+      [],
+      sp
     )
-      |> Option.map(split =>
-        let (absent, present) = split in
-        let read = mark => Ast.ECall(Ast.ERef(mark, csp), [i, xs], None, csp) in
-          Ast.ETernary(
-            read(hasMark),
-            Ast.EMatch(read(atMark), present, sp),
-            absent,
-            sp
-          ))
   | _ => None
 }
 
@@ -781,15 +839,15 @@ let scanString = (own, scrut, arms, sp) =>
           |> Option.map(raw => Ast.EMatch(read, raw, sp)))
 
 // The loop tail `e` with each switch on a character or an element as a switch on
-// the raw value.
-let scanTail = (own, e) =>
+// the raw value. `stmt`: does `e` print as statements, not inside a step?
+let scanTail = (own, params, stmt, e) =>
   !hasRecur(e)
     ? e
     : switch e {
       | Ast.ETernary(c, t, x, sp) => Ast.ETernary(
           c,
-          scanTail(own, t),
-          scanTail(own, x),
+          scanTail(own, params, stmt, t),
+          scanTail(own, params, stmt, x),
           sp
         )
       | Ast.ELetIn(name, nsp, annot, value, body, sp) => Ast.ELetIn(
@@ -797,21 +855,42 @@ let scanTail = (own, e) =>
           nsp,
           annot,
           value,
-          scanTail(own, body),
+          scanTail(own, params, stmt, body),
           sp
         )
       | Ast.EDo(es, sp) => Ast.EDo(
           Array.take(Array.length(es) - 1, es)
-            ++ [scanTail(own, lastDoExpr(es))],
+            ++ [scanTail(own, params, stmt, lastDoExpr(es))],
           sp
         )
-      | Ast.EMatch(scrut, arms0, sp) => let arms = arms0
-          |> map(a => { ...a, body: scanTail(own, a.body) }) in
-          scanString(own, scrut, arms, sp)
-            |> Option.orElse(scanArray(own, scrut, arms, sp))
-            |> Option.unwrapOr(Ast.EMatch(scrut, arms, sp))
+      | Ast.EMatch(scrut, arms, sp) => let flat = some =>
+          stmt && canStatementMatch(some, params) in
+        let scan = scanString(own, scrut, arms, sp)
+          |> Option.orElse(scanArray(own, flat, scrut, arms, sp))
+          |> Option.unwrapOr(e) in
+          scanArms(own, params, stmt, scan)
       | _ => e
     }
+
+// The bodies of a rewritten switch, which is a match or a bounds test on one.
+let scanArms = (own, params, stmt, e) => switch e {
+  | Ast.EMatch(scrut, arms, sp) => let inner = stmt && canStatementMatch(
+      arms,
+      params
+    ) in
+      Ast.EMatch(
+        scrut,
+        arms |> map(a => { ...a, body: scanTail(own, params, inner, a.body) }),
+        sp
+      )
+  | Ast.ETernary(c, t, x, sp) => Ast.ETernary(
+      c,
+      scanArms(own, params, stmt, t),
+      scanTail(own, params, stmt, x),
+      sp
+    )
+  | _ => e
+}
 
 // ---- folds that own their Map or Set (ADR 0254) ----
 
@@ -845,7 +924,8 @@ let ownFold = (own, e) => switch flatPipe(e) {
 }
 
 /// The statements with self tail calls as loops, with the collections that a
-/// loop or a fold owns changed in place, and with scans of a string or an array on raw values.
+/// loop or a fold owns changed in place, and with scans of a string or an array
+/// on raw values.
 export let rewriteLoops = (own: Own, stmts) =>
   stmts
     |> map(s => switch s {

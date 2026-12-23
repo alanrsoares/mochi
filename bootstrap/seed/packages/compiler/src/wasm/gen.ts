@@ -2575,60 +2575,64 @@ const genApply = (
         const $loopMatch = args[i];
         {
           const arg = $loopMatch;
-          const _step = ((_v) =>
-            _v._tag === "Some"
-              ? (({ value: a }) =>
-                  ((slot: number) =>
-                    ((last: boolean) =>
-                      _recur(i + 1, {
-                        code: concat(
+          {
+            const $loopMatch = recOfArrow(ctx, acc.rep);
+            if ($loopMatch._tag === "Some") {
+              const { value: a } = $loopMatch;
+              {
+                const slot: number = ctx.base + length(acc.extra);
+                {
+                  const last: boolean = i === length(args) - 1;
+                  const $recur0: number = i + 1;
+                  const $recur1: WasmGen = {
+                    code: concat(
+                      concat(
+                        concat(
                           concat(
                             concat(
                               concat(
                                 concat(
-                                  concat(
-                                    concat(
-                                      concat(concat(concat(acc.code, [33]), uleb(slot)), [32]),
-                                      uleb(slot),
-                                    ),
-                                    arg,
-                                  ),
-                                  [32],
+                                  concat(concat(concat(acc.code, [33]), uleb(slot)), [32]),
+                                  uleb(slot),
                                 ),
-                                uleb(slot),
+                                arg,
                               ),
-                              structGet(a.clo, 0),
+                              [32],
                             ),
-                            [last && tailTo(ctx, a.result) ? 21 : 20],
+                            uleb(slot),
                           ),
-                          uleb(a.code),
+                          structGet(a.clo, 0),
                         ),
-                        rep: a.result,
-                        extra: concat(acc.extra, [acc.rep]),
-                      }))(i === length(args) - 1))(ctx.base + length(acc.extra)))(_v)
-              : _v._tag === "None" && acc.rep._tag === "RNever"
-                ? _done(
-                    Ok({
-                      code: concat(acc.code, [0]),
-                      rep: RNever as WasmRep,
-                      extra: acc.extra,
-                    }) as Result<WasmGen, HookErr[]>,
-                  )
-                : _v._tag === "None"
-                  ? _done(
-                      unsupported("call of a value that is not a function", sp) as Result<
-                        WasmGen,
-                        HookErr[]
-                      >,
-                    )
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(recOfArrow(ctx, acc.rep));
-          if (_step._tag === "recur") {
-            [i, acc] = _step.args;
-            continue;
+                        [last && tailTo(ctx, a.result) ? 21 : 20],
+                      ),
+                      uleb(a.code),
+                    ),
+                    rep: a.result,
+                    extra: concat(acc.extra, [acc.rep]),
+                  };
+                  i = $recur0;
+                  acc = $recur1;
+                  continue;
+                }
+              }
+            }
+            if ($loopMatch._tag === "None") {
+              if (acc.rep._tag === "RNever") {
+                return Ok({
+                  code: concat(acc.code, [0]),
+                  rep: RNever as WasmRep,
+                  extra: acc.extra,
+                }) as Result<WasmGen, HookErr[]>;
+              }
+            }
+            if ($loopMatch._tag === "None") {
+              return unsupported("call of a value that is not a function", sp) as Result<
+                WasmGen,
+                HookErr[]
+              >;
+            }
+            throw new Error("non-exhaustive match");
           }
-          return _step.value;
         }
       }
     } else {

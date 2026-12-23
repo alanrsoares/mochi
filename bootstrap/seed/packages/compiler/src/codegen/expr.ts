@@ -51,7 +51,6 @@ import {
   _Str_codeAt,
   _Str_join,
   _curry,
-  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -69,7 +68,6 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-  _recur,
   _setAdd,
   _tuple,
   add,
@@ -96,10 +94,12 @@ import {
   GrowPush,
   growOf,
   hasRecur,
+  isRawRead,
   loopFitsBlock,
   loopState,
   loopStep,
   onlyGrows,
+  sharedScan,
 } from "./loops";
 import {
   bindRuntime,
@@ -280,27 +280,44 @@ const escTemplateLoop = (chars: string[], i0: number, acc0: string): string => {
   let i: number = i0;
   let acc: string = acc0;
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "None"
-        ? _done(acc)
-        : _v._tag === "Some" && _v.value === "\\"
-          ? _recur(i + 1, `${acc}\\\\`)
-          : _v._tag === "Some" && _v.value === "`"
-            ? _recur(i + 1, `${acc}\\\``)
-            : _v._tag === "Some" &&
-                _v.value === "$" &&
-                _Option_contains("{", _Array_get(i + 1, chars))
-              ? _recur(i + 2, `${acc}\\\${`)
-              : _v._tag === "Some"
-                ? (({ value: c }) => _recur(i + 1, `${acc}${c}`))(_v)
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(_Array_get(i, chars));
-    if (_step._tag === "recur") {
-      [i, acc] = _step.args;
-      continue;
+    if (Number.isInteger(i) && i >= 0 && i < chars.length) {
+      {
+        const $loopMatch = chars[i];
+        if ($loopMatch === "\\") {
+          const $recur0: number = i + 1;
+          const $recur1: string = `${acc}\\\\`;
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+        if ($loopMatch === "`") {
+          const $recur0: number = i + 1;
+          const $recur1: string = `${acc}\\\``;
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+        if ($loopMatch === "$") {
+          if (_Option_contains("{", _Array_get(i + 1, chars))) {
+            const $recur0: number = i + 2;
+            const $recur1: string = `${acc}\\\${`;
+            i = $recur0;
+            acc = $recur1;
+            continue;
+          }
+        }
+        {
+          const c = $loopMatch;
+          const $recur0: number = i + 1;
+          const $recur1: string = `${acc}${c}`;
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+      }
+    } else {
+      return acc;
     }
-    return _step.value;
   }
 };
 const escapeTemplateLiteral: (s: string) => string = (s: string) =>
@@ -948,25 +965,31 @@ const genLoopMatchArms = (
   i: number,
   root: string,
   params: LoopParam[],
+  end: string,
 ): string => {
   const $match = _Array_get(i, arms);
   switch ($match._tag) {
     case "None": {
-      return throwError(ctx, "non-exhaustive match");
+      return end;
     }
     case "Some": {
       const { value: a } = $match;
-      const slot: string = patSlot(ctx.keys, a.pattern);
-      const bind: string = bindTo(slot, root);
+      const bind: string = bindTo(patSlot(ctx.keys, a.pattern), root);
       const tail: string = genLoopTail(ctx, a.body, params);
-      const body: string = `{ ${bind}${tail} }`;
-      return isCatchAll(a.pattern)
+      const run: string = _Option_match(
+        a.guard,
+        () => tail,
+        (g) => `if (${genExpr$(ctx, g)}) { ${tail} }`,
+      );
+      const body: string = `{ ${bind}${run} }`;
+      const catches: boolean = isCatchAll(a.pattern);
+      return catches && _Option_isNone(a.guard)
         ? bind === ""
           ? tail
           : body
-        : ((conds: string[]) =>
-            `if (${_Str_join(" && ", conds)}) ${body} ${genLoopMatchArms(ctx, arms, i + 1, root, params)}`)(
-            patConds(ctx.keys, a.pattern, root),
+        : ((test: string) =>
+            `${test}${body} ${genLoopMatchArms(ctx, arms, i + 1, root, params, end)}`)(
+            catches ? "" : `if (${_Str_join(" && ", patConds(ctx.keys, a.pattern, root))}) `,
           );
     }
     default: {
@@ -980,21 +1003,43 @@ const genLoopMatch = (
   arms: MatchArm[],
   params: LoopParam[],
 ): string => {
-  const $match = fusedMatch(ctx, scrutinee, arms);
-  switch ($match._tag) {
-    case "Some": {
-      const { value: fused } = $match;
-      const value: string = tempName(ctx, "$optional");
-      return `{ const ${value} = ${genMember(ctx, fused.target)}.${fused.field}; if (${value} != null) { ${bindTo(fused.binding, value)}${genLoopTail(ctx, fused.present, params)} } else { ${genLoopTail(ctx, fused.absent, params)} } }`;
-    }
-    case "None": {
-      const root: string = tempName(ctx, "$loopMatch");
-      return `{ const ${root} = ${genExpr$(ctx, scrutinee)}; ${genLoopMatchArms(ctx, arms, 0, root, params)} }`;
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
+  const root: string = tempName(ctx, "$loopMatch");
+  const read: string = `const ${root} = ${genExpr$(ctx, scrutinee)};`;
+  return ((_v) =>
+    _v[0]._tag === "Some"
+      ? (([{ value: fused }]) =>
+          ((value: string) =>
+            `{ const ${value} = ${genMember(ctx, fused.target)}.${fused.field}; if (${value} != null) { ${bindTo(fused.binding, value)}${genLoopTail(ctx, fused.present, params)} } else { ${genLoopTail(ctx, fused.absent, params)} } }`)(
+            tempName(ctx, "$optional"),
+          ))(
+          _v as [
+            Extract<[Option<FusedMatch>, Option<[Expr, Expr]>][0], { _tag: "Some" }>,
+            [Option<FusedMatch>, Option<[Expr, Expr]>][1],
+          ],
+        )
+      : _v[1]._tag === "Some"
+        ? (([
+            ,
+            {
+              value: [i, xs],
+            },
+          ]) =>
+            ((last: number) =>
+              ((inBounds: string) =>
+                ((some: string) =>
+                  ((rest: string) => `{ if (${inBounds}) { ${read} ${some}} ${rest} }`)(
+                    genLoopMatchArms(ctx, _Array_drop(last, arms), 0, root, params, ""),
+                  ))(genLoopMatchArms(ctx, _Array_take(last, arms), 0, root, params, "")))(
+                genInBounds(ctx, genExpr$(ctx, i), genMember(ctx, xs)),
+              ))(length(arms) - 1))(
+            _v as [
+              [Option<FusedMatch>, Option<[Expr, Expr]>][0],
+              Extract<[Option<FusedMatch>, Option<[Expr, Expr]>][1], { _tag: "Some" }>,
+            ],
+          )
+        : ((end: string) => `{ ${read} ${genLoopMatchArms(ctx, arms, 0, root, params, end)} }`)(
+            throwError(ctx, "non-exhaustive match"),
+          ))(_tuple(fusedMatch(ctx, scrutinee, arms), sharedScan(scrutinee)));
 };
 const loopParamNames: <A>(params: ({ name: string } & A)[]) => string = <A>(
   params: ({ name: string } & A)[],
@@ -1352,27 +1397,30 @@ const isLambdaExpr: (e: Expr) => boolean = (e: Expr) => {
 };
 const groupNamesItself = (ctx: GCtx, e: Expr): boolean => {
   let cur: Expr = e;
-  let names: string[] = [] as string[];
-  let values: Expr[] = [] as Expr[];
+  const names: string[] = [] as string[];
+  const values: Expr[] = [] as Expr[];
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "ELetIn" &&
-      (({ name, value, body: rest }) => isLambdaExpr(value) && !_Array_contains(name, names))(_v)
-        ? (({ name, value, body: rest }) =>
-            _recur(rest, concat(names, [name]), concat(values, [value])))(_v)
-        : ((refs: Set<string>) =>
-            _done(_Option_isSome(_Array_find((n: string) => _Set_has(n, refs), names))))(
-            reduce(
-              _curry(2, (acc: Set<string>, v: Expr) => exprRefs(ctx, v, acc)),
-              _Set_fromArray([] as string[]),
-              values,
-            ),
-          ))(cur);
-    if (_step._tag === "recur") {
-      [cur, names, values] = _step.args;
-      continue;
+    {
+      const $loopMatch = cur;
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, value, body: rest } = $loopMatch;
+        if (isLambdaExpr(value) && !_Array_contains(name, names)) {
+          const $recur0: Expr = rest;
+          names.push(name);
+          values.push(value);
+          cur = $recur0;
+          continue;
+        }
+      }
+      return ((refs: Set<string>) =>
+        _Option_isSome(_Array_find((n: string) => _Set_has(n, refs), names)))(
+        reduce(
+          _curry(2, (acc: Set<string>, v: Expr) => exprRefs(ctx, v, acc)),
+          _Set_fromArray([] as string[]),
+          values,
+        ),
+      );
     }
-    return _step.value;
   }
 };
 const letBlockLoop = (
@@ -1871,6 +1919,11 @@ const genFusedMatch = (ctx: GCtx, fused: FusedMatch): string => {
   const value: string = tempName(ctx, "$optional");
   return `((${value}) => { if (${value} != null) { ${bindTo(fused.binding, value)}return ${genExpr$(ctx, fused.present)}; } return ${genExpr$(ctx, fused.absent)}; })(${genMember(ctx, fused.target)}.${fused.field})`;
 };
+const baseType = (ctx: GCtx, scrutinee: Expr): Option<string> =>
+  _Option_map(
+    (t: string) => (isRawRead(scrutinee) ? `Extract<${t}, { _tag: "Some" }>["value"]` : t),
+    hook1(ctx.guardBaseType, scrutinee),
+  );
 const genMatch = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): string => {
   const $match = matchForm(ctx, scrutinee, arms0);
   switch ($match._tag) {
@@ -1888,7 +1941,7 @@ const genMatch = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): string => {
     }
     case "MfTernary": {
       const { _0: arms } = $match;
-      return `((_v) => ${ternArms(ctx, arms, 0, hook1(ctx.guardBaseType, scrutinee))})(${genExpr$(ctx, scrutinee)})`;
+      return `((_v) => ${ternArms(ctx, arms, 0, baseType(ctx, scrutinee))})(${genExpr$(ctx, scrutinee)})`;
     }
     case "MfChain": {
       const { _0: arms } = $match;
