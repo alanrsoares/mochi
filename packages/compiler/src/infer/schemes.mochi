@@ -730,7 +730,7 @@ let templateVars = params =>
   )
 
 let allBound = (ids, binds: Map<number, Types.Ty>) =>
-  Array.length(Array.filter(id => !Map.has(id, binds), ids)) == 0
+  Array.every(id => Map.has(id, binds), ids)
 
 let bareAliasName = key =>
   let parts = Str.split(".", key) in

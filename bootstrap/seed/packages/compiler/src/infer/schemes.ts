@@ -36,6 +36,7 @@ import {
   Some,
   _Array_append,
   _Array_contains,
+  _Array_every,
   _Array_find,
   _Array_get,
   _Array_prepend,
@@ -1472,7 +1473,7 @@ const templateVars: <A>(params: A[]) => [Map<A, Ty>, number[]] = <A>(params: A[]
     _tuple(new Map<A, Ty>(), [] as number[]),
   );
 const allBound = (ids: number[], binds: Map<number, Ty>): boolean =>
-  length(filter((id: number) => !_Map_has(id, binds), ids)) === 0;
+  _Array_every((id: number) => _Map_has(id, binds), ids);
 const bareAliasName: (key: string) => string = (key: string) => {
   const parts: string[] = _Str_split(".", key);
   return _Option_unwrapOr(key, _Array_get(length(parts) - 1, parts));

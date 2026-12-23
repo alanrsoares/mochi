@@ -8,12 +8,11 @@ import {
   _Array_append,
   _Array_concat,
   _Array_drop,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _Array_take,
   _List_concat,
-  _Option_isSome,
   _Set_has,
   _Str_join,
   _curry,
@@ -69,11 +68,9 @@ const rebinds: <A>(
   3,
   <A>(params: LamParam[], acc: LamParam[], fills: ({ labs: LamParam[] } & A)[]) => {
     const bound: Set<string> = fillNames(fills, paramNameSet$(acc, new Set<string>()));
-    return _Option_isSome(
-      _Array_find(
-        (n: string) => n !== "_" && _Set_has(n, bound),
-        _Array_flatMap(paramBinds, params),
-      ),
+    return _Array_some(
+      (n: string) => n !== "_" && _Set_has(n, bound),
+      _Array_flatMap(paramBinds, params),
     );
   },
 );

@@ -11,6 +11,7 @@ import {
   _Array_get,
   _Array_head,
   _Array_reverse,
+  _Array_some,
   _List_concat,
   _Map_get,
   _Option_flatMap,
@@ -322,7 +323,7 @@ export const unpattern: (e: Expr) => Expr = (e: Expr) =>
             : _v._tag === "EPipe" &&
                 _v.right._tag === "ECall" &&
                 (({ left, right: { fn, args, origin }, span: sp }) =>
-                  _Option_isSome(_Array_find(isPipeHole, args)))(
+                  _Array_some(isPipeHole, args))(
                   _v as Extract<Expr, { _tag: "EPipe" }> & {
                     right: Extract<Extract<Expr, { _tag: "EPipe" }>["right"], { _tag: "ECall" }>;
                   },

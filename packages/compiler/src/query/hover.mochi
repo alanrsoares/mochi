@@ -74,8 +74,7 @@ let composes = (toks: [Lexer.LocTok], at: Lexer.LocTok) =>
   isGt(
     at
   ) && (toks
-    |> Array.find(t => isGt(t) && (t.start == at.end || t.end == at.start))
-    |> Option.isSome)
+    |> Array.some(t => isGt(t) && (t.start == at.end || t.end == at.start)))
 
 /// A static hint for a keyword or operator.
 export let tokenHoverAt : [Lexer.LocTok] -> number -> Option<Hover> = (toks, offset) => switch Array.find(t => inside(offset, { start: t.start, end: t.end }), toks) {

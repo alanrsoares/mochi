@@ -33,16 +33,16 @@ import {
   _Array_contains,
   _Array_dedupe,
   _Array_dedupeBy,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _Array_sortBy,
   _List_concat,
   _Map_get,
   _Option_flatMap,
-  _Option_isNone,
-  _Option_isSome,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
@@ -478,13 +478,11 @@ const cmpLocal: <A>(
           ? (({ ctors: cs }) =>
               _Option_mapOr(false, (c: WasmCtor) => c.siblings === length(cs), _Array_head(cs)) &&
               (!ownTag(cs) ||
-                _Option_isNone(
-                  _Array_find(
-                    (ok: boolean) => !ok,
-                    _Array_flatMap(
-                      (c: WasmCtor) => map((d: WasmCtor) => tagOrder(c, d).typed, cs),
-                      cs,
-                    ),
+                _Array_every(
+                  (ok: boolean) => ok,
+                  _Array_flatMap(
+                    (c: WasmCtor) => map((d: WasmCtor) => tagOrder(c, d).typed, cs),
+                    cs,
                   ),
                 )))(_v)
           : true)(shape)
@@ -507,7 +505,7 @@ export const maybeDict: <A>(tys: { dicts: boolean } & A, shape: WasmEqShape) => 
   },
 );
 const ownTag: (cs: WasmCtor[]) => boolean = (cs: WasmCtor[]) =>
-  _Option_isSome(_Array_find((c: WasmCtor) => c.tagKey !== "_tag", cs));
+  _Array_some((c: WasmCtor) => c.tagKey !== "_tag", cs);
 const tagStep = (
   c: WasmCtor,
   d: WasmCtor,
@@ -604,9 +602,7 @@ const positional: (k: string) => boolean = (k: string) => {
   return (
     _Str_startsWith("_", k) &&
     _Str_length(rest) > 0 &&
-    !_Option_isSome(
-      _Array_find((ch: string) => !_Str_contains(ch, "0123456789"), _Str_chars(rest)),
-    ) &&
+    !_Array_some((ch: string) => !_Str_contains(ch, "0123456789"), _Str_chars(rest)) &&
     (rest === "0" || !_Str_startsWith("0", rest))
   );
 };
@@ -1814,9 +1810,7 @@ const compared: <A>(
       _Array_flatMap(
         (root: number) => {
           const reach: number[] = eqReach(tys, root);
-          return _Option_isSome(_Array_find((i: number) => !local(i), reach))
-            ? ([] as number[])
-            : reach;
+          return _Array_some((i: number) => !local(i), reach) ? ([] as number[]) : reach;
         },
         _Array_dedupe(
           concat(
@@ -1831,11 +1825,7 @@ const compared: <A>(
                   (sc: Scheme) => tyRoots(sc.ty, tys.bases),
                   _Map_get(f.name, env),
                 ),
-              filter(
-                (f: WasmFn) =>
-                  _Option_isSome(_Array_find((h: string) => calls(h, f.body), helpers)),
-                fns,
-              ),
+              filter((f: WasmFn) => _Array_some((h: string) => calls(h, f.body), helpers), fns),
             ),
           ),
         ),

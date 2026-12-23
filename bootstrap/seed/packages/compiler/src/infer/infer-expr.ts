@@ -31,8 +31,10 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_every,
   _Array_get,
   _Array_prepend,
+  _Array_some,
   _Map_get,
   _Map_getOr,
   _Map_has,
@@ -66,7 +68,6 @@ import {
   _pSame,
   _tuple,
   eq,
-  filter,
   length,
   map,
   max,
@@ -424,7 +425,7 @@ const reachesList: (t: Ty) => boolean = (t: Ty) =>
         : _v._tag === "TyCon" && _v.name === "Promise"
           ? false
           : _v._tag === "TyCon"
-            ? (({ args: targs }) => length(filter(reachesList, targs)) > 0)(_v)
+            ? (({ args: targs }) => _Array_some(reachesList, targs))(_v)
             : _v._tag === "TyRecord"
               ? (({ row }) => rowReachesList(row))(_v)
               : false)(t);
@@ -637,8 +638,7 @@ const addBranch = (
   st: St,
   sp: SpanAt,
 ): Result<[Ty[], St], IErr> => {
-  const shown: Ty[] = map((b: Ty) => widenLits(zonk(b, st)), [...types, t]);
-  const mixes: boolean = length(filter(mayMix, shown)) === length(shown);
+  const mixes: boolean = _Array_every((b: Ty) => mayMix(widenLits(zonk(b, st))), [...types, t]);
   const isUnion: boolean = ((_v) => (_v._tag === "TyOneOf" ? true : false))(zonk(t, st));
   const $match = unifyAny(ctx, types, t, st, sp);
   switch ($match._tag) {

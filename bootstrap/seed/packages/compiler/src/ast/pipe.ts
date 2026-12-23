@@ -3,15 +3,7 @@ import type { SpanAt } from "../infer/types";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
-import {
-  None,
-  Some,
-  _Array_find,
-  _Array_prepend,
-  _Option_isSome,
-  _curry,
-  map,
-} from "@mochi/compiler/runtime";
+import { None, _Array_prepend, _Array_some, _curry, map } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
 /**
@@ -51,7 +43,7 @@ export const hasPipeHole: (right: Expr) => boolean = (right: Expr) => {
   switch ($match._tag) {
     case "ECall": {
       const { args } = $match;
-      return _Option_isSome(_Array_find(isPipeHole, args));
+      return _Array_some(isPipeHole, args);
     }
     default: {
       return false;

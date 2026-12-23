@@ -77,6 +77,7 @@ import {
   _Array_head,
   _Array_prepend,
   _Array_reverse,
+  _Array_some,
   _Array_sort,
   _Array_sortBy,
   _List_concat,
@@ -509,7 +510,7 @@ const scanAll$ = (
       arrows: _Array_flatMap((o: WasmOwn) => o.arrows, owns),
       arrs: _Array_flatMap((o: WasmOwn) => o.arrs, owns),
       insts: _Array_flatMap((o: WasmOwn) => o.insts, owns),
-      bareGen: _Option_isSome(_Array_find((o: WasmOwn) => o.bareGen, owns)),
+      bareGen: _Array_some((o: WasmOwn) => o.bareGen, owns),
     };
   })(
     (() => {
@@ -1054,46 +1055,41 @@ const ctorKey = (v: WasmVariant, c: Ctor): string => {
 const payloadsOf: (v: WasmVariant) => Ty[] = (v: WasmVariant) =>
   _Array_flatMap((c: Ctor) => _Option_unwrapOr([] as Ty[], payloadOf(c, v.inst, v.env)), v.ctors);
 const nestsItself = (name: string, g: WasmGeneric): boolean =>
-  _Option_isSome(
-    _Array_find(
-      (c: Ctor) =>
-        _Option_exists(
-          (sc: Scheme) => {
-            const n: number = length(c.fields);
-            return ((_v) =>
-              _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[1].value._tag === "TyCon"
-                ? (([
-                    { value: ps },
-                    {
-                      value: { args },
+  _Array_some(
+    (c: Ctor) =>
+      _Option_exists(
+        (sc: Scheme) => {
+          const n: number = length(c.fields);
+          return ((_v) =>
+            _v[0]._tag === "Some" && _v[1]._tag === "Some" && _v[1].value._tag === "TyCon"
+              ? (([
+                  { value: ps },
+                  {
+                    value: { args },
+                  },
+                ]) => _Array_some((p: Ty) => mentionsAt(name, args, p), ps))(
+                  _v as [
+                    Extract<[Option<Ty[]>, Option<Ty>][0], { _tag: "Some" }>,
+                    Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }> & {
+                      value: Extract<
+                        Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }>["value"],
+                        { _tag: "TyCon" }
+                      >;
                     },
-                  ]) => _Option_isSome(_Array_find((p: Ty) => mentionsAt(name, args, p), ps)))(
-                    _v as [
-                      Extract<[Option<Ty[]>, Option<Ty>][0], { _tag: "Some" }>,
-                      Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }> & {
-                        value: Extract<
-                          Extract<[Option<Ty[]>, Option<Ty>][1], { _tag: "Some" }>["value"],
-                          { _tag: "TyCon" }
-                        >;
-                      },
-                    ],
-                  )
-                : false)(_tuple(paramTys$(sc.ty, n), dropParams(sc.ty, n)));
-          },
-          _Map_get(c.name, g.env),
-        ),
-      g.ctors,
-    ),
+                  ],
+                )
+              : false)(_tuple(paramTys$(sc.ty, n), dropParams(sc.ty, n)));
+        },
+        _Map_get(c.name, g.env),
+      ),
+    g.ctors,
   );
 const mentionsAt = (name: string, args: Ty[], t: Ty): boolean => {
   const $match = t;
   switch ($match._tag) {
     case "TyCon": {
       const { name: n, args: xs } = $match;
-      return (
-        (n === name && !eq(xs, args)) ||
-        _Option_isSome(_Array_find((x: Ty) => mentionsAt(name, args, x), xs))
-      );
+      return (n === name && !eq(xs, args)) || _Array_some((x: Ty) => mentionsAt(name, args, x), xs);
     }
     case "TyFn": {
       const { from: a, to: b } = $match;
@@ -1706,12 +1702,12 @@ export const collectTypes: <A>(
             if (length(fresh) === 0 || length(acc) > maxVariantInsts) {
               return _tuple(acc, false);
             } else {
-              if (_Option_isSome(_Array_find(isNest, fresh))) {
+              if (_Array_some(isNest, fresh)) {
                 return _tuple(concat(acc, fresh), false);
               } else {
                 {
                   const next: Ty[] = _Array_flatMap(payloadsOf, fresh);
-                  if (_Option_isSome(_Array_find((t: Ty) => tyBudget(t, maxTyNodes) < 1, next))) {
+                  if (_Array_some((t: Ty) => tyBudget(t, maxTyNodes) < 1, next)) {
                     return _tuple(concat(acc, fresh), true);
                   } else {
                     {

@@ -22,7 +22,7 @@ let hasJsx = e => switch e {
   | _ => anyJsx(children(e))
 }
 
-let anyJsx = es => es |> Array.find(hasJsx) |> Option.isSome
+let anyJsx = es => es |> Array.some(hasJsx)
 
 /// Helpers that this backend writes as infix operators, so a use in the AST does
 /// not mean a use in the text.

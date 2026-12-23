@@ -11,9 +11,9 @@ import {
   None,
   Some,
   _Array_contains,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -21,7 +21,6 @@ import {
   _Map_keys,
   _Map_set,
   _Option_flatMap,
-  _Option_isSome,
   _Option_mapOr,
   _PMap,
   _P_MIN,
@@ -450,9 +449,7 @@ const lowerProgram$ = (
     ),
   );
   const dictName: Set<string> = _Set_fromArray(["Dict"]);
-  const dicts: boolean = _Option_isSome(
-    _Array_find((t: TypeAt) => mentions(dictName, t.ty), typedIn),
-  );
+  const dicts: boolean = _Array_some((t: TypeAt) => mentions(dictName, t.ty), typedIn);
   const taskRefErrs: HookErr[] = _Array_flatMap(
     (value: Expr) => bareTaskRefs(value, taskExts, taskRefSpans(value, taskExts)),
     valuesOf(stmts),

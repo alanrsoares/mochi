@@ -134,11 +134,11 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
   _Option_flatMap,
-  _Option_isSome,
   _Option_map,
   _Option_orElse,
   _Option_unwrapOr,
@@ -389,11 +389,9 @@ export const andAll: (cs: number[][]) => number[] = (cs: number[][]) =>
               throw new Error("non-exhaustive match");
             })())(cs);
 const calls$ = (name: string, e: Expr): boolean =>
-  _Option_isSome(
-    _Array_find(
-      (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n === name)(r),
-      freeRefs(e, new Set<string>()),
-    ),
+  _Array_some(
+    (r: [string, SpanAt]) => (([n, ,]: [string, SpanAt]) => n === name)(r),
+    freeRefs(e, new Set<string>()),
   );
 export const calls: _Curry<[name: string, e: Expr], boolean> = _curry(2, calls$);
 const pipeCall$ = (left: Expr, right: Expr, fast: boolean, sp: SpanAt): Expr => {

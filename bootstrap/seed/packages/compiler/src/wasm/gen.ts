@@ -27,11 +27,13 @@ import {
   Some,
   _Array_contains,
   _Array_drop,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_reverse,
+  _Array_some,
   _Array_take,
   _List_concat,
   _Map_get,
@@ -2091,7 +2093,7 @@ const mixedUse = (ctx: WasmCtx, f: string, tag: Option<string>, args: Expr[]): b
   const checked: boolean = eq(tag, Some("op") as Option<string>)
     ? name !== "and" && name !== "or"
     : (name === "compare" || name === "show") && builtin;
-  return checked && _Option_isSome(_Array_find((a: Expr) => mixedAt(ctx, a), args));
+  return checked && _Array_some((a: Expr) => mixedAt(ctx, a), args);
 };
 const genMixed = (
   ctx: WasmCtx,
@@ -2984,11 +2986,7 @@ const fitPair = (ctx: WasmCtx, s: WasmSeq): WasmSeq =>
             _v[0]._tag === "Some" && _v[1]._tag === "Some"
               ? (([{ value: a }, { value: b }]) =>
                   ((wide: WasmRep) => fitSeq(ctx, s, [wide, wide]))(
-                    _Option_isNone(
-                      _Array_find((l: string) => !_Array_contains(l, a.labels), b.labels),
-                    )
-                      ? ra
-                      : rb,
+                    _Array_every((l: string) => _Array_contains(l, a.labels), b.labels) ? ra : rb,
                   ))(
                   _v as [
                     Extract<[Option<WasmRec>, Option<WasmRec>][0], { _tag: "Some" }>,

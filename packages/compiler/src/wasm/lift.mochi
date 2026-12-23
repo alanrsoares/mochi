@@ -53,9 +53,7 @@ let firstRefs = refs =>
     |> Array.reduce(
       (acc, r) =>
         let (n, _) = r in
-          Array.find(x => let (m, _) = x in m == n, acc) |> Option.isSome
-            ? acc
-            : acc ++ [r],
+          Array.some(x => let (m, _) = x in m == n, acc) ? acc : acc ++ [r],
       []
     )
 

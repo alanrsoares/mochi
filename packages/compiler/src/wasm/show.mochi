@@ -55,9 +55,7 @@ let showRoots = (e, tys: Map<string, Types.Ty>, all) => switch e {
       |> Option.flatMap(t => repOf(t, all.bases))
       |> Option.mapOr([], r => switch r {
         | RRef(i) => let reach = eqReach(all, i) in
-            Array.find(j => !showable(all, j), reach) |> Option.isSome
-              ? []
-              : [i]
+            Array.some(j => !showable(all, j), reach) ? [] : [i]
         | _ => []
       }))
       ++ showRoots(a, tys, all)
@@ -87,8 +85,7 @@ let showable = (all, i) =>
           r.labels
         ) <= maxOrd && (r.labels
           // JS moves an integer key first, and prints a `_tag` as a variant.
-          |> Array.find(l => l == "_tag" || Option.isSome(Str.toNumber(l)))
-          |> Option.isNone))
+          |> Array.every(l => l != "_tag" && Option.isNone(Str.toNumber(l)))))
       | _ => true
     }
 

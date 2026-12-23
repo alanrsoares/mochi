@@ -6,9 +6,9 @@ import type { Option, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
-  _Array_find,
   _Array_flatMap,
   _Array_head,
+  _Array_some,
   _List_concat,
   _Map_delete,
   _Map_get,
@@ -237,17 +237,15 @@ export const localGroup: (e: Expr) => [
             body: rest,
             span: sp,
           }) =>
-            _Option_isSome(
-              _Array_find(
-                (g: {
-                  name: string;
-                  ns: SpanAt;
-                  annot: Option<TypeExpr>;
-                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                  sp: SpanAt;
-                }) => g.name === name,
-                acc,
-              ),
+            _Array_some(
+              (g: {
+                name: string;
+                ns: SpanAt;
+                annot: Option<TypeExpr>;
+                fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                sp: SpanAt;
+              }) => g.name === name,
+              acc,
             )
               ? _done(_tuple(acc, cur))
               : _recur(

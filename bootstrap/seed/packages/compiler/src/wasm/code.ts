@@ -42,10 +42,10 @@ import {
   _Array_contains,
   _Array_flatMap,
   _Array_get,
+  _Array_mapIndexed,
   _Array_range,
   _List_concat,
   _Map_fromEntries,
-  _Option_mapOr,
   _Option_unwrapOr,
   _Str_chars,
   _Str_codeAt,
@@ -254,9 +254,9 @@ export const utf8: (s: string) => Option<number[]> = (s: string) => {
     : (Some(bytes) as Option<number[]>);
 };
 export const indexed: <A>(xs: A[]) => [number, A][] = <A>(xs: A[]) =>
-  _Array_flatMap(
-    (i: number) => _Option_mapOr([] as [number, A][], (x: A) => [_tuple(i, x)], _Array_get(i, xs)),
-    _Array_range(0, length(xs)),
+  _Array_mapIndexed(
+    _curry(2, (x: A, i: number) => _tuple(i, x)),
+    xs,
   );
 export const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(xs: A[], ys: B[]) =>
   _Array_flatMap(

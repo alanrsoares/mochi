@@ -74,8 +74,7 @@ let noted = (ctx: FmtCtx, e, doc) =>
 
 let isLed = (ctx: FmtCtx, e) => hasLead(ctx.notes, EXPR, exprSpan(e))
 
-let anyLed = (ctx, exprs) =>
-  Array.find(e => ctx->isLed(e), exprs) |> Option.isSome
+let anyLed = (ctx, exprs) => Array.some(e => ctx->isLed(e), exprs)
 
 /// An operand of an infix form, without its comments. An open-ended operand
 /// always takes parentheses. Else precedence decides, and on the right EQUAL

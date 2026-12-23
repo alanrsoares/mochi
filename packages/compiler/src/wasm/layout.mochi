@@ -296,7 +296,7 @@ export let scanAll = (types, gens: Map<string, WasmGeneric>, bases: Map<string, 
       arrows: owns |> Array.flatMap(o => o.arrows),
       arrs: owns |> Array.flatMap(o => o.arrs),
       insts: owns |> Array.flatMap(o => o.insts),
-      bareGen: Array.find(o => o.bareGen, owns) |> Option.isSome
+      bareGen: Array.some(o => o.bareGen, owns)
     }
 
 // The scan of one type.
@@ -574,24 +574,21 @@ let payloadsOf = (v: WasmVariant) =>
 // as `N(T<[a]>)` in `T<a>`: then each instance makes a new one, with no last.
 let nestsItself = (name, g: WasmGeneric) =>
   g.ctors
-    |> Array.find(c =>
+    |> Array.some(c =>
       Map.get(c.name, g.env)
         |> Option.exists(sc =>
           let n = Array.length(c.fields) in
             switch (paramTys(sc.ty, n), dropParams(sc.ty, n)) {
               | (Some(ps), Some(Types.TyCon(_, args))) => ps
-                  |> Array.find(p => mentionsAt(name, args, p))
-                  |> Option.isSome
+                  |> Array.some(p => mentionsAt(name, args, p))
               | _ => false
             }))
-    |> Option.isSome
 
 let mentionsAt = (name, args, t) => switch t {
-  | Types.TyCon(n, xs) => n == name && xs != args || (Array.find(
+  | Types.TyCon(n, xs) => n == name && xs != args || Array.some(
       x => mentionsAt(name, args, x),
       xs
     )
-      |> Option.isSome)
   | Types.TyFn(a, b) => mentionsAt(name, args, a) || mentionsAt(name, args, b)
   | Types.TyRecord(row) => rowMentionsAt(name, args, row)
   | _ => false
@@ -677,10 +674,10 @@ export let collectTypes = (stmts, libStmts, env: Map<string, Schemes.Scheme>, bu
       |> Array.dedupeBy(v => v.key) in
       Array.length(fresh) == 0 || Array.length(acc) > maxVariantInsts
         ? (acc, false)
-        : Array.find(isNest, fresh) |> Option.isSome
+        : Array.some(isNest, fresh)
         ? (acc ++ fresh, false)
         : let next = Array.flatMap(payloadsOf, fresh) in
-          Array.find(t => tyBudget(t, maxTyNodes) < 1, next) |> Option.isSome
+          Array.some(t => tyBudget(t, maxTyNodes) < 1, next)
             ? (acc ++ fresh, true)
             : let keys2 = keySet(
               Map.keys(keys) ++ (fresh |> map(v => v.key))

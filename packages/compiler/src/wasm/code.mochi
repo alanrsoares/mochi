@@ -161,9 +161,7 @@ export let utf8 = s =>
     Array.contains(-1, bytes) ? None : Some(bytes)
 
 // Each element with its index.
-export let indexed = xs =>
-  Array.range(0, Array.length(xs))
-    |> Array.flatMap(i => Array.get(i, xs) |> Option.mapOr([], x => [(i, x)]))
+export let indexed = xs => Array.mapIndexed((x, i) => (i, x), xs)
 
 // Pairs of the elements at each index of `xs` and `ys`.
 export let zipPairs = (xs, ys) =>

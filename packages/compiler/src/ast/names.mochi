@@ -73,11 +73,10 @@ export let splitParams = params =>
 export let localGroup = e =>
   loop (cur = e, acc = []) {
     switch cur {
-      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => Array.find(
+      | Ast.ELetIn(name, ns, annot, Ast.ELambda(params, body, lsp), rest, sp) => Array.some(
           g => g.name == name,
           acc
         )
-          |> Option.isSome
           ? (acc, cur)
           : recur(
             rest,

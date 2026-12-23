@@ -80,7 +80,7 @@ let fnOf = (name, params, body, exported, index, env: Map<string, Schemes.Scheme
       : Array.length(names) != Array.length(params)
       ? unsupported("parameter pattern in '${name}'", sp)
       : switch Map.get(name, env) |> Option.flatMap(s => sigFor(s.ty, Array.length(names))) {
-        | Some(sig) when exported && !Set.has(name, convertible) && Array.length(Array.filter(isRef, [sig.result] ++ sig.params)) > 0 => unsupported(
+        | Some(sig) when exported && !Set.has(name, convertible) && Array.some(isRef, [sig.result] ++ sig.params) => unsupported(
             "function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)",
             sp
           )
@@ -299,7 +299,7 @@ let strLits = e => switch e {
 // Whether a type mentions `string` at any depth.
 let hasStr = ty => switch widenLits(ty) {
   | Types.TyCon("string", []) => true
-  | Types.TyCon(_, xs) => Array.find(hasStr, xs) |> Option.isSome
+  | Types.TyCon(_, xs) => Array.some(hasStr, xs)
   | Types.TyFn(a, b) => hasStr(a) || hasStr(b)
   | Types.TyRecord(row) => rowHasStr(row)
   | _ => false
@@ -326,8 +326,7 @@ let stringsOf = (low, tys, text: [string]) =>
   let inStruct = tys.roots
     |> Array.dedupe
     |> Array.flatMap(i => eqReach(tys, i))
-    |> Array.find(i => Array.contains(RStr, eqParts(eqShape(tys, i))))
-    |> Option.isSome in
+    |> Array.some(i => Array.contains(RStr, eqParts(eqShape(tys, i)))) in
     {
       names: lits |> map(ls => let (v, _) = ls in v) |> Array.dedupe,
       errs: lits
@@ -336,9 +335,7 @@ let stringsOf = (low, tys, text: [string]) =>
             Option.isSome(utf8(v))
               ? []
               : unsupportedAt("string literal with a lone surrogate", sp)),
-      used: Array.length(
-        lits
-      ) > 0 || (Array.find(hasStr, low.types) |> Option.isSome) || inStruct
+      used: Array.length(lits) > 0 || Array.some(hasStr, low.types) || inStruct
     }
 
 // A runtime helper sees the other helpers and the imports, and nothing of the

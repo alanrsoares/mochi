@@ -824,7 +824,7 @@ let groupNamesItself = (ctx: Gen.GCtx, e) =>
             (acc, v) => ctx->exprRefs(v, acc),
             Set.fromArray([])
           ) in
-          Array.find(n => Set.has(n, refs), names) |> Option.isSome
+          Array.some(n => Set.has(n, refs), names)
     }
   }
 

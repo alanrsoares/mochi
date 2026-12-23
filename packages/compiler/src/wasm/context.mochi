@@ -309,9 +309,7 @@ export let andAll = cs => switch cs {
 
 // Whether `e` names `name`, as a lib helper names an intrinsic.
 export let calls = (name, e) =>
-  freeRefs(e, Set.empty)
-    |> Array.find(r => let (n, _) = r in n == name)
-    |> Option.isSome
+  freeRefs(e, Set.empty) |> Array.some(r => let (n, _) = r in n == name)
 
 // The call that a pipe is: `a |> f(b)` is `f(b, a)`; `a -> f(b)` is
 // `f(a, b)`; `a |> f` is `f(a)`.

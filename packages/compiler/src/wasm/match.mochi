@@ -242,7 +242,7 @@ export let patPlan = (ctx: Context.WasmCtx, p, path, rep) => switch p {
       |> map(a => patPlan(ctx, a, path, rep))
       |> allOk in
     let binds = orBinds(plans) in
-      Array.length(Array.filter(pl => Array.length(pl.checks) == 0, plans)) > 0
+      Array.some(pl => Array.length(pl.checks) == 0, plans)
         ? Ok({ checks: [], binds })
         : Ok({ checks: [orAll(plans |> map(pl => andAll(pl.checks)))], binds })
   | other => unsupported(patKind(other), patSpan(other))
@@ -256,9 +256,7 @@ let canMatch = (ctx: Context.WasmCtx, p, rep, t) => switch p {
   | Ast.PWild(_) => true
   | Ast.PBind(_, _) => true
   | Ast.PAs(inner, _, _, _) => canMatch(ctx, inner, rep, t)
-  | Ast.POr(alts, _) => Array.length(
-      Array.filter(a => canMatch(ctx, a, rep, t), alts)
-    ) > 0
+  | Ast.POr(alts, _) => Array.some(a => canMatch(ctx, a, rep, t), alts)
   | _ => false
 }
 

@@ -20,15 +20,14 @@ import {
   None,
   Some,
   _Array_contains,
-  _Array_find,
   _Array_flatMap,
   _Array_head,
   _Array_range,
   _Array_reverse,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
-  _Option_isSome,
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
@@ -70,7 +69,7 @@ const firstRefs: <A, B>(refs: [A, B][]) => [A, B][] = <A, B>(refs: [A, B][]) =>
   reduce(
     _curry(2, (acc: [A, B][], r: [A, B]) =>
       (([n, ,]: [A, B]) =>
-        _Option_isSome(_Array_find((x: [A, B]) => (([m, ,]: [A, B]) => eq(m, n))(x), acc))
+        _Array_some((x: [A, B]) => (([m, ,]: [A, B]) => eq(m, n))(x), acc)
           ? acc
           : concat(acc, [r]))(r),
     ),

@@ -31,10 +31,10 @@ import {
   _Array_dedupe,
   _Array_dedupeBy,
   _Array_drop,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _Array_take,
   _List_concat,
   _Map_fromEntries,
@@ -245,7 +245,7 @@ const fnOf: <A, B, C>(
             (({ value: sig }) =>
               exported &&
               !_Set_has(name, convertible) &&
-              length(filter(isRef, concat([sig.result], sig.params))) > 0)(_v)
+              _Array_some(isRef, concat([sig.result], sig.params)))(_v)
               ? (({ value: sig }) =>
                   unsupported(
                     `function, Set, Map or optional record field in the signature of exported '${name}' (exports convert number, bool, string, records, variants and arrays)`,
@@ -839,7 +839,7 @@ const hasStr: (ty: Ty) => boolean = (ty: Ty) =>
     _v._tag === "TyCon" && _v.name === "string" && _v.args.length === 0
       ? true
       : _v._tag === "TyCon"
-        ? (({ args: xs }) => _Option_isSome(_Array_find(hasStr, xs)))(_v)
+        ? (({ args: xs }) => _Array_some(hasStr, xs))(_v)
         : _v._tag === "TyFn"
           ? (({ from: a, to: b }) => hasStr(a) || hasStr(b))(_v)
           : _v._tag === "TyRecord"
@@ -898,11 +898,9 @@ const stringsOf: <A, B, C>(
       ),
       map((k: string) => _tuple(k, { start: 0, end: 0 }), text),
     );
-    const inStruct: boolean = _Option_isSome(
-      _Array_find(
-        (i: number) => _Array_contains(RStr as WasmRep, eqParts(eqShape(tys, i))),
-        _Array_flatMap((i: number) => eqReach(tys, i), _Array_dedupe(tys.roots)),
-      ),
+    const inStruct: boolean = _Array_some(
+      (i: number) => _Array_contains(RStr as WasmRep, eqParts(eqShape(tys, i))),
+      _Array_flatMap((i: number) => eqReach(tys, i), _Array_dedupe(tys.roots)),
     );
     return {
       names: _Array_dedupe(
@@ -916,7 +914,7 @@ const stringsOf: <A, B, C>(
               : unsupportedAt("string literal with a lone surrogate", sp))(ls),
         lits,
       ),
-      used: length(lits) > 0 || _Option_isSome(_Array_find(hasStr, low.types)) || inStruct,
+      used: length(lits) > 0 || _Array_some(hasStr, low.types) || inStruct,
     };
   },
 );

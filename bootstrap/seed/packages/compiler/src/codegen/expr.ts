@@ -25,12 +25,12 @@ import {
   _Array_concat,
   _Array_contains,
   _Array_drop,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_prepend,
   _Array_range,
+  _Array_some,
   _Array_take,
   _List_concat,
   _Map_get,
@@ -1421,8 +1421,7 @@ const groupNamesItself = (ctx: GCtx, e: Expr): boolean => {
           continue;
         }
       }
-      return ((refs: Set<string>) =>
-        _Option_isSome(_Array_find((n: string) => _Set_has(n, refs), names)))(
+      return ((refs: Set<string>) => _Array_some((n: string) => _Set_has(n, refs), names))(
         reduce(
           _curry(2, (acc: Set<string>, v: Expr) => exprRefs(ctx, v, acc)),
           _Set_fromArray([] as string[]),

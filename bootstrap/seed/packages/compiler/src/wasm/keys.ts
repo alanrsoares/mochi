@@ -8,16 +8,15 @@ import {
   Some,
   _Array_dedupe,
   _Array_dedupeBy,
-  _Array_find,
   _Array_flatMap,
   _Array_prepend,
+  _Array_some,
   _Array_sort,
   _Array_sortBy,
   _List_concat,
   _Map_get,
   _Map_has,
   _Option_flatMap,
-  _Option_isSome,
   _Option_map,
   _Option_mapOr,
   _Set_has,
@@ -314,8 +313,7 @@ const mentions$ = (names: Set<string>, ty: Ty): boolean => {
 };
 export const mentions: _Curry<[names: Set<string>, ty: Ty], boolean> = _curry(2, mentions$);
 const mentionsAny = (names: Set<string>, ts: Ty[]): boolean =>
-  ((_v) =>
-    _v.length === 0 ? false : _Option_isSome(_Array_find((t: Ty) => mentions$(names, t), ts)))(ts);
+  ((_v) => (_v.length === 0 ? false : _Array_some((t: Ty) => mentions$(names, t), ts)))(ts);
 const rowMentions = (names: Set<string>, row: Row): boolean => {
   const $match = row;
   switch ($match._tag) {

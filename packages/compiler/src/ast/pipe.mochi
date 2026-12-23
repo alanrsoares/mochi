@@ -22,7 +22,7 @@ export let isPipeAtom = e => switch e {
 
 /// Whether the right side of a pipe has a placeholder.
 export let hasPipeHole = right => switch right {
-  | Ast.ECall(_, args, _, _) => Option.isSome(Array.find(isPipeHole, args))
+  | Ast.ECall(_, args, _, _) => Array.some(isPipeHole, args)
   | _ => false
 }
 

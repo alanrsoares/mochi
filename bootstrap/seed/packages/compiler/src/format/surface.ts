@@ -31,10 +31,10 @@ import {
   None,
   Some,
   _Array_append,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_prepend,
+  _Array_some,
   _Array_take,
   _Option_exists,
   _Option_isNone,
@@ -407,7 +407,7 @@ const etaPartial = (names: FmtNames, params: LamParam[], body: Expr): Option<Exp
                                         Ast.ECall(fn, kept, None as Option<string>, sp),
                                       ) as Option<Expr>)
                                     : (None as Option<Expr>))(
-                                  !any(
+                                  !_Array_some(
                                     (e: Expr) => !isInert(e) || mentions(name, e),
                                     _Array_prepend(fn, kept),
                                   ),
@@ -434,10 +434,6 @@ const etaPartial = (names: FmtNames, params: LamParam[], body: Expr): Option<Exp
                 )
               : (None as Option<Expr>))(unspan(only)))(_v)
       : (None as Option<Expr>))(params);
-const any: <A>(test: (a: A) => boolean, xs: A[]) => boolean = _curry(
-  2,
-  <A>(test: (a: A) => boolean, xs: A[]) => _Option_isSome(_Array_find(test, xs)),
-);
 const isUnit: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -478,7 +474,7 @@ const flatCall = (names: FmtNames, e: Expr): Option<Expr> =>
             (([callee, groups]: [Expr, Expr[][]]) => {
               const args: Expr[] = _Array_flatMap((g: Expr[]) => g, groups);
               const dropsUnit: boolean =
-                any((g: Expr[]) => length(g) === 0, groups) || any(isUnit, args);
+                _Array_some((g: Expr[]) => length(g) === 0, groups) || _Array_some(isUnit, args);
               return length(groups) < 2 || dropsUnit
                 ? (None as Option<Expr>)
                 : ((_v) =>

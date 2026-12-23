@@ -39,6 +39,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_reverse,
+  _Array_some,
   _Array_take,
   _List_concat,
   _Map_fromEntries,
@@ -76,7 +77,6 @@ import {
   _pSame,
   _tuple,
   concat,
-  filter,
   length,
   map,
   reduce,
@@ -104,7 +104,7 @@ const tailsOf: (paths: string[]) => Map<string, string> = (paths: string[]) =>
               {
                 const t: string = lastSegs(k, p);
                 if (
-                  length(filter((q: string) => q !== p && lastSegs(k, q) === t, paths)) === 0 ||
+                  !_Array_some((q: string) => q !== p && lastSegs(k, q) === t, paths) ||
                   t === p
                 ) {
                   return t;

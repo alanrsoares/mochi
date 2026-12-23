@@ -185,8 +185,7 @@ let cmpLocal = (tys, i, strs) =>
           cs
         ) || (cs
           |> Array.flatMap(c => cs |> map(d => tagOrder(c, d).typed))
-          |> Array.find(ok => !ok)
-          |> Option.isNone))
+          |> Array.every(ok => ok)))
       | _ => true
     }
 
@@ -199,8 +198,7 @@ export let maybeDict = (tys, shape) => switch shape {
 }
 
 // Whether a variant has its own tag key (`@tag("kind")`).
-let ownTag = (cs: [Layout.WasmCtor]) =>
-  Array.find(c => c.tagKey != "_tag", cs) |> Option.isSome
+let ownTag = (cs: [Layout.WasmCtor]) => Array.some(c => c.tagKey != "_tag", cs)
 
 // The rest of `tagOrder`, over the sorted keys that are left.
 let tagStep = (c: Layout.WasmCtor, d: Layout.WasmCtor, xs: [(string, number)], ys: [(string, number)], same: [(number, number)], typed: bool) => switch (xs, ys) {
@@ -269,8 +267,11 @@ let positional = k =>
     ) && Str.length(
       rest
     ) > 0 && !(Str.chars(rest)
-      |> Array.find(ch => !Str.contains(ch, "0123456789"))
-      |> Option.isSome) && (rest == "0" || !Str.startsWith("0", rest))
+      |> Array.some(ch =>
+        !Str.contains(
+          ch,
+          "0123456789"
+        ))) && (rest == "0" || !Str.startsWith("0", rest))
 
 // The sort key of a field name, as `_compareFieldNames` orders it:
 // positional names by index, then other names by code units.
@@ -879,15 +880,14 @@ let compared = (rootsOf, helpers, local, fns: [Context.WasmFn], globals: [Contex
   (fns |> Array.flatMap(f => rootsOf(f.body, f.tys, tys.bases)))
     ++ (globals |> Array.flatMap(g => rootsOf(g.body, g.tys, tys.bases)))
     ++ (fns
-      |> Array.filter(f =>
-        helpers |> Array.find(h => calls(h, f.body)) |> Option.isSome)
+      |> Array.filter(f => helpers |> Array.some(h => calls(h, f.body)))
       |> Array.flatMap(f =>
         Map.get(f.name, env)
           |> Option.mapOr([], sc => tyRoots(sc.ty, tys.bases))))
     |> Array.dedupe
     |> Array.flatMap(root =>
       let reach = eqReach(tys, root) in
-        Array.find(i => !local(i), reach) |> Option.isSome ? [] : reach)
+        Array.some(i => !local(i), reach) ? [] : reach)
     |> Array.dedupe
 
 /// The struct types that need an eq function (ADR 0179). A `Set` and a `Map`

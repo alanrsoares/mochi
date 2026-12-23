@@ -597,7 +597,7 @@ type LetRun = {
 
 let letRun = (e: Ast.Expr, acc) => switch e {
   | Ast.ELetIn(name, nameSpan, annot, value, body, _) => switch value {
-      | Ast.ELambda(_, _, _) when acc |> Array.find(((bound, _, _, _)) => bound == name) |> Option.isNone => letRun(
+      | Ast.ELambda(_, _, _) when !Array.some(((bound, _, _, _)) => bound == name, acc) => letRun(
           body,
           Array.append((name, nameSpan, annot, value), acc)
         )

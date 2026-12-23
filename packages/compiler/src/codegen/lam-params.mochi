@@ -39,8 +39,7 @@ let collapseLambdaFrom = (params, body, acc, fills, labN) =>
 let rebinds = (params, acc, fills) =>
   let bound = fillNames(fills, paramNameSet(acc, Set.empty)) in
     Array.flatMap(paramBinds, params)
-      |> Array.find(n => n != "_" && Set.has(n, bound))
-      |> Option.isSome
+      |> Array.some(n => n != "_" && Set.has(n, bound))
 
 let isHole = p => switch p {
   | Ast.LPSpanned(inner, _) => isHole(inner)

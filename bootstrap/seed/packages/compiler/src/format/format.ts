@@ -10,10 +10,9 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
-  _Option_isSome,
+  _Array_some,
   _Option_mapOr,
   _Result_unwrapOr,
   _Str_contains,
@@ -47,20 +46,18 @@ const inErrorSpan = (
   stmts: Stmt[],
   c: { start: number; end: number; text: string; blankAfter: boolean; trailing: boolean },
 ): boolean =>
-  _Option_isSome(
-    _Array_find((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SError": {
-          const { span: sp } = $match;
-          return c.start >= sp.start && c.start < sp.end;
-        }
-        default: {
-          return false;
-        }
+  _Array_some((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SError": {
+        const { span: sp } = $match;
+        return c.start >= sp.start && c.start < sp.end;
       }
-    }, stmts),
-  );
+      default: {
+        return false;
+      }
+    }
+  }, stmts);
 /**
  * Directives (`"use open"`, `"use client"`, …) are not statements — the
  * parser skips them (ADR 0160) — so the printer restores the prologue's source

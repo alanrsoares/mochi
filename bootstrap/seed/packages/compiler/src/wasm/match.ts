@@ -14,6 +14,7 @@ import {
   _Array_flatMap,
   _Array_get,
   _Array_head,
+  _Array_some,
   _List_concat,
   _Map_get,
   _Option_flatMap,
@@ -30,7 +31,6 @@ import {
   _tuple,
   concat,
   eq,
-  filter,
   length,
   map,
   reduce,
@@ -530,9 +530,7 @@ const patPlan$ = (
                                 _Result_flatMap(
                                   (plans) =>
                                     ((binds: WasmBind[]) =>
-                                      length(
-                                        filter((pl: WasmPlan) => length(pl.checks) === 0, plans),
-                                      ) > 0
+                                      _Array_some((pl: WasmPlan) => length(pl.checks) === 0, plans)
                                         ? (Ok({ checks: [] as number[][], binds: binds }) as Result<
                                             WasmPlan,
                                             HookErr[]
@@ -592,7 +590,7 @@ const canMatch = (ctx: WasmCtx, p: Pattern, rep: WasmRep, t: number): boolean =>
       }
       if ($loopMatch._tag === "POr") {
         const { alts } = $loopMatch;
-        return length(filter((a: Pattern) => canMatch(ctx, a, rep, t), alts)) > 0;
+        return _Array_some((a: Pattern) => canMatch(ctx, a, rep, t), alts);
       }
       return false;
     }

@@ -29,8 +29,7 @@ import { ctorFactoryTs } from "./ts-decls.mochi"
 let nameable = (t, env: TsTypes.TsEnv) =>
   let free = collect(t, emptyVarSets) in
     Set.toArray(Set.union(free.tv, free.rv))
-      |> Array.find(id => !Map.has(id, env.vars))
-      |> Option.isNone
+      |> Array.every(id => Map.has(id, env.vars))
       ? Some(tsOf(t, env))
       : None
 
@@ -53,8 +52,7 @@ let hasPhantomResult = (sc, n) => switch takeArrows(sc.ty, n) {
       Array.length(
         args
       ) == n && (sc.vars
-        |> Array.find(id => Set.has(id, inResult) && !Set.has(id, seen.tv))
-        |> Option.isSome)
+        |> Array.some(id => Set.has(id, inResult) && !Set.has(id, seen.tv)))
 }
 
 /// One annotation for each of a lambda's `arity` parameters.

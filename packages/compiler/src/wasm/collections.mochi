@@ -57,7 +57,7 @@ let isListPat = p => switch p { | Ast.PList(_, _, _) => true | _ => false }
 let lazySwitch = arms =>
   Option.isSome(
     Array.find(a => isListPat(a.pattern), arms)
-  ) && Array.length(Array.filter(a => !lowerableArm(a), arms)) == 0
+  ) && Array.every(a => lowerableArm(a), arms)
 
 /// `e` with each collection literal, each lazy `List` switch and each `++` on
 /// lists as calls of the helpers. `tyAt` gives the type at a span.

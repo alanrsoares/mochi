@@ -50,12 +50,14 @@ import {
   _Array_dedupe,
   _Array_dedupeBy,
   _Array_drop,
+  _Array_every,
   _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
   _Array_range,
   _Array_reverse,
+  _Array_some,
   _Array_sortBy,
   _Array_take,
   _List_concat,
@@ -213,11 +215,9 @@ const applyOpt = (s: Subst, t: Ty): Option<Ty> => {
 };
 const applyAll = (s: Subst, ts: Ty[]): Option<Ty[]> => {
   const pairs: [Ty, Option<Ty>][] = map((a: Ty) => _tuple(a, applyOpt(s, a)), ts);
-  return _Option_isSome(
-    _Array_find(
-      (p: [Ty, Option<Ty>]) => (([, o]: [Ty, Option<Ty>]) => _Option_isSome(o))(p),
-      pairs,
-    ),
+  return _Array_some(
+    (p: [Ty, Option<Ty>]) => (([, o]: [Ty, Option<Ty>]) => _Option_isSome(o))(p),
+    pairs,
   )
     ? (Some(
         map(
@@ -365,11 +365,9 @@ const matchRow = (p: Row, c: Row, s: Subst): Option<Subst> =>
         _Array_reverse(
           filter(
             (g: { label: string; ty: Ty; optional: boolean }) =>
-              _Option_isNone(
-                _Array_find(
-                  (f: { label: string; ty: Ty; optional: boolean }) => f.label === g.label,
-                  pfs,
-                ),
+              !_Array_some(
+                (f: { label: string; ty: Ty; optional: boolean }) => f.label === g.label,
+                pfs,
               ),
             cfs,
           ),
@@ -558,7 +556,7 @@ const deep = (no: string[], t: Ty): boolean => {
   switch ($match._tag) {
     case "TyCon": {
       const { name: n, args } = $match;
-      return !_Array_contains(n, no) && !_Option_isSome(_Array_find((a: Ty) => !deep(no, a), args));
+      return !_Array_contains(n, no) && !_Array_some((a: Ty) => !deep(no, a), args);
     }
     case "TyRecord": {
       const { row } = $match;
@@ -812,7 +810,7 @@ const holdsFn: (t: Ty) => boolean = (t: Ty) => {
     }
     case "TyCon": {
       const { args } = $match;
-      return _Option_isSome(_Array_find(holdsFn, args));
+      return _Array_some(holdsFn, args);
     }
     case "TyRecord": {
       const { row } = $match;
@@ -1193,8 +1191,9 @@ const localLetsIn = (
     case "ELetIn": {
       const { name, nameSpan: nsp, value, body, span: sp } = $match;
       const lam: boolean = isLambda(value);
-      const pre2: { name: string; value: Expr }[] = _Option_isSome(
-        _Array_find((m: { name: string; value: Expr }) => m.name === name, pre),
+      const pre2: { name: string; value: Expr }[] = _Array_some(
+        (m: { name: string; value: Expr }) => m.name === name,
+        pre,
       )
         ? ([] as { name: string; value: Expr }[])
         : pre;
@@ -1530,8 +1529,7 @@ const reachNames = (todo: string[], seen: string[], next: (a: string) => string[
 const fixedBy = (tvs: Set<number>, t: Ty): boolean => {
   const free: VarSets = freeInType(t);
   return (
-    _Set_size(free.rv) === 0 &&
-    _Option_isNone(_Array_find((v: number) => !_Set_has(v, tvs), _Set_toArray(free.tv)))
+    _Set_size(free.rv) === 0 && _Array_every((v: number) => _Set_has(v, tvs), _Set_toArray(free.tv))
   );
 };
 const withCaps = (caps: [string, Ty][], ty: Ty): Ty =>
@@ -1670,9 +1668,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
               annot: Option<TypeExpr>;
               sp: SpanAt;
             }) => boolean = (g) =>
-              _Option_isNone(
-                _Array_find((r: [string, SpanAt]) => nameOf(r) !== g.name, localRefs(g.name)),
-              );
+              _Array_every((r: [string, SpanAt]) => nameOf(r) === g.name, localRefs(g.name));
             const manyTys: (a: {
               fn: { params: LamParam[]; body: Expr; sp: SpanAt };
               name: string;
@@ -1696,9 +1692,7 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
                   usesOf(g.name),
                 ),
               );
-              return (
-                length(ts) > 1 || _Option_isSome(_Array_find((t: Ty) => !fixedBy(c.tvs, t), ts))
-              );
+              return length(ts) > 1 || _Array_some((t: Ty) => !fixedBy(c.tvs, t), ts);
             };
             const plain: {
               fn: { sp: SpanAt; params: LamParam[]; body: Expr };
@@ -1821,53 +1815,50 @@ const hoistIn = (e: Expr, c: HoistCtx): HoistOut =>
                 : _Set_fromArray(_Array_flatMap(binders, concat(lams, [rest])));
             const aliasOf: (a: string) => string = (n: string) =>
               _Set_has(n, hidden) ? `${n}$cap${show(ns0.start)}` : n;
-            const typable: boolean = _Option_isNone(
-              _Array_find(
-                (g: {
-                  name: string;
-                  fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                  ns: SpanAt;
-                  annot: Option<TypeExpr>;
-                  sp: SpanAt;
-                }) => {
-                  const caps: [string, Option<Ty>][] = _Array_dedupe(
-                    capsAll(
-                      map(
-                        (m: {
-                          name: string;
-                          fn: { sp: SpanAt; params: LamParam[]; body: Expr };
-                          ns: SpanAt;
-                          annot: Option<TypeExpr>;
-                          sp: SpanAt;
-                        }) => m.name,
-                        wanted,
-                      ),
-                      g.name,
+            const typable: boolean = !_Array_some(
+              (g: {
+                name: string;
+                fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                ns: SpanAt;
+                annot: Option<TypeExpr>;
+                sp: SpanAt;
+              }) => {
+                const caps: [string, Option<Ty>][] = _Array_dedupe(
+                  capsAll(
+                    map(
+                      (m: {
+                        name: string;
+                        fn: { sp: SpanAt; params: LamParam[]; body: Expr };
+                        ns: SpanAt;
+                        annot: Option<TypeExpr>;
+                        sp: SpanAt;
+                      }) => m.name,
+                      wanted,
                     ),
-                  );
-                  return (
-                    length(caps) !==
-                      length(
-                        _Array_dedupe(
-                          map(
-                            (ct: [string, Option<Ty>]) => (([n, ,]: [string, Option<Ty>]) => n)(ct),
-                            caps,
-                          ),
+                    g.name,
+                  ),
+                );
+                return (
+                  length(caps) !==
+                    length(
+                      _Array_dedupe(
+                        map(
+                          (ct: [string, Option<Ty>]) => (([n, ,]: [string, Option<Ty>]) => n)(ct),
+                          caps,
                         ),
-                      ) ||
-                    _Option_isSome(
-                      _Array_find(
-                        (ct: [string, Option<Ty>]) =>
-                          (([n, t]: [string, Option<Ty>]) =>
-                            _Option_isNone(t) ||
-                            (_Set_has(n, hidden) && _Array_contains(n, names)))(ct),
-                        caps,
                       ),
-                    )
-                  );
-                },
-                wanted,
-              ),
+                    ) ||
+                  _Array_some(
+                    (ct: [string, Option<Ty>]) =>
+                      (([n, t]: [string, Option<Ty>]) =>
+                        _Option_isNone(t) || (_Set_has(n, hidden) && _Array_contains(n, names)))(
+                        ct,
+                      ),
+                    caps,
+                  )
+                );
+              },
+              wanted,
             );
             const picked: {
               fn: { sp: SpanAt; params: LamParam[]; body: Expr };
@@ -2795,8 +2786,8 @@ const monomorphize$ = (
           }
         })();
         return (
-          !_Option_isSome(_Array_find((v: number) => _Set_has(v, free.tv), sc.vars)) &&
-          !_Option_isSome(_Array_find((v: number) => _Set_has(v, free.rv), sc.rvars))
+          !_Array_some((v: number) => _Set_has(v, free.tv), sc.vars) &&
+          !_Array_some((v: number) => _Set_has(v, free.rv), sc.rvars)
         );
       }
       case "None": {

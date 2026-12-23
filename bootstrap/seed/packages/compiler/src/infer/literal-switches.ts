@@ -11,14 +11,13 @@ import {
   None,
   Some,
   _Array_append,
-  _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_some,
   _Map_get,
   _Map_getOr,
   _Map_set,
   _Option_isNone,
-  _Option_isSome,
   _Option_map,
   _Option_match,
   _PMap,
@@ -113,8 +112,7 @@ const hasString: (p: Pattern) => boolean = (p: Pattern) => {
     }
   }
 };
-const anyString: (pats: Pattern[]) => boolean = (pats: Pattern[]) =>
-  _Option_isSome(_Array_find(hasString, pats));
+const anyString: (pats: Pattern[]) => boolean = (pats: Pattern[]) => _Array_some(hasString, pats);
 const hasCatchAllArm: (arms: MatchArm[]) => boolean = (arms: MatchArm[]) =>
   ((_v) =>
     _v._tag === "Some" && _v.value.pattern._tag === "PWild" && _v.value.guard._tag === "None"

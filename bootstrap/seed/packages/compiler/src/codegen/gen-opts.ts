@@ -59,13 +59,12 @@ import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
-  _Array_find,
+  _Array_every,
   _Array_prepend,
   _Map_fromEntries,
   _Map_get,
   _Map_has,
   _Option_flatMap,
-  _Option_isNone,
   _Option_isSome,
   _Option_map,
   _Set_fromArray,
@@ -139,7 +138,7 @@ export const isPrimTy: (t: Ty) => boolean = (t: Ty) =>
           : _v._tag === "TySingleton"
             ? true
             : _v._tag === "TyOneOf"
-              ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isPrimTy(m), members)))(_v)
+              ? (({ members }) => _Array_every((m: Ty) => isPrimTy(m), members))(_v)
               : false)(t);
 /**
  * `isPrimTy` without `bool`. TypeScript narrows a `bool` operand to `true`
@@ -153,7 +152,7 @@ export const isTsPrimTy: (t: Ty) => boolean = (t: Ty) =>
       : _v._tag === "TySingleton" && _v.base === "bool"
         ? false
         : _v._tag === "TyOneOf"
-          ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isTsPrimTy(m), members)))(_v)
+          ? (({ members }) => _Array_every((m: Ty) => isTsPrimTy(m), members))(_v)
           : isPrimTy(t))(t);
 /**
  * The `primOperand` hook (ADR 0171): does inference type the node at this

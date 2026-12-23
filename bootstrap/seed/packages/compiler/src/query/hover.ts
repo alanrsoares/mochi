@@ -18,10 +18,10 @@ import {
   _Array_find,
   _Array_flatMap,
   _Array_prepend,
+  _Array_some,
   _Map_get,
   _Map_getOr,
   _Option_flatMap,
-  _Option_isSome,
   _Option_map,
   _Option_match,
   _curry,
@@ -100,9 +100,7 @@ const isGt: (t: LocTok) => boolean = (t: LocTok) => {
 };
 const composes = (toks: LocTok[], at: LocTok): boolean =>
   isGt(at) &&
-  _Option_isSome(
-    _Array_find((t: LocTok) => isGt(t) && (t.start === at.end || t.end === at.start), toks),
-  );
+  _Array_some((t: LocTok) => isGt(t) && (t.start === at.end || t.end === at.start), toks);
 const tokenHoverAt$ = (toks: LocTok[], offset: number): Option<Hover> => {
   const $match = _Array_find((t: LocTok) => inside(offset, { start: t.start, end: t.end }), toks);
   switch ($match._tag) {

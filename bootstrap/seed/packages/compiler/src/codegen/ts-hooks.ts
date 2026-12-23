@@ -16,10 +16,11 @@ import type { Option, Result } from "@mochi/compiler/runtime";
 import {
   None,
   Some,
-  _Array_find,
+  _Array_every,
   _Array_flatMap,
   _Array_get,
   _Array_range,
+  _Array_some,
   _List_concat,
   _Map_fromEntries,
   _Map_get,
@@ -27,8 +28,6 @@ import {
   _Map_has,
   _Option_exists,
   _Option_flatMap,
-  _Option_isNone,
-  _Option_isSome,
   _Option_map,
   _Option_match,
   _Set_has,
@@ -63,11 +62,9 @@ import { ctorFactoryTs } from "./ts-decls";
  */
 const nameable = (t: Ty, env: TsEnv): Option<string> => {
   const free: VarSets = collect(t, emptyVarSets);
-  return _Option_isNone(
-    _Array_find(
-      (id: number) => !_Map_has(id, env.vars),
-      _Set_toArray(_Set_union(free.tv, free.rv)),
-    ),
+  return _Array_every(
+    (id: number) => _Map_has(id, env.vars),
+    _Set_toArray(_Set_union(free.tv, free.rv)),
   )
     ? (Some(tsOf(t, env)) as Option<string>)
     : (None as Option<string>);
@@ -98,11 +95,9 @@ const hasPhantomResult: <A>(sc: { ty: Ty; vars: number[] } & A, n: number) => bo
             ((seen: VarSets) =>
               ((inResult: Set<number>) =>
                 length(args) === n &&
-                _Option_isSome(
-                  _Array_find(
-                    (id: number) => _Set_has(id, inResult) && !_Set_has(id, seen.tv),
-                    sc.vars,
-                  ),
+                _Array_some(
+                  (id: number) => _Set_has(id, inResult) && !_Set_has(id, seen.tv),
+                  sc.vars,
                 ))(collect(ret, emptyVarSets).tv))(
               reduce(
                 _curry(2, (acc: VarSets, a: Ty) => collect(a, acc)),
