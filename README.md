@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/docs/public/illustrations/mochi_coder_mascot.jpg" alt="mochi mascot at the keyboard" width="720" />
+<img src="apps/docs/public/illustrations/mochi_coder_mascot.webp" alt="mochi mascot at the keyboard" width="720" />
 
 <h1>mochi</h1>
 
@@ -21,7 +21,7 @@ the compiler's own passes rather than a separate model of your code. Write
 ([ADR 0044](docs/adr/0044-let-binding-type-annotations.md)).
 
 <div align="center">
-<img src="apps/docs/public/illustrations/mochi_compiler_magic.jpg" alt="mochi compiling to JS and TS with zero errors" width="560" />
+<img src="apps/docs/public/illustrations/mochi_compiler_magic.webp" alt="mochi compiling to JS and TS with zero errors" width="560" />
 </div>
 
 ## One language, two clean outputs

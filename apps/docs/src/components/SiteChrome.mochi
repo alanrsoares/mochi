@@ -1,67 +1,120 @@
 "use open"
 
-// Shared site chrome — the leaf blocks every page's header/footer repeats
-// (brand link, GitHub link, active-nav marker, footer). Page headers keep
-// their own layout (landing is sticky h-14, playground compact h-12); the
-// duplicated pieces live here once.
+// The header and the footer that every page has.
 import { Icon } from "../host/icon.host"
+import { ColorSchemeToggle } from "../host/widgets.host"
+import { logoUrl, siteHrefs } from "../lib/site-hrefs"
 import { NavLink } from "../ui/primitives"
+import { HeaderBadge } from "./HeaderBadge"
 
 export let githubUrl = "https://github.com/alanrsoares/mochi"
 
-export type BrandLinkProps = { compact: bool, href: string, logo: string }
+type NavItem = { id: string, label: string, href: string }
 
-/// Logo + wordmark link. `compact` fits the playground's h-12 header.
-export let BrandLink : BrandLinkProps -> VNode = props =>
-  props.compact
-    ? <a href={props.href} className="flex items-center gap-2.5 no-underline">
-      <img
-        src={props.logo}
-        alt=""
-        className="h-7 w-7 rounded-full object-contain"
-      />
-      <span
-        className="font-bold font-display text-base text-ink tracking-tight"
-      >
-        {"mochi"}
-      </span>
-    </a>
-    : <a href={props.href} className="flex items-center gap-3 no-underline">
-      <img
-        src={props.logo}
-        alt=""
-        className="h-8 w-8 rounded-full object-contain"
-      />
-      <span className="font-bold font-display text-ink text-lg tracking-tight">
-        {"mochi"}
-      </span>
-    </a>
+let navItems : [NavItem] = [
+  { id: "playground", label: "Playground", href: siteHrefs.playground },
+  { id: "about", label: "About", href: siteHrefs.about }
+]
 
-/// Plain nav-style GitHub repo link (icon + label).
-export let GithubLink : () -> VNode = () =>
+let itemClass = active =>
+  active
+    ? "font-semibold text-ink underline decoration-2 decoration-fur underline-offset-8"
+    : "text-mute transition-colors hover:text-ink"
+
+let NavItems = props =>
+  <ul className={props.className}>
+    {map(
+      item =>
+        <li key={item.id}>
+          {item.id == props.current
+            ? <a
+              href={item.href}
+              ariaCurrent="page"
+              className={"block py-2 " ++ itemClass(true)}
+            >
+              {item.label}
+            </a>
+            : <a href={item.href} className={"block py-2 " ++ itemClass(false)}>
+              {item.label}
+            </a>}
+        </li>,
+      navItems
+    )}
+  </ul>
+
+let BrandLink = _ =>
   <a
-    href={githubUrl}
-    target="_blank"
-    rel="noreferrer"
-    className="inline-flex items-center gap-1.5 transition-colors hover:text-fur-deep"
+    href={siteHrefs.home}
+    className="flex items-center gap-2.5 rounded-full focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-4"
   >
-    <Icon name="github" className="size-3.5 shrink-0" />
-    <span>{"GitHub"}</span>
+    <img
+      src={logoUrl}
+      alt=""
+      width={32}
+      height={32}
+      className="size-8 object-contain"
+    />
+    <span className="font-bold font-display text-ink text-lg tracking-tight">
+      {"mochi"}
+    </span>
   </a>
 
-export type ActiveNavItemProps = { label: string }
+let GithubLink = _ =>
+  <a
+    href={githubUrl}
+    ariaLabel="Mochi on GitHub"
+    title="GitHub"
+    className="inline-flex size-8 items-center justify-center rounded-full text-ink transition-colors hover:text-fur-deep focus-visible:outline-2 focus-visible:outline-fur"
+  >
+    <Icon name="github" className="size-5" />
+  </a>
 
-/// Current-page marker in the nav.
-export let ActiveNavItem : ActiveNavItemProps -> VNode = props =>
-  <span className="border-fur border-b-2 pb-0.5 font-semibold text-fur-deep">
-    {props.label}
-  </span>
+/// A `details` element, so it opens with no script.
+let PhoneMenu = props =>
+  <details className="relative sm:hidden">
+    <summary
+      ariaLabel="Menu"
+      className="inline-flex size-8 cursor-pointer list-none items-center justify-center rounded-full text-ink focus-visible:outline-2 focus-visible:outline-fur [&::-webkit-details-marker]:hidden"
+    >
+      <Icon name="menu" className="size-5" />
+    </summary>
+    <nav
+      ariaLabel="Main"
+      className="absolute top-11 right-0 z-50 w-52 rounded-panel border-2 border-line-strong bg-foam px-5 py-3 shadow-soft"
+    >
+      <NavItems current={props.current} className="text-base" />
+    </nav>
+  </details>
 
-export type SiteFooterProps = {
-  logo: string,
-  linkHref: string,
-  linkLabel: string
-}
+/// `current` is the id of the page's nav item, or `""`. `wide` uses the full
+/// width of the window, for the playground.
+export type SiteHeaderProps = { current: string, wide: bool }
+
+export let SiteHeader : SiteHeaderProps -> VNode = props =>
+  <header
+    className="sticky top-0 z-50 shrink-0 border-line border-b-2 bg-paper/95 backdrop-blur-md"
+  >
+    <div
+      className={"flex h-14 items-center gap-4 px-4 sm:px-6 "
+        ++ (props.wide ? "" : "mx-auto max-w-6xl")}
+    >
+      <BrandLink />
+      <HeaderBadge label="pre-release" className="hidden md:inline-flex" />
+      <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <nav ariaLabel="Main" className="hidden sm:block">
+          <NavItems
+            current={props.current}
+            className="mr-3 flex items-center gap-6 text-sm"
+          />
+        </nav>
+        <ColorSchemeToggle />
+        <GithubLink />
+        <PhoneMenu current={props.current} />
+      </div>
+    </div>
+  </header>
+
+export type SiteFooterProps = { linkHref: string, linkLabel: string }
 
 /// Shared footer: brand mark + one outbound link.
 export let SiteFooter : SiteFooterProps -> VNode = props =>
@@ -71,7 +124,9 @@ export let SiteFooter : SiteFooterProps -> VNode = props =>
     >
       <div className="flex items-center gap-3">
         <img
-          src={props.logo}
+          src={logoUrl}
+          width={24}
+          height={24}
           alt=""
           className="h-6 w-6 rounded-full object-contain"
         />

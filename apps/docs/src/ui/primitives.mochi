@@ -30,15 +30,9 @@ export let BadgePulse = tw.aside(
 
 export let NavLink = tw.a("hover:text-fur-deep transition-colors")
 
-export let GhostPill = tw.a(
-  "inline-flex items-center gap-1.5 px-3 py-1.5 text-ink border-2"
-    ++ " border-line-strong rounded-full hover:border-fur hover:bg-foam"
-    ++ " transition-colors font-semibold"
-)
-
 export let CtaPill = tw.a(
-  "inline-flex items-center gap-1.5 px-5 py-2.5 bg-fur hover:bg-fur-deep"
-    ++ " text-paper font-bold rounded-full shadow-cta transition-colors"
+  "inline-flex items-center gap-1.5 px-5 py-2.5 bg-fur hover:bg-fur/85"
+    ++ " text-on-fur font-bold rounded-full shadow-cta transition-colors"
     ++ " focus-visible:outline-2 focus-visible:outline-bao"
     ++ " focus-visible:outline-offset-2"
 )
@@ -125,7 +119,7 @@ export let SegTab = tw.button(
   "rounded-full px-3 py-1 font-mono font-semibold text-2xs transition-colors",
   {
     variants: {
-      $active: { on: "bg-fur text-paper", off: "text-mute hover:text-ink" }
+      $active: { on: "bg-fur text-on-fur", off: "text-mute hover:text-ink" }
     },
     defaultVariants: { $active: "off" }
   }
@@ -157,8 +151,8 @@ export let ToolBtn = tw.button(
 
 export let ToolBtnSolid = tw.button(
   "inline-flex items-center gap-1.5 rounded-full border-2 border-fur bg-fur"
-    ++ " px-3.5 py-1.5 font-mono text-2xs font-semibold text-paper"
-    ++ " transition-colors hover:bg-fur-deep focus-visible:outline-2"
+    ++ " px-3.5 py-1.5 font-mono text-2xs font-semibold text-on-fur"
+    ++ " transition-colors hover:bg-fur/85 focus-visible:outline-2"
     ++ " focus-visible:outline-bao focus-visible:outline-offset-2"
 )
 

@@ -2,34 +2,15 @@
 
 // Full-viewport playground shell — ReScript try IA, mochi chrome.
 // Playground stays TSX (compile / hooks / imperative preview host).
-import { Playground, ColorSchemeToggle } from "../host/widgets.host"
-import { ActiveNavItem, BrandLink, GithubLink } from "../components/SiteChrome"
+import { Playground } from "../host/widgets.host"
+import { SiteHeader } from "../components/SiteChrome"
 
-export type Props = { logo: string, homeHref: string }
+export type Props = {}
 
-export let PlaygroundPage : Props -> VNode = props =>
+export let PlaygroundPage : Props -> VNode = _ =>
   <div
     className="site-grain flex h-dvh flex-col overflow-hidden bg-paper text-ink"
   >
-    <header
-      className="z-50 shrink-0 border-line border-b-2 bg-paper/90 backdrop-blur-md"
-    >
-      <div
-        className="flex h-12 items-center justify-between gap-4 px-4 sm:px-6"
-      >
-        <BrandLink href={props.homeHref} logo={props.logo} compact={true} />
-        <nav className="flex items-center gap-3 font-mono text-mute text-xs">
-          <a
-            href={props.homeHref}
-            className="transition-colors hover:text-fur-deep"
-          >
-            {"Docs"}
-          </a>
-          <ActiveNavItem label="Playground" />
-          <ColorSchemeToggle />
-          <GithubLink />
-        </nav>
-      </div>
-    </header>
+    <SiteHeader current="playground" wide={true} />
     <main className="flex min-h-0 flex-1 flex-col"><Playground /></main>
   </div>

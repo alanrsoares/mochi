@@ -6,13 +6,10 @@ import codeEmitTs from "./examples/emit-shape.ts.txt?raw";
 import codeJsx from "./examples/jsx.mochi?raw";
 import codeRecords from "./examples/records.mochi?raw";
 import codeVariants from "./examples/variants.mochi?raw";
-import { logoUrl, mountPage, siteHrefs } from "./lib/site";
+import { mountPage } from "./lib/site";
 
 mountPage(
   <App
-    logo={logoUrl}
-    playgroundHref={siteHrefs.playground}
-    aboutHref={siteHrefs.about}
     codeVariants={codeVariants}
     codeRecords={codeRecords}
     codeJsx={codeJsx}

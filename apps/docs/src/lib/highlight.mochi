@@ -74,7 +74,7 @@ export let tokenClass = kind => switch kind {
   | "number" => "text-code-number font-bold"
   | "comment" => "text-mute italic"
   | "jsx" => "text-lavender-deep font-bold"
-  | "operator" => "text-fur-deep/80"
+  | "operator" => "text-fur-deep"
   | "punctuation" => "text-mute"
   | _ => "text-ink"
 }
