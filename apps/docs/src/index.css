@@ -266,7 +266,11 @@ html[data-theme="dark"] .site-grain::before {
       vertical-align: top;
     }
     & code {
-      white-space: nowrap;
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+      @media (width >= 40rem) {
+        white-space: nowrap;
+      }
     }
   }
 }

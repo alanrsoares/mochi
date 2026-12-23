@@ -1,0 +1,36 @@
+Run the commands from the root of the repository with `bun run mochi`.
+
+| Command | What it does |
+|---|---|
+| `mochi app.mochi` | prints JavaScript |
+| `mochi ts app.mochi` | prints TypeScript |
+| `mochi dts app.mochi` | prints the type declarations |
+| `mochi build app.mochi` | compiles the file and its imports, and writes a `.js` beside each one |
+| `mochi fmt app.mochi` | prints the formatted source |
+| `mochi codemod edit.ts --write "src/**/*.mochi"` | changes source files with a script |
+
+A command that finds an error prints it with its position, and exits with a code that is not zero.
+
+## `build`
+
+| Option | Effect |
+|---|---|
+| `--emit=ts` | writes TypeScript in place of JavaScript |
+| `--emit=wasm` | writes one [WebAssembly](webassembly) module |
+| `--watch` | builds again after each change, with `--emit=wasm` |
+
+## `fmt`
+
+`--write` changes the file. The formatter has no options. It works on a file that has type errors, because it reads only the syntax.
+
+## `dts`
+
+`dts --write src` writes a declaration beside each module of a folder. See [Use Mochi from TypeScript](typescript).
+
+## `codemod`
+
+The script is a TypeScript module. It gets the syntax tree of each file and returns a new one. `--write` changes the files. Without it, the command only reports the files that would change, and `--check` also fails if there are any.
+
+## Names that Mochi does not know
+
+A name with no definition is an error, so a typing mistake does not reach the browser. To use names that JavaScript has, declare an [extern](externs). `--open`, or the line `"use open"` at the top of a file, turns the check off.

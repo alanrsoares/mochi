@@ -74,6 +74,42 @@ export let Sample : SampleProps -> VNode = props =>
       </details>}
   </figure>
 
+type NotePart = { text: string, code: bool }
+type PreludeRow = {
+  id: string,
+  name: string,
+  signature: string,
+  note: [NotePart]
+}
+export type PreludeListProps = { rows: [PreludeRow] }
+
+/// The names of one part of the prelude, each with its type and what it does.
+export let PreludeList : PreludeListProps -> VNode = props =>
+  <dl className="my-6 divide-y divide-line border-line border-y">
+    {map(
+      row =>
+        <div id={row.id} className="py-3 scroll-mt-20">
+          <dt className="font-mono text-sm leading-relaxed">
+            <a
+              href={"#" ++ row.id}
+              className="font-semibold text-ink hover:underline"
+            >
+              {row.name}
+            </a>
+            <span className="text-mute">{" : " ++ row.signature}</span>
+          </dt>
+          <dd className="mt-1 text-ink text-sm">
+            {map(
+              part =>
+                part.code ? <code>{part.text}</code> : <span>{part.text}</span>,
+              row.note
+            )}
+          </dd>
+        </div>,
+      props.rows
+    )}
+  </dl>
+
 let Sidebar = props =>
   <div className="space-y-7">
     {map(

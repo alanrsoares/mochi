@@ -34,6 +34,7 @@ The generator compiles each sample, and a problem fails the docs gate:
 | `mochi` | It compiles. `// => value` states the value of the binding before it, and the generator evaluates it. |
 | `mochi,fail` | It does not compile. The page shows the message of the compiler. |
 | `mochi:name.mochi` | A file. The files of one page are checked as one program. |
+| `prelude` | A name of the prelude and its description on each line. The type comes from the compiler, and a name that has no entry is a problem. |
 
 A link to a page or a heading that does not exist also fails the gate.
 
