@@ -5,7 +5,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { groupLambda, localGroup, splitParams } from "../ast/names.mochi"
 import { pipeAsCall } from "../ast/pipe.mochi"
-import { exprSpan, patSpan } from "../ast/spans.mochi"
+import { exprSpan, patSpan, typeSpan } from "../ast/spans.mochi"
 import { slotExpr } from "../ast/walk.mochi"
 import { closestName } from "../errors/suggest.mochi"
 import {
@@ -16,7 +16,6 @@ import * as Env from "./infer-ctx.mochi"
 import {
   fitsAt,
   lowerAnnot,
-  pinTo,
   unifyAt,
   withEnv,
   withLets
@@ -705,7 +704,7 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
           }
       | _ => let? (valT, st1) = ctx->inferExpr(value, st) in
         let? (pinned, st2) = switch annot {
-          | Some(te) => ctx->pinTo(te, valT, st1)
+          | Some(te) => ctx->pinTo(te, value, valT, st1)
           | None => Ok((valT, st1))
         } in
         let widen = switch annot { | Some(_) => false | None => true } in
@@ -824,26 +823,68 @@ let inferDo = (ctx: Env.Ctx, exprs, st: Types.St) => switch exprs {
 /// solved.
 type MemberErr = { err: Errors.IErr, st: Types.St }
 
-// One member's body, unified with its pre-bound self var and pinned to its
-// annotation. Returns the type to generalize, or the member's failure.
+/// `t`, the type of `value`, pinned to a binding's annotation (ADR 0044, 0081).
+/// Do this before the binding generalizes: a literal against a union then keeps
+/// the union and does not widen to `string`.
+let pinTo = (ctx: Env.Ctx, te, value, t, st: Types.St) =>
+  let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
+    ctx->fitsValue(value, t, annotT, st1, typeSpan(te))
+      |> Result.map(st2 => (annotT, st2))
+
+// `fitsAt` for the type of `value`. What a lambda returns may leave out an
+// optional field too (ADR 0270). The lambda then has the expected type, so each
+// backend makes that type where the lambda returns.
+let fitsValue = (ctx: Env.Ctx, value, actual, expected, st: Types.St, sp) => switch value {
+  | Ast.ELambda(params, body, lamSpan) => let (posParams, labParams) = splitParams(
+      params
+    ) in
+    let labels = Array.length(labParams) == 0 ? 0 : 1 in
+    let arity = max(1, Array.length(posParams) + labels) in
+      ctx->fitsReturn(arity, body, actual, expected, st, sp)
+        |> Result.map(st1 => recordAt(lamSpan, expected, st1))
+  | _ => ctx->fitsAt(actual, expected, st, sp)
+}
+
+// `fitsValue` for the body of a lambda, after its `arity` parameters.
+let fitsReturn = (ctx: Env.Ctx, arity, body, actual, expected, st: Types.St, sp) =>
+  arity == 0
+    ? ctx->fitsValue(body, actual, expected, st, sp)
+    : switch (resolve(actual, st), resolve(expected, st)) {
+      | (TyFn(af, at), TyFn(ef, et)) => let? st1 = ctx->unifyAt(
+          af,
+          ef,
+          st,
+          sp
+        ) in
+          ctx->fitsReturn(arity - 1, body, at, et, st1, sp)
+      | _ => ctx->fitsAt(actual, expected, st, sp)
+    }
+
+// One member's body, pinned to its annotation and unified with its pre-bound
+// self var. Returns the type to generalize, or the member's failure.
 let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.Span -> Types.St -> Result<(Types.Ty, Types.St), MemberErr> = (ctx, name, annot, value, span, st) => switch ctx->inferExpr(value, st) {
   | Err(e) => Err({ err: e, st })
-  | Ok((t, st1)) => switch Map.get(name, ctx.env) {
-      | None => Err(
-          {
-            err: typeErr("internal: missing self-binding for '${name}'", span),
-            st: st1
+  | Ok((t, st1)) => let pinned = switch annot {
+      | Some(te) => ctx->pinTo(te, value, t, st1)
+      | None => Ok((t, st1))
+    } in
+      switch pinned {
+        | Err(e) => Err({ err: e, st: st1 })
+        | Ok((pinnedT, st2)) => switch Map.get(name, ctx.env) {
+            | None => Err(
+                {
+                  err: typeErr(
+                    "internal: missing self-binding for '${name}'",
+                    span
+                  ),
+                  st: st2
+                }
+              )
+            | Some(selfSc) => ctx->unifyAt(selfSc.ty, pinnedT, st2, span)
+                |> Result.map(st3 => (pinnedT, st3))
+                |> Result.mapErr(e => { err: e, st: st2 })
           }
-        )
-      | Some(selfSc) => switch ctx->unifyAt(selfSc.ty, t, st1, span) {
-          | Err(e) => Err({ err: e, st: st1 })
-          | Ok(st2) => switch annot {
-              | Some(te) => ctx->pinTo(te, t, st2)
-                  |> Result.mapErr(e => { err: e, st: st2 })
-              | None => Ok((t, st2))
-            }
-        }
-    }
+      }
 }
 
 // Collect-and-continue per member (ADR 0004 §3): a failed member records its

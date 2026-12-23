@@ -44,7 +44,6 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
-  _Result_match,
   _Set_has,
   _Str_startsWith,
   _curry,
@@ -69,17 +68,18 @@ import {
   filter,
   length,
   map,
+  max,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { groupLambda, localGroup, splitParams } from "../ast/names";
 import { pipeAsCall } from "../ast/pipe";
-import { exprSpan, patSpan } from "../ast/spans";
+import { exprSpan, patSpan, typeSpan } from "../ast/spans";
 import { slotExpr } from "../ast/walk";
 import { closestName } from "../errors/suggest";
 import { inferCallHooksOf, runInferCallHooks } from "../extensions/extensions";
 import * as Env from "./infer-ctx";
-import { fitsAt, lowerAnnot, pinTo, unifyAt, withEnv, withLets } from "./infer-ctx";
+import { fitsAt, lowerAnnot, unifyAt, withEnv, withLets } from "./infer-ctx";
 import * as Errors from "./infer-err";
 import { noErrs, typeErr, typeErrHelp, typeErrSuggest } from "./infer-err";
 import {
@@ -1300,7 +1300,7 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
                 _Option_match(
                   annot,
                   () => Ok(_tuple(valT, st1)) as Result<[Ty, St], IErr>,
-                  (te) => pinTo(ctx, te, valT, st1),
+                  (te) => pinTo(ctx, te, value, valT, st1),
                 ),
               ),
             inferExpr$(ctx, value, st),
@@ -1464,6 +1464,69 @@ const inferDo = (ctx: Ctx, exprs: Expr[], st: St): Result<[Ty, St], IErr> =>
               throw new Error("non-exhaustive match");
             })())(exprs);
 
+/**
+ * `t`, the type of `value`, pinned to a binding's annotation (ADR 0044, 0081).
+ * Do this before the binding generalizes: a literal against a union then keeps
+ * the union and does not widen to `string`.
+ */
+const pinTo = (ctx: Ctx, te: TypeExpr, value: Expr, t: Ty, st: St): Result<[Ty, St], IErr> =>
+  (([annotT, , st1]: [Ty, Map<string, Ty>, St]) =>
+    _Result_map(
+      (st2: St) => _tuple(annotT, st2),
+      fitsValue(ctx, value, t, annotT, st1, typeSpan(te)),
+    ))(lowerAnnot(ctx, te, new Map<string, Ty>(), st));
+const fitsValue = (
+  ctx: Ctx,
+  value: Expr,
+  actual: Ty,
+  expected: Ty,
+  st: St,
+  sp: SpanAt,
+): Result<St, IErr> => {
+  const $match = value;
+  switch ($match._tag) {
+    case "ELambda": {
+      const { params, body, span: lamSpan } = $match;
+      return (([posParams, labParams]: [LamParam[], LamParam[]]) => {
+        const labels: number = length(labParams) === 0 ? 0 : 1;
+        const arity: number = max(1, length(posParams) + labels);
+        return _Result_map(
+          (st1: St) => recordAt(lamSpan, expected, st1),
+          fitsReturn(ctx, arity, body, actual, expected, st, sp),
+        );
+      })(splitParams(params));
+    }
+    default: {
+      return fitsAt(ctx, actual, expected, st, sp);
+    }
+  }
+};
+const fitsReturn = (
+  ctx: Ctx,
+  arity: number,
+  body: Expr,
+  actual: Ty,
+  expected: Ty,
+  st: St,
+  sp: SpanAt,
+): Result<St, IErr> =>
+  arity === 0
+    ? fitsValue(ctx, body, actual, expected, st, sp)
+    : ((_v) =>
+        _v[0]._tag === "TyFn" && _v[1]._tag === "TyFn"
+          ? (([{ from: af, to: at }, { from: ef, to: et }]) =>
+              _Result_flatMap(
+                (st1) => fitsReturn(ctx, arity - 1, body, at, et, st1, sp),
+                unifyAt(ctx, af, ef, st, sp),
+              ))(
+              _v as [
+                Extract<[Ty, Ty][0], { _tag: "TyFn" }>,
+                Extract<[Ty, Ty][1], { _tag: "TyFn" }>,
+              ],
+            )
+          : fitsAt(ctx, actual, expected, st, sp))(
+        _tuple(resolve(actual, st), resolve(expected, st)),
+      );
 const inferMember = (
   ctx: Ctx,
   name: string,
@@ -1477,44 +1540,36 @@ const inferMember = (
       ? (({ error: e }) => Err({ err: e, st: st }) as Result<[Ty, St], MemberErr>)(_v)
       : _v._tag === "Ok"
         ? (({ value: [t, st1] }) =>
-            _Option_match(
-              _Map_get(name, ctx.env),
-              () =>
-                Err({
-                  err: typeErr(`internal: missing self-binding for '${name}'`, span),
-                  st: st1,
-                }) as Result<[Ty, St], MemberErr>,
-              (selfSc) => {
-                const $match = unifyAt(ctx, selfSc.ty, t, st1, span);
-                switch ($match._tag) {
-                  case "Err": {
-                    const { error: e } = $match;
-                    return Err({ err: e, st: st1 }) as Result<[Ty, St], MemberErr>;
-                  }
-                  case "Ok": {
-                    const { value: st2 } = $match;
-                    const $match$ = annot;
-                    switch ($match$._tag) {
-                      case "Some": {
-                        const { value: te } = $match$;
-                        return _Result_mapErr(
-                          (e: IErr) => ({ err: e, st: st2 }),
-                          pinTo(ctx, te, t, st2),
-                        );
-                      }
-                      case "None": {
-                        return Ok(_tuple(t, st2)) as Result<[Ty, St], MemberErr>;
-                      }
-                      default: {
+            ((pinned: Result<[Ty, St], IErr>) =>
+              ((_v) =>
+                _v._tag === "Err"
+                  ? (({ error: e }) => Err({ err: e, st: st1 }) as Result<[Ty, St], MemberErr>)(_v)
+                  : _v._tag === "Ok"
+                    ? (({ value: [pinnedT, st2] }) =>
+                        _Option_match(
+                          _Map_get(name, ctx.env),
+                          () =>
+                            Err({
+                              err: typeErr(`internal: missing self-binding for '${name}'`, span),
+                              st: st2,
+                            }) as Result<[Ty, St], MemberErr>,
+                          (selfSc) =>
+                            _Result_mapErr(
+                              (e: IErr) => ({ err: e, st: st2 }),
+                              _Result_map(
+                                (st3: St) => _tuple(pinnedT, st3),
+                                unifyAt(ctx, selfSc.ty, pinnedT, st2, span),
+                              ),
+                            ),
+                        ))(_v as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>)
+                    : (() => {
                         throw new Error("non-exhaustive match");
-                      }
-                    }
-                  }
-                  default: {
-                    throw new Error("non-exhaustive match");
-                  }
-                }
-              },
+                      })())(pinned))(
+              _Option_match(
+                annot,
+                () => Ok(_tuple(t, st1)) as Result<[Ty, St], IErr>,
+                (te) => pinTo(ctx, te, value, t, st1),
+              ),
             ))(_v as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>)
         : (() => {
             throw new Error("non-exhaustive match");

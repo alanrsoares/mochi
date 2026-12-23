@@ -416,6 +416,17 @@ let pair = (a: Size, b: Option<Size>) => switch (a, b) { | (_, None) => 0 | ("sm
 let out = (pixels("small"), pixels("large"), area(Box("large", 2)), area(Dot), pair("large", Some("small")), pair("small", None))`,
   ),
   inline(
+    "a lambda returns a record with an optional field",
+    `type Item = { label: string, detail?: string }
+let item : string -> number -> Item = (label, n) => { label, detail: show(n) }
+let curried : string -> number -> Item = label => n => { label, detail: show(n) }
+let bare : string -> Item = label => { label }
+let each : Option<string> -> Item = o => switch o { | Some(d) => { label: "s", detail: d } | None => { label: "n", detail: "none" } }
+let local = (k: number) => let f : string -> Item = label => { label, detail: show(k) } in Array.map(f, ["a", "b"]) |> Array.map((i: Item) => i.detail)
+let part = item("p")
+let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b").detail, each(Some("d")).detail, local(4))`,
+  ),
+  inline(
     "labeled params with defaults",
     `let f = (~tone: string = "rose", ~size?: number) => (tone, size)
 let a = f()

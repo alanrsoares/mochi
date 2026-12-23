@@ -79,6 +79,18 @@ let greet = (user: User) => "Hello, ${user.name}"
 let a = greet(ada) // => "Hello, Ada"
 ```
 
+A field with `?` may be absent. When you read it, you get an `Option`:
+
+```mochi
+type Item = { label: string, detail?: string }
+
+let plain : string -> Item = label => { label }
+let full : string -> string -> Item = (label, detail) => { label, detail }
+
+let a = plain("tea").detail // => None
+let b = full("tea", "green").detail // => Some("green")
+```
+
 Type names and type parameters start with a capital letter. A parameter goes in angle brackets:
 
 ```mochi
