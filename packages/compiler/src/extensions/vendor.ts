@@ -9,6 +9,8 @@ import * as seedModule from "../../../../bootstrap/seed/syntax.bundle.mjs";
 const seed = seedModule as unknown as SeedVendorHooks;
 
 export const inferPreactCall = seed.inferPreactCall;
+export const inferReReducedCall = seed.inferReReducedCall;
+export const reReducedDts = seed.reReducedDts;
 export const inferStyledCvaCall = seed.inferStyledCvaCall;
 export const reflowClassStrings = seed.reflowClassStrings;
 export const styledCvaDts = seed.styledCvaDts;

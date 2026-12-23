@@ -316,15 +316,31 @@ export type SeedVendorHooks = {
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & D,
   ) => Result<Option<[Ty, St]>, BoundErr>;
+  inferReReducedCall: <A, B>(
+    fn: Expr,
+    args: Expr[],
+    _origin: A,
+    st: St,
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+    } & B,
+  ) => Result<Option<[Ty, St]>, IErr>;
+  reReducedDts: <A, B>(
+    _name: A,
+    value: Expr,
+    ty: Ty,
+    api: { tsType: (a: Ty) => string } & B,
+  ) => Option<string>;
   inferStyledCvaCall: <A, B, E, F>(
     fn: Expr,
     args: Expr[],
     _origin: A,
     st: { next: number } & E,
     api: {
-      inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], BoundErr>;
+      inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], IErr>;
     } & F,
-  ) => Result<Option<[Ty, { next: number } & E]>, BoundErr>;
+  ) => Result<Option<[Ty, { next: number } & E]>, IErr>;
   reflowClassStrings: (e: Expr) => Option<Expr>;
   styledCvaDts: <A, B, C>(_name: A, value: Expr, _ty: B, _api: C) => Option<string>;
 };

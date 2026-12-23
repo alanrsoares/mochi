@@ -11,6 +11,7 @@
 
 import { jsxPlugin } from "./plugins/jsx.mochi"
 import { preactPlugin } from "./plugins/preact.mochi"
+import { reReducedPlugin } from "./plugins/re-reduced.mochi"
 import { styledCvaPlugin } from "./plugins/styled-cva.mochi"
 
 let DEFAULT_PLUGINS = [jsxPlugin]
@@ -19,6 +20,7 @@ let DEFAULT_PLUGINS = [jsxPlugin]
 /// makes their hooks available to hosts without making the hooks part of the
 /// language's default surface.
 export let PREACT_PLUGIN = preactPlugin
+export let RE_REDUCED_PLUGIN = reReducedPlugin
 export let STYLED_CVA_PLUGIN = styledCvaPlugin
 
 /// A caller plugin named like builtin `b` takes its slot (ADR 0049).

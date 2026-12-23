@@ -40,6 +40,8 @@ const SYNTAX_EXPORTS = [
   "formatHooksFor",
   "mapChildren",
   "inferPreactCall",
+  "inferReReducedCall",
+  "reReducedDts",
   "inferStyledCvaCall",
   "reflowClassStrings",
   "styledCvaDts",
@@ -290,6 +292,10 @@ writeFileSync(
           {
             file: "packages/compiler/src/extensions/plugins/preact.ts",
             names: ["inferPreactCall"],
+          },
+          {
+            file: "packages/compiler/src/extensions/plugins/re-reduced.ts",
+            names: ["inferReReducedCall", "reReducedDts"],
           },
           {
             file: "packages/compiler/src/extensions/plugins/styled-cva.ts",

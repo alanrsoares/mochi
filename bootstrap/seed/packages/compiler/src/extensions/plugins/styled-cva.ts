@@ -1,6 +1,6 @@
 import type { Expr, Field } from "../../ast/ast";
 import type { Row, SpanAt, Ty } from "../../infer/types";
-import type { BoundErr } from "./jsx";
+import type { IErr } from "../../infer/infer-err";
 
 import type { Option, Result } from "@mochi/compiler/runtime";
 
@@ -119,9 +119,9 @@ export const inferStyledCvaCall: <A, B, E, F>(
   _origin: A,
   st: { next: number } & E,
   api: {
-    inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], BoundErr>;
+    inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], IErr>;
   } & F,
-) => Result<Option<[Ty, { next: number } & E]>, BoundErr> = _curry(
+) => Result<Option<[Ty, { next: number } & E]>, IErr> = _curry(
   5,
   <A, B, E, F>(
     fn: Expr,
@@ -129,12 +129,12 @@ export const inferStyledCvaCall: <A, B, E, F>(
     _origin: A,
     st: { next: number } & E,
     api: {
-      inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], BoundErr>;
+      inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], IErr>;
     } & F,
   ) =>
     ((_v) =>
       _v._tag === "None"
-        ? (Ok(None) as Result<Option<[Ty, { next: number } & E]>, BoundErr>)
+        ? (Ok(None) as Result<Option<[Ty, { next: number } & E]>, IErr>)
         : _v._tag === "Some"
           ? (({ value: [tag, span] }) =>
               !_Map_has(tag, intrinsicElements)
@@ -149,7 +149,7 @@ export const inferStyledCvaCall: <A, B, E, F>(
                       start: number;
                       title: string;
                     }[],
-                  }) as Result<Option<[Ty, { next: number } & E]>, BoundErr>)
+                  }) as Result<Option<[Ty, { next: number } & E]>, IErr>)
                 : _Result_map(
                     (st1: { next: number } & E) =>
                       (([open, st2]: [Row, { next: number } & E]) => {
