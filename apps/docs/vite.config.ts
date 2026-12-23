@@ -76,12 +76,26 @@ const manualWatch = (): Plugin => ({
   configureServer: (server) => {
     const sources = ["content", "manual"].map((dir) => path.resolve(import.meta.dirname, dir));
     server.watcher.add(sources);
-    server.watcher.on("change", (file) => {
-      if (!sources.some((dir) => file.startsWith(dir))) return;
+    let running = false;
+    let stale = false;
+    // One run at a time: two would write the same files, and the older could end last.
+    const generate = (): void => {
+      if (running) {
+        stale = true;
+        return;
+      }
+      running = true;
       execFile("bun", ["manual/generate.ts"], { cwd: import.meta.dirname }, (error) => {
-        if (error) server.config.logger.error(error.message);
+        running = false;
+        if (stale) {
+          stale = false;
+          generate();
+        } else if (error) server.config.logger.error(error.message);
         else server.ws.send({ type: "full-reload" });
       });
+    };
+    server.watcher.on("change", (file) => {
+      if (sources.some((dir) => file.startsWith(dir))) generate();
     });
   },
 });

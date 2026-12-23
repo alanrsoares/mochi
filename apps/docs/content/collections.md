@@ -69,7 +69,7 @@ let plums = stock |> Map.getOr(0, "plums") // => 0
 let after = stock |> Map.set("plums", 9) |> Map.keys // => ["apples", "pears", "plums"]
 ```
 
-Keys can be any type, also records and tuples. They are compared by their contents.
+Keys are compared by their contents, so a record or a tuple is a good key. A [lazy list](#lazy-lists) is not: comparing it stops the program. Make it an array with `toArray` first.
 
 `Dict` is a map with string keys that is a plain object in JavaScript. Use it for JSON-like data that you send to JavaScript.
 

@@ -6,7 +6,7 @@ export type Rendered = {
   readonly html: string;
   readonly headings: readonly Heading[];
   readonly fences: readonly Fence[];
-  /** Links to other manual pages, as written: `slug` or `slug#heading`. */
+  /** Links to other manual pages, as written: `slug`, `slug#heading` or `#heading`. */
   readonly links: readonly string[];
 };
 
@@ -52,8 +52,9 @@ export const renderMarkdown = (source: string, hrefOf: (link: string) => string)
       return fenceSlot(fences.length - 1);
     },
     link: (children, { href }) => {
-      const isPage = !/^([a-z]+:|#)/i.test(href);
-      if (isPage) links.push(href);
+      const isExternal = /^[a-z]+:/i.test(href);
+      if (!isExternal) links.push(href);
+      const isPage = !isExternal && !href.startsWith("#");
       return `<a href="${Bun.escapeHTML(isPage ? hrefOf(href) : href)}">${children}</a>`;
     },
     codespan: wrap("code"),

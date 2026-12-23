@@ -33,4 +33,4 @@ Mochi is a pre-release. The syntax can change, and the packages are not on npm y
 
 ## How to read this manual
 
-Start with [Values and functions](values-and-functions) and go down the list. Each page takes a few minutes, and each sample opens in the playground, where you can change it.
+Start with [Values and functions](values-and-functions) and go down the list. Each page takes a few minutes. A sample that runs on its own has a link to the playground, where you can change it.

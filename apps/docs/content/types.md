@@ -68,7 +68,7 @@ let name : string = 42
 
 ## Name a type
 
-`type` names a shape. The name is an alias, so any record with these fields is a `User`:
+`type` names a shape. The name is an alias, so any record with exactly these fields is a `User`:
 
 ```mochi
 type User = { name: string, age: number }

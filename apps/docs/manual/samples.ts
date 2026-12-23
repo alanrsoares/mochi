@@ -49,10 +49,17 @@ export type Claim = { readonly name: string; readonly value: string };
 export const claimsOf = (code: string): readonly Claim[] => {
   const claims: Claim[] = [];
   let name = "";
-  for (const line of code.split("\n")) {
-    name = /^let (\w+)/.exec(line)?.[1] ?? name;
-    const value = /\/\/ => (.+)$/.exec(line)?.[1];
-    if (value !== undefined) claims.push({ name, value: value.trim() });
+  // The tokens tell a comment from a string that has `// =>` in it.
+  for (const { text, kind, start } of highlightMochiCode(code)) {
+    if (kind === "comment") {
+      for (const [, value = ""] of text.matchAll(/\/\/ => (.+)$/gm)) {
+        claims.push({ name, value: value.trim() });
+      }
+    }
+    const isTopLevel = /(^|\n)(export )?$/.test(code.slice(0, Math.max(start, 0)));
+    if (kind === "keyword" && text === "let" && isTopLevel) {
+      name = /^let (\w+)/.exec(code.slice(start))?.[1] ?? "";
+    }
   }
   return claims;
 };
@@ -61,7 +68,8 @@ export const claimsOf = (code: string): readonly Claim[] => {
 const falseClaims = (code: string): readonly string[] => {
   const claims = claimsOf(code);
   if (claims.length === 0) return [];
-  const checks = claims.map(({ name, value }, i) => `let claim${i} = eq(${name}, ${value})`);
+  // `==` and not `eq`, which a sample can define again.
+  const checks = claims.map(({ name, value }, i) => `let claim${i} = (${name}) == (${value})`);
   const js = compile([code, ...checks].join("\n"));
   if (isErr(js)) return js.error.map((e) => `in a "// =>" comment: ${e.message}`);
   const names = claims.map((_, i) => `claim${i}`).join(", ");

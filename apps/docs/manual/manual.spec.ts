@@ -18,13 +18,14 @@ test("h escapes text and attributes, and maps DOM names", () => {
 
 test("Markdown gives headings, page links and one slot for each code block", () => {
   const page = renderMarkdown(
-    "## A `b` & c\n\n[x](pipes#why) <i>\n\n```mochi,fail\nlet a = 1 < 2\n```\n",
+    "## A `b` & c\n\n[x](pipes#why) [y](#z) [e](https://e.dev) <i>\n\n```mochi,fail\nlet a = 1 < 2\n```\n",
     (link) => `/docs/${link}`,
   );
   expect(page.headings).toEqual([{ id: "a-b-c", text: "A b & c", level: 2 }]);
-  expect(page.links).toEqual(["pipes#why"]);
+  expect(page.links).toEqual(["pipes#why", "#z"]);
   expect(page.fences).toEqual([{ language: "mochi,fail", code: "let a = 1 < 2" }]);
-  expect(page.html).toContain('<a href="/docs/pipes#why">x</a> &lt;i&gt;');
+  expect(page.html).toContain('<a href="/docs/pipes#why">x</a> <a href="#z">y</a>');
+  expect(page.html).toContain("&lt;i&gt;");
   expect(page.html).toContain(fenceSlot(0));
 });
 
@@ -33,11 +34,16 @@ test("a value comment belongs to the binding before it", () => {
     { name: "a", value: "1" },
     { name: "b", value: "2" },
   ]);
+  expect(claimsOf("let a = 1\nexport let b = 2 // => 1")).toEqual([{ name: "b", value: "1" }]);
+  expect(claimsOf('let a = "// => 1"')).toEqual([]);
 });
 
 test("a false comment, a broken sample and a fail sample that compiles are problems", async () => {
   expect((await mochi("let a = 1 + 1 // => 2")).problems).toEqual([]);
   expect((await mochi("let a = 1 + 1 // => 3")).problems).toEqual(["a is not 3"]);
+  expect((await mochi("let eq = (a, b) => true\nlet x = 1 // => 2")).problems).toEqual([
+    "x is not 2",
+  ]);
   expect((await mochi('let a = 1 + "1"')).problems).toHaveLength(1);
   expect((await mochi("let a = 1", "mochi,fail")).problems).toHaveLength(1);
   const failed = await mochi('let a = 1 + "1"', "mochi,fail");

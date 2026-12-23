@@ -78,3 +78,5 @@ let app = <Button label="Save" onClick={() => ()} />
 ## What it compiles to
 
 Each tag becomes a call to `h`. Preact exports a function with that name, and any library with an `h` in the same form works. Your build adds the import.
+
+A fragment, `<>…</>`, becomes a call to `h` with the name `"Fragment"`. The Vite plugin adds an `h` that gives Preact its own `Fragment` for that name. In another build, wrap `h` in the same way.

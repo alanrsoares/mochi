@@ -86,7 +86,9 @@ const anchors = new Set(
 const problems = built.flatMap(({ page, links, problems }) =>
   [
     ...problems,
-    ...links.filter((link) => !anchors.has(link)).map((link) => `no page "${link}"`),
+    ...links
+      .filter((link) => !anchors.has(link.startsWith("#") ? `${page.slug}${link}` : link))
+      .map((link) => `no page "${link}"`),
   ].map((problem) => `content/${page.slug}.md: ${problem}`),
 );
 if (problems.length > 0) {
