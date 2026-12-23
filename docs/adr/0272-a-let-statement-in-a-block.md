@@ -28,6 +28,10 @@ prints `;` or `in` as the source has it.
 A block of one expression emits as that expression. So `n => { let a = n + 1; f(a) }`
 emits the same JS as the form with `in`.
 
+The braces still group it: a function or a record in a block emits in parentheses, so
+`do { x => x + 1 }(3)` is a call. The formatter keeps the `do` of a function body that has
+no `;`, because `n => { n }` is a record.
+
 ## Consequences
 
 - A block cannot end with a `let` statement. The error is that a `do` block needs a

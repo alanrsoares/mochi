@@ -30,8 +30,8 @@ kept under a key that no source can spell. So `Point` in the importer can be ano
 than the `Point` that the import mentions.
 
 **An imported type counts as a declaration.** The file cannot declare a type with that name
-too, unless the import also brings a constructor. That case was correct before, and the
-local type wins.
+too, unless the import also brings a constructor. Then the local type wins, as before. The
+TypeScript output of that case has a name conflict that `tsc` reports, also as before.
 
 In a `.d.ts`, the type prints with the name that the source uses, and the file has an
 `import type` line for it. A name from `import { … }` wins over `Alias.Name`.
