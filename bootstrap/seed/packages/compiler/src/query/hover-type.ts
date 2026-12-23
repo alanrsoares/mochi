@@ -157,15 +157,21 @@ const ctorDoc: (c: Ctor) => Doc = (c: Ctor) =>
     : delimited(
         concat(c.name, "("),
         ")",
-        map(
-          (f: CtorField) =>
-            _Option_match(
-              f.name,
-              () => typeExprDoc(f.fieldType),
-              (n) => cat([txt(concat(n, ": ")), typeExprDoc(f.fieldType)]),
-            ),
-          c.fields,
-        ),
+        map((f: CtorField) => {
+          const $match = f.name;
+          switch ($match._tag) {
+            case "None": {
+              return typeExprDoc(f.fieldType);
+            }
+            case "Some": {
+              const { value: n } = $match;
+              return cat([txt(concat(n, ": ")), typeExprDoc(f.fieldType)]);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }, c.fields),
       );
 const aliasFieldDoc: (f: AliasField) => Doc = (f: AliasField) =>
   cat([txt(f.spread ? "..." : concat(f.name, ": ")), typeExprDoc(f.fieldType)]);
@@ -200,12 +206,21 @@ export const renderHoverTypeDecl: (s: Stmt) => string = (s: Stmt) => {
       const ps: string = length(params) === 0 ? "" : `<${_Str_join(", ", params)}>`;
       const body: Doc = _Option_match(
         alias,
-        () =>
-          _Option_match(
-            aliasType,
-            () => (length(ctors) === 0 ? txt("never") : join(orBar, map(ctorDoc, ctors))),
-            (t) => typeExprDoc(t),
-          ),
+        () => {
+          const $match$ = aliasType;
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: t } = $match$;
+              return typeExprDoc(t);
+            }
+            case "None": {
+              return length(ctors) === 0 ? txt("never") : join(orBar, map(ctorDoc, ctors));
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
         (fields) => recordDoc(map(aliasFieldDoc, fields)),
       );
       return render(

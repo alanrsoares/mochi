@@ -83,12 +83,15 @@ const aliasRowFrom: <A>(
     fields: ({ fieldType: TypeExpr; name: string; optional: boolean } & A)[],
     aliases: Map<string, AliasInfo>,
     i: number,
-  ) =>
-    _Option_match(
-      _Array_get(i, fields),
-      () => RowEmpty as Row,
-      (f) =>
-        (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) =>
+  ) => {
+    const $match = _Array_get(i, fields);
+    switch ($match._tag) {
+      case "None": {
+        return RowEmpty as Row;
+      }
+      case "Some": {
+        const { value: f } = $match;
+        return (([t, _vars, _st]: [Ty, Map<string, Ty>, St]) =>
           rField(f.name, t, aliasRowFrom(fields, aliases, i + 1), f.optional))(
           typeExprToType(
             f.fieldType,
@@ -97,8 +100,13 @@ const aliasRowFrom: <A>(
             aliases,
             _Set_fromArray([] as string[]),
           ),
-        ),
-    ),
+        );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const shownOfAlias: <A, B, C, D>(
   info: {

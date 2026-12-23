@@ -242,25 +242,37 @@ const headOf: (mp: MP) => Option<MHead> = (mp: MP) => {
   }
 };
 const colOf: <A>(m: A[][]) => A[] = <A>(m: A[][]) =>
-  _Array_flatMap(
-    (row: A[]) =>
-      _Option_match(
-        _Array_head(row),
-        () => [] as A[],
-        (hd) => [hd],
-      ),
-    m,
-  );
+  _Array_flatMap((row: A[]) => {
+    const $match = _Array_head(row);
+    switch ($match._tag) {
+      case "None": {
+        return [] as A[];
+      }
+      case "Some": {
+        const { value: hd } = $match;
+        return [hd];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, m);
 const headsOf: (col: MP[]) => MHead[] = (col: MP[]) =>
-  _Array_flatMap(
-    (mp: MP) =>
-      _Option_match(
-        headOf(mp),
-        () => [] as MHead[],
-        (h) => [h],
-      ),
-    col,
-  );
+  _Array_flatMap((mp: MP) => {
+    const $match = headOf(mp);
+    switch ($match._tag) {
+      case "None": {
+        return [] as MHead[];
+      }
+      case "Some": {
+        const { value: h } = $match;
+        return [h];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, col);
 const addLabel: <A>(acc: A[], l: A) => A[] = _curry(2, <A>(acc: A[], l: A) =>
   _Array_contains(l, acc) ? acc : _Array_append(l, acc),
 );
@@ -350,12 +362,21 @@ const rangeCovered: <A>(shape: { fixed: number[] } & A, i: number, n: number) =>
 );
 const arrComplete: <A>(shape: { restFrom: Option<number>; fixed: number[] } & A) => boolean = <A>(
   shape: { restFrom: Option<number>; fixed: number[] } & A,
-) =>
-  _Option_match(
-    shape.restFrom,
-    () => false,
-    (r) => rangeCovered(shape, 0, r),
-  );
+) => {
+  const $match = shape.restFrom;
+  switch ($match._tag) {
+    case "None": {
+      return false;
+    }
+    case "Some": {
+      const { value: r } = $match;
+      return rangeCovered(shape, 0, r);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const arrMissingLen: <A>(
   shape: { fixed: number[]; restFrom: Option<number> } & A,
   n: number,
@@ -498,11 +519,14 @@ const specializeRow = (h: MHead, mp: MP, labels: string[]): Option<MP[]> => {
     }
   }
 };
-const specializeOne = (h: MHead, arity: number, labels: string[], row: MP[]): MP[][] =>
-  _Option_match(
-    _Array_head(row),
-    () => [] as MP[][],
-    (hd) => {
+const specializeOne = (h: MHead, arity: number, labels: string[], row: MP[]): MP[][] => {
+  const $match = _Array_head(row);
+  switch ($match._tag) {
+    case "None": {
+      return [] as MP[][];
+    }
+    case "Some": {
+      const { value: hd } = $match;
       const rest: MP[] = _Array_tail(row);
       return isWildMP(hd)
         ? [_Array_concat(mWilds(arity), rest)]
@@ -511,20 +535,30 @@ const specializeOne = (h: MHead, arity: number, labels: string[], row: MP[]): MP
             () => [] as MP[][],
             (sub) => [_Array_concat(sub, rest)],
           );
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const specializeM = (m: MP[][], h: MHead, arity: number, labels: string[]): MP[][] =>
   _Array_flatMap((row: MP[]) => specializeOne(h, arity, labels, row), m);
 const defaultM: (m: MP[][]) => MP[][] = (m: MP[][]) =>
-  _Array_flatMap(
-    (row: MP[]) =>
-      _Option_match(
-        _Array_head(row),
-        () => [] as MP[][],
-        (hd) => (isWildMP(hd) ? [_Array_tail(row)] : ([] as MP[][])),
-      ),
-    m,
-  );
+  _Array_flatMap((row: MP[]) => {
+    const $match = _Array_head(row);
+    switch ($match._tag) {
+      case "None": {
+        return [] as MP[][];
+      }
+      case "Some": {
+        const { value: hd } = $match;
+        return isWildMP(hd) ? [_Array_tail(row)] : ([] as MP[][]);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, m);
 const rebuild = (h: MHead, args: MP[], labels: string[]): MP => {
   const $match = h;
   switch ($match._tag) {
@@ -653,24 +687,51 @@ const ctorInfoSuffixed = (keys: string[], reg: Registry, n: string): Option<Ctor
           })())(keys);
 const qualifierOf: (n: string) => string = (n: string) =>
   ((_v) => (_v.length === 2 ? (([alias]) => `${alias}.`)(_v) : ""))(_Str_split(".", n));
-const ctorInfoOf = (reg: Registry, n: string): Option<CtorInfo> =>
-  _Option_match(
-    _Map_get(n, reg.ctors),
-    () => ctorInfoSuffixed(_Map_keys(reg.ctors), reg, n),
-    (info) => Some(info) as Option<CtorInfo>,
-  );
-const arityOfCtor = (reg: Registry, n: string): number =>
-  _Option_match(
-    ctorInfoOf(reg, n),
-    () => 0,
-    (info) => info.arity,
-  );
-const ownerOfCtor = (reg: Registry, n: string): Option<string> =>
-  _Option_match(
-    ctorInfoOf(reg, n),
-    () => None as Option<string>,
-    (info) => Some(info.owner) as Option<string>,
-  );
+const ctorInfoOf = (reg: Registry, n: string): Option<CtorInfo> => {
+  const $match = _Map_get(n, reg.ctors);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: info } = $match;
+      return Some(info) as Option<CtorInfo>;
+    }
+    case "None": {
+      return ctorInfoSuffixed(_Map_keys(reg.ctors), reg, n);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const arityOfCtor = (reg: Registry, n: string): number => {
+  const $match = ctorInfoOf(reg, n);
+  switch ($match._tag) {
+    case "None": {
+      return 0;
+    }
+    case "Some": {
+      const { value: info } = $match;
+      return info.arity;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const ownerOfCtor = (reg: Registry, n: string): Option<string> => {
+  const $match = ctorInfoOf(reg, n);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<string>;
+    }
+    case "Some": {
+      const { value: info } = $match;
+      return Some(info.owner) as Option<string>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const allNamesIn: <A>(all: A[], names: A[]) => boolean = _curry(2, <A>(all: A[], names: A[]) =>
   reduce(
     _curry(2, (acc: boolean, n: A) => acc && _Array_contains(n, names)),
@@ -691,11 +752,19 @@ const useful = (m: MP[][], width: number, reg: Registry, fuel: number): URes =>
 const usefulSplit = (m: MP[][], width: number, reg: Registry, fuel: number): URes => {
   const col: MP[] = colOf(m);
   const heads: MHead[] = headsOf(col);
-  return _Option_match(
-    _Array_head(heads),
-    () => prependWitness(MWild as MP, useful(defaultM(m), width - 1, reg, fuel)),
-    (h0) => usefulHead(m, col, heads, h0, width, reg, fuel),
-  );
+  const $match = _Array_head(heads);
+  switch ($match._tag) {
+    case "None": {
+      return prependWitness(MWild as MP, useful(defaultM(m), width - 1, reg, fuel));
+    }
+    case "Some": {
+      const { value: h0 } = $match;
+      return usefulHead(m, col, heads, h0, width, reg, fuel);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const prependWitness = (mp: MP, r: URes): URes => {
   const $match = r;
@@ -904,16 +973,24 @@ const usefulArr = (m: MP[][], col: MP[], width: number, reg: Registry, fuel: num
         useful(defaultM(m), width - 1, reg, fuel),
       );
 };
-const showFields = (labels: string[], pats: MP[], i: number): string[] =>
-  _Option_match(
-    _Array_get(i, labels),
-    () => [] as string[],
-    (l) =>
-      _Array_prepend(
+const showFields = (labels: string[], pats: MP[], i: number): string[] => {
+  const $match = _Array_get(i, labels);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: l } = $match;
+      return _Array_prepend(
         `${l}: ${showWitness(_Option_unwrapOr(MWild as MP, _Array_get(i, pats)))}`,
         showFields(labels, pats, i + 1),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Render a witness the way the user would have to write it as an arm.
  */

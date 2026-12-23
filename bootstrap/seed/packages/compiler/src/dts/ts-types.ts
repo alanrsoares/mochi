@@ -364,25 +364,48 @@ export const rowAliasName: _Curry<[row: Row, recs: Map<string, string>], Option<
   2,
   rowAliasName$,
 );
-const tsRow = (row: Row, env: TsEnv): string =>
-  _Option_match(
-    aliasNameFor(row, env),
-    () =>
-      (([fields, tail]: [string[], Option<number>]) => {
+const tsRow = (row: Row, env: TsEnv): string => {
+  const $match = aliasNameFor(row, env);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: alias } = $match;
+      return alias;
+    }
+    case "None": {
+      return (([fields, tail]: [string[], Option<number>]) => {
         const body: string = length(fields) === 0 ? "{}" : `{ ${_Str_join("; ", fields)} }`;
-        return _Option_match(
-          tail,
-          () => body,
-          (id) =>
-            _Option_match(
-              _Map_get(id, env.vars),
-              () => body,
-              (name) => (length(fields) === 0 ? name : `(${body} & ${name})`),
-            ),
-        );
-      })(tsRowFields(row, env)),
-    (alias) => alias,
-  );
+        const $match$ = tail;
+        switch ($match$._tag) {
+          case "None": {
+            return body;
+          }
+          case "Some": {
+            const { value: id } = $match$;
+            const $match$$ = _Map_get(id, env.vars);
+            switch ($match$$._tag) {
+              case "None": {
+                return body;
+              }
+              case "Some": {
+                const { value: name } = $match$$;
+                return length(fields) === 0 ? name : `(${body} & ${name})`;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      })(tsRowFields(row, env));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A `unit` result renders `void`, not `undefined`: a declared fn type has to
  * accept the host's ordinary `() => void` callbacks (ADR 0055). Standalone
@@ -455,18 +478,36 @@ const tsOfRaw = (t: Ty, env: TsEnv): string =>
  * A scheme variable prints as `A`, `B`, … then `T26`. A nominal type named
  * `Tok` is not one of those letters, so it must not be treated as a hole.
  */
-const isDigitChar: (ch: string) => boolean = (ch: string) =>
-  _Option_match(
-    _Str_codeAt(0, ch),
-    () => false,
-    (n) => n >= 48 && n <= 57,
-  );
-const isUpperChar: (ch: string) => boolean = (ch: string) =>
-  _Option_match(
-    _Str_codeAt(0, ch),
-    () => false,
-    (n) => n >= 65 && n <= 90,
-  );
+const isDigitChar: (ch: string) => boolean = (ch: string) => {
+  const $match = _Str_codeAt(0, ch);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: n } = $match;
+      return n >= 48 && n <= 57;
+    }
+    case "None": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const isUpperChar: (ch: string) => boolean = (ch: string) => {
+  const $match = _Str_codeAt(0, ch);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: n } = $match;
+      return n >= 65 && n <= 90;
+    }
+    case "None": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const allDigitsFrom = (s: string, i: number): boolean =>
   i >= _Str_length(s) ? i > 1 : isDigitChar(_Str_slice(i, i + 1, s)) && allDigitsFrom(s, i + 1);
 const isTypeLetter: (s: string) => boolean = (s: string) =>
@@ -563,12 +604,21 @@ const findTop = (ch: string, s: string, i: number, depth: number): Option<number
 };
 const bindLetter: <A, B>(letter: A, concrete: B, subst: Map<A, B>) => Option<Map<A, B>> = _curry(
   3,
-  <A, B>(letter: A, concrete: B, subst: Map<A, B>) =>
-    _Option_match(
-      _Map_get(letter, subst),
-      () => Some(_Map_set(letter, concrete, subst)) as Option<Map<A, B>>,
-      (prev) => (eq(prev, concrete) ? (Some(subst) as Option<Map<A, B>>) : None),
-    ),
+  <A, B>(letter: A, concrete: B, subst: Map<A, B>) => {
+    const $match = _Map_get(letter, subst);
+    switch ($match._tag) {
+      case "None": {
+        return Some(_Map_set(letter, concrete, subst)) as Option<Map<A, B>>;
+      }
+      case "Some": {
+        const { value: prev } = $match;
+        return eq(prev, concrete) ? (Some(subst) as Option<Map<A, B>>) : None;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const agreeList = (
   useTs: string[],
@@ -626,18 +676,26 @@ const agreeList = (
     }
   }
 };
-const peelApp: (s: string) => Option<{ name: string; args: string }> = (s: string) =>
-  _Option_match(
-    findTop("<", s, 0, 0),
-    () => None as Option<{ name: string; args: string }>,
-    (i) =>
-      hasSuffix(">", s) && i > 0
+const peelApp: (s: string) => Option<{ name: string; args: string }> = (s: string) => {
+  const $match = findTop("<", s, 0, 0);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<{ name: string; args: string }>;
+    }
+    case "Some": {
+      const { value: i } = $match;
+      return hasSuffix(">", s) && i > 0
         ? (Some({
             name: _Str_slice(0, i, s),
             args: _Str_slice(i + 1, _Str_length(s) - 1, s),
           }) as Option<{ name: string; args: string }>)
-        : (None as Option<{ name: string; args: string }>),
-  );
+        : (None as Option<{ name: string; args: string }>);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const wrapped = (open: string, close: string, s: string): boolean =>
   _Str_startsWith(open, s) && hasSuffix(close, s) && _Str_length(s) >= 2;
 const innerOf: (s: string) => string = (s: string) => _Str_slice(1, _Str_length(s) - 1, s);
@@ -659,48 +717,86 @@ const agreeApp = (
   useT: string,
   aliasT: string,
   subst: Map<string, string>,
-): Option<Map<string, string>> =>
-  _Option_match(
-    peelApp(useT),
-    () => None as Option<Map<string, string>>,
-    (u) =>
-      _Option_match(
-        peelApp(aliasT),
-        () => None as Option<Map<string, string>>,
-        (a) =>
-          u.name === a.name
+): Option<Map<string, string>> => {
+  const $match = peelApp(useT);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<Map<string, string>>;
+    }
+    case "Some": {
+      const { value: u } = $match;
+      const $match$ = peelApp(aliasT);
+      switch ($match$._tag) {
+        case "None": {
+          return None as Option<Map<string, string>>;
+        }
+        case "Some": {
+          const { value: a } = $match$;
+          return u.name === a.name
             ? agreeList(splitTop(", ", u.args), splitTop(", ", a.args), subst, 0)
-            : (None as Option<Map<string, string>>),
-      ),
-  );
-const splitLabel: (s: string) => Option<{ label: string; ty: string }> = (s: string) =>
-  _Option_match(
-    findTop(":", s, 0, 0),
-    () => None as Option<{ label: string; ty: string }>,
-    (i) =>
-      Some({ label: _Str_slice(0, i, s), ty: _Str_slice(i + 1, _Str_length(s), s) }) as Option<{
-        label: string;
-        ty: string;
-      }>,
-  );
+            : (None as Option<Map<string, string>>);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const splitLabel: (s: string) => Option<{ label: string; ty: string }> = (s: string) => {
+  const $match = findTop(":", s, 0, 0);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<{ label: string; ty: string }>;
+    }
+    case "Some": {
+      const { value: i } = $match;
+      return Some({
+        label: _Str_slice(0, i, s),
+        ty: _Str_slice(i + 1, _Str_length(s), s),
+      }) as Option<{ label: string; ty: string }>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const fieldAgree = (
   useF: string,
   aliasF: string,
   subst: Map<string, string>,
-): Option<Map<string, string>> =>
-  _Option_match(
-    splitLabel(useF),
-    () => None as Option<Map<string, string>>,
-    (u) =>
-      _Option_match(
-        splitLabel(aliasF),
-        () => None as Option<Map<string, string>>,
-        (a) =>
-          _Str_trim(u.label) === _Str_trim(a.label)
+): Option<Map<string, string>> => {
+  const $match = splitLabel(useF);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<Map<string, string>>;
+    }
+    case "Some": {
+      const { value: u } = $match;
+      const $match$ = splitLabel(aliasF);
+      switch ($match$._tag) {
+        case "None": {
+          return None as Option<Map<string, string>>;
+        }
+        case "Some": {
+          const { value: a } = $match$;
+          return _Str_trim(u.label) === _Str_trim(a.label)
             ? typesAgree(_Str_trim(u.ty), _Str_trim(a.ty), subst)
-            : (None as Option<Map<string, string>>),
-      ),
-  );
+            : (None as Option<Map<string, string>>);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const fieldsAgree = (
   useFs: string[],
   aliasFs: string[],
@@ -791,12 +887,20 @@ const agreeUnion = (
 };
 const firstSome: <A>(a: Option<A>, b: Option<A>) => Option<A> = _curry(
   2,
-  <A>(a: Option<A>, b: Option<A>) =>
-    _Option_match(
-      a,
-      () => b,
-      () => a,
-    ),
+  <A>(a: Option<A>, b: Option<A>) => {
+    const $match = a;
+    switch ($match._tag) {
+      case "Some": {
+        return a;
+      }
+      case "None": {
+        return b;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * `useT` matches `aliasT` exactly, or by binding a scheme letter (`A`, `T26`)
@@ -909,46 +1013,79 @@ const keyAgrees = (
   sameLabel(useLabel, firstLabel(k))
     ? fieldsAgree(useFs, splitTop("; ", k), new Map<string, string>())
     : (None as Option<Map<string, string>>);
-const firstLabel: (s: string) => Option<string> = (s: string) =>
-  _Option_match(
-    findTop(":", s, 0, 0),
-    () => None as Option<string>,
-    (i) => Some(_Str_trim(_Str_slice(0, i, s))) as Option<string>,
-  );
+const firstLabel: (s: string) => Option<string> = (s: string) => {
+  const $match = findTop(":", s, 0, 0);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<string>;
+    }
+    case "Some": {
+      const { value: i } = $match;
+      return Some(_Str_trim(_Str_slice(0, i, s))) as Option<string>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const sameLabel: <A>(a: Option<A>, b: Option<A>) => boolean = _curry(
   2,
-  <A>(a: Option<A>, b: Option<A>) =>
-    _Option_match(
-      a,
-      () => true,
-      (x) =>
-        _Option_match(
-          b,
-          () => true,
-          (y) => eq(x, y),
-        ),
-    ),
+  <A>(a: Option<A>, b: Option<A>) => {
+    const $match = a;
+    switch ($match._tag) {
+      case "None": {
+        return true;
+      }
+      case "Some": {
+        const { value: x } = $match;
+        const $match$ = b;
+        switch ($match$._tag) {
+          case "None": {
+            return true;
+          }
+          case "Some": {
+            const { value: y } = $match$;
+            return eq(x, y);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const substOf: <A, B>(
   useKey: string,
   env: { recs: Map<string, A> } & B,
 ) => Option<Map<string, string>> = _curry(
   2,
-  <A, B>(useKey: string, env: { recs: Map<string, A> } & B) =>
-    _Option_match(
-      uniqueSubst(
-        splitTop("; ", useKey),
-        firstLabel(useKey),
-        _Map_keys(env.recs),
-        0,
-        None as Option<Map<string, string>>,
-      ),
-      () => None as Option<Map<string, string>>,
-      (subst) =>
-        _Map_has("*", subst)
+  <A, B>(useKey: string, env: { recs: Map<string, A> } & B) => {
+    const $match = uniqueSubst(
+      splitTop("; ", useKey),
+      firstLabel(useKey),
+      _Map_keys(env.recs),
+      0,
+      None as Option<Map<string, string>>,
+    );
+    switch ($match._tag) {
+      case "None": {
+        return None as Option<Map<string, string>>;
+      }
+      case "Some": {
+        const { value: subst } = $match;
+        return _Map_has("*", subst)
           ? (None as Option<Map<string, string>>)
-          : (Some(subst) as Option<Map<string, string>>),
-    ),
+          : (Some(subst) as Option<Map<string, string>>);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const idForLetter: <A, B>(letter: A, ids: B[], vars: Map<B, A>, i: number) => Option<B> = _curry(
   4,
@@ -1120,22 +1257,44 @@ const considerClosed: <A, B>(
     row: Row,
     env: { vars: Map<number, string>; recs: Map<string, A> } & B,
     st: { bad: Set<number>; pins: Map<number, string> },
-  ) =>
-    _Option_match(
-      rowShapeKey$(row, env.vars),
-      () => st,
-      (key) =>
-        _Option_match(
-          _Map_get(key, env.recs),
-          () =>
-            _Option_match(
-              substOf(key, env),
-              () => st,
-              (subst) => mergeSubst(_Map_keys(subst), subst, env.vars, _Map_keys(env.vars), st, 0),
-            ),
-          () => st,
-        ),
-    ),
+  ) => {
+    const $match = rowShapeKey$(row, env.vars);
+    switch ($match._tag) {
+      case "None": {
+        return st;
+      }
+      case "Some": {
+        const { value: key } = $match;
+        const $match$ = _Map_get(key, env.recs);
+        switch ($match$._tag) {
+          case "Some": {
+            return st;
+          }
+          case "None": {
+            const $match$$ = substOf(key, env);
+            switch ($match$$._tag) {
+              case "None": {
+                return st;
+              }
+              case "Some": {
+                const { value: subst } = $match$$;
+                return mergeSubst(_Map_keys(subst), subst, env.vars, _Map_keys(env.vars), st, 0);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const pinInTys: <A, B>(
   ts: Ty[],

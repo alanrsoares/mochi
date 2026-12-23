@@ -63,7 +63,7 @@ import { elemExprs, paramDefaults } from "../ast/walk";
 import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { collapseLambda } from "./lam-params";
-import { loopNeedsStep } from "./loops";
+import { hasRecur, loopNeedsStep } from "./loops";
 import {
   bindRuntime,
   bindTwin,
@@ -90,6 +90,7 @@ import {
   PfFlat,
   pipeForm,
   setHelper,
+  tailSwitch,
   twinName,
 } from "./forms";
 import { declCurries } from "./decls";
@@ -118,12 +119,37 @@ const withHelper: <A, B>(helper: Option<[A, B]>, acc: Set<B>) => Set<B> = _curry
  * arguments: the raw twin of a prelude helper, or none for the module's own
  * raw twin, which has its own name.
  */
-const calleeRefs = (ctx: GCtx, fn: Expr, argc: number, acc: Set<string>): Set<string> =>
-  _Option_match(
-    twinName(ctx, fn, argc),
-    () => exprRefs$(ctx, fn, acc),
-    () => _Option_mapOr(acc, (raw: string) => _Set_add(raw, acc), calleeTwin(ctx, fn, argc)),
-  );
+const calleeRefs = (ctx: GCtx, fn: Expr, argc: number, acc: Set<string>): Set<string> => {
+  const $match = twinName(ctx, fn, argc);
+  switch ($match._tag) {
+    case "None": {
+      return exprRefs$(ctx, fn, acc);
+    }
+    case "Some": {
+      return _Option_mapOr(acc, (raw: string) => _Set_add(raw, acc), calleeTwin(ctx, fn, argc));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+/**
+ * `exprRefs` for the body of a function or a `let`. A match there is a `switch`
+ * (`tailSwitch`), so it calls no dispatch helper, and its arms end the same way.
+ * A match that goes on with a loop is the loop's.
+ */
+const tailRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
+  ((_v) =>
+    _v._tag === "EMatch" &&
+    (({ scrutinee, arms }) =>
+      tailSwitch(scrutinee, arms) && !someOf((a: MatchArm) => hasRecur(a.body), arms))(_v)
+      ? (({ scrutinee, arms }) =>
+          reduce(
+            _curry(2, (r: Set<string>, a: MatchArm) => tailRefs(ctx, a.body, r)),
+            exprRefs$(ctx, scrutinee, acc),
+            arms,
+          ))(_v)
+      : exprRefs$(ctx, e, acc))(e);
 const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = e;
   switch ($match._tag) {
@@ -180,7 +206,7 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
           (g: { labs: LamParam[]; labVar: string }) => paramDefaults(g.labs),
           fills,
         );
-        return exprRefs$(
+        return tailRefs(
           ctx,
           cbody,
           refsOf(ctx, defaults, curries(ctx, length(cparams), sp) ? _Set_add("_curry", acc) : acc),
@@ -189,7 +215,7 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
     }
     case "ELetIn": {
       const { value, body } = $match;
-      return refsOf(ctx, [value, body], acc);
+      return tailRefs(ctx, body, exprRefs$(ctx, value, acc));
     }
     case "ELetBind": {
       const { monad, value, body } = $match;
@@ -486,7 +512,7 @@ const moduleRefs$ = (ctx: GCtx, stmts: Stmt[]): Set<string> =>
         )
           ? (({ name, value: { params, body } }) =>
               (([, cbody, ,]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-                exprRefs$(ctx, cbody, acc))(collapseLambda(params, body)))(
+                tailRefs(ctx, cbody, acc))(collapseLambda(params, body)))(
               _v as Extract<Stmt, { _tag: "SLet" }> & {
                 value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
               },

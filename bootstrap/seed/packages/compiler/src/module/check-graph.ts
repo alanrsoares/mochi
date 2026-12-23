@@ -19,7 +19,6 @@ import {
   _List_concat,
   _Map_set,
   _Option_mapOr,
-  _Option_match,
   _PMap,
   _P_MIN,
   _curry,
@@ -94,11 +93,14 @@ const checkModule = (
       published: Published;
     }>;
   } = typeModule(scope, loaded, openFor(loaded, isEntry, opts), opts);
-  return _Option_match(
-    r.typed,
-    () => r,
-    (m) =>
-      ((_v) =>
+  const $match = r.typed;
+  switch ($match._tag) {
+    case "None": {
+      return r;
+    }
+    case "Some": {
+      const { value: m } = $match;
+      return ((_v) =>
         _v.length === 0
           ? r
           : ((es) => ({
@@ -120,8 +122,12 @@ const checkModule = (
                 };
                 published: Published;
               }>,
-            }))(_v))(Compile.callerOpErrors(loaded.stmts, m.program.types, opts)),
-  );
+            }))(_v))(Compile.callerOpErrors(loaded.stmts, m.program.types, opts));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const publish: <A>(
   typed: Option<{ published: Published } & A>,
@@ -129,12 +135,21 @@ const publish: <A>(
   scope: Map<string, Published>,
 ) => Map<string, Published> = _curry(
   3,
-  <A>(typed: Option<{ published: Published } & A>, path: string, scope: Map<string, Published>) =>
-    _Option_match(
-      typed,
-      () => scope,
-      (m) => _Map_set(path, m.published, scope),
-    ),
+  <A>(typed: Option<{ published: Published } & A>, path: string, scope: Map<string, Published>) => {
+    const $match = typed;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: m } = $match;
+        return _Map_set(path, m.published, scope);
+      }
+      case "None": {
+        return scope;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const checkGraph$ = (
   graph: Loaded[],

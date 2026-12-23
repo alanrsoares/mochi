@@ -57,12 +57,21 @@ import {
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls, checkErr, primTypeNames, keysOf } from "../ast/ctors";
 import { children, typeChildren } from "../ast/walk";
-const isUpperStart: (s: string) => boolean = (s: string) =>
-  _Option_match(
-    _Str_codeAt(0, s),
-    () => false,
-    (c) => c >= 65 && c <= 90,
-  );
+const isUpperStart: (s: string) => boolean = (s: string) => {
+  const $match = _Str_codeAt(0, s);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: c } = $match;
+      return c >= 65 && c <= 90;
+    }
+    case "None": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const strayTypeVars = (params: string[], te: TypeExpr): { name: string; sp: SpanAt }[] => {
   const $match = te;
   switch ($match._tag) {
@@ -80,20 +89,26 @@ const strayTypeVars = (params: string[], te: TypeExpr): { name: string; sp: Span
   }
 };
 const fieldVarErrs = (name: string, params: string[], ctor: Ctor): PErr[] =>
-  _Array_flatMap(
-    (f: CtorField) =>
-      _Option_match(
-        _Array_head(strayTypeVars(params, f.fieldType)),
-        () => [] as PErr[],
-        (stray) => [
+  _Array_flatMap((f: CtorField) => {
+    const $match = _Array_head(strayTypeVars(params, f.fieldType));
+    switch ($match._tag) {
+      case "Some": {
+        const { value: stray } = $match;
+        return [
           checkErr(
             `unknown type parameter '${stray.name}' in constructor '${ctor.name}' — declare it: type ${name} ${_Str_join(" ", _Array_append(stray.name, params))} = ...`,
             stray.sp,
           ),
-        ],
-      ),
-    ctor.fields,
-  );
+        ];
+      }
+      case "None": {
+        return [] as PErr[];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, ctor.fields);
 const identChar = (c: string, first: boolean): boolean =>
   c === "_" ||
   c === "$" ||
@@ -152,42 +167,51 @@ const ctorTagErrs: <C, D, E, F>(
       span: { end: number; start: number } & E;
       tagLit: string;
     } & F)[],
-  ) =>
-    _Option_match(
-      _Array_get(0, ctors),
-      () => [] as PErr[],
-      (first) => [
-        ...(first.tagKey === "_tag" || identFrom(first.tagKey, 0)
-          ? ([] as PErr[])
-          : [
-              checkErr(
-                `\`@tag("${first.tagKey}")\` on '${name}' is not a valid property name`,
-                nameSpan,
-              ),
-            ]),
-        ..._Array_flatMap(
-          (
-            c: {
-              fields: ({ name: Option<string> } & D)[];
-              name: string;
-              span: { end: number; start: number } & E;
-              tagKey: string;
-              tagLit: string;
-            } & F,
-          ) =>
-            _Array_contains(first.tagKey, keysOf(c.fields))
-              ? [
-                  checkErr(
-                    `constructor '${c.name}' has a field named '${first.tagKey}', which is also \`${name}\`'s discriminant`,
-                    c.span,
-                  ),
-                ]
-              : ([] as PErr[]),
-          ctors,
-        ),
-        ...dupTags(ctors, _Set_fromArray([] as string[])),
-      ],
-    ),
+  ) => {
+    const $match = _Array_get(0, ctors);
+    switch ($match._tag) {
+      case "None": {
+        return [] as PErr[];
+      }
+      case "Some": {
+        const { value: first } = $match;
+        return [
+          ...(first.tagKey === "_tag" || identFrom(first.tagKey, 0)
+            ? ([] as PErr[])
+            : [
+                checkErr(
+                  `\`@tag("${first.tagKey}")\` on '${name}' is not a valid property name`,
+                  nameSpan,
+                ),
+              ]),
+          ..._Array_flatMap(
+            (
+              c: {
+                fields: ({ name: Option<string> } & D)[];
+                name: string;
+                span: { end: number; start: number } & E;
+                tagKey: string;
+                tagLit: string;
+              } & F,
+            ) =>
+              _Array_contains(first.tagKey, keysOf(c.fields))
+                ? [
+                    checkErr(
+                      `constructor '${c.name}' has a field named '${first.tagKey}', which is also \`${name}\`'s discriminant`,
+                      c.span,
+                    ),
+                  ]
+                : ([] as PErr[]),
+            ctors,
+          ),
+          ...dupTags(ctors, _Set_fromArray([] as string[])),
+        ];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const paramAt = (params: string[], f: CtorField, i: number): number =>
   ((_v) =>
@@ -227,14 +251,17 @@ const builtinShapeErrs: <C>(
     nameSpan: { end: number; start: number } & C,
     params: string[],
     ctors: Ctor[],
-  ) =>
-    _Option_match(
-      _Array_find(
-        (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
-        builtinTypeDecls,
-      ),
-      () => [] as PErr[],
-      (bt) => {
+  ) => {
+    const $match = _Array_find(
+      (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
+      builtinTypeDecls,
+    );
+    switch ($match._tag) {
+      case "None": {
+        return [] as PErr[];
+      }
+      case "Some": {
+        const { value: bt } = $match;
         const same: Ctor[] = filter(
           (b: Ctor) =>
             _Array_find((c: Ctor) => sameCtor(params, bt.params, b, c), ctors)._tag !== "None",
@@ -250,8 +277,12 @@ const builtinShapeErrs: <C>(
                 nameSpan,
               ),
             ];
-      },
-    ),
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const qualRefs: (
   te: TypeExpr,

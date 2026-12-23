@@ -140,10 +140,8 @@ import {
   _Option_flatMap,
   _Option_isSome,
   _Option_map,
-  _Option_match,
   _Option_orElse,
   _Option_unwrapOr,
-  _Result_match,
   _Str_split,
   _Str_startsWith,
   _curry,
@@ -210,15 +208,25 @@ const ctorAt$ = (ctx: WasmCtx, name: string, rep: WasmRep): Option<WasmCtor> => 
   switch ($match._tag) {
     case "RRef": {
       const { base: b } = $match;
-      return _Option_match(
-        _Option_flatMap((k: string) => _Map_get(`${name}@${k}`, ctx.ctors), _Map_get(b, ctx.names)),
-        () =>
-          ((_v) =>
+      const $match$ = _Option_flatMap(
+        (k: string) => _Map_get(`${name}@${k}`, ctx.ctors),
+        _Map_get(b, ctx.names),
+      );
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: c } = $match$;
+          return Some(c) as Option<WasmCtor>;
+        }
+        case "None": {
+          return ((_v) =>
             _v._tag === "Some" && (({ value: c }) => c.base === b)(_v)
               ? (({ value: c }) => Some(c) as Option<WasmCtor>)(_v)
-              : (None as Option<WasmCtor>))(_Map_get(name, ctx.ctors)),
-        (c) => Some(c) as Option<WasmCtor>,
-      );
+              : (None as Option<WasmCtor>))(_Map_get(name, ctx.ctors));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     default: {
       return None as Option<WasmCtor>;
@@ -270,12 +278,21 @@ export const collRoots: (fns: WasmFn[]) => Map<number, number> = (fns: WasmFn[])
     ),
   );
 };
-const rootCall$ = (roots: Map<number, number>, i: number): number[] =>
-  _Option_match(
-    _Map_get(i, roots),
-    () => [] as number[],
-    (f) => concat([16], uleb(f)),
-  );
+const rootCall$ = (roots: Map<number, number>, i: number): number[] => {
+  const $match = _Map_get(i, roots);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: f } = $match;
+      return concat([16], uleb(f));
+    }
+    case "None": {
+      return [] as number[];
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 export const rootCall: _Curry<[roots: Map<number, number>, i: number], number[]> = _curry(
   2,
   rootCall$,
@@ -341,15 +358,21 @@ export const allOk: <A, B>(rs: Result<A, B[]>[]) => Result<A[], B[]> = <A, B>(
   ((_v) =>
     _v.length === 0
       ? (Ok(
-          _Array_flatMap(
-            (r: Result<A, B[]>) =>
-              _Result_match(
-                r,
-                () => [] as A[],
-                (x) => [x],
-              ),
-            rs,
-          ),
+          _Array_flatMap((r: Result<A, B[]>) => {
+            const $match = r;
+            switch ($match._tag) {
+              case "Ok": {
+                const { value: x } = $match;
+                return [x];
+              }
+              case "Err": {
+                return [] as A[];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }, rs),
         ) as Result<A[], B[]>)
       : ((errs) => Err(errs) as Result<A[], B[]>)(_v))(_Array_flatMap(errsOf, rs));
 export const andAll: (cs: number[][]) => number[] = (cs: number[][]) =>

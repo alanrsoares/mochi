@@ -450,20 +450,28 @@ const spliceHole = (
   start: number,
   stop: number,
   toks: LocTok[][],
-): Result<LocTok[][], { message: string; start: number; end: number }> =>
-  _Result_match(
-    lex(_Str_slice(start, stop, src)),
-    (e) =>
-      Err({ message: e.message, start: e.start + start, end: e.end + start }) as Result<
+): Result<LocTok[][], { message: string; start: number; end: number }> => {
+  const $match = lex(_Str_slice(start, stop, src));
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: holeToks } = $match;
+      return Ok(spliceHoleToks(holeToks, start, toks)) as Result<
         LocTok[][],
         { message: string; start: number; end: number }
-      >,
-    (holeToks) =>
-      Ok(spliceHoleToks(holeToks, start, toks)) as Result<
+      >;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      return Err({ message: e.message, start: e.start + start, end: e.end + start }) as Result<
         LocTok[][],
         { message: string; start: number; end: number }
-      >,
-  );
+      >;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const lexParts = (
   src: string,
   parts: TPart[],
@@ -553,20 +561,27 @@ const lexString = (
   i: number,
   doc: string[],
   toks: LocTok[][],
-): Result<{ toks: LocTok[][]; stop: number }, { message: string; start: number; end: number }> =>
-  _Option_match(
-    scanTemplate(src, i),
-    () =>
-      lexError("unterminated string literal", i, _Str_length(src)) as Result<
+): Result<{ toks: LocTok[][]; stop: number }, { message: string; start: number; end: number }> => {
+  const $match = scanTemplate(src, i);
+  switch ($match._tag) {
+    case "None": {
+      return lexError("unterminated string literal", i, _Str_length(src)) as Result<
         { toks: LocTok[][]; stop: number },
         { message: string; start: number; end: number }
-      >,
-    (scanned) =>
-      _Result_map(
+      >;
+    }
+    case "Some": {
+      const { value: scanned } = $match;
+      return _Result_map(
         (toks2: LocTok[][]) => ({ toks: toks2, stop: scanned.end }),
         lexParts(src, scanned.parts, 0, length(scanned.parts), i, scanned.end, doc, toks),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const tokAt = (
   tok: Tok,
   start: number,

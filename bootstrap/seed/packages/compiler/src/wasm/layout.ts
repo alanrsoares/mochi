@@ -97,7 +97,6 @@ import {
   _Option_unwrapOr,
   _PMap,
   _P_MIN,
-  _Result_match,
   _Set_fromArray,
   _Set_has,
   _Str_join,
@@ -392,14 +391,20 @@ const internTy = (
   st: WasmIntern,
 ): WasmInterned => {
   const repr: string = tyRepr(ty);
-  return _Option_match(
-    _Map_get(repr, st.seen),
-    () => {
+  const $match = _Map_get(repr, st.seen);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: id } = $match;
+      return { id: id, st: st };
+    }
+    case "None": {
       const r: WasmInterned = internNew(ty, gens, bases, st);
       return { ...r, st: { ...r.st, seen: _Map_set(repr, r.id, r.st.seen) } };
-    },
-    (id) => ({ id: id, st: st }),
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const internNew = (
   ty: Ty,
@@ -410,9 +415,13 @@ const internNew = (
   const w: Ty = widenLits(ty);
   const kids: WasmInternedAll = internAll(nodeKids(w), gens, bases, { ...st, stamp: st.stamp + 1 });
   const key: string = nodeKey(w, kids.ids);
-  return _Option_match(
-    _Map_get(key, kids.st.ids),
-    () => {
+  const $match = _Map_get(key, kids.st.ids);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: id } = $match;
+      return { id: id, st: kids.st };
+    }
+    case "None": {
       const id: number = _Map_size(kids.st.ids);
       const kks: Option<string>[] = map(
         (i: number) => _Option_flatMap((o: WasmOwn) => o.key, _Map_get(i, kids.st.owns)),
@@ -428,9 +437,11 @@ const internNew = (
           stamp: kids.st.stamp,
         },
       };
-    },
-    (id) => ({ id: id, st: kids.st }),
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const internAll = (
   ts: Ty[],
@@ -603,12 +614,21 @@ const repIn: <A>(
   tys: { repSeen: (a: Ty) => Option<WasmRep>; bases: Map<string, number> } & A,
 ) => Option<WasmRep> = _curry(
   2,
-  <A>(ty: Ty, tys: { repSeen: (a: Ty) => Option<WasmRep>; bases: Map<string, number> } & A) =>
-    _Option_match(
-      tys.repSeen(ty),
-      () => repOf(ty, tys.bases),
-      (rep) => Some(rep) as Option<WasmRep>,
-    ),
+  <A>(ty: Ty, tys: { repSeen: (a: Ty) => Option<WasmRep>; bases: Map<string, number> } & A) => {
+    const $match = tys.repSeen(ty);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: rep } = $match;
+        return Some(rep) as Option<WasmRep>;
+      }
+      case "None": {
+        return repOf(ty, tys.bases);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 export const arrowsOf: <A>(
   ty: Ty,
@@ -679,15 +699,22 @@ export const sigIn: <A>(
       [] as WasmArrow[],
       _Option_flatMap((_: Ty[]) => arrowsOf(ty, arity, tys), paramTys$(ty, arity)),
     );
-    return _Option_match(
-      _Array_get(arity - 1, arrows),
-      () => sigOf$(ty, arity, tys.bases),
-      (last) =>
-        Some({
+    const $match = _Array_get(arity - 1, arrows);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: last } = $match;
+        return Some({
           params: map((a: WasmArrow) => a.param, arrows),
           result: last.result,
-        }) as Option<WasmSig>,
-    );
+        }) as Option<WasmSig>;
+      }
+      case "None": {
+        return sigOf$(ty, arity, tys.bases);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
   },
 );
 const paramTys$ = (ty: Ty, n: number): Option<Ty[]> =>
@@ -704,16 +731,24 @@ const payloadOf = (c: Ctor, inst: Option<Ty>, env: Map<string, Scheme>): Option<
   return _Option_flatMap(
     (sc: Scheme) =>
       _Option_flatMap(
-        (ps: Ty[]) =>
-          _Option_match(
-            inst,
-            () => Some(ps) as Option<Ty[]>,
-            (t) =>
-              _Option_map(
+        (ps: Ty[]) => {
+          const $match = inst;
+          switch ($match._tag) {
+            case "None": {
+              return Some(ps) as Option<Ty[]>;
+            }
+            case "Some": {
+              const { value: t } = $match;
+              return _Option_map(
                 (sub: Subst) => map((p: Ty) => applyTy(sub, p), ps),
                 _Option_flatMap((r: Ty) => matchTy(r, t, noSubst), dropParams(sc.ty, n)),
-              ),
-          ),
+              );
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
         paramTys$(sc.ty, n),
       ),
     _Map_get(c.name, env),
@@ -1002,12 +1037,20 @@ const instsIn = (
   keys: Map<string, number>,
 ): WasmVariant[] =>
   (([, vs]: [Option<string>, WasmVariant[]]) => vs)(instsWalk$(ty, false, gens, keys));
-const ctorKey = (v: WasmVariant, c: Ctor): string =>
-  _Option_match(
-    v.inst,
-    () => c.name,
-    () => `${c.name}@${v.key}`,
-  );
+const ctorKey = (v: WasmVariant, c: Ctor): string => {
+  const $match = v.inst;
+  switch ($match._tag) {
+    case "None": {
+      return c.name;
+    }
+    case "Some": {
+      return `${c.name}@${v.key}`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const payloadsOf: (v: WasmVariant) => Ty[] = (v: WasmVariant) =>
   _Array_flatMap((c: Ctor) => _Option_unwrapOr([] as Ty[], payloadOf(c, v.inst, v.env)), v.ctors);
 const nestsItself = (name: string, g: WasmGeneric): boolean =>
@@ -1503,12 +1546,21 @@ export const collectTypes: <A>(
         const ctors: Map<string, WasmCtor> = _Map_fromEntries(
           _Array_flatMap(
             (nc: [string, Result<WasmCtor, HookErr[]>]) =>
-              (([name, r]: [string, Result<WasmCtor, HookErr[]>]) =>
-                _Result_match(
-                  r,
-                  () => [] as [string, WasmCtor][],
-                  (c) => [_tuple(name, c)],
-                ))(nc),
+              (([name, r]: [string, Result<WasmCtor, HookErr[]>]) => {
+                const $match = r;
+                switch ($match._tag) {
+                  case "Ok": {
+                    const { value: c } = $match;
+                    return [_tuple(name, c)];
+                  }
+                  case "Err": {
+                    return [] as [string, WasmCtor][];
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              })(nc),
             made,
           ),
         );

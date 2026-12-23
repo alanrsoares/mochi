@@ -89,24 +89,33 @@ const recurErrs: <A, D>(
     sp: { end: number; start: number } & D,
     frame: Option<LoopFrame>,
     tail: boolean,
-  ) =>
-    _Option_match(
-      frame,
-      () => [checkErr("'recur' is only legal inside a loop body", sp)],
-      (current) => [
-        ...(!tail
-          ? [checkErr("'recur' must be in tail position of its enclosing loop", sp)]
-          : ([] as PErr[])),
-        ...(length(args) !== current.arity
-          ? [
-              checkErr(
-                `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
-                sp,
-              ),
-            ]
-          : ([] as PErr[])),
-      ],
-    ),
+  ) => {
+    const $match = frame;
+    switch ($match._tag) {
+      case "None": {
+        return [checkErr("'recur' is only legal inside a loop body", sp)];
+      }
+      case "Some": {
+        const { value: current } = $match;
+        return [
+          ...(!tail
+            ? [checkErr("'recur' must be in tail position of its enclosing loop", sp)]
+            : ([] as PErr[])),
+          ...(length(args) !== current.arity
+            ? [
+                checkErr(
+                  `'recur' takes ${show(current.arity)} argument${current.arity === 1 ? "" : "s"} (one per loop param), got ${show(length(args))}`,
+                  sp,
+                ),
+              ]
+            : ([] as PErr[])),
+        ];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const shadowErrs: <C>(
   name: string,

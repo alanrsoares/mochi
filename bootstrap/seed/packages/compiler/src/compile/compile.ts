@@ -60,7 +60,6 @@ import {
   _Result_flatMap,
   _Result_map,
   _Result_mapErr,
-  _Result_match,
   _Str_join,
   _Str_length,
   _curry,
@@ -233,11 +232,15 @@ const stampType: <F>(
   help: e.help,
   suggestions: e.suggestions,
 });
-const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], Stamped[]> =>
-  _Result_match(
-    lex(src),
-    (e) => Err([stampStage$("lex", e)]) as Result<Stmt[], Stamped[]>,
-    (tokens) => {
+const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], Stamped[]> => {
+  const $match = lex(src);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err([stampStage$("lex", e)]) as Result<Stmt[], Stamped[]>;
+    }
+    case "Ok": {
+      const { value: tokens } = $match;
       const parsed: { stmts: Stmt[]; diagnostics: StageErr[] } = parseRecovering(tokens, plugins);
       return ((_v) =>
         _v.length === 0
@@ -249,8 +252,12 @@ const frontend = (src: string, plugins: Option<HostPlugin[]>): Result<Stmt[], St
               Err(map((e: StageErr) => stampStage$("parse", e), ds)) as Result<Stmt[], Stamped[]>)(
               _v,
             ))(parsed.diagnostics);
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A single file imports no other module's types.
  */
@@ -427,11 +434,12 @@ const inferTypesRecoveringWith$ = (
     letParams: TypeAt[];
   },
   Stamped[]
-> =>
-  _Result_match(
-    lex(src),
-    (e) =>
-      Err([stampStage$("lex", e)]) as Result<
+> => {
+  const $match = lex(src);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err([stampStage$("lex", e)]) as Result<
         {
           env: Map<string, Scheme>;
           types: { span: SpanAt; ty: Ty; display: string; sym: Option<BinderSym> }[];
@@ -439,8 +447,10 @@ const inferTypesRecoveringWith$ = (
           letParams: TypeAt[];
         },
         Stamped[]
-      >,
-    (tokens) => {
+      >;
+    }
+    case "Ok": {
+      const { value: tokens } = $match;
       const parsed: { stmts: Stmt[]; diagnostics: StageErr[] } = parseRecovering(
         tokens,
         opts.plugins,
@@ -452,8 +462,12 @@ const inferTypesRecoveringWith$ = (
           checkAll(parsed.stmts),
         ),
       );
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * The typed query over the statements a recovering parse keeps, its parse
  * diagnostics dropped (ADR 0120). Completion is most wanted mid-edit, when a

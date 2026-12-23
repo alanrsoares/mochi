@@ -88,12 +88,21 @@ const depsOf: <A>(letStmt: Stmt, idxOf: Map<string, A>) => A[] = _curry(
       case "SLet": {
         const { value } = $match;
         return _Array_flatMap(
-          (r: string) =>
-            _Option_match(
-              _Map_get(r, idxOf),
-              () => [] as A[],
-              (j) => [j],
-            ),
+          (r: string) => {
+            const $match$ = _Map_get(r, idxOf);
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: j } = $match$;
+                return [j];
+              }
+              case "None": {
+                return [] as A[];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          },
           _Set_toArray(
             _Set_fromArray(
               map(([name, ,]: [string, SpanAt]) => name, freeRefs(value, new Set<string>())),
@@ -114,13 +123,21 @@ const depsOf: <A>(letStmt: Stmt, idxOf: Map<string, A>) => A[] = _curry(
 export const letGroups: (lets: Stmt[]) => Stmt[][] = (lets: Stmt[]) => {
   const idxOf: Map<string, number> = idxOfFrom(lets, 0, new Map<string, number>());
   return map(
-    _Array_flatMap((i: number) =>
-      _Option_match(
-        _Array_get(i, lets),
-        () => [] as Stmt[],
-        (s) => [s],
-      ),
-    ),
+    _Array_flatMap((i: number) => {
+      const $match = _Array_get(i, lets);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: s } = $match;
+          return [s];
+        }
+        case "None": {
+          return [] as Stmt[];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }),
     stronglyConnected(map((s: Stmt) => depsOf(s, idxOf), lets)),
   );
 };

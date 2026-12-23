@@ -571,11 +571,15 @@ const callSurface = (
   args: Expr[],
   origin: Option<string>,
   sp: SpanAt,
-): Surface =>
-  _Option_match(
-    patternLet(fn, args),
-    () =>
-      ((_v) =>
+): Surface => {
+  const $match = patternLet(fn, args);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: form } = $match;
+      return form;
+    }
+    case "None": {
+      return ((_v) =>
         _v._tag === "Some"
           ? (({ value: [op, l, r] }) =>
               (([first, rest]: [Expr, Expr[]]) => SfInfix(op, first, rest))(
@@ -607,19 +611,31 @@ const callSurface = (
                       })())(prefixOf(names, fn, args, origin))
             : (() => {
                 throw new Error("non-exhaustive match");
-              })())(infixOf(names, fn, args, origin)),
-    (form) => form,
-  );
-const lambdaSurface = (names: FmtNames, e: Expr, params: LamParam[], body: Expr): Surface =>
-  _Option_match(
-    sectionOf(names, params, body),
-    () =>
-      ((_v) =>
+              })())(infixOf(names, fn, args, origin));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const lambdaSurface = (names: FmtNames, e: Expr, params: LamParam[], body: Expr): Surface => {
+  const $match = sectionOf(names, params, body);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: form } = $match;
+      return form;
+    }
+    case "None": {
+      return ((_v) =>
         _v[1].length === 0
           ? SfLambda(params, body)
-          : (([first, rest]) => SfCompose(first, rest))(_v))(composeStages(e, [] as Expr[])),
-    (form) => form,
-  );
+          : (([first, rest]) => SfCompose(first, rest))(_v))(composeStages(e, [] as Expr[]));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const surfaceOf$ = (names: FmtNames, e: Expr): Surface =>
   ((_v) =>
     _v._tag === "ECall"

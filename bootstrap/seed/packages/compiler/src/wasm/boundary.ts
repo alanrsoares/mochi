@@ -34,7 +34,6 @@ import {
   _Option_flatMap,
   _Option_isSome,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _Set_fromArray,
   _Set_has,
@@ -1129,16 +1128,22 @@ export const crossFns: <A, B>(
           filter((f: WasmFn) => f.exported && _Set_has(f.name, cross.wrapped), fns),
         ),
       ),
-      _Array_flatMap(
-        (i: number) =>
-          _Option_match(
-            _Map_get(i, tys.arrows),
-            () => [] as { name: string; sig: WasmFnTy; body: number[] }[],
-            (a) => [
+      _Array_flatMap((i: number) => {
+        const $match = _Map_get(i, tys.arrows);
+        switch ($match._tag) {
+          case "Some": {
+            const { value: a } = $match;
+            return [
               structFn("__callback", tys, i, [96, 2, 111, 111, 1, 111], callbackBody(a, bnd)),
-            ],
-          ),
-        cross.callbacks,
-      ),
+            ];
+          }
+          case "None": {
+            return [] as { name: string; sig: WasmFnTy; body: number[] }[];
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }, cross.callbacks),
     ),
 );

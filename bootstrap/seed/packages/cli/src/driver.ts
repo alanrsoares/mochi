@@ -68,17 +68,25 @@ const formatModuleError: (e: HookErr) => string = (e: HookErr) =>
           ? e.message
           : _v.length >= 1
             ? (([head, ...rest]) =>
-                ((path: string) =>
-                  _Result_match(
-                    readFile(path),
-                    () => e.message,
-                    (src) =>
-                      formatError(path, src, {
+                ((path: string) => {
+                  const $match = readFile(path);
+                  switch ($match._tag) {
+                    case "Err": {
+                      return e.message;
+                    }
+                    case "Ok": {
+                      const { value: src } = $match;
+                      return formatError(path, src, {
                         message: _Str_join("': ", rest),
                         start: e.start,
                         end: e.end,
-                      }),
-                  ))(_Str_slice(8, _Str_length(head), head)))(_v)
+                      });
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                })(_Str_slice(8, _Str_length(head), head)))(_v)
             : (() => {
                 throw new Error("non-exhaustive match");
               })())(_Str_split("': ", e.message))
@@ -235,17 +243,33 @@ const _runEntry = isCliEntry(undefined)
             "usage: mochic <file.mochi>  |  mochic fmt [--write] <file.mochi>  |  mochic ts <file.mochi>  |  mochic dts <file.mochi>  |  mochic build [--emit=ts] <entry.mochi>",
           )
         : _v._tag === "Some" && _v.value === "fmt"
-          ? ((write: boolean) =>
-              _Option_match(
-                _Array_get(write ? 2 : 1, argv),
-                () => die("usage: mochic fmt [--write] <file.mochi>"),
-                (path) =>
-                  _Result_match(
-                    fmtOne(path, write),
-                    (msg) => die(msg),
-                    () => "",
-                  ),
-              ))(
+          ? ((write: boolean) => {
+              const $match = _Array_get(write ? 2 : 1, argv);
+              switch ($match._tag) {
+                case "None": {
+                  return die("usage: mochic fmt [--write] <file.mochi>");
+                }
+                case "Some": {
+                  const { value: path } = $match;
+                  const $match$ = fmtOne(path, write);
+                  switch ($match$._tag) {
+                    case "Ok": {
+                      return "";
+                    }
+                    case "Err": {
+                      const { error: msg } = $match$;
+                      return die(msg);
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            })(
               ((_v) => (_v._tag === "Some" && _v.value === "--write" ? true : false))(
                 _Array_get(1, argv),
               ),
@@ -254,23 +278,43 @@ const _runEntry = isCliEntry(undefined)
             ? _Option_match(
                 _Array_get(1, argv),
                 () => die("usage: mochic ts <file.mochi>"),
-                (path) =>
-                  _Result_match(
-                    buildOneTs(path, "@mochi/runtime"),
-                    (msg) => die(msg),
-                    (out) => print(`wrote ${out}`),
-                  ),
+                (path) => {
+                  const $match = buildOneTs(path, "@mochi/runtime");
+                  switch ($match._tag) {
+                    case "Ok": {
+                      const { value: out } = $match;
+                      return print(`wrote ${out}`);
+                    }
+                    case "Err": {
+                      const { error: msg } = $match;
+                      return die(msg);
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                },
               )
             : _v._tag === "Some" && _v.value === "dts"
               ? _Option_match(
                   _Array_get(1, argv),
                   () => die("usage: mochic dts <file.mochi>"),
-                  (path) =>
-                    _Result_match(
-                      buildOneDts(path, "@mochi/runtime"),
-                      (msg) => die(msg),
-                      (out) => print(`wrote ${out}`),
-                    ),
+                  (path) => {
+                    const $match = buildOneDts(path, "@mochi/runtime");
+                    switch ($match._tag) {
+                      case "Ok": {
+                        const { value: out } = $match;
+                        return print(`wrote ${out}`);
+                      }
+                      case "Err": {
+                        const { error: msg } = $match;
+                        return die(msg);
+                      }
+                      default: {
+                        throw new Error("non-exhaustive match");
+                      }
+                    }
+                  },
                 )
               : _v._tag === "Some" && _v.value === "build"
                 ? ((_v) =>
@@ -280,12 +324,21 @@ const _runEntry = isCliEntry(undefined)
                         ? _Option_match(
                             _Array_get(2, argv),
                             () => die("usage: mochic build --emit=ts <entry.mochi>"),
-                            (entry) =>
-                              _Result_match(
-                                buildMultiTs(entry, "@mochi/runtime"),
-                                (msg) => die(msg),
-                                () => print("build ok"),
-                              ),
+                            (entry) => {
+                              const $match = buildMultiTs(entry, "@mochi/runtime");
+                              switch ($match._tag) {
+                                case "Ok": {
+                                  return print("build ok");
+                                }
+                                case "Err": {
+                                  const { error: msg } = $match;
+                                  return die(msg);
+                                }
+                                default: {
+                                  throw new Error("non-exhaustive match");
+                                }
+                              }
+                            },
                           )
                         : _v._tag === "Some"
                           ? (({ value: entry }) =>

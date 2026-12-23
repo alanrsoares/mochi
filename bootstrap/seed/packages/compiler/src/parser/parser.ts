@@ -16,7 +16,6 @@ import {
   _Array_append,
   _Array_concat,
   _Array_get,
-  _Option_match,
   _Str_contains,
   _Str_fromCode,
   _curry,
@@ -479,10 +478,18 @@ export const parseWith: <A, B, C, D, E>(
     >,
   ) => {
     const r: { stmts: Stmt[]; diagnostics: PErr[] } = parseRecovering(toks, pluginsOpt);
-    return _Option_match(
-      _Array_get(0, r.diagnostics),
-      () => Ok(r.stmts) as Result<Stmt[], PErr>,
-      (d) => Err(d) as Result<Stmt[], PErr>,
-    );
+    const $match = _Array_get(0, r.diagnostics);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: d } = $match;
+        return Err(d) as Result<Stmt[], PErr>;
+      }
+      case "None": {
+        return Ok(r.stmts) as Result<Stmt[], PErr>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
   },
 );

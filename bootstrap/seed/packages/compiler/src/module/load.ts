@@ -94,12 +94,22 @@ const parseModule = (
   path: string,
   src: string,
   plugins: Option<HostPlugin[]>,
-): Result<Stmt[], MErr> =>
-  _Result_match(
-    lex(src),
-    (e) => Err(atPath("lex", path, e)) as Result<Stmt[], MErr>,
-    (toks) => _Result_mapErr((e: StageErr) => atPath("parse", path, e), parseWith(toks, plugins)),
-  );
+): Result<Stmt[], MErr> => {
+  const $match = lex(src);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err(atPath("lex", path, e)) as Result<Stmt[], MErr>;
+    }
+    case "Ok": {
+      const { value: toks } = $match;
+      return _Result_mapErr((e: StageErr) => atPath("parse", path, e), parseWith(toks, plugins));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * The `from` specs of a module's imports, in source order.
  */

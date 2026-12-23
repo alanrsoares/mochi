@@ -635,15 +635,18 @@ const jsxPropsWithSynthesizedChildren = (
   propsExpr: Expr,
   expectedRow: Row,
   restArgs: Expr[],
-): Ty =>
-  _Option_match(
-    rowField(expectedRow, "children"),
-    () => propsT,
-    (expectedChildren) => {
-      const $match = propsT;
-      switch ($match._tag) {
+): Ty => {
+  const $match = rowField(expectedRow, "children");
+  switch ($match._tag) {
+    case "None": {
+      return propsT;
+    }
+    case "Some": {
+      const { value: expectedChildren } = $match;
+      const $match$ = propsT;
+      switch ($match$._tag) {
         case "TyRecord": {
-          const { row: prow } = $match;
+          const { row: prow } = $match$;
           return recordHasAttr(propsExpr, "children") || jsxChildCount(restArgs) === 0
             ? propsT
             : tRecord(rExtend("children", expectedChildren, prow));
@@ -652,8 +655,12 @@ const jsxPropsWithSynthesizedChildren = (
           return propsT;
         }
       }
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A kind string from the generated schema as an HM type. `event` and `any` are
  * SHAPE checks rather than unifications, so they carry no expected type here.
@@ -858,11 +865,15 @@ const inferIntrinsicFields: <A>(
         ? (Ok(st) as Result<St, BoundErr>)
         : _v.length >= 1
           ? (([f, ...rest]) =>
-              ((cont: (a: St) => Result<St, BoundErr>) =>
-                _Option_match(
-                  mismatchHint(f.name),
-                  () =>
-                    _Str_startsWith("data-", f.name) || _Str_startsWith("aria-", f.name)
+              ((cont: (a: St) => Result<St, BoundErr>) => {
+                const $match = mismatchHint(f.name);
+                switch ($match._tag) {
+                  case "Some": {
+                    const { value: msg } = $match;
+                    return jxTypeErr(msg, exprSpan(f.value)) as Result<St, BoundErr>;
+                  }
+                  case "None": {
+                    return _Str_startsWith("data-", f.name) || _Str_startsWith("aria-", f.name)
                       ? _Result_flatMap(
                           ([valT, st1]) => cont(noteProp(f, valT, st1)),
                           api.inferExpr(f.value, st),
@@ -883,11 +894,14 @@ const inferIntrinsicFields: <A>(
                                   : (None as Option<string>),
                               (k) => Some(k) as Option<string>,
                             );
-                            return _Option_match(
-                              expected,
-                              () => unknownProp(tag, f.name, f.value, m) as Result<St, BoundErr>,
-                              (kind) =>
-                                kind === "event"
+                            const $match$ = expected;
+                            switch ($match$._tag) {
+                              case "None": {
+                                return unknownProp(tag, f.name, f.value, m) as Result<St, BoundErr>;
+                              }
+                              case "Some": {
+                                const { value: kind } = $match$;
+                                return kind === "event"
                                   ? checkHandler(f.name, f.value, st, api, (st1: St) =>
                                       cont(noteProp(f, handlerType, st1)),
                                     )
@@ -912,12 +926,20 @@ const inferIntrinsicFields: <A>(
                                               ),
                                             api.inferExpr(f.value, st),
                                           ),
-                                      ),
-                            );
+                                      );
+                              }
+                              default: {
+                                throw new Error("non-exhaustive match");
+                              }
+                            }
                           },
-                        ),
-                  (msg) => jxTypeErr(msg, exprSpan(f.value)) as Result<St, BoundErr>,
-                ))((st1: St) => inferIntrinsicFields(tag, rest, st1, api, schema)))(_v)
+                        );
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              })((st1: St) => inferIntrinsicFields(tag, rest, st1, api, schema)))(_v)
           : (() => {
               throw new Error("non-exhaustive match");
             })())(fields),
@@ -1011,13 +1033,21 @@ const noteComponentProps = (propsExpr: Expr, expectedRow: Row, st: St): St => {
     case "ERecord": {
       const { fields } = $match;
       return reduce(
-        _curry(2, (acc: St, f: Field) =>
-          _Option_match(
-            rowField(expectedRow, f.name),
-            () => acc,
-            (t) => noteProp(f, zonk(t, acc), acc),
-          ),
-        ),
+        _curry(2, (acc: St, f: Field) => {
+          const $match$ = rowField(expectedRow, f.name);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: t } = $match$;
+              return noteProp(f, zonk(t, acc), acc);
+            }
+            case "None": {
+              return acc;
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }),
         st,
         fields,
       );
@@ -1138,12 +1168,12 @@ const inferJsxCallHook: <A, B>(
       unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
     } & B,
-  ) =>
-    _Option_match(
-      origin,
-      () => Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>,
-      (o) =>
-        o === "jsx"
+  ) => {
+    const $match = origin;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: o } = $match;
+        return o === "jsx"
           ? ((_v) =>
               _v.length >= 2
                 ? (([tagExpr, propsExpr, ...rest]) =>
@@ -1152,8 +1182,16 @@ const inferJsxCallHook: <A, B>(
                       inferJsxCall(tagExpr, propsExpr, rest, st, api),
                     ))(_v)
                 : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>))(args)
-          : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>),
-    ),
+          : (Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>);
+      }
+      case "None": {
+        return Ok(None as Option<[Ty, St]>) as Result<Option<[Ty, St]>, BoundErr>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const vnodeTs: <A>(api: { tsType: (a: Ty) => string } & A) => string = <A>(
   api: { tsType: (a: Ty) => string } & A,
@@ -1293,11 +1331,19 @@ const componentPropsParamTs: <A>(
     switch ($match._tag) {
       case "TyRecord": {
         const { row } = $match;
-        return _Option_match(
-          api.aliasOf(row),
-          () => componentPropsTs(row, api),
-          (name) => name,
-        );
+        const $match$ = api.aliasOf(row);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: name } = $match$;
+            return name;
+          }
+          case "None": {
+            return componentPropsTs(row, api);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
       }
       case "TyVar": {
         return "Record<string, unknown>";
@@ -1493,11 +1539,14 @@ const jsxAttrsD = (shape: JsxShape, api: FormatApi): Doc[] => {
     map((f: Field) => jsxAttrD(f.name, f.value, api), shape.fields),
   );
 };
-const formatJsx$ = (e: Expr, api: FormatApi): Option<Doc> =>
-  _Option_match(
-    jsxShape(e),
-    () => None as Option<Doc>,
-    (shape) => {
+const formatJsx$ = (e: Expr, api: FormatApi): Option<Doc> => {
+  const $match = jsxShape(e);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<Doc>;
+    }
+    case "Some": {
+      const { value: shape } = $match;
       const fragment: boolean = isFragment(shape.tag);
       const tag: string = fragment ? "" : jsxTag(shape.tag, api);
       const attrs: Doc[] = jsxAttrsD(shape, api);
@@ -1517,8 +1566,12 @@ const formatJsx$ = (e: Expr, api: FormatApi): Option<Doc> =>
               ]),
             ),
           ) as Option<Doc>);
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Re-fold a parser-produced `h(tag, props, children)` into a tag; a
  * hand-written `h(...)` has no `jsx` origin and keeps call formatting.

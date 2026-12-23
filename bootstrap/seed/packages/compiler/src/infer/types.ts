@@ -263,17 +263,33 @@ const typeEq = (a: Ty, b: Ty): boolean => {
     }
   }
 };
-const typeEqList = (as_: Ty[], bs: Ty[], i: number): boolean =>
-  _Option_match(
-    _Array_get(i, as_),
-    () => true,
-    (a) =>
-      _Option_match(
-        _Array_get(i, bs),
-        () => false,
-        (b) => typeEq(a, b) && typeEqList(as_, bs, i + 1),
-      ),
-  );
+const typeEqList = (as_: Ty[], bs: Ty[], i: number): boolean => {
+  const $match = _Array_get(i, as_);
+  switch ($match._tag) {
+    case "None": {
+      return true;
+    }
+    case "Some": {
+      const { value: a } = $match;
+      const $match$ = _Array_get(i, bs);
+      switch ($match$._tag) {
+        case "None": {
+          return false;
+        }
+        case "Some": {
+          const { value: b } = $match$;
+          return typeEq(a, b) && typeEqList(as_, bs, i + 1);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const memberEqIn = (t: Ty, xs: Ty[], i: number): boolean => {
   while (true) {
     {
@@ -299,12 +315,21 @@ const memberEqIn = (t: Ty, xs: Ty[], i: number): boolean => {
     }
   }
 };
-const allMembersIn = (am: Ty[], bm: Ty[], i: number): boolean =>
-  _Option_match(
-    _Array_get(i, am),
-    () => true,
-    (m) => memberEqIn(m, bm, 0) && allMembersIn(am, bm, i + 1),
-  );
+const allMembersIn = (am: Ty[], bm: Ty[], i: number): boolean => {
+  const $match = _Array_get(i, am);
+  switch ($match._tag) {
+    case "None": {
+      return true;
+    }
+    case "Some": {
+      const { value: m } = $match;
+      return memberEqIn(m, bm, 0) && allMembersIn(am, bm, i + 1);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const rowEq = (a: Row, b: Row): boolean => {
   const $match = a;
   switch ($match._tag) {
@@ -577,12 +602,21 @@ const ID_CHUNK: number = 64;
  */
 export const idGet: <A>(id: number, m: Map<number, Map<number, A>>) => Option<A> = _curry(
   2,
-  <A>(id: number, m: Map<number, Map<number, A>>) =>
-    _Option_match(
-      _Map_get(floor(id / ID_CHUNK), m),
-      () => None,
-      (chunk) => _Map_get(id, chunk),
-    ),
+  <A>(id: number, m: Map<number, Map<number, A>>) => {
+    const $match = _Map_get(floor(id / ID_CHUNK), m);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: chunk } = $match;
+        return _Map_get(id, chunk);
+      }
+      case "None": {
+        return None;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * Bind `id`, copying the outer map and one chunk rather than every binding.
@@ -670,11 +704,19 @@ export const noteUse: <A, B, C>(span: { start: A; end: B } & C, t: Ty, st: St) =
   3,
   <A, B, C>(span: { start: A; end: B } & C, t: Ty, st: St) => {
     const k: string = spanKeyOf(span);
-    return _Option_match(
-      _Map_get(k, st.letUses),
-      () => st,
-      (uses) => ({ ...st, letUses: _Map_set(k, _Array_append(t, uses), st.letUses) }),
-    );
+    const $match = _Map_get(k, st.letUses);
+    switch ($match._tag) {
+      case "None": {
+        return st;
+      }
+      case "Some": {
+        const { value: uses } = $match;
+        return { ...st, letUses: _Map_set(k, _Array_append(t, uses), st.letUses) };
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
   },
 );
 export const fail: <B>(message: string) => Result<B, TypeErr> = <B>(message: string) =>
@@ -939,17 +981,33 @@ const unifyMismatch: <A>(ra: Ty, rb: Ty) => Result<A, TypeErr> = _curry(2, <A>(r
         TypeErr
       >),
 );
-const unifyArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, as_),
-    () => Ok(st) as Result<St, TypeErr>,
-    (a) =>
-      _Option_match(
-        _Array_get(i, bs),
-        () => Ok(st) as Result<St, TypeErr>,
-        (b) => _Result_flatMap((s1: St) => unifyArgs(as_, bs, i + 1, s1), unify$(a, b, st)),
-      ),
-  );
+const unifyArgs = (as_: Ty[], bs: Ty[], i: number, st: St): Result<St, TypeErr> => {
+  const $match = _Array_get(i, as_);
+  switch ($match._tag) {
+    case "None": {
+      return Ok(st) as Result<St, TypeErr>;
+    }
+    case "Some": {
+      const { value: a } = $match;
+      const $match$ = _Array_get(i, bs);
+      switch ($match$._tag) {
+        case "None": {
+          return Ok(st) as Result<St, TypeErr>;
+        }
+        case "Some": {
+          const { value: b } = $match$;
+          return _Result_flatMap((s1: St) => unifyArgs(as_, bs, i + 1, s1), unify$(a, b, st));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const isPrimT = (t: Ty, name: string): boolean => {
   const $match = t;
   switch ($match._tag) {
@@ -1188,15 +1246,18 @@ const unifyConcreteAgainstUnionFrom = (
     }
   }
 };
-const unifyUnionMembersFrom = (members: Ty[], u: Ty, i: number, st: St): Result<St, TypeErr> =>
-  _Option_match(
-    _Array_get(i, members),
-    () => Ok(st) as Result<St, TypeErr>,
-    (m) => {
-      const $match = u;
-      switch ($match._tag) {
+const unifyUnionMembersFrom = (members: Ty[], u: Ty, i: number, st: St): Result<St, TypeErr> => {
+  const $match = _Array_get(i, members);
+  switch ($match._tag) {
+    case "None": {
+      return Ok(st) as Result<St, TypeErr>;
+    }
+    case "Some": {
+      const { value: m } = $match;
+      const $match$ = u;
+      switch ($match$._tag) {
         case "TyOneOf": {
-          const { members: ums } = $match;
+          const { members: ums } = $match$;
           return _Result_flatMap(
             (s1: St) => unifyUnionMembersFrom(members, u, i + 1, s1),
             unifyMemberAgainstUnionFrom(m, ums, 0, st),
@@ -1206,8 +1267,12 @@ const unifyUnionMembersFrom = (members: Ty[], u: Ty, i: number, st: St): Result<
           return Ok(st) as Result<St, TypeErr>;
         }
       }
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const unifyLitUnion = (a: Ty, b: Ty, st: St): Result<St, TypeErr> => {
   const $match = a;
   switch ($match._tag) {

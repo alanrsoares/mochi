@@ -250,17 +250,17 @@ const LaOther: LastArg = { _tag: "LaOther" };
 /**
  * A lambda that contracts to a partial call prints as a call, so it is not one.
  */
-const lastArgOf = (ctx: FmtCtx, args: Expr[]): LastArg =>
-  _Option_match(
-    _Array_get(length(args) - 1, args),
-    () => LaOther as LastArg,
-    (last) => {
-      const $match = last;
-      switch ($match._tag) {
+const lastArgOf = (ctx: FmtCtx, args: Expr[]): LastArg => {
+  const $match = _Array_get(length(args) - 1, args);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: last } = $match;
+      const $match$ = last;
+      switch ($match$._tag) {
         case "ELambda": {
-          const { body } = $match;
-          const $match$ = formOf(ctx, last);
-          switch ($match$._tag) {
+          const { body } = $match$;
+          const $match$$ = formOf(ctx, last);
+          switch ($match$$._tag) {
             case "SfCall": {
               return LaOther as LastArg;
             }
@@ -273,8 +273,15 @@ const lastArgOf = (ctx: FmtCtx, args: Expr[]): LastArg =>
           return LaOther as LastArg;
         }
       }
-    },
-  );
+    }
+    case "None": {
+      return LaOther as LastArg;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const hasBraces = (ctx: FmtCtx, body: Expr): boolean => {
   const $match = body;
   switch ($match._tag) {
@@ -340,12 +347,21 @@ const calleeD = (ctx: FmtCtx, e: Expr): Doc =>
       ? (({ _0: fn, _1: args, _2: origin }) =>
           callD(ctx, noted(ctx, fn, calleeD(ctx, fn)), args, origin, true))(_v)
       : targetD(ctx, e))(formOf(ctx, e));
-const annotText = (sep: string, annot: Option<TypeExpr>): string =>
-  _Option_match(
-    annot,
-    () => "",
-    (te) => `${sep}${showTypeExpr(te)}`,
-  );
+const annotText = (sep: string, annot: Option<TypeExpr>): string => {
+  const $match = annot;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: te } = $match;
+      return `${sep}${showTypeExpr(te)}`;
+    }
+    case "None": {
+      return "";
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const paramText = (ctx: FmtCtx, p: LamParam): string => {
   const $match = p;
   switch ($match._tag) {
@@ -753,13 +769,22 @@ const formatApi: (ctx: FmtCtx) => FormatApi = (ctx: FmtCtx) => ({
  */
 const bareD = (ctx: FmtCtx, e: Expr, isBody: boolean): Doc => {
   const node: Expr = hooked(ctx, e);
-  return _Option_match(
+  const $match =
     length(ctx.hooks.layout) === 0
       ? (None as Option<Doc>)
-      : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx)),
-    () => formD(ctx, node, isBody ? bodySurfaceOf(ctx.names, node) : surfaceOf(ctx.names, node)),
-    (doc) => doc,
-  );
+      : runFormatDocHooks(ctx.hooks.layout, node, formatApi(ctx));
+  switch ($match._tag) {
+    case "Some": {
+      const { value: doc } = $match;
+      return doc;
+    }
+    case "None": {
+      return formD(ctx, node, isBody ? bodySurfaceOf(ctx.names, node) : surfaceOf(ctx.names, node));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const exprD$ = (ctx: FmtCtx, e: Expr): Doc =>
   withComments(ctx.notes, EXPR, exprSpan(e), bareD(ctx, e, false));

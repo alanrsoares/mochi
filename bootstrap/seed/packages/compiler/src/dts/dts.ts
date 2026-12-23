@@ -681,20 +681,34 @@ const qualConRecs: <A, B, C, D, E>(
           const $recur3 = _Option_match(
             _Map_get(name, qualify),
             () => recs,
-            (qual) =>
-              _Option_match(
-                _Map_get(qual, aliases),
-                () => recs,
-                (info) =>
-                  _Option_match(
-                    info.expr,
-                    () =>
-                      length(info.fields) > 0 && !_Map_has(name, recs)
+            (qual) => {
+              const $match = _Map_get(qual, aliases);
+              switch ($match._tag) {
+                case "None": {
+                  return recs;
+                }
+                case "Some": {
+                  const { value: info } = $match;
+                  const $match$ = info.expr;
+                  switch ($match$._tag) {
+                    case "Some": {
+                      return recs;
+                    }
+                    case "None": {
+                      return length(info.fields) > 0 && !_Map_has(name, recs)
                         ? _Map_set(name, qual, recs)
-                        : recs,
-                    () => recs,
-                  ),
-              ),
+                        : recs;
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            },
           );
           const $recur4 = i + 1;
           keys = $recur0;

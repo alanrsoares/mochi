@@ -542,6 +542,40 @@ export let matchForm = (ctx: Gen.GCtx, scrutinee, arms0) =>
         }
     }
 
+/// Flat, distinct constructor arms can share one discriminant read. Guards,
+/// repeated tags and nested patterns retain their ordered expression tests.
+let functionMatchArms = (arms, tags) => switch arms {
+  | [] => Set.size(tags) > 0
+  | [a, ...rest] => Option.isNone(
+      a.guard
+    ) && switch a.pattern {
+      | Ast.PCtor(name, args, _, _) => !Set.has(
+          name,
+          tags
+        ) && allOf(
+          p => switch p {
+            | Ast.PBind(_, _) => true
+            | Ast.PWild(_) => true
+            | _ => false
+          },
+          args
+        ) && functionMatchArms(rest, Set.add(name, tags))
+      | Ast.PBind(_, _) => Array.length(rest) == 0 && Set.size(tags) > 0
+      | Ast.PWild(_) => Array.length(rest) == 0 && Set.size(tags) > 0
+      | _ => false
+    }
+}
+
+/// Does a match at the end of a function or a `let` print as a constructor
+/// `switch` with direct returns (ADR 0147, 0259)? An optional field has a test
+/// of its own.
+export let tailSwitch = (scrutinee, arms) =>
+  let optional = switch scrutinee {
+    | Ast.EField(_, _, opt, _) => opt
+    | _ => false
+  } in
+    !optional && functionMatchArms(arms, Set.fromArray([]))
+
 // Sub-pattern flat matcher-object form can express: bind, wildcard, or a
 // primitive literal (the matcher compares values with `!==`, so only
 // primitives are meaningful there). Anything deeper routes to guard form.

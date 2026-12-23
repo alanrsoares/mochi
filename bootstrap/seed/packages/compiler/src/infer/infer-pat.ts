@@ -348,37 +348,55 @@ const inferPatRaw = (ctx: Ctx, p: Pattern, st: St): Result<[Ty, Map<string, Ty>,
     }
     case "PCtor": {
       const { ctor, args, ns, span: sp } = $match;
-      return _Option_match(
-        ns,
-        () =>
-          _Option_match(
-            _Map_get(ctor, ctx.env),
-            () =>
-              Err(typeErr(`unknown constructor '${ctor}'`, sp)) as Result<
+      const $match$ = ns;
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: alias } = $match$;
+          const $match$$ = _Map_get(ctor, _Map_getOr(new Map<string, Scheme>(), alias, ctx.ns));
+          switch ($match$$._tag) {
+            case "None": {
+              return Err(typeErr(`'${alias}' has no member '${ctor}'`, sp)) as Result<
                 [Ty, Map<string, Ty>, St],
                 IErr
-              >,
-            (sc) =>
-              (([curT, st1]: [Ty, St]) =>
+              >;
+            }
+            case "Some": {
+              const { value: sc } = $match$$;
+              return (([curT, st1]: [Ty, St]) =>
                 inferPatCtorArgs(ctx, ctor, curT, args, st1, new Map<string, Ty>(), sp))(
                 instantiate(sc, st),
-              ),
-          ),
-        (alias) =>
-          _Option_match(
-            _Map_get(ctor, _Map_getOr(new Map<string, Scheme>(), alias, ctx.ns)),
-            () =>
-              Err(typeErr(`'${alias}' has no member '${ctor}'`, sp)) as Result<
+              );
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        case "None": {
+          const $match$$ = _Map_get(ctor, ctx.env);
+          switch ($match$$._tag) {
+            case "None": {
+              return Err(typeErr(`unknown constructor '${ctor}'`, sp)) as Result<
                 [Ty, Map<string, Ty>, St],
                 IErr
-              >,
-            (sc) =>
-              (([curT, st1]: [Ty, St]) =>
+              >;
+            }
+            case "Some": {
+              const { value: sc } = $match$$;
+              return (([curT, st1]: [Ty, St]) =>
                 inferPatCtorArgs(ctx, ctor, curT, args, st1, new Map<string, Ty>(), sp))(
                 instantiate(sc, st),
-              ),
-          ),
-      );
+              );
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     case "PTuple": {
       const { elems } = $match;
@@ -410,17 +428,33 @@ const unifyOrPatBinding: <A>(
   sp: SpanAt,
 ) => Result<St, IErr> = _curry(
   6,
-  <A>(ctx: Ctx, name: A, altBindings: Map<A, Ty>, bindings: Map<A, Ty>, st: St, sp: SpanAt) =>
-    _Option_match(
-      _Map_get(name, bindings),
-      () => Ok(st) as Result<St, IErr>,
-      (prevT) =>
-        _Option_match(
-          _Map_get(name, altBindings),
-          () => Ok(st) as Result<St, IErr>,
-          (ty) => unifyAt(ctx, prevT, ty, st, sp),
-        ),
-    ),
+  <A>(ctx: Ctx, name: A, altBindings: Map<A, Ty>, bindings: Map<A, Ty>, st: St, sp: SpanAt) => {
+    const $match = _Map_get(name, bindings);
+    switch ($match._tag) {
+      case "None": {
+        return Ok(st) as Result<St, IErr>;
+      }
+      case "Some": {
+        const { value: prevT } = $match;
+        const $match$ = _Map_get(name, altBindings);
+        switch ($match$._tag) {
+          case "None": {
+            return Ok(st) as Result<St, IErr>;
+          }
+          case "Some": {
+            const { value: ty } = $match$;
+            return unifyAt(ctx, prevT, ty, st, sp);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const unifyOrPatBindings: <A>(
   ctx: Ctx,
@@ -452,12 +486,15 @@ const inferOrPatAlts = (
   t: Ty,
   bindings: Map<string, Ty>,
   st: St,
-): Result<St, IErr> =>
-  _Option_match(
-    _Array_get(i, alts),
-    () => Ok(st) as Result<St, IErr>,
-    (alt) =>
-      _Result_flatMap(
+): Result<St, IErr> => {
+  const $match = _Array_get(i, alts);
+  switch ($match._tag) {
+    case "None": {
+      return Ok(st) as Result<St, IErr>;
+    }
+    case "Some": {
+      const { value: alt } = $match;
+      return _Result_flatMap(
         ([altT, altBindings, st1]) =>
           _Result_flatMap(
             (st2) =>
@@ -475,8 +512,13 @@ const inferOrPatAlts = (
             unifyAt(ctx, t, altT, st1, patSpan(alt)),
           ),
         inferPat$(ctx, alt, st),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const inferOrPat = (
   ctx: Ctx,
   alts: Pattern[],

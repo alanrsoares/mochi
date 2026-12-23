@@ -113,23 +113,40 @@ export const mergeMap: <A, B>(from: Map<A, B>, into: Map<A, B>) => Map<A, B> = _
   2,
   <A, B>(from: Map<A, B>, into: Map<A, B>) =>
     reduce(
-      _curry(2, (acc: Map<A, B>, k: A) =>
-        _Option_match(
-          _Map_get(k, from),
-          () => acc,
-          (v) => _Map_set(k, v, acc),
-        ),
-      ),
+      _curry(2, (acc: Map<A, B>, k: A) => {
+        const $match = _Map_get(k, from);
+        switch ($match._tag) {
+          case "Some": {
+            const { value: v } = $match;
+            return _Map_set(k, v, acc);
+          }
+          case "None": {
+            return acc;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }),
       into,
       _Map_keys(from),
     ),
 );
-const onlyAt$ = (path: string, scope: Map<string, Published>): Map<string, Published> =>
-  _Option_match(
-    _Map_get(path, scope),
-    () => new Map<string, Published>(),
-    (p) => _Map_set(path, p, new Map<string, Published>()),
-  );
+const onlyAt$ = (path: string, scope: Map<string, Published>): Map<string, Published> => {
+  const $match = _Map_get(path, scope);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: p } = $match;
+      return _Map_set(path, p, new Map<string, Published>());
+    }
+    case "None": {
+      return new Map<string, Published>();
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * The entry of `path` alone.
  */
@@ -153,19 +170,34 @@ const withKeys = (
   as_: string,
   from: Map<string, string[]>,
   into: Map<string, string[]>,
-): Map<string, string[]> =>
-  _Option_match(
-    _Map_get(name, from),
-    () => into,
-    (ks) => {
+): Map<string, string[]> => {
+  const $match = _Map_get(name, from);
+  switch ($match._tag) {
+    case "None": {
+      return into;
+    }
+    case "Some": {
+      const { value: ks } = $match;
       const keyed: Map<string, string[]> = _Map_set(as_, ks, into);
-      return _Option_match(
-        _Map_get(tagEntryOf(name), from),
-        () => keyed,
-        (t) => _Map_set(tagEntryOf(as_), t, keyed),
-      );
-    },
-  );
+      const $match$ = _Map_get(tagEntryOf(name), from);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: t } = $match$;
+          return _Map_set(tagEntryOf(as_), t, keyed);
+        }
+        case "None": {
+          return keyed;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const withCtor = (name: string, info: CtorInfo, dep: Published, res: Resolved): Resolved => ({
   ...res,
   reg: {
@@ -215,64 +247,109 @@ const importName = (
   from: string,
   dep: Option<Published>,
   res: Resolved,
-): Resolved =>
-  _Option_match(
-    dep,
-    () => withValue(name, placeholder, res),
-    (d) =>
-      _Option_match(
-        _Map_get(name, d.values),
-        () =>
-          withError(`'${from}' has no export '${name}'`, span, withValue(name, placeholder, res)),
-        (sc) => importCtor(name, span, d, withValue(name, sc, res)),
-      ),
-  );
-const withVariants = (dep: Option<Published>, res: Resolved): Resolved =>
-  _Option_match(
-    dep,
-    () => res,
-    (d) => ({ ...res, mod: { ...res.mod, variants: mergeMap(d.variants, res.mod.variants) } }),
-  );
-const importAlias = (alias: string, dep: Option<Published>, res: Resolved): Resolved =>
-  _Option_match(
-    dep,
-    () => ({
-      ...res,
-      mod: {
-        ...res.mod,
-        namespaces: _Map_set(alias, new Map<string, Scheme>(), res.mod.namespaces),
-      },
-    }),
-    (d) => ({
-      ...res,
-      mod: {
-        ...res.mod,
-        namespaces: _Map_set(alias, d.values, res.mod.namespaces),
-        quals: _Map_set(alias, d.quals, res.mod.quals),
-      },
-      reg: {
-        ctors: reduce(
-          _curry(2, (acc: Map<string, CtorInfo>, k: string) =>
-            _Option_match(
-              _Map_get(k, d.reg.ctors),
-              () => acc,
-              (info) => _Map_set(`${alias}.${k}`, info, acc),
-            ),
+): Resolved => {
+  const $match = dep;
+  switch ($match._tag) {
+    case "None": {
+      return withValue(name, placeholder, res);
+    }
+    case "Some": {
+      const { value: d } = $match;
+      const $match$ = _Map_get(name, d.values);
+      switch ($match$._tag) {
+        case "None": {
+          return withError(
+            `'${from}' has no export '${name}'`,
+            span,
+            withValue(name, placeholder, res),
+          );
+        }
+        case "Some": {
+          const { value: sc } = $match$;
+          return importCtor(name, span, d, withValue(name, sc, res));
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const withVariants = (dep: Option<Published>, res: Resolved): Resolved => {
+  const $match = dep;
+  switch ($match._tag) {
+    case "None": {
+      return res;
+    }
+    case "Some": {
+      const { value: d } = $match;
+      return { ...res, mod: { ...res.mod, variants: mergeMap(d.variants, res.mod.variants) } };
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const importAlias = (alias: string, dep: Option<Published>, res: Resolved): Resolved => {
+  const $match = dep;
+  switch ($match._tag) {
+    case "None": {
+      return {
+        ...res,
+        mod: {
+          ...res.mod,
+          namespaces: _Map_set(alias, new Map<string, Scheme>(), res.mod.namespaces),
+        },
+      };
+    }
+    case "Some": {
+      const { value: d } = $match;
+      return {
+        ...res,
+        mod: {
+          ...res.mod,
+          namespaces: _Map_set(alias, d.values, res.mod.namespaces),
+          quals: _Map_set(alias, d.quals, res.mod.quals),
+        },
+        reg: {
+          ctors: reduce(
+            _curry(2, (acc: Map<string, CtorInfo>, k: string) => {
+              const $match$ = _Map_get(k, d.reg.ctors);
+              switch ($match$._tag) {
+                case "Some": {
+                  const { value: info } = $match$;
+                  return _Map_set(`${alias}.${k}`, info, acc);
+                }
+                case "None": {
+                  return acc;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }),
+            res.reg.ctors,
+            _Map_keys(d.reg.ctors),
           ),
-          res.reg.ctors,
-          _Map_keys(d.reg.ctors),
+          types: mergeMap(d.reg.types, res.reg.types),
+        },
+        keys: reduce(
+          _curry(2, (acc: Map<string, string[]>, k: string) =>
+            withKeys(k, `${alias}.${k}`, d.keys, acc),
+          ),
+          res.keys,
+          filter((k: string) => !_Str_startsWith("@", k), _Map_keys(d.keys)),
         ),
-        types: mergeMap(d.reg.types, res.reg.types),
-      },
-      keys: reduce(
-        _curry(2, (acc: Map<string, string[]>, k: string) =>
-          withKeys(k, `${alias}.${k}`, d.keys, acc),
-        ),
-        res.keys,
-        filter((k: string) => !_Str_startsWith("@", k), _Map_keys(d.keys)),
-      ),
-    }),
-  );
+      };
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved =>
   reduce(
     _curry(2, (res: Resolved, s: Stmt) => {
@@ -366,58 +443,74 @@ const typeModule$ = (
         }),
         (stmts) => {
           const loaded: Loaded = { ...parsed, stmts: stmts };
-          return _Result_match(
-            inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins),
-            (es) => ({
-              errors: concat(
-                missing,
-                map((e: IErr) => atPath("type", loaded.path, e), es),
-              ),
-              typed: None as Option<{
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              }>,
-            }),
-            (r) => ({
-              errors: missing,
-              typed: Some({
-                loaded: loaded,
-                imports: res.mod,
-                keys: res.keys,
-                program: r,
-                published: {
-                  values: exportedSchemes(loaded.stmts, r.env),
-                  reg: exportedRegistry(loaded.stmts),
-                  variants: r.variants,
-                  keys: exportedCtorKeys(loaded.stmts),
-                  quals: typeScope(loaded.stmts, res.mod.quals),
-                },
-              }) as Option<{
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              }>,
-            }),
+          const $match = inferProgram(
+            loaded.stmts,
+            builtins,
+            namespaces,
+            open,
+            res.mod,
+            opts.plugins,
           );
+          switch ($match._tag) {
+            case "Err": {
+              const { error: es } = $match;
+              return {
+                errors: concat(
+                  missing,
+                  map((e: IErr) => atPath("type", loaded.path, e), es),
+                ),
+                typed: None as Option<{
+                  loaded: Loaded;
+                  imports: ModuleImports;
+                  keys: Map<string, string[]>;
+                  program: {
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                    stmts: Stmt[];
+                    aliases: Map<string, AliasInfo>;
+                    letParams: TypeAt[];
+                    variants: Map<string, VariantInfo>;
+                  };
+                  published: Published;
+                }>,
+              };
+            }
+            case "Ok": {
+              const { value: r } = $match;
+              return {
+                errors: missing,
+                typed: Some({
+                  loaded: loaded,
+                  imports: res.mod,
+                  keys: res.keys,
+                  program: r,
+                  published: {
+                    values: exportedSchemes(loaded.stmts, r.env),
+                    reg: exportedRegistry(loaded.stmts),
+                    variants: r.variants,
+                    keys: exportedCtorKeys(loaded.stmts),
+                    quals: typeScope(loaded.stmts, res.mod.quals),
+                  },
+                }) as Option<{
+                  loaded: Loaded;
+                  imports: ModuleImports;
+                  keys: Map<string, string[]>;
+                  program: {
+                    env: Map<string, Scheme>;
+                    types: TypeAt[];
+                    stmts: Stmt[];
+                    aliases: Map<string, AliasInfo>;
+                    letParams: TypeAt[];
+                    variants: Map<string, VariantInfo>;
+                  };
+                  published: Published;
+                }>,
+              };
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
         },
       );
 };

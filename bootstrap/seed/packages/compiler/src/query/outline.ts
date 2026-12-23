@@ -7,14 +7,13 @@ import type { SpanAt } from "../infer/types";
  */
 export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };
 
-import type { Option, Result } from "@mochi/compiler/runtime";
+import type { Option } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_flatMap,
   _Array_prepend,
-  _Result_match,
   _Str_length,
   _Str_startsWith,
   _curry,
@@ -59,9 +58,18 @@ const stmtSyms: (s: Stmt) => DocSym[] = (s: Stmt) => {
 /**
  * The outline of `src`, from the recovering parse. Empty when it does not lex.
  */
-export const documentSymbols: (src: string) => DocSym[] = (src: string) =>
-  _Result_match(
-    lex(src),
-    () => [] as DocSym[],
-    (toks) => _Array_flatMap(stmtSyms, parseRecovering(toks, None).stmts),
-  );
+export const documentSymbols: (src: string) => DocSym[] = (src: string) => {
+  const $match = lex(src);
+  switch ($match._tag) {
+    case "Err": {
+      return [] as DocSym[];
+    }
+    case "Ok": {
+      const { value: toks } = $match;
+      return _Array_flatMap(stmtSyms, parseRecovering(toks, None).stmts);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};

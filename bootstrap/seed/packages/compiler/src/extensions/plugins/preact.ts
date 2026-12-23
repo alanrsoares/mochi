@@ -185,22 +185,11 @@ const inferDeps: <A, B, E, F>(
       inferExpr: (a: Expr, b: A) => Result<[B, { next: number } & E], BoundErr>;
     } & F,
     name: string,
-  ) =>
-    _Option_match(
-      _Array_get(2, args),
-      () =>
-        _Option_match(
-          _Array_get(1, args),
-          () => Ok(st) as Result<A, BoundErr>,
-          (deps) =>
-            _Result_flatMap(
-              ([depsT, st1]: [B, { next: number } & E]) =>
-                (([elem, st2]: [Ty, { next: number } & E]) =>
-                  api.unify(depsT, arrOf(elem), st2, exprSpan(deps)))(freshVar(st1)),
-              api.inferExpr(deps, st),
-            ),
-        ),
-      (surplus) => {
+  ) => {
+    const $match = _Array_get(2, args);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: surplus } = $match;
         const sp: SpanAt = exprSpan(surplus);
         return Err({
           message: `${name} takes one dependency array after its callback`,
@@ -209,8 +198,32 @@ const inferDeps: <A, B, E, F>(
           help: None,
           suggestions: [] as { end: number; replaceWith: string; start: number; title: string }[],
         }) as Result<A, BoundErr>;
-      },
-    ),
+      }
+      case "None": {
+        const $match$ = _Array_get(1, args);
+        switch ($match$._tag) {
+          case "None": {
+            return Ok(st) as Result<A, BoundErr>;
+          }
+          case "Some": {
+            const { value: deps } = $match$;
+            return _Result_flatMap(
+              ([depsT, st1]: [B, { next: number } & E]) =>
+                (([elem, st2]: [Ty, { next: number } & E]) =>
+                  api.unify(depsT, arrOf(elem), st2, exprSpan(deps)))(freshVar(st1)),
+              api.inferExpr(deps, st),
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const inferEffectLike: <A, D, E, F>(
   fn: Expr,
@@ -385,11 +398,11 @@ const inferHookDeps: <A, B, C, D, E>(
           : isRef(fn, "hookDeps")
             ? (Some(3) as Option<number>)
             : (None as Option<number>);
-    return _Option_match(
-      expected,
-      () => Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>,
-      (n) =>
-        length(args) === n
+    const $match = expected;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: n } = $match;
+        return length(args) === n
           ? _Result_map(
               (st1: { next: number } & D) =>
                 (([elem, st2]: [Ty, { next: number } & D]) =>
@@ -398,8 +411,15 @@ const inferHookDeps: <A, B, C, D, E>(
                 ),
               inferArgs(args, st, api.inferExpr),
             )
-          : (Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>),
-    );
+          : (Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>);
+      }
+      case "None": {
+        return Ok(None) as Result<Option<[Ty, { next: number } & D]>, C>;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
   },
 );
 export const inferPreactCall: <A, D>(

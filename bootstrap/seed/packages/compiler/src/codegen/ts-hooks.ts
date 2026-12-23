@@ -290,21 +290,29 @@ export const tsGenOpts: <A, B, C>(
       annotateParams: Some(
         _curry(2, (sp: SpanAt, arity: number) => {
           const key: string = spanKey(sp);
-          return _Option_match(
-            _Map_get(key, genericAt),
-            () => ({
-              generics: "",
-              params: _Option_match(
-                _Map_get(key, typeAt),
-                () => [] as Option<string>[],
-                (t) => paramTypes(t, arity, (p: Ty) => nameable(p, envAt(key))),
-              ),
-            }),
-            (g) => ({
-              generics: g.head,
-              params: paramTypes(g.ty, arity, (t: Ty) => Some(tsOf(t, g.env)) as Option<string>),
-            }),
-          );
+          const $match = _Map_get(key, genericAt);
+          switch ($match._tag) {
+            case "Some": {
+              const { value: g } = $match;
+              return {
+                generics: g.head,
+                params: paramTypes(g.ty, arity, (t: Ty) => Some(tsOf(t, g.env)) as Option<string>),
+              };
+            }
+            case "None": {
+              return {
+                generics: "",
+                params: _Option_match(
+                  _Map_get(key, typeAt),
+                  () => [] as Option<string>[],
+                  (t) => paramTypes(t, arity, (p: Ty) => nameable(p, envAt(key))),
+                ),
+              };
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
         }),
       ) as Option<(a: SpanAt, b: number) => ParamAnnots>,
       annotateEmpty: Some(typeTextAt) as Option<(a: Expr) => Option<string>>,

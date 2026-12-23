@@ -100,12 +100,21 @@ export const allOf: <A>(f: (a: A) => boolean, xs: A[]) => boolean = _curry(
 export const arrTempKey: string = " arr";
 const arrTemp: (ctorKeys: Map<string, string[]>) => string = (ctorKeys: Map<string, string[]>) =>
   _Option_unwrapOr("$arr", _Option_flatMap(_Array_head, _Map_get(arrTempKey, ctorKeys)));
-const patternKeyAt = (ctorKeys: Map<string, string[]>, ctor: string, i: number): string =>
-  _Option_match(
-    _Map_get(ctor, ctorKeys),
-    () => `_${show(i)}`,
-    (ks) => _Option_unwrapOr(`_${show(i)}`, _Array_get(i, ks)),
-  );
+const patternKeyAt = (ctorKeys: Map<string, string[]>, ctor: string, i: number): string => {
+  const $match = _Map_get(ctor, ctorKeys);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: ks } = $match;
+      return _Option_unwrapOr(`_${show(i)}`, _Array_get(i, ks));
+    }
+    case "None": {
+      return `_${show(i)}`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const keyedSlot = (key: string, sub: string): string => (sub === key ? key : `${key}: ${sub}`);
 const entrySlots = (ctorKeys: Map<string, string[]>, key: string, p: Pattern): string[] =>
   map((s: string) => keyedSlot(key, s), patReads$(ctorKeys, p));
@@ -114,22 +123,43 @@ const pctorEntries = (
   ctor: string,
   args: Pattern[],
   i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, args),
-    () => [] as string[],
-    (a) =>
-      concat(
+): string[] => {
+  const $match = _Array_get(i, args);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: a } = $match;
+      return concat(
         entrySlots(ctorKeys, patternKeyAt(ctorKeys, ctor, i), a),
         pctorEntries(ctorKeys, ctor, args, i + 1),
-      ),
-  );
-const precordEntries = (ctorKeys: Map<string, string[]>, fields: PatField[], i: number): string[] =>
-  _Option_match(
-    _Array_get(i, fields),
-    () => [] as string[],
-    (f) => concat(entrySlots(ctorKeys, f.label, f.pat), precordEntries(ctorKeys, fields, i + 1)),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const precordEntries = (
+  ctorKeys: Map<string, string[]>,
+  fields: PatField[],
+  i: number,
+): string[] => {
+  const $match = _Array_get(i, fields);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: f } = $match;
+      return concat(entrySlots(ctorKeys, f.label, f.pat), precordEntries(ctorKeys, fields, i + 1));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) =>
   ((_v) =>
     _v._tag === "PAs" && _v.pat._tag === "PBind"
@@ -153,12 +183,21 @@ const aliasDestructure: (p: Pattern) => boolean = (p: Pattern) =>
                 },
               )
             : false)(p);
-const elemEntries = (ctorKeys: Map<string, string[]>, elems: Pattern[], i: number): string[] =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => [] as string[],
-    (el) => concat(entrySlots(ctorKeys, show(i), el), elemEntries(ctorKeys, elems, i + 1)),
-  );
+const elemEntries = (ctorKeys: Map<string, string[]>, elems: Pattern[], i: number): string[] => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: el } = $match;
+      return concat(entrySlots(ctorKeys, show(i), el), elemEntries(ctorKeys, elems, i + 1));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const elemSlot = (ctorKeys: Map<string, string[]>, el: Pattern): string => {
   const $match = el;
   switch ($match._tag) {
@@ -216,14 +255,20 @@ const patReads$ = (ctorKeys: Map<string, string[]>, p: Pattern): string[] => {
       return concat(patReads$(ctorKeys, pat), [name]);
     }
     default: {
-      return _Option_match(
-        restReads(ctorKeys, p),
-        () => {
+      const $match$ = restReads(ctorKeys, p);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: reads } = $match$;
+          return filter((s: string) => s !== "", reads);
+        }
+        case "None": {
           const s: string = patSlot$(ctorKeys, p);
           return s === "" ? ([] as string[]) : [s];
-        },
-        (reads) => filter((s: string) => s !== "", reads),
-      );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
   }
 };
@@ -315,11 +360,19 @@ const patSlot$ = (ctorKeys: Map<string, string[]>, p: Pattern): string => {
     }
     case "POr": {
       const { alts } = $match;
-      return _Option_match(
-        _Array_head(alts),
-        () => "",
-        (first) => patSlot$(ctorKeys, first),
-      );
+      const $match$ = _Array_head(alts);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: first } = $match$;
+          return patSlot$(ctorKeys, first);
+        }
+        case "None": {
+          return "";
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -336,61 +389,93 @@ const pctorConds = (
   args: Pattern[],
   i: number,
   path: string,
-): string[] =>
-  _Option_match(
-    _Array_get(i, args),
-    () => [] as string[],
-    (a) =>
-      _Array_concat(
+): string[] => {
+  const $match = _Array_get(i, args);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: a } = $match;
+      return _Array_concat(
         patConds$(ctorKeys, a, `${path}.${patternKeyAt(ctorKeys, ctor, i)}`),
         pctorConds(ctorKeys, ctor, args, i + 1, path),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const precordConds = (
   ctorKeys: Map<string, string[]>,
   fields: PatField[],
   i: number,
   path: string,
-): string[] =>
-  _Option_match(
-    _Array_get(i, fields),
-    () => [] as string[],
-    (f) =>
-      _Array_concat(
+): string[] => {
+  const $match = _Array_get(i, fields);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: f } = $match;
+      return _Array_concat(
         patConds$(ctorKeys, f.pat, `${path}.${f.label}`),
         precordConds(ctorKeys, fields, i + 1, path),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const ptupleConds = (
   ctorKeys: Map<string, string[]>,
   elems: Pattern[],
   i: number,
   path: string,
-): string[] =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => [] as string[],
-    (el) =>
-      _Array_concat(
+): string[] => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: el } = $match;
+      return _Array_concat(
         patConds$(ctorKeys, el, `${path}[${show(i)}]`),
         ptupleConds(ctorKeys, elems, i + 1, path),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const parrConds = (
   ctorKeys: Map<string, string[]>,
   elems: Pattern[],
   i: number,
   path: string,
-): string[] =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => [] as string[],
-    (el) =>
-      _Array_concat(
+): string[] => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: el } = $match;
+      return _Array_concat(
         patConds$(ctorKeys, el, `${path}[${show(i)}]`),
         parrConds(ctorKeys, elems, i + 1, path),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const patConds$ = (ctorKeys: Map<string, string[]>, p: Pattern, path: string): string[] => {
   const $match = p;
   switch ($match._tag) {
@@ -475,12 +560,22 @@ const orNeedsSplit = (ctorKeys: Map<string, string[]>, p: Pattern): boolean => {
   switch ($match._tag) {
     case "POr": {
       const { alts } = $match;
-      return _Option_match(
-        _Array_head(alts),
-        () => false,
-        (first) =>
-          someOf((alt: Pattern) => patSlot$(ctorKeys, alt) !== patSlot$(ctorKeys, first), alts),
-      );
+      const $match$ = _Array_head(alts);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: first } = $match$;
+          return someOf(
+            (alt: Pattern) => patSlot$(ctorKeys, alt) !== patSlot$(ctorKeys, first),
+            alts,
+          );
+        }
+        case "None": {
+          return false;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     case "PAs": {
       const { pat } = $match;
@@ -575,38 +670,68 @@ const ctorRefines = (
   keys: string[],
   member: string,
   i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, args),
-    () => [] as string[],
-    (a) => {
+): string[] => {
+  const $match = _Array_get(i, args);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: a } = $match;
       const rest: string[] = ctorRefines(ctorKeys, args, keys, member, i + 1);
       const key: string = _Option_unwrapOr(`_${show(i)}`, _Array_get(i, keys));
-      return _Option_match(
-        fieldRefine(ctorKeys, a, `${member}[${jsStringLit(key)}]`),
-        () => rest,
-        (sub) => _Array_prepend(`${jsStringLit(key)}: ${sub}`, rest),
-      );
-    },
-  );
+      const $match$ = fieldRefine(ctorKeys, a, `${member}[${jsStringLit(key)}]`);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: sub } = $match$;
+          return _Array_prepend(`${jsStringLit(key)}: ${sub}`, rest);
+        }
+        case "None": {
+          return rest;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const recordRefines = (
   ctorKeys: Map<string, string[]>,
   fields: PatField[],
   base: string,
   i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, fields),
-    () => [] as string[],
-    (f) => {
+): string[] => {
+  const $match = _Array_get(i, fields);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: f } = $match;
       const rest: string[] = recordRefines(ctorKeys, fields, base, i + 1);
-      return _Option_match(
-        fieldRefine(ctorKeys, f.pat, `${base}[${jsStringLit(f.label)}]`),
-        () => rest,
-        (sub) => _Array_prepend(`${jsStringLit(f.label)}: ${sub}`, rest),
-      );
-    },
-  );
+      const $match$ = fieldRefine(ctorKeys, f.pat, `${base}[${jsStringLit(f.label)}]`);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: sub } = $match$;
+          return _Array_prepend(`${jsStringLit(f.label)}: ${sub}`, rest);
+        }
+        case "None": {
+          return rest;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A tuple slot is indexed positionally, so each element has its own base.
  */
@@ -619,31 +744,48 @@ const tupleTargets = (
   elems: Pattern[],
   base: string,
   i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => [] as string[],
-    (el) => {
+): string[] => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: el } = $match;
       const slotBase: string = tupleSlotBase(base, i);
       return _Array_prepend(
         _Option_unwrapOr(slotBase, fieldRefine(ctorKeys, el, slotBase)),
         tupleTargets(ctorKeys, elems, base, i + 1),
       );
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const tupleRefines = (
   ctorKeys: Map<string, string[]>,
   elems: Pattern[],
   base: string,
   i: number,
-): boolean =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => false,
-    (el) =>
-      _Option_isSome(fieldRefine(ctorKeys, el, tupleSlotBase(base, i))) ||
-      tupleRefines(ctorKeys, elems, base, i + 1),
-  );
+): boolean => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return false;
+    }
+    case "Some": {
+      const { value: el } = $match;
+      return (
+        _Option_isSome(fieldRefine(ctorKeys, el, tupleSlotBase(base, i))) ||
+        tupleRefines(ctorKeys, elems, base, i + 1)
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Array elements all share one element base (`T[number]`).
  */
@@ -652,29 +794,47 @@ const arrTargets = (
   elems: Pattern[],
   elemBase: string,
   i: number,
-): string[] =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => [] as string[],
-    (el) =>
-      _Array_prepend(
+): string[] => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: el } = $match;
+      return _Array_prepend(
         _Option_unwrapOr(elemBase, fieldRefine(ctorKeys, el, elemBase)),
         arrTargets(ctorKeys, elems, elemBase, i + 1),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const arrRefines = (
   ctorKeys: Map<string, string[]>,
   elems: Pattern[],
   elemBase: string,
   i: number,
-): boolean =>
-  _Option_match(
-    _Array_get(i, elems),
-    () => false,
-    (el) =>
-      _Option_isSome(fieldRefine(ctorKeys, el, elemBase)) ||
-      arrRefines(ctorKeys, elems, elemBase, i + 1),
-  );
+): boolean => {
+  const $match = _Array_get(i, elems);
+  switch ($match._tag) {
+    case "None": {
+      return false;
+    }
+    case "Some": {
+      const { value: el } = $match;
+      return (
+        _Option_isSome(fieldRefine(ctorKeys, el, elemBase)) ||
+        arrRefines(ctorKeys, elems, elemBase, i + 1)
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): string => {
   const $match = p;
   switch ($match._tag) {
@@ -708,12 +868,20 @@ const patTarget$ = (ctorKeys: Map<string, string[]>, p: Pattern, base: string): 
       const elemBase: string = `(${base})[number]`;
       return !arrRefines(ctorKeys, elems, elemBase, 0)
         ? base
-        : ((heads: string) =>
-            _Option_match(
-              restOpt,
-              () => `[${heads}]`,
-              () => `[${heads}, ...${base}]`,
-            ))(_Str_join(", ", arrTargets(ctorKeys, elems, elemBase, 0)));
+        : ((heads: string) => {
+            const $match$ = restOpt;
+            switch ($match$._tag) {
+              case "Some": {
+                return `[${heads}, ...${base}]`;
+              }
+              case "None": {
+                return `[${heads}]`;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })(_Str_join(", ", arrTargets(ctorKeys, elems, elemBase, 0)));
     }
     default: {
       return base;

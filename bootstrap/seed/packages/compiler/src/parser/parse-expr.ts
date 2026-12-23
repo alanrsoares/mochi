@@ -1338,33 +1338,37 @@ const parseInterpLoop = (
   _Result_flatMap(
     ([holeExpr, p]) =>
       ((acc2: InterpPart[]) =>
-        ((lt) =>
-          ((_v) =>
-            _v._tag === "TTmplMid"
-              ? (({ value }) =>
-                  parseInterpLoop(
-                    toks,
-                    p + 1,
-                    start,
-                    _Array_append(Ast.IPLit(value), acc2),
-                    hooks,
-                  ))(_v)
-              : _v._tag === "TTmplEnd"
-                ? (({ value }) =>
-                    Ok(
-                      _tuple(
-                        Ast.EInterp(
-                          _Array_append(Ast.IPLit(value), acc2),
-                          toEnd(start, toks, p + 1),
-                        ),
-                        p + 1,
-                      ),
-                    ) as Result<[Expr, number], PErr>)(_v)
-                : ((t) =>
-                    errAt(`expected \${...} to close, got ${tokName(t)}`, lt) as Result<
-                      [Expr, number],
-                      PErr
-                    >)(_v))(lt.tok))(tokAt(toks, p)))(_Array_append(Ast.IPExpr(holeExpr), acc)),
+        ((lt) => {
+          const $match = lt.tok;
+          switch ($match._tag) {
+            case "TTmplMid": {
+              const { value } = $match;
+              return parseInterpLoop(
+                toks,
+                p + 1,
+                start,
+                _Array_append(Ast.IPLit(value), acc2),
+                hooks,
+              );
+            }
+            case "TTmplEnd": {
+              const { value } = $match;
+              return Ok(
+                _tuple(
+                  Ast.EInterp(_Array_append(Ast.IPLit(value), acc2), toEnd(start, toks, p + 1)),
+                  p + 1,
+                ),
+              ) as Result<[Expr, number], PErr>;
+            }
+            default: {
+              const t = $match;
+              return errAt(`expected \${...} to close, got ${tokName(t)}`, lt) as Result<
+                [Expr, number],
+                PErr
+              >;
+            }
+          }
+        })(tokAt(toks, p)))(_Array_append(Ast.IPExpr(holeExpr), acc)),
     parseExpr$(toks, pos, hooks),
   );
 const parseInterp = (
@@ -1902,13 +1906,17 @@ const loopParamsLoop = (
         (p) =>
           _Result_flatMap(
             ([init, p1]) =>
-              ((next: LoopParam[]) =>
-                ((_v) =>
-                  _v._tag === "TComma"
-                    ? loopParamsLoop(toks, p1 + 1, next, hooks)
-                    : (Ok(_tuple(next, p1)) as Result<[LoopParam[], number], PErr>))(
-                  tokAt(toks, p1).tok,
-                ))(_Array_append({ name: id.name, nameSpan: id.span, init: init }, acc)),
+              ((next: LoopParam[]) => {
+                const $match = tokAt(toks, p1).tok;
+                switch ($match._tag) {
+                  case "TComma": {
+                    return loopParamsLoop(toks, p1 + 1, next, hooks);
+                  }
+                  default: {
+                    return Ok(_tuple(next, p1)) as Result<[LoopParam[], number], PErr>;
+                  }
+                }
+              })(_Array_append({ name: id.name, nameSpan: id.span, init: init }, acc)),
             parseExpr$(toks, p, hooks),
           ),
         expectTok(TEq as Tok, toks, pid),

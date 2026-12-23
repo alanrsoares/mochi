@@ -5,7 +5,7 @@ import { elemExprs, paramDefaults } from "../ast/walk.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { someOf } from "./pattern.mochi"
 import { collapseLambda } from "./lam-params.mochi"
-import { loopNeedsStep } from "./loops.mochi"
+import { hasRecur, loopNeedsStep } from "./loops.mochi"
 import {
   bindRuntime,
   bindTwin,
@@ -32,6 +32,7 @@ import {
   PfFlat,
   pipeForm,
   setHelper,
+  tailSwitch,
   twinName
 } from "./forms.mochi"
 import { declCurries } from "./decls.mochi"
@@ -51,6 +52,18 @@ let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) => switch ctx->twinName(fn, argc
   | None => ctx->exprRefs(fn, acc)
   | Some(_) => ctx->calleeTwin(fn, argc)
       |> Option.mapOr(acc, raw => Set.add(raw, acc))
+}
+
+/// `exprRefs` for the body of a function or a `let`. A match there is a `switch`
+/// (`tailSwitch`), so it calls no dispatch helper, and its arms end the same way.
+/// A match that goes on with a loop is the loop's.
+let tailRefs = (ctx: Gen.GCtx, e, acc) => switch e {
+  | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) && !someOf(a => hasRecur(a.body), arms) => Array.reduce(
+      (r, a) => ctx->tailRefs(a.body, r),
+      ctx->exprRefs(scrutinee, acc),
+      arms
+    )
+  | _ => ctx->exprRefs(e, acc)
 }
 
 /// `acc` with every name that the emitted form of `e` refers to: source names,
@@ -93,14 +106,17 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
     ) in
     // A labeled default is emitted inside the body, so its refs count too.
     let defaults = fills |> Array.flatMap(g => paramDefaults(g.labs)) in
-      ctx->exprRefs(
+      ctx->tailRefs(
         cbody,
         ctx->refsOf(
           defaults,
           ctx->curries(Array.length(cparams), sp) ? Set.add("_curry", acc) : acc
         )
       )
-  | Ast.ELetIn(_, _, _, value, body, _) => ctx->refsOf([value, body], acc)
+  | Ast.ELetIn(_, _, _, value, body, _) => ctx->tailRefs(
+      body,
+      ctx->exprRefs(value, acc)
+    )
   | Ast.ELetBind(_, _, monad, value, body, _) => ctx->refsOf(
       [value, body],
       Set.add(ctx->bindTwin(monad) |> Option.unwrapOr(bindRuntime(monad)), acc)
@@ -244,7 +260,7 @@ export let moduleRefs = (ctx: Gen.GCtx, stmts) =>
       | Ast.SLet(name, _, _, Ast.ELambda(params, body, _), _, _, _) when Map.get(name, ctx.rawNames) == Some(name) =>
         // A twin whose public binding was dropped is a bare arrow: no `_curry`.
         let (_, cbody, _) = collapseLambda(params, body) in
-          ctx->exprRefs(cbody, acc)
+          ctx->tailRefs(cbody, acc)
       | Ast.SLet(_, _, _, value, _, _, _) => ctx->exprRefs(value, acc)
       | Ast.SExpr(value, _) => ctx->exprRefs(value, acc)
       | _ => ctx->declCurries(s) ? Set.add("_curry", acc) : acc

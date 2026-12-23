@@ -4,6 +4,7 @@
 - **Date:** 2026-10-03
 - **Source:** issue #182
 - **Amends:** ADR 0113 for eligible function tails; ADR 0146 keeps priority.
+- **Amended by:** [ADR 0259](0259-a-tail-match-on-result-or-option-is-a-switch.md) (builtin pairs too)
 
 ## Context
 

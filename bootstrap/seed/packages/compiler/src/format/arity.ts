@@ -149,12 +149,21 @@ const preludeArity$ = (names: FmtNames, fn: Expr): Option<number> =>
               ? _Option_match(
                   _Map_get(ns, namespaceRuntime),
                   () => None as Option<number>,
-                  (members) =>
-                    _Option_match(
-                      _Map_get(member, members),
-                      () => None as Option<number>,
-                      (jsId) => _Map_get(jsId, runtimeArity),
-                    ),
+                  (members) => {
+                    const $match = _Map_get(member, members);
+                    switch ($match._tag) {
+                      case "None": {
+                        return None as Option<number>;
+                      }
+                      case "Some": {
+                        const { value: jsId } = $match;
+                        return _Map_get(jsId, runtimeArity);
+                      }
+                      default: {
+                        throw new Error("non-exhaustive match");
+                      }
+                    }
+                  },
                 )
               : (None as Option<number>))(
             _v as Extract<Expr, { _tag: "EField" }> & {

@@ -173,19 +173,37 @@ const locOf = (env: SymEnv, span: SpanAt): Loc => ({
   start: span.start,
   end: span.end,
 });
-const upperStart: (s: string) => boolean = (s: string) =>
-  _Option_match(
-    _Str_codeAt(0, s),
-    () => false,
-    (c) => c >= 65 && c <= 90,
-  );
+const upperStart: (s: string) => boolean = (s: string) => {
+  const $match = _Str_codeAt(0, s);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: c } = $match;
+      return c >= 65 && c <= 90;
+    }
+    case "None": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const parked: (a: string) => boolean = _Str_startsWith("$");
-const orElse = (first: Option<Loc>, second: () => Option<Loc>): Option<Loc> =>
-  _Option_match(
-    first,
-    () => second(),
-    (loc) => Some(loc) as Option<Loc>,
-  );
+const orElse = (first: Option<Loc>, second: () => Option<Loc>): Option<Loc> => {
+  const $match = first;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: loc } = $match;
+      return Some(loc) as Option<Loc>;
+    }
+    case "None": {
+      return second();
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const lookup = (env: SymEnv, space: string, name: string): Option<Loc> =>
   ((_v) =>
     _v === "value"
@@ -197,12 +215,21 @@ const lookup = (env: SymEnv, space: string, name: string): Option<Loc> =>
         : orElse(_Map_get(name, env.top.ctors), () => _Map_get(name, env.prelude.origins.ctors)))(
     space,
   );
-const use = (env: SymEnv, space: string, name: string, span: SpanAt): SymOccurrence[] =>
-  _Option_match(
-    lookup(env, space, name),
-    () => [] as SymOccurrence[],
-    (def) => [occ(name, space, def, span, "use")],
-  );
+const use = (env: SymEnv, space: string, name: string, span: SpanAt): SymOccurrence[] => {
+  const $match = lookup(env, space, name);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: def } = $match;
+      return [occ(name, space, def, span, "use")];
+    }
+    case "None": {
+      return [] as SymOccurrence[];
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walked = (occs: SymOccurrence[], fields: Map<string, Loc>): Walked => ({
   occs: occs,
   fields: fields,
@@ -270,15 +297,22 @@ const framed = (outer: SymEnv, inner: SymEnv, sp: SpanAt, w: Walked): Walked => 
         frames: _Array_append({ start: sp.start, end: sp.end, binds: binds }, w.frames),
       };
 };
-const touchField = (env: SymEnv, name: string, span: SpanAt, fields: Map<string, Loc>): Walked =>
-  _Option_match(
-    _Map_get(name, fields),
-    () => {
+const touchField = (env: SymEnv, name: string, span: SpanAt, fields: Map<string, Loc>): Walked => {
+  const $match = _Map_get(name, fields);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: def } = $match;
+      return walked([occ(name, "field", def, span, "use")], fields);
+    }
+    case "None": {
       const def: Loc = locOf(env, span);
       return walked([occ(name, "field", def, span, "def")], _Map_set(name, def, fields));
-    },
-    (def) => walked([occ(name, "field", def, span, "use")], fields),
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Bind a local value in `env`'s innermost scope.
  */
@@ -360,12 +394,21 @@ const bindNames = (
       : bound(env, [] as SymOccurrence[], fields))(
     _tuple(_Array_get(i, names), _Array_get(i, spans)),
   );
-const walkTypes = (env: SymEnv, types: TypeExpr[], i: number): SymOccurrence[] =>
-  _Option_match(
-    _Array_get(i, types),
-    () => [] as SymOccurrence[],
-    (t) => _Array_concat(walkType(env, t), walkTypes(env, types, i + 1)),
-  );
+const walkTypes = (env: SymEnv, types: TypeExpr[], i: number): SymOccurrence[] => {
+  const $match = _Array_get(i, types);
+  switch ($match._tag) {
+    case "None": {
+      return [] as SymOccurrence[];
+    }
+    case "Some": {
+      const { value: t } = $match;
+      return _Array_concat(walkType(env, t), walkTypes(env, types, i + 1));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkType = (env: SymEnv, t: TypeExpr): SymOccurrence[] => {
   while (true) {
     {
@@ -412,12 +455,21 @@ const walkType = (env: SymEnv, t: TypeExpr): SymOccurrence[] => {
     }
   }
 };
-const walkAnnot = (env: SymEnv, annot: Option<TypeExpr>): SymOccurrence[] =>
-  _Option_match(
-    annot,
-    () => [] as SymOccurrence[],
-    (t) => walkType(env, t),
-  );
+const walkAnnot = (env: SymEnv, annot: Option<TypeExpr>): SymOccurrence[] => {
+  const $match = annot;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: t } = $match;
+      return walkType(env, t);
+    }
+    case "None": {
+      return [] as SymOccurrence[];
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const bindParam = (env: SymEnv, param: LamParam, fields: Map<string, Loc>): BoundScope =>
   ((_v) =>
     _v._tag === "LPSpanned" && _v.param._tag === "LPName" && _v.nameSpans.length === 1
@@ -494,42 +546,75 @@ const bindParams = (
   params: LamParam[],
   i: number,
   fields: Map<string, Loc>,
-): BoundScope =>
-  _Option_match(
-    _Array_get(i, params),
-    () => bound(env, [] as SymOccurrence[], fields),
-    (param) =>
-      boundThen(
+): BoundScope => {
+  const $match = _Array_get(i, params);
+  switch ($match._tag) {
+    case "None": {
+      return bound(env, [] as SymOccurrence[], fields);
+    }
+    case "Some": {
+      const { value: param } = $match;
+      return boundThen(
         bindParam(env, param, fields),
         _curry(2, (e: SymEnv, fs: Map<string, Loc>) => bindParams(e, params, i + 1, fs)),
-      ),
-  );
-const walkPatOpt = (env: SymEnv, pat: Option<Pattern>, fields: Map<string, Loc>): BoundScope =>
-  _Option_match(
-    pat,
-    () => bound(env, [] as SymOccurrence[], fields),
-    (p) => walkPat(env, p, fields),
-  );
-const walkPats = (env: SymEnv, pats: Pattern[], i: number, fields: Map<string, Loc>): BoundScope =>
-  _Option_match(
-    _Array_get(i, pats),
-    () => bound(env, [] as SymOccurrence[], fields),
-    (p) =>
-      boundThen(
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const walkPatOpt = (env: SymEnv, pat: Option<Pattern>, fields: Map<string, Loc>): BoundScope => {
+  const $match = pat;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: p } = $match;
+      return walkPat(env, p, fields);
+    }
+    case "None": {
+      return bound(env, [] as SymOccurrence[], fields);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const walkPats = (
+  env: SymEnv,
+  pats: Pattern[],
+  i: number,
+  fields: Map<string, Loc>,
+): BoundScope => {
+  const $match = _Array_get(i, pats);
+  switch ($match._tag) {
+    case "None": {
+      return bound(env, [] as SymOccurrence[], fields);
+    }
+    case "Some": {
+      const { value: p } = $match;
+      return boundThen(
         walkPat(env, p, fields),
         _curry(2, (e: SymEnv, fs: Map<string, Loc>) => walkPats(e, pats, i + 1, fs)),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkPatFields = (
   env: SymEnv,
   pfs: PatField[],
   i: number,
   fields: Map<string, Loc>,
-): BoundScope =>
-  _Option_match(
-    _Array_get(i, pfs),
-    () => bound(env, [] as SymOccurrence[], fields),
-    (pf) => {
+): BoundScope => {
+  const $match = _Array_get(i, pfs);
+  switch ($match._tag) {
+    case "None": {
+      return bound(env, [] as SymOccurrence[], fields);
+    }
+    case "Some": {
+      const { value: pf } = $match;
       const label: Walked = touchField(env, pf.label, pf.labelSpan, fields);
       return boundThen(
         boundThen(
@@ -538,8 +623,12 @@ const walkPatFields = (
         ),
         _curry(2, (e: SymEnv, fs: Map<string, Loc>) => walkPatFields(e, pfs, i + 1, fs)),
       );
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkPat = (env: SymEnv, pat: Pattern, fields: Map<string, Loc>): BoundScope => {
   const $match = pat;
   switch ($match._tag) {
@@ -613,38 +702,63 @@ const walkPatUsesList = (
   pats: Pattern[],
   i: number,
   fields: Map<string, Loc>,
-): Walked =>
-  _Option_match(
-    _Array_get(i, pats),
-    () => none(fields),
-    (p) =>
-      andThen(walkPatUses(env, p, fields), (fs: Map<string, Loc>) =>
+): Walked => {
+  const $match = _Array_get(i, pats);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: p } = $match;
+      return andThen(walkPatUses(env, p, fields), (fs: Map<string, Loc>) =>
         walkPatUsesList(env, pats, i + 1, fs),
-      ),
-  );
-const walkPatUsesOpt = (env: SymEnv, pat: Option<Pattern>, fields: Map<string, Loc>): Walked =>
-  _Option_match(
-    pat,
-    () => none(fields),
-    (p) => walkPatUses(env, p, fields),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const walkPatUsesOpt = (env: SymEnv, pat: Option<Pattern>, fields: Map<string, Loc>): Walked => {
+  const $match = pat;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: p } = $match;
+      return walkPatUses(env, p, fields);
+    }
+    case "None": {
+      return none(fields);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkPatFieldUses = (
   env: SymEnv,
   pfs: PatField[],
   i: number,
   fields: Map<string, Loc>,
-): Walked =>
-  _Option_match(
-    _Array_get(i, pfs),
-    () => none(fields),
-    (pf) =>
-      andThen(
+): Walked => {
+  const $match = _Array_get(i, pfs);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: pf } = $match;
+      return andThen(
         andThen(touchField(env, pf.label, pf.labelSpan, fields), (fs: Map<string, Loc>) =>
           walkPatUses(env, pf.pat, fs),
         ),
         (fs: Map<string, Loc>) => walkPatFieldUses(env, pfs, i + 1, fs),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A pattern walk that records uses (ctors, fields) but binds nothing.
  */
@@ -700,13 +814,23 @@ const walkPatUses = (env: SymEnv, pat: Pattern, fields: Map<string, Loc>): Walke
     }
   }
 };
-const walkExprs = (env: SymEnv, exprs: Expr[], i: number, fields: Map<string, Loc>): Walked =>
-  _Option_match(
-    _Array_get(i, exprs),
-    () => none(fields),
-    (e) =>
-      andThen(walkExpr(env, e, fields), (fs: Map<string, Loc>) => walkExprs(env, exprs, i + 1, fs)),
-  );
+const walkExprs = (env: SymEnv, exprs: Expr[], i: number, fields: Map<string, Loc>): Walked => {
+  const $match = _Array_get(i, exprs);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: e } = $match;
+      return andThen(walkExpr(env, e, fields), (fs: Map<string, Loc>) =>
+        walkExprs(env, exprs, i + 1, fs),
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkSeqs = (env: SymEnv, elems: SeqElem[], i: number, fields: Map<string, Loc>): Walked =>
   ((_v) =>
     _v._tag === "None"
@@ -764,40 +888,64 @@ const walkInterp = (
           : (() => {
               throw new Error("non-exhaustive match");
             })())(_Array_get(i, parts));
-const walkRecordFields = (env: SymEnv, rfs: Field[], i: number, fields: Map<string, Loc>): Walked =>
-  _Option_match(
-    _Array_get(i, rfs),
-    () => none(fields),
-    (f) =>
-      andThen(
+const walkRecordFields = (
+  env: SymEnv,
+  rfs: Field[],
+  i: number,
+  fields: Map<string, Loc>,
+): Walked => {
+  const $match = _Array_get(i, rfs);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: f } = $match;
+      return andThen(
         andThen(touchField(env, f.name, f.nameSpan, fields), (fs: Map<string, Loc>) =>
           walkExpr(env, f.value, fs),
         ),
         (fs: Map<string, Loc>) => walkRecordFields(env, rfs, i + 1, fs),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkEntries = (
   env: SymEnv,
   entries: MapEntry[],
   i: number,
   fields: Map<string, Loc>,
-): Walked =>
-  _Option_match(
-    _Array_get(i, entries),
-    () => none(fields),
-    (entry) =>
-      andThen(
+): Walked => {
+  const $match = _Array_get(i, entries);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: entry } = $match;
+      return andThen(
         andThen(walkExpr(env, entry.key, fields), (fs: Map<string, Loc>) =>
           walkExpr(env, entry.value, fs),
         ),
         (fs: Map<string, Loc>) => walkEntries(env, entries, i + 1, fs),
-      ),
-  );
-const walkArms = (env: SymEnv, arms: MatchArm[], i: number, fields: Map<string, Loc>): Walked =>
-  _Option_match(
-    _Array_get(i, arms),
-    () => none(fields),
-    (arm) => {
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const walkArms = (env: SymEnv, arms: MatchArm[], i: number, fields: Map<string, Loc>): Walked => {
+  const $match = _Array_get(i, arms);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: arm } = $match;
       const pat: BoundScope = walkPat(env, arm.pattern, fields);
       const guard: Walked = _Option_match(
         arm.guard,
@@ -811,22 +959,34 @@ const walkArms = (env: SymEnv, arms: MatchArm[], i: number, fields: Map<string, 
       return andThen(framed(env, pat.env, armSpan, body), (fs: Map<string, Loc>) =>
         walkArms(env, arms, i + 1, fs),
       );
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const walkLoopInits = (
   env: SymEnv,
   params: LoopParam[],
   i: number,
   fields: Map<string, Loc>,
-): Walked =>
-  _Option_match(
-    _Array_get(i, params),
-    () => none(fields),
-    (param) =>
-      andThen(walkExpr(env, param.init, fields), (fs: Map<string, Loc>) =>
+): Walked => {
+  const $match = _Array_get(i, params);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: param } = $match;
+      return andThen(walkExpr(env, param.init, fields), (fs: Map<string, Loc>) =>
         walkLoopInits(env, params, i + 1, fs),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const bindLoopParams: <A>(
   env: SymEnv,
   params: ({ name: string; nameSpan: SpanAt } & A)[],
@@ -839,16 +999,24 @@ const bindLoopParams: <A>(
     params: ({ name: string; nameSpan: SpanAt } & A)[],
     i: number,
     fields: Map<string, Loc>,
-  ) =>
-    _Option_match(
-      _Array_get(i, params),
-      () => bound(env, [] as SymOccurrence[], fields),
-      (param) =>
-        boundThen(
+  ) => {
+    const $match = _Array_get(i, params);
+    switch ($match._tag) {
+      case "None": {
+        return bound(env, [] as SymOccurrence[], fields);
+      }
+      case "Some": {
+        const { value: param } = $match;
+        return boundThen(
           bindName(env, param.name, param.nameSpan, fields),
           _curry(2, (e: SymEnv, fs: Map<string, Loc>) => bindLoopParams(e, params, i + 1, fs)),
-        ),
-    ),
+        );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 
 const letRun = (e: Expr, acc: [string, SpanAt, Option<TypeExpr>, Expr][]): LetRun => {
@@ -941,13 +1109,21 @@ const walkFieldAccess = (
     _v._tag === "ERef"
       ? (({ name: ns }) => _Map_get(`${ns}.${name}`, env.prelude.members))(_v)
       : (None as Option<Loc>))(target);
-  return andThen(walkExpr(env, target, fields), (fs: Map<string, Loc>) =>
-    _Option_match(
-      member,
-      () => touchField(env, name, nameSpan, fs),
-      (def) => walked([occ(name, "value", def, nameSpan, "use")], fs),
-    ),
-  );
+  return andThen(walkExpr(env, target, fields), (fs: Map<string, Loc>) => {
+    const $match = member;
+    switch ($match._tag) {
+      case "Some": {
+        const { value: def } = $match;
+        return walked([occ(name, "value", def, nameSpan, "use")], fs);
+      }
+      case "None": {
+        return touchField(env, name, nameSpan, fs);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
 };
 const walkExpr = (env: SymEnv, expr: Expr, fields: Map<string, Loc>): Walked =>
   ((_v) =>
@@ -1335,12 +1511,21 @@ const bindTopLevels = (
               : _v._tag === "SType"
                 ? (({ name, nameSpan, ctors, alias }) =>
                     ((def: Loc) =>
-                      ((withCtors: TopScope) =>
-                        _Option_match(
-                          alias,
-                          () => withCtors,
-                          (afs) => touchAliasFields(env, withCtors, afs, 0),
-                        ))(
+                      ((withCtors: TopScope) => {
+                        const $match = alias;
+                        switch ($match._tag) {
+                          case "Some": {
+                            const { value: afs } = $match;
+                            return touchAliasFields(env, withCtors, afs, 0);
+                          }
+                          case "None": {
+                            return withCtors;
+                          }
+                          default: {
+                            throw new Error("non-exhaustive match");
+                          }
+                        }
+                      })(
                         bindCtors(
                           env,
                           topThen(
@@ -1407,15 +1592,23 @@ const walkStmt = (env: SymEnv, stmt: Stmt, fields: Map<string, Loc>): Walked => 
     }
   }
 };
-const walkStmts = (env: SymEnv, stmts: Stmt[], i: number, fields: Map<string, Loc>): Walked =>
-  _Option_match(
-    _Array_get(i, stmts),
-    () => none(fields),
-    (stmt) =>
-      andThen(walkStmt(env, stmt, fields), (fs: Map<string, Loc>) =>
+const walkStmts = (env: SymEnv, stmts: Stmt[], i: number, fields: Map<string, Loc>): Walked => {
+  const $match = _Array_get(i, stmts);
+  switch ($match._tag) {
+    case "None": {
+      return none(fields);
+    }
+    case "Some": {
+      const { value: stmt } = $match;
+      return andThen(walkStmt(env, stmt, fields), (fs: Map<string, Loc>) =>
         walkStmts(env, stmts, i + 1, fs),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const indexWith$ = (
   path: string,
   origins: Origins,
