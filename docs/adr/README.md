@@ -287,6 +287,7 @@ What else was on the table and why not.
 | [0253](0253-a-loop-grows-its-own-array-in-place.md) | A loop grows its own array in place | Accepted |
 | [0254](0254-a-fold-writes-to-its-own-map-in-place.md) | A fold writes to its own `Map` or `Set` in place | Accepted |
 | [0255](0255-a-loop-scans-a-string-by-raw-characters.md) | A loop scans a string by raw characters | Accepted |
+| [0256](0256-emitted-code-does-not-read-a-name-the-module-hides.md) | Emitted code does not read a name that the module hides | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

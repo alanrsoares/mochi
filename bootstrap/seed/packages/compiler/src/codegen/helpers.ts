@@ -8,6 +8,7 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_contains,
   _Array_get,
   _Array_sort,
   _List_concat,
@@ -220,6 +221,43 @@ const runtimeRefNames: <A>(
     return filter((n: string) => _Set_has(n, refs) && !_Set_has(n, bound), _Map_keys(jsDefs));
   },
 );
+const builtinCtors: string[] = ["Some", "None", "Ok", "Err"];
+/**
+ * The names of `refs` that the module binds, so an inlined helper that reads
+ * one would read the module's.
+ */
+const hiddenRefs = (ctx: GCtx, stmts: Stmt[], refs: Set<string>): string[] => {
+  const bound: Set<string> = boundNames(ctx.valueRefs, stmts);
+  return filter(
+    (n: string) => _Set_has(n, bound) && !_Array_contains(n, builtinCtors),
+    _Array_sort(_Set_toArray(refs)),
+  );
+};
+/**
+ * The definitions of `refs` in a scope of their own, which `result` leaves. A
+ * name in `hidden` means the prelude's there, or the host's.
+ */
+const scopedDefs = (
+  refs: Set<string>,
+  hidden: string[],
+  jsDefs: Map<string, string>,
+  result: string,
+): string => {
+  const globals: string[] = filter((n: string) => !_Map_has(n, jsDefs), hidden);
+  const host: string =
+    length(globals) === 0
+      ? ""
+      : `const { ${_Str_join(", ", globals)} } = globalThis;
+`;
+  const defs: string[] = map(
+    (n: string) => _Map_getOr("", n, jsDefs),
+    filter((n: string) => _Set_has(n, refs), _Map_keys(jsDefs)),
+  );
+  return `(() => {
+${host}${_Str_join("\n", defs)}
+return ${result};
+})();`;
+};
 const preludePreamble = (
   ctx: GCtx,
   stmts: Stmt[],
@@ -227,12 +265,19 @@ const preludePreamble = (
   runtimeDeps: Map<string, string[]>,
 ): string => {
   const names: string[] = runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps);
+  const refs: Set<string> = closeRefsFrom(names, 0, _Set_fromArray(names), runtimeDeps);
+  const hidden: string[] = hiddenRefs(ctx, stmts, refs);
   const defs: string[] = map((n: string) => _Map_getOr("", n, jsDefs), names);
   return length(defs) === 0
     ? ""
-    : `${_Str_join("\n", defs)}
+    : length(hidden) === 0
+      ? `${_Str_join("\n", defs)}
 
-`;
+`
+      : ((list: string) =>
+          ((inner: Set<string>) => `const ${list} = ${scopedDefs(inner, hidden, jsDefs, list)}
+
+`)(_Set_fromArray(concat(names, hidden))))(`{ ${_Str_join(", ", names)} }`);
 };
 const opUses$ = (ctx: GCtx, stmts: Stmt[]): string[] =>
   _Array_sort(aliasedHelpers(moduleRefs(ctx, stmts)));
@@ -249,6 +294,7 @@ export const opUses: _Curry<[ctx: GCtx, stmts: Stmt[]], string[]> = _curry(2, op
  */
 const opAliasDef = (
   ctx: GCtx,
+  stmts: Stmt[],
   useRuntime: boolean,
   jsDefs: Map<string, string>,
   runtimeDeps: Map<string, string[]>,
@@ -257,14 +303,8 @@ const opAliasDef = (
   const alias: string = _Map_getOr(base, base, ctx.opAliases);
   return useRuntime
     ? ((refs: Set<string>) =>
-        ((defs: string[]) => `const ${alias} = (() => {
-${_Str_join("\n", defs)}
-return ${base};
-})();`)(
-          map(
-            (n: string) => _Map_getOr("", n, jsDefs),
-            filter((n: string) => _Set_has(n, refs), _Map_keys(jsDefs)),
-          ),
+        ((hidden: string[]) => `const ${alias} = ${scopedDefs(refs, hidden, jsDefs, base)}`)(
+          hiddenRefs(ctx, stmts, refs),
         ))(closeRefsFrom([base], 0, _Set_fromArray([base]), runtimeDeps))
     : `const ${alias} = ${base};`;
 };
@@ -310,7 +350,10 @@ const opAliasPreamble = (
 ): string => {
   const defs: string[] = ctx.preserveInfix
     ? ([] as string[])
-    : map((b: string) => opAliasDef(ctx, useRuntime, jsDefs, runtimeDeps, b), opUses$(ctx, stmts));
+    : map(
+        (b: string) => opAliasDef(ctx, stmts, useRuntime, jsDefs, runtimeDeps, b),
+        opUses$(ctx, stmts),
+      );
   return length(defs) === 0
     ? ""
     : `${_Str_join("\n", defs)}

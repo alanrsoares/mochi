@@ -50,7 +50,8 @@ loop here too. Both backends do this. The wasm backend does not change.
   the stack. `skipLineCommentTo` in the lexer is one.
 - These switches keep the `Option`: a guard, as in `Some(c) when isDigit(c)`, and an
   index such as `i + 1`. Bind the index with `let` first.
-- When the module binds `Number`, the test is `i % 1 === 0`.
+- When the module binds `Number`, the test reads `globalThis.Number`
+  ([ADR 0256](0256-emitted-code-does-not-read-a-name-the-module-hides.md)).
 - `test/scan.spec.mochi` checks the values and the forms that must not change.
 
 ## Rejected

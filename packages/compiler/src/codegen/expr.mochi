@@ -16,7 +16,7 @@ import {
 } from "./pattern.mochi"
 import { jsStringLit, litValue } from "./literals.mochi"
 import { ctorKeyOf, tagOf } from "../ast/ctors.mochi"
-import { hook1, tempName } from "./gen-ctx.mochi"
+import { hook1, hostName, tempName, throwError } from "./gen-ctx.mochi"
 import {
   collapseLambda,
   fillNames,
@@ -198,11 +198,7 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
           "${built}(${ctx->genMember(xs)}.reduce(${arrow}, ${ctx->genExpr(init)}))"
       | CfChar(method, absent, index, text) => let i = ctx->genExpr(index) in
         let s = ctx->genMember(text) in
-        // A module may bind `Number`, for example as a constructor.
-        let whole = Set.has("Number", ctx.userNames)
-          ? "${i} % 1 === 0"
-          : "Number.isInteger(${i})" in
-          "(${whole} && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})"
+          "(${ctx->hostName("Number")}.isInteger(${i}) && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
           | Some(split) => split
@@ -490,7 +486,7 @@ let genDo = (ctx: Gen.GCtx, exprs) => "(() => { ${ctx->genDoSteps(exprs)} })()"
 let genDoSteps = (ctx: Gen.GCtx, exprs) => switch exprs {
   | [last] => "return ${ctx->genExpr(last)};"
   | [first, ...rest] => "${ctx->genExpr(first)}; ${ctx->genDoSteps(rest)}"
-  | [] => "throw new Error(\"empty do block\");"
+  | [] => ctx->throwError("empty do block")
 }
 
 let genSeqSlot = (ctx: Gen.GCtx, el) => switch el {
@@ -527,7 +523,7 @@ let genMember = (ctx: Gen.GCtx, e) => switch e {
 let bindTo = (slot, root) => slot == "" ? "" : "const ${slot} = ${root}; "
 
 let genLoopMatchArms = (ctx: Gen.GCtx, arms, i, root, params) => switch Array.get(i, arms) {
-  | None => "throw new Error(\"non-exhaustive match\");"
+  | None => ctx->throwError("non-exhaustive match")
   | Some(a) => let slot = ctx.keys->patSlot(a.pattern) in
     let bind = bindTo(slot, root) in
     let tail = ctx->genLoopTail(a.body, params) in
@@ -925,7 +921,7 @@ let genSwitch = (ctx: Gen.GCtx, scrutinee, arms) =>
   let nestedCtx = { ...ctx, userNames: Set.add(root, ctx.userNames) } in
   let fallback = someOf(a => isCatchAll(a.pattern), arms)
     ? ""
-    : "default: { throw new Error(\"non-exhaustive match\"); }" in
+    : "default: { ${ctx->throwError("non-exhaustive match")} }" in
     "const ${root} = ${ctx->genExpr(scrutinee)}; switch (${root}.${ctx->switchKey(arms)}) { ${nestedCtx->genFunctionCases(arms, root)} ${fallback} }"
 
 // The handler parameter for a catch-all pattern: bind the name, destructure a
@@ -994,7 +990,7 @@ let genListArm = (ctx: Gen.GCtx, p, body) => switch p {
 let listMatchLoop = (ctx: Gen.GCtx, arms, i) => switch Array.get(i, arms) {
   | None => (
       [],
-      "(() => { throw new Error(\"non-exhaustive lazy-list switch\"); })()"
+      "(() => { ${ctx->throwError("non-exhaustive lazy-list switch")} })()"
     )
   | Some(a) => isListArm(a.pattern)
       ? let (restLines, fallback) = ctx->listMatchLoop(arms, i + 1) in
@@ -1088,7 +1084,7 @@ let ternArmTest = (ctx: Gen.GCtx, p, guardOpt, base) =>
     Array.length(all) == 0 ? "true" : Str.join(" && ", all)
 
 let ternArms = (ctx: Gen.GCtx, arms, i, base) => switch Array.get(i, arms) {
-  | None => "(() => { throw new Error(\"non-exhaustive match\"); })()"
+  | None => "(() => { ${ctx->throwError("non-exhaustive match")} })()"
   | Some(a) => let body = "(${ctx->genLambdaBody(a.body)})" in
       Option.isNone(a.guard) && isCatchAll(a.pattern)
         ? switch ctx->catchAllParam(a.pattern) {
@@ -1129,7 +1125,7 @@ let genMatchChain = (ctx: Gen.GCtx, scrutinee, arms) =>
           // test `.length`, which does not narrow `A[]`, so `.exhaustive()`
           // types as `NonExhaustiveError<A[]>` (TS2322). A throwing
           // `.otherwise` returns `never`, and the branch is dead.
-          "  .otherwise(() => { throw new Error(\"non-exhaustive match\"); })"
+          "  .otherwise(() => { ${ctx->throwError("non-exhaustive match")} })"
         : "  .exhaustive()"
   } in
     Str.join(

@@ -61,7 +61,7 @@ import * as Gen from "./gen-ctx";
 import { arrTempKey } from "./pattern";
 import { ctorKeysFromStmts, seedBuiltinCtorKeys } from "../ast/ctors";
 import { isPrimTy, jsGenOpts, primOperandAt, recordOperandAt } from "./gen-opts";
-import { hook2, tempName } from "./gen-ctx";
+import { hook2, tempName, throwError } from "./gen-ctx";
 import { collapseLambda } from "./lam-params";
 import { rewriteLoops } from "./loops";
 import { matchLib } from "./forms";
@@ -185,7 +185,7 @@ const genStmt = (ctx: GCtx, s: Stmt): string => {
   switch ($match._tag) {
     case "SError": {
       const { span: sp } = $match;
-      return `throw new Error("codegen invariant: error node reached codegen at ${show(sp.start)}");`;
+      return throwError(ctx, `codegen invariant: error node reached codegen at ${show(sp.start)}`);
     }
     case "SImport": {
       return genImport(s, ctx.moduleExt);

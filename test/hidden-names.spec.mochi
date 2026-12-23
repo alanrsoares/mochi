@@ -1,0 +1,67 @@
+// A module may bind a name that the emitted code reads: a host global or a prelude
+// helper. The emitted code keeps its own meaning of the name (ADR 0256).
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, program, ts, valueOf } from "./support.mochi"
+
+testEach("a constructor named like a host global does not reach a helper", [
+  { name: "Number", use: "Str.codeAt(0, \"A\") == Some(65)" },
+  { name: "Math", use: "floor(1.5) == 1" },
+  { name: "String", use: "Str.fromCode(65) == \"A\"" },
+  { name: "Object", use: "({ a: [1] }) == ({ a: [1] })" },
+  { name: "JSON", use: "show(\"a\") == \"\\\"a\\\"\"" }
+], c =>
+  assertEq(
+    true,
+    valueOf(
+      "r",
+      "type J = ${c.name}(number) | Nil\nlet j = ${c.name}(1)\nlet r = ${c.use}"
+    )
+  ))
+
+test("a function named like a helper does not reach another helper", () =>
+  assertEq(
+    [false, true],
+    valueOf(
+      "r",
+      "let eq = (a: number, b: number) => 7\nlet r = [Array.contains([2], [[1]]), Array.contains([1], [[1]])]"
+    )
+  ))
+
+test("an operator alias reads the host's globals", () =>
+  assertEq(
+    [true, false],
+    valueOf(
+      "r",
+      "type J = Object(number) | Nil\nlet j = Object(1)\nlet eq = (a: number, b: number) => 7\nlet r = [{ a: [1] } == { a: [1] }, { a: [1] } == { a: [2] }]"
+    )
+  ))
+
+test("a redeclared Option keeps its own constructors", () =>
+  assertEq(
+    3,
+    valueOf(
+      "r",
+      "type Option<a> = Some(a) | None\nlet eq = (a: number, b: number) => 7\nlet m = Some(1)\nlet r = switch Array.get(0, [3]) { | Some(x) => x | None => 0 }\nlet s = Array.contains([2], [[1]])"
+    )
+  ))
+
+let errorSrc = "export type E = Error(number) | Fine\nexport let f = (e: E) => switch e { | Error(0) => 0 | Error(n) => n | Fine => 1 }"
+
+testEach("a constructor named Error does not reach the emitted throw", [
+  js(errorSrc),
+  ts(errorSrc)
+], out => {
+  has("throw new globalThis.Error(", out);
+  lacks("throw new Error(", out)
+})
+
+test("a scan loop reads the host's Number", () =>
+  has(
+    "globalThis.Number.isInteger(i)",
+    js(
+      "export type J = Number(number) | Nil\nlet f = (s: string) => loop (i = 0) { switch Str.codeAt(i, s) { | None => i | Some(_) => recur(i + 1) } }"
+    )
+  ))
+
+test("a module that hides nothing has its helpers at the top", () =>
+  lacks("globalThis", program("let r = Str.codeAt(0, \"A\")")))

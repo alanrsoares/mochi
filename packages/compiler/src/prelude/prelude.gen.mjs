@@ -4626,6 +4626,15 @@ const _preludeJsDefs = {
   "_Task_traverse": "const _Task_traverse = _curry(2, (f, xs) => _Task_all(xs.map(f)));"
 };
 const _runtimeDeps = {
+  "_Result_match": [
+    "Error"
+  ],
+  "_Option_match": [
+    "Error"
+  ],
+  "_list": [
+    "Symbol"
+  ],
   "add": [
     "_curry"
   ],
@@ -4638,16 +4647,30 @@ const _runtimeDeps = {
   "div": [
     "_curry"
   ],
+  "sqrt": [
+    "Math"
+  ],
   "hypot": [
-    "_curry"
+    "_curry",
+    "Math"
+  ],
+  "pi": [
+    "Math"
   ],
   "concat": [
     "_curry",
-    "_List_concat"
+    "_List_concat",
+    "Array"
   ],
   "eq": [
     "_curry",
-    "_keyOf"
+    "_keyOf",
+    "Array",
+    "Map",
+    "Object",
+    "Set",
+    "Symbol",
+    "TypeError"
   ],
   "_compareSortedKeys": [
     "_compareFieldNames"
@@ -4665,14 +4688,31 @@ const _runtimeDeps = {
     "_compareSortedKeys",
     "_compareFirstKey",
     "_compareKeyUnion",
-    "_compare"
+    "_compare",
+    "Math",
+    "Object"
   ],
   "_compare": [
-    "_compareRecords"
+    "_compareRecords",
+    "Array",
+    "Map",
+    "Math",
+    "Set",
+    "Symbol",
+    "TypeError"
   ],
   "compare": [
     "_curry",
     "_compare"
+  ],
+  "show": [
+    "Array",
+    "JSON",
+    "Map",
+    "Object",
+    "Set",
+    "String",
+    "Symbol"
   ],
   "lt": [
     "_curry"
@@ -4693,16 +4733,33 @@ const _runtimeDeps = {
     "_curry"
   ],
   "min": [
-    "_curry"
+    "_curry",
+    "Math"
   ],
   "max": [
-    "_curry"
+    "_curry",
+    "Math"
   ],
   "pow": [
     "_curry"
   ],
   "mod": [
     "_curry"
+  ],
+  "abs": [
+    "Math"
+  ],
+  "floor": [
+    "Math"
+  ],
+  "ceil": [
+    "Math"
+  ],
+  "round": [
+    "Math"
+  ],
+  "sign": [
+    "Math"
   ],
   "map": [
     "_curry"
@@ -4761,12 +4818,19 @@ const _runtimeDeps = {
     "_list",
     "_curry"
   ],
+  "_pMix": [
+    "Math"
+  ],
   "_pHash": [
     "_pMix",
     "_eqHash"
   ],
   "_pSame": [
-    "eq"
+    "eq",
+    "Number"
+  ],
+  "_pBits": [
+    "Math"
   ],
   "_pFindIn": [
     "_pSame",
@@ -4782,7 +4846,8 @@ const _runtimeDeps = {
     "_pBits"
   ],
   "_pOrder": [
-    "_pLeaves"
+    "_pLeaves",
+    "Array"
   ],
   "_pFind": [
     "_pHash",
@@ -4793,7 +4858,8 @@ const _runtimeDeps = {
   "_pPut": [
     "_pHash",
     "_pIns",
-    "_pFind"
+    "_pFind",
+    "Object"
   ],
   "_pFrom": [
     "_pHash",
@@ -4811,18 +4877,28 @@ const _runtimeDeps = {
   ],
   "_PMap": [
     "_pOrder",
-    "_pFind"
+    "_pFind",
+    "Map",
+    "Object",
+    "Symbol",
+    "TypeError"
   ],
   "_PSet": [
     "add",
     "_pOrder",
-    "_pFind"
+    "_pFind",
+    "Object",
+    "Set",
+    "Symbol",
+    "TypeError"
   ],
   "_built": [
-    "_P_MIN"
+    "_P_MIN",
+    "Object"
   ],
   "_pOf": [
-    "_pFrom"
+    "_pFrom",
+    "Map"
   ],
   "_keyOf": [
     "eq"
@@ -4841,29 +4917,35 @@ const _runtimeDeps = {
     "_pFrom",
     "_PSet",
     "_pOf",
-    "_keyOf"
+    "_keyOf",
+    "Set"
   ],
   "_Set_delete": [
     "_curry",
     "_pDrop",
     "_PSet",
     "_pOf",
-    "_keyOf"
+    "_keyOf",
+    "Set"
   ],
   "_Set_fromArray": [
-    "_setAdd"
+    "_setAdd",
+    "Set"
   ],
   "_Set_union": [
     "_curry",
-    "_setAdd"
+    "_setAdd",
+    "Set"
   ],
   "_Set_intersect": [
     "_curry",
-    "_keyOf"
+    "_keyOf",
+    "Set"
   ],
   "_Set_diff": [
     "_curry",
-    "_keyOf"
+    "_keyOf",
+    "Set"
   ],
   "_Map_has": [
     "_curry",
@@ -4880,23 +4962,36 @@ const _runtimeDeps = {
     "_pFrom",
     "_PMap",
     "_pOf",
-    "_keyOf"
+    "_keyOf",
+    "Map",
+    "Object"
   ],
   "_Map_delete": [
     "_curry",
     "_pDrop",
     "_PMap",
     "_pOf",
-    "_keyOf"
+    "_keyOf",
+    "Map"
   ],
   "_Map_fromEntries": [
-    "_keyOf"
+    "_keyOf",
+    "Map"
   ],
   "_Map_get": [
     "_curry",
     "Some",
     "None",
     "_keyOf"
+  ],
+  "_dictFrom": [
+    "Object"
+  ],
+  "_dictHas": [
+    "Object"
+  ],
+  "_Dict_empty": [
+    "Object"
   ],
   "_Dict_has": [
     "_curry",
@@ -4914,18 +5009,33 @@ const _runtimeDeps = {
   ],
   "_Dict_set": [
     "_curry",
-    "_dictFrom"
+    "_dictFrom",
+    "Object"
   ],
   "_Dict_remove": [
     "_curry",
-    "_dictFrom"
+    "_dictFrom",
+    "Object"
+  ],
+  "_Dict_size": [
+    "Object"
+  ],
+  "_Dict_keys": [
+    "Object"
+  ],
+  "_Dict_values": [
+    "Object"
+  ],
+  "_Dict_entries": [
+    "Object"
   ],
   "_Dict_fromEntries": [
     "_dictFrom"
   ],
   "_Dict_map": [
     "_curry",
-    "_dictFrom"
+    "_dictFrom",
+    "Object"
   ],
   "_Option_map": [
     "_curry",
@@ -4980,7 +5090,8 @@ const _runtimeDeps = {
   "_Array_get": [
     "_curry",
     "Some",
-    "None"
+    "None",
+    "Number"
   ],
   "_Array_find": [
     "_curry",
@@ -5023,13 +5134,27 @@ const _runtimeDeps = {
     "eq",
     "_Array_dedupeBy"
   ],
+  "_hashStr": [
+    "Math"
+  ],
   "_eqHash": [
-    "_hashStr"
+    "_hashStr",
+    "Array",
+    "Map",
+    "Math",
+    "Number",
+    "Object",
+    "Set",
+    "String",
+    "Symbol"
   ],
   "_Array_dedupeBy": [
     "_curry",
     "eq",
-    "_eqHash"
+    "_eqHash",
+    "Map",
+    "Number",
+    "Set"
   ],
   "_Array_max": [
     "Some",
@@ -5080,22 +5205,30 @@ const _runtimeDeps = {
   "_Str_get": [
     "_curry",
     "Some",
-    "None"
+    "None",
+    "Number"
   ],
   "_Str_codeAt": [
     "_curry",
     "Some",
-    "None"
+    "None",
+    "Number"
+  ],
+  "_Str_fromCode": [
+    "String"
   ],
   "_Str_toNumber": [
     "Some",
-    "None"
+    "None",
+    "Number"
   ],
   "_Task_of": [
-    "Ok"
+    "Ok",
+    "Promise"
   ],
   "_Task_fail": [
-    "Err"
+    "Err",
+    "Promise"
   ],
   "_Task_map": [
     "_curry",
@@ -5111,16 +5244,27 @@ const _runtimeDeps = {
   "_Task_recover": [
     "_curry"
   ],
+  "_Task_fromResult": [
+    "Promise"
+  ],
   "_Task_match": [
     "_curry",
     "Ok"
   ],
   "_Task_delay": [
     "_curry",
-    "Ok"
+    "Ok",
+    "Promise"
   ],
   "_Task_all": [
-    "Ok"
+    "Ok",
+    "AbortController",
+    "Array",
+    "Promise"
+  ],
+  "_Task_race": [
+    "AbortController",
+    "Promise"
   ],
   "_Task_runWith": [
     "_curry"
