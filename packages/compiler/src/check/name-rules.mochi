@@ -176,21 +176,10 @@ let reservedInExpr = e =>
     ...Array.flatMap(reservedInExpr, children(e))
   ]
 
+// The names inside a statement. `topNames` lists the ones it declares.
 let stmtWordErrs = stmt => switch stmt {
-  | Ast.SLet(name, nameSp, _, value, _, _, _) => [
-      ...reservedWord(name, nameSp),
-      ...reservedInExpr(value)
-    ]
+  | Ast.SLet(_, _, _, value, _, _, _) => reservedInExpr(value)
   | Ast.SExpr(value, _) => reservedInExpr(value)
-  | Ast.SImport(names, _, _) => Array.flatMap(
-      n => reservedWord(n.name, n.span),
-      names
-    )
-  | Ast.SImportNs(alias, _, _) => reservedWord(alias.name, alias.span)
-  | Ast.SExtern(name, nameSp, _, _, _, _, _, _, _, _) => reservedWord(
-      name,
-      nameSp
-    )
   | Ast.SType(_, _, _, ctors, _, _, _, _, _) => Array.flatMap(
       field => switch field.name {
         | Some(name) => reservedWord(name, typeSpan(field.fieldType))
@@ -250,6 +239,7 @@ let duplicateErrs = stmts =>
 export let nameErrs = stmts =>
   [
     ...Array.flatMap(stmtNamespaceErrs, stmts),
+    ...Array.flatMap(n => reservedWord(n.name, n.span), topNames(stmts)),
     ...Array.flatMap(stmtWordErrs, stmts),
     ...duplicateErrs(stmts)
   ]

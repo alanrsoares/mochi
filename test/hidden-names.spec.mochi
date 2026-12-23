@@ -68,6 +68,7 @@ test("a module that hides nothing has its helpers at the top", () =>
 
 testEach("a module cannot bind globalThis", [
   "let globalThis = 1",
+  "type Host = globalThis | Math\nlet f = sqrt",
   "let f = (globalThis: number) => globalThis",
   "import * as globalThis from \"./x.mochi\"",
   "import { globalThis } from \"./x.mochi\""
