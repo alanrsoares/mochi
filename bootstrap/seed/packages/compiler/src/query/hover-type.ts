@@ -51,12 +51,16 @@ const unionDoc: (members: Doc[]) => Doc = (members: Doc[]) =>
           : (() => {
               throw new Error("non-exhaustive match");
             })())(members);
+const fieldHead = (name: string, optional: boolean): string => `${name}${optional ? "?" : ""}: `;
 const rowFields: (row: Row) => Doc[] = (row: Row) => {
   const $match = row;
   switch ($match._tag) {
     case "RowExtend": {
-      const { label, fieldType, rest } = $match;
-      return _Array_prepend(cat([txt(concat(label, ": ")), typeDoc(fieldType)]), rowFields(rest));
+      const { label, fieldType, optional, rest } = $match;
+      return _Array_prepend(
+        cat([txt(fieldHead(label, optional)), typeDoc(fieldType)]),
+        rowFields(rest),
+      );
     }
     case "RowVar": {
       const { id } = $match;
@@ -178,7 +182,7 @@ const ctorDoc: (c: Ctor) => Doc = (c: Ctor) =>
         }, c.fields),
       );
 const aliasFieldDoc: (f: AliasField) => Doc = (f: AliasField) =>
-  cat([txt(f.spread ? "..." : concat(f.name, ": ")), typeExprDoc(f.fieldType)]);
+  cat([txt(f.spread ? "..." : fieldHead(f.name, f.optional)), typeExprDoc(f.fieldType)]);
 /**
  * A type on one line, whatever its width (import schemes).
  */

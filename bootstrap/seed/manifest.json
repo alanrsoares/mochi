@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "52de058a6ffd0ab6da08ebd6075e25a9fb9861f7",
+  "sourceRevision": "72d65f02de2cb742d20548298efad894a60710a7",
   "emitted": {
     "compile-host-types.d.ts": "0bc9a500105a4cc08ba971f07c1d71430568594cf41ef94af1f663e6669d061b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -95,7 +95,7 @@
     "packages/compiler/src/parser/parser.ts": "48a1b23e591e30a9d5135bca6d97252bf20f2d53f45e11eb692d64dc38f5d15d",
     "packages/compiler/src/prelude/prelude.gen.ts": "106ad78d3452195ca584cb0f63034dad7078f8f27c53c96f4999c8f9c5b3a95e",
     "packages/compiler/src/query/completion.ts": "0dfe8dc3c0c661e223a41b94a5a471b6f4cc3212608224f1917f55c2e7060f8e",
-    "packages/compiler/src/query/hover-type.ts": "aa96806b58d565b24c938f8af2c2313f3d0d54333b114a992bf2ddad8ae0aee7",
+    "packages/compiler/src/query/hover-type.ts": "c4be5335ba41cceb1ce13293bd9784edbfc486fae79ca83ad2bce67150ded7f2",
     "packages/compiler/src/query/hover.ts": "331ceb36d371444e58558c70f5ea526a77def3839b6396df7ee88ce8e35df760",
     "packages/compiler/src/query/outline.ts": "658ef161f4eeea05085fda85dfab7bd747a444b094febb692114d7b87396a679",
     "packages/compiler/src/query/scope.ts": "b5e6572d9dc51d5a2bd6c061be03831768a85ee7dda46a7d5c62e50e5788f486",
@@ -224,7 +224,7 @@
     "packages/compiler/src/parser/parser.ts": "41f61d89d07ff4704dd7f2b51f633d804a1d829cb330025aa862b138ba09cc43",
     "packages/compiler/src/prelude/prelude.gen.ts": "7bd51a1485eecbdcb9874ee94d20259ac19b04c845059a73f2d8d73e0b662402",
     "packages/compiler/src/query/completion.ts": "3f25e5f8ac572728d60a7ba0b320cda58d4e0a1daf7c1972658d0e48b8a23bc0",
-    "packages/compiler/src/query/hover-type.ts": "ed2a92e66e7a6d1eeb2e7997e6a3d85b2a5a3bd655b3d16cc966de49dcdef50f",
+    "packages/compiler/src/query/hover-type.ts": "47d500481d747e4265295342eeba6bd4bee29779b5d47f11cb3cdb200720539e",
     "packages/compiler/src/query/hover.ts": "0c549a4cf950d58d4828a89a79537eb1b5e6acd7ad9c16395e0c152ff3721a78",
     "packages/compiler/src/query/outline.ts": "b80c34926ee30c55e6ab695e89802dc97789071826472378b5948110f9dd7016",
     "packages/compiler/src/query/scope.ts": "f03baa13ca580e3133bb0c6e276d8a0f88351fc7bf5bc8c6ac400022b763272e",
