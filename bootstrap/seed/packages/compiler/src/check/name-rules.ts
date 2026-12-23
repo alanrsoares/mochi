@@ -1,7 +1,9 @@
 import type {
+  AliasField,
   Ctor,
   CtorField,
   Expr,
+  Field,
   LamParam,
   LoopParam,
   MatchArm,
@@ -24,6 +26,7 @@ import {
   _Array_range,
   _Map_get,
   _Map_set,
+  _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
   _PMap,
@@ -51,6 +54,7 @@ import {
   _pSame,
   _setAdd,
   add,
+  filter,
   length,
   map,
 } from "@mochi/compiler/runtime";
@@ -280,45 +284,102 @@ const paramNames = (sp: SpanAt, p: LamParam): Name[] => {
   }
 };
 const repeatErrs: <C, D>(
+  what: string,
   names: ({ name: string; span: { end: number; start: number } & C } & D)[],
-) => PErr[] = <C, D>(names: ({ name: string; span: { end: number; start: number } & C } & D)[]) => {
-  let i: number = 0;
-  let seen: Set<string> = _Set_fromArray([] as string[]);
-  let errors = [] as PErr[];
-  while (true) {
-    if (Number.isInteger(i) && i >= 0 && i < names.length) {
-      {
-        const $loopMatch = names[i];
+) => PErr[] = _curry(
+  2,
+  <C, D>(
+    what: string,
+    names: ({ name: string; span: { end: number; start: number } & C } & D)[],
+  ) => {
+    let i: number = 0;
+    let seen: Set<string> = _Set_fromArray([] as string[]);
+    let errors = [] as PErr[];
+    while (true) {
+      if (Number.isInteger(i) && i >= 0 && i < names.length) {
         {
-          const n = $loopMatch;
-          const $recur0: number = i + 1;
-          const $recur1: Set<string> = _Set_add(n.name, seen);
-          const $recur2 =
-            n.name !== "_" && _Set_has(n.name, seen)
-              ? [...errors, checkErr(`duplicate parameter '${n.name}'`, n.span)]
-              : errors;
-          i = $recur0;
-          seen = $recur1;
-          errors = $recur2;
-          continue;
+          const $loopMatch = names[i];
+          {
+            const n = $loopMatch;
+            const $recur0: number = i + 1;
+            const $recur1: Set<string> = _Set_add(n.name, seen);
+            const $recur2 =
+              n.name !== "_" && _Set_has(n.name, seen)
+                ? [...errors, checkErr(`duplicate ${what} '${n.name}'`, n.span)]
+                : errors;
+            i = $recur0;
+            seen = $recur1;
+            errors = $recur2;
+            continue;
+          }
         }
+      } else {
+        return errors;
       }
-    } else {
-      return errors;
     }
-  }
-};
+  },
+);
 const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] =>
-  repeatErrs(_Array_flatMap((p: LamParam) => paramNames(sp, p), params));
+  repeatErrs(
+    "parameter",
+    _Array_flatMap((p: LamParam) => paramNames(sp, p), params),
+  );
 const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
   ...((_v) =>
     _v._tag === "ELambda"
       ? (({ params, span: sp }) => repeatsInParams(params, sp))(_v)
       : _v._tag === "ELetBind"
         ? (({ param, paramSpan: sp }) => repeatsInParams([param], sp))(_v)
-        : ([] as PErr[]))(e),
+        : _v._tag === "ERecord"
+          ? (({ fields }) =>
+              repeatErrs(
+                "field",
+                map((f: Field) => ({ name: f.name, span: f.nameSpan }), fields),
+              ))(_v)
+          : ([] as PErr[]))(e),
   ..._Array_flatMap(repeatsInExpr, children(e)),
 ];
+const repeatsInType: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
+  const $match = stmt;
+  switch ($match._tag) {
+    case "SType": {
+      const { ctors, alias } = $match;
+      return [
+        ..._Option_mapOr(
+          [] as PErr[],
+          (fields: AliasField[]) =>
+            repeatErrs(
+              "field",
+              map(
+                (f: AliasField) => ({ name: f.name, span: f.nameSpan }),
+                filter((f: AliasField) => !f.spread, fields),
+              ),
+            ),
+          alias,
+        ),
+        ..._Array_flatMap(
+          (c: Ctor) =>
+            repeatErrs(
+              "field",
+              _Array_flatMap(
+                (f: CtorField) =>
+                  _Option_mapOr(
+                    [] as Name[],
+                    (name: string) => [{ name: name, span: typeSpan(f.fieldType) }],
+                    f.name,
+                  ),
+                c.fields,
+              ),
+            ),
+          ctors,
+        ),
+      ];
+    }
+    default: {
+      return [] as PErr[];
+    }
+  }
+};
 const stmtWordErrs: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
   const $match = stmt;
   switch ($match._tag) {
@@ -446,5 +507,6 @@ export const nameErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => [
   ),
   ..._Array_flatMap(stmtWordErrs, stmts),
   ...duplicateErrs(stmts),
+  ..._Array_flatMap(repeatsInType, stmts),
   ..._Array_flatMap(repeatsInExpr, stmtExprs(stmts)),
 ];

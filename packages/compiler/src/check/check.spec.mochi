@@ -53,6 +53,14 @@ test("checker rejects JavaScript keyword bindings", () => switch checkSrc("let s
   | Err(e) => e.message |> Str.contains("JavaScript reserved word") |> ok
 })
 
+testEach("a field may replace one that a spread gives", [
+  {
+    label: "a type with two spreads",
+    src: "type B = { ...A, ...C, a: string }"
+  },
+  { label: "a record update", src: "let f = r => { ...r, a: 1 }" }
+], c => Result.isOk(checkSrc(c.src)) |> ok)
+
 testEach("checker rejects invalid declarations and switches", [
   {
     label: "missing variant arm",
@@ -93,6 +101,26 @@ testEach("checker rejects invalid declarations and switches", [
     label: "a parameter name twice in one list",
     src: "let f = (a, a) => a",
     want: "duplicate parameter 'a'"
+  },
+  {
+    label: "a field twice in a record",
+    src: "let r = { a: 1, b: 2, a: 3 }",
+    want: "duplicate field 'a'"
+  },
+  {
+    label: "a field twice in a record update",
+    src: "let f = r => { ...r, a: 1, a: 2 }",
+    want: "duplicate field 'a'"
+  },
+  {
+    label: "a field twice in a record type",
+    src: "type T = { a: number, a: string }",
+    want: "duplicate field 'a'"
+  },
+  {
+    label: "a label twice in a constructor",
+    src: "type T = A(a: number, a: string) | B",
+    want: "duplicate field 'a'"
   },
   {
     label: "a parameter name twice in a tuple",

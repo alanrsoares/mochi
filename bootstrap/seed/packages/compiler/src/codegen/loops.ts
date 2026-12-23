@@ -52,7 +52,6 @@ import {
   _Array_get,
   _Array_head,
   _Array_range,
-  _Array_reverse,
   _Array_take,
   _List_concat,
   _Map_get,
@@ -1886,12 +1885,12 @@ const extendBy = (xs: Expr, ys: Expr, sp: SpanAt): Expr =>
           },
         )
       : Ast.ECall(Ast.ERef(extendMark, sp), [xs, ys], None as Option<string>, sp))(ys);
-const lastField: <A, B>(f: A, fields: ({ name: A } & B)[]) => Option<number> = _curry(
+const fieldAt: <A, B>(f: A, fields: ({ name: A } & B)[]) => Option<number> = _curry(
   2,
   <A, B>(f: A, fields: ({ name: A } & B)[]) =>
     _Array_find(
       (k: number) => _Option_exists((x: { name: A } & B) => eq(x.name, f), _Array_get(k, fields)),
-      _Array_reverse(_Array_range(0, length(fields))),
+      _Array_range(0, length(fields)),
     ),
 );
 const nextValue = (own: Own, path: string[], held: Map<string, string[]>, e: Expr): Option<Expr> =>
@@ -1927,7 +1926,7 @@ const nextTail = (own: Own, path: string[], held: Map<string, string[]>, e: Expr
                               !same && _Option_exists((s: Expr) => !onlyReads(own, held, s), spread)
                                 ? (None as Option<Expr>)
                                 : _Option_match(
-                                    lastField(f, fields),
+                                    fieldAt(f, fields),
                                     () =>
                                       same && allOf((x: Expr) => onlyReads(own, held, x), values)
                                         ? (Some(e) as Option<Expr>)
@@ -2057,15 +2056,7 @@ const ownPaths: (init: Expr) => string[][] = (init: Expr) => {
     }
     case "ERecord": {
       const { fields } = $match;
-      return _Array_flatMap(
-        (k: number) =>
-          ((_v) =>
-            _v._tag === "Some" &&
-            (({ value: f }) => eq(lastField(f.name, fields), Some(k) as Option<number>))(_v)
-              ? (({ value: f }) => pathsIn(f.name, f.value))(_v)
-              : ([] as string[][]))(_Array_get(k, fields)),
-        _Array_range(0, length(fields)),
-      );
+      return _Array_flatMap((f: Field) => pathsIn(f.name, f.value), fields);
     }
     default: {
       return [] as string[][];

@@ -363,10 +363,6 @@ testEach("a fold copies an array in its value that other code may hold", [
     src: foldOf("acc, x", "{ a: acc.a ++ [x] }", "{ a: g }")
   },
   {
-    label: "the last field of that name has a name",
-    src: foldOf("acc, x", "{ a: g, a: acc.a ++ [x] }", "{ a: [], a: g }")
-  },
-  {
     label: "a later field reads it",
     src: foldOf(
       "acc, x",

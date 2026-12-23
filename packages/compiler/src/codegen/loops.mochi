@@ -1063,10 +1063,9 @@ let extendBy = (xs, ys, sp) => switch ys {
   | _ => Ast.ECall(Ast.ERef(extendMark, sp), [xs, ys], None, sp)
 }
 
-// Where the last field `f` is: the output keeps that one.
-let lastField = (f, fields) =>
+// Where the field `f` is.
+let fieldAt = (f, fields) =>
   Array.range(0, Array.length(fields))
-    |> Array.reverse
     |> Array.find(k => Array.get(k, fields) |> Option.exists(x => x.name == f))
 
 // The next value of a fold, `e`, with each append to its collection in place. The
@@ -1092,7 +1091,7 @@ let nextTail = (own: Own, path, held, e) =>
             let values = fields |> map(x => x.value) in
               !same && (spread |> Option.exists(s => !onlyReads(own, held, s)))
                 ? None
-                : switch lastField(f, fields) {
+                : switch fieldAt(f, fields) {
                   | Some(k) => ownedAt(own, held, k, values, x =>
                       nextValue(own, rest, held, x))
                       |> Option.map(done =>
@@ -1156,14 +1155,8 @@ let ownPaths = init => switch init {
   | Ast.ETuple(es, _) => Array.range(0, Array.length(es))
       |> Array.flatMap(k =>
         Array.get(k, es) |> Option.mapOr([], x => pathsIn(show(k), x)))
-  | Ast.ERecord(fields, _, _) => Array.range(0, Array.length(fields))
-      |> Array.flatMap(k => switch Array.get(k, fields) {
-        | Some(f) when lastField(f.name, fields) == Some(k) => pathsIn(
-            f.name,
-            f.value
-          )
-        | _ => []
-      })
+  | Ast.ERecord(fields, _, _) => fields
+      |> Array.flatMap(f => pathsIn(f.name, f.value))
   | _ => []
 }
 
