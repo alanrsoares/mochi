@@ -2,7 +2,7 @@ import type { Stmt } from "../ast/ast";
 import type { TypeAt, VariantInfo } from "../infer/types";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { ModuleImports } from "../infer/initial-env";
-import type { Opts, Stamped } from "../compile/compile";
+import type { Opts } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 import type { Published } from "./type-module";
 
@@ -106,7 +106,7 @@ const checkModule = (
           : ((es) => ({
               errors: concat(
                 r.errors,
-                map((e: Stamped) => atPath("type", loaded.path, e), es),
+                map((e: MErr) => atPath("type", loaded.path, e), es),
               ),
               typed: None as Option<{
                 loaded: Loaded;
@@ -360,7 +360,14 @@ export const recoverModuleWith: _Curry<
 > = _curry(4, recoverModuleWith$);
 const recoverySliceOf$ = (state: RecoveryGraphState, path: string): RecoveryGraphState => ({
   scope: onlyAt(path, state.scope),
-  errors: [] as { end: number; kind: string; message: string; start: number }[],
+  errors: [] as {
+    end: number;
+    help: Option<string>;
+    kind: string;
+    message: string;
+    start: number;
+    suggestions: { end: number; replaceWith: string; start: number; title: string }[];
+  }[],
 });
 /**
  * recoverySliceOf : RecoveryGraphState -> string -> RecoveryGraphState

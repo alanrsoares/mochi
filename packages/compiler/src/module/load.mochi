@@ -6,14 +6,25 @@ import * as Ast from "../ast/ast.mochi"
 import { lex } from "../lexer/lexer.mochi"
 import { parseWith } from "../parser/parser.mochi"
 import * as Plugins from "../extensions/plugin.mochi"
+import * as Errors from "../infer/infer-err.mochi"
 
 /// One loaded module. The source rides along so every module can honour its own
 /// `"use open"`.
 export type Loaded = { path: string, src: string, stmts: [Ast.Stmt] }
 
 /// A graph diagnostic. `kind` is the stage that raised it (lex, parse, check or
-/// type); one with no place in a source has both offsets at 0.
-export type MErr = { kind: string, message: string, start: number, end: number }
+/// type); one with no place in a source has both offsets at 0. Inference can add
+/// a help text, and suggestions at offsets in the same source.
+export type MErr = {
+  kind: string,
+  message: string,
+  start: number,
+  end: number,
+  help: Option<string>,
+  suggestions: [Errors.Suggestion]
+}
+
+let noSuggestions : [Errors.Suggestion] = []
 
 extern readFile : string -> Result<string, string> = "./host.mjs" "readFile"
 extern hostResolve : string -> string -> string = "./host.mjs" "resolveImport"
@@ -23,8 +34,9 @@ extern hostAbsPath : string -> string = "./host.mjs" "absPath"
 export let resolveImport = (importer: string, from: string) =>
   hostResolve(importer, from)
 
-let mErr : string -> MErr = message =>
-  { kind: "check", message, start: 0, end: 0 }
+/// An error with no place in a source.
+export let placeless : string -> string -> MErr = (kind, message) =>
+  { kind, message, start: 0, end: 0, help: None, suggestions: noSuggestions }
 
 /// A stage's error, tagged with its kind and its module's path. `kind: string`,
 /// so the TypeScript emit widens it instead of narrowing to each call's literal.
@@ -33,8 +45,14 @@ export let atPath = (kind: string, path: string, e) =>
     kind,
     message: "module '${path}': ${e.message}",
     start: e.start,
-    end: e.end
+    end: e.end,
+    help: None,
+    suggestions: noSuggestions
   }
+
+/// An inference error, tagged as `atPath` does, with its help and suggestions.
+export let typeErrAt : string -> Errors.IErr -> MErr = (path, e) =>
+  { ...atPath("type", path, e), help: e.help, suggestions: e.suggestions }
 
 let parseModule = (path, src, plugins: Option<[Plugins.HostPlugin]>) => switch lex(src) {
   | Err(e) => Err(atPath("lex", path, e))
@@ -59,9 +77,9 @@ type Acc = { state: Map<string, string>, order: [Loaded] }
 // and append it to `order`. The first error stops the walk.
 let visit = (path, acc: Acc, plugins: Option<[Plugins.HostPlugin]>) => switch Map.get(path, acc.state) {
   | Some("done") => Ok(acc)
-  | Some("loading") => Err(mErr("import cycle through '${path}'"))
+  | Some("loading") => Err(placeless("check", "import cycle through '${path}'"))
   | _ => switch readFile(path) {
-      | Err(_) => Err(mErr("cannot read module '${path}'"))
+      | Err(_) => Err(placeless("check", "cannot read module '${path}'"))
       | Ok(src) => let? stmts = parseModule(path, src, plugins) in
         let? deps = visitAll(
           importFroms(stmts),

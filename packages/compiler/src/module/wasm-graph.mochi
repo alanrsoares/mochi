@@ -8,7 +8,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import * as Types from "../infer/types.mochi"
 import { linkModules } from "../wasm/link.mochi"
 import * as Load from "./load.mochi"
-import { atPath, importFroms, resolveImport } from "./load.mochi"
+import { atPath, importFroms, placeless, resolveImport } from "./load.mochi"
 import * as TypeModule from "./type-module.mochi"
 import { typeStrict } from "./type-module.mochi"
 
@@ -31,7 +31,7 @@ let inPlaced = (placed: [WasmPlaced], kind: string, e) => switch Array.find((p: 
       p.path,
       { message: e.message, start: e.start - p.base, end: e.end - p.base }
     )
-  | None => { kind, message: e.message, start: 0, end: 0 }
+  | None => placeless(kind, e.message)
 }
 
 // Each module's graph offset (ADR 0233).

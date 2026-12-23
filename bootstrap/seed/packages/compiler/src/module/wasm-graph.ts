@@ -2,7 +2,7 @@ import type { Stmt } from "../ast/ast";
 import type { SpanAt, TypeAt } from "../infer/types";
 import type { Scheme } from "../infer/schemes";
 import type { HookErr } from "../extensions/plugin";
-import type { Opts, Stamped, WasmPrelude } from "../compile/compile";
+import type { Opts, WasmPrelude } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 import type { Published } from "./type-module";
 import type { LinkModule } from "../wasm/link";
@@ -82,7 +82,7 @@ import * as Schemes from "../infer/schemes";
 import * as Types from "../infer/types";
 import { linkModules } from "../wasm/link";
 import * as Load from "./load";
-import { atPath, importFroms, resolveImport } from "./load";
+import { atPath, importFroms, placeless, resolveImport } from "./load";
 import * as TypeModule from "./type-module";
 import { typeStrict } from "./type-module";
 
@@ -111,7 +111,7 @@ const inPlaced: <A>(
         });
       }
       case "None": {
-        return { kind: kind, message: e.message, start: 0, end: 0 };
+        return placeless(kind, e.message);
       }
       default: {
         throw new Error("non-exhaustive match");
@@ -294,12 +294,12 @@ const inferPlaced = (
     >,
     placed,
   );
-const keptPrelude: (cache: WasmCache) => Result<WasmPrelude, Stamped[]> = (cache: WasmCache) => {
+const keptPrelude: (cache: WasmCache) => Result<WasmPrelude, MErr[]> = (cache: WasmCache) => {
   const $match = cache.prelude;
   switch ($match._tag) {
     case "Some": {
       const { value: pre } = $match;
-      return Ok(pre) as Result<WasmPrelude, Stamped[]>;
+      return Ok(pre) as Result<WasmPrelude, MErr[]>;
     }
     case "None": {
       return Compile.wasmPrelude();
@@ -319,7 +319,7 @@ const compileGraphWasmCached$ = (
   switch ($match._tag) {
     case "Err": {
       const { error: es } = $match;
-      return Err(map((e: Stamped) => inPlaced(placed, e.kind, e), es)) as Result<
+      return Err(map((e: MErr) => inPlaced(placed, e.kind, e), es)) as Result<
         { bytes: number[]; cache: WasmCache; fresh: string[] },
         MErr[]
       >;
@@ -346,7 +346,7 @@ const compileGraphWasmCached$ = (
             case "Ok": {
               const { value: linked } = $match$$;
               return _Result_mapErr(
-                (es: Stamped[]) => map((e: Stamped) => inPlaced(placed, e.kind, e), es),
+                (es: MErr[]) => map((e: MErr) => inPlaced(placed, e.kind, e), es),
                 _Result_map(
                   (bytes: number[]) => ({
                     bytes: bytes,

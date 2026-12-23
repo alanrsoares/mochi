@@ -4,7 +4,7 @@ import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { HostPlugin } from "../extensions/plugin";
 import type { ModuleImports } from "../infer/initial-env";
 import type { Occurrence, Origins, SymIndex, SymPrelude } from "../check/symbols";
-import type { Opts, Stamped } from "../compile/compile";
+import type { Opts } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 import type { Published } from "./type-module";
 import type { WasmCache } from "./wasm-graph";
@@ -45,15 +45,15 @@ import * as ScopeQuery from "../query/scope";
 import * as TriggerQuery from "../query/trigger";
 import * as UnusedQuery from "../query/unused";
 import * as InferGraphQuery from "./infer-graph";
-const emitDts$ = (src: string, runtimeImport: string): Result<string, Stamped[]> =>
+const emitDts$ = (src: string, runtimeImport: string): Result<string, MErr[]> =>
   emitDtsText(src, runtimeImport);
 /**
  * Host-facing `.d.ts` emit. A single file, with its imports left unresolved.
  */
-export const emitDts: _Curry<
-  [src: string, runtimeImport: string],
-  Result<string, Stamped[]>
-> = _curry(2, emitDts$);
+export const emitDts: _Curry<[src: string, runtimeImport: string], Result<string, MErr[]>> = _curry(
+  2,
+  emitDts$,
+);
 /**
  * Host-facing lexical occurrence query. The index itself is source-owned;
  * this re-export makes it reachable from the frozen graph without teaching
