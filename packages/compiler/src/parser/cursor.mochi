@@ -54,6 +54,7 @@ import {
   TTmplMid,
   TTmplEnd,
   TId,
+  TJsxText,
   TEof
 } from "../lexer/lexer.mochi"
 
@@ -112,6 +113,7 @@ export let tokName = t => switch t {
   | TTmplMid(_) => "tmplmid"
   | TTmplEnd(_) => "tmplend"
   | TId(_) => "id"
+  | TJsxText(_) => "jsxtext"
   | TEof => "eof"
 }
 

@@ -76,6 +76,8 @@ export type Tok =
   | TTmplMid(value: string)
   | TTmplEnd(value: string)
   | TId(value: string)
+  // The source text between two JSX tags or holes, as written (ADR 0268).
+  | TJsxText(value: string)
   | TEof
 
 // scanComment's verdict: a doc line (own-line `///`), an ordinary own-line
@@ -357,45 +359,229 @@ let lexString = (src, i, doc, toks) => switch scanTemplate(src, i) {
 let tokAt = (tok, start, stop, doc, toks) =>
   pushTok(mkTok(tok, start, stop, doc), toks)
 
+// --- JSX (ADR 0268) ---
+// Text between tags is not made of tokens, so the lexer keeps track of the
+// element it is in: in a tag, between tags, or in a `{…}` hole with `depth`
+// open braces of its own. `rest` is what encloses it.
+type Mode =
+  | MCode
+  | MTag(rest: Mode)
+  | MCloseTag(rest: Mode)
+  | MText(rest: Mode)
+  | MHole(depth: number, rest: Mode)
+
+// The token `back` places before the end of `buf`.
+let recentTok = (back, buf: [[LocTok]]) =>
+  let n = Array.length(buf) in
+    Array.get(n - 1, buf)
+      |> Option.flatMap(run =>
+        let k = Array.length(run) - 1 - back in
+          k >= 0
+            ? Array.get(k, run)
+            : Array.get(n - 2, buf)
+              |> Option.flatMap(prev =>
+                Array.get(Array.length(prev) + k, prev)))
+      |> Option.map((t: LocTok) => t.tok)
+
+// Can `t` be the last token of an expression? A keyword can: `x.type` is one.
+let endsExpr = t => switch t {
+  | TId(name) => name != "in"
+  | TNum(_, _) => true
+  | TBool(_) => true
+  | TStr(_) => true
+  | TTmplEnd(_) => true
+  | TRparen => true
+  | TRbrace => true
+  | TRbracket => true
+  | TLet => true
+  | TType => true
+  | TExtern => true
+  | TLoop => true
+  | TRecur => true
+  | TDo => true
+  | TImport => true
+  | TExport => true
+  | _ => false
+}
+
+// Does a name or a `>` follow the `<` at `i`?
+let opensTag = (src, i) =>
+  Str.get(i + 1, src) |> Option.exists(c => c == ">" || isIdStart(c))
+
+// Is the `<` at `i` a tag? After an expression it is an operator, and so it is
+// in a section, `(<x)`. The `(` of a call is not a section.
+let startsJsx = (src, i, toks) =>
+  let ends = back => recentTok(back, toks) |> Option.exists(t => endsExpr(t)) in
+    opensTag(
+      src,
+      i
+    ) && !ends(0) && (recentTok(0, toks) != Some(TLparen) || ends(1))
+
+// The mode after the token `tok` at `i`; `toks` holds the tokens before it.
+let modeAfter = (tok, src, i, toks, mode) => switch tok {
+  | TLt => startsJsx(src, i, toks) ? MTag(mode) : mode
+  | TGt => switch mode {
+      | MTag(rest) => recentTok(0, toks) == Some(TSlash) ? rest : MText(rest)
+      | MCloseTag(rest) => rest
+      | _ => mode
+    }
+  | TLbrace => switch mode {
+      | MTag(_) => MHole(0, mode)
+      | MHole(depth, rest) => MHole(depth + 1, rest)
+      | _ => mode
+    }
+  | TRbrace => switch mode {
+      | MHole(depth, rest) => depth == 0 ? rest : MHole(depth - 1, rest)
+      | _ => mode
+    }
+  | _ => mode
+}
+
+let isTextChar = c => c != "<" && c != ">" && c != "{" && c != "}"
+
+// Does a top-level declaration start the line at `i`?
+let declAt = (src, i) =>
+  i == 0 || (Str.get(i - 1, src)
+    |> Option.contains(
+      "\n"
+    )) && switch Str.slice(i, scanWhile(isIdChar, src, i), src) {
+    | "let" => true
+    | "type" => true
+    | "extern" => true
+    | "import" => true
+    | "export" => true
+    | _ => false
+  }
+
+// The end of the text that starts at `i0`. `recovering` is 1 when a declaration
+// also ends it.
+let textEnd = (src, i0, recovering) =>
+  loop (i = i0) {
+    switch Str.get(i, src) {
+      | Some(c) when isTextChar(c) => recovering == 1 && declAt(src, i)
+          ? i
+          : recur(i + 1)
+      | _ => i
+    }
+  }
+
+let inElement = mode => switch mode { | MCode => false | _ => true }
+let isText = mode => switch mode { | MText(_) => true | _ => false }
+let outside = mode => switch mode { | MText(rest) => rest | _ => mode }
+
+let rereads = (recovering, mode) => recovering == 0 && inElement(mode)
+
+// The token at `i` between two tags, its end and the mode after it. A `>` or a
+// `}` has no place there, and the parser reports it.
+let textTok = (src, i, c, recovering, mode) => switch c {
+  | "<" => {
+      tok: TLt,
+      stop: i + 1,
+      mode: Str.get(i + 1, src) |> Option.contains("/")
+        ? MCloseTag(outside(mode))
+        : opensTag(src, i)
+        ? MTag(mode)
+        : mode
+    }
+  | "{" => { tok: TLbrace, stop: i + 1, mode: MHole(0, mode) }
+  | "}" => { tok: TRbrace, stop: i + 1, mode }
+  | ">" => { tok: TGt, stop: i + 1, mode }
+  | _ => let stop = textEnd(src, i, recovering) in
+      { tok: TJsxText(Str.slice(i, stop, src)), stop, mode }
+}
+
+// In a tag, `>` closes it, also in front of a `=`.
+let inTag = mode => switch mode {
+  | MTag(_) => true
+  | MCloseTag(_) => true
+  | _ => false
+}
+
+let codeTok = (src, i, c, toks, mode) =>
+  let? next = c == ">" && inTag(mode)
+    ? Ok({ tok: TGt, stop: i + 1 })
+    : nextTok(src, i, c) in
+    Ok(
+      {
+        tok: next.tok,
+        stop: next.stop,
+        mode: modeAfter(next.tok, src, i, toks, mode)
+      }
+    )
+
 // One step per token. State mirrors the TS locals: `doc` is the pending
 // own-line `///` block, `nlRun` counts newlines since the last comment
 // (>= 2 = a blank line, which breaks doc attachment), `lineTok` says whether
 // the current line already has a token (makes a comment "trailing").
 // A `loop`: a call per token grows the stack, and a large source, such as
 // the wasm helpers' (ADR 0207), overflows V8's.
-let go = (src, i0, doc0, nlRun0, lineTok0, toks0) =>
-  loop (i = i0, doc = doc0, nlRun = nlRun0, lineTok = lineTok0, toks = toks0) {
-    switch Str.get(i, src) {
-      | None => Ok(bufToks(pushTok(mkTok(TEof, i, i, doc), toks)))
-      | Some(c) when isSpace(c) => c == "\n"
-          ? recur(i + 1, nlRun + 1 < 2 ? doc : [], nlRun + 1, false, toks)
-          : recur(i + 1, doc, nlRun, lineTok, toks)
-      | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => switch scanComment(src, i, lineTok) {
-          | Trailing(stop) => recur(stop, doc, nlRun, lineTok, toks)
-          | PlainOwn(stop) => recur(stop, [], 0, lineTok, toks)
-          | DocLine(text, stop) => recur(
-              stop,
-              Array.append(text, doc),
-              0,
-              lineTok,
-              toks
-            )
-        }
-      | Some("\"") => switch lexString(src, i, doc, toks) {
-          | Err(e) => Err(e)
-          | Ok(next) => recur(next.stop, [], 0, true, next.toks)
-        }
-      | Some(c) => switch nextTok(src, i, c) {
-          | Err(e) => Err(e)
-          | Ok(next) => recur(
+//
+// An element that never closes makes text of the rest of the file, and an editor
+// would lose every declaration below the one being typed. So at the end of the
+// source, or at an error, inside an element, the source is read again with
+// `recovering` 1: a declaration at the start of a line then ends the element.
+let go = (src, recovering, i0, doc0, nlRun0, lineTok0, toks0) =>
+  loop (i = i0, doc = doc0, nlRun = nlRun0, lineTok = lineTok0, toks = toks0, enclosing = MCode) {
+    let mode = recovering == 1 && inElement(enclosing) && declAt(src, i)
+      ? MCode
+      : enclosing in
+      switch Str.get(i, src) {
+        | None => rereads(recovering, mode)
+            ? lexWith(src, 1)
+            : Ok(bufToks(pushTok(mkTok(TEof, i, i, doc), toks)))
+        | Some(c) when isText(mode) => let next = textTok(
+            src,
+            i,
+            c,
+            recovering,
+            mode
+          ) in
+            recur(
               next.stop,
               [],
               0,
               true,
-              tokAt(next.tok, i, next.stop, doc, toks)
+              tokAt(next.tok, i, next.stop, doc, toks),
+              next.mode
             )
-        }
-    }
+        | Some(c) when isSpace(c) => c == "\n"
+            ? recur(
+              i + 1,
+              nlRun + 1 < 2 ? doc : [],
+              nlRun + 1,
+              false,
+              toks,
+              mode
+            )
+            : recur(i + 1, doc, nlRun, lineTok, toks, mode)
+        | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => switch scanComment(src, i, lineTok) {
+            | Trailing(stop) => recur(stop, doc, nlRun, lineTok, toks, mode)
+            | PlainOwn(stop) => recur(stop, [], 0, lineTok, toks, mode)
+            | DocLine(text, stop) => recur(
+                stop,
+                Array.append(text, doc),
+                0,
+                lineTok,
+                toks,
+                mode
+              )
+          }
+        | Some("\"") => switch lexString(src, i, doc, toks) {
+            | Err(e) => rereads(recovering, mode) ? lexWith(src, 1) : Err(e)
+            | Ok(next) => recur(next.stop, [], 0, true, next.toks, mode)
+          }
+        | Some(c) => switch codeTok(src, i, c, toks, mode) {
+            | Err(e) => rereads(recovering, mode) ? lexWith(src, 1) : Err(e)
+            | Ok(next) => recur(
+                next.stop,
+                [],
+                0,
+                true,
+                tokAt(next.tok, i, next.stop, doc, toks),
+                next.mode
+              )
+          }
+      }
   }
 
 // The token at `i` that is not a string, a comment or a space, and its end.
@@ -417,4 +603,6 @@ let nextTok = (src, i, c) =>
           }
     }
 
-export let lex = src => go(src, 0, [], 0, false, [])
+let lexWith = (src, recovering) => go(src, recovering, 0, [], 0, false, [])
+
+export let lex = src => lexWith(src, 0)

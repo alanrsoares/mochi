@@ -103,9 +103,11 @@
       "patterns": [
         { "include": "#jsx" },
         { "include": "#jsx-expression" },
-        { "include": "#strings" },
-        { "include": "#comments" },
-        { "include": "#numbers" }
+        {
+          "comment": "ADR 0268 — the rest is text; only an entity stands out",
+          "name": "constant.character.entity.mochi",
+          "match": "&[A-Za-z]+;"
+        }
       ]
     },
     "jsx-attribute": {

@@ -84,23 +84,34 @@ let commentAt = (src, i, lineStart) =>
 
 /// Every comment in the source, in order. String-aware: a `//` inside a string
 /// literal is not a comment. It uses the lexer's own scanners, so the two agree on
-/// where a literal ends.
-export let collectComments = src =>
-  loop (i = 0, lineStart = 0, acc = noComments) {
-    switch Str.get(i, src) {
-      | None => acc
-      | Some("\n") => recur(i + 1, i + 1, acc)
-      | Some("\"") => recur(
-          skipStringLiteral(src, i) |> Option.unwrapOr(i + 1),
-          lineStart,
+/// where a literal ends. `texts` are the spans of the JSX text in the source, in
+/// order: a `//` or a quote there is text (ADR 0268).
+export let collectComments = (src, texts: [Ast.Span]) =>
+  loop (i = 0, lineStart = 0, k = 0, acc = noComments) {
+    switch Array.get(k, texts) {
+      | Some(text) when i >= text.start => recur(
+          max(i, text.end),
+          lineStartOf(src, text.end),
+          k + 1,
           acc
         )
-      | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
-          skipLineCommentTo(src, i),
-          lineStart,
-          Array.append(commentAt(src, i, lineStart), acc)
-        )
-      | Some(_) => recur(i + 1, lineStart, acc)
+      | _ => switch Str.get(i, src) {
+          | None => acc
+          | Some("\n") => recur(i + 1, i + 1, k, acc)
+          | Some("\"") => recur(
+              skipStringLiteral(src, i) |> Option.unwrapOr(i + 1),
+              lineStart,
+              k,
+              acc
+            )
+          | Some("/") when Str.get(i + 1, src) |> Option.contains("/") => recur(
+              skipLineCommentTo(src, i),
+              lineStart,
+              k,
+              Array.append(commentAt(src, i, lineStart), acc)
+            )
+          | Some(_) => recur(i + 1, lineStart, k, acc)
+        }
     }
   }
 
@@ -232,6 +243,13 @@ let trailingDocs = (notes: FmtNotes, kind, sp: Ast.Span) =>
 
 export let hasLead = (notes: FmtNotes, kind, sp: Ast.Span) =>
   Array.length(notesAt(notes.leading, kind, sp)) > 0
+
+export let hasNotes = (notes: FmtNotes, kind, sp: Ast.Span) =>
+  hasLead(
+    notes,
+    kind,
+    sp
+  ) || Array.length(notesAt(notes.trailing, kind, sp)) > 0
 
 /// Where a node's text begins in the source, its leading comments included.
 export let startWithLead = (notes: FmtNotes, kind, sp: Ast.Span) => switch notesAt(notes.leading, kind, sp) {

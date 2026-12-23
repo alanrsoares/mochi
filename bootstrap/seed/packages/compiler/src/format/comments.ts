@@ -73,6 +73,7 @@ import {
   eq,
   floor,
   length,
+  max,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -155,60 +156,93 @@ const commentAt = (src: string, i: number, lineStart: number): Comment => {
     trailing: _Str_trim(_Str_slice(lineStart, i, src)) !== "",
   };
 };
-/**
- * Every comment in the source, in order. String-aware: a `//` inside a string
- * literal is not a comment. It uses the lexer's own scanners, so the two agree on
- * where a literal ends.
- */
-export const collectComments: (src: string) => Comment[] = (src: string) => {
+const collectComments$ = (src: string, texts: SpanAt[]): Comment[] => {
   let i: number = 0;
   let lineStart: number = 0;
+  let k: number = 0;
   let acc: Comment[] = noComments;
   while (true) {
     {
-      const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
-      if ($loopMatch === "") {
-        return acc;
-      }
-      if ($loopMatch === "\n") {
-        const $recur0: number = i + 1;
-        const $recur1: number = i + 1;
-        const $recur2: Comment[] = acc;
-        i = $recur0;
-        lineStart = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch === '"') {
-        const $recur0: number = _Option_unwrapOr(i + 1, skipStringLiteral(src, i));
-        const $recur1: number = lineStart;
-        const $recur2: Comment[] = acc;
-        i = $recur0;
-        lineStart = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      if ($loopMatch === "/") {
-        if (_Option_contains("/", _Str_get(i + 1, src))) {
-          const $recur0: number = skipLineCommentTo(src, i);
-          const $recur1: number = lineStart;
-          const $recur2: Comment[] = _Array_append(commentAt(src, i, lineStart), acc);
-          i = $recur0;
-          lineStart = $recur1;
-          acc = $recur2;
-          continue;
+      if (Number.isInteger(k) && k >= 0 && k < texts.length) {
+        const $loopMatch = texts[k];
+        {
+          const text = $loopMatch;
+          if (i >= text.start) {
+            const $recur0: number = max(i, text.end);
+            const $recur1: number = lineStartOf(src, text.end);
+            const $recur2: number = k + 1;
+            const $recur3: Comment[] = acc;
+            i = $recur0;
+            lineStart = $recur1;
+            k = $recur2;
+            acc = $recur3;
+            continue;
+          }
         }
       }
-      const $recur0: number = i + 1;
-      const $recur1: number = lineStart;
-      const $recur2: Comment[] = acc;
-      i = $recur0;
-      lineStart = $recur1;
-      acc = $recur2;
-      continue;
+      {
+        const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
+        if ($loopMatch === "") {
+          return acc;
+        }
+        if ($loopMatch === "\n") {
+          const $recur0: number = i + 1;
+          const $recur1: number = i + 1;
+          const $recur2: number = k;
+          const $recur3: Comment[] = acc;
+          i = $recur0;
+          lineStart = $recur1;
+          k = $recur2;
+          acc = $recur3;
+          continue;
+        }
+        if ($loopMatch === '"') {
+          const $recur0: number = _Option_unwrapOr(i + 1, skipStringLiteral(src, i));
+          const $recur1: number = lineStart;
+          const $recur2: number = k;
+          const $recur3: Comment[] = acc;
+          i = $recur0;
+          lineStart = $recur1;
+          k = $recur2;
+          acc = $recur3;
+          continue;
+        }
+        if ($loopMatch === "/") {
+          if (_Option_contains("/", _Str_get(i + 1, src))) {
+            const $recur0: number = skipLineCommentTo(src, i);
+            const $recur1: number = lineStart;
+            const $recur2: number = k;
+            const $recur3: Comment[] = _Array_append(commentAt(src, i, lineStart), acc);
+            i = $recur0;
+            lineStart = $recur1;
+            k = $recur2;
+            acc = $recur3;
+            continue;
+          }
+        }
+        const $recur0: number = i + 1;
+        const $recur1: number = lineStart;
+        const $recur2: number = k;
+        const $recur3: Comment[] = acc;
+        i = $recur0;
+        lineStart = $recur1;
+        k = $recur2;
+        acc = $recur3;
+        continue;
+      }
     }
   }
 };
+/**
+ * Every comment in the source, in order. String-aware: a `//` inside a string
+ * literal is not a comment. It uses the lexer's own scanners, so the two agree on
+ * where a literal ends. `texts` are the spans of the JSX text in the source, in
+ * order: a `//` or a quote there is text (ADR 0268).
+ */
+export const collectComments: _Curry<[src: string, texts: SpanAt[]], Comment[]> = _curry(
+  2,
+  collectComments$,
+);
 /**
  * The first index in `[lo, hi)` whose item has `key(x) >= target`, for a `key`
  * that `xs` is sorted by; `hi` when there is none.
@@ -432,6 +466,12 @@ const hasLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): boolean =>
 export const hasLead: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boolean> = _curry(
   3,
   hasLead$,
+);
+const hasNotes$ = (notes: FmtNotes, kind: string, sp: SpanAt): boolean =>
+  hasLead$(notes, kind, sp) || length(notesAt(notes.trailing, kind, sp)) > 0;
+export const hasNotes: _Curry<[notes: FmtNotes, kind: string, sp: SpanAt], boolean> = _curry(
+  3,
+  hasNotes$,
 );
 const startWithLead$ = (notes: FmtNotes, kind: string, sp: SpanAt): number =>
   ((_v) =>

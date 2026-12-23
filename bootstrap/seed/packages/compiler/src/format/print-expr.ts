@@ -71,7 +71,7 @@ import { runFormatDocHooks, runFormatHooks } from "../extensions/extensions";
 import { escStrBody, strLit } from "../lexer/str-scan";
 import * as Arity from "./arity";
 import * as Comments from "./comments";
-import { EXPR, hasCommentIn, hasLead, withComments } from "./comments";
+import { EXPR, hasCommentIn, hasLead, hasNotes, withComments } from "./comments";
 import * as Fmt from "./format-api";
 import * as Forms from "./surface";
 import {
@@ -762,6 +762,7 @@ const formatApi: (ctx: FmtCtx) => FormatApi = (ctx: FmtCtx) => ({
   flat: flat,
   strLit: strLit,
   sourceText: _curry(2, (start: number, end: number) => _Str_slice(start, end, ctx.src)),
+  commented: (e: Expr) => hasNotes(ctx.notes, EXPR, exprSpan(e)),
 });
 /**
  * An expression without its own comments. Every path sees the hooks; a

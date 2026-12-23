@@ -12,6 +12,7 @@
 import * as Ast from "../ast/ast.mochi"
 import { render } from "../doc/doc.mochi"
 import { formatHooksFor } from "../extensions/extensions.mochi"
+import { lex, TJsxText } from "../lexer/lexer.mochi"
 import { scanPrologue } from "../lexer/str-scan.mochi"
 import { namesOf } from "./arity.mochi"
 import * as Comments from "./comments.mochi"
@@ -46,6 +47,18 @@ let prologueText = (src, stop) =>
     |> map(line => trimEnd(line))
     |> Str.join("\n")
 
+/// The spans of the JSX text in `src`. Only an element with a closing tag has
+/// text, so most sources need no second lex.
+let jsxTexts = src =>
+  Str.contains("</", src)
+    ? lex(src)
+      |> Result.unwrapOr([])
+      |> Array.flatMap(lt => switch lt.tok {
+        | TJsxText(_) => [{ start: lt.start, end: lt.end }]
+        | _ => []
+      })
+    : []
+
 /// Print an already-parsed program with comment and blank-line fidelity to `src`.
 export let formatProgram = (stmts, src) =>
   let hooks : Fmt.FormatHooks = formatHooksFor(None) in
@@ -54,7 +67,7 @@ export let formatProgram = (stmts, src) =>
 /// `formatProgram` with a plugin list's format hooks (`formatHooksFor`).
 export let formatProgramWith = (stmts, src, hooks: Fmt.FormatHooks) =>
   let prologue = prologueOf(stmts, src) in
-  let comments = collectComments(src)
+  let comments = collectComments(src, jsxTexts(src))
     |> Array.filter(c => c.start >= prologue.end && !inErrorSpan(stmts, c)) in
   let ctx = { names: namesOf(stmts), notes: noNotes, hooks, comments, src } in
   let body = render(programDoc(ctx, stmts, comments), WIDTH) in

@@ -15,6 +15,16 @@ export type BoundErr = {
   suggestions: Hint[];
 };
 export type JsxShape = { tag: Expr; fields: Field[]; spread: Option<Expr>; children: SeqElem[] };
+/**
+ * What a line break at one end of a child does. After a `Blank` it would remove
+ * the blank. At a `Tight` end it changes nothing, but the source had none, as in
+ * `{name}!`, so it is only for a line that is too long.
+ */
+export type Edge = { _tag: "Blank" } | { _tag: "Tight" } | { _tag: "Open" };
+/**
+ * A child as it prints, and its two ends.
+ */
+export type JsxChild = { doc: Doc; lead: Edge; trail: Edge };
 
 import type { Option, Result, _Curry } from "@mochi/compiler/runtime";
 
@@ -26,15 +36,26 @@ import {
   _Array_append,
   _Array_concat,
   _Array_find,
+  _Array_flatMap,
+  _Array_get,
+  _Array_range,
   _Map_get,
   _Map_keys,
+  _Option_contains,
   _Option_exists,
   _Option_isSome,
+  _Option_map,
+  _Option_mapOr,
   _Option_match,
+  _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
+  _Result_match,
+  _Str_chars,
   _Str_codeAt,
   _Str_contains,
+  _Str_fromCode,
+  _Str_get,
   _Str_join,
   _Str_length,
   _Str_slice,
@@ -44,6 +65,7 @@ import {
   _keyOf,
   _tuple,
   eq,
+  filter,
   length,
   lt,
   map,
@@ -72,7 +94,8 @@ import {
 } from "../../infer/types";
 import { closestName } from "../../errors/suggest";
 import * as Fmt from "../../format/format-api";
-import { cat, group, indent, line, softline, txt } from "../../doc/doc";
+import * as Layout from "../../doc/doc";
+import { cat, group, hardline, indent, line, softline, softWrap, txt, wrap } from "../../doc/doc";
 import { intrinsicElements } from "./jsx-schema.gen";
 import {
   tokAt,
@@ -94,10 +117,8 @@ import {
   TSlash,
   TLt,
   TGt,
-  TNum,
-  TBool,
   TStr,
-  TId,
+  TJsxText,
   TEof,
 } from "../../lexer/lexer";
 /**
@@ -249,6 +270,177 @@ const parseJsxAttributes = (
           jxExpectAttrName(toks, pos),
         );
 };
+const isBlank: (c: string) => boolean = (c: string) => c === " " || c === "\t" || c === "\r";
+const pastBlanks = (s: string, start: number, step: number): number => {
+  let i: number = start;
+  while (true) {
+    if (_Option_exists(isBlank, _Str_get(i, s))) {
+      i = i + step;
+      continue;
+    } else {
+      return i;
+    }
+  }
+};
+const trimLine = (s: string, isFirst: boolean, isLast: boolean): string => {
+  const from: number = isFirst ? 0 : pastBlanks(s, 0, 1);
+  const to: number = isLast ? _Str_length(s) : pastBlanks(s, _Str_length(s) - 1, -1) + 1;
+  return from < to ? _Str_slice(from, to, s) : "";
+};
+/**
+ * The text that JSX reads between two tags or holes. A line break and the
+ * blanks around it are layout: they join two lines of text with one space, and
+ * have no meaning next to a tag or a hole. All other spaces stay.
+ */
+const joinLines: (raw: string) => string = (raw: string) => {
+  const lines: string[] = _Str_split("\n", raw);
+  const last: number = length(lines) - 1;
+  return _Str_join(
+    " ",
+    filter(
+      (l: string) => l !== "",
+      map(
+        (i: number) => trimLine(_Option_unwrapOr("", _Array_get(i, lines)), i === 0, i === last),
+        _Array_range(0, last + 1),
+      ),
+    ),
+  );
+};
+const entityChar: (name: string) => Option<string> = (name: string) =>
+  ((_v) =>
+    _v === "amp"
+      ? (Some("&") as Option<string>)
+      : _v === "lt"
+        ? (Some("<") as Option<string>)
+        : _v === "gt"
+          ? (Some(">") as Option<string>)
+          : _v === "quot"
+            ? (Some('"') as Option<string>)
+            : _v === "apos"
+              ? (Some("'") as Option<string>)
+              : _v === "nbsp"
+                ? (Some(_Str_fromCode(160)) as Option<string>)
+                : (None as Option<string>))(name);
+const isAlnum: (c: string) => boolean = (c: string) =>
+  _Option_exists(
+    (n: number) => (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122),
+    _Str_codeAt(0, c),
+  );
+const isEntityName: (name: string) => boolean = (name: string) => {
+  const chars: string[] = _Str_chars(
+    _Str_startsWith("#", name) ? _Str_slice(1, _Str_length(name), name) : name,
+  );
+  return length(chars) > 0 && length(filter((c: string) => !isAlnum(c), chars)) === 0;
+};
+/**
+ * `text` with its entities decoded, or the name of one that is not known. An
+ * `&` that starts no entity is itself.
+ */
+const decodeText: (text: string) => Result<string, string> = (text: string) =>
+  ((_v) =>
+    _v.length === 0
+      ? (Ok("") as Result<string, string>)
+      : _v.length >= 1
+        ? (([head, ...rest]) =>
+            reduce(
+              _curry(2, (acc: Result<string, string>, part: string) =>
+                _Result_flatMap(
+                  (done) =>
+                    ((_v) =>
+                      _v.length >= 2 && (([name, next, ...more]) => isEntityName(name))(_v)
+                        ? (([name, next, ...more]) =>
+                            _Option_match(
+                              entityChar(name),
+                              () => Err(name) as Result<string, string>,
+                              (c) =>
+                                Ok(`${done}${c}${_Str_join(";", [next, ...more])}`) as Result<
+                                  string,
+                                  string
+                                >,
+                            ))(_v)
+                        : (Ok(`${done}&${part}`) as Result<string, string>))(_Str_split(";", part)),
+                  acc,
+                ),
+              ),
+              Ok(head) as Result<string, string>,
+              rest,
+            ))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(_Str_split("&", text));
+/**
+ * One token between two tags that is no tag and no hole. `None` is text that
+ * is only layout.
+ */
+const jsxTextChild: <A>(
+  lt: { tok: Tok; end: number; start: number } & A,
+  expectedTag: string,
+) => Result<Option<SeqElem>, PErr> = _curry(
+  2,
+  <A>(lt: { tok: Tok; end: number; start: number } & A, expectedTag: string) => {
+    const $match = lt.tok;
+    switch ($match._tag) {
+      case "TJsxText": {
+        const { value: raw } = $match;
+        return ((_v) =>
+          _v === ""
+            ? (Ok(None as Option<SeqElem>) as Result<Option<SeqElem>, PErr>)
+            : ((text) =>
+                _Result_match(
+                  decodeText(text),
+                  (name) =>
+                    errAt(
+                      `unknown entity '&${name};' in JSX text; write the character itself`,
+                      lt,
+                    ) as Result<Option<SeqElem>, PErr>,
+                  (value) =>
+                    Ok(Some(Ast.SEExpr(Ast.EStr(value, spanOf(lt)))) as Option<SeqElem>) as Result<
+                      Option<SeqElem>,
+                      PErr
+                    >,
+                ))(_v))(joinLines(raw));
+      }
+      case "TLt": {
+        return strayChar("<", lt) as Result<Option<SeqElem>, PErr>;
+      }
+      case "TGt": {
+        return strayChar(">", lt) as Result<Option<SeqElem>, PErr>;
+      }
+      case "TRbrace": {
+        return strayChar("}", lt) as Result<Option<SeqElem>, PErr>;
+      }
+      default: {
+        return errAt(
+          expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag",
+          lt,
+        ) as Result<Option<SeqElem>, PErr>;
+      }
+    }
+  },
+);
+const strayChar: <C, D>(c: string, lt: { end: number; start: number } & D) => Result<C, PErr> =
+  _curry(
+    2,
+    <C, D>(c: string, lt: { end: number; start: number } & D) =>
+      errAt(`a '${c}' in JSX text must be a string in braces, like {"${c}"}`, lt) as Result<
+        C,
+        PErr
+      >,
+  );
+const isTextNext: (t: Tok) => boolean = (t: Tok) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TJsxText": {
+      return true;
+    }
+    case "TLbrace": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const parseJsxChildren = (
   expectedTag: string,
   toks: LocTok[],
@@ -256,164 +448,80 @@ const parseJsxChildren = (
   acc: SeqElem[],
   parseExpr: (a: LocTok[], b: number) => Result<[Expr, number], PErr>,
 ): Result<[SeqElem[], number], PErr> => {
-  let $expectedTag = expectedTag;
-  let $toks = toks;
-  let $pos = pos;
-  let $acc = acc;
-  let $parseExpr = parseExpr;
-  while (true) {
-    const expectedTag = $expectedTag,
-      toks = $toks,
-      pos = $pos,
-      acc = $acc,
-      parseExpr = $parseExpr;
-    {
-      const lt = tokAt(toks, pos);
-      {
-        const nxt = tokAt(toks, pos + 1);
-        if (lt.tok._tag === "TEof") {
-          return errAt(
-            expectedTag === "" ? "unclosed JSX fragment" : "unclosed JSX tag",
-            lt,
-          ) as Result<[SeqElem[], number], PErr>;
-        } else {
-          if (lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash") {
-            return expectedTag === ""
-              ? _Result_flatMap(
-                  (p1) => Ok(_tuple(acc, p1)) as Result<[SeqElem[], number], PErr>,
-                  expectTok(TGt as Tok, toks, pos + 2),
-                )
-              : _Result_flatMap(
-                  ([closingId, p1]) =>
-                    _Result_flatMap(
-                      (p2) =>
-                        closingId.name === expectedTag
-                          ? (Ok(_tuple(acc, p2)) as Result<[SeqElem[], number], PErr>)
-                          : (errAt("mismatched JSX closing tag", lt) as Result<
-                              [SeqElem[], number],
-                              PErr
-                            >),
-                      expectTok(TGt as Tok, toks, p1),
+  const lt = tokAt(toks, pos);
+  const nxt = tokAt(toks, pos + 1);
+  return lt.tok._tag === "TLt" && nxt.tok._tag === "TSlash"
+    ? expectedTag === ""
+      ? _Result_flatMap(
+          (p1) => Ok(_tuple(acc, p1)) as Result<[SeqElem[], number], PErr>,
+          expectTok(TGt as Tok, toks, pos + 2),
+        )
+      : _Result_flatMap(
+          ([closingId, p1]) =>
+            _Result_flatMap(
+              (p2) =>
+                closingId.name === expectedTag
+                  ? (Ok(_tuple(acc, p2)) as Result<[SeqElem[], number], PErr>)
+                  : (errAt("mismatched JSX closing tag", lt) as Result<[SeqElem[], number], PErr>),
+              expectTok(TGt as Tok, toks, p1),
+            ),
+          expectId(toks, pos + 2),
+        )
+    : lt.tok._tag === "TLt" && !isTextNext(nxt.tok)
+      ? _Result_flatMap(
+          ([childJsx, p1]: [Expr, number]) =>
+            parseJsxChildren(
+              expectedTag,
+              toks,
+              p1,
+              _Array_append(Ast.SEExpr(childJsx), acc),
+              parseExpr,
+            ),
+          parseJsx(toks, pos, parseExpr),
+        )
+      : lt.tok._tag === "TLbrace"
+        ? nxt.tok._tag === "TSpread"
+          ? _Result_flatMap(
+              ([spChild, p1]: [Expr, number]) =>
+                _Result_flatMap(
+                  (p2) =>
+                    parseJsxChildren(
+                      expectedTag,
+                      toks,
+                      p2,
+                      _Array_append(Ast.SESpread(spChild), acc),
+                      parseExpr,
                     ),
-                  expectId(toks, pos + 2),
-                );
-          } else {
-            if (lt.tok._tag === "TLt") {
-              return _Result_flatMap(
-                ([childJsx, p1]: [Expr, number]) =>
-                  parseJsxChildren(
-                    expectedTag,
-                    toks,
-                    p1,
-                    _Array_append(Ast.SEExpr(childJsx), acc),
-                    parseExpr,
-                  ),
-                parseJsx(toks, pos, parseExpr),
-              );
-            } else {
-              if (lt.tok._tag === "TLbrace") {
-                return nxt.tok._tag === "TSpread"
-                  ? _Result_flatMap(
-                      ([spChild, p1]: [Expr, number]) =>
-                        _Result_flatMap(
-                          (p2) =>
-                            parseJsxChildren(
-                              expectedTag,
-                              toks,
-                              p2,
-                              _Array_append(Ast.SESpread(spChild), acc),
-                              parseExpr,
-                            ),
-                          expectTok(TRbrace as Tok, toks, p1),
-                        ),
-                      parseExpr(toks, pos + 2),
-                    )
-                  : _Result_flatMap(
-                      ([childExpr, p1]: [Expr, number]) =>
-                        _Result_flatMap(
-                          (p2) =>
-                            parseJsxChildren(
-                              expectedTag,
-                              toks,
-                              p2,
-                              _Array_append(Ast.SEExpr(childExpr), acc),
-                              parseExpr,
-                            ),
-                          expectTok(TRbrace as Tok, toks, p1),
-                        ),
-                      parseExpr(toks, pos + 1),
-                    );
-              } else {
-                {
-                  const $loopMatch = lt.tok;
-                  if ($loopMatch._tag === "TStr") {
-                    const { value: v } = $loopMatch;
-                    const $recur0 = expectedTag;
-                    const $recur1 = toks;
-                    const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc);
-                    const $recur4 = parseExpr;
-                    $expectedTag = $recur0;
-                    $toks = $recur1;
-                    $pos = $recur2;
-                    $acc = $recur3;
-                    $parseExpr = $recur4;
-                    continue;
-                  }
-                  if ($loopMatch._tag === "TNum") {
-                    const { value: v, raw } = $loopMatch;
-                    const $recur0 = expectedTag;
-                    const $recur1 = toks;
-                    const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.ENum(v, raw, spanOf(lt))), acc);
-                    const $recur4 = parseExpr;
-                    $expectedTag = $recur0;
-                    $toks = $recur1;
-                    $pos = $recur2;
-                    $acc = $recur3;
-                    $parseExpr = $recur4;
-                    continue;
-                  }
-                  if ($loopMatch._tag === "TBool") {
-                    const { value: v } = $loopMatch;
-                    const $recur0 = expectedTag;
-                    const $recur1 = toks;
-                    const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EBool(v, spanOf(lt))), acc);
-                    const $recur4 = parseExpr;
-                    $expectedTag = $recur0;
-                    $toks = $recur1;
-                    $pos = $recur2;
-                    $acc = $recur3;
-                    $parseExpr = $recur4;
-                    continue;
-                  }
-                  if ($loopMatch._tag === "TId") {
-                    const { value: v } = $loopMatch;
-                    const $recur0 = expectedTag;
-                    const $recur1 = toks;
-                    const $recur2 = pos + 1;
-                    const $recur3 = _Array_append(Ast.SEExpr(Ast.EStr(v, spanOf(lt))), acc);
-                    const $recur4 = parseExpr;
-                    $expectedTag = $recur0;
-                    $toks = $recur1;
-                    $pos = $recur2;
-                    $acc = $recur3;
-                    $parseExpr = $recur4;
-                    continue;
-                  }
-                  return errAt("unexpected token in JSX children", lt) as Result<
-                    [SeqElem[], number],
-                    PErr
-                  >;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
+                  expectTok(TRbrace as Tok, toks, p1),
+                ),
+              parseExpr(toks, pos + 2),
+            )
+          : _Result_flatMap(
+              ([childExpr, p1]: [Expr, number]) =>
+                _Result_flatMap(
+                  (p2) =>
+                    parseJsxChildren(
+                      expectedTag,
+                      toks,
+                      p2,
+                      _Array_append(Ast.SEExpr(childExpr), acc),
+                      parseExpr,
+                    ),
+                  expectTok(TRbrace as Tok, toks, p1),
+                ),
+              parseExpr(toks, pos + 1),
+            )
+        : _Result_flatMap(
+            (child) =>
+              parseJsxChildren(
+                expectedTag,
+                toks,
+                pos + 1,
+                _Option_mapOr(acc, (c: SeqElem) => _Array_append(c, acc), child),
+                parseExpr,
+              ),
+            jsxTextChild(lt, expectedTag),
+          );
 };
 const parseJsx = (
   toks: LocTok[],
@@ -1507,21 +1615,183 @@ const jsxOpenD = (tag: string, attrs: Doc[], selfClosing: boolean): Doc =>
           txt(selfClosing ? "/>" : ">"),
         ]),
       );
-const jsxChildD = (child: SeqElem, api: FormatApi): Doc => {
+/**
+ * A hole between two tags. A comment stays inside it: outside, it is text.
+ */
+const jsxChildHoleD = (open: string, e: Expr, api: FormatApi): Doc =>
+  api.commented(e)
+    ? cat([txt(open), indent(cat([hardline, api.exprD(e)])), hardline, txt("}")])
+    : jsxHoleD(open, e, api);
+const Blank: Edge = { _tag: "Blank" };
+const Tight: Edge = { _tag: "Tight" };
+const Open: Edge = { _tag: "Open" };
+
+const solidChild: (doc: Doc) => JsxChild = (doc: Doc) => ({
+  doc: doc,
+  lead: Open as Edge,
+  trail: Open as Edge,
+});
+/**
+ * The source of a text child. A string in a hole is the same node, but only
+ * text comes directly after the end of a tag or of a hole.
+ */
+const jsxTextSource = (e: Expr, api: FormatApi): Option<string> => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EStr": {
+      const { span: sp } = $match;
+      return ((_v) =>
+        _v === ">"
+          ? (Some(api.sourceText(sp.start, sp.end)) as Option<string>)
+          : _v === "}"
+            ? (Some(api.sourceText(sp.start, sp.end)) as Option<string>)
+            : (None as Option<string>))(api.sourceText(sp.start - 1, sp.start));
+    }
+    default: {
+      return None as Option<string>;
+    }
+  }
+};
+const blankAt = (i: number, s: string): boolean => _Option_exists(isBlank, _Str_get(i, s));
+/**
+ * The end of a text that `text` has at `i`, and `raw` at `j`.
+ */
+const edgeAt = (text: string, i: number, raw: string, j: number): Edge =>
+  blankAt(i, text)
+    ? (Blank as Edge)
+    : _Option_contains("\n", _Str_get(j, raw))
+      ? (Open as Edge)
+      : (Tight as Edge);
+/**
+ * Text wraps only at a single space between two words: a line break there reads
+ * back as that space.
+ */
+const jsxTextD: (raw: string) => JsxChild = (raw: string) => {
+  const text: string = joinLines(raw);
+  const words: string[] = _Str_split(" ", text);
+  const solid: (a: number) => boolean = (i: number) =>
+    _Option_exists(
+      (w: string) => w !== "" && !blankAt(0, w) && !blankAt(_Str_length(w) - 1, w),
+      _Array_get(i, words),
+    );
+  return {
+    doc: cat(
+      _Array_flatMap(
+        (i: number) => {
+          const word: Doc = txt(_Option_unwrapOr("", _Array_get(i, words)));
+          return i === 0 ? [word] : [solid(i - 1) && solid(i) ? wrap : txt(" "), word];
+        },
+        _Array_range(0, length(words)),
+      ),
+    ),
+    lead: edgeAt(text, 0, raw, pastBlanks(raw, 0, 1)),
+    trail: edgeAt(text, _Str_length(text) - 1, raw, pastBlanks(raw, _Str_length(raw) - 1, -1)),
+  };
+};
+const jsxChildD = (child: SeqElem, api: FormatApi): JsxChild => {
   const $match = child;
   switch ($match._tag) {
     case "SEExpr": {
       const { expr: e } = $match;
-      return _Option_isSome(jsxShape(e)) ? api.exprD(e) : jsxHoleD("{", e, api);
+      const $match$ = jsxTextSource(e, api);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: raw } = $match$;
+          return jsxTextD(raw);
+        }
+        case "None": {
+          return solidChild(
+            _Option_isSome(jsxShape(e)) && !api.commented(e)
+              ? api.exprD(e)
+              : jsxChildHoleD("{", e, api),
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
     }
     case "SESpread": {
       const { expr: e } = $match;
-      return jsxHoleD("{...", e, api);
+      return solidChild(jsxChildHoleD("{...", e, api));
     }
     default: {
       throw new Error("non-exhaustive match");
     }
   }
+};
+/**
+ * The break between two ends that meet.
+ */
+const jsxBreakD = (before: Edge, after: Edge): Doc =>
+  ((_v) =>
+    _v[0]._tag === "Blank"
+      ? txt("")
+      : _v[1]._tag === "Blank"
+        ? txt("")
+        : _v[0]._tag === "Open" && _v[1]._tag === "Open"
+          ? softline
+          : softWrap)(_tuple(before, after));
+/**
+ * The break next to the tag around the children: a text there takes a line of
+ * its own.
+ */
+const jsxOuterBreakD: (edge: Edge) => Doc = (edge: Edge) => {
+  const $match = edge;
+  switch ($match._tag) {
+    case "Blank": {
+      return txt("");
+    }
+    default: {
+      return softline;
+    }
+  }
+};
+const jsxChildrenD: (children: JsxChild[]) => Doc = (children: JsxChild[]) => {
+  const at: (a: number) => Option<JsxChild> = (i: number) => _Array_get(i, children);
+  const trailAt: (a: number) => Option<Edge> = (i: number) =>
+    _Option_map((c: JsxChild) => c.trail, at(i));
+  const breakBefore: (a: number, b: JsxChild) => Doc = _curry(2, (i: number, child: JsxChild) => {
+    const $match = trailAt(i - 1);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: edge } = $match;
+        return jsxBreakD(edge, child.lead);
+      }
+      case "None": {
+        return jsxOuterBreakD(child.lead);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
+  const last: Edge = _Option_unwrapOr(Open as Edge, trailAt(length(children) - 1));
+  return cat([
+    indent(
+      cat(
+        _Array_flatMap(
+          (i: number) => {
+            const $match = at(i);
+            switch ($match._tag) {
+              case "Some": {
+                const { value: child } = $match;
+                return [breakBefore(i, child), child.doc];
+              }
+              case "None": {
+                return [] as Doc[];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          },
+          _Array_range(0, length(children)),
+        ),
+      ),
+    ),
+    jsxOuterBreakD(last),
+  ]);
 };
 const jsxAttrsD = (shape: JsxShape, api: FormatApi): Doc[] => {
   const spreadD: Doc[] = _Option_match(
@@ -1551,12 +1821,7 @@ const formatJsx$ = (e: Expr, api: FormatApi): Option<Doc> => {
             group(
               cat([
                 fragment ? txt("<>") : jsxOpenD(tag, attrs, false),
-                indent(
-                  cat(
-                    map((child: SeqElem) => cat([softline, jsxChildD(child, api)]), shape.children),
-                  ),
-                ),
-                softline,
+                jsxChildrenD(map((c: SeqElem) => jsxChildD(c, api), shape.children)),
                 txt(fragment ? "</>" : `</${tag}>`),
               ]),
             ),

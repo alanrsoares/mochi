@@ -55,6 +55,7 @@ export type Tok =
   | { _tag: "TTmplMid"; value: string }
   | { _tag: "TTmplEnd"; value: string }
   | { _tag: "TId"; value: string }
+  | { _tag: "TJsxText"; value: string }
   | { _tag: "TEof" };
 export type Comment =
   | { _tag: "DocLine"; text: string; stop: number }
@@ -62,6 +63,12 @@ export type Comment =
   | { _tag: "Trailing"; stop: number };
 export type TPart = { _tag: "PLit"; value: string } | { _tag: "PHole"; start: number; end: number };
 export type LocTok = { tok: Tok; start: number; end: number; doc: Option<string> };
+export type Mode =
+  | { _tag: "MCode" }
+  | { _tag: "MTag"; rest: Mode }
+  | { _tag: "MCloseTag"; rest: Mode }
+  | { _tag: "MText"; rest: Mode }
+  | { _tag: "MHole"; depth: number; rest: Mode };
 
 import type { Option, Result } from "@mochi/compiler/runtime";
 
@@ -79,8 +86,11 @@ import {
   _Array_take,
   _Option_contains,
   _Option_exists,
+  _Option_flatMap,
+  _Option_map,
   _Option_match,
   _Option_unwrapOr,
+  _Result_flatMap,
   _Result_map,
   _Result_match,
   _Set_fromArray,
@@ -156,6 +166,7 @@ export const TTmplStart = (value: string): Tok => ({ _tag: "TTmplStart", value }
 export const TTmplMid = (value: string): Tok => ({ _tag: "TTmplMid", value });
 export const TTmplEnd = (value: string): Tok => ({ _tag: "TTmplEnd", value });
 export const TId = (value: string): Tok => ({ _tag: "TId", value });
+export const TJsxText = (value: string): Tok => ({ _tag: "TJsxText", value });
 export const TEof: Tok = { _tag: "TEof" };
 const DocLine = _curry(2, (text, stop) => ({ _tag: "DocLine", text, stop })) as (
   text: string,
@@ -654,155 +665,497 @@ const tokAt = (
   doc: string[],
   toks: LocTok[][],
 ): LocTok[][] => pushTok(mkTok(tok, start, stop, doc), toks);
+const MCode: Mode = { _tag: "MCode" };
+const MTag = (rest: Mode): Mode => ({ _tag: "MTag", rest });
+const MCloseTag = (rest: Mode): Mode => ({ _tag: "MCloseTag", rest });
+const MText = (rest: Mode): Mode => ({ _tag: "MText", rest });
+const MHole = _curry(2, (depth, rest) => ({ _tag: "MHole", depth, rest })) as (
+  depth: number,
+  rest: Mode,
+) => Mode;
+const recentTok = (back: number, buf: LocTok[][]): Option<Tok> => {
+  const n: number = length(buf);
+  return _Option_map(
+    (t: LocTok) => t.tok,
+    _Option_flatMap(
+      (run: LocTok[]) => {
+        const k: number = length(run) - 1 - back;
+        return k >= 0
+          ? _Array_get(k, run)
+          : _Option_flatMap(
+              (prev: LocTok[]) => _Array_get(length(prev) + k, prev),
+              _Array_get(n - 2, buf),
+            );
+      },
+      _Array_get(n - 1, buf),
+    ),
+  );
+};
+const endsExpr: (t: Tok) => boolean = (t: Tok) => {
+  const $match = t;
+  switch ($match._tag) {
+    case "TId": {
+      const { value: name } = $match;
+      return name !== "in";
+    }
+    case "TNum": {
+      return true;
+    }
+    case "TBool": {
+      return true;
+    }
+    case "TStr": {
+      return true;
+    }
+    case "TTmplEnd": {
+      return true;
+    }
+    case "TRparen": {
+      return true;
+    }
+    case "TRbrace": {
+      return true;
+    }
+    case "TRbracket": {
+      return true;
+    }
+    case "TLet": {
+      return true;
+    }
+    case "TType": {
+      return true;
+    }
+    case "TExtern": {
+      return true;
+    }
+    case "TLoop": {
+      return true;
+    }
+    case "TRecur": {
+      return true;
+    }
+    case "TDo": {
+      return true;
+    }
+    case "TImport": {
+      return true;
+    }
+    case "TExport": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const opensTag = (src: string, i: number): boolean =>
+  _Option_exists((c: string) => c === ">" || isIdStart(c), _Str_get(i + 1, src));
+const startsJsx = (src: string, i: number, toks: LocTok[][]): boolean => {
+  const ends: (a: number) => boolean = (back: number) =>
+    _Option_exists((t: Tok) => endsExpr(t), recentTok(back, toks));
+  return (
+    opensTag(src, i) &&
+    !ends(0) &&
+    (!eq(recentTok(0, toks), Some(TLparen as Tok) as Option<Tok>) || ends(1))
+  );
+};
+const modeAfter = (tok: Tok, src: string, i: number, toks: LocTok[][], mode: Mode): Mode => {
+  const $match = tok;
+  switch ($match._tag) {
+    case "TLt": {
+      return startsJsx(src, i, toks) ? MTag(mode) : mode;
+    }
+    case "TGt": {
+      const $match$ = mode;
+      switch ($match$._tag) {
+        case "MTag": {
+          const { rest } = $match$;
+          return eq(recentTok(0, toks), Some(TSlash as Tok) as Option<Tok>) ? rest : MText(rest);
+        }
+        case "MCloseTag": {
+          const { rest } = $match$;
+          return rest;
+        }
+        default: {
+          return mode;
+        }
+      }
+    }
+    case "TLbrace": {
+      const $match$ = mode;
+      switch ($match$._tag) {
+        case "MTag": {
+          return MHole(0, mode);
+        }
+        case "MHole": {
+          const { depth, rest } = $match$;
+          return MHole(depth + 1, rest);
+        }
+        default: {
+          return mode;
+        }
+      }
+    }
+    case "TRbrace": {
+      const $match$ = mode;
+      switch ($match$._tag) {
+        case "MHole": {
+          const { depth, rest } = $match$;
+          return depth === 0 ? rest : MHole(depth - 1, rest);
+        }
+        default: {
+          return mode;
+        }
+      }
+    }
+    default: {
+      return mode;
+    }
+  }
+};
+const isTextChar: (c: string) => boolean = (c: string) =>
+  c !== "<" && c !== ">" && c !== "{" && c !== "}";
+const declAt = (src: string, i: number): boolean =>
+  (i === 0 || _Option_contains("\n", _Str_get(i - 1, src))) &&
+  ((_v) =>
+    _v === "let"
+      ? true
+      : _v === "type"
+        ? true
+        : _v === "extern"
+          ? true
+          : _v === "import"
+            ? true
+            : _v === "export"
+              ? true
+              : false)(_Str_slice(i, scanWhile(isIdChar, src, i), src));
+const textEnd = (src: string, i0: number, recovering: number): number => {
+  let i: number = i0;
+  while (true) {
+    {
+      const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
+      {
+        const c = $loopMatch;
+        if (c > "" && isTextChar(c)) {
+          if (recovering === 1 && declAt(src, i)) {
+            return i;
+          } else {
+            i = i + 1;
+            continue;
+          }
+        }
+      }
+      return i;
+    }
+  }
+};
+const inElement: (mode: Mode) => boolean = (mode: Mode) => {
+  const $match = mode;
+  switch ($match._tag) {
+    case "MCode": {
+      return false;
+    }
+    default: {
+      return true;
+    }
+  }
+};
+const isText: (mode: Mode) => boolean = (mode: Mode) => {
+  const $match = mode;
+  switch ($match._tag) {
+    case "MText": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const outside: (mode: Mode) => Mode = (mode: Mode) => {
+  const $match = mode;
+  switch ($match._tag) {
+    case "MText": {
+      const { rest } = $match;
+      return rest;
+    }
+    default: {
+      return mode;
+    }
+  }
+};
+const rereads = (recovering: number, mode: Mode): boolean => recovering === 0 && inElement(mode);
+const textTok = (
+  src: string,
+  i: number,
+  c: string,
+  recovering: number,
+  mode: Mode,
+): { tok: Tok; stop: number; mode: Mode } =>
+  ((_v) =>
+    _v === "<"
+      ? {
+          tok: TLt as Tok,
+          stop: i + 1,
+          mode: _Option_contains("/", _Str_get(i + 1, src))
+            ? MCloseTag(outside(mode))
+            : opensTag(src, i)
+              ? MTag(mode)
+              : mode,
+        }
+      : _v === "{"
+        ? { tok: TLbrace as Tok, stop: i + 1, mode: MHole(0, mode) }
+        : _v === "}"
+          ? { tok: TRbrace as Tok, stop: i + 1, mode: mode }
+          : _v === ">"
+            ? { tok: TGt as Tok, stop: i + 1, mode: mode }
+            : ((stop: number) => ({
+                tok: TJsxText(_Str_slice(i, stop, src)),
+                stop: stop,
+                mode: mode,
+              }))(textEnd(src, i, recovering)))(c);
+const inTag: (mode: Mode) => boolean = (mode: Mode) => {
+  const $match = mode;
+  switch ($match._tag) {
+    case "MTag": {
+      return true;
+    }
+    case "MCloseTag": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const codeTok = (
+  src: string,
+  i: number,
+  c: string,
+  toks: LocTok[][],
+  mode: Mode,
+): Result<
+  { tok: Tok; stop: number; mode: Mode },
+  { message: string; start: number; end: number }
+> =>
+  _Result_flatMap(
+    (next) =>
+      Ok({
+        tok: next.tok,
+        stop: next.stop,
+        mode: modeAfter(next.tok, src, i, toks, mode),
+      }) as Result<
+        { tok: Tok; stop: number; mode: Mode },
+        { message: string; start: number; end: number }
+      >,
+    c === ">" && inTag(mode)
+      ? (Ok({ tok: TGt as Tok, stop: i + 1 }) as Result<
+          { tok: Tok; stop: number },
+          { message: string; start: number; end: number }
+        >)
+      : nextTok(src, i, c),
+  );
 const go = (
   src: string,
+  recovering: number,
   i0: number,
   doc0: string[],
   nlRun0: number,
   lineTok0: boolean,
   toks0: LocTok[][],
-): Result<LocTok[], { message: string; start: number; end: number }> => {
+): Result<LocTok[], { end: number; start: number; message: string }> => {
   let i: number = i0;
   let doc: string[] = doc0;
   let nlRun: number = nlRun0;
   let lineTok: boolean = lineTok0;
   let toks: LocTok[][] = toks0;
+  let enclosing: Mode = MCode as Mode;
   while (true) {
     {
-      const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
-      if ($loopMatch === "") {
-        return Ok(bufToks(pushTok(mkTok(TEof as Tok, i, i, doc), toks))) as Result<
-          LocTok[],
-          { message: string; start: number; end: number }
-        >;
-      }
+      const mode: Mode =
+        recovering === 1 && inElement(enclosing) && declAt(src, i) ? (MCode as Mode) : enclosing;
       {
-        const c = $loopMatch;
-        if (isSpace(c)) {
-          if (c === "\n") {
-            const $recur0: number = i + 1;
-            const $recur1: string[] = nlRun + 1 < 2 ? doc : ([] as string[]);
-            const $recur2: number = nlRun + 1;
-            const $recur3: boolean = false;
-            const $recur4: LocTok[][] = toks;
-            i = $recur0;
-            doc = $recur1;
-            nlRun = $recur2;
-            lineTok = $recur3;
-            toks = $recur4;
-            continue;
-          } else {
-            const $recur0: number = i + 1;
-            const $recur1: string[] = doc;
-            const $recur2: number = nlRun;
-            const $recur3: boolean = lineTok;
-            const $recur4: LocTok[][] = toks;
-            i = $recur0;
-            doc = $recur1;
-            nlRun = $recur2;
-            lineTok = $recur3;
-            toks = $recur4;
-            continue;
+        const $loopMatch = Number.isInteger(i) && i >= 0 && i < src.length ? src.charAt(i) : "";
+        if ($loopMatch === "") {
+          return rereads(recovering, mode)
+            ? lexWith(src, 1)
+            : (Ok(bufToks(pushTok(mkTok(TEof as Tok, i, i, doc), toks))) as Result<
+                LocTok[],
+                { end: number; start: number; message: string }
+              >);
+        }
+        {
+          const c = $loopMatch;
+          if (isText(mode)) {
+            {
+              const next: { tok: Tok; stop: number; mode: Mode } = textTok(
+                src,
+                i,
+                c,
+                recovering,
+                mode,
+              );
+              const $recur0: number = next.stop;
+              const $recur1: string[] = [] as string[];
+              const $recur2: number = 0;
+              const $recur3: boolean = true;
+              const $recur4: LocTok[][] = tokAt(next.tok, i, next.stop, doc, toks);
+              const $recur5: Mode = next.mode;
+              i = $recur0;
+              doc = $recur1;
+              nlRun = $recur2;
+              lineTok = $recur3;
+              toks = $recur4;
+              enclosing = $recur5;
+              continue;
+            }
           }
         }
-      }
-      if ($loopMatch === "/") {
-        if (_Option_contains("/", _Str_get(i + 1, src))) {
-          {
-            const $loopMatch = scanComment(src, i, lineTok);
-            if ($loopMatch._tag === "Trailing") {
-              const { stop } = $loopMatch;
-              const $recur0: number = stop;
+        {
+          const c = $loopMatch;
+          if (isSpace(c)) {
+            if (c === "\n") {
+              const $recur0: number = i + 1;
+              const $recur1: string[] = nlRun + 1 < 2 ? doc : ([] as string[]);
+              const $recur2: number = nlRun + 1;
+              const $recur3: boolean = false;
+              const $recur4: LocTok[][] = toks;
+              const $recur5: Mode = mode;
+              i = $recur0;
+              doc = $recur1;
+              nlRun = $recur2;
+              lineTok = $recur3;
+              toks = $recur4;
+              enclosing = $recur5;
+              continue;
+            } else {
+              const $recur0: number = i + 1;
               const $recur1: string[] = doc;
               const $recur2: number = nlRun;
               const $recur3: boolean = lineTok;
               const $recur4: LocTok[][] = toks;
+              const $recur5: Mode = mode;
               i = $recur0;
               doc = $recur1;
               nlRun = $recur2;
               lineTok = $recur3;
               toks = $recur4;
+              enclosing = $recur5;
               continue;
             }
-            if ($loopMatch._tag === "PlainOwn") {
-              const { stop } = $loopMatch;
-              const $recur0: number = stop;
+          }
+        }
+        if ($loopMatch === "/") {
+          if (_Option_contains("/", _Str_get(i + 1, src))) {
+            {
+              const $loopMatch = scanComment(src, i, lineTok);
+              if ($loopMatch._tag === "Trailing") {
+                const { stop } = $loopMatch;
+                const $recur0: number = stop;
+                const $recur1: string[] = doc;
+                const $recur2: number = nlRun;
+                const $recur3: boolean = lineTok;
+                const $recur4: LocTok[][] = toks;
+                const $recur5: Mode = mode;
+                i = $recur0;
+                doc = $recur1;
+                nlRun = $recur2;
+                lineTok = $recur3;
+                toks = $recur4;
+                enclosing = $recur5;
+                continue;
+              }
+              if ($loopMatch._tag === "PlainOwn") {
+                const { stop } = $loopMatch;
+                const $recur0: number = stop;
+                const $recur1: string[] = [] as string[];
+                const $recur2: number = 0;
+                const $recur3: boolean = lineTok;
+                const $recur4: LocTok[][] = toks;
+                const $recur5: Mode = mode;
+                i = $recur0;
+                doc = $recur1;
+                nlRun = $recur2;
+                lineTok = $recur3;
+                toks = $recur4;
+                enclosing = $recur5;
+                continue;
+              }
+              if ($loopMatch._tag === "DocLine") {
+                const { text, stop } = $loopMatch;
+                const $recur0: number = stop;
+                const $recur1: string[] = _Array_append(text, doc);
+                const $recur2: number = 0;
+                const $recur3: boolean = lineTok;
+                const $recur4: LocTok[][] = toks;
+                const $recur5: Mode = mode;
+                i = $recur0;
+                doc = $recur1;
+                nlRun = $recur2;
+                lineTok = $recur3;
+                toks = $recur4;
+                enclosing = $recur5;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        if ($loopMatch === '"') {
+          {
+            const $loopMatch = lexString(src, i, doc, toks);
+            if ($loopMatch._tag === "Err") {
+              const { error: e } = $loopMatch;
+              return rereads(recovering, mode)
+                ? lexWith(src, 1)
+                : (Err(e) as Result<LocTok[], { end: number; start: number; message: string }>);
+            }
+            if ($loopMatch._tag === "Ok") {
+              const { value: next } = $loopMatch;
+              const $recur0: number = next.stop;
               const $recur1: string[] = [] as string[];
               const $recur2: number = 0;
-              const $recur3: boolean = lineTok;
-              const $recur4: LocTok[][] = toks;
+              const $recur3: boolean = true;
+              const $recur4: LocTok[][] = next.toks;
+              const $recur5: Mode = mode;
               i = $recur0;
               doc = $recur1;
               nlRun = $recur2;
               lineTok = $recur3;
               toks = $recur4;
-              continue;
-            }
-            if ($loopMatch._tag === "DocLine") {
-              const { text, stop } = $loopMatch;
-              const $recur0: number = stop;
-              const $recur1: string[] = _Array_append(text, doc);
-              const $recur2: number = 0;
-              const $recur3: boolean = lineTok;
-              const $recur4: LocTok[][] = toks;
-              i = $recur0;
-              doc = $recur1;
-              nlRun = $recur2;
-              lineTok = $recur3;
-              toks = $recur4;
+              enclosing = $recur5;
               continue;
             }
             throw new Error("non-exhaustive match");
           }
         }
-      }
-      if ($loopMatch === '"') {
         {
-          const $loopMatch = lexString(src, i, doc, toks);
-          if ($loopMatch._tag === "Err") {
-            const { error: e } = $loopMatch;
-            return Err(e) as Result<LocTok[], { message: string; start: number; end: number }>;
+          const c = $loopMatch;
+          {
+            const $loopMatch = codeTok(src, i, c, toks, mode);
+            if ($loopMatch._tag === "Err") {
+              const { error: e } = $loopMatch;
+              return rereads(recovering, mode)
+                ? lexWith(src, 1)
+                : (Err(e) as Result<LocTok[], { message: string; start: number; end: number }>);
+            }
+            if ($loopMatch._tag === "Ok") {
+              const { value: next } = $loopMatch;
+              const $recur0: number = next.stop;
+              const $recur1: string[] = [] as string[];
+              const $recur2: number = 0;
+              const $recur3: boolean = true;
+              const $recur4: LocTok[][] = tokAt(next.tok, i, next.stop, doc, toks);
+              const $recur5: Mode = next.mode;
+              i = $recur0;
+              doc = $recur1;
+              nlRun = $recur2;
+              lineTok = $recur3;
+              toks = $recur4;
+              enclosing = $recur5;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "Ok") {
-            const { value: next } = $loopMatch;
-            const $recur0: number = next.stop;
-            const $recur1: string[] = [] as string[];
-            const $recur2: number = 0;
-            const $recur3: boolean = true;
-            const $recur4: LocTok[][] = next.toks;
-            i = $recur0;
-            doc = $recur1;
-            nlRun = $recur2;
-            lineTok = $recur3;
-            toks = $recur4;
-            continue;
-          }
-          throw new Error("non-exhaustive match");
-        }
-      }
-      {
-        const c = $loopMatch;
-        {
-          const $loopMatch = nextTok(src, i, c);
-          if ($loopMatch._tag === "Err") {
-            const { error: e } = $loopMatch;
-            return Err(e) as Result<LocTok[], { message: string; start: number; end: number }>;
-          }
-          if ($loopMatch._tag === "Ok") {
-            const { value: next } = $loopMatch;
-            const $recur0: number = next.stop;
-            const $recur1: string[] = [] as string[];
-            const $recur2: number = 0;
-            const $recur3: boolean = true;
-            const $recur4: LocTok[][] = tokAt(next.tok, i, next.stop, doc, toks);
-            i = $recur0;
-            doc = $recur1;
-            nlRun = $recur2;
-            lineTok = $recur3;
-            toks = $recur4;
-            continue;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
     }
@@ -853,7 +1206,12 @@ const nextTok = (
             { message: string; start: number; end: number }
           >,
       );
+const lexWith = (
+  src: string,
+  recovering: number,
+): Result<LocTok[], { end: number; start: number; message: string }> =>
+  go(src, recovering, 0, [] as string[], 0, false, [] as LocTok[][]);
 export const lex: (
   src: string,
 ) => Result<LocTok[], { end: number; start: number; message: string }> = (src: string) =>
-  go(src, 0, [] as string[], 0, false, [] as LocTok[][]);
+  lexWith(src, 0);

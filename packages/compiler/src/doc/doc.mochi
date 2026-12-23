@@ -22,6 +22,9 @@ export type Doc =
   // group cannot claim to have printed flat across bytes it never laid out.
   | DVerbatim(s: string)
   | DLine(hard: bool, soft: bool)
+  // A place where running text can wrap: a space, or nothing when `soft`, and a
+  // newline only where the text up to the next such place does not fit.
+  | DWrap(soft: bool)
   | DCat(parts: [Doc])
   | DIndent(doc: Doc)
   // `breaks` is `forcesBreak(doc)`, computed once by `group`.
@@ -47,6 +50,8 @@ export let cat = parts => DCat(parts)
 export let line = DLine(false, false)
 export let softline = DLine(false, true)
 export let hardline = DLine(true, false)
+export let wrap = DWrap(false)
+export let softWrap = DWrap(true)
 export let breakParent = DBreakParent
 export let indent = doc => DIndent(doc)
 export let group = doc => DGroup(doc, forcesBreak(doc))
@@ -123,6 +128,9 @@ let fits = (width, start) =>
             | DLine(hard, soft) => hard || m == "break"
                 ? true
                 : recur(rem - (soft ? 0 : 1), tail)
+            | DWrap(soft) => m == "break"
+                ? true
+                : recur(rem - (soft ? 0 : 1), tail)
             | DLineSuffix(inner) =>
               // Deferred, but flushed at the NEXT newline — i.e. still on this
               // line. Measuring it here keeps a trailing comment from pushing
@@ -153,6 +161,7 @@ let forcesBreak = d => switch d {
   | DIndent(inner) => forcesBreak(inner)
   | DGroup(_, breaks) => breaks
   | DLineSuffix(_) => false
+  | DWrap(_) => false
   | DText(_) => false
   | DMark(_) => false
 }
@@ -209,6 +218,10 @@ export let render = (root, width) =>
               : Array.length(sfx) == 0
               ? recur("${out}\n${spaces(i)}", i, tail, [])
               : recur(out, pos, consItems(sfx, WCons({ i, m, d }, tail)), [])
+          | DWrap(soft) => let s = soft ? "" : " " in
+              m == "flat" || fits(width - pos - Str.length(s), tail)
+                ? recur("${out}${s}", pos + Str.length(s), tail, sfx)
+                : recur(out, pos, WCons({ i, m, d: hardline }, tail), sfx)
           | DGroup(inner, breaks) =>
             // Inside a group printing flat, `fits` already measured this group
             // with its parent, so it prints flat too. It cannot force a break:

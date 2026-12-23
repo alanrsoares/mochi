@@ -10,6 +10,7 @@ export type Doc =
   | { _tag: "DText"; s: string }
   | { _tag: "DVerbatim"; s: string }
   | { _tag: "DLine"; hard: boolean; soft: boolean }
+  | { _tag: "DWrap"; soft: boolean }
   | { _tag: "DCat"; parts: Doc[] }
   | { _tag: "DIndent"; doc: Doc }
   | { _tag: "DGroup"; doc: Doc; breaks: boolean }
@@ -47,6 +48,7 @@ export const DLine = _curry(2, (hard, soft) => ({ _tag: "DLine", hard, soft })) 
   hard: boolean,
   soft: boolean,
 ) => Doc;
+export const DWrap = (soft: boolean): Doc => ({ _tag: "DWrap", soft });
 export const DCat = (parts: Doc[]): Doc => ({ _tag: "DCat", parts });
 export const DIndent = (doc: Doc): Doc => ({ _tag: "DIndent", doc });
 export const DGroup = _curry(2, (doc, breaks) => ({ _tag: "DGroup", doc, breaks })) as (
@@ -63,7 +65,9 @@ export const verbatim: (s: string) => Doc = (s: string) => DVerbatim(s);
 export const cat: (parts: Doc[]) => Doc = (parts: Doc[]) => DCat(parts);
 export const line = DLine(false, false);
 export const softline = DLine(false, true);
-export const hardline = DLine(true, false);
+export const hardline: Doc = DLine(true, false);
+export const wrap = DWrap(false);
+export const softWrap = DWrap(true);
 export const breakParent = DBreakParent as Doc;
 export const indent: (doc: Doc) => Doc = (doc: Doc) => DIndent(doc);
 export const group: (doc: Doc) => Doc = (doc: Doc) => DGroup(doc, forcesBreak(doc));
@@ -200,16 +204,21 @@ const fits = (width: number, start: Work): boolean => {
                                   hard || m === "break"
                                     ? _done(true)
                                     : _recur(rem - (soft ? 0 : 1), tail))(_v)
-                              : _v._tag === "DLineSuffix"
-                                ? (({ doc: inner }) =>
-                                    _recur(rem, WCons({ i: i, m: m, d: inner }, tail)))(_v)
-                                : _v._tag === "DBreakParent"
-                                  ? _recur(rem, tail)
-                                  : _v._tag === "DMark"
+                              : _v._tag === "DWrap"
+                                ? (({ soft }) =>
+                                    m === "break"
+                                      ? _done(true)
+                                      : _recur(rem - (soft ? 0 : 1), tail))(_v)
+                                : _v._tag === "DLineSuffix"
+                                  ? (({ doc: inner }) =>
+                                      _recur(rem, WCons({ i: i, m: m, d: inner }, tail)))(_v)
+                                  : _v._tag === "DBreakParent"
                                     ? _recur(rem, tail)
-                                    : (() => {
-                                        throw new Error("non-exhaustive match");
-                                      })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
+                                    : _v._tag === "DMark"
+                                      ? _recur(rem, tail)
+                                      : (() => {
+                                          throw new Error("non-exhaustive match");
+                                        })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
             : (() => {
                 throw new Error("non-exhaustive match");
               })())(work);
@@ -270,6 +279,9 @@ const forcesBreak: (d: Doc) => boolean = (d: Doc) => {
         return breaks;
       }
       if ($loopMatch._tag === "DLineSuffix") {
+        return false;
+      }
+      if ($loopMatch._tag === "DWrap") {
         return false;
       }
       if ($loopMatch._tag === "DText") {
@@ -380,41 +392,52 @@ ${spaces(i)}`,
                                       consItems(sfx, WCons({ i: i, m: m, d: d }, tail)),
                                       [] as Item[],
                                     ))(_v)
-                          : _v._tag === "DGroup"
-                            ? (({ doc: inner, breaks }) =>
-                                m === "flat"
-                                  ? _recur(out, pos, WCons({ i: i, m: m, d: inner }, tail), sfx)
-                                  : breaks
-                                    ? _recur(
+                          : _v._tag === "DWrap"
+                            ? (({ soft }) =>
+                                ((s: string) =>
+                                  m === "flat" || fits(width - pos - _Str_length(s), tail)
+                                    ? _recur(`${out}${s}`, pos + _Str_length(s), tail, sfx)
+                                    : _recur(
                                         out,
                                         pos,
-                                        WCons({ i: i, m: "break", d: inner }, tail),
+                                        WCons({ i: i, m: m, d: hardline }, tail),
                                         sfx,
-                                      )
-                                    : ((cand: Work) =>
-                                        fits(width - pos, cand)
-                                          ? _recur(out, pos, cand, sfx)
-                                          : _recur(
-                                              out,
-                                              pos,
-                                              WCons({ i: i, m: "break", d: inner }, tail),
-                                              sfx,
-                                            ))(WCons({ i: i, m: "flat", d: inner }, tail)))(_v)
-                            : _v._tag === "DLineSuffix"
-                              ? (({ doc: inner }) =>
-                                  _recur(
-                                    out,
-                                    pos,
-                                    tail,
-                                    _Array_append({ i: i, m: m, d: inner }, sfx),
-                                  ))(_v)
-                              : _v._tag === "DBreakParent"
-                                ? _recur(out, pos, tail, sfx)
-                                : _v._tag === "DMark"
+                                      ))(soft ? "" : " "))(_v)
+                            : _v._tag === "DGroup"
+                              ? (({ doc: inner, breaks }) =>
+                                  m === "flat"
+                                    ? _recur(out, pos, WCons({ i: i, m: m, d: inner }, tail), sfx)
+                                    : breaks
+                                      ? _recur(
+                                          out,
+                                          pos,
+                                          WCons({ i: i, m: "break", d: inner }, tail),
+                                          sfx,
+                                        )
+                                      : ((cand: Work) =>
+                                          fits(width - pos, cand)
+                                            ? _recur(out, pos, cand, sfx)
+                                            : _recur(
+                                                out,
+                                                pos,
+                                                WCons({ i: i, m: "break", d: inner }, tail),
+                                                sfx,
+                                              ))(WCons({ i: i, m: "flat", d: inner }, tail)))(_v)
+                              : _v._tag === "DLineSuffix"
+                                ? (({ doc: inner }) =>
+                                    _recur(
+                                      out,
+                                      pos,
+                                      tail,
+                                      _Array_append({ i: i, m: m, d: inner }, sfx),
+                                    ))(_v)
+                                : _v._tag === "DBreakParent"
                                   ? _recur(out, pos, tail, sfx)
-                                  : (() => {
-                                      throw new Error("non-exhaustive match");
-                                    })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
+                                  : _v._tag === "DMark"
+                                    ? _recur(out, pos, tail, sfx)
+                                    : (() => {
+                                        throw new Error("non-exhaustive match");
+                                      })())(d))(_v as Extract<Work, { _tag: "WCons" }>)
           : (() => {
               throw new Error("non-exhaustive match");
             })())(work);

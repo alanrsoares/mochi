@@ -421,6 +421,7 @@ const formatHooksOf: <C>(
           flat: (a: Doc) => string;
           strLit: (a: string) => string;
           sourceText: (a: number, b: number) => string;
+          commented: (a: Expr) => boolean;
         },
       ) => Option<Doc>
     >;
@@ -437,6 +438,7 @@ const formatHooksOf: <C>(
           flat: (a: Doc) => string;
           strLit: (a: string) => string;
           sourceText: (a: number, b: number) => string;
+          commented: (a: Expr) => boolean;
         },
       ) => Option<Doc>
     >;
@@ -455,6 +457,7 @@ const formatHooksOf: <C>(
         flat: (a: Doc) => string;
         strLit: (a: string) => string;
         sourceText: (a: number, b: number) => string;
+        commented: (a: Expr) => boolean;
       },
     ) => Option<Doc>)[],
   ),

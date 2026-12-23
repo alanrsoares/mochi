@@ -1,0 +1,94 @@
+// The text between two JSX tags (ADR 0268). `mochi fmt` keeps the text of a case
+// but not its line breaks, so every case is source text.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, formatted, has, js, ts } from "./support.mochi"
+
+// The children that `h` gets for `<p>…</p>`, as JS.
+let children = body =>
+  let out = js("let el = <p>${body}</p>") in
+    Str.slice(
+      Str.length("const el = h(\"p\", {}, "),
+      Str.length(Str.trim(out)) - 2,
+      Str.trim(out)
+    )
+
+testEach("text keeps the spaces inside a line", [
+  ("Hello world 42", "[\"Hello world 42\"]"),
+  ("Hello, {name}!", "[\"Hello, \", name, \"!\"]"),
+  ("two  spaces ", "[\"two  spaces \"]"),
+  ("{a} {b}", "[a, \" \", b]"),
+  ("It's 5 o'clock… let true type", "[\"It's 5 o'clock… let true type\"]"),
+  ("https://example.com", "[\"https://example.com\"]"),
+  ("say \"hi\"", "[\"say \\\"hi\\\"\"]"),
+  ("a & b; c = d", "[\"a & b; c = d\"]"),
+  ("= x", "[\"= x\"]"),
+  ("a <b>c</b> d", "[\"a \", h(\"b\", {}, [\"c\"]), \" d\"]"),
+  ("a <br/> d", "[\"a \", h(\"br\", {}, []), \" d\"]")
+], ((body, want)) => assertEq(want, children(body)))
+
+testEach("a line break is layout", [
+  ("\n  one\n  two  \n\n  three\n", "[\"one two three\"]"),
+  ("\n  Hello\n  {name}\n", "[\"Hello\", name]"),
+  ("\n  \n", "[]"),
+  ("\r\n  one\r\n  two\r\n", "[\"one two\"]")
+], ((body, want)) => assertEq(want, children(body)))
+
+testEach("an entity is one character", [
+  ("&lt;b&gt; &amp;&quot;&apos;", "[\"<b> &\\\"'\"]"),
+  ("a&nbsp;b", "[\"a${Str.fromCode(160)}b\"]"),
+  ("&amp;lt;", "[\"&lt;\"]")
+], ((body, want)) => assertEq(want, children(body)))
+
+testEach("a string in a hole is as before", [
+  ("{\"Hello, \"}{name}", "[\"Hello, \", name]"),
+  ("{\"a &amp; b\"}", "[\"a &amp; b\"]")
+], ((body, want)) => assertEq(want, children(body)))
+
+testEach("errors", [
+  ("<p>&copy; me</p>", "parse: unknown entity '&copy;' in JSX text"),
+  ("<p>a > b</p>", "parse: a '>' in JSX text must be a string in braces"),
+  ("<p>a } b</p>", "parse: a '}' in JSX text must be a string in braces"),
+  ("<p>a < b</p>", "parse: a '<' in JSX text must be a string in braces"),
+  ("<p>a", "parse: unclosed JSX tag"),
+  ("<>a", "parse: unclosed JSX fragment"),
+  ("<p>a</b>", "parse: mismatched JSX closing tag")
+], ((src, want)) => has(want, errorOf("let el = ${src}")))
+
+testEach("a `<` after an expression is an operator", [
+  ("let f = (a, b) => a <b", "a < b"),
+  ("let f = r => r.type <r.x", "r.type < r.x"),
+  ("let g = b => (<b)", "$s < b"),
+  ("let f = (g, b) => g(1) <b", "g(1) < b")
+], ((src, want)) => has(want, js(src)))
+
+testEach("a `<` where an expression starts is a tag", [
+  "let f = g => g(<p>a b</p>)",
+  "let f = c => c ? <p>a b</p> : <></>",
+  "let f = c => let x = c in <p>a b</p>",
+  "let f = c => [c, <p>a b</p>]",
+  "let f = c => switch c { | 1 => <p>a b</p> | _ => <i /> }",
+  "let f = c => <i>{map(x => <p>a b</p>, c)}</i>"
+], src => has("[\"a b\"]", js(src)))
+
+test("typed TypeScript has the same text", () =>
+  has(
+    "<p>{\"Hello, \"}{name}</p>",
+    ts("let el = name => <p>Hello, {name}</p>")
+  ))
+
+testEach("the formatter leaves text as it is", [
+  "let el = <p>Hello, {name}! It's 5 o'clock… a & b &amp; c.</p>\n",
+  "let el = <p> a  b {c} </p>\n",
+  "let el = <p>{\"Hello, \"}{name}</p>\n",
+  "let el = <p>\"quoted\" https://example.com {1}</p>\n",
+  "let el = <p>\n  {\n    // why\n    <b />\n  }\n</p>\n",
+  "let el = <p>\n  {\n    name // why\n  }\n  text\n</p>\n"
+], src => assertEq(src, formatted(src)))
+
+test("a long text wraps between two words", () =>
+  assertEq(
+    "let el = <p>\n  A text that is too long for one line of eighty columns wraps at a space,\n  {name}, and no space is lost.\n</p>\n",
+    formatted(
+      "let el = <p>A text that is too long for one line of eighty columns wraps at a space,\n{name}, and no space is lost.</p>"
+    )
+  ))

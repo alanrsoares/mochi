@@ -59,6 +59,7 @@ export type Tok =
   | { t: "tmplmid"; v: string }
   | { t: "tmplend"; v: string }
   | { t: "id"; v: string }
+  | { t: "jsxtext"; v: string } // the source text between two JSX tags or holes (ADR 0268)
   | { t: "eof" };
 
 /**

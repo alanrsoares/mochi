@@ -503,6 +503,7 @@ const initialCtx$ = (
           flat: (a: Doc) => string;
           strLit: (a: string) => string;
           sourceText: (a: number, b: number) => string;
+          commented: (a: Expr) => boolean;
         },
       ) => Option<Doc>
     >;
@@ -783,6 +784,7 @@ export const initialCtx: _Curry<
             flat: (a: Doc) => string;
             strLit: (a: string) => string;
             sourceText: (a: number, b: number) => string;
+            commented: (a: Expr) => boolean;
           },
         ) => Option<Doc>
       >;

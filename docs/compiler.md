@@ -70,6 +70,9 @@ through the façades.
 
 ## Parsing
 
+The lexer knows when it is between two JSX tags, and gives the text there as one
+`TJsxText` token ([ADR 0268](adr/0268-jsx-text-is-text.md)).
+
 `parser/parser.mochi` has the entries and the recovery. `parse-stmt.mochi`,
 `parse-expr.mochi`, `parse-pat.mochi` and `parse-type.mochi` each parse one part,
 and all of them read tokens through `cursor.mochi`, as the JSX plugin does.

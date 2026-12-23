@@ -323,3 +323,22 @@ test("an exported destructure spans the keyword once", () => switch parseSrc("ex
     )
   | _ => false |> ok
 })
+
+testEach("an element that never closes ends at the next declaration", [
+  "let a = <p>it's {b}\nlet b = <i>c</i>",
+  "let a = <p>\nlet b = \"{\"\nlet c = 1"
+], src => switch lex(src) {
+  | Ok(toks) => let r = parseRecovering(toks, None) in
+      assertEq(
+        (1, Some("b")),
+        (
+          Array.length(r.diagnostics),
+          Array.get(1, r.stmts)
+            |> Option.flatMap(s => switch s {
+              | Ast.SLet(name, _, _, _, _, _, _) => Some(name)
+              | _ => None
+            })
+        )
+      )
+  | Err(_) => false |> ok
+})
