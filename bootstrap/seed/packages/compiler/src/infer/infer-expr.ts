@@ -1722,24 +1722,39 @@ const tieMember = (
   t: Ty,
   span: SpanAt,
   st: St,
-): Result<[Ty, St], IErr> => {
+): Result<[Ty, St], MemberErr> => {
   const $match = annot;
   switch ($match._tag) {
     case "None": {
-      return _Result_map((st1: St) => _tuple(t, st1), unifyAt(ctx, selfT, t, st, span));
+      return _Result_mapErr(
+        (err: IErr) => ({ err: err, st: st }),
+        _Result_map((st1: St) => _tuple(t, st1), unifyAt(ctx, selfT, t, st, span)),
+      );
     }
     case "Some": {
       const { value: te } = $match;
       return (([annotT, , st1]: [Ty, Map<string, Ty>, St]) => {
         const bodyT: Ty = returnsOptional(value, annotT, st1) ? annotT : t;
-        return _Result_flatMap(
-          (st2) =>
-            _Result_map(
-              (st3: St) => _tuple(annotT, st3),
-              fitsValue(ctx, value, t, annotT, st2, typeSpan(te)),
-            ),
-          unifyAt(ctx, selfT, bodyT, st1, span),
-        );
+        const $match$ = unifyAt(ctx, selfT, bodyT, st1, span);
+        switch ($match$._tag) {
+          case "Err": {
+            const { error: err } = $match$;
+            return Err({ err: err, st: st }) as Result<[Ty, St], MemberErr>;
+          }
+          case "Ok": {
+            const { value: st2 } = $match$;
+            return _Result_mapErr(
+              (err: IErr) => ({ err: err, st: st2 }),
+              _Result_map(
+                (st3: St) => _tuple(annotT, st3),
+                fitsValue(ctx, value, t, annotT, st2, typeSpan(te)),
+              ),
+            );
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
       })(lowerAnnot(ctx, te, new Map<string, Ty>(), st));
     }
     default: {
@@ -1767,11 +1782,7 @@ const inferMember = (
                   err: typeErr(`internal: missing self-binding for '${name}'`, span),
                   st: st1,
                 }) as Result<[Ty, St], MemberErr>,
-              (selfSc) =>
-                _Result_mapErr(
-                  (e: IErr) => ({ err: e, st: st1 }),
-                  tieMember(ctx, selfSc.ty, annot, value, t, span, st1),
-                ),
+              (selfSc) => tieMember(ctx, selfSc.ty, annot, value, t, span, st1),
             ))(_v as Extract<Result<[Ty, St], IErr>, { _tag: "Ok" }>)
         : (() => {
             throw new Error("non-exhaustive match");

@@ -984,14 +984,20 @@ let fitsReturn = (ctx: Env.Ctx, arity, body, actual, expected, st: Types.St, sp)
 
 // `t`, the type of a member's body, unified with its pre-bound self var and then
 // pinned to its annotation. A lambda that ADR 0270 reads has its annotated type
-// in its own body too, so there the annotation comes first.
+// in its own body too, so there the annotation comes first. When the annotation
+// fails, the self var keeps its type, so a wrong use of the member is an error too.
 let tieMember = (ctx: Env.Ctx, selfT, annot, value, t, span, st: Types.St) => switch annot {
-  | None => ctx->unifyAt(selfT, t, st, span) |> Result.map(st1 => (t, st1))
+  | None => ctx->unifyAt(selfT, t, st, span)
+      |> Result.map(st1 => (t, st1))
+      |> Result.mapErr(err => { err, st })
   | Some(te) => let (annotT, _, st1) = ctx->lowerAnnot(te, #{}, st) in
     let bodyT = returnsOptional(value, annotT, st1) ? annotT : t in
-    let? st2 = ctx->unifyAt(selfT, bodyT, st1, span) in
-      ctx->fitsValue(value, t, annotT, st2, typeSpan(te))
-        |> Result.map(st3 => (annotT, st3))
+      switch ctx->unifyAt(selfT, bodyT, st1, span) {
+        | Err(err) => Err({ err, st })
+        | Ok(st2) => ctx->fitsValue(value, t, annotT, st2, typeSpan(te))
+            |> Result.map(st3 => (annotT, st3))
+            |> Result.mapErr(err => { err, st: st2 })
+      }
 }
 
 // One member's body. Returns the type to generalize, or the member's failure.
@@ -1005,7 +1011,6 @@ let inferMember : Env.Ctx -> string -> Option<Ast.TypeExpr> -> Ast.Expr -> Ast.S
           }
         )
       | Some(selfSc) => ctx->tieMember(selfSc.ty, annot, value, t, span, st1)
-          |> Result.mapErr(e => { err: e, st: st1 })
     }
 }
 
