@@ -730,7 +730,11 @@ let inferExprRaw = (ctx: Env.Ctx, e, st: Types.St) => switch e {
     )
   | Ast.ECall(fn, args, origin, _) => let api = {
       inferExpr: (e, st0) => ctx->inferExpr(e, st0),
-      unify: (left, right, st0, sp) => ctx->unifyAt(left, right, st0, sp)
+      unify: (left, right, st0, sp) => ctx->unifyAt(left, right, st0, sp),
+      passTo: (argT, paramT, st0, sp) =>
+        domainNeedsFits(paramT, st0)
+          ? ctx->fitsAt(argT, paramT, st0, sp)
+          : ctx->unifyAt(argT, paramT, st0, sp)
     } in
     let? claimed = runInferCallHooks(
       inferCallHooksOf(ctx.plugins),

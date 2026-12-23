@@ -87,6 +87,15 @@ let Button = (props: ButtonProps) =>
 let app = <Button label="Save" onClick={() => ()} />
 ```
 
+An element can leave out a prop that has a `?` or a default value:
+
+```mochi
+let Badge = (~label: string, ~tone: string = "gray", ~count?: number) =>
+  <b className={tone}>{label} {count |> Option.mapOr("", show)}</b>
+
+let app = <p><Badge label="Inbox" count={3} /> <Badge label="Sent" tone="blue" /></p>
+```
+
 ## What it compiles to
 
 Each tag becomes a call to `h`. Preact exports a function with that name, and any library with an `h` in the same form works. The Vite plugin adds `h` to each file. `mochi build` does not, so there you give the files an `h` yourself.

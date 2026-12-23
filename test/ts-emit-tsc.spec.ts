@@ -506,6 +506,7 @@ let Button : Props -> VNode = props => <button>{props.body}{props.label}</button
 let Curried : Props -> string -> VNode = (props, suffix) => <div>{props.label ++ suffix}</div>
 let child = <span />
 let app = Button({ label: "Save", disabled: false, body: child })
+let Tag = (~label: string, ~tone: string = "rose", ~size?: number) => <i title={tone}>{label}</i>
 `,
         { runtimeImport: RUNTIME_IMPORT, dtsTypeNames: { VNode: 'import("preact").VNode' } },
       ),
@@ -515,9 +516,12 @@ let app = Button({ label: "Save", disabled: false, body: child })
     `${DIR}jsx-consumer.ts`,
     `
 import type { VNode } from "preact";
-import { Button, Curried, app, child } from "./jsx";
+import { Button, Curried, Tag, app, child } from "./jsx";
 const props = { label: "Save", disabled: false, body: child };
 const nodes: VNode[] = [app, Button(props), Curried(props)("!"), Curried(props, "!")];
+const tags: VNode[] = [Tag({ label: "a" }), Tag({ label: "a", tone: "b", size: 1 })];
+// @ts-expect-error A label with no default is required.
+Tag({ tone: "b" });
 // @ts-expect-error JSX results must not accept an arbitrary scalar.
 const badNode: typeof app = 42;
 // @ts-expect-error The checked prop contract survives the host mapping.

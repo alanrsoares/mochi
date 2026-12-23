@@ -1171,8 +1171,9 @@ const inferJsxCall: <A>(
   restArgs: Expr[],
   st: St,
   api: {
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & A,
 ) => Result<[Ty, St], BoundErr> = _curry(
   5,
@@ -1182,8 +1183,9 @@ const inferJsxCall: <A>(
     restArgs: Expr[],
     st: St,
     api: {
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & A,
   ) =>
     _Result_flatMap(
@@ -1210,7 +1212,7 @@ const inferJsxCall: <A>(
                         return _Result_map(
                           (st4: St) =>
                             _tuple(zonk(to, st4), noteComponentProps(propsExpr, expectedRow, st4)),
-                          api.unify(propsForCheck, from, st3, exprSpan(propsExpr)),
+                          api.passTo(propsForCheck, from, st3, exprSpan(propsExpr)),
                         );
                       }
                       default: {
@@ -1262,8 +1264,9 @@ const inferJsxCallHook: <A, B>(
   origin: Option<string>,
   st: St,
   api: {
-    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+    unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
   } & B,
 ) => Result<Option<[Ty, St]>, BoundErr> = _curry(
   5,
@@ -1273,8 +1276,9 @@ const inferJsxCallHook: <A, B>(
     origin: Option<string>,
     st: St,
     api: {
-      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+      passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
       inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
     } & B,
   ) => {
     const $match = origin;
@@ -1390,10 +1394,12 @@ const propFieldsFrom: <A>(
       {
         const $loopMatch = row;
         if ($loopMatch._tag === "RowExtend") {
-          const { label, fieldType, rest } = $loopMatch;
+          const { label, fieldType, optional, rest } = $loopMatch;
           const $recur0 = rest;
           const $recur1 = api;
-          acc.push(`${label}: ${componentPropFieldTs(label, fieldType, api)}`);
+          acc.push(
+            `${label}${optional ? "?" : ""}: ${componentPropFieldTs(label, fieldType, api)}`,
+          );
           row = $recur0;
           api = $recur1;
           continue;
@@ -1407,7 +1413,12 @@ const propFieldsFrom: <A>(
   },
 );
 const hasField = (fields: string[], name: string): boolean =>
-  _Option_isSome(_Array_find((f: string) => _Str_startsWith(`${name}:`, f), fields));
+  _Option_isSome(
+    _Array_find(
+      (f: string) => _Str_startsWith(`${name}:`, f) || _Str_startsWith(`${name}?:`, f),
+      fields,
+    ),
+  );
 /**
  * An open prop row takes the conventional host extras rather than an index
  * signature, which would fight `onX: () => void` under `--strict`.

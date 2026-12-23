@@ -1319,6 +1319,11 @@ const inferExprRaw = (ctx: Ctx, e: Expr, st: St): Result<[Ty, St], IErr> => {
         unify: _curry(4, (left: Ty, right: Ty, st0: St, sp: SpanAt) =>
           unifyAt(ctx, left, right, st0, sp),
         ),
+        passTo: _curry(4, (argT: Ty, paramT: Ty, st0: St, sp: SpanAt) =>
+          domainNeedsFits(paramT, st0)
+            ? fitsAt(ctx, argT, paramT, st0, sp)
+            : unifyAt(ctx, argT, paramT, st0, sp),
+        ),
       };
       return _Result_flatMap(
         (claimed) =>

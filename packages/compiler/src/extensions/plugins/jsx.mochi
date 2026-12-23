@@ -667,7 +667,7 @@ let inferJsxCall = (tagExpr, propsExpr, restArgs, st, api) =>
                           expectedRow,
                           restArgs
                         ) in
-                          api.unify(
+                          api.passTo(
                             propsForCheck,
                             from,
                             st3,
@@ -763,11 +763,11 @@ let componentPropFieldTs = (label, t, api) => switch t {
 }
 
 let propFieldsFrom = (row, api, acc) => switch row {
-  | RowExtend(label, fieldType, _, rest) => propFieldsFrom(
+  | RowExtend(label, fieldType, optional, rest) => propFieldsFrom(
       rest,
       api,
       Array.append(
-        "${label}: ${componentPropFieldTs(label, fieldType, api)}",
+        "${label}${optional ? "?" : ""}: ${componentPropFieldTs(label, fieldType, api)}",
         acc
       )
     )
@@ -776,7 +776,11 @@ let propFieldsFrom = (row, api, acc) => switch row {
 }
 
 let hasField = (fields, name) =>
-  Array.find(f => Str.startsWith("${name}:", f), fields) |> Option.isSome
+  Array.find(
+    f => Str.startsWith("${name}:", f) || Str.startsWith("${name}?:", f),
+    fields
+  )
+    |> Option.isSome
 
 /// An open prop row takes the conventional host extras rather than an index
 /// signature, which would fight `onX: () => void` under `--strict`.

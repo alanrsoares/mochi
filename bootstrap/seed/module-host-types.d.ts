@@ -201,6 +201,7 @@ export type VariantArm = { params: Ty[]; fields: Ty[] };
 export type InferApi = {
   inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
   unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+  passTo: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
 };
 export type IErr = {
   message: string;

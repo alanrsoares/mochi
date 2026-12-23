@@ -2298,6 +2298,11 @@ describe("constructs outside the slice are diagnostics, not miscompiles", () => 
       "function, Set, Map or optional record field in the signature of exported 'f'",
       24,
     ],
+    [
+      'extern type VNode\nextern h : a -> b -> c -> VNode = "preact" "h"\ntype P = { label: string, size?: string }\nlet B = (p: P) => <b>{p.label}</b>\nexport let f = (s: string) => <B label={s} />',
+      "extern 'h' with a type variable at a struct type",
+      172,
+    ],
     ["export let k = 1", "exported top-level value 'k'", 0],
     [
       "let f = (n: number) => n + b\nlet a = f(1)\nlet b = 2\nexport let g = (n: number) => a + n",

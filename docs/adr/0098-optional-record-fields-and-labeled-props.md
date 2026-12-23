@@ -61,6 +61,9 @@ field). Optional-field *assignment* is directional subtyping via `fits`:
   domain is a record that has at least one optional field. Other calls stay on
   invariant `unify` (recursive lets with record parameters would otherwise
   occur-check).
+- A component element passes its props as such an application does: `<Tag label="a" />` may
+  leave out an optional prop, and a label with a default. A plugin gets this rule as
+  `InferApi.passTo`.
 
 Surface syntax `{ name?: string }`. Construction still takes raw `T`. Field
 access on an optional field is `Option<T>`. Codegen erases it (the field is

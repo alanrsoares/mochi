@@ -209,6 +209,39 @@ describe("component prop contracts (ADR 0055)", () => {
     expect(isErr(extra)).toBe(true);
   });
 
+  // An element passes its props as a call passes an argument (ADR 0098).
+  const OPTIONAL = `
+    type BadgeProps = { label: string, size?: string }
+    type BoxProps = { children?: VNode }
+    let Badge = (p: BadgeProps) => <b className={p.size |> Option.unwrapOr("m")}>{p.label}</b>
+    let Tag = (~label: string, ~tone: string = "rose", ~n?: number) => <i title={tone}>{label}</i>
+    let Dot = (~tone: string = "gray") => <i title={tone} />
+    let Box = (p: BoxProps) => <p />
+  `;
+
+  it.each([
+    ['<Badge label="x" />', 'h(Badge, { label: "x" }, [])'],
+    ['<Badge label="x" size="l" />', 'h(Badge, { label: "x", size: "l" }, [])'],
+    ['<Tag label="x" />', 'h(Tag, { label: "x" }, [])'],
+    ['<Tag label="x" n={2} />', 'h(Tag, { label: "x", n: 2 }, [])'],
+    ["<Dot />", "h(Dot, {}, [])"],
+    ["<Box />", "h(Box, {}, [])"],
+    ["<Box><b /></Box>", 'h(Box, {}, [h("b", {}, [])])'],
+  ])("may leave out an optional prop: %s", (element, call) => {
+    const r = compile(`${OPTIONAL}\nlet el = ${element}`);
+    expect(isErr(r) ? r.error : r.value).toContain(call);
+  });
+
+  it.each([
+    ["<Badge />", "record missing field 'label'"],
+    ['<Badge label="x" sise="l" />', "record has extra field 'sise'"],
+    ['<Badge label="x" size={1} />', "cannot unify number with string"],
+    ["<Tag />", "record missing field 'label'"],
+  ])("still checks the other props: %s", (element, message) => {
+    const r = compile(`${OPTIONAL}\nlet el = ${element}`);
+    expect(isErr(r) ? r.error.map((d) => d.message) : []).toContain(message);
+  });
+
   it("`: a` externs still opt out of attr checking", () => {
     const src = `
       extern Icon : a = "./icon" "Icon"
