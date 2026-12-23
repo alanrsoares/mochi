@@ -1,0 +1,126 @@
+// A fold from an empty Map or Set writes to it in place (ADR 0254), and the
+// result is the value that copies give.
+import { array, assertEq, check, int, pair, test, testEach } from "@mochi/test"
+import { has, js, lacks, ts } from "./support.mochi"
+
+let count = (xs: Array<number>) =>
+  xs |> Array.reduce((m, x) => Map.set(x, Map.getOr(0, x, m) + 1, m), Map.empty)
+
+// The same fold with a start value that has a name, so it copies.
+let countFrom = (m0: Map<number, number>, xs: Array<number>) =>
+  xs |> Array.reduce((m, x) => Map.set(x, Map.getOr(0, x, m) + 1, m), m0)
+
+let upTo = (n: number) =>
+  Array.range(0, n) |> Array.reduce((s, x) => Set.add(x, s), Set.empty)
+
+let lastWins = (xs: Array<(string, number)>) =>
+  xs
+    |> Array.reduce(
+      (m, (k, v)) => switch v {
+        | 0 => m
+        | n => let next = n + 1 in Map.set(k, next, m)
+      },
+      #{}
+    )
+
+let sizes = (xs: Array<string>) =>
+  xs |> Array.reduce((m, k) => Map.set(k, () => Map.size(m), m), #{})
+
+check("a fold in place agrees with a fold of copies", array(
+  int
+), xs => assertEq(countFrom(Map.empty, xs), count(xs)))
+
+test("a fold keeps the order and the last value of a key", () => {
+  assertEq(
+    ["b", "a"],
+    Map.keys(lastWins([("b", 1), ("a", 0), ("a", 5), ("b", 7)]))
+  );
+  assertEq(
+    Some(8),
+    Map.get("b", lastWins([("b", 1), ("a", 0), ("a", 5), ("b", 7)]))
+  );
+  assertEq([2, 1], Map.values(count([5, 6, 5])))
+})
+
+test("each run of a fold builds a new value", () =>
+  assertEq((2, 3), (Set.size(upTo(2)), Set.size(upTo(3)))))
+
+test("a closure keeps the Map of its own step", () =>
+  assertEq([0, 1], Map.values(sizes(["a", "b"])) |> map(f => f())))
+
+test("a write to a large result leaves the result as it was", () =>
+  let base = upTo(600) in
+  let more = Set.add(-1, base) in
+  let less = Set.delete(0, base) in
+    do {
+      assertEq(
+        (600, 601, 599),
+        (Set.size(base), Set.size(more), Set.size(less))
+      );
+      assertEq((false, true), (Set.has(-1, base), Set.has(0, base)));
+      assertEq(Array.range(0, 600), Set.toArray(base))
+    })
+
+let foldOf = (params, body, init) =>
+  "let f = (xs: Array<string>, g) => Array.reduce((${params}) => ${body}, ${init}, xs)"
+
+testEach("a fold writes to the value that it owns", [
+  {
+    label: "Map.set",
+    src: foldOf("m, x", "Map.set(x, 1, m)", "Map.empty"),
+    want: "m.set(x, 1)"
+  },
+  {
+    label: "a pipe",
+    src: foldOf("m, x", "m |> Map.set(x, 1)", "#{}"),
+    want: "m.set(x, 1)"
+  },
+  {
+    label: "Set.add",
+    src: foldOf(
+      "s, x",
+      "Set.has(x, s) ? s : Set.add(x, s)",
+      "Set.fromArray([])"
+    ),
+    want: "s.add(x)"
+  }
+], c => {
+  has(c.want, js(c.src));
+  has("_built(xs.reduce(", js(c.src));
+  has(c.want, ts(c.src))
+})
+
+testEach("a fold copies a value that other code may hold", [
+  {
+    label: "the start value has a name",
+    src: foldOf("m, x", "Map.set(x, 1, m)", "g")
+  },
+  {
+    label: "an unknown function gets it",
+    src: foldOf("m, x", "Map.set(x, g(m), m)", "#{}")
+  },
+  {
+    label: "a closure reads it",
+    src: foldOf("m, x", "Map.set(x, () => Map.size(m), m)", "#{}")
+  },
+  {
+    label: "it is a default value",
+    src: foldOf("m, x", "Map.set(x, 1, Map.getOr(m, x, g))", "#{}")
+  },
+  {
+    label: "a local name holds it",
+    src: foldOf("m, x", "let old = m in Map.set(x, g(old), m)", "#{}")
+  },
+  {
+    label: "a key may be an object",
+    src: "let f = (xs: Array<(number, number)>) => Array.reduce((s, x) => Set.add(x, s), Set.empty, xs)"
+  },
+  {
+    label: "a key has any type",
+    src: "let f = xs => Array.reduce((s, x) => Set.add(x, s), Set.empty, xs)"
+  },
+  {
+    label: "the start value is shared by each call",
+    src: "let f = Array.reduce((s, x: string) => Set.add(x, s), Set.empty)"
+  }
+], c => lacks("_built(", js(c.src)))

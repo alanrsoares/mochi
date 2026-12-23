@@ -1,8 +1,9 @@
 // `loop` / `recur` analysis and rewrites over the AST (ADR 0056), and the self
-// tail calls that become loops (ADR 0202), and the arrays a loop grows in place
-// (ADR 0253). Prints nothing.
+// tail calls that become loops (ADR 0202), and the arrays, `Map`s and
+// `Set`s that a loop or a fold changes in place (ADR 0253, 0254). Prints nothing.
 
 import * as Ast from "../ast/ast.mochi"
+import { paramBinds } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import { children, mapChildren, slotExpr } from "../ast/walk.mochi"
 import { allOf, someOf } from "./pattern.mochi"
@@ -110,44 +111,45 @@ let lastDoExpr = exprs => switch exprs {
   | [] => Ast.EUnit({ start: 0, end: 0 })
 }
 
-// Rewrite a loop-tail switch so every arm yields a step value: recur tails
-// already emit `_recur(...)` (genExpr), value tails wrap in `_done(...)`.
-let wrapStepTails = (e, sp) => switch e {
-  | Ast.ERecur(_, _) => e
-  | Ast.ETernary(cond, thenE, elseE, tsp) => Ast.ETernary(
+// `e` with `f` applied to each expression in tail position.
+let mapTails = (f, e) => switch e {
+  | Ast.ETernary(cond, thenE, elseE, sp) => Ast.ETernary(
       cond,
-      wrapStepTails(thenE, sp),
-      wrapStepTails(elseE, sp),
-      tsp
+      mapTails(f, thenE),
+      mapTails(f, elseE),
+      sp
     )
-  | Ast.ELetIn(name, nameSpan, annot, value, body, lsp) => Ast.ELetIn(
+  | Ast.ELetIn(name, nameSpan, annot, value, body, sp) => Ast.ELetIn(
       name,
       nameSpan,
       annot,
       value,
-      wrapStepTails(body, sp),
-      lsp
+      mapTails(f, body),
+      sp
     )
-  | Ast.EDo(exprs, dsp) => Ast.EDo(wrapDoStepTail(exprs, sp), dsp)
-  | Ast.EMatch(scrutinee, arms, msp) => Ast.EMatch(
+  | Ast.EDo(exprs, sp) => Ast.EDo(
+      Array.take(Array.length(exprs) - 1, exprs)
+        ++ [mapTails(f, lastDoExpr(exprs))],
+      sp
+    )
+  | Ast.EMatch(scrutinee, arms, sp) => Ast.EMatch(
       scrutinee,
-      arms
-        |> map(a =>
-          {
-            pattern: a.pattern,
-            guard: a.guard,
-            body: wrapStepTails(a.body, sp)
-          }),
-      msp
+      arms |> map(a => { ...a, body: mapTails(f, a.body) }),
+      sp
     )
-  | _ => Ast.ECall(Ast.ERef("_done", sp), [e], None, sp)
+  | _ => f(e)
 }
 
-let wrapDoStepTail = (exprs, sp) => switch exprs {
-  | [last] => [wrapStepTails(last, sp)]
-  | [first, ...rest] => [first, ...wrapDoStepTail(rest, sp)]
-  | [] => []
-}
+// Rewrite a loop-tail switch so every arm yields a step value: recur tails
+// already emit `_recur(...)` (genExpr), value tails wrap in `_done(...)`.
+let wrapStepTails = (e, sp) =>
+  mapTails(
+    x => switch x {
+      | Ast.ERecur(_, _) => x
+      | _ => Ast.ECall(Ast.ERef("_done", sp), [x], None, sp)
+    },
+    e
+  )
 
 /// A loop-tail switch that cannot be a statement: an expression whose arms
 /// yield `_recur(…)` / `_done(…)` steps. `always`: no arm leaves the loop.
@@ -362,6 +364,13 @@ let tailLoop = (f, lam) => switch lam {
 // has. When each use on a path to `recur` only reads it at once or appends to
 // it, no code can see the old array after `recur`, so the append is a `push`.
 
+/// What the rewrites ask about a node. `ns`: the prelude helper of each
+/// `Ns.member`. `prim`: does inference type a node as a string, number or bool?
+export type Own = {
+  ns: Map<string, Map<string, string>>,
+  prim: Option<Ast.Expr -> bool>
+}
+
 /// How a `recur` argument grows its parameter's own array.
 export type Grow =
   /// `acc.push(x, y)`.
@@ -380,13 +389,19 @@ export let growOf = arg => switch arg {
   | _ => None
 }
 
-// Array helpers that read an array at once and do not return it, with the
-// number of arguments each one takes.
-let arrayReads = #{
+// Helpers that read their last argument, a collection, at once and do not
+// return it, with the number of arguments each one takes.
+let collReads = #{
   "length": 1,
   "_Array_head": 1,
   "_Array_get": 2,
-  "_Array_contains": 2
+  "_Array_contains": 2,
+  "_Map_has": 2,
+  "_Map_get": 2,
+  "_Map_getOr": 3,
+  "_Map_size": 1,
+  "_Set_has": 2,
+  "_Set_size": 1
 }
 
 let isName = (n, e) => switch e { | Ast.ERef(m, _) => m == n | _ => false }
@@ -406,8 +421,8 @@ let flatPipe = e => switch e {
 }
 
 // The prelude helper that `Ns.member` names.
-let helperOf = (ns, fn) => switch fn {
-  | Ast.EField(Ast.ERef(target, _), member, _, _) => Map.get(target, ns)
+let helperOf = (own: Own, fn) => switch fn {
+  | Ast.EField(Ast.ERef(target, _), member, _, _) => Map.get(target, own.ns)
       |> Option.flatMap(Map.get(member))
       |> Option.unwrapOr("")
   | _ => ""
@@ -415,19 +430,25 @@ let helperOf = (ns, fn) => switch fn {
 
 let mentions = (n, e) => capturesAny([n], true, e)
 
-// Does `e` use the array `n` only through `arrayReads`? A closure or a lazy
-// `List` may read it after a later `push`, so it must not name it at all.
-let onlyReads = (ns, n, e) => switch flatPipe(e) {
+// Does `e` use the collection `n` only through `collReads`? A closure or a lazy
+// `List` may read it after a later write, so it must not name it at all.
+let onlyReads = (own, n, e) => switch flatPipe(e) {
   | Ast.ERef(m, _) => m != n
   | Ast.ELambda(_, _, _) => !mentions(n, e)
   | Ast.ELetBind(_, _, _, _, _, _) => !mentions(n, e)
   | Ast.EList(_, _) => !mentions(n, e)
   | Ast.ELoop(_, _, _) => !mentions(n, e)
-  | Ast.ECall(fn, args, _, _) when Map.get(helperOf(ns, fn), arrayReads) == Some(Array.length(args)) => allOf(
-      a => isName(n, a) || onlyReads(ns, n, a),
+  | Ast.ECall(fn, args, _, _) when Map.get(helperOf(own, fn), collReads) == Some(Array.length(args)) => let last = Array.length(
       args
-    )
-  | other => allOf(x => onlyReads(ns, n, x), children(other))
+    ) - 1 in
+      allOf(
+        x => onlyReads(own, n, x),
+        Array.take(last, args)
+      ) && allOf(
+        x => isName(n, x) || onlyReads(own, n, x),
+        Array.drop(last, args)
+      )
+  | other => allOf(x => onlyReads(own, n, x), children(other))
 }
 
 // `xs` added to the end of the array, as a call that `growOf` reads.
@@ -446,11 +467,57 @@ let isPlainSlot = el => switch el {
   | Ast.SESpread(_) => false
 }
 
+// An empty `Map` or `Set`, which each evaluation makes new.
+let isEmptyColl = (own, e) => switch e {
+  | Ast.EField(Ast.ERef(target, _), "empty", _, _) => target == "Map" || target == "Set"
+  | Ast.EMap([], _) => true
+  | Ast.ESet([], _) => true
+  | Ast.ECall(fn, [Ast.EArr([], _)], _, _) => helperOf(
+      own,
+      fn
+    ) == "_Set_fromArray"
+  | _ => false
+}
+
+// A write to the `Map` or `Set` `n` as the native method, which returns `n`. The
+// key is a string, number or bool: native keys compare objects by identity.
+let nativeWrite = (own: Own, n, e) =>
+  let write = switch flatPipe(e) {
+    | Ast.ECall(fn, [k, v, m], _, sp) when isName(n, m) && helperOf(own, fn) == "_Map_set" => Some((
+        "set",
+        k,
+        [k, v],
+        sp
+      ))
+    | Ast.ECall(fn, [k, s], _, sp) when isName(n, s) && helperOf(own, fn) == "_Set_add" => Some((
+        "add",
+        k,
+        [k],
+        sp
+      ))
+    | _ => None
+  } in
+    write
+      |> Option.flatMap(w =>
+        let (method, k, args, sp) = w in
+          (own.prim
+            |> Option.exists(f =>
+              f(k))) && allOf(x => onlyReads(own, n, x), args)
+            ? Some(
+              Ast.ECall(
+                Ast.EField(Ast.ERef(n, sp), method, false, sp),
+                args,
+                None,
+                sp
+              )
+            )
+            : None)
+
 // The `recur` argument that `n` takes, when `n` still owns its array after it:
-// `n` itself, a new array, or an append to `n` as a `Grow`.
-let ownedArg = (ns, n, e) =>
+// `n` itself, a new collection, an append to `n` as a `Grow`, or a native write.
+let ownedArg = (own, n, e) =>
   let grown = switch flatPipe(e) {
-    | Ast.ECall(fn, [x, xs], _, sp) when isName(n, xs) && helperOf(ns, fn) == "_Array_append" => Some(
+    | Ast.ECall(fn, [x, xs], _, sp) when isName(n, xs) && helperOf(own, fn) == "_Array_append" => Some(
         growBy(Ast.EArr([Ast.SEExpr(x)], sp), sp)
       )
     | Ast.ECall(Ast.ERef("concat", _), [xs, ys], Some("op"), sp) when isName(n, xs) => Some(
@@ -462,19 +529,21 @@ let ownedArg = (ns, n, e) =>
     | Ast.EArr(_, _) => Some(e)
     | _ => None
   } in
-    isName(n, e)
+    isName(n, e) || isEmptyColl(own, e)
       ? Some(e)
-      : grown |> Option.flatMap(g => onlyReads(ns, n, g) ? Some(g) : None)
+      : grown
+        |> Option.flatMap(g => onlyReads(own, n, g) ? Some(g) : None)
+        |> Option.orElse(nativeWrite(own, n, e))
 
 // The arguments with an append to parameter `k` as a `Grow`. The `push` runs in
 // its argument's place, so no later argument may read `n`.
-let ownedRecur = (ns, k, n, args) =>
+let ownedRecur = (own, k, n, args) =>
   let before = Array.take(k, args) in
   let after = Array.drop(k + 1, args) in
-    !allOf(x => onlyReads(ns, n, x), before ++ after)
+    !allOf(x => onlyReads(own, n, x), before ++ after)
       ? None
       : Array.get(k, args)
-        |> Option.flatMap(a => ownedArg(ns, n, a))
+        |> Option.flatMap(a => ownedArg(own, n, a))
         |> Option.flatMap(a =>
           Option.isSome(growOf(a)) && someOf(x => mentions(n, x), after)
             ? None
@@ -483,18 +552,18 @@ let ownedRecur = (ns, k, n, args) =>
 // The loop tail `e` with each append to parameter `k`, named `n`, as a `Grow`.
 // `None`: other code may hold the array. A tail with no `recur` leaves the loop,
 // so it may use the array in any way.
-let ownedTail = (ns, k, n, e) =>
+let ownedTail = (own, k, n, e) =>
   !hasRecur(e)
     ? Some(e)
     : switch e {
-      | Ast.ERecur(args, sp) => ownedRecur(ns, k, n, args)
+      | Ast.ERecur(args, sp) => ownedRecur(own, k, n, args)
           |> Option.map(as2 => Ast.ERecur(as2, sp))
-      | Ast.ETernary(c, t, x, sp) when onlyReads(ns, n, c) => switch (ownedTail(ns, k, n, t), ownedTail(ns, k, n, x)) {
+      | Ast.ETernary(c, t, x, sp) when onlyReads(own, n, c) => switch (ownedTail(own, k, n, t), ownedTail(own, k, n, x)) {
           | (Some(t2), Some(x2)) => Some(Ast.ETernary(c, t2, x2, sp))
           | _ => None
         }
-      | Ast.ELetIn(name, nsp, annot, value, body, sp) when name != n && onlyReads(ns, n, value) => ownedTail(
-          ns,
+      | Ast.ELetIn(name, nsp, annot, value, body, sp) when name != n && onlyReads(own, n, value) => ownedTail(
+          own,
           k,
           n,
           body
@@ -502,45 +571,45 @@ let ownedTail = (ns, k, n, e) =>
           |> Option.map(b => Ast.ELetIn(name, nsp, annot, value, b, sp))
       | Ast.EDo(es, sp) => let last = Array.length(es) - 1 in
         let steps = Array.take(last, es) in
-          allOf(x => onlyReads(ns, n, x), steps)
-            ? ownedTail(ns, k, n, lastDoExpr(es))
+          allOf(x => onlyReads(own, n, x), steps)
+            ? ownedTail(own, k, n, lastDoExpr(es))
               |> Option.map(x => Ast.EDo(steps ++ [x], sp))
             : None
-      | Ast.EMatch(scrut, arms, sp) when onlyReads(ns, n, scrut) => let done = arms
+      | Ast.EMatch(scrut, arms, sp) when onlyReads(own, n, scrut) => let done = arms
           |> Array.flatMap(arm =>
-            ownedArm(ns, k, n, arm) |> Option.mapOr([], a => [a])) in
+            ownedArm(own, k, n, arm) |> Option.mapOr([], a => [a])) in
           Array.length(done) == Array.length(arms)
             ? Some(Ast.EMatch(scrut, done, sp))
             : None
       | _ => None
     }
 
-let ownedArm = (ns, k, n, arm) =>
+let ownedArm = (own, k, n, arm) =>
   Array.contains(
     n,
     boundIn(arm.pattern)
-  ) || (arm.guard |> Option.exists(g => !onlyReads(ns, n, g)))
+  ) || (arm.guard |> Option.exists(g => !onlyReads(own, n, g)))
     ? None
-    : ownedTail(ns, k, n, arm.body) |> Option.map(b => { ...arm, body: b })
+    : ownedTail(own, k, n, arm.body) |> Option.map(b => { ...arm, body: b })
 
 let isArrayLit = e => switch e { | Ast.EArr(_, _) => true | _ => false }
 
 // A loop body with each owned array grown in place. The step protocol carries
 // the arguments as values, so a loop that needs it keeps the copies.
-let ownLoop = (ns, params, body) =>
+let ownLoop = (own, params, body) =>
   loopNeedsStep(body, params)
     ? body
     : Array.range(0, Array.length(params))
       |> Array.reduce(
         (b, k) => switch Array.get(k, params) {
-          | Some(p) when isArrayLit(p.init) => ownedTail(ns, k, p.name, b)
+          | Some(p) when isArrayLit(p.init) => ownedTail(own, k, p.name, b)
               |> Option.unwrapOr(b)
           | _ => b
         },
         body
       )
 
-let loopsIn = (ns, e) => switch mapChildren(e, x => loopsIn(ns, x)) {
+let loopsIn = (own, e) => switch mapChildren(e, x => loopsIn(own, x)) {
   | Ast.ELetIn(name, nsp, annot, value, body, sp) => Ast.ELetIn(
       name,
       nsp,
@@ -551,27 +620,58 @@ let loopsIn = (ns, e) => switch mapChildren(e, x => loopsIn(ns, x)) {
     )
   | Ast.ELoop(params, body, sp) => Ast.ELoop(
       params,
-      ownLoop(ns, params, body),
+      ownLoop(own, params, body),
       sp
     )
-  | other => other
+  | other => ownFold(own, other)
 }
 
-/// The statements with self tail calls as loops, and with the arrays that a loop
-/// owns grown in place. `ns`: the prelude helper of each `Ns.member`.
-export let rewriteLoops = (ns: Map<string, Map<string, string>>, stmts) =>
+// ---- folds that own their Map or Set (ADR 0254) ----
+
+let foldMark = "@fold"
+
+// A fold from an empty `Map` or `Set` is a loop with one parameter: each tail of
+// its callback is the next value. So `ownedTail` decides, with the tails as
+// `recur`s.
+let ownFold = (own, e) => switch flatPipe(e) {
+  | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], _, sp) when helperOf(own, fn) == "reduce" && isEmptyColl(own, init) => plainParam(
+      p
+    )
+      |> Option.flatMap(nn =>
+        let (n, nsp) = nn in
+          Array.contains(n, paramBinds(q))
+            ? None
+            : ownedTail(own, 0, n, mapTails(x => Ast.ERecur([x], nsp), body)))
+      |> Option.map(b =>
+        let next = mapTails(
+          x => switch x { | Ast.ERecur([y], _) => y | _ => x },
+          b
+        ) in
+          Ast.ECall(
+            Ast.ERef(foldMark, sp),
+            [Ast.ELambda([p, q], next, lsp), init, xs],
+            None,
+            sp
+          ))
+      |> Option.unwrapOr(e)
+  | _ => e
+}
+
+/// The statements with self tail calls as loops, and with the collections
+/// that a loop or a fold owns changed in place.
+export let rewriteLoops = (own: Own, stmts) =>
   stmts
     |> map(s => switch s {
       | Ast.SLet(name, nsp, annot, value, exported, doc, sp) => Ast.SLet(
           name,
           nsp,
           annot,
-          tailLoop(name, loopsIn(ns, value)),
+          tailLoop(name, loopsIn(own, value)),
           exported,
           doc,
           sp
         )
-      | Ast.SExpr(value, sp) => Ast.SExpr(loopsIn(ns, value), sp)
+      | Ast.SExpr(value, sp) => Ast.SExpr(loopsIn(own, value), sp)
       | other => other
     })
 

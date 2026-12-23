@@ -206,7 +206,7 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
 /// `codegen` (all hooks `None`); the TS backend supplies annotation hooks and
 /// the `flattenPipe` / `tupleHelper` / `moduleExt` switches (ADR 0026 / 0090).
 export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps, opts) =>
-  let stmts = rewriteLoops(ns, stmts0) in
+  let stmts = rewriteLoops({ ns, prim: opts.primOperand }, stmts0) in
   let named = moduleCtx(
     stmts,
     imported,
@@ -251,10 +251,11 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
     "${header}${helpers}${body}\n"
 
 /// The runtime helpers a program references, for the TS backend's
-/// `import { … } from "@mochi/runtime"` line.
-export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps) =>
+/// `import { … } from "@mochi/runtime"` line. `prim` is the `primOperand` that the
+/// module is emitted with: the two must rewrite the same folds.
+export let runtimeDepNames = (stmts0, imported, ns, jsDefs, runtimeDeps, prim) =>
   // The helpers of the code that codegen emits, after its rewrites.
-  let stmts = rewriteLoops(ns, stmts0) in
+  let stmts = rewriteLoops({ ns, prim }, stmts0) in
     moduleCtx(
       stmts,
       imported,

@@ -862,6 +862,16 @@ export const _PSet = (() => {
   });
   return PSet;
 })();
+// A fold that owns its `Map` or `Set` builds it with native writes (ADR 0254).
+// A large result is marked: `_pOf` makes its trie once and keeps it, so each
+// later write to the same value copies a path and not the whole collection.
+export const _built = <C extends { readonly size: number }>(c: C): C =>
+  c.size < _P_MIN ? c : Object.defineProperty(c, "_pTrie", { value: null, writable: true });
+export const _pOf = (make: any, c: any): any => {
+  if (c._pTrie === undefined) return c;
+  c._pTrie ??= _pFrom(make, c instanceof Map ? c : [...c].map((x: any) => [x, true]));
+  return c._pTrie;
+};
 // A trie is detected by its `_pPersistent` marker, not `instanceof`: each JS
 // module inlines its own runtime, so an imported trie has another class.
 // Structural keys (ADR 0152): primitives keep native SameValueZero lookup; an
@@ -879,7 +889,8 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
   2,
   // Sets are persistent values, so an add that changes nothing can hand back
   // the same set instead of copying it (accumulators mostly re-add members).
-  (x: any, s: any) => {
+  (x: any, given: any) => {
+    const s = _pOf(_PSet, given);
     if (s._pPersistent === true) return _pPut(s, x, true);
     const k = _keyOf(s, x);
     if (s.has(k)) return s;
@@ -896,7 +907,8 @@ export const _Set_add: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>):
   },
 );
 export const _Set_delete: { <A>(a: A): (b: Set<A>) => Set<A>; <A>(a: A, b: Set<A>): Set<A> } =
-  _curry(2, (x: any, s: any) => {
+  _curry(2, (x: any, given: any) => {
+    const s = _pOf(_PSet, given);
     if (s._pPersistent === true)
       return _pDrop(s, x, (ls: any[]) => new Set(ls.map((l: any) => l.k)));
     const n = new Set(s);
@@ -945,7 +957,8 @@ export const _Map_set: {
   <A, B>(a: A): (b: B, c: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: B): (c: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: B, c: Map<A, B>): Map<A, B>;
-} = _curry(3, (k: any, v: any, m: any) => {
+} = _curry(3, (k: any, v: any, given: any) => {
+  const m = _pOf(_PMap, given);
   if (m._pPersistent === true) return _pPut(m, k, v);
   const key = _keyOf(m, k);
   if (m.has(key) && Object.is(m.get(key), v)) return m;
@@ -954,7 +967,8 @@ export const _Map_set: {
 export const _Map_delete: {
   <A, B>(a: A): (b: Map<A, B>) => Map<A, B>;
   <A, B>(a: A, b: Map<A, B>): Map<A, B>;
-} = _curry(2, (k: any, m: any) => {
+} = _curry(2, (k: any, given: any) => {
+  const m = _pOf(_PMap, given);
   if (m._pPersistent === true)
     return _pDrop(m, k, (ls: any[]) => new Map(ls.map((l: any) => [l.k, l.v])));
   const n = new Map(m);

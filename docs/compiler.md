@@ -118,7 +118,9 @@ takes. `expr.mochi` prints that form, and `refs.mochi` counts the names in it, s
 the prelude helpers a module defines or imports are the ones its code calls.
 `loops.mochi` turns `loop` and self tail calls into statements, and an append to an
 array that only the loop holds into a `push`
-([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). `decls.mochi`
+([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). A fold from an empty `Map` or
+`Set` writes to it the same way ([ADR 0254](adr/0254-a-fold-writes-to-its-own-map-in-place.md)).
+`decls.mochi`
 prints types, externs and imports, and `codegen.mochi` assembles the module
 ([ADR 0242](adr/0242-codegen-asks-for-a-form-once.md)).
 

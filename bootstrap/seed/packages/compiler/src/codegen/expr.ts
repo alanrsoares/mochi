@@ -66,6 +66,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -104,6 +105,7 @@ import {
 import {
   bindRuntime,
   callForm,
+  CfFold,
   CfHelper,
   CfInfix,
   CfNot,
@@ -303,17 +305,23 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
             )
           : _v._tag === "CfNot"
             ? (({ _0: operand }) => `!(${genExpr$(ctx, operand)})`)(_v)
-            : _v._tag === "CfHelper"
-              ? (({ _0: callee }) => applied(callee))(_v)
-              : _v._tag === "CfPlain"
-                ? _Option_match(
-                    overApplied(ctx, fn, args, origin),
-                    () => applied(genCalleeFor(ctx, fn, length(args))),
-                    (split) => split,
-                  )
-                : (() => {
-                    throw new Error("non-exhaustive match");
-                  })())(callForm(ctx, fn, args, origin));
+            : _v._tag === "CfFold"
+              ? (({ _0: ps, _1: body, _2: sp, _3: init, _4: xs, _5: [built] }) =>
+                  (([arrow, ,]: [string, number]) =>
+                    `${built}(${genMember(ctx, xs)}.reduce(${arrow}, ${genExpr$(ctx, init)}))`)(
+                    genArrow$(ctx, ps, body, sp, ""),
+                  ))(_v as Extract<CallForm, { _tag: "CfFold" }>)
+              : _v._tag === "CfHelper"
+                ? (({ _0: callee }) => applied(callee))(_v)
+                : _v._tag === "CfPlain"
+                  ? _Option_match(
+                      overApplied(ctx, fn, args, origin),
+                      () => applied(genCalleeFor(ctx, fn, length(args))),
+                      (split) => split,
+                    )
+                  : (() => {
+                      throw new Error("non-exhaustive match");
+                    })())(callForm(ctx, fn, args, origin));
 };
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>

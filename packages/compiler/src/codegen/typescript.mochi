@@ -33,13 +33,14 @@ let infixHelpers = Set.fromArray(
 /// The runtime helpers to import. The scan reads the AST, and the text corrects
 /// it: `_tuple` is only in the text (ADR 0036), and an operator's helper only in
 /// the AST. An aliased operator is `helper as alias` (ADR 0161).
-let helpersUsed = (stmts, ctorKeys, body) =>
+let helpersUsed = (stmts, ctorKeys, prim, body) =>
   let found = runtimeDepNames(
     stmts,
     ctorKeys,
     namespaceRuntime,
     preludeJsDefs,
-    runtimeDeps
+    runtimeDeps,
+    prim
   ) in
     (Str.contains("_tuple(", body) ? Array.append("_tuple", found) : found)
       |> filter(name => switch Str.split(" as ", name) {
@@ -64,6 +65,7 @@ export let emitTsModule = (stmts, typed, ctorKeys, runtimeImport, docs, bindingH
     "\n",
     typeDeclsTs(stmts, te => te, docs, typed.aliases, recs)
   ) in
+  let opts = tsGenOpts(stmts, typed, recs, docs, bindingHooks) in
   let body = codegenWith(
     stmts,
     ctorKeys,
@@ -71,7 +73,7 @@ export let emitTsModule = (stmts, typed, ctorKeys, runtimeImport, docs, bindingH
     namespaceRuntime,
     preludeJsDefs,
     runtimeDeps,
-    tsGenOpts(stmts, typed, recs, docs, bindingHooks)
+    opts
   ) in
   let curry = Str.contains("_Curry<", header) || Str.contains("_Curry<", body)
     ? ["_Curry"]
@@ -81,7 +83,11 @@ export let emitTsModule = (stmts, typed, ctorKeys, runtimeImport, docs, bindingH
     anyJsx(stmtExprs(stmts)) ? "/** @jsx h */" : "",
     header,
     importLine("import type", types, runtimeImport),
-    importLine("import", helpersUsed(stmts, ctorKeys, body), runtimeImport),
+    importLine(
+      "import",
+      helpersUsed(stmts, ctorKeys, opts.primOperand, body),
+      runtimeImport
+    ),
     body
   ] in
     "${Str.join("\n\n", parts |> filter(part => part != ""))}\n"

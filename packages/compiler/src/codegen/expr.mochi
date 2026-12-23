@@ -36,6 +36,7 @@ import {
 import {
   bindRuntime,
   callForm,
+  CfFold,
   CfHelper,
   CfInfix,
   CfNot,
@@ -187,6 +188,13 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
           eqName
         )
       | CfNot(operand) => "!(${ctx->genExpr(operand)})"
+      | CfFold(ps, body, sp, init, xs, (built, _)) => let (arrow, _) = ctx->genArrow(
+          ps,
+          body,
+          sp,
+          ""
+        ) in
+          "${built}(${ctx->genMember(xs)}.reduce(${arrow}, ${ctx->genExpr(init)}))"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
           | Some(split) => split

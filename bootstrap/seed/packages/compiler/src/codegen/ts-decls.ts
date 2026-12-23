@@ -41,6 +41,7 @@ import {
   _Set_fromArray,
   _Set_has,
   _Str_join,
+  _built,
   _curry,
   _eqHash,
   _hashStr,
@@ -55,6 +56,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -90,12 +92,11 @@ const declScope = (
     new Map<string, Ty>(),
     params,
   );
-  const names: Map<number, string> = reduce(
-    _curry(2, (acc: Map<number, string>, _p: string) =>
-      _Map_set(_Map_size(acc), letterAt(_Map_size(acc)), acc),
+  const names: Map<number, string> = _built(
+    params.reduce(
+      (acc: Map<number, string>, _p: string) => acc.set(_Map_size(acc), letterAt(_Map_size(acc))),
+      new Map<number, string>(),
     ),
-    new Map<number, string>(),
-    params,
   );
   return {
     vars: vars,

@@ -125,6 +125,7 @@ import {
   _Str_codeAt,
   _Str_length,
   _Str_startsWith,
+  _built,
   _curry,
   _eqHash,
   _hashStr,
@@ -138,6 +139,7 @@ import {
   _pIns,
   _pLeaves,
   _pMix,
+  _pOf,
   _pOrder,
   _pPut,
   _pSame,
@@ -241,18 +243,18 @@ const sameLoc = (a: Option<Loc>, b: Option<Loc>): boolean =>
  * The value binders `inner` holds that `outer` does not (or rebinds).
  */
 const newBinds = (outer: SymEnv, inner: SymEnv): Map<string, Loc> =>
-  reduce(
-    _curry(2, (acc: Map<string, Loc>, name: string) =>
-      sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)) || parked(name)
-        ? acc
-        : _Option_match(
-            _Map_get(name, inner.locals),
-            () => acc,
-            (def) => _Map_set(name, def, acc),
-          ),
+  _built(
+    _Map_keys(inner.locals).reduce(
+      (acc: Map<string, Loc>, name: string) =>
+        sameLoc(_Map_get(name, outer.locals), _Map_get(name, inner.locals)) || parked(name)
+          ? acc
+          : _Option_match(
+              _Map_get(name, inner.locals),
+              () => acc,
+              (def) => acc.set(name, def),
+            ),
+      new Map<string, Loc>(),
     ),
-    new Map<string, Loc>(),
-    _Map_keys(inner.locals),
   );
 /**
  * Close a scope: record the binders `inner` added over `outer` as a frame
