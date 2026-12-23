@@ -1,4 +1,4 @@
-The fastest way to try Mochi is the [playground](https://alanrsoares.github.io/mochi/playground.html). It needs no installation. To compile files on your machine, use one of the two ways below.
+The fastest way to try Mochi is the [playground](https://alanrsoares.github.io/mochi/playground.html). It needs no installation. To compile files on your machine, follow the steps below.
 
 ## Clone the repository
 
