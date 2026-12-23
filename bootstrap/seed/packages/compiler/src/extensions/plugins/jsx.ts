@@ -1465,7 +1465,7 @@ const componentPropFieldTs: <A>(
         ? "() => void"
         : "unknown"
       : _v._tag === "TyCon" && _v.name === "VNode"
-        ? ((printed: string) => (printed === "any" ? "unknown" : printed))(vnodeTs(api))
+        ? vnodeTs(api)
         : api.tsType(t))(t),
 );
 const propFieldsFrom: <A>(

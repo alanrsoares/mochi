@@ -530,6 +530,24 @@ let Tag = (~label: string, ~tone: string = "rose", ~size?: number) => <i title={
       ),
     ),
   );
+  // The contract of an exported component accepts the props that its lambda takes.
+  writeFileSync(
+    `${DIR}inline-props.tsx`,
+    `import { h, type VNode } from "preact";\n${unwrapOk(
+      codegenTs(
+        `
+export let Card = (props: { label: string, tone?: "a" | "b", children?: VNode }) => {
+  let big = switch props.tone { | None => false | Some("a") => false | Some("b") => true };
+  <b>{props.label}{big ? "" : do { let n = 1; <i>{n}</i> }}</b>
+}
+export let Row = (~label: string, ~children: VNode) => <p>{label}{children}</p>
+let ui = { Card }
+export let app = <p><ui.Card label="x" /><ui.Card label="y" tone="b" /></p>
+`,
+        { runtimeImport: RUNTIME_IMPORT },
+      ),
+    )}`,
+  );
   writeFileSync(
     `${DIR}jsx-consumer.ts`,
     `
@@ -556,9 +574,11 @@ Button({ ...props, disabled: "no" });
         target: "es2020",
         module: "esnext",
         moduleResolution: "bundler",
+        jsx: "react",
+        jsxFactory: "h",
         paths: { preact: ["../../apps/docs/node_modules/preact"] },
       },
-      include: ["*.ts"],
+      include: ["*.ts", "*.tsx"],
     }),
   );
 });

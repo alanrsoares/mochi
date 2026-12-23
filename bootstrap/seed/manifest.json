@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "72d65f02de2cb742d20548298efad894a60710a7",
+  "sourceRevision": "af85f4cbd662a0ed1006370534e902e8444037a0",
   "emitted": {
     "compile-host-types.d.ts": "0bc9a500105a4cc08ba971f07c1d71430568594cf41ef94af1f663e6669d061b",
     "compile.bundle.d.mts": "d2048fba38c7e251ba7f3c7b7a8f390c00bb6619e605b0de635a91e42772c723",
@@ -50,7 +50,7 @@
     "packages/compiler/src/extensions/extensions.ts": "ad1e0f743e558447ae6864544a0f3ea4e182332de71b7fa8e25f0e122ed6d104",
     "packages/compiler/src/extensions/plugin.ts": "e4f3ab1b396a74b49b660ff495c87904988db783ac74a1cce2482b674787c68e",
     "packages/compiler/src/extensions/plugins/jsx-schema.gen.ts": "4cea89f2223f1e99845a0bad67a33bc70ea19444f4b42fb282e624372a919588",
-    "packages/compiler/src/extensions/plugins/jsx.ts": "7ff145f5173e8d9c79ce4e6d6c6ab4487d86e88757dc2a1019a99b641122da03",
+    "packages/compiler/src/extensions/plugins/jsx.ts": "7b5b14270f8376b6da83c3931a6d09b7189f7d6b40153784d9250bc027df1cca",
     "packages/compiler/src/extensions/plugins/preact.ts": "f3bae1489ac38fa7809907bd7d1a59aea405ad485f961c404bf2608ec87a66db",
     "packages/compiler/src/extensions/plugins/re-reduced.ts": "818e785de81952dc21858d5b7b1c582b7b5748c9c65e91fc481bc081940ebf33",
     "packages/compiler/src/extensions/plugins/styled-cva.ts": "b640d157f99527c92e05b49581e081cfe13e4a1843031a34e98048bbb7fb2456",
@@ -179,7 +179,7 @@
     "packages/compiler/src/extensions/extensions.ts": "e98550de66ad7338c315009a0801735410780684e5ef5f5b9fe5a32f824b8c44",
     "packages/compiler/src/extensions/plugin.ts": "eccedba2b14308d4429a17d5115b849ee2ed3280f34f6057d7dc79938dcba4c0",
     "packages/compiler/src/extensions/plugins/jsx-schema.gen.ts": "1f5e2993397ab0897800c6d6774a8a5884b5f9223dca9e49848c38ae3b3b1aaa",
-    "packages/compiler/src/extensions/plugins/jsx.ts": "a062e35ebd634ab3299dd2ec652814d4942ec7ee7cff687ed506372ec79d9f6c",
+    "packages/compiler/src/extensions/plugins/jsx.ts": "780b8f44ae83f1b781384020b14de5a550349df4cfbabc5abaf00b84a61e9d86",
     "packages/compiler/src/extensions/plugins/preact.ts": "5a9dee2e0418357a582fc86235297d106f3f193f82fc9e621d14185463f0e765",
     "packages/compiler/src/extensions/plugins/re-reduced.ts": "96f54d2c439df5c08356c1fa8dc6f8353c602505d6405925a738d9699d8391ad",
     "packages/compiler/src/extensions/plugins/styled-cva.ts": "18b13110ec9aac3ce5b19857256326d91d2b703905ee1c559912eba03f66fe90",

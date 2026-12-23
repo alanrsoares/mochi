@@ -792,8 +792,7 @@ let isHandlerLabel = label =>
 
 let componentPropFieldTs = (label, t, api) => switch t {
   | TyVar(_) => isHandlerLabel(label) ? "() => void" : "unknown"
-  | TyCon("VNode", _) => let printed = vnodeTs(api) in
-      printed == "any" ? "unknown" : printed
+  | TyCon("VNode", _) => vnodeTs(api)
   | _ => api.tsType(t)
 }
 

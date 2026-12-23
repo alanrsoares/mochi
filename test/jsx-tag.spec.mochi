@@ -36,3 +36,23 @@ test("the formatter keeps the tag", () =>
   isFormatted(
     "let el = <Layout.Box><Layout.Code spans={x} /> a b</Layout.Box>\n"
   ))
+
+let badge = "let ui = { Badge: (props: { label: string, size?: \"s\" | \"l\" }) => {\n  let px = switch props.size { | None => 0 | Some(\"s\") => 1 | Some(\"l\") => 2 };\n  <b>{props.label}{px > 1 ? \"\" : <i>{px}</i>}</b>\n} }\n"
+
+testEach("a dotted tag takes props without a type name", [
+  ("<ui.Badge label=\"x\" />", ""),
+  ("<ui.Badge label=\"x\" size=\"l\" />", ""),
+  ("<ui.Badge size=\"l\" />", "type: record missing field 'label'"),
+  (
+    "<ui.Badge label=\"x\" size=\"m\" />",
+    "type: cannot unify \"m\" with \"s\" | \"l\""
+  )
+], ((src, want)) => assertEq(want, errorOf("${badge}let el = ${src}")))
+
+test("a branch of a child can be a block with a let", () =>
+  assertEq(
+    "",
+    errorOf(
+      "${badge}let f = (on: bool) => <p>{on ? \"\" : do { let s = \"a\"; <ui.Badge label={s} /> }}</p>"
+    )
+  ))
