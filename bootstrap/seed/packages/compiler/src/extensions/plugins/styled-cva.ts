@@ -1,0 +1,370 @@
+import type { Expr, Field } from "../../ast/ast";
+import type { Row, SpanAt, Ty } from "../../infer/types";
+import type { BoundErr } from "./jsx";
+
+import type { Option, Result } from "@mochi/compiler/runtime";
+
+import {
+  Err,
+  None,
+  Ok,
+  Some,
+  _Array_drop,
+  _Array_find,
+  _Array_flatMap,
+  _Array_get,
+  _Array_head,
+  _List_concat,
+  _Map_has,
+  _Option_contains,
+  _Option_isSome,
+  _Option_unwrapOr,
+  _Result_flatMap,
+  _Result_map,
+  _Str_get,
+  _Str_join,
+  _Str_length,
+  _Str_slice,
+  _curry,
+  _keyOf,
+  _list,
+  _tuple,
+  concat,
+  eq,
+  map,
+  reduce,
+} from "@mochi/compiler/runtime";
+
+import * as Ast from "../../ast/ast";
+import { exprSpan } from "../../ast/spans";
+import { jsStringLit } from "../../codegen/literals";
+import { tArrow, tCon, tLit, tRecord, tUnion, rExtend, freshRowVar } from "../../infer/types";
+import { intrinsicElements } from "./jsx-schema.gen";
+const twTag: (fn: Expr) => Option<[string, SpanAt]> = (fn: Expr) =>
+  ((_v) =>
+    _v._tag === "EField" && _v.target._tag === "ERef" && _v.target.name === "tw"
+      ? (({ name, span }) => Some(_tuple(name, span)) as Option<[string, SpanAt]>)(
+          _v as Extract<Expr, { _tag: "EField" }> & {
+            target: Extract<Extract<Expr, { _tag: "EField" }>["target"], { _tag: "ERef" }>;
+          },
+        )
+      : (None as Option<[string, SpanAt]>))(fn);
+const isTwFactory: (fn: Expr) => boolean = (fn: Expr) => _Option_isSome(twTag(fn));
+const variantsOf: (args: Expr[]) => Field[] = (args: Expr[]) =>
+  ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "ERecord"
+      ? (({ value: { fields: config } }) =>
+          ((_v) =>
+            _v._tag === "Some" && _v.value.value._tag === "ERecord"
+              ? (({
+                  value: {
+                    value: { fields: variants },
+                  },
+                }) => variants)(
+                  _v as Extract<Option<Field>, { _tag: "Some" }> & {
+                    value: Extract<Option<Field>, { _tag: "Some" }>["value"] & {
+                      value: Extract<
+                        Extract<Option<Field>, { _tag: "Some" }>["value"]["value"],
+                        { _tag: "ERecord" }
+                      >;
+                    };
+                  },
+                )
+              : ([] as Field[]))(_Array_find((f: Field) => f.name === "variants", config)))(
+          _v as Extract<Option<Expr>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Expr>, { _tag: "Some" }>["value"], { _tag: "ERecord" }>;
+          },
+        )
+      : ([] as Field[]))(_Array_get(1, args));
+const keysOf: <A>(variant: { value: Expr } & A) => string[] = <A>(variant: { value: Expr } & A) =>
+  ((_v) =>
+    _v._tag === "ERecord" && _v.spread._tag === "None"
+      ? (({ fields: keys }) => map((k: Field) => k.name, keys))(
+          _v as Extract<Expr, { _tag: "ERecord" }> & {
+            spread: Extract<Extract<Expr, { _tag: "ERecord" }>["spread"], { _tag: "None" }>;
+          },
+        )
+      : ([] as string[]))(variant.value);
+const inferArgs: <A, B, C, D>(
+  args: A[],
+  st: B,
+  inferExpr: (a: A, b: B) => Result<[C, B], D>,
+) => Result<B, D> = _curry(
+  3,
+  <A, B, C, D>(args: A[], st: B, inferExpr: (a: A, b: B) => Result<[C, B], D>) =>
+    ((_v) =>
+      _v.length === 0
+        ? (Ok(st) as Result<B, D>)
+        : _v.length >= 1
+          ? (([arg, ...rest]) =>
+              _Result_flatMap(
+                ([, st1]: [C, B]) => inferArgs(rest, st1, inferExpr),
+                inferExpr(arg, st),
+              ))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(args),
+);
+const variantType: <A>(variant: { value: Expr } & A) => Ty = <A>(variant: { value: Expr } & A) =>
+  ((_v) =>
+    _v.length === 0
+      ? tCon("string", [] as Ty[])
+      : ((keys) => tUnion(map((k: string) => tLit(k), keys)))(_v))(keysOf(variant));
+/**
+ * The `inferCall` hook: a `tw.tag` call is a component of its variants.
+ */
+export const inferStyledCvaCall: <A, B, E, F>(
+  fn: Expr,
+  args: Expr[],
+  _origin: A,
+  st: { next: number } & E,
+  api: {
+    inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], BoundErr>;
+  } & F,
+) => Result<Option<[Ty, { next: number } & E]>, BoundErr> = _curry(
+  5,
+  <A, B, E, F>(
+    fn: Expr,
+    args: Expr[],
+    _origin: A,
+    st: { next: number } & E,
+    api: {
+      inferExpr: (a: Expr, b: { next: number } & E) => Result<[B, { next: number } & E], BoundErr>;
+    } & F,
+  ) =>
+    ((_v) =>
+      _v._tag === "None"
+        ? (Ok(None) as Result<Option<[Ty, { next: number } & E]>, BoundErr>)
+        : _v._tag === "Some"
+          ? (({ value: [tag, span] }) =>
+              !_Map_has(tag, intrinsicElements)
+                ? (Err({
+                    message: `tw.${tag}: unknown HTML element '${tag}'`,
+                    start: span.start,
+                    end: span.end,
+                    help: None,
+                    suggestions: [] as {
+                      end: number;
+                      replaceWith: string;
+                      start: number;
+                      title: string;
+                    }[],
+                  }) as Result<Option<[Ty, { next: number } & E]>, BoundErr>)
+                : _Result_map(
+                    (st1: { next: number } & E) =>
+                      (([open, st2]: [Row, { next: number } & E]) => {
+                        const row: Row = reduce(
+                          _curry(2, (rest: Row, v: Field) => rExtend(v.name, variantType(v), rest)),
+                          open,
+                          variantsOf(args),
+                        );
+                        return Some(
+                          _tuple(tArrow(tRecord(row), tCon("VNode", [] as Ty[])), st2),
+                        ) as Option<[Ty, { next: number } & E]>;
+                      })(freshRowVar(st1)),
+                    inferArgs(args, st, api.inferExpr),
+                  ))(_v as Extract<Option<[string, SpanAt]>, { _tag: "Some" }>)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(twTag(fn)),
+);
+const variantProp: <A>(variant: { value: Expr; name: string } & A) => string[] = <A>(
+  variant: { value: Expr; name: string } & A,
+) =>
+  ((_v) =>
+    _v.length === 0
+      ? ([] as string[])
+      : ((keys) => [`${variant.name}?: ${_Str_join(" | ", map(jsStringLit, keys))}`])(_v))(
+    keysOf(variant),
+  );
+/**
+ * The `.d.ts` type of a binding whose value is a `tw.tag` call. The rest stays
+ * open: Mochi does not model the DOM attributes of the host.
+ */
+export const styledCvaDts: <A, B, C>(_name: A, value: Expr, _ty: B, _api: C) => Option<string> =
+  _curry(4, <A, B, C>(_name: A, value: Expr, _ty: B, _api: C) => {
+    const $match = value;
+    switch ($match._tag) {
+      case "ECall": {
+        const { fn, args } = $match;
+        return isTwFactory(fn)
+          ? ((props: string[]) =>
+              Some(
+                `(props: { ${_Str_join("; ", props)} } & Record<string, unknown>) => any`,
+              ) as Option<string>)(
+              concat(_Array_flatMap(variantProp, variantsOf(args)), [
+                "children?: unknown",
+                "className?: string",
+              ]),
+            )
+          : (None as Option<string>);
+      }
+      default: {
+        return None as Option<string>;
+      }
+    }
+  });
+const width: number = 80;
+const argCol: number = 2;
+const chainCols: number = 2 + 3;
+const quotes: number = 2;
+const atLeast1: (n: number) => number = (n: number) => (n < 1 ? 1 : n);
+const isSpace = (i: number, s: string): boolean => _Option_contains(" ", _Str_get(i, s));
+const spaceBefore = (s: string, from: number): number => {
+  let i: number = from;
+  while (true) {
+    if (i < 0 || isSpace(i, s)) {
+      return i;
+    } else {
+      i = i - 1;
+      continue;
+    }
+  }
+};
+const spaceAfter: (s: string) => number = (s: string) => {
+  let i: number = 1;
+  while (true) {
+    if (i >= _Str_length(s)) {
+      return -1;
+    } else {
+      if (isSpace(i, s)) {
+        return i;
+      } else {
+        i = i + 1;
+        continue;
+      }
+    }
+  }
+};
+const cutOf = (s: string, budget: number): number => {
+  const back: number = spaceBefore(s, budget);
+  return back > 0 ? back : spaceAfter(s);
+};
+const fillSegments = (s: string, head: number, rest: number): string[] => {
+  const cut: number = _Str_length(s) > head ? cutOf(s, head) : -1;
+  return cut <= 0
+    ? [s]
+    : [_Str_slice(0, cut, s), ...fillSegments(_Str_slice(cut, _Str_length(s), s), rest, rest)];
+};
+const strLeaves: (e: Expr) => Option<string[]> = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "EStr"
+      ? (({ value: s }) => Some([s]) as Option<string[]>)(_v)
+      : _v._tag === "ECall" &&
+          _v.fn._tag === "ERef" &&
+          _v.fn.name === "concat" &&
+          _v.args.length === 2
+        ? (({ args: [l, r] }) =>
+            ((_v) =>
+              _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                ? (([{ value: ls }, { value: rs }]) => Some(concat(ls, rs)) as Option<string[]>)(
+                    _v as [
+                      Extract<[Option<string[]>, Option<string[]>][0], { _tag: "Some" }>,
+                      Extract<[Option<string[]>, Option<string[]>][1], { _tag: "Some" }>,
+                    ],
+                  )
+                : (None as Option<string[]>))(_tuple(strLeaves(l), strLeaves(r))))(
+            _v as Extract<Expr, { _tag: "ECall" }> & {
+              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            },
+          )
+        : (None as Option<string[]>))(e);
+const chainOf = (segs: string[], span: SpanAt): Expr =>
+  reduce(
+    _curry(2, (l: Expr, s: string) =>
+      Ast.ECall(Ast.ERef("concat", span), [l, Ast.EStr(s, span)], None as Option<string>, span),
+    ),
+    Ast.EStr(_Option_unwrapOr("", _Array_head(segs)), span),
+    _Array_drop(1, segs),
+  );
+const reflowValue = (v: Expr, col: number, label: number): Expr => {
+  const $match = strLeaves(v);
+  switch ($match._tag) {
+    case "None": {
+      return v;
+    }
+    case "Some": {
+      const { value: leaves } = $match;
+      const room: number = width - col - quotes;
+      const segs: string[] = fillSegments(
+        _Str_join("", leaves),
+        atLeast1(room - label),
+        atLeast1(room - chainCols),
+      );
+      return eq(segs, leaves) ? v : chainOf(segs, exprSpan(v));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const reflowField = (f: Field, col: number): Field => {
+  const $match = f.value;
+  switch ($match._tag) {
+    case "ERecord": {
+      return { ...f, value: reflowConfig(f.value, col) };
+    }
+    default: {
+      const v = $match;
+      return { ...f, value: reflowValue(v, col, _Str_length(f.name) + 2) };
+    }
+  }
+};
+const reflowConfig = (e: Expr, col: number): Expr => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERecord": {
+      const { fields, spread, span } = $match;
+      return Ast.ERecord(
+        map((f: Field) => reflowField(f, col + 2), fields),
+        spread,
+        span,
+      );
+    }
+    default: {
+      return e;
+    }
+  }
+};
+const reflowArgs: (args: Expr[]) => Expr[] = (args: Expr[]) =>
+  ((_v) =>
+    _v.length === 0
+      ? ([] as Expr[])
+      : _v.length >= 1
+        ? (([base, ...rest]) => [
+            reflowValue(base, argCol, 0),
+            ...map((a: Expr) => reflowConfig(a, argCol), rest),
+          ])(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(args);
+/**
+ * The `format` hook: a `tw.tag` call with its class strings filled, or None
+ * when they already are, so the formatter reaches a fixed point.
+ */
+export const reflowClassStrings: (e: Expr) => Option<Expr> = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ECall": {
+      const { fn, args, origin, span } = $match;
+      return isTwFactory(fn)
+        ? ((filled: Expr[]) =>
+            eq(filled, args)
+              ? (None as Option<Expr>)
+              : (Some(Ast.ECall(fn, filled, origin, span)) as Option<Expr>))(reflowArgs(args))
+        : (None as Option<Expr>);
+    }
+    default: {
+      return None as Option<Expr>;
+    }
+  }
+};
+export const styledCvaPlugin = {
+  name: "styled-cva",
+  parse: None,
+  inferCall: Some(inferStyledCvaCall),
+  format: Some(reflowClassStrings) as Option<(a: Expr) => Option<Expr>>,
+  formatDoc: None,
+  dtsBinding: Some(styledCvaDts),
+  bindingType: None,
+};

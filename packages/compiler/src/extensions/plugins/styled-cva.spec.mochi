@@ -1,9 +1,14 @@
-import { ok, test } from "@mochi/test"
+import { assertEq, ok, test, testEach } from "@mochi/test"
+import * as Ast from "../../ast/ast.mochi"
 import { lex } from "../../lexer/lexer.mochi"
 import { parse } from "../../parser/parser.mochi"
 import { inferProgram } from "../../infer/infer.mochi"
 import { noImports } from "../../infer/initial-env.mochi"
-import { styledCvaPlugin } from "./styled-cva.mochi"
+import {
+  reflowClassStrings,
+  styledCvaDts,
+  styledCvaPlugin
+} from "./styled-cva.mochi"
 
 let typecheck = src =>
   let? toks = lex(src) in
@@ -29,4 +34,58 @@ test("tw rejects an unknown intrinsic tag", () => switch typecheck("extern tw : 
 test("a single tw variant rejects an unknown literal after generalization", () => switch typecheck("extern tw : a = \"@styled-cva/react\" \"default\"\nlet Badge = tw.span(\"base\", { variants: { $tone: { rose: \"a\" } } })\nlet Copy = Badge\nlet bad = Copy({ $tone: \"blue\" })\n") {
   | Err(e) => Str.contains("cannot unify", e.message) |> ok
   | Ok(_) => false |> ok
+})
+
+// --- hooks over a parsed `let B = …` ------------------------------------------
+
+let valueOfB = rhs => switch lex("let B = ${rhs}\n") |> Result.flatMap(parse) {
+  | Ok([Ast.SLet(_, _, _, value, _, _, _), ..._]) => Some(value)
+  | _ => None
+}
+
+let dtsOf = rhs =>
+  valueOfB(rhs) |> Option.flatMap(v => styledCvaDts("B", v, (), ()))
+
+let props = own =>
+  Some(
+    "(props: { ${own}children?: unknown; className?: string } & Record<string, unknown>) => any"
+  )
+
+testEach("declarations list the variants a tw call spells out", [
+  { name: "no config", rhs: "tw.div(\"a\")", want: props("") },
+  {
+    name: "literal keys",
+    rhs: "tw.div(\"a\", { variants: { $tone: { rose: \"r\", sky: \"s\" } } })",
+    want: props("$tone?: \"rose\" | \"sky\"; ")
+  },
+  {
+    name: "spread keys are open",
+    rhs: "tw.div(\"a\", { variants: { $tone: { ...base, rose: \"r\" } } })",
+    want: props("")
+  },
+  { name: "another callee", rhs: "other.div(\"a\")", want: None }
+], row => assertEq(dtsOf(row.rhs), row.want))
+
+let long = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa"
+
+testEach("a class string is filled once", [
+  { name: "base", rhs: "tw.div(\"${long}\")" },
+  {
+    name: "variant",
+    rhs: "tw.div(\"a\", { variants: { $tone: { rose: \"${long}\" } } })"
+  }
+], row =>
+  let filled = valueOfB(row.rhs) |> Option.flatMap(reflowClassStrings) in
+    assertEq(filled |> Option.map(reflowClassStrings), Some(None)))
+
+testEach("a call with nothing to fill is left alone", [
+  { name: "short", rhs: "tw.div(\"a b\")" },
+  { name: "dynamic", rhs: "tw.div(\"${long}\" ++ extra)" },
+  { name: "another callee", rhs: "other.div(\"${long}\")" }
+], row =>
+  assertEq(valueOfB(row.rhs) |> Option.flatMap(reflowClassStrings), None))
+
+test("a variant with spread keys accepts any string", () => switch typecheck("extern tw : a = \"@styled-cva/react\" \"default\"\nlet base = { rose: \"r\", sky: \"s\" }\nlet Badge = tw.span(\"base\", { variants: { $tone: { ...base, rose: \"a\" } } })\nlet good = Badge({ $tone: \"sky\" })\n") {
+  | Err(_) => false |> ok
+  | Ok(_) => true |> ok
 })

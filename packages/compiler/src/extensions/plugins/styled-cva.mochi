@@ -1,7 +1,13 @@
-// packages/compiler/src/extensions/plugins/styled-cva.mochi — inference half of the styled-CVA adapter.
-// Declaration and formatter hooks remain host seams until their bootstrap APIs land.
+// packages/compiler/src/extensions/plugins/styled-cva.mochi — the styled-cva plugin (ADR 0009, 0109).
+//
+// `tw` is an opaque extern, because its factories are overloaded. The hooks
+// type each `tw.tag` call as props to VNode, keep the variant keys as literal
+// unions in declarations, and reflow class strings (ADR 0057). Applications opt
+// in through `@mochi/plugin-styled-cva`.
 
 import * as Ast from "../../ast/ast.mochi"
+import { exprSpan } from "../../ast/spans.mochi"
+import { jsStringLit } from "../../codegen/literals.mochi"
 import {
   tArrow,
   tCon,
@@ -9,26 +15,35 @@ import {
   tRecord,
   tUnion,
   rExtend,
-  zonk,
   freshRowVar
 } from "../../infer/types.mochi"
 
 import { intrinsicElements } from "./jsx-schema.gen.mochi"
 
-let isTwFactory = fn => switch fn {
-  | Ast.EField(Ast.ERef("tw", _), _, _, _) => true
-  | _ => false
-}
-
+// The element name and the span of a `tw.<tag>` callee.
 let twTag = fn => switch fn {
-  | Ast.EField(_, name, _, _) => Some(name)
+  | Ast.EField(Ast.ERef("tw", _), name, _, span) => Some((name, span))
   | _ => None
 }
 
-let twSpan = fn => switch fn {
-  | Ast.EField(_, _, _, span) => span
-  | _ => { start: 0, end: 0 }
+let isTwFactory = fn => Option.isSome(twTag(fn))
+
+// The fields of the `variants` record in a factory's config, its second argument.
+let variantsOf = args => switch Array.get(1, args) {
+  | Some(Ast.ERecord(config, _, _)) => switch Array.find(f => f.name == "variants", config) {
+      | Some({ value: Ast.ERecord(variants, _, _) }) => variants
+      | _ => []
+    }
+  | _ => []
 }
+
+// The keys a variant accepts; none when the source does not list them all.
+let keysOf = variant => switch variant.value {
+  | Ast.ERecord(keys, None, _) => keys |> map(k => k.name)
+  | _ => []
+}
+
+// --- inference ---------------------------------------------------------------
 
 let inferArgs = (args, st, inferExpr) => switch args {
   | [] => Ok(st)
@@ -36,64 +51,162 @@ let inferArgs = (args, st, inferExpr) => switch args {
       |> Result.flatMap(((_, st1)) => inferArgs(rest, st1, inferExpr))
 }
 
-let fieldValue = (fields, name) => switch fields {
-  | [] => None
-  | [field, ...rest] => field.name == name
-      ? Some(field.value)
-      : fieldValue(rest, name)
+let variantType = variant => switch keysOf(variant) {
+  | [] => tCon("string", [])
+  | keys => tUnion(keys |> map(k => tLit(k)))
 }
 
-let literalsOf = fields => fields |> map(field => tLit(field.name))
-
-let variantRow = (fields, row) => switch fields {
-  | [] => row
-  | [field, ...rest] => let ty = switch field.value {
-      | Ast.ERecord(keys, None, _) => let lits = literalsOf(keys) in
-          Array.length(lits) == 0 ? tCon("string", []) : tUnion(lits)
-      | _ => tCon("string", [])
-    } in
-      rExtend(field.name, ty, variantRow(rest, row))
+/// The `inferCall` hook: a `tw.tag` call is a component of its variants.
+export let inferStyledCvaCall = (fn, args, _origin, st, api) => switch twTag(fn) {
+  | None => Ok(None)
+  | Some((tag, span)) => !Map.has(tag, intrinsicElements)
+      ? Err(
+        {
+          message: "tw.${tag}: unknown HTML element '${tag}'",
+          start: span.start,
+          end: span.end,
+          help: None,
+          suggestions: []
+        }
+      )
+      : inferArgs(args, st, api.inferExpr)
+        |> Result.map(st1 =>
+          let (open, st2) = freshRowVar(st1) in
+          let row = variantsOf(args)
+            |> Array.reduce(
+              (rest, v) => rExtend(v.name, variantType(v), rest),
+              open
+            ) in
+            Some((tArrow(tRecord(row), tCon("VNode", [])), st2)))
 }
 
-let propsRow = (args, st) => switch Array.get(1, args) {
-  | Some(Ast.ERecord(config, _, _)) => let (row, st1) = freshRowVar(st) in
-      switch fieldValue(config, "variants") {
-        | Some(Ast.ERecord(variants, None, _)) => (
-            variantRow(variants, row),
-            st1
-          )
-        | _ => (row, st1)
-      }
-  | _ => freshRowVar(st)
+// --- declarations ------------------------------------------------------------
+
+// `variants: { $tone: { rose: "…" } }` as `$tone?: "rose"`.
+let variantProp = variant => switch keysOf(variant) {
+  | [] => []
+  | keys => ["${variant.name}?: ${Str.join(" | ", keys |> map(jsStringLit))}"]
 }
 
-let inferStyledCvaCall = (fn, args, _origin, st, api) =>
-  !isTwFactory(fn)
-    ? Ok(None)
-    : switch twTag(fn) {
-      | None => Ok(None)
-      | Some(tag) => !Map.has(tag, intrinsicElements)
-          ? Err(
-            {
-              message: "tw.${tag}: unknown HTML element '${tag}'",
-              start: twSpan(fn).start,
-              end: twSpan(fn).end,
-              help: None,
-              suggestions: []
-            }
-          )
-          : inferArgs(args, st, api.inferExpr)
-            |> Result.map(st1 =>
-              let (row, st2) = propsRow(args, st1) in
-                Some((tArrow(tRecord(row), tCon("VNode", [])), st2)))
+/// The `.d.ts` type of a binding whose value is a `tw.tag` call. The rest stays
+/// open: Mochi does not model the DOM attributes of the host.
+export let styledCvaDts = (_name, value, _ty, _api) => switch value {
+  | Ast.ECall(fn, args, _, _) => isTwFactory(fn)
+      ? let props = (variantsOf(args) |> Array.flatMap(variantProp))
+        ++ ["children?: unknown", "className?: string"] in
+        Some(
+          "(props: { ${Str.join("; ", props)} } & Record<string, unknown>) => any"
+        )
+      : None
+  | _ => None
+}
+
+// --- class strings (ADR 0057) ------------------------------------------------
+
+// The canonical layout: the printer's width, the column of an argument, and the
+// extra columns of a `++` continuation and of the quotes.
+let width = 80
+let argCol = 2
+let chainCols = 2 + 3
+let quotes = 2
+
+let atLeast1 = (n: number) => n < 1 ? 1 : n
+
+let isSpace = (i: number, s: string) => Str.get(i, s) |> Option.contains(" ")
+
+// The last space at or before `from`, or -1.
+let spaceBefore = (s: string, from: number) =>
+  loop (i = from) { i < 0 || isSpace(i, s) ? i : recur(i - 1) }
+
+// The first space after the start, or -1.
+let spaceAfter = (s: string) =>
+  loop (i = 1) { i >= Str.length(s) ? -1 : isSpace(i, s) ? i : recur(i + 1) }
+
+// Where a string over `budget` breaks: at a space, never the leading one.
+let cutOf = (s: string, budget: number) =>
+  let back = spaceBefore(s, budget) in back > 0 ? back : spaceAfter(s)
+
+// Greedy fill. The space of each break leads the next segment, so the segments
+// join to the same string.
+let fillSegments = (s: string, head: number, rest: number) =>
+  let cut = Str.length(s) > head ? cutOf(s, head) : -1 in
+    cut <= 0
+      ? [s]
+      : [
+        Str.slice(0, cut, s),
+        ...fillSegments(Str.slice(cut, Str.length(s), s), rest, rest)
+      ]
+
+// The strings of a pure `++` chain, or None when a part is dynamic.
+let strLeaves = e => switch e {
+  | Ast.EStr(s, _) => Some([s])
+  | Ast.ECall(Ast.ERef("concat", _), [l, r], _, _) => switch (strLeaves(l), strLeaves(r)) {
+      | (Some(ls), Some(rs)) => Some(ls ++ rs)
+      | _ => None
     }
+  | _ => None
+}
+
+let chainOf = (segs, span) =>
+  segs
+    |> Array.drop(1)
+    |> Array.reduce(
+      (l, s) =>
+        Ast.ECall(Ast.ERef("concat", span), [l, Ast.EStr(s, span)], None, span),
+      Ast.EStr(Array.head(segs) |> Option.unwrapOr(""), span)
+    )
+
+// A class string filled to the width from column `col`, after `label` columns.
+let reflowValue = (v, col, label) => switch strLeaves(v) {
+  | None => v
+  | Some(leaves) => let room = width - col - quotes in
+    let segs = fillSegments(
+      Str.join("", leaves),
+      atLeast1(room - label),
+      atLeast1(room - chainCols)
+    ) in
+      segs == leaves ? v : chainOf(segs, exprSpan(v))
+}
+
+// The config's strings, at any depth: each level indents by two.
+let reflowField = (f, col) => switch f.value {
+  | Ast.ERecord(_, _, _) => { ...f, value: reflowConfig(f.value, col) }
+  | v => { ...f, value: reflowValue(v, col, Str.length(f.name) + 2) }
+}
+
+let reflowConfig = (e, col) => switch e {
+  | Ast.ERecord(fields, spread, span) => Ast.ERecord(
+      fields |> map(f => reflowField(f, col + 2)),
+      spread,
+      span
+    )
+  | _ => e
+}
+
+let reflowArgs = args => switch args {
+  | [] => []
+  | [base, ...rest] => [
+      reflowValue(base, argCol, 0),
+      ...rest |> map(a => reflowConfig(a, argCol))
+    ]
+}
+
+/// The `format` hook: a `tw.tag` call with its class strings filled, or None
+/// when they already are, so the formatter reaches a fixed point.
+export let reflowClassStrings = e => switch e {
+  | Ast.ECall(fn, args, origin, span) => isTwFactory(fn)
+      ? let filled = reflowArgs(args) in
+        filled == args ? None : Some(Ast.ECall(fn, filled, origin, span))
+      : None
+  | _ => None
+}
 
 export let styledCvaPlugin = {
   name: "styled-cva",
   parse: None,
   inferCall: Some(inferStyledCvaCall),
-  format: None,
+  format: Some(reflowClassStrings),
   formatDoc: None,
-  dtsBinding: None,
+  dtsBinding: Some(styledCvaDts),
   bindingType: None
 }
