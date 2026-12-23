@@ -77,6 +77,10 @@ body sees a plain `T`; a bare `~x?` with no default is `Option<T>` in the body.
 Positional parameters stay curried in front of the group, and a positional
 argument may not follow a labeled one.
 
+One parameter list or pattern cannot bind a name twice, but `_` can occur more than
+once. An inner lambda can hide an outer parameter: `a => a => a` returns its second
+argument ([ADR 0263](adr/0263-a-parameter-list-has-each-name-once.md)).
+
 Top-level bindings are grouped into recursive components (Tarjan SCC) and inferred
 together, so **mutual recursion type-checks regardless of definition order**:
 

@@ -90,6 +90,21 @@ testEach("checker rejects invalid declarations and switches", [
     want: "duplicate top-level name 'f'"
   },
   {
+    label: "a parameter name twice in one list",
+    src: "let f = (a, a) => a",
+    want: "duplicate parameter 'a'"
+  },
+  {
+    label: "a parameter name twice in a tuple",
+    src: "let f = ((a, b), a) => a",
+    want: "duplicate parameter 'a'"
+  },
+  {
+    label: "a name twice in a pattern",
+    src: "let f = p => switch p { | (a, Some(a)) => a | _ => 0 }",
+    want: "pattern binds 'a' more than once"
+  },
+  {
     label: "unknown constructor",
     src: "let f = value => switch value { | Missing => 1 | _ => 0 }",
     want: "unknown constructor 'Missing'"

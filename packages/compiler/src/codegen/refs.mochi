@@ -37,6 +37,13 @@ import {
 } from "./forms.mochi"
 import { declCurries } from "./decls.mochi"
 
+// A label without a default that the body reads as an `Option`.
+let isOptionLabel = lab => switch lab {
+  | Ast.LPSpanned(inner, _) => isOptionLabel(inner)
+  | Ast.LPLabeled(_, _, optional, None) => optional
+  | _ => false
+}
+
 let refsOf = (ctx: Gen.GCtx, xs, acc) =>
   Array.reduce((a, x) => ctx->exprRefs(x, a), acc, xs)
 
@@ -110,7 +117,11 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
         cbody,
         ctx->refsOf(
           defaults,
-          ctx->curries(Array.length(cparams), sp) ? Set.add("_curry", acc) : acc
+          [
+            ...ctx->curries(Array.length(cparams), sp) ? ["_curry"] : [],
+            ...someOf(g => someOf(isOptionLabel, g.labs), fills) ? ["_opt"] : []
+          ]
+            |> Array.reduce((names, name) => Set.add(name, names), acc)
         )
       )
   | Ast.ELetIn(_, _, _, value, body, _) => ctx->tailRefs(

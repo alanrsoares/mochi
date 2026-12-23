@@ -161,12 +161,21 @@ let binderPaths = (p, at, acc) => switch p {
   | Ast.PCtor(_, args, _, _) => binderPathsArgs(args, 0, at, acc)
   | Ast.PRecord(fields, _) => binderPathsFields(fields, 0, at, acc)
   | Ast.PTuple(elems, _) => binderPathsElems(elems, 0, at, acc)
-  | Ast.PArr(elems, rest, _) => binderPathsElems(elems, 0, at, acc)
-      |> Result.flatMap(acc1 => switch rest {
-        | Some(r) => r->binderPaths("${at}.rest", acc1)
-        | None => Ok(acc1)
-      })
+  | Ast.PArr(elems, rest, _) => binderPathsSeq(elems, rest, at, acc)
+  | Ast.PList(elems, rest, _) => binderPathsSeq(elems, rest, at, acc)
   | _ => Ok(acc)
+}
+let binderPathsSeq = (elems, rest, at, acc) =>
+  binderPathsElems(elems, 0, at, acc)
+    |> Result.flatMap(acc1 => switch rest {
+      | Some(r) => r->binderPaths("${at}.rest", acc1)
+      | None => Ok(acc1)
+    })
+
+// A pattern that binds a name twice. `checkOrPattern` reads each alternative.
+let repeatedBind = pat => switch binderPaths(pat, "", #{}) {
+  | Err(e) => Some(e)
+  | Ok(_) => None
 }
 
 // Validate + collect a binder-path map per alt: no catch-all/array/list alts,
@@ -420,7 +429,7 @@ let leavesOfArm = a => switch a.pattern {
   | _ => [{ pattern: a.pattern, guard: a.guard }]
 }
 
-let checkMatch = (arms: [Ast.MatchArm], mSpan, reg) => switch firstSome(a => checkPattern(a.pattern, reg, true), arms) {
+let checkMatch = (arms: [Ast.MatchArm], mSpan, reg) => switch firstSome(a => checkPattern(a.pattern, reg, true) |> Option.orElse(repeatedBind(a.pattern)), arms) {
   | Some(e) => Some(e)
   | None => let listSwitch = someOf(
       a => isPList(a.pattern) && !isCatchAll(a.pattern),

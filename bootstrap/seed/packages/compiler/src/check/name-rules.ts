@@ -20,11 +20,18 @@ import {
   Some,
   _Array_contains,
   _Array_flatMap,
+  _Array_get,
+  _Array_range,
   _Map_get,
   _Map_set,
   _Option_match,
+  _Option_unwrapOr,
   _PMap,
+  _PSet,
   _P_MIN,
+  _Set_add,
+  _Set_fromArray,
+  _Set_has,
   _curry,
   _eqHash,
   _hashStr,
@@ -42,6 +49,9 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _setAdd,
+  add,
+  length,
   map,
 } from "@mochi/compiler/runtime";
 
@@ -49,7 +59,7 @@ import * as Ast from "../ast/ast";
 import { checkErr } from "../ast/ctors";
 import { paramBinds } from "../ast/names";
 import { typeSpan } from "../ast/spans";
-import { children } from "../ast/walk";
+import { children, stmtExprs } from "../ast/walk";
 const reservedNames: string[] = [
   "Array",
   "List",
@@ -239,6 +249,76 @@ const reservedInExpr: (e: Expr) => PErr[] = (e: Expr) => [
               : ([] as PErr[]))(e),
   ..._Array_flatMap(reservedInExpr, children(e)),
 ];
+const paramNames = (sp: SpanAt, p: LamParam): Name[] => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPSpanned": {
+      const { param: inner, nameSpans: spans } = $match;
+      const names: string[] = paramBinds(inner);
+      return _Array_flatMap(
+        (i: number) => {
+          const $match$ = _Array_get(i, names);
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: name } = $match$;
+              return [{ name: name, span: _Option_unwrapOr(sp, _Array_get(i, spans)) }];
+            }
+            case "None": {
+              return [] as Name[];
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
+        _Array_range(0, length(names)),
+      );
+    }
+    default: {
+      return map((name: string) => ({ name: name, span: sp }), paramBinds(p));
+    }
+  }
+};
+const repeatErrs: <C, D>(
+  names: ({ name: string; span: { end: number; start: number } & C } & D)[],
+) => PErr[] = <C, D>(names: ({ name: string; span: { end: number; start: number } & C } & D)[]) => {
+  let i: number = 0;
+  let seen: Set<string> = _Set_fromArray([] as string[]);
+  let errors = [] as PErr[];
+  while (true) {
+    if (Number.isInteger(i) && i >= 0 && i < names.length) {
+      {
+        const $loopMatch = names[i];
+        {
+          const n = $loopMatch;
+          const $recur0: number = i + 1;
+          const $recur1: Set<string> = _Set_add(n.name, seen);
+          const $recur2 =
+            n.name !== "_" && _Set_has(n.name, seen)
+              ? [...errors, checkErr(`duplicate parameter '${n.name}'`, n.span)]
+              : errors;
+          i = $recur0;
+          seen = $recur1;
+          errors = $recur2;
+          continue;
+        }
+      }
+    } else {
+      return errors;
+    }
+  }
+};
+const repeatsInParams = (params: LamParam[], sp: SpanAt): PErr[] =>
+  repeatErrs(_Array_flatMap((p: LamParam) => paramNames(sp, p), params));
+const repeatsInExpr: (e: Expr) => PErr[] = (e: Expr) => [
+  ...((_v) =>
+    _v._tag === "ELambda"
+      ? (({ params, span: sp }) => repeatsInParams(params, sp))(_v)
+      : _v._tag === "ELetBind"
+        ? (({ param, paramSpan: sp }) => repeatsInParams([param], sp))(_v)
+        : ([] as PErr[]))(e),
+  ..._Array_flatMap(repeatsInExpr, children(e)),
+];
 const stmtWordErrs: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
   const $match = stmt;
   switch ($match._tag) {
@@ -366,4 +446,5 @@ export const nameErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => [
   ),
   ..._Array_flatMap(stmtWordErrs, stmts),
   ...duplicateErrs(stmts),
+  ..._Array_flatMap(repeatsInExpr, stmtExprs(stmts)),
 ];

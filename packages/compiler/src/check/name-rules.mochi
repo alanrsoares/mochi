@@ -5,7 +5,7 @@ import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
 import { paramBinds } from "../ast/names.mochi"
 import { typeSpan } from "../ast/spans.mochi"
-import { children } from "../ast/walk.mochi"
+import { children, stmtExprs } from "../ast/walk.mochi"
 
 // Collection namespaces are built-in; binding one would shadow `List.map` and
 // desync codegen. A module may declare `Option` or `Result` again, with the
@@ -176,6 +176,49 @@ let reservedInExpr = e =>
     ...Array.flatMap(reservedInExpr, children(e))
   ]
 
+// ---- a name twice in one parameter list ----
+// JS allows a name once in a list. `_` binds nothing. `match-rules` has the
+// same rule for a pattern.
+
+let paramNames = (sp, p) => switch p {
+  | Ast.LPSpanned(inner, spans) => let names = paramBinds(inner) in
+      Array.range(0, Array.length(names))
+        |> Array.flatMap(i => switch Array.get(i, names) {
+          | Some(name) => [
+              { name, span: Array.get(i, spans) |> Option.unwrapOr(sp) }
+            ]
+          | None => []
+        })
+  | _ => paramBinds(p) |> map(name => { name, span: sp })
+}
+
+let repeatErrs = names =>
+  loop (i = 0, seen = Set.fromArray([]), errors = []) {
+    switch Array.get(i, names) {
+      | None => errors
+      | Some(n) => recur(
+          i + 1,
+          Set.add(n.name, seen),
+          n.name != "_" && Set.has(n.name, seen)
+            ? [...errors, checkErr("duplicate parameter '${n.name}'", n.span)]
+            : errors
+        )
+    }
+  }
+
+let repeatsInParams = (params, sp) =>
+  repeatErrs(Array.flatMap(p => paramNames(sp, p), params))
+
+let repeatsInExpr = e =>
+  [
+    ...switch e {
+      | Ast.ELambda(params, _, sp) => repeatsInParams(params, sp)
+      | Ast.ELetBind(param, sp, _, _, _, _) => repeatsInParams([param], sp)
+      | _ => []
+    },
+    ...Array.flatMap(repeatsInExpr, children(e))
+  ]
+
 // The names inside a statement. `topNames` lists the ones it declares.
 let stmtWordErrs = stmt => switch stmt {
   | Ast.SLet(_, _, _, value, _, _, _) => reservedInExpr(value)
@@ -241,5 +284,6 @@ export let nameErrs = stmts =>
     ...Array.flatMap(stmtNamespaceErrs, stmts),
     ...Array.flatMap(n => reservedWord(n.name, n.span), topNames(stmts)),
     ...Array.flatMap(stmtWordErrs, stmts),
-    ...duplicateErrs(stmts)
+    ...duplicateErrs(stmts),
+    ...Array.flatMap(repeatsInExpr, stmtExprs(stmts))
   ]

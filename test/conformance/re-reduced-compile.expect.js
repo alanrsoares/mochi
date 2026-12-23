@@ -20,8 +20,10 @@ const _curry = (n, f) => {
   function c(...a) {
     if (a.length === n)
       return apply(a);
+    if (a.length === 0)
+      return c(undefined);
     if (a.length < n)
-      return (...b) => c(...a, ...b);
+      return (...b) => c(...a, ...b.length === 0 ? [undefined] : b);
     return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));
   }
   if (n === 1)
@@ -33,7 +35,7 @@ const _curry = (n, f) => {
       if (a.length !== 1)
         return c(...a);
       const x = a[0];
-      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);
+      return (...b) => b.length < 2 ? f(x, b[0]) : c(x, ...b);
     };
   if (n === 3)
     return (...a) => {
@@ -41,7 +43,7 @@ const _curry = (n, f) => {
         return f(a[0], a[1], a[2]);
       if (a.length === 2) {
         const [x, y] = a;
-        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);
+        return (...b) => b.length < 2 ? f(x, y, b[0]) : c(x, y, ...b);
       }
       if (a.length !== 1)
         return c(...a);

@@ -23,7 +23,8 @@ import { recsEnv, rowAliasName, schemeRender, tsEnv, tsOf } from "../dts/ts-type
 import { runBindingHooks } from "../extensions/extensions";
 import { isUnit, TyFn } from "../infer/types";
 /**
- * A parameter's name in the type. A pattern gets a positional name. A trailing
+ * A parameter's name in the type. A pattern and a `_` get a positional name,
+ * because a type can have a name once. A trailing
  * labeled group is the one `$lab` record that the runtime receives (ADR 0098).
  */
 const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i: A) => {
@@ -40,7 +41,9 @@ const paramName: <A>(p: LamParam, i: A) => string = _curry(2, <A>(p: LamParam, i
       }
       if ($loopMatch._tag === "LPName") {
         const { name } = $loopMatch;
-        return name;
+        if (name !== "_") {
+          return name;
+        }
       }
       if ($loopMatch._tag === "LPLabeled") {
         return "$lab";

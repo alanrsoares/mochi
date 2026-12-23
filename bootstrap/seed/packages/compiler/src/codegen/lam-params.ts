@@ -7,11 +7,20 @@ import {
   Some,
   _Array_append,
   _Array_concat,
+  _Array_drop,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
+  _Array_take,
+  _List_concat,
+  _Option_isSome,
+  _Set_has,
   _Str_join,
   _curry,
+  _keyOf,
+  _list,
   _tuple,
+  concat,
   length,
   map,
   show,
@@ -47,10 +56,111 @@ const collapseLambdaFrom = (
   (([acc1, fills1, labN1]: [LamParam[], { labVar: string; labs: LamParam[] }[], number]) =>
     ((_v) =>
       _v._tag === "ELambda" &&
-      (({ params: params2, body: body2 }) => length(params) > 0 && length(params2) > 0)(_v)
+      (({ params: params2, body: body2 }) =>
+        length(params) > 0 && length(params2) > 0 && !rebinds(params2, acc1, fills1))(_v)
         ? (({ params: params2, body: body2 }) =>
             collapseLambdaFrom(params2, body2, acc1, fills1, labN1))(_v)
-        : _tuple(acc1, body, fills1))(body))(absorbParams(params, acc, fills, labN));
+        : _tuple(distinctHoles(acc1), body, fills1))(body))(absorbParams(params, acc, fills, labN));
+const rebinds: <A>(
+  params: LamParam[],
+  acc: LamParam[],
+  fills: ({ labs: LamParam[] } & A)[],
+) => boolean = _curry(
+  3,
+  <A>(params: LamParam[], acc: LamParam[], fills: ({ labs: LamParam[] } & A)[]) => {
+    const bound: Set<string> = fillNames(fills, paramNameSet$(acc, new Set<string>()));
+    return _Option_isSome(
+      _Array_find(
+        (n: string) => n !== "_" && _Set_has(n, bound),
+        _Array_flatMap(paramBinds, params),
+      ),
+    );
+  },
+);
+const isHole: (p: LamParam) => boolean = (p: LamParam) => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        p = inner;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name } = $loopMatch;
+        return name === "_";
+      }
+      return false;
+    }
+  }
+};
+const renameHole = (p: LamParam, name: string): LamParam => {
+  const $match = p;
+  switch ($match._tag) {
+    case "LPSpanned": {
+      const { param: inner, nameSpans: spans } = $match;
+      return Ast.LPSpanned(renameHole(inner, name), spans);
+    }
+    case "LPName": {
+      const { annot } = $match;
+      return Ast.LPName(name, annot);
+    }
+    default: {
+      return p;
+    }
+  }
+};
+/**
+ * The parameters with each `_` but the last under a name of its own: JS allows a
+ * name once in a list.
+ */
+export const distinctHoles: (params: LamParam[]) => LamParam[] = (params: LamParam[]) => {
+  let i: number = length(params) - 1;
+  let seen: boolean = false;
+  let out: LamParam[] = params;
+  while (true) {
+    if (Number.isInteger(i) && i >= 0 && i < params.length) {
+      {
+        const $loopMatch = params[i];
+        {
+          const p = $loopMatch;
+          if (!isHole(p)) {
+            const $recur0: number = i - 1;
+            const $recur1: boolean = seen;
+            const $recur2: LamParam[] = out;
+            i = $recur0;
+            seen = $recur1;
+            out = $recur2;
+            continue;
+          } else {
+            if (!seen) {
+              const $recur0: number = i - 1;
+              const $recur1: boolean = true;
+              const $recur2: LamParam[] = out;
+              i = $recur0;
+              seen = $recur1;
+              out = $recur2;
+              continue;
+            } else {
+              const $recur0: number = i - 1;
+              const $recur1: boolean = true;
+              const $recur2: LamParam[] = concat(
+                concat(_Array_take(i, out), [renameHole(p, `_$${show(i)}`)]),
+                _Array_drop(i + 1, out),
+              );
+              i = $recur0;
+              seen = $recur1;
+              out = $recur2;
+              continue;
+            }
+          }
+        }
+      }
+    } else {
+      return out;
+    }
+  }
+};
 const collapseLambda$ = (
   params: LamParam[],
   body: Expr,

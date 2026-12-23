@@ -82,6 +82,7 @@ import * as Ast from "../ast/ast";
 import { paramBinds } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
 import { children, mapChildren, slotExpr } from "../ast/walk";
+import { distinctHoles } from "./lam-params";
 import { allOf, someOf } from "./pattern";
 export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
   while (true) {
@@ -714,7 +715,8 @@ const tailLoop = (own: Own, f: string, lam: Expr): Expr => {
   const $match = lam;
   switch ($match._tag) {
     case "ELambda": {
-      const { params: ps, body, span: sp } = $match;
+      const { params: ps0, body, span: sp } = $match;
+      const ps: LamParam[] = distinctHoles(ps0);
       return ((_v) =>
         _v._tag === "Some" &&
         (({ value: named }) =>

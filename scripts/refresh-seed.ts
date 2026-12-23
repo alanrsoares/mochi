@@ -3,10 +3,13 @@
 // change needs both steps. Uncommitted changes in `bootstrap/` are replaced.
 //
 //   bun run seed:refresh
-import { REPO_ROOT } from "./lib";
+// Not "./lib": that loads the bundles, which a failed freeze removes.
+import { REPO_ROOT } from "./lib/repo";
 
 const steps: readonly (readonly string[])[] = [
   ["git", "checkout", "HEAD", "--", "bootstrap"],
+  // Git ignores the bundles, and a failed freeze leaves none to compile with.
+  ["bun", "scripts/build-seed-bundles.ts"],
   ["bun", "scripts/freeze-seed.ts"],
   ["bun", "scripts/freeze-seed.ts"],
   ["bun", "scripts/freeze-seed.ts", "--check"],

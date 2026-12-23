@@ -14,6 +14,20 @@ const RUNTIME_IMPORT = "../../packages/compiler/src/prelude/runtime";
 // Each program is closed-world: it references only prelude builtins and its own
 // bindings (no open-world globals that would emit as dangling TS names).
 const PROGRAMS: Record<string, string> = {
+  // A parameter that hides an outer one keeps its own arrow, and each `_` but the
+  // last gets a name.
+  hiddenParams: `
+export let inner = a => a => a + 1
+export let used : number = inner("x")(5)
+export let pair = a => ((a, b)) => a + b
+export let labels = a => (~b = a) => a => a + b
+export let holes = (_, x, _) => x
+export let picked : number = holes("s", 1, true)
+export let chain = _ => k => _ => k
+let go = (_, n, _) => n > 3 ? n : go(0, n + 1, "x")
+export let out = go(0, 0, "")
+let shown = (~size = 1, ~name?) => switch name { | Some(n) => n ++ show(size + 1) | None => "" }
+export let text = shown(~name = "a")`,
   // An aliased element before a rest reads the array twice (`$arr` defaults).
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }

@@ -7,6 +7,7 @@ import * as Ast from "../ast/ast.mochi"
 import { paramBinds } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
 import { children, mapChildren, slotExpr } from "../ast/walk.mochi"
+import { distinctHoles } from "./lam-params.mochi"
 import { allOf, someOf } from "./pattern.mochi"
 
 // Does this subtree contain a recur belonging to the CURRENT loop? Nested
@@ -343,24 +344,25 @@ let boundIn = p => switch p {
 
 // The lambda named `f` with its self tail calls as a loop, or unchanged.
 let tailLoop = (own, f, lam) => switch lam {
-  | Ast.ELambda(ps, body, sp) => switch plainParams(ps) {
-      | Some(named) when !someOf(nn => let (nm, _) = nn in nm == f, named) => let (b2, found) = toRecur(
-          f,
-          named |> map(nn => let (nm, _) = nn in nm),
-          body
-        ) in
-        let params = named
-          |> map(nn =>
-            let (nm, nsp) = nn in
-              { name: nm, nameSpan: nsp, init: Ast.ERef(nm, nsp) }) in
-        let scanned = scanTail(own, params, true, b2) in
-          // The step protocol allocates per iteration and nests closures,
-          // so a loop that needs it would cost more than the call it saves.
-          found && !loopNeedsStep(scanned, params)
-            ? Ast.ELambda(ps, Ast.ELoop(params, scanned, sp), sp)
-            : lam
-      | _ => lam
-    }
+  | Ast.ELambda(ps0, body, sp) => let ps = distinctHoles(ps0) in
+      switch plainParams(ps) {
+        | Some(named) when !someOf(nn => let (nm, _) = nn in nm == f, named) => let (b2, found) = toRecur(
+            f,
+            named |> map(nn => let (nm, _) = nn in nm),
+            body
+          ) in
+          let params = named
+            |> map(nn =>
+              let (nm, nsp) = nn in
+                { name: nm, nameSpan: nsp, init: Ast.ERef(nm, nsp) }) in
+          let scanned = scanTail(own, params, true, b2) in
+            // The step protocol allocates per iteration and nests closures,
+            // so a loop that needs it would cost more than the call it saves.
+            found && !loopNeedsStep(scanned, params)
+              ? Ast.ELambda(ps, Ast.ELoop(params, scanned, sp), sp)
+              : lam
+        | _ => lam
+      }
   | _ => lam
 }
 
