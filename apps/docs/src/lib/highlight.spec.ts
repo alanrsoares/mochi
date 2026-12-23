@@ -3,6 +3,7 @@ import { compile } from "@mochi/compiler";
 import { readRepo } from "@mochi/test-support";
 import { match } from "@onrails/pattern";
 import { unwrapOk } from "@onrails/result";
+import { highlightMochiCode } from "./highlight.mochi";
 import { lexTokens } from "./lex-tokens";
 
 test("generic angle brackets highlight as punctuation, not JSX", () => {
@@ -101,3 +102,18 @@ test("highlights a stack-sized token stream iteratively", () => {
   expect(spans.filter((span) => span.text === "value")).toHaveLength(12_000);
   // ~0.6s uncontended, compile included; a loaded CI runner runs it 10x slower.
 }, 30_000);
+
+test("the highlighted text is the source, also with interpolation", () => {
+  const sources = [
+    `let a = "x \${b + 1} y \${c}" ++ "z" // note\n`,
+    `let a = "a \${"b \${c} d"} e"`,
+    `let a = "\${b}"`,
+  ];
+  for (const source of sources) {
+    expect(
+      highlightMochiCode(source)
+        .map(({ text }) => text)
+        .join(""),
+    ).toBe(source);
+  }
+});

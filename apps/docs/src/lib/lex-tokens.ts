@@ -14,8 +14,21 @@ const toToken = ({ tok, start, end }: SeedToken): HighlightToken => ({
   span: { start, end },
 });
 
+/**
+ * The lexer gives each text part of `"a ${b} c"` the span of the whole string. Here a
+ * part goes from the token before it to the token after it, so the spans do not overlap.
+ */
+const templateSpan = (token: HighlightToken, i: number, all: HighlightToken[]): HighlightToken => {
+  const isMiddle = token.t === "tmplmid";
+  const start = isMiddle || token.t === "tmplend" ? all[i - 1]?.span.end : undefined;
+  const end = isMiddle || token.t === "tmplstart" ? all[i + 1]?.span.start : undefined;
+  return { ...token, span: { start: start ?? token.span.start, end: end ?? token.span.end } };
+};
+
 /** The seed lexer, flattened to the `{ t, v, span }` tokens the highlighter keys on. */
 export const lexTokens = (src: string): LexedTokens => {
   const lexed = lex(src) as SeedLexed;
-  return lexed._tag === "Ok" ? { _tag: "Ok", value: lexed.value.map(toToken) } : lexed;
+  return lexed._tag === "Ok"
+    ? { _tag: "Ok", value: lexed.value.map(toToken).map(templateSpan) }
+    : lexed;
 };
