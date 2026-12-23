@@ -27,43 +27,42 @@ intervals.
 ## Results
 
 Measured December 23, 2026 (local time), Apple M5, macOS arm64, Bun 1.5.0 and Node
-26.15.0, compiler revision `6dab5813`. Microseconds per operation:
+26.15.0, compiler revision `e5f83109`. Microseconds per operation:
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 84.9 | 83.9 | 65.5 | 66.9 |
-| Dedupe records by ID | 35.6 | 35.4 | 93.0 | 86.7 |
-| Sum in a tail loop | 82.2 | 49.1 | 245.9 | 254.5 |
-| Match an optional field | 221.1 | 90.1 | 94.4 | 94.3 |
-| Record pipeline | 194.8 | 158.8 | 436.8 | 387.3 |
-| Chain Result steps | 1781.2 | 388.4 | 2328.2 | 280.8 |
-| Scan a string | 203.5 | 10.4 | 197.8 | 21.5 |
-| Count words in a Map | 56.6 | 54.3 | 75.1 | 44.7 |
-| Compare records with == | 26.3 | 23.7 | 26.1 | 23.2 |
-| Build an array by append | 2.5 | 2.7 | 4.2 | 4.1 |
+| Fold a variant tree | 80.2 | 77.7 | 61.0 | 62.9 |
+| Dedupe records by ID | 32.1 | 32.5 | 81.8 | 81.8 |
+| Sum in a tail loop | 77.0 | 47.6 | 235.1 | 234.8 |
+| Match an optional field | 214.4 | 95.7 | 93.3 | 93.1 |
+| Record pipeline | 167.3 | 134.9 | 407.0 | 365.7 |
+| Chain Result steps | 1592.1 | 319.5 | 2251.0 | 270.5 |
+| Scan a string | 11.2 | 10.3 | 21.6 | 20.3 |
+| Count words in a Map | 54.6 | 54.6 | 71.8 | 42.3 |
+| Compare records with == | 25.7 | 23.3 | 25.6 | 22.9 |
+| Build an array by append | 2.2 | 2.4 | 3.7 | 3.8 |
 
 Process-median ranges, in microseconds:
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 81.5–93.8 | 78.9–91.7 | 62.7–67.1 | 64.4–73.7 |
-| Dedupe records by ID | 33.0–37.4 | 32.4–77.5 | 84.0–188.5 | 84.3–88.8 |
-| Sum in a tail loop | 72.5–93.7 | 47.4–49.7 | 238.0–256.6 | 233.4–271.9 |
-| Match an optional field | 216.9–343.5 | 85.8–106.5 | 89.7–122.5 | 86.5–97.9 |
-| Record pipeline | 173.8–575.6 | 139.1–412.6 | 433.4–446.5 | 380.9–630.3 |
-| Chain Result steps | 1644.8–2069.0 | 337.2–1374.9 | 2284.5–2903.3 | 274.3–293.4 |
-| Scan a string | 195.1–479.6 | 8.5–15.9 | 195.8–213.2 | 20.5–23.5 |
-| Count words in a Map | 55.7–116.3 | 52.5–70.4 | 73.7–79.8 | 41.0–45.6 |
-| Compare records with == | 26.0–44.6 | 23.6–26.0 | 25.9–28.4 | 23.1–24.5 |
-| Build an array by append | 2.3–2.7 | 2.5–2.9 | 4.1–4.5 | 4.1–4.4 |
+| Fold a variant tree | 79.6–81.0 | 77.1–78.4 | 60.5–61.4 | 62.5–64.1 |
+| Dedupe records by ID | 31.7–32.3 | 32.2–32.7 | 81.0–83.7 | 79.4–82.4 |
+| Sum in a tail loop | 71.2–79.1 | 46.5–48.3 | 232.5–236.9 | 232.0–239.5 |
+| Match an optional field | 211.6–216.2 | 82.0–110.5 | 92.9–94.2 | 85.3–93.4 |
+| Record pipeline | 164.8–169.5 | 133.8–149.4 | 405.6–422.2 | 362.5–369.5 |
+| Chain Result steps | 1575.4–1601.0 | 317.5–328.5 | 2247.6–2261.5 | 268.2–272.9 |
+| Scan a string | 10.9–11.6 | 9.8–10.5 | 21.1–22.3 | 20.0–20.4 |
+| Count words in a Map | 54.3–57.1 | 52.1–59.0 | 69.6–74.5 | 41.4–43.1 |
+| Compare records with == | 25.7–25.9 | 23.2–23.4 | 25.6–25.6 | 22.8–23.3 |
+| Build an array by append | 2.2–2.7 | 2.4–2.5 | 3.7–4.0 | 3.7–3.8 |
 
-Ratios use unrounded medians. On Node, the word count is at 1.7x the JS time, and the first
-five workloads, record `==` and the array append are at 1.0x to 1.1x. On Bun, the array append
-is at 0.9x, the variant tree, the dedupe and the word count at 1.0x, record `==` at 1.1x, the
-pipeline at 1.2x, the tail sum at 1.7x and the optional match at 2.5x.
+Ratios use unrounded medians. On Node, the word count is at 1.7x the JS time, and all the
+others except the Result steps are at 1.0x to 1.1x. On Bun, the array append is at 0.9x, the
+variant tree, the dedupe and the word count at 1.0x, the string scan and record `==` at 1.1x,
+the pipeline at 1.2x, the tail sum at 1.6x and the optional match at 2.2x.
 
-The other two are much slower on both engines (Bun, Node): Result steps 4.6x and 8.3x, and the
-string scan 20x and 9.2x.
+The Result steps are much slower on both engines: 5.0x on Bun and 8.3x on Node.
 
 ## Where the time goes
 
@@ -82,9 +81,10 @@ Read the emitted code of each workload in the recorded JSON.
   fields ([ADR 0252](adr/0252-typed-equality-compares-record-fields.md)). Before that it
   called the structural `eq`, which walks the keys at run time, and took 21x and 26x the JS
   time.
-- **Scan a string:** `Str.codeAt` allocates an `Option` for each character, and the
-  `Some(32)` pattern puts the loop on the slower step transport
-  ([ADR 0140](adr/0140-scalar-tail-switch-recur.md)).
+- **Scan a string:** a loop that switches on `Str.codeAt` matches the raw character code
+  ([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)). Before that it made an
+  `Option` and a step object for each character, and took 20x and 9.2x the JS time. An arm
+  with a guard still needs both.
 - **Chain Result steps:** calls to runtime helpers go through `_curry`. Only functions of
   the module itself have a direct twin
   ([ADR 0149](adr/0149-saturated-direct-calls.md)).
