@@ -90,6 +90,9 @@ const frozenChecks: Readonly<Record<string, (run: Frozen) => void>> = {
   "string-scan": (run) => {
     expect(["", " ", "a b  c", "é 😀 "].map(run)).toEqual([0, 1, 3, 2]);
   },
+  "array-scan": (run) => {
+    expect([[], [3], [1, -2, 4]].map(run)).toEqual([0, 3, 3]);
+  },
   "map-count": (run) => {
     expect(run([])).toEqual(new Map());
     expect(run(["b", "a", "b"])).toEqual(

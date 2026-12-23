@@ -17,7 +17,6 @@ import {
   Some,
   _Array_append,
   _Array_concat,
-  _Array_get,
   _Array_prepend,
   _List_concat,
   _Map_get,
@@ -170,24 +169,24 @@ const writtenQualsInAll = (
   i: number,
 ): Map<string, string> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, tes);
-      if ($loopMatch._tag === "None") {
-        return acc;
+    if (Number.isInteger(i) && i >= 0 && i < tes.length) {
+      {
+        const $loopMatch = tes[i];
+        {
+          const te = $loopMatch;
+          const $recur0 = tes;
+          const $recur1 = local;
+          const $recur2 = writtenQualsIn(te, local, acc);
+          const $recur3 = i + 1;
+          tes = $recur0;
+          local = $recur1;
+          acc = $recur2;
+          i = $recur3;
+          continue;
+        }
       }
-      if ($loopMatch._tag === "Some") {
-        const { value: te } = $loopMatch;
-        const $recur0 = tes;
-        const $recur1 = local;
-        const $recur2 = writtenQualsIn(te, local, acc);
-        const $recur3 = i + 1;
-        tes = $recur0;
-        local = $recur1;
-        acc = $recur2;
-        i = $recur3;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -198,29 +197,29 @@ const ctorQualsFrom = (
   i: number,
 ): Map<string, string> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, ctors);
-      if ($loopMatch._tag === "None") {
-        return acc;
+    if (Number.isInteger(i) && i >= 0 && i < ctors.length) {
+      {
+        const $loopMatch = ctors[i];
+        {
+          const c = $loopMatch;
+          const $recur0 = ctors;
+          const $recur1 = local;
+          const $recur2 = writtenQualsInAll(
+            map((f: CtorField) => f.fieldType, c.fields),
+            local,
+            acc,
+            0,
+          );
+          const $recur3 = i + 1;
+          ctors = $recur0;
+          local = $recur1;
+          acc = $recur2;
+          i = $recur3;
+          continue;
+        }
       }
-      if ($loopMatch._tag === "Some") {
-        const { value: c } = $loopMatch;
-        const $recur0 = ctors;
-        const $recur1 = local;
-        const $recur2 = writtenQualsInAll(
-          map((f: CtorField) => f.fieldType, c.fields),
-          local,
-          acc,
-          0,
-        );
-        const $recur3 = i + 1;
-        ctors = $recur0;
-        local = $recur1;
-        acc = $recur2;
-        i = $recur3;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -229,68 +228,89 @@ const writtenQualsFrom = (
   local: Set<string>,
   acc: Map<string, string>,
   i: number,
-): Map<string, string> =>
-  ((_v) =>
-    _v._tag === "None"
-      ? acc
-      : _v._tag === "Some" && _v.value._tag === "SExtern"
-        ? (({ value: { typeExpr: te } }) =>
-            writtenQualsFrom(stmts, local, writtenQualsIn(te, local, acc), i + 1))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SExtern" }>;
-            },
-          )
-        : _v._tag === "Some" && _v.value._tag === "SLet"
-          ? (({ value: { annot } }) =>
-              writtenQualsFrom(
-                stmts,
-                local,
-                _Option_match(
-                  annot,
-                  () => acc,
-                  (te) => writtenQualsIn(te, local, acc),
-                ),
-                i + 1,
-              ))(
-              _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SLet" }>;
-              },
-            )
-          : _v._tag === "Some" && _v.value._tag === "SType"
-            ? (({ value: { ctors, alias, aliasType } }) =>
-                ((acc1: Map<string, string>) =>
-                  ((acc2: Map<string, string>) =>
-                    ((acc3: Map<string, string>) => writtenQualsFrom(stmts, local, acc3, i + 1))(
-                      _Option_match(
-                        aliasType,
-                        () => acc2,
-                        (te) => writtenQualsIn(te, local, acc2),
-                      ),
-                    ))(
-                    _Option_match(
-                      alias,
-                      () => acc1,
-                      (fields) =>
-                        writtenQualsInAll(
-                          map((f: AliasField) => f.fieldType, fields),
-                          local,
-                          acc1,
-                          0,
-                        ),
-                    ),
-                  ))(ctorQualsFrom(ctors, local, acc, 0)))(
-                _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                    { _tag: "SType" }
-                  >;
-                },
-              )
-            : _v._tag === "Some"
-              ? writtenQualsFrom(stmts, local, acc, i + 1)
-              : (() => {
-                  throw new Error("non-exhaustive match");
-                })())(_Array_get(i, stmts));
+): Map<string, string> => {
+  while (true) {
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        if ($loopMatch._tag === "SExtern") {
+          const { typeExpr: te } = $loopMatch;
+          const $recur0 = stmts;
+          const $recur1 = local;
+          const $recur2 = writtenQualsIn(te, local, acc);
+          const $recur3 = i + 1;
+          stmts = $recur0;
+          local = $recur1;
+          acc = $recur2;
+          i = $recur3;
+          continue;
+        }
+        if ($loopMatch._tag === "SLet") {
+          const { annot } = $loopMatch;
+          const $recur0 = stmts;
+          const $recur1 = local;
+          const $recur2 = _Option_match(
+            annot,
+            () => acc,
+            (te) => writtenQualsIn(te, local, acc),
+          );
+          const $recur3 = i + 1;
+          stmts = $recur0;
+          local = $recur1;
+          acc = $recur2;
+          i = $recur3;
+          continue;
+        }
+        if ($loopMatch._tag === "SType") {
+          const { ctors, alias, aliasType } = $loopMatch;
+          {
+            const acc1: Map<string, string> = ctorQualsFrom(ctors, local, acc, 0);
+            {
+              const acc2: Map<string, string> = _Option_match(
+                alias,
+                () => acc1,
+                (fields) =>
+                  writtenQualsInAll(
+                    map((f: AliasField) => f.fieldType, fields),
+                    local,
+                    acc1,
+                    0,
+                  ),
+              );
+              {
+                const acc3: Map<string, string> = _Option_match(
+                  aliasType,
+                  () => acc2,
+                  (te) => writtenQualsIn(te, local, acc2),
+                );
+                const $recur0 = stmts;
+                const $recur1 = local;
+                const $recur2 = acc3;
+                const $recur3 = i + 1;
+                stmts = $recur0;
+                local = $recur1;
+                acc = $recur2;
+                i = $recur3;
+                continue;
+              }
+            }
+          }
+        }
+        const $recur0 = stmts;
+        const $recur1 = local;
+        const $recur2 = acc;
+        const $recur3 = i + 1;
+        stmts = $recur0;
+        local = $recur1;
+        acc = $recur2;
+        i = $recur3;
+        continue;
+      }
+    } else {
+      return acc;
+    }
+  }
+};
 /**
  * `Shape` -> `D.Shape` for a type an `import * as D` brings into type position
  * (ADR 0046). Applied to inferred types before they print; the printers stay
@@ -415,26 +435,35 @@ const qualifyTe = (te: TypeExpr, qualify: Map<string, string>): TypeExpr => {
  * — the order `foldAliasesAt` tries them, as src/dts/dts.ts folds with the
  * inference result's local alias list.
  */
-const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] =>
-  ((_v) =>
-    _v._tag === "None"
-      ? acc
-      : _v._tag === "Some" && _v.value._tag === "SType"
-        ? (({ value: { name, alias, aliasType } }) =>
-            localAliasKeys(
-              stmts,
-              i + 1,
-              _Option_isSome(alias) || _Option_isSome(aliasType) ? _Array_append(name, acc) : acc,
-            ))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SType" }>;
-            },
-          )
-        : _v._tag === "Some"
-          ? localAliasKeys(stmts, i + 1, acc)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
+const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] => {
+  while (true) {
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        if ($loopMatch._tag === "SType") {
+          const { name, alias, aliasType } = $loopMatch;
+          const $recur0 = stmts;
+          const $recur1 = i + 1;
+          const $recur2 =
+            _Option_isSome(alias) || _Option_isSome(aliasType) ? _Array_append(name, acc) : acc;
+          stmts = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
+        }
+        const $recur0 = stmts;
+        const $recur1 = i + 1;
+        const $recur2 = acc;
+        stmts = $recur0;
+        i = $recur1;
+        acc = $recur2;
+        continue;
+      }
+    } else {
+      return acc;
+    }
+  }
+};
 const obligParts: <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) => string[] =
   _curry(4, <A>(ids: A[], word: string, names: Map<A, string>, acc: string[]) =>
     ((_v) =>
@@ -532,67 +561,70 @@ const bindingDeclsFrom: <A>(
     dtsHooks: ((a: string, b: Expr, c: Ty, d: TsApi) => Option<string>)[],
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
     i: number,
-  ) =>
-    ((_v) =>
-      _v._tag === "None"
-        ? ([] as string[])
-        : _v._tag === "Some" && _v.value._tag === "SLet"
-          ? (({ value: { name, value, doc } }) =>
-              ((rest: string[]) =>
-                ((decl) =>
-                  _Str_startsWith("$", name)
-                    ? rest
-                    : _Option_match(
-                        _Map_get(name, env),
-                        () => rest,
-                        (sc) => {
-                          const ty: Ty = qualifyTy(sc.ty, qualify);
-                          return _Array_prepend(
-                            decl(
-                              _Option_unwrapOr(
-                                bindingTsType(
-                                  {
-                                    vars: sc.vars,
-                                    rvars: sc.rvars,
-                                    ty: foldAliasesAt(ty, keys, aliases),
-                                  },
-                                  value,
-                                  recs,
-                                  bindingHooks,
-                                ),
-                                runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs)),
+  ) => {
+    let $stmts = stmts;
+    let $env = env;
+    let $aliases = aliases;
+    let $keys = keys;
+    let $recs = recs;
+    let $qualify = qualify;
+    let $docs = docs;
+    let $dtsHooks = dtsHooks;
+    let $bindingHooks = bindingHooks;
+    let $i = i;
+    while (true) {
+      const stmts = $stmts,
+        env = $env,
+        aliases = $aliases,
+        keys = $keys,
+        recs = $recs,
+        qualify = $qualify,
+        docs = $docs,
+        dtsHooks = $dtsHooks,
+        bindingHooks = $bindingHooks,
+        i = $i;
+      if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+        {
+          const $loopMatch = stmts[i];
+          if ($loopMatch._tag === "SLet") {
+            const { name, value, doc } = $loopMatch;
+            return ((rest: string[]) =>
+              ((decl) =>
+                _Str_startsWith("$", name)
+                  ? rest
+                  : _Option_match(
+                      _Map_get(name, env),
+                      () => rest,
+                      (sc) => {
+                        const ty: Ty = qualifyTy(sc.ty, qualify);
+                        return _Array_prepend(
+                          decl(
+                            _Option_unwrapOr(
+                              bindingTsType(
+                                {
+                                  vars: sc.vars,
+                                  rvars: sc.rvars,
+                                  ty: foldAliasesAt(ty, keys, aliases),
+                                },
+                                value,
+                                recs,
+                                bindingHooks,
                               ),
-                              sc,
+                              runDtsHooks(dtsHooks, name, value, ty, tsApiFor(recs)),
                             ),
-                            rest,
-                          );
-                        },
-                      ))(
-                  _curry(
-                    2,
-                    (ts: string, sc) =>
-                      `${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};`,
-                  ),
-                ))(
-                bindingDeclsFrom(
-                  stmts,
-                  env,
-                  aliases,
-                  keys,
-                  recs,
-                  qualify,
-                  docs,
-                  dtsHooks,
-                  bindingHooks,
-                  i + 1,
+                            sc,
+                          ),
+                          rest,
+                        );
+                      },
+                    ))(
+                _curry(
+                  2,
+                  (ts: string, sc) =>
+                    `${requiresComment(sc)}${docs ? jsDoc(doc) : ""}export declare const ${name}: ${ts};`,
                 ),
               ))(
-              _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                value: Extract<Extract<Option<Stmt>, { _tag: "Some" }>["value"], { _tag: "SLet" }>;
-              },
-            )
-          : _v._tag === "Some"
-            ? bindingDeclsFrom(
+              bindingDeclsFrom(
                 stmts,
                 env,
                 aliases,
@@ -603,10 +635,36 @@ const bindingDeclsFrom: <A>(
                 dtsHooks,
                 bindingHooks,
                 i + 1,
-              )
-            : (() => {
-                throw new Error("non-exhaustive match");
-              })())(_Array_get(i, stmts)),
+              ),
+            );
+          }
+          const $recur0 = stmts;
+          const $recur1 = env;
+          const $recur2 = aliases;
+          const $recur3 = keys;
+          const $recur4 = recs;
+          const $recur5 = qualify;
+          const $recur6 = docs;
+          const $recur7 = dtsHooks;
+          const $recur8 = bindingHooks;
+          const $recur9 = i + 1;
+          $stmts = $recur0;
+          $env = $recur1;
+          $aliases = $recur2;
+          $keys = $recur3;
+          $recs = $recur4;
+          $qualify = $recur5;
+          $docs = $recur6;
+          $dtsHooks = $recur7;
+          $bindingHooks = $recur8;
+          $i = $recur9;
+          continue;
+        }
+      } else {
+        return [] as string[];
+      }
+    }
+  },
 );
 /**
  * Sidecar imports keep the `.mochi` specifier so `allowArbitraryExtensions`
@@ -621,30 +679,45 @@ const mochiDtsSpec: (from: string) => string = (from: string) => {
 /**
  * `import type * as D from "./shapes.mochi"` for each namespace alias the body names.
  */
-const nsTypeImportsFrom = (stmts: Stmt[], body: string, seen: Set<string>, i: number): string[] =>
-  ((_v) =>
-    _v._tag === "None"
-      ? ([] as string[])
-      : _v._tag === "Some" && _v.value._tag === "SImportNs"
-        ? (({ value: { alias, from } }) =>
-            _Set_has(alias.name, seen) || !_Str_contains(`${alias.name}.`, body)
-              ? nsTypeImportsFrom(stmts, body, seen, i + 1)
-              : _Array_prepend(
-                  `import type * as ${alias.name} from "${mochiDtsSpec(from)}";`,
-                  nsTypeImportsFrom(stmts, body, _Set_add(alias.name, seen), i + 1),
-                ))(
-            _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-              value: Extract<
-                Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                { _tag: "SImportNs" }
-              >;
-            },
-          )
-        : _v._tag === "Some"
-          ? nsTypeImportsFrom(stmts, body, seen, i + 1)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Array_get(i, stmts));
+const nsTypeImportsFrom = (stmts: Stmt[], body: string, seen: Set<string>, i: number): string[] => {
+  while (true) {
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        if ($loopMatch._tag === "SImportNs") {
+          const { alias, from } = $loopMatch;
+          if (_Set_has(alias.name, seen) || !_Str_contains(`${alias.name}.`, body)) {
+            const $recur0 = stmts;
+            const $recur1 = body;
+            const $recur2 = seen;
+            const $recur3 = i + 1;
+            stmts = $recur0;
+            body = $recur1;
+            seen = $recur2;
+            i = $recur3;
+            continue;
+          } else {
+            return _Array_prepend(
+              `import type * as ${alias.name} from "${mochiDtsSpec(from)}";`,
+              nsTypeImportsFrom(stmts, body, _Set_add(alias.name, seen), i + 1),
+            );
+          }
+        }
+        const $recur0 = stmts;
+        const $recur1 = body;
+        const $recur2 = seen;
+        const $recur3 = i + 1;
+        stmts = $recur0;
+        body = $recur1;
+        seen = $recur2;
+        i = $recur3;
+        continue;
+      }
+    } else {
+      return [] as string[];
+    }
+  }
+};
 /**
  * A recursive non-local alias cannot print structurally: the cycle hole is a
  * bare con (`Node`), and this file never imports that name. Point the hole at
@@ -668,57 +741,57 @@ const qualConRecs: <A, B, C, D, E>(
     i: number,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, keys);
-        if ($loopMatch._tag === "None") {
-          return recs;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: name } = $loopMatch;
-          const $recur0 = keys;
-          const $recur1 = qualify;
-          const $recur2 = aliases;
-          const $recur3 = _Option_match(
-            _Map_get(name, qualify),
-            () => recs,
-            (qual) => {
-              const $match = _Map_get(qual, aliases);
-              switch ($match._tag) {
-                case "None": {
-                  return recs;
-                }
-                case "Some": {
-                  const { value: info } = $match;
-                  const $match$ = info.expr;
-                  switch ($match$._tag) {
-                    case "Some": {
-                      return recs;
-                    }
-                    case "None": {
-                      return length(info.fields) > 0 && !_Map_has(name, recs)
-                        ? _Map_set(name, qual, recs)
-                        : recs;
-                    }
-                    default: {
-                      throw new Error("non-exhaustive match");
+      if (Number.isInteger(i) && i >= 0 && i < keys.length) {
+        {
+          const $loopMatch = keys[i];
+          {
+            const name = $loopMatch;
+            const $recur0 = keys;
+            const $recur1 = qualify;
+            const $recur2 = aliases;
+            const $recur3 = _Option_match(
+              _Map_get(name, qualify),
+              () => recs,
+              (qual) => {
+                const $match = _Map_get(qual, aliases);
+                switch ($match._tag) {
+                  case "None": {
+                    return recs;
+                  }
+                  case "Some": {
+                    const { value: info } = $match;
+                    const $match$ = info.expr;
+                    switch ($match$._tag) {
+                      case "Some": {
+                        return recs;
+                      }
+                      case "None": {
+                        return length(info.fields) > 0 && !_Map_has(name, recs)
+                          ? _Map_set(name, qual, recs)
+                          : recs;
+                      }
+                      default: {
+                        throw new Error("non-exhaustive match");
+                      }
                     }
                   }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
                 }
-                default: {
-                  throw new Error("non-exhaustive match");
-                }
-              }
-            },
-          );
-          const $recur4 = i + 1;
-          keys = $recur0;
-          qualify = $recur1;
-          aliases = $recur2;
-          recs = $recur3;
-          i = $recur4;
-          continue;
+              },
+            );
+            const $recur4 = i + 1;
+            keys = $recur0;
+            qualify = $recur1;
+            aliases = $recur2;
+            recs = $recur3;
+            i = $recur4;
+            continue;
+          }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return recs;
       }
     }
   },
@@ -846,29 +919,29 @@ const addQuals = (
   i: number,
 ): Map<string, string> => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, names);
-      if ($loopMatch._tag === "None") {
-        return acc;
+    if (Number.isInteger(i) && i >= 0 && i < names.length) {
+      {
+        const $loopMatch = names[i];
+        {
+          const name = $loopMatch;
+          const $recur0 = alias;
+          const $recur1 = names;
+          const $recur2 = local;
+          const $recur3 =
+            _Set_has(name, local) || _Map_has(name, acc)
+              ? acc
+              : _Map_set(name, `${alias}.${name}`, acc);
+          const $recur4 = i + 1;
+          alias = $recur0;
+          names = $recur1;
+          local = $recur2;
+          acc = $recur3;
+          i = $recur4;
+          continue;
+        }
       }
-      if ($loopMatch._tag === "Some") {
-        const { value: name } = $loopMatch;
-        const $recur0 = alias;
-        const $recur1 = names;
-        const $recur2 = local;
-        const $recur3 =
-          _Set_has(name, local) || _Map_has(name, acc)
-            ? acc
-            : _Map_set(name, `${alias}.${name}`, acc);
-        const $recur4 = i + 1;
-        alias = $recur0;
-        names = $recur1;
-        local = $recur2;
-        acc = $recur3;
-        i = $recur4;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -888,46 +961,46 @@ const qualsFromAliases: <A>(
     i: number,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, aliases);
-        if ($loopMatch._tag === "None") {
-          return acc;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: alias } = $loopMatch;
+      if (Number.isInteger(i) && i >= 0 && i < aliases.length) {
+        {
+          const $loopMatch = aliases[i];
           {
-            const $loopMatch = _Map_get(alias, quals);
-            if ($loopMatch._tag === "None") {
-              const $recur0 = aliases;
-              const $recur1 = quals;
-              const $recur2 = local;
-              const $recur3 = acc;
-              const $recur4 = i + 1;
-              aliases = $recur0;
-              quals = $recur1;
-              local = $recur2;
-              acc = $recur3;
-              i = $recur4;
-              continue;
+            const alias = $loopMatch;
+            {
+              const $loopMatch = _Map_get(alias, quals);
+              if ($loopMatch._tag === "None") {
+                const $recur0 = aliases;
+                const $recur1 = quals;
+                const $recur2 = local;
+                const $recur3 = acc;
+                const $recur4 = i + 1;
+                aliases = $recur0;
+                quals = $recur1;
+                local = $recur2;
+                acc = $recur3;
+                i = $recur4;
+                continue;
+              }
+              if ($loopMatch._tag === "Some") {
+                const { value: scope } = $loopMatch;
+                const $recur0 = aliases;
+                const $recur1 = quals;
+                const $recur2 = local;
+                const $recur3 = addQuals(alias, _Set_toArray(scope.types), local, acc, 0);
+                const $recur4 = i + 1;
+                aliases = $recur0;
+                quals = $recur1;
+                local = $recur2;
+                acc = $recur3;
+                i = $recur4;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
             }
-            if ($loopMatch._tag === "Some") {
-              const { value: scope } = $loopMatch;
-              const $recur0 = aliases;
-              const $recur1 = quals;
-              const $recur2 = local;
-              const $recur3 = addQuals(alias, _Set_toArray(scope.types), local, acc, 0);
-              const $recur4 = i + 1;
-              aliases = $recur0;
-              quals = $recur1;
-              local = $recur2;
-              acc = $recur3;
-              i = $recur4;
-              continue;
-            }
-            throw new Error("non-exhaustive match");
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },

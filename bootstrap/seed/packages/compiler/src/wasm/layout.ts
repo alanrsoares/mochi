@@ -453,24 +453,24 @@ const internAll = (
   let st: WasmIntern = st0;
   const ids: number[] = [] as number[];
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, ts);
-      if ($loopMatch._tag === "None") {
-        return { ids: ids, st: st };
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: t } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < ts.length) {
+      {
+        const $loopMatch = ts[i];
         {
-          const r: WasmInterned = internTy(t, gens, bases, st);
-          const $recur0: number = i + 1;
-          const $recur1: WasmIntern = r.st;
-          ids.push(r.id);
-          i = $recur0;
-          st = $recur1;
-          continue;
+          const t = $loopMatch;
+          {
+            const r: WasmInterned = internTy(t, gens, bases, st);
+            const $recur0: number = i + 1;
+            const $recur1: WasmIntern = r.st;
+            ids.push(r.id);
+            i = $recur0;
+            st = $recur1;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return { ids: ids, st: st };
     }
   }
 };
@@ -517,25 +517,25 @@ const scanAll$ = (
       let st: WasmIntern = st0;
       let roots: Map<number, number> = _Map_fromEntries([] as [number, number][]);
       while (true) {
-        {
-          const $loopMatch = _Array_get(i, types);
-          if ($loopMatch._tag === "None") {
-            return _tuple(roots, st);
-          }
-          if ($loopMatch._tag === "Some") {
-            const { value: t } = $loopMatch;
+        if (Number.isInteger(i) && i >= 0 && i < types.length) {
+          {
+            const $loopMatch = types[i];
             {
-              const r: WasmInterned = internTy(t, gens, bases, st);
-              const $recur0: number = i + 1;
-              const $recur1: WasmIntern = r.st;
-              const $recur2: Map<number, number> = _Map_set(i, r.id, roots);
-              i = $recur0;
-              st = $recur1;
-              roots = $recur2;
-              continue;
+              const t = $loopMatch;
+              {
+                const r: WasmInterned = internTy(t, gens, bases, st);
+                const $recur0: number = i + 1;
+                const $recur1: WasmIntern = r.st;
+                const $recur2: Map<number, number> = _Map_set(i, r.id, roots);
+                i = $recur0;
+                st = $recur1;
+                roots = $recur2;
+                continue;
+              }
             }
           }
-          throw new Error("non-exhaustive match");
+        } else {
+          return _tuple(roots, st);
         }
       }
     })(),
@@ -1669,22 +1669,22 @@ export const collectTypes: <A>(
           let next: number = 0;
           let acc: [string, number][] = [] as [string, number][];
           while (true) {
-            {
-              const $loopMatch = _Array_get(i, variants);
-              if ($loopMatch._tag === "Some") {
-                const { value: v } = $loopMatch;
-                const $recur0: number = i + 1;
-                const $recur1: number = next + 1 + length(v.ctors);
-                const $recur2: [string, number][] = _Array_prepend(_tuple(v.key, next), acc);
-                i = $recur0;
-                next = $recur1;
-                acc = $recur2;
-                continue;
+            if (Number.isInteger(i) && i >= 0 && i < variants.length) {
+              {
+                const $loopMatch = variants[i];
+                {
+                  const v = $loopMatch;
+                  const $recur0: number = i + 1;
+                  const $recur1: number = next + 1 + length(v.ctors);
+                  const $recur2: [string, number][] = _Array_prepend(_tuple(v.key, next), acc);
+                  i = $recur0;
+                  next = $recur1;
+                  acc = $recur2;
+                  continue;
+                }
               }
-              if ($loopMatch._tag === "None") {
-                return _tuple(_Array_reverse(acc), next);
-              }
-              throw new Error("non-exhaustive match");
+            } else {
+              return _tuple(_Array_reverse(acc), next);
             }
           }
         })(),

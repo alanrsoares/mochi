@@ -62,25 +62,25 @@ const unitsOf: (stmts: Stmt[]) => StmtUnit[] = (stmts: Stmt[]) => {
   let i: number = 0;
   const units: StmtUnit[] = [] as StmtUnit[];
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, stmts);
-      if ($loopMatch._tag === "None") {
-        return units;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: stmt } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
         {
-          const fields: string[] = ((_v) =>
-            _v._tag === "SLet" && (({ name }) => _Str_startsWith("$", name))(_v)
-              ? (({ name }) => destructured(stmts, i + 1, name))(_v)
-              : ([] as string[]))(stmt);
-          const $recur0: number = i + 1 + length(fields);
-          units.push({ stmt: stmt, fields: fields, span: Ast.stmtSpan(stmt) });
-          i = $recur0;
-          continue;
+          const stmt = $loopMatch;
+          {
+            const fields: string[] = ((_v) =>
+              _v._tag === "SLet" && (({ name }) => _Str_startsWith("$", name))(_v)
+                ? (({ name }) => destructured(stmts, i + 1, name))(_v)
+                : ([] as string[]))(stmt);
+            const $recur0: number = i + 1 + length(fields);
+            units.push({ stmt: stmt, fields: fields, span: Ast.stmtSpan(stmt) });
+            i = $recur0;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return units;
     }
   }
 };
@@ -373,36 +373,36 @@ const programDoc$ = (
         const parts: Doc[] = [] as Doc[];
         let prevEnd: Option<number> = None as Option<number>;
         while (true) {
-          {
-            const $loopMatch = _Array_get(i, units);
-            if ($loopMatch._tag === "None") {
-              return _tuple(parts, prevEnd);
-            }
-            if ($loopMatch._tag === "Some") {
-              const { value: unit } = $loopMatch;
+          if (Number.isInteger(i) && i >= 0 && i < units.length) {
+            {
+              const $loopMatch = units[i];
               {
-                const own: FmtNotes = hasCommentIn(comments, unit.span) ? notes : noNotes;
+                const unit = $loopMatch;
                 {
-                  const start: number = startWithLead(notes, STMT, unit.span);
+                  const own: FmtNotes = hasCommentIn(comments, unit.span) ? notes : noNotes;
                   {
-                    const doc: Doc = withComments(
-                      notes,
-                      STMT,
-                      unit.span,
-                      stmtD({ ...ctx, notes: own }, unit),
-                    );
-                    const $recur0: number = i + 1;
-                    for (const $item of [...separator(ctx.src, prevEnd, start), doc])
-                      parts.push($item);
-                    const $recur2: Option<number> = Some(unit.span.end) as Option<number>;
-                    i = $recur0;
-                    prevEnd = $recur2;
-                    continue;
+                    const start: number = startWithLead(notes, STMT, unit.span);
+                    {
+                      const doc: Doc = withComments(
+                        notes,
+                        STMT,
+                        unit.span,
+                        stmtD({ ...ctx, notes: own }, unit),
+                      );
+                      const $recur0: number = i + 1;
+                      for (const $item of [...separator(ctx.src, prevEnd, start), doc])
+                        parts.push($item);
+                      const $recur2: Option<number> = Some(unit.span.end) as Option<number>;
+                      i = $recur0;
+                      prevEnd = $recur2;
+                      continue;
+                    }
                   }
                 }
               }
             }
-            throw new Error("non-exhaustive match");
+          } else {
+            return _tuple(parts, prevEnd);
           }
         }
       })(),

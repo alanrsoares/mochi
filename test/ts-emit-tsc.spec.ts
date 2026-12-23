@@ -18,6 +18,44 @@ const PROGRAMS: Record<string, string> = {
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }
 export let h = (p: Option<[number]>) => switch p { | Some([n as t, ...tail] as all) => n + t + Array.length(tail) + Array.length(all) | _ => 0 }`,
+  // ADR 0260: a scan reads the raw element, whose type is not the `Option`'s.
+  arrayScan: `
+type Size = { w: number, h: number }
+type Shape = Circle(number) | Box(Size)
+let boxes = (xs: [Size]) => loop (i = 0, sum = 0) {
+  switch Array.get(i, xs) { | None => sum | Some({ w, h }) => recur(i + 1, sum + w * h) }
+}
+let inStep = (xs: [Size], ys: [Shape]) => loop (i = 0, sum = 0) {
+  switch Array.get(i, ys) { | None => sum | Some(Box({ w, h })) => switch Array.get(i, xs) { | Some({ w, h }) => recur(i + 1, sum + w) | None => sum } | Some(Circle(r)) => recur(i + 1, sum + r) }
+}
+
+let nested = (shapes: [Shape]) => loop (i = 0, sum = 0) {
+  switch Array.get(i, shapes) {
+    | None => sum
+    | Some(Circle(r)) when r > 10 => recur(i + 1, sum + 100)
+    | Some(Circle(r)) => recur(i + 1, sum + r)
+    | Some(Box({ w, h })) => recur(i + 1, sum + w * h)
+  }
+}
+let opts = (xs: [Option<number>]) => loop (i = 0, sum = 0) {
+  switch Array.get(i, xs) {
+    | Some(Some(n)) => recur(i + 1, sum + n)
+    | Some(None) => recur(i + 1, sum + 1)
+    | None => sum
+  }
+}
+let guarded = (xs: [number]) => loop (i = 0) {
+  switch Array.get(i, xs) { | Some(x) when x > 3 => i | None => -1 | _ => recur(i + 1) }
+}
+let shared = (xs: [number]) => loop (i = 0) {
+  switch Array.get(i, xs) { | Some(3) => recur(i + 1) | _ => i }
+}
+let shadow = (xs: [[number]]) => loop (i = 0) {
+  switch Array.get(i, xs) { | Some(xs) => Array.length(xs) == 0 ? i : recur(i + 1) | None => 0 - i }
+}
+let own = (n: number) => loop (i = 0, acc = [1]) {
+  i >= n ? acc : switch Array.get(i, acc) { | Some(x) => recur(i + 1, Array.append(x + 1, acc)) | None => acc }
+}`,
   // A nullary level stays in the annotation: `() => (x: number) => number`.
   nullaryThenLambda: `
 export let mk = () => (x: number) => x + 1

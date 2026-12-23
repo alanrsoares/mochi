@@ -295,53 +295,53 @@ const attachComments$ = (
   let notes: FmtNotes = noNotes;
   let tail: Comment[] = [] as Comment[];
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, comments);
-      if ($loopMatch._tag === "None") {
-        return _tuple(notes, tail);
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: c } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < comments.length) {
+      {
+        const $loopMatch = comments[i];
         {
-          const $loopMatch = c.trailing ? trailedBy(idx, c, src) : (None as Option<Mark>);
-          if ($loopMatch._tag === "Some") {
-            const { value: m } = $loopMatch;
-            const $recur0: number = i + 1;
-            const $recur1: FmtNotes = { ...notes, trailing: addNote(notes.trailing, m, c) };
-            const $recur2: Comment[] = tail;
-            i = $recur0;
-            notes = $recur1;
-            tail = $recur2;
-            continue;
-          }
-          if ($loopMatch._tag === "None") {
-            {
-              const $loopMatch = ledBy(idx, c);
-              if ($loopMatch._tag === "Some") {
-                const { value: m } = $loopMatch;
-                const $recur0: number = i + 1;
-                const $recur1: FmtNotes = { ...notes, leading: addNote(notes.leading, m, c) };
-                const $recur2: Comment[] = tail;
-                i = $recur0;
-                notes = $recur1;
-                tail = $recur2;
-                continue;
-              }
-              if ($loopMatch._tag === "None") {
-                const $recur0: number = i + 1;
-                const $recur1: FmtNotes = notes;
-                tail.push(c);
-                i = $recur0;
-                notes = $recur1;
-                continue;
-              }
-              throw new Error("non-exhaustive match");
+          const c = $loopMatch;
+          {
+            const $loopMatch = c.trailing ? trailedBy(idx, c, src) : (None as Option<Mark>);
+            if ($loopMatch._tag === "Some") {
+              const { value: m } = $loopMatch;
+              const $recur0: number = i + 1;
+              const $recur1: FmtNotes = { ...notes, trailing: addNote(notes.trailing, m, c) };
+              const $recur2: Comment[] = tail;
+              i = $recur0;
+              notes = $recur1;
+              tail = $recur2;
+              continue;
             }
+            if ($loopMatch._tag === "None") {
+              {
+                const $loopMatch = ledBy(idx, c);
+                if ($loopMatch._tag === "Some") {
+                  const { value: m } = $loopMatch;
+                  const $recur0: number = i + 1;
+                  const $recur1: FmtNotes = { ...notes, leading: addNote(notes.leading, m, c) };
+                  const $recur2: Comment[] = tail;
+                  i = $recur0;
+                  notes = $recur1;
+                  tail = $recur2;
+                  continue;
+                }
+                if ($loopMatch._tag === "None") {
+                  const $recur0: number = i + 1;
+                  const $recur1: FmtNotes = notes;
+                  tail.push(c);
+                  i = $recur0;
+                  notes = $recur1;
+                  continue;
+                }
+                throw new Error("non-exhaustive match");
+              }
+            }
+            throw new Error("non-exhaustive match");
           }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return _tuple(notes, tail);
     }
   }
 };

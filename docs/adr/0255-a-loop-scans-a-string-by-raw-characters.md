@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Amends:** [ADR 0140](0140-scalar-tail-switch-recur.md) (a constructor payload may be a literal)
+- **Amended by:** [ADR 0260](0260-a-loop-scans-an-array-by-raw-elements.md) (`Array.get`, by a bounds test)
 - **Refs:** [ADR 0202](0202-js-self-tail-calls-are-loops.md), [ADR 0251](0251-benchmarks-compare-with-handwritten-js.md)
 
 ## Context

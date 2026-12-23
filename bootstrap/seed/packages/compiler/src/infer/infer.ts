@@ -29,7 +29,6 @@ import {
   _Result_match,
   _Set_size,
   _curry,
-  _done,
   _eqHash,
   _hashStr,
   _keyOf,
@@ -46,7 +45,6 @@ import {
   _pOrder,
   _pPut,
   _pSame,
-  _recur,
   _tuple,
   filter,
   map,
@@ -112,26 +110,26 @@ const isConcrete: (t: Ty) => boolean = (t: Ty) => {
 };
 const allSameConcreteFrom = (shown: string, uses: Ty[], i: number): boolean => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, uses);
-      if ($loopMatch._tag === "None") {
-        return true;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: t } = $loopMatch;
-        if (isConcrete(t) && showType(t) === shown) {
-          const $recur0 = shown;
-          const $recur1 = uses;
-          const $recur2 = i + 1;
-          shown = $recur0;
-          uses = $recur1;
-          i = $recur2;
-          continue;
-        } else {
-          return false;
+    if (Number.isInteger(i) && i >= 0 && i < uses.length) {
+      {
+        const $loopMatch = uses[i];
+        {
+          const t = $loopMatch;
+          if (isConcrete(t) && showType(t) === shown) {
+            const $recur0 = shown;
+            const $recur1 = uses;
+            const $recur2 = i + 1;
+            shown = $recur0;
+            uses = $recur1;
+            i = $recur2;
+            continue;
+          } else {
+            return false;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return true;
     }
   }
 };
@@ -371,24 +369,24 @@ const exportCtorsInto: <A, B, C>(
   4,
   <A, B, C>(ctors: ({ name: A } & C)[], i: number, env: Map<A, B>, acc: Map<A, B>) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, ctors);
-        if ($loopMatch._tag === "None") {
-          return acc;
+      if (Number.isInteger(i) && i >= 0 && i < ctors.length) {
+        {
+          const $loopMatch = ctors[i];
+          {
+            const c = $loopMatch;
+            const $recur0 = ctors;
+            const $recur1 = i + 1;
+            const $recur2 = env;
+            const $recur3 = takeScheme(c.name, env, acc);
+            ctors = $recur0;
+            i = $recur1;
+            env = $recur2;
+            acc = $recur3;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: c } = $loopMatch;
-          const $recur0 = ctors;
-          const $recur1 = i + 1;
-          const $recur2 = env;
-          const $recur3 = takeScheme(c.name, env, acc);
-          ctors = $recur0;
-          i = $recur1;
-          env = $recur2;
-          acc = $recur3;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },
@@ -404,46 +402,42 @@ const exportedSchemesFrom: <A>(
     let i: number = i0;
     let acc = acc0;
     while (true) {
-      const _step = ((_v) =>
-        _v._tag === "None"
-          ? _done(acc)
-          : _v._tag === "Some" && _v.value._tag === "SLet" && _v.value.exported === true
-            ? (({ value: { name } }) => _recur(i + 1, takeScheme(name, env, acc)))(
-                _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                  value: Extract<
-                    Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                    { _tag: "SLet" }
-                  >;
-                },
-              )
-            : _v._tag === "Some" && _v.value._tag === "SExtern" && _v.value.exported === true
-              ? (({ value: { name } }) => _recur(i + 1, takeScheme(name, env, acc)))(
-                  _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                    value: Extract<
-                      Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                      { _tag: "SExtern" }
-                    >;
-                  },
-                )
-              : _v._tag === "Some" && _v.value._tag === "SType" && _v.value.exported === true
-                ? (({ value: { ctors } }) => _recur(i + 1, exportCtorsInto(ctors, 0, env, acc)))(
-                    _v as Extract<Option<Stmt>, { _tag: "Some" }> & {
-                      value: Extract<
-                        Extract<Option<Stmt>, { _tag: "Some" }>["value"],
-                        { _tag: "SType" }
-                      >;
-                    },
-                  )
-                : _v._tag === "Some"
-                  ? _recur(i + 1, acc)
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(_Array_get(i, stmts));
-      if (_step._tag === "recur") {
-        [i, acc] = _step.args;
-        continue;
+      if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+        {
+          const $loopMatch = stmts[i];
+          if ($loopMatch._tag === "SLet" && $loopMatch.exported === true) {
+            const { name } = $loopMatch;
+            const $recur0: number = i + 1;
+            const $recur1 = takeScheme(name, env, acc);
+            i = $recur0;
+            acc = $recur1;
+            continue;
+          }
+          if ($loopMatch._tag === "SExtern" && $loopMatch.exported === true) {
+            const { name } = $loopMatch;
+            const $recur0: number = i + 1;
+            const $recur1 = takeScheme(name, env, acc);
+            i = $recur0;
+            acc = $recur1;
+            continue;
+          }
+          if ($loopMatch._tag === "SType" && $loopMatch.exported === true) {
+            const { ctors } = $loopMatch;
+            const $recur0: number = i + 1;
+            const $recur1 = exportCtorsInto(ctors, 0, env, acc);
+            i = $recur0;
+            acc = $recur1;
+            continue;
+          }
+          const $recur0: number = i + 1;
+          const $recur1 = acc;
+          i = $recur0;
+          acc = $recur1;
+          continue;
+        }
+      } else {
+        return acc;
       }
-      return _step.value;
     }
   },
 );

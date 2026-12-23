@@ -83,27 +83,27 @@ const firstSomeFrom: <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => Opti
   <A, B>(f: (a: A) => Option<B>, xs: A[], i0: number) => {
     let i: number = i0;
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, xs);
-        if ($loopMatch._tag === "None") {
-          return None;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
+      if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+        {
+          const $loopMatch = xs[i];
           {
-            const $loopMatch = f(x);
-            if ($loopMatch._tag === "Some") {
-              const { value: e } = $loopMatch;
-              return Some(e) as Option<B>;
+            const x = $loopMatch;
+            {
+              const $loopMatch = f(x);
+              if ($loopMatch._tag === "Some") {
+                const { value: e } = $loopMatch;
+                return Some(e) as Option<B>;
+              }
+              if ($loopMatch._tag === "None") {
+                i = i + 1;
+                continue;
+              }
+              throw new Error("non-exhaustive match");
             }
-            if ($loopMatch._tag === "None") {
-              i = i + 1;
-              continue;
-            }
-            throw new Error("non-exhaustive match");
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return None;
       }
     }
   },
@@ -117,21 +117,21 @@ const allOfFrom: <A>(f: (a: A) => boolean, xs: A[], i0: number) => boolean = _cu
   <A>(f: (a: A) => boolean, xs: A[], i0: number) => {
     let i: number = i0;
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, xs);
-        if ($loopMatch._tag === "None") {
-          return true;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (f(x)) {
-            i = i + 1;
-            continue;
-          } else {
-            return false;
+      if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+        {
+          const $loopMatch = xs[i];
+          {
+            const x = $loopMatch;
+            if (f(x)) {
+              i = i + 1;
+              continue;
+            } else {
+              return false;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return true;
       }
     }
   },
@@ -145,21 +145,21 @@ const someOfFrom: <A>(f: (a: A) => boolean, xs: A[], i0: number) => boolean = _c
   <A>(f: (a: A) => boolean, xs: A[], i0: number) => {
     let i: number = i0;
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, xs);
-        if ($loopMatch._tag === "None") {
-          return false;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (f(x)) {
-            return true;
-          } else {
-            i = i + 1;
-            continue;
+      if (Number.isInteger(i) && i >= 0 && i < xs.length) {
+        {
+          const $loopMatch = xs[i];
+          {
+            const x = $loopMatch;
+            if (f(x)) {
+              return true;
+            } else {
+              i = i + 1;
+              continue;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return false;
       }
     }
   },
@@ -680,21 +680,21 @@ const guardErrs = (arms: MatchArm[], listSwitch: boolean): Option<PErr> =>
 const firstCatchIdx = (arms: MatchArm[], i0: number): Option<number> => {
   let i: number = i0;
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, arms);
-      if ($loopMatch._tag === "None") {
-        return None as Option<number>;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: a } = $loopMatch;
-        if (armUnguardedCatchAll(a)) {
-          return Some(i) as Option<number>;
-        } else {
-          i = i + 1;
-          continue;
+    if (Number.isInteger(i) && i >= 0 && i < arms.length) {
+      {
+        const $loopMatch = arms[i];
+        {
+          const a = $loopMatch;
+          if (armUnguardedCatchAll(a)) {
+            return Some(i) as Option<number>;
+          } else {
+            i = i + 1;
+            continue;
+          }
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return None as Option<number>;
     }
   }
 };

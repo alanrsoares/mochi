@@ -198,22 +198,22 @@ export const collect: _Curry<[t: Ty, acc: VarSets], VarSets> = _curry(2, collect
 const collectArgs = (args: Ty[], acc: VarSets): VarSets => collectArgsFrom(args, 0, acc);
 const collectArgsFrom = (args: Ty[], i: number, acc: VarSets): VarSets => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, args);
-      if ($loopMatch._tag === "None") {
-        return acc;
+    if (Number.isInteger(i) && i >= 0 && i < args.length) {
+      {
+        const $loopMatch = args[i];
+        {
+          const a = $loopMatch;
+          const $recur0 = args;
+          const $recur1 = i + 1;
+          const $recur2 = collect$(a, acc);
+          args = $recur0;
+          i = $recur1;
+          acc = $recur2;
+          continue;
+        }
       }
-      if ($loopMatch._tag === "Some") {
-        const { value: a } = $loopMatch;
-        const $recur0 = args;
-        const $recur1 = i + 1;
-        const $recur2 = collect$(a, acc);
-        args = $recur0;
-        i = $recur1;
-        acc = $recur2;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -321,26 +321,26 @@ const collectFreeArgsFrom = (
   acc: VarSets,
 ): VarSets => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, args);
-      if ($loopMatch._tag === "None") {
-        return acc;
+    if (Number.isInteger(i) && i >= 0 && i < args.length) {
+      {
+        const $loopMatch = args[i];
+        {
+          const a = $loopMatch;
+          const $recur0 = args;
+          const $recur1 = i + 1;
+          const $recur2 = bound;
+          const $recur3 = st;
+          const $recur4 = collectFree(a, bound, st, acc);
+          args = $recur0;
+          i = $recur1;
+          bound = $recur2;
+          st = $recur3;
+          acc = $recur4;
+          continue;
+        }
       }
-      if ($loopMatch._tag === "Some") {
-        const { value: a } = $loopMatch;
-        const $recur0 = args;
-        const $recur1 = i + 1;
-        const $recur2 = bound;
-        const $recur3 = st;
-        const $recur4 = collectFree(a, bound, st, acc);
-        args = $recur0;
-        i = $recur1;
-        bound = $recur2;
-        st = $recur3;
-        acc = $recur4;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -416,24 +416,24 @@ const freeInEnvFrom: <A>(
     acc: VarSets,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, schemes);
-        if ($loopMatch._tag === "None") {
-          return acc;
+      if (Number.isInteger(i) && i >= 0 && i < schemes.length) {
+        {
+          const $loopMatch = schemes[i];
+          {
+            const sc = $loopMatch;
+            const $recur0 = schemes;
+            const $recur1 = i + 1;
+            const $recur2 = st;
+            const $recur3 = freeInScheme(sc, st, acc);
+            schemes = $recur0;
+            i = $recur1;
+            st = $recur2;
+            acc = $recur3;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: sc } = $loopMatch;
-          const $recur0 = schemes;
-          const $recur1 = i + 1;
-          const $recur2 = st;
-          const $recur3 = freeInScheme(sc, st, acc);
-          schemes = $recur0;
-          i = $recur1;
-          st = $recur2;
-          acc = $recur3;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },
@@ -462,30 +462,30 @@ const freeInNamedFrom: <A, B>(
     acc: VarSets,
   ) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, names);
-        if ($loopMatch._tag === "None") {
-          return acc;
+      if (Number.isInteger(i) && i >= 0 && i < names.length) {
+        {
+          const $loopMatch = names[i];
+          {
+            const n = $loopMatch;
+            const $recur0 = names;
+            const $recur1 = i + 1;
+            const $recur2 = env;
+            const $recur3 = st;
+            const $recur4 = _Option_match(
+              _Map_get(n, env),
+              () => acc,
+              (sc) => freeInScheme(sc, st, acc),
+            );
+            names = $recur0;
+            i = $recur1;
+            env = $recur2;
+            st = $recur3;
+            acc = $recur4;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: n } = $loopMatch;
-          const $recur0 = names;
-          const $recur1 = i + 1;
-          const $recur2 = env;
-          const $recur3 = st;
-          const $recur4 = _Option_match(
-            _Map_get(n, env),
-            () => acc,
-            (sc) => freeInScheme(sc, st, acc),
-          );
-          names = $recur0;
-          i = $recur1;
-          env = $recur2;
-          st = $recur3;
-          acc = $recur4;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return acc;
       }
     }
   },
@@ -1578,52 +1578,52 @@ const foldTemplatesFrom = (
       aliases = $aliases,
       i = $i,
       acc = $acc;
-    {
-      const $loopMatch = _Array_get(i, keys);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: key } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < keys.length) {
+      {
+        const $loopMatch = keys[i];
         {
-          const $loopMatch = _Map_get(key, aliases);
-          if ($loopMatch._tag === "None") {
-            const $recur0 = keys;
-            const $recur1 = aliases;
-            const $recur2 = i + 1;
-            const $recur3 = acc;
-            $keys = $recur0;
-            $aliases = $recur1;
-            $i = $recur2;
-            $acc = $recur3;
-            continue;
+          const key = $loopMatch;
+          {
+            const $loopMatch = _Map_get(key, aliases);
+            if ($loopMatch._tag === "None") {
+              const $recur0 = keys;
+              const $recur1 = aliases;
+              const $recur2 = i + 1;
+              const $recur3 = acc;
+              $keys = $recur0;
+              $aliases = $recur1;
+              $i = $recur2;
+              $acc = $recur3;
+              continue;
+            }
+            if ($loopMatch._tag === "Some") {
+              const { value: info } = $loopMatch;
+              return (([_vars, ids]: [Map<string, Ty>, number[]]) => {
+                const name: string = bareAliasName(key);
+                return (([tpl, _st]: [Ty, St]) =>
+                  foldTemplatesFrom(
+                    keys,
+                    aliases,
+                    i + 1,
+                    _Array_append({ name: name, ids: ids, tpl: tpl }, acc),
+                  ))(
+                  aliasRow(
+                    name,
+                    info,
+                    map((id: number) => TyVar(id), ids),
+                    Types.mkSt(0),
+                    aliases,
+                    _Set_fromArray([] as string[]),
+                  ),
+                );
+              })(templateVars(info.params));
+            }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "Some") {
-            const { value: info } = $loopMatch;
-            return (([_vars, ids]: [Map<string, Ty>, number[]]) => {
-              const name: string = bareAliasName(key);
-              return (([tpl, _st]: [Ty, St]) =>
-                foldTemplatesFrom(
-                  keys,
-                  aliases,
-                  i + 1,
-                  _Array_append({ name: name, ids: ids, tpl: tpl }, acc),
-                ))(
-                aliasRow(
-                  name,
-                  info,
-                  map((id: number) => TyVar(id), ids),
-                  Types.mkSt(0),
-                  aliases,
-                  _Set_fromArray([] as string[]),
-                ),
-              );
-            })(templateVars(info.params));
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -1639,25 +1639,33 @@ const foldHeadFrom = (t: Ty, tpls: FoldTemplate[], i: number): Option<[string, T
     const t = $t,
       tpls = $tpls,
       i = $i;
-    {
-      const $loopMatch = _Array_get(i, tpls);
-      if ($loopMatch._tag === "None") {
-        return None as Option<[string, Ty[]]>;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: a } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < tpls.length) {
+      {
+        const $loopMatch = tpls[i];
         {
-          const $loopMatch = matchTy(a.tpl, t, _Set_fromArray(a.ids), new Map<number, Ty>());
-          if ($loopMatch._tag === "Some") {
-            const { value: binds } = $loopMatch;
-            if (allBound(a.ids, binds)) {
-              return Some(
-                _tuple(
-                  a.name,
-                  map((id: number) => _Map_getOr(t, id, binds), a.ids),
-                ),
-              ) as Option<[string, Ty[]]>;
-            } else {
+          const a = $loopMatch;
+          {
+            const $loopMatch = matchTy(a.tpl, t, _Set_fromArray(a.ids), new Map<number, Ty>());
+            if ($loopMatch._tag === "Some") {
+              const { value: binds } = $loopMatch;
+              if (allBound(a.ids, binds)) {
+                return Some(
+                  _tuple(
+                    a.name,
+                    map((id: number) => _Map_getOr(t, id, binds), a.ids),
+                  ),
+                ) as Option<[string, Ty[]]>;
+              } else {
+                const $recur0 = t;
+                const $recur1 = tpls;
+                const $recur2 = i + 1;
+                $t = $recur0;
+                $tpls = $recur1;
+                $i = $recur2;
+                continue;
+              }
+            }
+            if ($loopMatch._tag === "None") {
               const $recur0 = t;
               const $recur1 = tpls;
               const $recur2 = i + 1;
@@ -1666,20 +1674,12 @@ const foldHeadFrom = (t: Ty, tpls: FoldTemplate[], i: number): Option<[string, T
               $i = $recur2;
               continue;
             }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "None") {
-            const $recur0 = t;
-            const $recur1 = tpls;
-            const $recur2 = i + 1;
-            $t = $recur0;
-            $tpls = $recur1;
-            $i = $recur2;
-            continue;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return None as Option<[string, Ty[]]>;
     }
   }
 };

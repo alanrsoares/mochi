@@ -20,7 +20,6 @@ import {
   Some,
   _Array_contains,
   _Array_flatMap,
-  _Array_get,
   _Map_get,
   _Map_set,
   _Option_match,
@@ -318,41 +317,41 @@ const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
   let seen: Map<string, boolean> = new Map<string, boolean>();
   let errors: PErr[] = [] as PErr[];
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, names);
-      if ($loopMatch._tag === "None") {
-        return errors;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: n } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < names.length) {
+      {
+        const $loopMatch = names[i];
         {
-          const $loopMatch = _Map_get(n.name, seen);
-          if ($loopMatch._tag === "None") {
-            const $recur0: number = i + 1;
-            const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
-            const $recur2: PErr[] = errors;
-            i = $recur0;
-            seen = $recur1;
-            errors = $recur2;
-            continue;
+          const n = $loopMatch;
+          {
+            const $loopMatch = _Map_get(n.name, seen);
+            if ($loopMatch._tag === "None") {
+              const $recur0: number = i + 1;
+              const $recur1: Map<string, boolean> = _Map_set(n.name, n.ctor, seen);
+              const $recur2: PErr[] = errors;
+              i = $recur0;
+              seen = $recur1;
+              errors = $recur2;
+              continue;
+            }
+            if ($loopMatch._tag === "Some") {
+              const { value: prevCtor } = $loopMatch;
+              const $recur0: number = i + 1;
+              const $recur1: Map<string, boolean> = seen;
+              const $recur2: PErr[] =
+                prevCtor && n.ctor
+                  ? errors
+                  : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
+              i = $recur0;
+              seen = $recur1;
+              errors = $recur2;
+              continue;
+            }
+            throw new Error("non-exhaustive match");
           }
-          if ($loopMatch._tag === "Some") {
-            const { value: prevCtor } = $loopMatch;
-            const $recur0: number = i + 1;
-            const $recur1: Map<string, boolean> = seen;
-            const $recur2: PErr[] =
-              prevCtor && n.ctor
-                ? errors
-                : [...errors, checkErr(`duplicate top-level name '${n.name}'`, n.span)];
-            i = $recur0;
-            seen = $recur1;
-            errors = $recur2;
-            continue;
-          }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return errors;
     }
   }
 };

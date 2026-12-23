@@ -20,7 +20,6 @@ import {
   None,
   Some,
   _Array_flatMap,
-  _Array_get,
   _Map_get,
   _Option_isSome,
   _Option_mapOr,
@@ -418,51 +417,51 @@ const boundNamesFrom = (
       stmts = $stmts,
       i = $i,
       acc = $acc;
-    {
-      const $loopMatch = _Array_get(i, stmts);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: s } = $loopMatch;
-        const $recur0 = valueRefs;
-        const $recur1 = stmts;
-        const $recur2 = i + 1;
-        const $recur3 = ((_v) =>
-          _v._tag === "SLet"
-            ? (({ name }) => _Set_add(name, acc))(_v)
-            : _v._tag === "SExtern"
+    if (Number.isInteger(i) && i >= 0 && i < stmts.length) {
+      {
+        const $loopMatch = stmts[i];
+        {
+          const s = $loopMatch;
+          const $recur0 = valueRefs;
+          const $recur1 = stmts;
+          const $recur2 = i + 1;
+          const $recur3 = ((_v) =>
+            _v._tag === "SLet"
               ? (({ name }) => _Set_add(name, acc))(_v)
-              : _v._tag === "SType"
-                ? (({ ctors, exported }) =>
-                    _Set_union(
-                      acc,
-                      _Set_fromArray(
-                        map(
-                          (c: Ctor) => c.name,
-                          filter((c: Ctor) => exported || _Set_has(c.name, valueRefs), ctors),
+              : _v._tag === "SExtern"
+                ? (({ name }) => _Set_add(name, acc))(_v)
+                : _v._tag === "SType"
+                  ? (({ ctors, exported }) =>
+                      _Set_union(
+                        acc,
+                        _Set_fromArray(
+                          map(
+                            (c: Ctor) => c.name,
+                            filter((c: Ctor) => exported || _Set_has(c.name, valueRefs), ctors),
+                          ),
                         ),
-                      ),
-                    ))(_v)
-                : _v._tag === "SImport"
-                  ? (({ names }) =>
-                      _Set_union(acc, _Set_fromArray(map((n: Name) => n.name, names))))(_v)
-                  : _v._tag === "SImportNs"
-                    ? (({ alias }) => _Set_add(alias.name, acc))(_v)
-                    : _v._tag === "SError"
-                      ? acc
-                      : _v._tag === "SExpr"
+                      ))(_v)
+                  : _v._tag === "SImport"
+                    ? (({ names }) =>
+                        _Set_union(acc, _Set_fromArray(map((n: Name) => n.name, names))))(_v)
+                    : _v._tag === "SImportNs"
+                      ? (({ alias }) => _Set_add(alias.name, acc))(_v)
+                      : _v._tag === "SError"
                         ? acc
-                        : (() => {
-                            throw new Error("non-exhaustive match");
-                          })())(s);
-        $valueRefs = $recur0;
-        $stmts = $recur1;
-        $i = $recur2;
-        $acc = $recur3;
-        continue;
+                        : _v._tag === "SExpr"
+                          ? acc
+                          : (() => {
+                              throw new Error("non-exhaustive match");
+                            })())(s);
+          $valueRefs = $recur0;
+          $stmts = $recur1;
+          $i = $recur2;
+          $acc = $recur3;
+          continue;
+        }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };

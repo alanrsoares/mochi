@@ -166,60 +166,60 @@ const printsFrom = (
   acc: { shown: string; name: string }[],
 ): { shown: string; name: string }[] => {
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, keys);
-      if ($loopMatch._tag === "None") {
-        return acc;
-      }
-      if ($loopMatch._tag === "Some") {
-        const { value: key } = $loopMatch;
+    if (Number.isInteger(i) && i >= 0 && i < keys.length) {
+      {
+        const $loopMatch = keys[i];
         {
-          const $loopMatch = _Map_get(key, aliases);
-          if ($loopMatch._tag === "None") {
-            const $recur0 = keys;
-            const $recur1 = aliases;
-            const $recur2 = i + 1;
-            const $recur3 = acc;
-            keys = $recur0;
-            aliases = $recur1;
-            i = $recur2;
-            acc = $recur3;
-            continue;
-          }
-          if ($loopMatch._tag === "Some") {
-            const { value: info } = $loopMatch;
-            {
-              const $loopMatch = shownOfAlias(info, aliases);
-              if ($loopMatch._tag === "None") {
-                const $recur0 = keys;
-                const $recur1 = aliases;
-                const $recur2 = i + 1;
-                const $recur3 = acc;
-                keys = $recur0;
-                aliases = $recur1;
-                i = $recur2;
-                acc = $recur3;
-                continue;
-              }
-              if ($loopMatch._tag === "Some") {
-                const { value: shown } = $loopMatch;
-                const $recur0 = keys;
-                const $recur1 = aliases;
-                const $recur2 = i + 1;
-                const $recur3 = insertPrint({ shown: shown, name: lastSeg(key) }, acc);
-                keys = $recur0;
-                aliases = $recur1;
-                i = $recur2;
-                acc = $recur3;
-                continue;
-              }
-              throw new Error("non-exhaustive match");
+          const key = $loopMatch;
+          {
+            const $loopMatch = _Map_get(key, aliases);
+            if ($loopMatch._tag === "None") {
+              const $recur0 = keys;
+              const $recur1 = aliases;
+              const $recur2 = i + 1;
+              const $recur3 = acc;
+              keys = $recur0;
+              aliases = $recur1;
+              i = $recur2;
+              acc = $recur3;
+              continue;
             }
+            if ($loopMatch._tag === "Some") {
+              const { value: info } = $loopMatch;
+              {
+                const $loopMatch = shownOfAlias(info, aliases);
+                if ($loopMatch._tag === "None") {
+                  const $recur0 = keys;
+                  const $recur1 = aliases;
+                  const $recur2 = i + 1;
+                  const $recur3 = acc;
+                  keys = $recur0;
+                  aliases = $recur1;
+                  i = $recur2;
+                  acc = $recur3;
+                  continue;
+                }
+                if ($loopMatch._tag === "Some") {
+                  const { value: shown } = $loopMatch;
+                  const $recur0 = keys;
+                  const $recur1 = aliases;
+                  const $recur2 = i + 1;
+                  const $recur3 = insertPrint({ shown: shown, name: lastSeg(key) }, acc);
+                  keys = $recur0;
+                  aliases = $recur1;
+                  i = $recur2;
+                  acc = $recur3;
+                  continue;
+                }
+                throw new Error("non-exhaustive match");
+              }
+            }
+            throw new Error("non-exhaustive match");
           }
-          throw new Error("non-exhaustive match");
         }
       }
-      throw new Error("non-exhaustive match");
+    } else {
+      return acc;
     }
   }
 };
@@ -231,22 +231,22 @@ const applyPrints: <A>(
   3,
   <A>(msg: string, prints: ({ shown: string; name: string } & A)[], i: number) => {
     while (true) {
-      {
-        const $loopMatch = _Array_get(i, prints);
-        if ($loopMatch._tag === "None") {
-          return msg;
+      if (Number.isInteger(i) && i >= 0 && i < prints.length) {
+        {
+          const $loopMatch = prints[i];
+          {
+            const p = $loopMatch;
+            const $recur0 = _Str_replace(p.shown, p.name, msg);
+            const $recur1 = prints;
+            const $recur2 = i + 1;
+            msg = $recur0;
+            prints = $recur1;
+            i = $recur2;
+            continue;
+          }
         }
-        if ($loopMatch._tag === "Some") {
-          const { value: p } = $loopMatch;
-          const $recur0 = _Str_replace(p.shown, p.name, msg);
-          const $recur1 = prints;
-          const $recur2 = i + 1;
-          msg = $recur0;
-          prints = $recur1;
-          i = $recur2;
-          continue;
-        }
-        throw new Error("non-exhaustive match");
+      } else {
+        return msg;
       }
     }
   },

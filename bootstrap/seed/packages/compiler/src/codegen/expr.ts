@@ -105,8 +105,10 @@ import {
   bindRuntime,
   bindTwin,
   callForm,
+  CfAt,
   CfChar,
   CfFold,
+  CfHas,
   CfHelper,
   CfInfix,
   CfNot,
@@ -378,21 +380,30 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
                 ? (({ _0: method, _1: absent, _2: index, _3: text }) =>
                     ((i: string) =>
                       ((s: string) =>
-                        `(${hostName(ctx, "Number")}.isInteger(${i}) && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})`)(
+                        `(${genInBounds(ctx, i, s)} ? ${s}.${method}(${i}) : ${absent})`)(
                         genMember(ctx, text),
                       ))(genExpr$(ctx, index)))(_v)
-                : _v._tag === "CfHelper"
-                  ? (({ _0: callee }) => applied(callee))(_v)
-                  : _v._tag === "CfPlain"
-                    ? _Option_match(
-                        overApplied(ctx, fn, args, origin),
-                        () => applied(genCalleeFor(ctx, fn, length(args))),
-                        (split) => split,
+                : _v._tag === "CfHas"
+                  ? (({ _0: index, _1: xs }) =>
+                      genInBounds(ctx, genExpr$(ctx, index), genMember(ctx, xs)))(_v)
+                  : _v._tag === "CfAt"
+                    ? (({ _0: index, _1: xs }) => `${genMember(ctx, xs)}[${genExpr$(ctx, index)}]`)(
+                        _v,
                       )
-                    : (() => {
-                        throw new Error("non-exhaustive match");
-                      })())(callForm(ctx, fn, args, origin));
+                    : _v._tag === "CfHelper"
+                      ? (({ _0: callee }) => applied(callee))(_v)
+                      : _v._tag === "CfPlain"
+                        ? _Option_match(
+                            overApplied(ctx, fn, args, origin),
+                            () => applied(genCalleeFor(ctx, fn, length(args))),
+                            (split) => split,
+                          )
+                        : (() => {
+                            throw new Error("non-exhaustive match");
+                          })())(callForm(ctx, fn, args, origin));
 };
+const genInBounds = (ctx: GCtx, i: string, xs: string): string =>
+  `${hostName(ctx, "Number")}.isInteger(${i}) && ${i} >= 0 && ${i} < ${xs}.length`;
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>
     _v.length === 0

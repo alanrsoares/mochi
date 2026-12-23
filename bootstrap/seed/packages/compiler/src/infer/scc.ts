@@ -17,7 +17,6 @@ import {
   _Map_getOr,
   _Map_has,
   _Map_set,
-  _Option_match,
   _PMap,
   _PSet,
   _P_MIN,
@@ -83,21 +82,21 @@ const indexOfFrom: <A>(v: A, xs: A[], i: number) => number = _curry(
   <A>(v: A, xs: A[], i: number) => {
     let j: number = i;
     while (true) {
-      {
-        const $loopMatch = _Array_get(j, xs);
-        if ($loopMatch._tag === "None") {
-          return -1;
-        }
-        if ($loopMatch._tag === "Some") {
-          const { value: x } = $loopMatch;
-          if (eq(x, v)) {
-            return j;
-          } else {
-            j = j + 1;
-            continue;
+      if (Number.isInteger(j) && j >= 0 && j < xs.length) {
+        {
+          const $loopMatch = xs[j];
+          {
+            const x = $loopMatch;
+            if (eq(x, v)) {
+              return j;
+            } else {
+              j = j + 1;
+              continue;
+            }
           }
         }
-        throw new Error("non-exhaustive match");
+      } else {
+        return -1;
       }
     }
   },

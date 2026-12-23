@@ -9,7 +9,6 @@ import {
   None,
   Some,
   _Array_flatMap,
-  _Array_get,
   _List_concat,
   _Option_match,
   _PSet,
@@ -56,24 +55,24 @@ const loopParamErrors: <C, D>(
   let seen: Set<string> = _Set_fromArray([] as string[]);
   let errors = [] as PErr[];
   while (true) {
-    {
-      const $loopMatch = _Array_get(i, params);
-      if ($loopMatch._tag === "None") {
-        return errors;
+    if (Number.isInteger(i) && i >= 0 && i < params.length) {
+      {
+        const $loopMatch = params[i];
+        {
+          const p = $loopMatch;
+          const $recur0: number = i + 1;
+          const $recur1: Set<string> = _Set_add(p.name, seen);
+          const $recur2 = _Set_has(p.name, seen)
+            ? [...errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)]
+            : errors;
+          i = $recur0;
+          seen = $recur1;
+          errors = $recur2;
+          continue;
+        }
       }
-      if ($loopMatch._tag === "Some") {
-        const { value: p } = $loopMatch;
-        const $recur0: number = i + 1;
-        const $recur1: Set<string> = _Set_add(p.name, seen);
-        const $recur2 = _Set_has(p.name, seen)
-          ? [...errors, checkErr(`duplicate loop param '${p.name}'`, p.nameSpan)]
-          : errors;
-        i = $recur0;
-        seen = $recur1;
-        errors = $recur2;
-        continue;
-      }
-      throw new Error("non-exhaustive match");
+    } else {
+      return errors;
     }
   }
 };
