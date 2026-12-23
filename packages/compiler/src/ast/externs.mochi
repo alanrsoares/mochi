@@ -37,6 +37,14 @@ export let conventionOf = modName =>
         })
     : None
 
+/// Whether `import "<from>"` names a file that is not Mochi, such as
+/// `"./index.css"`: it has an extension that is not `.mochi`.
+export let isHostFile = from =>
+  let parts = Str.split("/", from) in
+  let file = Array.get(Array.length(parts) - 1, parts)
+    |> Option.unwrapOr(from) in
+    Str.contains(".", file) && !Str.endsWith(".mochi", file)
+
 /// The number of arrows in a signature (`a -> b -> c` has 2).
 export let arrowArity = te => switch te {
   | Ast.TyArrow(_, to, _) => 1 + arrowArity(to)

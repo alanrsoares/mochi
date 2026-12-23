@@ -71,9 +71,9 @@ type ReadFile = (path: string) => Promise<string>;
  */
 export type ListFiles = () => Promise<readonly string[]>;
 
-/** A relative `import` resolves as the graph loader resolves it; an extern names its file. */
-const relativeTarget = (path: string, spec: string, isExtern: boolean): string =>
-  resolve(dirname(path), isExtern ? spec : `${spec.replace(/\.mochi$/, "")}.mochi`);
+/** A relative `import` resolves as the graph loader resolves it; a host path names its file. */
+const relativeTarget = (path: string, spec: string, host: boolean): string =>
+  resolve(dirname(path), host ? spec : `${spec.replace(/\.mochi$/, "")}.mochi`);
 
 /** Relative import/extern module specifiers, including a possible extern member. */
 const relativeModuleSpecifiers = (src: string, path: string): RelativeModuleSpecifier[] => {
@@ -81,9 +81,9 @@ const relativeModuleSpecifiers = (src: string, path: string): RelativeModuleSpec
   const stmts = parseStmts(src);
   if (lexed._tag === "Err" || !stmts) return [];
   return moduleSpecifiers(lexed.value, [...stmts]).map(
-    ({ text, span, imported, importedSpan }) => ({
+    ({ text, span, imported, importedSpan, host }) => ({
       span,
-      targetPath: relativeTarget(path, text, imported._tag === "Some"),
+      targetPath: relativeTarget(path, text, host),
       ...(imported._tag === "Some" && importedSpan._tag === "Some"
         ? { externMember: { name: imported.value, span: importedSpan.value } }
         : {}),
@@ -289,7 +289,7 @@ const dependentsOf = async (
       if (!stmts) return;
       for (const st of stmts) {
         if (st._tag !== "SImport" && st._tag !== "SImportNs") continue;
-        const dep = await resolveImport(file, st.from);
+        const dep = resolveImport(file, st.from);
         const at = importers.get(dep);
         if (at) at.push(file);
         else importers.set(dep, [file]);

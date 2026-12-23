@@ -1,17 +1,19 @@
 import type { LocTok } from "../lexer/lexer";
-import type { Stmt } from "../ast/ast";
+import type { Name, Stmt } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 
 /**
  * A relative path as `text`, with the span of its string. `imported` is the
  * export that an extern takes, and `importedSpan` where the source spells it;
- * both are None for an import.
+ * both are None for an import. `host` says that the path names a host file, not a
+ * Mochi module.
  */
 export type ModuleSpecifier = {
   text: string;
   span: SpanAt;
   imported: Option<string>;
   importedSpan: Option<SpanAt>;
+  host: boolean;
 };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -27,9 +29,11 @@ import {
   _Str_startsWith,
   _curry,
   _keyOf,
+  eq,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
+import { isHostFile } from "../ast/externs";
 import * as Lexer from "../lexer/lexer";
 
 const stringIn = (toks: LocTok[], text: string, within: SpanAt): Option<SpanAt> =>
@@ -52,6 +56,7 @@ const specifierOf = (
   toks: LocTok[],
   text: string,
   imported: Option<string>,
+  host: boolean,
   within: SpanAt,
 ): ModuleSpecifier[] =>
   !_Str_startsWith(".", text)
@@ -65,6 +70,7 @@ const specifierOf = (
             span: span,
             imported: imported,
             importedSpan: _Option_flatMap((name: string) => stringIn(toks, name, within), imported),
+            host: host,
           },
         ],
       );
@@ -73,16 +79,22 @@ const moduleSpecifiers$ = (toks: LocTok[], stmts: Stmt[]): ModuleSpecifier[] =>
     const $match = stmt;
     switch ($match._tag) {
       case "SImport": {
-        const { from, span: sp } = $match;
-        return specifierOf(toks, from, None as Option<string>, sp);
+        const { names, from, span: sp } = $match;
+        return specifierOf(
+          toks,
+          from,
+          None as Option<string>,
+          eq(names, [] as Name[]) && isHostFile(from),
+          sp,
+        );
       }
       case "SImportNs": {
         const { from, span: sp } = $match;
-        return specifierOf(toks, from, None as Option<string>, sp);
+        return specifierOf(toks, from, None as Option<string>, false, sp);
       }
       case "SExtern": {
         const { module: from, imported, span: sp } = $match;
-        return specifierOf(toks, from, Some(imported) as Option<string>, sp);
+        return specifierOf(toks, from, Some(imported) as Option<string>, true, sp);
       }
       default: {
         return [] as ModuleSpecifier[];

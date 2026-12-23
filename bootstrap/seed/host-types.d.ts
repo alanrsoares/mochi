@@ -392,6 +392,7 @@ export type ModuleSpecifier = {
   span: SpanAt;
   imported: Option<string>;
   importedSpan: Option<SpanAt>;
+  host: boolean;
 };
 export type MemberTrigger = {
   receiver: string;

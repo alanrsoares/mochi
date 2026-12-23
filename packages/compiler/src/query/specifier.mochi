@@ -2,16 +2,19 @@
 // links and go-to-definition. The host resolves each path to a file.
 
 import * as Ast from "../ast/ast.mochi"
+import { isHostFile } from "../ast/externs.mochi"
 import * as Lexer from "../lexer/lexer.mochi"
 
 /// A relative path as `text`, with the span of its string. `imported` is the
 /// export that an extern takes, and `importedSpan` where the source spells it;
-/// both are None for an import.
+/// both are None for an import. `host` says that the path names a host file, not a
+/// Mochi module.
 export type ModuleSpecifier = {
   text: string,
   span: Ast.Span,
   imported: Option<string>,
-  importedSpan: Option<Ast.Span>
+  importedSpan: Option<Ast.Span>,
+  host: bool
 }
 
 // The span of the first string literal with value `text` inside `within`.
@@ -23,7 +26,7 @@ let stringIn : [Lexer.LocTok] -> string -> Ast.Span -> Option<Ast.Span> = (toks,
     })
     |> Option.map(t => { start: t.start, end: t.end })
 
-let specifierOf : [Lexer.LocTok] -> string -> Option<string> -> Ast.Span -> [ModuleSpecifier] = (toks, text, imported, within) =>
+let specifierOf : [Lexer.LocTok] -> string -> Option<string> -> bool -> Ast.Span -> [ModuleSpecifier] = (toks, text, imported, host, within) =>
   !Str.startsWith(".", text)
     ? []
     : switch stringIn(toks, text, within) {
@@ -34,7 +37,8 @@ let specifierOf : [Lexer.LocTok] -> string -> Option<string> -> Ast.Span -> [Mod
             span,
             imported,
             importedSpan: imported
-              |> Option.flatMap(name => stringIn(toks, name, within))
+              |> Option.flatMap(name => stringIn(toks, name, within)),
+            host
           }
         ]
     }
@@ -43,12 +47,19 @@ let specifierOf : [Lexer.LocTok] -> string -> Option<string> -> Ast.Span -> [Mod
 export let moduleSpecifiers : [Lexer.LocTok] -> [Ast.Stmt] -> [ModuleSpecifier] = (toks, stmts) =>
   stmts
     |> Array.flatMap(stmt => switch stmt {
-      | Ast.SImport(_, from, sp) => specifierOf(toks, from, None, sp)
-      | Ast.SImportNs(_, from, sp) => specifierOf(toks, from, None, sp)
+      | Ast.SImport(names, from, sp) => specifierOf(
+          toks,
+          from,
+          None,
+          names == [] && isHostFile(from),
+          sp
+        )
+      | Ast.SImportNs(_, from, sp) => specifierOf(toks, from, None, false, sp)
       | Ast.SExtern(_, _, _, _, from, imported, _, _, _, sp) => specifierOf(
           toks,
           from,
           Some(imported),
+          true,
           sp
         )
       | _ => []

@@ -98,6 +98,7 @@ let typeBodyD = (ctx: Print.FmtCtx, ctors, alias, aliasType) => switch (alias, a
 let exported = isExported => isExported ? "export " : ""
 
 let stmtD = (ctx: Print.FmtCtx, unit: StmtUnit) => switch unit.stmt {
+  | Ast.SImport([], from, _) => txt("import ${strLit(from)}")
   | Ast.SImport(names, from, _) => group(
       cat(
         [

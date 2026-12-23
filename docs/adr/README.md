@@ -304,6 +304,7 @@ What else was on the table and why not.
 | [0270](0270-a-lambda-returns-its-annotated-type.md) | A lambda returns its annotated type | Accepted |
 | [0271](0271-the-branches-of-a-child-may-differ.md) | The branches of a JSX child may differ | Accepted |
 | [0272](0272-a-let-statement-in-a-block.md) | A `let` statement in a block | Accepted |
+| [0273](0273-an-import-for-effects.md) | An import for effects | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

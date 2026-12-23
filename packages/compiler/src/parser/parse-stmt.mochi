@@ -301,20 +301,31 @@ let parseExtern = (toks, pos, head: DeclHead) =>
         ))
 
 // import { a, b } from "./mod"
+// import "./mod" — run the module, bind nothing (ADR 0273).
 // import * as Alias from "./mod" — whole module as a user namespace (ADR 0002).
 // `as` / `from` are contextual ids (still valid ids), like `in`.
 let parseImport = (toks, pos) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TImport, toks, pos) in
-    tokAt(toks, p).tok == TStar
-      ? let? p1 = expectWord("as", "in namespace import", toks, p + 1) in
-      let? (alias, p2) = expectId(toks, p1) in
-      let? (path, p3) = parseFrom(toks, p2) in
-        Ok((Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3))
-      : let? p1 = expectTok(TLbrace, toks, p) in
-      let? (names, p2) = listTo(TRbrace, expectId, toks, p1) in
-      let? (path, p3) = parseFrom(toks, p2) in
-        Ok((Ast.SImport(names, path, toEnd(start, toks, p3)), p3))
+    switch tokAt(toks, p).tok {
+      | TStr(from) => Ok((
+          Ast.SImport([], from, toEnd(start, toks, p + 1)),
+          p + 1
+        ))
+      | TStar => let? p1 = expectWord(
+          "as",
+          "in namespace import",
+          toks,
+          p + 1
+        ) in
+        let? (alias, p2) = expectId(toks, p1) in
+        let? (path, p3) = parseFrom(toks, p2) in
+          Ok((Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3))
+      | _ => let? p1 = expectTok(TLbrace, toks, p) in
+        let? (names, p2) = listTo(TRbrace, expectId, toks, p1) in
+        let? (path, p3) = parseFrom(toks, p2) in
+          Ok((Ast.SImport(names, path, toEnd(start, toks, p3)), p3))
+    }
 
 let parseFrom = (toks, pos) =>
   let? p = expectWord("from", "in import", toks, pos) in expectStr(toks, p)

@@ -519,39 +519,43 @@ const parseImport = (toks: LocTok[], pos: number): Result<[Stmt, number], PErr> 
   const start: SpanAt = spanOf(tokAt(toks, pos));
   return _Result_flatMap(
     (p) =>
-      tokAt(toks, p).tok._tag === "TStar"
-        ? _Result_flatMap(
-            (p1) =>
-              _Result_flatMap(
-                ([alias, p2]) =>
+      ((_v) =>
+        _v._tag === "TStr"
+          ? (({ value: from }) =>
+              Ok(
+                _tuple(Ast.SImport([] as Name[], from, toEnd(start, toks, p + 1)), p + 1),
+              ) as Result<[Stmt, number], PErr>)(_v)
+          : _v._tag === "TStar"
+            ? _Result_flatMap(
+                (p1) =>
                   _Result_flatMap(
-                    ([path, p3]) =>
-                      Ok(_tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3)) as Result<
-                        [Stmt, number],
-                        PErr
-                      >,
-                    parseFrom(toks, p2),
+                    ([alias, p2]) =>
+                      _Result_flatMap(
+                        ([path, p3]) =>
+                          Ok(
+                            _tuple(Ast.SImportNs(alias, path, toEnd(start, toks, p3)), p3),
+                          ) as Result<[Stmt, number], PErr>,
+                        parseFrom(toks, p2),
+                      ),
+                    expectId(toks, p1),
                   ),
-                expectId(toks, p1),
-              ),
-            expectWord("as", "in namespace import", toks, p + 1),
-          )
-        : _Result_flatMap(
-            (p1) =>
-              _Result_flatMap(
-                ([names, p2]) =>
+                expectWord("as", "in namespace import", toks, p + 1),
+              )
+            : _Result_flatMap(
+                (p1) =>
                   _Result_flatMap(
-                    ([path, p3]) =>
-                      Ok(_tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3)) as Result<
-                        [Stmt, number],
-                        PErr
-                      >,
-                    parseFrom(toks, p2),
+                    ([names, p2]) =>
+                      _Result_flatMap(
+                        ([path, p3]) =>
+                          Ok(
+                            _tuple(Ast.SImport(names, path, toEnd(start, toks, p3)), p3),
+                          ) as Result<[Stmt, number], PErr>,
+                        parseFrom(toks, p2),
+                      ),
+                    listTo(TRbrace as Tok, expectId, toks, p1),
                   ),
-                listTo(TRbrace as Tok, expectId, toks, p1),
-              ),
-            expectTok(TLbrace as Tok, toks, p),
-          ),
+                expectTok(TLbrace as Tok, toks, p),
+              ))(tokAt(toks, p).tok),
     expectTok(TImport as Tok, toks, pos),
   );
 };

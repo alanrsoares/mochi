@@ -511,3 +511,8 @@ to the following binding and surface in hover and `.d.ts`, and namespace imports
 A named import does not leak sibling constructors; `import * as S` does not
 seed bare `| Circle` — write `| S.Circle`. Fast pipe `->` is method-call tight
 (tighter than `++` / `+` / `*`); `|>` stays pipeline-loose ([ADR 0073](adr/0073-fast-pipe-precedence.md)).
+
+`import "./start"` runs a module and binds no name. A path with an extension that is not
+`.mochi`, such as `import "./index.css"`, names a host file: the output imports it in the
+same place, and a build for WebAssembly is an error
+([ADR 0273](adr/0273-an-import-for-effects.md)).

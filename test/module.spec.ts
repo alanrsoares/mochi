@@ -361,3 +361,28 @@ test('a "use open" entry does not reuse its lenient dependency inference', async
   );
   expect(asEntry.some((d) => d.message.includes("hostGlobal"))).toBe(true);
 });
+
+// ADR 0273: `import "./x"` runs a file and binds nothing.
+test("an import for effects keeps its place and its host path", async () => {
+  const files = {
+    "/p/start.mochi": 'extern log : string -> () = global "console" "log"\nlog("start")\n',
+    "/p/a.mochi": "export let a = 1\n",
+    "/p/main.mochi":
+      'import "./setup.js"\nimport "./start"\nimport { a } from "./a"\nimport "./index.css"\nimport "@scope/pkg/theme.css"\nexport let b = a\n',
+  };
+  const outs = unwrapOk(build(files, "/p/main.mochi"));
+  expect(outs.map((o) => o.path)).toEqual(["/p/start.mochi", "/p/a.mochi", "/p/main.mochi"]);
+  expect(jsFor(outs, "main.mochi")).toStartWith(
+    'import "./setup.js";\nimport "./start.js";\nimport { a } from "./a.js";\nimport "./index.css";\nimport "@scope/pkg/theme.css";\n',
+  );
+  expect(await diagnose(files, "/p/main.mochi")).toEqual([]);
+});
+
+test("an import for effects reads the module that it names", async () => {
+  const files = { "/p/bad.mochi": 'let x = 1 + "a"\n', "/p/main.mochi": 'import "./bad"\n' };
+  expect(unwrapErr(build(files, "/p/main.mochi"))[0]!.message).toContain("cannot unify");
+  const missing = build({ "/p/main.mochi": 'import "./none"\n' }, "/p/main.mochi");
+  expect(unwrapErr(missing)[0]!.message).toContain("cannot read module");
+  const [error] = await diagnose(files, "/p/main.mochi");
+  expect(error!.message).toContain("module './bad' failed to compile");
+});

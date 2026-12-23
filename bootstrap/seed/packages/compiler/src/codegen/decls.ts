@@ -32,7 +32,7 @@ import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { jsStringLit } from "./literals";
 import { keysOf } from "../ast/ctors";
-import { arrowArity, conventionOf, hostArity, takesUnit } from "../ast/externs";
+import { arrowArity, conventionOf, hostArity, isHostFile, takesUnit } from "../ast/externs";
 import { hook2 } from "./gen-ctx";
 /**
  * `k0: T0, k1: T1` — a typed factory's parameter list.
@@ -349,28 +349,30 @@ const rewriteImportPath = (from: string, ext: string): string => {
   const bare: string = stripAlExt(from);
   return _Str_startsWith("./", bare) || _Str_startsWith("../", bare) ? `${bare}${ext}` : bare;
 };
-const genImport$ = (s: Stmt, ext: string): string => {
-  const $match = s;
-  switch ($match._tag) {
-    case "SImport": {
-      const { names, from } = $match;
-      const nameList: string = _Str_join(
-        ", ",
-        map((n: Name) => n.name, names),
-      );
-      const path: string = rewriteImportPath(from, ext);
-      return `import { ${nameList} } from ${jsStringLit(path)};`;
-    }
-    case "SImportNs": {
-      const { alias, from } = $match;
-      const path: string = rewriteImportPath(from, ext);
-      return `import * as ${alias.name} from ${jsStringLit(path)};`;
-    }
-    default: {
-      return "";
-    }
-  }
-};
+const genImport$ = (s: Stmt, ext: string): string =>
+  ((_v) =>
+    _v._tag === "SImport" && _v.names.length === 0
+      ? (({ from }) =>
+          ((path: string) => `import ${jsStringLit(path)};`)(
+            isHostFile(from) ? from : rewriteImportPath(from, ext),
+          ))(_v as Extract<Stmt, { _tag: "SImport" }>)
+      : _v._tag === "SImport"
+        ? (({ names, from }) =>
+            ((nameList: string) =>
+              ((path: string) => `import { ${nameList} } from ${jsStringLit(path)};`)(
+                rewriteImportPath(from, ext),
+              ))(
+              _Str_join(
+                ", ",
+                map((n: Name) => n.name, names),
+              ),
+            ))(_v)
+        : _v._tag === "SImportNs"
+          ? (({ alias, from }) =>
+              ((path: string) => `import * as ${alias.name} from ${jsStringLit(path)};`)(
+                rewriteImportPath(from, ext),
+              ))(_v)
+          : "")(s);
 export const genImport: _Curry<[s: Stmt, ext: string], string> = _curry(2, genImport$);
 const declCurries$ = (ctx: GCtx, s: Stmt): boolean => {
   const $match = s;

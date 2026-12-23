@@ -46,6 +46,19 @@ import * as Shapes from "./shapes"
 export let label : Shapes.Shape -> string = shape => "area ${show(Shapes.area(shape))}"
 ```
 
+## Import a file for its effects
+
+`import` with only a path runs the file and gives you no names. It works for a Mochi module, and for a stylesheet or a JavaScript file:
+
+```mochi
+import "./start"
+import "./index.css"
+```
+
+A path with an extension other than `.mochi` goes to the output as you wrote it. Your bundler or your runtime loads that file. The imports in the output have the same order as in the source.
+
+TypeScript checks these imports too. With Vite, `vite/client` has the types for stylesheets.
+
 ## Rules
 
 - Each top-level name is declared once in a file. An import counts as a declaration.

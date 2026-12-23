@@ -408,6 +408,8 @@ export type SeedModule = {
     Result<string, MErr>
   >;
   loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], Stamped>>;
+  importPath: HostFn<[importer: string, from: string, bare: boolean], Option<string>>;
+  importPaths: HostFn<[importer: string, stmts: Stmt[]], [string, string][]>;
   freshWasmCache: () => WasmCache;
   compileGraphWasmCached: HostFn<
     [cache: WasmCache, graph: Loaded[], opts: Opts],

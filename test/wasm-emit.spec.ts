@@ -2399,6 +2399,20 @@ export let area = s => switch s { | Circle(r) => 3 * sq(r) | Rect(w, h) => w * h
 export let twice = (f, x) => f(f(x))
 export let down = n => n <= 0 ? 0 : down(n - 1)`;
 
+// ADR 0273: a wasm module has no host file to load.
+test("an import for effects links a Mochi module and rejects a host file", () => {
+  const files = {
+    "a.mochi": "export let a = 1\n",
+    "main.mochi": 'import "./a"\nexport let f = (n: number) => n + 1\n',
+    "css.mochi": 'import "./a"\nimport "./index.css"\nexport let f = (n: number) => n\n',
+  };
+  expect(graphExports(files, "main.mochi").f!(1)).toBe(2);
+  const r = buildGraph(files, "css.mochi");
+  expect(r._tag === "Err" && r.error.map((e) => e.message)).toEqual([
+    expect.stringContaining("wasm: cannot import './index.css', which is not a Mochi module"),
+  ]);
+});
+
 // A rebuild reuses each module whose source and imports stay the same (ADR 0233).
 test("a cached graph build infers only the edited modules again", () => {
   const dir = mkdtempSync(join(tmpdir(), "mochi-wasm-cache-"));

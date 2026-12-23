@@ -7,13 +7,19 @@ import {
   Some,
   _Array_contains,
   _Array_find,
+  _Array_get,
   _Option_map,
+  _Option_unwrapOr,
+  _Str_contains,
+  _Str_endsWith,
   _Str_length,
   _Str_slice,
+  _Str_split,
   _Str_startsWith,
   _curry,
   _keyOf,
   _tuple,
+  length,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
@@ -59,6 +65,15 @@ export const conventionOf: (modName: string) => Option<{ word: string; target: s
         _Array_find((w: string) => _Str_startsWith(conventionModule$(w, ""), modName), words),
       )
     : (None as Option<{ word: string; target: string }>);
+/**
+ * Whether `import "<from>"` names a file that is not Mochi, such as
+ * `"./index.css"`: it has an extension that is not `.mochi`.
+ */
+export const isHostFile: (from: string) => boolean = (from: string) => {
+  const parts: string[] = _Str_split("/", from);
+  const file: string = _Option_unwrapOr(from, _Array_get(length(parts) - 1, parts));
+  return _Str_contains(".", file) && !_Str_endsWith(".mochi", file);
+};
 /**
  * The number of arrows in a signature (`a -> b -> c` has 2).
  */

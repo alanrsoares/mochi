@@ -69,11 +69,19 @@ test("moduleDefinitionAt opens an extern's host export", async () => {
 
 test("module path links cover each complete quoted specifier", () => {
   const src =
-    'import { point } from "./geometry.mochi"\nextern log : string -> string = "./host.mjs" "log"\n';
+    'import { point } from "./geometry.mochi"\nextern log : string -> string = "./host.mjs" "log"\nimport "./index.css"\nimport "./start"\n';
   const links = modulePathLinksAt(src, "/project/src/main.mochi");
   expect(links.map((link) => src.slice(link.span.start, link.span.end))).toEqual([
     '"./geometry.mochi"',
     '"./host.mjs"',
+    '"./index.css"',
+    '"./start"',
+  ]);
+  expect(links.map((link) => link.target.path)).toEqual([
+    "/project/src/geometry.mochi",
+    "/project/src/host.mjs",
+    "/project/src/index.css",
+    "/project/src/start.mochi",
   ]);
 });
 

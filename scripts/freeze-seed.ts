@@ -216,7 +216,7 @@ writeFileSync(
           },
           {
             file: "packages/compiler/src/module/load.ts",
-            names: ["loadGraphWith"],
+            names: ["loadGraphWith", "importPath", "importPaths"],
           },
           {
             file: "packages/compiler/src/module/wasm-graph.ts",

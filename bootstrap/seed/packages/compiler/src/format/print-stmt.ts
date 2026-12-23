@@ -215,77 +215,75 @@ const typeBodyD = (
             })())(_tuple(alias, aliasType));
 const exported: (isExported: boolean) => string = (isExported: boolean) =>
   isExported ? "export " : "";
-const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc => {
-  const $match = unit.stmt;
-  switch ($match._tag) {
-    case "SImport": {
-      const { names, from } = $match;
-      return group(
-        cat([
-          txt("import "),
-          braced(
-            "{",
-            "}",
-            map((n: Name) => txt(n.name), names),
-          ),
-          txt(` from ${strLit(from)}`),
-        ]),
-      );
-    }
-    case "SImportNs": {
-      const { alias, from } = $match;
-      return txt(`import * as ${alias.name} from ${strLit(from)}`);
-    }
-    case "SType": {
-      const { name, params, ctors, alias, aliasType, exported: isExported } = $match;
-      const opaque: boolean =
-        length(ctors) === 0 && _Option_isNone(alias) && _Option_isNone(aliasType);
-      const head: string = `${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}`;
-      return cat([
-        ..._Option_mapOr([] as Doc[], (tag: string) => [txt(tag), hardline], tagText(ctors)),
-        txt(head),
-        opaque ? txt("") : typeBodyD(ctx, ctors, alias, aliasType),
-      ]);
-    }
-    case "SExtern": {
-      const {
-        name,
-        params,
-        typeExpr: te,
-        module,
-        imported,
-        curried,
-        exported: isExported,
-      } = $match;
-      return txt(
-        `${exported(isExported)}${externText(name, params, te, module, imported, curried)}`,
-      );
-    }
-    case "SError": {
-      const { span: sp } = $match;
-      return verbatim(_Str_slice(sp.start, sp.end, ctx.src));
-    }
-    case "SExpr": {
-      const { value } = $match;
-      return exprD(ctx, value);
-    }
-    case "SLet": {
-      const { name, annot, value, exported: isExported } = $match;
-      const ann: string = _Option_match(
-        annot,
-        () => "",
-        (te) => ` : ${showTypeExpr(te)}`,
-      );
-      const binder: string = _Str_startsWith("$", name)
-        ? `{ ${_Str_join(", ", unit.fields)} }`
-        : `${name}${ann}`;
-      return assignD(ctx, `${exported(isExported)}let ${binder} =`, value);
-    }
-    default: {
-      throw new Error("non-exhaustive match");
-    }
-  }
-};
+const stmtD = (ctx: FmtCtx, unit: StmtUnit): Doc =>
+  ((_v) =>
+    _v._tag === "SImport" && _v.names.length === 0
+      ? (({ from }) => txt(`import ${strLit(from)}`))(_v as Extract<Stmt, { _tag: "SImport" }>)
+      : _v._tag === "SImport"
+        ? (({ names, from }) =>
+            group(
+              cat([
+                txt("import "),
+                braced(
+                  "{",
+                  "}",
+                  map((n: Name) => txt(n.name), names),
+                ),
+                txt(` from ${strLit(from)}`),
+              ]),
+            ))(_v)
+        : _v._tag === "SImportNs"
+          ? (({ alias, from }) => txt(`import * as ${alias.name} from ${strLit(from)}`))(_v)
+          : _v._tag === "SType"
+            ? (({ name, params, ctors, alias, aliasType, exported: isExported }) =>
+                ((opaque: boolean) =>
+                  ((head: string) =>
+                    cat([
+                      ..._Option_mapOr(
+                        [] as Doc[],
+                        (tag: string) => [txt(tag), hardline],
+                        tagText(ctors),
+                      ),
+                      txt(head),
+                      opaque ? txt("") : typeBodyD(ctx, ctors, alias, aliasType),
+                    ]))(
+                    `${exported(isExported)}${opaque ? "extern " : ""}${typeHeadText(name, params)}`,
+                  ))(length(ctors) === 0 && _Option_isNone(alias) && _Option_isNone(aliasType)))(_v)
+            : _v._tag === "SExtern"
+              ? (({
+                  name,
+                  params,
+                  typeExpr: te,
+                  module,
+                  imported,
+                  curried,
+                  exported: isExported,
+                }) =>
+                  txt(
+                    `${exported(isExported)}${externText(name, params, te, module, imported, curried)}`,
+                  ))(_v)
+              : _v._tag === "SError"
+                ? (({ span: sp }) => verbatim(_Str_slice(sp.start, sp.end, ctx.src)))(_v)
+                : _v._tag === "SExpr"
+                  ? (({ value }) => exprD(ctx, value))(_v)
+                  : _v._tag === "SLet"
+                    ? (({ name, annot, value, exported: isExported }) =>
+                        ((ann: string) =>
+                          ((binder: string) =>
+                            assignD(ctx, `${exported(isExported)}let ${binder} =`, value))(
+                            _Str_startsWith("$", name)
+                              ? `{ ${_Str_join(", ", unit.fields)} }`
+                              : `${name}${ann}`,
+                          ))(
+                          _Option_match(
+                            annot,
+                            () => "",
+                            (te) => ` : ${showTypeExpr(te)}`,
+                          ),
+                        ))(_v)
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(unit.stmt);
 /**
  * Whether two newlines in `gap` have only blanks between them. Any run of blank
  * lines collapses to one; a doc comment is not blank, so `let a\n/// d\nlet b`
