@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "5347e9a60c70c39d2fa72c6b7005043609e17ec6",
+  "sourceRevision": "31962e111d3aee225069f9fdb1770b648684d301",
   "emitted": {
     "compile-host-types.d.ts": "195a5f33deab67ecefd768363515934ac049a6a8a0d506c072836dd1b84c34ba",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -19,7 +19,7 @@
     "packages/compiler/src/check/check.ts": "1772f89072c4df48818f0e72aa7fd5a74298c47a4aad8794f53ff5a706611cfd",
     "packages/compiler/src/check/loop-rules.ts": "b009e1fba36b920db46d5c13f2ffc062d208ece6064d3956f785127b01dc65dc",
     "packages/compiler/src/check/match-rules.ts": "0d57ba10aeddcc1590f4c71247c314b9ac51fdc3393bdf7f8306ed0277bdc474",
-    "packages/compiler/src/check/name-rules.ts": "3355982aa8d7684702295c6a7a30fc0715c249f717afb4c804568e50f26b9bc7",
+    "packages/compiler/src/check/name-rules.ts": "1fbc7abba8d6ef137fad0e1fb654fa94309496776a7aede31acfeb3c75e452e2",
     "packages/compiler/src/check/symbols.ts": "14b0645c91dc0cbb153ded90a5dd64cb1340430902be5c98856a043b6aae0c1d",
     "packages/compiler/src/check/type-rules.ts": "d7ab220e7e74383a30e8b28605826194242815f288b368c57d702fcabeff84c9",
     "packages/compiler/src/check/usefulness.ts": "b0480b12889df87c96384970110694617e1122970b2681c2c1d3f6d8dd4b0357",
@@ -142,7 +142,7 @@
     "packages/compiler/src/check/check.ts": "4a1675c4e2800e572d1f7cabb85d7ba80aa15e5b6a03534419b4a09eab49c9c0",
     "packages/compiler/src/check/loop-rules.ts": "c641e12d0ee0148e568d1176b6319b92da160b2691968b69dff38fde27816717",
     "packages/compiler/src/check/match-rules.ts": "001e9d76f7aa2b7ad02ba949b24e8d9e617178d5df1a21157be3764764e8c780",
-    "packages/compiler/src/check/name-rules.ts": "0b2d937b32fd0498ad7316551960992627975ef038bd622c2005982fb30fc1b3",
+    "packages/compiler/src/check/name-rules.ts": "5d68928d8e8f2cce9148b14a0a6b38276752047e4548d072b3db97f0af6abdae",
     "packages/compiler/src/check/symbols.ts": "fce9c9ee7e571b2681ef4748b53e366ef3dba62a1d038593e47c24bcefccacb4",
     "packages/compiler/src/check/type-rules.ts": "35245137cfc595964b01c6d9c7de6ae7e48139274603e124cea9d85a5fbd139e",
     "packages/compiler/src/check/usefulness.ts": "e5137b74e1c9f0482471529a6310081117b7773048c03ef73edbacfb1454742d",

@@ -66,8 +66,9 @@ test("a scan loop reads the host's Number", () =>
 test("a module that hides nothing has its helpers at the top", () =>
   lacks("globalThis", program("let r = Str.codeAt(0, \"A\")")))
 
-test("a module cannot bind globalThis", () =>
-  has(
-    "'globalThis' is a JavaScript reserved word",
-    errorOf("let globalThis = 1")
-  ))
+testEach("a module cannot bind globalThis", [
+  "let globalThis = 1",
+  "let f = (globalThis: number) => globalThis",
+  "import * as globalThis from \"./x.mochi\"",
+  "import { globalThis } from \"./x.mochi\""
+], src => has("'globalThis' is a JavaScript reserved word", errorOf(src)))

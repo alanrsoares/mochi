@@ -182,6 +182,11 @@ let stmtWordErrs = stmt => switch stmt {
       ...reservedInExpr(value)
     ]
   | Ast.SExpr(value, _) => reservedInExpr(value)
+  | Ast.SImport(names, _, _) => Array.flatMap(
+      n => reservedWord(n.name, n.span),
+      names
+    )
+  | Ast.SImportNs(alias, _, _) => reservedWord(alias.name, alias.span)
   | Ast.SExtern(name, nameSp, _, _, _, _, _, _, _, _) => reservedWord(
       name,
       nameSp

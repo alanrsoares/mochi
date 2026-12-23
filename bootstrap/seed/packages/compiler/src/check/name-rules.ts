@@ -251,6 +251,14 @@ const stmtWordErrs: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
       const { value } = $match;
       return reservedInExpr(value);
     }
+    case "SImport": {
+      const { names } = $match;
+      return _Array_flatMap((n: Name) => reservedWord(n.name, n.span), names);
+    }
+    case "SImportNs": {
+      const { alias } = $match;
+      return reservedWord(alias.name, alias.span);
+    }
     case "SExtern": {
       const { name, nameSpan: nameSp } = $match;
       return reservedWord(name, nameSp);
