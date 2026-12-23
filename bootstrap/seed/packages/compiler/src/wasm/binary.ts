@@ -1,7 +1,7 @@
 import type { WasmFnTy, WasmRep } from "./code";
 import type { WasmImport } from "./imports";
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi/compiler/runtime";
 
 import {
   None,
@@ -40,8 +40,12 @@ import {
   OwnTy,
   TyIndex,
 } from "./code";
-const section = (id: number, content: number[]): number[] =>
+const section$ = (id: number, content: number[]): number[] =>
   concat(concat([id], uleb(length(content))), content);
+/**
+ * One section: its id, its size and its content.
+ */
+export const section: _Curry<[id: number, content: number[]], number[]> = _curry(2, section$);
 const nameSection: (entries: [number, string][]) => number[] = (entries: [number, string][]) => {
   const names: number[] = vec(
     map(
@@ -58,7 +62,7 @@ const nameSection: (entries: [number, string][]) => number[] = (entries: [number
       entries,
     ),
   );
-  return section(0, concat(concat(concat(nameBytes("name"), [1]), uleb(length(names))), names));
+  return section$(0, concat(concat(concat(nameBytes("name"), [1]), uleb(length(names))), names));
 };
 const globalType: (rep: WasmRep) => number[] = (rep: WasmRep) => {
   const $match = rep;
@@ -179,7 +183,7 @@ export const encodeModule: <A, B, C>(
                 concat(
                   concat(
                     [0, 97, 115, 109, 1, 0, 0, 0],
-                    section(
+                    section$(
                       1,
                       vec(
                         concat(
@@ -197,7 +201,7 @@ export const encodeModule: <A, B, C>(
                   ),
                   firstFn === 0 && length(m.vals) === 0
                     ? ([] as number[])
-                    : section(
+                    : section$(
                         2,
                         vec(
                           concat(
@@ -243,7 +247,7 @@ export const encodeModule: <A, B, C>(
                         ),
                       ),
                 ),
-                section(
+                section$(
                   3,
                   vec(
                     map(
@@ -257,7 +261,7 @@ export const encodeModule: <A, B, C>(
               ),
               length(m.globals) === 0
                 ? ([] as number[])
-                : section(
+                : section$(
                     6,
                     vec(
                       map(
@@ -268,7 +272,7 @@ export const encodeModule: <A, B, C>(
                     ),
                   ),
             ),
-            section(
+            section$(
               7,
               vec(
                 map(
@@ -280,13 +284,13 @@ export const encodeModule: <A, B, C>(
               ),
             ),
           ),
-          _Option_mapOr([] as number[], (i: number) => section(8, uleb(i)), m.start),
+          _Option_mapOr([] as number[], (i: number) => section$(8, uleb(i)), m.start),
         ),
         length(m.refs) === 0
           ? ([] as number[])
-          : section(9, vec([concat([3, 0], vec(map(uleb, m.refs)))])),
+          : section$(9, vec([concat([3, 0], vec(map(uleb, m.refs)))])),
       ),
-      section(
+      section$(
         10,
         vec(map((f: { body: number[]; sig: WasmFnTy; name: string } & A) => f.body, m.fns)),
       ),

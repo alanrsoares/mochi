@@ -1,0 +1,307 @@
+// packages/compiler/src/wasm/portable-strings.mochi — wasm modules that give a compiled module its
+// string imports without a JS host (ADR 0224).
+//
+// The emitter keeps a string as an `externref` and imports the JS String
+// Builtins (`wasm:js-string`) and one global per literal (module `'`). Here a
+// string is a GC array of i16 code units, type 0, turned into an `externref`
+// with `extern.convert_any` and back with `any.convert_extern` and `ref.cast`.
+// `portable.ts` loads the modules and adds the `mochi:host` helpers.
+import { section } from "./binary.mochi"
+import {
+  RI32,
+  RRef,
+  arrCopy,
+  arrLen,
+  arrNewDefault,
+  arrNewFixed,
+  entry,
+  flat,
+  get,
+  indexed,
+  nameBytes,
+  refCast,
+  set,
+  sleb,
+  strName,
+  tee,
+  uleb,
+  vec
+} from "./code.mochi"
+
+let header = [0, 97, 115, 109, 1, 0, 0, 0]
+
+// (array (mut i16)), and the value types externref, (ref extern) and i32.
+let strType = [94, 119, 1]
+let ext = [111]
+let refExt = [100, 111]
+let i32 = [127]
+
+// Locals: a string array and an integer.
+let str = RRef(0)
+let int = RI32
+
+let i32Const = n => [65] ++ sleb(n)
+// 0xFB 0x1A any.convert_extern, then the cast; 0xFB 0x1B extern.convert_any.
+let unbox = [251, 26] ++ refCast(0)
+let box = [251, 27]
+let getUnit = [251, 13, 0]
+let newArr = arrNewDefault(0)
+let copy = arrCopy(0)
+
+let add = [106]
+let sub = [107]
+let eqz = [69]
+let ne = [71]
+let lt = [72]
+let gt = [74]
+let le = [76]
+let ge = [78]
+let select = [27]
+
+// `body` again and again until `exit` holds: `br_if 1` (0x0D) leaves the block
+// around the loop, `br 0` (0x0C) repeats.
+let loopUntil = (exit, body) =>
+  [2, 64, 3, 64] ++ exit ++ [13, 1] ++ body ++ [12, 0, 11, 11]
+
+// `x` clamped to [0, n]: `v = x < 0 ? 0 : x`, then `v > n ? n : v`.
+let clamp = (x, n) =>
+  let v = flat([i32Const(0), x, x, i32Const(0), lt, select]) in
+    flat([n, v, v, n, gt, select])
+
+// -1, 0 or 1 for two integers.
+let sign = (a, b) => flat([a, b, gt, a, b, lt, sub])
+
+let lengthOf = slot => get(slot) ++ arrLen
+
+// JS `substring`: both ends clamp to [0, length], and a start past the end
+// swaps them. Locals: 3 the array, 4 its length, 5 and 6 the ends, 7 the result.
+let substring = flat(
+  [
+    get(0),
+    unbox,
+    tee(3),
+    arrLen,
+    set(4),
+    clamp(get(1), get(4)),
+    set(5),
+    clamp(get(2), get(4)),
+    set(6),
+    // The smaller end, then the larger one.
+    get(5),
+    get(6),
+    get(5),
+    get(6),
+    le,
+    select,
+    get(6),
+    get(5),
+    get(5),
+    get(6),
+    le,
+    select,
+    set(6),
+    set(5),
+    get(6),
+    get(5),
+    sub,
+    newArr,
+    tee(7),
+    i32Const(0),
+    get(3),
+    get(5),
+    get(6),
+    get(5),
+    sub,
+    copy,
+    get(7),
+    box
+  ]
+)
+
+// Locals: 2 and 3 the arrays, 4 the first length, 5 the result.
+let concat = flat(
+  [
+    get(0),
+    unbox,
+    tee(2),
+    arrLen,
+    tee(4),
+    get(1),
+    unbox,
+    tee(3),
+    arrLen,
+    add,
+    newArr,
+    tee(5),
+    i32Const(0),
+    get(2),
+    i32Const(0),
+    get(4),
+    copy,
+    get(5),
+    get(4),
+    get(3),
+    i32Const(0),
+    lengthOf(3),
+    copy,
+    get(5),
+    box
+  ]
+)
+
+// -1, 0 or 1 by code units, then by length. Locals: 2 and 3 the arrays, 4 the
+// shorter length, 5 the index, 6 and 7 two code units.
+let compareUnits = flat(
+  [
+    get(0),
+    unbox,
+    set(2),
+    get(1),
+    unbox,
+    set(3),
+    lengthOf(2),
+    lengthOf(3),
+    lengthOf(2),
+    lengthOf(3),
+    lt,
+    select,
+    set(4),
+    loopUntil(
+      flat([get(5), get(4), ge]),
+      flat(
+        [
+          get(2),
+          get(5),
+          getUnit,
+          tee(6),
+          get(3),
+          get(5),
+          getUnit,
+          tee(7),
+          ne,
+          // An `if` that returns (0x0F) the sign of the first difference.
+          [4, 64],
+          sign(get(6), get(7)),
+          [15, 11],
+          get(5),
+          i32Const(1),
+          add,
+          set(5)
+        ]
+      )
+    ),
+    sign(lengthOf(2), lengthOf(3))
+  ]
+)
+
+// In index order: `equals` calls `compare`, function 4.
+let builtins = [
+  {
+    name: "length",
+    params: [ext],
+    result: i32,
+    locals: [],
+    code: flat([get(0), unbox, arrLen])
+  },
+  {
+    name: "charCodeAt",
+    params: [ext, i32],
+    result: i32,
+    locals: [],
+    code: flat([get(0), unbox, get(1), getUnit])
+  },
+  {
+    name: "substring",
+    params: [ext, i32, i32],
+    result: refExt,
+    locals: [str, int, int, int, str],
+    code: substring
+  },
+  {
+    name: "concat",
+    params: [ext, ext],
+    result: refExt,
+    locals: [str, str, int, str],
+    code: concat
+  },
+  {
+    name: "compare",
+    params: [ext, ext],
+    result: i32,
+    locals: [str, str, int, int, int, int],
+    code: compareUnits
+  },
+  {
+    name: "equals",
+    params: [ext, ext],
+    result: i32,
+    locals: [],
+    code: flat([get(0), get(1), [16, 4], eqz])
+  },
+  {
+    name: "fromCharCode",
+    params: [i32],
+    result: refExt,
+    locals: [],
+    code: flat([get(0), arrNewFixed(0, 1), box])
+  },
+  // 1 for a string: 0xFB 0x14 ref.test. Null and host values give 0, as JS
+  // `typeof x === "string"` does.
+  {
+    name: "test",
+    params: [ext],
+    result: i32,
+    locals: [],
+    code: get(0) ++ [251, 26, 251, 20, 0]
+  }
+]
+
+/// The `wasm:js-string` builtins a module uses, as a wasm module's bytes.
+export let portableStrings = () =>
+  flat(
+    [
+      header,
+      section(
+        1,
+        vec(
+          [
+            strType,
+            ...builtins |> map(f => [96] ++ vec(f.params) ++ vec([f.result]))
+          ]
+        )
+      ),
+      section(3, vec(indexed(builtins) |> map(((i, _)) => uleb(i + 1)))),
+      section(
+        7,
+        vec(
+          indexed(builtins)
+            |> map(((i, f)) => nameBytes(f.name) ++ [0] ++ uleb(i))
+        )
+      ),
+      section(10, vec(builtins |> map(f => entry(f.locals, f.code))))
+    ]
+  )
+
+// A (ref extern) constant: array.new_fixed of the code units, then
+// extern.convert_any.
+let literal = s =>
+  let units = Array.range(0, Str.length(s))
+    |> map(i => i32Const(Str.codeAt(i, s) |> Option.unwrapOr(0))) in
+    flat(
+      [refExt, [0], flat(units), arrNewFixed(0, Array.length(units)), box, [11]]
+    )
+
+/// The globals (module `'`) for string literals, as a wasm module's bytes.
+/// `texts` holds each literal once.
+export let portableLiterals = (texts: [string]) =>
+  flat(
+    [
+      header,
+      section(1, vec([strType])),
+      section(6, vec(texts |> map(literal))),
+      section(
+        7,
+        vec(indexed(texts) |> map(((i, s)) => strName(s) ++ [3] ++ uleb(i)))
+      )
+    ]
+  )

@@ -46,6 +46,7 @@ import * as ScopeQuery from "../query/scope";
 import * as SpecifierQuery from "../query/specifier";
 import * as TriggerQuery from "../query/trigger";
 import * as UnusedQuery from "../query/unused";
+import * as PortableStrings from "../wasm/portable-strings";
 import * as InferGraphQuery from "./infer-graph";
 const emitDts$ = (src: string, runtimeImport: string): Result<string, MErr[]> =>
   emitDtsText(src, runtimeImport);

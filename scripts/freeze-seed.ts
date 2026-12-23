@@ -138,6 +138,8 @@ writeFileSync(
     "runtimeAnnotation",
     "compileTargetsWith",
     "emitDtsTextWith",
+    "portableStrings",
+    "portableLiterals",
   ]
     .map((name) => `export declare const ${name}: SeedCompile["${name}"];`)
     .join("\n")}\n`,
@@ -178,6 +180,10 @@ writeFileSync(
           {
             file: "packages/compiler/src/dts/dts.ts",
             names: ["compileTargetsWith", "emitDtsTextWith"],
+          },
+          {
+            file: "packages/compiler/src/wasm/portable-strings.ts",
+            names: ["portableStrings", "portableLiterals"],
           },
         ],
       },
