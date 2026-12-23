@@ -1,7 +1,0 @@
-// An explicit prop contract checks every component call.
-type Props = { label: string, disabled: bool }
-let Button : Props -> VNode = props =>
-  <button disabled={props.disabled}>{props.label}</button>
-
-let app = <Button label="Save changes" disabled={false} />
-//  ^?

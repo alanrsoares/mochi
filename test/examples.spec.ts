@@ -810,14 +810,6 @@ test("annotated docs component sidecar names its Props alias (ADR 0055)", () => 
   expect(dts).not.toContain("Record<string, unknown>");
 });
 
-test("docs tour snippets compile (source of HighlightCode panels)", () => {
-  for (const name of ["variants", "records", "jsx"] as const) {
-    const src = read(`apps/docs/src/examples/${name}.mochi`);
-    const r = compile(src);
-    expect(isErr(r), `${name}.mochi: ${isErr(r) ? JSON.stringify(r.error) : ""}`).toBe(false);
-  }
-});
-
 test("docs playground presets emit every displayed target", () => {
   for (const name of ["jsx", "result", "task", "row-poly", "pipelines"] as const) {
     const src = read(`apps/docs/src/examples/presets/${name}.mochi`);

@@ -101,7 +101,7 @@ test("package import of plugin-preact hooks + plugin surfaces useState misuse", 
   const { resolve } = await import("node:path");
   const { preactPlugin } = await import("@mochi/plugin-preact");
   // Real monorepo path so createRequire walks to workspace node_modules.
-  const entry = resolve(import.meta.dir, "../apps/docs/src/components/HeroCarousel.mochi");
+  const entry = resolve(import.meta.dir, "../apps/docs/src/components/ColorSchemeToggle.mochi");
   const src = `
 import { useState } from "@mochi/plugin-preact/hooks"
 let bad = _ =>
@@ -118,7 +118,7 @@ test("same package import without preactPlugin leaves useRef unpinned", async ()
   const { readFile } = await import("node:fs/promises");
   const { resolve } = await import("node:path");
   const { preactPlugin } = await import("@mochi/plugin-preact");
-  const entry = resolve(import.meta.dir, "../apps/docs/src/components/HeroCarousel.mochi");
+  const entry = resolve(import.meta.dir, "../apps/docs/src/components/ColorSchemeToggle.mochi");
   const src = `
 import { useRef } from "@mochi/plugin-preact/hooks"
 let bad = _ =>
@@ -137,7 +137,7 @@ let bad = _ =>
 test("resolveImport maps @mochi/plugin-preact/hooks via package exports", async () => {
   const { resolve } = await import("node:path");
   const { resolveImport } = await import("@mochi/compiler/graph");
-  const importer = resolve(import.meta.dir, "../apps/docs/src/components/HeroCarousel.mochi");
+  const importer = resolve(import.meta.dir, "../apps/docs/src/components/ColorSchemeToggle.mochi");
   const hit = await resolveImport(importer, "@mochi/plugin-preact/hooks");
   expect(hit.endsWith("packages/plugin-preact/hooks.mochi")).toBe(true);
 });

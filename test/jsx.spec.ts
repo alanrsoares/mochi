@@ -125,7 +125,7 @@ describe("JSX syntax desugaring (ADR 0007)", () => {
 
   // Props row requires `children` (body reads props.children), but JSX puts
   // kids in h's 3rd arg — inferJsxCall must synthesize the field or unify
-  // false-fails with `missing field 'children'` (docs SyntaxPanel regression).
+  // false-fails with `missing field 'children'` (a regression in the docs).
   it("typechecks a component that reads props.children with JSX body kids", () => {
     const src = `
       let Panel = props => <div>{props.children}</div>

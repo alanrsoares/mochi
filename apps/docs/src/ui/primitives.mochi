@@ -30,83 +30,9 @@ export let BadgePulse = tw.aside(
 
 export let NavLink = tw.a("hover:text-fur-deep transition-colors")
 
-export let CtaPill = tw.a(
-  "inline-flex items-center gap-1.5 px-5 py-2.5 bg-fur hover:bg-fur/85"
-    ++ " text-on-fur font-bold rounded-full shadow-cta transition-colors"
-    ++ " focus-visible:outline-2 focus-visible:outline-bao"
-    ++ " focus-visible:outline-offset-2"
-)
-
-export let CmdChip = tw.div(
-  "px-4 py-2.5 border-2 border-line-strong rounded-full bg-foam text-mute flex"
-    ++ " items-center gap-2"
-)
-
-export let HeroStatus = tw.p(
-  "inline-flex items-center gap-2 font-mono text-2xs tracking-label uppercase"
-    ++ " text-mute bg-foam border-2 border-line rounded-full px-3 py-1"
-)
-
 export let SectionEyebrow = tw.div(
   "font-mono text-2xs text-fur-deep font-bold uppercase tracking-eyebrow"
 )
-
-export let SectionTitle = tw.h2(
-  "mt-2 text-2xl font-extrabold font-display tracking-tight text-ink"
-)
-
-export let InteropLabel = tw.div(
-  "font-mono text-2xs font-bold uppercase tracking-wider",
-  {
-    variants: {
-      $tone: {
-        fur: "text-fur-deep",
-        lavender: "text-lavender-deep",
-        plum: "text-plum",
-        ok: "text-ok"
-      }
-    },
-    defaultVariants: { $tone: "fur" }
-  }
-)
-
-export let SyntaxBar = tw.div(
-  "px-4 py-2.5 bg-peach border-b-2 border-line font-mono text-xs font-bold flex"
-    ++ " items-center justify-between",
-  {
-    variants: {
-      $tone: {
-        fur: "text-fur-deep",
-        plum: "text-plum",
-        lavender: "text-lavender-deep"
-      }
-    },
-    defaultVariants: { $tone: "fur" }
-  }
-)
-
-export let GhostPillBtn = tw.button(
-  "rounded-full border-2 border-line bg-foam px-3 py-1 font-mono text-2xs"
-    ++ " text-mute transition-colors hover:border-fur hover:text-ink"
-    ++ " focus-visible:outline-2 focus-visible:outline-bao"
-    ++ " focus-visible:outline-offset-2"
-)
-
-export let TypeHint = tw.div(
-  "my-1.5 ml-4 inline-flex max-w-[calc(100%-1rem)] items-start gap-2"
-    ++ " whitespace-normal wrap-break-word rounded-2xl border-2"
-    ++ " border-ok-border bg-ok-soft px-2.5 py-1 font-mono text-2xs text-ok"
-)
-
-export let CarouselNav = tw.button(
-  "hero-carousel__nav font-mono text-mute text-xs hover:text-ink"
-    ++ " focus-visible:outline-2 focus-visible:outline-fur"
-    ++ " focus-visible:outline-offset-2"
-)
-
-// Toggle chrome. cva's `true`/`false` variant keys are not mochi record labels,
-// so the on/off axis is a string union instead — checked in mochi now that
-// `$active` infers as `"on" | "off"` (ADR 0012 / Wave 7), not `string`.
 
 export let ThemeToggleBtn = tw.button(
   "inline-flex size-8 items-center justify-center rounded-full border-2"
@@ -115,17 +41,6 @@ export let ThemeToggleBtn = tw.button(
     ++ " focus-visible:outline-offset-2"
 )
 
-export let SegTab = tw.button(
-  "rounded-full px-3 py-1 font-mono font-semibold text-2xs transition-colors",
-  {
-    variants: {
-      $active: { on: "bg-fur text-on-fur", off: "text-mute hover:text-ink" }
-    },
-    defaultVariants: { $active: "off" }
-  }
-)
-
-/// Playground right-pane tabs (ReScript-style underline, not pills).
 export let PaneTab = tw.button(
   "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3"
     ++ " py-2.5 font-mono text-2xs font-semibold transition-colors",
@@ -164,31 +79,6 @@ export let StatusLabel = tw.span(
   }
 )
 
-export let CarouselDot = tw.button(
-  "h-2 rounded-full transition-all focus-visible:outline-2"
-    ++ " focus-visible:outline-fur focus-visible:outline-offset-2",
-  {
-    variants: {
-      $active: { on: "w-5 bg-fur", off: "w-2 bg-line-strong hover:bg-mute" }
-    },
-    defaultVariants: { $active: "off" }
-  }
-)
-
-/// Slide item inside the translated `hero-carousel__track`, not a stacked fade.
-export let CarouselImg = tw.img("h-full w-full shrink-0 object-cover")
-
-// Playground chrome. `ref` / `value` / handlers ride the open prop row and the
-// host forwardRef, so the editor overlay needs no hand-written TSX shim.
-
-export let DemoInput = tw.input(
-  "w-38 rounded-full border-2 border-line bg-foam px-3 py-1 font-mono text-ink"
-    ++ " text-xs placeholder:text-mute/70 focus:border-fur focus:outline-none"
-)
-
-/// `text-base sm:text-xs`: 16px on phones so iOS Safari does not zoom the
-/// focused textarea; mirror + overlay must use the same size or the ghost
-/// text drifts off the caret.
 export let EditorMirror = tw.pre(
   "pointer-events-none absolute inset-0 m-0 overflow-auto whitespace-pre p-4"
     ++ " font-mono font-normal text-ink text-base sm:text-xs tab-2"
@@ -209,26 +99,3 @@ export let DiagBox = tw.div(
 
 // Hover-token chrome. The host merges a `className` prop into the base classes,
 // so a token's own colour rides along without a `cn(...)` call site.
-
-export let HoverToken = tw.span(
-  "cursor-help rounded px-0.5 underline decoration-fur/40 underline-offset-4"
-    ++ " transition-colors hover:bg-fur-glow hover:decoration-fur-deep"
-)
-
-/// Viewport-anchored, not `absolute`: the syntax cards clip on `overflow-hidden`,
-/// so placement comes from the token's client rect and `fixed` escapes the clip.
-export let TooltipAnchor = tw.span(
-  "pointer-events-none fixed z-50 block w-max max-w-xs -translate-x-1/2",
-  {
-    variants: { $place: { top: "-translate-y-full", bottom: "" } },
-    defaultVariants: { $place: "top" }
-  }
-)
-
-/// `whitespace-normal` because tokens render inside a `<pre>` — inherited
-/// `white-space: pre` would defeat `max-w-xs` and run the type past the card.
-export let TooltipCard = tw.span(
-  "block whitespace-normal wrap-break-word rounded-panel border-2"
-    ++ " border-line-strong bg-foam p-2.5 font-mono text-2xs text-ink"
-    ++ " leading-tight shadow-soft"
-)

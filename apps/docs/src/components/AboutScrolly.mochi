@@ -8,8 +8,8 @@ import { useEffect, hookDeps0 } from "@mochi/plugin-preact/hooks"
 import { SectionEyebrow } from "../ui/primitives"
 
 import { aboutChapters, SPARK_TALK_URL } from "../lib/about-chapters"
-// Cleanup return stays OPAQUE (`a`, not `a -> b`) — extern arity counts the
-// whole arrow spine; see the HeroCarousel `startHeroTick` note.
+// The type of the cleanup is `A`, not `() -> ()`: the arity of an extern counts every
+// arrow, so an arrow here would make the call a partial application (issue #324).
 /// Returns an effect cleanup.
 extern startAboutScrollFx<A> : () -> A = "../lib/about-scrolly-fx" "startAboutScrollFx"
 

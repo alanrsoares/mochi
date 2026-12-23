@@ -153,6 +153,26 @@ html[data-theme="dark"] .site-grain::before {
   mix-blend-mode: soft-light;
 }
 
+/* The outputs on the landing page. The checked radio button shows its panel. */
+.compiled {
+  & [data-target] {
+    display: none;
+  }
+  &:has(#target-js:checked) [data-target="js"],
+  &:has(#target-ts:checked) [data-target="ts"],
+  &:has(#target-dts:checked) [data-target="dts"] {
+    display: block;
+  }
+  & input:checked + label {
+    border-color: var(--color-fur);
+    color: var(--color-ink);
+    font-weight: 600;
+  }
+  & input:focus-visible + label {
+    outline: 2px solid var(--color-fur);
+  }
+}
+
 /* Soft blob field — light peach/lavender; dark nebula blooms via --hero-wash-* */
 .hero-wash {
   background:
@@ -160,20 +180,6 @@ html[data-theme="dark"] .site-grain::before {
     radial-gradient(ellipse 55% 45% at 8% 85%, var(--hero-wash-b), transparent 55%),
     radial-gradient(ellipse 40% 35% at 40% 0%, var(--hero-wash-c), transparent 50%),
     var(--color-peach);
-}
-
-.hero-carousel__frame {
-  @apply rounded-frame border-2 border-line-strong bg-foam shadow-soft;
-}
-
-.panel {
-  @apply rounded-panel border-2 border-line bg-foam shadow-panel;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-carousel__track {
-    transition: none !important;
-  }
 }
 
 /* The text of a manual page: HTML from Markdown, which has no classes. */
@@ -197,6 +203,9 @@ html[data-theme="dark"] .site-grain::before {
     & h2 {
       margin-top: 2.6em;
       font-size: 1.5rem;
+    }
+    & > :first-child {
+      margin-top: 0;
     }
     & h3 {
       margin-top: 2em;

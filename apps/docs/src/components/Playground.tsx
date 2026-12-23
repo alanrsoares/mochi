@@ -6,7 +6,7 @@ import { presetEntries } from "../lib/playground/presets.mochi";
 import { clearPreview, renderPreview } from "../lib/playground/preview";
 import { persistAutorun, readAutorun } from "../lib/playground/session";
 import { EditorInput, EditorMirror, PaneTab } from "../ui/primitives.mochi";
-import { HighlightedCode } from "./HighlightCode";
+import { HighlightedCode } from "./HighlightedCode.mochi";
 import { Icon } from "./Icon";
 import { PlaygroundProblems } from "./PlaygroundProblems.mochi";
 import { PlaygroundExamples, PlaygroundRight } from "./PlaygroundRight.mochi";
@@ -338,7 +338,12 @@ export function Playground() {
         </div>
         {generated ? (
           <pre className="m-0 overflow-auto whitespace-pre bg-foam p-4 font-mono text-xs leading-5 [&>code]:min-w-max">
-            <HighlightedCode code={generated} lang={target.lang} overlay lineHeightPx={20} />
+            <HighlightedCode
+              code={generated}
+              lang={target.lang}
+              errorSpans={[]}
+              lineHeightPx={20}
+            />
           </pre>
         ) : (
           <p role="status" className="px-4 py-6 text-mute text-sm">
@@ -430,9 +435,7 @@ export function Playground() {
                     <HighlightedCode
                       code={code}
                       lang="mochi"
-                      enableTwoslash={false}
                       errorSpans={errorSpans}
-                      overlay
                       lineHeightPx={lineHeight}
                     />
                   </EditorMirror>
