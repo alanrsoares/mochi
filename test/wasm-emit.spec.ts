@@ -1151,6 +1151,25 @@ export let main = (x: number) => Array.length(g1) + x`;
     expect(ex.main?.(1)).toBe(24_902);
   }, 60_000);
 
+  test("a loop that ends with () is an effect", () => {
+    const src = `extern note : number -> () = "app:log" "note"
+let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
+export let f = (n: number) => {
+  times(n, i => note(i));
+  loop (i = 0) { i < 2 ? do { note(10 + i); recur(i + 1) } : () };
+  n
+}`;
+    const m = new WebAssembly.Module(bytesOf(src));
+    const calls: number[] = [];
+    const note = (n: number) => {
+      calls.push(n);
+    };
+    const fx = new WebAssembly.Instance(m, { ...wasmImports(m), "app:log": { note } })
+      .exports as Record<string, AnyFn>;
+    expect(fx.f?.(2)).toBe(2);
+    expect(calls).toEqual([0, 1, 10, 11]);
+  });
+
   test("a generic value compiles once per type instance, in its place (ADR 0187)", () => {
     const src = `extern note : number -> number = "app:log" "note"
 let a = note(1)

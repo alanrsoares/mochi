@@ -51,6 +51,11 @@ let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b"
 type Row = { b: number, text: string }
 export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
 export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
+  effectLoop: `
+extern note : number -> () = global "console" "log"
+let times = (count, draw) => loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
+export let all = (n: number) => { times(n, note); loop (i = 0) { i < n ? do { note(i); recur(i + 1) } : () }; n }
+loop (i = 0) { i < 2 ? do { note(i); recur(i + 1) } : () }`,
   recordType: `
 type Size = { w: number, h?: number }
 type Shape = Circle({ r: number }) | Dot

@@ -316,8 +316,14 @@ let sum = (xs) =>
 
 `recur` outside a loop, outside tail position, with the wrong arity, or beyond
 a lambda boundary is a check error; `recur` always targets the *nearest*
-enclosing loop. For iteration purely for effect, use
-`Array.forEach : (a -> unit) -> [a] -> unit` with `ignore` (ADR 0054).
+enclosing loop. For an effect on each item, use
+`Array.forEach : (a -> unit) -> [a] -> unit` (ADR 0054). A loop that is only for effects
+ends with `()`, so it is a statement and needs no `ignore`:
+
+```mochi
+let times = (count, draw) =>
+  loop (i = 0) { i == count ? () : do { draw(i); recur(i + 1) } }
+```
 
 A function that calls itself in tail position with all of its arguments
 usually emits the same `while` loop, so it does not grow the stack on JS
