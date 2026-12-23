@@ -8,6 +8,7 @@ export let logoUrl : string = logoImg
 
 export let siteHrefs = {
   home: BASE_URL,
+  docs: BASE_URL ++ "docs/",
   playground: BASE_URL ++ "playground.html",
   about: BASE_URL ++ "about.html"
 }

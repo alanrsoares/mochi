@@ -2,9 +2,9 @@
 
 // The header and the footer that every page has.
 import { Icon } from "../host/icon.host"
-import { ColorSchemeToggle } from "../host/widgets.host"
 import { logoUrl, siteHrefs } from "../lib/site-hrefs"
 import { NavLink } from "../ui/primitives"
+import { ColorSchemeToggle } from "./ColorSchemeToggle"
 import { HeaderBadge } from "./HeaderBadge"
 
 export let githubUrl = "https://github.com/alanrsoares/mochi"
@@ -12,6 +12,7 @@ export let githubUrl = "https://github.com/alanrsoares/mochi"
 type NavItem = { id: string, label: string, href: string }
 
 let navItems : [NavItem] = [
+  { id: "docs", label: "Docs", href: siteHrefs.docs },
   { id: "playground", label: "Playground", href: siteHrefs.playground },
   { id: "about", label: "About", href: siteHrefs.about }
 ]

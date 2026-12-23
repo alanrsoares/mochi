@@ -175,3 +175,98 @@ html[data-theme="dark"] .site-grain::before {
     transition: none !important;
   }
 }
+
+/* The text of a manual page: HTML from Markdown, which has no classes. */
+@layer components {
+  .manual-prose {
+    max-width: 46rem;
+    font-size: 1.0625rem;
+    line-height: 1.7;
+
+    & > * + * {
+      margin-top: 1.1em;
+    }
+    & :is(h2, h3) {
+      scroll-margin-top: 5rem;
+      font-family: var(--font-display);
+      font-weight: 700;
+      line-height: 1.25;
+      letter-spacing: -0.015em;
+      text-wrap: balance;
+    }
+    & h2 {
+      margin-top: 2.6em;
+      font-size: 1.5rem;
+    }
+    & h3 {
+      margin-top: 2em;
+      font-size: 1.1875rem;
+    }
+    & :is(h2, h3) a {
+      color: inherit;
+      text-decoration: none;
+    }
+    & :is(h2, h3) a:hover {
+      text-decoration: underline;
+      text-decoration-color: var(--color-fur);
+      text-underline-offset: 0.25em;
+    }
+    & :is(p, li, td) a {
+      color: var(--color-fur-deep);
+      text-decoration: underline;
+      text-decoration-color: color-mix(in oklab, var(--color-fur) 60%, transparent);
+      text-underline-offset: 0.2em;
+    }
+    & :is(ul, ol) {
+      padding-left: 1.35rem;
+    }
+    & ul {
+      list-style: disc;
+    }
+    & ol {
+      list-style: decimal;
+    }
+    & li + li {
+      margin-top: 0.4em;
+    }
+    & li::marker {
+      color: var(--color-fur-deep);
+    }
+    & :not(pre) > code {
+      border-radius: 0.35em;
+      background: var(--color-peach);
+      padding: 0.12em 0.38em;
+      font-size: 0.875em;
+    }
+    & strong {
+      font-weight: 600;
+    }
+    & blockquote {
+      border-left: 3px solid var(--color-fur);
+      padding-left: 1rem;
+      color: var(--color-mute);
+    }
+  }
+  .manual-table {
+    overflow-x: auto;
+
+    & table {
+      width: 100%;
+      font-size: 0.9375rem;
+    }
+    & th {
+      border-bottom: 2px solid var(--color-line-strong);
+      padding: 0.5rem 1rem 0.5rem 0;
+      text-align: left;
+      font-weight: 600;
+    }
+    & td {
+      border-bottom: 1px solid var(--color-line);
+      padding: 0.55rem 1rem 0.55rem 0;
+      vertical-align: top;
+    }
+    & code {
+      white-space: nowrap;
+    }
+  }
+}

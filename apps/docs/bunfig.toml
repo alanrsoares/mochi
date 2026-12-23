@@ -1,0 +1,3 @@
+# The same loader as the root bunfig.toml, so specs here can import .mochi modules.
+[test]
+preload = ["../../packages/test/src/preload.ts"]

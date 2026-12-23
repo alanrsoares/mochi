@@ -11,6 +11,7 @@
       "*.ts",
       "scripts/**/*.ts",
       "apps/docs/src/**/*.ts",
+      "apps/docs/manual/*.ts",
       "apps/docs/src/**/*.tsx",
       "apps/docs/*.ts",
       "packages/*/src/**/*.ts",

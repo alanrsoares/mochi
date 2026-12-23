@@ -1,0 +1,108 @@
+// The pages of the manual, in reading order. Each one is `content/<slug>.md`.
+
+export type Page = { slug: string, title: string, summary: string }
+export type Group = { title: string, pages: [Page] }
+
+export let groups : [Group] = [
+  {
+    title: "Get started",
+    pages: [
+      {
+        slug: "introduction",
+        title: "Introduction",
+        summary: "Mochi is a small functional language that compiles to readable JavaScript and to TypeScript that passes tsc --strict."
+      },
+      {
+        slug: "quick-start",
+        title: "Quick start",
+        summary: "Install the compiler, write one file and run it."
+      }
+    ]
+  },
+  {
+    title: "Language",
+    pages: [
+      {
+        slug: "values-and-functions",
+        title: "Values and functions",
+        summary: "Bindings, functions, strings and conditions."
+      },
+      {
+        slug: "pipes",
+        title: "Pipes",
+        summary: "Write a sequence of calls in the order in which they run."
+      },
+      {
+        slug: "types",
+        title: "Types and inference",
+        summary: "The compiler finds the types. You write one where it helps the reader."
+      },
+      {
+        slug: "variants",
+        title: "Variants",
+        summary: "A type that is one of a fixed set of cases, each with its own data."
+      },
+      {
+        slug: "records-and-tuples",
+        title: "Records and tuples",
+        summary: "Named fields, positional pairs, and functions that accept any record with the fields they use."
+      },
+      {
+        slug: "pattern-matching",
+        title: "Pattern matching",
+        summary: "Take a value apart with switch. A missing case does not compile."
+      },
+      {
+        slug: "collections",
+        title: "Collections",
+        summary: "Arrays, lazy lists, sets, maps and dictionaries."
+      },
+      {
+        slug: "loops",
+        title: "Loops",
+        summary: "Repeat work with loop and recur, and with no variable that changes."
+      },
+      {
+        slug: "option-and-result",
+        title: "Option and Result",
+        summary: "A value that can be absent, and a step that can fail."
+      },
+      {
+        slug: "task",
+        title: "Task",
+        summary: "Asynchronous work as a value, with the error in its type."
+      },
+      {
+        slug: "jsx",
+        title: "JSX",
+        summary: "Write components as functions from props to markup."
+      },
+      {
+        slug: "modules",
+        title: "Modules",
+        summary: "Split a program into files, and choose what each one exports."
+      }
+    ]
+  }
+]
+
+export let allPages : [Page] = Array.flatMap(group => group.pages, groups)
+
+/// The manual opens at its first page, so that page has the short address.
+export let pagePath = slug => slug == "introduction" ? "docs/" : "docs/${slug}/"
+
+type Neighbours = { prev: Option<Page>, next: Option<Page> }
+
+/// The pages before and after `slug` in reading order.
+export let neighbours : string -> Neighbours = slug =>
+  loop (i = 0) {
+    switch Array.get(i, allPages) {
+      | None => { prev: None, next: None }
+      | Some(page) => page.slug == slug
+          ? {
+            prev: Array.get(i - 1, allPages),
+            next: Array.get(i + 1, allPages)
+          }
+          : recur(i + 1)
+    }
+  }

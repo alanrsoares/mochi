@@ -94,3 +94,6 @@ test/conformance/.candidate/
 
 # Local agent notes and handoffs; never committed.
 /.scratch/
+
+# The manual, generated from content/ by apps/docs/manual/generate.ts.
+/apps/docs/docs/

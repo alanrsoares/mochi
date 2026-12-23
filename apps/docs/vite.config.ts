@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { globSync } from "node:fs";
 import { copyFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -59,9 +61,35 @@ const headChrome = (): Plugin => ({
   },
 });
 
+/** The pages that `manual/generate.ts` wrote, by their path. */
+const manualPages = Object.fromEntries(
+  globSync("docs/**/index.html", { cwd: import.meta.dirname }).map((page) => [
+    page.replace(/\/index\.html$/, "").replaceAll("/", "-"),
+    path.resolve(import.meta.dirname, page),
+  ]),
+);
+
+/** In dev, write the manual again when its text or its layout changes. */
+const manualWatch = (): Plugin => ({
+  name: "docs-manual-watch",
+  apply: "serve",
+  configureServer: (server) => {
+    const sources = ["content", "manual"].map((dir) => path.resolve(import.meta.dirname, dir));
+    server.watcher.add(sources);
+    server.watcher.on("change", (file) => {
+      if (!sources.some((dir) => file.startsWith(dir))) return;
+      execFile("bun", ["manual/generate.ts"], { cwd: import.meta.dirname }, (error) => {
+        if (error) server.config.logger.error(error.message);
+        else server.ws.send({ type: "full-reload" });
+      });
+    });
+  },
+});
+
 export default defineConfig({
   plugins: [
     headChrome(),
+    manualWatch(),
     mochiPlugin({
       jsxPragmaHeader: 'import { h } from "preact";\n',
       runtimePlugins: docsRuntimePlugins,
@@ -101,6 +129,7 @@ export default defineConfig({
         main: path.resolve(import.meta.dirname, "index.html"),
         playground: path.resolve(import.meta.dirname, "playground.html"),
         about: path.resolve(import.meta.dirname, "about.html"),
+        ...manualPages,
       },
     },
   },
