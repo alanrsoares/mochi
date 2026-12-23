@@ -38,6 +38,7 @@ const SYNTAX_EXPORTS = [
   "formatProgram",
   "formatProgramWith",
   "formatHooksFor",
+  "mapChildren",
   "inferPreactCall",
   "freshRowVar",
   "freshVar",

@@ -1,5 +1,5 @@
 {
-  "sourceRevision": "51d8e7c5c9199c6323645d2aba69a92b3d5c472b",
+  "sourceRevision": "19c81d9b2c48abf39371c92c5c01459538adb5ee",
   "emitted": {
     "compile-host-types.d.ts": "195a5f33deab67ecefd768363515934ac049a6a8a0d506c072836dd1b84c34ba",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
@@ -122,7 +122,7 @@
     "packages/compiler/src/wasm/show.ts": "6a6d1fe0606120267f51260d09c6fd84e39d1ce2794847e2402b01b9ee2404ac",
     "packages/compiler/src/wasm/strings.ts": "7855642205bc2b6bd0fcb70d050f84398a32d53fc7bd3f2f6579771233936052",
     "packages/compiler/src/wasm/unpattern.ts": "7f467444610058af5fb5b214b0e52c4958cb8e052922a880b7f66ab214ac22d8",
-    "syntax.bundle.d.mts": "e2088450297e535f6c3b51fa17552ab17a00d6330950f387c1681825cb5b0fd1"
+    "syntax.bundle.d.mts": "13e58e47c43605f5a775547590d45e494be61cd709a1b8a30ef5ec7bcc207ce4"
   },
   "files": {
     "compile-host-types.d.ts": "2b2c3a689c6b407cf49882b43c1700dfc3c2112894fa3d20d1a3ae20925d5bfb",
@@ -246,6 +246,6 @@
     "packages/compiler/src/wasm/show.ts": "21f12bc993201cdb53f0fe8606df6d457cdd2afa93c54cdf74c1db53d98e8c5b",
     "packages/compiler/src/wasm/strings.ts": "4a3ada4e05d16891d2a0d4eb2a843d08f22a796db0732431c9e86914d9c1b2d5",
     "packages/compiler/src/wasm/unpattern.ts": "251b938c2eebdc0987a4857d0b0885f7a7574ac158e4062ad377c2171a6debc4",
-    "syntax.bundle.d.mts": "e2088450297e535f6c3b51fa17552ab17a00d6330950f387c1681825cb5b0fd1"
+    "syntax.bundle.d.mts": "13e58e47c43605f5a775547590d45e494be61cd709a1b8a30ef5ec7bcc207ce4"
   }
 }

@@ -47,3 +47,12 @@ test("mapExpr enters match guards and record spreads", () => {
   );
   expect(unwrapOk(r)).toBe(src.replaceAll("x", "y"));
 });
+
+test("renaming a prelude function leaves its operator alone", () => {
+  const r = transformSource("let a = b + c\nlet d = add(b, c)\n", (prog) =>
+    mapProgramExprs(prog, (e) =>
+      e._tag === "ERef" && e.name === "add" ? { ...e, name: "sum" } : e,
+    ),
+  );
+  expect(unwrapOk(r)).toBe("let a = b + c\nlet d = sum(b, c)\n");
+});
