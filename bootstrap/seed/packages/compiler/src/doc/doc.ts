@@ -36,6 +36,7 @@ import {
   _Str_split,
   _curry,
   _done,
+  _push,
   _recur,
   length,
 } from "@mochi/compiler/runtime";
@@ -114,8 +115,7 @@ const joinFrom: <A>(sep: A, parts: A[], i: number, acc: A[]) => A[] = _curry(
             const $recur0 = sep;
             const $recur1 = parts;
             const $recur2 = i + 1;
-            const $recur3 =
-              i === 0 ? _Array_append(p, acc) : _Array_append(p, _Array_append(sep, acc));
+            const $recur3 = i === 0 ? _push(acc, p) : _push(_push(acc, sep), p);
             sep = $recur0;
             parts = $recur1;
             i = $recur2;

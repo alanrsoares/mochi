@@ -1080,22 +1080,15 @@ const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> =>
             )
           : (None as Option<[Expr, Expr, SpanAt]>))(flatPipe(e));
 const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
-  isHeld(held, e)
-    ? (Some(e) as Option<Expr>)
-    : ((_v) =>
-        _v._tag === "Some" &&
-        (({ value: [xs, ys, sp] }) => isHeld(held, xs))(
+  ((_v) =>
+    _v._tag === "Some" &&
+    (({ value: [xs, ys, sp] }) => isHeld(held, xs) && onlyReads(own, held, ys))(
+      _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+    )
+      ? (({ value: [xs, ys, sp] }) => Some(growBy(ys, sp)) as Option<Expr>)(
           _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
         )
-          ? (({ value: [xs, ys, sp] }) =>
-              onlyReads(own, held, ys)
-                ? (Some(growBy(ys, sp)) as Option<Expr>)
-                : (None as Option<Expr>))(
-              _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
-            )
-          : isArrayLit(e) && onlyReads(own, held, e)
-            ? (Some(e) as Option<Expr>)
-            : (None as Option<Expr>))(appendOf(own, e));
+      : nextValue(own, [] as string[], held, e))(appendOf(own, e));
 const ownedAt = (
   own: Own,
   held: Map<string, string[]>,
@@ -2237,7 +2230,7 @@ const tailRecurs: (e: Expr) => Expr[][] = (e: Expr) => {
 };
 const growsAt = (body: Expr, k: number): boolean =>
   someOf(
-    (args: Expr[]) => _Option_isSome(_Option_flatMap(growOf, _Array_get(k, args))),
+    (args: Expr[]) => _Option_exists((a: Expr) => !isRef(a) && !isArrayLit(a), _Array_get(k, args)),
     tailRecurs(body),
   );
 const onlyGrows$ = (body: Expr, k: number): boolean => {

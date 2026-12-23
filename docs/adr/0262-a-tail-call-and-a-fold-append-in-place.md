@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-23
 - **Extends:** [ADR 0253](0253-a-loop-grows-its-own-array-in-place.md), [ADR 0254](0254-a-fold-writes-to-its-own-map-in-place.md)
-- **Amended by:** [ADR 0264](0264-a-fold-owns-the-arrays-in-its-record.md) (an array in a record or tuple, and a fold whose arguments are calls)
+- **Amended by:** [ADR 0264](0264-a-fold-owns-the-arrays-in-its-record.md) (an array in a record or tuple, and a fold whose arguments are calls), [ADR 0265](0265-an-append-in-a-branch-of-an-argument-is-in-place.md) (an append in a branch of an argument)
 - **Refs:** [ADR 0202](0202-js-self-tail-calls-are-loops.md)
 
 ## Context

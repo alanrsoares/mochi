@@ -60,6 +60,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _setAdd,
   _tuple,
   add,
@@ -445,7 +446,7 @@ const localAliasKeys = (stmts: Stmt[], i: number, acc: string[]): string[] => {
           const $recur0 = stmts;
           const $recur1 = i + 1;
           const $recur2 =
-            _Option_isSome(alias) || _Option_isSome(aliasType) ? _Array_append(name, acc) : acc;
+            _Option_isSome(alias) || _Option_isSome(aliasType) ? _push(acc, name) : acc;
           stmts = $recur0;
           i = $recur1;
           acc = $recur2;

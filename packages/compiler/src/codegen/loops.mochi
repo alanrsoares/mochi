@@ -1,6 +1,6 @@
 // `loop` / `recur` analysis and rewrites over the AST (ADR 0056), and the self
 // tail calls that become loops (ADR 0202), and the arrays, `Map`s and
-// `Set`s that a loop or a fold changes in place (ADR 0253, 0254, 0262, 0264), and the
+// `Set`s that a loop or a fold changes in place (ADR 0253, 0254, 0262, 0264, 0265), and the
 // switches that scan a string or an array (ADR 0255, 0260). Prints nothing.
 
 import * as Ast from "../ast/ast.mochi"
@@ -597,16 +597,14 @@ let appendOf = (own, e) => switch flatPipe(e) {
 }
 
 // The `recur` argument that the parameter takes, when it still owns its array
-// after it: the array itself, a new one, or an append as a `Grow`.
-let ownedArg = (own, held, e) =>
-  isHeld(held, e)
-    ? Some(e)
-    : switch appendOf(own, e) {
-      | Some((xs, ys, sp)) when isHeld(held, xs) => onlyReads(own, held, ys)
-          ? Some(growBy(ys, sp))
-          : None
-      | _ => isArrayLit(e) && onlyReads(own, held, e) ? Some(e) : None
-    }
+// after it: an append as a `Grow`, or a value that is the array, a new one, or an
+// append in a branch, as in a fold (ADR 0265).
+let ownedArg = (own, held, e) => switch appendOf(own, e) {
+  | Some((xs, ys, sp)) when isHeld(held, xs) && onlyReads(own, held, ys) => Some(
+      growBy(ys, sp)
+    )
+  | _ => nextValue(own, [], held, e)
+}
 
 // The values with `next` applied to the one at `k`, which takes the collection. An
 // append runs in its value's place, so no later value may read the collection.
@@ -1242,10 +1240,12 @@ let tailRecurs = e => switch e {
   | _ => []
 }
 
-// Does a `recur` of the loop push to parameter `k`?
+// Can a `recur` of the loop push to parameter `k`? `body` is from `ownedTail`, so an
+// argument that is not a name or an array literal can have an append.
 let growsAt = (body, k) =>
   someOf(
-    args => Array.get(k, args) |> Option.flatMap(growOf) |> Option.isSome,
+    args =>
+      Array.get(k, args) |> Option.exists(a => !isRef(a) && !isArrayLit(a)),
     tailRecurs(body)
   )
 

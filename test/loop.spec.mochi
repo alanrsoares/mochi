@@ -343,3 +343,118 @@ testEach("a self tail call copies an array that a caller may hold", [
     src: "let go = (i, acc) => i > 3 ? acc : i == 1 ? Array.append(9, go(i + 1, acc)) : go(i + 1, Array.append(i, acc))\nlet out = go(0, [])"
   }
 ], c => lacks(".push(", js(c.src)))
+
+// ---- an append in a branch of an argument (ADR 0265) ----
+
+let evensTo = (i: number, n: number, acc) =>
+  i >= n ? acc : evensTo(i + 1, n, i % 2 == 0 ? Array.append(i, acc) : acc)
+
+let joined = (sep: string, xs: Array<string>, i: number, acc) => switch Array.get(i, xs) {
+  | None => acc
+  | Some(x) => joined(
+      sep,
+      xs,
+      i + 1,
+      i == 0 ? Array.append(x, acc) : Array.append(x, Array.append(sep, acc))
+    )
+}
+
+let resets = (xs: Array<number>) =>
+  loop (i = 0, acc = [], all = []) {
+    switch Array.get(i, xs) {
+      | None => (acc, all)
+      | Some(x) => recur(
+          i + 1,
+          x == 0 ? [] : acc ++ [x],
+          x == 0 ? all ++ [Array.length(acc)] : all
+        )
+    }
+  }
+
+let snapshots = (n: number) =>
+  loop (i = 0, acc = [], all = []) {
+    i >= n
+      ? all
+      : recur(
+        i + 1,
+        i == 1 ? acc : Array.append(i, acc),
+        i == 1 ? all : Array.append(acc, all)
+      )
+  }
+
+test("an append in a branch of an argument keeps the values", () => {
+  assertEq(([0, 2, 4], [0]), (evensTo(0, 5, []), evensTo(0, 1, [])));
+  assertEq(["a", "-", "b", "-", "c"], joined("-", ["a", "b", "c"], 0, []));
+  assertEq([[], [0]], snapshots(3))
+})
+
+test("a branch may replace the array", () =>
+  assertEq([([3], [2, 0]), ([], [])], [resets([1, 2, 0, 0, 3]), resets([])]))
+
+let argOf = next =>
+  "let f = (g, xs) => loop (i = 0, acc = []) { i > 3 ? acc : recur(i + 1, ${next}) }"
+
+testEach("a loop pushes in a branch of an argument", [
+  {
+    label: "a ternary",
+    next: "i == 1 ? Array.append(i, acc) : acc",
+    want: "? _push(acc, i) : acc"
+  },
+  {
+    label: "a new array in the other branch",
+    next: "i == 1 ? [] : acc ++ [i]",
+    want: "? [] : _push(acc, i)"
+  },
+  {
+    label: "two appends in a row",
+    next: "Array.append(i, Array.append(0, acc))",
+    want: "_push(_push(acc, 0), i)"
+  },
+  {
+    label: "more than one item",
+    next: "i == 1 ? acc ++ xs : acc",
+    want: "? _pushAll(acc, xs) : acc"
+  },
+  {
+    label: "a read in the condition",
+    next: "Array.contains(i, acc) ? acc : acc ++ [i]",
+    want: ": _push(acc, i)"
+  },
+  {
+    label: "a switch",
+    next: "switch Array.get(i, xs) { | Some(x) => acc ++ [x] | None => acc }",
+    want: "_push(acc, x)"
+  },
+  {
+    label: "a let",
+    next: "let y = g(i) in i == 1 ? acc : acc ++ [y]",
+    want: "_push(acc, y)"
+  }
+], c => has(c.want, js(argOf(c.next))))
+
+testEach("a loop copies when a branch gives the array to other code", [
+  {
+    label: "a branch gives an array from other code",
+    src: argOf("i == 1 ? xs : acc ++ [i]")
+  },
+  {
+    label: "an unknown function gets it in the condition",
+    src: argOf("g(acc) ? acc : acc ++ [i]")
+  },
+  {
+    label: "an unknown function gives the array of a branch",
+    src: argOf("i == 1 ? g(acc) : acc ++ [i]")
+  },
+  {
+    label: "the items of a second append read it",
+    src: argOf("i == 1 ? acc : acc ++ [0] ++ [Array.length(acc)]")
+  },
+  {
+    label: "a later argument reads it",
+    src: "let f = loop (acc = [], n = 0) { n > 3 ? acc : recur(n == 1 ? acc : Array.append(n, acc), n + Array.length(acc)) }"
+  },
+  {
+    label: "a caller gives a name",
+    src: "let go = (i, acc) => i > 3 ? acc : go(i + 1, i == 1 ? acc : Array.append(i, acc))\nlet xs = [1]\nlet out = go(0, xs)"
+  }
+], c => lacks("_push", js(c.src)))
