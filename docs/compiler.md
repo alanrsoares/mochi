@@ -121,7 +121,9 @@ array that only the loop holds into a `push`
 ([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). A fold from an empty `Map` or
 `Set` writes to it the same way ([ADR 0254](adr/0254-a-fold-writes-to-its-own-map-in-place.md)).
 A loop that switches on the characters of a string reads them without an `Option`
-([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)).
+([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)), and one that switches on
+`Array.get` tests the bounds and reads the element
+([ADR 0260](adr/0260-a-loop-scans-an-array-by-raw-elements.md)).
 `decls.mochi`
 prints types, externs and imports, and `codegen.mochi` assembles the module
 ([ADR 0242](adr/0242-codegen-asks-for-a-form-once.md)).
