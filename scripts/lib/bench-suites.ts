@@ -159,8 +159,10 @@ export const SUITES: Record<string, BenchSuite> = {
  * unoptimized and about 60x slower, so the full cases take over 25 minutes.
  * Instruction counts are deterministic, so small inputs still show a relative
  * change: a formatter file, a plugin-heavy component, and a two-module graph
- * (`ctors.mochi` importing `ast.mochi`) for cross-module inference. The `js`
- * suite is the only one that runs emitted JavaScript, not the compiler.
+ * (`ctors.mochi` importing `ast.mochi`) for cross-module inference. That graph is
+ * a fixed copy in `bench/graph`: with the live files, a new function in them read
+ * as a slower compiler. Change the copy only when the language no longer accepts it.
+ * The `js` suite is the only one that runs emitted JavaScript, not the compiler.
  */
 export const CODSPEED_SUITES: Record<string, BenchSuite> = {
   fmt: {
@@ -171,8 +173,8 @@ export const CODSPEED_SUITES: Record<string, BenchSuite> = {
     ],
   },
   compile: {
-    describe: "load and compile the packages/compiler/src/ast/ctors.mochi module graph",
-    cases: (root) => compileCases(root, "packages/compiler/src/ast/ctors.mochi", "compile ctors"),
+    describe: "load and compile the bench/graph/ctors.mochi module graph",
+    cases: (root) => compileCases(root, "bench/graph/ctors.mochi", "compile ctors"),
   },
   js: {
     describe: "emitted JavaScript, one operation of each README chart workload",
