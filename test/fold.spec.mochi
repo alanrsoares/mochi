@@ -207,6 +207,10 @@ testEach("a fold copies an array that other code may hold", [
     src: foldOf("acc, x", "Array.append(g(acc), acc)", "[]")
   },
   {
+    label: "the start value and the array are calls, which run in order",
+    src: "let f = (init, source) => Array.reduce((acc, x: number) => Array.append(x, acc), [init()], source())"
+  },
+  {
     label: "the start value is shared by each call",
     src: "let f = Array.reduce((acc, x: string) => Array.append(x, acc), [])"
   }

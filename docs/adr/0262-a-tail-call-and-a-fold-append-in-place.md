@@ -22,7 +22,8 @@ in its body, and no caller can keep the array that it gives:
 
 - the function is not exported;
 - each use of its name, except the self tail calls, is a call with all its arguments and
-  an array literal for that parameter.
+  an array literal for that parameter. For a local function, this includes the lambdas
+  directly before it, which can call it too (ADR 0067).
 
 Each evaluation of an array literal makes a new array, so only the function has it. A
 function that is used as a value, or that has a partial call, keeps the copies.
@@ -31,6 +32,9 @@ function that is used as a value, or that has a partial call, keeps the copies.
 follows the rules of ADR 0254. The callback returns `_push(acc, x)`, or
 `_pushAll(acc, ys)` for more than one item. These runtime helpers push and return the
 array. The result does not go through `_built`, because an array has no trie.
+
+The output `xs.reduce(f, init)` evaluates `xs` before `init`. So the start value or the
+array must be free of calls: names, literals and lambdas only. If not, the fold copies.
 
 ## Consequences
 

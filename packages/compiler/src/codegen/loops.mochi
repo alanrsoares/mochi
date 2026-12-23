@@ -641,15 +641,35 @@ let ownLoop = (own, params, owns, body) =>
         body
       )
 
-let loopsIn = (own, e) => switch mapChildren(e, x => loopsIn(own, x)) {
+let loopsIn = (own, e) => switch e {
+  | Ast.ELetIn(_, _, _, _, _, _) => letLoops(own, [], e)
+  | _ => ownedIn(own, mapChildren(e, x => loopsIn(own, x)))
+}
+
+// A chain of `let`s. `before` is the lambdas directly before this `let`: they are
+// in one recursive group with it (ADR 0067), so they can call it too.
+let letLoops = (own, before, e) => switch e {
   | Ast.ELetIn(name, nsp, annot, value, body, sp) => Ast.ELetIn(
       name,
       nsp,
       annot,
-      tailLoop(own, name, (n, k) => givesArray(name, n, k, body), value),
-      body,
+      tailLoop(
+        own,
+        name,
+        (n, k) => allOf(x => givesArray(name, n, k, x), before ++ [body]),
+        loopsIn(own, value)
+      ),
+      letLoops(
+        own,
+        switch value { | Ast.ELambda(_, _, _) => before ++ [value] | _ => [] },
+        body
+      ),
       sp
     )
+  | _ => loopsIn(own, e)
+}
+
+let ownedIn = (own, e) => switch e {
   | Ast.ELoop(params, body, sp) => Ast.ELoop(
       params,
       ownLoop(
@@ -944,11 +964,27 @@ let foldNext = (n, sp, y) =>
       | None => y
     }
 
+// Has `e` no effect and no result that an effect can change? The output of a fold
+// reads the array before the first value, so one of the two has to be still.
+let isStill = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.ELambda(_, _, _) => true
+  | Ast.EUnit(_) => true
+  | Ast.ENum(_, _, _) => true
+  | Ast.EBool(_, _) => true
+  | Ast.EStr(_, _) => true
+  | Ast.EArr(elems, _) => allOf(
+      el => switch el { | Ast.SEExpr(x) => isStill(x) | _ => false },
+      elems
+    )
+  | _ => false
+}
+
 // A fold from an array literal or an empty `Map` or `Set` is a loop with one
 // parameter: each tail of its callback is the next value. So `ownedTail` decides,
 // with the tails as `recur`s.
 let ownFold = (own, e) => switch flatPipe(e) {
-  | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], _, sp) when helperOf(own, fn) == "reduce" && (isArrayLit(init) || isEmptyColl(own, init)) => plainParam(
+  | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], _, sp) when helperOf(own, fn) == "reduce" && (isArrayLit(init) && (isStill(init) || isStill(xs)) || isEmptyColl(own, init)) => plainParam(
       p
     )
       |> Option.flatMap(nn =>

@@ -335,6 +335,10 @@ testEach("a self tail call copies an array that a caller may hold", [
   },
   { label: "a partial call", src: "${goSrc}\nlet out = map(go(0), [[1]])" },
   {
+    label: "a local function before it gives a name",
+    src: "let run = kept => let pass = xs => go(0, xs) in let go = (i, acc) => i >= 2 ? acc : go(i + 1, Array.append(i, acc)) in (pass(kept), kept)"
+  },
+  {
     label: "the function gives it to another call of itself",
     src: "let go = (i, acc) => i > 3 ? acc : i == 1 ? Array.append(9, go(i + 1, acc)) : go(i + 1, Array.append(i, acc))\nlet out = go(0, [])"
   }

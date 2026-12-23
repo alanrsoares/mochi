@@ -1187,7 +1187,21 @@ const ownLoop: <A>(
         ),
 );
 const loopsIn = (own: Own, e: Expr): Expr => {
-  const $match = mapChildren(e, (x: Expr) => loopsIn(own, x));
+  const $match = e;
+  switch ($match._tag) {
+    case "ELetIn": {
+      return letLoops(own, [] as Expr[], e);
+    }
+    default: {
+      return ownedIn(
+        own,
+        mapChildren(e, (x: Expr) => loopsIn(own, x)),
+      );
+    }
+  }
+};
+const letLoops = (own: Own, before: Expr[], e: Expr): Expr => {
+  const $match = e;
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan: nsp, annot, value, body, span: sp } = $match;
@@ -1198,13 +1212,27 @@ const loopsIn = (own: Own, e: Expr): Expr => {
         tailLoop(
           own,
           name,
-          _curry(2, (n: number, k: number) => givesArray(name, n, k, body)),
-          value,
+          _curry(2, (n: number, k: number) =>
+            allOf((x: Expr) => givesArray(name, n, k, x), concat(before, [body])),
+          ),
+          loopsIn(own, value),
         ),
-        body,
+        letLoops(
+          own,
+          ((_v) => (_v._tag === "ELambda" ? concat(before, [value]) : ([] as Expr[])))(value),
+          body,
+        ),
         sp,
       );
     }
+    default: {
+      return loopsIn(own, e);
+    }
+  }
+};
+const ownedIn = (own: Own, e: Expr): Expr => {
+  const $match = e;
+  switch ($match._tag) {
     case "ELoop": {
       const { params, body, span: sp } = $match;
       return Ast.ELoop(
@@ -1714,6 +1742,47 @@ const foldNext = (n: string, sp: SpanAt, y: Expr): Expr => {
                 throw new Error("non-exhaustive match");
               })())(growOf(y));
 };
+const isStill: (e: Expr) => boolean = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      return true;
+    }
+    case "ELambda": {
+      return true;
+    }
+    case "EUnit": {
+      return true;
+    }
+    case "ENum": {
+      return true;
+    }
+    case "EBool": {
+      return true;
+    }
+    case "EStr": {
+      return true;
+    }
+    case "EArr": {
+      const { elements: elems } = $match;
+      return allOf((el: SeqElem) => {
+        const $match$ = el;
+        switch ($match$._tag) {
+          case "SEExpr": {
+            const { expr: x } = $match$;
+            return isStill(x);
+          }
+          default: {
+            return false;
+          }
+        }
+      }, elems);
+    }
+    default: {
+      return false;
+    }
+  }
+};
 const ownFold = (own: Own, e: Expr): Expr =>
   ((_v) =>
     _v._tag === "ECall" &&
@@ -1732,7 +1801,9 @@ const ownFold = (own: Own, e: Expr): Expr =>
         xs,
       ],
       span: sp,
-    }) => helperOf(own, fn) === "reduce" && (isArrayLit(init) || isEmptyColl(own, init)))(
+    }) =>
+      helperOf(own, fn) === "reduce" &&
+      ((isArrayLit(init) && (isStill(init) || isStill(xs))) || isEmptyColl(own, init)))(
       _v as Extract<Expr, { _tag: "ECall" }> & {
         args: [
           Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,
