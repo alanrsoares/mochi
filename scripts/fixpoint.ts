@@ -150,6 +150,7 @@ const MODULES = [
   "packages/compiler/src/wasm/closures",
   "packages/compiler/src/wasm/gen",
   "packages/compiler/src/wasm/binary",
+  "packages/compiler/src/wasm/portable-strings",
   "packages/compiler/src/wasm/emit",
   "packages/compiler/src/wasm/runtime",
   "packages/compiler/src/compile/compile",

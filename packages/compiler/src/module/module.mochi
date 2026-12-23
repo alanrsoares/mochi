@@ -23,8 +23,9 @@ import { loadGraphWith } from "./load.mochi"
 import { emitTsGraph } from "./ts-graph.mochi"
 import { mergeMap, typeGraphFrom } from "./type-module.mochi"
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph.mochi"
-// Editor queries. Hosts take them from the bundles; these imports put them
-// in the graph that `driver.mochi` reaches, which is what the seed freezes.
+// Editor queries and portable wasm. Hosts take them from the bundles; these
+// imports put them in the graph that `driver.mochi` reaches, which is what the
+// seed freezes.
 import * as CompletionQuery from "../query/completion.mochi"
 import * as HoverQuery from "../query/hover.mochi"
 import * as OutlineQuery from "../query/outline.mochi"
@@ -32,6 +33,7 @@ import * as ScopeQuery from "../query/scope.mochi"
 import * as SpecifierQuery from "../query/specifier.mochi"
 import * as TriggerQuery from "../query/trigger.mochi"
 import * as UnusedQuery from "../query/unused.mochi"
+import * as PortableStrings from "../wasm/portable-strings.mochi"
 import * as InferGraphQuery from "./infer-graph.mochi"
 
 /// Host-facing `.d.ts` emit. A single file, with its imports left unresolved.

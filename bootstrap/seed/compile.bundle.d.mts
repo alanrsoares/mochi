@@ -12,3 +12,5 @@ export declare const symbolIndexSync: SeedCompile["symbolIndexSync"];
 export declare const runtimeAnnotation: SeedCompile["runtimeAnnotation"];
 export declare const compileTargetsWith: SeedCompile["compileTargetsWith"];
 export declare const emitDtsTextWith: SeedCompile["emitDtsTextWith"];
+export declare const portableStrings: SeedCompile["portableStrings"];
+export declare const portableLiterals: SeedCompile["portableLiterals"];

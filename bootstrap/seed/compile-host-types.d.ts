@@ -455,4 +455,6 @@ export type SeedCompile = {
     ],
     Result<string, Stamped[]>
   >;
+  portableStrings: () => number[];
+  portableLiterals: (texts: string[]) => number[];
 };

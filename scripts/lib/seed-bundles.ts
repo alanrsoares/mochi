@@ -24,6 +24,7 @@ const BUNDLES: readonly BundleSpec[] = [
     entry: [
       'export * from "./packages/compiler/src/compile/compile.ts";',
       'export { compileTargetsWith, emitDtsTextWith } from "./packages/compiler/src/dts/dts.ts";',
+      'export { portableLiterals, portableStrings } from "./packages/compiler/src/wasm/portable-strings.ts";',
     ],
     flags: ["--target", "browser", "--format", "esm"],
   },

@@ -137,6 +137,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "closures",
       "gen",
       "binary",
+      "portable-strings",
       "emit",
       "arrays",
       "unpattern",

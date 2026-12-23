@@ -17,7 +17,9 @@ import {
   TyIndex
 } from "./code.mochi"
 
-let section = (id, content) => [id] ++ uleb(Array.length(content)) ++ content
+/// One section: its id, its size and its content.
+export let section = (id, content) =>
+  [id] ++ uleb(Array.length(content)) ++ content
 
 // The custom `name` section (subsection 1, function names), for stack traces.
 // An instance or lifted name `f#…` shows as `f#<index>`: short, and unique.
