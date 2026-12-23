@@ -38,6 +38,7 @@ const SYNTAX_EXPORTS = [
   "formatProgram",
   "formatProgramWith",
   "formatHooksFor",
+  "inferPreactCall",
   "freshRowVar",
   "freshVar",
   "rExtend",
@@ -266,6 +267,16 @@ writeFileSync(
           {
             file: "packages/compiler/src/infer/schemes.ts",
             names: ["tNumber", "tString", "tBool", "widenLits", "foldAliases"],
+          },
+        ],
+      },
+      {
+        name: "SeedVendorHooks",
+        saturated: true,
+        values: [
+          {
+            file: "packages/compiler/src/extensions/plugins/preact.ts",
+            names: ["inferPreactCall"],
           },
         ],
       },

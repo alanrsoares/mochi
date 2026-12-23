@@ -36,50 +36,6 @@ export type Diagnostic =
   | ({ kind: "check"; message: string; span?: Span } & DiagExtras)
   | ({ kind: "type"; message: string; span?: Span } & DiagExtras);
 
-export const lexErr = (message: string, span: Span, extras?: DiagExtras): Diagnostic => ({
-  kind: "lex",
-  message,
-  span,
-  ...extras,
-});
-
-export const parseErr = (message: string, span?: Span, extras?: DiagExtras): Diagnostic => ({
-  kind: "parse",
-  message,
-  span,
-  ...extras,
-});
-
-export const checkErr = (message: string, span?: Span, extras?: DiagExtras): Diagnostic => ({
-  kind: "check",
-  message,
-  span,
-  ...extras,
-});
-
-export const typeErr = (message: string, span?: Span, extras?: DiagExtras): Diagnostic => ({
-  kind: "type",
-  message,
-  span,
-  ...extras,
-});
-
-/** Wrap a single-stage Diagnostic for pipeline seams that use Diagnostic[]. */
-export const oneDiag = (e: Diagnostic): Diagnostic[] => [e];
-
-/** Flatten optional / single / many diagnostics into one list. */
-export function concatDiags(
-  ...parts: readonly (Diagnostic | Diagnostic[] | null | undefined)[]
-): Diagnostic[] {
-  const out: Diagnostic[] = [];
-  for (const p of parts) {
-    if (p == null) continue;
-    if (Array.isArray(p)) out.push(...p);
-    else out.push(p);
-  }
-  return out;
-}
-
 const kindLabel: Record<Diagnostic["kind"], string> = {
   lex: "LexError",
   parse: "ParseError",

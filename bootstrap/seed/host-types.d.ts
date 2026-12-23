@@ -297,6 +297,26 @@ export type SeedTypeCtors = {
   widenLits: (t: Ty) => Ty;
   foldAliases: _Curry<[t: Ty, aliases: Map<string, AliasInfo>], Ty>;
 };
+export type BoundErr = {
+  message: string;
+  start: number;
+  end: number;
+  help: Option<string>;
+  suggestions: Hint[];
+};
+export type Hint = { title: string; start: number; end: number; replaceWith: string };
+export type SeedVendorHooks = {
+  inferPreactCall: <A, D>(
+    fn: Expr,
+    args: Expr[],
+    _origin: A,
+    st: St,
+    api: {
+      inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+      unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
+    } & D,
+  ) => Result<Option<[Ty, St]>, BoundErr>;
+};
 export type Unused = { name: string; span: SpanAt; kind: string };
 export type DocSym = { name: string; kind: string; span: SpanAt; detail: Option<string> };
 export type Hover = { code: string; doc: Option<string> };

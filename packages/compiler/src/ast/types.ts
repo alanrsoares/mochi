@@ -46,8 +46,6 @@ export const tNumber = tCon("number");
 export const tString = tCon("string");
 export const tBool = tCon("bool");
 
-export const tApp = (name: string, ...args: Type[]): Type => tCon(name, args);
-
 /**
  * A tuple is an applied constructor under the reserved, unspeakable name `"tuple"` (lowercase → never a user type, which are always Uppercase). Arity is encoded by the number of args, so `(a, b)` and `(a, b, c)` are distinct types that never unify — all for free via the existing con machinery.
  */
@@ -65,7 +63,6 @@ export const isUnit = (t: Type): boolean =>
   t.kind === "con" && t.name === UNIT && t.args.length === 0;
 
 export const rEmpty: Row = { kind: "empty" };
-export const rVar = (id: number): Row => ({ kind: "rvar", id });
 export const rExtend = (label: string, type: Type, rest: Row, optional = false): Row => ({
   kind: "extend",
   label,
@@ -73,12 +70,6 @@ export const rExtend = (label: string, type: Type, rest: Row, optional = false):
   optional,
   rest,
 });
-
-/** Type vars and row vars draw from one counter so ids never collide across the two substitution maps. */
-export type Fresh = { next: number };
-export const mkFresh = (start = 0): Fresh => ({ next: start });
-export const freshVar = (f: Fresh): Type => tVar(f.next++);
-export const freshRowVar = (f: Fresh): Row => rVar(f.next++);
 
 export const showType = (t: Type): string => {
   switch (t.kind) {
@@ -103,51 +94,6 @@ export const showType = (t: Type): string => {
     case "union":
       return t.members.map(showType).join(" | ");
   }
-};
-
-/**
- * Display-only: rewrite nominal constructor names through `qualify`
- * (`Shape` → `D.Shape`) so a surface that shows a type shows the name the
- * *reading* module can actually write. A variant crosses a module edge
- * nominally (C5, ADR 0046), so its bare name is unwritable in the importer —
- * hover reporting `Shape` there names nothing. Structurally a no-op: only
- * `con` names change, and untouched nodes are returned by identity.
- */
-export const qualifyTypeNames = (t: Type, qualify: ReadonlyMap<string, string>): Type => {
-  if (qualify.size === 0) return t;
-  const go = (ty: Type): Type => {
-    switch (ty.kind) {
-      case "con": {
-        const args = ty.args.map(go);
-        const name = qualify.get(ty.name) ?? ty.name;
-        return name === ty.name && args.every((a, i) => a === ty.args[i]) ? ty : tCon(name, args);
-      }
-      case "arrow": {
-        const from = go(ty.from);
-        const to = go(ty.to);
-        return from === ty.from && to === ty.to ? ty : tArrow(from, to);
-      }
-      case "record": {
-        const row = goRow(ty.row);
-        return row === ty.row ? ty : tRecord(row);
-      }
-      case "union": {
-        const members = ty.members.map(go);
-        return members.every((m, i) => m === ty.members[i]) ? ty : { kind: "union", members };
-      }
-      default:
-        return ty;
-    }
-  };
-  const goRow = (row: Row): Row => {
-    if (row.kind !== "extend") return row;
-    const type = go(row.type);
-    const rest = goRow(row.rest);
-    return type === row.type && rest === row.rest
-      ? row
-      : rExtend(row.label, type, rest, row.optional);
-  };
-  return go(t);
 };
 
 /**
