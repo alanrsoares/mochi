@@ -66,6 +66,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _tuple,
   concat,
   filter,
@@ -120,16 +121,15 @@ const inPlaced: <A>(
 );
 const placeAll: (graph: Loaded[]) => WasmPlaced[] = (graph: Loaded[]) =>
   ((st: WasmPlacing) => st.placed)(
-    reduce(
-      _curry(2, (st: WasmPlacing, m: Loaded) => {
+    graph.reduce(
+      (st: WasmPlacing, m: Loaded) => {
         const size: number = _Str_length(m.src);
         return {
           base: st.base + size + 1,
-          placed: concat(st.placed, [{ path: m.path, loaded: m, base: st.base, size: size }]),
+          placed: _push(st.placed, { path: m.path, loaded: m, base: st.base, size: size }),
         };
-      }),
+      },
       { base: 0, placed: [] as WasmPlaced[] },
-      graph,
     ),
   );
 

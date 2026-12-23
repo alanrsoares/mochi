@@ -60,6 +60,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _setAdd,
   add,
   compare,
@@ -570,44 +571,40 @@ export const emitTsGraph: <A, B, C, D, E>(
       aliases: Map<string, AliasInfo>;
       outputs: { path: string; js: string }[];
       externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
-    } = reduce(
-      _curry(
-        2,
-        (
-          st: {
-            aliases: Map<string, AliasInfo>;
-            outputs: { path: string; js: string }[];
-            externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
-          },
-          m: {
-            program: {
-              aliases: Map<string, AliasInfo>;
-              stmts: Stmt[];
-              env: Map<string, Scheme>;
-              types: ({ span: SpanAt; ty: Ty } & B)[];
-              letParams: ({ span: SpanAt; ty: Ty } & C)[];
-            } & D;
-            loaded: { stmts: Stmt[]; path: string; src: string } & A;
-            keys: Map<string, string[]>;
-          } & E,
-        ) => {
-          const aliases: Map<string, AliasInfo> = mergeMap(m.program.aliases, st.aliases);
-          return {
-            aliases: aliases,
-            externs: externBindingsInto(m.loaded.stmts, m.loaded.path, m.program.env, st.externs),
-            outputs: _Array_append(
-              { path: m.loaded.path, js: emitTs(m, aliases, owners, runtimeImport, opts) },
-              st.outputs,
-            ),
-          };
+    } = mods.reduce(
+      (
+        st: {
+          aliases: Map<string, AliasInfo>;
+          outputs: { path: string; js: string }[];
+          externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
         },
-      ),
+        m: {
+          program: {
+            aliases: Map<string, AliasInfo>;
+            stmts: Stmt[];
+            env: Map<string, Scheme>;
+            types: ({ span: SpanAt; ty: Ty } & B)[];
+            letParams: ({ span: SpanAt; ty: Ty } & C)[];
+          } & D;
+          loaded: { stmts: Stmt[]; path: string; src: string } & A;
+          keys: Map<string, string[]>;
+        } & E,
+      ) => {
+        const aliases: Map<string, AliasInfo> = mergeMap(m.program.aliases, st.aliases);
+        return {
+          aliases: aliases,
+          externs: externBindingsInto(m.loaded.stmts, m.loaded.path, m.program.env, st.externs),
+          outputs: _push(st.outputs, {
+            path: m.loaded.path,
+            js: emitTs(m, aliases, owners, runtimeImport, opts),
+          }),
+        };
+      },
       {
         aliases: new Map<string, AliasInfo>(),
         externs: new Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>(),
         outputs: [] as { path: string; js: string }[],
       },
-      mods,
     );
     return concat(done.outputs, externOutputs(done.externs, owners.owner));
   },

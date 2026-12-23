@@ -76,6 +76,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _setAdd,
   _tuple,
   add,
@@ -83,7 +84,6 @@ import {
   filter,
   length,
   map,
-  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
@@ -1457,13 +1457,12 @@ const templateRowFrom = (
  * template var never collides with a var of the type it is matched against.
  */
 const templateVars: <A>(params: A[]) => [Map<A, Ty>, number[]] = <A>(params: A[]) =>
-  reduce(
-    _curry(2, ([vs, ids]: [Map<A, Ty>, number[]], p: A) => {
+  params.reduce(
+    ([vs, ids]: [Map<A, Ty>, number[]], p: A) => {
       const id: number = -1000000 - length(ids);
-      return _tuple(_Map_set(p, TyVar(id), vs), _Array_append(id, ids));
-    }),
+      return _tuple(_Map_set(p, TyVar(id), vs), _push(ids, id));
+    },
     _tuple(new Map<A, Ty>(), [] as number[]),
-    params,
   );
 const allBound = (ids: number[], binds: Map<number, Ty>): boolean =>
   length(filter((id: number) => !_Map_has(id, binds), ids)) === 0;

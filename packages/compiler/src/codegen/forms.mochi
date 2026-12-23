@@ -194,6 +194,8 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
             // Only a large `Map` or `Set` has a trie to keep.
             switch init {
               | Ast.EArr(_, _) => None
+              | Ast.ERecord(_, _, _) => None
+              | Ast.ETuple(_, _) => None
               | _ => Some(ctx->helperUse("_built"))
             }
           )

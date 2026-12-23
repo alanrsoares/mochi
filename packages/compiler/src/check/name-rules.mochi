@@ -1,5 +1,5 @@
 // The rules of the names a module binds: none is reserved, and no two
-// top-level names are equal.
+// top-level names, parameters of one list or fields of one record are equal.
 
 import * as Ast from "../ast/ast.mochi"
 import { checkErr } from "../ast/ctors.mochi"
@@ -192,7 +192,8 @@ let paramNames = (sp, p) => switch p {
   | _ => paramBinds(p) |> map(name => { name, span: sp })
 }
 
-let repeatErrs = names =>
+// The names that an earlier one of `names` equals. `what` says what they name.
+let repeatErrs = (what, names) =>
   loop (i = 0, seen = Set.fromArray([]), errors = []) {
     switch Array.get(i, names) {
       | None => errors
@@ -200,24 +201,56 @@ let repeatErrs = names =>
           i + 1,
           Set.add(n.name, seen),
           n.name != "_" && Set.has(n.name, seen)
-            ? [...errors, checkErr("duplicate parameter '${n.name}'", n.span)]
+            ? [...errors, checkErr("duplicate ${what} '${n.name}'", n.span)]
             : errors
         )
     }
   }
 
 let repeatsInParams = (params, sp) =>
-  repeatErrs(Array.flatMap(p => paramNames(sp, p), params))
+  repeatErrs("parameter", Array.flatMap(p => paramNames(sp, p), params))
 
 let repeatsInExpr = e =>
   [
     ...switch e {
       | Ast.ELambda(params, _, sp) => repeatsInParams(params, sp)
       | Ast.ELetBind(param, sp, _, _, _, _) => repeatsInParams([param], sp)
+      | Ast.ERecord(fields, _, _) => repeatErrs(
+          "field",
+          fields |> map(f => { name: f.name, span: f.nameSpan })
+        )
       | _ => []
     },
     ...Array.flatMap(repeatsInExpr, children(e))
   ]
+
+// The fields of a declared record, and the labels of each constructor. A spread has
+// no name, and a field may replace one that it gives (ADR 0154).
+let repeatsInType = stmt => switch stmt {
+  | Ast.SType(_, _, _, ctors, alias, _, _, _, _) => [
+      ...alias
+        |> Option.mapOr([], fields =>
+          repeatErrs(
+            "field",
+            fields
+              |> filter(f => !f.spread)
+              |> map(f => { name: f.name, span: f.nameSpan })
+          )),
+      ...Array.flatMap(
+        c =>
+          repeatErrs(
+            "field",
+            c.fields
+              |> Array.flatMap(f =>
+                f.name
+                  |> Option.mapOr([], name =>
+                    [{ name, span: typeSpan(f.fieldType) }]))
+          ),
+        ctors
+      )
+    ]
+  | _ => []
+}
 
 // The names inside a statement. `topNames` lists the ones it declares.
 let stmtWordErrs = stmt => switch stmt {
@@ -285,5 +318,6 @@ export let nameErrs = stmts =>
     ...Array.flatMap(n => reservedWord(n.name, n.span), topNames(stmts)),
     ...Array.flatMap(stmtWordErrs, stmts),
     ...duplicateErrs(stmts),
+    ...Array.flatMap(repeatsInType, stmts),
     ...Array.flatMap(repeatsInExpr, stmtExprs(stmts))
   ]

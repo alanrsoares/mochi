@@ -1,5 +1,6 @@
-// A fold from an empty Map or Set (ADR 0254) or from an array literal (ADR 0262)
-// writes to it in place, and the result is the value that copies give.
+// A fold from an empty Map or Set (ADR 0254), or from an array literal (ADR 0262)
+// that can be in a record or a tuple (ADR 0264), writes to it in place, and the
+// result is the value that copies give.
 import { array, assertEq, check, int, pair, test, testEach } from "@mochi/test"
 import { has, js, lacks, ts } from "./support.mochi"
 
@@ -207,11 +208,218 @@ testEach("a fold copies an array that other code may hold", [
     src: foldOf("acc, x", "Array.append(g(acc), acc)", "[]")
   },
   {
-    label: "the start value and the array are calls, which run in order",
-    src: "let f = (init, source) => Array.reduce((acc, x: number) => Array.append(x, acc), [init()], source())"
-  },
-  {
     label: "the start value is shared by each call",
     src: "let f = Array.reduce((acc, x: string) => Array.append(x, acc), [])"
+  }
+], c => lacks("_push", js(c.src)))
+
+test("a start value and an array that are calls run in order", () =>
+  has(
+    "reduce(_curry(2, (acc, x) => _push(acc, x)), [init()], source())",
+    js(
+      "let f = (init, source) => Array.reduce((acc, x: number) => Array.append(x, acc), [init()], source())"
+    )
+  ))
+
+// ---- a record or a tuple with arrays (ADR 0264) ----
+
+type Split = { small: Array<number>, big: Array<number>, seen: number }
+
+let splitFrom = (init: Split, xs: Array<number>) =>
+  xs
+    |> Array.reduce(
+      (acc, x) =>
+        x > 9
+          ? { ...acc, big: acc.big ++ [x], seen: acc.seen + 1 }
+          : {
+            seen: acc.seen + 1,
+            small: Array.append(x, acc.small),
+            big: acc.big
+          },
+      init
+    )
+
+let split = (xs: Array<number>) =>
+  xs
+    |> Array.reduce(
+      (acc, x) =>
+        x > 9
+          ? { ...acc, big: acc.big ++ [x], seen: acc.seen + 1 }
+          : {
+            seen: acc.seen + 1,
+            small: Array.append(x, acc.small),
+            big: acc.big
+          },
+      { small: [], big: [], seen: 0 }
+    )
+
+let runs = (xs: Array<number>) =>
+  xs
+    |> Array.reduce(
+      (acc, x) =>
+        let (state, ends) = acc in
+        let n = Array.length(state.run) in
+          switch x {
+            | 0 => ({ ...state, run: [] }, ends ++ [n])
+            | _ => ({ ...state, run: state.run ++ [n] ++ [x] }, ends)
+          },
+      ({ run: [], id: 7 }, [])
+    )
+
+check("a fold of a record agrees with a fold of copies", array(
+  int
+), xs => assertEq(splitFrom({ small: [], big: [], seen: 0 }, xs), split(xs)))
+
+test("a fold reads, extends and replaces the arrays in its value", () => {
+  assertEq({ small: [1, 2], big: [10, 11], seen: 4 }, split([10, 1, 11, 2]));
+  assertEq(({ run: [0, 5, 2, 6], id: 7 }, [2, 0]), runs([3, 0, 0, 5, 6]))
+})
+
+test("each run of a fold builds new arrays in its record", () => {
+  assertEq([1], split([1]).small);
+  assertEq([2], split([2]).small)
+})
+
+testEach("a fold pushes to an array in a record or a tuple", [
+  {
+    label: "a record update",
+    src: foldOf("acc, x", "{ ...acc, a: acc.a ++ [x] }", "{ a: [], n: 0 }"),
+    want: "({ ...acc, a: _push(acc.a, x) })"
+  },
+  {
+    label: "two arrays",
+    src: foldOf(
+      "acc, x",
+      "{ a: acc.a ++ [x], b: acc.b ++ [x, x] }",
+      "{ a: [], b: [] }"
+    ),
+    want: "({ a: _push(acc.a, x), b: _pushAll(acc.b, [x, x]) })"
+  },
+  {
+    label: "a tuple parameter",
+    src: foldOf("(a, n), x", "(a ++ [x], n + 1)", "([], 0)"),
+    want: "_push(a, x), (n + 1)"
+  },
+  {
+    label: "a tuple that a let takes apart",
+    src: foldOf("acc, x", "let (a, n) = acc in (a ++ [x], n + 1)", "([], 0)"),
+    want: "_push(a, x), (n + 1)"
+  },
+  {
+    label: "a record parameter",
+    src: foldOf(
+      "{ a, n }, x",
+      "{ n: n + 1, a: Array.append(x, a) }",
+      "{ a: [], n: 0 }"
+    ),
+    want: "a: _push(a, x)"
+  },
+  {
+    label: "a record in a tuple",
+    src: foldOf("(s, n), x", "({ a: s.a ++ [x] }, n)", "({ a: [] }, 0)"),
+    want: "_push(s.a, x)"
+  },
+  {
+    label: "a local name for the array",
+    src: foldOf(
+      "acc, x",
+      "let old = acc.a in { a: old ++ [x], n: 1 }",
+      "{ a: [], n: 0 }"
+    ),
+    want: "_push(old, x)"
+  },
+  {
+    label: "two appends in a row",
+    src: foldOf("acc, x", "{ a: acc.a ++ g ++ [x] }", "{ a: [] }"),
+    want: "_push(_pushAll(acc.a, g), x)"
+  },
+  {
+    label: "a read before the append",
+    src: foldOf(
+      "acc, x",
+      "{ n: Array.length(acc.a), a: acc.a ++ [x] }",
+      "{ n: 0, a: [] }"
+    ),
+    want: "a: _push(acc.a, x)"
+  },
+  {
+    label: "a closure that reads another field",
+    src: foldOf(
+      "acc, x",
+      "{ a: acc.a ++ [x], f: () => acc.n, n: 1 }",
+      "{ a: [], f: () => 0, n: 0 }"
+    ),
+    want: "a: _push(acc.a, x)"
+  }
+], c => {
+  has(c.want, js(c.src));
+  lacks("_built(", js(c.src));
+  has("_push(", ts(c.src))
+})
+
+testEach("a fold copies an array in its value that other code may hold", [
+  {
+    label: "the start array has a name",
+    src: foldOf("acc, x", "{ a: acc.a ++ [x] }", "{ a: g }")
+  },
+  {
+    label: "a later field reads it",
+    src: foldOf(
+      "acc, x",
+      "{ a: acc.a ++ [x], n: Array.length(acc.a) }",
+      "{ a: [], n: 0 }"
+    )
+  },
+  {
+    label: "the items of a second append read it",
+    src: foldOf(
+      "acc, x",
+      "{ a: acc.a ++ [0] ++ [Array.length(acc.a)] }",
+      "{ a: [] }"
+    )
+  },
+  {
+    label: "another field keeps it",
+    src: foldOf(
+      "acc, x",
+      "{ old: acc.a, a: acc.a ++ [x] }",
+      "{ old: g, a: [] }"
+    )
+  },
+  {
+    label: "another field keeps the whole value",
+    src: foldOf(
+      "acc, x",
+      "{ old: g(acc), a: acc.a ++ [x] }",
+      "{ old: 0, a: [] }"
+    )
+  },
+  {
+    label: "a closure reads it",
+    src: foldOf(
+      "acc, x",
+      "{ f: () => Array.length(acc.a), a: acc.a ++ [x] }",
+      "{ f: () => 0, a: [] }"
+    )
+  },
+  {
+    label: "a name for it goes to an unknown function",
+    src: foldOf("acc, x", "let (a, n) = acc in (a ++ [x], g(a))", "([], 0)")
+  },
+  {
+    label: "a name for the whole value goes to an unknown function",
+    src: foldOf(
+      "acc, x",
+      "let s = acc in { n: g(s), a: acc.a ++ [x] }",
+      "{ n: 0, a: [] }"
+    )
+  },
+  {
+    label: "one tail gives an array from other code",
+    src: foldOf(
+      "acc, x",
+      "x == \"\" ? { a: g } : { a: acc.a ++ [x] }",
+      "{ a: [] }"
+    )
   }
 ], c => lacks("_push", js(c.src)))

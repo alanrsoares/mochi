@@ -45,6 +45,7 @@ import {
   _curry,
   _keyOf,
   _list,
+  _pushAll,
   _tuple,
   compare,
   concat,
@@ -52,7 +53,6 @@ import {
   length,
   map,
   negate,
-  reduce,
   show,
 } from "@mochi/compiler/runtime";
 
@@ -200,8 +200,12 @@ export const stubsOf: <A>(
         ),
       ),
     );
-    return reduce(
-      _curry(2, (acc: { stubs: WasmStub[]; errs: HookErr[] }, f: WasmFn) => {
+    return filter(
+      (f: WasmFn) =>
+        _Option_exists((k: number) => k < length(f.sig.params), _Map_get(f.name, fewest)),
+      fns,
+    ).reduce(
+      (acc: { stubs: WasmStub[]; errs: HookErr[] }, f: WasmFn) => {
         const n: number = length(f.sig.params);
         const found: Option<WasmArrow[]> = _Option_flatMap(
           (sc: Scheme) => arrowsOf(sc.ty, n, tys),
@@ -214,7 +218,7 @@ export const stubsOf: <A>(
             const at: number = length(acc.stubs);
             return {
               ...acc,
-              stubs: concat(
+              stubs: _pushAll(
                 acc.stubs,
                 map(
                   (ka: [number, WasmArrow]) =>
@@ -234,20 +238,15 @@ export const stubsOf: <A>(
           case "None": {
             return {
               ...acc,
-              errs: concat(acc.errs, unsupportedAt(`'${f.name}' as a value`, exprSpan(f.body))),
+              errs: _pushAll(acc.errs, unsupportedAt(`'${f.name}' as a value`, exprSpan(f.body))),
             };
           }
           default: {
             throw new Error("non-exhaustive match");
           }
         }
-      }),
+      },
       { stubs: [] as WasmStub[], errs: [] as HookErr[] },
-      filter(
-        (f: WasmFn) =>
-          _Option_exists((k: number) => k < length(f.sig.params), _Map_get(f.name, fewest)),
-        fns,
-      ),
     );
   },
 );

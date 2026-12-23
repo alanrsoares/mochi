@@ -10,6 +10,7 @@ import type {
   Pattern,
   SeqElem,
   Stmt,
+  TypeExpr,
 } from "../ast/ast";
 import type { SpanAt } from "../infer/types";
 
@@ -46,6 +47,7 @@ import {
   _Array_append,
   _Array_contains,
   _Array_drop,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
@@ -53,6 +55,8 @@ import {
   _Array_take,
   _List_concat,
   _Map_get,
+  _Map_has,
+  _Map_set,
   _Option_exists,
   _Option_flatMap,
   _Option_isNone,
@@ -62,27 +66,45 @@ import {
   _Option_match,
   _Option_orElse,
   _Option_unwrapOr,
+  _PMap,
+  _P_MIN,
   _Set_fromArray,
   _Set_has,
   _Set_size,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
   _list,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
   _setAdd,
   _tuple,
-  add,
   concat,
   eq,
+  filter,
   identity,
   length,
   map,
   reduce,
+  show,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import { paramBinds } from "../ast/names";
 import { hasPipeHole, pipeAsCall } from "../ast/pipe";
-import { children, mapChildren, slotExpr } from "../ast/walk";
+import { children, labelOf, mapChildren, slotExpr } from "../ast/walk";
 import { distinctHoles } from "./lam-params";
 import { allOf, someOf } from "./pattern";
 export const hasRecur: (e: Expr) => boolean = (e: Expr) => {
@@ -829,18 +851,25 @@ const collReads: Map<string, number> = new Map([
   ["_Set_has", 2],
   ["_Set_size", 1],
 ]);
-const isName = (n: string, e: Expr): boolean => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ERef": {
-      const { name: m } = $match;
-      return m === n;
-    }
-    default: {
-      return false;
-    }
-  }
-};
+const heldPath = (held: Map<string, string[]>, e: Expr): Option<string[]> =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name: n }) => _Map_get(n, held))(_v)
+      : _v._tag === "EField" && _v.optional === false
+        ? (({ target, name: f }) =>
+            ((_v) =>
+              _v._tag === "Some" &&
+              _v.value.length >= 1 &&
+              (({ value: [g, ...rest] }) => f === g)(
+                _v as Extract<Option<string[]>, { _tag: "Some" }>,
+              )
+                ? (({ value: [g, ...rest] }) => Some(rest) as Option<string[]>)(
+                    _v as Extract<Option<string[]>, { _tag: "Some" }>,
+                  )
+                : (None as Option<string[]>))(heldPath(held, target)))(_v)
+        : (None as Option<string[]>))(e);
+const isHeld = (held: Map<string, string[]>, e: Expr): boolean =>
+  ((_v) => (_v._tag === "Some" && _v.value.length === 0 ? true : false))(heldPath(held, e));
 const flatPipe: (e: Expr) => Expr = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -866,49 +895,75 @@ const helperOf = (own: Own, fn: Expr): string =>
           },
         )
       : "")(fn);
-const mentions = (n: string, e: Expr): boolean => capturesAny([n], true, e);
-const onlyReads = (own: Own, n: string, e: Expr): boolean =>
+const mentions = (held: Map<string, string[]>, e: Expr): boolean => {
+  const $match = e;
+  switch ($match._tag) {
+    case "ERef": {
+      const { name: n } = $match;
+      return _Map_has(n, held);
+    }
+    case "EField": {
+      const { target, name: f } = $match;
+      return ((_v) =>
+        _v._tag === "Some" && _v.value.length >= 1
+          ? (({ value: [g] }) => f === g)(_v as Extract<Option<string[]>, { _tag: "Some" }>)
+          : _v._tag === "Some" && _v.value.length === 0
+            ? true
+            : _v._tag === "None"
+              ? mentions(held, target)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(heldPath(held, target));
+    }
+    default: {
+      return someOf((x: Expr) => mentions(held, x), children(e));
+    }
+  }
+};
+const onlyReads = (own: Own, held: Map<string, string[]>, e: Expr): boolean =>
   ((_v) =>
     _v._tag === "ERef"
-      ? (({ name: m }) => m !== n)(_v)
-      : _v._tag === "ELambda"
-        ? !mentions(n, e)
-        : _v._tag === "ELetBind"
-          ? !mentions(n, e)
-          : _v._tag === "EList"
-            ? !mentions(n, e)
-            : _v._tag === "ELoop"
-              ? !mentions(n, e)
-              : _v._tag === "ECall" &&
-                  _v.fn._tag === "ERef" &&
-                  _v.args.length === 2 &&
-                  (({ fn: { name: m }, args: [i] }) =>
-                    _Array_contains(m, [hasMark, atMark, scanMark]))(
-                    _v as Extract<Expr, { _tag: "ECall" }> & {
-                      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                    },
-                  )
-                ? (({ fn: { name: m }, args: [i] }) => !isName(n, i))(
-                    _v as Extract<Expr, { _tag: "ECall" }> & {
-                      fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-                    },
-                  )
+      ? (({ name: m }) => !_Map_has(m, held))(_v)
+      : _v._tag === "EField" && (({ target }) => _Option_isSome(heldPath(held, target)))(_v)
+        ? (({ target }) => !mentions(held, e))(_v)
+        : _v._tag === "ELambda"
+          ? !mentions(held, e)
+          : _v._tag === "ELetBind"
+            ? !mentions(held, e)
+            : _v._tag === "EList"
+              ? !mentions(held, e)
+              : _v._tag === "ELoop"
+                ? !mentions(held, e)
                 : _v._tag === "ECall" &&
-                    (({ fn, args }) =>
-                      eq(
-                        _Map_get(helperOf(own, fn), collReads),
-                        Some(length(args)) as Option<number>,
-                      ))(_v)
-                  ? (({ fn, args }) =>
-                      ((last: number) =>
-                        allOf((x: Expr) => onlyReads(own, n, x), _Array_take(last, args)) &&
-                        allOf(
-                          (x: Expr) => isName(n, x) || onlyReads(own, n, x),
-                          _Array_drop(last, args),
-                        ))(length(args) - 1))(_v)
-                  : ((other) => allOf((x: Expr) => onlyReads(own, n, x), children(other)))(_v))(
-    flatPipe(e),
-  );
+                    _v.fn._tag === "ERef" &&
+                    _v.args.length === 2 &&
+                    (({ fn: { name: m }, args: [i] }) =>
+                      _Array_contains(m, [hasMark, atMark, scanMark]))(
+                      _v as Extract<Expr, { _tag: "ECall" }> & {
+                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                      },
+                    )
+                  ? (({ fn: { name: m }, args: [i] }) => !isHeld(held, i))(
+                      _v as Extract<Expr, { _tag: "ECall" }> & {
+                        fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+                      },
+                    )
+                  : _v._tag === "ECall" &&
+                      (({ fn, args }) =>
+                        eq(
+                          _Map_get(helperOf(own, fn), collReads),
+                          Some(length(args)) as Option<number>,
+                        ))(_v)
+                    ? (({ fn, args }) =>
+                        ((last: number) =>
+                          allOf((x: Expr) => onlyReads(own, held, x), _Array_take(last, args)) &&
+                          allOf(
+                            (x: Expr) => isHeld(held, x) || onlyReads(own, held, x),
+                            _Array_drop(last, args),
+                          ))(length(args) - 1))(_v)
+                    : ((other) => allOf((x: Expr) => onlyReads(own, held, x), children(other)))(
+                        _v,
+                      ))(flatPipe(e));
 const growBy = (xs: Expr, sp: SpanAt): Expr =>
   ((_v) =>
     _v._tag === "EArr" && (({ elements: els }) => allOf(isPlainSlot, els))(_v)
@@ -953,53 +1008,48 @@ const isEmptyColl = (own: Own, e: Expr): boolean =>
                 },
               )
             : false)(e);
-const nativeWrite = (own: Own, n: string, e: Expr): Option<Expr> => {
-  const write: Option<[string, Expr, Expr[], SpanAt]> = ((_v) =>
+const nativeWrite = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> => {
+  const write: Option<[Expr, string, Expr, Expr[], SpanAt]> = ((_v) =>
     _v._tag === "ECall" &&
     _v.args.length === 3 &&
-    (({ fn, args: [k, v, m], span: sp }) => isName(n, m) && helperOf(own, fn) === "_Map_set")(
+    (({ fn, args: [k, v, m], span: sp }) => isHeld(held, m) && helperOf(own, fn) === "_Map_set")(
       _v as Extract<Expr, { _tag: "ECall" }>,
     )
       ? (({ fn, args: [k, v, m], span: sp }) =>
-          Some(_tuple("set", k, [k, v], sp)) as Option<[string, Expr, Expr[], SpanAt]>)(
+          Some(_tuple(m, "set", k, [k, v], sp)) as Option<[Expr, string, Expr, Expr[], SpanAt]>)(
           _v as Extract<Expr, { _tag: "ECall" }>,
         )
       : _v._tag === "ECall" &&
           _v.args.length === 2 &&
-          (({ fn, args: [k, s], span: sp }) => isName(n, s) && helperOf(own, fn) === "_Set_add")(
+          (({ fn, args: [k, s], span: sp }) => isHeld(held, s) && helperOf(own, fn) === "_Set_add")(
             _v as Extract<Expr, { _tag: "ECall" }>,
           )
         ? (({ fn, args: [k, s], span: sp }) =>
-            Some(_tuple("add", k, [k], sp)) as Option<[string, Expr, Expr[], SpanAt]>)(
+            Some(_tuple(s, "add", k, [k], sp)) as Option<[Expr, string, Expr, Expr[], SpanAt]>)(
             _v as Extract<Expr, { _tag: "ECall" }>,
           )
-        : (None as Option<[string, Expr, Expr[], SpanAt]>))(flatPipe(e));
+        : (None as Option<[Expr, string, Expr, Expr[], SpanAt]>))(flatPipe(e));
   return _Option_flatMap(
-    (w: [string, Expr, Expr[], SpanAt]) =>
-      (([method, k, args, sp]: [string, Expr, Expr[], SpanAt]) =>
+    (w: [Expr, string, Expr, Expr[], SpanAt]) =>
+      (([coll, method, k, args, sp]: [Expr, string, Expr, Expr[], SpanAt]) =>
         _Option_exists((f: (a: Expr) => boolean) => f(k), own.prim) &&
-        allOf((x: Expr) => onlyReads(own, n, x), args)
+        allOf((x: Expr) => onlyReads(own, held, x), args)
           ? (Some(
-              Ast.ECall(
-                Ast.EField(Ast.ERef(n, sp), method, false, sp),
-                args,
-                None as Option<string>,
-                sp,
-              ),
+              Ast.ECall(Ast.EField(coll, method, false, sp), args, None as Option<string>, sp),
             ) as Option<Expr>)
           : (None as Option<Expr>))(w),
     write,
   );
 };
-const ownedArg = (own: Own, n: string, e: Expr): Option<Expr> => {
-  const grown: Option<Expr> = ((_v) =>
+const appendOf = (own: Own, e: Expr): Option<[Expr, Expr, SpanAt]> =>
+  ((_v) =>
     _v._tag === "ECall" &&
     _v.args.length === 2 &&
-    (({ fn, args: [x, xs], span: sp }) => isName(n, xs) && helperOf(own, fn) === "_Array_append")(
+    (({ fn, args: [x, xs], span: sp }) => helperOf(own, fn) === "_Array_append")(
       _v as Extract<Expr, { _tag: "ECall" }>,
     )
       ? (({ fn, args: [x, xs], span: sp }) =>
-          Some(growBy(Ast.EArr([Ast.SEExpr(x)], sp), sp)) as Option<Expr>)(
+          Some(_tuple(xs, Ast.EArr([Ast.SEExpr(x)], sp), sp)) as Option<[Expr, Expr, SpanAt]>)(
           _v as Extract<Expr, { _tag: "ECall" }>,
         )
       : _v._tag === "ECall" &&
@@ -1007,35 +1057,17 @@ const ownedArg = (own: Own, n: string, e: Expr): Option<Expr> => {
           _v.fn.name === "concat" &&
           _v.args.length === 2 &&
           _v.origin._tag === "Some" &&
-          _v.origin.value === "op" &&
-          (({ args: [xs, ys], span: sp }) => isName(n, xs))(
+          _v.origin.value === "op"
+        ? (({ args: [xs, ys], span: sp }) =>
+            Some(_tuple(xs, ys, sp)) as Option<[Expr, Expr, SpanAt]>)(
             _v as Extract<Expr, { _tag: "ECall" }> & {
               fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
               origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
             },
           )
-        ? (({ args: [xs, ys], span: sp }) => Some(growBy(ys, sp)) as Option<Expr>)(
-            _v as Extract<Expr, { _tag: "ECall" }> & {
-              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
-              origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "Some" }>;
-            },
-          )
-        : _v._tag === "EArr" &&
-            _v.elements.length >= 1 &&
-            _v.elements[0]._tag === "SESpread" &&
-            (({ elements: [{ expr: xs }, ...rest], span: sp }) => isName(n, xs))(
-              _v as Extract<Expr, { _tag: "EArr" }> & {
-                elements: [
-                  Extract<
-                    Extract<Expr, { _tag: "EArr" }>["elements"][number],
-                    { _tag: "SESpread" }
-                  >,
-                  ...Extract<Expr, { _tag: "EArr" }>["elements"],
-                ];
-              },
-            )
+        : _v._tag === "EArr" && _v.elements.length >= 1 && _v.elements[0]._tag === "SESpread"
           ? (({ elements: [{ expr: xs }, ...rest], span: sp }) =>
-              Some(growBy(Ast.EArr(rest, sp), sp)) as Option<Expr>)(
+              Some(_tuple(xs, Ast.EArr(rest, sp), sp)) as Option<[Expr, Expr, SpanAt]>)(
               _v as Extract<Expr, { _tag: "EArr" }> & {
                 elements: [
                   Extract<
@@ -1046,95 +1078,238 @@ const ownedArg = (own: Own, n: string, e: Expr): Option<Expr> => {
                 ];
               },
             )
-          : _v._tag === "EArr"
-            ? (Some(e) as Option<Expr>)
-            : (None as Option<Expr>))(flatPipe(e));
-  return isName(n, e) || isEmptyColl(own, e)
-    ? (Some(e) as Option<Expr>)
-    : _Option_orElse(
-        nativeWrite(own, n, e),
-        _Option_flatMap(
-          (g: Expr) => (onlyReads(own, n, g) ? (Some(g) as Option<Expr>) : (None as Option<Expr>)),
-          grown,
-        ),
-      );
-};
-const ownedRecur = (own: Own, k: number, n: string, args: Expr[]): Option<Expr[]> => {
-  const before: Expr[] = _Array_take(k, args);
-  const after: Expr[] = _Array_drop(k + 1, args);
-  return !allOf((x: Expr) => onlyReads(own, n, x), concat(before, after))
-    ? (None as Option<Expr[]>)
-    : _Option_flatMap(
-        (a: Expr) =>
-          _Option_isSome(growOf(a)) && someOf((x: Expr) => mentions(n, x), after)
-            ? (None as Option<Expr[]>)
-            : (Some(concat(concat(before, [a]), after)) as Option<Expr[]>),
-        _Option_flatMap((a: Expr) => ownedArg(own, n, a), _Array_get(k, args)),
-      );
-};
-const ownedTail = (own: Own, k: number, n: string, e: Expr): Option<Expr> =>
-  !hasRecur(e)
+          : (None as Option<[Expr, Expr, SpanAt]>))(flatPipe(e));
+const ownedArg = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
+  isHeld(held, e)
     ? (Some(e) as Option<Expr>)
     : ((_v) =>
-        _v._tag === "ERecur"
-          ? (({ args, span: sp }) =>
-              _Option_map((as2: Expr[]) => Ast.ERecur(as2, sp), ownedRecur(own, k, n, args)))(_v)
-          : _v._tag === "ETernary" &&
-              (({ cond: c, thenE: t, elseE: x, span: sp }) => onlyReads(own, n, c))(_v)
-            ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
-                ((_v) =>
-                  _v[0]._tag === "Some" && _v[1]._tag === "Some"
-                    ? (([{ value: t2 }, { value: x2 }]) =>
-                        Some(Ast.ETernary(c, t2, x2, sp)) as Option<Expr>)(
-                        _v as [
-                          Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
-                          Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
-                        ],
-                      )
-                    : (None as Option<Expr>))(
-                  _tuple(ownedTail(own, k, n, t), ownedTail(own, k, n, x)),
+        _v._tag === "Some" &&
+        (({ value: [xs, ys, sp] }) => isHeld(held, xs))(
+          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+        )
+          ? (({ value: [xs, ys, sp] }) =>
+              onlyReads(own, held, ys)
+                ? (Some(growBy(ys, sp)) as Option<Expr>)
+                : (None as Option<Expr>))(
+              _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+            )
+          : isArrayLit(e) && onlyReads(own, held, e)
+            ? (Some(e) as Option<Expr>)
+            : (None as Option<Expr>))(appendOf(own, e));
+const ownedAt = (
+  own: Own,
+  held: Map<string, string[]>,
+  k: number,
+  xs: Expr[],
+  next: (a: Expr) => Option<Expr>,
+): Option<Expr[]> => {
+  const before: Expr[] = _Array_take(k, xs);
+  const after: Expr[] = _Array_drop(k + 1, xs);
+  return !allOf((x: Expr) => onlyReads(own, held, x), concat(before, after))
+    ? (None as Option<Expr[]>)
+    : _Option_flatMap(
+        (x: Expr) =>
+          isHeld(held, x) || isArrayLit(x) || !someOf((y: Expr) => mentions(held, y), after)
+            ? (Some(concat(concat(before, [x]), after)) as Option<Expr[]>)
+            : (None as Option<Expr[]>),
+        _Option_flatMap((x: Expr) => next(x), _Array_get(k, xs)),
+      );
+};
+const holdBy = (
+  held: Map<string, string[]>,
+  p: LamParam,
+  path: string[],
+): Option<Map<string, string[]>> => {
+  while (true) {
+    {
+      const $loopMatch = p;
+      if ($loopMatch._tag === "LPSpanned") {
+        const { param: inner } = $loopMatch;
+        const $recur0 = held;
+        const $recur1 = inner;
+        const $recur2 = path;
+        held = $recur0;
+        p = $recur1;
+        path = $recur2;
+        continue;
+      }
+      if ($loopMatch._tag === "LPName") {
+        const { name: n } = $loopMatch;
+        return Some(_Map_set(n, path, held)) as Option<Map<string, string[]>>;
+      }
+      if ($loopMatch._tag === "LPRecord") {
+        const { fields } = $loopMatch;
+        return ((_v) =>
+          _v.length >= 1
+            ? (([f, ...rest]) =>
+                Some(_Array_contains(f, fields) ? _Map_set(f, rest, held) : held) as Option<
+                  Map<string, string[]>
+                >)(_v)
+            : _v.length === 0
+              ? (None as Option<Map<string, string[]>>)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(path);
+      }
+      if ($loopMatch._tag === "LPTuple") {
+        const { names } = $loopMatch;
+        return ((_v) =>
+          _v.length >= 1
+            ? (([i, ...rest]) =>
+                Some(
+                  reduce(
+                    _curry(2, (h: Map<string, string[]>, n: string) => _Map_set(n, rest, h)),
+                    held,
+                    _Array_flatMap(
+                      (k: number) =>
+                        _Option_mapOr([] as string[], (n: string) => [n], _Array_get(k, names)),
+                      filter((k: number) => show(k) === i, _Array_range(0, length(names))),
+                    ),
+                  ),
+                ) as Option<Map<string, string[]>>)(_v)
+            : _v.length === 0
+              ? (None as Option<Map<string, string[]>>)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(path);
+      }
+      if ($loopMatch._tag === "LPLabeled") {
+        return None as Option<Map<string, string[]>>;
+      }
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const holdLet = (
+  own: Own,
+  held: Map<string, string[]>,
+  p: LamParam,
+  value: Expr,
+): Option<Map<string, string[]>> =>
+  _Option_isSome(labelOf(p)) || someOf((n: string) => _Map_has(n, held), paramBinds(p))
+    ? (None as Option<Map<string, string[]>>)
+    : _Option_match(
+        heldPath(held, value),
+        () =>
+          onlyReads(own, held, value)
+            ? (Some(held) as Option<Map<string, string[]>>)
+            : (None as Option<Map<string, string[]>>),
+        (path) => holdBy(held, p, path),
+      );
+const ownedTails = (
+  own: Own,
+  held: Map<string, string[]>,
+  next: (a: Map<string, string[]>, b: Expr) => Option<Expr>,
+  e: Expr,
+): Option<Expr> => {
+  const $match = next(held, e);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: done } = $match;
+      return Some(done) as Option<Expr>;
+    }
+    case "None": {
+      return ((_v) =>
+        _v._tag === "ETernary" &&
+        (({ cond: c, thenE: t, elseE: x, span: sp }) => onlyReads(own, held, c))(_v)
+          ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
+              ((_v) =>
+                _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                  ? (([{ value: t2 }, { value: x2 }]) =>
+                      Some(Ast.ETernary(c, t2, x2, sp)) as Option<Expr>)(
+                      _v as [
+                        Extract<[Option<Expr>, Option<Expr>][0], { _tag: "Some" }>,
+                        Extract<[Option<Expr>, Option<Expr>][1], { _tag: "Some" }>,
+                      ],
+                    )
+                  : (None as Option<Expr>))(
+                _tuple(ownedTails(own, held, next, t), ownedTails(own, held, next, x)),
+              ))(_v)
+          : _v._tag === "ELetIn"
+            ? (({ name, nameSpan: nsp, annot, value, body, span: sp }) =>
+                _Option_map(
+                  (b: Expr) => Ast.ELetIn(name, nsp, annot, value, b, sp),
+                  _Option_flatMap(
+                    (h: Map<string, string[]>) => ownedTails(own, h, next, body),
+                    holdLet(own, held, Ast.LPName(name, None as Option<TypeExpr>), value),
+                  ),
                 ))(_v)
-            : _v._tag === "ELetIn" &&
-                (({ name, nameSpan: nsp, annot, value, body, span: sp }) =>
-                  name !== n && onlyReads(own, n, value))(_v)
-              ? (({ name, nameSpan: nsp, annot, value, body, span: sp }) =>
+            : _v._tag === "ECall" &&
+                _v.fn._tag === "ELambda" &&
+                _v.fn.params.length === 1 &&
+                _v.args.length === 1
+              ? (({
+                  fn: {
+                    params: [p],
+                    body,
+                    span: lsp,
+                  },
+                  args: [value],
+                  origin,
+                  span: sp,
+                }) =>
                   _Option_map(
-                    (b: Expr) => Ast.ELetIn(name, nsp, annot, value, b, sp),
-                    ownedTail(own, k, n, body),
-                  ))(_v)
+                    (b: Expr) => Ast.ECall(Ast.ELambda([p], b, lsp), [value], origin, sp),
+                    _Option_flatMap(
+                      (h: Map<string, string[]>) => ownedTails(own, h, next, body),
+                      holdLet(own, held, p, value),
+                    ),
+                  ))(
+                  _v as Extract<Expr, { _tag: "ECall" }> & {
+                    fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
+                  },
+                )
               : _v._tag === "EDo"
                 ? (({ exprs: es, span: sp }) =>
-                    ((last: number) =>
-                      ((steps: Expr[]) =>
-                        allOf((x: Expr) => onlyReads(own, n, x), steps)
-                          ? _Option_map(
-                              (x: Expr) => Ast.EDo(concat(steps, [x]), sp),
-                              ownedTail(own, k, n, lastDoExpr(es)),
-                            )
-                          : (None as Option<Expr>))(_Array_take(last, es)))(length(es) - 1))(_v)
+                    ((steps: Expr[]) =>
+                      allOf((x: Expr) => onlyReads(own, held, x), steps)
+                        ? _Option_map(
+                            (x: Expr) => Ast.EDo(concat(steps, [x]), sp),
+                            ownedTails(own, held, next, lastDoExpr(es)),
+                          )
+                        : (None as Option<Expr>))(_Array_take(length(es) - 1, es)))(_v)
                 : _v._tag === "EMatch" &&
-                    (({ scrutinee: scrut, arms, span: sp }) => onlyReads(own, n, scrut))(_v)
+                    (({ scrutinee: scrut, arms, span: sp }) => onlyReads(own, held, scrut))(_v)
                   ? (({ scrutinee: scrut, arms, span: sp }) =>
-                      ((done: MatchArm[]) =>
-                        length(done) === length(arms)
-                          ? (Some(Ast.EMatch(scrut, done, sp)) as Option<Expr>)
-                          : (None as Option<Expr>))(
-                        _Array_flatMap(
+                      _Option_map(
+                        (done: MatchArm[]) => Ast.EMatch(scrut, done, sp),
+                        mapAll(
                           (arm: MatchArm) =>
-                            _Option_mapOr(
-                              [] as MatchArm[],
-                              (a: MatchArm) => [a],
-                              ownedArm(own, k, n, arm),
-                            ),
+                            someOf((n: string) => _Map_has(n, held), boundIn(arm.pattern)) ||
+                            _Option_exists((g: Expr) => !onlyReads(own, held, g), arm.guard)
+                              ? (None as Option<MatchArm>)
+                              : _Option_map(
+                                  (b: Expr) => ({ ...arm, body: b }),
+                                  ownedTails(own, held, next, arm.body),
+                                ),
                           arms,
                         ),
                       ))(_v)
                   : (None as Option<Expr>))(e);
-const ownedArm = (own: Own, k: number, n: string, arm: MatchArm): Option<MatchArm> =>
-  _Array_contains(n, boundIn(arm.pattern)) ||
-  _Option_exists((g: Expr) => !onlyReads(own, n, g), arm.guard)
-    ? (None as Option<MatchArm>)
-    : _Option_map((b: Expr) => ({ ...arm, body: b }), ownedTail(own, k, n, arm.body));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
+const ownedTail = (own: Own, k: number, n: string, e: Expr): Option<Expr> =>
+  ownedTails(
+    own,
+    _Map_set(n, [] as string[], new Map<string, string[]>()),
+    _curry(2, (held: Map<string, string[]>, x: Expr) =>
+      !hasRecur(x)
+        ? (Some(x) as Option<Expr>)
+        : ((_v) =>
+            _v._tag === "ERecur"
+              ? (({ args, span: sp }) =>
+                  _Option_map(
+                    (as2: Expr[]) => Ast.ERecur(as2, sp),
+                    ownedAt(own, held, k, args, (a: Expr) => ownedArg(own, held, a)),
+                  ))(_v)
+              : (None as Option<Expr>))(x),
+    ),
+    e,
+  );
 const isArrayLit: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -1698,52 +1873,138 @@ const scanArms: <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e
 const foldMark: string = "@fold";
 const appendMark: string = "@append";
 const extendMark: string = "@extend";
-const foldNext = (n: string, sp: SpanAt, y: Expr): Expr => {
-  const add: (a: string, b: Expr) => Expr = _curry(2, (mark: string, x: Expr) =>
-    Ast.ECall(Ast.ERef(mark, sp), [Ast.ERef(n, sp), x], None as Option<string>, sp),
-  );
-  return ((_v) =>
-    _v._tag === "Some" && _v.value._tag === "GrowPush" && _v.value._0.length === 1
-      ? (({
-          value: {
-            _0: [x],
-          },
-        }) => add(appendMark, x))(
-          _v as Extract<Option<Grow>, { _tag: "Some" }> & {
-            value: Extract<Extract<Option<Grow>, { _tag: "Some" }>["value"], { _tag: "GrowPush" }>;
+const extendBy = (xs: Expr, ys: Expr, sp: SpanAt): Expr =>
+  ((_v) =>
+    _v._tag === "EArr" && _v.elements.length === 1 && _v.elements[0]._tag === "SEExpr"
+      ? (({ elements: [{ expr: y }] }) =>
+          Ast.ECall(Ast.ERef(appendMark, sp), [xs, y], None as Option<string>, sp))(
+          _v as Extract<Expr, { _tag: "EArr" }> & {
+            elements: [
+              Extract<Extract<Expr, { _tag: "EArr" }>["elements"][number], { _tag: "SEExpr" }>,
+            ];
           },
         )
-      : _v._tag === "Some" && _v.value._tag === "GrowPush"
-        ? (({ value: { _0: xs } }) =>
-            add(
-              extendMark,
-              Ast.EArr(
-                map((x: Expr) => Ast.SEExpr(x), xs),
-                sp,
-              ),
-            ))(
-            _v as Extract<Option<Grow>, { _tag: "Some" }> & {
-              value: Extract<
-                Extract<Option<Grow>, { _tag: "Some" }>["value"],
-                { _tag: "GrowPush" }
-              >;
-            },
-          )
-        : _v._tag === "Some" && _v.value._tag === "GrowAll"
-          ? (({ value: { _0: xs } }) => add(extendMark, xs))(
-              _v as Extract<Option<Grow>, { _tag: "Some" }> & {
-                value: Extract<
-                  Extract<Option<Grow>, { _tag: "Some" }>["value"],
-                  { _tag: "GrowAll" }
-                >;
-              },
-            )
-          : _v._tag === "None"
-            ? y
+      : Ast.ECall(Ast.ERef(extendMark, sp), [xs, ys], None as Option<string>, sp))(ys);
+const fieldAt: <A, B>(f: A, fields: ({ name: A } & B)[]) => Option<number> = _curry(
+  2,
+  <A, B>(f: A, fields: ({ name: A } & B)[]) =>
+    _Array_find(
+      (k: number) => _Option_exists((x: { name: A } & B) => eq(x.name, f), _Array_get(k, fields)),
+      _Array_range(0, length(fields)),
+    ),
+);
+const nextValue = (own: Own, path: string[], held: Map<string, string[]>, e: Expr): Option<Expr> =>
+  ownedTails(
+    own,
+    held,
+    _curry(2, (h: Map<string, string[]>, x: Expr) => nextTail(own, path, h, x)),
+    e,
+  );
+const nextTail = (own: Own, path: string[], held: Map<string, string[]>, e: Expr): Option<Expr> =>
+  eq(heldPath(held, e), Some(path) as Option<string[]>)
+    ? (Some(e) as Option<Expr>)
+    : ((_v) =>
+        _v.length === 0
+          ? nextColl(own, held, e)
+          : _v.length >= 1
+            ? (([f, ...rest]) =>
+                ((_v) =>
+                  _v._tag === "ETuple"
+                    ? (({ elements: es, span: sp }) =>
+                        _Option_map(
+                          (done: Expr[]) => Ast.ETuple(done, sp),
+                          _Option_flatMap(
+                            (k: number) =>
+                              ownedAt(own, held, k, es, (x: Expr) => nextValue(own, rest, held, x)),
+                            _Array_find((k: number) => show(k) === f, _Array_range(0, length(es))),
+                          ),
+                        ))(_v)
+                    : _v._tag === "ERecord"
+                      ? (({ fields, spread, span: sp }) =>
+                          ((same: boolean) =>
+                            ((values: Expr[]) =>
+                              !same && _Option_exists((s: Expr) => !onlyReads(own, held, s), spread)
+                                ? (None as Option<Expr>)
+                                : _Option_match(
+                                    fieldAt(f, fields),
+                                    () =>
+                                      same && allOf((x: Expr) => onlyReads(own, held, x), values)
+                                        ? (Some(e) as Option<Expr>)
+                                        : (None as Option<Expr>),
+                                    (k) =>
+                                      _Option_map(
+                                        (done: Expr[]) =>
+                                          Ast.ERecord(
+                                            _Array_flatMap(
+                                              (i: number) =>
+                                                ((_v) =>
+                                                  _v[0]._tag === "Some" && _v[1]._tag === "Some"
+                                                    ? (([{ value: x }, { value }]) => [
+                                                        { ...x, value: value },
+                                                      ])(
+                                                        _v as [
+                                                          Extract<
+                                                            [Option<Field>, Option<Expr>][0],
+                                                            { _tag: "Some" }
+                                                          >,
+                                                          Extract<
+                                                            [Option<Field>, Option<Expr>][1],
+                                                            { _tag: "Some" }
+                                                          >,
+                                                        ],
+                                                      )
+                                                    : ([] as Field[]))(
+                                                  _tuple(
+                                                    _Array_get(i, fields),
+                                                    _Array_get(i, done),
+                                                  ),
+                                                ),
+                                              _Array_range(0, length(fields)),
+                                            ),
+                                            spread,
+                                            sp,
+                                          ),
+                                        ownedAt(own, held, k, values, (x: Expr) =>
+                                          nextValue(own, rest, held, x),
+                                        ),
+                                      ),
+                                  ))(map((x: Field) => x.value, fields)))(
+                            _Option_exists(
+                              (s: Expr) => eq(heldPath(held, s), Some(path) as Option<string[]>),
+                              spread,
+                            ),
+                          ))(_v)
+                      : (None as Option<Expr>))(e))(_v)
             : (() => {
                 throw new Error("non-exhaustive match");
-              })())(growOf(y));
-};
+              })())(path);
+const nextColl = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
+  isEmptyColl(own, e)
+    ? (Some(e) as Option<Expr>)
+    : _Option_orElse(
+        nativeWrite(own, held, e),
+        _Option_orElse(
+          isArrayLit(e) && onlyReads(own, held, e)
+            ? (Some(e) as Option<Expr>)
+            : (None as Option<Expr>),
+          nextArray(own, held, e),
+        ),
+      );
+const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
+  ((_v) =>
+    _v._tag === "Some" &&
+    (({ value: [xs, ys, sp] }) => onlyReads(own, held, ys))(
+      _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+    )
+      ? (({ value: [xs, ys, sp] }) =>
+          isHeld(held, xs)
+            ? (Some(extendBy(xs, ys, sp)) as Option<Expr>)
+            : mentions(held, ys)
+              ? (None as Option<Expr>)
+              : _Option_map((x: Expr) => extendBy(x, ys, sp), nextArray(own, held, xs)))(
+          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+        )
+      : (None as Option<Expr>))(appendOf(own, e));
 const isStill: (e: Expr) => boolean = (e: Expr) => {
   const $match = e;
   switch ($match._tag) {
@@ -1766,25 +2027,44 @@ const isStill: (e: Expr) => boolean = (e: Expr) => {
       return true;
     }
     case "EArr": {
-      const { elements: elems } = $match;
-      return allOf((el: SeqElem) => {
-        const $match$ = el;
-        switch ($match$._tag) {
-          case "SEExpr": {
-            const { expr: x } = $match$;
-            return isStill(x);
-          }
-          default: {
-            return false;
-          }
-        }
-      }, elems);
+      return allOf(isStill, children(e));
+    }
+    case "ETuple": {
+      return allOf(isStill, children(e));
+    }
+    case "ERecord": {
+      return allOf(isStill, children(e));
     }
     default: {
       return false;
     }
   }
 };
+const ownPaths: (init: Expr) => string[][] = (init: Expr) => {
+  const $match = init;
+  switch ($match._tag) {
+    case "EArr": {
+      return [[] as string[]];
+    }
+    case "ETuple": {
+      const { elements: es } = $match;
+      return _Array_flatMap(
+        (k: number) =>
+          _Option_mapOr([] as string[][], (x: Expr) => pathsIn(show(k), x), _Array_get(k, es)),
+        _Array_range(0, length(es)),
+      );
+    }
+    case "ERecord": {
+      const { fields } = $match;
+      return _Array_flatMap((f: Field) => pathsIn(f.name, f.value), fields);
+    }
+    default: {
+      return [] as string[][];
+    }
+  }
+};
+const pathsIn = (name: string, e: Expr): string[][] =>
+  map((p: string[]) => [name, ...p], ownPaths(e));
 const ownFold = (own: Own, e: Expr): Expr =>
   ((_v) =>
     _v._tag === "ECall" &&
@@ -1802,10 +2082,9 @@ const ownFold = (own: Own, e: Expr): Expr =>
         init,
         xs,
       ],
+      origin,
       span: sp,
-    }) =>
-      helperOf(own, fn) === "reduce" &&
-      ((isArrayLit(init) && (isStill(init) || isStill(xs))) || isEmptyColl(own, init)))(
+    }) => helperOf(own, fn) === "reduce")(
       _v as Extract<Expr, { _tag: "ECall" }> & {
         args: [
           Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,
@@ -1825,44 +2104,40 @@ const ownFold = (own: Own, e: Expr): Expr =>
             init,
             xs,
           ],
+          origin,
           span: sp,
         }) =>
-          _Option_unwrapOr(
-            e,
-            _Option_flatMap(
-              (nn: [string, SpanAt]) =>
-                (([n, nsp]: [string, SpanAt]) =>
-                  _Array_contains(n, paramBinds(q))
-                    ? (None as Option<Expr>)
-                    : _Option_map(
-                        (b: Expr) => {
-                          const next: Expr = mapTails(
-                            (x: Expr) =>
-                              ((_v) =>
-                                _v._tag === "ERecur" && _v.args.length === 1
-                                  ? (({ args: [y] }) => foldNext(n, sp, y))(
-                                      _v as Extract<Expr, { _tag: "ERecur" }>,
-                                    )
-                                  : x)(x),
-                            b,
-                          );
-                          return Ast.ECall(
-                            Ast.ERef(foldMark, sp),
-                            [Ast.ELambda([p, q], next, lsp), init, xs],
-                            None as Option<string>,
-                            sp,
-                          );
-                        },
-                        ownedTail(
-                          own,
-                          0,
-                          n,
-                          mapTails((x: Expr) => Ast.ERecur([x], nsp), body),
-                        ),
-                      ))(nn),
-              plainParam(p),
-            ),
-          ))(
+          ((paths: string[][]) =>
+            (([next, owned]: [Expr, boolean]) =>
+              owned
+                ? Ast.ECall(
+                    isStill(init) || isStill(xs) || isEmptyColl(own, init)
+                      ? Ast.ERef(foldMark, sp)
+                      : fn,
+                    [Ast.ELambda([p, q], next, lsp), init, xs],
+                    origin,
+                    sp,
+                  )
+                : e)(
+              reduce(
+                _curry(2, (acc: [Expr, boolean], path: string[]) =>
+                  (([b, ,]: [Expr, boolean]) =>
+                    _Option_mapOr(
+                      acc,
+                      (b2: Expr) => _tuple(b2, true),
+                      _Option_flatMap(
+                        (held: Map<string, string[]>) =>
+                          someOf((n: string) => _Map_has(n, held), paramBinds(q))
+                            ? (None as Option<Expr>)
+                            : nextValue(own, path, held, b),
+                        holdBy(new Map<string, string[]>(), p, path),
+                      ),
+                    ))(acc),
+                ),
+                _tuple(body, false),
+                paths,
+              ),
+            ))(isEmptyColl(own, init) ? [[] as string[]] : ownPaths(init)))(
           _v as Extract<Expr, { _tag: "ECall" }> & {
             args: [
               Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,

@@ -433,7 +433,11 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
                 ((_v) =>
                   _v._tag === "EArr"
                     ? (None as Option<[string, string]>)
-                    : (Some(helperUse(ctx, "_built")) as Option<[string, string]>))(init),
+                    : _v._tag === "ERecord"
+                      ? (None as Option<[string, string]>)
+                      : _v._tag === "ETuple"
+                        ? (None as Option<[string, string]>)
+                        : (Some(helperUse(ctx, "_built")) as Option<[string, string]>))(init),
               ))(
               _v as [
                 Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
