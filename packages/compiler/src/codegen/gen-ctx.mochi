@@ -8,7 +8,9 @@ import * as Hooks from "./gen-opts.mochi"
 /// value-reference set. Declared and annotated at every `ctx` parameter for the
 /// reason scc.mochi pins `TSt` (ADR 0044) — each generator generalizes the
 /// record's open tail on its own, so the emitted TS reprinted the whole shape
-/// once per function instead of naming it.
+/// once per function instead of naming it. `helperDefs` holds the definitions that
+/// the JS backend inlines, and is empty when the helpers come from an import or
+/// from the caller.
 export type GCtx = {
   keys: Map<string, [string]>,
   customCtorKeys: Map<string, [string]>,
@@ -37,6 +39,7 @@ export type GCtx = {
   userNames: Set<string>,
   localBinders: Set<string>,
   opAliases: Map<string, string>,
+  helperDefs: Map<string, string>,
   docs: bool
 }
 
@@ -59,6 +62,9 @@ export let throwError = (ctx: GCtx, message) =>
 // Synthetic temporaries must not capture bound names or open-world references.
 // Numbered recur bases keep different argument slots distinct.
 export let tempName = (ctx: GCtx, name) =>
-  Set.has(name, ctx.userNames) || Set.has(name, ctx.valueRefs)
+  Set.has(
+    name,
+    ctx.userNames
+  ) || Set.has(name, ctx.valueRefs) || Map.has(name, ctx.helperDefs)
     ? ctx->tempName("${name}$")
     : name

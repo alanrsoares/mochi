@@ -215,10 +215,10 @@ testEach("a pattern is checked against its type", [
 test("standalone output has only the helpers that it uses", () => {
   let out = program("let n = max(min(2, 3), 4)") in
     do {
-      has("const max = _curry(2, (a, b) => Math.max(a, b));", out);
-      has("const min = _curry(2, (a, b) => Math.min(a, b));", out);
-      has("const _curry =", out);
-      has("const n = max(min(2, 3), 4);", out);
+      has("const max$ = (a, b) => Math.max(a, b);", out);
+      has("const min$ = (a, b) => Math.min(a, b);", out);
+      lacks("_curry", out);
+      has("const n = max$(min$(2, 3), 4);", out);
       lacks("const sub", out)
     };
   assertEq("const n = ((2 * 3) + 4);\n", program("let n = add(mul(2, 3), 4)"))
@@ -228,6 +228,6 @@ test("a binding that shadows a builtin replaces its helper", () =>
   let src = "let hypot = 1\nlet r = max(hypot, 2)" in
     do {
       lacks("Math.hypot", program(src));
-      has("const max =", program(src));
+      has("const max$ =", program(src));
       assertEq(2, valueOf("r", src))
     })

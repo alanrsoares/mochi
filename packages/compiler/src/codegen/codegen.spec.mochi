@@ -227,7 +227,7 @@ testEach("codegen emits runtime forms", [
   {
     label: "curried multi-argument lambda",
     src: "export let modPair = (a, b) => mod(a, b)",
-    want: "const modPair$ = (a, b) => mod(a, b);\nexport const modPair = _curry(2, modPair$);"
+    want: "const modPair$ = (a, b) => mod$(a, b);\nexport const modPair = _curry(2, modPair$);"
   },
   {
     label: "record update",
@@ -249,7 +249,7 @@ testEach("codegen emits runtime forms", [
   {
     label: "fast pipe prepends the piped value",
     src: "let value = 1->mod(2)",
-    want: "const value = mod(1, 2);"
+    want: "const value = mod$(1, 2);"
   },
   {
     label: "`|>` stays data-last",
@@ -368,7 +368,7 @@ testEach("GenOpts hooks reach their emission site", [
   {
     label: "flattenPipe appends the piped argument",
     src: "let n = 1 |> add(2)",
-    want: "add(2, 1)"
+    want: "add$(2, 1)"
   },
   {
     label: "moduleExt drops the sibling extension",
@@ -400,7 +400,7 @@ testEach("the JS backend leaves every hook slot bare", [
     src: "let pt = (1, 2)",
     want: "const pt = [1, 2];"
   },
-  { label: "curried pipe", src: "let n = 1 |> add(2)", want: "add(2)(1)" },
+  { label: "saturated pipe", src: "let n = 1 |> add(2)", want: "add$(2, 1)" },
   {
     label: "sibling keeps .js",
     src: "import { thing } from \"./dep.mochi\"\nlet n = thing",
@@ -425,12 +425,12 @@ testEach("a saturated call to a top-level function takes its raw twin (ADR 0149)
   {
     label: "the public binding is _curry over the twin",
     src: rawFn,
-    want: "const f$ = (a, b) => mod(a, b);\nexport const f = _curry(2, f$);"
+    want: "const f$ = (a, b) => mod$(a, b);\nexport const f = _curry(2, f$);"
   },
   {
     label: "a private function called only saturated drops the public binding",
     src: "let f = (a, b) => mod(a, b)\nlet r = f(1, 2)",
-    want: "const f = (a, b) => mod(a, b);\nconst r = f(1, 2);"
+    want: "const f = (a, b) => mod$(a, b);\nconst r = f(1, 2);"
   },
   {
     label: "a partial call stays curried",
@@ -588,7 +588,7 @@ test("annotateRaw declining drops the twin", () =>
 
 test("annotateRaw annotates the twin's return type", () =>
   emitted(returnOpts, rawFn)
-    |> Str.contains("const f$ = (a, b): number => mod(a, b);")
+    |> Str.contains("const f$ = (a, b): number => mod$(a, b);")
     |> ok)
 
 testEach("annotateCtor types each factory shape", [

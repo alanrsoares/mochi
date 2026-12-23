@@ -448,5 +448,8 @@ const arityOfDef = (def: string): number => {
  * canonicalization (ADR 0065).
  */
 export const runtimeArity: Record<string, number> = Object.fromEntries(
-  Object.entries(preludeJsDefs).map(([id, def]) => [id, arityOfDef(def)]),
+  Object.entries(preludeJsDefs)
+    // A raw twin (`map$`, ADR 0258) is not a name that a program calls.
+    .filter(([id]) => !id.endsWith("$"))
+    .map(([id, def]) => [id, arityOfDef(def)]),
 );

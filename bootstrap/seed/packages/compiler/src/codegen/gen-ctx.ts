@@ -9,7 +9,9 @@ import type { CtorFactoryTs, EqField, GenOpts, ParamAnnots } from "./gen-opts";
  * value-reference set. Declared and annotated at every `ctx` parameter for the
  * reason scc.mochi pins `TSt` (ADR 0044) — each generator generalizes the
  * record's open tail on its own, so the emitted TS reprinted the whole shape
- * once per function instead of naming it.
+ * once per function instead of naming it. `helperDefs` holds the definitions that
+ * the JS backend inlines, and is empty when the helpers come from an import or
+ * from the caller.
  */
 export type GCtx = {
   keys: Map<string, string[]>;
@@ -39,12 +41,13 @@ export type GCtx = {
   userNames: Set<string>;
   localBinders: Set<string>;
   opAliases: Map<string, string>;
+  helperDefs: Map<string, string>;
   docs: boolean;
 };
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
-import { None, _Option_match, _Set_has, _curry, _keyOf } from "@mochi/compiler/runtime";
+import { None, _Map_has, _Option_match, _Set_has, _curry, _keyOf } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Hooks from "./gen-opts";
@@ -87,7 +90,7 @@ const throwError$ = (ctx: GCtx, message: string): string =>
  */
 export const throwError: _Curry<[ctx: GCtx, message: string], string> = _curry(2, throwError$);
 const tempName$ = (ctx: GCtx, name: string): string =>
-  _Set_has(name, ctx.userNames) || _Set_has(name, ctx.valueRefs)
+  _Set_has(name, ctx.userNames) || _Set_has(name, ctx.valueRefs) || _Map_has(name, ctx.helperDefs)
     ? tempName$(ctx, `${name}$`)
     : name;
 export const tempName: _Curry<[ctx: GCtx, name: string], string> = _curry(2, tempName$);

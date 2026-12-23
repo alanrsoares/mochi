@@ -8,6 +8,8 @@ import { collapseLambda } from "./lam-params.mochi"
 import { loopNeedsStep } from "./loops.mochi"
 import {
   bindRuntime,
+  bindTwin,
+  calleeTwin,
   callForm,
   CfFold,
   CfHelper,
@@ -43,9 +45,13 @@ let withHelper = (helper, acc) => switch helper {
 }
 
 /// The names that a call to `fn` with `argc` arguments refers to besides its
-/// arguments: none for a raw twin, which has its own name.
-let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) =>
-  Option.isSome(ctx->twinName(fn, argc)) ? acc : ctx->exprRefs(fn, acc)
+/// arguments: the raw twin of a prelude helper, or none for the module's own
+/// raw twin, which has its own name.
+let calleeRefs = (ctx: Gen.GCtx, fn, argc, acc) => switch ctx->twinName(fn, argc) {
+  | None => ctx->exprRefs(fn, acc)
+  | Some(_) => ctx->calleeTwin(fn, argc)
+      |> Option.mapOr(acc, raw => Set.add(raw, acc))
+}
 
 /// `acc` with every name that the emitted form of `e` refers to: source names,
 /// prelude helpers, aliased helpers (`aliasedHelpers`) and `matchLib`. Coarse:
@@ -97,7 +103,7 @@ export let exprRefs = (ctx: Gen.GCtx, e, acc) => switch e {
   | Ast.ELetIn(_, _, _, value, body, _) => ctx->refsOf([value, body], acc)
   | Ast.ELetBind(_, _, monad, value, body, _) => ctx->refsOf(
       [value, body],
-      Set.add(bindRuntime(monad), acc)
+      Set.add(ctx->bindTwin(monad) |> Option.unwrapOr(bindRuntime(monad)), acc)
     )
   | Ast.EPipe(left, right, fast, sp) => switch ctx->pipeForm(left, right, fast, sp) {
       | PfCall(call) => ctx->exprRefs(call, acc)

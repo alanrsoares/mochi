@@ -1,0 +1,62 @@
+// A call of a curried prelude helper with all its arguments goes straight to the
+// helper's function, in the JS that carries its own helpers (ADR 0258).
+import { assertEq, test, testEach } from "@mochi/test"
+import { has, js, lacks, program, ts, valueOf } from "./support.mochi"
+
+testEach("a saturated call needs no _curry", [
+  {
+    src: "let r = Result.map(x => x + 1, Ok(1))",
+    want: "_Result_map$((x) => (x + 1), Ok(1))"
+  },
+  {
+    src: "let r = Ok(1) |> Result.map(x => x + 1)",
+    want: "_Result_map$((x) => (x + 1), Ok(1))"
+  },
+  { src: "let r = 7 % 2", want: "mod$(7, 2)" },
+  { src: "let r = [1] == [1]", want: "eq$([1], [1])" },
+  { src: "let f = (a, b) => a - b\nlet r = 1 |> f(3)", want: "f(3, 1)" }
+], c => has(c.want, program(c.src)))
+
+test("the output of a Result chain has no _curry", () =>
+  lacks(
+    "_curry",
+    program(
+      "let r = Ok(1) |> Result.flatMap(x => Ok(x)) |> Result.map(x => x + 1)"
+    )
+  ))
+
+testEach("another use keeps the curried helper", [
+  {
+    src: "let f = Result.map(x => x + 1)\nlet r = Result.unwrapOr(0, f(Ok(1)))",
+    want: 2
+  },
+  { src: "let f = Option.unwrapOr\nlet r = f(3)(None)", want: 3 },
+  { src: "let r = Array.length(map(Array.append(1), [[2], [3]]))", want: 2 },
+  {
+    src: "let r = (Array.reduce((f, x) => y => f(y) + x, y => y, [1, 2]))(10)",
+    want: 13
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+testEach("a name of the module does not meet a twin", [
+  {
+    src: "let mod = (a: number, b: number) => 7\nlet r = [mod(1, 2), 7 % 4]",
+    want: [7, 3]
+  },
+  { src: "let mod$ = 5\nlet r = [mod$, 7 % 4]", want: [5, 3] },
+  { src: "let f = (mod$: number) => mod$ + 7 % 4\nlet r = [f(1)]", want: [4] },
+  {
+    src: "let eq = (a: number, b: number) => 9\nlet r = [eq(1, 2), Array.contains([2], [[1]]) ? 1 : 0]",
+    want: [9, 0]
+  }
+], c => assertEq(c.want, valueOf("r", c.src)))
+
+test("the module's own function brings no part of the helper", () =>
+  lacks("hypot$", program("let hypot = 1\nlet r = max(hypot, 2)")))
+
+test("helpers from outside the module keep their public name", () =>
+  let src = "let r = Ok(1) |> Result.map(x => x + 1)" in
+    do {
+      lacks("_Result_map$", js(src));
+      lacks("_Result_map$", ts(src))
+    })

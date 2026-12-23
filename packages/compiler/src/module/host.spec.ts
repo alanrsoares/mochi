@@ -216,7 +216,7 @@ test("`runtime: false` leaves prelude helpers to the caller", () => {
   const entry = join(dir, "main.mochi");
   const withRuntime = unwrapOk(buildModulesWith(entry, defaultOptions));
   const withoutRuntime = unwrapOk(buildModulesWith(entry, { ...defaultOptions, runtime: false }));
-  expect(withRuntime[0]?.js).toContain("const max = _curry");
-  expect(withoutRuntime[0]?.js).not.toContain("const max = _curry");
+  expect(withRuntime[0]?.js).toContain("const max$ = ");
+  expect(withoutRuntime[0]?.js).not.toContain("const max");
   expect(withoutRuntime[0]?.js).toContain("max(1, 2)");
 });

@@ -24,10 +24,12 @@ import {
   _PSet,
   _P_MIN,
   _Set_add,
+  _Set_diff,
   _Set_fromArray,
   _Set_has,
   _Set_toArray,
   _Set_union,
+  _Str_endsWith,
   _Str_join,
   _compare,
   _compareFieldNames,
@@ -217,9 +219,9 @@ const runtimeRefNames: <A>(
 ) => string[] = _curry(
   4,
   <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, runtimeDeps: Map<string, string[]>) => {
-    const refs0: Set<string> = moduleRefs(ctx, stmts);
-    const refs: Set<string> = closeRefsFrom(_Set_toArray(refs0), 0, refs0, runtimeDeps);
     const bound: Set<string> = boundNames(ctx.valueRefs, stmts);
+    const refs0: Set<string> = _Set_diff(moduleRefs(ctx, stmts), bound);
+    const refs: Set<string> = closeRefsFrom(_Set_toArray(refs0), 0, refs0, runtimeDeps);
     return filter((n: string) => _Set_has(n, refs) && !_Set_has(n, bound), _Map_keys(jsDefs));
   },
 );
@@ -394,7 +396,7 @@ export const preamble: _Curry<
 /**
  * The TS backend's import names. `helper as alias` for each aliased operator
  * call: the import renames the runtime's own helper, so no module name can
- * reach it.
+ * reach it. The runtime module has no raw twins (ADR 0258).
  */
 export const runtimeImports: <A>(
   ctx: GCtx,
@@ -405,7 +407,10 @@ export const runtimeImports: <A>(
   4,
   <A>(ctx: GCtx, stmts: Stmt[], jsDefs: Map<string, A>, runtimeDeps: Map<string, string[]>) =>
     _Array_concat(
-      runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
+      filter(
+        (n: string) => !_Str_endsWith("$", n),
+        runtimeRefNames(ctx, stmts, jsDefs, runtimeDeps),
+      ),
       map((b: string) => `${b} as ${_Map_getOr(b, b, ctx.opAliases)}`, opUses$(ctx, stmts)),
     ),
 );

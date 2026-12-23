@@ -228,22 +228,21 @@ The JavaScript that Mochi emits, against equivalent handwritten JavaScript:
   <img src="apps/docs/public/benchmarks.svg" alt="Bar chart of the time per operation of Mochi output relative to handwritten JavaScript, for ten workloads on Bun and Node. The table below has the timings." width="640" />
 </picture>
 
-Nine of the ten workloads take 1.0× to 1.7× the time of handwritten JavaScript on Node, and
-0.9× to 2.2× on Bun. The other one, `Result` chains, is much slower: 8.3× on Node and 5.0× on
-Bun. The same runs in **microseconds per operation** (lower is better):
+The ten workloads take 1.0× to 1.7× the time of handwritten JavaScript on Node, and 0.9× to
+2.7× on Bun. The same runs in **microseconds per operation** (lower is better):
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 80.2 | 77.7 | 61.0 | 62.9 |
-| Dedupe records by ID | 32.1 | 32.5 | 81.8 | 81.8 |
-| Sum in a tail loop | 77.0 | 47.6 | 235.1 | 234.8 |
-| Match an optional field | 214.4 | 95.7 | 93.3 | 93.1 |
-| Record pipeline | 167.3 | 134.9 | 407.0 | 365.7 |
-| Chain Result steps | 1592.1 | 319.5 | 2251.0 | 270.5 |
-| Scan a string | 11.2 | 10.3 | 21.6 | 20.3 |
-| Count words in a Map | 54.6 | 54.6 | 71.8 | 42.3 |
-| Compare records with == | 25.7 | 23.3 | 25.6 | 22.9 |
-| Build an array by append | 2.2 | 2.4 | 3.7 | 3.8 |
+| Fold a variant tree | 82.4 | 79.2 | 62.1 | 64.4 |
+| Dedupe records by ID | 33.4 | 33.4 | 82.0 | 82.4 |
+| Sum in a tail loop | 71.5 | 48.6 | 244.7 | 246.8 |
+| Match an optional field | 222.9 | 82.4 | 94.1 | 94.0 |
+| Record pipeline | 192.9 | 138.7 | 412.1 | 376.9 |
+| Chain Result steps | 654.0 | 334.2 | 470.3 | 273.9 |
+| Scan a string | 11.8 | 9.6 | 20.8 | 20.4 |
+| Count words in a Map | 54.7 | 53.6 | 73.5 | 43.1 |
+| Compare records with == | 26.0 | 23.7 | 26.0 | 23.6 |
+| Build an array by append | 2.3 | 2.5 | 4.0 | 4.1 |
 
 These are warmed synthetic workloads measured on December 23, 2026, on an Apple M5
 with macOS arm64, Bun 1.5.0 and Node 26.15.0. Each cell is the median of four

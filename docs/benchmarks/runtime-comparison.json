@@ -1,6 +1,6 @@
 {
-  "measured": "2026-12-23T00:16:37.696Z",
-  "compilerRevision": "e5f831092e17917f797b2ca73c1f01c35a1f5062",
+  "measured": "2026-12-23T02:45:42.077Z",
+  "compilerRevision": "c0337afd85cfeec47944298d78b984e66a2eec8b",
   "environment": "darwin arm64",
   "workloads": [
     {
@@ -17,7 +17,7 @@
       "size": "4,000 records",
       "source": "let run = rows => Array.dedupeBy(row => row.id, rows)",
       "javascript": "const run = rows => {\n  const seen = new Set();\n  return rows.filter(row => {\n    if (seen.has(row.id)) return false;\n    seen.add(row.id); return true;\n  });\n};",
-      "emitted": "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst eq = _curry(2, (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n});\nconst _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};\nconst _hashStr = (s) => {\n  let h = 5381;\n  for (let i = 0;i < s.length; i++)\n    h = Math.imul(h, 33) ^ s.charCodeAt(i);\n  return h | 0;\n};\nconst _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case \"number\":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case \"string\":\n      return _hashStr(x) ^ 23505;\n    case \"boolean\":\n      return x ? 10 : 11;\n    case \"undefined\":\n      return 12;\n    case \"bigint\":\n      return _hashStr(String(x)) + 13;\n    case \"symbol\":\n      return 14;\n    case \"function\":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d === undefined || d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === \"function\")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};\nconst _Array_dedupeBy = _curry(2, (f, xs) => {\n  const primitive = new Set;\n  const structural = [];\n  const buckets = new Map;\n  const unhashable = [];\n  return xs.filter((x) => {\n    const k = f(x);\n    if (k !== null && typeof k === \"object\") {\n      const h = _eqHash(k, 3);\n      if (h === undefined) {\n        if (structural.some((s) => eq(s, k)))\n          return false;\n        unhashable.push({ k, idx: structural.length });\n        structural.push(k);\n        return true;\n      }\n      const bucket = buckets.get(h);\n      let first = 1 / 0;\n      if (bucket) {\n        for (const e of bucket)\n          if (eq(e.k, k)) {\n            first = e.idx;\n            break;\n          }\n      }\n      for (const u of unhashable) {\n        if (u.idx >= first)\n          break;\n        if (eq(u.k, k))\n          return false;\n      }\n      if (first !== 1 / 0)\n        return false;\n      const entry = { k, idx: structural.length };\n      structural.push(k);\n      if (bucket)\n        bucket.push(entry);\n      else\n        buckets.set(h, [entry]);\n      return true;\n    }\n    if (Number.isNaN(k))\n      return true;\n    if (primitive.has(k))\n      return false;\n    primitive.add(k);\n    return true;\n  });\n});\n\nconst run = (rows) => _Array_dedupeBy((row) => row.id, rows);\n"
+      "emitted": "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst eq$ = (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n};\nconst eq = _curry(2, eq$);\nconst _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};\nconst _hashStr = (s) => {\n  let h = 5381;\n  for (let i = 0;i < s.length; i++)\n    h = Math.imul(h, 33) ^ s.charCodeAt(i);\n  return h | 0;\n};\nconst _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case \"number\":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case \"string\":\n      return _hashStr(x) ^ 23505;\n    case \"boolean\":\n      return x ? 10 : 11;\n    case \"undefined\":\n      return 12;\n    case \"bigint\":\n      return _hashStr(String(x)) + 13;\n    case \"symbol\":\n      return 14;\n    case \"function\":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d === undefined || d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === \"function\")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};\nconst _Array_dedupeBy$ = (f, xs) => {\n  const primitive = new Set;\n  const structural = [];\n  const buckets = new Map;\n  const unhashable = [];\n  return xs.filter((x) => {\n    const k = f(x);\n    if (k !== null && typeof k === \"object\") {\n      const h = _eqHash(k, 3);\n      if (h === undefined) {\n        if (structural.some((s) => eq(s, k)))\n          return false;\n        unhashable.push({ k, idx: structural.length });\n        structural.push(k);\n        return true;\n      }\n      const bucket = buckets.get(h);\n      let first = 1 / 0;\n      if (bucket) {\n        for (const e of bucket)\n          if (eq(e.k, k)) {\n            first = e.idx;\n            break;\n          }\n      }\n      for (const u of unhashable) {\n        if (u.idx >= first)\n          break;\n        if (eq(u.k, k))\n          return false;\n      }\n      if (first !== 1 / 0)\n        return false;\n      const entry = { k, idx: structural.length };\n      structural.push(k);\n      if (bucket)\n        bucket.push(entry);\n      else\n        buckets.set(h, [entry]);\n      return true;\n    }\n    if (Number.isNaN(k))\n      return true;\n    if (primitive.has(k))\n      return false;\n    primitive.add(k);\n    return true;\n  });\n};\n\nconst run = (rows) => _Array_dedupeBy$((row) => row.id, rows);\n"
     },
     {
       "name": "tail-sum",
@@ -42,7 +42,7 @@
       "size": "20,000 records",
       "source": "type Row = { id: number, active: bool, amount?: number }\nlet run = (rows: Array<Row>) => rows\n  |> Array.filter((row: Row) => row.active)\n  |> Array.dedupeBy((row: Row) => row.id)\n  |> Array.map((row: Row) => switch row.amount { | Some(v) => v | None => 0 })\n  |> Array.reduce((acc, amount) => acc + amount, 0)",
       "javascript": "const run = rows => {\n  const seen = new Set();\n  return rows.filter(row => row.active)\n    .filter(row => { if (seen.has(row.id)) return false; seen.add(row.id); return true; })\n    .map(row => row.amount ?? 0)\n    .reduce((acc, amount) => acc + amount, 0);\n};",
-      "emitted": "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst eq = _curry(2, (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n});\nconst map = _curry(2, (f, xs) => xs.map((x) => f(x)));\nconst filter = _curry(2, (f, xs) => xs.filter((x) => f(x)));\nconst reduce = _curry(3, (f, init, xs) => xs.reduce((acc, x) => f(acc)(x), init));\nconst _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};\nconst _hashStr = (s) => {\n  let h = 5381;\n  for (let i = 0;i < s.length; i++)\n    h = Math.imul(h, 33) ^ s.charCodeAt(i);\n  return h | 0;\n};\nconst _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case \"number\":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case \"string\":\n      return _hashStr(x) ^ 23505;\n    case \"boolean\":\n      return x ? 10 : 11;\n    case \"undefined\":\n      return 12;\n    case \"bigint\":\n      return _hashStr(String(x)) + 13;\n    case \"symbol\":\n      return 14;\n    case \"function\":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d === undefined || d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === \"function\")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};\nconst _Array_dedupeBy = _curry(2, (f, xs) => {\n  const primitive = new Set;\n  const structural = [];\n  const buckets = new Map;\n  const unhashable = [];\n  return xs.filter((x) => {\n    const k = f(x);\n    if (k !== null && typeof k === \"object\") {\n      const h = _eqHash(k, 3);\n      if (h === undefined) {\n        if (structural.some((s) => eq(s, k)))\n          return false;\n        unhashable.push({ k, idx: structural.length });\n        structural.push(k);\n        return true;\n      }\n      const bucket = buckets.get(h);\n      let first = 1 / 0;\n      if (bucket) {\n        for (const e of bucket)\n          if (eq(e.k, k)) {\n            first = e.idx;\n            break;\n          }\n      }\n      for (const u of unhashable) {\n        if (u.idx >= first)\n          break;\n        if (eq(u.k, k))\n          return false;\n      }\n      if (first !== 1 / 0)\n        return false;\n      const entry = { k, idx: structural.length };\n      structural.push(k);\n      if (bucket)\n        bucket.push(entry);\n      else\n        buckets.set(h, [entry]);\n      return true;\n    }\n    if (Number.isNaN(k))\n      return true;\n    if (primitive.has(k))\n      return false;\n    primitive.add(k);\n    return true;\n  });\n});\n\n\nconst run = (rows) => reduce(_curry(2, (acc, amount) => (acc + amount)), 0)(map((row) => (($optional) => { if ($optional != null) { const v = $optional; return v; } return 0; })(row.amount))(_Array_dedupeBy((row) => row.id)(filter((row) => row.active)(rows))));\n"
+      "emitted": "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst eq$ = (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n};\nconst eq = _curry(2, eq$);\nconst map$ = (f, xs) => xs.map((x) => f(x));\nconst filter$ = (f, xs) => xs.filter((x) => f(x));\nconst reduce$ = (f, init, xs) => xs.reduce((acc, x) => f(acc)(x), init);\nconst _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};\nconst _hashStr = (s) => {\n  let h = 5381;\n  for (let i = 0;i < s.length; i++)\n    h = Math.imul(h, 33) ^ s.charCodeAt(i);\n  return h | 0;\n};\nconst _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case \"number\":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case \"string\":\n      return _hashStr(x) ^ 23505;\n    case \"boolean\":\n      return x ? 10 : 11;\n    case \"undefined\":\n      return 12;\n    case \"bigint\":\n      return _hashStr(String(x)) + 13;\n    case \"symbol\":\n      return 14;\n    case \"function\":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d === undefined || d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === \"function\")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};\nconst _Array_dedupeBy$ = (f, xs) => {\n  const primitive = new Set;\n  const structural = [];\n  const buckets = new Map;\n  const unhashable = [];\n  return xs.filter((x) => {\n    const k = f(x);\n    if (k !== null && typeof k === \"object\") {\n      const h = _eqHash(k, 3);\n      if (h === undefined) {\n        if (structural.some((s) => eq(s, k)))\n          return false;\n        unhashable.push({ k, idx: structural.length });\n        structural.push(k);\n        return true;\n      }\n      const bucket = buckets.get(h);\n      let first = 1 / 0;\n      if (bucket) {\n        for (const e of bucket)\n          if (eq(e.k, k)) {\n            first = e.idx;\n            break;\n          }\n      }\n      for (const u of unhashable) {\n        if (u.idx >= first)\n          break;\n        if (eq(u.k, k))\n          return false;\n      }\n      if (first !== 1 / 0)\n        return false;\n      const entry = { k, idx: structural.length };\n      structural.push(k);\n      if (bucket)\n        bucket.push(entry);\n      else\n        buckets.set(h, [entry]);\n      return true;\n    }\n    if (Number.isNaN(k))\n      return true;\n    if (primitive.has(k))\n      return false;\n    primitive.add(k);\n    return true;\n  });\n};\n\n\nconst run = (rows) => reduce$(_curry(2, (acc, amount) => (acc + amount)), 0, map$((row) => (($optional) => { if ($optional != null) { const v = $optional; return v; } return 0; })(row.amount), _Array_dedupeBy$((row) => row.id, filter$((row) => row.active, rows))));\n"
     },
     {
       "name": "result-chain",
@@ -51,7 +51,7 @@
       "source": "let half = (n: number) => n % 2 == 0 ? Ok(n / 2) : Err(n)\nlet read = (n: number) => switch half(n) |> Result.flatMap(half) |> Result.map(x => x + 1) {\n  | Ok(x) => x\n  | Err(_) => 1\n}",
       "javascript": "const half = n => n % 2 === 0 ? { ok: true, value: n / 2 } : { ok: false, error: n };\nconst read = n => {\n  const first = half(n);\n  if (!first.ok) return 1;\n  const second = half(first.value);\n  return second.ok ? second.value + 1 : 1;\n};",
       "driver": "const run = n => { let acc = 0; for (let i = 0; i < n; i++) acc += read(i); return acc; };",
-      "emitted": "const _Result_match = (result, onErr, onOk) => {\n  if (result._tag === \"Err\")\n    return onErr(result.error);\n  if (result._tag === \"Ok\")\n    return onOk(result.value);\n  throw new Error(\"non-exhaustive match\");\n};\nconst _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst Ok = (value) => ({ _tag: \"Ok\", value });\nconst Err = (error) => ({ _tag: \"Err\", error });\nconst mod = _curry(2, (a, b) => (a % b + b) % b);\nconst _Result_map = _curry(2, (f, r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r);\nconst _Result_flatMap = _curry(2, (f, r) => r._tag === \"Ok\" ? f(r.value) : r);\n\nconst half = (n) => ((mod(n, 2) === 0) ? Ok((n / 2)) : Err(n));\nconst read = (n) => _Result_match(_Result_map((x) => (x + 1))(_Result_flatMap(half)(half(n))), () => 1, (x) => x);\n"
+      "emitted": "const _Result_match = (result, onErr, onOk) => {\n  if (result._tag === \"Err\")\n    return onErr(result.error);\n  if (result._tag === \"Ok\")\n    return onOk(result.value);\n  throw new Error(\"non-exhaustive match\");\n};\nconst Ok = (value) => ({ _tag: \"Ok\", value });\nconst Err = (error) => ({ _tag: \"Err\", error });\nconst mod$ = (a, b) => (a % b + b) % b;\nconst _Result_map$ = (f, r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r;\nconst _Result_flatMap$ = (f, r) => r._tag === \"Ok\" ? f(r.value) : r;\n\nconst half = (n) => ((mod$(n, 2) === 0) ? Ok((n / 2)) : Err(n));\nconst read = (n) => _Result_match(_Result_map$((x) => (x + 1), _Result_flatMap$(half, half(n))), () => 1, (x) => x);\n"
     },
     {
       "name": "string-scan",
@@ -67,7 +67,7 @@
       "size": "4,000 words, 1,000 keys",
       "source": "let run = (words: Array<string>) =>\n  words |> Array.reduce((m, w) => Map.set(w, Map.getOr(0, w, m) + 1, m), Map.empty)",
       "javascript": "const run = words => {\n  const m = new Map();\n  for (const w of words) m.set(w, (m.get(w) ?? 0) + 1);\n  return m;\n};",
-      "emitted": "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst eq = _curry(2, (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n});\nconst _P_MIN = 512;\nconst _built = (c) => c.size < _P_MIN ? c : Object.defineProperty(c, \"_pTrie\", { value: null, writable: true });\nconst _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};\nconst _Map_getOr = _curry(3, (d, k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? v : d;\n});\n\nconst run = (words) => _built(words.reduce((m, w) => m.set(w, (_Map_getOr(0, w, m) + 1)), new Map()));\n"
+      "emitted": "const _curry = (n, f) => {\n  const apply = (a) => {\n    switch (a.length) {\n      case 1:\n        return f(a[0]);\n      case 2:\n        return f(a[0], a[1]);\n      case 3:\n        return f(a[0], a[1], a[2]);\n      case 4:\n        return f(a[0], a[1], a[2], a[3]);\n      case 5:\n        return f(a[0], a[1], a[2], a[3], a[4]);\n      case 6:\n        return f(a[0], a[1], a[2], a[3], a[4], a[5]);\n      default:\n        return f(...a);\n    }\n  };\n  function c(...a) {\n    if (a.length === n)\n      return apply(a);\n    if (a.length < n)\n      return (...b) => c(...a, ...b);\n    return a.slice(n).reduce((g, x) => g(x), apply(a.slice(0, n)));\n  }\n  if (n === 1)\n    return (...a) => a.length <= 1 ? f(a[0]) : c(...a);\n  if (n === 2)\n    return (...a) => {\n      if (a.length === 2)\n        return f(a[0], a[1]);\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return (...b) => b.length === 1 ? f(x, b[0]) : c(x, ...b);\n    };\n  if (n === 3)\n    return (...a) => {\n      if (a.length === 3)\n        return f(a[0], a[1], a[2]);\n      if (a.length === 2) {\n        const [x, y] = a;\n        return (...b) => b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b);\n      }\n      if (a.length !== 1)\n        return c(...a);\n      const x = a[0];\n      return _curry(2, (y, z) => f(x, y, z));\n    };\n  return c;\n};\nconst eq$ = (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n};\nconst eq = _curry(2, eq$);\nconst _P_MIN = 512;\nconst _built = (c) => c.size < _P_MIN ? c : Object.defineProperty(c, \"_pTrie\", { value: null, writable: true });\nconst _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};\nconst _Map_getOr$ = (d, k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? v : d;\n};\n\nconst run = (words) => _built(words.reduce((m, w) => m.set(w, (_Map_getOr$(0, w, m) + 1)), new Map()));\n"
     },
     {
       "name": "record-equality",
@@ -94,18 +94,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 128,
-      "median": 0.07959830468749995,
+      "batch": 119,
+      "median": 0.0800192521008403,
       "samples": [
-        0.07869108593750007,
-        0.07912369531249985,
-        0.08086523437499982,
-        0.07864811718749998,
-        0.07959830468749995,
-        0.07879654687500004,
-        0.08138639843749984,
-        0.081646484375,
-        0.08044107812500001
+        0.0853154789915965,
+        0.08150140336134454,
+        0.0796820756302519,
+        0.0800192521008403,
+        0.07983543697478991,
+        0.08214495798319328,
+        0.0788487394957984,
+        0.08168452100840343,
+        0.07782703361344558
       ]
     },
     {
@@ -114,18 +114,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 151,
-      "median": 0.061213019867549685,
+      "batch": 146,
+      "median": 0.0643424657534245,
       "samples": [
-        0.06125165562913904,
-        0.060905079470198804,
-        0.06202511258278145,
-        0.06107671523178797,
-        0.06058692052980139,
-        0.06137913907284765,
-        0.06058967549668863,
-        0.06182450331125825,
-        0.061213019867549685
+        0.060584760273972534,
+        0.06332676712328772,
+        0.10162785616438363,
+        0.06871775342465754,
+        0.0796800821917807,
+        0.0724038287671232,
+        0.0643424657534245,
+        0.06316723972602745,
+        0.06390296575342472
       ]
     },
     {
@@ -134,18 +134,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 128,
-      "median": 0.07778906249999995,
+      "batch": 130,
+      "median": 0.07904550769230766,
       "samples": [
-        0.07612564843749992,
-        0.0783131562499999,
-        0.07778906249999995,
-        0.07914550781250007,
-        0.0793037109375001,
-        0.07424414062500007,
-        0.07966210937499985,
-        0.07678906250000006,
-        0.07647167968750002
+        0.07792659999999982,
+        0.07697243846153845,
+        0.07738781538461541,
+        0.07539326923076933,
+        0.07904550769230766,
+        0.07979583076923076,
+        0.08674583076923083,
+        0.08490961538461521,
+        0.08142948461538468
       ]
     },
     {
@@ -154,18 +154,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 160,
-      "median": 0.06250260625,
+      "batch": 151,
+      "median": 0.06947903311258274,
       "samples": [
-        0.0631718750000001,
-        0.06325182499999986,
-        0.06286379999999987,
-        0.06250260625,
-        0.06228203125,
-        0.07400703125000004,
-        0.060979162499999975,
-        0.062122656249999866,
-        0.0611122374999999
+        0.0699128013245032,
+        0.07213990066225164,
+        0.06334244370860942,
+        0.06361920529801332,
+        0.06350468874172194,
+        0.0631476225165563,
+        0.07995667549668867,
+        0.06947903311258274,
+        0.07083085430463595
       ]
     },
     {
@@ -174,18 +174,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 303,
-      "median": 0.03202007590759072,
+      "batch": 304,
+      "median": 0.03324561513157891,
       "samples": [
-        0.03140002640264025,
-        0.032790702970297056,
-        0.03161647524752474,
-        0.03166460396039599,
-        0.03285437293729369,
-        0.03188847524752473,
-        0.03214920462046204,
-        0.03290442904290431,
-        0.03202007590759072
+        0.034024532894736836,
+        0.03376699342105261,
+        0.03301165131578954,
+        0.03337664473684212,
+        0.032586210526315766,
+        0.034692572368421014,
+        0.03259813486842102,
+        0.03324561513157891,
+        0.0322212171052631
       ]
     },
     {
@@ -195,17 +195,17 @@
       "variant": "mochi",
       "version": "v26.15.0",
       "batch": 120,
-      "median": 0.08201875000000006,
+      "median": 0.08207464999999985,
       "samples": [
-        0.08751249999999994,
-        0.08232221666666675,
-        0.08201875000000006,
-        0.08110173333333345,
-        0.08213819166666667,
-        0.08308402499999991,
-        0.08187500000000014,
-        0.08143471666666666,
-        0.0816392333333333
+        0.08207464999999985,
+        0.08207465833333316,
+        0.0822076416666666,
+        0.08085173333333344,
+        0.0810371583333333,
+        0.08222569166666674,
+        0.08165729166666674,
+        0.08083819999999993,
+        0.08289479166666686
       ]
     },
     {
@@ -214,18 +214,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 307,
-      "median": 0.03267426710097722,
+      "batch": 274,
+      "median": 0.03435158029197077,
       "samples": [
-        0.03186251465798044,
-        0.0335901205211726,
-        0.032765609120521094,
-        0.031607084690553726,
-        0.03267426710097722,
-        0.03211224429967421,
-        0.03240635179153091,
-        0.034900244299674234,
-        0.0328098534201954
+        0.03412226277372265,
+        0.0340144452554744,
+        0.034523113138686085,
+        0.03435158029197077,
+        0.03375167153284676,
+        0.035896744525547385,
+        0.04292244525547446,
+        0.03409032846715333,
+        0.04248722627737219
       ]
     },
     {
@@ -235,17 +235,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 123,
-      "median": 0.08235704065040635,
+      "median": 0.08156402439024392,
       "samples": [
-        0.08312906504065039,
-        0.08540481300813016,
-        0.08570765853658543,
-        0.08334959349593504,
-        0.08233671544715433,
-        0.08158062601626032,
-        0.08168055284552841,
-        0.08235704065040635,
-        0.08141904065040655
+        0.08355352845528458,
+        0.08580759349593506,
+        0.08446477235772369,
+        0.08156402439024392,
+        0.08052134146341458,
+        0.08120087804878047,
+        0.08133231707317068,
+        0.08169139837398381,
+        0.08144817073170753
       ]
     },
     {
@@ -254,18 +254,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 140,
-      "median": 0.07908392857142843,
+      "batch": 112,
+      "median": 0.07102641071428575,
       "samples": [
-        0.07268452857142864,
-        0.07189285714285713,
-        0.07258898571428582,
-        0.07908392857142843,
-        0.08100982142857142,
-        0.08097589285714284,
-        0.0887488071428572,
-        0.0863297642857142,
-        0.07016012142857143
+        0.07021354464285702,
+        0.07025037500000002,
+        0.07181286607142871,
+        0.07071577678571421,
+        0.07102641071428575,
+        0.07039285714285702,
+        0.08579948214285718,
+        0.09060453571428566,
+        0.09203720535714284
       ]
     },
     {
@@ -274,18 +274,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 43,
-      "median": 0.2325426279069769,
+      "batch": 42,
+      "median": 0.23604066666666632,
       "samples": [
-        0.23221416279069762,
-        0.23436918604651177,
-        0.2325426279069769,
-        0.23427034883720912,
-        0.23190697674418626,
-        0.23345058139534888,
-        0.23092925581395413,
-        0.23213760465116237,
-        0.23259011627906967
+        0.23534028571428542,
+        0.23794840476190465,
+        0.23604066666666632,
+        0.23796923809523815,
+        0.23237002380952343,
+        0.23721428571428557,
+        0.2340099285714286,
+        0.2334603095238093,
+        0.23794940476190482
       ]
     },
     {
@@ -294,18 +294,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 213,
-      "median": 0.046526018779342745,
+      "batch": 208,
+      "median": 0.04802664423076923,
       "samples": [
-        0.04640610328638499,
-        0.04772554929577472,
-        0.046376760563380186,
-        0.046512126760563384,
-        0.046526018779342745,
-        0.048500586854460084,
-        0.046199136150234764,
-        0.046669211267605606,
-        0.0476705821596245
+        0.04759675480769232,
+        0.049072519230769274,
+        0.04793789903846164,
+        0.048467149038461506,
+        0.04764943750000009,
+        0.049138423076923024,
+        0.04802664423076923,
+        0.047679490384615435,
+        0.048946317307692326
       ]
     },
     {
@@ -315,17 +315,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 43,
-      "median": 0.2320155116279068,
+      "median": 0.23720544186046535,
       "samples": [
-        0.2341027209302326,
-        0.2320155116279068,
-        0.23492248837209284,
-        0.23052230232558168,
-        0.23151937209302317,
-        0.23130523255813942,
-        0.2316124186046508,
-        0.23238469767441894,
-        0.23286144186046542
+        0.23720544186046535,
+        0.23613274418604704,
+        0.23800776744186022,
+        0.23576260465116256,
+        0.2395329302325587,
+        0.2392344883720929,
+        0.23490020930232614,
+        0.2413207209302325,
+        0.2369525116279073
       ]
     },
     {
@@ -335,17 +335,17 @@
       "variant": "mochi",
       "version": "1.5.0",
       "batch": 48,
-      "median": 0.2115737916666666,
+      "median": 0.21706943749999988,
       "samples": [
-        0.2141467083333334,
-        0.20871614583333317,
-        0.21321874999999993,
-        0.2136388749999997,
-        0.20890364583333346,
-        0.2115737916666666,
-        0.20868316666666686,
-        0.21466927083333331,
-        0.20901737500000017
+        0.2116388958333335,
+        0.21194531249999984,
+        0.21824479166666677,
+        0.20974218749999984,
+        0.21706943749999988,
+        0.2189843749999998,
+        0.21303212500000038,
+        0.21957291666666615,
+        0.2175338541666664
       ]
     },
     {
@@ -355,17 +355,17 @@
       "variant": "mochi",
       "version": "v26.15.0",
       "batch": 107,
-      "median": 0.09348403738317757,
+      "median": 0.09361370093457957,
       "samples": [
-        0.09395210280373832,
-        0.09325116822429891,
-        0.0957496168224298,
-        0.09295677570093448,
-        0.09348403738317757,
-        0.09348014018691589,
-        0.09350077570093455,
-        0.09282476635514028,
-        0.09400194392523371
+        0.09502453271028051,
+        0.09323364485981307,
+        0.09361370093457957,
+        0.09328932710280366,
+        0.09407710280373828,
+        0.09407164485981302,
+        0.09348831775700917,
+        0.09424182242990634,
+        0.09330685046728976
       ]
     },
     {
@@ -374,18 +374,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 98,
-      "median": 0.10705484693877557,
+      "batch": 122,
+      "median": 0.08234596721311481,
       "samples": [
-        0.10543792857142867,
-        0.11375084693877548,
-        0.1114370714285716,
-        0.10387584693877554,
-        0.10669601020408165,
-        0.1078639489795917,
-        0.10705484693877557,
-        0.11715603061224489,
-        0.10700977551020395
+        0.0827947377049182,
+        0.09408845901639366,
+        0.08953619672131127,
+        0.08214549180327867,
+        0.08234596721311481,
+        0.08180156557377054,
+        0.08185553278688533,
+        0.0822609344262297,
+        0.08513285245901625
       ]
     },
     {
@@ -394,18 +394,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 108,
-      "median": 0.09340007407407411,
+      "batch": 107,
+      "median": 0.09375700934579449,
       "samples": [
-        0.0928877314814816,
-        0.09335686111111104,
-        0.09399460185185167,
-        0.09348340740740732,
-        0.09310069444444427,
-        0.09340007407407411,
-        0.09382175925925915,
-        0.09294251851851848,
-        0.09398224999999995
+        0.0940833364485983,
+        0.09347041121495314,
+        0.09326713084112141,
+        0.09447818691588773,
+        0.0931534205607478,
+        0.09356386915887828,
+        0.09426635514018693,
+        0.09375700934579449,
+        0.09416744859813088
       ]
     },
     {
@@ -414,18 +414,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 61,
-      "median": 0.1694631147540981,
+      "batch": 55,
+      "median": 0.1806030363636363,
       "samples": [
-        0.16982786885245896,
-        0.163743180327869,
-        0.1749036885245903,
-        0.17037226229508196,
-        0.16909836065573766,
-        0.1694631147540981,
-        0.16716119672131144,
-        0.17156762295081995,
-        0.16508196721311463
+        0.1827780181818179,
+        0.1796121272727274,
+        0.17937954545454524,
+        0.1855537818181817,
+        0.18185607272727317,
+        0.1806030363636363,
+        0.18012120000000004,
+        0.18609167272727312,
+        0.1797871272727274
       ]
     },
     {
@@ -435,17 +435,17 @@
       "variant": "mochi",
       "version": "v26.15.0",
       "batch": 25,
-      "median": 0.40721,
+      "median": 0.4139583600000003,
       "samples": [
-        0.4153583200000003,
-        0.41008168000000067,
-        0.40721,
-        0.4123866399999997,
-        0.4105950000000007,
-        0.4062766399999998,
-        0.40276663999999984,
-        0.4038583199999994,
-        0.4023766799999999
+        0.40352499999999963,
+        0.4058166800000004,
+        0.4212016799999992,
+        0.42054000000000086,
+        0.43397332000000005,
+        0.4150633599999992,
+        0.41255168000000025,
+        0.4116750000000002,
+        0.4139583600000003
       ]
     },
     {
@@ -455,17 +455,17 @@
       "variant": "javascript",
       "version": "1.5.0",
       "batch": 75,
-      "median": 0.13376500000000002,
+      "median": 0.13879333333333344,
       "samples": [
-        0.13408889333333301,
-        0.1352011066666667,
-        0.13345500000000016,
-        0.13168722666666668,
-        0.1315422266666667,
-        0.13574389333333328,
-        0.13376500000000002,
-        0.13309000000000007,
-        0.1339505599999999
+        0.13876666666666665,
+        0.13961166666666638,
+        0.13778110666666674,
+        0.14705889333333363,
+        0.14000943999999965,
+        0.14143777333333332,
+        0.13879333333333344,
+        0.13768278666666675,
+        0.1338944399999999
       ]
     },
     {
@@ -475,17 +475,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 27,
-      "median": 0.366723777777777,
+      "median": 0.3729660370370364,
       "samples": [
-        0.37420681481481527,
-        0.36598148148148213,
-        0.36278548148148154,
-        0.3666635925925921,
-        0.3647592592592593,
-        0.369524703703704,
-        0.37455248148148185,
-        0.3799645185185183,
-        0.366723777777777
+        0.38019596296296365,
+        0.3714228518518515,
+        0.37829629629629624,
+        0.3710231481481485,
+        0.3693796296296299,
+        0.37587500000000035,
+        0.3729660370370364,
+        0.37324385185185194,
+        0.36900311111111145
       ]
     },
     {
@@ -494,18 +494,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 7,
-      "median": 1.586868999999999,
+      "batch": 16,
+      "median": 0.6463203125000003,
       "samples": [
-        1.6162618571428555,
-        1.597952428571432,
-        1.586868999999999,
-        1.6030238571428583,
-        1.5864404285714298,
-        1.5815714285714282,
-        1.6025357142857135,
-        1.5717975714285697,
-        1.5841190000000032
+        0.639531250000001,
+        0.6328906249999999,
+        0.6524453124999994,
+        0.6484843749999989,
+        0.6464036249999996,
+        0.6402004999999988,
+        0.6463203125000003,
+        0.6470442500000004,
+        0.6432708124999991
       ]
     },
     {
@@ -514,18 +514,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 5,
-      "median": 2.251091599999995,
+      "batch": 21,
+      "median": 0.46952180952380845,
       "samples": [
-        2.26995,
-        2.2469749999999977,
-        2.2670665999999984,
-        2.276850000000002,
-        2.249733199999997,
-        2.2448500000000022,
-        2.251091599999995,
-        2.2655418,
-        2.175858400000004
+        0.47054166666666764,
+        0.4685079523809531,
+        0.46952180952380845,
+        0.4733770000000006,
+        0.46938295238095135,
+        0.4711627142857145,
+        0.45508728571428625,
+        0.46812700000000024,
+        0.47136109523809533
       ]
     },
     {
@@ -535,17 +535,17 @@
       "variant": "javascript",
       "version": "1.5.0",
       "batch": 32,
-      "median": 0.31920571874999926,
+      "median": 0.32669140625000015,
       "samples": [
-        0.31920571874999926,
-        0.3171810000000006,
-        0.3169166562500001,
-        0.31976040625000035,
-        0.31894531249999947,
-        0.32088671874999974,
-        0.3192213437499998,
-        0.31890103125000024,
-        0.32006118749999946
+        0.3322851562500002,
+        0.32699609375000005,
+        0.3133997500000003,
+        0.30955337500000013,
+        0.31593749999999954,
+        0.33401434374999983,
+        0.3320091249999999,
+        0.32669140625000015,
+        0.3202539062500005
       ]
     },
     {
@@ -554,18 +554,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 37,
-      "median": 0.27289527027027044,
+      "batch": 38,
+      "median": 0.2707160263157892,
       "samples": [
-        0.2760292702702706,
-        0.2791486486486484,
-        0.2707950540540534,
-        0.27289527027027044,
-        0.27331529729729703,
-        0.2716835675675674,
-        0.2707894324324329,
-        0.2717184864864865,
-        0.276194837837838
+        0.26645176315789487,
+        0.27528289473684187,
+        0.2728146842105266,
+        0.2652006578947364,
+        0.2665537368421052,
+        0.26854715789473677,
+        0.27453836842105256,
+        0.2712818157894735,
+        0.2707160263157892
       ]
     },
     {
@@ -574,18 +574,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 925,
-      "median": 0.010943243243243245,
+      "batch": 890,
+      "median": 0.011592556179775278,
       "samples": [
-        0.010994054054054053,
-        0.010759054054054048,
-        0.010876891891891897,
-        0.011316711351351332,
-        0.010943243243243245,
-        0.011448692972972957,
-        0.01078806270270271,
-        0.01150486486486486,
-        0.010913918918918908
+        0.010984971910112355,
+        0.011592556179775278,
+        0.011536095505617969,
+        0.010879260674157286,
+        0.010730243820224711,
+        0.012607771910112343,
+        0.01274204157303371,
+        0.013434691011235952,
+        0.012291667415730333
       ]
     },
     {
@@ -594,18 +594,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 434,
-      "median": 0.021464861751152094,
+      "batch": 487,
+      "median": 0.020922655030800832,
       "samples": [
-        0.02113239170506913,
-        0.02147292626728113,
-        0.020432122119815706,
-        0.02296217511520739,
-        0.021729550691244288,
-        0.021464861751152094,
-        0.02145526036866356,
-        0.02148703917050693,
-        0.02143452304147465
+        0.020855577002053392,
+        0.02063064681724845,
+        0.0213809034907598,
+        0.02234616632443534,
+        0.02072296303901438,
+        0.02104859753593428,
+        0.02067590759753592,
+        0.020922655030800832,
+        0.021465092402464046
       ]
     },
     {
@@ -614,18 +614,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 1795,
-      "median": 0.010517223398328683,
+      "batch": 1283,
+      "median": 0.008407346063912694,
       "samples": [
-        0.005554711977715878,
-        0.008995148746518099,
-        0.013088532590529256,
-        0.011724025069637881,
-        0.011189670752089145,
-        0.010517223398328683,
-        0.008343871866295248,
-        0.008389601114206117,
-        0.011014810027855164
+        0.00784492751363991,
+        0.009331027279812944,
+        0.008370518316445849,
+        0.008447388932190197,
+        0.008403968823070937,
+        0.008372109898674969,
+        0.008440017147310989,
+        0.008407346063912694,
+        0.011272083398285275
       ]
     },
     {
@@ -634,18 +634,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 494,
-      "median": 0.02001720647773284,
+      "batch": 404,
+      "median": 0.019933272277227736,
       "samples": [
-        0.02043319838056679,
-        0.020197874493927098,
-        0.020247299595141675,
-        0.02001720647773284,
-        0.020312585020242895,
-        0.01782869433198382,
-        0.018248819838056676,
-        0.018190451417004063,
-        0.017503459514170015
+        0.021172443069306907,
+        0.02169698762376236,
+        0.02281311881188118,
+        0.02008849009900988,
+        0.019933272277227736,
+        0.016923371287128706,
+        0.01884828712871289,
+        0.01898917079207922,
+        0.017638821782178196
       ]
     },
     {
@@ -655,17 +655,17 @@
       "variant": "mochi",
       "version": "1.5.0",
       "batch": 177,
-      "median": 0.05439665536723164,
+      "median": 0.05416713559322031,
       "samples": [
-        0.055401836158192136,
-        0.053894536723163834,
-        0.05439665536723164,
-        0.05391854802259894,
-        0.0561188813559322,
-        0.05719679661016944,
-        0.05671186440677972,
-        0.054138418079095946,
-        0.054286016949152485
+        0.05587358757062144,
+        0.056040723163841795,
+        0.053610169491525285,
+        0.052627118644067786,
+        0.055872175141242944,
+        0.05407344632768361,
+        0.054456920903954875,
+        0.05370503389830518,
+        0.05416713559322031
       ]
     },
     {
@@ -674,18 +674,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 135,
-      "median": 0.07445617037037032,
+      "batch": 131,
+      "median": 0.076392816793893,
       "samples": [
-        0.0744993777777779,
-        0.0729006222222221,
-        0.07425339999999989,
-        0.07445617037037032,
-        0.07474382222222226,
-        0.07268981481481492,
-        0.07469382962962978,
-        0.07449012592592584,
-        0.06933858518518508
+        0.07605789312977097,
+        0.06853148854961845,
+        0.0691739847328244,
+        0.07764916793893135,
+        0.07648505343511451,
+        0.076756679389313,
+        0.07570610687022893,
+        0.07679675572519079,
+        0.076392816793893
       ]
     },
     {
@@ -694,18 +694,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 186,
-      "median": 0.05287320430107529,
+      "batch": 183,
+      "median": 0.0526514098360656,
       "samples": [
-        0.05277710215053764,
-        0.05223655913978484,
-        0.0531599462365592,
-        0.053792112903225844,
-        0.05287320430107529,
-        0.05319220430107533,
-        0.0533989677419355,
-        0.052650763440860136,
-        0.052708333333333225
+        0.05418647540983603,
+        0.052071262295082,
+        0.052581737704918,
+        0.053369306010928944,
+        0.05364321311475413,
+        0.05230350819672128,
+        0.05226707650273225,
+        0.05321516393442618,
+        0.0526514098360656
       ]
     },
     {
@@ -714,18 +714,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 253,
-      "median": 0.04147117786561256,
+      "batch": 232,
+      "median": 0.04139583620689658,
       "samples": [
-        0.03980088932806325,
-        0.041700426877470345,
-        0.04026054150197635,
-        0.0410467707509882,
-        0.04147117786561256,
-        0.043147233201581106,
-        0.04179858498023714,
-        0.0410533596837944,
-        0.044260375494071184
+        0.041849137931034494,
+        0.04139583620689658,
+        0.04097755172413789,
+        0.039834771551724046,
+        0.04174012068965515,
+        0.038484198275862094,
+        0.043758258620689654,
+        0.04391433189655166,
+        0.040509698275862024
       ]
     },
     {
@@ -734,18 +734,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 391,
-      "median": 0.025664641943734013,
+      "batch": 388,
+      "median": 0.026026095360824696,
       "samples": [
-        0.02557811253196934,
-        0.025664641943734013,
-        0.02559889002557543,
-        0.025505539641943745,
-        0.025629156010230216,
-        0.028680411764705833,
-        0.02736871355498721,
-        0.02610464705882354,
-        0.026310529411764646
+        0.026026095360824696,
+        0.025805734536082436,
+        0.025623603092783505,
+        0.025721971649484577,
+        0.025859427835051536,
+        0.0799974226804124,
+        0.07998646907216496,
+        0.057922250000000036,
+        0.04979724999999995
       ]
     },
     {
@@ -754,18 +754,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 387,
-      "median": 0.025603036175710612,
+      "batch": 376,
+      "median": 0.0260939707446809,
       "samples": [
-        0.02550581395348834,
-        0.025646211886304907,
-        0.025552111111111178,
-        0.025699503875968983,
-        0.025601206718346262,
-        0.025603036175710612,
-        0.025608850129198918,
-        0.025586886304909517,
-        0.02569659689922479
+        0.026047316489361698,
+        0.02610017819148939,
+        0.026229611702127672,
+        0.026048537234042567,
+        0.026276928191489343,
+        0.026133643617021245,
+        0.0260939707446809,
+        0.025969968085106418,
+        0.025864140957446748
       ]
     },
     {
@@ -774,18 +774,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 429,
-      "median": 0.02327214452214456,
+      "batch": 427,
+      "median": 0.024156224824355962,
       "samples": [
-        0.02326728671328669,
-        0.023209596736596748,
-        0.02327214452214456,
-        0.023128205128205123,
-        0.02323009090909092,
-        0.025341298368298387,
-        0.025333041958041952,
-        0.024760878787878752,
-        0.02932857342657346
+        0.023434817330210758,
+        0.023385341920374735,
+        0.024955114754098357,
+        0.024156224824355962,
+        0.023285030444964896,
+        0.026443304449648715,
+        0.02430162060889935,
+        0.023260637002341895,
+        0.024359388758782175
       ]
     },
     {
@@ -794,18 +794,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 425,
-      "median": 0.023320195294117625,
+      "batch": 417,
+      "median": 0.023869803357314093,
       "samples": [
-        0.023354804705882356,
-        0.023264018823529447,
-        0.023320195294117625,
-        0.0232311764705882,
-        0.023372941176470544,
-        0.02317529411764707,
-        0.02324872705882352,
-        0.023343334117647066,
-        0.02333509647058824
+        0.023869803357314093,
+        0.024154676258992785,
+        0.023673462829736227,
+        0.02372072182254194,
+        0.0239258585131895,
+        0.024439949640287725,
+        0.023689050359712218,
+        0.023690448441247007,
+        0.023996302158273402
       ]
     },
     {
@@ -814,18 +814,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 4187,
-      "median": 0.0022332617625985163,
+      "batch": 4418,
+      "median": 0.0023101706654594834,
       "samples": [
-        0.0021930580367805173,
-        0.0027843821351803207,
-        0.002302105803678049,
-        0.0022800632911392418,
-        0.0022186730355863364,
-        0.0022332617625985163,
-        0.002240078337711967,
-        0.0021902116073560995,
-        0.0022225041796035327
+        0.0021383073789044776,
+        0.002914752150294251,
+        0.002296372793119059,
+        0.0023252790855590798,
+        0.0022809719330013534,
+        0.0023447732005432375,
+        0.0022931566319601645,
+        0.0023101706654594834,
+        0.002331645088275238
       ]
     },
     {
@@ -834,18 +834,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 2387,
-      "median": 0.004033322999581066,
+      "batch": 2434,
+      "median": 0.003949517255546424,
       "samples": [
-        0.004033322999581066,
-        0.0042063083368244665,
-        0.0038710025136154164,
-        0.004036080854629247,
-        0.0041644675324675326,
-        0.0040397465437788035,
-        0.003853826141600336,
-        0.003795821114369496,
-        0.0038584344365312096
+        0.004146347165160229,
+        0.004264927691043558,
+        0.004089016433853736,
+        0.003931850862777317,
+        0.004158586688578478,
+        0.0038875649137222685,
+        0.003948507395234185,
+        0.003949517255546424,
+        0.003938407148726377
       ]
     },
     {
@@ -854,18 +854,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 3180,
-      "median": 0.0024231393081760974,
+      "batch": 3015,
+      "median": 0.0024329462686567137,
       "samples": [
-        0.0030868971698113164,
-        0.002901795283018869,
-        0.002436045597484284,
-        0.0023734015723270428,
-        0.002421344339622639,
-        0.002392989937106922,
-        0.002451545911949687,
-        0.002408189308176099,
-        0.0024231393081760974
+        0.0031012573797678366,
+        0.003055071973466001,
+        0.002404436152570486,
+        0.0024329462686567137,
+        0.0024514925373134372,
+        0.0024466971807628507,
+        0.0024246132669983466,
+        0.002383057048092873,
+        0.00241499469320066
       ]
     },
     {
@@ -874,18 +874,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 2437,
-      "median": 0.003770072630283137,
+      "batch": 2341,
+      "median": 0.004059981631781298,
       "samples": [
-        0.0040183455067706216,
-        0.004153091095609355,
-        0.003904595814526058,
-        0.003755590890439067,
-        0.0037666528518670553,
-        0.0037208145260566356,
-        0.003920068937217896,
-        0.003722986048420196,
-        0.003770072630283137
+        0.004071550619393419,
+        0.003953349850491235,
+        0.0042905096112772325,
+        0.00403791114908158,
+        0.004123522853481417,
+        0.004059981631781298,
+        0.004118895343870143,
+        0.003924035454933782,
+        0.00391141606151217
       ]
     },
     {
@@ -894,18 +894,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 158,
-      "median": 0.0630888734177215,
+      "batch": 156,
+      "median": 0.06358413461538448,
       "samples": [
-        0.0634978860759494,
-        0.06337974683544292,
-        0.06299525316455694,
-        0.0630888734177215,
-        0.06317115189873419,
-        0.07381065189873415,
-        0.06296967088607594,
-        0.06118301898734167,
-        0.060772411392404975
+        0.06383306410256405,
+        0.06288221153846142,
+        0.06358413461538448,
+        0.06367975641025626,
+        0.06344230769230763,
+        0.07081196153846146,
+        0.07056035897435901,
+        0.06293776282051275,
+        0.06167067307692319
       ]
     },
     {
@@ -914,18 +914,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 132,
-      "median": 0.07709280303030311,
+      "batch": 129,
+      "median": 0.07917571317829447,
       "samples": [
-        0.0763639545454547,
-        0.07896243181818169,
-        0.07772600757575769,
-        0.07627588636363644,
-        0.07709280303030311,
-        0.07715909090909093,
-        0.07579325000000015,
-        0.07814615151515152,
-        0.07706691666666665
+        0.08024612403100782,
+        0.07887693798449597,
+        0.07917571317829447,
+        0.08085465116279071,
+        0.07705426356589146,
+        0.08167926356589136,
+        0.07717377519379831,
+        0.0784870775193798,
+        0.07982428682170549
       ]
     },
     {
@@ -934,18 +934,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 162,
-      "median": 0.06050900000000001,
+      "batch": 142,
+      "median": 0.06187059859154917,
       "samples": [
-        0.0622690308641975,
-        0.06010288271604928,
-        0.061387604938271646,
-        0.060160240740740736,
-        0.06050900000000001,
-        0.059613166666666634,
-        0.06065354938271603,
-        0.060838475308641914,
-        0.06008256172839503
+        0.06307746478873234,
+        0.06188380281690137,
+        0.06156543661971825,
+        0.062168133802816945,
+        0.0624325140845071,
+        0.06122975352112677,
+        0.06187059859154917,
+        0.06087471126760556,
+        0.061617661971830974
       ]
     },
     {
@@ -954,18 +954,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 128,
-      "median": 0.08015820312499988,
+      "batch": 119,
+      "median": 0.0820101512605042,
       "samples": [
-        0.08060546874999996,
-        0.08238443750000002,
-        0.08096126562500006,
-        0.07955468749999994,
-        0.07766275781249998,
-        0.07848535156250014,
-        0.080252609375,
-        0.08012142187499993,
-        0.08015820312499988
+        0.08367507563025213,
+        0.08422584033613445,
+        0.0820101512605042,
+        0.08074300000000002,
+        0.08094467226890761,
+        0.08352030252100845,
+        0.08053816806722698,
+        0.08137184873949568,
+        0.0834429243697477
       ]
     },
     {
@@ -975,17 +975,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 122,
-      "median": 0.08123121311475419,
+      "median": 0.08206079508196716,
       "samples": [
-        0.08146721311475404,
-        0.08306352459016388,
-        0.08278244262295104,
-        0.08099351639344272,
-        0.08153824590163933,
-        0.08123121311475419,
-        0.08095013114754089,
-        0.08026297540983598,
-        0.07978449180327875
+        0.08088012295081976,
+        0.08319945901639357,
+        0.0842903032786884,
+        0.0815840163934426,
+        0.08269638524590178,
+        0.08374180327868849,
+        0.08206079508196716,
+        0.08154268852459011,
+        0.0804801967213116
       ]
     },
     {
@@ -994,18 +994,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 297,
-      "median": 0.03254236700336694,
+      "batch": 311,
+      "median": 0.03241733440514472,
       "samples": [
-        0.03340165656565653,
-        0.03275252525252523,
-        0.0329116161616162,
-        0.032315656565656534,
-        0.031735831649831674,
-        0.031738636363636386,
-        0.03249789562289559,
-        0.03437415824915825,
-        0.03254236700336694
+        0.03169225723472677,
+        0.03212285530546622,
+        0.032202974276527276,
+        0.03150562700964629,
+        0.03242953054662374,
+        0.03305707395498396,
+        0.03241733440514472,
+        0.036222266881028975,
+        0.032566987138263656
       ]
     },
     {
@@ -1014,18 +1014,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 122,
-      "median": 0.08098395081967216,
+      "batch": 113,
+      "median": 0.08188458407079652,
       "samples": [
-        0.08775204918032806,
-        0.0817230163934425,
-        0.08147233606557383,
-        0.08100922131147546,
-        0.08098395081967216,
-        0.08061168032786875,
-        0.07992895901639357,
-        0.08000273770491803,
-        0.08076536885245901
+        0.08188458407079652,
+        0.08127323008849557,
+        0.08112168141592901,
+        0.08231490265486743,
+        0.08281600000000017,
+        0.08225958407079645,
+        0.0815346548672566,
+        0.08188163716814155,
+        0.08214712389380527
       ]
     },
     {
@@ -1034,18 +1034,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 307,
-      "median": 0.0316763029315961,
+      "batch": 276,
+      "median": 0.03332215942028981,
       "samples": [
-        0.03163436482084689,
-        0.03125977198697073,
-        0.031987918566775235,
-        0.03145236156351785,
-        0.0316763029315961,
-        0.03158862540716614,
-        0.03176981433224755,
-        0.03378379478827369,
-        0.03933943973941372
+        0.03332215942028981,
+        0.03394248188405794,
+        0.03305932971014488,
+        0.03335567391304346,
+        0.032820800724637646,
+        0.033159420289855024,
+        0.03304770652173918,
+        0.033435836956521685,
+        0.033443989130434844
       ]
     },
     {
@@ -1054,18 +1054,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 44,
-      "median": 0.23512690909090914,
+      "batch": 40,
+      "median": 0.24984789999999962,
       "samples": [
-        0.23994602272727275,
-        0.23512690909090914,
-        0.23612879545454488,
-        0.2321297272727272,
-        0.2339128863636365,
-        0.23747631818181827,
-        0.23295265909090934,
-        0.23516002272727252,
-        0.23039963636363645
+        0.25122500000000014,
+        0.24987084999999992,
+        0.25093749999999987,
+        0.2524156250000004,
+        0.2496551999999994,
+        0.2489573,
+        0.24872709999999998,
+        0.24984789999999962,
+        0.2485333500000003
       ]
     },
     {
@@ -1074,18 +1074,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 206,
-      "median": 0.04731492718446596,
+      "batch": 202,
+      "median": 0.0489447227722772,
       "samples": [
-        0.04731492718446596,
-        0.04655622815533971,
-        0.04841666990291267,
-        0.047489684466019366,
-        0.04848503398058257,
-        0.046891383495145655,
-        0.04709485922330107,
-        0.04853377669902918,
-        0.04719761165048549
+        0.052240099009901036,
+        0.04913139108910893,
+        0.04858189108910897,
+        0.04854558415841583,
+        0.04948700495049505,
+        0.0489447227722772,
+        0.04934364356435637,
+        0.04859839108910882,
+        0.048818688118811786
       ]
     },
     {
@@ -1094,18 +1094,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 42,
-      "median": 0.23369047619047614,
+      "batch": 41,
+      "median": 0.24418902439024406,
       "samples": [
-        0.23269642857142833,
-        0.23369047619047614,
-        0.2389801428571425,
-        0.23640178571428583,
-        0.23327380952380916,
-        0.2334920476190471,
-        0.2325416666666667,
-        0.23847619047619095,
-        0.23466269047619023
+        0.24811280487804904,
+        0.24155282926829305,
+        0.23782214634146348,
+        0.24055385365853654,
+        0.2457896341463412,
+        0.24418902439024406,
+        0.24134858536585396,
+        0.24617275609756115,
+        0.24586787804878094
       ]
     },
     {
@@ -1114,18 +1114,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 114,
-      "median": 0.0766937105263159,
+      "batch": 112,
+      "median": 0.07139471428571424,
       "samples": [
-        0.0893263859649121,
-        0.06999890350877186,
-        0.07119992105263138,
-        0.081070903508772,
-        0.0766937105263159,
-        0.07105116666666683,
-        0.07351132456140351,
-        0.08878471929824577,
-        0.08827449122807009
+        0.07118415178571423,
+        0.07249330357142851,
+        0.07139471428571424,
+        0.0718195714285714,
+        0.07484970535714273,
+        0.088953125,
+        0.07119531249999993,
+        0.07137240178571425,
+        0.07133668750000004
       ]
     },
     {
@@ -1134,18 +1134,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 120,
-      "median": 0.08533437500000005,
+      "batch": 107,
+      "median": 0.09433488785046719,
       "samples": [
-        0.08432535000000006,
-        0.08498680000000007,
-        0.08565034166666669,
-        0.08527395833333339,
-        0.08533437500000005,
-        0.08475590000000016,
-        0.08637291666666679,
-        0.08601214999999982,
-        0.08648055833333336
+        0.09556463551401866,
+        0.09485942056074764,
+        0.0936226635514017,
+        0.09470715887850445,
+        0.09433488785046719,
+        0.09432710280373822,
+        0.0938119158878506,
+        0.0939396448598132,
+        0.09501362616822435
       ]
     },
     {
@@ -1154,18 +1154,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 108,
-      "median": 0.08199150925925933,
+      "batch": 118,
+      "median": 0.08284038983050858,
       "samples": [
-        0.08133873148148146,
-        0.08301736111111122,
-        0.0844432870370371,
-        0.09849690740740737,
-        0.10471488888888875,
-        0.08199150925925933,
-        0.08107947222222228,
-        0.08133718518518512,
-        0.08137423148148157
+        0.08290431355932212,
+        0.082594279661017,
+        0.08284038983050858,
+        0.08317478813559327,
+        0.08261405084745763,
+        0.08342302542372886,
+        0.09752224576271178,
+        0.08268961864406776,
+        0.08276341525423736
       ]
     },
     {
@@ -1174,18 +1174,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 108,
-      "median": 0.09289968518518513,
+      "batch": 116,
+      "median": 0.08513721551724152,
       "samples": [
-        0.09285146296296308,
-        0.09282986111111102,
-        0.09265895370370379,
-        0.09274961111111127,
-        0.09289968518518513,
-        0.09325115740740736,
-        0.09304127777777788,
-        0.09312886111111114,
-        0.09312615740740743
+        0.08530855172413793,
+        0.08510237068965532,
+        0.08479813793103438,
+        0.0847665258620688,
+        0.08530495689655174,
+        0.08788325862068963,
+        0.08654490517241378,
+        0.08513721551724152,
+        0.08449819827586215
       ]
     },
     {
@@ -1195,17 +1195,17 @@
       "variant": "mochi",
       "version": "1.5.0",
       "batch": 47,
-      "median": 0.2142260638297878,
+      "median": 0.22538740425531864,
       "samples": [
-        0.2154964468085106,
-        0.2127810425531915,
-        0.20794148936170193,
-        0.21130142553191525,
-        0.2142260638297878,
-        0.21041578723404267,
-        0.2209547872340424,
-        0.21730408510638288,
-        0.2161640212765956
+        0.2294769574468084,
+        0.22185638297872373,
+        0.21698936170212818,
+        0.2262101063829789,
+        0.22752482978723354,
+        0.22150797872340436,
+        0.22538740425531864,
+        0.22965602127659587,
+        0.2216781914893614
       ]
     },
     {
@@ -1215,17 +1215,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 27,
-      "median": 0.364604962962962,
+      "median": 0.3763595555555557,
       "samples": [
-        0.3688117407407411,
-        0.364604962962962,
-        0.3624336296296296,
-        0.3616928888888885,
-        0.3630787037037035,
-        0.363396592592593,
-        0.3687670000000007,
-        0.3701481481481481,
-        0.37919600000000003
+        0.38210033333333343,
+        0.3775509259259256,
+        0.3763595555555557,
+        0.3726249999999993,
+        0.38820833333333366,
+        0.36807718518518534,
+        0.3747685185185187,
+        0.37542748148148114,
+        0.3816450740740741
       ]
     },
     {
@@ -1234,18 +1234,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 76,
-      "median": 0.13465899999999995,
+      "batch": 72,
+      "median": 0.13914700000000005,
       "samples": [
-        0.1345169868421055,
-        0.141463263157895,
-        0.13865571052631545,
-        0.1317554868421053,
-        0.13465899999999995,
-        0.13682072368421072,
-        0.13182401315789455,
-        0.13548902631578952,
-        0.131578394736842
+        0.13855381944444448,
+        0.14164988888888885,
+        0.13447800000000024,
+        0.140640041666667,
+        0.13789120833333335,
+        0.1395885416666667,
+        0.14006191666666684,
+        0.13910763888888925,
+        0.13914700000000005
       ]
     },
     {
@@ -1255,17 +1255,17 @@
       "variant": "mochi",
       "version": "v26.15.0",
       "batch": 25,
-      "median": 0.4056499999999994,
+      "median": 0.4115716400000008,
       "samples": [
-        0.4080499999999995,
-        0.40682831999999963,
-        0.4056499999999994,
-        0.4034433200000001,
-        0.4065966800000001,
-        0.40804667999999994,
-        0.4054283600000008,
-        0.40418668000000024,
-        0.4054399999999998
+        0.4156016800000009,
+        0.4115716400000008,
+        0.40509500000000004,
+        0.41054832000000036,
+        0.41312831999999955,
+        0.40863000000000055,
+        0.40418335999999955,
+        0.4224450000000002,
+        0.41212835999999925
       ]
     },
     {
@@ -1274,18 +1274,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 61,
-      "median": 0.16614275409836093,
+      "batch": 51,
+      "median": 0.196292490196078,
       "samples": [
-        0.170112704918033,
-        0.1663743278688528,
-        0.1645567049180328,
-        0.16614275409836093,
-        0.162549180327869,
-        0.16243170491803272,
-        0.16775888524590174,
-        0.17027595081967206,
-        0.1611277377049184
+        0.19398774509803962,
+        0.19858005882352917,
+        0.1942843137254897,
+        0.19328921568627414,
+        0.196292490196078,
+        0.19224427450980414,
+        0.2008521176470589,
+        0.20532680392156855,
+        0.20197794117647042
       ]
     },
     {
@@ -1294,18 +1294,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 38,
-      "median": 0.2702510789473685,
+      "batch": 36,
+      "median": 0.2771249999999996,
       "samples": [
-        0.27227850000000026,
-        0.2707149210526311,
-        0.2702510789473685,
-        0.2676425526315793,
-        0.2698892368421057,
-        0.2679638157894737,
-        0.2681600789473688,
-        0.27995394736842105,
-        0.27298573684210525
+        0.2784154999999997,
+        0.27221180555555535,
+        0.276958333333333,
+        0.27545602777777767,
+        0.27782522222222245,
+        0.29060416666666655,
+        0.28800694444444414,
+        0.2771249999999996,
+        0.26893980555555586
       ]
     },
     {
@@ -1314,18 +1314,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 31,
-      "median": 0.31984945161290335,
+      "batch": 30,
+      "median": 0.3360624999999999,
       "samples": [
-        0.3230107419354844,
-        0.3231491935483865,
-        0.31962903225806466,
-        0.32405645161290314,
-        0.31957796774193525,
-        0.31984945161290335,
-        0.32527016129032316,
-        0.31648116129032233,
-        0.3189838709677417
+        0.3391278,
+        0.33223886666666735,
+        0.3273847333333331,
+        0.3470847333333334,
+        0.3309555333333331,
+        0.3315194333333333,
+        0.3478916666666663,
+        0.3404846999999999,
+        0.3360624999999999
       ]
     },
     {
@@ -1334,18 +1334,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 5,
-      "median": 2.2476249999999993,
+      "batch": 22,
+      "median": 0.47106436363636367,
       "samples": [
-        2.140633399999996,
-        2.1315,
-        2.135008399999998,
-        2.145641599999999,
-        2.2903584000000023,
-        2.255275,
-        2.2514499999999997,
-        2.2476249999999993,
-        2.254533200000003
+        0.4737670454545457,
+        0.47106436363636367,
+        0.46824622727272663,
+        0.4563390000000011,
+        0.4862329545454545,
+        0.4808579545454537,
+        0.46886745454545514,
+        0.46546209090909163,
+        0.4723636363636375
       ]
     },
     {
@@ -1354,18 +1354,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 7,
-      "median": 1.597386857142855,
+      "batch": 16,
+      "median": 0.6589869999999998,
       "samples": [
-        1.6123870000000002,
-        1.5961308571428592,
-        1.5881727142857147,
-        1.5979642857142835,
-        1.597386857142855,
-        1.560529714285715,
-        1.637285714285716,
-        1.5874464285714274,
-        1.6060475714285718
+        0.6391223749999995,
+        0.6692265625000005,
+        0.6574245000000012,
+        0.66964325,
+        0.6587943125000013,
+        0.6716510000000007,
+        0.6504921874999994,
+        0.6661302500000001,
+        0.6589869999999998
       ]
     },
     {
@@ -1374,18 +1374,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 460,
-      "median": 0.020430617391304372,
+      "batch": 454,
+      "median": 0.02096273788546252,
       "samples": [
-        0.02108233695652176,
-        0.02479229999999995,
-        0.02334275434782606,
-        0.020758332608695657,
-        0.020430617391304372,
-        0.01761340652173915,
-        0.01800969130434783,
-        0.018001539130434792,
-        0.019199639130434754
+        0.021797356828193802,
+        0.024632251101321587,
+        0.025319107929515434,
+        0.02567575330396481,
+        0.02096273788546252,
+        0.017730544052863433,
+        0.019425477973568268,
+        0.01835609471365637,
+        0.01797476211453743
       ]
     },
     {
@@ -1394,18 +1394,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 1200,
-      "median": 0.009750416666666671,
+      "batch": 1593,
+      "median": 0.015175167608286261,
       "samples": [
-        0.008290416666666663,
-        0.0077619449999999784,
-        0.009750416666666671,
-        0.015360625,
-        0.014995694999999998,
-        0.012508194166666679,
-        0.00835517333333333,
-        0.008317152499999996,
-        0.011823541666666652
+        0.009061362209667299,
+        0.008678933458882604,
+        0.015175167608286261,
+        0.013847065285624615,
+        0.015236346516007535,
+        0.015555607658505976,
+        0.015316279974890159,
+        0.015495866917765215,
+        0.011970338983050862
       ]
     },
     {
@@ -1414,18 +1414,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 450,
-      "median": 0.021662962222222228,
+      "batch": 487,
+      "median": 0.020771133470225883,
       "samples": [
-        0.022349260000000048,
-        0.021936944444444433,
-        0.021436944444444446,
-        0.021798333333333315,
-        0.021662962222222228,
-        0.02158768444444446,
-        0.021435555555555527,
-        0.022156017777777808,
-        0.021547315555555554
+        0.021525496919917838,
+        0.020120379876796747,
+        0.023582648870636533,
+        0.023390827515400416,
+        0.020771133470225883,
+        0.02109325667351128,
+        0.02017188501026696,
+        0.019192848049281296,
+        0.01881459548254622
       ]
     },
     {
@@ -1434,18 +1434,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 911,
-      "median": 0.011366630076838628,
+      "batch": 861,
+      "median": 0.011782908246225349,
       "samples": [
-        0.011471094401756305,
-        0.011366630076838628,
-        0.010791484083424804,
-        0.011240028540065861,
-        0.011457692645444576,
-        0.01138300329308451,
-        0.01113295828759604,
-        0.011146039517014275,
-        0.011461215148188812
+        0.011900938443670132,
+        0.013954945412311267,
+        0.013337881533101038,
+        0.0116310011614402,
+        0.011622724738675939,
+        0.013276713124274106,
+        0.011782908246225349,
+        0.01159044715447155,
+        0.011248257839721231
       ]
     },
     {
@@ -1455,17 +1455,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 238,
-      "median": 0.04306810504201686,
+      "median": 0.04494065126050421,
       "samples": [
-        0.04077205882352947,
-        0.04227556302521013,
-        0.04345710924369749,
-        0.04321901260504201,
-        0.04383070588235288,
-        0.04404656722689085,
-        0.04265528571428574,
-        0.042925071428571486,
-        0.04306810504201686
+        0.04447356722689077,
+        0.04584838655462181,
+        0.043296390756302525,
+        0.04501768487394962,
+        0.04494065126050421,
+        0.04482195378151267,
+        0.04320202941176471,
+        0.04760802100840342,
+        0.04626960924369738
       ]
     },
     {
@@ -1474,18 +1474,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 179,
-      "median": 0.059040966480446905,
+      "batch": 177,
+      "median": 0.05205367231638424,
       "samples": [
-        0.06411685474860328,
-        0.05535312290502793,
-        0.0561708603351954,
-        0.05357983798882679,
-        0.059040966480446905,
-        0.0597060055865922,
-        0.060374067039106034,
-        0.05870460893854752,
-        0.060635011173184365
+        0.05205367231638424,
+        0.05368761581920895,
+        0.05179990960451983,
+        0.05158098305084739,
+        0.053717988700564955,
+        0.05466855367231637,
+        0.05166807909604522,
+        0.05160499435028249,
+        0.053246468926553624
       ]
     },
     {
@@ -1494,18 +1494,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 149,
-      "median": 0.06958948993288605,
+      "batch": 137,
+      "median": 0.07343370072992701,
       "samples": [
-        0.07071140939597316,
-        0.07334703355704698,
-        0.06979921476510063,
-        0.06732634228187932,
-        0.06789513422818795,
-        0.0694709127516779,
-        0.06958948993288605,
-        0.07225083892617454,
-        0.06846672483221489
+        0.07084428467153289,
+        0.07027402189781028,
+        0.07274483211678844,
+        0.0738795620437956,
+        0.07413898540146001,
+        0.07343370072992701,
+        0.07335067153284681,
+        0.07883181021897813,
+        0.0736447737226276
       ]
     },
     {
@@ -1514,18 +1514,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 175,
-      "median": 0.05428951999999997,
+      "batch": 171,
+      "median": 0.056662035087719345,
       "samples": [
-        0.05428951999999997,
-        0.05407762285714284,
-        0.055664045714285716,
-        0.05307809714285716,
-        0.05666548000000002,
-        0.05538547428571438,
-        0.05339333714285723,
-        0.05462333714285721,
-        0.052303097142857136
+        0.05664766081871339,
+        0.056585526315789385,
+        0.05600657894736839,
+        0.056662035087719345,
+        0.057317251461988364,
+        0.057101362573099376,
+        0.056501707602339295,
+        0.05679507602339187,
+        0.058055555555555444
       ]
     },
     {
@@ -1534,18 +1534,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 438,
-      "median": 0.02279204566210043,
+      "batch": 431,
+      "median": 0.0234470208816705,
       "samples": [
-        0.022972413242009118,
-        0.022789098173516,
-        0.022755515981735155,
-        0.022902778538812795,
-        0.02279204566210043,
-        0.022773972602739712,
-        0.022761319634703202,
-        0.02283799543378994,
-        0.022793949771689533
+        0.023409027842227384,
+        0.023503190255220414,
+        0.023457561484918787,
+        0.02373404872389792,
+        0.023676624129930445,
+        0.023392981438515113,
+        0.0234470208816705,
+        0.023166473317865408,
+        0.023361948955916447
       ]
     },
     {
@@ -1554,18 +1554,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 430,
-      "median": 0.023360367441860486,
+      "batch": 422,
+      "median": 0.023765305687203826,
       "samples": [
-        0.02331686046511629,
-        0.023232558139534905,
-        0.023225097674418625,
-        0.023278488372093016,
-        0.023360367441860486,
-        0.024392732558139552,
-        0.02339903255813956,
-        0.024183625581395328,
-        0.02444408837209306
+        0.023846170616113754,
+        0.02373825118483417,
+        0.023661827014217984,
+        0.023801144549763033,
+        0.023692042654028432,
+        0.024861867298578238,
+        0.023765305687203826,
+        0.023694609004739384,
+        0.025759379146919396
       ]
     },
     {
@@ -1574,18 +1574,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 392,
-      "median": 0.025603211734693897,
+      "batch": 384,
+      "median": 0.025928929687499973,
       "samples": [
-        0.025602252551020385,
-        0.025603211734693897,
-        0.025597790816326533,
-        0.02560884438775511,
-        0.02555591071428567,
-        0.025681548469387784,
-        0.025702063775510205,
-        0.02554028571428575,
-        0.02562191581632653
+        0.025928929687499973,
+        0.026122830729166695,
+        0.02609234114583329,
+        0.026042968749999968,
+        0.02580620833333332,
+        0.026116971354166685,
+        0.025906684895833365,
+        0.025796658854166637,
+        0.02581716666666667
       ]
     },
     {
@@ -1594,18 +1594,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 389,
-      "median": 0.025672771208226204,
+      "batch": 382,
+      "median": 0.025980583769633542,
       "samples": [
-        0.025602185089974284,
-        0.025524956298200483,
-        0.025672771208226204,
-        0.025609467866323926,
-        0.025535560411311067,
-        0.028276670951156834,
-        0.026025920308483323,
-        0.025912383033419008,
-        0.026942802056555273
+        0.02599192670157072,
+        0.02593106544502616,
+        0.025929212041884867,
+        0.026064463350785348,
+        0.02569862565445029,
+        0.02836529319371729,
+        0.0262598167539267,
+        0.025980583769633542,
+        0.025788719895287967
       ]
     },
     {
@@ -1614,18 +1614,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 2482,
-      "median": 0.003700510072522157,
+      "batch": 2336,
+      "median": 0.004055258133561645,
       "samples": [
-        0.0040060773569701846,
-        0.004106819097502018,
-        0.003700510072522157,
-        0.003692821514907332,
-        0.003709961724415792,
-        0.003668429089443997,
-        0.0036713166800966886,
-        0.0036991841257050777,
-        0.003701886784850929
+        0.004055258133561645,
+        0.004005261558219178,
+        0.004208440068493151,
+        0.003964629708904104,
+        0.00392002011986302,
+        0.0041815244006849365,
+        0.0038678651541095926,
+        0.004145351883561639,
+        0.004118453767123279
       ]
     },
     {
@@ -1634,18 +1634,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 3233,
-      "median": 0.002509562944633467,
+      "batch": 2954,
+      "median": 0.002520269126607988,
       "samples": [
-        0.0030109418496752243,
-        0.0028388107021342407,
-        0.002491480977420361,
-        0.002509562944633467,
-        0.0023951181565109786,
-        0.002458152799257652,
-        0.0026490488710176345,
-        0.0025179273120940282,
-        0.0024991880606248028
+        0.003115210900473937,
+        0.0030458561272850345,
+        0.002599018280297904,
+        0.002434622545700748,
+        0.002454045362220714,
+        0.0025491283006093424,
+        0.002417287406905893,
+        0.002520269126607988,
+        0.002495740352065001
       ]
     },
     {
@@ -1654,18 +1654,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 2463,
-      "median": 0.0037307312220868894,
+      "batch": 2380,
+      "median": 0.004121445798319331,
       "samples": [
-        0.00397459074299634,
-        0.004077429151441334,
-        0.0037433682501014955,
-        0.003707639464068217,
-        0.0037307312220868894,
-        0.0036985550142103157,
-        0.0036908241981323557,
-        0.003706133982947625,
-        0.003731983353633784
+        0.004214145378151269,
+        0.0041914390756302555,
+        0.004137517226890762,
+        0.004121445798319331,
+        0.004075682773109238,
+        0.004160644537815125,
+        0.004099264705882362,
+        0.004049317226890765,
+        0.003967157142857143
       ]
     },
     {
@@ -1674,18 +1674,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 4249,
-      "median": 0.002251196281477997,
+      "batch": 4567,
+      "median": 0.0023861307203853726,
       "samples": [
-        0.0021123892680630714,
-        0.002699743233702045,
-        0.002251196281477997,
-        0.002231632854789359,
-        0.002260639915274181,
-        0.0022152955989644617,
-        0.002288646505060013,
-        0.0022449595198870283,
-        0.002269916450929627
+        0.0021532916575432433,
+        0.0028515984234727372,
+        0.002391485876943285,
+        0.002389515436829427,
+        0.002399651412305669,
+        0.0023129973724545644,
+        0.0023228686227282688,
+        0.00229273396102474,
+        0.0023861307203853726
       ]
     },
     {
@@ -1695,17 +1695,17 @@
       "variant": "mochi",
       "version": "1.5.0",
       "batch": 123,
-      "median": 0.0810355691056911,
+      "median": 0.08274627642276432,
       "samples": [
-        0.08243970731707295,
-        0.0806473577235772,
-        0.0793922764227643,
-        0.0827960650406505,
-        0.0827256097560976,
-        0.08346544715447142,
-        0.07984552845528453,
-        0.08008434959349582,
-        0.0810355691056911
+        0.08302642276422774,
+        0.08220087804878039,
+        0.08274627642276432,
+        0.08226998373983728,
+        0.08064058536585363,
+        0.07948577235772375,
+        0.08384146341463415,
+        0.08370156097560967,
+        0.08329843902439008
       ]
     },
     {
@@ -1714,18 +1714,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 160,
-      "median": 0.0613559875,
+      "batch": 129,
+      "median": 0.062219310077519276,
       "samples": [
-        0.06058489374999994,
-        0.0613559875,
-        0.061375781250000115,
-        0.060668231250000024,
-        0.06286640625000003,
-        0.06134348749999994,
-        0.061379425000000154,
-        0.060764062500000014,
-        0.06158437499999998
+        0.06618863565891467,
+        0.06181265891472856,
+        0.0630526511627907,
+        0.061829457364341076,
+        0.062219310077519276,
+        0.06378940310077526,
+        0.06313048837209304,
+        0.06159721705426363,
+        0.06180587596899229
       ]
     },
     {
@@ -1734,18 +1734,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 131,
-      "median": 0.07839885496183209,
+      "batch": 130,
+      "median": 0.07914551538461537,
       "samples": [
-        0.07906361068702276,
-        0.0788594122137406,
-        0.07927449618320617,
-        0.07825922137404581,
-        0.07901049618320621,
-        0.07839885496183209,
-        0.07672774045801524,
-        0.07715648854961844,
-        0.0778762748091604
+        0.08017083076923064,
+        0.07831314615384621,
+        0.08185993846153854,
+        0.08151186153846153,
+        0.0790442307692309,
+        0.07874134615384623,
+        0.07914551538461537,
+        0.08070641538461547,
+        0.0777810923076922
       ]
     },
     {
@@ -1754,18 +1754,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 159,
-      "median": 0.0628102704402515,
+      "batch": 152,
+      "median": 0.0649832763157896,
       "samples": [
-        0.06299554716981128,
-        0.062252622641509436,
-        0.06284433962264159,
-        0.06295964779874211,
-        0.0628102704402515,
-        0.07506001257861632,
-        0.06087316352201274,
-        0.061408283018867874,
-        0.06084119496855336
+        0.06472477631578948,
+        0.0653108552631578,
+        0.06465651973684204,
+        0.0649832763157896,
+        0.06538267105263156,
+        0.07161705263157901,
+        0.07071217105263147,
+        0.06257044736842102,
+        0.06244873684210511
       ]
     },
     {
@@ -1774,18 +1774,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 302,
-      "median": 0.0322723509933775,
+      "batch": 282,
+      "median": 0.03386155673758864,
       "samples": [
-        0.03206429139072846,
-        0.032372930463576144,
-        0.032111890728476804,
-        0.03178462913907279,
-        0.03184988741721861,
-        0.0322723509933775,
-        0.03241280132450333,
-        0.03311037417218545,
-        0.03276628145695367
+        0.03422103900709216,
+        0.03341607446808516,
+        0.03440573404255328,
+        0.033680705673758894,
+        0.03342538297872343,
+        0.03410017730496457,
+        0.03713637588652478,
+        0.03386155673758864,
+        0.0338358439716312
       ]
     },
     {
@@ -1795,17 +1795,17 @@
       "variant": "mochi",
       "version": "v26.15.0",
       "batch": 119,
-      "median": 0.083685924369748,
+      "median": 0.08471113445378149,
       "samples": [
-        0.08964846218487404,
-        0.08397758823529418,
-        0.08359699159663879,
-        0.08384524369747905,
-        0.083685924369748,
-        0.08277731092436984,
-        0.08372513445378149,
-        0.0833991596638655,
-        0.08362815126050424
+        0.08248458823529406,
+        0.08471113445378149,
+        0.08482213445378141,
+        0.08580952100840357,
+        0.08308157983193276,
+        0.08463374789915966,
+        0.08507457983193276,
+        0.08383368067226903,
+        0.08985014285714273
       ]
     },
     {
@@ -1814,18 +1814,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 314,
-      "median": 0.03239543312101903,
+      "batch": 298,
+      "median": 0.03444365436241609,
       "samples": [
-        0.03243152866242041,
-        0.03239543312101903,
-        0.03235920700636939,
-        0.032133493630573294,
-        0.03236398407643307,
-        0.03298102547770701,
-        0.03229246496815289,
-        0.04068245859872612,
-        0.032847665605095624
+        0.03343833892617444,
+        0.03444365436241609,
+        0.03428957046979863,
+        0.03549762416107384,
+        0.034784258389261684,
+        0.03376985570469794,
+        0.03437500000000002,
+        0.038471335570469826,
+        0.03652125167785233
       ]
     },
     {
@@ -1834,18 +1834,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 124,
-      "median": 0.08230981451612893,
+      "batch": 112,
+      "median": 0.08547953571428556,
       "samples": [
-        0.08154939516129026,
-        0.08607023387096772,
-        0.08507258064516135,
-        0.08436828225806456,
-        0.08266633064516117,
-        0.08230981451612893,
-        0.08063205645161275,
-        0.08059139516129038,
-        0.08061391129032264
+        0.0898441160714284,
+        0.08458482142857145,
+        0.09243378571428577,
+        0.09232551785714271,
+        0.08817558928571449,
+        0.08489508928571432,
+        0.08541033928571425,
+        0.08547953571428556,
+        0.08463616071428579
       ]
     },
     {
@@ -1854,18 +1854,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 111,
-      "median": 0.07120909009009017,
+      "batch": 105,
+      "median": 0.07259642857142856,
       "samples": [
-        0.09104654954954955,
-        0.0710375405405405,
-        0.0705135135135135,
-        0.0714714774774775,
-        0.0772612612612612,
-        0.08406381081081087,
-        0.07117079279279277,
-        0.07016328828828836,
-        0.07120909009009017
+        0.08557539047619062,
+        0.07310635238095231,
+        0.07204285714285696,
+        0.07259642857142856,
+        0.07261865714285705,
+        0.07243888571428556,
+        0.07275039047619046,
+        0.07226230476190489,
+        0.07256666666666656
       ]
     },
     {
@@ -1874,18 +1874,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 42,
-      "median": 0.2369305476190479,
+      "batch": 41,
+      "median": 0.2501778292682929,
       "samples": [
-        0.2369305476190479,
-        0.23801983333333357,
-        0.2339880952380949,
-        0.23787700000000017,
-        0.2360644999999997,
-        0.2392053571428566,
-        0.23487997619047615,
-        0.23986804761904745,
-        0.23549802380952384
+        0.254914634146341,
+        0.25281299999999984,
+        0.2526788536585368,
+        0.2492398292682924,
+        0.24934043902439038,
+        0.2516748048780489,
+        0.2501778292682929,
+        0.2485853658536587,
+        0.24927031707317043
       ]
     },
     {
@@ -1894,18 +1894,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 210,
-      "median": 0.04782321428571433,
+      "batch": 201,
+      "median": 0.04959162189054728,
       "samples": [
-        0.048522814285714214,
-        0.04782321428571433,
-        0.04742102857142857,
-        0.04743869047619041,
-        0.04815277619047625,
-        0.04778749999999994,
-        0.04756845238095236,
-        0.04807321428571424,
-        0.04857460476190467
+        0.048941124378109435,
+        0.04859369651741297,
+        0.049299751243781026,
+        0.04926264179104479,
+        0.05073590547263677,
+        0.049744820895522346,
+        0.04986400995024883,
+        0.050549547263681605,
+        0.04959162189054728
       ]
     },
     {
@@ -1915,17 +1915,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 41,
-      "median": 0.23449695121951208,
+      "median": 0.24732826829268345,
       "samples": [
-        0.23440548780487802,
-        0.23326319512195143,
-        0.2328455365853655,
-        0.23909553658536536,
-        0.232940048780488,
-        0.23449695121951208,
-        0.23497968292682905,
-        0.2351148292682923,
-        0.23562297560975592
+        0.24772153658536544,
+        0.24923780487804878,
+        0.242022341463415,
+        0.24387195121951222,
+        0.24672663414634144,
+        0.24865548780487795,
+        0.24289229268292686,
+        0.24732826829268345,
+        0.25158231707317075
       ]
     },
     {
@@ -1934,18 +1934,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 46,
-      "median": 0.2145072608695652,
+      "batch": 45,
+      "median": 0.2229546222222224,
       "samples": [
-        0.21724456521739108,
-        0.21203350000000026,
-        0.21021286956521743,
-        0.2145072608695652,
-        0.21189493478260849,
-        0.21389130434782605,
-        0.2163614130434779,
-        0.2171150434782608,
-        0.22269654347826046
+        0.22793704444444401,
+        0.2229546222222224,
+        0.22290740000000003,
+        0.2198555555555553,
+        0.22062408888888854,
+        0.2291176000000001,
+        0.22386851111111114,
+        0.22224537777777806,
+        0.22876482222222244
       ]
     },
     {
@@ -1954,18 +1954,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 108,
-      "median": 0.09302546296296299,
+      "batch": 106,
+      "median": 0.09472405660377362,
       "samples": [
-        0.09306866666666656,
-        0.09281597222222221,
-        0.09320911111111117,
-        0.0929027777777778,
-        0.09306712962962972,
-        0.09305015740740746,
-        0.09296064814814813,
-        0.09302546296296299,
-        0.0927384259259259
+        0.09534080188679238,
+        0.09516233962264128,
+        0.0937551037735849,
+        0.09320676415094345,
+        0.0954406509433961,
+        0.0940955188679244,
+        0.09417059433962253,
+        0.09487971698113218,
+        0.09472405660377362
       ]
     },
     {
@@ -1974,18 +1974,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 122,
-      "median": 0.08443204098360665,
+      "batch": 121,
+      "median": 0.08248105785123971,
       "samples": [
-        0.08148360655737708,
-        0.08199487704918038,
-        0.0930539590163933,
-        0.08986031147540996,
-        0.08159801639344266,
-        0.08443204098360665,
-        0.08835587704918052,
-        0.08139036885245915,
-        0.08558845901639338
+        0.08248105785123971,
+        0.08355509090909084,
+        0.08246108264462806,
+        0.08230509917355383,
+        0.0837964876033058,
+        0.08233126446280997,
+        0.09909951239669418,
+        0.08248175206611563,
+        0.08241219008264472
       ]
     },
     {
@@ -1994,18 +1994,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 108,
-      "median": 0.09319136111111125,
+      "batch": 107,
+      "median": 0.09417523364485986,
       "samples": [
-        0.09275501851851871,
-        0.09268596296296303,
-        0.09319136111111125,
-        0.09458217592592572,
-        0.09359413888888897,
-        0.09313349074074066,
-        0.09330478703703712,
-        0.09292708333333331,
-        0.09333256481481476
+        0.09547352336448595,
+        0.09464953271028036,
+        0.09400156074766353,
+        0.09585630841121481,
+        0.09369664485981312,
+        0.09412655140186912,
+        0.09462032710280388,
+        0.09417523364485986,
+        0.0939341962616823
       ]
     },
     {
@@ -2014,18 +2014,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 61,
-      "median": 0.16838593442622968,
+      "batch": 50,
+      "median": 0.20790250000000016,
       "samples": [
-        0.16639821311475425,
-        0.16743373770491807,
-        0.1688114754098363,
-        0.1652739016393446,
-        0.17514481967213144,
-        0.17197472131147523,
-        0.16838593442622968,
-        0.17250272131147565,
-        0.16648770491803297
+        0.2004291599999999,
+        0.19661584000000004,
+        0.21436499999999967,
+        0.22429667999999992,
+        0.19936750000000017,
+        0.20790250000000016,
+        0.21496916,
+        0.20430334000000017,
+        0.21164581999999996
       ]
     },
     {
@@ -2034,18 +2034,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 25,
-      "median": 0.40684664,
+      "batch": 24,
+      "median": 0.4119218749999997,
       "samples": [
-        0.41043832000000063,
-        0.40754500000000005,
-        0.4092016799999999,
-        0.4097199999999998,
-        0.40470167999999945,
-        0.4044500000000005,
-        0.4043216399999994,
-        0.40684664,
-        0.4025649999999996
+        0.41141491666666735,
+        0.4119218749999997,
+        0.4178906250000007,
+        0.41112329166666584,
+        0.41213195833333316,
+        0.42414583333333294,
+        0.41018924999999956,
+        0.40942187500000077,
+        0.41261629166666697
       ]
     },
     {
@@ -2054,18 +2054,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 75,
-      "median": 0.1351466666666666,
+      "batch": 73,
+      "median": 0.13778309589041096,
       "samples": [
-        0.13131556000000008,
-        0.13534833333333304,
-        0.13584666666666673,
-        0.1339888933333335,
-        0.13579778666666698,
-        0.13105945333333313,
-        0.13634110666666668,
-        0.1291355600000001,
-        0.1351466666666666
+        0.14087442465753447,
+        0.1376769452054796,
+        0.14044291780821946,
+        0.13778309589041096,
+        0.13529223287671255,
+        0.14085160273972624,
+        0.13759931506849307,
+        0.13517123287671243,
+        0.1394252328767124
       ]
     },
     {
@@ -2075,17 +2075,17 @@
       "variant": "javascript",
       "version": "v26.15.0",
       "batch": 27,
-      "median": 0.36245214814814875,
+      "median": 0.37791822222222193,
       "samples": [
-        0.36408488888888835,
-        0.3617499999999996,
-        0.3672747037037035,
-        0.3635957037037035,
-        0.36424537037037097,
-        0.36204937037037,
-        0.36245214814814875,
-        0.35870985185185117,
-        0.3593271481481479
+        0.3844367407407411,
+        0.37791822222222193,
+        0.3694197407407408,
+        0.37131788888888934,
+        0.3871373333333334,
+        0.3752299629629634,
+        0.3816913703703704,
+        0.3854274444444446,
+        0.3772098518518516
       ]
     },
     {
@@ -2094,18 +2094,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 7,
-      "median": 1.6009702857142867,
+      "batch": 16,
+      "median": 0.6606770625000014,
       "samples": [
-        1.603827428571427,
-        1.5998750000000013,
-        1.6206667142857125,
-        1.5822678571428566,
-        1.6056011428571415,
-        1.610232142857143,
-        1.6009702857142867,
-        1.5992798571428548,
-        1.557458285714286
+        0.6861276249999992,
+        0.6708645625000003,
+        0.6729088749999992,
+        0.6596406249999998,
+        0.7194088124999993,
+        0.6594192500000009,
+        0.6438203125000008,
+        0.6606770625000014,
+        0.643114562500001
       ]
     },
     {
@@ -2114,18 +2114,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 5,
-      "median": 2.2615417999999976,
+      "batch": 22,
+      "median": 0.47351704545454515,
       "samples": [
-        2.2615417999999976,
-        2.248983199999998,
-        2.249316799999997,
-        2.774041599999998,
-        2.7159666000000016,
-        2.273583200000002,
-        2.2561166000000012,
-        2.2998084000000008,
-        2.2426833999999984
+        0.47124431818181733,
+        0.47030299999999997,
+        0.4764450909090915,
+        0.47231440909090916,
+        0.4796022727272732,
+        0.47351704545454515,
+        0.48037686363636306,
+        0.46434090909091,
+        0.48125186363636435
       ]
     },
     {
@@ -2134,18 +2134,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 31,
-      "median": 0.3284637096774196,
+      "batch": 29,
+      "median": 0.33935489655172446,
       "samples": [
-        0.3284637096774196,
-        0.32807929032258054,
-        0.3277862903225804,
-        0.3316465161290318,
-        0.32342338709677443,
-        0.3268709677419358,
-        0.34511158064516084,
-        0.34204435483870965,
-        0.3388279354838713
+        0.34093534482758614,
+        0.3383448275862073,
+        0.34783331034482745,
+        0.3323031724137936,
+        0.3312385172413795,
+        0.3423936896551724,
+        0.34595544827586155,
+        0.33817958620689664,
+        0.33935489655172446
       ]
     },
     {
@@ -2154,18 +2154,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 37,
-      "median": 0.2681846756756756,
+      "batch": 38,
+      "median": 0.27537171052631565,
       "samples": [
-        0.27555067567567604,
-        0.2676632972972977,
-        0.2682522432432431,
-        0.2685135135135136,
-        0.26200786486486466,
-        0.261507864864865,
-        0.2681846756756756,
-        0.26477589189189255,
-        0.27871845945945917
+        0.26942215789473706,
+        0.278229157894737,
+        0.27537171052631565,
+        0.2760559210526317,
+        0.28139255263157953,
+        0.27182126315789457,
+        0.27286405263157876,
+        0.2750032894736846,
+        0.2789473684210525
       ]
     },
     {
@@ -2174,18 +2174,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 906,
-      "median": 0.011591290286975723,
+      "batch": 846,
+      "median": 0.011839341607565022,
       "samples": [
-        0.01162748344370862,
-        0.011543046357615893,
-        0.01163755518763796,
-        0.011570916114790285,
-        0.011591290286975723,
-        0.011561855408388525,
-        0.01161230684326713,
-        0.011531134657836633,
-        0.011632772626931586
+        0.011988622931442065,
+        0.011800039007092198,
+        0.011851063829787246,
+        0.011585795508274224,
+        0.011751132387706836,
+        0.012070823877068558,
+        0.011839341607565022,
+        0.012057526004728144,
+        0.011806442080378243
       ]
     },
     {
@@ -2194,18 +2194,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 485,
-      "median": 0.022274571134020565,
+      "batch": 463,
+      "median": 0.021639669546436247,
       "samples": [
-        0.021473453608247425,
-        0.022254123711340206,
-        0.022538144329896932,
-        0.022379468041237097,
-        0.022274571134020565,
-        0.022410738144329926,
-        0.022398797938144328,
-        0.021154554639175278,
-        0.020393643298969075
+        0.021771868250539905,
+        0.021750000000000033,
+        0.021604933045356375,
+        0.021909017278617667,
+        0.021639669546436247,
+        0.021529876889848816,
+        0.021752250539956802,
+        0.0208027365010799,
+        0.021601062634989152
       ]
     },
     {
@@ -2214,18 +2214,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 1366,
-      "median": 0.010508814787701317,
+      "batch": 1358,
+      "median": 0.0099634882179676,
       "samples": [
-        0.007288341874084913,
-        0.010815549780380681,
-        0.014277696193265006,
-        0.015489262811127379,
-        0.010508814787701317,
-        0.008336261346998525,
-        0.008337969985358714,
-        0.008368106881405567,
-        0.01176210980966324
+        0.005730117820324022,
+        0.008635554491899847,
+        0.011119508100147273,
+        0.0099634882179676,
+        0.008603368924889552,
+        0.00857299337260677,
+        0.014607879234167898,
+        0.01517722164948454,
+        0.011648226804123722
       ]
     },
     {
@@ -2234,18 +2234,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 493,
-      "median": 0.020177655172413805,
+      "batch": 432,
+      "median": 0.019882136574074047,
       "samples": [
-        0.020177655172413805,
-        0.020458586206896556,
-        0.020309920892494913,
-        0.020559669371196767,
-        0.022032878296146058,
-        0.018516649087221074,
-        0.018556626774847918,
-        0.018499156186612617,
-        0.018973884381338707
+        0.022321469907407417,
+        0.02202536574074076,
+        0.021109856481481434,
+        0.020928432870370405,
+        0.019882136574074047,
+        0.018056518518518548,
+        0.018229842592592596,
+        0.018320023148148106,
+        0.01866676388888889
       ]
     },
     {
@@ -2254,18 +2254,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 168,
-      "median": 0.05714360119047631,
+      "batch": 175,
+      "median": 0.055128091428571384,
       "samples": [
-        0.05733283928571421,
-        0.055764880952381024,
-        0.05714360119047631,
-        0.05458556547619052,
-        0.0529955357142858,
-        0.05883283928571427,
-        0.057116565476190505,
-        0.057534476190476254,
-        0.057760416666666745
+        0.055128091428571384,
+        0.055761662857142937,
+        0.053459285714285765,
+        0.057493091428571494,
+        0.05583214285714283,
+        0.05514881142857153,
+        0.055039759999999986,
+        0.05500785714285712,
+        0.05401547999999999
       ]
     },
     {
@@ -2274,18 +2274,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 140,
-      "median": 0.07157083571428587,
+      "batch": 133,
+      "median": 0.07351409774436095,
       "samples": [
-        0.07118155000000001,
-        0.07157083571428587,
-        0.07234881428571417,
-        0.07045149285714294,
-        0.06914910714285724,
-        0.06740654285714283,
-        0.07709672857142859,
-        0.07612053571428581,
-        0.07185714285714287
+        0.06827224060150375,
+        0.0676083984962406,
+        0.07567418045112795,
+        0.07446898496240613,
+        0.07625407518796999,
+        0.07351409774436095,
+        0.07189003759398495,
+        0.07394360902255633,
+        0.0715516917293234
       ]
     },
     {
@@ -2294,18 +2294,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 168,
-      "median": 0.056267113095237964,
+      "batch": 179,
+      "median": 0.055593575418994345,
       "samples": [
-        0.05385169047619055,
-        0.05629638095238102,
-        0.05676810714285706,
-        0.05342608928571429,
-        0.05785838095238086,
-        0.056808779761904675,
-        0.05339235714285705,
-        0.056267113095237964,
-        0.05361632142857144
+        0.05862290502793287,
+        0.05469017877094978,
+        0.0547783966480448,
+        0.056340547486033524,
+        0.05580843016759779,
+        0.05456587150837989,
+        0.055593575418994345,
+        0.05498673184357541,
+        0.056199486033519555
       ]
     },
     {
@@ -2314,18 +2314,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 235,
-      "median": 0.04308812340425532,
+      "batch": 244,
+      "median": 0.044569504098360614,
       "samples": [
-        0.04041028510638301,
-        0.04377837021276593,
-        0.046063655319148966,
-        0.04308812340425532,
-        0.04186773191489366,
-        0.040070034042553215,
-        0.0419700382978723,
-        0.044578544680851026,
-        0.044584574468085086
+        0.045339311475409726,
+        0.04512585655737701,
+        0.04595747950819675,
+        0.04241734836065569,
+        0.04141290983606567,
+        0.0446581270491803,
+        0.044569504098360614,
+        0.04085485245901648,
+        0.04396755737704916
       ]
     },
     {
@@ -2334,18 +2334,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 391,
-      "median": 0.025682117647058824,
+      "batch": 374,
+      "median": 0.02617156684491976,
       "samples": [
-        0.025776002557544763,
-        0.025664537084399024,
-        0.025662189258312033,
-        0.025735186700767243,
-        0.02559026086956518,
-        0.02698252429667516,
-        0.025660593350383676,
-        0.026249360613810724,
-        0.025682117647058824
+        0.026343807486630958,
+        0.02657910160427808,
+        0.026122104278074862,
+        0.025989860962566804,
+        0.025882687165775412,
+        0.027857286096256737,
+        0.02617156684491976,
+        0.02605548128342249,
+        0.027859959893048118
       ]
     },
     {
@@ -2354,18 +2354,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 389,
-      "median": 0.0256281053984576,
+      "batch": 386,
+      "median": 0.02607091968911919,
       "samples": [
-        0.025563732647814884,
-        0.025751498714652977,
-        0.025716794344473045,
-        0.025519493573264735,
-        0.02570661953727507,
-        0.025547879177377854,
-        0.0256281053984576,
-        0.02551028277634966,
-        0.025681125964010287
+        0.025740284974093298,
+        0.025978841968911957,
+        0.025837759067357524,
+        0.02609412953367879,
+        0.026150367875647673,
+        0.02618188601036272,
+        0.02591817875647673,
+        0.02607091968911919,
+        0.026556023316062213
       ]
     },
     {
@@ -2374,18 +2374,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 431,
-      "median": 0.023233661252900186,
+      "batch": 427,
+      "median": 0.02369145199063234,
       "samples": [
-        0.023233661252900186,
-        0.02325850812064965,
-        0.023248839907192585,
-        0.023224865429234343,
-        0.02321877494199531,
-        0.025989171693735446,
-        0.02709019721577724,
-        0.0232307633410673,
-        0.023211426914153104
+        0.02369145199063234,
+        0.0243638758782201,
+        0.023513660421545676,
+        0.023455309133489425,
+        0.023482046838407513,
+        0.0254416487119438,
+        0.02453200702576112,
+        0.02423107025761123,
+        0.023563037470725943
       ]
     },
     {
@@ -2394,18 +2394,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 438,
-      "median": 0.02282743378995432,
+      "batch": 437,
+      "median": 0.02373131121281467,
       "samples": [
-        0.02282743378995432,
-        0.0227826301369863,
-        0.022958904109589003,
-        0.022912289954337906,
-        0.022812214611872137,
-        0.022776732876712356,
-        0.022929317351598148,
-        0.02289469178082197,
-        0.022769691780821878
+        0.02302870022883298,
+        0.02423188329519453,
+        0.023243897025171663,
+        0.023131389016018314,
+        0.023773359267734558,
+        0.024473205949656705,
+        0.02450495881006863,
+        0.02373131121281467,
+        0.023090389016018353
       ]
     },
     {
@@ -2414,18 +2414,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 3882,
-      "median": 0.00269380036063884,
+      "batch": 3992,
+      "median": 0.0023543441883767517,
       "samples": [
-        0.0025088979907264297,
-        0.0027683111798042204,
-        0.00269380036063884,
-        0.002552131633178774,
-        0.002709213292117466,
-        0.0028850249871200354,
-        0.002693896960329726,
-        0.0026311715610510007,
-        0.002461156105100461
+        0.0022065380761523,
+        0.0028321748496993966,
+        0.0023245032565130247,
+        0.002367463927855706,
+        0.00229780385771543,
+        0.002318271793587179,
+        0.0024095065130260466,
+        0.0023848321643286582,
+        0.0023543441883767517
       ]
     },
     {
@@ -2434,18 +2434,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 2488,
-      "median": 0.003745176848874603,
+      "batch": 2379,
+      "median": 0.004175774274905423,
       "samples": [
-        0.004001825160771699,
-        0.004060256028938913,
-        0.0037110128617363247,
-        0.0036924738745980766,
-        0.003819835209003214,
-        0.003745176848874603,
-        0.003672461012861732,
-        0.0038198685691318273,
-        0.0036881362540192833
+        0.004175774274905423,
+        0.00394248255569567,
+        0.004465672131147536,
+        0.0042305065153425865,
+        0.004235393022278266,
+        0.004027392181588901,
+        0.004255744430432966,
+        0.004164126944094164,
+        0.003835907944514508
       ]
     },
     {
@@ -2454,18 +2454,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 3125,
-      "median": 0.002351093440000004,
+      "batch": 2898,
+      "median": 0.002762235334713601,
       "samples": [
-        0.003065426559999996,
-        0.0029880665599999975,
-        0.002461346880000001,
-        0.002351093440000004,
-        0.002275173439999999,
-        0.002308693119999998,
-        0.0023710800000000015,
-        0.002284066560000001,
-        0.0023198134399999982
+        0.003181777432712212,
+        0.0028601908212560426,
+        0.0026480331262939884,
+        0.0029532726017943395,
+        0.002762235334713601,
+        0.0026248419599723895,
+        0.0024726966873706005,
+        0.003056188060731547,
+        0.0027487204968944076
       ]
     },
     {
@@ -2474,18 +2474,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 2476,
-      "median": 0.0037671478190629964,
+      "batch": 2403,
+      "median": 0.0041214456928838905,
       "samples": [
-        0.003997761712439421,
-        0.004089223344103385,
-        0.0037671478190629964,
-        0.0037068861066235827,
-        0.0037474757673667215,
-        0.0038782144588045274,
-        0.003835857431340869,
-        0.0037162932148626774,
-        0.0036936760904685
+        0.004176359550561804,
+        0.004120751976695806,
+        0.004139842280482725,
+        0.00403622222222223,
+        0.0040138193924261325,
+        0.004217384519350802,
+        0.0038478639200998786,
+        0.004253103620474401,
+        0.0041214456928838905
       ]
     },
     {
@@ -2494,18 +2494,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 154,
-      "median": 0.0640689935064935,
+      "batch": 155,
+      "median": 0.06385967741935478,
       "samples": [
-        0.06412283766233773,
-        0.06341341558441566,
-        0.06458468831168834,
-        0.06428788311688322,
-        0.0640689935064935,
-        0.07549053246753244,
-        0.06162716233766225,
-        0.061336850649350655,
-        0.06080465584415576
+        0.06401935483870969,
+        0.06346209677419354,
+        0.06395618709677435,
+        0.06385967741935478,
+        0.06376801290322577,
+        0.07121344516129031,
+        0.07082741935483873,
+        0.06317929677419351,
+        0.0617650580645162
       ]
     },
     {
@@ -2514,18 +2514,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 131,
-      "median": 0.07761545801526729,
+      "batch": 123,
+      "median": 0.08251422764227638,
       "samples": [
-        0.07679134351145032,
-        0.0775874732824428,
-        0.07774586259541985,
-        0.07743320610687032,
-        0.07761545801526729,
-        0.07869147328244273,
-        0.08077830534351134,
-        0.0769433816793892,
-        0.07833906106870228
+        0.0825447154471544,
+        0.08293461788617898,
+        0.10431978048780488,
+        0.07989803252032526,
+        0.07913109756097562,
+        0.08251422764227638,
+        0.08289565853658541,
+        0.0814437642276423,
+        0.08087703252032528
       ]
     },
     {
@@ -2534,18 +2534,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 148,
-      "median": 0.060846844594594454,
+      "batch": 134,
+      "median": 0.06193470149253732,
       "samples": [
-        0.061767459459459426,
-        0.06055124324324316,
-        0.06078124999999993,
-        0.0617294527027026,
-        0.060846844594594454,
-        0.060587277027026994,
-        0.06151041891891895,
-        0.06084824999999996,
-        0.060516614864864836
+        0.06267102238805976,
+        0.06065547014925359,
+        0.061208649253731255,
+        0.06181001492537297,
+        0.06193470149253732,
+        0.06203917910447769,
+        0.062839552238806,
+        0.06229167164179101,
+        0.06117257462686567
       ]
     },
     {
@@ -2554,18 +2554,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 125,
-      "median": 0.08032066400000008,
+      "batch": 113,
+      "median": 0.08631489380530992,
       "samples": [
-        0.08114233600000012,
-        0.07955633599999988,
-        0.08227766399999996,
-        0.07907000000000017,
-        0.08384566400000017,
-        0.07975232800000004,
-        0.08032066400000008,
-        0.08242932799999994,
-        0.07893033599999989
+        0.08499705309734519,
+        0.08571829203539834,
+        0.08631489380530992,
+        0.08702101769911495,
+        0.0851961681415928,
+        0.08897787610619486,
+        0.08840745132743377,
+        0.08737241592920361,
+        0.08345760176991157
       ]
     },
     {
@@ -2574,18 +2574,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 125,
-      "median": 0.07936633600000005,
+      "batch": 115,
+      "median": 0.08276883478260871,
       "samples": [
-        0.07936633600000005,
-        0.08276400000000013,
-        0.08137700000000019,
-        0.07877400000000011,
-        0.07823266399999988,
-        0.07957199999999989,
-        0.07940133600000013,
-        0.07836067200000002,
-        0.07908100000000014
+        0.09150072173913042,
+        0.0827445652173913,
+        0.08970507826086947,
+        0.08323913043478252,
+        0.0815572434782607,
+        0.08306485217391306,
+        0.0800869565217392,
+        0.08276883478260871,
+        0.08156195652173917
       ]
     },
     {
@@ -2594,18 +2594,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 321,
-      "median": 0.03217912772585668,
+      "batch": 317,
+      "median": 0.032511829652996864,
       "samples": [
-        0.031392392523364544,
-        0.03218016510903429,
-        0.03217912772585668,
-        0.03151583800623049,
-        0.031554127725856675,
-        0.03208047663551401,
-        0.03392523364485986,
-        0.03332398753894082,
-        0.032808669781931414
+        0.032366981072555215,
+        0.0322235804416404,
+        0.0321753438485804,
+        0.032511829652996864,
+        0.03315431230283912,
+        0.03200696845425867,
+        0.033799817034700384,
+        0.03511014511041012,
+        0.03340654574132494
       ]
     },
     {
@@ -2614,18 +2614,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 119,
-      "median": 0.08164495798319339,
+      "batch": 116,
+      "median": 0.08185991379310334,
       "samples": [
-        0.08288375630252104,
-        0.08245168067226882,
-        0.08055496638655457,
-        0.08111449579831934,
-        0.08164495798319339,
-        0.08191771428571433,
-        0.08065896638655448,
-        0.08122373949579836,
-        0.08750840336134454
+        0.08185991379310334,
+        0.08154454310344834,
+        0.08214081034482759,
+        0.08311530172413778,
+        0.08184303448275873,
+        0.08144792241379308,
+        0.08253592241379301,
+        0.0809956896551724,
+        0.08306968103448288
       ]
     },
     {
@@ -2634,18 +2634,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 297,
-      "median": 0.03222011784511787,
+      "batch": 304,
+      "median": 0.03357469736842112,
       "samples": [
-        0.03278072390572388,
-        0.032316498316498264,
-        0.03221660942760941,
-        0.032355218855218845,
-        0.03187303703703707,
-        0.032053309764309784,
-        0.031943744107744095,
-        0.03446590909090912,
-        0.03222011784511787
+        0.03332675328947372,
+        0.03339734210526308,
+        0.033553315789473695,
+        0.03430866447368421,
+        0.03357469736842112,
+        0.03450520723684214,
+        0.03379303618421048,
+        0.03458497697368423,
+        0.0334927335526315
       ]
     },
     {
@@ -2654,18 +2654,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 42,
-      "median": 0.23949999999999994,
+      "batch": 41,
+      "median": 0.24633536585365853,
       "samples": [
-        0.2432549761904764,
-        0.2380119047619047,
-        0.23943849999999958,
-        0.23949999999999994,
-        0.24083630952380966,
-        0.24100197619047628,
-        0.2363889047619049,
-        0.23526388095238138,
-        0.23965178571428614
+        0.24633536585365853,
+        0.24522560975609747,
+        0.24627134146341476,
+        0.24943090243902488,
+        0.24504268292682935,
+        0.2507337560975614,
+        0.2470243902439021,
+        0.24510568292682902,
+        0.2490213414634149
       ]
     },
     {
@@ -2675,17 +2675,17 @@
       "variant": "javascript",
       "version": "1.5.0",
       "batch": 207,
-      "median": 0.048259057971014443,
+      "median": 0.04828542995169078,
       "samples": [
-        0.04768941545893711,
-        0.048259057971014443,
-        0.04770108695652184,
-        0.04836513526570049,
-        0.04964573429951692,
-        0.048931966183574885,
-        0.048617347826087,
-        0.048090376811594254,
-        0.04764593236714975
+        0.04828542995169078,
+        0.04797242512077299,
+        0.04883635265700486,
+        0.04789935748792269,
+        0.04854871497584546,
+        0.04931381159420284,
+        0.0483884830917874,
+        0.048047304347826,
+        0.04824637681159431
       ]
     },
     {
@@ -2694,18 +2694,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 42,
-      "median": 0.23642459523809528,
+      "batch": 41,
+      "median": 0.24513109756097567,
       "samples": [
-        0.23568054761904766,
-        0.23935019047619038,
-        0.24165873809523863,
-        0.23631049999999984,
-        0.23537300000000036,
-        0.23518649999999955,
-        0.24119445238095238,
-        0.23642459523809528,
-        0.2371547619047618
+        0.24392275609756098,
+        0.2506412439024387,
+        0.24056809756097564,
+        0.2467144390243905,
+        0.2426077317073167,
+        0.2480833414634144,
+        0.24814226829268227,
+        0.2443404634146346,
+        0.24513109756097567
       ]
     },
     {
@@ -2714,18 +2714,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 111,
-      "median": 0.07726652252252249,
+      "batch": 138,
+      "median": 0.07167572463768127,
       "samples": [
-        0.08460698198198183,
-        0.07083858558558574,
-        0.07080405405405409,
-        0.0708757477477478,
-        0.07106043243243246,
-        0.07726652252252249,
-        0.09091328828828828,
-        0.0915315315315315,
-        0.09156193693693696
+        0.07147402898550725,
+        0.07131280434782597,
+        0.07223701449275356,
+        0.07125965942028985,
+        0.07106249999999997,
+        0.07184782608695646,
+        0.07167572463768127,
+        0.07170078985507251,
+        0.07217300724637668
       ]
     },
     {
@@ -2734,18 +2734,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 108,
-      "median": 0.09299267592592583,
+      "batch": 107,
+      "median": 0.09370599065420543,
       "samples": [
-        0.09308217592592592,
-        0.09267669444444449,
-        0.09381520370370382,
-        0.09304205555555553,
-        0.09299267592592583,
-        0.09278819444444429,
-        0.09378549074074087,
-        0.09298109259259253,
-        0.09292669444444436
+        0.09329205607476629,
+        0.09476518691588802,
+        0.09350155140186929,
+        0.09355178504672898,
+        0.09497079439252346,
+        0.09349843925233647,
+        0.09395287850467281,
+        0.09370599065420543,
+        0.09408333644859804
       ]
     },
     {
@@ -2754,18 +2754,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 96,
-      "median": 0.11046788541666668,
+      "batch": 122,
+      "median": 0.08241598360655725,
       "samples": [
-        0.10555729166666665,
-        0.11577952083333336,
-        0.11246354166666676,
-        0.10690885416666666,
-        0.11604427083333342,
-        0.11046788541666668,
-        0.10396136458333356,
-        0.10975608333333338,
-        0.11664626041666655
+        0.08290027868852456,
+        0.08241598360655725,
+        0.08267725409836064,
+        0.08219227868852455,
+        0.08255122950819666,
+        0.08255498360655739,
+        0.08189105737704902,
+        0.08185040983606554,
+        0.08227697540983606
       ]
     },
     {
@@ -2774,18 +2774,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 108,
-      "median": 0.09419058333333336,
+      "batch": 106,
+      "median": 0.094606528301887,
       "samples": [
-        0.09322762037037054,
-        0.09842051851851845,
-        0.09577546296296297,
-        0.09326658333333329,
-        0.0932527037037037,
-        0.09965779629629615,
-        0.09830671296296284,
-        0.09419058333333336,
-        0.09340701851851865
+        0.094606528301887,
+        0.09409000943396237,
+        0.09573270754716993,
+        0.09582035849056607,
+        0.09643828301886782,
+        0.09589465094339637,
+        0.09341509433962251,
+        0.0946053396226415,
+        0.093611245283019
       ]
     },
     {
@@ -2794,18 +2794,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 47,
-      "median": 0.21616136170212755,
+      "batch": 45,
+      "median": 0.22284260000000006,
       "samples": [
-        0.21466489361702112,
-        0.21303280851063822,
-        0.21696542553191475,
-        0.2162898936170214,
-        0.21654431914893613,
-        0.21445923404255343,
-        0.22009751063829788,
-        0.21616136170212755,
-        0.21407180851063826
+        0.22555555555555568,
+        0.22284260000000006,
+        0.22437037777777832,
+        0.22245184444444452,
+        0.225884244444444,
+        0.21988979999999983,
+        0.21601202222222216,
+        0.22544537777777754,
+        0.2142213111111112
       ]
     },
     {
@@ -2814,18 +2814,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 28,
-      "median": 0.36949257142857206,
+      "batch": 26,
+      "median": 0.3775192307692302,
       "samples": [
-        0.36949257142857206,
-        0.3702336428571432,
-        0.3688407499999999,
-        0.37003124999999976,
-        0.37203867857142825,
-        0.36804167857142794,
-        0.3712589285714287,
-        0.3676815357142859,
-        0.36602678571428576
+        0.3775192307692302,
+        0.3840881538461535,
+        0.37294550000000015,
+        0.38646473076923044,
+        0.37622438461538477,
+        0.37252884615384557,
+        0.3780688846153846,
+        0.3742580000000008,
+        0.3797388076923078
       ]
     },
     {
@@ -2834,18 +2834,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 73,
-      "median": 0.1493727123287669,
+      "batch": 75,
+      "median": 0.13853333333333354,
       "samples": [
-        0.1493727123287669,
-        0.14307191780821932,
-        0.1474069726027396,
-        0.1456181506849314,
-        0.16088469863013707,
-        0.14800571232876714,
-        0.18618664383561634,
-        0.15246917808219201,
-        0.1761141506849316
+        0.13889610666666688,
+        0.13878556000000003,
+        0.1379783333333334,
+        0.13858500000000012,
+        0.13751443999999993,
+        0.13912499999999986,
+        0.13662277333333311,
+        0.13853333333333354,
+        0.13843333333333324
       ]
     },
     {
@@ -2854,18 +2854,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 24,
-      "median": 0.4222100833333329,
+      "batch": 25,
+      "median": 0.41234331999999996,
       "samples": [
-        0.4225381666666668,
-        0.4250034583333336,
-        0.4141145833333333,
-        0.4222100833333329,
-        0.4177100833333327,
-        0.4264565833333336,
-        0.41298958333333263,
-        0.4259392083333336,
-        0.4219565833333334
+        0.41234331999999996,
+        0.41831331999999977,
+        0.44529999999999975,
+        0.4323983199999998,
+        0.4160366799999997,
+        0.40795499999999946,
+        0.4110850000000005,
+        0.4050916399999994,
+        0.40629999999999994
       ]
     },
     {
@@ -2874,18 +2874,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 60,
-      "median": 0.16482638333333313,
+      "batch": 53,
+      "median": 0.18952358490566026,
       "samples": [
-        0.16624653333333347,
-        0.16098125000000038,
-        0.1685805666666667,
-        0.16482638333333313,
-        0.16176528333333332,
-        0.16037778333333344,
-        0.17205278333333354,
-        0.1712493166666666,
-        0.16257846666666656
+        0.19030109433962275,
+        0.19092452830188678,
+        0.18952358490566026,
+        0.18911950943396236,
+        0.18710298113207557,
+        0.19665722641509428,
+        0.18506839622641522,
+        0.19110849056603768,
+        0.1870903962264148
       ]
     },
     {
@@ -2894,18 +2894,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 39,
-      "median": 0.2708482820512822,
+      "batch": 38,
+      "median": 0.27238378947368413,
       "samples": [
-        0.2720801282051286,
-        0.2689796923076922,
-        0.26670407692307735,
-        0.2708482820512822,
-        0.2772991538461535,
-        0.27405556410256465,
-        0.2662393333333331,
-        0.26857264102564105,
-        0.27149787179487234
+        0.2738256578947366,
+        0.2789583421052637,
+        0.2703629473684214,
+        0.27275550000000015,
+        0.27238378947368413,
+        0.2594407894736839,
+        0.2677171052631578,
+        0.26941010526315784,
+        0.27273905263157944
       ]
     },
     {
@@ -2914,18 +2914,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 32,
-      "median": 0.3175117187499996,
+      "batch": 31,
+      "median": 0.3323104838709678,
       "samples": [
-        0.31739190625000013,
-        0.3175117187499996,
-        0.32268231250000046,
-        0.3266966250000003,
-        0.3158450312500003,
-        0.32064453125000014,
-        0.3174374999999996,
-        0.3173789062500001,
-        0.3206601562499998
+        0.34467338709677436,
+        0.333539,
+        0.3266370967741939,
+        0.3335658387096775,
+        0.3318615806451615,
+        0.3323104838709678,
+        0.32679567741935456,
+        0.3346908709677419,
+        0.3316626451612904
       ]
     },
     {
@@ -2934,18 +2934,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 5,
-      "median": 2.2509417999999983,
+      "batch": 22,
+      "median": 0.4663124999999995,
       "samples": [
-        2.1607583999999975,
-        2.246025000000003,
-        2.238316600000002,
-        2.255491599999999,
-        2.2722583999999983,
-        2.2509417999999983,
-        2.249758400000002,
-        2.265141600000004,
-        2.2573833999999975
+        0.47000000000000014,
+        0.4663124999999995,
+        0.4661287727272736,
+        0.4637935454545447,
+        0.46547918181818204,
+        0.46712313636363684,
+        0.467026499999999,
+        0.46740718181818086,
+        0.4662518636363638
       ]
     },
     {
@@ -2954,18 +2954,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 7,
-      "median": 1.575446428571427,
+      "batch": 16,
+      "median": 0.6489973750000004,
       "samples": [
-        1.566303571428571,
-        1.5487500000000003,
-        1.5791548571428555,
-        1.5716845714285708,
-        1.5666368571428555,
-        1.575446428571427,
-        1.5925000000000011,
-        1.5778988571428556,
-        1.5785655714285716
+        0.6560625000000009,
+        0.6352421874999994,
+        0.6489973750000004,
+        0.6517786249999986,
+        0.6484088124999996,
+        0.6569817500000017,
+        0.648320312500001,
+        0.6468749999999996,
+        0.6518776250000009
       ]
     },
     {
@@ -2974,18 +2974,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 490,
-      "median": 0.020346087755102042,
+      "batch": 399,
+      "median": 0.02080221553884711,
       "samples": [
-        0.022888010204081634,
-        0.022309183673469388,
-        0.020346087755102042,
-        0.020765816326530625,
-        0.02048656530612241,
-        0.017941665306122446,
-        0.017941157142857145,
-        0.017645577551020405,
-        0.01851241428571426
+        0.02092408270676695,
+        0.02080221553884711,
+        0.024419070175438616,
+        0.025002401002506246,
+        0.02133051378446115,
+        0.01817585463659152,
+        0.018491228070175402,
+        0.018375731829573947,
+        0.018742794486215537
       ]
     },
     {
@@ -2994,18 +2994,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 1497,
-      "median": 0.010176463593854367,
+      "batch": 1471,
+      "median": 0.009263142760027189,
       "samples": [
-        0.006616260521042079,
-        0.012181835671342688,
-        0.012352010020040083,
-        0.008995073480293913,
-        0.010176463593854367,
-        0.012703824315297268,
-        0.008353122912491634,
-        0.014204937207748833,
-        0.009028585170340666
+        0.006417091774303187,
+        0.009629418762746427,
+        0.009159783820530249,
+        0.010493683208701579,
+        0.009825033990482674,
+        0.009263142760027189,
+        0.008421084976206663,
+        0.00849093609789258,
+        0.012329141400407886
       ]
     },
     {
@@ -3014,18 +3014,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 490,
-      "median": 0.021067857142857145,
+      "batch": 480,
+      "median": 0.02072465208333334,
       "samples": [
-        0.02082551020408168,
-        0.021303826530612236,
-        0.021067857142857145,
-        0.020585289795918373,
-        0.021371087755101992,
-        0.0212043367346939,
-        0.020453316326530645,
-        0.020559948979591843,
-        0.02128622448979592
+        0.020453906249999973,
+        0.020596354166666647,
+        0.02103151041666666,
+        0.021465972916666645,
+        0.021336806250000014,
+        0.02072465208333334,
+        0.020518749999999978,
+        0.02074149166666667,
+        0.02070008750000003
       ]
     },
     {
@@ -3034,18 +3034,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 843,
-      "median": 0.01085918386714116,
+      "batch": 849,
+      "median": 0.011768453474676071,
       "samples": [
-        0.01085918386714116,
-        0.010810992882562268,
-        0.010970195729537358,
-        0.010958728351126911,
-        0.01082918149466191,
-        0.01159539383155396,
-        0.011452747330960878,
-        0.010838029655990513,
-        0.010836940688018966
+        0.011823664310954048,
+        0.011781213191990582,
+        0.01188270435806831,
+        0.011688849234393407,
+        0.011659698468786794,
+        0.011783519434628981,
+        0.011666617196701994,
+        0.011678789163722019,
+        0.011768453474676071
       ]
     },
     {
@@ -3054,18 +3054,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 237,
-      "median": 0.041372540084388225,
+      "batch": 247,
+      "median": 0.041645072874493864,
       "samples": [
-        0.04106891561181429,
-        0.04029447679324894,
-        0.042518987341772264,
-        0.041372540084388225,
-        0.03985601265822785,
-        0.04189961181434608,
-        0.04033016877637125,
-        0.04255274261603379,
-        0.04294866666666664
+        0.04116008502024301,
+        0.04129706477732797,
+        0.04287297570850196,
+        0.0415689919028341,
+        0.04137027530364372,
+        0.04220951417004046,
+        0.041645072874493864,
+        0.042307522267206514,
+        0.04248768421052635
       ]
     },
     {
@@ -3074,18 +3074,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 184,
-      "median": 0.05213564673913047,
+      "batch": 176,
+      "median": 0.05454498295454548,
       "samples": [
-        0.05329710326086959,
-        0.0521234130434783,
-        0.051578576086956616,
-        0.05190058695652179,
-        0.05270176630434782,
-        0.05323980978260864,
-        0.0523256358695652,
-        0.05213564673913047,
-        0.05190036413043478
+        0.05364086363636373,
+        0.05454498295454548,
+        0.05455776704545459,
+        0.05492045454545453,
+        0.05300994318181813,
+        0.0547208806818182,
+        0.054198863636363566,
+        0.05388589204545466,
+        0.05513518181818194
       ]
     },
     {
@@ -3094,18 +3094,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 140,
-      "median": 0.07211487857142852,
+      "batch": 139,
+      "median": 0.07230186330935252,
       "samples": [
-        0.06774762142857144,
-        0.07271487857142854,
-        0.07181785714285728,
-        0.07080565714285711,
-        0.073199707142857,
-        0.07211487857142852,
-        0.07292172857142845,
-        0.07351815714285713,
-        0.0707970285714284
+        0.0739067769784173,
+        0.07325899280575535,
+        0.06920503597122293,
+        0.07276678417266194,
+        0.06800659712230205,
+        0.06938579136690662,
+        0.07230186330935252,
+        0.07297061870503586,
+        0.07225089928057561
       ]
     },
     {
@@ -3114,18 +3114,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 181,
-      "median": 0.05472191712707192,
+      "batch": 178,
+      "median": 0.054207162921348334,
       "samples": [
-        0.05493991712707174,
-        0.05454258563535912,
-        0.055197281767955714,
-        0.0549316298342541,
-        0.05374355801104976,
-        0.05471570165745865,
-        0.054713629834254124,
-        0.05510727071823215,
-        0.05472191712707192
+        0.056034179775280926,
+        0.05516479213483146,
+        0.054207162921348334,
+        0.053576780898876374,
+        0.05452247191011227,
+        0.05406343820224715,
+        0.05483310112359546,
+        0.053801730337078635,
+        0.05412710674157303
       ]
     },
     {
@@ -3134,18 +3134,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 438,
-      "median": 0.02289021917808218,
+      "batch": 435,
+      "median": 0.023040420689655165,
       "samples": [
-        0.02276617351598175,
-        0.02289021917808218,
-        0.023149732876712365,
-        0.0228011780821918,
-        0.02293873744292238,
-        0.022897070776255725,
-        0.02288651141552512,
-        0.022783105022831082,
-        0.022974792237442872
+        0.023147126436781584,
+        0.023004022988505707,
+        0.02287873563218389,
+        0.023132855172413733,
+        0.022913698850574756,
+        0.023040420689655165,
+        0.023247317241379312,
+        0.02305210574712646,
+        0.02302519080459773
       ]
     },
     {
@@ -3154,18 +3154,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 429,
-      "median": 0.023282244755244794,
+      "batch": 427,
+      "median": 0.023624803278688548,
       "samples": [
-        0.024180069930069895,
-        0.02321785314685318,
-        0.023282244755244794,
-        0.02323688811188805,
-        0.02318375990675989,
-        0.024381214452214455,
-        0.023416860139860177,
-        0.023267580419580384,
-        0.02416734731934734
+        0.023624803278688548,
+        0.023456283372365376,
+        0.023435988290398148,
+        0.02355679156908666,
+        0.023469943793910965,
+        0.02475351288056206,
+        0.024381538641686212,
+        0.02417242388758785,
+        0.02365573770491803
       ]
     },
     {
@@ -3174,18 +3174,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 390,
-      "median": 0.025605556410256396,
+      "batch": 379,
+      "median": 0.025914248021108144,
       "samples": [
-        0.025638353846153886,
-        0.025483441025641058,
-        0.025605556410256396,
-        0.025587392307692244,
-        0.02553119743589743,
-        0.02579476410256409,
-        0.025745941025641046,
-        0.025632799999999997,
-        0.025571258974358975
+        0.025915567282321906,
+        0.025914248021108144,
+        0.026055519788918225,
+        0.025775395778364137,
+        0.025769899736147708,
+        0.025786060686015848,
+        0.025776934036939276,
+        0.025938105540897118,
+        0.02600197889182057
       ]
     },
     {
@@ -3194,18 +3194,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 391,
-      "median": 0.025878196930946257,
+      "batch": 383,
+      "median": 0.025903610966057467,
       "samples": [
-        0.025878196930946257,
-        0.025805199488491044,
-        0.02565643734015345,
-        0.025885442455242956,
-        0.02560368797953965,
-        0.029041987212276184,
-        0.025712595907928418,
-        0.026431480818414333,
-        0.028052005115089512
+        0.025921887728459495,
+        0.025889579634464734,
+        0.025807007832898177,
+        0.025903610966057467,
+        0.02609464751958223,
+        0.027498911227154046,
+        0.027774477806788475,
+        0.02573933942558749,
+        0.025843232375979155
       ]
     },
     {
@@ -3214,18 +3214,18 @@
       "engine": "node",
       "variant": "javascript",
       "version": "v26.15.0",
-      "batch": 2468,
-      "median": 0.003810322123176661,
+      "batch": 2358,
+      "median": 0.003940927905004231,
       "samples": [
-        0.00399783873581848,
-        0.004052995137763371,
-        0.003810389789303081,
-        0.0037095153970826533,
-        0.0037008881685575363,
-        0.004012982576985416,
-        0.0037393804700161966,
-        0.003774649108589961,
-        0.003810322123176661
+        0.0041281632739609804,
+        0.00405689821882952,
+        0.004345826123833768,
+        0.003911135708227306,
+        0.0038667832909245114,
+        0.003940927905004231,
+        0.003946087786259546,
+        0.003851975402883796,
+        0.003803028413910086
       ]
     },
     {
@@ -3234,18 +3234,18 @@
       "engine": "bun",
       "variant": "javascript",
       "version": "1.5.0",
-      "batch": 3235,
-      "median": 0.002415610510046371,
+      "batch": 2997,
+      "median": 0.0024721805138471767,
       "samples": [
-        0.0029601106646058688,
-        0.0027392324574961415,
-        0.002429173106646066,
-        0.0023996009273570327,
-        0.002383487789799077,
-        0.0023863088098918152,
-        0.0024068522411128303,
-        0.002415610510046371,
-        0.0025468058732612013
+        0.0031875348682015364,
+        0.002955400066733403,
+        0.002440037370704038,
+        0.0024831775108441765,
+        0.0024407604270937563,
+        0.0024508395061728417,
+        0.002494369369369372,
+        0.002421546546546545,
+        0.0024721805138471767
       ]
     },
     {
@@ -3254,18 +3254,18 @@
       "engine": "node",
       "variant": "mochi",
       "version": "v26.15.0",
-      "batch": 2462,
-      "median": 0.0037057437043054382,
+      "batch": 2411,
+      "median": 0.0039382861883036045,
       "samples": [
-        0.004003097075548336,
-        0.004062872461413485,
-        0.003696554427294886,
-        0.0037057437043054382,
-        0.0036958095044679153,
-        0.003713156783103172,
-        0.0036745532087733563,
-        0.0036827952883834226,
-        0.003740776198212833
+        0.004084301119867276,
+        0.004161534218166733,
+        0.003954773537951052,
+        0.0038111260887598516,
+        0.0037719995852343417,
+        0.003737902530070506,
+        0.0039382861883036045,
+        0.003917858979676479,
+        0.004061903774367483
       ]
     },
     {
@@ -3274,18 +3274,18 @@
       "engine": "bun",
       "variant": "mochi",
       "version": "1.5.0",
-      "batch": 4682,
-      "median": 0.0021962123024348583,
+      "batch": 4575,
+      "median": 0.0022481510382513664,
       "samples": [
-        0.002072520717642033,
-        0.002615878257155058,
-        0.002209534814181975,
-        0.0021962123024348583,
-        0.0021691762067492515,
-        0.0021467054677488232,
-        0.002220000213583942,
-        0.0021732343015805214,
-        0.0022503648013669345
+        0.002088879781420764,
+        0.0026925044808743166,
+        0.002239890710382514,
+        0.0022386249180327902,
+        0.0022481510382513664,
+        0.0022005099453551893,
+        0.0022648544262295063,
+        0.002250218579234971,
+        0.0023128231693989062
       ]
     }
   ]

@@ -4444,36 +4444,54 @@ const _preludeJsDefs = {
   "_opt": "const _opt = (v) => v != null ? { _tag: \"Some\", value: v } : { _tag: \"None\" };",
   "Ok": "const Ok = (value) => ({ _tag: \"Ok\", value });",
   "Err": "const Err = (error) => ({ _tag: \"Err\", error });",
-  "add": "const add = _curry(2, (a, b) => a + b);",
-  "sub": "const sub = _curry(2, (a, b) => a - b);",
-  "mul": "const mul = _curry(2, (a, b) => a * b);",
-  "div": "const div = _curry(2, (a, b) => a / b);",
+  "add$": "const add$ = (a, b) => a + b;",
+  "add": "const add = _curry(2, add$);",
+  "sub$": "const sub$ = (a, b) => a - b;",
+  "sub": "const sub = _curry(2, sub$);",
+  "mul$": "const mul$ = (a, b) => a * b;",
+  "mul": "const mul = _curry(2, mul$);",
+  "div$": "const div$ = (a, b) => a / b;",
+  "div": "const div = _curry(2, div$);",
   "square": "const square = (x) => x * x;",
   "sqrt": "const sqrt = (x) => Math.sqrt(x);",
-  "hypot": "const hypot = _curry(2, (a, b) => Math.hypot(a, b));",
+  "hypot$": "const hypot$ = (a, b) => Math.hypot(a, b);",
+  "hypot": "const hypot = _curry(2, hypot$);",
   "pi": "const pi = Math.PI;",
-  "concat": "const concat = _curry(2, (a, b) => typeof a === \"string\" ? a + b : Array.isArray(a) ? a.concat(b) : _List_concat(a, b));",
-  "eq": "const eq = _curry(2, (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n});",
+  "concat$": "const concat$ = (a, b) => typeof a === \"string\" ? a + b : Array.isArray(a) ? a.concat(b) : _List_concat(a, b);",
+  "concat": "const concat = _curry(2, concat$);",
+  "eq$": "const eq$ = (x, y) => {\n  if (x === y)\n    return true;\n  if (typeof x !== \"object\" || x === null || typeof y !== \"object\" || y === null)\n    return false;\n  const ax = Array.isArray(x);\n  if (ax !== Array.isArray(y))\n    return false;\n  if (ax) {\n    if (x.length !== y.length)\n      return false;\n    for (let i = 0;i < x.length; i++)\n      if (!eq(x[i], y[i]))\n        return false;\n    return true;\n  }\n  if (x instanceof Map || y instanceof Map) {\n    if (!(x instanceof Map) || !(y instanceof Map))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const [k, v] of x) {\n      const key = _keyOf(y, k);\n      if (!y.has(key) || !eq(v, y.get(key)))\n        return false;\n    }\n    return true;\n  }\n  if (x instanceof Set || y instanceof Set) {\n    if (!(x instanceof Set) || !(y instanceof Set))\n      return false;\n    if (x.size !== y.size)\n      return false;\n    for (const v of x)\n      if (!y.has(_keyOf(y, v)))\n        return false;\n    return true;\n  }\n  if (typeof x[Symbol.iterator] === \"function\" || typeof y[Symbol.iterator] === \"function\")\n    throw new TypeError(\"eq on List: force it first with List.toArray\");\n  const own = Object.prototype.hasOwnProperty;\n  let nx = 0, ny = 0;\n  for (const k in x)\n    if (own.call(x, k)) {\n      nx++;\n      if (!Object.prototype.propertyIsEnumerable.call(y, k) || !eq(x[k], y[k]))\n        return false;\n    }\n  for (const k in y)\n    if (own.call(y, k))\n      ny++;\n  return nx === ny;\n};",
+  "eq": "const eq = _curry(2, eq$);",
   "_compareFieldNames": "const _compareFieldNames = (a, b) => {\n  const ax = /^_(0|[1-9]\\d*)$/.test(a), bx = /^_(0|[1-9]\\d*)$/.test(b);\n  if (ax !== bx)\n    return ax ? -1 : 1;\n  if (ax && a.length !== b.length)\n    return a.length < b.length ? -1 : 1;\n  return a < b ? -1 : a > b ? 1 : 0;\n};",
   "_compareSortedKeys": "const _compareSortedKeys = (keys, tagged) => {\n  for (let i = 1;i < keys.length; i++) {\n    const order = tagged ? _compareFieldNames(keys[i - 1], keys[i]) : keys[i - 1] < keys[i] ? -1 : 1;\n    if (order > 0) {\n      if (keys.length > 16)\n        return keys.slice().sort(tagged ? _compareFieldNames : undefined);\n      const sorted = keys.slice();\n      for (let at = i;at < sorted.length; at++) {\n        const key = sorted[at];\n        let before = at - 1;\n        while (before >= 0 && (tagged ? _compareFieldNames(sorted[before], key) > 0 : sorted[before] > key)) {\n          sorted[before + 1] = sorted[before];\n          before -= 1;\n        }\n        sorted[before + 1] = key;\n      }\n      return sorted;\n    }\n  }\n  return keys;\n};",
   "_compareFirstKey": "const _compareFirstKey = (keys, tagged) => {\n  let first = keys[0];\n  for (let i = 1;i < keys.length; i++) {\n    const key = keys[i];\n    if (tagged ? _compareFieldNames(key, first) < 0 : key < first)\n      first = key;\n  }\n  return first;\n};",
   "_compareKeyUnion": "const _compareKeyUnion = (x, y, fieldsX, fieldsY, tagged) => {\n  const kx = _compareSortedKeys(fieldsX, tagged), ky = _compareSortedKeys(fieldsY, tagged);\n  let i = 0, j = 0;\n  while (i < kx.length || j < ky.length) {\n    const order = i === kx.length ? 1 : j === ky.length ? -1 : tagged ? _compareFieldNames(kx[i], ky[j]) : kx[i] < ky[j] ? -1 : kx[i] > ky[j] ? 1 : 0;\n    if (order < 0)\n      return 1;\n    if (order > 0)\n      return -1;\n    const value = _compare(x[kx[i]], y[ky[j]]);\n    if (value !== 0)\n      return value;\n    i++;\n    j++;\n  }\n  return 0;\n};",
   "_compareRecords": "const _compareRecords = (x, y) => {\n  const keysX = Object.keys(x), keysY = Object.keys(y);\n  const tx = Object.getPrototypeOf(x) !== null && keysX.includes(\"_tag\") ? x._tag : undefined, ty = Object.getPrototypeOf(y) !== null && keysY.includes(\"_tag\") ? y._tag : undefined;\n  const tagged = typeof tx === \"string\", otherTagged = typeof ty === \"string\";\n  if (tagged !== otherTagged)\n    return tagged ? -1 : 1;\n  if (tagged) {\n    const tag = _compare(tx, ty);\n    if (tag !== 0)\n      return tag;\n  }\n  const fieldsX = tagged ? keysX.filter((k) => k !== \"_tag\") : keysX, fieldsY = tagged ? keysY.filter((k) => k !== \"_tag\") : keysY;\n  if (fieldsX.length === 0 || fieldsY.length === 0)\n    return _compare(fieldsX.length, fieldsY.length);\n  let sameKeys = fieldsX.length === fieldsY.length;\n  for (let i = 0;sameKeys && i < fieldsX.length; i++) {\n    if (fieldsX[i] !== fieldsY[i])\n      sameKeys = false;\n  }\n  if (!sameKeys)\n    return _compareKeyUnion(x, y, fieldsX, fieldsY, tagged);\n  const firstX = _compareFirstKey(fieldsX, tagged), firstY = sameKeys ? firstX : _compareFirstKey(fieldsY, tagged);\n  if (firstX !== firstY)\n    return tagged ? _compareFieldNames(firstX, firstY) : _compare(firstX, firstY);\n  const firstLeft = x[firstX], firstRight = y[firstY];\n  if (firstLeft !== firstRight) {\n    const firstValue = _compare(firstLeft, firstRight);\n    if (firstValue !== 0)\n      return firstValue;\n  }\n  const kx = _compareSortedKeys(fieldsX, tagged), ky = sameKeys ? kx : _compareSortedKeys(fieldsY, tagged);\n  const n = Math.min(kx.length, ky.length);\n  for (let i = 1;i < n; i++) {\n    if (kx[i] !== ky[i])\n      return tagged ? _compareFieldNames(kx[i], ky[i]) : _compare(kx[i], ky[i]);\n    const left = x[kx[i]], right = y[ky[i]];\n    if (left !== right) {\n      const value = _compare(left, right);\n      if (value !== 0)\n        return value;\n    }\n  }\n  return _compare(kx.length, ky.length);\n};",
   "_compare": "const _compare = (x, y) => {\n  if (x === y)\n    return 0;\n  if (x === undefined || y === undefined)\n    return x === undefined ? -1 : 1;\n  if (x === null || y === null)\n    return x === null ? -1 : 1;\n  const t = typeof x;\n  if (t === \"number\" || t === \"string\" || t === \"boolean\")\n    return x < y ? -1 : x > y ? 1 : 0;\n  if (Array.isArray(x) && Array.isArray(y)) {\n    const n = Math.min(x.length, y.length);\n    for (let i = 0;i < n; i++) {\n      const c = _compare(x[i], y[i]);\n      if (c !== 0)\n        return c;\n    }\n    return _compare(x.length, y.length);\n  }\n  if (x instanceof Map && y instanceof Map) {\n    const kx = [...x.keys()].sort(_compare), ky = [...y.keys()].sort(_compare);\n    const n = Math.min(kx.length, ky.length);\n    for (let i = 0;i < n; i++) {\n      const kc = _compare(kx[i], ky[i]);\n      if (kc !== 0)\n        return kc;\n      const vc = _compare(x.get(kx[i]), y.get(ky[i]));\n      if (vc !== 0)\n        return vc;\n    }\n    return _compare(kx.length, ky.length);\n  }\n  if (x instanceof Set && y instanceof Set) {\n    const ex = [...x].sort(_compare), ey = [...y].sort(_compare);\n    const n = Math.min(ex.length, ey.length);\n    for (let i = 0;i < n; i++) {\n      const c = _compare(ex[i], ey[i]);\n      if (c !== 0)\n        return c;\n    }\n    return _compare(ex.length, ey.length);\n  }\n  if (typeof x === \"object\" && x !== null && (!Array.isArray(x) && typeof x[Symbol.iterator] === \"function\" || typeof y === \"object\" && !Array.isArray(y) && typeof y[Symbol.iterator] === \"function\"))\n    throw new TypeError(\"compare on List: force it first with List.toArray\");\n  if (typeof x !== \"object\" || typeof y !== \"object\")\n    return 0;\n  return _compareRecords(x, y);\n};",
-  "compare": "const compare = _curry(2, _compare);",
+  "compare$": "const compare$ = _compare;",
+  "compare": "const compare = _curry(2, compare$);",
   "show": "const show = (x) => {\n  const t = typeof x;\n  if (t === \"string\")\n    return JSON.stringify(x);\n  if (t !== \"object\" || x === null)\n    return String(x);\n  if (Array.isArray(x))\n    return `[${x.map(show).join(\", \")}]`;\n  if (x instanceof Map)\n    return `#{${[...x.entries()].map((e) => `${show(e[0])}: ${show(e[1])}`).join(\", \")}}`;\n  if (x instanceof Set)\n    return `#{${[...x].map(show).join(\", \")}}`;\n  if (typeof x[Symbol.iterator] === \"function\")\n    return \"<List>\";\n  const dict = Object.getPrototypeOf(x) === null;\n  if (!dict && typeof x._tag === \"string\") {\n    const ks = Object.keys(x).filter((k) => k !== \"_tag\");\n    return ks.length === 0 ? x._tag : `${x._tag}(${ks.map((k) => show(x[k])).join(\", \")})`;\n  }\n  const ks = Object.keys(x);\n  return ks.length === 0 ? dict ? \"{}\" : String(x) : `{ ${ks.map((k) => `${k}: ${show(x[k])}`).join(\", \")} }`;\n};",
   "ignore": "const ignore = (_x) => {\n  return;\n};",
-  "lt": "const lt = _curry(2, (a, b) => a < b);",
-  "gt": "const gt = _curry(2, (a, b) => a > b);",
-  "gte": "const gte = _curry(2, (a, b) => a >= b);",
-  "lte": "const lte = _curry(2, (a, b) => a <= b);",
+  "lt$": "const lt$ = (a, b) => a < b;",
+  "lt": "const lt = _curry(2, lt$);",
+  "gt$": "const gt$ = (a, b) => a > b;",
+  "gt": "const gt = _curry(2, gt$);",
+  "gte$": "const gte$ = (a, b) => a >= b;",
+  "gte": "const gte = _curry(2, gte$);",
+  "lte$": "const lte$ = (a, b) => a <= b;",
+  "lte": "const lte = _curry(2, lte$);",
   "not": "const not = (b) => !b;",
-  "and": "const and = _curry(2, (a, b) => a && b);",
-  "or": "const or = _curry(2, (a, b) => a || b);",
-  "min": "const min = _curry(2, (a, b) => Math.min(a, b));",
-  "max": "const max = _curry(2, (a, b) => Math.max(a, b));",
-  "pow": "const pow = _curry(2, (a, b) => a ** b);",
-  "mod": "const mod = _curry(2, (a, b) => (a % b + b) % b);",
+  "and$": "const and$ = (a, b) => a && b;",
+  "and": "const and = _curry(2, and$);",
+  "or$": "const or$ = (a, b) => a || b;",
+  "or": "const or = _curry(2, or$);",
+  "min$": "const min$ = (a, b) => Math.min(a, b);",
+  "min": "const min = _curry(2, min$);",
+  "max$": "const max$ = (a, b) => Math.max(a, b);",
+  "max": "const max = _curry(2, max$);",
+  "pow$": "const pow$ = (a, b) => a ** b;",
+  "pow": "const pow = _curry(2, pow$);",
+  "mod$": "const mod$ = (a, b) => (a % b + b) % b;",
+  "mod": "const mod = _curry(2, mod$);",
   "abs": "const abs = (x) => Math.abs(x);",
   "floor": "const floor = (x) => Math.floor(x);",
   "ceil": "const ceil = (x) => Math.ceil(x);",
@@ -4481,25 +4499,39 @@ const _preludeJsDefs = {
   "sign": "const sign = (x) => Math.sign(x);",
   "negate": "const negate = (x) => -x;",
   "length": "const length = (xs) => xs.length;",
-  "map": "const map = _curry(2, (f, xs) => xs.map((x) => f(x)));",
-  "filter": "const filter = _curry(2, (f, xs) => xs.filter((x) => f(x)));",
-  "reduce": "const reduce = _curry(3, (f, init, xs) => xs.reduce((acc, x) => f(acc)(x), init));",
+  "map$": "const map$ = (f, xs) => xs.map((x) => f(x));",
+  "map": "const map = _curry(2, map$);",
+  "filter$": "const filter$ = (f, xs) => xs.filter((x) => f(x));",
+  "filter": "const filter = _curry(2, filter$);",
+  "reduce$": "const reduce$ = (f, init, xs) => xs.reduce((acc, x) => f(acc)(x), init);",
+  "reduce": "const reduce = _curry(3, reduce$);",
   "identity": "const identity = (x) => x;",
-  "always": "const always = _curry(2, (x, _y) => x);",
-  "compose": "const compose = _curry(3, (f, g, x) => f(g(x)));",
+  "always$": "const always$ = (x, _y) => x;",
+  "always": "const always = _curry(2, always$);",
+  "compose$": "const compose$ = (f, g, x) => f(g(x));",
+  "compose": "const compose = _curry(3, compose$);",
   "capitalize": "const capitalize = (s) => s.charAt(0).toUpperCase() + s.slice(1);",
-  "range": "const range = _curry(2, (lo, hi) => _list(function* () {\n  for (let i = lo;i < hi; i++)\n    yield i;\n}));",
-  "iterate": "const iterate = _curry(2, (f, x) => _list(function* () {\n  let v = x;\n  for (;; ) {\n    yield v;\n    v = f(v);\n  }\n}));",
+  "range$": "const range$ = (lo, hi) => _list(function* () {\n  for (let i = lo;i < hi; i++)\n    yield i;\n});",
+  "range": "const range = _curry(2, range$);",
+  "iterate$": "const iterate$ = (f, x) => _list(function* () {\n  let v = x;\n  for (;; ) {\n    yield v;\n    v = f(v);\n  }\n});",
+  "iterate": "const iterate = _curry(2, iterate$);",
   "repeat": "const repeat = (x) => _list(function* () {\n  for (;; )\n    yield x;\n});",
-  "take": "const take = _curry(2, (n, xs) => _list(function* () {\n  let i = 0;\n  for (const x of xs) {\n    if (i >= n)\n      break;\n    yield x;\n    i++;\n  }\n}));",
-  "takeWhile": "const takeWhile = _curry(2, (p, xs) => _list(function* () {\n  for (const x of xs) {\n    if (!p(x))\n      break;\n    yield x;\n  }\n}));",
-  "drop": "const drop = _curry(2, (n, xs) => _list(function* () {\n  let i = 0;\n  for (const x of xs) {\n    if (i < n) {\n      i++;\n      continue;\n    }\n    yield x;\n  }\n}));",
+  "take$": "const take$ = (n, xs) => _list(function* () {\n  let i = 0;\n  for (const x of xs) {\n    if (i >= n)\n      break;\n    yield x;\n    i++;\n  }\n});",
+  "take": "const take = _curry(2, take$);",
+  "takeWhile$": "const takeWhile$ = (p, xs) => _list(function* () {\n  for (const x of xs) {\n    if (!p(x))\n      break;\n    yield x;\n  }\n});",
+  "takeWhile": "const takeWhile = _curry(2, takeWhile$);",
+  "drop$": "const drop$ = (n, xs) => _list(function* () {\n  let i = 0;\n  for (const x of xs) {\n    if (i < n) {\n      i++;\n      continue;\n    }\n    yield x;\n  }\n});",
+  "drop": "const drop = _curry(2, drop$);",
   "fromArray": "const fromArray = (xs) => _list(function* () {\n  yield* xs;\n});",
   "toArray": "const toArray = (xs) => [...xs];",
-  "_List_map": "const _List_map = _curry(2, (f, xs) => _list(function* () {\n  for (const x of xs)\n    yield f(x);\n}));",
-  "_List_filter": "const _List_filter = _curry(2, (p, xs) => _list(function* () {\n  for (const x of xs)\n    if (p(x))\n      yield x;\n}));",
-  "_List_concat": "const _List_concat = _curry(2, (xs, ys) => _list(function* () {\n  yield* xs;\n  yield* ys;\n}));",
-  "_List_flatMap": "const _List_flatMap = _curry(2, (f, xs) => _list(function* () {\n  for (const x of xs)\n    yield* f(x);\n}));",
+  "_List_map$": "const _List_map$ = (f, xs) => _list(function* () {\n  for (const x of xs)\n    yield f(x);\n});",
+  "_List_map": "const _List_map = _curry(2, _List_map$);",
+  "_List_filter$": "const _List_filter$ = (p, xs) => _list(function* () {\n  for (const x of xs)\n    if (p(x))\n      yield x;\n});",
+  "_List_filter": "const _List_filter = _curry(2, _List_filter$);",
+  "_List_concat$": "const _List_concat$ = (xs, ys) => _list(function* () {\n  yield* xs;\n  yield* ys;\n});",
+  "_List_concat": "const _List_concat = _curry(2, _List_concat$);",
+  "_List_flatMap$": "const _List_flatMap$ = (f, xs) => _list(function* () {\n  for (const x of xs)\n    yield* f(x);\n});",
+  "_List_flatMap": "const _List_flatMap = _curry(2, _List_flatMap$);",
   "_P_MIN": "const _P_MIN = 512;",
   "_pMix": "const _pMix = (x) => {\n  let h = x ^ x >>> 16;\n  h = Math.imul(h, 2246822507);\n  h ^= h >>> 13;\n  h = Math.imul(h, 3266489909);\n  return h ^ h >>> 16 | 0;\n};",
   "_pHash": "const _pHash = (k) => {\n  const h = _eqHash(k, 3);\n  return h === undefined ? undefined : _pMix(h);\n};",
@@ -4521,109 +4553,170 @@ const _preludeJsDefs = {
   "_pOf": "const _pOf = (make, c) => {\n  if (c._pTrie === undefined)\n    return c;\n  c._pTrie ??= _pFrom(make, c instanceof Map ? c : [...c].map((x) => [x, true]));\n  return c._pTrie;\n};",
   "_keyOf": "const _keyOf = (c, k) => {\n  if (k === null || typeof k !== \"object\" || c._pPersistent || c.has(k))\n    return k;\n  for (const x of c.keys())\n    if (eq(k, x))\n      return x;\n  return k;\n};",
   "_setAdd": "const _setAdd = (s, x) => s.add(_keyOf(s, x));",
-  "_Set_has": "const _Set_has = _curry(2, (x, s) => s.has(_keyOf(s, x)));",
-  "_Set_add": "const _Set_add = _curry(2, (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pPut(s, x, true);\n  const k = _keyOf(s, x);\n  if (s.has(k))\n    return s;\n  return s.size >= _P_MIN ? _pPut(_pFrom(_PSet, [...s].map((y) => [y, true])), k, true) : new Set(s).add(k);\n});",
-  "_Set_delete": "const _Set_delete = _curry(2, (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pDrop(s, x, (ls) => new Set(ls.map((l) => l.k)));\n  const n = new Set(s);\n  n.delete(_keyOf(s, x));\n  return n;\n});",
+  "_Set_has$": "const _Set_has$ = (x, s) => s.has(_keyOf(s, x));",
+  "_Set_has": "const _Set_has = _curry(2, _Set_has$);",
+  "_Set_add$": "const _Set_add$ = (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pPut(s, x, true);\n  const k = _keyOf(s, x);\n  if (s.has(k))\n    return s;\n  return s.size >= _P_MIN ? _pPut(_pFrom(_PSet, [...s].map((y) => [y, true])), k, true) : new Set(s).add(k);\n};",
+  "_Set_add": "const _Set_add = _curry(2, _Set_add$);",
+  "_Set_delete$": "const _Set_delete$ = (x, given) => {\n  const s = _pOf(_PSet, given);\n  if (s._pPersistent === true)\n    return _pDrop(s, x, (ls) => new Set(ls.map((l) => l.k)));\n  const n = new Set(s);\n  n.delete(_keyOf(s, x));\n  return n;\n};",
+  "_Set_delete": "const _Set_delete = _curry(2, _Set_delete$);",
   "_Set_size": "const _Set_size = (s) => s.size;",
   "_Set_toArray": "const _Set_toArray = (s) => [...s];",
   "_Set_fromArray": "const _Set_fromArray = (xs) => {\n  const n = new Set;\n  for (const x of xs)\n    _setAdd(n, x);\n  return n;\n};",
-  "_Set_union": "const _Set_union = _curry(2, (a, b) => {\n  const n = new Set(a);\n  for (const x of b)\n    _setAdd(n, x);\n  return n;\n});",
-  "_Set_intersect": "const _Set_intersect = _curry(2, (a, b) => new Set([...a].filter((x) => b.has(_keyOf(b, x)))));",
-  "_Set_diff": "const _Set_diff = _curry(2, (a, b) => new Set([...a].filter((x) => !b.has(_keyOf(b, x)))));",
-  "_Map_has": "const _Map_has = _curry(2, (k, m) => m.has(_keyOf(m, k)));",
-  "_Map_getOr": "const _Map_getOr = _curry(3, (d, k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? v : d;\n});",
-  "_Map_set": "const _Map_set = _curry(3, (k, v, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pPut(m, k, v);\n  const key = _keyOf(m, k);\n  if (m.has(key) && Object.is(m.get(key), v))\n    return m;\n  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);\n});",
-  "_Map_delete": "const _Map_delete = _curry(2, (k, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pDrop(m, k, (ls) => new Map(ls.map((l) => [l.k, l.v])));\n  const n = new Map(m);\n  n.delete(_keyOf(m, k));\n  return n;\n});",
+  "_Set_union$": "const _Set_union$ = (a, b) => {\n  const n = new Set(a);\n  for (const x of b)\n    _setAdd(n, x);\n  return n;\n};",
+  "_Set_union": "const _Set_union = _curry(2, _Set_union$);",
+  "_Set_intersect$": "const _Set_intersect$ = (a, b) => new Set([...a].filter((x) => b.has(_keyOf(b, x))));",
+  "_Set_intersect": "const _Set_intersect = _curry(2, _Set_intersect$);",
+  "_Set_diff$": "const _Set_diff$ = (a, b) => new Set([...a].filter((x) => !b.has(_keyOf(b, x))));",
+  "_Set_diff": "const _Set_diff = _curry(2, _Set_diff$);",
+  "_Map_has$": "const _Map_has$ = (k, m) => m.has(_keyOf(m, k));",
+  "_Map_has": "const _Map_has = _curry(2, _Map_has$);",
+  "_Map_getOr$": "const _Map_getOr$ = (d, k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? v : d;\n};",
+  "_Map_getOr": "const _Map_getOr = _curry(3, _Map_getOr$);",
+  "_Map_set$": "const _Map_set$ = (k, v, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pPut(m, k, v);\n  const key = _keyOf(m, k);\n  if (m.has(key) && Object.is(m.get(key), v))\n    return m;\n  return m.size >= _P_MIN ? _pPut(_pFrom(_PMap, m), key, v) : new Map(m).set(key, v);\n};",
+  "_Map_set": "const _Map_set = _curry(3, _Map_set$);",
+  "_Map_delete$": "const _Map_delete$ = (k, given) => {\n  const m = _pOf(_PMap, given);\n  if (m._pPersistent === true)\n    return _pDrop(m, k, (ls) => new Map(ls.map((l) => [l.k, l.v])));\n  const n = new Map(m);\n  n.delete(_keyOf(m, k));\n  return n;\n};",
+  "_Map_delete": "const _Map_delete = _curry(2, _Map_delete$);",
   "_Map_fromEntries": "const _Map_fromEntries = (es) => {\n  const n = new Map;\n  for (const [k, v] of es)\n    n.set(_keyOf(n, k), v);\n  return n;\n};",
   "_Map_size": "const _Map_size = (m) => m.size;",
   "_Map_keys": "const _Map_keys = (m) => [...m.keys()];",
   "_Map_values": "const _Map_values = (m) => [...m.values()];",
-  "_Map_get": "const _Map_get = _curry(2, (k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? Some(v) : None;\n});",
+  "_Map_get$": "const _Map_get$ = (k, m) => {\n  const key = _keyOf(m, k);\n  const v = m.get(key);\n  return v !== undefined || m.has(key) ? Some(v) : None;\n};",
+  "_Map_get": "const _Map_get = _curry(2, _Map_get$);",
   "_dictFrom": "const _dictFrom = (entries) => {\n  const d = Object.create(null);\n  for (const [k, v] of entries)\n    d[k] = v;\n  return d;\n};",
   "_dictHas": "const _dictHas = (k, d) => Object.getOwnPropertyDescriptor(d, k) !== undefined;",
   "_Dict_empty": "const _Dict_empty = Object.freeze(Object.create(null));",
-  "_Dict_has": "const _Dict_has = _curry(2, (k, d) => _dictHas(k, d));",
-  "_Dict_get": "const _Dict_get = _curry(2, (k, d) => _dictHas(k, d) ? Some(d[k]) : None);",
-  "_Dict_getOr": "const _Dict_getOr = _curry(3, (def, k, d) => _dictHas(k, d) ? d[k] : def);",
-  "_Dict_set": "const _Dict_set = _curry(3, (k, v, d) => {\n  const n = _dictFrom(Object.entries(d));\n  n[k] = v;\n  return n;\n});",
-  "_Dict_remove": "const _Dict_remove = _curry(2, (k, d) => {\n  const n = _dictFrom(Object.entries(d));\n  delete n[k];\n  return n;\n});",
+  "_Dict_has$": "const _Dict_has$ = (k, d) => _dictHas(k, d);",
+  "_Dict_has": "const _Dict_has = _curry(2, _Dict_has$);",
+  "_Dict_get$": "const _Dict_get$ = (k, d) => _dictHas(k, d) ? Some(d[k]) : None;",
+  "_Dict_get": "const _Dict_get = _curry(2, _Dict_get$);",
+  "_Dict_getOr$": "const _Dict_getOr$ = (def, k, d) => _dictHas(k, d) ? d[k] : def;",
+  "_Dict_getOr": "const _Dict_getOr = _curry(3, _Dict_getOr$);",
+  "_Dict_set$": "const _Dict_set$ = (k, v, d) => {\n  const n = _dictFrom(Object.entries(d));\n  n[k] = v;\n  return n;\n};",
+  "_Dict_set": "const _Dict_set = _curry(3, _Dict_set$);",
+  "_Dict_remove$": "const _Dict_remove$ = (k, d) => {\n  const n = _dictFrom(Object.entries(d));\n  delete n[k];\n  return n;\n};",
+  "_Dict_remove": "const _Dict_remove = _curry(2, _Dict_remove$);",
   "_Dict_size": "const _Dict_size = (d) => Object.keys(d).length;",
   "_Dict_keys": "const _Dict_keys = (d) => Object.keys(d);",
   "_Dict_values": "const _Dict_values = (d) => Object.values(d);",
   "_Dict_entries": "const _Dict_entries = (d) => Object.entries(d);",
   "_Dict_fromEntries": "const _Dict_fromEntries = (es) => _dictFrom(es);",
-  "_Dict_map": "const _Dict_map = _curry(2, (f, d) => _dictFrom(Object.entries(d).map(([k, v]) => [k, f(v)])));",
-  "_Option_map": "const _Option_map = _curry(2, (f, o) => o._tag === \"Some\" ? Some(f(o.value)) : None);",
-  "_Option_flatMap": "const _Option_flatMap = _curry(2, (f, o) => o._tag === \"Some\" ? f(o.value) : None);",
-  "_Option_mapOr": "const _Option_mapOr = _curry(3, (d, f, o) => o._tag === \"Some\" ? f(o.value) : d);",
-  "_Option_exists": "const _Option_exists = _curry(2, (p, o) => o._tag === \"Some\" && p(o.value));",
-  "_Option_contains": "const _Option_contains = _curry(2, (x, o) => o._tag === \"Some\" && eq(x, o.value));",
-  "_Option_unwrapOr": "const _Option_unwrapOr = _curry(2, (d, o) => o._tag === \"Some\" ? o.value : d);",
-  "_Option_orElse": "const _Option_orElse = _curry(2, (fb, o) => o._tag === \"Some\" ? o : fb);",
+  "_Dict_map$": "const _Dict_map$ = (f, d) => _dictFrom(Object.entries(d).map(([k, v]) => [k, f(v)]));",
+  "_Dict_map": "const _Dict_map = _curry(2, _Dict_map$);",
+  "_Option_map$": "const _Option_map$ = (f, o) => o._tag === \"Some\" ? Some(f(o.value)) : None;",
+  "_Option_map": "const _Option_map = _curry(2, _Option_map$);",
+  "_Option_flatMap$": "const _Option_flatMap$ = (f, o) => o._tag === \"Some\" ? f(o.value) : None;",
+  "_Option_flatMap": "const _Option_flatMap = _curry(2, _Option_flatMap$);",
+  "_Option_mapOr$": "const _Option_mapOr$ = (d, f, o) => o._tag === \"Some\" ? f(o.value) : d;",
+  "_Option_mapOr": "const _Option_mapOr = _curry(3, _Option_mapOr$);",
+  "_Option_exists$": "const _Option_exists$ = (p, o) => o._tag === \"Some\" && p(o.value);",
+  "_Option_exists": "const _Option_exists = _curry(2, _Option_exists$);",
+  "_Option_contains$": "const _Option_contains$ = (x, o) => o._tag === \"Some\" && eq(x, o.value);",
+  "_Option_contains": "const _Option_contains = _curry(2, _Option_contains$);",
+  "_Option_unwrapOr$": "const _Option_unwrapOr$ = (d, o) => o._tag === \"Some\" ? o.value : d;",
+  "_Option_unwrapOr": "const _Option_unwrapOr = _curry(2, _Option_unwrapOr$);",
+  "_Option_orElse$": "const _Option_orElse$ = (fb, o) => o._tag === \"Some\" ? o : fb;",
+  "_Option_orElse": "const _Option_orElse = _curry(2, _Option_orElse$);",
   "_Option_isSome": "const _Option_isSome = (o) => o._tag === \"Some\";",
   "_Option_isNone": "const _Option_isNone = (o) => o._tag === \"None\";",
-  "_Result_map": "const _Result_map = _curry(2, (f, r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r);",
-  "_Result_mapErr": "const _Result_mapErr = _curry(2, (f, r) => r._tag === \"Err\" ? Err(f(r.error)) : r);",
-  "_Result_flatMap": "const _Result_flatMap = _curry(2, (f, r) => r._tag === \"Ok\" ? f(r.value) : r);",
-  "_Result_unwrapOr": "const _Result_unwrapOr = _curry(2, (d, r) => r._tag === \"Ok\" ? r.value : d);",
+  "_Result_map$": "const _Result_map$ = (f, r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r;",
+  "_Result_map": "const _Result_map = _curry(2, _Result_map$);",
+  "_Result_mapErr$": "const _Result_mapErr$ = (f, r) => r._tag === \"Err\" ? Err(f(r.error)) : r;",
+  "_Result_mapErr": "const _Result_mapErr = _curry(2, _Result_mapErr$);",
+  "_Result_flatMap$": "const _Result_flatMap$ = (f, r) => r._tag === \"Ok\" ? f(r.value) : r;",
+  "_Result_flatMap": "const _Result_flatMap = _curry(2, _Result_flatMap$);",
+  "_Result_unwrapOr$": "const _Result_unwrapOr$ = (d, r) => r._tag === \"Ok\" ? r.value : d;",
+  "_Result_unwrapOr": "const _Result_unwrapOr = _curry(2, _Result_unwrapOr$);",
   "_Result_isOk": "const _Result_isOk = (r) => r._tag === \"Ok\";",
   "_Result_isErr": "const _Result_isErr = (r) => r._tag === \"Err\";",
   "_List_head": "const _List_head = (xs) => {\n  for (const x of xs)\n    return Some(x);\n  return None;\n};",
   "_Array_head": "const _Array_head = (xs) => xs.length > 0 ? Some(xs[0]) : None;",
-  "_Array_forEach": "const _Array_forEach = _curry(2, (f, xs) => {\n  for (const x of xs)\n    f(x);\n});",
-  "_Array_get": "const _Array_get = _curry(2, (i, xs) => Number.isInteger(i) && i >= 0 && i < xs.length ? Some(xs[i]) : None);",
-  "_Array_find": "const _Array_find = _curry(2, (p, xs) => {\n  for (const x of xs)\n    if (p(x))\n      return Some(x);\n  return None;\n});",
+  "_Array_forEach$": "const _Array_forEach$ = (f, xs) => {\n  for (const x of xs)\n    f(x);\n};",
+  "_Array_forEach": "const _Array_forEach = _curry(2, _Array_forEach$);",
+  "_Array_get$": "const _Array_get$ = (i, xs) => Number.isInteger(i) && i >= 0 && i < xs.length ? Some(xs[i]) : None;",
+  "_Array_get": "const _Array_get = _curry(2, _Array_get$);",
+  "_Array_find$": "const _Array_find$ = (p, xs) => {\n  for (const x of xs)\n    if (p(x))\n      return Some(x);\n  return None;\n};",
+  "_Array_find": "const _Array_find = _curry(2, _Array_find$);",
   "_Array_reverse": "const _Array_reverse = (xs) => [...xs].reverse();",
-  "_Array_range": "const _Array_range = _curry(2, (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi; i++) {\n    out.push(i);\n    if (i + 1 === i)\n      break;\n  }\n  return out;\n});",
-  "_Array_concat": "const _Array_concat = _curry(2, (xs, ys) => xs.concat(ys));",
-  "_Array_append": "const _Array_append = _curry(2, (x, xs) => [...xs, x]);",
-  "_Array_prepend": "const _Array_prepend = _curry(2, (x, xs) => [x, ...xs]);",
-  "_Array_flatMap": "const _Array_flatMap = _curry(2, (f, xs) => xs.flatMap((x) => f(x)));",
-  "_Array_take": "const _Array_take = _curry(2, (n, xs) => xs.slice(0, n));",
-  "_Array_drop": "const _Array_drop = _curry(2, (n, xs) => xs.slice(n));",
+  "_Array_range$": "const _Array_range$ = (lo, hi) => {\n  const out = [];\n  for (let i = lo;i < hi; i++) {\n    out.push(i);\n    if (i + 1 === i)\n      break;\n  }\n  return out;\n};",
+  "_Array_range": "const _Array_range = _curry(2, _Array_range$);",
+  "_Array_concat$": "const _Array_concat$ = (xs, ys) => xs.concat(ys);",
+  "_Array_concat": "const _Array_concat = _curry(2, _Array_concat$);",
+  "_Array_append$": "const _Array_append$ = (x, xs) => [...xs, x];",
+  "_Array_append": "const _Array_append = _curry(2, _Array_append$);",
+  "_Array_prepend$": "const _Array_prepend$ = (x, xs) => [x, ...xs];",
+  "_Array_prepend": "const _Array_prepend = _curry(2, _Array_prepend$);",
+  "_Array_flatMap$": "const _Array_flatMap$ = (f, xs) => xs.flatMap((x) => f(x));",
+  "_Array_flatMap": "const _Array_flatMap = _curry(2, _Array_flatMap$);",
+  "_Array_take$": "const _Array_take$ = (n, xs) => xs.slice(0, n);",
+  "_Array_take": "const _Array_take = _curry(2, _Array_take$);",
+  "_Array_drop$": "const _Array_drop$ = (n, xs) => xs.slice(n);",
+  "_Array_drop": "const _Array_drop = _curry(2, _Array_drop$);",
   "_Array_tail": "const _Array_tail = (xs) => xs.slice(1);",
-  "_Array_contains": "const _Array_contains = _curry(2, (x, xs) => xs.some((y) => eq(x, y)));",
+  "_Array_contains$": "const _Array_contains$ = (x, xs) => xs.some((y) => eq(x, y));",
+  "_Array_contains": "const _Array_contains = _curry(2, _Array_contains$);",
   "_Array_sort": "const _Array_sort = (xs) => [...xs].sort(compare);",
-  "_Array_sortBy": "const _Array_sortBy = _curry(2, (f, xs) => [...xs].sort((a, b) => compare(f(a), f(b))));",
+  "_Array_sortBy$": "const _Array_sortBy$ = (f, xs) => [...xs].sort((a, b) => compare(f(a), f(b)));",
+  "_Array_sortBy": "const _Array_sortBy = _curry(2, _Array_sortBy$);",
   "_Array_dedupe": "const _Array_dedupe = (xs) => _Array_dedupeBy((x) => x, xs.filter((x) => eq(x, x)));",
   "_hashStr": "const _hashStr = (s) => {\n  let h = 5381;\n  for (let i = 0;i < s.length; i++)\n    h = Math.imul(h, 33) ^ s.charCodeAt(i);\n  return h | 0;\n};",
   "_eqHash": "const _eqHash = (x, depth) => {\n  switch (typeof x) {\n    case \"number\":\n      return Number.isInteger(x) && x > -2147483648 && x < 2147483647 ? x | 0 : _hashStr(String(x));\n    case \"string\":\n      return _hashStr(x) ^ 23505;\n    case \"boolean\":\n      return x ? 10 : 11;\n    case \"undefined\":\n      return 12;\n    case \"bigint\":\n      return _hashStr(String(x)) + 13;\n    case \"symbol\":\n      return 14;\n    case \"function\":\n      return 15;\n  }\n  if (x === null)\n    return 1;\n  if (depth <= 0)\n    return 2;\n  if (Array.isArray(x)) {\n    let h = 3 + x.length * 7;\n    for (let i = 0;i < x.length; i++) {\n      const d = Object.getOwnPropertyDescriptor(x, i);\n      if (d === undefined || d.get || d.set)\n        return;\n      const v = _eqHash(d.value, depth - 1);\n      if (v === undefined)\n        return;\n      h = Math.imul(h, 31) + v | 0;\n    }\n    return h;\n  }\n  if (x instanceof Map || x instanceof Set || typeof x[Symbol.iterator] === \"function\")\n    return;\n  const keys = Object.keys(x);\n  let sum = 0;\n  for (let i = 0;i < keys.length; i++) {\n    const k = keys[i];\n    const d = Object.getOwnPropertyDescriptor(x, k);\n    if (d.get || d.set)\n      return;\n    const v = _eqHash(d.value, depth - 1);\n    if (v === undefined)\n      return;\n    sum = sum + (_hashStr(k) ^ Math.imul(v, 16777619)) | 0;\n  }\n  return 4 + keys.length + sum | 0;\n};",
-  "_Array_dedupeBy": "const _Array_dedupeBy = _curry(2, (f, xs) => {\n  const primitive = new Set;\n  const structural = [];\n  const buckets = new Map;\n  const unhashable = [];\n  return xs.filter((x) => {\n    const k = f(x);\n    if (k !== null && typeof k === \"object\") {\n      const h = _eqHash(k, 3);\n      if (h === undefined) {\n        if (structural.some((s) => eq(s, k)))\n          return false;\n        unhashable.push({ k, idx: structural.length });\n        structural.push(k);\n        return true;\n      }\n      const bucket = buckets.get(h);\n      let first = 1 / 0;\n      if (bucket) {\n        for (const e of bucket)\n          if (eq(e.k, k)) {\n            first = e.idx;\n            break;\n          }\n      }\n      for (const u of unhashable) {\n        if (u.idx >= first)\n          break;\n        if (eq(u.k, k))\n          return false;\n      }\n      if (first !== 1 / 0)\n        return false;\n      const entry = { k, idx: structural.length };\n      structural.push(k);\n      if (bucket)\n        bucket.push(entry);\n      else\n        buckets.set(h, [entry]);\n      return true;\n    }\n    if (Number.isNaN(k))\n      return true;\n    if (primitive.has(k))\n      return false;\n    primitive.add(k);\n    return true;\n  });\n});",
+  "_Array_dedupeBy$": "const _Array_dedupeBy$ = (f, xs) => {\n  const primitive = new Set;\n  const structural = [];\n  const buckets = new Map;\n  const unhashable = [];\n  return xs.filter((x) => {\n    const k = f(x);\n    if (k !== null && typeof k === \"object\") {\n      const h = _eqHash(k, 3);\n      if (h === undefined) {\n        if (structural.some((s) => eq(s, k)))\n          return false;\n        unhashable.push({ k, idx: structural.length });\n        structural.push(k);\n        return true;\n      }\n      const bucket = buckets.get(h);\n      let first = 1 / 0;\n      if (bucket) {\n        for (const e of bucket)\n          if (eq(e.k, k)) {\n            first = e.idx;\n            break;\n          }\n      }\n      for (const u of unhashable) {\n        if (u.idx >= first)\n          break;\n        if (eq(u.k, k))\n          return false;\n      }\n      if (first !== 1 / 0)\n        return false;\n      const entry = { k, idx: structural.length };\n      structural.push(k);\n      if (bucket)\n        bucket.push(entry);\n      else\n        buckets.set(h, [entry]);\n      return true;\n    }\n    if (Number.isNaN(k))\n      return true;\n    if (primitive.has(k))\n      return false;\n    primitive.add(k);\n    return true;\n  });\n};",
+  "_Array_dedupeBy": "const _Array_dedupeBy = _curry(2, _Array_dedupeBy$);",
   "_Array_max": "const _Array_max = (xs) => xs.length ? Some(xs.reduce((a, b) => compare(a, b) >= 0 ? a : b)) : None;",
   "_Array_min": "const _Array_min = (xs) => xs.length ? Some(xs.reduce((a, b) => compare(a, b) <= 0 ? a : b)) : None;",
-  "_Array_maxBy": "const _Array_maxBy = _curry(2, (f, xs) => xs.length ? Some(xs.reduce((a, b) => compare(f(a), f(b)) >= 0 ? a : b)) : None);",
-  "_Array_minBy": "const _Array_minBy = _curry(2, (f, xs) => xs.length ? Some(xs.reduce((a, b) => compare(f(a), f(b)) <= 0 ? a : b)) : None);",
+  "_Array_maxBy$": "const _Array_maxBy$ = (f, xs) => xs.length ? Some(xs.reduce((a, b) => compare(f(a), f(b)) >= 0 ? a : b)) : None;",
+  "_Array_maxBy": "const _Array_maxBy = _curry(2, _Array_maxBy$);",
+  "_Array_minBy$": "const _Array_minBy$ = (f, xs) => xs.length ? Some(xs.reduce((a, b) => compare(f(a), f(b)) <= 0 ? a : b)) : None;",
+  "_Array_minBy": "const _Array_minBy = _curry(2, _Array_minBy$);",
   "_Str_length": "const _Str_length = (s) => s.length;",
-  "_Str_concat": "const _Str_concat = _curry(2, (a, b) => a + b);",
+  "_Str_concat$": "const _Str_concat$ = (a, b) => a + b;",
+  "_Str_concat": "const _Str_concat = _curry(2, _Str_concat$);",
   "_Str_toUpper": "const _Str_toUpper = (s) => s.toUpperCase();",
   "_Str_toLower": "const _Str_toLower = (s) => s.toLowerCase();",
   "_Str_trim": "const _Str_trim = (s) => s.trim();",
-  "_Str_split": "const _Str_split = _curry(2, (sep, s) => s.split(sep));",
-  "_Str_join": "const _Str_join = _curry(2, (sep, xs) => xs.join(sep));",
-  "_Str_contains": "const _Str_contains = _curry(2, (needle, s) => s.includes(needle));",
-  "_Str_startsWith": "const _Str_startsWith = _curry(2, (p, s) => s.startsWith(p));",
-  "_Str_endsWith": "const _Str_endsWith = _curry(2, (p, s) => s.endsWith(p));",
-  "_Str_slice": "const _Str_slice = _curry(3, (start, end, s) => s.slice(start, end));",
-  "_Str_replace": "const _Str_replace = _curry(3, (find, repl, s) => s.replaceAll(find, repl));",
-  "_Str_get": "const _Str_get = _curry(2, (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s[i]) : None);",
-  "_Str_codeAt": "const _Str_codeAt = _curry(2, (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None);",
+  "_Str_split$": "const _Str_split$ = (sep, s) => s.split(sep);",
+  "_Str_split": "const _Str_split = _curry(2, _Str_split$);",
+  "_Str_join$": "const _Str_join$ = (sep, xs) => xs.join(sep);",
+  "_Str_join": "const _Str_join = _curry(2, _Str_join$);",
+  "_Str_contains$": "const _Str_contains$ = (needle, s) => s.includes(needle);",
+  "_Str_contains": "const _Str_contains = _curry(2, _Str_contains$);",
+  "_Str_startsWith$": "const _Str_startsWith$ = (p, s) => s.startsWith(p);",
+  "_Str_startsWith": "const _Str_startsWith = _curry(2, _Str_startsWith$);",
+  "_Str_endsWith$": "const _Str_endsWith$ = (p, s) => s.endsWith(p);",
+  "_Str_endsWith": "const _Str_endsWith = _curry(2, _Str_endsWith$);",
+  "_Str_slice$": "const _Str_slice$ = (start, end, s) => s.slice(start, end);",
+  "_Str_slice": "const _Str_slice = _curry(3, _Str_slice$);",
+  "_Str_replace$": "const _Str_replace$ = (find, repl, s) => s.replaceAll(find, repl);",
+  "_Str_replace": "const _Str_replace = _curry(3, _Str_replace$);",
+  "_Str_get$": "const _Str_get$ = (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s[i]) : None;",
+  "_Str_get": "const _Str_get = _curry(2, _Str_get$);",
+  "_Str_codeAt$": "const _Str_codeAt$ = (i, s) => Number.isInteger(i) && i >= 0 && i < s.length ? Some(s.charCodeAt(i)) : None;",
+  "_Str_codeAt": "const _Str_codeAt = _curry(2, _Str_codeAt$);",
   "_Str_fromCode": "const _Str_fromCode = (n) => String.fromCharCode(n);",
   "_Str_chars": "const _Str_chars = (s) => [...s];",
   "_Str_toNumber": "const _Str_toNumber = (s) => {\n  const n = Number(s);\n  return Number.isNaN(n) ? None : Some(n);\n};",
   "_Task_of": "const _Task_of = (x) => () => Promise.resolve(Ok(x));",
   "_Task_fail": "const _Task_fail = (e) => () => Promise.resolve(Err(e));",
-  "_Task_map": "const _Task_map = _curry(2, (f, t) => (signal) => t(signal).then((r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r));",
-  "_Task_mapErr": "const _Task_mapErr = _curry(2, (f, t) => (signal) => t(signal).then((r) => r._tag === \"Err\" ? Err(f(r.error)) : r));",
-  "_Task_andThen": "const _Task_andThen = _curry(2, (f, t) => (signal) => t(signal).then((r) => r._tag === \"Ok\" ? f(r.value)(signal) : r));",
-  "_Task_recover": "const _Task_recover = _curry(2, (f, t) => (signal) => t(signal).then((r) => r._tag === \"Err\" ? f(r.error)(signal) : r));",
+  "_Task_map$": "const _Task_map$ = (f, t) => (signal) => t(signal).then((r) => r._tag === \"Ok\" ? Ok(f(r.value)) : r);",
+  "_Task_map": "const _Task_map = _curry(2, _Task_map$);",
+  "_Task_mapErr$": "const _Task_mapErr$ = (f, t) => (signal) => t(signal).then((r) => r._tag === \"Err\" ? Err(f(r.error)) : r);",
+  "_Task_mapErr": "const _Task_mapErr = _curry(2, _Task_mapErr$);",
+  "_Task_andThen$": "const _Task_andThen$ = (f, t) => (signal) => t(signal).then((r) => r._tag === \"Ok\" ? f(r.value)(signal) : r);",
+  "_Task_andThen": "const _Task_andThen = _curry(2, _Task_andThen$);",
+  "_Task_recover$": "const _Task_recover$ = (f, t) => (signal) => t(signal).then((r) => r._tag === \"Err\" ? f(r.error)(signal) : r);",
+  "_Task_recover": "const _Task_recover = _curry(2, _Task_recover$);",
   "_Task_fromResult": "const _Task_fromResult = (r) => () => Promise.resolve(r);",
-  "_Task_match": "const _Task_match = _curry(3, (onOk, onErr, t) => (signal) => t(signal).then((r) => Ok(r._tag === \"Ok\" ? onOk(r.value) : onErr(r.error))));",
-  "_Task_delay": "const _Task_delay = _curry(2, (ms, x) => (signal) => new Promise((res) => {\n  if (signal?.aborted)\n    return;\n  const stop = () => clearTimeout(id);\n  const id = setTimeout(() => {\n    signal?.removeEventListener(\"abort\", stop);\n    res(Ok(x));\n  }, ms);\n  signal?.addEventListener(\"abort\", stop, { once: true });\n}));",
+  "_Task_match$": "const _Task_match$ = (onOk, onErr, t) => (signal) => t(signal).then((r) => Ok(r._tag === \"Ok\" ? onOk(r.value) : onErr(r.error)));",
+  "_Task_match": "const _Task_match = _curry(3, _Task_match$);",
+  "_Task_delay$": "const _Task_delay$ = (ms, x) => (signal) => new Promise((res) => {\n  if (signal?.aborted)\n    return;\n  const stop = () => clearTimeout(id);\n  const id = setTimeout(() => {\n    signal?.removeEventListener(\"abort\", stop);\n    res(Ok(x));\n  }, ms);\n  signal?.addEventListener(\"abort\", stop, { once: true });\n});",
+  "_Task_delay": "const _Task_delay = _curry(2, _Task_delay$);",
   "_Task_run": "const _Task_run = (t) => t();",
   "_Task_all": "const _Task_all = (ts) => (signal) => new Promise((res) => {\n  const ctl = new AbortController;\n  if (signal?.aborted)\n    ctl.abort();\n  const out = new Array(ts.length);\n  let left = ts.length;\n  let settled = false;\n  if (left === 0) {\n    res(Ok(out));\n    return;\n  }\n  const fwd = () => ctl.abort();\n  const settle = (r) => {\n    settled = true;\n    signal?.removeEventListener(\"abort\", fwd);\n    res(r);\n  };\n  signal?.addEventListener(\"abort\", fwd, { once: true });\n  ts.forEach((t, i) => {\n    t(ctl.signal).then((r) => {\n      if (settled)\n        return;\n      if (r._tag === \"Err\") {\n        ctl.abort();\n        settle(r);\n        return;\n      }\n      out[i] = r.value;\n      left -= 1;\n      if (left === 0)\n        settle(Ok(out));\n    });\n  });\n});",
   "_Task_race": "const _Task_race = (ts) => (signal) => new Promise((res) => {\n  const ctl = new AbortController;\n  if (signal?.aborted)\n    ctl.abort();\n  const fwd = () => ctl.abort();\n  signal?.addEventListener(\"abort\", fwd, { once: true });\n  let settled = false;\n  ts.forEach((t) => {\n    t(ctl.signal).then((r) => {\n      if (settled)\n        return;\n      settled = true;\n      signal?.removeEventListener(\"abort\", fwd);\n      ctl.abort();\n      res(r);\n    });\n  });\n});",
-  "_Task_runWith": "const _Task_runWith = _curry(2, (signal, t) => t(signal));",
-  "_Task_traverse": "const _Task_traverse = _curry(2, (f, xs) => _Task_all(xs.map(f)));"
+  "_Task_runWith$": "const _Task_runWith$ = (signal, t) => t(signal);",
+  "_Task_runWith": "const _Task_runWith = _curry(2, _Task_runWith$);",
+  "_Task_traverse$": "const _Task_traverse$ = (f, xs) => _Task_all(xs.map(f));",
+  "_Task_traverse": "const _Task_traverse = _curry(2, _Task_traverse$);"
 };
 const _runtimeDeps = {
   "_Result_match": [
@@ -4636,34 +4729,44 @@ const _runtimeDeps = {
     "Symbol"
   ],
   "add": [
-    "_curry"
+    "_curry",
+    "add$"
   ],
   "sub": [
-    "_curry"
+    "_curry",
+    "sub$"
   ],
   "mul": [
-    "_curry"
+    "_curry",
+    "mul$"
   ],
   "div": [
-    "_curry"
+    "_curry",
+    "div$"
   ],
   "sqrt": [
     "Math"
   ],
+  "hypot$": [
+    "Math"
+  ],
   "hypot": [
     "_curry",
-    "Math"
+    "hypot$"
   ],
   "pi": [
     "Math"
   ],
-  "concat": [
-    "_curry",
+  "concat$": [
     "_List_concat",
     "Array"
   ],
-  "eq": [
+  "concat": [
     "_curry",
+    "concat$"
+  ],
+  "eq$": [
+    "eq",
     "_keyOf",
     "Array",
     "Map",
@@ -4671,6 +4774,10 @@ const _runtimeDeps = {
     "Set",
     "Symbol",
     "TypeError"
+  ],
+  "eq": [
+    "_curry",
+    "eq$"
   ],
   "_compareSortedKeys": [
     "_compareFieldNames"
@@ -4701,9 +4808,12 @@ const _runtimeDeps = {
     "Symbol",
     "TypeError"
   ],
+  "compare$": [
+    "_compare"
+  ],
   "compare": [
     "_curry",
-    "_compare"
+    "compare$"
   ],
   "show": [
     "Array",
@@ -4715,36 +4825,50 @@ const _runtimeDeps = {
     "Symbol"
   ],
   "lt": [
-    "_curry"
+    "_curry",
+    "lt$"
   ],
   "gt": [
-    "_curry"
+    "_curry",
+    "gt$"
   ],
   "gte": [
-    "_curry"
+    "_curry",
+    "gte$"
   ],
   "lte": [
-    "_curry"
+    "_curry",
+    "lte$"
   ],
   "and": [
-    "_curry"
+    "_curry",
+    "and$"
   ],
   "or": [
-    "_curry"
+    "_curry",
+    "or$"
+  ],
+  "min$": [
+    "Math"
   ],
   "min": [
     "_curry",
+    "min$"
+  ],
+  "max$": [
     "Math"
   ],
   "max": [
     "_curry",
-    "Math"
+    "max$"
   ],
   "pow": [
-    "_curry"
+    "_curry",
+    "pow$"
   ],
   "mod": [
-    "_curry"
+    "_curry",
+    "mod$"
   ],
   "abs": [
     "Math"
@@ -4762,61 +4886,93 @@ const _runtimeDeps = {
     "Math"
   ],
   "map": [
-    "_curry"
+    "_curry",
+    "map$"
   ],
   "filter": [
-    "_curry"
+    "_curry",
+    "filter$"
   ],
   "reduce": [
-    "_curry"
+    "_curry",
+    "reduce$"
   ],
   "always": [
-    "_curry"
+    "_curry",
+    "always$"
   ],
   "compose": [
-    "_curry"
+    "_curry",
+    "compose$"
+  ],
+  "range$": [
+    "_list"
   ],
   "range": [
-    "_list",
-    "_curry"
+    "_curry",
+    "range$"
+  ],
+  "iterate$": [
+    "_list"
   ],
   "iterate": [
-    "_list",
-    "_curry"
+    "_curry",
+    "iterate$"
   ],
   "repeat": [
     "_list"
   ],
+  "take$": [
+    "_list"
+  ],
   "take": [
-    "_list",
-    "_curry"
+    "_curry",
+    "take$"
+  ],
+  "takeWhile$": [
+    "_list"
   ],
   "takeWhile": [
-    "_list",
-    "_curry"
+    "_curry",
+    "takeWhile$"
+  ],
+  "drop$": [
+    "_list"
   ],
   "drop": [
-    "_list",
-    "_curry"
+    "_curry",
+    "drop$"
   ],
   "fromArray": [
     "_list"
   ],
+  "_List_map$": [
+    "_list"
+  ],
   "_List_map": [
-    "_list",
-    "_curry"
+    "_curry",
+    "_List_map$"
+  ],
+  "_List_filter$": [
+    "_list"
   ],
   "_List_filter": [
-    "_list",
-    "_curry"
+    "_curry",
+    "_List_filter$"
+  ],
+  "_List_concat$": [
+    "_list"
   ],
   "_List_concat": [
-    "_list",
-    "_curry"
+    "_curry",
+    "_List_concat$"
+  ],
+  "_List_flatMap$": [
+    "_list"
   ],
   "_List_flatMap": [
-    "_list",
-    "_curry"
+    "_curry",
+    "_List_flatMap$"
   ],
   "_pMix": [
     "Math"
@@ -4906,12 +5062,14 @@ const _runtimeDeps = {
   "_setAdd": [
     "_keyOf"
   ],
-  "_Set_has": [
-    "_curry",
+  "_Set_has$": [
     "_keyOf"
   ],
-  "_Set_add": [
+  "_Set_has": [
     "_curry",
+    "_Set_has$"
+  ],
+  "_Set_add$": [
     "_P_MIN",
     "_pPut",
     "_pFrom",
@@ -4920,43 +5078,64 @@ const _runtimeDeps = {
     "_keyOf",
     "Set"
   ],
-  "_Set_delete": [
+  "_Set_add": [
     "_curry",
+    "_Set_add$"
+  ],
+  "_Set_delete$": [
     "_pDrop",
     "_PSet",
     "_pOf",
     "_keyOf",
     "Set"
   ],
+  "_Set_delete": [
+    "_curry",
+    "_Set_delete$"
+  ],
   "_Set_fromArray": [
+    "_setAdd",
+    "Set"
+  ],
+  "_Set_union$": [
     "_setAdd",
     "Set"
   ],
   "_Set_union": [
     "_curry",
-    "_setAdd",
+    "_Set_union$"
+  ],
+  "_Set_intersect$": [
+    "_keyOf",
     "Set"
   ],
   "_Set_intersect": [
     "_curry",
+    "_Set_intersect$"
+  ],
+  "_Set_diff$": [
     "_keyOf",
     "Set"
   ],
   "_Set_diff": [
     "_curry",
-    "_keyOf",
-    "Set"
+    "_Set_diff$"
+  ],
+  "_Map_has$": [
+    "_keyOf"
   ],
   "_Map_has": [
     "_curry",
+    "_Map_has$"
+  ],
+  "_Map_getOr$": [
     "_keyOf"
   ],
   "_Map_getOr": [
     "_curry",
-    "_keyOf"
+    "_Map_getOr$"
   ],
-  "_Map_set": [
-    "_curry",
+  "_Map_set$": [
     "_P_MIN",
     "_pPut",
     "_pFrom",
@@ -4966,23 +5145,33 @@ const _runtimeDeps = {
     "Map",
     "Object"
   ],
-  "_Map_delete": [
+  "_Map_set": [
     "_curry",
+    "_Map_set$"
+  ],
+  "_Map_delete$": [
     "_pDrop",
     "_PMap",
     "_pOf",
     "_keyOf",
     "Map"
   ],
+  "_Map_delete": [
+    "_curry",
+    "_Map_delete$"
+  ],
   "_Map_fromEntries": [
     "_keyOf",
     "Map"
   ],
-  "_Map_get": [
-    "_curry",
+  "_Map_get$": [
     "Some",
     "None",
     "_keyOf"
+  ],
+  "_Map_get": [
+    "_curry",
+    "_Map_get$"
   ],
   "_dictFrom": [
     "Object"
@@ -4993,29 +5182,44 @@ const _runtimeDeps = {
   "_Dict_empty": [
     "Object"
   ],
-  "_Dict_has": [
-    "_curry",
+  "_Dict_has$": [
     "_dictHas"
   ],
-  "_Dict_get": [
+  "_Dict_has": [
     "_curry",
+    "_Dict_has$"
+  ],
+  "_Dict_get$": [
     "Some",
     "None",
     "_dictHas"
   ],
+  "_Dict_get": [
+    "_curry",
+    "_Dict_get$"
+  ],
+  "_Dict_getOr$": [
+    "_dictHas"
+  ],
   "_Dict_getOr": [
     "_curry",
-    "_dictHas"
+    "_Dict_getOr$"
+  ],
+  "_Dict_set$": [
+    "_dictFrom",
+    "Object"
   ],
   "_Dict_set": [
     "_curry",
+    "_Dict_set$"
+  ],
+  "_Dict_remove$": [
     "_dictFrom",
     "Object"
   ],
   "_Dict_remove": [
     "_curry",
-    "_dictFrom",
-    "Object"
+    "_Dict_remove$"
   ],
   "_Dict_size": [
     "Object"
@@ -5032,49 +5236,73 @@ const _runtimeDeps = {
   "_Dict_fromEntries": [
     "_dictFrom"
   ],
-  "_Dict_map": [
-    "_curry",
+  "_Dict_map$": [
     "_dictFrom",
     "Object"
   ],
+  "_Dict_map": [
+    "_curry",
+    "_Dict_map$"
+  ],
+  "_Option_map$": [
+    "Some",
+    "None"
+  ],
   "_Option_map": [
     "_curry",
-    "Some",
+    "_Option_map$"
+  ],
+  "_Option_flatMap$": [
     "None"
   ],
   "_Option_flatMap": [
     "_curry",
-    "None"
+    "_Option_flatMap$"
   ],
   "_Option_mapOr": [
-    "_curry"
+    "_curry",
+    "_Option_mapOr$"
   ],
   "_Option_exists": [
-    "_curry"
+    "_curry",
+    "_Option_exists$"
+  ],
+  "_Option_contains$": [
+    "eq"
   ],
   "_Option_contains": [
     "_curry",
-    "eq"
+    "_Option_contains$"
   ],
   "_Option_unwrapOr": [
-    "_curry"
+    "_curry",
+    "_Option_unwrapOr$"
   ],
   "_Option_orElse": [
-    "_curry"
+    "_curry",
+    "_Option_orElse$"
+  ],
+  "_Result_map$": [
+    "Ok"
   ],
   "_Result_map": [
     "_curry",
-    "Ok"
+    "_Result_map$"
+  ],
+  "_Result_mapErr$": [
+    "Err"
   ],
   "_Result_mapErr": [
     "_curry",
-    "Err"
+    "_Result_mapErr$"
   ],
   "_Result_flatMap": [
-    "_curry"
+    "_curry",
+    "_Result_flatMap$"
   ],
   "_Result_unwrapOr": [
-    "_curry"
+    "_curry",
+    "_Result_unwrapOr$"
   ],
   "_List_head": [
     "Some",
@@ -5085,50 +5313,70 @@ const _runtimeDeps = {
     "None"
   ],
   "_Array_forEach": [
-    "_curry"
-  ],
-  "_Array_get": [
     "_curry",
+    "_Array_forEach$"
+  ],
+  "_Array_get$": [
     "Some",
     "None",
     "Number"
   ],
-  "_Array_find": [
+  "_Array_get": [
     "_curry",
+    "_Array_get$"
+  ],
+  "_Array_find$": [
     "Some",
     "None"
   ],
+  "_Array_find": [
+    "_curry",
+    "_Array_find$"
+  ],
   "_Array_range": [
-    "_curry"
+    "_curry",
+    "_Array_range$"
   ],
   "_Array_concat": [
-    "_curry"
+    "_curry",
+    "_Array_concat$"
   ],
   "_Array_append": [
-    "_curry"
+    "_curry",
+    "_Array_append$"
   ],
   "_Array_prepend": [
-    "_curry"
+    "_curry",
+    "_Array_prepend$"
   ],
   "_Array_flatMap": [
-    "_curry"
+    "_curry",
+    "_Array_flatMap$"
   ],
   "_Array_take": [
-    "_curry"
+    "_curry",
+    "_Array_take$"
   ],
   "_Array_drop": [
-    "_curry"
+    "_curry",
+    "_Array_drop$"
+  ],
+  "_Array_contains$": [
+    "eq"
   ],
   "_Array_contains": [
     "_curry",
-    "eq"
+    "_Array_contains$"
   ],
   "_Array_sort": [
     "compare"
   ],
+  "_Array_sortBy$": [
+    "compare"
+  ],
   "_Array_sortBy": [
     "_curry",
-    "compare"
+    "_Array_sortBy$"
   ],
   "_Array_dedupe": [
     "eq",
@@ -5148,13 +5396,16 @@ const _runtimeDeps = {
     "String",
     "Symbol"
   ],
-  "_Array_dedupeBy": [
-    "_curry",
+  "_Array_dedupeBy$": [
     "eq",
     "_eqHash",
     "Map",
     "Number",
     "Set"
+  ],
+  "_Array_dedupeBy": [
+    "_curry",
+    "_Array_dedupeBy$"
   ],
   "_Array_max": [
     "Some",
@@ -5166,53 +5417,73 @@ const _runtimeDeps = {
     "None",
     "compare"
   ],
+  "_Array_maxBy$": [
+    "Some",
+    "None",
+    "compare"
+  ],
   "_Array_maxBy": [
     "_curry",
+    "_Array_maxBy$"
+  ],
+  "_Array_minBy$": [
     "Some",
     "None",
     "compare"
   ],
   "_Array_minBy": [
     "_curry",
-    "Some",
-    "None",
-    "compare"
+    "_Array_minBy$"
   ],
   "_Str_concat": [
-    "_curry"
+    "_curry",
+    "_Str_concat$"
   ],
   "_Str_split": [
-    "_curry"
+    "_curry",
+    "_Str_split$"
   ],
   "_Str_join": [
-    "_curry"
+    "_curry",
+    "_Str_join$"
   ],
   "_Str_contains": [
-    "_curry"
+    "_curry",
+    "_Str_contains$"
   ],
   "_Str_startsWith": [
-    "_curry"
+    "_curry",
+    "_Str_startsWith$"
   ],
   "_Str_endsWith": [
-    "_curry"
+    "_curry",
+    "_Str_endsWith$"
   ],
   "_Str_slice": [
-    "_curry"
+    "_curry",
+    "_Str_slice$"
   ],
   "_Str_replace": [
-    "_curry"
+    "_curry",
+    "_Str_replace$"
+  ],
+  "_Str_get$": [
+    "Some",
+    "None",
+    "Number"
   ],
   "_Str_get": [
     "_curry",
+    "_Str_get$"
+  ],
+  "_Str_codeAt$": [
     "Some",
     "None",
     "Number"
   ],
   "_Str_codeAt": [
     "_curry",
-    "Some",
-    "None",
-    "Number"
+    "_Str_codeAt$"
   ],
   "_Str_fromCode": [
     "String"
@@ -5230,31 +5501,45 @@ const _runtimeDeps = {
     "Err",
     "Promise"
   ],
+  "_Task_map$": [
+    "Ok"
+  ],
   "_Task_map": [
     "_curry",
-    "Ok"
+    "_Task_map$"
+  ],
+  "_Task_mapErr$": [
+    "Err"
   ],
   "_Task_mapErr": [
     "_curry",
-    "Err"
+    "_Task_mapErr$"
   ],
   "_Task_andThen": [
-    "_curry"
+    "_curry",
+    "_Task_andThen$"
   ],
   "_Task_recover": [
-    "_curry"
+    "_curry",
+    "_Task_recover$"
   ],
   "_Task_fromResult": [
     "Promise"
   ],
+  "_Task_match$": [
+    "Ok"
+  ],
   "_Task_match": [
     "_curry",
-    "Ok"
+    "_Task_match$"
+  ],
+  "_Task_delay$": [
+    "Ok",
+    "Promise"
   ],
   "_Task_delay": [
     "_curry",
-    "Ok",
-    "Promise"
+    "_Task_delay$"
   ],
   "_Task_all": [
     "Ok",
@@ -5267,11 +5552,15 @@ const _runtimeDeps = {
     "Promise"
   ],
   "_Task_runWith": [
-    "_curry"
+    "_curry",
+    "_Task_runWith$"
+  ],
+  "_Task_traverse$": [
+    "_Task_all"
   ],
   "_Task_traverse": [
     "_curry",
-    "_Task_all"
+    "_Task_traverse$"
   ]
 };
 

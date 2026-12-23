@@ -309,6 +309,7 @@ const moduleCtx: <A>(
       userNames: _Set_union(boundNames(_Set_fromArray([] as string[]), stmts), localBinders),
       localBinders: localBinders,
       opAliases: new Map<string, string>(),
+      helperDefs: new Map<string, string>(),
     };
     const aliased: GCtx = withOpAliases(ctx, stmts, jsDefs, runtimeDeps, caller);
     const valueRefs: Set<string> = sourceRefs(aliased, stmts);
@@ -339,7 +340,11 @@ const codegenWith$ = (
     !useRuntime && !opts.preserveInfix,
   );
   const ctx1: GCtx = withRawTwins(
-    { ...named, keys: _Map_set(arrTempKey, [tempName(named, "$arr")], named.keys) },
+    {
+      ...named,
+      keys: _Map_set(arrTempKey, [tempName(named, "$arr")], named.keys),
+      helperDefs: useRuntime && !opts.preserveInfix ? jsDefs : new Map<string, string>(),
+    },
     named.localBinders,
     stmts,
     0,

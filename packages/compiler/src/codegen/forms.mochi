@@ -20,6 +20,10 @@ export let bindRuntime = monad =>
     ? "_Result_flatMap"
     : "_Task_andThen"
 
+/// `let? p = v in b` as one call of the bind's raw twin, when it has one.
+export let bindTwin = (ctx: Gen.GCtx, monad) =>
+  ctx->helperTwin(bindRuntime(monad), 2)
+
 // ---- helpers ---------------------------------------------------------------
 
 /// Marks a use of an aliased helper in the reference set. Not an identifier,
@@ -33,6 +37,27 @@ let helperUse = (ctx: Gen.GCtx, name) => switch Map.get(name, ctx.opAliases) {
   | Some(alias) => (alias, "${aliasMark}${name}")
   | None => (name, name)
 }
+
+/// The raw twin of prelude helper `name`, for a call with all its `argc`
+/// arguments (ADR 0258). The generated definition of the curried binding says if
+/// there is one, and its arity.
+export let helperTwin = (ctx: Gen.GCtx, name, argc) => switch Map.get(name, ctx.helperDefs) {
+  | None => None
+  | Some(def) => let raw = "${name}$" in
+      def == "const ${name} = _curry(${show(argc)}, ${raw});" && !Set.has(
+        raw,
+        ctx.userNames
+      )
+        ? Some(raw)
+        : None
+}
+
+/// `helperUse` for a call with `argc` arguments.
+let helperCall = (ctx: Gen.GCtx, name, argc) =>
+  let use = ctx->helperUse(name) in
+    Map.has(name, ctx.opAliases)
+      ? use
+      : ctx->helperTwin(name, argc) |> Option.mapOr(use, raw => (raw, raw))
 
 /// The helpers of `refs` that go by an alias, by their prelude name.
 export let aliasedHelpers = (refs: Set<string>) =>
@@ -133,7 +158,8 @@ let eqForm = (ctx: Gen.GCtx, left, right, op) => switch (left, right) {
   | _ => ctx->primOperands(left, right)
       ? Some(CfInfix(op, left, right))
       : ctx->recordFields(left, right)
-        |> Option.map(fs => CfRecord(op, left, right, fs, ctx->helperUse("eq")))
+        |> Option.map(fs =>
+          CfRecord(op, left, right, fs, ctx->helperCall("eq", 2)))
 }
 
 /// Does a call to `fn` reach the prelude function? Not when the module binds
@@ -145,8 +171,9 @@ let isPreludeCall = (ctx: Gen.GCtx, fn, origin) => switch fn {
 
 export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
   let helper = switch (origin, fn) {
-    | (Some("op"), Ast.ERef(name, _)) => let (callee, ref) = ctx->helperUse(
-        name
+    | (Some("op"), Ast.ERef(name, _)) => let (callee, ref) = ctx->helperCall(
+        name,
+        Array.length(args)
       ) in
         CfHelper(callee, ref)
     | _ => CfPlain
@@ -192,14 +219,28 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
         | _ => helper
       }
 
-/// The raw twin that a call with `argc` arguments names: the callee is a
-/// top-level function of exactly that arity (ADR 0149).
-export let twinName = (ctx: Gen.GCtx, fn, argc) => switch fn {
-  | Ast.ERef(name, _) => switch Map.get(name, ctx.rawArity) {
-      | Some(n) when n == argc => Map.get(name, ctx.rawNames)
+/// The raw twin of the prelude helper that `fn` names.
+export let calleeTwin = (ctx: Gen.GCtx, fn, argc) => switch fn {
+  | Ast.ERef(name, _) => Set.has(name, ctx.userNames)
+      ? None
+      : ctx->helperTwin(name, argc)
+  | Ast.EField(target, name, _, _) => switch ctx->fieldForm(target, name) {
+      | FfRuntime(rt) => ctx->helperTwin(rt, argc)
       | _ => None
     }
   | _ => None
+}
+
+/// The raw twin that a call with `argc` arguments names: the callee is a
+/// top-level function (ADR 0149) or a prelude helper of exactly that arity.
+export let twinName = (ctx: Gen.GCtx, fn, argc) => switch fn {
+  | Ast.ERef(name, _) when Map.has(name, ctx.rawArity) => Map.get(
+      name,
+      ctx.rawArity
+    ) == Some(argc)
+      ? Map.get(name, ctx.rawNames)
+      : None
+  | _ => ctx->calleeTwin(fn, argc)
 }
 
 /// Does a lambda of this JS arity lower to `_curry(…)`? Arity >= 2 always;
@@ -213,7 +254,8 @@ export type PipeForm =
   /// As this expression: a fast pipe IS a call (ADR 0069), and so is a pipe
   /// with a hole.
   | PfCall(Ast.Expr)
-  /// `a |> f(x)` as `f(x, a)`, so tsc infers the type arguments once.
+  /// `a |> f(x)` as `f(x, a)`: tsc infers the type arguments once, and in JS a
+  /// function of that arity needs no `_curry`.
   | PfFlat(Ast.Expr, [Ast.Expr])
   /// `a |> f` as `f(a)`.
   | PfApply
@@ -222,7 +264,9 @@ export let pipeForm = (ctx: Gen.GCtx, left, right, fast, sp) =>
   fast || hasPipeHole(right)
     ? PfCall(pipeAsCall(left, right, fast, sp))
     : switch right {
-      | Ast.ECall(fn, args, _, _) => ctx.flattenPipe
+      | Ast.ECall(fn, args, origin, _) => ctx.flattenPipe || (origin == None && Option.isSome(
+          ctx->twinName(fn, Array.length(args) + 1)
+        ))
           ? PfFlat(fn, Array.append(left, args))
           : PfApply
       | _ => PfApply

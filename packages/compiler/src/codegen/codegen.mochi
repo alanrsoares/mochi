@@ -188,7 +188,8 @@ let moduleCtx = (stmts, imported, ns, jsDefs, runtimeDeps, opts: Hooks.GenOpts, 
     publicRefs: Set.fromArray([]),
     userNames: Set.union(boundNames(Set.fromArray([]), stmts), localBinders),
     localBinders,
-    opAliases: #{}
+    opAliases: #{},
+    helperDefs: #{}
   } in
   let aliased = ctx->withOpAliases(stmts, jsDefs, runtimeDeps, caller) in
   let valueRefs = aliased->sourceRefs(stmts) in
@@ -220,7 +221,8 @@ export let codegenWith = (stmts0, imported, useRuntime, ns, jsDefs, runtimeDeps,
   ) in
   let ctx1 = {
     ...named,
-    keys: Map.set(arrTempKey, [named->tempName("$arr")], named.keys)
+    keys: Map.set(arrTempKey, [named->tempName("$arr")], named.keys),
+    helperDefs: useRuntime && !opts.preserveInfix ? jsDefs : #{}
   }->withRawTwins(named.localBinders, stmts, 0) in
   let publicRefs = ctx1->sourceRefs(stmts) in
   let exportedNames = Array.reduce(
