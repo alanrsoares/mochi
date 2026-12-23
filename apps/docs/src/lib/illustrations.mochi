@@ -1,24 +1,24 @@
 "use open"
 
-// Mascot art served from `public/illustrations/` — plain URLs, no bundler alias.
+// Mascot art served from `public/illustrations/`, made from `art/` — plain URLs, no bundler alias.
 extern BASE_URL : string = "./base-url" "BASE_URL"
 
 let asset = concat(BASE_URL)
 
 export let bootstrapPartyImg : string = asset(
-  "illustrations/mochi_bootstrap_party.jpg"
+  "illustrations/mochi_bootstrap_party.webp"
 )
 export let coderMascotImg : string = asset(
-  "illustrations/mochi_coder_mascot.jpg"
+  "illustrations/mochi_coder_mascot.webp"
 )
 export let compilerMagicImg : string = asset(
-  "illustrations/mochi_compiler_magic.jpg"
+  "illustrations/mochi_compiler_magic.webp"
 )
 export let cosmicTypesImg : string = asset(
-  "illustrations/mochi_cosmic_types.jpg"
+  "illustrations/mochi_cosmic_types.webp"
 )
 export let lspInspectorImg : string = asset(
-  "illustrations/mochi_lsp_inspector.jpg"
+  "illustrations/mochi_lsp_inspector.webp"
 )
-export let stickersImg : string = asset("illustrations/mochi_stickers.jpg")
-export let logoImg : string = asset("logo.png")
+export let stickersImg : string = asset("illustrations/mochi_stickers.webp")
+export let logoImg : string = asset("logo-96.webp")

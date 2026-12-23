@@ -68,7 +68,7 @@ let ChapterSection = props =>
 /// mount, so there is no stacked-image flash).
 let PlateStack = _ =>
   <div
-    className="sticky top-24 hidden aspect-square overflow-hidden rounded-frame border-2 border-line-strong bg-foam shadow-soft md:block"
+    className="sticky top-24 hidden aspect-video overflow-hidden rounded-frame border-2 border-line-strong bg-foam shadow-soft md:block"
   >
     {map(
       chapter =>

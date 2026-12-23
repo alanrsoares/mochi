@@ -2,39 +2,14 @@
 
 // About page shell — same MPA chrome as PlaygroundPage (ADR 0008), story body
 // in AboutScrolly.
-import { ColorSchemeToggle } from "../host/widgets.host"
-import {
-  ActiveNavItem,
-  BrandLink,
-  GithubLink,
-  githubUrl,
-  SiteFooter
-} from "../components/SiteChrome"
+import { githubUrl, SiteFooter, SiteHeader } from "../components/SiteChrome"
 import { AboutScrolly } from "../components/AboutScrolly"
-import { NavLink } from "../ui/primitives"
 
-export type Props = { logo: string, homeHref: string, playgroundHref: string }
+export type Props = {}
 
-export let AboutPage : Props -> VNode = props =>
+export let AboutPage : Props -> VNode = _ =>
   <div className="site-grain flex min-h-screen flex-col bg-paper text-ink">
-    <header
-      className="sticky top-0 z-50 border-line border-b-2 bg-paper/90 backdrop-blur-md"
-    >
-      <div
-        className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6"
-      >
-        <BrandLink href={props.homeHref} logo={props.logo} compact={false} />
-        <nav
-          className="flex items-center gap-3 font-mono text-mute text-xs md:gap-5"
-        >
-          <NavLink href={props.homeHref}>{"docs"}</NavLink>
-          <NavLink href={props.playgroundHref}>{"playground"}</NavLink>
-          <ActiveNavItem label="about" />
-          <ColorSchemeToggle />
-          <GithubLink />
-        </nav>
-      </div>
-    </header>
+    <SiteHeader current="about" wide={false} />
     <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-14 lg:py-20">
       <div className="max-w-xl">
         <div
@@ -54,7 +29,6 @@ export let AboutPage : Props -> VNode = props =>
       <div className="mt-12 lg:mt-16"><AboutScrolly /></div>
     </main>
     <SiteFooter
-      logo={props.logo}
       linkHref={githubUrl ++ "/blob/main/docs/adr"}
       linkLabel="decisions live in docs/adr"
     />

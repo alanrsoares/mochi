@@ -1,6 +1,6 @@
 # Mochi Language Illustrations
 
-Official mascot art for **Mochi**, from [`logo.png`](../logo.png).
+Official mascot art for **Mochi**, from [`logo.png`](./logo.png).
 
 **UI guidance derived from these plates:** [`AESTHETICS.md`](./AESTHETICS.md)
 

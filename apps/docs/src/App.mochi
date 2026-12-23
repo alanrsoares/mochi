@@ -1,19 +1,13 @@
 "use open"
 
-import { HeaderBadge } from "./components/HeaderBadge"
 import { SyntaxPanel } from "./components/SyntaxPanel"
 import { CodegenPanels } from "./components/CodegenPanels"
 import { HeroCarousel } from "./components/HeroCarousel"
-import {
-  HighlightedCode,
-  ColorSchemeToggle,
-  IntegrationDemo
-} from "./host/widgets.host"
+import { HighlightedCode, IntegrationDemo } from "./host/widgets.host"
 import { Icon } from "./host/icon.host"
-import { githubUrl, SiteFooter } from "./components/SiteChrome"
+import { githubUrl, SiteFooter, SiteHeader } from "./components/SiteChrome"
+import { siteHrefs } from "./lib/site-hrefs"
 import {
-  NavLink,
-  GhostPill,
   CtaPill,
   CmdChip,
   HeroStatus,
@@ -22,54 +16,7 @@ import {
   InteropLabel
 } from "./ui/primitives"
 
-let SiteHeader = props =>
-  <header
-    className="sticky top-0 z-50 border-b-2 border-line bg-paper/90 backdrop-blur-md"
-  >
-    <div
-      className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between"
-    >
-      <div className="flex items-center gap-3">
-        <img
-          src={props.logo}
-          alt=""
-          className="w-8 h-8 object-contain rounded-full"
-        />
-        <span
-          className="text-lg font-bold font-display tracking-tight text-ink"
-        >
-          {"mochi"}
-        </span>
-        <HeaderBadge label="pre-release" className="hidden sm:inline-flex" />
-      </div>
-      <nav
-        className="flex items-center gap-3 md:gap-5 font-mono text-xs text-mute"
-      >
-        <NavLink href={props.playgroundHref}>{"playground"}</NavLink>
-        <NavLink href="#syntax" className="hidden md:inline">
-          {"syntax"}
-        </NavLink>
-        <NavLink href="#interop" className="hidden md:inline">
-          {"interop"}
-        </NavLink>
-        <NavLink href={props.aboutHref} className="hidden md:inline">
-          {"about"}
-        </NavLink>
-        <ColorSchemeToggle />
-        <GhostPill
-          href={githubUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="whitespace-nowrap"
-        >
-          <Icon name="github" className="size-3.5 shrink-0" />
-          <span>{"GitHub"}</span>
-        </GhostPill>
-      </nav>
-    </div>
-  </header>
-
-let Hero = props =>
+let Hero = _ =>
   <section
     className="hero-wash relative overflow-hidden border-b-2 border-line"
   >
@@ -95,7 +42,7 @@ let Hero = props =>
           {"Write clean, expressive code with pattern matching and smart type inference—compiled directly into human-readable JavaScript and strict, error-free TypeScript."}
         </p>
         <div className="flex flex-wrap gap-3 pt-1 font-mono text-xs">
-          <CtaPill href={props.playgroundHref}>
+          <CtaPill href={siteHrefs.playground}>
             <Icon name="code-2" className="size-3.5 shrink-0" />
             <span>{"Open playground"}</span>
           </CtaPill>
@@ -121,9 +68,6 @@ let InteropRow = props =>
   </div>
 
 export type Props = {
-  logo: string,
-  playgroundHref: string,
-  aboutHref: string,
   codeEmitSrc: string,
   codeEmitJs: string,
   codeEmitTs: string,
@@ -135,12 +79,8 @@ export type Props = {
 
 export let App : Props -> VNode = props =>
   <div className="site-grain min-h-screen flex flex-col bg-paper text-ink">
-    <SiteHeader
-      logo={props.logo}
-      playgroundHref={props.playgroundHref}
-      aboutHref={props.aboutHref}
-    />
-    <Hero playgroundHref={props.playgroundHref} />
+    <SiteHeader current="" wide={false} />
+    <Hero />
     <main className="max-w-6xl mx-auto px-6 py-14 space-y-16 flex-1 w-full">
       <section id="output" className="space-y-6 scroll-mt-20">
         <div
@@ -153,7 +93,7 @@ export let App : Props -> VNode = props =>
               {"Inspect the JavaScript and inferred TypeScript from the same source."}
             </p>
           </div>
-          <CtaPill href={props.playgroundHref}>
+          <CtaPill href={siteHrefs.playground}>
             <Icon name="code-2" className="size-3.5 shrink-0" />
             <span>{"Open playground"}</span>
           </CtaPill>
@@ -258,7 +198,6 @@ export let App : Props -> VNode = props =>
       </section>
     </main>
     <SiteFooter
-      logo={props.logo}
       linkHref={githubUrl ++ "/blob/main/apps/docs/src/App.mochi"}
       linkLabel="built with mochi — this page is App.mochi"
     />

@@ -4,7 +4,8 @@
 @source inline("w-full max-w-md p-5 bg-paper border-2 border-line rounded-panel space-y-3 shadow-soft flex items-center justify-between gap-3 text-base font-bold text-ink font-display px-2.5 py-0.5 text-3xs font-mono tracking-wider rounded uppercase bg-fur-subtle text-fur-deep border border-fur-border text-xs text-mute leading-relaxed");
 
 /*
-  Tokens from illustrations/AESTHETICS.md.
+  Tokens from art/AESTHETICS.md. Each text colour has a contrast of 4.5 or more on
+  paper, foam and peach.
   Light (default): cozy cream / peach mascot theme.
   Dark: cosmic nebula from mochi_cosmic_types.jpg.
   Applied via html[data-theme="light"|"dark"] (system pref + manual switch).
@@ -14,23 +15,25 @@
   --color-peach: oklch(94.1% 0.0229 41.41);
   --color-foam: oklch(98.5% 0.0113 71.9);
   --color-ink: oklch(30.7% 0.0288 25.66);
-  --color-mute: oklch(55.6% 0.0418 34.89);
+  --color-mute: oklch(51.5% 0.0418 34.89);
   --color-line: oklch(87% 0.0289 48.37);
   --color-line-strong: oklch(79.6% 0.0403 44.05);
   --color-fur: oklch(75.5% 0.1291 66.7);
-  --color-fur-deep: oklch(68.2% 0.1374 62.09);
+  --color-fur-deep: oklch(52.2% 0.1150 55.00);
+  /* Text on a fur fill, in both themes. */
+  --color-on-fur: oklch(23.6% 0.0473 289.62);
   --color-plum: oklch(43% 0.0568 333.58);
   --color-lavender: oklch(81.3% 0.0612 318.12);
-  --color-lavender-deep: oklch(68.7% 0.0784 306.75);
+  --color-lavender-deep: oklch(52.4% 0.1200 306.75);
   --color-bao: oklch(85.1% 0.1465 88.56);
-  --color-ok: oklch(61.5% 0.1256 152.79);
+  --color-ok: oklch(50.0% 0.1100 152.79);
   --color-ok-soft: oklch(95.9% 0.0206 156.82);
   --color-lime: oklch(83.6% 0.2041 129.98);
   --color-nebula: oklch(41.7% 0.0852 290.14);
   --color-nebula-ink: oklch(23.6% 0.0473 289.62);
   --color-code-surface: oklch(17.9% 0.0193 270.11);
   --color-code-line: oklch(26.3% 0.035 269.74);
-  --color-code-number: oklch(51.7% 0.093 237.98);
+  --color-code-number: oklch(50.8% 0.093 237.98);
 
   --color-fur-subtle: color-mix(in oklab, var(--color-fur) 18%, white);
   --color-fur-tint: color-mix(in oklab, var(--color-fur) 12%, white);
@@ -74,23 +77,23 @@ html[data-theme="dark"] {
   --color-peach: oklch(39.7% 0.0832 294.26);
   --color-foam: oklch(43.6% 0.0786 295.41);
   --color-ink: oklch(92.8% 0.0438 66.13);
-  --color-mute: oklch(71.5% 0.0605 299.38);
+  --color-mute: oklch(83.0% 0.0500 299.38);
   --color-line: oklch(52.0% 0.0861 293.19);
   --color-line-strong: oklch(64.2% 0.0776 293.80);
   --color-fur: oklch(78.2% 0.1198 64.48);
-  --color-fur-deep: oklch(82.7% 0.1074 67.65);
-  --color-plum: oklch(82.5% 0.0701 345.19);
+  --color-fur-deep: oklch(83.2% 0.1074 67.65);
+  --color-plum: oklch(83.4% 0.0701 345.19);
   --color-lavender: oklch(80.9% 0.0822 296.38);
-  --color-lavender-deep: oklch(80.8% 0.0987 281.41);
+  --color-lavender-deep: oklch(83.2% 0.0900 285.00);
   --color-bao: oklch(94.3% 0.0189 67.60);
-  --color-ok: oklch(77.1% 0.1440 154.29);
+  --color-ok: oklch(81.0% 0.1440 154.29);
   --color-ok-soft: oklch(37.9% 0.0472 161.25);
   --color-lime: oklch(83.6% 0.2041 129.98);
   --color-nebula: oklch(50.1% 0.1047 288.88);
   --color-nebula-ink: oklch(23.1% 0.0512 292.14);
   --color-code-surface: oklch(21.5% 0.0536 291.07);
   --color-code-line: oklch(28.4% 0.0663 290.22);
-  --color-code-number: oklch(81.3% 0.0933 268.18);
+  --color-code-number: oklch(82.8% 0.0900 268.18);
 
   --color-fur-subtle: color-mix(in oklab, var(--color-fur) 22%, var(--color-paper));
   --color-fur-tint: color-mix(in oklab, var(--color-fur) 14%, var(--color-paper));

@@ -37,7 +37,7 @@ const colorSchemeBootstrap = `(() => {
 
 export const headChromeHtml = `<meta name="theme-color" media="(prefers-color-scheme: light)" content="${themeColors.light}" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="${themeColors.dark}" />
-    <link rel="icon" type="image/png" href="/logo.png" />
+    <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

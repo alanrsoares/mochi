@@ -3,7 +3,7 @@
 ## Existing visual system
 
 Captured from src/index.css, src/ui/primitives.mochi, and
-public/illustrations/AESTHETICS.md. This records the current system.
+art/AESTHETICS.md. This records the current system.
 
 ## Theme and colors
 
