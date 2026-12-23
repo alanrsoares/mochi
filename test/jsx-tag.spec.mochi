@@ -1,0 +1,38 @@
+// A dotted JSX tag names a component of a module or of a record.
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, isFormatted, js, ts } from "./support.mochi"
+
+let ui = "type Props = { label: string }\nlet ui = { Card: (props: Props) => <b>{props.label}</b> }\n"
+
+testEach("a dotted tag is a reference", [
+  ("<Layout.Code spans={x} />", "h(Layout.Code, { spans: x }, [])"),
+  (
+    "<Layout.Box>it's <b>x</b></Layout.Box>",
+    "h(Layout.Box, {}, [\"it's \", h(\"b\", {}, [\"x\"])])"
+  ),
+  ("<A.B.C>a b</A.B.C>", "h(A.B.C, {}, [\"a b\"])"),
+  ("<ui.Card />", "h(ui.Card, {}, [])")
+], ((src, want)) => has(want, js("let el = ${src}")))
+
+testEach("the closing tag has the same name", [
+  "<Layout.Box>a</Layout>",
+  "<Layout.Box>a</Box>",
+  "<Layout>a</Layout.Box>"
+], src =>
+  assertEq("parse: mismatched JSX closing tag", errorOf("let el = ${src}")))
+
+test("the props are checked", () => {
+  assertEq("", errorOf("${ui}let el = <ui.Card label=\"x\" />"));
+  has(
+    "cannot unify number with string",
+    errorOf("${ui}let el = <ui.Card label={1} />")
+  )
+})
+
+test("typed TypeScript keeps the tag", () =>
+  has("<ui.Card label={\"x\"} />", ts("${ui}let el = <ui.Card label=\"x\" />")))
+
+test("the formatter keeps the tag", () =>
+  isFormatted(
+    "let el = <Layout.Box><Layout.Code spans={x} /> a b</Layout.Box>\n"
+  ))

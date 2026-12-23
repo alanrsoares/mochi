@@ -3046,11 +3046,12 @@ extern h : a -> b -> c -> VNode = "preact" "h"
 type ButtonProps = { kind: string, label: string }
 let Button = (props: ButtonProps) =>
   <button className={props.kind} disabled={props.kind == "off"}>{props.label}</button>
+let ui = { Button }
 export let app = (n: number) =>
   <div className="card" tabIndex={n}>
     <h1 className="title">{"Count \${show(n)}"}</h1>
     <Button kind="primary" label="Click me" />
-    <Button kind="off" label="No" />
+    <ui.Button kind="off" label="No" />
     It's {n} &amp; counting
     {n}
   </div>`;

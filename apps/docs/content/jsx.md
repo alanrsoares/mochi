@@ -105,6 +105,20 @@ let Badge = (~label: string, ~tone: string = "gray", ~count?: number) =>
 let app = <p><Badge label="Inbox" count={3} /> <Badge label="Sent" tone="blue" /></p>
 ```
 
+## A component from a module
+
+A tag can name a component of an imported module. The closing tag has the same name:
+
+```mochi:layout.mochi
+export let Page = props => <main>{props.children}</main>
+```
+
+```mochi:main.mochi
+import * as Layout from "./layout"
+
+export let app = <Layout.Page>Hello</Layout.Page>
+```
+
 ## What it compiles to
 
 Each tag becomes a call to `h`. Preact exports a function with that name, and any library with an `h` in the same form works. The Vite plugin adds `h` to each file. `mochi build` does not, so there you give the files an `h` yourself.

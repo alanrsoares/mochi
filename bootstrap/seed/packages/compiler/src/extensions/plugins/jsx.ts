@@ -117,6 +117,7 @@ import {
   TSpread,
   TMinus,
   TSlash,
+  TDot,
   TLt,
   TGt,
   TStr,
@@ -188,6 +189,48 @@ const makeJsxCall: <B>(
     );
   },
 );
+const tagMembers = (
+  toks: LocTok[],
+  pos: number,
+  name: string,
+  tag: Expr,
+): Result<[{ name: string; tag: Expr }, number], PErr> =>
+  tokAt(toks, pos).tok._tag === "TDot"
+    ? _Result_flatMap(
+        ([member, p]) =>
+          tagMembers(
+            toks,
+            p,
+            `${name}.${member.name}`,
+            Ast.EField(tag, member.name, false, {
+              start: exprSpan(tag).start,
+              end: member.span.end,
+            }),
+          ),
+        expectLabel(toks, pos + 1),
+      )
+    : (Ok(_tuple({ name: name, tag: tag }, pos)) as Result<
+        [{ name: string; tag: Expr }, number],
+        PErr
+      >);
+/**
+ * The name of a tag as it is written, and its expression: a string for an
+ * element, and a reference for a component.
+ */
+const parseTagName = (
+  toks: LocTok[],
+  pos: number,
+): Result<[{ name: string; tag: Expr }, number], PErr> =>
+  _Result_flatMap(
+    ([id, p]) =>
+      isUpper(id.name) || tokAt(toks, p).tok._tag === "TDot"
+        ? tagMembers(toks, p, id.name, Ast.ERef(id.name, id.span))
+        : (Ok(_tuple({ name: id.name, tag: Ast.EStr(id.name, id.span) }, p)) as Result<
+            [{ name: string; tag: Expr }, number],
+            PErr
+          >),
+    expectId(toks, pos),
+  );
 /**
  * The value after `=`: a string, or an expression in braces.
  */
@@ -459,15 +502,15 @@ const parseJsxChildren = (
           expectTok(TGt as Tok, toks, pos + 2),
         )
       : _Result_flatMap(
-          ([closingId, p1]) =>
+          ([closing, p1]) =>
             _Result_flatMap(
               (p2) =>
-                closingId.name === expectedTag
+                closing.name === expectedTag
                   ? (Ok(_tuple(acc, p2)) as Result<[SeqElem[], number], PErr>)
                   : (errAt("mismatched JSX closing tag", lt) as Result<[SeqElem[], number], PErr>),
               expectTok(TGt as Tok, toks, p1),
             ),
-          expectId(toks, pos + 2),
+          parseTagName(toks, pos + 2),
         )
     : lt.tok._tag === "TLt" && !isTextNext(nxt.tok)
       ? _Result_flatMap(
@@ -552,59 +595,53 @@ const parseJsx = (
         parseJsxChildren("", toks, pos + 2, [] as SeqElem[], parseExpr),
       )
     : _Result_flatMap(
-        ([firstId, p1]) =>
-          ((tagRef: Expr) =>
-            ((tagNameStr: string) =>
-              _Result_flatMap(
-                ([fields, spreadOpt, p2]: [Field[], Option<Expr>, number]) => {
-                  const isSelfClosing: boolean = tokAt(toks, p2).tok._tag === "TSlash";
-                  return _Result_flatMap(
-                    (p3) =>
-                      isSelfClosing
-                        ? (Ok(
+        ([opening, p1]) =>
+          _Result_flatMap(
+            ([fields, spreadOpt, p2]: [Field[], Option<Expr>, number]) => {
+              const isSelfClosing: boolean = tokAt(toks, p2).tok._tag === "TSlash";
+              return _Result_flatMap(
+                (p3) =>
+                  isSelfClosing
+                    ? (Ok(
+                        _tuple(
+                          makeJsxCall(
+                            opening.tag,
+                            fields,
+                            spreadOpt,
+                            [] as SeqElem[],
+                            startTok,
+                            toks,
+                            p3,
+                          ),
+                          p3,
+                        ),
+                      ) as Result<[Expr, number], PErr>)
+                    : _Result_flatMap(
+                        ([children, p4]: [SeqElem[], number]) =>
+                          Ok(
                             _tuple(
                               makeJsxCall(
-                                tagRef,
+                                opening.tag,
                                 fields,
                                 spreadOpt,
-                                [] as SeqElem[],
+                                children,
                                 startTok,
                                 toks,
-                                p3,
+                                p4,
                               ),
-                              p3,
+                              p4,
                             ),
-                          ) as Result<[Expr, number], PErr>)
-                        : _Result_flatMap(
-                            ([children, p4]: [SeqElem[], number]) =>
-                              Ok(
-                                _tuple(
-                                  makeJsxCall(
-                                    tagRef,
-                                    fields,
-                                    spreadOpt,
-                                    children,
-                                    startTok,
-                                    toks,
-                                    p4,
-                                  ),
-                                  p4,
-                                ),
-                              ) as Result<[Expr, number], PErr>,
-                            parseJsxChildren(tagNameStr, toks, p3, [] as SeqElem[], parseExpr),
-                          ),
-                    isSelfClosing
-                      ? expectTok(TGt as Tok, toks, p2 + 1)
-                      : expectTok(TGt as Tok, toks, p2),
-                  );
-                },
-                parseJsxAttributes(toks, p1, [] as Field[], None as Option<Expr>, parseExpr),
-              ))(firstId.name))(
-            isUpper(firstId.name)
-              ? Ast.ERef(firstId.name, firstId.span)
-              : Ast.EStr(firstId.name, firstId.span),
+                          ) as Result<[Expr, number], PErr>,
+                        parseJsxChildren(opening.name, toks, p3, [] as SeqElem[], parseExpr),
+                      ),
+                isSelfClosing
+                  ? expectTok(TGt as Tok, toks, p2 + 1)
+                  : expectTok(TGt as Tok, toks, p2),
+              );
+            },
+            parseJsxAttributes(toks, p1, [] as Field[], None as Option<Expr>, parseExpr),
           ),
-        expectId(toks, pos + 1),
+        parseTagName(toks, pos + 1),
       );
 };
 const parseJsxAtom$ = (

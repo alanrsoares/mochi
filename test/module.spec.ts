@@ -58,6 +58,18 @@ test("an exported binding's type crosses the boundary", async () => {
   if (isErr(r)) expect(unwrapErr(r)[0]!.message).toContain("cannot unify");
 });
 
+test("a component from a namespace has its props checked", () => {
+  const main = (tag: string) => ({
+    "/p/ui.mochi":
+      "type P = { label: string }\nexport let Card = (props: P) => <b>{props.label}</b>\n",
+    "/p/main.mochi": `import * as Ui from "./ui"\nlet el = ${tag}\n`,
+  });
+  const ok = unwrapOk(build(main('<Ui.Card label="x" />'), "/p/main.mochi"));
+  expect(jsFor(ok, "main.mochi")).toContain('h(Ui.Card, { label: "x" }, [])');
+  const bad = build(main("<Ui.Card label={1} />"), "/p/main.mochi");
+  expect(unwrapErr(bad)[0]!.message).toContain("cannot unify");
+});
+
 test("a polymorphic export instantiates fresh at each use site", async () => {
   const files = {
     "/p/id.mochi": "export let id = x => x\n",

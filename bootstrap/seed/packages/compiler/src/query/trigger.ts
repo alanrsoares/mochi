@@ -161,6 +161,22 @@ const wordEnd = (s: string, start: number): number => {
     }
   }
 };
+const tagNameEnd = (s: string, start: number): number => {
+  while (true) {
+    {
+      const end: number = wordEnd(s, start);
+      if (charIs(".", end, s)) {
+        const $recur0 = s;
+        const $recur1 = end + 1;
+        s = $recur0;
+        start = $recur1;
+        continue;
+      } else {
+        return end;
+      }
+    }
+  }
+};
 const trimBlanks: (s: string) => string = (s: string) => {
   const end: number = (() => {
     let i: number = _Str_length(s);
@@ -208,7 +224,7 @@ const afterEquals: (attrs: string) => boolean = (attrs: string) =>
 const attrTriggerAt$ = (src: string, offset: number): Option<AttrTrigger> => {
   const text: string = _Str_slice(0, offset, src);
   const tagStart: number = openTagStart(text);
-  const tagEnd: number = wordEnd(text, tagStart + 1);
+  const tagEnd: number = tagNameEnd(text, tagStart + 1);
   return tagStart < 0 || !codeIs(isLetter, tagStart + 1, text)
     ? (None as Option<AttrTrigger>)
     : ((tag: string) =>
