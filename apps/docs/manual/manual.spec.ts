@@ -1,0 +1,80 @@
+import { expect, test } from "bun:test";
+import { h, raw, toHtml } from "./html";
+import { fenceSlot, renderMarkdown } from "./markdown";
+import { allPages, neighbours, pagePath } from "./pages.mochi";
+import { claimsOf, fileProblems, sampleOf } from "./samples";
+
+const mochi = (code: string, language = "mochi") => sampleOf("/", { language, code });
+
+test("h escapes text and attributes, and maps DOM names", () => {
+  const node = h("a", { className: "x", ariaLabel: 'a "b"', hidden: true, key: "k" }, [
+    "<",
+    1,
+    [raw("<b></b>")],
+  ]);
+  expect(toHtml(node)).toBe('<a class="x" aria-label="a &quot;b&quot;" hidden>&lt;1<b></b></a>');
+  expect(toHtml(h("Fragment", {}, [h("br", {}, [])]))).toBe("<br>");
+});
+
+test("Markdown gives headings, page links and one slot for each code block", () => {
+  const page = renderMarkdown(
+    "## A `b` & c\n\n[x](pipes#why) [y](#z) [e](https://e.dev) <i>\n\n```mochi,fail\nlet a = 1 < 2\n```\n",
+    (link) => `/docs/${link}`,
+  );
+  expect(page.headings).toEqual([{ id: "a-b-c", text: "A b & c", level: 2 }]);
+  expect(page.links).toEqual(["pipes#why", "#z"]);
+  expect(page.fences).toEqual([{ language: "mochi,fail", code: "let a = 1 < 2" }]);
+  expect(page.html).toContain('<a href="/docs/pipes#why">x</a> <a href="#z">y</a>');
+  expect(page.html).toContain("&lt;i&gt;");
+  expect(page.html).toContain(fenceSlot(0));
+});
+
+test("two headings with one text have different ids", () => {
+  const { headings } = renderMarkdown("## Example\n\n## Example\n", (link) => link);
+  expect(headings.map(({ id }) => id)).toEqual(["example", "example-2"]);
+});
+
+test("a value comment belongs to the binding before it", () => {
+  expect(claimsOf("let a = 1 // => 1\nlet b =\n  2\n// => 2\n// no claim")).toEqual([
+    { name: "a", value: "1" },
+    { name: "b", value: "2" },
+  ]);
+  expect(claimsOf("let a = 1\nexport let b = 2 // => 1")).toEqual([{ name: "b", value: "1" }]);
+  expect(claimsOf('let a = "// => 1"')).toEqual([]);
+});
+
+test("a false comment, a broken sample and a fail sample that compiles are problems", async () => {
+  expect((await mochi("let a = 1 + 1 // => 2")).problems).toEqual([]);
+  expect((await mochi("let a = 1 + 1 // => 3")).problems).toEqual(["a is not 3"]);
+  expect((await mochi("let eq = (a, b) => true\nlet x = 1 // => 2")).problems).toEqual([
+    "x is not 2",
+  ]);
+  expect((await mochi("let claim0 = 1 // => 2")).problems).toEqual(["claim0 is not 2"]);
+  expect((await mochi('let a = 1 + "1"')).problems).toHaveLength(1);
+  expect((await mochi("let a = 1", "mochi,fail")).problems).toHaveLength(1);
+  const failed = await mochi('let a = 1 + "1"', "mochi,fail");
+  expect(failed.problems).toEqual([]);
+  expect(failed.sample.error).toContain("TypeError");
+});
+
+test("only a sample with no import opens in the playground", async () => {
+  expect((await mochi("let a = 1")).sample.playgroundHref).toStartWith("/playground.html?code=");
+  const host = await mochi('extern f : number -> number = "./f.js" "f"\nlet a = f(1)');
+  expect(host.problems).toEqual([]);
+  expect(host.sample.playgroundHref).toBe("");
+});
+
+test("the files of one page are checked together", async () => {
+  const lib = { language: "mochi:lib.mochi", code: "export let a = 1" };
+  const main = (code: string) => ({ language: "mochi:main.mochi", code });
+  expect(await fileProblems([lib, main('import { a } from "./lib"\nlet b = a + 1')])).toEqual([]);
+  expect(await fileProblems([lib, main('import { c } from "./lib"')])).toHaveLength(1);
+});
+
+test("reading order", () => {
+  expect(neighbours("introduction")).toMatchObject({
+    prev: { _tag: "None" },
+    next: { value: { slug: "quick-start" } },
+  });
+  expect(new Set(allPages.map(({ slug }) => pagePath(slug))).size).toBe(allPages.length);
+});

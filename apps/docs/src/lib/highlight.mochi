@@ -84,14 +84,18 @@ export let isHoverable = kind => Set.has(kind, hoverable)
 /// Plain span sentinel: `start: -1` means no byte offset (not hoverable).
 let plainSpan = (text, start) => { text, kind: "plain", start }
 
+/// The text between two tokens: space, and the comments that the lexer drops.
+let gapSpan = text =>
+  { text, kind: Str.contains("//", text) ? "comment" : "plain", start: -1 }
+
 let highlightGo = (code, tokens, i, curPos, spans) =>
   loop (j = i, pos = curPos, acc = spans) {
     switch Array.get(j, tokens) {
       | None => pos < Str.length(code)
-          ? [...acc, plainSpan(Str.slice(pos, Str.length(code), code), -1)]
+          ? [...acc, gapSpan(Str.slice(pos, Str.length(code), code))]
           : acc
       | Some(t) => let spans1 = t.span.start > pos
-          ? [...acc, plainSpan(Str.slice(pos, t.span.start, code), -1)]
+          ? [...acc, gapSpan(Str.slice(pos, t.span.start, code))]
           : acc in
         let value = t.t == "id" ? t.v : "" in
         let prevTag = switch Array.get(j - 1, tokens) {

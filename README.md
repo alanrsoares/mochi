@@ -122,6 +122,7 @@ curl -fsSL https://github.com/alanrsoares/mochi/releases/latest/download/mochi-m
 ./mochi --version
 ```
 
+Learn the language in the [manual](https://alanrsoares.github.io/mochi/docs/).
 Run the local playground with `bun run docs:dev`, or browse its
 [source](apps/docs).
 

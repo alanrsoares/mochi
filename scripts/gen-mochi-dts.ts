@@ -21,7 +21,7 @@ import { repoPath, vendorPluginsFor } from "./lib";
 const args = process.argv.slice(2);
 const check = args.includes("--check");
 const roots = args.filter((a) => !a.startsWith("--"));
-const targets = (roots.length ? roots : ["apps/docs/src"]).map((t) =>
+const targets = (roots.length ? roots : ["apps/docs/src", "apps/docs/manual"]).map((t) =>
   t.startsWith("/") ? t : repoPath(t),
 );
 
