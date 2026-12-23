@@ -67,7 +67,7 @@ uses tagged unions (`ENum`, `SLet`, `TyVar`, etc.); façades adapt them at the b
   Labelled field → the label is the runtime key; unlabelled → positional `_0`, `_1`, ….
 - **TypeExpr** kinds: `tname`, `tarrow`, `tapp`, `ttuple`, `tlist`, `tqual`
   (`Alias.Type`), `tlit`, `tunion`.
-- **isCtorName** — `/^[A-Z]/` — an identifier is a constructor iff it is capitalized.
+- **Constructor name** — `/^[A-Z]/` — an identifier is a constructor iff it is capitalized.
 
 ## Collection sigils
 
@@ -86,7 +86,7 @@ buffered pull, not to `@onrails/pattern`.
 ## Types & schemes (`packages/compiler/src/infer/types.mochi`, `packages/compiler/src/infer/schemes.mochi`)
 
 - **Type** — `var | con | arrow | record`. Constructors `tVar`, `tCon`, `tArrow`,
-  `tRecord`, `tApp` (sugar for `tCon` with args).
+  `tRecord`.
 - **Row** — `empty | rvar | extend` (`extend` carries `optional: bool`, ADR 0098).
   Constructors `rEmpty`, `rVar`, `rExtend` (optionality defaults to required). Records
   are rows; **row polymorphism** is real (open tails), not faked subtyping.

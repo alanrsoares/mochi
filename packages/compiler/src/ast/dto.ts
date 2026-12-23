@@ -345,5 +345,3 @@ export type ErrorStmt = Extract<Stmt, { kind: "error" }>;
 export type ImportName = { name: string; span: Span };
 
 export type Program = { stmts: Stmt[] };
-
-export const isCtorName = (name: string): boolean => /^[A-Z]/.test(name);

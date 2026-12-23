@@ -651,29 +651,3 @@ export const INTRINSIC_ELEMENTS: Readonly<Record<string, ElementSchema>> = {
   foreignObject: GLOBAL_SVG_ATTRS,
   marker: GLOBAL_SVG_ATTRS,
 };
-
-/** Common JSX migration and spelling mistake hints. */
-export const JSX_MISMATCH_HINTS: Readonly<Record<string, string>> = {
-  class: "In JSX, use 'className' instead of 'class'.",
-  for: "In JSX, use 'htmlFor' instead of 'for'.",
-  tabindex: "In JSX, use 'tabIndex' instead of 'tabindex'.",
-  autofocus: "In JSX, use 'autoFocus' instead of 'autofocus'.",
-  autocomplete: "In JSX, use 'autoComplete' instead of 'autocomplete'.",
-  readonly: "In JSX, use 'readOnly' instead of 'readonly'.",
-  maxlength: "In JSX, use 'maxLength' instead of 'maxlength'.",
-  minlength: "In JSX, use 'minLength' instead of 'minlength'.",
-  spellcheck: "In JSX, use 'spellCheck' instead of 'spellcheck'.",
-  contenteditable: "In JSX, use 'contentEditable' instead of 'contenteditable'.",
-  viewbox: "In JSX, use 'viewBox' instead of 'viewbox'.",
-  strokewidth: "In JSX, use 'strokeWidth' instead of 'strokewidth'.",
-  strokelinecap: "In JSX, use 'strokeLinecap' instead of 'strokelinecap'.",
-  strokelinejoin: "In JSX, use 'strokeLinejoin' instead of 'strokelinejoin'.",
-  onclick: "In JSX, event handlers are camelCase: use 'onClick' instead of 'onclick'.",
-  onchange: "In JSX, event handlers are camelCase: use 'onChange' instead of 'onchange'.",
-  oninput: "In JSX, event handlers are camelCase: use 'onInput' instead of 'oninput'.",
-  onkeydown: "In JSX, event handlers are camelCase: use 'onKeyDown' instead of 'onkeydown'.",
-  onkeyup: "In JSX, event handlers are camelCase: use 'onKeyUp' instead of 'onkeyup'.",
-  onsubmit: "In JSX, event handlers are camelCase: use 'onSubmit' instead of 'onsubmit'.",
-  onfocus: "In JSX, event handlers are camelCase: use 'onFocus' instead of 'onfocus'.",
-  onblur: "In JSX, event handlers are camelCase: use 'onBlur' instead of 'onblur'.",
-};

@@ -242,10 +242,6 @@ export const preludeVirtualSource = (): string => preludeVirtual().source;
 
 export const preludeOrigins = (): Origins => preludeVirtual().origins;
 
-/** Def Location for a prelude `Ns.member`, or null. */
-export const preludeNsMember = (ns: string, member: string): Location | null =>
-  preludeVirtual().nsMembers.get(nsKey(ns, member)) ?? null;
-
 /** Span of the field name in `target.name` (parser span covers the whole access). */
 export const fieldNameSpan = (fieldSpan: Span, name: string): Span => ({
   start: fieldSpan.end - name.length,
