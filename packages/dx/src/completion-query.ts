@@ -2,10 +2,11 @@
  * Completion answered by the self-hosted core (ADR 0120): the bootstrap symbol
  * index's scope frames for values, the bootstrap type table for record members
  * and JSX props, and the graph's export origins for `import * as` members.
- * Node-only, like `bootstrap-index.ts`.
+ * `query/completion.mochi` builds the items (ADR 0240); this file types the
+ * buffer, asks the plugins and picks the answer. Node-only.
  */
 import { resolve } from "node:path";
-import type { CompilerPlugin, CompletionItem } from "@mochi/compiler/extensions";
+import type { CompilerPlugin, CompletionItem, CompletionKind } from "@mochi/compiler/extensions";
 import {
   type CompilerGraphCache,
   type CompilerInferResult,
@@ -15,21 +16,25 @@ import {
   loadGraph,
   resolveImport,
 } from "@mochi/compiler/graph";
-import type { Row, Stmt, Ty } from "@mochi/compiler/infer/types";
-import { INTRINSIC_ELEMENTS } from "@mochi/compiler/plugins/jsx-schema";
-import { preludeEnv, preludeNamespaces } from "@mochi/compiler/prelude";
+import type { Stmt, Ty } from "@mochi/compiler/infer/types";
 import { isPreludePath } from "@mochi/compiler/prelude-virtual";
 import {
   type AttrTrigger,
   attrTriggerAt,
+  componentItems,
+  fieldItems,
   identPrefixAt,
+  intrinsicItems,
   type MemberTrigger,
+  memberItems,
   memberTriggerAt,
+  preludeMemberItems,
+  type QueryCompletionItem,
+  valueItems,
 } from "@mochi/compiler/query";
 import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
 import { type FileIndex, indexStmts, parseStmts } from "./file-index";
 import { indexModule } from "./module-index";
-import { documentSymbolsAt } from "./nav";
 
 type ReadFile = (path: string) => Promise<string>;
 
@@ -45,18 +50,21 @@ const withoutMemberSuffix = (src: string, trigger: MemberTrigger): string =>
 const rewriteJsxTagToRef = (src: string, tagStart: number, tag: string): string =>
   `${src.slice(0, tagStart)}${tag}`;
 
-const filterPrefix = (items: CompletionItem[], prefix: string): CompletionItem[] =>
-  !prefix ? items : items.filter((i) => i.label.startsWith(prefix));
+/** `kind` is an open string in the seed; the item builders only write these. */
+const toItem = ({ label, kind, detail }: QueryCompletionItem): CompletionItem => ({
+  label,
+  kind: kind as CompletionKind,
+  detail: detail._tag === "Some" ? detail.value : undefined,
+});
 
-const dedupeSort = (items: CompletionItem[]): CompletionItem[] => {
-  const seen = new Set<string>();
-  const out: CompletionItem[] = [];
-  for (const i of items) {
-    if (seen.has(i.label)) continue;
-    seen.add(i.label);
-    out.push(i);
-  }
-  return out.toSorted((a, b) => a.label.localeCompare(b.label));
+const toItems = (items: readonly QueryCompletionItem[]): CompletionItem[] => items.map(toItem);
+
+/** The items that start with `prefix`, the first of each label, by name. */
+const answer = (items: readonly CompletionItem[], prefix: string): CompletionItem[] => {
+  const byLabel = new Map<string, CompletionItem>();
+  for (const item of items)
+    if (item.label.startsWith(prefix) && !byLabel.has(item.label)) byLabel.set(item.label, item);
+  return [...byLabel.values()].toSorted((a, b) => a.label.localeCompare(b.label));
 };
 
 /** A recorded type, as the seed builds it. */
@@ -68,39 +76,10 @@ const typeAt = (types: readonly CompilerTypeAt[], offset: number): Ty | null => 
   return hit._tag === "Some" ? tyOf(hit.value) : null;
 };
 
-/** A row's fields, in declaration order. An open tail contributes none. */
-const rowFields = (row: Row): { label: string; ty: Ty }[] =>
-  row._tag === "RowExtend" ? [{ label: row.label, ty: row.fieldType }, ...rowFields(row.rest)] : [];
-
-const recordFieldItems = (ty: Ty | null): CompletionItem[] =>
-  ty?._tag !== "TyRecord"
-    ? []
-    : rowFields(ty.row).map(({ label, ty: fieldTy }) => ({
-        label,
-        kind: fieldTy._tag === "TyFn" ? "method" : "field",
-        detail: fieldTy._tag === "TyFn" ? "method" : undefined,
-      }));
-
-/** String-literal union members (and lone lits) for attr-value completion. */
-const litMembers = (ty: Ty): string[] => {
-  if (ty._tag === "TySingleton") return ty.base === "string" ? [ty.value] : [];
-  return ty._tag === "TyOneOf" ? ty.members.flatMap(litMembers) : [];
-};
-
-/** Props row of a component type `{ … } -> …`, else null. */
-const componentPropsRow = (ty: Ty | null): Row | null =>
-  ty?._tag === "TyFn" && ty.from._tag === "TyRecord" ? ty.from.row : null;
-
-/** Namespace member labels from the prelude table. */
-const preludeNamespaceMembers = (receiver: string): CompletionItem[] | null => {
-  const members = preludeNamespaces[receiver];
-  return members
-    ? Object.keys(members).map((label) => ({
-        label,
-        kind: "member" as const,
-        detail: `${receiver}.${label}`,
-      }))
-    : null;
+/** Namespace members from the prelude table, else null. */
+const preludeMembers = (receiver: string): CompletionItem[] | null => {
+  const members = preludeMemberItems(receiver);
+  return members._tag === "Some" ? toItems(members.value) : null;
 };
 
 /** `import * as Alias` members from the frozen graph's export origins. */
@@ -121,83 +100,15 @@ const importedNamespaceMembers = async (
   const target = graph.value.find((module) => module.path === targetPath);
   return !target
     ? null
-    : [...target.origins.values.keys(), ...target.origins.ctors.keys()].map((label) => ({
-        label,
-        kind: "member" as const,
-        detail: `${receiver}.${label}`,
-      }));
-};
-
-/**
- * Prelude + namespaces + types/ctors + imports + values visible at `offset`.
- * Order matters: `dedupeSort` keeps the first item per label, so an import is
- * detailed `import`, not `local`.
- */
-const valueItems = (
-  src: string,
-  stmts: readonly Stmt[],
-  idx: FileIndex,
-  offset: number,
-): CompletionItem[] => {
-  const items: CompletionItem[] = [];
-  for (const name of Object.keys(preludeEnv))
-    items.push({ label: name, kind: "value", detail: "prelude" });
-  for (const name of Object.keys(preludeNamespaces))
-    items.push({ label: name, kind: "value", detail: "namespace" });
-  for (const s of documentSymbolsAt(src)) {
-    if (s.kind !== "type" && s.kind !== "ctor") continue;
-    items.push({ label: s.name, kind: s.kind, detail: s.detail ?? s.kind });
-  }
-  for (const s of stmts) {
-    if (s._tag === "SImportNs")
-      items.push({ label: s.alias.name, kind: "value", detail: "import *" });
-    if (s._tag === "SImport")
-      for (const n of s.names) items.push({ label: n.name, kind: "value", detail: "import" });
-  }
-  for (const b of idx.bindingsAt(offset)) {
-    if (isPreludePath(b.def.path)) continue;
-    items.push({ label: b.name, kind: "value", detail: "local" });
-  }
-  return items;
-};
-
-/** Intrinsic tags complete from the generated HTML schema (ADR 0097). */
-const intrinsicAttrItems = (trigger: AttrTrigger): CompletionItem[] | null => {
-  const schema = INTRINSIC_ELEMENTS[trigger.tag];
-  if (!schema) return null;
-  if (trigger._tag === "AttrName")
-    return filterPrefix(
-      Object.keys(schema).map((label) => ({ label, kind: "field" as const, detail: "prop" })),
-      trigger.prefix,
-    );
-  const attrType = schema[trigger.attr];
-  return Array.isArray(attrType)
-    ? filterPrefix(
-        attrType.map((label) => ({ label, kind: "literal" as const, detail: trigger.attr })),
-        trigger.prefix,
-      )
-    : [];
-};
-
-/** A component's prop names, or the literal members its attr accepts. */
-const propItems = (trigger: AttrTrigger, row: Row): CompletionItem[] => {
-  const fields = rowFields(row);
-  if (trigger._tag === "AttrName")
-    return filterPrefix(
-      fields.map(({ label }) => ({ label, kind: "field" as const, detail: "prop" })),
-      trigger.prefix,
-    );
-  const field = fields.find(({ label }) => label === trigger.attr);
-  return !field
-    ? []
-    : filterPrefix(
-        litMembers(field.ty).map((label) => ({
-          label,
-          kind: "literal" as const,
-          detail: trigger.attr,
-        })),
-        trigger.prefix,
+    : toItems(
+        memberItems(receiver, [...target.origins.values.keys(), ...target.origins.ctors.keys()]),
       );
+};
+
+/** A component's props, or the values one accepts; null when `ty` is not a component. */
+const propItems = (trigger: AttrTrigger, ty: Ty | null): CompletionItem[] | null => {
+  const items = ty && componentItems(trigger, ty);
+  return items?._tag === "Some" ? toItems(items.value) : null;
 };
 
 /** One file's typed query, recovering past holes; imports bind nothing. */
@@ -243,15 +154,16 @@ const pluginMembers = (
  * Namespace, then the receiver's record fields (typed with `.prefix` cut),
  * then plugin members when the receiver has no fields.
  */
-const memberItems = (
+const membersOf = (
   trigger: MemberTrigger,
   namespace: CompletionItem[] | null,
   receiver: () => Ty | null,
   plugins: readonly CompilerPlugin[] | undefined,
 ): CompletionItem[] => {
-  if (namespace) return filterPrefix(namespace, trigger.prefix);
-  const fields = recordFieldItems(receiver());
-  return filterPrefix(fields.length > 0 ? fields : pluginMembers(trigger, plugins), trigger.prefix);
+  if (namespace) return namespace;
+  const ty = receiver();
+  const fields = ty ? toItems(fieldItems(ty)) : [];
+  return fields.length > 0 ? fields : pluginMembers(trigger, plugins);
 };
 
 /**
@@ -264,11 +176,11 @@ const jsxItems = (
   trigger: AttrTrigger,
   candidates: readonly (() => Ty | null)[],
 ): CompletionItem[] => {
-  const intrinsic = intrinsicAttrItems(trigger);
-  if (intrinsic) return intrinsic;
+  const intrinsic = intrinsicItems(trigger);
+  if (intrinsic._tag === "Some") return toItems(intrinsic.value);
   for (const candidate of candidates) {
-    const row = componentPropsRow(candidate());
-    if (row) return propItems(trigger, row);
+    const items = propItems(trigger, candidate());
+    if (items) return items;
   }
   return [];
 };
@@ -306,12 +218,15 @@ const valuesAt = (
   src: string,
   offset: number,
   idx: (stmts: readonly Stmt[]) => FileIndex | null,
-) => {
+): CompletionItem[] => {
   const stmts = parseStmts(src);
   const index = stmts && idx(stmts);
-  return !stmts || !index
-    ? []
-    : filterPrefix(valueItems(src, stmts, index, offset), identPrefixAt(src, offset));
+  if (!stmts || !index) return [];
+  const locals = index
+    .bindingsAt(offset)
+    .filter((b) => !isPreludePath(b.def.path))
+    .map((b) => b.name);
+  return answer(toItems(valueItems([...stmts], locals)), identPrefixAt(src, offset));
 };
 
 /** Single-file completion at `offset`; imports resolve nothing. */
@@ -323,19 +238,22 @@ export const completeAt = (
   const memberHit = memberTriggerAt(src, offset);
   if (memberHit._tag === "Some") {
     const member = memberHit.value;
-    return dedupeSort(
-      memberItems(
+    return answer(
+      membersOf(
         member,
-        preludeNamespaceMembers(member.receiver),
+        preludeMembers(member.receiver),
         () => singleTypeAt(withoutMemberSuffix(src, member), member.recvStart, opts.plugins),
         opts.plugins,
       ),
+      member.prefix,
     );
   }
   const jsxHit = attrTriggerAt(src, offset);
-  if (jsxHit._tag === "Some")
-    return dedupeSort(jsxItems(jsxHit.value, singleTagTypes(src, jsxHit.value, opts.plugins)));
-  return dedupeSort(valuesAt(src, offset, (stmts) => indexStmts("<complete>", stmts)));
+  if (jsxHit._tag === "Some") {
+    const jsx = jsxHit.value;
+    return answer(jsxItems(jsx, singleTagTypes(src, jsx, opts.plugins)), jsx.prefix);
+  }
+  return valuesAt(src, offset, (stmts) => indexStmts("<complete>", stmts));
 };
 
 /**
@@ -372,12 +290,15 @@ export const moduleCompleteAt = async (
   if (memberHit._tag === "Some") {
     const member = memberHit.value;
     const namespace =
-      preludeNamespaceMembers(member.receiver) ??
+      preludeMembers(member.receiver) ??
       (await importedNamespaceMembers(path, src, member.receiver, readFile));
     const receiver = namespace
       ? null
       : await graphTypeAt(path, withoutMemberSuffix(src, member), member.recvStart, readFile, opts);
-    return dedupeSort(memberItems(member, namespace, () => receiver, opts.plugins));
+    return answer(
+      membersOf(member, namespace, () => receiver, opts.plugins),
+      member.prefix,
+    );
   }
   const jsxHit = attrTriggerAt(src, offset);
   if (jsxHit._tag === "Some") {
@@ -386,7 +307,7 @@ export const moduleCompleteAt = async (
     // the bare tag reference. The single-file answers cover a graph that
     // cannot type the buffer at all.
     const atUse = await graphTypeAt(path, src, jsx.tagStart + 1, readFile, opts);
-    const atRef = componentPropsRow(atUse)
+    const atRef = propItems(jsx, atUse)
       ? null
       : await graphTypeAt(
           path,
@@ -395,10 +316,11 @@ export const moduleCompleteAt = async (
           readFile,
           opts,
         );
-    return dedupeSort(
+    return answer(
       jsxItems(jsx, [() => atUse, () => atRef, ...singleTagTypes(src, jsx, opts.plugins)]),
+      jsx.prefix,
     );
   }
   const idx = await indexModule(path, src, readFile);
-  return dedupeSort(valuesAt(src, offset, () => idx));
+  return valuesAt(src, offset, () => idx);
 };

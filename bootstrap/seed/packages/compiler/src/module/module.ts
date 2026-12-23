@@ -39,6 +39,7 @@ import { loadGraphWith } from "./load";
 import { emitTsGraph } from "./ts-graph";
 import { mergeMap, typeGraphFrom } from "./type-module";
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph";
+import * as CompletionQuery from "../query/completion";
 import * as HoverQuery from "../query/hover";
 import * as OutlineQuery from "../query/outline";
 import * as ScopeQuery from "../query/scope";

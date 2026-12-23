@@ -116,6 +116,7 @@ const MODULES = [
   "packages/compiler/src/query/hover",
   "packages/compiler/src/query/outline",
   "packages/compiler/src/query/trigger",
+  "packages/compiler/src/query/completion",
   "packages/compiler/src/query/unused",
   "packages/compiler/src/module/load",
   "packages/compiler/src/module/type-module",

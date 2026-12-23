@@ -70,6 +70,12 @@ const SYNTAX_EXPORTS = [
   "memberTriggerAt",
   "attrTriggerAt",
   "identPrefixAt",
+  "componentItems",
+  "fieldItems",
+  "intrinsicItems",
+  "memberItems",
+  "preludeMemberItems",
+  "valueItems",
 ] as const;
 
 // `--check` re-emits into a temp directory and diffs against the committed
@@ -297,6 +303,17 @@ writeFileSync(
           {
             file: "packages/compiler/src/query/trigger.ts",
             names: ["memberTriggerAt", "attrTriggerAt", "identPrefixAt"],
+          },
+          {
+            file: "packages/compiler/src/query/completion.ts",
+            names: [
+              "componentItems",
+              "fieldItems",
+              "intrinsicItems",
+              "memberItems",
+              "preludeMemberItems",
+              "valueItems",
+            ],
           },
         ],
       },

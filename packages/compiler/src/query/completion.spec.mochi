@@ -1,0 +1,111 @@
+import { assertEq, test, testEach } from "@mochi/test"
+import { lex } from "../lexer/lexer.mochi"
+import { parse } from "../parser/parser.mochi"
+import {
+  RowEmpty,
+  RowExtend,
+  RowVar,
+  TyOneOf,
+  tArrow,
+  tLit,
+  tPrim,
+  tRecord
+} from "../infer/types.mochi"
+import {
+  componentItems,
+  fieldItems,
+  intrinsicItems,
+  memberItems,
+  preludeMemberItems,
+  valueItems
+} from "./completion.mochi"
+import { AttrName, AttrValue } from "./trigger.mochi"
+
+let labels = Array.map(i => i.label)
+
+let tone = TyOneOf([tLit("rose"), TyOneOf([tLit("amber")])])
+let toString = tArrow(tPrim("number"), tPrim("string"))
+let row = RowExtend(
+  "tone",
+  tone,
+  true,
+  RowExtend("onPick", toString, false, RowVar(7))
+)
+let component = tArrow(tRecord(row), tPrim("Element"))
+
+test("a record's fields keep their order, a function is a method", () => {
+  assertEq(
+    [
+      { label: "tone", kind: "field", detail: None },
+      { label: "onPick", kind: "method", detail: Some("method") }
+    ],
+    fieldItems(tRecord(row))
+  );
+  assertEq([], fieldItems(tRecord(RowEmpty)));
+  assertEq([], fieldItems(tPrim("string")))
+})
+
+testEach("a component completes its props and their string literals", [
+  (AttrName("Badge", "", 0), Some(["tone", "onPick"])),
+  (AttrValue("Badge", "tone", "", 0), Some(["rose", "amber"])),
+  (AttrValue("Badge", "onPick", "", 0), Some([])),
+  (AttrValue("Badge", "nope", "", 0), Some([]))
+], ((trigger, want)) =>
+  assertEq(want, componentItems(trigger, component) |> Option.map(labels)))
+
+test("a type that is not a component has no props", () => {
+  assertEq(None, componentItems(AttrName("B", "", 0), tone));
+  assertEq(None, componentItems(AttrName("B", "", 0), toString))
+})
+
+testEach("an intrinsic tag completes from the HTML schema", [
+  (AttrValue("button", "type", "", 0), Some(["button", "submit", "reset"])),
+  (AttrValue("button", "onClick", "", 0), Some([])),
+  (AttrValue("button", "nope", "", 0), Some([])),
+  (AttrValue("Badge", "type", "", 0), None),
+  (AttrName("Badge", "", 0), None)
+], ((trigger, want)) =>
+  assertEq(want, intrinsicItems(trigger) |> Option.map(labels)))
+
+test("a namespace member is detailed with its receiver", () => {
+  assertEq(
+    [{ label: "a", kind: "member", detail: Some("M.a") }],
+    memberItems("M", ["a"])
+  );
+  assertEq(
+    Some(true),
+    preludeMemberItems("Task")
+      |> Option.map(ms => Array.contains("map", labels(ms)))
+  );
+  assertEq(None, preludeMemberItems("constructor"))
+})
+
+let details = (label, items) =>
+  items
+    |> Array.filter(i => i.label == label)
+    |> Array.map(i => (i.kind, i.detail))
+
+let parsed = src => switch lex(src) |> Result.flatMap(parse) {
+  | Ok(stmts) => stmts
+  | Err(_) => []
+}
+
+test("an import comes before the local of the same name", () =>
+  let items = valueItems(
+    parsed(
+      "import { a } from \"./m\"\nimport * as M from \"./n\"\ntype T = A | B(x: number)"
+    ),
+    ["a", "z"]
+  ) in
+    do {
+      assertEq(
+        [("value", Some("import")), ("value", Some("local"))],
+        details("a", items)
+      );
+      assertEq([("value", Some("import *"))], details("M", items));
+      assertEq([("type", Some("type"))], details("T", items));
+      assertEq([("ctor", Some("T"))], details("B", items));
+      assertEq([("value", Some("local"))], details("z", items));
+      assertEq([("value", Some("prelude"))], details("abs", items));
+      assertEq([("value", Some("namespace"))], details("Task", items))
+    })
