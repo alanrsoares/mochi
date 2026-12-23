@@ -7,8 +7,10 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import {
   encodeShareParam,
+  keepDraft,
   loadSharedCode,
   persistSource,
+  readDraft,
   readInitialCode,
 } from "../lib/playground/session";
 
@@ -17,6 +19,10 @@ const URL_SYNC_DEBOUNCE_MS = 360;
 export type PlaygroundSource = {
   code: string;
   setCode: (code: string) => void;
+  /** The user's own code that `replaceCode` or a link replaced last. */
+  draft: string | null;
+  /** Show other code, and keep the present code as the draft when it is the user's own. */
+  replaceCode: (next: string) => void;
   /** False until the `?code=` bootstrap settles — gate compiles/persistence on it. */
   bootstrapped: boolean;
   /** Encode `source` into the address bar (replaceState); resolves when done. */
@@ -26,14 +32,22 @@ export type PlaygroundSource = {
 export function usePlaygroundSource(): PlaygroundSource {
   const [code, setCode] = useState(readInitialCode);
   const [bootstrapped, setBootstrapped] = useState(false);
+  const [draft, setDraft] = useState(readDraft);
   const urlSeq = useRef(0);
+
+  const replaceCode = (next: string): void => {
+    if (next === code) return;
+    keepDraft(code);
+    setDraft(readDraft());
+    setCode(next);
+  };
 
   // Restore share payload from `?code=` once (async gzip decode).
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
       const shared = await loadSharedCode(window.location.search);
-      if (!cancelled && shared !== null) setCode(shared);
+      if (!cancelled && shared !== null) replaceCode(shared);
       if (!cancelled) setBootstrapped(true);
     };
     void run();
@@ -64,5 +78,5 @@ export function usePlaygroundSource(): PlaygroundSource {
     return () => window.clearTimeout(id);
   }, [bootstrapped, code, syncShareUrl]);
 
-  return { code, setCode, bootstrapped, syncShareUrl };
+  return { code, setCode, draft, replaceCode, bootstrapped, syncShareUrl };
 }

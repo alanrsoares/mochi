@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { compile, compileTargets } from "@mochi/compiler";
+import { compileTargets } from "@mochi/compiler";
 import { preactDtsTypeNames } from "@mochi/plugin-preact";
 import { readRepo } from "@mochi/test-support";
-import { match } from "@onrails/pattern";
-import { isErr, unwrapOk } from "@onrails/result";
 import { pretty } from "../pretty";
-import { compileSyncTask } from "./compiler";
+import type { CompileWorkerRequest } from "./compile.worker";
+import { compileSyncTask } from "./compile-sync";
+import { createPlaygroundCompiler } from "./compiler";
 
 const read = (p: string): string => readRepo(import.meta.url, p);
 
@@ -53,24 +53,39 @@ describe("playground compile Task (ADR 0006)", () => {
     expect("diagnostics" in result.error ? result.error.diagnostics?.length : 0).toBeGreaterThan(0);
     expect(result.error.ms).toBeGreaterThanOrEqual(0);
   });
+});
 
-  test("compile.mochi façade maps emit through Task.map", async () => {
-    const src = read("apps/docs/src/lib/playground/compile.mochi");
-    expect(isErr(compile(src))).toBe(false);
-    const js = unwrapOk(compile(src))
-      .replace(/^import .*$/gm, "")
-      .replace(/^export /gm, "");
-    const api = new Function("match", "compileSync", `${js}\nreturn { runCompile, jsOf };`)(
-      match,
-      compileSyncTask,
-    ) as {
-      runCompile: (s: string) => Promise<unknown>;
-      jsOf: (s: string) => () => Promise<{ _tag: string; value?: string }>;
-    };
-    const ran = (await api.runCompile("let n = 2\n")) as { _tag: string };
-    expect(ran._tag).toBe("Ok");
-    const jsOnly = await api.jsOf("let n = 2\n")();
-    expect(jsOnly._tag).toBe("Ok");
-    expect(jsOnly.value).toContain("const n = 2");
-  });
+test("a program that does not finish ends its worker, and the next compile gets a new one", async () => {
+  const workers: string[] = [];
+  class StuckWorker {
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    constructor() {
+      workers.push("start");
+    }
+    postMessage({ id }: CompileWorkerRequest) {
+      queueMicrotask(() =>
+        this.onmessage?.(
+          new MessageEvent("message", {
+            data: workers.length === 1 ? { id, running: true } : { id, result: { _tag: "Ok" } },
+          }),
+        ),
+      );
+    }
+    terminate() {
+      workers.push("end");
+    }
+  }
+  const { Worker } = globalThis;
+  Object.assign(globalThis, { Worker: StuckWorker });
+  try {
+    const compiler = createPlaygroundCompiler(10);
+    expect(await compiler.compile("loop")()).toMatchObject({
+      _tag: "Err",
+      error: { message: expect.stringContaining("did not finish") },
+    });
+    expect((await compiler.compile("fixed")())._tag).toBe("Ok");
+    expect(workers).toEqual(["start", "end", "start"]);
+  } finally {
+    Object.assign(globalThis, { Worker });
+  }
 });

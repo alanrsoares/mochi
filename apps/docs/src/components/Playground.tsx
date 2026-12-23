@@ -1,14 +1,18 @@
-import { type Diagnostic, formatError } from "@mochi/compiler";
-import { format } from "@mochi/dx/format";
-import { isErr, unwrapOk } from "@onrails/result";
+import type { Diagnostic } from "@mochi/compiler";
+import { lineCol } from "@mochi/compiler/span";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { presetEntries } from "../lib/playground/presets.mochi";
 import { clearPreview, renderPreview } from "../lib/playground/preview";
-import { persistAutorun, readAutorun } from "../lib/playground/session";
+import {
+  markedRun,
+  persistAutorun,
+  readAutorun,
+  takeUnfinishedRun,
+} from "../lib/playground/session";
 import { EditorInput, EditorMirror, PaneTab } from "../ui/primitives.mochi";
 import { HighlightedCode } from "./HighlightedCode.mochi";
 import { Icon } from "./Icon";
-import { PlaygroundProblems } from "./PlaygroundProblems.mochi";
+import { PlaygroundProblems, type Problem } from "./PlaygroundProblems.mochi";
 import { PlaygroundExamples, PlaygroundRight } from "./PlaygroundRight.mochi";
 import { PlaygroundView } from "./PlaygroundView.mochi";
 import { playgroundStatus, usePlaygroundCompile } from "./use-playground-compile";
@@ -59,12 +63,31 @@ const RESULT_VIEWS = [
   { id: "problems", label: "Problems", icon: "circle-alert" },
 ] as const;
 
+const SPLIT_MIN = 30;
+const SPLIT_MAX = 70;
+const clampSplit = (pct: number): number => Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, pct));
+
+const problemOf = (d: Diagnostic, code: string): Problem => {
+  const at = d.span ? lineCol(code, d.span.start) : null;
+  return {
+    message: d.message,
+    where: at ? `Line ${at.line}, column ${at.col}` : "",
+    notes: [
+      ...(d.help ? [d.help] : []),
+      ...(d.suggestions ?? []).map((s) => s.title ?? `Replace with ${s.replaceWith}`),
+    ],
+    start: d.span?.start ?? 0,
+    end: d.span?.end ?? 0,
+  };
+};
+
 const diagSpans = (diags: readonly Diagnostic[]): { start: number; end: number }[] =>
   diags.flatMap((d) => (d.span ? [{ start: d.span.start, end: d.span.end }] : []));
 
 export function Playground() {
-  const { code, setCode, bootstrapped, syncShareUrl } = usePlaygroundSource();
-  const [autoRun, setAutoRun] = useState(readAutorun);
+  const { code, setCode, draft, replaceCode, bootstrapped, syncShareUrl } = usePlaygroundSource();
+  const [unfinished] = useState(takeUnfinishedRun);
+  const [autoRun, setAutoRun] = useState(() => !unfinished && readAutorun());
   const {
     outputJs,
     outputTs,
@@ -89,7 +112,8 @@ export function Playground() {
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const mirrorRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLPreElement>(null);
-  const dragging = useRef(false);
+  /** Escape was the last key, so Tab leaves the editor. */
+  const tabLeaves = useRef(false);
   const [activeLine, setActiveLine] = useState(1);
   const [scrollTop, setScrollTop] = useState(0);
   const [lineHeight, setLineHeight] = useState(EDITOR_LINE_HEIGHT);
@@ -130,17 +154,17 @@ export function Playground() {
       clearPreview(el);
       return;
     }
-    renderPreview(el, outputJs);
+    markedRun(() => renderPreview(el, outputJs));
     return () => clearPreview(el);
   }, [diagnostics, activeTab, outputJs]);
 
-  const handleFormat = useCallback(() => {
-    const res = format(code);
-    if (!isErr(res)) {
-      setCode(unwrapOk(res));
-      setFormatNotice(true);
-      setTimeout(() => setFormatNotice(false), 1800);
-    }
+  const handleFormat = useCallback(async () => {
+    const { format } = await import("@mochi/dx/format");
+    const formatted = format(code);
+    if (formatted._tag === "Err") return;
+    setCode(formatted.value);
+    setFormatNotice(true);
+    setTimeout(() => setFormatNotice(false), 1800);
   }, [code, setCode]);
 
   useEffect(() => {
@@ -151,32 +175,12 @@ export function Playground() {
         evaluate(code);
       } else if (e.key === "s" || e.key === "S") {
         e.preventDefault();
-        handleFormat();
+        void handleFormat();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [code, evaluate, handleFormat]);
-
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      if (!dragging.current || !splitRef.current) return;
-      const rect = splitRef.current.getBoundingClientRect();
-      const pct = ((e.clientX - rect.left) / rect.width) * 100;
-      setSplitPct(Math.min(70, Math.max(30, pct)));
-    };
-    const onUp = () => {
-      dragging.current = false;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, []);
 
   const handleShare = () => {
     void (async () => {
@@ -193,12 +197,24 @@ export function Playground() {
 
   const handlePresetSelect = (e: Event) => {
     const key = (e.target as HTMLSelectElement).value;
-    const preset = presetEntries.find(([k]) => k === key)?.[1];
-    if (preset) {
-      setCode(preset.code);
-      setActiveTab("preview");
-      setMobilePane("result");
-    }
+    const next = presetEntries.find(([k]) => k === key)?.[1].code ?? draft;
+    if (next === null) return;
+    replaceCode(next);
+    setActiveTab("preview");
+    setMobilePane("result");
+  };
+
+  const goToProblem = ({ start, end }: Problem): void => {
+    setMobilePane("code");
+    // After the render that shows the editor on a phone.
+    requestAnimationFrame(() => {
+      const el = editorRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start, end);
+      el.scrollTop = (lineCol(code, start).line - 1) * lineHeight - el.clientHeight / 2;
+      syncCursor(el);
+    });
   };
 
   const problemCount = diagnostics.length;
@@ -356,13 +372,11 @@ export function Playground() {
         )}
       </div>
     ) : activeTab === "problems" ? (
-      <div className="p-4 sm:p-6">
-        <PlaygroundProblems
-          hasProblems={diagnostics.length > 0}
-          hasRun={compileMs !== null}
-          diagnosticsFormatted={diagnostics.map((d) => formatError(d, code)).join("\n\n")}
-        />
-      </div>
+      <PlaygroundProblems
+        problems={diagnostics.map((d) => problemOf(d, code))}
+        hasRun={compileMs !== null}
+        onSelect={goToProblem}
+      />
     ) : null;
 
   return (
@@ -378,7 +392,7 @@ export function Playground() {
         evaluate(code);
         if (!window.matchMedia("(min-width: 1024px)").matches) setMobilePane("result");
       }}
-      onFormat={handleFormat}
+      onFormat={() => void handleFormat()}
       onShare={handleShare}
       body={
         <>
@@ -449,7 +463,9 @@ export function Playground() {
                       syncCursor(el);
                     }}
                     onKeyDown={(e: KeyboardEvent) => {
-                      if (e.key !== "Tab") return;
+                      const leaves = tabLeaves.current || e.shiftKey;
+                      tabLeaves.current = e.key === "Escape";
+                      if (e.key !== "Tab" || leaves) return;
                       e.preventDefault();
                       const el = e.target as HTMLTextAreaElement;
                       const start = el.selectionStart;
@@ -477,23 +493,39 @@ export function Playground() {
                     autoComplete="off"
                     autoCorrect="off"
                     ariaLabel="Mochi source"
+                    aria-describedby="editor-keys"
                   />
+                  <p id="editor-keys" className="sr-only">
+                    Tab makes an indent. To leave the editor, press Escape and then Tab.
+                  </p>
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              aria-label="Resize editor"
-              className="hidden w-2 shrink-0 cursor-col-resize items-center justify-center border-0 bg-peach p-0 hover:bg-fur/20 lg:flex"
-              onMouseDown={() => {
-                dragging.current = true;
-                document.body.style.cursor = "col-resize";
-                document.body.style.userSelect = "none";
+            <hr
+              aria-label="Editor width"
+              aria-orientation="vertical"
+              aria-valuemin={SPLIT_MIN}
+              aria-valuemax={SPLIT_MAX}
+              aria-valuenow={Math.round(splitPct)}
+              tabIndex={0}
+              className="m-0 hidden h-auto w-2 shrink-0 cursor-col-resize touch-none items-center justify-center border-0 bg-peach before:h-8 before:w-1 before:rounded-full before:bg-line-strong hover:bg-fur/20 focus-visible:bg-fur lg:flex"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
               }}
-            >
-              <span className="h-8 w-1 rounded-full bg-line-strong" />
-            </button>
+              onPointerMove={(e) => {
+                const rect = splitRef.current?.getBoundingClientRect();
+                if (!rect || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                setSplitPct(clampSplit(((e.clientX - rect.left) / rect.width) * 100));
+              }}
+              onKeyDown={(e) => {
+                const step = { ArrowLeft: -5, ArrowRight: 5, Home: -100, End: 100 }[e.key];
+                if (step === undefined) return;
+                e.preventDefault();
+                setSplitPct((pct) => clampSplit(pct + step));
+              }}
+            />
 
             <div
               className={`${mobilePane === "result" ? "flex" : "hidden"} min-h-0 min-w-0 flex-1 lg:flex`}
@@ -504,6 +536,7 @@ export function Playground() {
                 labelledBy={`result-tab-${activeTab}`}
                 examples={
                   <PlaygroundExamples
+                    hasDraft={draft !== null}
                     onPreset={handlePresetSelect as () => void}
                     presetKey={presetEntries.find(([, p]) => p.code === code)?.[0] ?? ""}
                     presetOptions={presetEntries.map(([key, p]) => (
@@ -515,6 +548,12 @@ export function Playground() {
                 }
                 pane={
                   <>
+                    {unfinished && compileMs === null ? (
+                      <p role="status" className="border-line border-b bg-peach px-4 py-3 text-sm">
+                        This program did not finish the last time, so auto-run is off. Look for a
+                        loop that has no end, then select Run.
+                      </p>
+                    ) : null}
                     {outputSource !== null && outputSource !== code ? (
                       <p role="status" className="border-line border-b bg-peach px-4 py-3 text-sm">
                         {autoRun

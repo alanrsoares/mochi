@@ -1,59 +1,40 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { compile } from "@mochi/compiler";
 import { readRepo } from "@mochi/test-support";
-import { match } from "@onrails/pattern";
 import { unwrapOk } from "@onrails/result";
+import { type Html, h, toHtml } from "../../manual/html";
+import type { Props } from "./PlaygroundProblems.mochi";
 
-type ProblemProps = { diagnosticsFormatted: string; hasProblems: boolean; hasRun: boolean };
-type ProblemVNode = { tag: unknown; props: unknown; children: unknown };
+// The component gets its `h` from Vite, so the test gives it one that makes a string.
+const js = unwrapOk(
+  compile(readRepo(import.meta.url, "apps/docs/src/components/PlaygroundProblems.mochi")),
+)
+  .replace(/^import .*$/gm, "")
+  .replace(/^export /gm, "");
+const PlaygroundProblems = new Function("h", `${js}\nreturn PlaygroundProblems;`)(h) as (
+  props: Props,
+) => Html;
+const show = (props: Partial<Props>): string =>
+  toHtml(PlaygroundProblems({ problems: [], hasRun: true, onSelect: () => undefined, ...props }));
 
-const loadMochiApi = () => {
-  const source = readRepo(import.meta.url, "apps/docs/src/components/PlaygroundProblems.mochi");
-  const js = unwrapOk(compile(source))
-    .replace(/^import .*$/gm, "")
-    .replace(/^export /gm, "");
-  const h = (tag: unknown, props: unknown, children: unknown) => ({ tag, props, children });
-  const DiagBox = "DiagBox";
-  return new Function("match", "h", "DiagBox", `${js}\nreturn { PlaygroundProblems };`)(
-    match,
-    h,
-    DiagBox,
-  ) as {
-    PlaygroundProblems: (props: ProblemProps) => ProblemVNode;
-  };
-};
+test("a problem with a place is a button, with its notes", () => {
+  const at = { message: "unbound x", where: "Line 1, column 5", notes: ["Did you mean y?"] };
+  const html = show({ problems: [{ ...at, start: 4, end: 5 }] });
+  expect(html).toContain("<button");
+  for (const text of ["unbound x", "Line 1, column 5", "Did you mean y?"]) {
+    expect(html).toContain(text);
+  }
+});
 
-describe("PlaygroundProblems.mochi", () => {
-  const api = loadMochiApi();
-
-  test("renders diagnostics box when hasProblems is true", () => {
-    const vnode = api.PlaygroundProblems({
-      diagnosticsFormatted: "line 1: unbound x",
-      hasProblems: true,
-      hasRun: true,
-    });
-    expect(vnode.tag).toBe("DiagBox");
-    expect(vnode.children).toEqual([
-      { tag: "div", props: { className: "mb-1 font-bold" }, children: ["Compilation problems"] },
-      "line 1: unbound x",
-    ]);
+test("a problem with no place is only text", () => {
+  const html = show({
+    problems: [{ message: "did not finish", where: "", notes: [], start: 0, end: 0 }],
   });
+  expect(html).toContain("did not finish");
+  expect(html).not.toContain("<button");
+});
 
-  test("renders no problems message when hasProblems is false", () => {
-    const vnode = api.PlaygroundProblems({
-      diagnosticsFormatted: "",
-      hasProblems: false,
-      hasRun: true,
-    });
-    expect(vnode.tag).toBe("p");
-    expect(vnode.children).toEqual(["No compilation problems."]);
-  });
-  test("does not report a clean compile before running", () => {
-    const vnode = api.PlaygroundProblems({
-      diagnosticsFormatted: "",
-      hasProblems: false,
-      hasRun: false,
-    });
-    expect(vnode.children).toEqual(["Run your source to check for problems."]);
-  });
+test("an empty list tells whether the source has run", () => {
+  expect(show({})).toContain("No problems.");
+  expect(show({ hasRun: false })).toContain("Run your source to check for problems.");
 });

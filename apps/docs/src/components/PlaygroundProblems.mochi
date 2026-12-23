@@ -1,17 +1,55 @@
 "use open"
 
-import { DiagBox } from "../ui/primitives"
+/// `where` is "" for a problem that has no place in the source.
+export type Problem = {
+  message: string,
+  where: string,
+  notes: [string],
+  start: number,
+  end: number
+}
 
-type Props = { diagnosticsFormatted: string, hasProblems: bool, hasRun: bool }
+export type Props = {
+  problems: [Problem],
+  hasRun: bool,
+  onSelect: Problem -> ()
+}
+
+let Details = props =>
+  <>
+    <span className="block font-semibold text-ink">
+      {props.problem.message}
+    </span>
+    {map(
+      note => <span className="mt-1 block text-mute">{note}</span>,
+      props.problem.notes
+    )}
+  </>
+
+let Item = props =>
+  <li>
+    {props.problem.where == ""
+      ? <div className="px-4 py-3"><Details problem={props.problem} /></div>
+      : <button
+        type="button"
+        onClick={_ => props.onSelect(props.problem)}
+        className="block w-full px-4 py-3 text-left transition-colors hover:bg-fur-tint focus-visible:outline-2 focus-visible:outline-fur focus-visible:outline-offset-[-2px]"
+      >
+        <span className="mb-1 block font-mono text-fur-deep text-xs">
+          {props.problem.where}
+        </span>
+        <Details problem={props.problem} />
+      </button>}
+  </li>
 
 export let PlaygroundProblems : Props -> VNode = props =>
-  props.hasProblems
-    ? <DiagBox className="max-h-none">
-      <div className="mb-1 font-bold">{"Compilation problems"}</div>
-      {props.diagnosticsFormatted}
-    </DiagBox>
-    : <p className="text-mute text-sm">
-      {props.hasRun
-        ? "No compilation problems."
-        : "Run your source to check for problems."}
+  Array.length(props.problems) > 0
+    ? <ul className="divide-y divide-line border-line border-b text-sm">
+      {map(
+        problem => <Item problem={problem} onSelect={props.onSelect} />,
+        props.problems
+      )}
+    </ul>
+    : <p className="px-4 py-6 text-mute text-sm">
+      {props.hasRun ? "No problems." : "Run your source to check for problems."}
     </p>
