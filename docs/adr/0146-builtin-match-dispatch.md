@@ -4,6 +4,7 @@
 - **Date:** 2026-10-03
 - **Source:** issue #179
 - **Amends:** ADR 0113 for eligible builtin matches.
+- **Amended by:** [ADR 0259](0259-a-tail-match-on-result-or-option-is-a-switch.md) (only in expression position)
 
 ## Context
 

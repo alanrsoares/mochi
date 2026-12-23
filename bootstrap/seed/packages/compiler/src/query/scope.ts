@@ -25,7 +25,6 @@ import {
   _Map_get,
   _Map_keys,
   _Map_values,
-  _Option_match,
   _compare,
   _compareFieldNames,
   _compareFirstKey,
@@ -127,15 +126,21 @@ const bindingNamed$ = (
           ? [idx.top.ctors, prelude.ctors]
           : [idx.fields])(space);
   return _Array_head(
-    _Array_flatMap(
-      (scope: Map<string, Loc>) =>
-        _Option_match(
-          _Map_get(name, scope),
-          () => [] as Binding[],
-          (def) => [bindingAt(space, name, def)],
-        ),
-      scopes,
-    ),
+    _Array_flatMap((scope: Map<string, Loc>) => {
+      const $match = _Map_get(name, scope);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: def } = $match;
+          return [bindingAt(space, name, def)];
+        }
+        case "None": {
+          return [] as Binding[];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }, scopes),
   );
 };
 /**
@@ -146,15 +151,21 @@ export const bindingNamed: _Curry<
   Option<Binding>
 > = _curry(4, bindingNamed$);
 const valuesIn: (scope: Map<string, Loc>) => [string, Binding][] = (scope: Map<string, Loc>) =>
-  _Array_flatMap(
-    (name: string) =>
-      _Option_match(
-        _Map_get(name, scope),
-        () => [] as [string, Binding][],
-        (def) => [_tuple(name, bindingAt("value", name, def))],
-      ),
-    _Map_keys(scope),
-  );
+  _Array_flatMap((name: string) => {
+    const $match = _Map_get(name, scope);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: def } = $match;
+        return [_tuple(name, bindingAt("value", name, def))];
+      }
+      case "None": {
+        return [] as [string, Binding][];
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  }, _Map_keys(scope));
 const bindingsAt$ = (idx: SymIndex, prelude: Origins, offset: number): Binding[] => {
   const locals: Map<string, Loc>[] = map(
     (f: ScopeFrame) => f.binds,

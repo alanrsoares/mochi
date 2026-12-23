@@ -143,22 +143,34 @@ const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
  * and takes every eligible function; the TS backend's hook answers `None` for
  * a binding it cannot annotate strict-clean.
  */
-const rawTwinAllowed = (ctx: GCtx, name: string, value: Expr): boolean =>
-  _Option_match(
-    ctx.annotateRaw,
-    () => true,
-    (h) => _Option_isSome(h(name, value)),
-  );
+const rawTwinAllowed = (ctx: GCtx, name: string, value: Expr): boolean => {
+  const $match = ctx.annotateRaw;
+  switch ($match._tag) {
+    case "None": {
+      return true;
+    }
+    case "Some": {
+      const { value: h } = $match;
+      return _Option_isSome(h(name, value));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Register a raw twin for every eligible top-level function. The raw name
  * goes through `tempName`, so it cannot capture a bound name or value ref.
  */
-const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number): GCtx =>
-  _Option_match(
-    _Array_get(i, stmts),
-    () => ctx,
-    (s) =>
-      ((_v) =>
+const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number): GCtx => {
+  const $match = _Array_get(i, stmts);
+  switch ($match._tag) {
+    case "None": {
+      return ctx;
+    }
+    case "Some": {
+      const { value: s } = $match;
+      return ((_v) =>
         _v[0]._tag === "SLet" &&
         _v[1]._tag === "Some" &&
         (([{ name, value }, { value: n }]) => rawTwinAllowed(ctx, name, value))(
@@ -178,8 +190,13 @@ const withRawTwins = (ctx: GCtx, locals: Set<string>, stmts: Stmt[], i: number):
                 Extract<[Stmt, Option<number>][1], { _tag: "Some" }>,
               ],
             )
-          : withRawTwins(ctx, locals, stmts, i + 1))(_tuple(s, rawArityOf(locals, s))),
-  );
+          : withRawTwins(ctx, locals, stmts, i + 1))(_tuple(s, rawArityOf(locals, s)));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const genStmt = (ctx: GCtx, s: Stmt): string => {
   const $match = s;
   switch ($match._tag) {
@@ -248,12 +265,21 @@ ${head}_curry(${show(arity)}, ${raw});`)(
     }
   }
 };
-const genStmtAllFrom = (ctx: GCtx, stmts: Stmt[], i: number): string[] =>
-  _Option_match(
-    _Array_get(i, stmts),
-    () => [] as string[],
-    (s) => _Array_prepend(genStmt(ctx, s), genStmtAllFrom(ctx, stmts, i + 1)),
-  );
+const genStmtAllFrom = (ctx: GCtx, stmts: Stmt[], i: number): string[] => {
+  const $match = _Array_get(i, stmts);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: s } = $match;
+      return _Array_prepend(genStmt(ctx, s), genStmtAllFrom(ctx, stmts, i + 1));
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * What the program's names decide, before the raw twins: ctor keys, the names
  * it binds and reads, and the operator aliases. `caller`: the module reads

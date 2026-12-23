@@ -254,12 +254,21 @@ const stmtWordErrs: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
     case "SType": {
       const { ctors } = $match;
       return _Array_flatMap(
-        (field: CtorField) =>
-          _Option_match(
-            field.name,
-            () => [] as PErr[],
-            (name) => reservedWord(name, typeSpan(field.fieldType)),
-          ),
+        (field: CtorField) => {
+          const $match$ = field.name;
+          switch ($match$._tag) {
+            case "Some": {
+              const { value: name } = $match$;
+              return reservedWord(name, typeSpan(field.fieldType));
+            }
+            case "None": {
+              return [] as PErr[];
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
         _Array_flatMap((c: Ctor) => c.fields, ctors),
       );
     }

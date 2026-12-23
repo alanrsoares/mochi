@@ -149,19 +149,27 @@ const resolveLetParamsFrom = (keys: string[], st: St): TypeAt[] =>
       : _v.length >= 1
         ? (([k, ...rest]) =>
             ((tail) =>
-              ((uses: Ty[]) =>
-                _Option_match(
-                  _Array_get(0, uses),
-                  () => tail,
-                  (first) =>
-                    allSameConcrete(showType(first), uses)
+              ((uses: Ty[]) => {
+                const $match = _Array_get(0, uses);
+                switch ($match._tag) {
+                  case "None": {
+                    return tail;
+                  }
+                  case "Some": {
+                    const { value: first } = $match;
+                    return allSameConcrete(showType(first), uses)
                       ? _Option_match(
                           _Map_get(k, st.letSpans),
                           () => tail,
                           (span) => _Array_prepend({ span: span, ty: first, sym: None }, tail),
                         )
-                      : tail,
-                ))(map((t: Ty) => zonk(t, st), _Map_getOr([] as Ty[], k, st.letUses))))(
+                      : tail;
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              })(map((t: Ty) => zonk(t, st), _Map_getOr([] as Ty[], k, st.letUses))))(
               resolveLetParamsFrom(rest, st) as TypeAt[],
             ))(_v)
         : (() => {
@@ -338,12 +346,21 @@ export const inferProgram: _Curry<
 > = _curry(6, inferProgram$);
 const takeScheme: <A, B>(name: A, env: Map<A, B>, acc: Map<A, B>) => Map<A, B> = _curry(
   3,
-  <A, B>(name: A, env: Map<A, B>, acc: Map<A, B>) =>
-    _Option_match(
-      _Map_get(name, env),
-      () => acc,
-      (sc) => _Map_set(name, sc, acc),
-    ),
+  <A, B>(name: A, env: Map<A, B>, acc: Map<A, B>) => {
+    const $match = _Map_get(name, env);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: sc } = $match;
+        return _Map_set(name, sc, acc);
+      }
+      case "None": {
+        return acc;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const exportCtorsInto: <A, B, C>(
   ctors: ({ name: A } & C)[],

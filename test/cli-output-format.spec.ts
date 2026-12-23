@@ -26,7 +26,7 @@ test("CLI formats JS/TS stdout while raw compiler output keeps its contract", ()
       const output = run.stdout.toString();
       expect(output).toContain('switch ($match._tag) {\n    case "Circle": {');
       expect(output).toContain("return");
-      expect(output).toMatch(/_Option_match\(\s*x,/);
+      expect(output).toContain('case "Some": {');
       expect(output.endsWith("\n")).toBe(true);
       if (args.length === 1) {
         const api = new Function(`${output.replace(/^export /gm, "")}\nreturn {area, option};`)();

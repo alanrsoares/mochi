@@ -5,7 +5,6 @@ import {
   Some,
   _Array_append,
   _Array_get,
-  _Option_match,
   _Str_codeAt,
   _Str_get,
   _Str_length,
@@ -21,12 +20,21 @@ import {
 
 const at: <A>(xs: A[], i: number, fallback: A) => A = _curry(
   3,
-  <A>(xs: A[], i: number, fallback: A) =>
-    _Option_match(
-      _Array_get(i, xs),
-      () => fallback,
-      (v) => v,
-    ),
+  <A>(xs: A[], i: number, fallback: A) => {
+    const $match = _Array_get(i, xs);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: v } = $match;
+        return v;
+      }
+      case "None": {
+        return fallback;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const charsEq = (a: string, i: number, b: string, j: number): boolean =>
   ((_v) =>
@@ -101,12 +109,21 @@ const lev = (a: string, b: string): number => {
 /**
  * `^[A-Z]` — identifier heads are ASCII. Empty and non-letters are lower.
  */
-const upperStart: (s: string) => boolean = (s: string) =>
-  _Option_match(
-    _Str_codeAt(0, s),
-    () => false,
-    (n) => n >= 65 && n <= 90,
-  );
+const upperStart: (s: string) => boolean = (s: string) => {
+  const $match = _Str_codeAt(0, s);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: n } = $match;
+      return n >= 65 && n <= 90;
+    }
+    case "None": {
+      return false;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const sameCaseClass = (a: string, b: string): boolean => eq(upperStart(a), upperStart(b));
 const skipName = (want: string, n: string): boolean =>
   n === "" ||
@@ -134,16 +151,24 @@ const closestFrom = (
   budget: number,
   best: Option<string>,
   bestDist: number,
-): Option<string> =>
-  _Option_match(
-    _Array_get(i, names),
-    () => best,
-    (n) =>
-      (([next, dist]: [Option<string>, number]) =>
+): Option<string> => {
+  const $match = _Array_get(i, names);
+  switch ($match._tag) {
+    case "None": {
+      return best;
+    }
+    case "Some": {
+      const { value: n } = $match;
+      return (([next, dist]: [Option<string>, number]) =>
         closestFrom(want, names, i + 1, budget, next, dist))(
         consider(want, budget, best, bestDist, n),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const closestName$ = (want: string, names: string[]): Option<string> => {
   const budget: number = max(1, floor(_Str_length(want) / 3));
   return closestFrom(want, names, 0, budget, None as Option<string>, _Str_length(want) + 2);

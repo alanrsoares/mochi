@@ -628,16 +628,24 @@ const toRecur = (f: string, ps: string[], e: Expr): [Expr, boolean] =>
             )
           : _v._tag === "EDo"
             ? (({ exprs: es, span: sp }) =>
-                ((last: number) =>
-                  _Option_match(
-                    _Array_get(last, es),
-                    () => _tuple(e, false),
-                    (x) =>
-                      (([x2, a]: [Expr, boolean]) =>
+                ((last: number) => {
+                  const $match = _Array_get(last, es);
+                  switch ($match._tag) {
+                    case "Some": {
+                      const { value: x } = $match;
+                      return (([x2, a]: [Expr, boolean]) =>
                         _tuple(Ast.EDo(concat(_Array_take(last, es), [x2]), sp), a))(
                         toRecur(f, ps, x),
-                      ),
-                  ))(length(es) - 1))(_v)
+                      );
+                    }
+                    case "None": {
+                      return _tuple(e, false);
+                    }
+                    default: {
+                      throw new Error("non-exhaustive match");
+                    }
+                  }
+                })(length(es) - 1))(_v)
             : _v._tag === "EMatch"
               ? (({ scrutinee: scrut, arms, span: sp }) =>
                   ((done: [MatchArm, boolean][]) =>

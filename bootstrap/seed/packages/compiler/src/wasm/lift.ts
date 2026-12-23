@@ -90,12 +90,26 @@ const callLifted = (e: Expr, renames: Map<string, string>, caps: Expr[]): Expr =
           ))(_v)
       : _v._tag === "ECall" && _v.fn._tag === "ERef" && _v.origin._tag === "None"
         ? (({ fn: { name: n, span: nsp }, args, span: sp }) =>
-            ((args2: Expr[]) =>
-              _Option_match(
-                _Map_get(n, renames),
-                () => Ast.ECall(Ast.ERef(n, nsp), args2, None as Option<string>, sp),
-                (l) => Ast.ECall(Ast.ERef(l, nsp), concat(caps, args2), None as Option<string>, sp),
-              ))(map((a: Expr) => callLifted(a, renames, caps), args)))(
+            ((args2: Expr[]) => {
+              const $match = _Map_get(n, renames);
+              switch ($match._tag) {
+                case "Some": {
+                  const { value: l } = $match;
+                  return Ast.ECall(
+                    Ast.ERef(l, nsp),
+                    concat(caps, args2),
+                    None as Option<string>,
+                    sp,
+                  );
+                }
+                case "None": {
+                  return Ast.ECall(Ast.ERef(n, nsp), args2, None as Option<string>, sp);
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            })(map((a: Expr) => callLifted(a, renames, caps), args)))(
             _v as Extract<Expr, { _tag: "ECall" }> & {
               fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
               origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
@@ -313,29 +327,37 @@ const lift = (e: Expr, locals: Set<string>, o: LiftOwner, st: LiftSt): [Expr, Li
               }) => g.name,
               group,
             );
-            return _Option_match(
-              liftFns(
-                map(
-                  (g: {
-                    fn: { params: LamParam[]; body: Expr; sp: SpanAt };
-                    name: string;
-                    ns: SpanAt;
-                    annot: Option<TypeExpr>;
-                    sp: SpanAt;
-                  }) => g.fn,
-                  group,
-                ),
-                names,
-                locals,
-                o,
-                st,
+            const $match = liftFns(
+              map(
+                (g: {
+                  fn: { params: LamParam[]; body: Expr; sp: SpanAt };
+                  name: string;
+                  ns: SpanAt;
+                  annot: Option<TypeExpr>;
+                  sp: SpanAt;
+                }) => g.fn,
+                group,
               ),
-              () => _tuple(e, st),
-              (r) =>
-                (([rest2, st2]: [Expr, LiftSt]) => _tuple(withGroup(group, r.values, rest2), st2))(
-                  lift(rest, bindAll(names, locals), o, r.st),
-                ),
+              names,
+              locals,
+              o,
+              st,
             );
+            switch ($match._tag) {
+              case "Some": {
+                const { value: r } = $match;
+                return (([rest2, st2]: [Expr, LiftSt]) =>
+                  _tuple(withGroup(group, r.values, rest2), st2))(
+                  lift(rest, bindAll(names, locals), o, r.st),
+                );
+              }
+              case "None": {
+                return _tuple(e, st);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
           })(localGroup(e))
         : (([xs, st2]: [Expr[], LiftSt]) => _tuple(withChildren(e, xs), st2))(
             reduce(

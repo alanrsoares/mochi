@@ -302,12 +302,21 @@ const hasBlankLine: (gap: string) => boolean = (gap: string) =>
 /**
  * The break before what starts at `start`, after what ended at `prevEnd`.
  */
-const separator = (src: string, prevEnd: Option<number>, start: number): Doc[] =>
-  _Option_match(
-    prevEnd,
-    () => [] as Doc[],
-    (end) => (hasBlankLine(_Str_slice(end, start, src)) ? [hardline, hardline] : [hardline]),
-  );
+const separator = (src: string, prevEnd: Option<number>, start: number): Doc[] => {
+  const $match = prevEnd;
+  switch ($match._tag) {
+    case "None": {
+      return [] as Doc[];
+    }
+    case "Some": {
+      const { value: end } = $match;
+      return hasBlankLine(_Str_slice(end, start, src)) ? [hardline, hardline] : [hardline];
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * The nodes of a statement that print. Only a comment inside the statement can
  * attach to more than the statement itself.

@@ -20,7 +20,6 @@ import {
   _Option_mapOr,
   _Result_flatMap,
   _Result_map,
-  _Result_match,
   _curry,
   length,
   map,
@@ -182,12 +181,22 @@ export const compileGraph: (graph: Loaded[]) => Result<{ path: string; js: strin
 const buildModulesWith$ = (
   entry: string,
   opts: Opts,
-): Result<{ path: string; js: string }[], MErr[]> =>
-  _Result_match(
-    loadGraphWith(entry, opts.plugins),
-    (e) => Err([e]) as Result<{ path: string; js: string }[], MErr[]>,
-    (graph) => compileGraphWith$(graph, opts),
-  );
+): Result<{ path: string; js: string }[], MErr[]> => {
+  const $match = loadGraphWith(entry, opts.plugins);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err([e]) as Result<{ path: string; js: string }[], MErr[]>;
+    }
+    case "Ok": {
+      const { value: graph } = $match;
+      return compileGraphWith$(graph, opts);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * buildModulesWith : string -> Opts -> Result [ModuleOutput] [MErr]
  */
@@ -202,11 +211,15 @@ const buildModulesTsWith$ = (
   entry: string,
   runtimeImport: string,
   opts: Opts,
-): Result<{ path: string; js: string }[], MErr[]> =>
-  _Result_match(
-    loadGraphWith(entry, opts.plugins),
-    (e) => Err([e]) as Result<{ path: string; js: string }[], MErr[]>,
-    (graph) => {
+): Result<{ path: string; js: string }[], MErr[]> => {
+  const $match = loadGraphWith(entry, opts.plugins);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err([e]) as Result<{ path: string; js: string }[], MErr[]>;
+    }
+    case "Ok": {
+      const { value: graph } = $match;
       const checked: {
         errors: MErr[];
         mods: {
@@ -230,8 +243,12 @@ const buildModulesTsWith$ = (
             MErr[]
           >)
         : (Err(checked.errors) as Result<{ path: string; js: string }[], MErr[]>);
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * buildModulesTsWith : string -> string -> Opts -> Result [ModuleOutput] [MErr]
  * The typed TypeScript of every module and its extern sidecars. The entry's own
@@ -330,16 +347,25 @@ export const emitDtsForFileWith: _Curry<
   [entry: string, runtimeImport: string, opts: Opts],
   Result<string, MErr>
 > = _curry(3, emitDtsForFileWith$);
-const buildWasmWith$ = (entry: string, opts: Opts): Result<number[], MErr[]> =>
-  _Result_match(
-    loadGraphWith(entry, opts.plugins),
-    (e) => Err([e]) as Result<number[], MErr[]>,
-    (graph) =>
-      _Result_map(
+const buildWasmWith$ = (entry: string, opts: Opts): Result<number[], MErr[]> => {
+  const $match = loadGraphWith(entry, opts.plugins);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Err([e]) as Result<number[], MErr[]>;
+    }
+    case "Ok": {
+      const { value: graph } = $match;
+      return _Result_map(
         (b: { bytes: number[]; cache: WasmCache; fresh: string[] }) => b.bytes,
         compileGraphWasmCached(freshWasmCache(), graph, opts),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * buildWasmWith : string -> Opts -> Result [number] [MErr]
  * The graph as one wasm module (ADR 0177).

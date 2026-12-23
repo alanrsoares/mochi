@@ -34,12 +34,21 @@ const patField: (f: PatField) => string = (f: PatField) =>
     _v._tag === "PBind" && (({ name }) => name === f.label)(_v)
       ? (({ name }) => f.label)(_v)
       : `${f.label}: ${pattern(f.pat)}`)(f.pat);
-const restOf: (rest: Option<Pattern>) => string[] = (rest: Option<Pattern>) =>
-  _Option_match(
-    rest,
-    () => [] as string[],
-    (p) => [`...${pattern(p)}`],
-  );
+const restOf: (rest: Option<Pattern>) => string[] = (rest: Option<Pattern>) => {
+  const $match = rest;
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: p } = $match;
+      return [`...${pattern(p)}`];
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 export const pattern: (p: Pattern) => string = (p: Pattern) => {
   const $match = p;
   switch ($match._tag) {
@@ -103,12 +112,21 @@ export const pattern: (p: Pattern) => string = (p: Pattern) => {
     }
   }
 };
-const ctorField: (f: CtorField) => string = (f: CtorField) =>
-  _Option_match(
-    f.name,
-    () => showTypeExpr(f.fieldType),
-    (name) => `${name}: ${showTypeExpr(f.fieldType)}`,
-  );
+const ctorField: (f: CtorField) => string = (f: CtorField) => {
+  const $match = f.name;
+  switch ($match._tag) {
+    case "None": {
+      return showTypeExpr(f.fieldType);
+    }
+    case "Some": {
+      const { value: name } = $match;
+      return `${name}: ${showTypeExpr(f.fieldType)}`;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 export const ctorText: (c: Ctor) => string = (c: Ctor) => {
   const attr: string = c.tagLit === c.name ? "" : `@as(${strLit(c.tagLit)}) `;
   return length(c.fields) === 0

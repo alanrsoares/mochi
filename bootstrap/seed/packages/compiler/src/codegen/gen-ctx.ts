@@ -47,7 +47,7 @@ export type GCtx = {
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
 
-import { None, _Map_has, _Option_match, _Set_has, _curry, _keyOf } from "@mochi/compiler/runtime";
+import { None, _Map_has, _Set_has, _curry, _keyOf } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
 import * as Hooks from "./gen-opts";
@@ -58,24 +58,41 @@ import * as Hooks from "./gen-opts";
  */
 export const hook1: <A, B>(h: Option<(a: A) => Option<B>>, x: A) => Option<B> = _curry(
   2,
-  <A, B>(h: Option<(a: A) => Option<B>>, x: A) =>
-    _Option_match(
-      h,
-      () => None,
-      (f) => f(x),
-    ),
+  <A, B>(h: Option<(a: A) => Option<B>>, x: A) => {
+    const $match = h;
+    switch ($match._tag) {
+      case "None": {
+        return None;
+      }
+      case "Some": {
+        const { value: f } = $match;
+        return f(x);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * `hook1` for the two-argument hooks.
  */
 export const hook2: <A, B, C>(h: Option<(a: A, b: B) => Option<C>>, x: A, y: B) => Option<C> =
-  _curry(3, <A, B, C>(h: Option<(a: A, b: B) => Option<C>>, x: A, y: B) =>
-    _Option_match(
-      h,
-      () => None,
-      (f) => f(x, y),
-    ),
-  );
+  _curry(3, <A, B, C>(h: Option<(a: A, b: B) => Option<C>>, x: A, y: B) => {
+    const $match = h;
+    switch ($match._tag) {
+      case "None": {
+        return None;
+      }
+      case "Some": {
+        const { value: f } = $match;
+        return f(x, y);
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
 const hostName$ = (ctx: GCtx, name: string): string =>
   _Set_has(name, ctx.userNames) ? `globalThis.${name}` : name;
 /**

@@ -1266,12 +1266,11 @@ const eqBody = (
   roots: Map<number, number>,
 ): number[] => {
   const same: number[] = [32, 0, 32, 1, 211, 4, 127, 65, 1, 5];
-  const rooted: (a: WasmRec) => number[] = (r: WasmRec) =>
-    _Option_match(
-      _Map_get(r.idx, roots),
-      () => same,
-      () =>
-        concat(
+  const rooted: (a: WasmRec) => number[] = (r: WasmRec) => {
+    const $match = _Map_get(r.idx, roots);
+    switch ($match._tag) {
+      case "Some": {
+        return concat(
           concat(
             concat(
               concat(concat(concat(get(0), rootCall(roots, r.idx)), set(0)), get(1)),
@@ -1280,8 +1279,16 @@ const eqBody = (
             set(1),
           ),
           same,
-        ),
-    );
+        );
+      }
+      case "None": {
+        return same;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  };
   const $match = shape;
   switch ($match._tag) {
     case "EqRecord": {

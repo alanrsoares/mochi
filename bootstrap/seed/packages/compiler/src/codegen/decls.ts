@@ -36,16 +36,24 @@ import { hook2 } from "./gen-ctx";
 /**
  * `k0: T0, k1: T1` — a typed factory's parameter list.
  */
-const typedCtorParams = (keys: string[], paramTypes: string[], i: number): string[] =>
-  _Option_match(
-    _Array_get(i, keys),
-    () => [] as string[],
-    (k) =>
-      _Array_prepend(
+const typedCtorParams = (keys: string[], paramTypes: string[], i: number): string[] => {
+  const $match = _Array_get(i, keys);
+  switch ($match._tag) {
+    case "None": {
+      return [] as string[];
+    }
+    case "Some": {
+      const { value: k } = $match;
+      return _Array_prepend(
         `${k}: ${_Option_unwrapOr("unknown", _Array_get(i, paramTypes))}`,
         typedCtorParams(keys, paramTypes, i + 1),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const genCtor: <A, B, C>(
   c: { tagLit: string; fields: ({ name: Option<string> } & A)[]; name: string; tagKey: string } & B,
   ts: Option<{ retMono: string; generics: string; paramTypes: string[]; ret: string } & C>,
@@ -71,13 +79,21 @@ const genCtor: <A, B, C>(
           ((params: string) =>
             ((impl: string) =>
               length(c.fields) >= 2
-                ? ((curried: string) =>
-                    _Option_match(
-                      ts,
-                      () => `const ${c.name} = ${curried};`,
-                      (t) =>
-                        `const ${c.name} = ${curried} as ${t.generics}(${_Str_join(", ", typedCtorParams(keys, t.paramTypes, 0))}) => ${t.ret};`,
-                    ))(`_curry(${show(length(c.fields))}, ${impl})`)
+                ? ((curried: string) => {
+                    const $match = ts;
+                    switch ($match._tag) {
+                      case "Some": {
+                        const { value: t } = $match;
+                        return `const ${c.name} = ${curried} as ${t.generics}(${_Str_join(", ", typedCtorParams(keys, t.paramTypes, 0))}) => ${t.ret};`;
+                      }
+                      case "None": {
+                        return `const ${c.name} = ${curried};`;
+                      }
+                      default: {
+                        throw new Error("non-exhaustive match");
+                      }
+                    }
+                  })(`_curry(${show(length(c.fields))}, ${impl})`)
                 : _Option_match(
                     ts,
                     () => `const ${c.name} = ${impl};`,
@@ -134,17 +150,24 @@ const genCtorsFrom: <A, B, C, D>(
     refs: Set<string>,
     exported: boolean,
     i: number,
-  ) =>
-    _Option_match(
-      _Array_get(i, ctors),
-      () => [] as string[],
-      (c) => {
+  ) => {
+    const $match = _Array_get(i, ctors);
+    switch ($match._tag) {
+      case "None": {
+        return [] as string[];
+      }
+      case "Some": {
+        const { value: c } = $match;
         const rest: string[] = genCtorsFrom(s, ctors, h, refs, exported, i + 1);
         return exported || _Set_has(c.name, refs)
           ? _Array_prepend(genCtor(c, hook2(h, s, c)), rest)
           : rest;
-      },
-    ),
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const genType$ = (ctx: GCtx, s: Stmt): string => {
   const $match = s;
@@ -346,15 +369,22 @@ const declCurries$ = (ctx: GCtx, s: Stmt): boolean => {
 export const declCurries: _Curry<[ctx: GCtx, s: Stmt], boolean> = _curry(2, declCurries$);
 const jsDocLine: (l: string) => string = (l: string) =>
   _Str_length(l) > 0 ? ` * ${_Str_replace("*/", "*\\/", l)}` : " *";
-export const jsDoc: (docOpt: Option<string>) => string = (docOpt: Option<string>) =>
-  _Option_match(
-    docOpt,
-    () => "",
-    (doc) => {
+export const jsDoc: (docOpt: Option<string>) => string = (docOpt: Option<string>) => {
+  const $match = docOpt;
+  switch ($match._tag) {
+    case "None": {
+      return "";
+    }
+    case "Some": {
+      const { value: doc } = $match;
       const lines: string[] = map(jsDocLine, _Str_split("\n", doc));
       return `/**
 ${_Str_join("\n", lines)}
  */
 `;
-    },
-  );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};

@@ -182,13 +182,21 @@ const exprKind: (e: Expr) => string = (e: Expr) => {
   }
 };
 const extraOr: <A, B>(r: Result<{ extra: WasmRep[] } & B, A>, fallback: WasmRep[]) => WasmRep[] =
-  _curry(2, <A, B>(r: Result<{ extra: WasmRep[] } & B, A>, fallback: WasmRep[]) =>
-    _Result_match(
-      r,
-      () => fallback,
-      (g) => g.extra,
-    ),
-  );
+  _curry(2, <A, B>(r: Result<{ extra: WasmRep[] } & B, A>, fallback: WasmRep[]) => {
+    const $match = r;
+    switch ($match._tag) {
+      case "Ok": {
+        const { value: g } = $match;
+        return g.extra;
+      }
+      case "Err": {
+        return fallback;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
 export const both: <A, B, C, D>(
   ra: Result<A, B[]>,
   rb: Result<C, B[]>,
@@ -217,16 +225,25 @@ const genSeq = (ctx: WasmCtx, es: Expr[], extra0: WasmRep[]): Result<WasmSeq, Ho
         : (Err(errs) as Result<WasmSeq, HookErr[]>))(errs))(
     reduce(
       _curry(2, (acc: [WasmSeq, HookErr[]], e: Expr) =>
-        (([s, errs]: [WasmSeq, HookErr[]]) =>
-          _Result_match(
-            gen$(inner, e, s.extra),
-            (more) => _tuple(s, concat(errs, more)),
-            (g) =>
-              _tuple(
+        (([s, errs]: [WasmSeq, HookErr[]]) => {
+          const $match = gen$(inner, e, s.extra);
+          switch ($match._tag) {
+            case "Ok": {
+              const { value: g } = $match;
+              return _tuple(
                 { codes: concat(s.codes, [g.code]), reps: concat(s.reps, [g.rep]), extra: g.extra },
                 errs,
-              ),
-          ))(acc),
+              );
+            }
+            case "Err": {
+              const { error: more } = $match;
+              return _tuple(s, concat(errs, more));
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        })(acc),
       ),
       _tuple({ codes: [] as number[][], reps: [] as WasmRep[], extra: extra0 }, [] as HookErr[]),
       es,
@@ -314,12 +331,12 @@ const unwrapColl = (
   code: number[],
   extra: WasmRep[],
   sp: SpanAt,
-): Result<WasmGen, HookErr[]> =>
-  _Option_match(
-    _Option_flatMap((r: WasmRep) => collOf(ctx, r), _Array_head(reps)),
-    () => unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>,
-    (r) =>
-      ((_v) =>
+): Result<WasmGen, HookErr[]> => {
+  const $match = _Option_flatMap((r: WasmRep) => collOf(ctx, r), _Array_head(reps));
+  switch ($match._tag) {
+    case "Some": {
+      const { value: r } = $match;
+      return ((_v) =>
         _v._tag === "Some" && _v.value._tag === "RRef"
           ? (({ value: { base: ai } }) =>
               ((slot: number) =>
@@ -379,25 +396,41 @@ const unwrapColl = (
             )
           : (unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>))(
         _Array_head(r.fields),
-      ),
-  );
+      );
+    }
+    case "None": {
+      return unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const unwrapField = (
   ctx: WasmCtx,
   s: WasmSeq,
   code: number[],
   j: number,
   sp: SpanAt,
-): Result<WasmGen, HookErr[]> =>
-  _Option_match(
-    _Option_flatMap((r: WasmRep) => collOf(ctx, r), _Array_head(s.reps)),
-    () => unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>,
-    (r) =>
-      Ok({
+): Result<WasmGen, HookErr[]> => {
+  const $match = _Option_flatMap((r: WasmRep) => collOf(ctx, r), _Array_head(s.reps));
+  switch ($match._tag) {
+    case "Some": {
+      const { value: r } = $match;
+      return Ok({
         code: concat(code, structGet(r.idx, j)),
         rep: _Option_unwrapOr(RNever as WasmRep, _Array_get(j, r.fields)),
         extra: s.extra,
-      }) as Result<WasmGen, HookErr[]>,
-  );
+      }) as Result<WasmGen, HookErr[]>;
+    }
+    case "None": {
+      return unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const relink = (
   ctx: WasmCtx,
   s: WasmSeq,
@@ -405,20 +438,28 @@ const relink = (
   xs: number[],
   slot: number,
   sp: SpanAt,
-): Result<WasmGen, HookErr[]> =>
-  _Option_match(
-    _Option_flatMap((r: WasmRep) => collOf(ctx, r), _Array_head(s.reps)),
-    () => unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>,
-    (r) =>
-      Ok({
+): Result<WasmGen, HookErr[]> => {
+  const $match = _Option_flatMap((r: WasmRep) => collOf(ctx, r), _Array_head(s.reps));
+  switch ($match._tag) {
+    case "Some": {
+      const { value: r } = $match;
+      return Ok({
         code: concat(
           concat(concat(concat(concat(concat(m, tee(slot)), xs), [251, 5]), uleb(r.idx)), [0]),
           get(slot),
         ),
         rep: RRef(r.idx),
         extra: concat(s.extra, [RRef(r.idx)]),
-      }) as Result<WasmGen, HookErr[]>,
-  );
+      }) as Result<WasmGen, HookErr[]>;
+    }
+    case "None": {
+      return unsupported("type of this Set or Map", sp) as Result<WasmGen, HookErr[]>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const concatArrs = (
   ctx: WasmCtx,
   a: WasmArr,
@@ -507,15 +548,11 @@ const genArr = (
   elems: SeqElem[],
   extra: WasmRep[],
   sp: SpanAt,
-): Result<WasmGen, HookErr[]> =>
-  _Option_match(
-    arrAt(ctx, sp),
-    () =>
-      unsupported(
-        "array (only arrays of number, bool, string, closed records, variants, functions and arrays)",
-        sp,
-      ) as Result<WasmGen, HookErr[]>,
-    (a) => {
+): Result<WasmGen, HookErr[]> => {
+  const $match = arrAt(ctx, sp);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: a } = $match;
       const parts: Result<Expr[], Expr>[] = reduce(
         _curry(2, (acc: Result<Expr[], Expr>[], el: SeqElem) =>
           ((_v) =>
@@ -597,20 +634,29 @@ const genArr = (
       );
       const one: (a: Result<Expr[], Expr>, b: WasmRep[]) => Result<WasmGen, HookErr[]> = _curry(
         2,
-        (part: Result<Expr[], Expr>, ex: WasmRep[]) =>
-          _Result_match(
-            part,
-            (x) => spread(x, ex),
-            (xs) =>
-              _Result_map(
+        (part: Result<Expr[], Expr>, ex: WasmRep[]) => {
+          const $match$ = part;
+          switch ($match$._tag) {
+            case "Ok": {
+              const { value: xs } = $match$;
+              return _Result_map(
                 (q: WasmSeq) => ({
                   code: concat(flat(q.codes), arrNewFixed(a.idx, length(xs))),
                   rep: RRef(a.idx),
                   extra: q.extra,
                 }),
                 genSeq(inner, xs, ex),
-              ),
-          ),
+              );
+            }
+            case "Err": {
+              const { error: x } = $match$;
+              return spread(x, ex);
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
       );
       return ((_v) =>
         _v.length === 0
@@ -655,8 +701,18 @@ const genArr = (
               : (() => {
                   throw new Error("non-exhaustive match");
                 })())(parts);
-    },
-  );
+    }
+    case "None": {
+      return unsupported(
+        "array (only arrays of number, bool, string, closed records, variants, functions and arrays)",
+        sp,
+      ) as Result<WasmGen, HookErr[]>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const genIntrinsic = (
   ctx: WasmCtx,
   name: string,
@@ -1565,18 +1621,28 @@ const strCall = (
   rep: WasmRep,
   extra: WasmRep[],
   sp: SpanAt,
-): Result<WasmGen, HookErr[]> =>
-  _Option_match(
-    _Map_get(name, ctx.imports),
-    () =>
-      unsupported(`string operation '${name}' (import missing)`, sp) as Result<WasmGen, HookErr[]>,
-    (i) =>
-      Ok({
+): Result<WasmGen, HookErr[]> => {
+  const $match = _Map_get(name, ctx.imports);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: i } = $match;
+      return Ok({
         code: concat(concat(concat(code, [16]), uleb(i)), after),
         rep: rep,
         extra: extra,
-      }) as Result<WasmGen, HookErr[]>,
-  );
+      }) as Result<WasmGen, HookErr[]>;
+    }
+    case "None": {
+      return unsupported(`string operation '${name}' (import missing)`, sp) as Result<
+        WasmGen,
+        HookErr[]
+      >;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const externCall = (
   ctx: WasmCtx,
   name: string,
@@ -1589,16 +1655,24 @@ const externCall = (
           (() => {
             const host: (a: string, b: number[]) => Result<number[], HookErr[]> = _curry(
               2,
-              (n: string, code: number[]) =>
-                _Option_match(
-                  _Map_get(n, ctx.imports),
-                  () =>
-                    unsupported(`extern '${name}' (import '${n}' missing)`, sp) as Result<
+              (n: string, code: number[]) => {
+                const $match = _Map_get(n, ctx.imports);
+                switch ($match._tag) {
+                  case "Some": {
+                    const { value: i } = $match;
+                    return Ok(concat(concat(code, [16]), uleb(i))) as Result<number[], HookErr[]>;
+                  }
+                  case "None": {
+                    return unsupported(`extern '${name}' (import '${n}' missing)`, sp) as Result<
                       number[],
                       HookErr[]
-                    >,
-                  (i) => Ok(concat(concat(code, [16]), uleb(i))) as Result<number[], HookErr[]>,
-                ),
+                    >;
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              },
             );
             const toJs: (a: WasmRep, b: number[]) => Result<number[], HookErr[]> = _curry(
               2,
@@ -1782,17 +1856,30 @@ const genJsArr = (
                   allOk(
                     map(
                       (jc: [number, number[]]) =>
-                        (([j, c]: [number, number[]]) =>
-                          _Option_match(
-                            conv(_Option_unwrapOr(RNever as WasmRep, _Array_get(j, s.reps)), c),
-                            () =>
-                              unsupported("JSX child of this type", sp) as Result<
+                        (([j, c]: [number, number[]]) => {
+                          const $match = conv(
+                            _Option_unwrapOr(RNever as WasmRep, _Array_get(j, s.reps)),
+                            c,
+                          );
+                          switch ($match._tag) {
+                            case "Some": {
+                              const { value: x } = $match;
+                              return Ok(concat(concat(get(slot), x), push)) as Result<
                                 number[],
                                 HookErr[]
-                              >,
-                            (x) =>
-                              Ok(concat(concat(get(slot), x), push)) as Result<number[], HookErr[]>,
-                          ))(jc),
+                              >;
+                            }
+                            case "None": {
+                              return unsupported("JSX child of this type", sp) as Result<
+                                number[],
+                                HookErr[]
+                              >;
+                            }
+                            default: {
+                              throw new Error("non-exhaustive match");
+                            }
+                          }
+                        })(jc),
                       indexed(s.codes),
                     ),
                   ),
@@ -2018,13 +2105,25 @@ const genMixed = (
     (imp: string, rep) =>
       _Result_flatMap(
         (s) =>
-          ((codes: number[][]) =>
-            _Option_match(
-              _Map_get(imp, ctx.imports),
-              () => unsupported(`'${name}' on a union (import missing)`, sp),
-              (i) =>
-                Ok({ code: concat(concat(flat(codes), [16]), uleb(i)), rep: rep, extra: s.extra }),
-            ))(
+          ((codes: number[][]) => {
+            const $match = _Map_get(imp, ctx.imports);
+            switch ($match._tag) {
+              case "Some": {
+                const { value: i } = $match;
+                return Ok({
+                  code: concat(concat(flat(codes), [16]), uleb(i)),
+                  rep: rep,
+                  extra: s.extra,
+                });
+              }
+              case "None": {
+                return unsupported(`'${name}' on a union (import missing)`, sp);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })(
             map(
               (ic: [number, number[]]) =>
                 (([i, c]: [number, number[]]) => {
@@ -2285,35 +2384,22 @@ const genFnCall: <A, B>(
     args: A[],
     s: Result<{ reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B, HookErr[]>,
     sp: SpanAt,
-  ) =>
-    _Option_match(
-      _Map_get(name, ctx.scope),
-      () =>
-        _Option_match(
-          _Map_get(name, ctx.fns),
-          () =>
-            _Option_match(
-              _Map_get(name, ctx.globals),
-              () =>
-                Err(
-                  concat(
-                    _Set_has(name, ctx.failed)
-                      ? ([] as HookErr[])
-                      : unsupportedAt(
-                          `call to '${name}' (only functions of this module and closures)`,
-                          sp,
-                        ),
-                    errsOf(s),
-                  ),
-                ) as Result<WasmGen, HookErr[]>,
-              (g) =>
-                _Result_flatMap(
-                  (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
-                    applyAll(ctx, globalGet(g), g.rep, ok, sp),
-                  s,
-                ),
-            ),
-          (f) => {
+  ) => {
+    const $match = _Map_get(name, ctx.scope);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: l } = $match;
+        return _Result_flatMap(
+          (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
+            applyAll(ctx, concat([32], uleb(l.slot)), l.rep, ok, sp),
+          s,
+        );
+      }
+      case "None": {
+        const $match$ = _Map_get(name, ctx.fns);
+        switch ($match$._tag) {
+          case "Some": {
+            const { value: f } = $match$;
             const n: number = length(f.sig.params);
             return ((_v) =>
               _v._tag === "Ok" && (({ value: ok }) => length(args) < n)(_v)
@@ -2352,15 +2438,46 @@ const genFnCall: <A, B>(
                 s,
               ),
             );
-          },
-        ),
-      (l) =>
-        _Result_flatMap(
-          (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
-            applyAll(ctx, concat([32], uleb(l.slot)), l.rep, ok, sp),
-          s,
-        ),
-    ),
+          }
+          case "None": {
+            const $match$$ = _Map_get(name, ctx.globals);
+            switch ($match$$._tag) {
+              case "Some": {
+                const { value: g } = $match$$;
+                return _Result_flatMap(
+                  (ok: { reps: WasmRep[]; extra: WasmRep[]; codes: number[][] } & B) =>
+                    applyAll(ctx, globalGet(g), g.rep, ok, sp),
+                  s,
+                );
+              }
+              case "None": {
+                return Err(
+                  concat(
+                    _Set_has(name, ctx.failed)
+                      ? ([] as HookErr[])
+                      : unsupportedAt(
+                          `call to '${name}' (only functions of this module and closures)`,
+                          sp,
+                        ),
+                    errsOf(s),
+                  ),
+                ) as Result<WasmGen, HookErr[]>;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const genPap: <B>(
   ctx: WasmCtx,
@@ -2884,12 +3001,21 @@ const fitPair = (ctx: WasmCtx, s: WasmSeq): WasmSeq =>
                 )
               : s)(_tuple(recOf(ctx, ra), recOf(ctx, rb))))(_v)
       : s)(s.reps);
-const paramsOf = (ctx: WasmCtx, rep: WasmRep): WasmRep[] =>
-  _Option_match(
-    recOfArrow(ctx, rep),
-    () => [] as WasmRep[],
-    (a) => concat([a.param], paramsOf(ctx, a.result)),
-  );
+const paramsOf = (ctx: WasmCtx, rep: WasmRep): WasmRep[] => {
+  const $match = recOfArrow(ctx, rep);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: a } = $match;
+      return concat([a.param], paramsOf(ctx, a.result));
+    }
+    case "None": {
+      return [] as WasmRep[];
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const ordCode = (r: WasmRec, labels: string[]): number[] => {
   const digit: (a: string) => number = (l: string) =>
     _Option_mapOr(
@@ -3260,12 +3386,22 @@ const genMatch = (
     reduce(
       _curry(2, (acc: [WasmGen[], HookErr[], WasmRep[]], ka: [number, MatchArm]) =>
         (([gens, errs, ex]: [WasmGen[], HookErr[], WasmRep[]]) =>
-          (([k, arm]: [number, MatchArm]) =>
-            _Result_match(
-              genArm(ctx, arm, slot, srep, n - k, ex),
-              (more) => _tuple(gens, concat(errs, more), ex),
-              (g) => _tuple(concat(gens, [g]), errs, g.extra),
-            ))(ka))(acc),
+          (([k, arm]: [number, MatchArm]) => {
+            const $match = genArm(ctx, arm, slot, srep, n - k, ex);
+            switch ($match._tag) {
+              case "Ok": {
+                const { value: g } = $match;
+                return _tuple(concat(gens, [g]), errs, g.extra);
+              }
+              case "Err": {
+                const { error: more } = $match;
+                return _tuple(gens, concat(errs, more), ex);
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })(ka))(acc),
       ),
       _tuple([] as WasmGen[], [] as HookErr[], concat(se, [srep])),
       indexed(arms),
@@ -3376,16 +3512,24 @@ const genRef = (
   name: string,
   extra: WasmRep[],
   sp: SpanAt,
-): Result<WasmGen, HookErr[]> =>
-  _Option_match(
-    _Map_get(name, ctx.scope),
-    () => genTopRef(ctx, name, extra, sp),
-    (l) =>
-      Ok({ code: concat([32], uleb(l.slot)), rep: l.rep, extra: extra }) as Result<
+): Result<WasmGen, HookErr[]> => {
+  const $match = _Map_get(name, ctx.scope);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: l } = $match;
+      return Ok({ code: concat([32], uleb(l.slot)), rep: l.rep, extra: extra }) as Result<
         WasmGen,
         HookErr[]
-      >,
-  );
+      >;
+    }
+    case "None": {
+      return genTopRef(ctx, name, extra, sp);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const genTopRef = (
   ctx: WasmCtx,
   name: string,

@@ -194,17 +194,23 @@ const addDepsFrom: <A>(deps: A[], j: number, refs: Set<A>, queue: A[]) => [Set<A
   },
 );
 const closeRefsFrom: <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) => Set<A> =
-  _curry(4, <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) =>
-    _Option_match(
-      _Array_get(i, queue),
-      () => refs,
-      (r) => {
+  _curry(4, <A>(queue: A[], i: number, refs: Set<A>, runtimeDeps: Map<A, A[]>) => {
+    const $match = _Array_get(i, queue);
+    switch ($match._tag) {
+      case "None": {
+        return refs;
+      }
+      case "Some": {
+        const { value: r } = $match;
         const deps = _Option_unwrapOr([] as A[], _Map_get(r, runtimeDeps));
         return (([refs2, queue2]: [Set<A>, A[]]) =>
           closeRefsFrom(queue2, i + 1, refs2, runtimeDeps))(addDepsFrom(deps, 0, refs, queue));
-      },
-    ),
-  );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
 /**
  * The runtime helper names a program actually references, transitively closed
  * over `runtimeDeps` and minus anything the program binds itself. The JS

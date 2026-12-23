@@ -124,15 +124,21 @@ const recordParamNamesFrom = (
 const envTypesOf: <A, B, C>(names: A[], env: Map<A, { ty: B } & C>) => B[] = _curry(
   2,
   <A, B, C>(names: A[], env: Map<A, { ty: B } & C>) =>
-    _Array_flatMap(
-      (n: A) =>
-        _Option_match(
-          _Map_get(n, env),
-          () => [] as B[],
-          (sc) => [sc.ty],
-        ),
-      names,
-    ),
+    _Array_flatMap((n: A) => {
+      const $match = _Map_get(n, env);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: sc } = $match;
+          return [sc.ty];
+        }
+        case "None": {
+          return [] as B[];
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }, names),
 );
 const bindParam$ = (
   p: LamParam,

@@ -207,13 +207,10 @@ export const stubsOf: <A>(
           (sc: Scheme) => arrowsOf(sc.ty, n, tys),
           _Map_get(f.name, env),
         );
-        return _Option_match(
-          found,
-          () => ({
-            ...acc,
-            errs: concat(acc.errs, unsupportedAt(`'${f.name}' as a value`, exprSpan(f.body))),
-          }),
-          (arrows) => {
+        const $match = found;
+        switch ($match._tag) {
+          case "Some": {
+            const { value: arrows } = $match;
             const at: number = length(acc.stubs);
             return {
               ...acc,
@@ -233,8 +230,17 @@ export const stubsOf: <A>(
                 ),
               ),
             };
-          },
-        );
+          }
+          case "None": {
+            return {
+              ...acc,
+              errs: concat(acc.errs, unsupportedAt(`'${f.name}' as a value`, exprSpan(f.body))),
+            };
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
       }),
       { stubs: [] as WasmStub[], errs: [] as HookErr[] },
       filter(

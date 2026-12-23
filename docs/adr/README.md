@@ -290,6 +290,7 @@ What else was on the table and why not.
 | [0256](0256-emitted-code-does-not-read-a-name-the-module-hides.md) | Emitted code does not read a name that the module hides | Accepted |
 | [0257](0257-a-redeclared-option-or-result-has-the-builtin-shape.md) | A redeclared `Option` or `Result` has the builtin shape | Accepted |
 | [0258](0258-a-saturated-helper-call-skips-curry.md) | A saturated call of a prelude helper skips `_curry` | Accepted |
+| [0259](0259-a-tail-match-on-result-or-option-is-a-switch.md) | A tail match on `Result` or `Option` is a `switch` | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

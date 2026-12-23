@@ -962,35 +962,44 @@ const walk: <G>(
                                           ),
                                         }
                                       : _v._tag === "None"
-                                        ? ((inst: string) =>
-                                            _Option_match(
-                                              _Option_flatMap(
-                                                (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
-                                                _Map_get(f, generic),
-                                              ),
-                                              () => ({
-                                                ...acc,
-                                                st: fail(
-                                                  acc.st,
-                                                  `wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${_Option_mapOr("(none)", showType, _Map_get(f, generic))}`,
-                                                  rsp,
-                                                ),
-                                              }),
-                                              (subst) => ({
-                                                renames: _Map_set(
-                                                  refKey$(g, rsp),
-                                                  inst,
-                                                  acc.renames,
-                                                ),
-                                                st: addInst(
-                                                  acc.st,
-                                                  f,
-                                                  key,
-                                                  { name: inst, generic: f, subst: subst },
-                                                  t,
-                                                ),
-                                              }),
-                                            ))(`${f}#${showType(canon(t))}`)
+                                        ? ((inst: string) => {
+                                            const $match$ = _Option_flatMap(
+                                              (gt: Ty) => matchTy$(widenLits(gt), t, noSubst),
+                                              _Map_get(f, generic),
+                                            );
+                                            switch ($match$._tag) {
+                                              case "Some": {
+                                                const { value: subst } = $match$;
+                                                return {
+                                                  renames: _Map_set(
+                                                    refKey$(g, rsp),
+                                                    inst,
+                                                    acc.renames,
+                                                  ),
+                                                  st: addInst(
+                                                    acc.st,
+                                                    f,
+                                                    key,
+                                                    { name: inst, generic: f, subst: subst },
+                                                    t,
+                                                  ),
+                                                };
+                                              }
+                                              case "None": {
+                                                return {
+                                                  ...acc,
+                                                  st: fail(
+                                                    acc.st,
+                                                    `wasm: internal error: the type of '${g}' here, ${showType(t)}, does not match its generic type ${_Option_mapOr("(none)", showType, _Map_get(f, generic))}`,
+                                                    rsp,
+                                                  ),
+                                                };
+                                              }
+                                              default: {
+                                                throw new Error("non-exhaustive match");
+                                              }
+                                            }
+                                          })(`${f}#${showType(canon(t))}`)
                                         : (() => {
                                             throw new Error("non-exhaustive match");
                                           })())(_Map_get(key, acc.st.insts)))(
@@ -1064,13 +1073,21 @@ const letSpans: (e: Expr) => SpanAt[] = (e: Expr) => {
 };
 const letVars = (stmts: Stmt[], tys: Map<string, Ty>): VarSets =>
   reduce(
-    _curry(2, (acc: VarSets, sp: SpanAt) =>
-      _Option_match(
-        _Map_get(spanKey(sp), tys),
-        () => acc,
-        (t) => Schemes.collect(t, acc),
-      ),
-    ),
+    _curry(2, (acc: VarSets, sp: SpanAt) => {
+      const $match = _Map_get(spanKey(sp), tys);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: t } = $match;
+          return Schemes.collect(t, acc);
+        }
+        case "None": {
+          return acc;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }),
     Schemes.emptyVarSets,
     _Array_flatMap((s: Stmt) => {
       const $match = s;
@@ -1202,11 +1219,14 @@ const pinOf: <A, B>(
     l: { nsp: SpanAt; name: string; body: Expr; pre: Expr[] } & A,
     tys: Map<string, Ty>,
     lets: { rv: Set<number>; tv: Set<number> } & B,
-  ) =>
-    _Option_match(
-      _Map_get(spanKey(l.nsp), tys),
-      () => Some(noSubst) as Option<Subst>,
-      (def) => {
+  ) => {
+    const $match = _Map_get(spanKey(l.nsp), tys);
+    switch ($match._tag) {
+      case "None": {
+        return Some(noSubst) as Option<Subst>;
+      }
+      case "Some": {
+        const { value: def } = $match;
         const uses: Ty[] = filter(
           (t: Ty) => !eq(canon(t), canon(def)),
           _Array_flatMap(
@@ -1237,8 +1257,12 @@ const pinOf: <A, B>(
               : (() => {
                   throw new Error("non-exhaustive match");
                 })())(uses);
-      },
-    ),
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const firstFrom = (entries: TypeAt[], pos: number): number => {
   let lo: number = 0;
@@ -1301,25 +1325,34 @@ const pinStmt: <A, B, C>(
             pre: Expr[];
             sp: { start: number; end: number } & A;
           } & B,
-        ) =>
-          _Option_match(
-            pinOf(c, acc.tys, lets),
-            () => ({ ...acc, failed: concat(acc.failed, [c.nsp]) }),
-            (s) => ({
-              ...acc,
-              tys: reduce(
-                _curry(2, (m: Map<string, Ty>, t: TypeAt) => {
-                  const k: string = spanKey(t.span);
-                  return _Map_set(k, applyTy$(s, _Map_getOr(t.ty, k, m)), m);
-                }),
-                acc.tys,
-                filter(
-                  (t: TypeAt) => t.span.start >= c.sp.start && t.span.end <= c.sp.end,
-                  entries,
+        ) => {
+          const $match = pinOf(c, acc.tys, lets);
+          switch ($match._tag) {
+            case "Some": {
+              const { value: s } = $match;
+              return {
+                ...acc,
+                tys: reduce(
+                  _curry(2, (m: Map<string, Ty>, t: TypeAt) => {
+                    const k: string = spanKey(t.span);
+                    return _Map_set(k, applyTy$(s, _Map_getOr(t.ty, k, m)), m);
+                  }),
+                  acc.tys,
+                  filter(
+                    (t: TypeAt) => t.span.start >= c.sp.start && t.span.end <= c.sp.end,
+                    entries,
+                  ),
                 ),
-              ),
-            }),
-          ),
+              };
+            }
+            case "None": {
+              return { ...acc, failed: concat(acc.failed, [c.nsp]) };
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        },
       ),
       {
         tys: _Map_fromEntries(map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), entries)),
@@ -1383,13 +1416,24 @@ const pinLets = (
           ),
           changed: _Map_values(done.tys),
           keep: reduce(
-            _curry(2, (acc: VarSets, sp: SpanAt) =>
-              _Option_match(
-                _Option_orElse(_Map_get(spanKey(sp), tys0), _Map_get(spanKey(sp), done.tys)),
-                () => acc,
-                (t) => Schemes.collect(t, acc),
-              ),
-            ),
+            _curry(2, (acc: VarSets, sp: SpanAt) => {
+              const $match = _Option_orElse(
+                _Map_get(spanKey(sp), tys0),
+                _Map_get(spanKey(sp), done.tys),
+              );
+              switch ($match._tag) {
+                case "Some": {
+                  const { value: t } = $match;
+                  return Schemes.collect(t, acc);
+                }
+                case "None": {
+                  return acc;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            }),
             Schemes.emptyVarSets,
             done.failed,
           ),
@@ -2607,17 +2651,25 @@ const monomorphize$ = (
   );
   const resolve: (a: string, b: Option<Ty>) => Option<string> = _curry(
     2,
-    (g: string, ty: Option<Ty>) =>
-      _Option_match(
-        unprelude(g),
-        () =>
-          _Map_has(g, generic)
+    (g: string, ty: Option<Ty>) => {
+      const $match = unprelude(g);
+      switch ($match._tag) {
+        case "Some": {
+          const { value: p } = $match;
+          return builtin(p, ty);
+        }
+        case "None": {
+          return _Map_has(g, generic)
             ? (Some(g) as Option<string>)
             : _Set_has(g, own)
               ? (None as Option<string>)
-              : builtin(g, ty),
-        (p) => builtin(p, ty),
-      ),
+              : builtin(g, ty);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    },
   );
   const names: (a: [string, SpanAt][]) => string[] = (rs) => map((r) => (([g, ,]) => g)(r), rs);
   const refsOf: Map<string, string[]> = _Map_fromEntries(
@@ -2707,11 +2759,11 @@ const monomorphize$ = (
       _Set_toArray(effectful),
     ),
   );
-  const resultOnly: (a: string, b: number) => boolean = _curry(2, (n: string, arity: number) =>
-    _Option_match(
-      _Map_get(n, env),
-      () => false,
-      (sc) => {
+  const resultOnly: (a: string, b: number) => boolean = _curry(2, (n: string, arity: number) => {
+    const $match = _Map_get(n, env);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: sc } = $match;
         const free: VarSets = (() => {
           let $i: number = 0;
           let $acc: VarSets = Schemes.emptyVarSets;
@@ -2737,9 +2789,15 @@ const monomorphize$ = (
           !_Option_isSome(_Array_find((v: number) => _Set_has(v, free.tv), sc.vars)) &&
           !_Option_isSome(_Array_find((v: number) => _Set_has(v, free.rv), sc.rvars))
         );
-      },
-    ),
-  );
+      }
+      case "None": {
+        return false;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
   const defaultInst: (
     a: string,
     b: boolean,
@@ -2756,11 +2814,11 @@ const monomorphize$ = (
     made: Map<string, string[]>;
     insts: Map<string, string>;
     errs: HookErr[];
-  } = _curry(3, (n: string, own: boolean, st) =>
-    _Option_match(
-      _Map_get(n, env),
-      () => st,
-      (sc) => {
+  } = _curry(3, (n: string, own: boolean, st) => {
+    const $match = _Map_get(n, env);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: sc } = $match;
         const subst: Subst = {
           tv: _built(
             sc.vars.reduce(
@@ -2784,9 +2842,15 @@ const monomorphize$ = (
           { name: inst, generic: n, subst: subst },
           t,
         );
-      },
-    ),
-  );
+      }
+      case "None": {
+        return st;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
   const roots: [
     { stmt: Stmt; tys: Map<string, Ty> }[],
     {

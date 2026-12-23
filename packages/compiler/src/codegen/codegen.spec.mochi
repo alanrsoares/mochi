@@ -65,20 +65,54 @@ testEach("function-tail matches emit flat constructor cases", [
   | Err(_) => false |> ok
 })
 
-testEach("builtin function tails retain compact dispatch", [
-  ("let f = x => switch x { | Ok(n) => n | Err(_) => 0 }", "_Result_match("),
-  ("let f = x => switch x { | Err(_) => 0 | Ok(n) => n }", "_Result_match("),
-  ("let f = x => switch x { | Some(n) => n | None => 0 }", "_Option_match("),
-  (
-    "let f = x => let fallback = 0 in switch x { | None => fallback | Some(n) => n }",
-    "_Option_match("
-  )
-], ((source, helper)) => switch genSrc(source) {
+testEach("builtin matches at a function or let tail are switches without the helper", [
+  "let f = x => switch x { | Ok(n) => n | Err(_) => 0 }",
+  "let f = x => switch x { | Err(_) => 0 | Ok(n) => n }",
+  "let f = x => switch x { | Some(n) => n | None => 0 }",
+  "let f = x => let fallback = 0 in switch x { | None => fallback | Some(n) => n }",
+  "let r = let x = Some(1) in switch x { | Some(n) => n | None => 0 }",
+  "let f = x => let x = Some(x) in switch x { | Some(n) => n | None => 0 }",
+  "let f = x => switch x { | Some(y) => switch y { | Ok(n) => n | Err(_) => 0 } | None => 1 }"
+], source => switch genSrc(source) {
   | Ok(js) => (js
-      |> Str.contains(helper)) && !(js |> Str.contains("switch ($match._tag)"))
+      |> Str.contains(
+        "switch ($match._tag)"
+      )) && !(js |> Str.contains("t_match")) && !(js |> Str.contains("n_match"))
       |> ok
   | Err(_) => false |> ok
 })
+
+// A match that prints as an expression inside one that is a switch still
+// defines the helper it calls.
+testEach("a builtin match in an expression defines its helper", [
+  "let f = x => switch x { | Some(y) => 1 + (switch y { | Some(n) => n | None => 0 }) | None => 1 }",
+  "let f = x => switch x { | Some(y) => (y > 1 ? (switch x { | Some(n) => n | None => 0 }) : 2) | None => 1 }",
+  "let f = x => let? y = x in switch y { | Some(n) => Some(n) | None => None }",
+  "let r = switch Some(1) { | Some(n) => n | None => 0 }",
+  "let f = xs => loop (i = 0) { i > 3 ? (switch xs { | Some(n) => n | None => 0 }) : recur(i + 1) }"
+], source => switch genSrc(source) {
+  | Ok(js) => (js
+      |> Str.contains(
+        "_Option_match("
+      )) && (js |> Str.contains("const _Option_match ="))
+      |> ok
+  | Err(_) => false |> ok
+})
+
+// Printing both forms of each tail makes this exponential: it would time out.
+test("deeply nested tail matches print in linear time", () =>
+  let source = loop (depth = 32, body = "Ok(0)") {
+    depth == 0
+      ? body
+      : recur(
+        depth - 1,
+        "switch g(x) { | Err(e) => Err(e) | Ok(n) => ${body} }"
+      )
+  } in
+    switch genSrc("let f = (g, x) => ${source}") {
+      | Ok(js) => assertEq(Array.length(Str.split("switch (", js)), 33)
+      | Err(_) => false |> ok
+    })
 
 testEach("function-tail statement eligibility preserves ordered pattern tests", [
   "let f = x => switch x { | Some(n) when n > 0 => n | Some(_) => 0 | None => 0 }",

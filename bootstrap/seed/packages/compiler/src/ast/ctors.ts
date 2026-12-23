@@ -68,12 +68,21 @@ const emptyRegistry: Registry = {
 export const primTypeNames = ["number", "int", "float", "string", "bool", "unit"];
 const keysOfFrom: <A>(fields: ({ name: Option<string> } & A)[], i: number) => string[] = _curry(
   2,
-  <A>(fields: ({ name: Option<string> } & A)[], i: number) =>
-    _Option_match(
-      _Array_get(i, fields),
-      () => [] as string[],
-      (f) => _Array_prepend(_Option_unwrapOr(`_${show(i)}`, f.name), keysOfFrom(fields, i + 1)),
-    ),
+  <A>(fields: ({ name: Option<string> } & A)[], i: number) => {
+    const $match = _Array_get(i, fields);
+    switch ($match._tag) {
+      case "None": {
+        return [] as string[];
+      }
+      case "Some": {
+        const { value: f } = $match;
+        return _Array_prepend(_Option_unwrapOr(`_${show(i)}`, f.name), keysOfFrom(fields, i + 1));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 export const keysOf: <A>(fields: ({ name: Option<string> } & A)[]) => string[] = <A>(
   fields: ({ name: Option<string> } & A)[],
@@ -149,15 +158,24 @@ const withLabelsOf: <A>(
 ) => Ctor[] = _curry(
   2,
   <A>(builtin: ({ name: string; fields: CtorField[] } & A)[], ctors: Ctor[]) =>
-    map(
-      (c: Ctor) =>
-        _Option_match(
-          _Array_find((b: { name: string; fields: CtorField[] } & A) => b.name === c.name, builtin),
-          () => c,
-          (b) => ({ ...c, fields: withLabelOf(b.fields, c.fields) }),
-        ),
-      ctors,
-    ),
+    map((c: Ctor) => {
+      const $match = _Array_find(
+        (b: { name: string; fields: CtorField[] } & A) => b.name === c.name,
+        builtin,
+      );
+      switch ($match._tag) {
+        case "Some": {
+          const { value: b } = $match;
+          return { ...c, fields: withLabelOf(b.fields, c.fields) };
+        }
+        case "None": {
+          return c;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }, ctors),
 );
 /**
  * A module's own `Option` or `Result` with the payload labels of the builtin,
@@ -184,14 +202,14 @@ export const labelBuiltins: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
                   doc,
                   span: sp,
                 } = $match;
-                return _Option_match(
-                  _Array_find(
-                    (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
-                    decls,
-                  ),
-                  () => s,
-                  (bt) =>
-                    Ast.SType(
+                const $match$ = _Array_find(
+                  (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
+                  decls,
+                );
+                switch ($match$._tag) {
+                  case "Some": {
+                    const { value: bt } = $match$;
+                    return Ast.SType(
                       name,
                       nameSpan,
                       params,
@@ -201,8 +219,15 @@ export const labelBuiltins: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
                       exported,
                       doc,
                       sp,
-                    ),
-                );
+                    );
+                  }
+                  case "None": {
+                    return s;
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
               }
               default: {
                 return s;
@@ -221,20 +246,28 @@ const seedRegCtorsFrom: <A, B, D>(
     i: number,
     owner: string,
     acc: Map<A, CtorInfo>,
-  ) =>
-    _Option_match(
-      _Array_get(i, ctors),
-      () => acc,
-      (c) =>
-        seedRegCtorsFrom(
+  ) => {
+    const $match = _Array_get(i, ctors);
+    switch ($match._tag) {
+      case "None": {
+        return acc;
+      }
+      case "Some": {
+        const { value: c } = $match;
+        return seedRegCtorsFrom(
           ctors,
           i + 1,
           owner,
           _Map_has(c.name, acc)
             ? acc
             : _Map_set(c.name, { owner: owner, arity: length(c.fields) }, acc),
-        ),
-    ),
+        );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const seedRegDeclsFrom: <C, D, E>(
   decls: ({ name: string; ctors: ({ name: string; fields: C[] } & D)[] } & E)[],
@@ -298,12 +331,15 @@ const ctorsInto: <A, E, F>(
     owner: string,
     sp: { end: number; start: number } & F,
     acc: Map<string, CtorInfo>,
-  ) =>
-    _Option_match(
-      _Array_get(i, ctors),
-      () => Ok(acc) as Result<Map<string, CtorInfo>, PErr>,
-      (c) =>
-        _Map_has(c.name, acc)
+  ) => {
+    const $match = _Array_get(i, ctors);
+    switch ($match._tag) {
+      case "None": {
+        return Ok(acc) as Result<Map<string, CtorInfo>, PErr>;
+      }
+      case "Some": {
+        const { value: c } = $match;
+        return _Map_has(c.name, acc)
           ? (Err(checkErr(`duplicate constructor '${c.name}'`, sp)) as Result<
               Map<string, CtorInfo>,
               PErr
@@ -314,8 +350,13 @@ const ctorsInto: <A, E, F>(
               owner,
               sp,
               _Map_set(c.name, { owner: owner, arity: length(c.fields) }, acc),
-            ),
-    ),
+            );
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const buildLoop = (stmts: Stmt[], i: number, reg: Registry): Result<Registry, PErr> =>
   ((_v) =>
@@ -448,12 +489,21 @@ const ctorKeysInto: <A, B>(
               throw new Error("non-exhaustive match");
             })())(_Array_get(i, ctors)),
 );
-const ctorKeyOf$ = (ctor: string, ns: Option<string>): string =>
-  _Option_match(
-    ns,
-    () => ctor,
-    (alias) => `${alias}.${ctor}`,
-  );
+const ctorKeyOf$ = (ctor: string, ns: Option<string>): string => {
+  const $match = ns;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: alias } = $match;
+      return `${alias}.${ctor}`;
+    }
+    case "None": {
+      return ctor;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A ctor's registry key: bare `Click`, or `E.Click` through `import * as E`
  * (ADR 0082) — the qualified form keeps it distinct from a local `Click`.

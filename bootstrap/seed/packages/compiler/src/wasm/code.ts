@@ -47,7 +47,6 @@ import {
   _Map_fromEntries,
   _Option_mapOr,
   _Option_unwrapOr,
-  _Result_match,
   _Str_chars,
   _Str_codeAt,
   _Str_length,
@@ -274,12 +273,21 @@ export const zipPairs: <A, B>(xs: A[], ys: B[]) => [A, B][] = _curry(2, <A, B>(x
     _Array_range(0, length(xs)),
   ),
 );
-export const errsOf: <A, B>(r: Result<A, B[]>) => B[] = <A, B>(r: Result<A, B[]>) =>
-  _Result_match(
-    r,
-    (es) => es,
-    () => [] as B[],
-  );
+export const errsOf: <A, B>(r: Result<A, B[]>) => B[] = <A, B>(r: Result<A, B[]>) => {
+  const $match = r;
+  switch ($match._tag) {
+    case "Ok": {
+      return [] as B[];
+    }
+    case "Err": {
+      const { error: es } = $match;
+      return es;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 export const structNew: (idx: number) => number[] = (idx: number) => concat([251, 0], uleb(idx));
 const structGet$ = (idx: number, field: number): number[] =>
   concat(concat([251, 2], uleb(idx)), uleb(field));

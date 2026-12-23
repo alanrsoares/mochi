@@ -43,12 +43,10 @@ import {
   _Map_set,
   _Map_values,
   _Option_flatMap,
-  _Option_match,
   _PMap,
   _P_MIN,
   _Result_map,
   _Result_mapErr,
-  _Result_match,
   _Str_length,
   _curry,
   _eqHash,
@@ -93,13 +91,32 @@ const inPlaced: <A>(
   e: { start: number; end: number; message: string } & A,
 ) => MErr = _curry(
   3,
-  <A>(placed: WasmPlaced[], kind: string, e: { start: number; end: number; message: string } & A) =>
-    _Option_match(
-      _Array_find((p: WasmPlaced) => p.base <= e.start && e.start <= p.base + p.size, placed),
-      () => ({ kind: kind, message: e.message, start: 0, end: 0 }),
-      (p) =>
-        atPath(kind, p.path, { message: e.message, start: e.start - p.base, end: e.end - p.base }),
-    ),
+  <A>(
+    placed: WasmPlaced[],
+    kind: string,
+    e: { start: number; end: number; message: string } & A,
+  ) => {
+    const $match = _Array_find(
+      (p: WasmPlaced) => p.base <= e.start && e.start <= p.base + p.size,
+      placed,
+    );
+    switch ($match._tag) {
+      case "Some": {
+        const { value: p } = $match;
+        return atPath(kind, p.path, {
+          message: e.message,
+          start: e.start - p.base,
+          end: e.end - p.base,
+        });
+      }
+      case "None": {
+        return { kind: kind, message: e.message, start: 0, end: 0 };
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 const placeAll: (graph: Loaded[]) => WasmPlaced[] = (graph: Loaded[]) =>
   ((st: WasmPlacing) => st.placed)(
@@ -168,28 +185,49 @@ const inferPlaced = (
           MErr
         >,
         p: WasmPlaced,
-      ) =>
-        _Result_match(
-          acc,
-          () => acc,
-          (st) => {
+      ) => {
+        const $match = acc;
+        switch ($match._tag) {
+          case "Err": {
+            return acc;
+          }
+          case "Ok": {
+            const { value: st } = $match;
             const deps: Map<string, string> = _Map_fromEntries(
               map((f: string) => _tuple(f, resolveImport(p.path, f)), importFroms(p.loaded.stmts)),
             );
             const same: (a: WasmKept) => boolean = (k) =>
               k.src === p.loaded.src &&
               0 === length(filter((d: string) => _Array_contains(d, st.fresh), _Map_values(deps)));
-            return _Option_match(
-              _Option_flatMap(
-                (k: WasmKept) =>
-                  same(k) ? (Some(k) as Option<WasmKept>) : (None as Option<WasmKept>),
-                _Map_get(p.path, cache),
-              ),
-              () =>
-                _Result_match(
-                  typeStrict(st.scope, p.loaded, opts),
-                  (e) =>
-                    Err(e) as Result<
+            const $match$ = _Option_flatMap(
+              (k: WasmKept) =>
+                same(k) ? (Some(k) as Option<WasmKept>) : (None as Option<WasmKept>),
+              _Map_get(p.path, cache),
+            );
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: k } = $match$;
+                return Ok({
+                  scope: _Map_set(p.path, k.published, st.scope),
+                  mods: concat(st.mods, [atBase(k, p.path, p.base)]),
+                  kept: _Map_set(p.path, k, st.kept),
+                  fresh: st.fresh,
+                }) as Result<
+                  {
+                    scope: Map<string, Published>;
+                    mods: LinkModule[];
+                    kept: Map<string, WasmKept>;
+                    fresh: string[];
+                  },
+                  MErr
+                >;
+              }
+              case "None": {
+                const $match$$ = typeStrict(st.scope, p.loaded, opts);
+                switch ($match$$._tag) {
+                  case "Err": {
+                    const { error: e } = $match$$;
+                    return Err(e) as Result<
                       {
                         scope: Map<string, Published>;
                         mods: LinkModule[];
@@ -197,8 +235,10 @@ const inferPlaced = (
                         fresh: string[];
                       },
                       MErr
-                    >,
-                  (m) => {
+                    >;
+                  }
+                  case "Ok": {
+                    const { value: m } = $match$$;
                     const k: WasmKept = {
                       src: p.loaded.src,
                       published: m.published,
@@ -221,26 +261,22 @@ const inferPlaced = (
                       },
                       MErr
                     >;
-                  },
-                ),
-              (k) =>
-                Ok({
-                  scope: _Map_set(p.path, k.published, st.scope),
-                  mods: concat(st.mods, [atBase(k, p.path, p.base)]),
-                  kept: _Map_set(p.path, k, st.kept),
-                  fresh: st.fresh,
-                }) as Result<
-                  {
-                    scope: Map<string, Published>;
-                    mods: LinkModule[];
-                    kept: Map<string, WasmKept>;
-                    fresh: string[];
-                  },
-                  MErr
-                >,
-            );
-          },
-        ),
+                  }
+                  default: {
+                    throw new Error("non-exhaustive match");
+                  }
+                }
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      },
     ),
     Ok({
       scope: new Map<string, Published>(),
@@ -258,39 +294,58 @@ const inferPlaced = (
     >,
     placed,
   );
-const keptPrelude: (cache: WasmCache) => Result<WasmPrelude, Stamped[]> = (cache: WasmCache) =>
-  _Option_match(
-    cache.prelude,
-    () => Compile.wasmPrelude(),
-    (pre) => Ok(pre) as Result<WasmPrelude, Stamped[]>,
-  );
+const keptPrelude: (cache: WasmCache) => Result<WasmPrelude, Stamped[]> = (cache: WasmCache) => {
+  const $match = cache.prelude;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: pre } = $match;
+      return Ok(pre) as Result<WasmPrelude, Stamped[]>;
+    }
+    case "None": {
+      return Compile.wasmPrelude();
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const compileGraphWasmCached$ = (
   cache: WasmCache,
   graph: Loaded[],
   opts: Opts,
 ): Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]> => {
   const placed: WasmPlaced[] = placeAll(graph);
-  return _Result_match(
-    keptPrelude(cache),
-    (es) =>
-      Err(map((e: Stamped) => inPlaced(placed, e.kind, e), es)) as Result<
+  const $match = keptPrelude(cache);
+  switch ($match._tag) {
+    case "Err": {
+      const { error: es } = $match;
+      return Err(map((e: Stamped) => inPlaced(placed, e.kind, e), es)) as Result<
         { bytes: number[]; cache: WasmCache; fresh: string[] },
         MErr[]
-      >,
-    (pre) =>
-      _Result_match(
-        inferPlaced(placed, cache.mods, opts),
-        (e) => Err([e]) as Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]>,
-        (st) =>
-          _Result_match(
-            linkModules(st.mods),
-            (es) =>
-              Err(map((e: HookErr) => inPlaced(placed, "check", e), es)) as Result<
+      >;
+    }
+    case "Ok": {
+      const { value: pre } = $match;
+      const $match$ = inferPlaced(placed, cache.mods, opts);
+      switch ($match$._tag) {
+        case "Err": {
+          const { error: e } = $match$;
+          return Err([e]) as Result<{ bytes: number[]; cache: WasmCache; fresh: string[] }, MErr[]>;
+        }
+        case "Ok": {
+          const { value: st } = $match$;
+          const $match$$ = linkModules(st.mods);
+          switch ($match$$._tag) {
+            case "Err": {
+              const { error: es } = $match$$;
+              return Err(map((e: HookErr) => inPlaced(placed, "check", e), es)) as Result<
                 { bytes: number[]; cache: WasmCache; fresh: string[] },
                 MErr[]
-              >,
-            (linked) =>
-              _Result_mapErr(
+              >;
+            }
+            case "Ok": {
+              const { value: linked } = $match$$;
+              return _Result_mapErr(
                 (es: Stamped[]) => map((e: Stamped) => inPlaced(placed, e.kind, e), es),
                 _Result_map(
                   (bytes: number[]) => ({
@@ -300,10 +355,22 @@ const compileGraphWasmCached$ = (
                   }),
                   Compile.emitWasmWith(pre, linked.stmts, linked.env, linked.typed),
                 ),
-              ),
-          ),
-      ),
-  );
+              );
+            }
+            default: {
+              throw new Error("non-exhaustive match");
+            }
+          }
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 /**
  * compileGraphWasmCached : WasmCache -> [Loaded] -> Opts -> Result WasmBuilt [MErr]

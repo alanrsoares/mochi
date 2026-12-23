@@ -27,7 +27,6 @@ import {
   _Option_map,
   _Option_mapOr,
   _Option_unwrapOr,
-  _Result_match,
   _Set_fromArray,
   _Set_has,
   _curry,
@@ -659,11 +658,15 @@ export const externsOf: <A, B, C, D>(
               },
               HookErr[]
             >,
-          ]) =>
-            _Result_match(
-              r,
-              () =>
-                [] as {
+          ]) => {
+            const $match = r;
+            switch ($match._tag) {
+              case "Ok": {
+                const { value: x } = $match;
+                return [x];
+              }
+              case "Err": {
+                return [] as {
                   name: string;
                   params: WasmXPos[];
                   result: WasmXPos;
@@ -671,9 +674,13 @@ export const externsOf: <A, B, C, D>(
                   imp: Option<WasmImport>;
                   op: number[];
                   val: Option<WasmImport>;
-                }[],
-              (x) => [x],
-            ))(nr),
+                }[];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })(nr),
         found,
       ),
       errs: _Array_flatMap(
@@ -743,12 +750,20 @@ export const externsOf: <A, B, C, D>(
               },
               HookErr[]
             >,
-          ]) =>
-            _Result_match(
-              r,
-              () => [n],
-              () => [] as string[],
-            ))(nr),
+          ]) => {
+            const $match = r;
+            switch ($match._tag) {
+              case "Ok": {
+                return [] as string[];
+              }
+              case "Err": {
+                return [n];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })(nr),
         found,
       ),
       tasks: _Set_has("__wasm_jsTask", called),

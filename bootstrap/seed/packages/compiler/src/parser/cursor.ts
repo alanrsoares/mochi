@@ -14,7 +14,6 @@ import {
   _Array_append,
   _Array_get,
   _Option_exists,
-  _Option_match,
   _Option_unwrapOr,
   _Result_flatMap,
   _Result_map,
@@ -351,11 +350,19 @@ export const keywordText: (t: Tok) => Option<string> = (t: Tok) => {
 };
 const expectLabel$ = (toks: LocTok[], pos: number): Result<[Name, number], PErr> => {
   const lt = tokAt$(toks, pos);
-  return _Option_match(
-    keywordText(lt.tok),
-    () => expectId$(toks, pos),
-    (name) => Ok(_tuple({ name: name, span: spanOf(lt) }, pos + 1)) as Result<[Name, number], PErr>,
-  );
+  const $match = keywordText(lt.tok);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: name } = $match;
+      return Ok(_tuple({ name: name, span: spanOf(lt) }, pos + 1)) as Result<[Name, number], PErr>;
+    }
+    case "None": {
+      return expectId$(toks, pos);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 /**
  * Label in JSX attrs / record fields / `.field` projection: `tone` or `$tone`

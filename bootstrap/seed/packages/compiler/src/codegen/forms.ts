@@ -89,14 +89,36 @@ import {
   _Option_mapOr,
   _Option_match,
   _Option_unwrapOr,
+  _PSet,
+  _P_MIN,
+  _Set_add,
+  _Set_fromArray,
   _Set_has,
+  _Set_size,
   _Set_toArray,
   _Str_length,
   _Str_slice,
   _Str_startsWith,
   _curry,
+  _eqHash,
+  _hashStr,
   _keyOf,
+  _pBits,
+  _pEmpty,
+  _pFind,
+  _pFindIn,
+  _pFrom,
+  _pHash,
+  _pIns,
+  _pLeaves,
+  _pMix,
+  _pOf,
+  _pOrder,
+  _pPut,
+  _pSame,
+  _setAdd,
   _tuple,
+  add,
   eq,
   filter,
   length,
@@ -136,12 +158,21 @@ const aliasMark: string = "@op:";
  * it, and the name it adds to the reference set. When the module binds the
  * same name at any scope, the helper goes by a generated alias (ADR 0161).
  */
-const helperUse = (ctx: GCtx, name: string): [string, string] =>
-  _Option_match(
-    _Map_get(name, ctx.opAliases),
-    () => _tuple(name, name),
-    (alias) => _tuple(alias, `${aliasMark}${name}`),
-  );
+const helperUse = (ctx: GCtx, name: string): [string, string] => {
+  const $match = _Map_get(name, ctx.opAliases);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: alias } = $match;
+      return _tuple(alias, `${aliasMark}${name}`);
+    }
+    case "None": {
+      return _tuple(name, name);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * The raw twin of prelude helper `name`, for a call with all its `argc`
  * arguments (ADR 0258). The generated definition of the curried binding says if
@@ -149,18 +180,25 @@ const helperUse = (ctx: GCtx, name: string): [string, string] =>
  */
 export const helperTwin: <A>(ctx: GCtx, name: string, argc: A) => Option<string> = _curry(
   3,
-  <A>(ctx: GCtx, name: string, argc: A) =>
-    _Option_match(
-      _Map_get(name, ctx.helperDefs),
-      () => None as Option<string>,
-      (def) => {
+  <A>(ctx: GCtx, name: string, argc: A) => {
+    const $match = _Map_get(name, ctx.helperDefs);
+    switch ($match._tag) {
+      case "None": {
+        return None as Option<string>;
+      }
+      case "Some": {
+        const { value: def } = $match;
         const raw: string = `${name}$`;
         return def === `const ${name} = _curry(${show(argc)}, ${raw});` &&
           !_Set_has(raw, ctx.userNames)
           ? (Some(raw) as Option<string>)
           : (None as Option<string>);
-      },
-    ),
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * `helperUse` for a call with `argc` arguments.
@@ -547,12 +585,21 @@ const fieldForm$ = (ctx: GCtx, target: Expr, name: string): FieldForm => {
         : _Option_match(
             _Map_get(ns, ctx.ns),
             () => FfMember as FieldForm,
-            (members) =>
-              _Option_match(
-                _Map_get(name, members),
-                () => FfMember as FieldForm,
-                (rt) => FfRuntime(rt),
-              ),
+            (members) => {
+              const $match$ = _Map_get(name, members);
+              switch ($match$._tag) {
+                case "Some": {
+                  const { value: rt } = $match$;
+                  return FfRuntime(rt);
+                }
+                case "None": {
+                  return FfMember as FieldForm;
+                }
+                default: {
+                  throw new Error("non-exhaustive match");
+                }
+              }
+            },
           );
     }
     default: {
@@ -980,25 +1027,99 @@ export const MfTernary = (_0: MatchArm[]): MatchForm => ({ _tag: "MfTernary", _0
 export const MfChain = (_0: MatchArm[]): MatchForm => ({ _tag: "MfChain", _0 });
 const matchForm$ = (ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]): MatchForm => {
   const arms: MatchArm[] = splitOrArms(ctx.keys, arms0);
-  return _Option_match(
-    fusedMatch(ctx, scrutinee, arms),
-    () =>
-      _Option_match(
-        builtinMatchPlan(ctx, arms),
-        () =>
-          someOf((a: MatchArm) => isListArm(a.pattern), arms)
+  const $match = fusedMatch(ctx, scrutinee, arms);
+  switch ($match._tag) {
+    case "Some": {
+      const { value: fused } = $match;
+      return MfFused(fused);
+    }
+    case "None": {
+      const $match$ = builtinMatchPlan(ctx, arms);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: plan } = $match$;
+          return MfBuiltin(plan);
+        }
+        case "None": {
+          return someOf((a: MatchArm) => isListArm(a.pattern), arms)
             ? MfList(arms)
             : ternaryTypes(ctx, scrutinee, arms)
               ? MfTernary(arms)
-              : MfChain(arms),
-        (plan) => MfBuiltin(plan),
-      ),
-    (fused) => MfFused(fused),
-  );
+              : MfChain(arms);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 export const matchForm: _Curry<[ctx: GCtx, scrutinee: Expr, arms0: MatchArm[]], MatchForm> = _curry(
   3,
   matchForm$,
+);
+/**
+ * Flat, distinct constructor arms can share one discriminant read. Guards,
+ * repeated tags and nested patterns retain their ordered expression tests.
+ */
+const functionMatchArms: <A, B>(
+  arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
+  tags: Set<string>,
+) => boolean = _curry(
+  2,
+  <A, B>(arms: ({ guard: Option<A>; pattern: Pattern } & B)[], tags: Set<string>) =>
+    ((_v) =>
+      _v.length === 0
+        ? _Set_size(tags) > 0
+        : _v.length >= 1
+          ? (([a, ...rest]) =>
+              _Option_isNone(a.guard) &&
+              ((_v) =>
+                _v._tag === "PCtor"
+                  ? (({ ctor: name, args }) =>
+                      !_Set_has(name, tags) &&
+                      allOf((p: Pattern) => {
+                        const $match = p;
+                        switch ($match._tag) {
+                          case "PBind": {
+                            return true;
+                          }
+                          case "PWild": {
+                            return true;
+                          }
+                          default: {
+                            return false;
+                          }
+                        }
+                      }, args) &&
+                      functionMatchArms(rest, _Set_add(name, tags)))(_v)
+                  : _v._tag === "PBind"
+                    ? length(rest) === 0 && _Set_size(tags) > 0
+                    : _v._tag === "PWild"
+                      ? length(rest) === 0 && _Set_size(tags) > 0
+                      : false)(a.pattern))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(arms),
+);
+/**
+ * Does a match at the end of a function or a `let` print as a constructor
+ * `switch` with direct returns (ADR 0147, 0259)? An optional field has a test
+ * of its own.
+ */
+export const tailSwitch: <A, B>(
+  scrutinee: Expr,
+  arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
+) => boolean = _curry(
+  2,
+  <A, B>(scrutinee: Expr, arms: ({ guard: Option<A>; pattern: Pattern } & B)[]) => {
+    const optional: boolean = ((_v) =>
+      _v._tag === "EField" ? (({ optional: opt }) => opt)(_v) : false)(scrutinee);
+    return !optional && functionMatchArms(arms, _Set_fromArray([] as string[]));
+  },
 );
 export const isFlatSub: (p: Pattern) => boolean = (p: Pattern) => {
   const $match = p;

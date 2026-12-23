@@ -700,12 +700,15 @@ export const dispatch: <A>(
       ),
     ),
 );
-const bindCode$ = (b: WasmBind, slot: number): number[] =>
-  _Option_match(
-    b.slice,
-    () => concat(concat(b.path, [33]), uleb(slot)),
-    (sl) =>
-      concat(
+const bindCode$ = (b: WasmBind, slot: number): number[] => {
+  const $match = b.slice;
+  switch ($match._tag) {
+    case "None": {
+      return concat(concat(b.path, [33]), uleb(slot));
+    }
+    case "Some": {
+      const { value: sl } = $match;
+      return concat(
         concat(
           concat(
             concat(
@@ -729,6 +732,11 @@ const bindCode$ = (b: WasmBind, slot: number): number[] =>
           arrLen,
         ),
         arrCopy(sl.arr),
-      ),
-  );
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 export const bindCode: _Curry<[b: WasmBind, slot: number], number[]> = _curry(2, bindCode$);

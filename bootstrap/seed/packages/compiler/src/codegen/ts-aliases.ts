@@ -150,15 +150,21 @@ const parameterizedNames: (aliases: Map<string, AliasInfo>) => Set<string> = (
   _Set_fromArray(
     map(
       bareName,
-      filter(
-        (key: string) =>
-          _Option_match(
-            _Map_get(key, aliases),
-            () => false,
-            (info) => length(info.params) > 0,
-          ),
-        _Map_keys(aliases),
-      ),
+      filter((key: string) => {
+        const $match = _Map_get(key, aliases);
+        switch ($match._tag) {
+          case "Some": {
+            const { value: info } = $match;
+            return length(info.params) > 0;
+          }
+          case "None": {
+            return false;
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      }, _Map_keys(aliases)),
     ),
   );
 /**
@@ -237,10 +243,19 @@ export const withoutOwnShape: <A>(
   recs: Map<string, A>,
 ) => Map<string, A> = _curry(
   3,
-  <A>(fields: AliasField[], aliases: Map<string, AliasInfo>, recs: Map<string, A>) =>
-    _Option_match(
-      shapeOf(fields, aliases),
-      () => recs,
-      (shape) => _Map_delete(shape, recs),
-    ),
+  <A>(fields: AliasField[], aliases: Map<string, AliasInfo>, recs: Map<string, A>) => {
+    const $match = shapeOf(fields, aliases);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: shape } = $match;
+        return _Map_delete(shape, recs);
+      }
+      case "None": {
+        return recs;
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );

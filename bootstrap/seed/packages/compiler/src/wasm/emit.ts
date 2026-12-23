@@ -693,26 +693,39 @@ const earlyReads = (
         const here: number = _Option_unwrapOr(-1, placeOf(g.name));
         const laterFn: (a: string) => boolean = (n: string) =>
           _Set_has(n, isFn) && _Option_exists((p: number) => p > here, placeOf(n));
-        return _Option_match(
-          _Array_head(
-            filter(
-              (n: string) => _Set_has(n, isGlobal) && _Set_has(n, later),
-              _Set_toArray(reached),
-            ),
-          ),
-          () =>
-            _Option_match(
-              _Array_head(filter(laterFn, _Set_toArray(reached))),
-              () => [] as HookErr[],
-              (n) =>
-                unsupportedAt(
+        const $match = _Array_head(
+          filter((n: string) => _Set_has(n, isGlobal) && _Set_has(n, later), _Set_toArray(reached)),
+        );
+        switch ($match._tag) {
+          case "Some": {
+            const { value: n } = $match;
+            return unsupportedAt(
+              `top-level value '${g.name}' that reads '${n}' before it is set`,
+              g.sp,
+            );
+          }
+          case "None": {
+            const $match$ = _Array_head(filter(laterFn, _Set_toArray(reached)));
+            switch ($match$._tag) {
+              case "Some": {
+                const { value: n } = $match$;
+                return unsupportedAt(
                   `top-level value '${g.name}' that reaches '${_Option_unwrapOr(n, _Array_head(_Str_split("#", n)))}' before it is defined`,
                   g.sp,
-                ),
-            ),
-          (n) =>
-            unsupportedAt(`top-level value '${g.name}' that reads '${n}' before it is set`, g.sp),
-        );
+                );
+              }
+              case "None": {
+                return [] as HookErr[];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
       })(ig),
     indexed(globals),
   );
@@ -1352,13 +1365,21 @@ const emitWasm$ = (
     ],
     _Array_head(parts),
   );
-  const anyImport: (a: string, b: string) => number = _curry(2, (any: string, str: string) =>
-    _Option_match(
-      _Map_get(any, bnd.imports),
-      () => _Option_unwrapOr(0, _Map_get(str, bnd.imports)),
-      (i) => i,
-    ),
-  );
+  const anyImport: (a: string, b: string) => number = _curry(2, (any: string, str: string) => {
+    const $match = _Map_get(any, bnd.imports);
+    switch ($match._tag) {
+      case "Some": {
+        const { value: i } = $match;
+        return i;
+      }
+      case "None": {
+        return _Option_unwrapOr(0, _Map_get(str, bnd.imports));
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  });
   const roots: Map<number, number> = collRoots(user.fns);
   return ((_v) =>
     _v.length === 0

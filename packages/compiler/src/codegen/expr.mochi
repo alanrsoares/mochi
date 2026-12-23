@@ -67,6 +67,7 @@ import {
   PfCall,
   PfFlat,
   pipeForm,
+  tailSwitch,
   setHelper,
   twinName
 } from "./forms.mochi"
@@ -368,7 +369,7 @@ export let genExpr = (ctx: Gen.GCtx, e) => switch e {
     // Annotating the param flows contextual types into `v`'s empty collections
     // through the IIFE, which arg-based inference alone cannot do (ADR 0035).
     let param = suffixOr(name, hook1(ctx.annotateLetin, value)) in
-      "((${param}) => ${ctx->genLambdaBody(body)})(${ctx->genExpr(value)})"
+      "((${param}) => ${ctx->genLetBody(body)})(${ctx->genExpr(value)})"
   | Ast.ELetBind(param, _, monad, value, body, _) =>
     // let? / let! p = v in b -> `_Option_flatMap` / `_Result_flatMap` /
     // `_Task_andThen`((p) => b)(v). `let?` monad is Result or Option after
@@ -676,6 +677,13 @@ let genLambdaBody = (ctx: Gen.GCtx, e) => switch e {
   | _ => ctx->genExpr(e)
 }
 
+/// The body of a `let` that binds by a function call. `tailRefs` relies on a
+/// match here being the same statements as at the end of a block.
+let genLetBody = (ctx: Gen.GCtx, e) => switch e {
+  | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) => "{ ${ctx->genSwitch(scrutinee, arms)} }"
+  | _ => ctx->genLambdaBody(e)
+}
+
 // One `const` per label, reading the collapsed `$lab` record. A default is
 // filled HERE, in the callee, so `f()` and a plain record argument both work;
 // `~x?` with no default surfaces as `Option` to match the inferred type.
@@ -833,32 +841,10 @@ let genBlockTail = (ctx: Gen.GCtx, e, bound) => switch e {
   | Ast.ELoop(params, body, _) => loopFitsBlock(params, bound)
       ? Some(ctx->genLoopBlock(params, body))
       : None
-  | Ast.EMatch(scrutinee, arms, _) => ctx->genFunctionMatch(scrutinee, arms)
+  | Ast.EMatch(scrutinee, arms, _) when tailSwitch(scrutinee, arms) => Some(
+      ctx->genSwitch(scrutinee, arms)
+    )
   | _ => None
-}
-
-// Flat, distinct constructor arms can share one discriminant read. Guards,
-// repeated tags and nested patterns retain their ordered expression tests.
-let functionMatchArms = (arms, tags) => switch arms {
-  | [] => Set.size(tags) > 0
-  | [a, ...rest] => Option.isNone(
-      a.guard
-    ) && switch a.pattern {
-      | Ast.PCtor(name, args, _, _) => !Set.has(
-          name,
-          tags
-        ) && allOf(
-          p => switch p {
-            | Ast.PBind(_, _) => true
-            | Ast.PWild(_) => true
-            | _ => false
-          },
-          args
-        ) && functionMatchArms(rest, Set.add(name, tags))
-      | Ast.PBind(_, _) => Array.length(rest) == 0 && Set.size(tags) > 0
-      | Ast.PWild(_) => Array.length(rest) == 0 && Set.size(tags) > 0
-      | _ => false
-    }
 }
 
 let functionPatternNames = pattern => switch pattern {
@@ -873,7 +859,12 @@ let functionPatternNames = pattern => switch pattern {
 
 let genFunctionTail = (ctx: Gen.GCtx, e, bound) =>
   let (decls, rest, seen) = ctx->letBlockLoop(e, bound, []) in
-    "${Str.join(" ", decls)} ${Option.unwrapOr("return ${ctx->genExpr(rest)};", ctx->genBlockTail(rest, seen))}"
+  // One form only: printing both doubles the work at each nested match.
+  let tail = switch ctx->genBlockTail(rest, seen) {
+    | Some(block) => block
+    | None => "return ${ctx->genExpr(rest)};"
+  } in
+    "${Str.join(" ", decls)} ${tail}"
 
 let genFunctionCases = (ctx: Gen.GCtx, arms, root) =>
   Str.join(
@@ -906,20 +897,7 @@ let switchKey = (ctx: Gen.GCtx, arms) => switch arms {
     }
 }
 
-/// A constructor `switch`, for a match whose arms fit one. The flat runtime
-/// dispatch and an optional field's own test come first.
-let genFunctionMatch = (ctx: Gen.GCtx, scrutinee, arms) =>
-  let optional = switch scrutinee {
-    | Ast.EField(_, _, opt, _) => opt
-    | _ => false
-  } in
-    optional || !functionMatchArms(arms, Set.fromArray([]))
-      ? None
-      : switch ctx->matchForm(scrutinee, arms) {
-        | MfBuiltin(_) => None
-        | _ => Some(ctx->genSwitch(scrutinee, arms))
-      }
-
+/// A match at the end of a block, as statements.
 let genSwitch = (ctx: Gen.GCtx, scrutinee, arms) =>
   let root = ctx->tempName("$match") in
   let nestedCtx = { ...ctx, userNames: Set.add(root, ctx.userNames) } in

@@ -222,12 +222,21 @@ const fits = (width: number, start: Work): boolean => {
     }
   }
 };
-const anyForcesBreak = (parts: Doc[], i: number): boolean =>
-  _Option_match(
-    _Array_get(i, parts),
-    () => false,
-    (p) => forcesBreak(p) || anyForcesBreak(parts, i + 1),
-  );
+const anyForcesBreak = (parts: Doc[], i: number): boolean => {
+  const $match = _Array_get(i, parts);
+  switch ($match._tag) {
+    case "None": {
+      return false;
+    }
+    case "Some": {
+      const { value: p } = $match;
+      return forcesBreak(p) || anyForcesBreak(parts, i + 1);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * Does this document contain a hardline anywhere in its subtree? If so every
  * enclosing group must break — a group can never print flat across a forced

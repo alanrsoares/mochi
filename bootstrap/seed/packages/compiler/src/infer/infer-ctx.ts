@@ -27,7 +27,6 @@ import {
   Err,
   Ok,
   _Result_map,
-  _Result_match,
   _Set_fromArray,
   _curry,
   _keyOf,
@@ -44,18 +43,27 @@ import * as Schemes from "./schemes";
 import { fits, lazyListMsg, unify } from "./types";
 import * as Types from "./types";
 
-const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
-  _Result_match(
-    unify(left, right, st),
-    (e) =>
-      e.message === lazyListMsg
+const unifyAt$ = (ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
+  const $match = unify(left, right, st);
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: newSt } = $match;
+      return Ok(newSt) as Result<St, IErr>;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      return e.message === lazyListMsg
         ? (Err(typeErrHelp(e.message, sp, "force it first with `List.toArray`")) as Result<
             St,
             IErr
           >)
-        : (Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>),
-    (newSt) => Ok(newSt) as Result<St, IErr>,
-  );
+        : (Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * An unbound name is a host global.
  * The prelude's schemes. An operator call finds its callee here even when the
@@ -71,12 +79,22 @@ export const unifyAt: _Curry<
   [ctx: Ctx, left: Ty, right: Ty, st: St, sp: SpanAt],
   Result<St, IErr>
 > = _curry(5, unifyAt$);
-const fitsAt$ = (ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt): Result<St, IErr> =>
-  _Result_match(
-    fits(actual, expected, st),
-    (e) => Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>,
-    (newSt) => Ok(newSt) as Result<St, IErr>,
-  );
+const fitsAt$ = (ctx: Ctx, actual: Ty, expected: Ty, st: St, sp: SpanAt): Result<St, IErr> => {
+  const $match = fits(actual, expected, st);
+  switch ($match._tag) {
+    case "Ok": {
+      const { value: newSt } = $match;
+      return Ok(newSt) as Result<St, IErr>;
+    }
+    case "Err": {
+      const { error: e } = $match;
+      return Err(typeErr(nameAliases(e.message, ctx.aliasMap), sp)) as Result<St, IErr>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * `actual` may be used as `expected` (ADR 0098 optional fields).
  */

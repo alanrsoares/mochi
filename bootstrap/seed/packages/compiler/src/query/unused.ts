@@ -81,13 +81,23 @@ export const unusedBindings: (stmts: Stmt[]) => Unused[] = (stmts: Stmt[]) => {
     (o: Occurrence) =>
       o.role !== "def" || parked(o.name) || _Set_has(o.defStart, live)
         ? ([] as Unused[])
-        : ((span: SpanAt) =>
-            _Option_match(
-              _Map_get(o.defStart, tops),
-              () => [{ name: o.name, span: span, kind: "local" }],
-              (t) =>
-                t.exported ? ([] as Unused[]) : [{ name: o.name, span: span, kind: "top-level" }],
-            ))({ start: o.defStart, end: o.defEnd }),
+        : ((span: SpanAt) => {
+            const $match = _Map_get(o.defStart, tops);
+            switch ($match._tag) {
+              case "None": {
+                return [{ name: o.name, span: span, kind: "local" }];
+              }
+              case "Some": {
+                const { value: t } = $match;
+                return t.exported
+                  ? ([] as Unused[])
+                  : [{ name: o.name, span: span, kind: "top-level" }];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          })({ start: o.defStart, end: o.defEnd }),
     occurrences,
   );
 };

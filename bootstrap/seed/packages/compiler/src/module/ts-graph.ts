@@ -83,13 +83,27 @@ import { relSpec as $relSpec } from "./host.mjs";
 const relSpec = _curry(2, $relSpec);
 import { externDtsPath as $externDtsPath } from "./host.mjs";
 const externDtsPath = _curry(2, $externDtsPath);
-const isIdentChar: (c: string) => boolean = (c: string) =>
-  _Option_match(
-    _Str_codeAt(0, c),
-    () => false,
-    (n) =>
-      (n >= 48 && n <= 57) || (n >= 65 && n <= 90) || (n >= 97 && n <= 122) || n === 95 || n === 36,
-  );
+const isIdentChar: (c: string) => boolean = (c: string) => {
+  const $match = _Str_codeAt(0, c);
+  switch ($match._tag) {
+    case "None": {
+      return false;
+    }
+    case "Some": {
+      const { value: n } = $match;
+      return (
+        (n >= 48 && n <= 57) ||
+        (n >= 65 && n <= 90) ||
+        (n >= 97 && n <= 122) ||
+        n === 95 ||
+        n === 36
+      );
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const endsAtBoundary: (part: string) => boolean = (part: string) =>
   _Str_length(part) === 0
     ? true
@@ -128,22 +142,37 @@ const importedBinding: (spec: string) => string = (spec: string) => {
   const parts: string[] = _Str_split(" as ", spec);
   return _Str_trim(_Option_unwrapOr(spec, _Array_get(length(parts) - 1, parts)));
 };
-const bindingsInLine = (line: string, acc: Set<string>): Set<string> =>
-  _Option_match(
-    _Array_get(1, _Str_split("{", line)),
-    () => acc,
-    (rest) =>
-      _Option_match(
-        _Array_get(0, _Str_split("}", rest)),
-        () => acc,
-        (names) =>
-          reduce(
+const bindingsInLine = (line: string, acc: Set<string>): Set<string> => {
+  const $match = _Array_get(1, _Str_split("{", line));
+  switch ($match._tag) {
+    case "None": {
+      return acc;
+    }
+    case "Some": {
+      const { value: rest } = $match;
+      const $match$ = _Array_get(0, _Str_split("}", rest));
+      switch ($match$._tag) {
+        case "None": {
+          return acc;
+        }
+        case "Some": {
+          const { value: names } = $match$;
+          return reduce(
             _curry(2, (a: Set<string>, n: string) => _Set_add(importedBinding(n), a)),
             acc,
             _Str_split(",", names),
-          ),
-      ),
-  );
+          );
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const valueImported: (ts: string) => Set<string> = (ts: string) =>
   reduce(
     _curry(2, (acc: Set<string>, line: string) => bindingsInLine(line, acc)),
@@ -209,13 +238,21 @@ const typeOwnerOf: <A, B, C>(
 const nullaryDeclared: <A, B, C, D>(
   name: A,
   local: Map<A, { params: B[]; fields: C[] } & D>,
-) => boolean = _curry(2, <A, B, C, D>(name: A, local: Map<A, { params: B[]; fields: C[] } & D>) =>
-  _Option_match(
-    _Map_get(name, local),
-    () => false,
-    (info) => length(info.params) === 0 && length(info.fields) > 0,
-  ),
-);
+) => boolean = _curry(2, <A, B, C, D>(name: A, local: Map<A, { params: B[]; fields: C[] } & D>) => {
+  const $match = _Map_get(name, local);
+  switch ($match._tag) {
+    case "None": {
+      return false;
+    }
+    case "Some": {
+      const { value: info } = $match;
+      return length(info.params) === 0 && length(info.fields) > 0;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+});
 /**
  * A synthetic parameterised homonym makes `withoutAmbiguousAlias` blank the
  * printed name while the nullary shape stays in the index, so the variables

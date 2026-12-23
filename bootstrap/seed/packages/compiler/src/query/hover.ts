@@ -102,13 +102,23 @@ const composes = (toks: LocTok[], at: LocTok): boolean =>
   _Option_isSome(
     _Array_find((t: LocTok) => isGt(t) && (t.start === at.end || t.end === at.start), toks),
   );
-const tokenHoverAt$ = (toks: LocTok[], offset: number): Option<Hover> =>
-  _Option_match(
-    _Array_find((t: LocTok) => inside(offset, { start: t.start, end: t.end }), toks),
-    () => None as Option<Hover>,
-    (t) =>
-      composes(toks, t) ? hinted(">>", "Composes two functions right-to-left.") : tokenHint(t.tok),
-  );
+const tokenHoverAt$ = (toks: LocTok[], offset: number): Option<Hover> => {
+  const $match = _Array_find((t: LocTok) => inside(offset, { start: t.start, end: t.end }), toks);
+  switch ($match._tag) {
+    case "None": {
+      return None as Option<Hover>;
+    }
+    case "Some": {
+      const { value: t } = $match;
+      return composes(toks, t)
+        ? hinted(">>", "Composes two functions right-to-left.")
+        : tokenHint(t.tok);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 /**
  * A static hint for a keyword or operator.
  */
@@ -262,22 +272,28 @@ from ${show(from)}`),
         }
         case "SImport": {
           const { names, from } = $match;
-          return _Array_flatMap(
-            (n: Name) =>
-              _Option_match(
-                _Map_get(n.name, imports),
-                () => [] as Candidate[],
-                (scheme) => [
+          return _Array_flatMap((n: Name) => {
+            const $match$ = _Map_get(n.name, imports);
+            switch ($match$._tag) {
+              case "None": {
+                return [] as Candidate[];
+              }
+              case "Some": {
+                const { value: scheme } = $match$;
+                return [
                   {
                     span: n.span,
                     text: () =>
                       undocumented(`import { ${n.name} }: ${showHoverType(scheme.ty)}
 from ${show(from)}`),
                   },
-                ],
-              ),
-            names,
-          );
+                ];
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }, names);
         }
         default: {
           return [] as Candidate[];
@@ -335,12 +351,15 @@ const qualifiedRow = (names: Map<string, string>, row: Row): Row => {
     }
   }
 };
-const leadOf: (sym: Option<BinderSym>) => string = (sym: Option<BinderSym>) =>
-  _Option_match(
-    sym,
-    () => "",
-    (s) =>
-      ((_v) =>
+const leadOf: (sym: Option<BinderSym>) => string = (sym: Option<BinderSym>) => {
+  const $match = sym;
+  switch ($match._tag) {
+    case "None": {
+      return "";
+    }
+    case "Some": {
+      const { value: s } = $match;
+      return ((_v) =>
         _v === "let"
           ? `let ${s.name}: `
           : _v === "extern"
@@ -349,8 +368,13 @@ const leadOf: (sym: Option<BinderSym>) => string = (sym: Option<BinderSym>) =>
               ? `(parameter) ${s.name}: `
               : _v === "property"
                 ? `(property) ${s.name}: `
-                : "")(s.kind),
-  );
+                : "")(s.kind);
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
+};
 const typeHoverAt$ = (
   types: TypeAt[],
   aliases: Map<string, AliasInfo>,

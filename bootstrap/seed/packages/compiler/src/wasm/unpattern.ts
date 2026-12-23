@@ -17,7 +17,6 @@ import {
   _Option_isSome,
   _Option_map,
   _Option_mapOr,
-  _Option_match,
   _Option_unwrapOr,
   _curry,
   _keyOf,
@@ -134,11 +133,11 @@ const bindSwitch = (
 const labelValue = (field: Expr, dflt: Option<Expr>, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
   const v: string = `$v${show(sp.start)}`;
-  return _Option_match(
-    dflt,
-    () => field,
-    (d) =>
-      Ast.EMatch(
+  const $match = dflt;
+  switch ($match._tag) {
+    case "Some": {
+      const { value: d } = $match;
+      return Ast.EMatch(
         field,
         [
           {
@@ -153,8 +152,15 @@ const labelValue = (field: Expr, dflt: Option<Expr>, sp: SpanAt): Expr => {
           },
         ],
         at,
-      ),
-  );
+      );
+    }
+    case "None": {
+      return field;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
+    }
+  }
 };
 const labeledLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
@@ -204,18 +210,25 @@ const plainLambda = (params: LamParam[], body: Expr, sp: SpanAt): Expr => {
   const at: SpanAt = startOf(sp);
   const parts: [LamParam, Option<[string, Pattern]>][] = map(
     (ip: [number, LamParam]) =>
-      (([i, p]: [number, LamParam]) =>
-        _Option_match(
-          spannedPat(p, at),
-          () => _tuple(p, None as Option<[string, Pattern]>),
-          (pat) => {
+      (([i, p]: [number, LamParam]) => {
+        const $match = spannedPat(p, at);
+        switch ($match._tag) {
+          case "Some": {
+            const { value: pat } = $match;
             const n: string = `$p${show(sp.start)}_${show(i)}`;
             return _tuple(
               Ast.LPName(n, None as Option<TypeExpr>),
               Some(_tuple(n, pat)) as Option<[string, Pattern]>,
             );
-          },
-        ))(ip),
+          }
+          case "None": {
+            return _tuple(p, None as Option<[string, Pattern]>);
+          }
+          default: {
+            throw new Error("non-exhaustive match");
+          }
+        }
+      })(ip),
     indexed(params),
   );
   const body2: Expr = reduce(

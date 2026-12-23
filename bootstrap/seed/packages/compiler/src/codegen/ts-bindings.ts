@@ -9,7 +9,6 @@ import {
   None,
   Some,
   _Array_append,
-  _Option_match,
   _Str_join,
   _curry,
   _tuple,
@@ -156,16 +155,20 @@ export const bindingTsType: <A>(
     value: Expr,
     recs: Map<string, string>,
     bindingHooks: ((a: Expr, b: Ty, c: TsApi) => Option<string>)[],
-  ) =>
-    _Option_match(
-      runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs)),
-      () => {
+  ) => {
+    const $match = runBindingHooks(bindingHooks, value, sc.ty, tsApiFor(recs));
+    switch ($match._tag) {
+      case "Some": {
+        const { value: ts } = $match;
+        return ts;
+      }
+      case "None": {
         const rendered: { env: TsEnv; head: string; pins: Map<number, string> } = schemeRender(
           sc,
           recs,
         );
-        const $match = value;
-        switch ($match._tag) {
+        const $match$ = value;
+        switch ($match$._tag) {
           case "ELambda": {
             return rendered.head === ""
               ? (([params, ret]: [string[], string]) => curriedFnType(params, ret))(
@@ -177,9 +180,12 @@ export const bindingTsType: <A>(
             return tsOf(sc.ty, tsEnv(rendered.pins, recs));
           }
         }
-      },
-      (ts) => ts,
-    ),
+      }
+      default: {
+        throw new Error("non-exhaustive match");
+      }
+    }
+  },
 );
 /**
  * The result annotation of a concrete function's raw twin (ADR 0149), or `None`
