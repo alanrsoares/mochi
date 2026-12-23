@@ -56,6 +56,22 @@ let shadow = (xs: [[number]]) => loop (i = 0) {
 let own = (n: number) => loop (i = 0, acc = [1]) {
   i >= n ? acc : switch Array.get(i, acc) { | Some(x) => recur(i + 1, Array.append(x + 1, acc)) | None => acc }
 }`,
+  // ADR 0262: a fold's own array takes items of a wider type than one item has.
+  ownAppends: `
+type Shape = Sq(number) | Dot
+type Kind = "a" | "b"
+type Row = { id: number, note?: string }
+let shapes = (xs: [number]) => Array.reduce((acc, x) => [...acc, x > 1 ? Sq(x) : Dot], [], xs)
+let kinds = (xs: [Kind], first: Kind) => Array.reduce((acc: [Kind], x) => x == "a" ? Array.append(x, acc) : acc, [first], xs)
+let rows = (xs: [Row]) => Array.reduce((acc: [Row], x) => acc ++ [{ ...x, id: 1 }, x], [], xs)
+let pairs = (xs: [(string, number)]) => Array.reduce((acc, (k, v)) => Array.append((v, k), acc), [], xs)
+let options = (xs: [number]) => Array.reduce((acc, x) => acc ++ [None, Some(x)], [], xs)
+export let keep = (f: a -> bool, xs: [a]) => Array.reduce((acc, x) => f(x) ? Array.append(x, acc) : acc, [], xs)
+export let flat = (xss: [[a]]) => Array.reduce((acc, xs) => acc ++ xs, [], xss)
+let go = (i: number, acc) => i > 3 ? acc : go(i + 1, Array.append(i > 1 ? Some(i) : None, acc))
+export let some = go(0, [])
+let each = (f: a -> b, xs: [a], i: number, acc: [b]) => switch Array.get(i, xs) { | Some(x) => each(f, xs, i + 1, Array.append(f(x), acc)) | None => acc }
+export let mapped = (f: a -> b, xs: [a]) => each(f, xs, 0, [])`,
   // ADR 0261: a guarded arm falls through, and a step narrows the element.
   guardedScan: `
 type Size = { w: number, h: number }

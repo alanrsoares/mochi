@@ -20,7 +20,7 @@ export type CallForm =
       _2: SpanAt;
       _3: Expr;
       _4: Expr;
-      _5: [string, string];
+      _5: Option<[string, string]>;
     }
   | { _tag: "CfChar"; _0: string; _1: string; _2: Expr; _3: Expr }
   | { _tag: "CfHas"; _0: Expr; _1: Expr }
@@ -324,7 +324,14 @@ export const CfFold = _curry(6, (_0, _1, _2, _3, _4, _5) => ({
   _3,
   _4,
   _5,
-})) as (_0: LamParam[], _1: Expr, _2: SpanAt, _3: Expr, _4: Expr, _5: [string, string]) => CallForm;
+})) as (
+  _0: LamParam[],
+  _1: Expr,
+  _2: SpanAt,
+  _3: Expr,
+  _4: Expr,
+  _5: Option<[string, string]>,
+) => CallForm;
 export const CfChar = _curry(4, (_0, _1, _2, _3) => ({ _tag: "CfChar", _0, _1, _2, _3 })) as (
   _0: string,
   _1: string,
@@ -417,7 +424,17 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
         _v[1].length === 3 &&
         _v[1][0]._tag === "ELambda"
           ? (([, [{ params: ps, body, span: sp }, init, xs]]) =>
-              CfFold(ps, body, sp, init, xs, helperUse(ctx, "_built")))(
+              CfFold(
+                ps,
+                body,
+                sp,
+                init,
+                xs,
+                ((_v) =>
+                  _v._tag === "EArr"
+                    ? (None as Option<[string, string]>)
+                    : (Some(helperUse(ctx, "_built")) as Option<[string, string]>))(init),
+              ))(
               _v as [
                 Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
                 [
@@ -427,77 +444,82 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
                 ],
               ],
             )
-          : _v[0]._tag === "ERef" && _v[0].name === "@codeAt" && _v[1].length === 2
-            ? (([, [i, s]]) => CfChar("charCodeAt", "-1", i, s))(
-                _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-              )
-            : _v[0]._tag === "ERef" && _v[0].name === "@charAt" && _v[1].length === 2
-              ? (([, [i, s]]) => CfChar("charAt", '""', i, s))(
-                  _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
+          : _v[0]._tag === "ERef" && _v[0].name === "@append"
+            ? (([callee, ref]: [string, string]) => CfHelper(callee, ref))(helperUse(ctx, "_push"))
+            : _v[0]._tag === "ERef" && _v[0].name === "@extend"
+              ? (([callee, ref]: [string, string]) => CfHelper(callee, ref))(
+                  helperUse(ctx, "_pushAll"),
                 )
-              : _v[0]._tag === "ERef" && _v[0].name === "@has" && _v[1].length === 2
-                ? (([, [i, xs]]) => CfHas(i, xs))(
+              : _v[0]._tag === "ERef" && _v[0].name === "@codeAt" && _v[1].length === 2
+                ? (([, [i, s]]) => CfChar("charCodeAt", "-1", i, s))(
                     _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                   )
-                : _v[0]._tag === "ERef" && _v[0].name === "@at" && _v[1].length === 2
-                  ? (([, [i, xs]]) => CfAt(i, xs))(
+                : _v[0]._tag === "ERef" && _v[0].name === "@charAt" && _v[1].length === 2
+                  ? (([, [i, s]]) => CfChar("charAt", '""', i, s))(
                       _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                     )
-                  : _v[0]._tag === "ERef" && _v[0].name === "@scan" && _v[1].length === 2
-                    ? (([, [i, xs]]) => CfAt(i, xs))(
+                  : _v[0]._tag === "ERef" && _v[0].name === "@has" && _v[1].length === 2
+                    ? (([, [i, xs]]) => CfHas(i, xs))(
                         _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                       )
-                    : _v[0]._tag === "ERef" &&
-                        _v[0].name === "and" &&
-                        _v[1].length === 2 &&
-                        (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
+                    : _v[0]._tag === "ERef" && _v[0].name === "@at" && _v[1].length === 2
+                      ? (([, [i, xs]]) => CfAt(i, xs))(
                           _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                         )
-                      ? (([, [left, right]]) => CfInfix("&&", left, right))(
-                          _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                        )
-                      : _v[0]._tag === "ERef" &&
-                          _v[0].name === "or" &&
-                          _v[1].length === 2 &&
-                          (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
+                      : _v[0]._tag === "ERef" && _v[0].name === "@scan" && _v[1].length === 2
+                        ? (([, [i, xs]]) => CfAt(i, xs))(
                             _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
                           )
-                        ? (([, [left, right]]) => CfInfix("||", left, right))(
-                            _v as [Extract<[Expr, Expr[]][0], { _tag: "ERef" }>, [Expr, Expr[]][1]],
-                          )
-                        : _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
-                          ? (([, [left, right]]) =>
-                              _Option_unwrapOr(helper, eqForm(ctx, left, right, "===")))(
+                        : _v[0]._tag === "ERef" &&
+                            _v[0].name === "and" &&
+                            _v[1].length === 2 &&
+                            (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
                               _v as [
                                 Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
                                 [Expr, Expr[]][1],
                               ],
                             )
-                          : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
-                            ? (([, [operand]]) =>
-                                ((_v) =>
-                                  _v._tag === "ECall" &&
-                                  _v.fn._tag === "ERef" &&
-                                  _v.fn.name === "eq" &&
-                                  _v.args.length === 2 &&
-                                  (({ fn: { span: esp }, args: [left, right], origin: eqOrigin }) =>
-                                    isPreludeCall(ctx, Ast.ERef("eq", esp), eqOrigin))(
-                                    _v as Extract<Expr, { _tag: "ECall" }> & {
-                                      fn: Extract<
-                                        Extract<Expr, { _tag: "ECall" }>["fn"],
-                                        { _tag: "ERef" }
-                                      >;
-                                    },
-                                  )
-                                    ? (({
+                          ? (([, [left, right]]) => CfInfix("&&", left, right))(
+                              _v as [
+                                Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+                                [Expr, Expr[]][1],
+                              ],
+                            )
+                          : _v[0]._tag === "ERef" &&
+                              _v[0].name === "or" &&
+                              _v[1].length === 2 &&
+                              (([, [left, right]]) => eq(origin, Some("op") as Option<string>))(
+                                _v as [
+                                  Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+                                  [Expr, Expr[]][1],
+                                ],
+                              )
+                            ? (([, [left, right]]) => CfInfix("||", left, right))(
+                                _v as [
+                                  Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+                                  [Expr, Expr[]][1],
+                                ],
+                              )
+                            : _v[0]._tag === "ERef" && _v[0].name === "eq" && _v[1].length === 2
+                              ? (([, [left, right]]) =>
+                                  _Option_unwrapOr(helper, eqForm(ctx, left, right, "===")))(
+                                  _v as [
+                                    Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+                                    [Expr, Expr[]][1],
+                                  ],
+                                )
+                              : _v[0]._tag === "ERef" && _v[0].name === "not" && _v[1].length === 1
+                                ? (([, [operand]]) =>
+                                    ((_v) =>
+                                      _v._tag === "ECall" &&
+                                      _v.fn._tag === "ERef" &&
+                                      _v.fn.name === "eq" &&
+                                      _v.args.length === 2 &&
+                                      (({
                                         fn: { span: esp },
                                         args: [left, right],
                                         origin: eqOrigin,
-                                      }) =>
-                                        _Option_unwrapOr(
-                                          CfNot(operand),
-                                          eqForm(ctx, left, right, "!=="),
-                                        ))(
+                                      }) => isPreludeCall(ctx, Ast.ERef("eq", esp), eqOrigin))(
                                         _v as Extract<Expr, { _tag: "ECall" }> & {
                                           fn: Extract<
                                             Extract<Expr, { _tag: "ECall" }>["fn"],
@@ -505,25 +527,41 @@ const callForm$ = (ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>): C
                                           >;
                                         },
                                       )
-                                    : CfNot(operand))(operand))(
-                                _v as [
-                                  Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                  [Expr, Expr[]][1],
-                                ],
-                              )
-                            : _v[0]._tag === "ERef" && _v[1].length === 2
-                              ? (([{ name }, [left, right]]) =>
-                                  _Option_match(
-                                    _Map_get(name, infixOps),
-                                    () => helper,
-                                    (op) => CfInfix(op, left, right),
-                                  ))(
-                                  _v as [
-                                    Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
-                                    [Expr, Expr[]][1],
-                                  ],
-                                )
-                              : helper)(_tuple(fn, args));
+                                        ? (({
+                                            fn: { span: esp },
+                                            args: [left, right],
+                                            origin: eqOrigin,
+                                          }) =>
+                                            _Option_unwrapOr(
+                                              CfNot(operand),
+                                              eqForm(ctx, left, right, "!=="),
+                                            ))(
+                                            _v as Extract<Expr, { _tag: "ECall" }> & {
+                                              fn: Extract<
+                                                Extract<Expr, { _tag: "ECall" }>["fn"],
+                                                { _tag: "ERef" }
+                                              >;
+                                            },
+                                          )
+                                        : CfNot(operand))(operand))(
+                                    _v as [
+                                      Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+                                      [Expr, Expr[]][1],
+                                    ],
+                                  )
+                                : _v[0]._tag === "ERef" && _v[1].length === 2
+                                  ? (([{ name }, [left, right]]) =>
+                                      _Option_match(
+                                        _Map_get(name, infixOps),
+                                        () => helper,
+                                        (op) => CfInfix(op, left, right),
+                                      ))(
+                                      _v as [
+                                        Extract<[Expr, Expr[]][0], { _tag: "ERef" }>,
+                                        [Expr, Expr[]][1],
+                                      ],
+                                    )
+                                  : helper)(_tuple(fn, args));
 };
 export const callForm: _Curry<
   [ctx: GCtx, fn: Expr, args: Expr[], origin: Option<string>],

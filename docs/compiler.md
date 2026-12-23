@@ -119,7 +119,9 @@ the prelude helpers a module defines or imports are the ones its code calls.
 `loops.mochi` turns `loop` and self tail calls into statements, and an append to an
 array that only the loop holds into a `push`
 ([ADR 0253](adr/0253-a-loop-grows-its-own-array-in-place.md)). A fold from an empty `Map` or
-`Set` writes to it the same way ([ADR 0254](adr/0254-a-fold-writes-to-its-own-map-in-place.md)).
+`Set` writes to it the same way ([ADR 0254](adr/0254-a-fold-writes-to-its-own-map-in-place.md)),
+and so do a fold from an array literal and a private function whose callers each give it one
+([ADR 0262](adr/0262-a-tail-call-and-a-fold-append-in-place.md)).
 A loop that switches on the characters of a string reads them without an `Option`
 ([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)), and one that switches on
 `Array.get` tests the bounds and reads the element

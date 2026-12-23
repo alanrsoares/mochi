@@ -124,10 +124,10 @@ export type CallForm =
   /// last value is the helper for the fields that are not `prim`.
   | CfRecord(string, Ast.Expr, Ast.Expr, [Hooks.EqField], (string, string))
   | CfNot(Ast.Expr)
-  /// A fold that owns its `Map` or `Set` (ADR 0254), as the native `reduce`: the
-  /// callback's parameters, body and span, the start value, the array, and the
-  /// helper that marks the result.
-  | CfFold([Ast.LamParam], Ast.Expr, Ast.Span, Ast.Expr, Ast.Expr, (string, string))
+  /// A fold that owns its `Map`, `Set` or array (ADR 0254, 0262), as the native
+  /// `reduce`: the callback's parameters, body and span, the start value, the
+  /// array, and the helper that marks a `Map` or `Set` result.
+  | CfFold([Ast.LamParam], Ast.Expr, Ast.Span, Ast.Expr, Ast.Expr, Option<(string, string)>)
   /// A read of one character in a loop that scans a string (ADR 0255): the
   /// native method, the absent value, the index and the string.
   | CfChar(string, string, Ast.Expr, Ast.Expr)
@@ -191,8 +191,20 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
             sp,
             init,
             xs,
-            ctx->helperUse("_built")
+            // Only a large `Map` or `Set` has a trie to keep.
+            switch init {
+              | Ast.EArr(_, _) => None
+              | _ => Some(ctx->helperUse("_built"))
+            }
           )
+        | (Ast.ERef("@append", _), _) => let (callee, ref) = ctx->helperUse(
+            "_push"
+          ) in
+            CfHelper(callee, ref)
+        | (Ast.ERef("@extend", _), _) => let (callee, ref) = ctx->helperUse(
+            "_pushAll"
+          ) in
+            CfHelper(callee, ref)
         | (Ast.ERef("@codeAt", _), [i, s]) => CfChar("charCodeAt", "-1", i, s)
         | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
         | (Ast.ERef("@has", _), [i, xs]) => CfHas(i, xs)

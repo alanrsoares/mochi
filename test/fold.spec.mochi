@@ -1,5 +1,5 @@
-// A fold from an empty Map or Set writes to it in place (ADR 0254), and the
-// result is the value that copies give.
+// A fold from an empty Map or Set (ADR 0254) or from an array literal (ADR 0262)
+// writes to it in place, and the result is the value that copies give.
 import { array, assertEq, check, int, pair, test, testEach } from "@mochi/test"
 import { has, js, lacks, ts } from "./support.mochi"
 
@@ -124,3 +124,90 @@ testEach("a fold copies a value that other code may hold", [
     src: "let f = Array.reduce((s, x: string) => Set.add(x, s), Set.empty)"
   }
 ], c => lacks("_built(", js(c.src)))
+
+let evens = (xs: Array<number>) =>
+  xs |> Array.reduce((acc, x) => x % 2 == 0 ? Array.append(x, acc) : acc, [])
+
+let evensFrom = (init: Array<number>, xs: Array<number>) =>
+  xs |> Array.reduce((acc, x) => x % 2 == 0 ? Array.append(x, acc) : acc, init)
+
+let sizesAndItems = (xs: Array<number>) =>
+  xs |> Array.reduce((acc, x) => acc ++ [Array.length(acc), x], [9])
+
+let sinceZero = (xs: Array<number>) =>
+  xs |> Array.reduce((acc, x) => x == 0 ? [] : acc ++ [x], [])
+
+let labels = (xs: Array<(string, number)>) =>
+  xs
+    |> Array.reduce(
+      (acc, (k, v)) => switch v {
+        | 0 => acc
+        | n => let next = n + 1 in Array.append("${k}${show(next)}", acc)
+      },
+      ["start"]
+    )
+
+let flatten = (xss: Array<Array<number>>) =>
+  xss |> Array.reduce((acc, xs) => acc ++ xs, [])
+
+check("an array fold in place agrees with a fold of copies", array(
+  int
+), xs => assertEq(evensFrom([], xs), evens(xs)))
+
+test("a fold reads, extends and replaces its own array", () => {
+  assertEq([9, 1, 5, 3, 6], sizesAndItems([5, 6]));
+  assertEq([2, 3], sinceZero([1, 0, 2, 3]));
+  assertEq(["start", "a2", "c4"], labels([("a", 1), ("b", 0), ("c", 3)]))
+})
+
+test("a fold leaves the arrays that it reads as they were", () =>
+  let xss = [[1], [2, 3]] in
+    do {
+      assertEq([1, 2, 3], flatten(xss));
+      assertEq([1, 2, 3], flatten(xss));
+      assertEq([[1], [2, 3]], xss)
+    })
+
+test("a fold extends its array by more items than a call can take", () =>
+  assertEq(300000, Array.length(flatten([Array.range(0, 300000)]))))
+
+testEach("a fold pushes to the array that it owns", [
+  {
+    label: "Array.append",
+    src: foldOf("acc, x", "Array.append(x, acc)", "[]"),
+    want: "_push(acc, x)"
+  },
+  {
+    label: "a leading spread",
+    src: foldOf("acc, x", "[...acc, x]", "[]"),
+    want: "_push(acc, x)"
+  },
+  {
+    label: "++ of two items",
+    src: foldOf("acc, x", "acc ++ [x, x]", "[]"),
+    want: "_pushAll(acc, [x, x])"
+  }
+], c => {
+  has(c.want, js(c.src));
+  lacks("_built(", js(c.src));
+  has(c.want, ts(c.src))
+})
+
+testEach("a fold copies an array that other code may hold", [
+  {
+    label: "the start value has a name",
+    src: foldOf("acc, x", "Array.append(x, acc)", "g")
+  },
+  {
+    label: "a closure reads it",
+    src: foldOf("acc, x", "Array.append(() => Array.length(acc), acc)", "[]")
+  },
+  {
+    label: "an unknown function gets it",
+    src: foldOf("acc, x", "Array.append(g(acc), acc)", "[]")
+  },
+  {
+    label: "the start value is shared by each call",
+    src: "let f = Array.reduce((acc, x: string) => Array.append(x, acc), [])"
+  }
+], c => lacks("_push", js(c.src)))

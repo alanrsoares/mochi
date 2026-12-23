@@ -70,6 +70,7 @@ import {
   _list,
   _setAdd,
   _tuple,
+  add,
   concat,
   eq,
   identity,
@@ -710,7 +711,33 @@ const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
-const tailLoop = (own: Own, f: string, lam: Expr): Expr => {
+const givesArray = (f: string, n: number, k: number, e: Expr): boolean =>
+  ((_v) =>
+    _v._tag === "ERef"
+      ? (({ name: g }) => g !== f)(_v)
+      : _v._tag === "ECall" &&
+          _v.fn._tag === "ERef" &&
+          (({ fn: { name: g }, args }) => g === f && length(args) === n)(
+            _v as Extract<Expr, { _tag: "ECall" }> & {
+              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            },
+          )
+        ? (({ fn: { name: g }, args }) =>
+            _Option_exists(isArrayLit, _Array_get(k, args)) &&
+            allOf((x: Expr) => givesArray(f, n, k, x), args))(
+            _v as Extract<Expr, { _tag: "ECall" }> & {
+              fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ERef" }>;
+            },
+          )
+        : ((other) => allOf((x: Expr) => givesArray(f, n, k, x), children(other)))(_v))(
+    flatPipe(e),
+  );
+const tailLoop = (
+  own: Own,
+  f: string,
+  given: (a: number, b: number) => boolean,
+  lam: Expr,
+): Expr => {
   const $match = lam;
   switch ($match._tag) {
     case "ELambda": {
@@ -734,7 +761,19 @@ const tailLoop = (own: Own, f: string, lam: Expr): Expr => {
                 );
                 const scanned: Expr = scanTail(own, params, true, b2);
                 return found && !loopNeedsStep(scanned, params)
-                  ? Ast.ELambda(ps, Ast.ELoop(params, scanned, sp), sp)
+                  ? ((n: number) =>
+                      ((owns: (a: number, b: Expr) => boolean) =>
+                        Ast.ELambda(
+                          ps,
+                          Ast.ELoop(params, ownLoop(own, params, owns, scanned), sp),
+                          sp,
+                        ))(
+                        _curry(
+                          2,
+                          (k: number, grown: Expr) =>
+                            growsAt(grown, k) && givesArray(f, n, k, grown) && given(n, k),
+                        ),
+                      ))(length(params))
                   : lam;
               })(
                 toRecur(
@@ -1105,31 +1144,81 @@ const isArrayLit: (e: Expr) => boolean = (e: Expr) => {
     }
   }
 };
-const ownLoop: <A>(own: Own, params: ({ name: string; init: Expr } & A)[], body: Expr) => Expr =
-  _curry(3, <A>(own: Own, params: ({ name: string; init: Expr } & A)[], body: Expr) =>
+const ownLoop: <A>(
+  own: Own,
+  params: ({ name: string } & A)[],
+  owns: (a: number, b: Expr) => boolean,
+  body: Expr,
+) => Expr = _curry(
+  4,
+  <A>(
+    own: Own,
+    params: ({ name: string } & A)[],
+    owns: (a: number, b: Expr) => boolean,
+    body: Expr,
+  ) =>
     loopNeedsStep(body, params)
       ? body
       : reduce(
-          _curry(2, (b: Expr, k: number) =>
-            ((_v) =>
-              _v._tag === "Some" && (({ value: p }) => isArrayLit(p.init))(_v)
-                ? (({ value: p }) => _Option_unwrapOr(b, ownedTail(own, k, p.name, b)))(_v)
-                : b)(_Array_get(k, params)),
-          ),
+          _curry(2, (b: Expr, k: number) => {
+            const $match = _Array_get(k, params);
+            switch ($match._tag) {
+              case "Some": {
+                const { value: p } = $match;
+                return _Option_unwrapOr(
+                  b,
+                  _Option_flatMap(
+                    (grown: Expr) =>
+                      owns(k, grown) ? (Some(grown) as Option<Expr>) : (None as Option<Expr>),
+                    ownedTail(own, k, p.name, b),
+                  ),
+                );
+              }
+              case "None": {
+                return b;
+              }
+              default: {
+                throw new Error("non-exhaustive match");
+              }
+            }
+          }),
           body,
           _Array_range(0, length(params)),
         ),
-  );
+);
 const loopsIn = (own: Own, e: Expr): Expr => {
   const $match = mapChildren(e, (x: Expr) => loopsIn(own, x));
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan: nsp, annot, value, body, span: sp } = $match;
-      return Ast.ELetIn(name, nsp, annot, tailLoop(own, name, value), body, sp);
+      return Ast.ELetIn(
+        name,
+        nsp,
+        annot,
+        tailLoop(
+          own,
+          name,
+          _curry(2, (n: number, k: number) => givesArray(name, n, k, body)),
+          value,
+        ),
+        body,
+        sp,
+      );
     }
     case "ELoop": {
       const { params, body, span: sp } = $match;
-      return Ast.ELoop(params, ownLoop(own, params, scanTail(own, params, true, body)), sp);
+      return Ast.ELoop(
+        params,
+        ownLoop(
+          own,
+          params,
+          _curry(2, (k: number, _: Expr) =>
+            _Option_exists((p: LoopParam) => isArrayLit(p.init), _Array_get(k, params)),
+          ),
+          scanTail(own, params, true, body),
+        ),
+        sp,
+      );
     }
     default: {
       const other = $match;
@@ -1577,6 +1666,54 @@ const scanArms: <A>(own: Own, params: ({ name: string } & A)[], stmt: boolean, e
     }
   });
 const foldMark: string = "@fold";
+const appendMark: string = "@append";
+const extendMark: string = "@extend";
+const foldNext = (n: string, sp: SpanAt, y: Expr): Expr => {
+  const add: (a: string, b: Expr) => Expr = _curry(2, (mark: string, x: Expr) =>
+    Ast.ECall(Ast.ERef(mark, sp), [Ast.ERef(n, sp), x], None as Option<string>, sp),
+  );
+  return ((_v) =>
+    _v._tag === "Some" && _v.value._tag === "GrowPush" && _v.value._0.length === 1
+      ? (({
+          value: {
+            _0: [x],
+          },
+        }) => add(appendMark, x))(
+          _v as Extract<Option<Grow>, { _tag: "Some" }> & {
+            value: Extract<Extract<Option<Grow>, { _tag: "Some" }>["value"], { _tag: "GrowPush" }>;
+          },
+        )
+      : _v._tag === "Some" && _v.value._tag === "GrowPush"
+        ? (({ value: { _0: xs } }) =>
+            add(
+              extendMark,
+              Ast.EArr(
+                map((x: Expr) => Ast.SEExpr(x), xs),
+                sp,
+              ),
+            ))(
+            _v as Extract<Option<Grow>, { _tag: "Some" }> & {
+              value: Extract<
+                Extract<Option<Grow>, { _tag: "Some" }>["value"],
+                { _tag: "GrowPush" }
+              >;
+            },
+          )
+        : _v._tag === "Some" && _v.value._tag === "GrowAll"
+          ? (({ value: { _0: xs } }) => add(extendMark, xs))(
+              _v as Extract<Option<Grow>, { _tag: "Some" }> & {
+                value: Extract<
+                  Extract<Option<Grow>, { _tag: "Some" }>["value"],
+                  { _tag: "GrowAll" }
+                >;
+              },
+            )
+          : _v._tag === "None"
+            ? y
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(growOf(y));
+};
 const ownFold = (own: Own, e: Expr): Expr =>
   ((_v) =>
     _v._tag === "ECall" &&
@@ -1595,7 +1732,7 @@ const ownFold = (own: Own, e: Expr): Expr =>
         xs,
       ],
       span: sp,
-    }) => helperOf(own, fn) === "reduce" && isEmptyColl(own, init))(
+    }) => helperOf(own, fn) === "reduce" && (isArrayLit(init) || isEmptyColl(own, init)))(
       _v as Extract<Expr, { _tag: "ECall" }> & {
         args: [
           Extract<Extract<Expr, { _tag: "ECall" }>["args"][number], { _tag: "ELambda" }>,
@@ -1619,36 +1756,38 @@ const ownFold = (own: Own, e: Expr): Expr =>
         }) =>
           _Option_unwrapOr(
             e,
-            _Option_map(
-              (b: Expr) => {
-                const next: Expr = mapTails(
-                  (x: Expr) =>
-                    ((_v) =>
-                      _v._tag === "ERecur" && _v.args.length === 1
-                        ? (({ args: [y] }) => y)(_v as Extract<Expr, { _tag: "ERecur" }>)
-                        : x)(x),
-                  b,
-                );
-                return Ast.ECall(
-                  Ast.ERef(foldMark, sp),
-                  [Ast.ELambda([p, q], next, lsp), init, xs],
-                  None as Option<string>,
-                  sp,
-                );
-              },
-              _Option_flatMap(
-                (nn: [string, SpanAt]) =>
-                  (([n, nsp]: [string, SpanAt]) =>
-                    _Array_contains(n, paramBinds(q))
-                      ? (None as Option<Expr>)
-                      : ownedTail(
+            _Option_flatMap(
+              (nn: [string, SpanAt]) =>
+                (([n, nsp]: [string, SpanAt]) =>
+                  _Array_contains(n, paramBinds(q))
+                    ? (None as Option<Expr>)
+                    : _Option_map(
+                        (b: Expr) => {
+                          const next: Expr = mapTails(
+                            (x: Expr) =>
+                              ((_v) =>
+                                _v._tag === "ERecur" && _v.args.length === 1
+                                  ? (({ args: [y] }) => foldNext(n, sp, y))(
+                                      _v as Extract<Expr, { _tag: "ERecur" }>,
+                                    )
+                                  : x)(x),
+                            b,
+                          );
+                          return Ast.ECall(
+                            Ast.ERef(foldMark, sp),
+                            [Ast.ELambda([p, q], next, lsp), init, xs],
+                            None as Option<string>,
+                            sp,
+                          );
+                        },
+                        ownedTail(
                           own,
                           0,
                           n,
                           mapTails((x: Expr) => Ast.ERecur([x], nsp), body),
-                        ))(nn),
-                plainParam(p),
-              ),
+                        ),
+                      ))(nn),
+              plainParam(p),
             ),
           ))(
           _v as Extract<Expr, { _tag: "ECall" }> & {
@@ -1660,8 +1799,28 @@ const ownFold = (own: Own, e: Expr): Expr =>
           },
         )
       : e)(flatPipe(e));
-const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] =>
-  map((s: Stmt) => {
+const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] => {
+  const given: (a: string, b: number, c: number) => boolean = _curry(
+    3,
+    (name: string, n: number, k: number) =>
+      allOf((s: Stmt) => {
+        const $match = s;
+        switch ($match._tag) {
+          case "SLet": {
+            const { name: other, value, exported } = $match;
+            return other === name ? !exported : givesArray(name, n, k, value);
+          }
+          case "SExpr": {
+            const { value } = $match;
+            return givesArray(name, n, k, value);
+          }
+          default: {
+            return true;
+          }
+        }
+      }, stmts),
+  );
+  return map((s: Stmt) => {
     const $match = s;
     switch ($match._tag) {
       case "SLet": {
@@ -1670,7 +1829,12 @@ const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] =>
           name,
           nsp,
           annot,
-          tailLoop(own, name, loopsIn(own, value)),
+          tailLoop(
+            own,
+            name,
+            _curry(2, (n: number, k: number) => given(name, n, k)),
+            loopsIn(own, value),
+          ),
           exported,
           doc,
           sp,
@@ -1686,6 +1850,7 @@ const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] =>
       }
     }
   }, stmts);
+};
 /**
  * The statements with self tail calls as loops, with the collections that a
  * loop or a fold owns changed in place, and with scans of a string or an array
@@ -1722,6 +1887,11 @@ const tailRecurs: (e: Expr) => Expr[][] = (e: Expr) => {
     }
   }
 };
+const growsAt = (body: Expr, k: number): boolean =>
+  someOf(
+    (args: Expr[]) => _Option_isSome(_Option_flatMap(growOf, _Array_get(k, args))),
+    tailRecurs(body),
+  );
 const onlyGrows$ = (body: Expr, k: number): boolean => {
   const recurs: Expr[][] = tailRecurs(body);
   return (

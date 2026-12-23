@@ -60,6 +60,7 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
   _setAdd,
   _tuple,
   concat,
@@ -125,17 +126,13 @@ const fieldTs = (te: TypeExpr, scope: DeclScope): string => tsOf(fieldType(te, s
  */
 const ctorShape = (c: Ctor, scope: DeclScope): string => {
   const keys: string[] = keysOf(c.fields);
-  const fields: string[] = reduce(
-    _curry(2, (acc: string[], f: CtorField) => {
-      const i: number = length(acc);
-      return _Array_append(
-        `${_Option_unwrapOr(`_${show(i)}`, _Array_get(i, keys))}: ${fieldTs(f.fieldType, scope)}`,
-        acc,
-      );
-    }),
-    [] as string[],
-    c.fields,
-  );
+  const fields: string[] = c.fields.reduce((acc: string[], f: CtorField) => {
+    const i: number = length(acc);
+    return _push(
+      acc,
+      `${_Option_unwrapOr(`_${show(i)}`, _Array_get(i, keys))}: ${fieldTs(f.fieldType, scope)}`,
+    );
+  }, [] as string[]);
   const tag: string = `${c.tagKey}: ${jsStringLit(c.tagLit)}`;
   return `{ ${_Str_join("; ", _Array_prepend(tag, fields))} }`;
 };
