@@ -183,6 +183,8 @@ test("bootstrap runtime checks an editor buffer through its graph", async () => 
         path: "/virtual/main.mochi",
         start: 8,
         end: 12,
+        help: { _tag: "Some", value: "bind the name before using it, or check the spelling" },
+        suggestions: [],
       },
     ],
   });

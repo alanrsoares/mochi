@@ -247,6 +247,14 @@ test("the editor types stop at the first error", () => switch inferGraphTypesWit
   | Ok(_) => false |> ok
 })
 
+test("a graph error keeps its help and its suggestion", () =>
+  let main = "import { v } from \"./dep\"\nlet total = v\nlet x = totl" in
+    switch inferGraphTypesWith(graphOf([("dep", "export let v = 1"), ("main", main)]), editor) {
+      | Err(e) => (e.help, e.suggestions |> map(s => (s.replaceWith, s.start)))
+          |> assertEq((Some("did you mean 'total'?"), [("total", e.start)]))
+      | Ok(_) => false |> ok
+    })
+
 test("the inferred slice of a dependency is enough for its importer", () => switch graphOf(shapes) {
   | [shape, main] => freshInferGraphState()->inferGraphTypesFromWith(
       [shape],

@@ -4,7 +4,7 @@ import type { CtorInfo, Registry } from "../ast/ctors";
 import type { AliasInfo, Scheme } from "../infer/schemes";
 import type { IErr } from "../infer/infer-err";
 import type { ModuleImports } from "../infer/initial-env";
-import type { Opts, StageErr } from "../compile/compile";
+import type { Opts, StageErr, Stamped } from "../compile/compile";
 import type { Loaded, MErr } from "./load";
 
 /**
@@ -20,11 +20,12 @@ export type Published = {
   keys: Map<string, string[]>;
   quals: { types: Set<string>; aliases: Map<string, AliasInfo> };
 };
+export type ImportErr = { message: string; start: number; end: number };
 export type Resolved = {
   mod: ModuleImports;
   reg: Registry;
   keys: Map<string, string[]>;
-  errors: MErr[];
+  errors: StageErr[];
   clash: boolean;
 };
 
@@ -88,13 +89,13 @@ import * as Types from "../infer/types";
 import { tVar } from "../infer/types";
 import { builtins, namespaces } from "../prelude/prelude.gen";
 import * as Load from "./load";
-import { atPath, resolveImport } from "./load";
+import { atPath, resolveImport, typeErrAt } from "./load";
 
 const nothing: Resolved = {
   mod: noImports,
   reg: { ctors: new Map<string, CtorInfo>(), types: new Map<string, string[]>() },
   keys: new Map<string, string[]>(),
-  errors: [] as MErr[],
+  errors: [] as StageErr[],
   clash: false,
 };
 const placeholder: Scheme = {
@@ -160,10 +161,7 @@ const withValue = (name: string, sc: Scheme, res: Resolved): Resolved => ({
 });
 const withError = (message: string, span: SpanAt, res: Resolved): Resolved => ({
   ...res,
-  errors: _Array_append(
-    { kind: "check", message: message, start: span.start, end: span.end },
-    res.errors,
-  ),
+  errors: _Array_append({ message: message, start: span.start, end: span.end }, res.errors),
 });
 const withKeys = (
   name: string,
@@ -383,7 +381,7 @@ const typeModule$ = (
   open: boolean,
   opts: Opts,
 ): {
-  errors: MErr[];
+  errors: Stamped[];
   typed: Option<{
     loaded: Loaded;
     imports: ModuleImports;
@@ -400,7 +398,7 @@ const typeModule$ = (
   }>;
 } => {
   const res: Resolved = resolveImports(scope, parsed);
-  const missing: MErr[] = map((e: MErr) => atPath("check", parsed.path, e), res.errors);
+  const missing: Stamped[] = map((e: StageErr) => atPath("check", parsed.path, e), res.errors);
   return res.clash
     ? {
         errors: missing,
@@ -457,7 +455,7 @@ const typeModule$ = (
               return {
                 errors: concat(
                   missing,
-                  map((e: IErr) => atPath("type", loaded.path, e), es),
+                  map((e: IErr) => typeErrAt(loaded.path, e), es),
                 ),
                 typed: None as Option<{
                   loaded: Loaded;
@@ -524,7 +522,7 @@ const typeModule$ = (
 export const typeModule: _Curry<
   [scope: Map<string, Published>, parsed: Loaded, open: boolean, opts: Opts],
   {
-    errors: MErr[];
+    errors: Stamped[];
     typed: Option<{
       loaded: Loaded;
       imports: ModuleImports;
@@ -560,10 +558,10 @@ const typeStrict$ = (
     };
     published: Published;
   },
-  MErr
+  Stamped
 > => {
   const r: {
-    errors: MErr[];
+    errors: Stamped[];
     typed: Option<{
       loaded: Loaded;
       imports: ModuleImports;
@@ -597,11 +595,11 @@ const typeStrict$ = (
               };
               published: Published;
             },
-            MErr
+            Stamped
           >)(
           _v as [
             [
-              MErr[],
+              Stamped[],
               Option<{
                 loaded: Loaded;
                 imports: ModuleImports;
@@ -619,7 +617,7 @@ const typeStrict$ = (
             ][0],
             Extract<
               [
-                MErr[],
+                Stamped[],
                 Option<{
                   loaded: Loaded;
                   imports: ModuleImports;
@@ -656,7 +654,7 @@ const typeStrict$ = (
                 };
                 published: Published;
               },
-              MErr
+              Stamped
             >)(_v)
         : _v[0].length === 0 && _v[1]._tag === "None"
           ? (Err(
@@ -676,7 +674,7 @@ const typeStrict$ = (
                 };
                 published: Published;
               },
-              MErr
+              Stamped
             >)
           : (() => {
               throw new Error("non-exhaustive match");
@@ -703,7 +701,7 @@ export const typeStrict: _Curry<
       };
       published: Published;
     },
-    MErr
+    Stamped
   >
 > = _curry(3, typeStrict$);
 const typeGraphFrom$ = (
@@ -728,7 +726,7 @@ const typeGraphFrom$ = (
       published: Published;
     }[];
   },
-  MErr
+  Stamped
 > =>
   reduce(
     _curry(
@@ -752,7 +750,7 @@ const typeGraphFrom$ = (
               published: Published;
             }[];
           },
-          MErr
+          Stamped
         >,
         loaded: Loaded,
       ) =>
@@ -781,7 +779,7 @@ const typeGraphFrom$ = (
                       published: Published;
                     }[];
                   },
-                  MErr
+                  Stamped
                 >,
               typeStrict$(st.scope, loaded, opts),
             ),
@@ -822,7 +820,7 @@ const typeGraphFrom$ = (
           published: Published;
         }[];
       },
-      MErr
+      Stamped
     >,
     graph,
   );
@@ -850,6 +848,6 @@ export const typeGraphFrom: _Curry<
         published: Published;
       }[];
     },
-    MErr
+    Stamped
   >
 > = _curry(3, typeGraphFrom$);

@@ -22,7 +22,7 @@ import * as Types from "../infer/types.mochi"
 import { tVar } from "../infer/types.mochi"
 import { builtins, namespaces } from "../prelude/prelude.gen.mochi"
 import * as Load from "./load.mochi"
-import { atPath, resolveImport } from "./load.mochi"
+import { atPath, resolveImport, typeErrAt } from "./load.mochi"
 
 /// What a module gives its importers. `reg` holds its variant types, for
 /// exhaustiveness. `keys` holds its constructors' field keys, for destructuring.
@@ -36,13 +36,16 @@ export type Published = {
   quals: TypeScope.QualScope
 }
 
+// A name that an import does not find. `typeModule` tags it with the module.
+type ImportErr = { message: string, start: number, end: number }
+
 // What a module's imports resolved to. `clash` is true when two of them bring the
 // same constructor, so the registry cannot be trusted.
 type Resolved = {
   mod: Env.ModuleImports,
   reg: Ctors.Registry,
   keys: Map<string, [string]>,
-  errors: [Load.MErr],
+  errors: [ImportErr],
   clash: bool
 }
 
@@ -90,7 +93,7 @@ let withError = (message, span: Ast.Span, res: Resolved) =>
   {
     ...res,
     errors: Array.append(
-      { kind: "check", message, start: span.start, end: span.end },
+      { message, start: span.start, end: span.end },
       res.errors
     )
   }
@@ -229,7 +232,7 @@ export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, ope
             switch inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins) {
               | Err(es) => {
                   errors: missing
-                    ++ (es |> map(e => atPath("type", loaded.path, e))),
+                    ++ (es |> map(e => typeErrAt(loaded.path, e))),
                   typed: None
                 }
               | Ok(r) => {

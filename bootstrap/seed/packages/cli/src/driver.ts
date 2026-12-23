@@ -1,5 +1,5 @@
 import type { HookErr } from "../../compiler/src/extensions/plugin";
-import type { Stamped } from "../../compiler/src/compile/compile";
+import type { MErr } from "../../compiler/src/module/load";
 
 export type Diag = { message: string; start: number; end: number };
 
@@ -131,7 +131,7 @@ export const buildOne: (path: string) => Result<string, string> = (path: string)
     (src) =>
       _Result_flatMap(
         (js) => writeFile(outPath(path), js),
-        _Result_mapErr((es: Stamped[]) => formatErrors(path, src, es), compile(src)),
+        _Result_mapErr((es: MErr[]) => formatErrors(path, src, es), compile(src)),
       ),
     readFile(path),
   );
@@ -140,10 +140,7 @@ const buildOneTs = (path: string, runtimeImport: string): Result<string, string>
     (src) =>
       _Result_flatMap(
         (ts) => writeFile(tsOutPath(path), ts),
-        _Result_mapErr(
-          (es: Stamped[]) => formatErrors(path, src, es),
-          compileTs(src, runtimeImport),
-        ),
+        _Result_mapErr((es: MErr[]) => formatErrors(path, src, es), compileTs(src, runtimeImport)),
       ),
     readFile(path),
   );
@@ -153,7 +150,7 @@ const buildOneDts = (path: string, runtimeImport: string): Result<string, string
       _Result_flatMap(
         (dts) => writeFile(dtsOutPath(path), dts),
         _Result_mapErr(
-          (es: Stamped[]) => formatErrors(path, src, es),
+          (es: MErr[]) => formatErrors(path, src, es),
           emitDtsText(src, runtimeImport),
         ),
       ),

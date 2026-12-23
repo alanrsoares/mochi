@@ -228,7 +228,14 @@ export type Doc =
   | { _tag: "DMark"; mark: Mark };
 export type Mark = { kind: string; start: number; end: number };
 export type TsApi = { tsType: (a: Ty) => string; aliasOf: (a: Row) => Option<string> };
-export type MErr = { kind: string; message: string; start: number; end: number };
+export type MErr = {
+  kind: string;
+  message: string;
+  start: number;
+  end: number;
+  help: Option<string>;
+  suggestions: Suggestion[];
+};
 export type Loaded = { path: string; src: string; stmts: Stmt[] };
 export type Stmt =
   | {
@@ -390,12 +397,12 @@ export type SeedModule = {
     [path: string, origins: Origins, prelude: SymPrelude, stmts: Stmt[]],
     SymIndex
   >;
-  emitDts: HostFn<[src: string, runtimeImport: string], Result<string, Stamped[]>>;
+  emitDts: HostFn<[src: string, runtimeImport: string], Result<string, MErr[]>>;
   emitDtsForFileWith: HostFn<
     [entry: string, runtimeImport: string, opts: Opts],
     Result<string, MErr>
   >;
-  loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], MErr>>;
+  loadGraphWith: HostFn<[entry: string, plugins: Option<HostPlugin[]>], Result<Loaded[], Stamped>>;
   freshWasmCache: () => WasmCache;
   compileGraphWasmCached: HostFn<
     [cache: WasmCache, graph: Loaded[], opts: Opts],

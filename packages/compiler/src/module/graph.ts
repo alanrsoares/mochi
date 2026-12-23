@@ -350,44 +350,6 @@ export const decodeModulePath = (error: CompilerDiagnostic): CompilerDiagnostic 
   return tagged ? { ...error, path: tagged[1], message: tagged[2]! } : error;
 };
 
-const distance = (a: string, b: string): number => {
-  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = row[0]!;
-    row[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const above = row[j]!;
-      row[j] = a[i - 1] === b[j - 1] ? diagonal : 1 + Math.min(diagonal, above, row[j - 1]!);
-      diagonal = above;
-    }
-  }
-  return row[b.length]!;
-};
-const enrich = (error: CompilerDiagnostic, source: string): CompilerDiagnostic => {
-  const name = /unbound variable '([^']+)'/.exec(error.message)?.[1];
-  if (!name) return error;
-  const names = [...source.matchAll(/\b[A-Za-z_][A-Za-z0-9_]*\b/g)]
-    .map((match) => match[0]!)
-    .filter((candidate, index, all) => candidate !== name && all.indexOf(candidate) === index)
-    .map((candidate) => ({ candidate, score: distance(name, candidate) }))
-    .filter(({ score }) => score <= Math.max(2, Math.floor(name.length / 3)))
-    .sort((a, b) => a.score - b.score);
-  const best = names[0];
-  return best
-    ? {
-        ...error,
-        suggestions: [
-          {
-            title: `Did you mean '${best.candidate}'?`,
-            start: error.start,
-            end: error.end,
-            replaceWith: best.candidate,
-          },
-        ],
-      }
-    : error;
-};
-
 export const inferEntryGraphTypes = (
   entry: string,
   src: string,
@@ -442,7 +404,7 @@ export const checkGraph = (
       ? { _tag: "Ok", value: undefined }
       : {
           _tag: "Err",
-          error: result.error.map((error) => enrich(decodeModulePath(error), src)),
+          error: result.error.map(decodeModulePath),
         };
   });
 

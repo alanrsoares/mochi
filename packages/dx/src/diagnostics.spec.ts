@@ -177,6 +177,25 @@ test("diagnostics surface did-you-mean suggestions", () => {
   expect(d?.suggestions?.[0]?.replaceWith).toBe("count");
 });
 
+test("a file with imports gets did-you-mean suggestions too", async () => {
+  const src = 'import { v } from "./dep"\nlet total = v\nlet n = totl';
+  const read = memRead({ "/dep.mochi": "export let v = 1", "/t.mochi": src });
+  const [d] = await moduleDiagnostics("/t.mochi", src, read);
+  expect(d?.message).toContain("help: did you mean 'total'?");
+  expect(d?.suggestions).toMatchObject([
+    { replaceWith: "total", range: { start: { line: 2, character: 8 } } },
+  ]);
+});
+
+test("a suggestion for a dependency is no edit for its importer", async () => {
+  const src = 'import { v } from "./dep"\nlet n = v';
+  const read = memRead({ "/dep.mochi": "let total = 1\nexport let v = totl", "/t.mochi": src });
+  const [d] = await moduleDiagnostics("/t.mochi", src, read);
+  expect(d?.message).toContain("module './dep' failed to compile: unbound variable 'totl'");
+  expect(d?.message).toContain("did you mean 'total'?");
+  expect(d?.suggestions).toBeUndefined();
+});
+
 test("documentDiagnostics unions the graph errors and the liveness warnings", async () => {
   const src = "let dead = 1\nlet n = nope\n";
   const read = memRead({ "/t.mochi": src });

@@ -112,13 +112,6 @@ export type ModuleDiagnosticsOptions = {
 
 type Span = { start: number; end: number };
 
-const helpOf = (error: CompilerDiagnostic, messageBody: string): string | undefined =>
-  (error.help?._tag === "Some" ? error.help.value : undefined) ??
-  error.suggestions?.[0]?.title.toLowerCase() ??
-  (/^unbound variable /.test(messageBody)
-    ? "bind the name before using it, or check the spelling"
-    : undefined);
-
 /** A seed diagnostic as a compiler `Diagnostic` located in `path`. */
 const from = (
   error: CompilerDiagnostic,
@@ -129,7 +122,6 @@ const from = (
   ...diagnosticFromSeed(error, path),
   message,
   span,
-  help: helpOf(error, message),
 });
 
 /**
@@ -182,17 +174,19 @@ const locate = async (
 ): Promise<Diagnostic> => {
   const { path: errorPath, message: messageBody } = decodeModulePath(error);
   if (errorPath !== undefined && resolve(errorPath) !== resolve(path)) {
+    // Its suggestions are places in the dependency, so they are no edits for this file.
+    const elsewhere = { ...error, suggestions: [] };
     for (const candidate of src.matchAll(/from\s+["']([^"']+)["']/g)) {
       if ((await resolveImport(path, candidate[1]!)) !== resolve(errorPath)) continue;
       return from(
-        error,
+        elsewhere,
         path,
         lineAround(src, candidate.index!, candidate.index!),
         `module '${candidate[1]}' failed to compile: ${messageBody}`,
       );
     }
     return from(
-      error,
+      elsewhere,
       path,
       { start: error.start, end: error.end },
       `module '${errorPath}' failed to compile: ${messageBody}`,
