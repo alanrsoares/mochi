@@ -12,6 +12,7 @@ import {
   None,
   Ok,
   Some,
+  _Array_find,
   _Array_get,
   _Array_prepend,
   _Map_delete,
@@ -116,9 +117,8 @@ const declaresType = (stmts: Stmt[], i: number, name: string): boolean =>
               throw new Error("non-exhaustive match");
             })())(_Array_get(i, stmts));
 /**
- * The builtin decls a program does NOT shadow: a user `type` of the same name
- * suppresses the whole builtin type (the type-name-shadow rule, matching
- * src/ctors.ts's seedBuiltins). Consumers seed from this list so all three
+ * The builtin decls a program does NOT declare again: a user `type` of the same
+ * name replaces the builtin one, whose shape it must have (ADR 0257). Consumers seed from this list so all three
  * passes share one shadowing semantics.
  */
 export const builtinDeclsFor: (
@@ -128,6 +128,87 @@ export const builtinDeclsFor: (
     (bt: { name: string; params: string[]; ctors: Ctor[] }) => !declaresType(stmts, 0, bt.name),
     builtinTypeDecls,
   );
+/**
+ * The builtin decls a program does declare again.
+ */
+export const redeclaredBuiltins: (
+  stmts: Stmt[],
+) => { name: string; params: string[]; ctors: Ctor[] }[] = (stmts: Stmt[]) =>
+  filter(
+    (bt: { name: string; params: string[]; ctors: Ctor[] }) => declaresType(stmts, 0, bt.name),
+    builtinTypeDecls,
+  );
+const withLabelOf = (builtin: CtorField[], fields: CtorField[]): CtorField[] =>
+  ((_v) =>
+    _v[0].length === 1 && _v[1].length === 1
+      ? (([[b], [f]]) => [{ ...f, name: b.name }])(_v)
+      : fields)(_tuple(builtin, fields));
+const withLabelsOf: <A>(
+  builtin: ({ name: string; fields: CtorField[] } & A)[],
+  ctors: Ctor[],
+) => Ctor[] = _curry(
+  2,
+  <A>(builtin: ({ name: string; fields: CtorField[] } & A)[], ctors: Ctor[]) =>
+    map(
+      (c: Ctor) =>
+        _Option_match(
+          _Array_find((b: { name: string; fields: CtorField[] } & A) => b.name === c.name, builtin),
+          () => c,
+          (b) => ({ ...c, fields: withLabelOf(b.fields, c.fields) }),
+        ),
+      ctors,
+    ),
+);
+/**
+ * A module's own `Option` or `Result` with the payload labels of the builtin,
+ * so its values are the prelude's (ADR 0257). The checker has verified that
+ * the shapes agree.
+ */
+export const labelBuiltins: (stmts: Stmt[]) => Stmt[] = (stmts: Stmt[]) =>
+  ((_v) =>
+    _v.length === 0
+      ? stmts
+      : ((decls) =>
+          map((s: Stmt) => {
+            const $match = s;
+            switch ($match._tag) {
+              case "SType": {
+                const {
+                  name,
+                  nameSpan,
+                  params,
+                  ctors,
+                  alias,
+                  aliasType,
+                  exported,
+                  doc,
+                  span: sp,
+                } = $match;
+                return _Option_match(
+                  _Array_find(
+                    (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
+                    decls,
+                  ),
+                  () => s,
+                  (bt) =>
+                    Ast.SType(
+                      name,
+                      nameSpan,
+                      params,
+                      withLabelsOf(bt.ctors, ctors),
+                      alias,
+                      aliasType,
+                      exported,
+                      doc,
+                      sp,
+                    ),
+                );
+              }
+              default: {
+                return s;
+              }
+            }
+          }, stmts))(_v))(redeclaredBuiltins(stmts));
 const seedRegCtorsFrom: <A, B, D>(
   ctors: ({ name: A; fields: B[] } & D)[],
   i: number,

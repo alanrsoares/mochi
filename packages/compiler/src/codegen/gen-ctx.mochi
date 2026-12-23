@@ -47,6 +47,15 @@ export let hook1 = (h, x) => switch h { | None => None | Some(f) => f(x) }
 /// `hook1` for the two-argument hooks.
 export let hook2 = (h, x, y) => switch h { | None => None | Some(f) => f(x, y) }
 
+/// A global of the JavaScript host in the emitted code. A module may bind the
+/// same name, for example as a constructor of `type Json = Number(number) | …`.
+export let hostName = (ctx: GCtx, name) =>
+  Set.has(name, ctx.userNames) ? "globalThis.${name}" : name
+
+/// `throw new Error("…")`, as a statement.
+export let throwError = (ctx: GCtx, message) =>
+  "throw new ${ctx->hostName("Error")}(\"${message}\");"
+
 // Synthetic temporaries must not capture bound names or open-world references.
 // Numbered recur bases keep different argument slots distinct.
 export let tempName = (ctx: GCtx, name) =>

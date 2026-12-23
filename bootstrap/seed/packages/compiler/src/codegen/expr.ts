@@ -90,7 +90,7 @@ import * as Forms from "./forms";
 import { allOf, patConds, patReads, patSlot, patTarget, someOf } from "./pattern";
 import { jsStringLit, litValue } from "./literals";
 import { ctorKeyOf, tagOf } from "../ast/ctors";
-import { hook1, tempName } from "./gen-ctx";
+import { hook1, hostName, tempName, throwError } from "./gen-ctx";
 import { collapseLambda, fillNames, genParam, paramNameSet } from "./lam-params";
 import {
   GrowAll,
@@ -105,6 +105,7 @@ import {
 import {
   bindRuntime,
   callForm,
+  CfChar,
   CfFold,
   CfHelper,
   CfInfix,
@@ -311,17 +312,24 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
                     `${built}(${genMember(ctx, xs)}.reduce(${arrow}, ${genExpr$(ctx, init)}))`)(
                     genArrow$(ctx, ps, body, sp, ""),
                   ))(_v as Extract<CallForm, { _tag: "CfFold" }>)
-              : _v._tag === "CfHelper"
-                ? (({ _0: callee }) => applied(callee))(_v)
-                : _v._tag === "CfPlain"
-                  ? _Option_match(
-                      overApplied(ctx, fn, args, origin),
-                      () => applied(genCalleeFor(ctx, fn, length(args))),
-                      (split) => split,
-                    )
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(callForm(ctx, fn, args, origin));
+              : _v._tag === "CfChar"
+                ? (({ _0: method, _1: absent, _2: index, _3: text }) =>
+                    ((i: string) =>
+                      ((s: string) =>
+                        `(${hostName(ctx, "Number")}.isInteger(${i}) && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})`)(
+                        genMember(ctx, text),
+                      ))(genExpr$(ctx, index)))(_v)
+                : _v._tag === "CfHelper"
+                  ? (({ _0: callee }) => applied(callee))(_v)
+                  : _v._tag === "CfPlain"
+                    ? _Option_match(
+                        overApplied(ctx, fn, args, origin),
+                        () => applied(genCalleeFor(ctx, fn, length(args))),
+                        (split) => split,
+                      )
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(callForm(ctx, fn, args, origin));
 };
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>
@@ -759,7 +767,7 @@ const genDoSteps = (ctx: GCtx, exprs: Expr[]): string =>
       : _v.length >= 1
         ? (([first, ...rest]) => `${genExpr$(ctx, first)}; ${genDoSteps(ctx, rest)}`)(_v)
         : _v.length === 0
-          ? 'throw new Error("empty do block");'
+          ? throwError(ctx, "empty do block")
           : (() => {
               throw new Error("non-exhaustive match");
             })())(exprs);
@@ -840,7 +848,7 @@ const genLoopMatchArms = (
 ): string =>
   _Option_match(
     _Array_get(i, arms),
-    () => 'throw new Error("non-exhaustive match");',
+    () => throwError(ctx, "non-exhaustive match"),
     (a) => {
       const slot: string = patSlot(ctx.keys, a.pattern);
       const bind: string = bindTo(slot, root);
@@ -1444,7 +1452,7 @@ const genSwitch = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string => {
   const nestedCtx: GCtx = { ...ctx, userNames: _Set_add(root, ctx.userNames) };
   const fallback: string = someOf((a: MatchArm) => isCatchAll(a.pattern), arms)
     ? ""
-    : 'default: { throw new Error("non-exhaustive match"); }';
+    : `default: { ${throwError(ctx, "non-exhaustive match")} }`;
   return `const ${root} = ${genExpr$(ctx, scrutinee)}; switch (${root}.${switchKey(ctx, arms)}) { ${genFunctionCases(nestedCtx, arms, root)} ${fallback} }`;
 };
 const catchAllParam = (ctx: GCtx, p: Pattern): string => {
@@ -1552,7 +1560,7 @@ const listMatchLoop = (ctx: GCtx, arms: MatchArm[], i: number): [string[], strin
   _Option_match(
     _Array_get(i, arms),
     () =>
-      _tuple([] as string[], '(() => { throw new Error("non-exhaustive lazy-list switch"); })()'),
+      _tuple([] as string[], `(() => { ${throwError(ctx, "non-exhaustive lazy-list switch")} })()`),
     (a) =>
       isListArm(a.pattern)
         ? (([restLines, fallback]: [string[], string]) =>
@@ -1709,7 +1717,7 @@ const ternArmTest = (
 const ternArms = (ctx: GCtx, arms: MatchArm[], i: number, base: Option<string>): string =>
   _Option_match(
     _Array_get(i, arms),
-    () => '(() => { throw new Error("non-exhaustive match"); })()',
+    () => `(() => { ${throwError(ctx, "non-exhaustive match")} })()`,
     (a) => {
       const body: string = `(${genLambdaBody(ctx, a.body)})`;
       return _Option_isNone(a.guard) && isCatchAll(a.pattern)
@@ -1773,7 +1781,7 @@ const genMatchChain = (ctx: GCtx, scrutinee: Expr, arms: MatchArm[]): string =>
           )
         : _v._tag === "None"
           ? hasArrArm(arms)
-            ? '  .otherwise(() => { throw new Error("non-exhaustive match"); })'
+            ? `  .otherwise(() => { ${throwError(ctx, "non-exhaustive match")} })`
             : "  .exhaustive()"
           : (() => {
               throw new Error("non-exhaustive match");

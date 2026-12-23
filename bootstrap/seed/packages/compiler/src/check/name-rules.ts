@@ -151,6 +151,7 @@ const jsReserved: string[] = [
   "await",
   "eval",
   "arguments",
+  "globalThis",
 ];
 const reservedWord: <C>(name: string, sp: { end: number; start: number } & C) => PErr[] = _curry(
   2,
@@ -243,16 +244,12 @@ const stmtWordErrs: (stmt: Stmt) => PErr[] = (stmt: Stmt) => {
   const $match = stmt;
   switch ($match._tag) {
     case "SLet": {
-      const { name, nameSpan: nameSp, value } = $match;
-      return [...reservedWord(name, nameSp), ...reservedInExpr(value)];
+      const { value } = $match;
+      return reservedInExpr(value);
     }
     case "SExpr": {
       const { value } = $match;
       return reservedInExpr(value);
-    }
-    case "SExtern": {
-      const { name, nameSpan: nameSp } = $match;
-      return reservedWord(name, nameSp);
     }
     case "SType": {
       const { ctors } = $match;
@@ -355,6 +352,10 @@ const duplicateErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => {
  */
 export const nameErrs: (stmts: Stmt[]) => PErr[] = (stmts: Stmt[]) => [
   ..._Array_flatMap(stmtNamespaceErrs, stmts),
+  ..._Array_flatMap(
+    (n: { name: string; span: SpanAt; ctor: boolean }) => reservedWord(n.name, n.span),
+    topNames(stmts),
+  ),
   ..._Array_flatMap(stmtWordErrs, stmts),
   ...duplicateErrs(stmts),
 ];

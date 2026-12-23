@@ -73,6 +73,19 @@ export const hook2: <A, B, C>(h: Option<(a: A, b: B) => Option<C>>, x: A, y: B) 
       (f) => f(x, y),
     ),
   );
+const hostName$ = (ctx: GCtx, name: string): string =>
+  _Set_has(name, ctx.userNames) ? `globalThis.${name}` : name;
+/**
+ * A global of the JavaScript host in the emitted code. A module may bind the
+ * same name, for example as a constructor of `type Json = Number(number) | …`.
+ */
+export const hostName: _Curry<[ctx: GCtx, name: string], string> = _curry(2, hostName$);
+const throwError$ = (ctx: GCtx, message: string): string =>
+  `throw new ${hostName$(ctx, "Error")}("${message}");`;
+/**
+ * `throw new Error("…")`, as a statement.
+ */
+export const throwError: _Curry<[ctx: GCtx, message: string], string> = _curry(2, throwError$);
 const tempName$ = (ctx: GCtx, name: string): string =>
   _Set_has(name, ctx.userNames) || _Set_has(name, ctx.valueRefs)
     ? tempName$(ctx, `${name}$`)

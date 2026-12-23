@@ -13,7 +13,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { preludeJsDefs, runtimeDeps } from "@mochi/compiler/prelude";
 import { repoRoot } from "@mochi/test-support";
-import { buildDefsSource, DEFS_PATH, RUNTIME_PATH } from "../scripts/gen-prelude-defs";
+import {
+  buildDefsSource,
+  DEFS_PATH,
+  isHostGlobal,
+  RUNTIME_PATH,
+} from "../scripts/gen-prelude-defs";
 import { expectedAnnotation } from "../scripts/runtime-types";
 
 const root = repoRoot(import.meta.url);
@@ -60,10 +65,10 @@ const annotationOf = (rest: string): string => {
   return rest.trim();
 };
 
-test("every dependency a def declares is itself a def codegen can inline", () => {
+test("every dependency a def declares is a def codegen can inline, or a host global", () => {
   const names = new Set(Object.keys(preludeJsDefs));
   for (const [name, deps] of Object.entries(runtimeDeps)) {
     expect(names.has(name)).toBe(true);
-    for (const dep of deps) expect(names.has(dep)).toBe(true);
+    for (const dep of deps) expect(names.has(dep) || isHostGlobal(dep)).toBe(true);
   }
 });

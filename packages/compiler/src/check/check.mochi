@@ -2,7 +2,7 @@
 // every error of its rules; this module runs them in order. `usefulness.mochi`
 // decides if a `switch` is exhaustive.
 
-import { buildRegistry } from "../ast/ctors.mochi"
+import { buildRegistry, labelBuiltins } from "../ast/ctors.mochi"
 import { loopErrs } from "./loop-rules.mochi"
 import { matchErrs } from "./match-rules.mochi"
 import { nameErrs } from "./name-rules.mochi"
@@ -40,7 +40,9 @@ let mergeRegistry = (own, imported) =>
 /// dependencies, so a `switch` on one must cover every constructor, also those
 /// the module never names. `quals` maps each namespace alias to the types its
 /// module exports. The registry stops at its first duplicate, and then the
-/// `switch` rules, which read it, do not run.
+/// `switch` rules, which read it, do not run. The program it returns has the
+/// builtin's payload labels on a module's own `Option` or `Result` (ADR 0257), so
+/// every later pass must read that one.
 export let checkAllWith = (stmts, imported, quals) =>
   let errors = [
     ...nameErrs(stmts),
@@ -51,12 +53,13 @@ export let checkAllWith = (stmts, imported, quals) =>
       | Ok(own) => matchErrs(stmts, mergeRegistry(own, imported))
     }
   ] in
-    Array.length(errors) == 0 ? Ok(stmts) : Err(errors)
+    Array.length(errors) == 0 ? Ok(labelBuiltins(stmts)) : Err(errors)
 
 /// The first error of `checkAllWith`.
 export let checkWith = (stmts, imported, quals) => switch checkAllWith(stmts, imported, quals) {
   | Err([e, ..._]) => Err(e)
-  | _ => Ok(stmts)
+  | Err(_) => Ok(stmts)
+  | Ok(checked) => Ok(checked)
 }
 
 export let checkAll = stmts =>

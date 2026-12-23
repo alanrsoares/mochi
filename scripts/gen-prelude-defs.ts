@@ -85,7 +85,13 @@ const identifiers = (src: string): Set<string> => {
   return out;
 };
 
-/** Def name → the other defs its body reaches, in declaration order. */
+/** A global of the JavaScript host that a def reads, such as `Number`. */
+export const isHostGlobal = (name: string): boolean => /^[A-Z]/.test(name) && name in globalThis;
+
+/**
+ * Def name → the other defs its body reaches, in declaration order, then the host
+ * globals it reads: a module that binds one of those hides it from the def.
+ */
 const depsOf = (defs: readonly Def[]): Record<string, string[]> => {
   const names = new Set(defs.map((d) => d.name));
   const out: Record<string, string[]> = {};
@@ -93,10 +99,10 @@ const depsOf = (defs: readonly Def[]): Record<string, string[]> => {
     // Drop the `const NAME = ` head so a def never depends on itself by its own
     // binder; a recursive body (`eq`, `show`) still resolves through the RHS.
     const body = js.replace(DECL_HEAD, "").replace(/^const \w+ = /, "");
-    const deps = defs
-      .map((d) => d.name)
-      .filter((dep) => dep !== name && names.has(dep) && identifiers(body).has(dep));
-    if (deps.length > 0) out[name] = deps;
+    const used = identifiers(body);
+    const deps = defs.map((d) => d.name).filter((dep) => dep !== name && used.has(dep));
+    const globals = [...used].filter((id) => !names.has(id) && isHostGlobal(id)).toSorted();
+    if (deps.length + globals.length > 0) out[name] = [...deps, ...globals];
   }
   return out;
 };
@@ -127,7 +133,7 @@ export const buildDefsSource = (): string => {
     defsBody,
     "};",
     "",
-    "/** Runtime-dependency graph: def name → other defs its body references. */",
+    "/** Runtime-dependency graph: def name → other defs, then host globals, its body references. */",
     "export const runtimeDeps: Record<string, string[]> = {",
     depsBody,
     "};",

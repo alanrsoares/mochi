@@ -15,7 +15,7 @@ import {
   primOperandAt,
   recordOperandAt
 } from "./gen-opts.mochi"
-import { hook2, tempName } from "./gen-ctx.mochi"
+import { hook2, tempName, throwError } from "./gen-ctx.mochi"
 import { collapseLambda } from "./lam-params.mochi"
 import { rewriteLoops } from "./loops.mochi"
 import { matchLib } from "./forms.mochi"
@@ -100,7 +100,9 @@ let genStmt = (ctx: Gen.GCtx, s) => switch s {
     // Program reaching codegen has no error nodes (ADR 0045 decision 6). Codegen is
     // pure here (no throw), so the invariant is emitted as a loud runtime throw
     // rather than a placeholder — silently-wrong output is worse than a bug report.
-    "throw new Error(\"codegen invariant: error node reached codegen at ${show(sp.start)}\");"
+    ctx->throwError(
+      "codegen invariant: error node reached codegen at ${show(sp.start)}"
+    )
   | Ast.SImport(_, _, _) => genImport(s, ctx.moduleExt)
   | Ast.SImportNs(_, _, _) => genImport(s, ctx.moduleExt)
   | Ast.SType(_, _, _, _, _, _, exported, _, _) => let decls = ctx->genType(

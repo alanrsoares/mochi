@@ -1164,13 +1164,22 @@ const vnodeTs: <A>(api: { tsType: (a: Ty) => string } & A) => string = <A>(
 /**
  * The final return of an arrow is `VNode`.
  */
-const returnsVNode: (t: Ty) => boolean = (t: Ty) =>
-  ((_v) =>
-    _v._tag === "TyFn"
-      ? (({ to: toT }) => returnsVNode(toT))(_v)
-      : _v._tag === "TyCon" && _v.name === "VNode"
-        ? true
-        : false)(t);
+const returnsVNode: (t: Ty) => boolean = (t: Ty) => {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyFn") {
+        const { to: toT } = $loopMatch;
+        t = toT;
+        continue;
+      }
+      if ($loopMatch._tag === "TyCon" && $loopMatch.name === "VNode") {
+        return true;
+      }
+      return false;
+    }
+  }
+};
 const isComponentType: (t: Ty) => boolean = (t: Ty) => {
   const $match = t;
   switch ($match._tag) {

@@ -228,22 +228,22 @@ The JavaScript that Mochi emits, against equivalent handwritten JavaScript:
   <img src="apps/docs/public/benchmarks.svg" alt="Bar chart of the time per operation of Mochi output relative to handwritten JavaScript, for ten workloads on Bun and Node. The table below has the timings." width="640" />
 </picture>
 
-Eight of the ten workloads take 1.0× to 1.7× the time of handwritten JavaScript on Node, and
-0.9× to 2.5× on Bun. The other two are much slower: `Result` chains and string scans. The same runs in **microseconds per
-operation** (lower is better):
+Nine of the ten workloads take 1.0× to 1.7× the time of handwritten JavaScript on Node, and
+0.9× to 2.2× on Bun. The other one, `Result` chains, is much slower: 8.3× on Node and 5.0× on
+Bun. The same runs in **microseconds per operation** (lower is better):
 
 | Workload | Bun Mochi | Bun JS | Node Mochi | Node JS |
 |---|---:|---:|---:|---:|
-| Fold a variant tree | 84.9 | 83.9 | 65.5 | 66.9 |
-| Dedupe records by ID | 35.6 | 35.4 | 93.0 | 86.7 |
-| Sum in a tail loop | 82.2 | 49.1 | 245.9 | 254.5 |
-| Match an optional field | 221.1 | 90.1 | 94.4 | 94.3 |
-| Record pipeline | 194.8 | 158.8 | 436.8 | 387.3 |
-| Chain Result steps | 1781.2 | 388.4 | 2328.2 | 280.8 |
-| Scan a string | 203.5 | 10.4 | 197.8 | 21.5 |
-| Count words in a Map | 56.6 | 54.3 | 75.1 | 44.7 |
-| Compare records with == | 26.3 | 23.7 | 26.1 | 23.2 |
-| Build an array by append | 2.5 | 2.7 | 4.2 | 4.1 |
+| Fold a variant tree | 80.2 | 77.7 | 61.0 | 62.9 |
+| Dedupe records by ID | 32.1 | 32.5 | 81.8 | 81.8 |
+| Sum in a tail loop | 77.0 | 47.6 | 235.1 | 234.8 |
+| Match an optional field | 214.4 | 95.7 | 93.3 | 93.1 |
+| Record pipeline | 167.3 | 134.9 | 407.0 | 365.7 |
+| Chain Result steps | 1592.1 | 319.5 | 2251.0 | 270.5 |
+| Scan a string | 11.2 | 10.3 | 21.6 | 20.3 |
+| Count words in a Map | 54.6 | 54.6 | 71.8 | 42.3 |
+| Compare records with == | 25.7 | 23.3 | 25.6 | 22.9 |
+| Build an array by append | 2.2 | 2.4 | 3.7 | 3.8 |
 
 These are warmed synthetic workloads measured on December 23, 2026, on an Apple M5
 with macOS arm64, Bun 1.5.0 and Node 26.15.0. Each cell is the median of four

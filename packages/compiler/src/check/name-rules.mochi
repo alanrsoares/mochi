@@ -8,8 +8,8 @@ import { typeSpan } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 
 // Collection namespaces are built-in; binding one would shadow `List.map` and
-// desync codegen. Option/Result type redeclarations stay legal (builtin
-// variant contract: user redeclarations win).
+// desync codegen. A module may declare `Option` or `Result` again, with the
+// builtin's shape (`type-rules.mochi`, ADR 0257).
 let reservedNames = [
   "Array",
   "List",
@@ -109,7 +109,9 @@ let jsReserved = [
   "await",
   // Restricted identifiers in strict mode (ES modules are strict).
   "eval",
-  "arguments"
+  "arguments",
+  // Emitted code reads host names through it (ADR 0256).
+  "globalThis"
 ]
 
 let reservedWord = (name, sp) =>
@@ -174,16 +176,10 @@ let reservedInExpr = e =>
     ...Array.flatMap(reservedInExpr, children(e))
   ]
 
+// The names inside a statement. `topNames` lists the ones it declares.
 let stmtWordErrs = stmt => switch stmt {
-  | Ast.SLet(name, nameSp, _, value, _, _, _) => [
-      ...reservedWord(name, nameSp),
-      ...reservedInExpr(value)
-    ]
+  | Ast.SLet(_, _, _, value, _, _, _) => reservedInExpr(value)
   | Ast.SExpr(value, _) => reservedInExpr(value)
-  | Ast.SExtern(name, nameSp, _, _, _, _, _, _, _, _) => reservedWord(
-      name,
-      nameSp
-    )
   | Ast.SType(_, _, _, ctors, _, _, _, _, _) => Array.flatMap(
       field => switch field.name {
         | Some(name) => reservedWord(name, typeSpan(field.fieldType))
@@ -243,6 +239,7 @@ let duplicateErrs = stmts =>
 export let nameErrs = stmts =>
   [
     ...Array.flatMap(stmtNamespaceErrs, stmts),
+    ...Array.flatMap(n => reservedWord(n.name, n.span), topNames(stmts)),
     ...Array.flatMap(stmtWordErrs, stmts),
     ...duplicateErrs(stmts)
   ]

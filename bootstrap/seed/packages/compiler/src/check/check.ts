@@ -39,7 +39,7 @@ import {
   length,
 } from "@mochi/compiler/runtime";
 
-import { buildRegistry } from "../ast/ctors";
+import { buildRegistry, labelBuiltins } from "../ast/ctors";
 import { loopErrs } from "./loop-rules";
 import { matchErrs } from "./match-rules";
 import { nameErrs } from "./name-rules";
@@ -87,7 +87,9 @@ const mergeRegistry: <E, F>(
  * dependencies, so a `switch` on one must cover every constructor, also those
  * the module never names. `quals` maps each namespace alias to the types its
  * module exports. The registry stops at its first duplicate, and then the
- * `switch` rules, which read it, do not run.
+ * `switch` rules, which read it, do not run. The program it returns has the
+ * builtin's payload labels on a module's own `Option` or `Result` (ADR 0257), so
+ * every later pass must read that one.
  */
 export const checkAllWith: <A, B>(
   stmts: Stmt[],
@@ -111,7 +113,7 @@ export const checkAllWith: <A, B>(
       ),
     ];
     return length(errors) === 0
-      ? (Ok(stmts) as Result<Stmt[], PErr[]>)
+      ? (Ok(labelBuiltins(stmts)) as Result<Stmt[], PErr[]>)
       : (Err(errors) as Result<Stmt[], PErr[]>);
   },
 );
@@ -134,7 +136,13 @@ export const checkWith: <A, B>(
         ? (({ error: [e] }) => Err(e) as Result<Stmt[], PErr>)(
             _v as Extract<Result<Stmt[], PErr[]>, { _tag: "Err" }>,
           )
-        : (Ok(stmts) as Result<Stmt[], PErr>))(checkAllWith(stmts, imported, quals)),
+        : _v._tag === "Err"
+          ? (Ok(stmts) as Result<Stmt[], PErr>)
+          : _v._tag === "Ok"
+            ? (({ value: checked }) => Ok(checked) as Result<Stmt[], PErr>)(_v)
+            : (() => {
+                throw new Error("non-exhaustive match");
+              })())(checkAllWith(stmts, imported, quals)),
 );
 export const checkAll: (stmts: Stmt[]) => Result<Stmt[], PErr[]> = (stmts: Stmt[]) =>
   checkAllWith(

@@ -195,8 +195,8 @@ let registerBuiltinCtorGroup = (ctors, typeName, params, aliasMap: Map<string, S
         )
 }
 
-// unless the program already declared its own type of that name — a user
-// redeclaration wins, so `Map.get : ... -> Option v` and a hand-written
+// unless the program already declared its own type of that name — it has the
+// same shape (ADR 0257), so `Map.get : ... -> Option v` and a hand-written
 // Some/None still type-check against whichever one is in scope.
 let registerBuiltinCtorsFrom = (decls, aliasMap: Map<string, Schemes.AliasInfo>, env, st: Types.St) => switch decls {
   | [] => (env, st)
