@@ -79,7 +79,6 @@ import {
   _tuple,
   concat,
   eq,
-  filter,
   gt,
   length,
   map,
@@ -3294,17 +3293,14 @@ const genArm = (
           ))(indexed(plan.binds)))(ctx.base + length(extra)),
     patPlan(ctx, arm.pattern, concat([32], uleb(slot)), srep),
   );
-const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep => {
-  const rep: WasmRep = reduce(
-    _curry(2, (acc: WasmRep, r: WasmRep) => join(acc, r)),
-    RNever as WasmRep,
-    reps,
-  );
-  const others: WasmRep[] = filter((r: WasmRep) => !eq(r, rep) && r._tag !== "RNever", reps);
-  const mixed: boolean =
-    length(others) > 0 && (rep._tag === "RStr" || _Array_contains(RStr as WasmRep, others));
-  return mixed ? join(repAt(ctx, sp), rep) : rep;
-};
+const branchRep = (ctx: WasmCtx, reps: WasmRep[], sp: SpanAt): WasmRep =>
+  _Array_contains(RStr as WasmRep, reps) && repAt(ctx, sp)._tag === "RStr"
+    ? (RStr as WasmRep)
+    : reduce(
+        _curry(2, (acc: WasmRep, r: WasmRep) => join(acc, r)),
+        RNever as WasmRep,
+        reps,
+      );
 const genMatch = (
   ctx: WasmCtx,
   scrut: Expr,
@@ -3901,30 +3897,30 @@ const gen$ = (ctx: WasmCtx, e: Expr, extra: WasmRep[]): Result<WasmGen, HookErr[
                                               _v[2]._tag === "Ok"
                                                 ? (([{ value: a }, { value: b }, { value: d }]) =>
                                                     ((rep: WasmRep) =>
-                                                      ((b1: WasmGen) =>
-                                                        ((d1: WasmGen) =>
-                                                          Ok({
-                                                            code: concat(
-                                                              a.code,
-                                                              block(
-                                                                4,
-                                                                rep,
-                                                                concat(
-                                                                  concat(b1.code, [5]),
-                                                                  d1.code,
+                                                      ((box: (a: WasmGen) => WasmGen) =>
+                                                        ((b1: WasmGen) =>
+                                                          ((d1: WasmGen) =>
+                                                            Ok({
+                                                              code: concat(
+                                                                a.code,
+                                                                block(
+                                                                  4,
+                                                                  rep,
+                                                                  concat(
+                                                                    concat(b1.code, [5]),
+                                                                    d1.code,
+                                                                  ),
                                                                 ),
                                                               ),
-                                                            ),
-                                                            rep: rep,
-                                                            extra: d1.extra,
-                                                          }) as Result<WasmGen, HookErr[]>)(
-                                                          fitTo$(
-                                                            ctx,
-                                                            { ...d, extra: b1.extra },
-                                                            rep,
-                                                          ),
-                                                        ))(
-                                                        fitTo$(ctx, { ...b, extra: d.extra }, rep),
+                                                              rep: rep,
+                                                              extra: d1.extra,
+                                                            }) as Result<WasmGen, HookErr[]>)(
+                                                            box({ ...d, extra: b1.extra }),
+                                                          ))(box({ ...b, extra: d.extra })))(
+                                                        (g: WasmGen) =>
+                                                          rep._tag === "RStr"
+                                                            ? fitTo$(ctx, g, rep)
+                                                            : g,
                                                       ))(branchRep(ctx, [b.rep, d.rep], sp)))(
                                                     _v as [
                                                       Extract<

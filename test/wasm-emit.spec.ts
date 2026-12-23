@@ -3074,6 +3074,8 @@ export let app = (n: number, s: string) =>
     {n > 1 ? n : <b>x</b>}
     {n > 1 ? s : n}
     {n > 5 ? <i /> : n > 1 ? s : 7}
+    {n > 5 ? 1 : n > 1 ? 2 : <b>x</b>}
+    {n > 5 ? 1 : switch n { | 3 => <b>x</b> | m => m }}
     {cell(Empty, true)}
     {cell(Count(n), n > 1)}
     {cell(Count(2), false)}
@@ -3083,6 +3085,12 @@ export let app = (n: number, s: string) =>
       const [wasm, js] = run(src, "app", n, "text");
       expect(wasm).toEqual(js);
     }
+  });
+  // The union unifies with `number`, so the type of the node has no string.
+  test("a union in a conditional of type number is an error, not NaN", () => {
+    const src = `let f = (c: bool, x: string | number) => c ? 1 : x
+export let out = () => f(false, "a")`;
+    expect(compileWasmSyncWith(src, opts)._tag).toBe("Err");
   });
   test("a closure and a record at type-variable extern parameters", () => {
     const src = `extern twice : a -> b -> string = "app:host" "twice"

@@ -27,8 +27,8 @@ that is directly a branch of it.
 - A plugin gets the rule as `InferApi.inferMixed`, with a function that accepts a type. The
   core does not know what a child is.
 - In WebAssembly the union is a mixed union (ADR 0217), so a number in such a branch is
-  boxed. A conditional or a `switch` takes the type of its node when one branch is a JS
-  value and another is not.
+  boxed. A conditional or a `switch` with a JS value in a branch is a JS value too when
+  the type of its node is one.
 
 ## Consequences
 

@@ -1542,14 +1542,11 @@ let genArm = (ctx: Context.WasmCtx, arm, slot, srep, out, extra: [Code.WasmRep])
       })
 
 // The type of a value with a branch of each type in `reps`. A JS value beside a
-// number is a mixed union, so the type of the node decides (ADR 0217, 0271).
+// number is a mixed union when the type of the node says so (ADR 0217, 0271).
 let branchRep = (ctx: Context.WasmCtx, reps: [Code.WasmRep], sp) =>
-  let rep = reps |> Array.reduce((acc, r) => join(acc, r), RNever) in
-  let others = reps |> Array.filter(r => r != rep && r != RNever) in
-  let mixed = Array.length(
-    others
-  ) > 0 && (rep == RStr || Array.contains(RStr, others)) in
-    mixed ? join(repAt(ctx, sp), rep) : rep
+  Array.contains(RStr, reps) && repAt(ctx, sp) == RStr
+    ? RStr
+    : reps |> Array.reduce((acc, r) => join(acc, r), RNever)
 
 // `switch` (ADR 0166): the scrutinee once, in a fresh local, then n nested
 // blocks so arm k starts where block k ends. A dispatch on the tag enters the
@@ -1789,8 +1786,9 @@ export let gen = (ctx: Context.WasmCtx, e, extra: [Code.WasmRep]) => switch e {
             [b.rep, d.rep],
             sp
           ) in
-          let b1 = fitTo(ctx, { ...b, extra: d.extra }, rep) in
-          let d1 = fitTo(ctx, { ...d, extra: b1.extra }, rep) in
+          let box = g => rep == RStr ? fitTo(ctx, g, rep) : g in
+          let b1 = box({ ...b, extra: d.extra }) in
+          let d1 = box({ ...d, extra: b1.extra }) in
             Ok(
               {
                 code: a.code ++ block(4, rep, b1.code ++ [5] ++ d1.code),
