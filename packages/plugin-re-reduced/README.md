@@ -21,9 +21,15 @@ What it teaches today:
 - **infer `useContainer` / `useSelect`:** Store sketch `{ actions, $state, $derived }`
   with signal `{ value: T }` fields and action labels — powers `store.` /
   `store.actions.` completion and `s.count.value` in selectors.
+- **infer `effects`:** `fx.onAction`, `fx.onChange`, `fx.onEnter` and `fx.onMount`
+  are typed per call, and so are `Intent.query`, `Intent.timeout`,
+  `Intent.storageSet` and `Intent.storageRemove`.
+- **infer `useSelectWith`:** `useSelect` with an equality, such as `shallow`.
 - **dts:** `import("@re-reduced/preact").ContainerDef<S, R, …> & { name: string }`
   wraps that inferred shape at the outbound seam so TSX can import
   `counter.mochi` and call `useContainer(counter)` with **no hand cast bridge**.
+  A container with `effects` declares `BuiltinIntent`, which has no
+  `storageRemove`: a TSX host that lists its own interpreters must add that one.
 
 ## Register it
 

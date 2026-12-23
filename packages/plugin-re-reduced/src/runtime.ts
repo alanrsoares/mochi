@@ -12,7 +12,7 @@
  * 2. **`query` ships no interpreter.** Interpreters are not defaulted: an
  *    intent whose `kind` has no entry throws. `queryInterpreter` runs the
  *    fetch under the container's `AbortSignal`; `defaultInterpreters` bundles
- *    it with the two the library does ship, so a container that only uses the
+ *    it with the ones the library does ship, so a container that only uses the
  *    builtin intents needs no registry of its own.
  */
 
@@ -20,8 +20,10 @@ import type { Task } from "@mochi/compiler/runtime";
 import {
   type InterpCtx,
   makeStorageInterpreter,
+  makeStorageRemoveInterpreter,
   type QueryIntent,
   query,
+  storageRemove,
   storageSet,
   timeout,
   timeoutInterpreter,
@@ -38,7 +40,7 @@ type QuerySpec<A, B> = {
 /**
  * The intent vocabulary, bound as one namespace so the plugin can claim
  * `Intent.*` as a member target instead of owning bare `query` / `timeout` /
- * `storageSet` — names far too common to take from every consumer.
+ * `storageSet` / `storageRemove` — names far too common to take from every consumer.
  */
 export const Intent = {
   /** `query` over a mochi `Task`; the `Err` arm becomes `onError`. */
@@ -64,6 +66,7 @@ export const Intent = {
       run();
     }),
   storageSet: (key: string, value: unknown) => storageSet(key, value),
+  storageRemove: (key: string) => storageRemove(key),
 };
 
 /**
@@ -90,4 +93,5 @@ export const defaultInterpreters = {
   query: queryInterpreter,
   timeout: timeoutInterpreter,
   storageSet: makeStorageInterpreter(),
+  storageRemove: makeStorageRemoveInterpreter(),
 };

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { completeAt } from "@mochi/dx/complete";
 import { schemeOf, typesOf } from "@mochi/test-support";
+import { ok } from "@onrails/result";
 import { reReducedPlugin } from "./plugin";
+import { defaultInterpreters, Intent } from "./runtime";
 
 const plugins = [reReducedPlugin];
 
@@ -107,4 +109,15 @@ let demo = () =>
   const items = completeAt(src, src.length, { plugins: [reReducedPlugin] });
   expect(items.map((i) => i.label)).toEqual(["decrement", "increment"]);
   expect(items.every((i) => i.kind === "method")).toBe(true);
+});
+
+test("every intent has a default interpreter", () => {
+  const kinds = [
+    Intent.query({ key: [], task: async () => ok(1), onOk: () => 0, onErr: () => 0 }),
+    Intent.timeout(1, () => 0),
+    Intent.storageSet("k", 1),
+    Intent.storageRemove("k"),
+  ].map((intent) => intent.kind);
+  expect(kinds.toSorted()).toEqual(Object.keys(Intent).toSorted() as typeof kinds);
+  expect(Object.keys(defaultInterpreters).toSorted()).toEqual(kinds.toSorted());
 });

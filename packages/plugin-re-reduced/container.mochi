@@ -11,10 +11,15 @@
 export extern defineContainer<A, B> : string -> A -> B = "@re-reduced/preact" "defineContainer"
 export extern useContainer<A, B> : A -> B = "@re-reduced/preact" "useContainer"
 export extern useSelect<A, B, C> : A -> B -> C = "@re-reduced/preact" "useSelect"
+/// `useSelect` with an equality: the component keeps the previous value while
+/// the next one is equal. Its own name, since an extern has a fixed arity.
+export extern useSelectWith<A, B, C, D> : A -> B -> C -> D = "@re-reduced/preact" "useSelect"
+/// Equality of two values one level deep, for `useSelectWith`.
+export extern shallow<A> : A -> A -> bool = "@re-reduced/preact" "shallow"
 export extern useWatch<A, B, C, D> : A -> B -> C -> D = "@re-reduced/preact" "useWatch"
 
 /// Effect intent constructors — `Intent.query`, `Intent.timeout`,
-/// `Intent.storageSet`. Opaque: the plugin claims `Intent` as a member target
+/// `Intent.storageSet`, `Intent.storageRemove`. Opaque: the plugin claims `Intent` as a member target
 /// and types each call.
 export extern Intent<A> : A = "./src/runtime" "Intent"
 

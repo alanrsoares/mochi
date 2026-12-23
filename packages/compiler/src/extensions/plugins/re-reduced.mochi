@@ -285,6 +285,7 @@ let inferReaction = (api, site, signals, reducers, ctx, st) => switch site {
       st
     ) in
       expect(api, run, tArrow(ctx, tEmit), st1)
+  | (Some("onMount"), [run, ..._]) => expect(api, run, tArrow(ctx, tEmit), st)
   | (_, args) => inferAll(api, args, st) |> Result.map(((_, st1)) => st1)
 }
 
@@ -426,6 +427,12 @@ let inferUseSelect = (api, store, selector, rest, st) =>
   let? st3 = inferSelector(api, selector, zonk(t, st1), result, st2) in
   let? (_, st4) = inferAll(api, rest, st3) in Ok((result, st4))
 
+// `useSelect` with an equality, which compares two selected values.
+let inferUseSelectWith = (api, store, selector, equals, rest, st) =>
+  let? (result, st1) = inferUseSelect(api, store, selector, [], st) in
+  let? st2 = expect(api, equals, tArrow(result, tArrow(result, tBool)), st1) in
+  let? (_, st3) = inferAll(api, rest, st2) in Ok((result, st3))
+
 let inferUseWatch = (api, store, selector, run, st) =>
   let? (t, st1) = api.inferExpr(store, st) in
   let (watched, st2) = freshVar(st1) in
@@ -482,6 +489,13 @@ let inferIntent = (api, method, args, st) => switch (method, args) {
     ) in
       unifyFirst(api, ts, tString, st1, exprSpan(key))
         |> Result.map(st2 => Some((tIntent, st2)))
+  | ("storageRemove", [key, ..._]) => let? (ts, st1) = inferAll(
+      api,
+      args,
+      st
+    ) in
+      unifyFirst(api, ts, tString, st1, exprSpan(key))
+        |> Result.map(st2 => Some((tIntent, st2)))
   | _ => Ok(None)
 }
 
@@ -511,6 +525,15 @@ export let inferReReducedCall = (fn, args, _origin, st, api) => switch (fn, args
       api,
       store,
       selector,
+      rest,
+      st
+    )
+      |> Result.map(typed => Some(typed))
+  | (Ast.ERef("useSelectWith", _), [store, selector, equals, ...rest]) => inferUseSelectWith(
+      api,
+      store,
+      selector,
+      equals,
       rest,
       st
     )
