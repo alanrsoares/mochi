@@ -89,3 +89,71 @@ test("a one-argument function is not wrapped", () =>
       has("const f = (x) => mod(x, 2);", out);
       lacks("_curry(1", out)
     })
+
+// JavaScript allows a name once in a parameter list, and a curried chain is one
+// list. An inner parameter hides an outer one of the same name.
+testEach("a parameter hides an outer parameter of the same name", [
+  { label: "names", src: "let f = a => a => a\nlet out = f(1)(2)", want: 2 },
+  {
+    label: "a call with all arguments",
+    src: "let f = a => a => a\nlet out = f(1, 2)",
+    want: 2
+  },
+  {
+    label: "a tuple",
+    src: "let f = a => ((a, b)) => a + b\nlet out = f(1)((2, 3))",
+    want: 5
+  },
+  {
+    label: "a record",
+    src: "let f = ({ a, b }) => a => a + b\nlet out = f({ a: 1, b: 2 })(3)",
+    want: 5
+  },
+  {
+    label: "a label",
+    src: "let f = (~a = 9) => a => a\nlet out = f(~a = 1)(2)",
+    want: 2
+  },
+  {
+    label: "two labels",
+    src: "let f = (~a) => (~a) => a\nlet out = f(~a = 1)(~a = 2)",
+    want: 2
+  },
+  {
+    label: "a default reads the outer one",
+    src: "let f = a => (~b = a) => a => a + b\nlet out = f(1)()(5)",
+    want: 6
+  }
+], c => assertEq(c.want, valueOf("out", c.src)))
+
+testEach("a lambda may ignore more than one argument", [
+  { label: "one list", src: "let f = (_, k, _) => k\nlet out = f(1, 2, 3)" },
+  {
+    label: "a curried chain",
+    src: "let f = _ => k => _ => k\nlet out = f(1)(2)(3)"
+  },
+  { label: "a callback", src: "let out = Array.reduce((_, _) => 2, 0, [1])" },
+  {
+    label: "a self tail call",
+    src: "let f = (_, n, _) => n > 1 ? n : f(0, n + 1, \"x\")\nlet out = f(0, 0, \"\")"
+  }
+], c => assertEq(2, valueOf("out", c.src)))
+
+testEach("a call with no argument is not a partial call", [
+  {
+    label: "a unit parameter",
+    src: "let f = (u: ()) => c => c + 5\nlet out = f()(1)"
+  },
+  {
+    label: "a group of labels",
+    src: "let f = (~a = 5) => c => a + c\nlet out = f()(1)"
+  },
+  {
+    label: "after another argument",
+    src: "let f = (x, ~a = 5) => a + x\nlet out = f(1)()"
+  },
+  {
+    label: "between two arguments",
+    src: "let f = (x, ~a = 4) => c => a + x + c\nlet out = f(1)()(1)"
+  }
+], c => assertEq(6, valueOf("out", c.src)))

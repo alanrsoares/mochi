@@ -480,27 +480,53 @@ const binderPaths = (
     }
     case "PArr": {
       const { elems, rest } = $match;
-      return _Result_flatMap(
-        (acc1: Map<string, string>) => {
-          const $match$ = rest;
-          switch ($match$._tag) {
-            case "Some": {
-              const { value: r } = $match$;
-              return binderPaths(r, `${at}.rest`, acc1);
-            }
-            case "None": {
-              return Ok(acc1) as Result<Map<string, string>, PErr>;
-            }
-            default: {
-              throw new Error("non-exhaustive match");
-            }
-          }
-        },
-        binderPathsElems(elems, 0, at, acc),
-      );
+      return binderPathsSeq(elems, rest, at, acc);
+    }
+    case "PList": {
+      const { elems, rest } = $match;
+      return binderPathsSeq(elems, rest, at, acc);
     }
     default: {
       return Ok(acc) as Result<Map<string, string>, PErr>;
+    }
+  }
+};
+const binderPathsSeq = (
+  elems: Pattern[],
+  rest: Option<Pattern>,
+  at: string,
+  acc: Map<string, string>,
+): Result<Map<string, string>, PErr> =>
+  _Result_flatMap(
+    (acc1: Map<string, string>) => {
+      const $match = rest;
+      switch ($match._tag) {
+        case "Some": {
+          const { value: r } = $match;
+          return binderPaths(r, `${at}.rest`, acc1);
+        }
+        case "None": {
+          return Ok(acc1) as Result<Map<string, string>, PErr>;
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    },
+    binderPathsElems(elems, 0, at, acc),
+  );
+const repeatedBind: (pat: Pattern) => Option<PErr> = (pat: Pattern) => {
+  const $match = binderPaths(pat, "", new Map<string, string>());
+  switch ($match._tag) {
+    case "Err": {
+      const { error: e } = $match;
+      return Some(e) as Option<PErr>;
+    }
+    case "Ok": {
+      return None as Option<PErr>;
+    }
+    default: {
+      throw new Error("non-exhaustive match");
     }
   }
 };
@@ -998,7 +1024,10 @@ const checkMatch: <A>(
 ) => Option<PErr> = _curry(
   3,
   <A>(arms: MatchArm[], mSpan: { end: number; start: number } & A, reg: Registry) => {
-    const $match = firstSome((a: MatchArm) => checkPattern(a.pattern, reg, true), arms);
+    const $match = firstSome(
+      (a: MatchArm) => _Option_orElse(repeatedBind(a.pattern), checkPattern(a.pattern, reg, true)),
+      arms,
+    );
     switch ($match._tag) {
       case "Some": {
         const { value: e } = $match;

@@ -28,11 +28,51 @@ let absorbParams = (params, acc, fills, labN) =>
 let collapseLambdaFrom = (params, body, acc, fills, labN) =>
   let (acc1, fills1, labN1) = absorbParams(params, acc, fills, labN) in
     switch body {
-      | Ast.ELambda(params2, body2, _) when Array.length(params) > 0 && Array.length(params2) > 0 =>
+      | Ast.ELambda(params2, body2, _) when Array.length(params) > 0 && Array.length(params2) > 0 && !rebinds(params2, acc1, fills1) =>
         // A nullary lambda is a call level of its own: `f(a)()`, `f()(a)`.
         collapseLambdaFrom(params2, body2, acc1, fills1, labN1)
-      | _ => (acc1, body, fills1)
+      | _ => (distinctHoles(acc1), body, fills1)
     }
+
+// Does `params` bind a name that the flat list has? JS allows a name once in a
+// list, so `a => a => a` keeps its inner arrow, which hides the outer `a`.
+let rebinds = (params, acc, fills) =>
+  let bound = fillNames(fills, paramNameSet(acc, Set.empty)) in
+    Array.flatMap(paramBinds, params)
+      |> Array.find(n => n != "_" && Set.has(n, bound))
+      |> Option.isSome
+
+let isHole = p => switch p {
+  | Ast.LPSpanned(inner, _) => isHole(inner)
+  | Ast.LPName(name, _) => name == "_"
+  | _ => false
+}
+
+let renameHole = (p, name) => switch p {
+  | Ast.LPSpanned(inner, spans) => Ast.LPSpanned(renameHole(inner, name), spans)
+  | Ast.LPName(_, annot) => Ast.LPName(name, annot)
+  | _ => p
+}
+
+/// The parameters with each `_` but the last under a name of its own: JS allows a
+/// name once in a list.
+export let distinctHoles = params =>
+  loop (i = Array.length(params) - 1, seen = false, out = params) {
+    switch Array.get(i, params) {
+      | None => out
+      | Some(p) => !isHole(p)
+          ? recur(i - 1, seen, out)
+          : !seen
+          ? recur(i - 1, true, out)
+          : recur(
+            i - 1,
+            true,
+            Array.take(i, out)
+              ++ [renameHole(p, "_$${show(i)}")]
+              ++ Array.drop(i + 1, out)
+          )
+    }
+  }
 
 export let collapseLambda = (params, body) =>
   collapseLambdaFrom(params, body, [], [], 0)

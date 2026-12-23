@@ -82,11 +82,13 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
   };
   function c(...a: any[]): any {
     if (a.length === n) return apply(a);
-    if (a.length < n) return (...b: any[]) => c(...a, ...b);
+    // A call with no argument passes the unit argument (ADR 0200), here and to a
+    // partial below: it is never a partial.
+    if (a.length === 0) return c(undefined);
+    if (a.length < n) return (...b: any[]) => c(...a, ...(b.length === 0 ? [undefined] : b));
     return a.slice(n).reduce((g: any, x: any) => g(x), apply(a.slice(0, n)));
   }
-  // Arity 1 wraps a function whose result is a function (ADR 0200). A call
-  // with no argument is `f(undefined)`, the unit argument, never a partial.
+  // Arity 1 wraps a function whose result is a function (ADR 0200).
   if (n === 1) return (...a: any[]): any => (a.length <= 1 ? f(a[0]) : c(...a));
   // Saturated calls and one-short partials are the common cases for the two
   // commonest arities, so they skip the generic path's spreads.
@@ -95,14 +97,14 @@ export const _curry = (n: number, f: (...args: any[]) => any): ((...args: any[])
       if (a.length === 2) return f(a[0], a[1]);
       if (a.length !== 1) return c(...a);
       const x = a[0];
-      return (...b: any[]): any => (b.length === 1 ? f(x, b[0]) : c(x, ...b));
+      return (...b: any[]): any => (b.length < 2 ? f(x, b[0]) : c(x, ...b));
     };
   if (n === 3)
     return (...a: any[]): any => {
       if (a.length === 3) return f(a[0], a[1], a[2]);
       if (a.length === 2) {
         const [x, y] = a;
-        return (...b: any[]): any => (b.length === 1 ? f(x, y, b[0]) : c(x, y, ...b));
+        return (...b: any[]): any => (b.length < 2 ? f(x, y, b[0]) : c(x, y, ...b));
       }
       if (a.length !== 1) return c(...a);
       const x = a[0];

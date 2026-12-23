@@ -736,9 +736,9 @@ let genLabeledFill = (ctx: Gen.GCtx, labVar, hoist, lab) => switch lab {
       switch defaultValue {
         | Some(d) => hoist
             ? "const ${name} = ${ctx->tempName("${labVar}_${name}")};"
-            : "const ${name} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+            : "const ${name} = ${access} ?? (${ctx->genExpr(d)});"
         | None => optional
-            ? "const ${name} = ${access} != null ? { _tag: \"Some\", value: ${access} } : { _tag: \"None\" };"
+            ? "const ${name} = _opt(${access});"
             : "const ${name} = ${access};"
       }
   | _ => ""
@@ -754,7 +754,7 @@ let genFillDecls = (ctx: Gen.GCtx, fills) => switch fills {
 let genHoistedDefault = (ctx: Gen.GCtx, labVar, lab) => switch lab {
   | Ast.LPSpanned(inner, _) => ctx->genHoistedDefault(labVar, inner)
   | Ast.LPLabeled(name, _, _, Some(d)) => let access = "(${labVar} ?? {}).${name}" in
-      "const ${ctx->tempName("${labVar}_${name}")} = ${access} != null ? ${access} : ${ctx->genExpr(d)};"
+      "const ${ctx->tempName("${labVar}_${name}")} = ${access} ?? (${ctx->genExpr(d)});"
   | _ => ""
 }
 

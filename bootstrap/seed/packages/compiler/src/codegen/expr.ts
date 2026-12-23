@@ -1275,12 +1275,10 @@ const genLabeledFill = (ctx: GCtx, labVar: string, hoist: boolean, lab: LamParam
           const { value: d } = $match$;
           return hoist
             ? `const ${name} = ${tempName(ctx, `${labVar}_${name}`)};`
-            : `const ${name} = ${access} != null ? ${access} : ${genExpr$(ctx, d)};`;
+            : `const ${name} = ${access} ?? (${genExpr$(ctx, d)});`;
         }
         case "None": {
-          return optional
-            ? `const ${name} = ${access} != null ? { _tag: "Some", value: ${access} } : { _tag: "None" };`
-            : `const ${name} = ${access};`;
+          return optional ? `const ${name} = _opt(${access});` : `const ${name} = ${access};`;
         }
         default: {
           throw new Error("non-exhaustive match");
@@ -1314,7 +1312,7 @@ const genHoistedDefault = (ctx: GCtx, labVar: string, lab: LamParam): string =>
       : _v._tag === "LPLabeled" && _v.defaultValue._tag === "Some"
         ? (({ name, defaultValue: { value: d } }) =>
             ((access: string) =>
-              `const ${tempName(ctx, `${labVar}_${name}`)} = ${access} != null ? ${access} : ${genExpr$(ctx, d)};`)(
+              `const ${tempName(ctx, `${labVar}_${name}`)} = ${access} ?? (${genExpr$(ctx, d)});`)(
               `(${labVar} ?? {}).${name}`,
             ))(
             _v as Extract<LamParam, { _tag: "LPLabeled" }> & {

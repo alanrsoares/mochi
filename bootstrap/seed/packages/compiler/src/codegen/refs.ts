@@ -93,6 +93,20 @@ import {
   twinName,
 } from "./forms";
 import { declCurries } from "./decls";
+const isOptionLabel: (lab: LamParam) => boolean = (lab: LamParam) =>
+  ((_v) =>
+    _v._tag === "LPSpanned"
+      ? (({ param: inner }) => isOptionLabel(inner))(_v)
+      : _v._tag === "LPLabeled" && _v.defaultValue._tag === "None"
+        ? (({ optional }) => optional)(
+            _v as Extract<LamParam, { _tag: "LPLabeled" }> & {
+              defaultValue: Extract<
+                Extract<LamParam, { _tag: "LPLabeled" }>["defaultValue"],
+                { _tag: "None" }
+              >;
+            },
+          )
+        : false)(lab);
 const refsOf = (ctx: GCtx, xs: Expr[], acc: Set<string>): Set<string> =>
   reduce(
     _curry(2, (a: Set<string>, x: Expr) => exprRefs$(ctx, x, a)),
@@ -208,7 +222,23 @@ const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
         return tailRefs(
           ctx,
           cbody,
-          refsOf(ctx, defaults, curries(ctx, length(cparams), sp) ? _Set_add("_curry", acc) : acc),
+          refsOf(
+            ctx,
+            defaults,
+            reduce(
+              _curry(2, (names: Set<string>, name: string) => _Set_add(name, names)),
+              acc,
+              [
+                ...(curries(ctx, length(cparams), sp) ? ["_curry"] : ([] as string[])),
+                ...(someOf(
+                  (g: { labs: LamParam[]; labVar: string }) => someOf(isOptionLabel, g.labs),
+                  fills,
+                )
+                  ? ["_opt"]
+                  : ([] as string[])),
+              ],
+            ),
+          ),
         );
       })(collapseLambda(params, body));
     }
