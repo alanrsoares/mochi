@@ -298,6 +298,7 @@ What else was on the table and why not.
 | [0264](0264-a-fold-owns-the-arrays-in-its-record.md) | A fold owns the arrays in its record or tuple | Accepted |
 | [0265](0265-an-append-in-a-branch-of-an-argument-is-in-place.md) | An append in a branch of an argument is in place | Accepted |
 | [0266](0266-the-manual-is-static-html-with-compiled-samples.md) | The manual is static HTML with compiled samples | Accepted |
+| [0267](0267-a-unit-parameter-ends-the-call-to-a-host.md) | A unit parameter ends the call to a host | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

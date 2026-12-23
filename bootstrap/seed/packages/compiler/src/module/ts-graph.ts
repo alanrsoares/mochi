@@ -73,6 +73,7 @@ import {
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";
+import { hostArity } from "../ast/externs";
 import { externModuleDts } from "../codegen/ts-externs";
 import { declaredTypeNames } from "../codegen/ts-names";
 import { emitTsModule } from "../codegen/typescript";
@@ -387,48 +388,64 @@ const externBindingsInto: <A>(
   stmts: Stmt[],
   path: string,
   env: Map<string, A>,
-  acc: Map<string, { imported: string; scheme: A; curried: boolean }[]>,
-) => Map<string, { imported: string; scheme: A; curried: boolean }[]> = _curry(
+  acc: Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]>,
+) => Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]> = _curry(
   4,
   <A>(
     stmts: Stmt[],
     path: string,
     env: Map<string, A>,
-    acc: Map<string, { imported: string; scheme: A; curried: boolean }[]>,
+    acc: Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]>,
   ) =>
     reduce(
-      _curry(2, (a: Map<string, { imported: string; scheme: A; curried: boolean }[]>, s: Stmt) => {
-        const $match = s;
-        switch ($match._tag) {
-          case "SExtern": {
-            const { name, module: hostModule, imported, curried } = $match;
-            return _Str_startsWith("mochi:", hostModule)
-              ? a
-              : _Option_match(
-                  _Map_get(name, env),
-                  () => a,
-                  (sc) => {
-                    const dp: string = externDtsPath(path, hostModule);
-                    return _Map_set(
-                      dp,
-                      _Array_append(
-                        { imported: imported, scheme: sc, curried: curried },
-                        _Map_getOr(
-                          [] as { imported: string; scheme: A; curried: boolean }[],
-                          dp,
-                          a,
+      _curry(
+        2,
+        (
+          a: Map<string, { imported: string; scheme: A; curried: boolean; arity: number }[]>,
+          s: Stmt,
+        ) => {
+          const $match = s;
+          switch ($match._tag) {
+            case "SExtern": {
+              const { name, typeExpr, module: hostModule, imported, curried } = $match;
+              return _Str_startsWith("mochi:", hostModule)
+                ? a
+                : _Option_match(
+                    _Map_get(name, env),
+                    () => a,
+                    (sc) => {
+                      const dp: string = externDtsPath(path, hostModule);
+                      return _Map_set(
+                        dp,
+                        _Array_append(
+                          {
+                            imported: imported,
+                            scheme: sc,
+                            curried: curried,
+                            arity: hostArity(hostModule, typeExpr),
+                          },
+                          _Map_getOr(
+                            [] as {
+                              imported: string;
+                              scheme: A;
+                              curried: boolean;
+                              arity: number;
+                            }[],
+                            dp,
+                            a,
+                          ),
                         ),
-                      ),
-                      a,
-                    );
-                  },
-                );
+                        a,
+                      );
+                    },
+                  );
+            }
+            default: {
+              return a;
+            }
           }
-          default: {
-            return a;
-          }
-        }
-      }),
+        },
+      ),
       acc,
       stmts,
     ),
@@ -501,18 +518,29 @@ const builtinNames: Set<string> = _Set_fromArray(
   map((bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name, builtinTypeDecls),
 );
 const externOutputs: <A, B>(
-  externs: Map<string, ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[]>,
+  externs: Map<
+    string,
+    ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[]
+  >,
   typeOwner: Map<string, string>,
 ) => { path: string; js: string }[] = _curry(
   2,
   <A, B>(
-    externs: Map<string, ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[]>,
+    externs: Map<
+      string,
+      ({ scheme: { ty: Ty } & A; imported: string; arity: number; curried: boolean } & B)[]
+    >,
     typeOwner: Map<string, string>,
   ) =>
     map((dp: string) => {
       const body: string = externModuleDts(
         _Map_getOr(
-          [] as ({ scheme: { ty: Ty } & A; imported: string; curried: boolean } & B)[],
+          [] as ({
+            scheme: { ty: Ty } & A;
+            imported: string;
+            arity: number;
+            curried: boolean;
+          } & B)[],
           dp,
           externs,
         ),
@@ -570,13 +598,16 @@ export const emitTsGraph: <A, B, C, D, E>(
     const done: {
       aliases: Map<string, AliasInfo>;
       outputs: { path: string; js: string }[];
-      externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
+      externs: Map<string, { imported: string; scheme: Scheme; curried: boolean; arity: number }[]>;
     } = mods.reduce(
       (
         st: {
           aliases: Map<string, AliasInfo>;
           outputs: { path: string; js: string }[];
-          externs: Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>;
+          externs: Map<
+            string,
+            { imported: string; scheme: Scheme; curried: boolean; arity: number }[]
+          >;
         },
         m: {
           program: {
@@ -602,7 +633,10 @@ export const emitTsGraph: <A, B, C, D, E>(
       },
       {
         aliases: new Map<string, AliasInfo>(),
-        externs: new Map<string, { imported: string; scheme: Scheme; curried: boolean }[]>(),
+        externs: new Map<
+          string,
+          { imported: string; scheme: Scheme; curried: boolean; arity: number }[]
+        >(),
         outputs: [] as { path: string; js: string }[],
       },
     );

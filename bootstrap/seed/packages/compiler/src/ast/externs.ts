@@ -13,6 +13,7 @@ import {
   _Str_startsWith,
   _curry,
   _keyOf,
+  _tuple,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
@@ -73,3 +74,49 @@ export const arrowArity: (te: TypeExpr) => number = (te: TypeExpr) => {
     }
   }
 };
+/**
+ * Whether a function type takes `()`: a call of it passes no argument.
+ */
+export const takesUnit: (te: TypeExpr) => boolean = (te: TypeExpr) =>
+  ((_v) =>
+    _v._tag === "TyArrow" && _v.from._tag === "TyName" && _v.from.name === "unit" ? true : false)(
+    te,
+  );
+/**
+ * The parameters of the first call. No JS host takes a `()`, so a `()` is a
+ * call of its own: `a -> b -> () -> c` is `(a, b) => () => c` (ADR 0267).
+ */
+const callArity: (te: TypeExpr) => number = (te: TypeExpr) => {
+  const $match = te;
+  switch ($match._tag) {
+    case "TyArrow": {
+      const { to } = $match;
+      return takesUnit(te) || takesUnit(to) ? 1 : 1 + callArity(to);
+    }
+    default: {
+      return 0;
+    }
+  }
+};
+const hostArity$ = (modName: string, te: TypeExpr): number =>
+  ((_v) =>
+    _v[0]._tag === "Some" && _v[0].value.word === "get"
+      ? 1
+      : _v[0]._tag === "Some" && _v[0].value.word === "set"
+        ? 2
+        : _v[0]._tag === "Some" && _v[0].value.word === "send" && _v[1]._tag === "TyArrow"
+          ? (([, { to }]) => 1 + callArity(to))(
+              _v as [
+                Extract<[Option<{ word: string; target: string }>, TypeExpr][0], { _tag: "Some" }>,
+                Extract<
+                  [Option<{ word: string; target: string }>, TypeExpr][1],
+                  { _tag: "TyArrow" }
+                >,
+              ],
+            )
+          : callArity(te))(_tuple(conventionOf(modName), te));
+/**
+ * The number of arguments in the call that reaches the host. It is less than
+ * `arrowArity` when the host returns a function.
+ */
+export const hostArity: _Curry<[modName: string, te: TypeExpr], number> = _curry(2, hostArity$);

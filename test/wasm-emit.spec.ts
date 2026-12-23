@@ -2097,6 +2097,11 @@ export let f = (a: number, b: number, s: string) => shout(s) ++ show(hypot(a, b)
       0,
     ],
     [
+      'extern on : number -> () -> number = "m" "on"\nexport let f = (n: number) => on(n)()',
+      "extern 'on' whose host returns a function",
+      0,
+    ],
+    [
       'extern g : number -> number = "m" "\uD800"\nexport let f = (n: number) => g(n)',
       "extern 'g' with a lone surrogate",
       0,

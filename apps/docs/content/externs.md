@@ -50,7 +50,17 @@ let goToTop = () => document->root()->scrollTo(0, 0)
 
 The object is the first argument. `a->f(b)` is `f(a, b)`, so a chain of methods reads like JavaScript.
 
-Do not bind a method with `global "document" "querySelector"`. JavaScript loses the object that the method belongs to, and the call fails. Use `send`, as above. Functions such as `Math.max` have no such problem.
+`global "document" "querySelector"` binds the method to its object, so `querySelector("main")` works with no object argument.
+
+## A function that returns a function
+
+A `()` in the type is a call of its own. Use it for a host that returns a function, such as a timer that returns its cleanup:
+
+```mochi
+extern startTick : (() -> ()) -> number -> () -> () = "./fx" "startTick"
+```
+
+`startTick(f, 100)` starts the timer and gives a function. Call that function to stop it.
 
 ## A class
 

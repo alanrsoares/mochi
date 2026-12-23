@@ -36,41 +36,46 @@ testEach("a runtime helper accepts each grouping of its arguments", [
   )
 ], ((t, arity, out)) => assertEq(out, helperType(t, arity)))
 
-let host = (imported, ty, curried) =>
-  { imported, curried, scheme: { vars: [], rvars: [], ty } }
+let host = (imported, ty, curried, arity) =>
+  { imported, curried, arity, scheme: { vars: [], rvars: [], ty } }
 
 testEach("a host binding is one declaration", [
-  (host("n", num, false), "export declare const n: number;\n"),
+  (host("n", num, false, 0), "export declare const n: number;\n"),
   // A value cannot bind a variable.
   (
-    host("xs", tCon("Array", [tVar(1)]), false),
+    host("xs", tCon("Array", [tVar(1)]), false, 0),
     "export declare const xs: any[];\n"
   ),
   (
-    host("f", tArrow(num, tArrow(num, num)), true),
+    host("f", tArrow(num, tArrow(num, num)), true, 2),
     "export declare const f: (a: number) => (b: number) => number;\n"
   ),
   // The host itself takes all its arguments in one call.
   (
-    host("g", tArrow(num, tArrow(str, num)), false),
+    host("g", tArrow(num, tArrow(str, num)), false, 2),
     "export declare const g: (a: number, b: string) => number;\n"
   ),
   (
-    host("id2", tArrow(tVar(7), tArrow(tVar(7), tVar(7))), false),
+    host("id2", tArrow(tVar(7), tArrow(tVar(7), tVar(7))), false, 2),
     "export declare const id2: <A>(a: A, b: A) => A;\n"
   ),
   (
-    host("u", tArrow(unit, tArrow(num, num)), false),
-    "export declare const u: (a: undefined, b: number) => number;\n"
+    host("u", tArrow(unit, tArrow(num, num)), false, 1),
+    "export declare const u: (a?: undefined) => (a: number) => number;\n"
+  ),
+  // A host that returns a function (ADR 0267).
+  (
+    host("tick", tArrow(num, tArrow(str, tArrow(unit, unit))), false, 2),
+    "export declare const tick: (a: number, b: string) => () => void;\n"
   ),
   (
-    host("mk", tArrow(unit, num), true),
+    host("mk", tArrow(unit, num), true, 1),
     "export declare const mk: (a?: undefined) => number;\n"
   )
 ], ((e, out)) => assertEq(out, externModuleDts([e])))
 
 test("a host file declares the builtin variants that it names, and no name twice", () =>
-  let head = host("head", tArrow(num, tCon("Option", [num])), false) in
+  let head = host("head", tArrow(num, tCon("Option", [num])), false, 1) in
     assertEq(
       "export type Option<A> =\n  | { _tag: \"Some\"; value: A }\n  | { _tag: \"None\" };\nexport declare const head: (a: number) => Option<number>;\n",
       externModuleDts([head, head])

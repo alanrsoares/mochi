@@ -6,7 +6,7 @@ import * as Schemes from "../infer/schemes.mochi"
 import * as Layout from "./layout.mochi"
 import * as Context from "./context.mochi"
 import * as Boundary from "./boundary.mochi"
-import { conventionOf } from "../ast/externs.mochi"
+import { arrowArity, conventionOf, hostArity } from "../ast/externs.mochi"
 import { freeRefs, paramBinds } from "../ast/names.mochi"
 import {
   RI32,
@@ -226,11 +226,18 @@ export let externsOf = (stmts, low, tys) =>
     |> Array.flatMap(se =>
       let (st, e) = se in
         switch st {
-          | Ast.SExtern(name, _, _, _, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
+          | Ast.SExtern(name, _, _, te, modName, imported, curried, _, _, sp) when modName != "wasm" && Set.has(name, called) => [
               (
                 name,
                 curried
                   ? unsupported("curried extern '${name}'", sp)
+                  :
+                    // A JS function is not a wasm closure.
+                    hostArity(modName, te) < arrowArity(te)
+                  ? unsupported(
+                    "extern '${name}' whose host returns a function",
+                    sp
+                  )
                   : externOf(name, modName, imported, e, tys, sp)
               )
             ]

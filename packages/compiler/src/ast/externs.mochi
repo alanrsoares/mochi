@@ -42,3 +42,29 @@ export let arrowArity = te => switch te {
   | Ast.TyArrow(_, to, _) => 1 + arrowArity(to)
   | _ => 0
 }
+
+/// Whether a function type takes `()`: a call of it passes no argument.
+export let takesUnit = te => switch te {
+  | Ast.TyArrow(Ast.TyName("unit", _), _, _) => true
+  | _ => false
+}
+
+/// The parameters of the first call. No JS host takes a `()`, so a `()` is a
+/// call of its own: `a -> b -> () -> c` is `(a, b) => () => c` (ADR 0267).
+let callArity = te => switch te {
+  | Ast.TyArrow(_, to, _) => takesUnit(te) || takesUnit(to)
+      ? 1
+      : 1 + callArity(to)
+  | _ => 0
+}
+
+/// The number of arguments in the call that reaches the host. It is less than
+/// `arrowArity` when the host returns a function.
+export let hostArity = (modName, te) => switch (conventionOf(modName), te) {
+  | (Some({ word: "get" }), _) => 1
+  | (Some({ word: "set" }), _) => 2
+  | (Some({ word: "send" }), Ast.TyArrow(_, to, _)) =>
+    // The receiver is not an argument of the method.
+    1 + callArity(to)
+  | _ => callArity(te)
+}
