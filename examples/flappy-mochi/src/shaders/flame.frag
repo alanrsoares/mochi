@@ -12,7 +12,7 @@ void main() {
   float body = 0.0;
   if (along > 0.0 && along < 1.4) {
     float lick = fbm(vec2(along * 3.0 - uTime * 7.0, q.y * 0.16)) - 0.47;
-    float width = 8.5 * (1.0 - along) * (0.55 + along * 1.6) + lick * 13.0 * along;
+    float width = 10.0 * (1.0 - along) * (0.55 + along * 1.6) + lick * 13.0 * along;
     body = smoothstep(0.0, 3.5, width - abs(q.y + lick * 9.0 * along)) * smoothstep(0.0, 0.06, along);
   }
   float heat = body * (1.1 - along);

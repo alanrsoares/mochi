@@ -88,33 +88,53 @@ let drawSkewer : Rules.Game -> Rules.Skewer -> () = (g, s) =>
     : 0 in
     skewer(s.x, s.gap - s.half, s.gap + s.half, fright, shake, g.y)
 
-/// Every joint follows the flight: a flap stretches the body, lifts the nose and
-/// folds the ears; a fall drops them again.
+/// Every joint follows the flight. A flap throws the front legs forward and the hind
+/// legs back, and folds the ears. In a fall the legs spread, and the air lifts the ears
+/// and the tail. After a crash all of them hang loose.
 let drawMochi : Rules.Game -> () = g =>
+  let t = g.time in
   let isOver = g.phase == Over in
   let isReady = g.phase == Ready in
   let isWet = isOver && g.vy == 0 && g.y > Rules.ground - 20 in
-  let hover = isReady ? sin(g.time * 0.07) * 8 : 0 in
-  let vy = isReady ? 0 - sin(g.time * 0.07 + 1.6) * 1.5 : g.vy in
-  let kick = isReady ? 0.2 : fade(g.sinceFlap, 16) in
-  let bob = isWet ? sin(g.time * 0.09) * 2.5 : 0 in
-  let tumble = isOver && !isWet ? 0 - min(g.time * 0.06, 1.1) : 0 in
+  let hover = isReady ? sin(t * 0.07) * 8 : 0 in
+  let vy = isReady ? 0 - sin(t * 0.07 + 1.6) * 1.5 : g.vy in
+  // A flap reaches its pose in three ticks and leaves it more slowly.
+  let kick = isReady || isOver
+    ? 0
+    : fade(g.sinceFlap, 24) * min(1, (g.sinceFlap + 1) / 3) in
+  let drop = isReady || isOver ? 0 : clamp(0, 1, (vy - 1) / 6) in
+  let bob = isWet ? sin(t * 0.09) * 2.5 : 0 in
+  let tumble = isOver && !isWet ? 0 - min(t * 0.06, 1.1) : 0 in
+  let twitch = t % 140 in
     do {
       pose(
         "Pitch",
         isWet
-          ? 0.35 + sin(g.time * 0.07) * 0.08
-          : clamp(-0.75, 0.42, 0 - vy * 0.062) + tumble
+          ? 0.35 + sin(t * 0.07) * 0.08
+          : clamp(-0.6, 0.5, 0.12 - vy * 0.062) + tumble
       );
-      pose("Stretch", 1 + kick * 0.11 - clamp(0, 0.06, vy * 0.008));
-      pose("Nod", clamp(-0.22, 0.25, vy * 0.03));
+      pose("Stretch", 1 + kick * 0.10 - drop * 0.05);
+      pose("Nod", clamp(-0.22, 0.3, vy * 0.035));
+      pose("Tilt", isOver ? 0.22 : isReady ? sin(t * 0.035) * 0.14 : 0);
       pose(
         "Ears",
-        clamp(0, 1, 0.12 + kick * 0.6 - vy * 0.03 + sin(g.time * 0.16) * 0.07)
+        isOver ? 0.25 : 0.08 + kick * 0.6 - drop * 0.3 + sin(t * 0.16) * 0.05
       );
-      pose("Wag", sin(g.time * (isOver ? 0.06 : 0.42)));
-      pose("Paddle", isOver ? sin(g.time * 0.08) : sin(g.time * 0.3));
-      pose("Blink", isOver ? 1 : g.time % 170 < 7 ? 1 : 0);
+      pose("Flop", isOver ? 0.75 : kick * 0.18 - drop * 0.12);
+      pose("Twitch", !isOver && twitch < 12 ? abs(sin(twitch * 0.52)) : 0);
+      pose(
+        "Reach",
+        isWet ? 0.1 : isOver ? 0.5 : -0.75 + kick * 0.85 + drop * 0.75
+      );
+      pose("Trail", isOver ? 0.4 : 0.95 - kick * 0.85 + drop * 0.6);
+      pose("Spread", isOver ? 0.6 : 0.05 + drop * 0.5);
+      pose(
+        "Paddle",
+        isOver ? sin(t * 0.08) : sin(t * (isReady ? 0.1 : 0.3)) * (1 - kick)
+      );
+      pose("Tail", isOver ? 0.6 : 0.35 - kick * 0.35 + drop * 0.65);
+      pose("Wag", sin(t * (isOver ? 0.06 : 0.42)));
+      pose("Blink", isOver ? 1 : t % 170 < 7 ? 1 : 0);
       pose("Mouth", isOver ? 0.35 : max(kick, isReady ? 0.7 : 0.45));
       pose("Power", isOver ? 0 : 0.35 + kick * 0.65);
       mochi(Rules.mochiX, g.y + hover - bob)
