@@ -265,9 +265,9 @@ describe("component prop contracts (ADR 0055)", () => {
 
 // A child is text, a number or markup, and so is each branch in a child hole.
 describe("branches of a child (ADR 0271)", () => {
-  const PRE = "type S = | A | B(number) | C\n";
+  const PRE = 'type S = | A | B(number) | C\ntype U = "a" | "b"\n';
   const errorsIn = (body: string) => {
-    const r = compile(`${PRE}let f = (c: bool, n: number, s: S) => ${body}`);
+    const r = compile(`${PRE}let f = (c: bool, n: number, s: S, u: U) => ${body}`);
     return isErr(r) ? r.error.map((d) => d.message) : [];
   };
 
@@ -279,6 +279,7 @@ describe("branches of a child (ADR 0271)", () => {
     '<p>{switch s { | A => "" | B(x) => x | C => <i /> }}</p>',
     '<p>{switch s { | A => "" | B(x) => c ? x : <i /> | C => "c" }}</p>',
     '<>{c ? "" : <b>x</b>}</>',
+    "<p>{c ? u : <b>x</b>}{c ? n : u}</p>",
   ])("may differ: %s", (body) => {
     expect(errorsIn(body)).toEqual([]);
   });
@@ -290,6 +291,11 @@ describe("branches of a child (ADR 0271)", () => {
     ['<p>{let x = c ? "" : <b /> in x}</p>', 'cannot unify "" with VNode'],
     ['<p title={c ? "" : n} />', 'cannot unify "" with number'],
     ['<p>{c ? show(c ? "" : <b />) : ""}</p>', 'cannot unify "" with VNode'],
+    // A variable takes the type of the first branch, not every type of a child.
+    [
+      'let g = y => <p>{switch n { | 0 => "" | 1 => <b /> | _ => y }}{Str.toUpper(y)}</p> in g(<i />)',
+      "cannot unify string with VNode",
+    ],
   ])("one type elsewhere: %s", (body, message) => {
     expect(errorsIn(body).join("\n")).toContain(message);
   });

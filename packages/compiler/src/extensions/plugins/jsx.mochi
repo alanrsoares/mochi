@@ -17,6 +17,7 @@ import {
   TyVar,
   TyCon,
   TyOneOf,
+  TySingleton,
   TyRecord,
   RowExtend,
   RowEmpty,
@@ -373,6 +374,7 @@ let isChildType = t => switch t {
   | TyCon("string", []) => true
   | TyCon("number", []) => true
   | TyCon("VNode", []) => true
+  | TySingleton(_, _) => true
   | TyOneOf(members) => members
       |> Array.find(m => !isChildType(m))
       |> Option.isNone

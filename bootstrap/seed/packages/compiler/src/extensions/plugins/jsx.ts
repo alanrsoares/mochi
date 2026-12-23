@@ -88,6 +88,7 @@ import {
   TyVar,
   TyCon,
   TyOneOf,
+  TySingleton,
   TyRecord,
   RowExtend,
   RowEmpty,
@@ -636,11 +637,13 @@ const isChildType: (t: Ty) => boolean = (t: Ty) =>
         ? true
         : _v._tag === "TyCon" && _v.name === "VNode" && _v.args.length === 0
           ? true
-          : _v._tag === "TyOneOf"
-            ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isChildType(m), members)))(
-                _v,
-              )
-            : false)(t);
+          : _v._tag === "TySingleton"
+            ? true
+            : _v._tag === "TyOneOf"
+              ? (({ members }) => _Option_isNone(_Array_find((m: Ty) => !isChildType(m), members)))(
+                  _v,
+                )
+              : false)(t);
 const inferJsxArrElems: <A, B, C, D>(
   elements: SeqElem[],
   st: A,
