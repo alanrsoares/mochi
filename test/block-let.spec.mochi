@@ -1,0 +1,82 @@
+// A `let` statement in a block (ADR 0272).
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, formatted, has, isFormatted, js } from "./support.mochi"
+
+test("a let is in scope for the statements after it", () => {
+  let a = 2;
+  let b : number = a + 1;
+  ignore(b);
+  let (c, d) = (a * 10, b);
+  assertEq(23, c + d)
+})
+
+test("each form of let is a statement", () => {
+  let sum = (x, y) => {
+    let? a = x;
+    let? b = y;
+    let total = a + b;
+    Ok(total)
+  };
+  assertEq(Ok(3), sum(Ok(1), Ok(2)));
+  assertEq(Err("no"), sum(Ok(1), Err("no")))
+})
+
+test("local functions call each other", () => {
+  let even = n => n == 0 ? true : odd(n - 1);
+  let odd = n => n == 0 ? false : even(n - 1);
+  assertEq((true, false), (even(4), even(5)))
+})
+
+test("a later let hides the name", () => {
+  let n = 1;
+  let n = n + 1;
+  assertEq(2, n)
+})
+
+test("a loop goes on after a let", () =>
+  assertEq(
+    4,
+    loop (i = 0) {
+      do {
+        let next = i + 1;
+        ignore(next);
+        next > 3 ? next : recur(next)
+      }
+    }
+  ))
+
+test("the JS is the same as with `in`", () =>
+  assertEq(
+    js("let f = n => let a = n + 1 in let b = a in a * b"),
+    js("let f = n => { let a = n + 1; let b = a; a * b }")
+  ))
+
+testEach("errors", [
+  ("do { let a = 1 }", "parse: do block needs a final expression"),
+  ("do { let a = 1; }", "parse: do block cannot end with a semicolon"),
+  ("do { let a = 1 a }", "parse: expected 'in' after let binding, got 'a'"),
+  ("do { a; let a = 1; a }", "type: unbound variable 'a'"),
+  ("let a = 1; a", "parse: expected id, got semi")
+], ((src, want)) => has(want, errorOf("let x = ${src}")))
+
+testEach(
+  "the formatter keeps the written form",
+  [
+    "let f = n => {\n  let a = n + 1;\n  log(a)\n}\n",
+    "let f = n => {\n  log(n);\n  let a = n + 1 in log(a)\n}\n",
+    "let f = n => {\n  let a = n + 1;\n  let b = a in log(b)\n}\n",
+    "let f = n => {\n  let a = 1;\n  let b = 2 in\n    do {\n      let c = b;\n      a + c\n    }\n}\n",
+    "let f = n => {\n  let _ = n;\n  let? a = n;\n  let (b, c) = a;\n  { b, c }\n}\n",
+    "let f = n => {\n  // one\n  let a = n; // two\n  // three\n  let b = a; // four\n  log(b) // five\n}\n",
+    "let a = do {\n  let b = 1;\n  b\n}\n"
+  ],
+  isFormatted
+)
+
+test("the formatter breaks a long value", () =>
+  assertEq(
+    "let f = n => {\n  let total = aVeryLongFunctionName(\n    aLongArgumentName,\n    anotherLongArgumentName,\n    n\n  );\n  total\n}\n",
+    formatted(
+      "let f = n => { let total = aVeryLongFunctionName(aLongArgumentName, anotherLongArgumentName, n); total }"
+    )
+  ))

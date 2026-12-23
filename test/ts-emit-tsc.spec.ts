@@ -46,6 +46,11 @@ let each : Option<string> -> Item = o => switch o { | Some(d) => { label: "s", d
 let local = (k: number) => let f : string -> Item = label => { label, detail: show(k) } in Array.map(f, ["a", "b"]) |> Array.map((i: Item) => i.detail)
 let part = item("p")
 let out = (item("a", 1).detail, part(2).detail, curried("c", 3).detail, bare("b").detail, each(Some("d")).detail, local(4))`,
+  // ADR 0272: a `let` statement in a block.
+  blockLet: `
+type Row = { b: number, text: string }
+export let row = (n: number) => { let a = n + 1; let (b, c) = (a * 2, "c"); ignore(b); let r : Row = { b, text: c }; r }
+export let sum = (x: Option<number>, y: number) => { let? a = x; ignore(a); let b = a + y; let xs : [number] = []; Some([...xs, b]) }`,
   // An aliased element before a rest reads the array twice (`$arr` defaults).
   restAlias: `
 export let f = (xs: [number]) => switch xs { | [n as t, ...tail] => n + t + Array.length(tail) | _ => 0 }

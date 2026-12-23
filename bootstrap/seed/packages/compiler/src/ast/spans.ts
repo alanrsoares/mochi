@@ -1,8 +1,19 @@
 import type { Expr, Pattern, Span, TypeExpr } from "./ast";
 
-import type { _Curry } from "@mochi/compiler/runtime";
+import type { Option, _Curry } from "@mochi/compiler/runtime";
 
-import { _curry, show } from "@mochi/compiler/runtime";
+import {
+  None,
+  Some,
+  _Array_get,
+  _Option_exists,
+  _Option_flatMap,
+  _Option_map,
+  _curry,
+  _keyOf,
+  length,
+  show,
+} from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
 export const exprSpan: (e: Expr) => Span = (e: Expr) => {
@@ -102,6 +113,47 @@ export const exprSpan: (e: Expr) => Span = (e: Expr) => {
     }
     default: {
       throw new Error("non-exhaustive match");
+    }
+  }
+};
+const endsAt = (es: Expr[], sp: Span): boolean =>
+  _Option_exists((e: Expr) => exprSpan(e).end === sp.end, _Array_get(length(es) - 1, es));
+/**
+ * What a `let` binds a name in: its body, for each form of `let`.
+ */
+const letBody: (e: Expr) => Option<Expr> = (e: Expr) =>
+  ((_v) =>
+    _v._tag === "ELetIn"
+      ? (({ body }) => Some(body) as Option<Expr>)(_v)
+      : _v._tag === "ELetBind"
+        ? (({ body }) => Some(body) as Option<Expr>)(_v)
+        : _v._tag === "ECall" &&
+            _v.fn._tag === "ELambda" &&
+            _v.fn.params.length === 1 &&
+            _v.args.length === 1 &&
+            _v.origin._tag === "None"
+          ? (({ fn: { body } }) => Some(body) as Option<Expr>)(
+              _v as Extract<Expr, { _tag: "ECall" }> & {
+                fn: Extract<Extract<Expr, { _tag: "ECall" }>["fn"], { _tag: "ELambda" }>;
+                origin: Extract<Extract<Expr, { _tag: "ECall" }>["origin"], { _tag: "None" }>;
+              },
+            )
+          : (None as Option<Expr>))(e);
+/**
+ * The statements after `let x = v;`, where `e` is the body of that `let`
+ * (ADR 0272); `None` when the source has `in`. The parser keeps them in a
+ * block that has no `}` of its own, so it ends where its last expression ends.
+ * A `let` that comes next needs no such block.
+ */
+export const restOfBlock: (e: Expr) => Option<Expr[]> = (e: Expr) => {
+  const $match = e;
+  switch ($match._tag) {
+    case "EDo": {
+      const { exprs: es, span: sp } = $match;
+      return endsAt(es, sp) ? (Some(es) as Option<Expr[]>) : (None as Option<Expr[]>);
+    }
+    default: {
+      return _Option_map((_: Expr[]) => [e], _Option_flatMap(restOfBlock, letBody(e)));
     }
   }
 };

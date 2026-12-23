@@ -81,7 +81,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { paramDefaults } from "../ast/walk";
+import { paramDefaults, unblocked } from "../ast/walk";
 import * as Hooks from "./gen-opts";
 import * as Gen from "./gen-ctx";
 import * as Forms from "./forms";
@@ -690,200 +690,204 @@ const genExpr$ = (ctx: GCtx, e: Expr): string =>
                                       : (() => {
                                           throw new Error("non-exhaustive match");
                                         })())(pipeForm(ctx, left, right, fast, sp)))(_v)
-                          : _v._tag === "EDo"
-                            ? (({ exprs }) => genDo(ctx, exprs))(_v)
-                            : _v._tag === "ETernary"
-                              ? (({ cond, thenE, elseE }) =>
-                                  `(${genExpr$(ctx, cond)} ? ${genExpr$(ctx, thenE)} : ${genExpr$(ctx, elseE)})`)(
-                                  _v,
-                                )
-                              : _v._tag === "EMatch"
-                                ? (({ scrutinee, arms }) => genMatch(ctx, scrutinee, arms))(_v)
-                                : _v._tag === "ELoop"
-                                  ? (({ params, body }) =>
-                                      `(() => { ${genLoopBlock(ctx, params, body)} })()`)(_v)
-                                  : _v._tag === "ERecur"
-                                    ? (({ args }) =>
-                                        `_recur(${_Str_join(
-                                          ", ",
-                                          map((a: Expr) => genExpr$(ctx, a), args),
-                                        )})`)(_v)
-                                    : _v._tag === "ERecord"
-                                      ? (({ fields, spread }) =>
-                                          ((fieldStrs: string) => {
-                                            const $match = spread;
-                                            switch ($match._tag) {
-                                              case "None": {
-                                                return length(fields) === 0
-                                                  ? "{}"
-                                                  : `{ ${fieldStrs} }`;
+                          : _v._tag === "EDo" && _v.exprs.length === 1
+                            ? (({ exprs: [only] }) => genExpr$(ctx, only))(
+                                _v as Extract<Expr, { _tag: "EDo" }>,
+                              )
+                            : _v._tag === "EDo"
+                              ? (({ exprs }) => genDo(ctx, exprs))(_v)
+                              : _v._tag === "ETernary"
+                                ? (({ cond, thenE, elseE }) =>
+                                    `(${genExpr$(ctx, cond)} ? ${genExpr$(ctx, thenE)} : ${genExpr$(ctx, elseE)})`)(
+                                    _v,
+                                  )
+                                : _v._tag === "EMatch"
+                                  ? (({ scrutinee, arms }) => genMatch(ctx, scrutinee, arms))(_v)
+                                  : _v._tag === "ELoop"
+                                    ? (({ params, body }) =>
+                                        `(() => { ${genLoopBlock(ctx, params, body)} })()`)(_v)
+                                    : _v._tag === "ERecur"
+                                      ? (({ args }) =>
+                                          `_recur(${_Str_join(
+                                            ", ",
+                                            map((a: Expr) => genExpr$(ctx, a), args),
+                                          )})`)(_v)
+                                      : _v._tag === "ERecord"
+                                        ? (({ fields, spread }) =>
+                                            ((fieldStrs: string) => {
+                                              const $match = spread;
+                                              switch ($match._tag) {
+                                                case "None": {
+                                                  return length(fields) === 0
+                                                    ? "{}"
+                                                    : `{ ${fieldStrs} }`;
+                                                }
+                                                case "Some": {
+                                                  const { value: s } = $match;
+                                                  const spreadStr: string = `...${genExpr$(ctx, s)}`;
+                                                  return length(fields) === 0
+                                                    ? `{ ${spreadStr} }`
+                                                    : `{ ${spreadStr}, ${fieldStrs} }`;
+                                                }
+                                                default: {
+                                                  throw new Error("non-exhaustive match");
+                                                }
                                               }
-                                              case "Some": {
-                                                const { value: s } = $match;
-                                                const spreadStr: string = `...${genExpr$(ctx, s)}`;
-                                                return length(fields) === 0
-                                                  ? `{ ${spreadStr} }`
-                                                  : `{ ${spreadStr}, ${fieldStrs} }`;
-                                              }
-                                              default: {
-                                                throw new Error("non-exhaustive match");
-                                              }
-                                            }
-                                          })(
-                                            _Str_join(
-                                              ", ",
-                                              map(
-                                                (f: Field) =>
-                                                  `${isJsIdent(f.name) ? f.name : jsStringLit(f.name)}: ${genExpr$(ctx, f.value)}`,
-                                                fields,
-                                              ),
-                                            ),
-                                          ))(_v)
-                                      : _v._tag === "EField"
-                                        ? (({ target, name, optional }) =>
-                                            ((_v) =>
-                                              _v._tag === "FfEmpty" && _v._0 === "List"
-                                                ? "_list(function* () {})"
-                                                : _v._tag === "FfEmpty"
-                                                  ? (({ _0: ns }) =>
-                                                      `new ${_Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()`)(
-                                                      _v,
-                                                    )
-                                                  : _v._tag === "FfRuntime"
-                                                    ? (({ _0: rt }) => rt)(_v)
-                                                    : _v._tag === "FfMember"
-                                                      ? ((member: string) =>
-                                                          optional ? `_opt(${member})` : member)(
-                                                          `${genMember(ctx, target)}.${name}`,
-                                                        )
-                                                      : (() => {
-                                                          throw new Error("non-exhaustive match");
-                                                        })())(fieldForm(ctx, target, name)))(_v)
-                                        : _v._tag === "ETuple"
-                                          ? (({ elements }) =>
-                                              ((elems: string) =>
-                                                ctx.tupleHelper
-                                                  ? `_tuple(${elems})`
-                                                  : `[${elems}]`)(
-                                                _Str_join(
-                                                  ", ",
-                                                  map((el: Expr) => genExpr$(ctx, el), elements),
+                                            })(
+                                              _Str_join(
+                                                ", ",
+                                                map(
+                                                  (f: Field) =>
+                                                    `${isJsIdent(f.name) ? f.name : jsStringLit(f.name)}: ${genExpr$(ctx, f.value)}`,
+                                                  fields,
                                                 ),
-                                              ))(_v)
-                                          : _v._tag === "EArr"
+                                              ),
+                                            ))(_v)
+                                        : _v._tag === "EField"
+                                          ? (({ target, name, optional }) =>
+                                              ((_v) =>
+                                                _v._tag === "FfEmpty" && _v._0 === "List"
+                                                  ? "_list(function* () {})"
+                                                  : _v._tag === "FfEmpty"
+                                                    ? (({ _0: ns }) =>
+                                                        `new ${_Option_unwrapOr(ns, hook1(ctx.annotateEmpty, e))}()`)(
+                                                        _v,
+                                                      )
+                                                    : _v._tag === "FfRuntime"
+                                                      ? (({ _0: rt }) => rt)(_v)
+                                                      : _v._tag === "FfMember"
+                                                        ? ((member: string) =>
+                                                            optional ? `_opt(${member})` : member)(
+                                                            `${genMember(ctx, target)}.${name}`,
+                                                          )
+                                                        : (() => {
+                                                            throw new Error("non-exhaustive match");
+                                                          })())(fieldForm(ctx, target, name)))(_v)
+                                          : _v._tag === "ETuple"
                                             ? (({ elements }) =>
-                                                ((body: string) =>
-                                                  castOr(
-                                                    body,
-                                                    length(elements) === 0
-                                                      ? hook1(ctx.annotateEmpty, e)
-                                                      : (None as Option<string>),
-                                                  ))(
-                                                  `[${_Str_join(
+                                                ((elems: string) =>
+                                                  ctx.tupleHelper
+                                                    ? `_tuple(${elems})`
+                                                    : `[${elems}]`)(
+                                                  _Str_join(
                                                     ", ",
-                                                    map(
-                                                      (el: SeqElem) => genSeqSlot(ctx, el),
-                                                      elements,
-                                                    ),
-                                                  )}]`,
+                                                    map((el: Expr) => genExpr$(ctx, el), elements),
+                                                  ),
                                                 ))(_v)
-                                            : _v._tag === "EList"
-                                              ? (({ elements }) => genList(ctx, elements))(_v)
-                                              : _v._tag === "ESet"
-                                                ? (({ elements }) =>
-                                                    ((items: string) =>
-                                                      ((_v) =>
-                                                        _v._tag === "None"
-                                                          ? `new Set([${items}])`
-                                                          : _v._tag === "Some"
-                                                            ? (({ value: [callee] }) =>
-                                                                `${callee}([${items}])`)(
-                                                                _v as Extract<
-                                                                  Option<[string, string]>,
-                                                                  { _tag: "Some" }
-                                                                >,
-                                                              )
-                                                            : (() => {
-                                                                throw new Error(
-                                                                  "non-exhaustive match",
-                                                                );
-                                                              })())(setHelper(ctx, elements)))(
-                                                      _Str_join(
-                                                        ", ",
-                                                        map(
-                                                          (el: SeqElem) => genSeqSlot(ctx, el),
-                                                          elements,
-                                                        ),
+                                            : _v._tag === "EArr"
+                                              ? (({ elements }) =>
+                                                  ((body: string) =>
+                                                    castOr(
+                                                      body,
+                                                      length(elements) === 0
+                                                        ? hook1(ctx.annotateEmpty, e)
+                                                        : (None as Option<string>),
+                                                    ))(
+                                                    `[${_Str_join(
+                                                      ", ",
+                                                      map(
+                                                        (el: SeqElem) => genSeqSlot(ctx, el),
+                                                        elements,
                                                       ),
-                                                    ))(_v)
-                                                : _v._tag === "EMap"
-                                                  ? (({ entries }) =>
-                                                      _Option_match(
-                                                        length(entries) === 0
-                                                          ? hook1(ctx.annotateEmpty, e)
-                                                          : (None as Option<string>),
-                                                        () => {
-                                                          const helper: Option<[string, string]> =
-                                                            mapHelper(ctx, entries);
-                                                          const pairs: string = _Str_join(
-                                                            ", ",
-                                                            map((en: MapEntry) => {
-                                                              const kv: string = `${genExpr$(ctx, en.key)}, ${genExpr$(ctx, en.value)}`;
-                                                              return ctx.tupleHelper &&
-                                                                _Option_isSome(helper)
-                                                                ? `_tuple(${kv})`
-                                                                : `[${kv}]`;
-                                                            }, entries),
-                                                          );
-                                                          return ((_v) =>
-                                                            _v._tag === "None"
-                                                              ? `new Map([${pairs}])`
-                                                              : _v._tag === "Some"
-                                                                ? (({ value: [callee] }) =>
-                                                                    `${callee}([${pairs}])`)(
-                                                                    _v as Extract<
-                                                                      Option<[string, string]>,
-                                                                      { _tag: "Some" }
-                                                                    >,
-                                                                  )
-                                                                : (() => {
-                                                                    throw new Error(
-                                                                      "non-exhaustive match",
-                                                                    );
-                                                                  })())(helper);
-                                                        },
-                                                        (t) => `new ${t}()`,
-                                                      ))(_v)
-                                                  : _v._tag === "EInterp"
-                                                    ? (({ parts }) =>
-                                                        ((body: string) => `\`${body}\``)(
-                                                          _Str_join(
-                                                            "",
-                                                            map((p: InterpPart) => {
-                                                              const $match = p;
-                                                              switch ($match._tag) {
-                                                                case "IPLit": {
-                                                                  const { value } = $match;
-                                                                  return escapeTemplateLiteral(
-                                                                    value,
-                                                                  );
-                                                                }
-                                                                case "IPExpr": {
-                                                                  const { expr: ex } = $match;
-                                                                  return `\${${genExpr$(ctx, ex)}}`;
-                                                                }
-                                                                default: {
+                                                    )}]`,
+                                                  ))(_v)
+                                              : _v._tag === "EList"
+                                                ? (({ elements }) => genList(ctx, elements))(_v)
+                                                : _v._tag === "ESet"
+                                                  ? (({ elements }) =>
+                                                      ((items: string) =>
+                                                        ((_v) =>
+                                                          _v._tag === "None"
+                                                            ? `new Set([${items}])`
+                                                            : _v._tag === "Some"
+                                                              ? (({ value: [callee] }) =>
+                                                                  `${callee}([${items}])`)(
+                                                                  _v as Extract<
+                                                                    Option<[string, string]>,
+                                                                    { _tag: "Some" }
+                                                                  >,
+                                                                )
+                                                              : (() => {
                                                                   throw new Error(
                                                                     "non-exhaustive match",
                                                                   );
-                                                                }
-                                                              }
-                                                            }, parts),
+                                                                })())(setHelper(ctx, elements)))(
+                                                        _Str_join(
+                                                          ", ",
+                                                          map(
+                                                            (el: SeqElem) => genSeqSlot(ctx, el),
+                                                            elements,
                                                           ),
+                                                        ),
+                                                      ))(_v)
+                                                  : _v._tag === "EMap"
+                                                    ? (({ entries }) =>
+                                                        _Option_match(
+                                                          length(entries) === 0
+                                                            ? hook1(ctx.annotateEmpty, e)
+                                                            : (None as Option<string>),
+                                                          () => {
+                                                            const helper: Option<[string, string]> =
+                                                              mapHelper(ctx, entries);
+                                                            const pairs: string = _Str_join(
+                                                              ", ",
+                                                              map((en: MapEntry) => {
+                                                                const kv: string = `${genExpr$(ctx, en.key)}, ${genExpr$(ctx, en.value)}`;
+                                                                return ctx.tupleHelper &&
+                                                                  _Option_isSome(helper)
+                                                                  ? `_tuple(${kv})`
+                                                                  : `[${kv}]`;
+                                                              }, entries),
+                                                            );
+                                                            return ((_v) =>
+                                                              _v._tag === "None"
+                                                                ? `new Map([${pairs}])`
+                                                                : _v._tag === "Some"
+                                                                  ? (({ value: [callee] }) =>
+                                                                      `${callee}([${pairs}])`)(
+                                                                      _v as Extract<
+                                                                        Option<[string, string]>,
+                                                                        { _tag: "Some" }
+                                                                      >,
+                                                                    )
+                                                                  : (() => {
+                                                                      throw new Error(
+                                                                        "non-exhaustive match",
+                                                                      );
+                                                                    })())(helper);
+                                                          },
+                                                          (t) => `new ${t}()`,
                                                         ))(_v)
-                                                    : (() => {
-                                                        throw new Error("non-exhaustive match");
-                                                      })())(e);
+                                                    : _v._tag === "EInterp"
+                                                      ? (({ parts }) =>
+                                                          ((body: string) => `\`${body}\``)(
+                                                            _Str_join(
+                                                              "",
+                                                              map((p: InterpPart) => {
+                                                                const $match = p;
+                                                                switch ($match._tag) {
+                                                                  case "IPLit": {
+                                                                    const { value } = $match;
+                                                                    return escapeTemplateLiteral(
+                                                                      value,
+                                                                    );
+                                                                  }
+                                                                  case "IPExpr": {
+                                                                    const { expr: ex } = $match;
+                                                                    return `\${${genExpr$(ctx, ex)}}`;
+                                                                  }
+                                                                  default: {
+                                                                    throw new Error(
+                                                                      "non-exhaustive match",
+                                                                    );
+                                                                  }
+                                                                }
+                                                              }, parts),
+                                                            ),
+                                                          ))(_v)
+                                                      : (() => {
+                                                          throw new Error("non-exhaustive match");
+                                                        })())(e);
 export const genExpr: _Curry<[ctx: GCtx, e: Expr], string> = _curry(2, genExpr$);
 const genDo = (ctx: GCtx, exprs: Expr[]): string => `(() => { ${genDoSteps(ctx, exprs)} })()`;
 const genDoSteps = (ctx: GCtx, exprs: Expr[]): string =>
@@ -1240,7 +1244,7 @@ const genLoopBlock = (ctx: GCtx, params: LoopParam[], body: Expr): string => {
     : `${decls} ${run}`;
 };
 const genLambdaBody = (ctx: GCtx, e: Expr): string => {
-  const $match = e;
+  const $match = unblocked(e);
   switch ($match._tag) {
     case "ERecord": {
       return `(${genExpr$(ctx, e)})`;
@@ -1258,7 +1262,7 @@ const genLetBody = (ctx: GCtx, e: Expr): string =>
   ((_v) =>
     _v._tag === "EMatch" && (({ scrutinee, arms }) => tailSwitch(scrutinee, arms))(_v)
       ? (({ scrutinee, arms }) => `{ ${genSwitch(ctx, scrutinee, arms)} }`)(_v)
-      : genLambdaBody(ctx, e))(e);
+      : genLambdaBody(ctx, e))(unblocked(e));
 const genLabeledFill = (ctx: GCtx, labVar: string, hoist: boolean, lab: LamParam): string => {
   const $match = lab;
   switch ($match._tag) {
@@ -1326,7 +1330,7 @@ const genHoistedDefault = (ctx: GCtx, labVar: string, lab: LamParam): string =>
 const blockNames = (e: Expr, acc: Set<string>): Set<string> => {
   while (true) {
     {
-      const $loopMatch = e;
+      const $loopMatch = unblocked(e);
       if ($loopMatch._tag === "ELetIn") {
         const { name, body } = $loopMatch;
         const $recur0 = body;
@@ -1451,7 +1455,7 @@ const letBlockGo = (
   group: Set<string>,
   inGroup: boolean,
 ): [string[], Expr, Set<string>] => {
-  const $match = e;
+  const $match = unblocked(e);
   switch ($match._tag) {
     case "ELetIn": {
       const { name, value, body } = $match;
@@ -1481,7 +1485,8 @@ const letBlockGo = (
           );
     }
     default: {
-      return _tuple(decls, e, seen);
+      const rest = $match;
+      return _tuple(decls, rest, seen);
     }
   }
 };

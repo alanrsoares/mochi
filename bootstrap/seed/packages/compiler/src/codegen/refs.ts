@@ -58,7 +58,7 @@ import {
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { elemExprs, paramDefaults } from "../ast/walk";
+import { elemExprs, paramDefaults, unblocked } from "../ast/walk";
 import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { collapseLambda } from "./lam-params";
@@ -162,7 +162,7 @@ const tailRefs = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> =>
             exprRefs$(ctx, scrutinee, acc),
             arms,
           ))(_v)
-      : exprRefs$(ctx, e, acc))(e);
+      : ((body) => exprRefs$(ctx, body, acc))(_v))(unblocked(e));
 const exprRefs$ = (ctx: GCtx, e: Expr, acc: Set<string>): Set<string> => {
   const $match = e;
   switch ($match._tag) {

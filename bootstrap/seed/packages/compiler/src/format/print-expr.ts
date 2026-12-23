@@ -65,7 +65,7 @@ import {
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, PIPE_PREC } from "../ast/operators";
 import { showTypeExpr } from "../ast/show-type-expr";
-import { exprSpan } from "../ast/spans";
+import { exprSpan, restOfBlock } from "../ast/spans";
 import { cat, flat, group, hardline, indent, join, line, softline, txt } from "../doc/doc";
 import { runFormatDocHooks, runFormatHooks } from "../extensions/extensions";
 import { escStrBody, strLit } from "../lexer/str-scan";
@@ -436,6 +436,14 @@ const letHeadText = (ctx: FmtCtx, head: LetHead): string => {
   }
 };
 /**
+ * `let x = v` and then `end`, which comes before a comment that ends the
+ * value's line.
+ */
+const bindD = (ctx: FmtCtx, head: LetHead, value: Expr, end: string): Doc => {
+  const valueD: Doc = cat([bareD(ctx, value, false), txt(end)]);
+  return afterD(ctx, `${letHeadText(ctx, head)} =`, " ", value, valueD);
+};
+/**
  * `let x = v in body`; when it overflows, `in` stays at the end of the value
  * line. A chain of `let … in let … in …` stays left-aligned, but a terminal
  * non-let body indents under `in` so a ternary branch's payload looks bound.
@@ -443,23 +451,42 @@ const letHeadText = (ctx: FmtCtx, head: LetHead): string => {
 const letD = (ctx: FmtCtx, head: LetHead, value: Expr, body: Expr): Doc => {
   const rest: Doc = cat([line, exprD$(ctx, body)]);
   const chained: boolean = ((_v) => (_v._tag === "SfLet" ? true : false))(formOf(ctx, body));
-  const valueD: Doc = cat([bareD(ctx, value, false), txt(" in")]);
-  return group(
-    cat([
-      afterD(ctx, `${letHeadText(ctx, head)} =`, " ", value, valueD),
-      chained ? rest : indent(rest),
-    ]),
+  return group(cat([bindD(ctx, head, value, " in"), chained ? rest : indent(rest)]));
+};
+const stmtsD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
+  join(
+    cat([txt(";"), hardline]),
+    map((x: Expr) => stmtD(ctx, x), exprs),
   );
+/**
+ * `let x = v;` and the statements that see `x` (ADR 0272), or an expression.
+ */
+const stmtD = (ctx: FmtCtx, e: Expr): Doc => {
+  const $match = formOf(ctx, e);
+  switch ($match._tag) {
+    case "SfLet": {
+      const { _0: head, _1: value, _2: body } = $match;
+      const $match$ = restOfBlock(body);
+      switch ($match$._tag) {
+        case "Some": {
+          const { value: rest } = $match$;
+          return noted(ctx, e, cat([bindD(ctx, head, value, ";"), hardline, stmtsD(ctx, rest)]));
+        }
+        case "None": {
+          return exprD$(ctx, e);
+        }
+        default: {
+          throw new Error("non-exhaustive match");
+        }
+      }
+    }
+    default: {
+      return exprD$(ctx, e);
+    }
+  }
 };
-const doBlockD = (ctx: FmtCtx, exprs: Expr[]): Doc => {
-  const stmts: Doc[] = map((x: Expr) => exprD$(ctx, x), exprs);
-  return cat([
-    txt("{"),
-    indent(cat([hardline, join(cat([txt(";"), hardline]), stmts)])),
-    hardline,
-    txt("}"),
-  ]);
-};
+const doBlockD = (ctx: FmtCtx, exprs: Expr[]): Doc =>
+  cat([txt("{"), indent(cat([hardline, stmtsD(ctx, exprs)])), hardline, txt("}")]);
 const lambdaD = (ctx: FmtCtx, params: LamParam[], body: Expr): Doc => {
   const head: string = `${paramsText(ctx, params)} =>`;
   const sp: SpanAt = exprSpan(body);

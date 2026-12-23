@@ -37,6 +37,7 @@ import {
   _Array_prepend,
   _Array_take,
   _Option_exists,
+  _Option_isNone,
   _Option_isSome,
   _Option_map,
   _Option_match,
@@ -52,7 +53,7 @@ import {
 import * as Ast from "../ast/ast";
 import { FAST_PIPE_PREC, NEQ, operatorOf, PIPE_PREC, prefixSymbolOf } from "../ast/operators";
 import * as Operators from "../ast/operators";
-import { exprSpan } from "../ast/spans";
+import { exprSpan, restOfBlock } from "../ast/spans";
 import { calleeArity, isPrelude, preludeArity } from "./arity";
 import * as Arity from "./arity";
 export const LhName = _curry(2, (_0, _1) => ({ _tag: "LhName", _0, _1 })) as (
@@ -658,8 +659,10 @@ const surfaceOf$ = (names: FmtNames, e: Expr): Surface =>
                 ))(_v)
             : _v._tag === "EDo"
               ? (({ exprs }) => SfDo(exprs))(_v)
-              : _v._tag === "ELetIn" && _v.name === "_"
-                ? SfDo(sequence(e, [] as Expr[]))
+              : _v._tag === "ELetIn" &&
+                  _v.name === "_" &&
+                  (({ body }) => _Option_isNone(restOfBlock(body)))(_v)
+                ? (({ body }) => SfDo(sequence(e, [] as Expr[])))(_v)
                 : _v._tag === "ELetIn"
                   ? (({ name, annot, value, body }) => SfLet(LhName(name, annot), value, body))(_v)
                   : _v._tag === "ELetBind"

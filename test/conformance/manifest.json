@@ -12,6 +12,7 @@
       "runtime",
       "runtime-variant",
       "runtime-tuple-let-union",
+    "runtime-block-let",
       "module-graph",
       "transitive-alias",
       "module-cycle",
@@ -147,6 +148,12 @@
       "kind": "runtime",
       "source": "runtime-tuple-let-union.mochi",
       "expect": "runtime-tuple-let-union.expect.json"
+    },
+    {
+      "id": "runtime-block-let",
+      "kind": "runtime",
+      "source": "runtime-block-let.mochi",
+      "expect": "runtime-block-let.expect.json"
     },
     {
       "id": "module-graph",

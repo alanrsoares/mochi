@@ -1,0 +1,8 @@
+{
+  "answer": {
+    "steps": { "b": 6, "text": "c3" },
+    "some": { "_tag": "Some", "value": [5, true] },
+    "none": { "_tag": "None" },
+    "count": 6
+  }
+}

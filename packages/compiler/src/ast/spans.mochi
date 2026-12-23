@@ -29,6 +29,27 @@ export let exprSpan = e => switch e {
   | Ast.EInterp(_, sp) => sp
 }
 
+let endsAt = (es, sp: Ast.Span) =>
+  Array.get(Array.length(es) - 1, es)
+    |> Option.exists(e => exprSpan(e).end == sp.end)
+
+/// What a `let` binds a name in: its body, for each form of `let`.
+let letBody = e => switch e {
+  | Ast.ELetIn(_, _, _, _, body, _) => Some(body)
+  | Ast.ELetBind(_, _, _, _, body, _) => Some(body)
+  | Ast.ECall(Ast.ELambda([_], body, _), [_], None, _) => Some(body)
+  | _ => None
+}
+
+/// The statements after `let x = v;`, where `e` is the body of that `let`
+/// (ADR 0272); `None` when the source has `in`. The parser keeps them in a
+/// block that has no `}` of its own, so it ends where its last expression ends.
+/// A `let` that comes next needs no such block.
+export let restOfBlock = e => switch e {
+  | Ast.EDo(es, sp) => endsAt(es, sp) ? Some(es) : None
+  | _ => letBody(e) |> Option.flatMap(restOfBlock) |> Option.map(_ => [e])
+}
+
 export let patSpan = p => switch p {
   | Ast.PWild(sp) => sp
   | Ast.PUnit(sp) => sp

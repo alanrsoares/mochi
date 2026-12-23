@@ -10,7 +10,7 @@ import {
   operatorOf,
   PIPE_PREC
 } from "../ast/operators.mochi"
-import { exprSpan, patSpan } from "../ast/spans.mochi"
+import { exprSpan, patSpan, restOfBlock } from "../ast/spans.mochi"
 import { labelOf } from "../ast/walk.mochi"
 import { runParseHooks } from "../extensions/extensions.mochi"
 import {
@@ -219,20 +219,47 @@ let arrowBodyIsDoBlock = (toks, pos, depth) => switch tokAt(toks, pos).tok {
   | _ => arrowBodyIsDoBlock(toks, pos + 1, depth)
 }
 
-/// `= value in body`, the rest of every local binding.
-let bindingRest = (toks, pos, hooks) =>
+/// `= value in body`, the rest of every local binding. For a statement of a
+/// block it can be `= value;`, and the statements after it are the body.
+let bindingRest = (toks, pos, inBlock, hooks) =>
   let? p = expectTok(TEq, toks, pos) in
   let? (value, p1) = parseExpr(toks, p, hooks) in
-  let? p2 = expectWord("in", "after let binding", toks, p1) in
-  let? (body, p3) = parseExpr(toks, p2, hooks) in Ok((value, body, p3))
+    switch tokAt(toks, p1).tok {
+      | TSemi when inBlock == true => let? (body, p2) = blockRest(
+          toks,
+          p1,
+          hooks
+        ) in
+          Ok((value, body, p2))
+      | TRbrace when inBlock == true => errAt(
+          "do block needs a final expression",
+          tokAt(toks, p1)
+        )
+      | _ => let? p2 = expectWord("in", "after let binding", toks, p1) in
+        let? (body, p3) = parseExpr(toks, p2, hooks) in Ok((value, body, p3))
+    }
+
+/// The statements after the `;` at `pos`, as the body of the `let` before them.
+/// `restOfBlock` tells this body from one after `in`.
+let blockRest = (toks, pos, hooks) =>
+  let? (rest, p) = nextDoExprs(toks, pos, [], hooks) in
+  let start = spanOf(tokAt(toks, pos + 1)) in
+  let last = Array.get(Array.length(rest) - 1, rest)
+    |> Option.mapOr(start, exprSpan) in
+    Ok(
+      switch rest {
+        | [only] when Option.isSome(restOfBlock(only)) => (only, p)
+        | _ => (Ast.EDo(rest, spanning(start, last)), p)
+      }
+    )
 
 /// `let? param = …` or `let! param = …`, from the parameter on: the Option|Result
 /// or Task bind (ADR 0005, ADR 0079). `let?` is tagged as Result; infer may
 /// rewrite it to Option.
-let parseLetBind = (toks, start, monad, pos, hooks) =>
+let parseLetBind = (toks, start, monad, pos, inBlock, hooks) =>
   let paramSpan = spanOf(tokAt(toks, pos)) in
   let? (param, p) = parseParam(toks, pos) in
-  let? (value, body, p1) = toks->bindingRest(p, hooks) in
+  let? (value, body, p1) = toks->bindingRest(p, inBlock, hooks) in
     Ok((
       Ast.ELetBind(
         param,
@@ -247,21 +274,21 @@ let parseLetBind = (toks, start, monad, pos, hooks) =>
 
 // let x = value in body — non-recursive local binding. `let (a, b) = v in b`
 // is a call of a lambda with a tuple parameter.
-let parseLetIn = (toks, pos, hooks) =>
+let parseLetIn = (toks, pos, inBlock, hooks) =>
   let start = spanOf(tokAt(toks, pos)) in
   let? p = expectTok(TLet, toks, pos) in
     switch tokAt(toks, p).tok {
-      | TQuestion => toks->parseLetBind(start, "Result", p + 1, hooks)
-      | TBang => toks->parseLetBind(start, "Task", p + 1, hooks)
+      | TQuestion => toks->parseLetBind(start, "Result", p + 1, inBlock, hooks)
+      | TBang => toks->parseLetBind(start, "Task", p + 1, inBlock, hooks)
       | TLparen => let paramStart = spanOf(tokAt(toks, p)) in
         let? (param, p1) = parseParam(toks, p) in
-        let? (value, body, p2) = toks->bindingRest(p1, hooks) in
+        let? (value, body, p2) = toks->bindingRest(p1, inBlock, hooks) in
         let fn = Ast.ELambda([param], body, toEnd(paramStart, toks, p2)) in
           Ok((Ast.ECall(fn, [value], None, toEnd(start, toks, p2)), p2))
       | _ => let? (nm, p1) = expectId(toks, p) in
         // The annotation stays on the node; it is not folded into the value.
         let? (annot, p2) = parseAnnot(toks, p1) in
-        let? (value, body, p3) = toks->bindingRest(p2, hooks) in
+        let? (value, body, p3) = toks->bindingRest(p2, inBlock, hooks) in
           Ok((
             Ast.ELetIn(
               nm.name,
@@ -496,7 +523,7 @@ let ternaryTail = (toks, cond, pos, hooks) =>
 // construct (a switch-arm guard, or the ternary this operand is itself
 // inside of).
 let parseExprBp = (toks, minBp, pos, hooks) => switch tokAt(toks, pos).tok {
-  | TLet => toks->parseLetIn(pos, hooks)
+  | TLet => toks->parseLetIn(pos, false, hooks)
   | _ => minBp == 0 && looksLikeLambda(toks, pos)
       ? toks->parseLambda(pos, hooks)
       : let? (left, p) = parseAtomOrCall(toks, pos, hooks) in
@@ -858,13 +885,19 @@ let parseDoBlockFrom = (toks, start, pos, hooks) =>
         Ok((Ast.EDo(exprs, toEnd(start, toks, p3)), p3))
 
 let parseDoExprs = (toks, pos, acc, hooks) =>
-  let? (expr, p) = toks->parseExpr(pos, hooks) in
+  let? (expr, p) = tokAt(toks, pos).tok == TLet
+    ? toks->parseLetIn(pos, true, hooks)
+    : toks->parseExpr(pos, hooks) in
   let next = Array.append(expr, acc) in
     tokAt(toks, p).tok == TSemi
-      ? tokAt(toks, p + 1).tok == TRbrace
-        ? errAt("do block cannot end with a semicolon", tokAt(toks, p))
-        : toks->parseDoExprs(p + 1, next, hooks)
+      ? toks->nextDoExprs(p, next, hooks)
       : Ok((next, p))
+
+// From the `;` between two statements.
+let nextDoExprs = (toks, pos, acc, hooks) =>
+  tokAt(toks, pos + 1).tok == TRbrace
+    ? errAt("do block cannot end with a semicolon", tokAt(toks, pos))
+    : toks->parseDoExprs(pos + 1, acc, hooks)
 
 // `loop (acc = 0, i = 0) { body }` — tail-recursion loop (ADR 0056).
 let parseLoop = (toks, pos, hooks) =>

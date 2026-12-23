@@ -17,7 +17,7 @@ import {
   prefixSymbolOf
 } from "../ast/operators.mochi"
 import * as Operators from "../ast/operators.mochi"
-import { exprSpan } from "../ast/spans.mochi"
+import { exprSpan, restOfBlock } from "../ast/spans.mochi"
 import { calleeArity, isPrelude, preludeArity } from "./arity.mochi"
 import * as Arity from "./arity.mochi"
 
@@ -303,7 +303,9 @@ export let surfaceOf = (names: Arity.FmtNames, e) => switch e {
     ) in
       SfPipe(first, stages)
   | Ast.EDo(exprs, _) => SfDo(exprs)
-  | Ast.ELetIn("_", _, _, _, _, _) => SfDo(sequence(e, []))
+  | Ast.ELetIn("_", _, _, _, body, _) when Option.isNone(restOfBlock(body)) => SfDo(
+      sequence(e, [])
+    )
   | Ast.ELetIn(name, _, annot, value, body, _) => SfLet(
       LhName(name, annot),
       value,

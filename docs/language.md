@@ -48,6 +48,18 @@ let draw = ctx => {
 }
 ```
 
+A `let` in a block can end with `;`, and then its name is in scope for the
+statements after it ([ADR 0272](adr/0272-a-let-statement-in-a-block.md)). `let?`,
+`let!` and a tuple `let` work in the same way:
+
+```mochi
+let report = n => {
+  let doubled = n * 2;
+  log(show(doubled));
+  doubled + 1
+}
+```
+
 The formatter canonicalizes a nested `let _ = … in` chain to `do { … }`, and
 uses the brace form for arrow bodies. Because `{ field: value }` remains a
 record-valued arrow body, braces select sequencing only when they contain a
