@@ -111,17 +111,39 @@ const notesAt: <A>(table: Map<string, A[]>, kind: string, sp: SpanAt) => A[] = _
  * Trailing horizontal whitespace, by CHAR CODE: the seed lexer predates the
  * `\r` escape. Space 32, tab 9, carriage return 13.
  */
-const trimEndFrom = (s: string, n: number): string =>
-  n === 0
-    ? ""
-    : ((_v) =>
-        _v._tag === "Some" && _v.value === 32
-          ? trimEndFrom(s, n - 1)
-          : _v._tag === "Some" && _v.value === 9
-            ? trimEndFrom(s, n - 1)
-            : _v._tag === "Some" && _v.value === 13
-              ? trimEndFrom(s, n - 1)
-              : _Str_slice(0, n, s))(_Str_codeAt(n - 1, s));
+const trimEndFrom = (s: string, n: number): string => {
+  while (true) {
+    if (n === 0) {
+      return "";
+    } else {
+      {
+        const $loopMatch = _Str_codeAt(n - 1, s);
+        if ($loopMatch._tag === "Some" && $loopMatch.value === 32) {
+          const $recur0 = s;
+          const $recur1 = n - 1;
+          s = $recur0;
+          n = $recur1;
+          continue;
+        }
+        if ($loopMatch._tag === "Some" && $loopMatch.value === 9) {
+          const $recur0 = s;
+          const $recur1 = n - 1;
+          s = $recur0;
+          n = $recur1;
+          continue;
+        }
+        if ($loopMatch._tag === "Some" && $loopMatch.value === 13) {
+          const $recur0 = s;
+          const $recur1 = n - 1;
+          s = $recur0;
+          n = $recur1;
+          continue;
+        }
+        return _Str_slice(0, n, s);
+      }
+    }
+  }
+};
 export const trimEnd: (s: string) => string = (s: string) => trimEndFrom(s, _Str_length(s));
 const noComments: Comment[] = [] as Comment[];
 const commentAt = (src: string, i: number, lineStart: number): Comment => {

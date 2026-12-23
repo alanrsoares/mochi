@@ -105,6 +105,7 @@ import {
 import {
   bindRuntime,
   callForm,
+  CfChar,
   CfFold,
   CfHelper,
   CfInfix,
@@ -311,17 +312,27 @@ const genCall = (ctx: GCtx, e: Expr, fn: Expr, args: Expr[], origin: Option<stri
                     `${built}(${genMember(ctx, xs)}.reduce(${arrow}, ${genExpr$(ctx, init)}))`)(
                     genArrow$(ctx, ps, body, sp, ""),
                   ))(_v as Extract<CallForm, { _tag: "CfFold" }>)
-              : _v._tag === "CfHelper"
-                ? (({ _0: callee }) => applied(callee))(_v)
-                : _v._tag === "CfPlain"
-                  ? _Option_match(
-                      overApplied(ctx, fn, args, origin),
-                      () => applied(genCalleeFor(ctx, fn, length(args))),
-                      (split) => split,
-                    )
-                  : (() => {
-                      throw new Error("non-exhaustive match");
-                    })())(callForm(ctx, fn, args, origin));
+              : _v._tag === "CfChar"
+                ? (({ _0: method, _1: absent, _2: index, _3: text }) =>
+                    ((i: string) =>
+                      ((s: string) =>
+                        ((whole: string) =>
+                          `(${whole} && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})`)(
+                          _Set_has("Number", ctx.userNames)
+                            ? `${i} % 1 === 0`
+                            : `Number.isInteger(${i})`,
+                        ))(genMember(ctx, text)))(genExpr$(ctx, index)))(_v)
+                : _v._tag === "CfHelper"
+                  ? (({ _0: callee }) => applied(callee))(_v)
+                  : _v._tag === "CfPlain"
+                    ? _Option_match(
+                        overApplied(ctx, fn, args, origin),
+                        () => applied(genCalleeFor(ctx, fn, length(args))),
+                        (split) => split,
+                      )
+                    : (() => {
+                        throw new Error("non-exhaustive match");
+                      })())(callForm(ctx, fn, args, origin));
 };
 const jsxHasSpread: (children: SeqElem[]) => boolean = (children: SeqElem[]) =>
   ((_v) =>

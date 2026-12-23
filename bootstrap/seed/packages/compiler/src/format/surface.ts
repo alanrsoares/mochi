@@ -306,11 +306,22 @@ const composeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] =>
           },
         )
       : _tuple(e, acc))(e);
-const pipeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] =>
-  ((_v) =>
-    _v._tag === "EPipe" && _v.fast === false
-      ? (({ left, right }) => pipeStages(left, _Array_prepend(right, acc)))(_v)
-      : _tuple(e, acc))(e);
+const pipeStages = (e: Expr, acc: Expr[]): [Expr, Expr[]] => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "EPipe" && $loopMatch.fast === false) {
+        const { left, right } = $loopMatch;
+        const $recur0 = left;
+        const $recur1 = _Array_prepend(right, acc);
+        e = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      return _tuple(e, acc);
+    }
+  }
+};
 /**
  * Values that evaluate to the same thing once or per call, so a lift out of a
  * lambda changes nothing.
@@ -500,11 +511,22 @@ const flatCall = (names: FmtNames, e: Expr): Option<Expr> =>
 /**
  * `let _ = a in let _ = b in c` runs `a`, `b` and `c` in order.
  */
-const sequence = (e: Expr, acc: Expr[]): Expr[] =>
-  ((_v) =>
-    _v._tag === "ELetIn" && _v.name === "_"
-      ? (({ value, body }) => sequence(body, _Array_append(value, acc)))(_v)
-      : _Array_append(e, acc))(e);
+const sequence = (e: Expr, acc: Expr[]): Expr[] => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELetIn" && $loopMatch.name === "_") {
+        const { value, body } = $loopMatch;
+        const $recur0 = body;
+        const $recur1 = _Array_append(value, acc);
+        e = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      return _Array_append(e, acc);
+    }
+  }
+};
 const ternaryArms = (e: Expr, acc: TernaryArm[]): [TernaryArm[], Expr] => {
   while (true) {
     {

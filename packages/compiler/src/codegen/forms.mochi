@@ -103,6 +103,9 @@ export type CallForm =
   /// callback's parameters, body and span, the start value, the array, and the
   /// helper that marks the result.
   | CfFold([Ast.LamParam], Ast.Expr, Ast.Span, Ast.Expr, Ast.Expr, (string, string))
+  /// A read of one character in a loop that scans a string (ADR 0255): the
+  /// native method, the absent value, the index and the string.
+  | CfChar(string, string, Ast.Expr, Ast.Expr)
   /// An operator that calls its helper: the callee, and the name it refers to.
   | CfHelper(string, string)
   | CfPlain
@@ -159,6 +162,8 @@ export let callForm = (ctx: Gen.GCtx, fn, args, origin) =>
             xs,
             ctx->helperUse("_built")
           )
+        | (Ast.ERef("@codeAt", _), [i, s]) => CfChar("charCodeAt", "-1", i, s)
+        | (Ast.ERef("@charAt", _), [i, s]) => CfChar("charAt", "\"\"", i, s)
         | (Ast.ERef("and", _), [left, right]) when origin == Some("op") => CfInfix(
             "&&",
             left,

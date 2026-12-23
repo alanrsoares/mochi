@@ -83,19 +83,38 @@ const namesInRow = (row: Row, acc: Set<string>): Set<string> => {
     }
   }
 };
-const namesInType = (t: Ty, acc: Set<string>): Set<string> =>
-  ((_v) =>
-    _v._tag === "TyCon" && _v.name === "Task"
-      ? (({ args }) => namesInAll(args, _Set_add("Result", _Set_add("Task", acc))))(_v)
-      : _v._tag === "TyCon"
-        ? (({ name, args }) => namesInAll(args, _Set_add(name, acc)))(_v)
-        : _v._tag === "TyFn"
-          ? (({ from: fromT, to: toT }) => namesInType(toT, namesInType(fromT, acc)))(_v)
-          : _v._tag === "TyRecord"
-            ? (({ row }) => namesInRow(row, acc))(_v)
-            : _v._tag === "TyOneOf"
-              ? (({ members }) => namesInAll(members, acc))(_v)
-              : acc)(t);
+const namesInType = (t: Ty, acc: Set<string>): Set<string> => {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyCon" && $loopMatch.name === "Task") {
+        const { args } = $loopMatch;
+        return namesInAll(args, _Set_add("Result", _Set_add("Task", acc)));
+      }
+      if ($loopMatch._tag === "TyCon") {
+        const { name, args } = $loopMatch;
+        return namesInAll(args, _Set_add(name, acc));
+      }
+      if ($loopMatch._tag === "TyFn") {
+        const { from: fromT, to: toT } = $loopMatch;
+        const $recur0 = toT;
+        const $recur1 = namesInType(fromT, acc);
+        t = $recur0;
+        acc = $recur1;
+        continue;
+      }
+      if ($loopMatch._tag === "TyRecord") {
+        const { row } = $loopMatch;
+        return namesInRow(row, acc);
+      }
+      if ($loopMatch._tag === "TyOneOf") {
+        const { members } = $loopMatch;
+        return namesInAll(members, acc);
+      }
+      return acc;
+    }
+  }
+};
 /**
  * Every type name that the types mention.
  */

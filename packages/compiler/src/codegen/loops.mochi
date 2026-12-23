@@ -1,6 +1,7 @@
 // `loop` / `recur` analysis and rewrites over the AST (ADR 0056), and the self
 // tail calls that become loops (ADR 0202), and the arrays, `Map`s and
-// `Set`s that a loop or a fold changes in place (ADR 0253, 0254). Prints nothing.
+// `Set`s that a loop or a fold changes in place (ADR 0253, 0254), and the
+// switches that scan a string (ADR 0255). Prints nothing.
 
 import * as Ast from "../ast/ast.mochi"
 import { paramBinds } from "../ast/names.mochi"
@@ -77,6 +78,9 @@ let loopBindingSafe = (name, params) => !someOf(p => p.name == name, params)
 let loopPayloadSafe = (pattern, params) => switch pattern {
   | Ast.PBind(name, _) => loopBindingSafe(name, params)
   | Ast.PWild(_) => true
+  | Ast.PBool(_, _) => true
+  | Ast.PLit(_, _, _) => true
+  | Ast.PStr(_, _) => true
   | _ => false
 }
 
@@ -338,7 +342,7 @@ let boundIn = p => switch p {
 }
 
 // The lambda named `f` with its self tail calls as a loop, or unchanged.
-let tailLoop = (f, lam) => switch lam {
+let tailLoop = (own, f, lam) => switch lam {
   | Ast.ELambda(ps, body, sp) => switch plainParams(ps) {
       | Some(named) when !someOf(nn => let (nm, _) = nn in nm == f, named) => let (b2, found) = toRecur(
           f,
@@ -352,7 +356,7 @@ let tailLoop = (f, lam) => switch lam {
           // The step protocol allocates per iteration and nests closures,
           // so a loop that needs it would cost more than the call it saves.
           found && !loopNeedsStep(b2, params)
-            ? Ast.ELambda(ps, Ast.ELoop(params, b2, sp), sp)
+            ? Ast.ELambda(ps, Ast.ELoop(params, scanTail(own, b2), sp), sp)
             : lam
       | _ => lam
     }
@@ -614,17 +618,139 @@ let loopsIn = (own, e) => switch mapChildren(e, x => loopsIn(own, x)) {
       name,
       nsp,
       annot,
-      tailLoop(name, value),
+      tailLoop(own, name, value),
       body,
       sp
     )
   | Ast.ELoop(params, body, sp) => Ast.ELoop(
       params,
-      ownLoop(own, params, body),
+      scanTail(own, ownLoop(own, params, body)),
       sp
     )
   | other => ownFold(own, other)
 }
+
+// ---- loops that scan a string (ADR 0255) ----
+// `switch Str.codeAt(i, s)` in a loop tail makes an `Option` for each character.
+// A raw character code is never negative and a character is never empty, so `-1`
+// and `""` can stand for `None`, and the arms match the raw value.
+
+// A name or a field path, which the output may read more than once.
+let isAtom = e => switch e {
+  | Ast.ERef(_, _) => true
+  | Ast.EField(target, _, false, _) => isAtom(target)
+  | _ => false
+}
+
+// The raw read that `e` stands for, as a call that `callForm` reads, and the
+// pattern of its absent value.
+let rawRead = (own, e) => switch flatPipe(e) {
+  | Ast.ECall(fn, [i, s], _, sp) when isAtom(i) && isAtom(s) => switch helperOf(own, fn) {
+      | "_Str_codeAt" => Some((
+          Ast.ECall(Ast.ERef("@codeAt", sp), [i, s], None, sp),
+          Ast.PLit(-1, "-1", sp)
+        ))
+      | "_Str_get" => Some((
+          Ast.ECall(Ast.ERef("@charAt", sp), [i, s], None, sp),
+          Ast.PStr("", sp)
+        ))
+      | _ => None
+    }
+  | _ => None
+}
+
+// A literal that no absent value equals.
+let isCharLit = p => switch p {
+  | Ast.PLit(n, _, _) => n >= 0
+  | Ast.PStr(s, _) => s != ""
+  | _ => false
+}
+
+let isTotalPat = p => switch p {
+  | Ast.PBind(_, _) => true
+  | Ast.PWild(_) => true
+  | _ => false
+}
+
+// The arm that takes `None` after a `Some(c)` arm, as an arm for the pattern
+// `none`: the first that is not another `Some`. `None`: it is not a plain
+// `None` or `_`, or it has a guard.
+let absentArm = (none, arms) => switch arms {
+  | [] => None
+  | [a, ...rest] => switch a.pattern {
+      | Ast.PCtor("Some", _, None, _) => absentArm(none, rest)
+      | Ast.PCtor("None", [], None, _) => Option.isSome(a.guard)
+          ? None
+          : Some({ ...a, pattern: none })
+      | Ast.PWild(_) => Option.isSome(a.guard)
+          ? None
+          : Some({ ...a, pattern: none })
+      | _ => None
+    }
+}
+
+// The arms over an `Option` as arms over the raw value. The absent arm goes
+// first, so that `Some(c)` can match all the rest. `None`: an arm needs the
+// `Option` itself, or has a guard.
+let rawArms = (none, arms, absent, present) => switch arms {
+  | [] => None
+  | [a, ...rest] => Option.isSome(a.guard)
+      ? None
+      : switch a.pattern {
+        | Ast.PCtor("None", [], None, _) => rawArms(
+            none,
+            rest,
+            absent |> Option.orElse(Some({ ...a, pattern: none })),
+            present
+          )
+        | Ast.PCtor("Some", [p], None, _) => isTotalPat(p)
+            ? absent
+              |> Option.orElse(absentArm(none, rest))
+              |> Option.map(x => [x] ++ present ++ [{ ...a, pattern: p }])
+            : isCharLit(p)
+            ? rawArms(none, rest, absent, present ++ [{ ...a, pattern: p }])
+            : None
+        | Ast.PWild(_) => Some(
+            Option.mapOr([], x => [x], absent) ++ present ++ [a]
+          )
+        | _ => None
+      }
+}
+
+// The loop tail `e` with each switch on a character as a switch on the raw value.
+let scanTail = (own, e) =>
+  !hasRecur(e)
+    ? e
+    : switch e {
+      | Ast.ETernary(c, t, x, sp) => Ast.ETernary(
+          c,
+          scanTail(own, t),
+          scanTail(own, x),
+          sp
+        )
+      | Ast.ELetIn(name, nsp, annot, value, body, sp) => Ast.ELetIn(
+          name,
+          nsp,
+          annot,
+          value,
+          scanTail(own, body),
+          sp
+        )
+      | Ast.EDo(es, sp) => Ast.EDo(
+          Array.take(Array.length(es) - 1, es)
+            ++ [scanTail(own, lastDoExpr(es))],
+          sp
+        )
+      | Ast.EMatch(scrut, arms0, sp) => let arms = arms0
+          |> map(a => { ...a, body: scanTail(own, a.body) }) in
+          rawRead(own, scrut)
+            |> Option.flatMap(r =>
+              let (read, none) = r in
+                rawArms(none, arms, None, [])
+                  |> Option.map(raw => Ast.EMatch(read, raw, sp)))
+            |> Option.unwrapOr(Ast.EMatch(scrut, arms, sp))
+      | _ => e
+    }
 
 // ---- folds that own their Map or Set (ADR 0254) ----
 
@@ -657,8 +783,8 @@ let ownFold = (own, e) => switch flatPipe(e) {
   | _ => e
 }
 
-/// The statements with self tail calls as loops, and with the collections
-/// that a loop or a fold owns changed in place.
+/// The statements with self tail calls as loops, with the collections that a
+/// loop or a fold owns changed in place, and with string scans on raw values.
 export let rewriteLoops = (own: Own, stmts) =>
   stmts
     |> map(s => switch s {
@@ -666,7 +792,7 @@ export let rewriteLoops = (own: Own, stmts) =>
           name,
           nsp,
           annot,
-          tailLoop(name, loopsIn(own, value)),
+          tailLoop(own, name, loopsIn(own, value)),
           exported,
           doc,
           sp

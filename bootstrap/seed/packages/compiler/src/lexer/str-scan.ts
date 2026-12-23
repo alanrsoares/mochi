@@ -70,17 +70,24 @@ export const skipStringLiteral: _Curry<[src: string, i: number], Option<number>>
   2,
   skipStringLiteral$,
 );
-const skipLineCommentTo$ = (src: string, j: number): number =>
-  ((_v) =>
-    _v._tag === "None"
-      ? j
-      : _v._tag === "Some" && _v.value === "\n"
-        ? j
-        : _v._tag === "Some"
-          ? skipLineCommentTo$(src, j + 1)
-          : (() => {
-              throw new Error("non-exhaustive match");
-            })())(_Str_get(j, src));
+const skipLineCommentTo$ = (src: string, j: number): number => {
+  while (true) {
+    {
+      const $loopMatch = Number.isInteger(j) && j >= 0 && j < src.length ? src.charAt(j) : "";
+      if ($loopMatch === "") {
+        return j;
+      }
+      if ($loopMatch === "\n") {
+        return j;
+      }
+      const $recur0 = src;
+      const $recur1 = j + 1;
+      src = $recur0;
+      j = $recur1;
+      continue;
+    }
+  }
+};
 export const skipLineCommentTo: _Curry<[src: string, j: number], number> = _curry(
   2,
   skipLineCommentTo$,

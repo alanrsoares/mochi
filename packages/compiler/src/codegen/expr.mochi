@@ -36,6 +36,7 @@ import {
 import {
   bindRuntime,
   callForm,
+  CfChar,
   CfFold,
   CfHelper,
   CfInfix,
@@ -195,6 +196,13 @@ let genCall = (ctx: Gen.GCtx, e, fn, args, origin) =>
           ""
         ) in
           "${built}(${ctx->genMember(xs)}.reduce(${arrow}, ${ctx->genExpr(init)}))"
+      | CfChar(method, absent, index, text) => let i = ctx->genExpr(index) in
+        let s = ctx->genMember(text) in
+        // A module may bind `Number`, for example as a constructor.
+        let whole = Set.has("Number", ctx.userNames)
+          ? "${i} % 1 === 0"
+          : "Number.isInteger(${i})" in
+          "(${whole} && ${i} >= 0 && ${i} < ${s}.length ? ${s}.${method}(${i}) : ${absent})"
       | CfHelper(callee, _) => applied(callee)
       | CfPlain => switch ctx->overApplied(fn, args, origin) {
           | Some(split) => split

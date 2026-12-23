@@ -1,0 +1,122 @@
+// A loop that scans a string reads raw characters (ADR 0255), and gives the
+// value that the `Option` form gives.
+import {
+  array,
+  assertEq,
+  check,
+  int,
+  mapArb,
+  test,
+  testEach
+} from "@mochi/test"
+import { has, js, lacks, ts, valueOf } from "./support.mochi"
+
+let spaces = (s: string) =>
+  loop (i = 0, n = 0) {
+    switch Str.codeAt(i, s) {
+      | None => n
+      | Some(32) => recur(i + 1, n + 1)
+      | Some(_) => recur(i + 1, n)
+    }
+  }
+
+let codes = (s: string) =>
+  loop (i = 0, acc = []) {
+    switch Str.codeAt(i, s) {
+      | Some(c) => recur(i + 1, Array.append(c, acc))
+      | None => acc
+    }
+  }
+
+let indexOfA = (s: string, from: number) =>
+  loop (i = from) {
+    switch s |> Str.get(i) { | Some("a") => i | None => -1 | _ => recur(i + 1) }
+  }
+
+// The first index from `i` in steps of `by` that has no character.
+let missAt = (s: string, i: number, by: number) => switch Str.codeAt(i, s) {
+  | None => i
+  | Some(_) => missAt(s, i + by, by)
+}
+
+// Code units from 28 to 35, so that a space is common.
+let codeUnits = array(int) |> mapArb(xs => xs |> map(x => 28 + x % 8))
+let textOf = cs => Str.join("", cs |> map(Str.fromCode))
+
+check("a scan reads each code of a string", codeUnits, cs =>
+  assertEq(cs, codes(textOf(cs))))
+
+check("a scan with a literal arm counts that code", codeUnits, cs =>
+  assertEq(cs |> filter(c => c == 32) |> Array.length, spaces(textOf(cs))))
+
+test("a scan stops at an index that has no character", () => {
+  assertEq(
+    (1, -1, -1),
+    (indexOfA("ba", 0), indexOfA("bb", 0), indexOfA("", 0))
+  );
+  assertEq((-1, 3), (indexOfA("a", -1), missAt("abc", 0, 1)));
+  assertEq((0.5, -1), (missAt("abc", 0.5, 1), missAt("abc", 1, -1)))
+})
+
+test("a scan of a long string does not grow the stack", () =>
+  assertEq(
+    200000,
+    missAt(Str.join("", Array.range(0, 200000) |> map(_ => "x")), 0, 1)
+  ))
+
+let scanOf = arms =>
+  "let f = (s: string) => loop (i = 0) { switch Str.codeAt(i, s) { ${arms} } }"
+
+testEach("a scan makes no Option and no step", [
+  "| None => i | Some(32) => recur(i + 1) | Some(_) => i",
+  "| Some(c) => recur(i + c) | None => i",
+  "| Some(32) => recur(i + 1) | _ => i",
+  "| Some(c) => recur(i + c) | _ => i"
+], arms =>
+  let out = js(scanOf(arms)) in
+    do {
+      has("s.charCodeAt(i)", out);
+      lacks("_Str_codeAt", out);
+      lacks("_step", out)
+    })
+
+testEach("a switch that needs the Option keeps it", [
+  "| None => i | Some(c) when c > 9 => recur(i + 1) | Some(_) => i",
+  "| Some(-1) => i | None => i | Some(_) => recur(i + 1)",
+  "| Some(c) => recur(i + c) | other => Option.unwrapOr(i, other)"
+], arms => has("_Str_codeAt(i, s)", js(scanOf(arms))))
+
+test("an index that is not a name is read once, by the helper", () =>
+  has(
+    "_Str_codeAt((i + 1), s)",
+    js(
+      "let f = (s: string) => loop (i = 0) { switch Str.codeAt(i + 1, s) { | None => i | Some(_) => recur(i + 1) } }"
+    )
+  ))
+
+test("a scan works in a module that binds Number", () =>
+  assertEq(
+    2,
+    valueOf(
+      "n",
+      "type J = Number(number) | Nil\nlet j = Number(1)\nlet f = (s: string) => loop (i = 0) { switch Str.codeAt(i, s) { | None => i | Some(_) => recur(i + 1) } }\nlet n = f(\"ab\")"
+    )
+  ))
+
+test("the TypeScript output has the same scan", () =>
+  let out = ts(
+    scanOf("| None => i | Some(32) => recur(i + 1) | Some(_) => i")
+  ) in
+    do {
+      has("s.charCodeAt(i)", out);
+      lacks("_Str_codeAt", out)
+    })
+
+test("a literal payload keeps a switch tail as statements", () =>
+  let out = js(
+    "let f = (xs) => loop (i = 0) { switch Array.get(i, xs) { | None => i | Some(0) => i | Some(_) => recur(i + 1) } }"
+  ) in
+    do {
+      has("$loopMatch.value === 0", out);
+      lacks("_step", out)
+    })

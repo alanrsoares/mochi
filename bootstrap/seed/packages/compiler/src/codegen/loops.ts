@@ -251,6 +251,15 @@ const loopPayloadSafe: <A>(pattern: Pattern, params: ({ name: string } & A)[]) =
       case "PWild": {
         return true;
       }
+      case "PBool": {
+        return true;
+      }
+      case "PLit": {
+        return true;
+      }
+      case "PStr": {
+        return true;
+      }
       default: {
         return false;
       }
@@ -700,7 +709,7 @@ const boundIn: (p: Pattern) => string[] = (p: Pattern) => {
     }
   }
 };
-const tailLoop = (f: string, lam: Expr): Expr => {
+const tailLoop = (own: Own, f: string, lam: Expr): Expr => {
   const $match = lam;
   switch ($match._tag) {
     case "ELambda": {
@@ -723,7 +732,7 @@ const tailLoop = (f: string, lam: Expr): Expr => {
                   named,
                 );
                 return found && !loopNeedsStep(b2, params)
-                  ? Ast.ELambda(ps, Ast.ELoop(params, b2, sp), sp)
+                  ? Ast.ELambda(ps, Ast.ELoop(params, scanTail(own, b2), sp), sp)
                   : lam;
               })(
                 toRecur(
@@ -1100,11 +1109,11 @@ const loopsIn = (own: Own, e: Expr): Expr => {
   switch ($match._tag) {
     case "ELetIn": {
       const { name, nameSpan: nsp, annot, value, body, span: sp } = $match;
-      return Ast.ELetIn(name, nsp, annot, tailLoop(name, value), body, sp);
+      return Ast.ELetIn(name, nsp, annot, tailLoop(own, name, value), body, sp);
     }
     case "ELoop": {
       const { params, body, span: sp } = $match;
-      return Ast.ELoop(params, ownLoop(own, params, body), sp);
+      return Ast.ELoop(params, scanTail(own, ownLoop(own, params, body)), sp);
     }
     default: {
       const other = $match;
@@ -1112,6 +1121,226 @@ const loopsIn = (own: Own, e: Expr): Expr => {
     }
   }
 };
+const isAtom: (e: Expr) => boolean = (e: Expr) => {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ERef") {
+        return true;
+      }
+      if ($loopMatch._tag === "EField" && $loopMatch.optional === false) {
+        const { target } = $loopMatch;
+        e = target;
+        continue;
+      }
+      return false;
+    }
+  }
+};
+const rawRead = (own: Own, e: Expr): Option<[Expr, Pattern]> =>
+  ((_v) =>
+    _v._tag === "ECall" &&
+    _v.args.length === 2 &&
+    (({ fn, args: [i, s], span: sp }) => isAtom(i) && isAtom(s))(
+      _v as Extract<Expr, { _tag: "ECall" }>,
+    )
+      ? (({ fn, args: [i, s], span: sp }) =>
+          ((_v) =>
+            _v === "_Str_codeAt"
+              ? (Some(
+                  _tuple(
+                    Ast.ECall(Ast.ERef("@codeAt", sp), [i, s], None as Option<string>, sp),
+                    Ast.PLit(-1, "-1", sp),
+                  ),
+                ) as Option<[Expr, Pattern]>)
+              : _v === "_Str_get"
+                ? (Some(
+                    _tuple(
+                      Ast.ECall(Ast.ERef("@charAt", sp), [i, s], None as Option<string>, sp),
+                      Ast.PStr("", sp),
+                    ),
+                  ) as Option<[Expr, Pattern]>)
+                : (None as Option<[Expr, Pattern]>))(helperOf(own, fn)))(
+          _v as Extract<Expr, { _tag: "ECall" }>,
+        )
+      : (None as Option<[Expr, Pattern]>))(flatPipe(e));
+const isCharLit: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PLit": {
+      const { value: n } = $match;
+      return n >= 0;
+    }
+    case "PStr": {
+      const { value: s } = $match;
+      return s !== "";
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const isTotalPat: (p: Pattern) => boolean = (p: Pattern) => {
+  const $match = p;
+  switch ($match._tag) {
+    case "PBind": {
+      return true;
+    }
+    case "PWild": {
+      return true;
+    }
+    default: {
+      return false;
+    }
+  }
+};
+const absentArm: <A, B>(
+  none: Pattern,
+  arms: ({ pattern: Pattern; guard: Option<A> } & B)[],
+) => Option<{ pattern: Pattern; guard: Option<A> } & B> = _curry(
+  2,
+  <A, B>(none: Pattern, arms: ({ pattern: Pattern; guard: Option<A> } & B)[]) =>
+    ((_v) =>
+      _v.length === 0
+        ? None
+        : _v.length >= 1
+          ? (([a, ...rest]) =>
+              ((_v) =>
+                _v._tag === "PCtor" && _v.ctor === "Some" && _v.ns._tag === "None"
+                  ? absentArm(none, rest)
+                  : _v._tag === "PCtor" &&
+                      _v.ctor === "None" &&
+                      _v.args.length === 0 &&
+                      _v.ns._tag === "None"
+                    ? _Option_isSome(a.guard)
+                      ? None
+                      : (Some({ ...a, pattern: none }) as Option<
+                          { pattern: Pattern; guard: Option<A> } & B
+                        >)
+                    : _v._tag === "PWild"
+                      ? _Option_isSome(a.guard)
+                        ? None
+                        : (Some({ ...a, pattern: none }) as Option<
+                            { pattern: Pattern; guard: Option<A> } & B
+                          >)
+                      : None)(a.pattern))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(arms),
+);
+const rawArms: <A, B>(
+  none: Pattern,
+  arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
+  absent: Option<{ guard: Option<A>; pattern: Pattern } & B>,
+  present: ({ guard: Option<A>; pattern: Pattern } & B)[],
+) => Option<({ guard: Option<A>; pattern: Pattern } & B)[]> = _curry(
+  4,
+  <A, B>(
+    none: Pattern,
+    arms: ({ guard: Option<A>; pattern: Pattern } & B)[],
+    absent: Option<{ guard: Option<A>; pattern: Pattern } & B>,
+    present: ({ guard: Option<A>; pattern: Pattern } & B)[],
+  ) =>
+    ((_v) =>
+      _v.length === 0
+        ? None
+        : _v.length >= 1
+          ? (([a, ...rest]) =>
+              _Option_isSome(a.guard)
+                ? None
+                : ((_v) =>
+                    _v._tag === "PCtor" &&
+                    _v.ctor === "None" &&
+                    _v.args.length === 0 &&
+                    _v.ns._tag === "None"
+                      ? rawArms(
+                          none,
+                          rest,
+                          _Option_orElse(
+                            Some({ ...a, pattern: none }) as Option<
+                              { guard: Option<A>; pattern: Pattern } & B
+                            >,
+                            absent,
+                          ),
+                          present,
+                        )
+                      : _v._tag === "PCtor" &&
+                          _v.ctor === "Some" &&
+                          _v.args.length === 1 &&
+                          _v.ns._tag === "None"
+                        ? (({ args: [p] }) =>
+                            isTotalPat(p)
+                              ? _Option_map(
+                                  (x: { guard: Option<A>; pattern: Pattern } & B) =>
+                                    concat(concat([x], present), [{ ...a, pattern: p }]),
+                                  _Option_orElse(absentArm(none, rest), absent),
+                                )
+                              : isCharLit(p)
+                                ? rawArms(
+                                    none,
+                                    rest,
+                                    absent,
+                                    concat(present, [{ ...a, pattern: p }]),
+                                  )
+                                : None)(
+                            _v as Extract<Pattern, { _tag: "PCtor" }> & {
+                              ns: Extract<
+                                Extract<Pattern, { _tag: "PCtor" }>["ns"],
+                                { _tag: "None" }
+                              >;
+                            },
+                          )
+                        : _v._tag === "PWild"
+                          ? (Some(
+                              concat(
+                                concat(
+                                  _Option_mapOr(
+                                    [] as ({ guard: Option<A>; pattern: Pattern } & B)[],
+                                    (x: { guard: Option<A>; pattern: Pattern } & B) => [x],
+                                    absent,
+                                  ),
+                                  present,
+                                ),
+                                [a],
+                              ),
+                            ) as Option<({ guard: Option<A>; pattern: Pattern } & B)[]>)
+                          : None)(a.pattern))(_v)
+          : (() => {
+              throw new Error("non-exhaustive match");
+            })())(arms),
+);
+const scanTail = (own: Own, e: Expr): Expr =>
+  !hasRecur(e)
+    ? e
+    : ((_v) =>
+        _v._tag === "ETernary"
+          ? (({ cond: c, thenE: t, elseE: x, span: sp }) =>
+              Ast.ETernary(c, scanTail(own, t), scanTail(own, x), sp))(_v)
+          : _v._tag === "ELetIn"
+            ? (({ name, nameSpan: nsp, annot, value, body, span: sp }) =>
+                Ast.ELetIn(name, nsp, annot, value, scanTail(own, body), sp))(_v)
+            : _v._tag === "EDo"
+              ? (({ exprs: es, span: sp }) =>
+                  Ast.EDo(
+                    concat(_Array_take(length(es) - 1, es), [scanTail(own, lastDoExpr(es))]),
+                    sp,
+                  ))(_v)
+              : _v._tag === "EMatch"
+                ? (({ scrutinee: scrut, arms: arms0, span: sp }) =>
+                    ((arms: MatchArm[]) =>
+                      _Option_unwrapOr(
+                        Ast.EMatch(scrut, arms, sp),
+                        _Option_flatMap(
+                          (r: [Expr, Pattern]) =>
+                            (([read, none]: [Expr, Pattern]) =>
+                              _Option_map(
+                                (raw: MatchArm[]) => Ast.EMatch(read, raw, sp),
+                                rawArms(none, arms, None as Option<MatchArm>, [] as MatchArm[]),
+                              ))(r),
+                          rawRead(own, scrut),
+                        ),
+                      ))(map((a: MatchArm) => ({ ...a, body: scanTail(own, a.body) }), arms0)))(_v)
+                : e)(e);
 const foldMark: string = "@fold";
 const ownFold = (own: Own, e: Expr): Expr =>
   ((_v) =>
@@ -1202,7 +1431,15 @@ const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] =>
     switch ($match._tag) {
       case "SLet": {
         const { name, nameSpan: nsp, annot, value, exported, doc, span: sp } = $match;
-        return Ast.SLet(name, nsp, annot, tailLoop(name, loopsIn(own, value)), exported, doc, sp);
+        return Ast.SLet(
+          name,
+          nsp,
+          annot,
+          tailLoop(own, name, loopsIn(own, value)),
+          exported,
+          doc,
+          sp,
+        );
       }
       case "SExpr": {
         const { value, span: sp } = $match;
@@ -1215,8 +1452,8 @@ const rewriteLoops$ = (own: Own, stmts: Stmt[]): Stmt[] =>
     }
   }, stmts);
 /**
- * The statements with self tail calls as loops, and with the collections
- * that a loop or a fold owns changed in place.
+ * The statements with self tail calls as loops, with the collections that a
+ * loop or a fold owns changed in place, and with string scans on raw values.
  */
 export const rewriteLoops: _Curry<[own: Own, stmts: Stmt[]], Stmt[]> = _curry(2, rewriteLoops$);
 const tailRecurs: (e: Expr) => Expr[][] = (e: Expr) => {
