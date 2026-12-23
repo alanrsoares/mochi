@@ -95,48 +95,51 @@ const rawArityOf = (locals: Set<string>, s: Stmt): Option<number> =>
         )
       : (None as Option<number>))(s);
 const arityTable = (locals: Set<string>, stmts: Stmt[]): Map<string, number> =>
-  reduce(
-    _curry(2, (acc: Map<string, number>, s: Stmt) =>
-      ((_v) =>
-        _v._tag === "SLet" &&
-        _v.value._tag === "ELambda" &&
-        (({ name, value: { params, body } }) =>
-          !_Str_startsWith("$", name) && !_Set_has(name, locals))(
-          _v as Extract<Stmt, { _tag: "SLet" }> & {
-            value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-          },
-        )
-          ? (({ name, value: { params, body } }) =>
-              (([cparams, , fills]: [LamParam[], Expr, { labVar: string; labs: LamParam[] }[]]) =>
-                length(fills) === 0 ? _Map_set(name, length(cparams), acc) : acc)(
-                collapseLambda(params, body),
-              ))(
-              _v as Extract<Stmt, { _tag: "SLet" }> & {
-                value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-              },
-            )
-          : _v._tag === "SLet" &&
-              _v.value._tag === "ERef" &&
-              (({ name, value: { name: target } }) =>
-                !_Str_startsWith("$", name) && !_Set_has(name, locals))(
-                _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
-                },
-              )
-            ? (({ name, value: { name: target } }) =>
-                _Option_match(
-                  _Map_get(target, acc),
-                  () => acc,
-                  (n) => _Map_set(name, n, acc),
+  _built(
+    stmts.reduce(
+      (acc: Map<string, number>, s: Stmt) =>
+        ((_v) =>
+          _v._tag === "SLet" &&
+          _v.value._tag === "ELambda" &&
+          (({ name, value: { params, body } }) =>
+            !_Str_startsWith("$", name) && !_Set_has(name, locals))(
+            _v as Extract<Stmt, { _tag: "SLet" }> & {
+              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+            },
+          )
+            ? (({ name, value: { params, body } }) =>
+                (([cparams, , fills]: [
+                  LamParam[],
+                  Expr,
+                  { labVar: string; labs: LamParam[] }[],
+                ]) => (length(fills) === 0 ? acc.set(name, length(cparams)) : acc))(
+                  collapseLambda(params, body),
                 ))(
                 _v as Extract<Stmt, { _tag: "SLet" }> & {
-                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
                 },
               )
-            : acc)(s),
+            : _v._tag === "SLet" &&
+                _v.value._tag === "ERef" &&
+                (({ name, value: { name: target } }) =>
+                  !_Str_startsWith("$", name) && !_Set_has(name, locals))(
+                  _v as Extract<Stmt, { _tag: "SLet" }> & {
+                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+                  },
+                )
+              ? (({ name, value: { name: target } }) =>
+                  _Option_match(
+                    _Map_get(target, acc),
+                    () => acc,
+                    (n) => acc.set(name, n),
+                  ))(
+                  _v as Extract<Stmt, { _tag: "SLet" }> & {
+                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ERef" }>;
+                  },
+                )
+              : acc)(s),
+      new Map<string, number>(),
     ),
-    new Map<string, number>(),
-    stmts,
   );
 /**
  * The backend may decline a twin: the JS backend has no `annotateRaw` hook

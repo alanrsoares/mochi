@@ -28,11 +28,11 @@ import {
   _Option_unwrapOr,
   _curry,
   _list,
+  _push,
   _tuple,
   concat,
   length,
   map,
-  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "./ast";
@@ -419,13 +419,11 @@ const refill: <A, B, C>(
   4,
   <A, B, C>(items: A[], xs: B[], size: (a: A) => number, put: (a: A, b: B[]) => C) =>
     (([out, ,]: [C[], B[]]) => out)(
-      reduce(
-        _curry(2, (acc: [C[], B[]], it: A) =>
+      items.reduce(
+        (acc: [C[], B[]], it: A) =>
           (([done, rest]: [C[], B[]]) =>
-            _tuple(concat(done, [put(it, rest)]), _Array_drop(size(it), rest)))(acc),
-        ),
+            _tuple(_push(done, put(it, rest)), _Array_drop(size(it), rest)))(acc),
         _tuple([] as C[], xs),
-        items,
       ),
     ),
 );

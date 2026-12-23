@@ -39,10 +39,10 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _pushAll,
   concat,
   length,
   map,
-  reduce,
 } from "@mochi/compiler/runtime";
 
 import * as Compile from "../compile/compile";
@@ -191,89 +191,86 @@ const checkGraph$ = (
       published: Published;
     }[];
     errors: MErr[];
-  } = reduce(
-    _curry(
-      2,
-      (
-        st: {
-          scope: Map<string, Published>;
-          i: number;
-          mods: {
-            loaded: Loaded;
-            imports: ModuleImports;
-            keys: Map<string, string[]>;
-            program: {
-              env: Map<string, Scheme>;
-              types: TypeAt[];
-              stmts: Stmt[];
-              aliases: Map<string, AliasInfo>;
-              letParams: TypeAt[];
-              variants: Map<string, VariantInfo>;
-            };
-            published: Published;
-          }[];
-          errors: MErr[];
-        },
-        loaded: Loaded,
-      ) => {
-        const r: {
-          errors: MErr[];
-          typed: Option<{
-            loaded: Loaded;
-            imports: ModuleImports;
-            keys: Map<string, string[]>;
-            program: {
-              env: Map<string, Scheme>;
-              types: TypeAt[];
-              stmts: Stmt[];
-              aliases: Map<string, AliasInfo>;
-              letParams: TypeAt[];
-              variants: Map<string, VariantInfo>;
-            };
-            published: Published;
-          }>;
-        } = checkModule(st.scope, loaded, st.i === entry, opts);
-        return {
-          i: st.i + 1,
-          scope: publish(r.typed, loaded.path, st.scope),
-          errors: concat(st.errors, r.errors),
-          mods: concat(
-            st.mods,
-            _Option_mapOr(
-              [] as {
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              }[],
-              (m: {
-                loaded: Loaded;
-                imports: ModuleImports;
-                keys: Map<string, string[]>;
-                program: {
-                  env: Map<string, Scheme>;
-                  types: TypeAt[];
-                  stmts: Stmt[];
-                  aliases: Map<string, AliasInfo>;
-                  letParams: TypeAt[];
-                  variants: Map<string, VariantInfo>;
-                };
-                published: Published;
-              }) => [m],
-              r.typed,
-            ),
-          ),
-        };
+  } = graph.reduce(
+    (
+      st: {
+        scope: Map<string, Published>;
+        i: number;
+        mods: {
+          loaded: Loaded;
+          imports: ModuleImports;
+          keys: Map<string, string[]>;
+          program: {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          };
+          published: Published;
+        }[];
+        errors: MErr[];
       },
-    ),
+      loaded: Loaded,
+    ) => {
+      const r: {
+        errors: MErr[];
+        typed: Option<{
+          loaded: Loaded;
+          imports: ModuleImports;
+          keys: Map<string, string[]>;
+          program: {
+            env: Map<string, Scheme>;
+            types: TypeAt[];
+            stmts: Stmt[];
+            aliases: Map<string, AliasInfo>;
+            letParams: TypeAt[];
+            variants: Map<string, VariantInfo>;
+          };
+          published: Published;
+        }>;
+      } = checkModule(st.scope, loaded, st.i === entry, opts);
+      return {
+        i: st.i + 1,
+        scope: publish(r.typed, loaded.path, st.scope),
+        errors: concat(st.errors, r.errors),
+        mods: _pushAll(
+          st.mods,
+          _Option_mapOr(
+            [] as {
+              loaded: Loaded;
+              imports: ModuleImports;
+              keys: Map<string, string[]>;
+              program: {
+                env: Map<string, Scheme>;
+                types: TypeAt[];
+                stmts: Stmt[];
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              };
+              published: Published;
+            }[],
+            (m: {
+              loaded: Loaded;
+              imports: ModuleImports;
+              keys: Map<string, string[]>;
+              program: {
+                env: Map<string, Scheme>;
+                types: TypeAt[];
+                stmts: Stmt[];
+                aliases: Map<string, AliasInfo>;
+                letParams: TypeAt[];
+                variants: Map<string, VariantInfo>;
+              };
+              published: Published;
+            }) => [m],
+            r.typed,
+          ),
+        ),
+      };
+    },
     {
       i: 0,
       scope: start.scope,
@@ -293,7 +290,6 @@ const checkGraph$ = (
         published: Published;
       }[],
     },
-    graph,
   );
   return { errors: end_.errors, mods: end_.mods };
 };

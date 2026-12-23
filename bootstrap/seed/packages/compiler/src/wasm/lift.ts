@@ -37,6 +37,7 @@ import {
   _curry,
   _keyOf,
   _list,
+  _push,
   _setAdd,
   _tuple,
   concat,
@@ -360,15 +361,13 @@ const lift = (e: Expr, locals: Set<string>, o: LiftOwner, st: LiftSt): [Expr, Li
             }
           })(localGroup(e))
         : (([xs, st2]: [Expr[], LiftSt]) => _tuple(withChildren(e, xs), st2))(
-            reduce(
-              _curry(2, (acc: [Expr[], LiftSt], c: { expr: Expr; names: string[] }) =>
+            scopedChildren(e).reduce(
+              (acc: [Expr[], LiftSt], c: { expr: Expr; names: string[] }) =>
                 (([done, s]: [Expr[], LiftSt]) =>
-                  (([x, s2]: [Expr, LiftSt]) => _tuple(concat(done, [x]), s2))(
+                  (([x, s2]: [Expr, LiftSt]) => _tuple(_push(done, x), s2))(
                     lift(c.expr, bindAll(c.names, locals), o, s),
                   ))(acc),
-              ),
               _tuple([] as Expr[], st),
-              scopedChildren(e),
             ),
           ))(e);
 const liftValue = (value: Expr, o: LiftOwner, st: LiftSt): [Expr, LiftSt] => {
@@ -394,26 +393,24 @@ export const liftProgram: (items: LiftItem[]) => { stmts: Stmt[]; lifted: Lifted
   items: LiftItem[],
 ) =>
   (([stmts, st]: [Stmt[], LiftSt]) => ({ stmts: stmts, lifted: st.out }))(
-    reduce(
-      _curry(2, (acc: [Stmt[], LiftSt], item: LiftItem) =>
+    items.reduce(
+      (acc: [Stmt[], LiftSt], item: LiftItem) =>
         (([done, s]: [Stmt[], LiftSt]) => {
           const $match = item.stmt;
           switch ($match._tag) {
             case "SLet": {
               const { name, nameSpan: ns, annot, value, exported, doc, span: sp } = $match;
               return (([v2, s2]: [Expr, LiftSt]) =>
-                _tuple(concat(done, [Ast.SLet(name, ns, annot, v2, exported, doc, sp)]), s2))(
+                _tuple(_push(done, Ast.SLet(name, ns, annot, v2, exported, doc, sp)), s2))(
                 liftValue(value, { owner: name, tys: item.tys }, s),
               );
             }
             default: {
               const other = $match;
-              return _tuple(concat(done, [other]), s);
+              return _tuple(_push(done, other), s);
             }
           }
         })(acc),
-      ),
       _tuple([] as Stmt[], { next: 0, out: [] as Lifted[] }),
-      items,
     ),
   );

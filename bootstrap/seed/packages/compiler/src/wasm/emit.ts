@@ -77,6 +77,8 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
+  _pushAll,
   _recur,
   _setAdd,
   _tuple,
@@ -364,73 +366,70 @@ const collectFns: <A, B>(
     exportable: boolean,
     convertible: Set<string>,
   ) =>
-    reduce(
-      _curry(
-        2,
-        (
-          acc: {
-            fns: {
-              name: string;
-              index: number;
-              sig: { result: WasmRep; params: WasmRep[] } & B;
-              params: string[];
-              body: Expr;
-              exported: boolean;
-              tys: Map<string, Ty>;
-            }[];
-            failed: string[];
-            errs: HookErr[];
-            globals: WasmGlobal[];
-          },
-          item: { stmt: Stmt; tys: Map<string, Ty> } & A,
-        ) =>
-          ((_v) =>
-            _v._tag === "SLet" && _v.value._tag === "ELambda"
-              ? (({ name, value: { params, body }, exported, span: sp }) =>
+    items.reduce(
+      (
+        acc: {
+          fns: {
+            name: string;
+            index: number;
+            sig: { result: WasmRep; params: WasmRep[] } & B;
+            params: string[];
+            body: Expr;
+            exported: boolean;
+            tys: Map<string, Ty>;
+          }[];
+          failed: string[];
+          errs: HookErr[];
+          globals: WasmGlobal[];
+        },
+        item: { stmt: Stmt; tys: Map<string, Ty> } & A,
+      ) =>
+        ((_v) =>
+          _v._tag === "SLet" && _v.value._tag === "ELambda"
+            ? (({ name, value: { params, body }, exported, span: sp }) =>
+                _Result_match(
+                  fnOf(
+                    name,
+                    params,
+                    body,
+                    exported && exportable,
+                    first + length(acc.fns),
+                    env,
+                    sigFor,
+                    item.tys,
+                    convertible,
+                    sp,
+                  ),
+                  (es) => ({
+                    ...acc,
+                    errs: _pushAll(acc.errs, es),
+                    failed: _push(acc.failed, name),
+                  }),
+                  (f) => ({ ...acc, fns: _push(acc.fns, f) }),
+                ))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : _v._tag === "SLet"
+              ? (({ name, value, exported, span: sp }) =>
                   _Result_match(
-                    fnOf(
-                      name,
-                      params,
-                      body,
-                      exported && exportable,
-                      first + length(acc.fns),
-                      env,
-                      sigFor,
-                      item.tys,
-                      convertible,
-                      sp,
-                    ),
+                    globalOf(name, value, exported && exportable, env, bases, item.tys, sp),
                     (es) => ({
                       ...acc,
-                      errs: concat(acc.errs, es),
-                      failed: concat(acc.failed, [name]),
+                      errs: _pushAll(acc.errs, es),
+                      failed: _push(acc.failed, name),
                     }),
-                    (f) => ({ ...acc, fns: concat(acc.fns, [f]) }),
-                  ))(
-                  _v as Extract<Stmt, { _tag: "SLet" }> & {
-                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                  },
-                )
-              : _v._tag === "SLet"
-                ? (({ name, value, exported, span: sp }) =>
-                    _Result_match(
-                      globalOf(name, value, exported && exportable, env, bases, item.tys, sp),
-                      (es) => ({
-                        ...acc,
-                        errs: concat(acc.errs, es),
-                        failed: concat(acc.failed, [name]),
-                      }),
-                      (g) => ({ ...acc, globals: concat(acc.globals, [g]) }),
-                    ))(_v)
-                : _v._tag === "SType"
+                    (g) => ({ ...acc, globals: _push(acc.globals, g) }),
+                  ))(_v)
+              : _v._tag === "SType"
+                ? acc
+                : _v._tag === "SExtern"
                   ? acc
-                  : _v._tag === "SExtern"
-                    ? acc
-                    : ((other) => ({
-                        ...acc,
-                        errs: concat(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
-                      }))(_v))(item.stmt),
-      ),
+                  : ((other) => ({
+                      ...acc,
+                      errs: _pushAll(acc.errs, unsupportedAt(stmtKind(other), Ast.stmtSpan(other))),
+                    }))(_v))(item.stmt),
       {
         fns: [] as {
           name: string;
@@ -445,7 +444,6 @@ const collectFns: <A, B>(
         errs: [] as HookErr[],
         failed: [] as string[],
       },
-      items,
     ),
 );
 const fnBody: <A>(

@@ -86,6 +86,14 @@ let go = (i: number, acc) => i > 3 ? acc : go(i + 1, Array.append(i > 1 ? Some(i
 export let some = go(0, [])
 let each = (f: a -> b, xs: [a], i: number, acc: [b]) => switch Array.get(i, xs) { | Some(x) => each(f, xs, i + 1, Array.append(f(x), acc)) | None => acc }
 export let mapped = (f: a -> b, xs: [a]) => each(f, xs, 0, [])`,
+  // ADR 0264: a fold owns the arrays in its record or tuple.
+  ownFields: `
+type Shape = Sq(number) | Dot
+type Acc = { shapes: [Shape], names: [string] }
+let gather = (xs: [number]) => Array.reduce((acc: Acc, x) => x > 1 ? { ...acc, shapes: acc.shapes ++ [Sq(x)] } : { shapes: acc.shapes ++ [Dot, Sq(x)], names: Array.append(show(x), acc.names) }, { shapes: [], names: [] }, xs)
+let count = (xs: [number]) => Array.reduce((acc, x) => let (seen, n) = acc in ([...seen, Some(x)], n + 1), ([], 0), xs)
+let nested = (xs: [string]) => Array.reduce(((s, errs), x) => x == "" ? (s, errs ++ [x]) : ({ ...s, out: s.out ++ [x] }, errs), ({ out: [], id: 1 }, []), xs)
+export let halves = (f: a -> bool, xs: [a]) => Array.reduce(((yes, no), x) => f(x) ? (yes ++ [x], no) : (yes, no ++ [x]), ([], []), xs)`,
   // ADR 0261: a guarded arm falls through, and a step narrows the element.
   guardedScan: `
 type Size = { w: number, h: number }

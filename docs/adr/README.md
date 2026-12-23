@@ -295,6 +295,7 @@ What else was on the table and why not.
 | [0261](0261-a-guarded-loop-arm-falls-through.md) | A guarded loop arm falls through | Accepted |
 | [0262](0262-a-tail-call-and-a-fold-append-in-place.md) | A self tail call and a fold append in place | Accepted |
 | [0263](0263-a-parameter-list-has-each-name-once.md) | A parameter list has each name once | Accepted |
+| [0264](0264-a-fold-owns-the-arrays-in-its-record.md) | A fold owns the arrays in its record or tuple | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

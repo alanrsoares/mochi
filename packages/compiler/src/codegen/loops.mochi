@@ -1,12 +1,12 @@
 // `loop` / `recur` analysis and rewrites over the AST (ADR 0056), and the self
 // tail calls that become loops (ADR 0202), and the arrays, `Map`s and
-// `Set`s that a loop or a fold changes in place (ADR 0253, 0254, 0262), and the
+// `Set`s that a loop or a fold changes in place (ADR 0253, 0254, 0262, 0264), and the
 // switches that scan a string or an array (ADR 0255, 0260). Prints nothing.
 
 import * as Ast from "../ast/ast.mochi"
 import { paramBinds } from "../ast/names.mochi"
 import { hasPipeHole, pipeAsCall } from "../ast/pipe.mochi"
-import { children, mapChildren, slotExpr } from "../ast/walk.mochi"
+import { children, labelOf, mapChildren, slotExpr } from "../ast/walk.mochi"
 import { distinctHoles } from "./lam-params.mochi"
 import { allOf, someOf } from "./pattern.mochi"
 
@@ -434,7 +434,25 @@ let collReads = #{
   "_Set_size": 1
 }
 
-let isName = (n, e) => switch e { | Ast.ERef(m, _) => m == n | _ => false }
+// The names that reach an owned collection are the keys of `held`. Each has the
+// fields from its value to the collection: none for the collection itself,
+// `["codes"]` for a record that has it in `codes`. A tuple's field is its index.
+
+// The fields from the value of `e` to the collection, when `e` reaches it.
+let heldPath = (held: Map<string, [string]>, e) => switch e {
+  | Ast.ERef(n, _) => Map.get(n, held)
+  | Ast.EField(target, f, false, _) => switch heldPath(held, target) {
+      | Some([g, ...rest]) when f == g => Some(rest)
+      | _ => None
+    }
+  | _ => None
+}
+
+// Is `e` the collection?
+let isHeld = (held, e) => switch heldPath(held, e) {
+  | Some([]) => true
+  | _ => false
+}
 
 // `a |> f(x)` as `f(x, a)`: the two are equal for a prelude helper.
 let flatPipe = e => switch e {
@@ -458,31 +476,45 @@ let helperOf = (own: Own, fn) => switch fn {
   | _ => ""
 }
 
-let mentions = (n, e) => capturesAny([n], true, e)
+// Does `e` name the collection, or a value that has it? A read of another field of
+// such a value does not count. Coarse: a shadowed name counts too.
+let mentions = (held, e) => switch e {
+  | Ast.ERef(n, _) => Map.has(n, held)
+  | Ast.EField(target, f, _, _) => switch heldPath(held, target) {
+      | Some([g, ..._]) => f == g
+      | Some([]) => true
+      | None => mentions(held, target)
+    }
+  | _ => someOf(x => mentions(held, x), children(e))
+}
 
-// Does `e` use the collection `n` only through `collReads`? A closure or a lazy
-// `List` may read it after a later write, so it must not name it at all.
-let onlyReads = (own, n, e) => switch flatPipe(e) {
-  | Ast.ERef(m, _) => m != n
-  | Ast.ELambda(_, _, _) => !mentions(n, e)
-  | Ast.ELetBind(_, _, _, _, _, _) => !mentions(n, e)
-  | Ast.EList(_, _) => !mentions(n, e)
-  | Ast.ELoop(_, _, _) => !mentions(n, e)
-  | Ast.ECall(Ast.ERef(m, _), [i, _], _, _) when Array.contains(m, [hasMark, atMark, scanMark]) => !isName(
-      n,
+// Does `e` use the collection only through `collReads`? A closure or a lazy `List`
+// may read it after a later write, so it must not name it at all.
+let onlyReads = (own, held, e) => switch flatPipe(e) {
+  | Ast.ERef(m, _) => !Map.has(m, held)
+  | Ast.EField(target, _, _, _) when Option.isSome(heldPath(held, target)) => !mentions(
+      held,
+      e
+    )
+  | Ast.ELambda(_, _, _) => !mentions(held, e)
+  | Ast.ELetBind(_, _, _, _, _, _) => !mentions(held, e)
+  | Ast.EList(_, _) => !mentions(held, e)
+  | Ast.ELoop(_, _, _) => !mentions(held, e)
+  | Ast.ECall(Ast.ERef(m, _), [i, _], _, _) when Array.contains(m, [hasMark, atMark, scanMark]) => !isHeld(
+      held,
       i
     )
   | Ast.ECall(fn, args, _, _) when Map.get(helperOf(own, fn), collReads) == Some(Array.length(args)) => let last = Array.length(
       args
     ) - 1 in
       allOf(
-        x => onlyReads(own, n, x),
+        x => onlyReads(own, held, x),
         Array.take(last, args)
       ) && allOf(
-        x => isName(n, x) || onlyReads(own, n, x),
+        x => isHeld(held, x) || onlyReads(own, held, x),
         Array.drop(last, args)
       )
-  | other => allOf(x => onlyReads(own, n, x), children(other))
+  | other => allOf(x => onlyReads(own, held, x), children(other))
 }
 
 // `xs` added to the end of the array, as a call that `growOf` reads.
@@ -513,17 +545,19 @@ let isEmptyColl = (own, e) => switch e {
   | _ => false
 }
 
-// A write to the `Map` or `Set` `n` as the native method, which returns `n`. The
+// A write to the owned `Map` or `Set` as the native method, which returns it. The
 // key is a string, number or bool: native keys compare objects by identity.
-let nativeWrite = (own: Own, n, e) =>
+let nativeWrite = (own: Own, held, e) =>
   let write = switch flatPipe(e) {
-    | Ast.ECall(fn, [k, v, m], _, sp) when isName(n, m) && helperOf(own, fn) == "_Map_set" => Some((
+    | Ast.ECall(fn, [k, v, m], _, sp) when isHeld(held, m) && helperOf(own, fn) == "_Map_set" => Some((
+        m,
         "set",
         k,
         [k, v],
         sp
       ))
-    | Ast.ECall(fn, [k, s], _, sp) when isName(n, s) && helperOf(own, fn) == "_Set_add" => Some((
+    | Ast.ECall(fn, [k, s], _, sp) when isHeld(held, s) && helperOf(own, fn) == "_Set_add" => Some((
+        s,
         "add",
         k,
         [k],
@@ -533,98 +567,162 @@ let nativeWrite = (own: Own, n, e) =>
   } in
     write
       |> Option.flatMap(w =>
-        let (method, k, args, sp) = w in
+        let (coll, method, k, args, sp) = w in
           (own.prim
             |> Option.exists(f =>
-              f(k))) && allOf(x => onlyReads(own, n, x), args)
+              f(k))) && allOf(x => onlyReads(own, held, x), args)
             ? Some(
-              Ast.ECall(
-                Ast.EField(Ast.ERef(n, sp), method, false, sp),
-                args,
-                None,
-                sp
-              )
+              Ast.ECall(Ast.EField(coll, method, false, sp), args, None, sp)
             )
             : None)
 
-// The `recur` argument that `n` takes, when `n` still owns its array after it:
-// `n` itself, a new collection, an append to `n` as a `Grow`, or a native write.
-let ownedArg = (own, n, e) =>
-  let grown = switch flatPipe(e) {
-    | Ast.ECall(fn, [x, xs], _, sp) when isName(n, xs) && helperOf(own, fn) == "_Array_append" => Some(
-        growBy(Ast.EArr([Ast.SEExpr(x)], sp), sp)
-      )
-    | Ast.ECall(Ast.ERef("concat", _), [xs, ys], Some("op"), sp) when isName(n, xs) => Some(
-        growBy(ys, sp)
-      )
-    | Ast.EArr([Ast.SESpread(xs), ...rest], sp) when isName(n, xs) => Some(
-        growBy(Ast.EArr(rest, sp), sp)
-      )
-    | Ast.EArr(_, _) => Some(e)
-    | _ => None
-  } in
-    isName(n, e) || isEmptyColl(own, e)
-      ? Some(e)
-      : grown
-        |> Option.flatMap(g => onlyReads(own, n, g) ? Some(g) : None)
-        |> Option.orElse(nativeWrite(own, n, e))
+// An append as the array, the items as an array, and its span.
+let appendOf = (own, e) => switch flatPipe(e) {
+  | Ast.ECall(fn, [x, xs], _, sp) when helperOf(own, fn) == "_Array_append" => Some((
+      xs,
+      Ast.EArr([Ast.SEExpr(x)], sp),
+      sp
+    ))
+  | Ast.ECall(Ast.ERef("concat", _), [xs, ys], Some("op"), sp) => Some((
+      xs,
+      ys,
+      sp
+    ))
+  | Ast.EArr([Ast.SESpread(xs), ...rest], sp) => Some((
+      xs,
+      Ast.EArr(rest, sp),
+      sp
+    ))
+  | _ => None
+}
 
-// The arguments with an append to parameter `k` as a `Grow`. The `push` runs in
-// its argument's place, so no later argument may read `n`.
-let ownedRecur = (own, k, n, args) =>
-  let before = Array.take(k, args) in
-  let after = Array.drop(k + 1, args) in
-    !allOf(x => onlyReads(own, n, x), before ++ after)
+// The `recur` argument that the parameter takes, when it still owns its array
+// after it: the array itself, a new one, or an append as a `Grow`.
+let ownedArg = (own, held, e) =>
+  isHeld(held, e)
+    ? Some(e)
+    : switch appendOf(own, e) {
+      | Some((xs, ys, sp)) when isHeld(held, xs) => onlyReads(own, held, ys)
+          ? Some(growBy(ys, sp))
+          : None
+      | _ => isArrayLit(e) && onlyReads(own, held, e) ? Some(e) : None
+    }
+
+// The values with `next` applied to the one at `k`, which takes the collection. An
+// append runs in its value's place, so no later value may read the collection.
+let ownedAt = (own, held, k, xs, next) =>
+  let before = Array.take(k, xs) in
+  let after = Array.drop(k + 1, xs) in
+    !allOf(x => onlyReads(own, held, x), before ++ after)
       ? None
-      : Array.get(k, args)
-        |> Option.flatMap(a => ownedArg(own, n, a))
-        |> Option.flatMap(a =>
-          Option.isSome(growOf(a)) && someOf(x => mentions(n, x), after)
-            ? None
-            : Some(before ++ [a] ++ after))
+      : Array.get(k, xs)
+        |> Option.flatMap(x => next(x))
+        |> Option.flatMap(x =>
+          isHeld(
+            held,
+            x
+          ) || isArrayLit(x) || !someOf(y => mentions(held, y), after)
+            ? Some(before ++ [x] ++ after)
+            : None)
+
+// The names that reach the collection when `p` binds a value with it at `path`.
+let holdBy = (held, p, path) => switch p {
+  | Ast.LPSpanned(inner, _) => holdBy(held, inner, path)
+  | Ast.LPName(n, _) => Some(Map.set(n, path, held))
+  | Ast.LPRecord(fields) => switch path {
+      | [f, ...rest] => Some(
+          Array.contains(f, fields) ? Map.set(f, rest, held) : held
+        )
+      | [] => None
+    }
+  | Ast.LPTuple(names) => switch path {
+      | [i, ...rest] => Some(
+          Array.range(0, Array.length(names))
+            |> Array.filter(k => show(k) == i)
+            |> Array.flatMap(k =>
+              Array.get(k, names) |> Option.mapOr([], n => [n]))
+            |> Array.reduce((h, n) => Map.set(n, rest, h), held)
+        )
+      | [] => None
+    }
+  | Ast.LPLabeled(_, _, _, _) => None
+}
+
+// The names that reach the collection after `p` binds `value`. `None`: other code
+// may hold it, or `p` hides a name that reaches it.
+let holdLet = (own, held, p, value) =>
+  Option.isSome(labelOf(p)) || someOf(n => Map.has(n, held), paramBinds(p))
+    ? None
+    : switch heldPath(held, value) {
+      | Some(path) => holdBy(held, p, path)
+      | None => onlyReads(own, held, value) ? Some(held) : None
+    }
+
+// `e` with `next` applied to each tail, or `None` when a tail has no result or
+// other code may hold the collection. `next` also gets the names in scope there.
+let ownedTails = (own, held, next, e) => switch next(held, e) {
+  | Some(done) => Some(done)
+  | None => switch e {
+      | Ast.ETernary(c, t, x, sp) when onlyReads(own, held, c) => switch (ownedTails(own, held, next, t), ownedTails(own, held, next, x)) {
+          | (Some(t2), Some(x2)) => Some(Ast.ETernary(c, t2, x2, sp))
+          | _ => None
+        }
+      | Ast.ELetIn(name, nsp, annot, value, body, sp) => holdLet(
+          own,
+          held,
+          Ast.LPName(name, None),
+          value
+        )
+          |> Option.flatMap(h => ownedTails(own, h, next, body))
+          |> Option.map(b => Ast.ELetIn(name, nsp, annot, value, b, sp))
+      | Ast.ECall(Ast.ELambda([p], body, lsp), [value], origin, sp) => holdLet(
+          own,
+          held,
+          p,
+          value
+        )
+          |> Option.flatMap(h => ownedTails(own, h, next, body))
+          |> Option.map(b =>
+            Ast.ECall(Ast.ELambda([p], b, lsp), [value], origin, sp))
+      | Ast.EDo(es, sp) => let steps = Array.take(Array.length(es) - 1, es) in
+          allOf(x => onlyReads(own, held, x), steps)
+            ? ownedTails(own, held, next, lastDoExpr(es))
+              |> Option.map(x => Ast.EDo(steps ++ [x], sp))
+            : None
+      | Ast.EMatch(scrut, arms, sp) when onlyReads(own, held, scrut) => mapAll(
+          arm =>
+            someOf(
+              n => Map.has(n, held),
+              boundIn(arm.pattern)
+            ) || (arm.guard |> Option.exists(g => !onlyReads(own, held, g)))
+              ? None
+              : ownedTails(own, held, next, arm.body)
+                |> Option.map(b => { ...arm, body: b }),
+          arms
+        )
+          |> Option.map(done => Ast.EMatch(scrut, done, sp))
+      | _ => None
+    }
+}
 
 // The loop tail `e` with each append to parameter `k`, named `n`, as a `Grow`.
 // `None`: other code may hold the array. A tail with no `recur` leaves the loop,
 // so it may use the array in any way.
 let ownedTail = (own, k, n, e) =>
-  !hasRecur(e)
-    ? Some(e)
-    : switch e {
-      | Ast.ERecur(args, sp) => ownedRecur(own, k, n, args)
-          |> Option.map(as2 => Ast.ERecur(as2, sp))
-      | Ast.ETernary(c, t, x, sp) when onlyReads(own, n, c) => switch (ownedTail(own, k, n, t), ownedTail(own, k, n, x)) {
-          | (Some(t2), Some(x2)) => Some(Ast.ETernary(c, t2, x2, sp))
+  ownedTails(
+    own,
+    Map.set(n, [], #{}),
+    (held, x) =>
+      !hasRecur(x)
+        ? Some(x)
+        : switch x {
+          | Ast.ERecur(args, sp) => ownedAt(own, held, k, args, a =>
+              ownedArg(own, held, a))
+              |> Option.map(as2 => Ast.ERecur(as2, sp))
           | _ => None
-        }
-      | Ast.ELetIn(name, nsp, annot, value, body, sp) when name != n && onlyReads(own, n, value) => ownedTail(
-          own,
-          k,
-          n,
-          body
-        )
-          |> Option.map(b => Ast.ELetIn(name, nsp, annot, value, b, sp))
-      | Ast.EDo(es, sp) => let last = Array.length(es) - 1 in
-        let steps = Array.take(last, es) in
-          allOf(x => onlyReads(own, n, x), steps)
-            ? ownedTail(own, k, n, lastDoExpr(es))
-              |> Option.map(x => Ast.EDo(steps ++ [x], sp))
-            : None
-      | Ast.EMatch(scrut, arms, sp) when onlyReads(own, n, scrut) => let done = arms
-          |> Array.flatMap(arm =>
-            ownedArm(own, k, n, arm) |> Option.mapOr([], a => [a])) in
-          Array.length(done) == Array.length(arms)
-            ? Some(Ast.EMatch(scrut, done, sp))
-            : None
-      | _ => None
-    }
-
-let ownedArm = (own, k, n, arm) =>
-  Array.contains(
-    n,
-    boundIn(arm.pattern)
-  ) || (arm.guard |> Option.exists(g => !onlyReads(own, n, g)))
-    ? None
-    : ownedTail(own, k, n, arm.body) |> Option.map(b => { ...arm, body: b })
+        },
+    e
+  )
 
 let isArrayLit = e => switch e { | Ast.EArr(_, _) => true | _ => false }
 
@@ -946,7 +1044,7 @@ let scanArms = (own, params, stmt, e) => switch e {
   | _ => e
 }
 
-// ---- folds that own their Map, Set or array (ADR 0254, 0262) ----
+// ---- folds that own their Map, Set or arrays (ADR 0254, 0262, 0264) ----
 
 let foldMark = "@fold"
 
@@ -955,22 +1053,89 @@ let foldMark = "@fold"
 let appendMark = "@append"
 let extendMark = "@extend"
 
-// The next value of a fold whose accumulator is `n`: a `Grow` has to return `n`.
-let foldNext = (n, sp, y) =>
-  let add = (mark, x) =>
-    Ast.ECall(Ast.ERef(mark, sp), [Ast.ERef(n, sp), x], None, sp) in
-    switch growOf(y) {
-      | Some(GrowPush([x])) => add(appendMark, x)
-      | Some(GrowPush(xs)) => add(
-          extendMark,
-          Ast.EArr(xs |> map(x => Ast.SEExpr(x)), sp)
-        )
-      | Some(GrowAll(xs)) => add(extendMark, xs)
-      | None => y
+let extendBy = (xs, ys, sp) => switch ys {
+  | Ast.EArr([Ast.SEExpr(y)], _) => Ast.ECall(
+      Ast.ERef(appendMark, sp),
+      [xs, y],
+      None,
+      sp
+    )
+  | _ => Ast.ECall(Ast.ERef(extendMark, sp), [xs, ys], None, sp)
+}
+
+// Where the last field `f` is: the output keeps that one.
+let lastField = (f, fields) =>
+  Array.range(0, Array.length(fields))
+    |> Array.reverse
+    |> Array.find(k => Array.get(k, fields) |> Option.exists(x => x.name == f))
+
+// The next value of a fold, `e`, with each append to its collection in place. The
+// collection is at `path` in the value.
+let nextValue = (own: Own, path, held, e) =>
+  ownedTails(own, held, (h, x) => nextTail(own, path, h, x), e)
+
+let nextTail = (own: Own, path, held, e) =>
+  heldPath(held, e) == Some(path)
+    ? Some(e)
+    : switch path {
+      | [] => nextColl(own, held, e)
+      | [f, ...rest] => switch e {
+          | Ast.ETuple(es, sp) => Array.range(0, Array.length(es))
+              |> Array.find(k => show(k) == f)
+              |> Option.flatMap(k =>
+                ownedAt(own, held, k, es, x => nextValue(own, rest, held, x)))
+              |> Option.map(done => Ast.ETuple(done, sp))
+          | Ast.ERecord(fields, spread, sp) =>
+            // The spread of a value that has the collection copies the other fields.
+            let same = spread
+              |> Option.exists(s => heldPath(held, s) == Some(path)) in
+            let values = fields |> map(x => x.value) in
+              !same && (spread |> Option.exists(s => !onlyReads(own, held, s)))
+                ? None
+                : switch lastField(f, fields) {
+                  | Some(k) => ownedAt(own, held, k, values, x =>
+                      nextValue(own, rest, held, x))
+                      |> Option.map(done =>
+                        Ast.ERecord(
+                          Array.range(0, Array.length(fields))
+                            |> Array.flatMap(i => switch (Array.get(i, fields), Array.get(i, done)) {
+                              | (Some(x), Some(value)) => [{ ...x, value }]
+                              | _ => []
+                            }),
+                          spread,
+                          sp
+                        ))
+                  | None => same && allOf(x => onlyReads(own, held, x), values)
+                      ? Some(e)
+                      : None
+                }
+          | _ => None
+        }
     }
 
-// Has `e` no effect and no result that an effect can change? The output of a fold
-// reads the array before the first value, so one of the two has to be still.
+// The next value of the collection itself: a new one, or a write in place that
+// returns it.
+let nextColl = (own: Own, held, e) =>
+  isEmptyColl(own, e)
+    ? Some(e)
+    : nextArray(own, held, e)
+      |> Option.orElse(
+        isArrayLit(e) && onlyReads(own, held, e) ? Some(e) : None
+      )
+      |> Option.orElse(nativeWrite(own, held, e))
+
+// An append to the array, or to another append. The inner one runs before the
+// outer items, so they may not read the array.
+let nextArray = (own: Own, held, e) => switch appendOf(own, e) {
+  | Some((xs, ys, sp)) when onlyReads(own, held, ys) => isHeld(held, xs)
+      ? Some(extendBy(xs, ys, sp))
+      : mentions(held, ys)
+      ? None
+      : nextArray(own, held, xs) |> Option.map(x => extendBy(x, ys, sp))
+  | _ => None
+}
+
+// Has `e` no effect and no result that an effect can change?
 let isStill = e => switch e {
   | Ast.ERef(_, _) => true
   | Ast.ELambda(_, _, _) => true
@@ -978,40 +1143,64 @@ let isStill = e => switch e {
   | Ast.ENum(_, _, _) => true
   | Ast.EBool(_, _) => true
   | Ast.EStr(_, _) => true
-  | Ast.EArr(elems, _) => allOf(
-      el => switch el { | Ast.SEExpr(x) => isStill(x) | _ => false },
-      elems
-    )
+  | Ast.EArr(_, _) => allOf(isStill, children(e))
+  | Ast.ETuple(_, _) => allOf(isStill, children(e))
+  | Ast.ERecord(_, _, _) => allOf(isStill, children(e))
   | _ => false
 }
 
-// A fold from an array literal or an empty `Map` or `Set` is a loop with one
-// parameter: each tail of its callback is the next value. So `ownedTail` decides,
-// with the tails as `recur`s.
+// Where a start value has an array that no other code has: each array literal in
+// it, through records and tuples.
+let ownPaths = init => switch init {
+  | Ast.EArr(_, _) => [[]]
+  | Ast.ETuple(es, _) => Array.range(0, Array.length(es))
+      |> Array.flatMap(k =>
+        Array.get(k, es) |> Option.mapOr([], x => pathsIn(show(k), x)))
+  | Ast.ERecord(fields, _, _) => Array.range(0, Array.length(fields))
+      |> Array.flatMap(k => switch Array.get(k, fields) {
+        | Some(f) when lastField(f.name, fields) == Some(k) => pathsIn(
+            f.name,
+            f.value
+          )
+        | _ => []
+      })
+  | _ => []
+}
+
+let pathsIn = (name, e) => ownPaths(e) |> map(p => [name, ...p])
+
+// `Array.reduce` whose callback writes in place to each collection that the start
+// value owns. The native form reads the array before the start value, so one of
+// the two has to be still.
 let ownFold = (own, e) => switch flatPipe(e) {
-  | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], _, sp) when helperOf(own, fn) == "reduce" && (isArrayLit(init) && (isStill(init) || isStill(xs)) || isEmptyColl(own, init)) => plainParam(
-      p
+  | Ast.ECall(fn, [Ast.ELambda([p, q], body, lsp), init, xs], origin, sp) when helperOf(own, fn) == "reduce" => let paths = isEmptyColl(
+      own,
+      init
     )
-      |> Option.flatMap(nn =>
-        let (n, nsp) = nn in
-          Array.contains(n, paramBinds(q))
-            ? None
-            : ownedTail(own, 0, n, mapTails(x => Ast.ERecur([x], nsp), body))
-              |> Option.map(b =>
-                let next = mapTails(
-                  x => switch x {
-                    | Ast.ERecur([y], _) => foldNext(n, sp, y)
-                    | _ => x
-                  },
-                  b
-                ) in
-                  Ast.ECall(
-                    Ast.ERef(foldMark, sp),
-                    [Ast.ELambda([p, q], next, lsp), init, xs],
-                    None,
-                    sp
-                  )))
-      |> Option.unwrapOr(e)
+      ? [[]]
+      : ownPaths(init) in
+    let (next, owned) = paths
+      |> Array.reduce(
+        (acc, path) =>
+          let (b, _) = acc in
+            holdBy(#{}, p, path)
+              |> Option.flatMap(held =>
+                someOf(n => Map.has(n, held), paramBinds(q))
+                  ? None
+                  : nextValue(own, path, held, b))
+              |> Option.mapOr(acc, b2 => (b2, true)),
+        (body, false)
+      ) in
+      owned
+        ? Ast.ECall(
+          isStill(init) || isStill(xs) || isEmptyColl(own, init)
+            ? Ast.ERef(foldMark, sp)
+            : fn,
+          [Ast.ELambda([p, q], next, lsp), init, xs],
+          origin,
+          sp
+        )
+        : e
   | _ => e
 }
 

@@ -73,6 +73,8 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
+  _pushAll,
   _recur,
   _tuple,
   concat,
@@ -223,30 +225,28 @@ const genSeq = (ctx: WasmCtx, es: Expr[], extra0: WasmRep[]): Result<WasmSeq, Ho
       _v.length === 0
         ? (Ok(seq) as Result<WasmSeq, HookErr[]>)
         : (Err(errs) as Result<WasmSeq, HookErr[]>))(errs))(
-    reduce(
-      _curry(2, (acc: [WasmSeq, HookErr[]], e: Expr) =>
+    es.reduce(
+      (acc: [WasmSeq, HookErr[]], e: Expr) =>
         (([s, errs]: [WasmSeq, HookErr[]]) => {
           const $match = gen$(inner, e, s.extra);
           switch ($match._tag) {
             case "Ok": {
               const { value: g } = $match;
               return _tuple(
-                { codes: concat(s.codes, [g.code]), reps: concat(s.reps, [g.rep]), extra: g.extra },
+                { codes: _push(s.codes, g.code), reps: _push(s.reps, g.rep), extra: g.extra },
                 errs,
               );
             }
             case "Err": {
               const { error: more } = $match;
-              return _tuple(s, concat(errs, more));
+              return _tuple(s, _pushAll(errs, more));
             }
             default: {
               throw new Error("non-exhaustive match");
             }
           }
         })(acc),
-      ),
       _tuple({ codes: [] as number[][], reps: [] as WasmRep[], extra: extra0 }, [] as HookErr[]),
-      es,
     ),
   );
 };
@@ -2931,11 +2931,7 @@ const fitSeq: <A>(
             { code: code, rep: rep, extra: acc.extra },
             _Option_unwrapOr(rep, _Array_get(i, targets)),
           );
-          return {
-            codes: concat(acc.codes, [g.code]),
-            reps: concat(acc.reps, [g.rep]),
-            extra: g.extra,
-          };
+          return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
         })(ic),
       ),
       { codes: [] as number[][], reps: [] as WasmRep[], extra: s.extra },
@@ -2962,11 +2958,7 @@ const fitUnions: <B>(
             { code: code, rep: rep, extra: acc.extra },
             _Option_unwrapOr(rep, _Array_get(i, targets)),
           );
-          return {
-            codes: concat(acc.codes, [g.code]),
-            reps: concat(acc.reps, [g.rep]),
-            extra: g.extra,
-          };
+          return { codes: _push(acc.codes, g.code), reps: _push(acc.reps, g.rep), extra: g.extra };
         })(ic),
       ),
       { codes: [] as number[][], reps: [] as WasmRep[], extra: s.extra },
@@ -3360,19 +3352,17 @@ const genMatch = (
                     rep: rep,
                     extra: ex,
                   }) as Result<WasmGen, HookErr[]>)(
-                  reduce(
-                    _curry(2, (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) =>
+                  indexed(gens).reduce(
+                    (acc: [number[][], WasmRep[]], kg: [number, WasmGen]) =>
                       (([done, x]: [number[][], WasmRep[]]) =>
                         (([k, g]: [number, WasmGen]) => {
                           const f: WasmGen = fitTo$(ctx, { ...g, extra: x }, rep);
                           return _tuple(
-                            concat(done, [concat(concat(f.code, [12]), uleb(n - k))]),
+                            _push(done, concat(concat(f.code, [12]), uleb(n - k))),
                             f.extra,
                           );
                         })(kg))(acc),
-                    ),
                     _tuple([] as number[][], ex),
-                    indexed(gens),
                   ),
                 ))(
                 reduce(
@@ -3395,11 +3385,11 @@ const genMatch = (
             switch ($match._tag) {
               case "Ok": {
                 const { value: g } = $match;
-                return _tuple(concat(gens, [g]), errs, g.extra);
+                return _tuple(_push(gens, g), errs, g.extra);
               }
               case "Err": {
                 const { error: more } = $match;
-                return _tuple(gens, concat(errs, more), ex);
+                return _tuple(gens, _pushAll(errs, more), ex);
               }
               default: {
                 throw new Error("non-exhaustive match");
@@ -3461,8 +3451,8 @@ const genInterp = (
                     >))(_tuple(codes, _Map_get("concat", ctx.imports), strConst(ctx, ""))),
           allOk(pieces),
         ))(
-        reduce(
-          _curry(2, (acc: [Result<number[], HookErr[]>[], number], p: InterpPart) =>
+        parts.reduce(
+          (acc: [Result<number[], HookErr[]>[], number], p: InterpPart) =>
             (([done, i]: [Result<number[], HookErr[]>[], number]) =>
               ((_v) =>
                 _v._tag === "IPLit" && _v.value === ""
@@ -3470,7 +3460,8 @@ const genInterp = (
                   : _v._tag === "IPLit"
                     ? (({ value: v }) =>
                         _tuple(
-                          concat(done, [
+                          _push(
+                            done,
                             _Option_mapOr(
                               unsupported("interpolation (import missing)", sp) as Result<
                                 number[],
@@ -3479,13 +3470,14 @@ const genInterp = (
                               (c: number[]) => Ok(c) as Result<number[], HookErr[]>,
                               strConst(ctx, v),
                             ),
-                          ]),
+                          ),
                           i,
                         ))(_v)
                     : _v._tag === "IPExpr"
                       ? (({ expr: e }) =>
                           _tuple(
-                            concat(done, [
+                            _push(
+                              done,
                               Ok(
                                 concat(
                                   _Option_unwrapOr([] as number[], _Array_get(i, s.codes)),
@@ -3498,15 +3490,13 @@ const genInterp = (
                                     : ([] as number[]),
                                 ),
                               ) as Result<number[], HookErr[]>,
-                            ]),
+                            ),
                             i + 1,
                           ))(_v)
                       : (() => {
                           throw new Error("non-exhaustive match");
                         })())(p))(acc),
-          ),
           _tuple([] as Result<number[], HookErr[]>[], 0),
-          parts,
         ),
       ),
     genSeq(ctx, interpExprs(parts), extra),

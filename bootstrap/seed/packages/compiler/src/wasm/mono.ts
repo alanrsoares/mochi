@@ -116,6 +116,8 @@ import {
   _pOrder,
   _pPut,
   _pSame,
+  _push,
+  _pushAll,
   _recur,
   _setAdd,
   _tuple,
@@ -1362,7 +1364,7 @@ const pinStmt: <A, B, C>(
               };
             }
             case "None": {
-              return { ...acc, failed: concat(acc.failed, [c.nsp]) };
+              return { ...acc, failed: _push(acc.failed, c.nsp) };
             }
             default: {
               throw new Error("non-exhaustive match");
@@ -1454,56 +1456,48 @@ const pinLets = (
             done.failed,
           ),
         }))(
-          reduce(
-            _curry(
-              2,
-              (
-                acc: { failed: SpanAt[]; tys: Map<string, Ty> },
-                w: {
-                  sp: SpanAt;
-                  cands: { nsp: SpanAt; name: string; body: Expr; pre: Expr[]; sp: SpanAt }[];
-                },
-              ) => {
-                const lo: number = firstFrom(sorted, w.sp.start);
-                const hi: number = firstFrom(sorted, w.sp.end);
-                const entries: TypeAt[] = filter(
-                  (t: TypeAt) => t.span.end <= w.sp.end,
-                  _Array_take(hi - lo, _Array_drop(lo, sorted)),
-                );
-                const r: { tys: Map<string, Ty>; failed: SpanAt[] } = pinStmt(
-                  entries,
-                  w.cands,
-                  lets,
-                );
-                return {
-                  tys: reduce(
-                    _curry(2, (m: Map<string, Ty>, k: string) =>
-                      ((_v) =>
-                        _v[0]._tag === "Some" &&
-                        _v[1]._tag === "Some" &&
-                        (([{ value: t2 }, { value: t }]) => !eq(t2, t))(
-                          _v as [
-                            Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
-                            Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
-                          ],
-                        )
-                          ? (([{ value: t2 }, { value: t }]) => _Map_set(k, t2, m))(
-                              _v as [
-                                Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
-                                Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
-                              ],
-                            )
-                          : m)(_tuple(_Map_get(k, r.tys), _Map_get(k, tys0))),
-                    ),
-                    acc.tys,
-                    _Map_keys(r.tys),
-                  ),
-                  failed: concat(acc.failed, r.failed),
-                };
+          work.reduce(
+            (
+              acc: { failed: SpanAt[]; tys: Map<string, Ty> },
+              w: {
+                sp: SpanAt;
+                cands: { nsp: SpanAt; name: string; body: Expr; pre: Expr[]; sp: SpanAt }[];
               },
-            ),
+            ) => {
+              const lo: number = firstFrom(sorted, w.sp.start);
+              const hi: number = firstFrom(sorted, w.sp.end);
+              const entries: TypeAt[] = filter(
+                (t: TypeAt) => t.span.end <= w.sp.end,
+                _Array_take(hi - lo, _Array_drop(lo, sorted)),
+              );
+              const r: { tys: Map<string, Ty>; failed: SpanAt[] } = pinStmt(entries, w.cands, lets);
+              return {
+                tys: reduce(
+                  _curry(2, (m: Map<string, Ty>, k: string) =>
+                    ((_v) =>
+                      _v[0]._tag === "Some" &&
+                      _v[1]._tag === "Some" &&
+                      (([{ value: t2 }, { value: t }]) => !eq(t2, t))(
+                        _v as [
+                          Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+                          Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+                        ],
+                      )
+                        ? (([{ value: t2 }, { value: t }]) => _Map_set(k, t2, m))(
+                            _v as [
+                              Extract<[Option<Ty>, Option<Ty>][0], { _tag: "Some" }>,
+                              Extract<[Option<Ty>, Option<Ty>][1], { _tag: "Some" }>,
+                            ],
+                          )
+                        : m)(_tuple(_Map_get(k, r.tys), _Map_get(k, tys0))),
+                  ),
+                  acc.tys,
+                  _Map_keys(r.tys),
+                ),
+                failed: _pushAll(acc.failed, r.failed),
+              };
+            },
             { tys: new Map<string, Ty>(), failed: [] as SpanAt[] },
-            work,
           ),
         ))(_Array_sortBy((t: TypeAt) => t.span.start, typed));
 };
@@ -2262,8 +2256,8 @@ const hoistLocals = (
   const tys: Map<string, Ty> = _Map_fromEntries(
     map((t: TypeAt) => _tuple(spanKey(t.span), t.ty), typed),
   );
-  return reduce(
-    _curry(2, (acc: { env: Map<string, Scheme>; stmts: Stmt[]; made: TypeAt[] }, s: Stmt) => {
+  return stmts.reduce(
+    (acc: { env: Map<string, Scheme>; stmts: Stmt[]; made: TypeAt[] }, s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
         case "SLet": {
@@ -2287,13 +2281,13 @@ const hoistLocals = (
           });
           const out: Hoisted[] = moved.out;
           return {
-            made: concat(acc.made, moved.typed),
-            stmts: concat(
-              concat(
+            made: _pushAll(acc.made, moved.typed),
+            stmts: _push(
+              _pushAll(
                 acc.stmts,
                 map((h: Hoisted) => h.stmt, out),
               ),
-              [Ast.SLet(n, nsp, annot, moved.expr, exported, doc, sp)],
+              Ast.SLet(n, nsp, annot, moved.expr, exported, doc, sp),
             ),
             env: reduce(
               _curry(2, (m: Map<string, Scheme>, h: Hoisted) => {
@@ -2319,12 +2313,11 @@ const hoistLocals = (
         }
         default: {
           const other = $match;
-          return { ...acc, stmts: concat(acc.stmts, [other]) };
+          return { ...acc, stmts: _push(acc.stmts, other) };
         }
       }
-    }),
+    },
     { stmts: [] as Stmt[], env: env, made: [] as TypeAt[] },
-    stmts,
   );
 };
 const isGeneric: (sc: Scheme) => boolean = (sc: Scheme) => length(sc.vars) + length(sc.rvars) > 0;
@@ -2876,72 +2869,68 @@ const monomorphize$ = (
       insts: Map<string, string>;
       errs: HookErr[];
     },
-  ] = reduce(
-    _curry(
-      2,
-      (
-        acc: [
-          { stmt: Stmt; tys: Map<string, Ty> }[],
-          {
-            env: Map<string, Scheme>;
-            queue: MonoInst[];
-            made: Map<string, string[]>;
-            insts: Map<string, string>;
-            errs: HookErr[];
-          },
-        ],
-        s: Stmt,
-      ) =>
-        (([items, st]: [
-          { stmt: Stmt; tys: Map<string, Ty> }[],
-          {
-            env: Map<string, Scheme>;
-            queue: MonoInst[];
-            made: Map<string, string[]>;
-            insts: Map<string, string>;
-            errs: HookErr[];
-          },
-        ]) =>
-          ((_v) =>
-            _v._tag === "SLet" &&
-            _v.value._tag === "ELambda" &&
-            _v.exported === true &&
-            (({ name, value: { params: ps } }) =>
-              _Map_has(name, generic) && resultOnly(name, length(ps)))(
-              _v as Extract<Stmt, { _tag: "SLet" }> & {
-                value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-              },
-            )
-              ? (({ name, value: { params: ps } }) => _tuple(items, defaultInst(name, true, st)))(
-                  _v as Extract<Stmt, { _tag: "SLet" }> & {
-                    value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
-                  },
-                )
-              : _v._tag === "SLet" && (({ name, value, exported }) => _Map_has(name, generic))(_v)
-                ? (({ name, value, exported }) =>
-                    exported || !isLambda(value)
-                      ? _tuple(concat(items, [{ stmt: s, tys: rootTys }]), st)
-                      : acc)(_v)
-                : _v._tag === "SLet"
-                  ? (({ name }) =>
-                      ((next: {
-                        item: { stmt: Stmt; tys: Map<string, Ty> };
-                        st: {
-                          insts: Map<string, string>;
-                          made: Map<string, string[]>;
-                          errs: HookErr[];
-                          env: Map<string, Scheme>;
-                          queue: MonoInst[];
-                        };
-                      }) => _tuple(concat(items, [next.item]), next.st))(
-                        walk(s, name, rootTys, generic, effectful, resolve, st),
-                      ))(_v)
-                  : ((other) => _tuple(concat(items, [{ stmt: other, tys: rootTys }]), st))(_v))(
-            s,
-          ))(acc),
-    ),
+  ] = stmts.reduce(
+    (
+      acc: [
+        { stmt: Stmt; tys: Map<string, Ty> }[],
+        {
+          env: Map<string, Scheme>;
+          queue: MonoInst[];
+          made: Map<string, string[]>;
+          insts: Map<string, string>;
+          errs: HookErr[];
+        },
+      ],
+      s: Stmt,
+    ) =>
+      (([items, st]: [
+        { stmt: Stmt; tys: Map<string, Ty> }[],
+        {
+          env: Map<string, Scheme>;
+          queue: MonoInst[];
+          made: Map<string, string[]>;
+          insts: Map<string, string>;
+          errs: HookErr[];
+        },
+      ]) =>
+        ((_v) =>
+          _v._tag === "SLet" &&
+          _v.value._tag === "ELambda" &&
+          _v.exported === true &&
+          (({ name, value: { params: ps } }) =>
+            _Map_has(name, generic) && resultOnly(name, length(ps)))(
+            _v as Extract<Stmt, { _tag: "SLet" }> & {
+              value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+            },
+          )
+            ? (({ name, value: { params: ps } }) => _tuple(items, defaultInst(name, true, st)))(
+                _v as Extract<Stmt, { _tag: "SLet" }> & {
+                  value: Extract<Extract<Stmt, { _tag: "SLet" }>["value"], { _tag: "ELambda" }>;
+                },
+              )
+            : _v._tag === "SLet" && (({ name, value, exported }) => _Map_has(name, generic))(_v)
+              ? (({ name, value, exported }) =>
+                  exported || !isLambda(value)
+                    ? _tuple(_push(items, { stmt: s, tys: rootTys }), st)
+                    : acc)(_v)
+              : _v._tag === "SLet"
+                ? (({ name }) =>
+                    ((next: {
+                      item: { stmt: Stmt; tys: Map<string, Ty> };
+                      st: {
+                        insts: Map<string, string>;
+                        made: Map<string, string[]>;
+                        errs: HookErr[];
+                        env: Map<string, Scheme>;
+                        queue: MonoInst[];
+                      };
+                    }) => _tuple(_push(items, next.item), next.st))(
+                      walk(s, name, rootTys, generic, effectful, resolve, st),
+                    ))(_v)
+                : ((other) => _tuple(_push(items, { stmt: other, tys: rootTys }), st))(_v))(s))(
+        acc,
+      ),
     _tuple([] as { stmt: Stmt; tys: Map<string, Ty> }[], reserved),
-    stmts,
   );
   return (([items0, st0]: [
     { stmt: Stmt; tys: Map<string, Ty> }[],
