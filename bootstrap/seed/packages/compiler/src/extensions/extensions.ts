@@ -4,7 +4,7 @@ import type { Row, SpanAt, St, Ty } from "../infer/types";
 import type { Doc } from "../doc/doc";
 import type { FormatApi, FormatHooks } from "../format/format-api";
 import type { PErr } from "../parser/cursor";
-import type { BoundErr } from "./plugins/jsx";
+import type { IErr } from "../infer/infer-err";
 
 import type { Option, Result } from "@mochi/compiler/runtime";
 
@@ -29,6 +29,7 @@ import {
 
 import { jsxPlugin } from "./plugins/jsx";
 import { preactPlugin } from "./plugins/preact";
+import { reReducedPlugin } from "./plugins/re-reduced";
 import { styledCvaPlugin } from "./plugins/styled-cva";
 const DEFAULT_PLUGINS = [jsxPlugin];
 /**
@@ -37,6 +38,7 @@ const DEFAULT_PLUGINS = [jsxPlugin];
  * language's default surface.
  */
 export const PREACT_PLUGIN = preactPlugin;
+export const RE_REDUCED_PLUGIN = reReducedPlugin;
 export const STYLED_CVA_PLUGIN = styledCvaPlugin;
 /**
  * A caller plugin named like builtin `b` takes its slot (ADR 0049).
@@ -112,10 +114,10 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<C>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -145,10 +147,10 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
       c: Option<string>,
       d: St,
       e: {
-        unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-        inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+        unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+        inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
       } & E,
-    ) => Result<Option<[Ty, St]>, BoundErr>
+    ) => Result<Option<[Ty, St]>, IErr>
   >;
   format: Option<C>;
   formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -178,10 +180,10 @@ export const resolvePluginsDefault: <B, C, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<C>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -478,10 +480,10 @@ export const formatHooksFor: <B, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<(a: Expr) => Option<Expr>>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -513,10 +515,10 @@ export const formatHooksFor: <B, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<(a: Expr) => Option<Expr>>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -577,10 +579,10 @@ export const dtsHooksFor: <B, C, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<C>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -612,10 +614,10 @@ export const dtsHooksFor: <B, C, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<C>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -753,10 +755,10 @@ export const bindingHooksFor: <B, C, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<C>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;
@@ -792,10 +794,10 @@ export const bindingHooksFor: <B, C, D, E, F>(
           c: Option<string>,
           d: St,
           e: {
-            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, BoundErr>;
-            inferExpr: (a: Expr, b: St) => Result<[Ty, St], BoundErr>;
+            unify: (a: Ty, b: Ty, c: St, d: SpanAt) => Result<St, IErr>;
+            inferExpr: (a: Expr, b: St) => Result<[Ty, St], IErr>;
           } & E,
-        ) => Result<Option<[Ty, St]>, BoundErr>
+        ) => Result<Option<[Ty, St]>, IErr>
       >;
       format: Option<C>;
       formatDoc: Option<(a: Expr, b: FormatApi) => Option<Doc>>;

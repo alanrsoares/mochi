@@ -7,6 +7,8 @@ export declare const formatProgramWith: unknown;
 export declare const formatHooksFor: unknown;
 export declare const mapChildren: unknown;
 export declare const inferPreactCall: unknown;
+export declare const inferReReducedCall: unknown;
+export declare const reReducedDts: unknown;
 export declare const inferStyledCvaCall: unknown;
 export declare const reflowClassStrings: unknown;
 export declare const styledCvaDts: unknown;

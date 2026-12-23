@@ -57,6 +57,7 @@ const MODULES = [
   "packages/compiler/src/extensions/plugins/jsx-schema.gen",
   "packages/compiler/src/extensions/plugins/jsx",
   "packages/compiler/src/extensions/plugins/preact",
+  "packages/compiler/src/extensions/plugins/re-reduced",
   "packages/compiler/src/extensions/plugins/styled-cva",
   "packages/compiler/src/extensions/extensions",
   "packages/compiler/src/lexer/str-scan",

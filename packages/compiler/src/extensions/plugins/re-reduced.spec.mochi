@@ -1,0 +1,152 @@
+import { assertEq, testEach } from "@mochi/test"
+import * as Ast from "../../ast/ast.mochi"
+import { inferProgram } from "../../infer/infer.mochi"
+import { noImports } from "../../infer/initial-env.mochi"
+import { showType } from "../../infer/types.mochi"
+import { lex } from "../../lexer/lexer.mochi"
+import { parse } from "../../parser/parser.mochi"
+import { reReducedDts, reReducedPlugin } from "./re-reduced.mochi"
+
+// No builtins are in scope, so `+` has no type here: `Intent.timeout` is what
+// checks that a value is a number.
+let externs = "extern defineContainer : a = \"r\" \"defineContainer\"\nextern useContainer : a -> b = \"r\" \"useContainer\"\nextern useSelect : a -> b -> c = \"r\" \"useSelect\"\nextern useWatch : a -> b -> c -> d = \"r\" \"useWatch\"\nextern Intent : a = \"r\" \"Intent\"\n"
+
+let game = more =>
+  "let game = defineContainer(\"g\", { state: { count: 0, name: \"\" }, actions: on => { bump: on(s => { count: s.count + 1 }), setName: on((s, n) => { name: n }) }${more} })\n"
+
+// The first type error of `src`, or "no error".
+let verdict = src =>
+  let typed = let? toks = lex("${externs}${src}") in
+  let? stmts = parse(toks) in
+    inferProgram(stmts, #{}, #{}, true, noImports, Some([reReducedPlugin]))
+      |> Result.mapErr(es => switch Array.get(0, es) {
+        | Some(e) => { message: e.message, start: e.start, end: e.end }
+        | None => { message: "<none>", start: 0, end: 0 }
+      }) in
+    switch typed { | Ok(_) => "no error" | Err(e) => e.message }
+
+// `want` is "no error" or a part of the first error.
+let expectVerdict = (want, src) =>
+  let got = verdict(src) in assertEq(want, Str.contains(want, got) ? want : got)
+
+let withEffects = fx => game(", effects: fx => [${fx}]")
+let inStore = use =>
+  "${game(", derive: s => { twice: () => s.count.value }")}let use = () => let store = useContainer(game) in ${use}\n"
+
+testEach("a container's parts are typed at each call", [
+  {
+    name: "actions with and without a payload",
+    src: game(""),
+    want: "no error"
+  },
+  {
+    name: "a patch field that is not in the state",
+    src: "let g = defineContainer(\"g\", { state: { count: 0 }, actions: on => { a: on(s => { cout: 1 }) } })\n",
+    want: "action patch field 'cout' is not in the container state"
+  },
+  {
+    name: "a patch field of another type",
+    src: "let g = defineContainer(\"g\", { state: { count: 0 }, actions: on => { a: on(s => { count: \"x\" }) } })\n",
+    want: "cannot unify"
+  },
+  {
+    name: "onAction gives the payload of the action it names",
+    src: withEffects(
+      "fx.onAction(\"setName\", (n, ctx) => [Intent.storageSet(n, 1)])"
+    ),
+    want: "no error"
+  },
+  {
+    name: "onAction rejects another use of the payload",
+    src: withEffects(
+      "fx.onAction(\"setName\", (n, ctx) => [Intent.timeout(n, () => ())])"
+    ),
+    want: "cannot unify"
+  },
+  {
+    name: "onChange gives the watched value twice",
+    src: withEffects(
+      "fx.onChange(s => s.count.value, (v, prev, ctx) => [Intent.timeout(prev, () => ())])"
+    ),
+    want: "no error"
+  },
+  {
+    name: "onEnter needs a predicate",
+    src: withEffects("fx.onEnter(s => s.count.value, ctx => [])"),
+    want: "cannot unify"
+  }
+], ({ src, want }) => expectVerdict(want, src))
+
+testEach("the hooks read a store", [
+  {
+    name: "a signal",
+    src: inStore(
+      "Intent.timeout(useSelect(store, s => s.count.value), () => ())"
+    ),
+    want: "no error"
+  },
+  {
+    name: "a derived signal",
+    src: inStore(
+      "Intent.timeout(useSelect(store, (s, d) => d.twice.value), () => ())"
+    ),
+    want: "no error"
+  },
+  {
+    name: "an unknown signal",
+    src: inStore("useSelect(store, s => s.nope.value)"),
+    want: "nope"
+  },
+  {
+    name: "a payload of another type",
+    src: inStore("store.actions.setName(1)"),
+    want: "cannot unify"
+  },
+  {
+    name: "a watched value",
+    src: inStore(
+      "useWatch(store, s => s.count.value, n => Intent.timeout(n, () => ()))"
+    ),
+    want: "no error"
+  },
+  {
+    name: "a watched value of another type",
+    src: inStore(
+      "useWatch(store, s => s.name.value, n => Intent.timeout(n, () => ()))"
+    ),
+    want: "cannot unify"
+  }
+], ({ src, want }) => expectVerdict(want, src))
+
+let dtsOf = src => switch lex("${externs}${src}") |> Result.flatMap(parse) {
+  | Err(_) => None
+  | Ok(stmts) => switch (Array.get(Array.length(stmts) - 1, stmts), inferProgram(stmts, #{}, #{}, true, noImports, Some([reReducedPlugin]))) {
+      | (Some(Ast.SLet(name, _, _, value, _, _, _)), Ok(typed)) => Map.get(
+          name,
+          typed.env
+        )
+          |> Option.flatMap(scheme =>
+            reReducedDts(name, value, scheme.ty, { tsType: showType }))
+      | _ => None
+    }
+}
+
+let counter = "actions: on => { bump: on(s => { count: s.count + 1 }) }"
+
+testEach("a declaration names the parts of a container", [
+  {
+    name: "actions only",
+    src: "let g = defineContainer(\"g\", { state: { count: 0 }, ${counter} })\n",
+    want: Some(
+      "import(\"@re-reduced/preact\").ContainerDef<{ count: number }, { bump: import(\"@re-reduced/preact\").ActionSpec<{ count: number }, void> }, Record<string, never>, never> & { name: string }"
+    )
+  },
+  {
+    name: "no actions, with derive and effects",
+    src: "let g = defineContainer(\"g\", { state: { count: 0 }, actions: on => {}, derive: s => { twice: () => 2 }, effects: fx => [] })\n",
+    want: Some(
+      "import(\"@re-reduced/preact\").ContainerDef<{ count: number }, Record<string, never>, { twice: () -> number }, import(\"@re-reduced/preact\").BuiltinIntent> & { name: string }"
+    )
+  },
+  { name: "another call", src: "let g = other(1, 2)\n", want: None }
+], ({ src, want }) => assertEq(want, dtsOf(src)))

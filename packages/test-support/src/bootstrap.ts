@@ -387,7 +387,13 @@ const importRel = (spec: string): string => basename(spec).replace(/\.(js|mochi)
 
 // Modules that must be prepended (in order) when eval'ing a bootstrap pass that
 // imports the CompilerPlugin seam.
-const PLUGIN_SEAM = ["plugins/jsx", "plugins/preact", "plugins/styled-cva", "extensions"];
+const PLUGIN_SEAM = [
+  "plugins/jsx",
+  "plugins/preact",
+  "plugins/re-reduced",
+  "plugins/styled-cva",
+  "extensions",
+];
 
 // Generated data modules (ADR 0205). Module wiring is stripped for the
 // sandbox, so inline the compiled module whenever the assembled body names its
