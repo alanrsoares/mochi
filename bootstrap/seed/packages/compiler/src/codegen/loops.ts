@@ -1983,6 +1983,22 @@ const nextColl = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> 
           nextArray(own, held, e),
         ),
       );
+const keepsOrder = (own: Own, e: Expr, xs: Expr, ys: Expr): boolean =>
+  ((_v) =>
+    _v._tag === "ECall" && (({ fn }) => helperOf(own, fn) === "_Array_append")(_v)
+      ? (({ fn }) => isStill(ys) || stillItems(own, xs))(_v)
+      : true)(flatPipe(e));
+const stillItems = (own: Own, e: Expr): boolean =>
+  ((_v) =>
+    _v._tag === "Some"
+      ? (({ value: [xs, ys] }) => isStill(ys) && stillItems(own, xs))(
+          _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,
+        )
+      : _v._tag === "None"
+        ? isStill(e)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(appendOf(own, e));
 const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr> =>
   ((_v) =>
     _v._tag === "Some" &&
@@ -1992,7 +2008,7 @@ const nextArray = (own: Own, held: Map<string, string[]>, e: Expr): Option<Expr>
       ? (({ value: [xs, ys, sp] }) =>
           isHeld(held, xs)
             ? (Some(extendBy(xs, ys, sp)) as Option<Expr>)
-            : mentions(held, ys)
+            : mentions(held, ys) || !keepsOrder(own, e, xs, ys)
               ? (None as Option<Expr>)
               : _Option_map((x: Expr) => extendBy(x, ys, sp), nextArray(own, held, xs)))(
           _v as Extract<Option<[Expr, Expr, SpanAt]>, { _tag: "Some" }>,

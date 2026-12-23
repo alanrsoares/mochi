@@ -458,3 +458,18 @@ testEach("a loop copies when a branch gives the array to other code", [
     src: "let go = (i, acc) => i > 3 ? acc : go(i + 1, i == 1 ? acc : Array.append(i, acc))\nlet xs = [1]\nlet out = go(0, xs)"
   }
 ], c => lacks("_push", js(c.src)))
+
+test("the items of two appends run in the order of the copy", () => {
+  let nested = "Array.append(g(1), Array.append(g(2), acc))" in
+    lacks("_push", js(argOf(nested)));
+  lacks("_push", js(argOf("acc |> Array.append(g(1)) |> Array.append(g(2))")));
+  has(
+    "_push(_push(acc, 0), g(1))",
+    js(argOf("Array.append(g(1), Array.append(0, acc))"))
+  );
+  has(
+    "_push(_push(acc, g(2)), i)",
+    js(argOf("Array.append(i, Array.append(g(2), acc))"))
+  );
+  has("_push(_push(acc, g(1)), g(2))", js(argOf("acc ++ [g(1)] ++ [g(2)]")))
+})

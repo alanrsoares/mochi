@@ -29,6 +29,11 @@ argument stays one expression. An argument that is one append stays the statemen
 
 The rules for who owns the array do not change.
 
+`Array.append(f(x), Array.append(g(x), acc))` runs `f` before `g`, but the pushes would run
+`g` first. So two appends in a row push only when at most one of them has an item that can
+have an effect. This also corrects folds, where ADR 0264 changed the order. Items in
+`acc ++ [f(x)] ++ [g(x)]` already run in the order of the pushes.
+
 ## Consequences
 
 Microseconds for 2,000 iterations, on an Apple M5:

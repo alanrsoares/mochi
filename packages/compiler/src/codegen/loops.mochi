@@ -1121,12 +1121,27 @@ let nextColl = (own: Own, held, e) =>
       )
       |> Option.orElse(nativeWrite(own, held, e))
 
+// Can the items `ys` of the append `e` run after those of `xs`? `Array.append` takes
+// its item before its array, so one of the two must be still.
+let keepsOrder = (own: Own, e, xs, ys) => switch flatPipe(e) {
+  | Ast.ECall(fn, _, _, _) when helperOf(own, fn) == "_Array_append" => isStill(
+      ys
+    ) || stillItems(own, xs)
+  | _ => true
+}
+
+// Are the items of each append in the chain `e` still?
+let stillItems = (own: Own, e) => switch appendOf(own, e) {
+  | Some((xs, ys, _)) => isStill(ys) && stillItems(own, xs)
+  | None => isStill(e)
+}
+
 // An append to the array, or to another append. The inner one runs before the
 // outer items, so they may not read the array.
 let nextArray = (own: Own, held, e) => switch appendOf(own, e) {
   | Some((xs, ys, sp)) when onlyReads(own, held, ys) => isHeld(held, xs)
       ? Some(extendBy(xs, ys, sp))
-      : mentions(held, ys)
+      : mentions(held, ys) || !keepsOrder(own, e, xs, ys)
       ? None
       : nextArray(own, held, xs) |> Option.map(x => extendBy(x, ys, sp))
   | _ => None
