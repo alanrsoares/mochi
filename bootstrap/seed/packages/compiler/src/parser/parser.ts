@@ -297,15 +297,21 @@ const isOneLine: (v: string) => boolean = (v: string) =>
 const directiveCount: (toks: LocTok[]) => number = (toks: LocTok[]) => {
   let i: number = 0;
   while (true) {
-    const _step = ((_v) =>
-      _v._tag === "TStr" && (({ value: v }) => isOneLine(v))(_v)
-        ? (({ value: v }) => (opensStmt(tokAt(toks, i + 1).tok) ? _recur(i + 1) : _done(i)))(_v)
-        : _done(i))(tokAt(toks, i).tok);
-    if (_step._tag === "recur") {
-      i = _step.args[0];
-      continue;
+    {
+      const $loopMatch = tokAt(toks, i).tok;
+      if ($loopMatch._tag === "TStr") {
+        const { value: v } = $loopMatch;
+        if (isOneLine(v)) {
+          if (opensStmt(tokAt(toks, i + 1).tok)) {
+            i = i + 1;
+            continue;
+          } else {
+            return i;
+          }
+        }
+      }
+      return i;
     }
-    return _step.value;
   }
 };
 /**

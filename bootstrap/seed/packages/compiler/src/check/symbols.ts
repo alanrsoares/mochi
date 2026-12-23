@@ -1036,22 +1036,32 @@ const bindLoopParams: <A>(
 );
 
 const letRun = (e: Expr, acc: [string, SpanAt, Option<TypeExpr>, Expr][]): LetRun => {
-  const $match = e;
-  switch ($match._tag) {
-    case "ELetIn": {
-      const { name, nameSpan, annot, value, body } = $match;
-      return ((_v) =>
-        _v._tag === "ELambda" &&
-        _Option_isNone(
-          _Array_find(
-            ([bound, , , ,]: [string, SpanAt, Option<TypeExpr>, Expr]) => bound === name,
-            acc,
-          ),
-        )
-          ? letRun(body, _Array_append(_tuple(name, nameSpan, annot, value), acc))
-          : { binders: acc, tail: e })(value);
-    }
-    default: {
+  while (true) {
+    {
+      const $loopMatch = e;
+      if ($loopMatch._tag === "ELetIn") {
+        const { name, nameSpan, annot, value, body } = $loopMatch;
+        {
+          const $loopMatch = value;
+          if ($loopMatch._tag === "ELambda") {
+            if (
+              _Option_isNone(
+                _Array_find(
+                  ([bound, , , ,]: [string, SpanAt, Option<TypeExpr>, Expr]) => bound === name,
+                  acc,
+                ),
+              )
+            ) {
+              const $recur0 = body;
+              const $recur1 = _Array_append(_tuple(name, nameSpan, annot, value), acc);
+              e = $recur0;
+              acc = $recur1;
+              continue;
+            }
+          }
+          return { binders: acc, tail: e };
+        }
+      }
       return { binders: acc, tail: e };
     }
   }

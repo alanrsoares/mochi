@@ -56,6 +56,59 @@ let shadow = (xs: [[number]]) => loop (i = 0) {
 let own = (n: number) => loop (i = 0, acc = [1]) {
   i >= n ? acc : switch Array.get(i, acc) { | Some(x) => recur(i + 1, Array.append(x + 1, acc)) | None => acc }
 }`,
+  // ADR 0261: a guarded arm falls through, and a step narrows the element.
+  guardedScan: `
+type Size = { w: number, h: number }
+type Shape = Circle(number) | Box(Size)
+type Node =
+  | Wrap(Shape)
+  | Leaf(string)
+
+let deep = (xs: [Node]) =>
+  loop (i = 0, sum = 0) {
+    switch Array.get(i, xs) {
+      | None => sum
+      | Some(Wrap(Circle(r))) when r > 5 => recur(i + 1, sum + 1)
+      | Some(Wrap(Circle(r))) => recur(i + 1, sum + r)
+      | Some(Wrap(Box({ w, h }))) => recur(i + 1, sum + w * h)
+      | Some(Leaf(_)) => recur(i + 1, sum)
+    }
+  }
+
+let skip = (pred: string -> bool, s: string, i: number) => switch Str.get(i, s) {
+  | Some(c) when pred(c) => skip(pred, s, i + 1)
+  | _ => i
+}
+
+let skipCodes = (pred: number -> bool, s: string, i: number) => switch Str.codeAt(i, s) {
+  | Some(c) when pred(c) => skipCodes(pred, s, i + 1)
+  | _ => i
+}
+
+let skipItems = (pred: a -> bool, xs: [a], i: number) => switch Array.get(i, xs) {
+  | Some(x) when pred(x) => skipItems(pred, xs, i + 1)
+  | _ => i
+}
+
+let kinds = (xs: [number]) =>
+  loop (i = 0, out = "") {
+    switch Array.get(i, xs) {
+      | Some(0) when i > 0 => recur(i + 1, out ++ "z")
+      | Some(x) when x < 0 => recur(i + 1, out ++ "n")
+      | Some(x) when x > 9 => recur(i + 1, out ++ "b")
+      | Some(_) => recur(i + 1, out ++ "s")
+      | None => out
+    }
+  }
+
+let countdown = (n: number) =>
+  loop (i = n, odd = 0) {
+    switch i {
+      | 0 => odd
+      | k when k % 2 == 1 => recur(k - 1, odd + 1)
+      | k => recur(k - 1, odd)
+    }
+  }`,
   // A nullary level stays in the annotation: `() => (x: number) => number`.
   nullaryThenLambda: `
 export let mk = () => (x: number) => x + 1

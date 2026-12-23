@@ -759,11 +759,27 @@ const argAt = (i: number, t: Ty): Option<Ty> => {
     }
   }
 };
-const resultAfter = (n: number, t: Ty): Ty =>
-  ((_v) =>
-    _v._tag === "TyFn" && (({ to: b }) => n > 0)(_v)
-      ? (({ to: b }) => resultAfter(n - 1, b))(_v)
-      : ((r) => r)(_v))(t);
+const resultAfter = (n: number, t: Ty): Ty => {
+  while (true) {
+    {
+      const $loopMatch = t;
+      if ($loopMatch._tag === "TyFn") {
+        const { to: b } = $loopMatch;
+        if (n > 0) {
+          const $recur0 = n - 1;
+          const $recur1 = b;
+          n = $recur0;
+          t = $recur1;
+          continue;
+        }
+      }
+      {
+        const r = $loopMatch;
+        return r;
+      }
+    }
+  }
+};
 const keyOf: (t: Ty) => Option<Ty> = (t: Ty) =>
   ((_v) =>
     _v._tag === "TyCon" && _v.name === "Map" && _v.args.length === 2

@@ -414,16 +414,34 @@ const tsReturn = (t: Ty, env: TsEnv): string => (isUnit(t) ? "void" : tsOfRaw(t,
 const tsArrow = (fromT: Ty, toT: Ty, env: TsEnv): string =>
   isUnit(fromT) ? `() => ${tsReturn(toT, env)}` : tsArrowParams(fromT, toT, env, 0, [] as string[]);
 const tsArrowParams = (fromT: Ty, toT: Ty, env: TsEnv, i: number, params: string[]): string => {
-  const params1: string[] = _Array_append(
-    `${_Str_fromCode(97 + i)}: ${tsOfRaw(fromT, env)}`,
-    params,
-  );
-  return ((_v) =>
-    _v._tag === "TyFn" && (({ from: nextFrom, to: nextTo }) => !isUnit(nextFrom))(_v)
-      ? (({ from: nextFrom, to: nextTo }) => tsArrowParams(nextFrom, nextTo, env, i + 1, params1))(
-          _v,
-        )
-      : `(${_Str_join(", ", params1)}) => ${tsReturn(toT, env)}`)(toT);
+  while (true) {
+    {
+      const params1: string[] = _Array_append(
+        `${_Str_fromCode(97 + i)}: ${tsOfRaw(fromT, env)}`,
+        params,
+      );
+      {
+        const $loopMatch = toT;
+        if ($loopMatch._tag === "TyFn") {
+          const { from: nextFrom, to: nextTo } = $loopMatch;
+          if (!isUnit(nextFrom)) {
+            const $recur0 = nextFrom;
+            const $recur1 = nextTo;
+            const $recur2 = env;
+            const $recur3 = i + 1;
+            const $recur4 = params1;
+            fromT = $recur0;
+            toT = $recur1;
+            env = $recur2;
+            i = $recur3;
+            params = $recur4;
+            continue;
+          }
+        }
+        return `(${_Str_join(", ", params1)}) => ${tsReturn(toT, env)}`;
+      }
+    }
+  }
 };
 const tsOf$ = (t: Ty, env: TsEnv): string => tsOfRaw(widenLits(t), env);
 /**

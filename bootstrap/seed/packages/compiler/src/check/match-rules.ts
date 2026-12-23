@@ -799,66 +799,89 @@ const ctorLoop: <A, B, C, D>(
     owner: Option<string>,
     covered: Set<string>,
   ) => {
-    const $match = _Array_get(i, arms);
-    switch ($match._tag) {
-      case "None": {
-        return Ok(_tuple(owner, covered)) as Result<[Option<string>, Set<string>], PErr>;
-      }
-      case "Some": {
-        const { value: a } = $match;
-        const $match$ = a.pattern;
-        switch ($match$._tag) {
-          case "PCtor": {
-            const { ctor, args, ns, span: sp } = $match$;
-            const key: string = patCtorKey(ctor, ns);
-            const $match$$ = _Map_get(key, reg.ctors);
-            switch ($match$$._tag) {
-              case "None": {
-                return Err(checkErr(`unknown constructor '${key}'`, sp)) as Result<
-                  [Option<string>, Set<string>],
-                  PErr
-                >;
+    while (true) {
+      if (Number.isInteger(i) && i >= 0 && i < arms.length) {
+        {
+          const $loopMatch = arms[i];
+          {
+            const a = $loopMatch;
+            {
+              const $loopMatch = a.pattern;
+              if ($loopMatch._tag === "PCtor") {
+                const { ctor, args, ns, span: sp } = $loopMatch;
+                {
+                  const key: string = patCtorKey(ctor, ns);
+                  {
+                    const $loopMatch = _Map_get(key, reg.ctors);
+                    if ($loopMatch._tag === "None") {
+                      return Err(checkErr(`unknown constructor '${key}'`, sp)) as Result<
+                        [Option<string>, Set<string>],
+                        PErr
+                      >;
+                    }
+                    if ($loopMatch._tag === "Some") {
+                      const { value: info } = $loopMatch;
+                      if (length(args) !== info.arity) {
+                        return Err(
+                          checkErr(
+                            `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
+                            sp,
+                          ),
+                        ) as Result<[Option<string>, Set<string>], PErr>;
+                      } else {
+                        {
+                          const $loopMatch = owner;
+                          if ($loopMatch._tag === "Some") {
+                            const { value: own } = $loopMatch;
+                            if (own !== info.owner) {
+                              return Err(
+                                checkErr(
+                                  `switch mixes variants of '${own}' and '${info.owner}'`,
+                                  sp,
+                                ),
+                              ) as Result<[Option<string>, Set<string>], PErr>;
+                            }
+                          }
+                          {
+                            const covered2: Set<string> =
+                              allOf(isCatchAll, args) && _Option_isNone(a.guard)
+                                ? _Set_add(ctor, covered)
+                                : covered;
+                            const $recur0 = arms;
+                            const $recur1 = i + 1;
+                            const $recur2 = reg;
+                            const $recur3 = Some(info.owner) as Option<string>;
+                            const $recur4 = covered2;
+                            arms = $recur0;
+                            i = $recur1;
+                            reg = $recur2;
+                            owner = $recur3;
+                            covered = $recur4;
+                            continue;
+                          }
+                        }
+                      }
+                    }
+                    throw new Error("non-exhaustive match");
+                  }
+                }
               }
-              case "Some": {
-                const { value: info } = $match$$;
-                return length(args) !== info.arity
-                  ? (Err(
-                      checkErr(
-                        `constructor '${ctor}' expects ${show(info.arity)} arg(s), got ${show(length(args))}`,
-                        sp,
-                      ),
-                    ) as Result<[Option<string>, Set<string>], PErr>)
-                  : ((_v) =>
-                      _v._tag === "Some" && (({ value: own }) => own !== info.owner)(_v)
-                        ? (({ value: own }) =>
-                            Err(
-                              checkErr(`switch mixes variants of '${own}' and '${info.owner}'`, sp),
-                            ) as Result<[Option<string>, Set<string>], PErr>)(_v)
-                        : ((covered2: Set<string>) =>
-                            ctorLoop(
-                              arms,
-                              i + 1,
-                              reg,
-                              Some(info.owner) as Option<string>,
-                              covered2,
-                            ))(
-                            allOf(isCatchAll, args) && _Option_isNone(a.guard)
-                              ? _Set_add(ctor, covered)
-                              : covered,
-                          ))(owner);
-              }
-              default: {
-                throw new Error("non-exhaustive match");
-              }
+              const $recur0 = arms;
+              const $recur1 = i + 1;
+              const $recur2 = reg;
+              const $recur3 = owner;
+              const $recur4 = covered;
+              arms = $recur0;
+              i = $recur1;
+              reg = $recur2;
+              owner = $recur3;
+              covered = $recur4;
+              continue;
             }
           }
-          default: {
-            return ctorLoop(arms, i + 1, reg, owner, covered);
-          }
         }
-      }
-      default: {
-        throw new Error("non-exhaustive match");
+      } else {
+        return Ok(_tuple(owner, covered)) as Result<[Option<string>, Set<string>], PErr>;
       }
     }
   },

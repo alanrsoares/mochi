@@ -71,7 +71,10 @@ testEach("a scan makes no Option and no step", [
   "| None => i | Some(32) => recur(i + 1) | Some(_) => i",
   "| Some(c) => recur(i + c) | None => i",
   "| Some(32) => recur(i + 1) | _ => i",
-  "| Some(c) => recur(i + c) | _ => i"
+  "| Some(c) => recur(i + c) | _ => i",
+  "| None => i | Some(c) when c > 9 => recur(i + 1) | Some(_) => i",
+  "| Some(c) when c > 9 => recur(i + 1) | _ => i",
+  "| Some(32) when i > 9 => recur(i + 1) | _ => i"
 ], arms =>
   let out = js(scanOf(arms)) in
     do {
@@ -81,7 +84,8 @@ testEach("a scan makes no Option and no step", [
     })
 
 testEach("a switch that needs the Option keeps it", [
-  "| None => i | Some(c) when c > 9 => recur(i + 1) | Some(_) => i",
+  "| None => i | other when i > 9 => 0 | Some(_) => recur(i + 1)",
+  "| Some(_) when i > 9 => 0 | _ => recur(i + 1)",
   "| Some(-1) => i | None => i | Some(_) => recur(i + 1)",
   "| Some(c) => recur(i + c) | other => Option.unwrapOr(i, other)"
 ], arms => has("_Str_codeAt(i, s)", js(scanOf(arms))))
@@ -235,7 +239,13 @@ testEach("an array scan makes no Option and no step", [
   "| None => i | Some(x) => recur(i + x)",
   "| Some(x) => recur(i + x) | _ => i",
   "| Some(0) => i | None => i | _ => recur(i + 1)",
-  "| None => i | Some(Some(x)) => recur(i + x) | Some(None) => i"
+  "| None => i | Some(Some(x)) => recur(i + x) | Some(None) => i",
+  "| None => i | Some(x) when x > 9 => recur(i + 1) | Some(_) => i",
+  "| Some(x) when x > 9 => recur(i + 1) | _ => i",
+  "| Some(0) => recur(i + 1) | _ => i",
+  "| Some(_) when i > 9 => 0 | _ => recur(i + 1)",
+  "| Some(xs) when i > 9 => 0 | _ => recur(i + 1)",
+  "| Some(Some(x)) => recur(i + x) | _ => i"
 ], arms =>
   let out = js(arrayScanOf(arms)) in
     do {
@@ -245,8 +255,8 @@ testEach("an array scan makes no Option and no step", [
     })
 
 testEach("an array switch that needs the Option keeps it", [
-  "| None => i | Some(x) when x > 9 => recur(i + 1) | Some(_) => i",
-  "| Some(0) => recur(i + 1) | _ => i",
+  "| None => i | other when i > 9 => 0 | Some(_) => recur(i + 1)",
+  "| Some([x]) => recur(i + x) | _ => i",
   "| Some(x) => recur(i + x) | other => Option.unwrapOr(i, other)"
 ], arms => has("_Array_get", js(arrayScanOf(arms))))
 
@@ -266,3 +276,112 @@ let circles = (xs: [Shape], i: number) => switch Array.get(i, xs) {
   | Some(Box(_)) => -1
   | None => i
 }
+
+// ---- arms with a guard (ADR 0261) ----
+
+type Node =
+  | Wrap(Shape)
+  | Leaf(string)
+
+let deep = (xs: [Node]) =>
+  loop (i = 0, sum = 0) {
+    switch Array.get(i, xs) {
+      | None => sum
+      | Some(Wrap(Circle(r))) when r > 5 => recur(i + 1, sum + 1)
+      | Some(Wrap(Circle(r))) => recur(i + 1, sum + r)
+      | Some(Wrap(Box({ w, h }))) => recur(i + 1, sum + w * h)
+      | Some(Leaf(_)) => recur(i + 1, sum)
+    }
+  }
+
+let skip = (pred: string -> bool, s: string, i: number) => switch Str.get(i, s) {
+  | Some(c) when pred(c) => skip(pred, s, i + 1)
+  | _ => i
+}
+
+let skipCodes = (pred: number -> bool, s: string, i: number) => switch Str.codeAt(i, s) {
+  | Some(c) when pred(c) => skipCodes(pred, s, i + 1)
+  | _ => i
+}
+
+let skipItems = (pred: a -> bool, xs: [a], i: number) => switch Array.get(i, xs) {
+  | Some(x) when pred(x) => skipItems(pred, xs, i + 1)
+  | _ => i
+}
+
+let kinds = (xs: [number]) =>
+  loop (i = 0, out = "") {
+    switch Array.get(i, xs) {
+      | Some(0) when i > 0 => recur(i + 1, out ++ "z")
+      | Some(x) when x < 0 => recur(i + 1, out ++ "n")
+      | Some(x) when x > 9 => recur(i + 1, out ++ "b")
+      | Some(_) => recur(i + 1, out ++ "s")
+      | None => out
+    }
+  }
+
+let countdown = (n: number) =>
+  loop (i = n, odd = 0) {
+    switch i {
+      | 0 => odd
+      | k when k % 2 == 1 => recur(k - 1, odd + 1)
+      | k => recur(k - 1, odd)
+    }
+  }
+
+// The outer switch needs steps, so the inner one is an expression.
+let guardInStep = (xs: [number], ys: [number]) =>
+  loop (i = 0, n = 0) {
+    switch [i] {
+      | [k] => switch Array.get(k, xs) {
+          | Some(x) when x > 0 => switch Array.get(k, ys) {
+              | Some(3) => recur(k + 1, n + 3)
+              | _ => recur(k + 1, n + x)
+            }
+          | _ => n
+        }
+      | _ => n
+    }
+  }
+
+test("a guarded scan inside a step gives the same value", () =>
+  assertEq((6, 0), (guardInStep([1, 1, 2, 0, 9], [0, 3]), guardInStep([], []))))
+
+test("a guard that fails goes on to the next arm", () => {
+  assertEq("snbzs", kinds([0, -1, 10, 0, 5]));
+  assertEq((5, 0), (countdown(10), countdown(0)));
+  assertEq(
+    12,
+    deep(
+      [Wrap(Circle(9)), Leaf("x"), Wrap(Circle(5)), Wrap(Box({ w: 2, h: 3 }))]
+    )
+  )
+})
+
+// The guard always holds, so only the test for `None` stops the scan.
+test("a guard does not see the absent value", () => {
+  assertEq((2, 0), (skip(_ => true, "ab", 0), skip(_ => true, "", 0)));
+  assertEq(
+    (2, -1),
+    (skipCodes(_ => true, "ab", 0), skipCodes(_ => true, "ab", -1))
+  );
+  assertEq(
+    (2, 0.5),
+    (skipItems(_ => true, [1, 2], 0), skipItems(_ => true, [1, 2], 0.5))
+  )
+})
+
+check("a guarded scan stops at the first item that fails", array(
+  int
+), xs =>
+  let stop = skipItems(x => x > 0, xs, 0) in
+    do {
+      assertEq([], xs |> Array.take(stop) |> filter(x => x <= 0));
+      assertEq(
+        false,
+        xs |> Array.drop(stop) |> Array.head |> Option.exists(x => x > 0)
+      )
+    })
+
+test("a guarded scan does not grow the stack", () =>
+  assertEq(200000, skipItems(_ => true, Array.range(0, 200000), 0)))

@@ -85,8 +85,7 @@ Read the emitted code of each workload in the recorded JSON.
   time.
 - **Scan a string:** a loop that switches on `Str.codeAt` matches the raw character code
   ([ADR 0255](adr/0255-a-loop-scans-a-string-by-raw-characters.md)). Before that it made an
-  `Option` and a step object for each character, and took 20x and 9.2x the JS time. An arm
-  with a guard still needs both.
+  `Option` and a step object for each character, and took 20x and 9.2x the JS time.
 - **Scan an array:** a loop that switches on `Array.get` tests the bounds and reads the raw
   element ([ADR 0260](adr/0260-a-loop-scans-an-array-by-raw-elements.md)). Before that it made
   an `Option` for each element, and took about 9x and 8x the JS time.

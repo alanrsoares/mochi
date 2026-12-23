@@ -292,6 +292,7 @@ What else was on the table and why not.
 | [0258](0258-a-saturated-helper-call-skips-curry.md) | A saturated call of a prelude helper skips `_curry` | Accepted |
 | [0259](0259-a-tail-match-on-result-or-option-is-a-switch.md) | A tail match on `Result` or `Option` is a `switch` | Accepted |
 | [0260](0260-a-loop-scans-an-array-by-raw-elements.md) | A loop scans an array by raw elements | Accepted |
+| [0261](0261-a-guarded-loop-arm-falls-through.md) | A guarded loop arm falls through | Accepted |
 
 Numbers not listed above (`0018`, `0019`, `0024`, `0027`, `0029`, `0030`, `0033`) have
 never been assigned to an ADR — no source citation pins a decision to them, so none was

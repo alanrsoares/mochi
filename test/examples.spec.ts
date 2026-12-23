@@ -312,7 +312,10 @@ let run = n => loop (i = 0, a = 1, b = 2, c = 3, read = () => 0) {
 });
 
 test.each([
-  { label: "guard", body: "switch i { | x when x >= 3 => i | _ => recur(i + 1) }" },
+  {
+    label: "guard on a nested pattern",
+    body: "switch Some(Some(i)) { | Some(Some(x)) when x >= 3 => x | _ => recur(i + 1) }",
+  },
   {
     label: "shadow",
     body: "switch Some(i) { | Some(i) => i >= 3 ? i : recur(i + 1) | None => i }",
@@ -331,8 +334,8 @@ test.each([
 test("nested tail switches can combine statement and step lowering", () => {
   const source = `let run = n => loop (i = 0, total = 0) { switch i >= n {
     | true => total
-    | false => let next = i + 1 in switch Some(i) {
-      | Some(x) when x == 1 => recur(next, total + 10)
+    | false => let next = i + 1 in switch Some(Some(i)) {
+      | Some(Some(x)) when x == 1 => recur(next, total + 10)
       | _ => recur(next, total + i)
     }
   } }`;

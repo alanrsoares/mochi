@@ -28,10 +28,12 @@ import {
   GrowPush,
   growOf,
   hasRecur,
+  isRawRead,
   loopFitsBlock,
   loopState,
   loopStep,
-  onlyGrows
+  onlyGrows,
+  sharedScan
 } from "./loops.mochi"
 import {
   bindRuntime,
@@ -537,24 +539,52 @@ let genMember = (ctx: Gen.GCtx, e) => switch e {
 /// `const slot = root; `, or nothing for a pattern that binds nothing.
 let bindTo = (slot, root) => slot == "" ? "" : "const ${slot} = ${root}; "
 
-let genLoopMatchArms = (ctx: Gen.GCtx, arms, i, root, params) => switch Array.get(i, arms) {
-  | None => ctx->throwError("non-exhaustive match")
-  | Some(a) => let slot = ctx.keys->patSlot(a.pattern) in
-    let bind = bindTo(slot, root) in
+// Each tail leaves the arm, so a guard that fails falls through to the next arm,
+// and past the last one to `end`.
+let genLoopMatchArms = (ctx: Gen.GCtx, arms, i, root, params, end) => switch Array.get(i, arms) {
+  | None => end
+  | Some(a) => let bind = bindTo(ctx.keys->patSlot(a.pattern), root) in
     let tail = ctx->genLoopTail(a.body, params) in
-    let body = "{ ${bind}${tail} }" in
-      isCatchAll(a.pattern)
+    let run = switch a.guard {
+      | Some(g) => "if (${ctx->genExpr(g)}) { ${tail} }"
+      | None => tail
+    } in
+    let body = "{ ${bind}${run} }" in
+    let catches = isCatchAll(a.pattern) in
+      catches && Option.isNone(a.guard)
         ? bind == "" ? tail : body
-        : let conds = ctx.keys->patConds(a.pattern, root) in
-          "if (${Str.join(" && ", conds)}) ${body} ${ctx->genLoopMatchArms(arms, i + 1, root, params)}"
+        : let test = catches
+          ? ""
+          : "if (${Str.join(" && ", ctx.keys->patConds(a.pattern, root))}) " in
+          "${test}${body} ${ctx->genLoopMatchArms(arms, i + 1, root, params, end)}"
 }
 
-let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) => switch ctx->fusedMatch(scrutinee, arms) {
-  | Some(fused) => let value = ctx->tempName("$optional") in
-      "{ const ${value} = ${ctx->genMember(fused.target)}.${fused.field}; if (${value} != null) { ${bindTo(fused.binding, value)}${ctx->genLoopTail(fused.present, params)} } else { ${ctx->genLoopTail(fused.absent, params)} } }"
-  | None => let root = ctx->tempName("$loopMatch") in
-      "{ const ${root} = ${ctx->genExpr(scrutinee)}; ${ctx->genLoopMatchArms(arms, 0, root, params)} }"
-}
+let genLoopMatch = (ctx: Gen.GCtx, scrutinee, arms, params) =>
+  let root = ctx->tempName("$loopMatch") in
+  let read = "const ${root} = ${ctx->genExpr(scrutinee)};" in
+    switch (ctx->fusedMatch(scrutinee, arms), sharedScan(scrutinee)) {
+      | (Some(fused), _) => let value = ctx->tempName("$optional") in
+          "{ const ${value} = ${ctx->genMember(fused.target)}.${fused.field}; if (${value} != null) { ${bindTo(fused.binding, value)}${ctx->genLoopTail(fused.present, params)} } else { ${ctx->genLoopTail(fused.absent, params)} } }"
+      | (_, Some((i, xs))) => let last = Array.length(arms) - 1 in
+        let inBounds = ctx->genInBounds(ctx->genExpr(i), ctx->genMember(xs)) in
+        let some = ctx->genLoopMatchArms(
+          Array.take(last, arms),
+          0,
+          root,
+          params,
+          ""
+        ) in
+        let rest = ctx->genLoopMatchArms(
+          Array.drop(last, arms),
+          0,
+          root,
+          params,
+          ""
+        ) in
+          "{ if (${inBounds}) { ${read} ${some}} ${rest} }"
+      | _ => let end = ctx->throwError("non-exhaustive match") in
+          "{ ${read} ${ctx->genLoopMatchArms(arms, 0, root, params, end)} }"
+    }
 
 let loopParamNames = params => Str.join(", ", params |> map(p => p.name))
 
@@ -1090,11 +1120,17 @@ let genFusedMatch = (ctx: Gen.GCtx, fused: Forms.FusedMatch) =>
   let value = ctx->tempName("$optional") in
     "((${value}) => { if (${value} != null) { ${bindTo(fused.binding, value)}return ${ctx->genExpr(fused.present)}; } return ${ctx->genExpr(fused.absent)}; })(${ctx->genMember(fused.target)}.${fused.field})"
 
+// The type that an arm narrows from.
+let baseType = (ctx: Gen.GCtx, scrutinee) =>
+  hook1(ctx.guardBaseType, scrutinee)
+    |> Option.map(t =>
+      isRawRead(scrutinee) ? "Extract<${t}, { _tag: \"Some\" }>[\"value\"]" : t)
+
 let genMatch = (ctx: Gen.GCtx, scrutinee, arms0) => switch ctx->matchForm(scrutinee, arms0) {
   | MfFused(fused) => ctx->genFusedMatch(fused)
   | MfBuiltin(plan) => ctx->genBuiltinMatch(scrutinee, plan)
   | MfList(arms) => ctx->genListMatch(scrutinee, arms)
-  | MfTernary(arms) => "((_v) => ${ctx->ternArms(arms, 0, hook1(ctx.guardBaseType, scrutinee))})(${ctx->genExpr(scrutinee)})"
+  | MfTernary(arms) => "((_v) => ${ctx->ternArms(arms, 0, ctx->baseType(scrutinee))})(${ctx->genExpr(scrutinee)})"
   | MfChain(arms) => ctx->genMatchChain(scrutinee, arms)
 }
 
