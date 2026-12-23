@@ -1,5 +1,5 @@
 import type { Result } from "@onrails/result";
-import type { Stmt } from "../../../../bootstrap/seed/host-types";
+import type { Expr, Stmt } from "../../../../bootstrap/seed/host-types";
 import * as seedModule from "../../../../bootstrap/seed/syntax.bundle.mjs";
 import { type CompilerPlugin, toSeedPlugins } from "../extensions/options.ts";
 import type { CompilerDiagnostic } from "../module/graph.ts";
@@ -11,6 +11,7 @@ type SeedSyntax = {
   parseRecovering: (tokens: unknown, plugins?: unknown) => unknown;
   formatProgramWith: (stmts: unknown, src: string, formatHooks: unknown) => string;
   formatHooksFor: (pluginsOpt: unknown) => unknown;
+  mapChildren: (e: Expr, f: (child: Expr) => Expr) => Expr;
 };
 
 // A static ESM import, not `loadSeed`: `@mochi/dx/format` runs in the browser.
@@ -20,6 +21,9 @@ export const lex = seed.lex;
 export const parse = seed.parse;
 export const parseWith = seed.parseWith;
 export const parseRecovering = seed.parseRecovering;
+
+/** An expression with `f` applied to each direct subexpression, but not to an operator's callee. */
+export const mapChildren = seed.mapChildren;
 
 type Lexed = { _tag: "Ok"; value: unknown } | { _tag: "Err"; error: unknown };
 

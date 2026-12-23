@@ -5,6 +5,7 @@ export declare const parseWith: unknown;
 export declare const formatProgram: unknown;
 export declare const formatProgramWith: unknown;
 export declare const formatHooksFor: unknown;
+export declare const mapChildren: unknown;
 export declare const inferPreactCall: unknown;
 export declare const inferStyledCvaCall: unknown;
 export declare const reflowClassStrings: unknown;
