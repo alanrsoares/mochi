@@ -42,25 +42,8 @@ import {
 
 import * as Ast from "../ast/ast";
 import { builtinTypeDecls } from "../ast/ctors";
+import { declaredTypeNames } from "../ast/names";
 import { RowExtend, TyCon, TyFn, TyOneOf, TyRecord } from "../infer/types";
-/**
- * The type names that a module declares.
- */
-export const declaredTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
-  _Set_fromArray(
-    _Array_flatMap((s: Stmt) => {
-      const $match = s;
-      switch ($match._tag) {
-        case "SType": {
-          const { name } = $match;
-          return [name];
-        }
-        default: {
-          return [] as string[];
-        }
-      }
-    }, stmts),
-  );
 const namesInAll = (ts: Ty[], acc: Set<string>): Set<string> =>
   reduce(
     _curry(2, (a: Set<string>, t: Ty) => namesInType(t, a)),

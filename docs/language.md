@@ -512,6 +512,11 @@ A named import does not leak sibling constructors; `import * as S` does not
 seed bare `| Circle` — write `| S.Circle`. Fast pipe `->` is method-call tight
 (tighter than `++` / `+` / `*`); `|>` stays pipeline-loose ([ADR 0073](adr/0073-fast-pipe-precedence.md)).
 
+A named import brings a value, a constructor or a type: `import { Shape, Circle } from
+"./shapes"`. A type and its constructor can have one name, and the import brings both. A
+type has no runtime value, so the output does not import it
+([ADR 0274](adr/0274-a-type-is-imported-by-name.md)).
+
 `import "./start"` runs a module and binds no name. A path with an extension that is not
 `.mochi`, such as `import "./index.css"`, names a host file: the output imports it in the
 same place, and a build for WebAssembly is an error

@@ -1,18 +1,10 @@
-// The type names that a module declares, and those that its types mention. A file
+// The type names that a module's types mention. A file
 // has to import or declare each name that it prints and does not declare.
 
 import * as Ast from "../ast/ast.mochi"
 import { builtinTypeDecls } from "../ast/ctors.mochi"
+import { declaredTypeNames } from "../ast/names.mochi"
 import { RowExtend, TyCon, TyFn, TyOneOf, TyRecord } from "../infer/types.mochi"
-
-/// The type names that a module declares.
-export let declaredTypeNames = stmts =>
-  stmts
-    |> Array.flatMap(s => switch s {
-      | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
-      | _ => []
-    })
-    |> Set.fromArray
 
 let namesInAll = (ts, acc) =>
   ts |> Array.reduce((a, t) => namesInType(t, a), acc)

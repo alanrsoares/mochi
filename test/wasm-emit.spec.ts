@@ -2484,6 +2484,20 @@ export let mine = x => sq(x)`,
     expect(g.deep?.(1e6)).toBe(0);
   });
 
+  test("a type imported by name has no runtime value (ADR 0274)", () => {
+    const t = graphExports(
+      {
+        "geo.mochi": `${geo}\nexport type Point = { x: number, y: number }`,
+        "main.mochi": `import { Shape, Point, area, Rect } from "./geo.mochi"
+let sum = (p: Point) => p.x + p.y
+let size : Shape -> number = s => area(s)
+export let f = (n: number) => sum({ x: n, y: 1 }) + size(Rect(n, 2))`,
+      },
+      "main.mochi",
+    );
+    expect(t.f?.(3)).toBe(4 + 6);
+  });
+
   test("only the entry's exports are the module's", () => {
     expect(Object.keys(g).sort()).toEqual(["deep", "isCircle", "mine", "viaNamed", "viaNs"].sort());
   });

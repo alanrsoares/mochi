@@ -36,8 +36,10 @@ import {
   Ok,
   Some,
   _Array_append,
+  _Array_flatMap,
   _List_concat,
   _Map_get,
+  _Map_has,
   _Map_keys,
   _Map_set,
   _Option_match,
@@ -45,6 +47,7 @@ import {
   _P_MIN,
   _Result_flatMap,
   _Result_match,
+  _Set_has,
   _Str_startsWith,
   _curry,
   _eqHash,
@@ -75,6 +78,7 @@ import {
 import * as Ast from "../ast/ast";
 import * as Ctors from "../ast/ctors";
 import { exportedCtorKeys, exportedRegistry, tagEntryOf } from "../ast/ctors";
+import { declaredTypeNames } from "../ast/names";
 import { checkAllWith } from "../check/check";
 import * as Compile from "../compile/compile";
 import { openMode } from "../compile/compile";
@@ -157,6 +161,11 @@ const withValue = (name: string, sc: Scheme, res: Resolved): Resolved => ({
   ...res,
   mod: { ...res.mod, values: _Map_set(name, sc, res.mod.values) },
 });
+const withTypes = (
+  from: string,
+  quals: { types: Set<string>; aliases: Map<string, AliasInfo> },
+  res: Resolved,
+): Resolved => ({ ...res, mod: { ...res.mod, named: _Map_set(from, quals, res.mod.named) } });
 const withError = (message: string, span: SpanAt, res: Resolved): Resolved => ({
   ...res,
   errors: _Array_append({ message: message, start: span.start, end: span.end }, res.errors),
@@ -245,6 +254,7 @@ const importName = (
   span: SpanAt,
   from: string,
   dep: Option<Published>,
+  local: Set<string>,
   res: Resolved,
 ): Resolved => {
   const $match = dep;
@@ -254,23 +264,24 @@ const importName = (
     }
     case "Some": {
       const { value: d } = $match;
-      const $match$ = _Map_get(name, d.values);
-      switch ($match$._tag) {
-        case "None": {
-          return withError(
-            `'${from}' has no export '${name}'`,
-            span,
-            withValue(name, placeholder, res),
-          );
-        }
-        case "Some": {
-          const { value: sc } = $match$;
-          return importCtor(name, span, d, withValue(name, sc, res));
-        }
-        default: {
-          throw new Error("non-exhaustive match");
-        }
-      }
+      const isType: boolean = _Set_has(name, d.quals.types);
+      const typed: Resolved = isType ? withTypes(from, d.quals, res) : res;
+      return ((_v) =>
+        _v._tag === "None" && isType === true
+          ? _Set_has(name, local)
+            ? withError(`duplicate type '${name}'`, span, typed)
+            : typed
+          : _v._tag === "None"
+            ? withError(
+                `'${from}' has no export '${name}'`,
+                span,
+                withValue(name, placeholder, res),
+              )
+            : _v._tag === "Some"
+              ? (({ value: sc }) => importCtor(name, span, d, withValue(name, sc, typed)))(_v)
+              : (() => {
+                  throw new Error("non-exhaustive match");
+                })())(_Map_get(name, d.values));
     }
     default: {
       throw new Error("non-exhaustive match");
@@ -349,8 +360,9 @@ const importAlias = (alias: string, dep: Option<Published>, res: Resolved): Reso
     }
   }
 };
-const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved =>
-  reduce(
+const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved => {
+  const local: Set<string> = declaredTypeNames(loaded.stmts);
+  return reduce(
     _curry(2, (res: Resolved, s: Stmt) => {
       const $match = s;
       switch ($match._tag) {
@@ -358,7 +370,9 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
           const { names, from } = $match;
           const dep: Option<Published> = _Map_get(resolveImport(loaded.path, from), scope);
           return reduce(
-            _curry(2, (acc: Resolved, n: Name) => importName(n.name, n.span, from, dep, acc)),
+            _curry(2, (acc: Resolved, n: Name) =>
+              importName(n.name, n.span, from, dep, local, acc),
+            ),
             withVariants(dep, res),
             names,
           );
@@ -375,6 +389,28 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
     }),
     nothing,
     loaded.stmts,
+  );
+};
+/**
+ * A typed module's statements without the names that it imports only as types.
+ * They have no runtime value, so an import of nothing else has no output.
+ */
+export const withoutTypeImports: <A, B, C, D>(
+  m: { imports: { values: Map<string, A> } & B; program: { stmts: Stmt[] } & C } & D,
+) => Stmt[] = <A, B, C, D>(
+  m: { imports: { values: Map<string, A> } & B; program: { stmts: Stmt[] } & C } & D,
+) =>
+  _Array_flatMap(
+    (s: Stmt) =>
+      ((_v) =>
+        _v._tag === "SImport" && _v.names.length >= 1
+          ? (({ names, from, span: sp }) =>
+              ((_v) =>
+                _v.length === 0 ? ([] as Stmt[]) : ((kept) => [Ast.SImport(kept, from, sp)])(_v))(
+                filter((n: Name) => _Map_has(n.name, m.imports.values), names),
+              ))(_v as Extract<Stmt, { _tag: "SImport" }>)
+          : [s])(s),
+    m.program.stmts,
   );
 const typeModule$ = (
   scope: Map<string, Published>,
@@ -488,7 +524,7 @@ const typeModule$ = (
                     reg: exportedRegistry(loaded.stmts),
                     variants: r.variants,
                     keys: exportedCtorKeys(loaded.stmts),
-                    quals: typeScope(loaded.stmts, res.mod.quals),
+                    quals: typeScope(loaded.stmts, res.mod.quals, res.mod.named),
                   },
                 }) as Option<{
                   loaded: Loaded;

@@ -103,9 +103,9 @@ export let aliasNames = (stmts, aliases: Map<string, Schemes.AliasInfo>) =>
     )
 
 /// The index for a file that cannot import a record name (`.d.ts`): only the
-/// file's own aliases print by name.
-export let localAliasNames = (stmts, aliases: Map<string, Schemes.AliasInfo>) =>
-  let local = localRecordNames(stmts) in
+/// file's own aliases print by name, and those it imports by name (`named`).
+export let localAliasNames = (stmts, aliases: Map<string, Schemes.AliasInfo>, named: [string]) =>
+  let local = Set.union(localRecordNames(stmts), Set.fromArray(named)) in
   let names = aliasNames(stmts, aliases) in
     Map.fromEntries(
       Map.keys(names)

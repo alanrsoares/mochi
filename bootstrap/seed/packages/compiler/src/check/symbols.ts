@@ -119,6 +119,7 @@ import {
   _Map_set,
   _Map_size,
   _Option_isNone,
+  _Option_mapOr,
   _Option_match,
   _PMap,
   _P_MIN,
@@ -1339,16 +1340,25 @@ const topThen = (
 /**
  * An imported name resolves to its export site when `origins` has it: a ctor
  * (also seeded as a value, for non-call uses), then a value, then a type.
- * Unresolved, the import itself is the def.
+ * A type can have the name of the ctor or value (ADR 0274). Unresolved, the import
+ * itself is the def.
  */
 const bindImport = (
   env: SymEnv,
   origins: Origins,
-  acc: TopScope,
+  prior: TopScope,
   name: string,
   span: SpanAt,
-): TopScope =>
-  ((_v) =>
+): TopScope => {
+  const acc: TopScope = {
+    ...prior,
+    top: _Option_mapOr(
+      prior.top,
+      (def: Loc) => withType(prior.top, name, def),
+      _Map_get(name, origins.types),
+    ),
+  };
+  return ((_v) =>
     _v[0]._tag === "Some"
       ? (([{ value: def }, ,]) =>
           topThen(
@@ -1404,6 +1414,7 @@ const bindImport = (
       _Map_get(name, origins.types),
     ),
   );
+};
 const bindImports: <A>(
   env: SymEnv,
   origins: Origins,

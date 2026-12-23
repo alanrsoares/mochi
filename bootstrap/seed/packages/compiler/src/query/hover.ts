@@ -276,7 +276,14 @@ from ${show(from)}`),
             const $match$ = _Map_get(n.name, imports);
             switch ($match$._tag) {
               case "None": {
-                return [] as Candidate[];
+                return [
+                  {
+                    span: n.span,
+                    text: () =>
+                      undocumented(`import { ${n.name} }
+from ${show(from)}`),
+                  },
+                ];
               }
               case "Some": {
                 const { value: scheme } = $match$;

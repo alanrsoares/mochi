@@ -537,10 +537,11 @@ let aliasFieldsFrom = (fields: [Ast.AliasField], vars, st: Types.St, aliases: Ma
 /// positionally; params past `args.length` become fresh generic vars.
 /// `expanding` breaks reference cycles (`type T = { self: T }`) by falling
 /// back to the bare nominal `con(name, args)` — finite, though that field
-/// then unifies nominally.
+/// then unifies nominally. The key of an alias two imports away has a prefix
+/// (`S.T`), and a type has no prefix.
 let aliasRow = (name, info, args, st: Types.St, aliases: Map<string, AliasInfo>, expanding) =>
   Set.has(name, expanding)
-    ? (tCon(name, args), st)
+    ? (tCon(bareAliasName(name), args), st)
     : switch info.expr {
       | Some(te) => let (local, st1) = aliasLocalVarsFrom(
           info.params,

@@ -160,3 +160,13 @@ test("bootstrap workspace symbols find across the graph", async () => {
   const hits = await workspaceSymbolsFromGraph(mainPath, "hyp", read, main);
   expect(hits.some((h) => h.name === "hypot" && h.path === geomPath)).toBe(true);
 });
+
+test("a type imported by name goes to its declaration (ADR 0274)", async () => {
+  const dep = "export type User = User(string)\n";
+  const src = 'import { User } from "./models"\nlet f = (u: User) => u\n';
+  const readBoth = async (file: string): Promise<string> =>
+    file.endsWith("models.mochi") ? dep : src;
+  const path = "/project/src/main.mochi";
+  const def = await moduleDefinitionAt(path, src, src.lastIndexOf("User") + 1, readBoth);
+  expect(def).toEqual({ path: "/project/src/models.mochi", span: { start: 12, end: 16 } });
+});

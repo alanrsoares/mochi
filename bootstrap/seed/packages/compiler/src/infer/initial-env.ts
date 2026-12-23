@@ -13,6 +13,7 @@ export type ModuleImports = {
   values: Map<string, Scheme>;
   namespaces: Map<string, Map<string, Scheme>>;
   quals: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
+  named: Map<string, { types: Set<string>; aliases: Map<string, AliasInfo> }>;
   variants: Map<string, VariantInfo>;
   reg: Registry;
 };
@@ -69,6 +70,7 @@ import * as Types from "./types";
  * The scheme of each imported value.
  * The members of each `import * as Alias` (ADR 0002).
  * The type scope of each `import * as Alias`.
+ * The type scope of each module that gives a type by name, by import path (ADR 0274).
  * The payloads of imported variants, so `==` can see a `List` in one
  * (ADR 0138).
  * The constructors that patterns can name, for exhaustiveness.
@@ -78,6 +80,7 @@ export const noImports = {
   values: new Map<string, Scheme>(),
   namespaces: new Map<string, Map<string, Scheme>>(),
   quals: noQuals,
+  named: noQuals,
   variants: new Map<string, VariantInfo>(),
   reg: emptyRegistry,
 };
@@ -854,7 +857,7 @@ const initialCtx$ = (
 ): [Ctx, St] => {
   const st0: St = mkSt(1000);
   const ops: Map<string, Scheme> = seedBuiltins(builtins, new Map<string, Scheme>(), st0);
-  const aliasMap: Map<string, AliasInfo> = scopeAliases(stmts, imports.quals);
+  const aliasMap: Map<string, AliasInfo> = scopeAliases(stmts, imports.quals, imports.named);
   return (([env1, st1]: [Map<string, Scheme>, St]) =>
     (([env2, st2]: [Map<string, Scheme>, St]) =>
       (([env3, st3]: [Map<string, Scheme>, St]) => {

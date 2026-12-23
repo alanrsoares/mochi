@@ -386,3 +386,51 @@ test("an import for effects reads the module that it names", async () => {
   const [error] = await diagnose(files, "/p/main.mochi");
   expect(error!.message).toContain("module './bad' failed to compile");
 });
+
+// ADR 0274: `import { T }` can name a type.
+const MODELS = `export type Point = { x: number, y: number }
+type Style = { fill: string }
+export type Mark = { at: Point, style?: Style }
+export type User = User(string)
+type Hidden = { h: number }
+`;
+
+test("a type is imported by name", async () => {
+  const files = {
+    "/p/models.mochi": MODELS,
+    "/p/main.mochi": `import { Point, Mark, User } from "./models"
+export let left = (m: Mark) => m.at.x
+export let name = (u: User) => switch u { | User(n) => n }
+export let p : Point = { x: 1, y: 2 }
+export let v = left({ at: p, style: { fill: "red" } })
+`,
+    "/p/types.mochi": `import { Point } from "./models"\nexport let f = (p: Point) => p.y\n`,
+  };
+  const outs = unwrapOk(build(files, "/p/main.mochi"));
+  // Only `User` is also a value.
+  expect(jsFor(outs, "main.mochi")).toContain('import { User } from "./models.js";');
+  expect(jsFor(unwrapOk(build(files, "/p/types.mochi")), "types.mochi")).not.toContain("import");
+  expect(await diagnose(files, "/p/main.mochi")).toEqual([]);
+});
+
+test.each([
+  [
+    "a type is not a value",
+    'import { Point } from "./models"\nlet a = Point\n',
+    "unbound variable 'Point'",
+  ],
+  ["a private type", 'import { Hidden } from "./models"\n', "has no export 'Hidden'"],
+  [
+    "a type that the file declares too",
+    'import { Point } from "./models"\ntype Point = { z: number }\n',
+    "duplicate type 'Point'",
+  ],
+  [
+    "the shape of the type",
+    'import { Point } from "./models"\nlet p : Point = { x: 1 }\n',
+    "missing",
+  ],
+])("an import of a type reports %s", (_, main, message) => {
+  const r = build({ "/p/models.mochi": MODELS, "/p/main.mochi": main }, "/p/main.mochi");
+  expect(unwrapErr(r)[0]!.message).toContain(message);
+});

@@ -10,7 +10,7 @@ let parsed = src => lex(src) |> Result.flatMap(parse) |> Result.unwrapOr([])
 
 let declsOf = src =>
   let stmts = parsed(src) in
-  let aliases = scopeAliases(stmts, noQuals) in
+  let aliases = scopeAliases(stmts, noQuals, noQuals) in
     typeDeclsTs(stmts, te => te, true, aliases, aliasNames(stmts, aliases))
 
 testEach("a type statement is one exported declaration", [

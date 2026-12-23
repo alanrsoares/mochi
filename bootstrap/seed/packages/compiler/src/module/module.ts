@@ -29,7 +29,6 @@ import {
 import { index, indexWith, originsOf } from "../check/symbols";
 import { codegenWith } from "../codegen/codegen";
 import { typedJsGenOpts } from "../codegen/gen-opts";
-import { declaredTypeNames } from "../codegen/ts-names";
 import * as Compile from "../compile/compile";
 import { emitDtsFromTypedWith, emitDtsText, qualifierMapOf } from "../dts/dts";
 import { bindingHooksFor, dtsHooksFor } from "../extensions/extensions";
@@ -37,7 +36,7 @@ import { namespaceRuntime, preludeJsDefs, runtimeDeps } from "../prelude/prelude
 import { checkGraph } from "./check-graph";
 import { loadGraphWith } from "./load";
 import { emitTsGraph } from "./ts-graph";
-import { mergeMap, typeGraphFrom } from "./type-module";
+import { mergeMap, typeGraphFrom, withoutTypeImports } from "./type-module";
 import { compileGraphWasmCached, freshWasmCache } from "./wasm-graph";
 import * as CompletionQuery from "../query/completion";
 import * as HoverQuery from "../query/hover";
@@ -94,27 +93,29 @@ const defaultOpts: Opts = {
   plugins: None as Option<HostPlugin[]>,
   dtsTypeNames: new Map<string, string>(),
 };
-const emitJs: <A, B, C, D, E>(
+const emitJs: <A, B, C, D, E, F, G>(
   m: {
-    program: { stmts: Stmt[]; types: ({ ty: Ty; span: Span } & B)[] } & C;
+    imports: { values: Map<string, A> } & C;
+    program: { stmts: Stmt[]; types: ({ ty: Ty; span: Span } & D)[] } & E;
     keys: Map<string, string[]>;
-    loaded: { src: string; stmts: Stmt[]; path: A } & D;
-  } & E,
+    loaded: { src: string; stmts: Stmt[]; path: B } & F;
+  } & G,
   opts: Opts,
-) => { path: A; js: string } = _curry(
+) => { path: B; js: string } = _curry(
   2,
-  <A, B, C, D, E>(
+  <A, B, C, D, E, F, G>(
     m: {
-      program: { stmts: Stmt[]; types: ({ ty: Ty; span: Span } & B)[] } & C;
+      imports: { values: Map<string, A> } & C;
+      program: { stmts: Stmt[]; types: ({ ty: Ty; span: Span } & D)[] } & E;
       keys: Map<string, string[]>;
-      loaded: { src: string; stmts: Stmt[]; path: A } & D;
-    } & E,
+      loaded: { src: string; stmts: Stmt[]; path: B } & F;
+    } & G,
     opts: Opts,
   ) => ({
     path: m.loaded.path,
     js: Compile.withDirectives(
       codegenWith(
-        m.program.stmts,
+        withoutTypeImports(m),
         m.keys,
         opts.runtime,
         namespaceRuntime,
@@ -152,6 +153,7 @@ const compileGraphWith$ = (
     ? (Ok(
         map(
           (m: {
+            imports: ModuleImports;
             program: {
               stmts: Stmt[];
               types: TypeAt[];
@@ -162,7 +164,6 @@ const compileGraphWith$ = (
             };
             keys: Map<string, string[]>;
             loaded: Loaded;
-            imports: ModuleImports;
             published: Published;
           }) => emitJs(m, opts),
           checked.mods,
@@ -292,8 +293,8 @@ const emitDtsForFileWith$ = (
                     letParams: TypeAt[];
                     variants: Map<string, VariantInfo>;
                   };
-                  imports: ModuleImports;
                   loaded: Loaded;
+                  imports: ModuleImports;
                   keys: Map<string, string[]>;
                   published: Published;
                 }) =>
@@ -301,7 +302,7 @@ const emitDtsForFileWith$ = (
                     m.program.stmts,
                     m.program.env,
                     aliases,
-                    qualifierMapOf(m.imports.quals, declaredTypeNames(m.loaded.stmts)),
+                    qualifierMapOf(m.loaded.stmts, m.imports.quals, m.imports.named),
                     runtimeImport,
                     opts.docs,
                     dtsHooksFor(opts.plugins),

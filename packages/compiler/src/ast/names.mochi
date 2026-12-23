@@ -5,6 +5,15 @@
 import * as Ast from "./ast.mochi"
 import { children, labelOf, paramDefaults, withChildren } from "./walk.mochi"
 
+/// The type names that a module declares.
+export let declaredTypeNames = stmts =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SType(name, _, _, _, _, _, _, _, _) => [name]
+      | _ => []
+    })
+    |> Set.fromArray
+
 /// Every name a parameter binds.
 export let paramBinds = p => switch p {
   | Ast.LPName(name, _) => [name]

@@ -179,7 +179,13 @@ export let importHoverAt : [Ast.Stmt] -> Map<string, Schemes.Scheme> -> number -
           ]
         | Ast.SImport(names, from, _) => names
             |> Array.flatMap(n => switch Map.get(n.name, imports) {
-              | None => []
+              | None => [
+                  {
+                    span: n.span,
+                    text: () =>
+                      undocumented("import { ${n.name} }\nfrom ${show(from)}")
+                  }
+                ]
               | Some(scheme) => [
                   {
                     span: n.span,

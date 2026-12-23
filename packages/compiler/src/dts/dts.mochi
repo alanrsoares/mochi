@@ -10,7 +10,8 @@ import * as Ast from "../ast/ast.mochi"
 import { localAliasNames } from "../codegen/ts-aliases.mochi"
 import { bindingTsType, tsApiFor } from "../codegen/ts-bindings.mochi"
 import { builtinDeclsTs, typeDeclsTs } from "../codegen/ts-decls.mochi"
-import { builtinTypesUsed, declaredTypeNames } from "../codegen/ts-names.mochi"
+import { declaredTypeNames } from "../ast/names.mochi"
+import { builtinTypesUsed } from "../codegen/ts-names.mochi"
 import {
   RowEmpty,
   RowExtend,
@@ -26,6 +27,8 @@ import { jsDoc } from "../codegen/decls.mochi"
 import { foldAliasesAt } from "../infer/schemes.mochi"
 import { genericNames } from "./ts-types.mochi"
 import * as Schemes from "../infer/schemes.mochi"
+import { importedTypes } from "../infer/type-scope.mochi"
+import * as TypeScope from "../infer/type-scope.mochi"
 import {
   callerOpErrors,
   defaultOpts,
@@ -316,6 +319,20 @@ let nsTypeImportsFrom = (stmts, body, seen, i) => switch Array.get(i, stmts) {
   | Some(_) => nsTypeImportsFrom(stmts, body, seen, i + 1)
 }
 
+/// `import type { Shape } from "./shapes.mochi"` for the types that the body names.
+/// `quals` spells a type that is imported by name as itself (ADR 0274).
+let namedTypeImports = (stmts, body, quals: Map<string, string>) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(names, from, _) => switch names |> filter((n: Ast.Name) => Map.get(n.name, quals) == Some(n.name) && Str.contains(n.name, body)) {
+          | [] => []
+          | used => [
+              "import type { ${Str.join(", ", used |> map((n: Ast.Name) => n.name))} } from \"${mochiDtsSpec(from)}\";"
+            ]
+        }
+      | _ => []
+    })
+
 /// A recursive non-local alias cannot print structurally: the cycle hole is a
 /// bare con (`Node`), and this file never imports that name. Point the hole at
 /// the qualified spelling (`Ast.Node`) so the declaration keeps a reference the
@@ -361,6 +378,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
   // any qualification the caller (or the file's own `tqual` nodes) supply.
   let local = declaredTypeNames(stmts) in
   let quals = writtenQualsFrom(stmts, local, qualify, 0) in
+  let named = Map.keys(quals) |> filter(n => Map.get(n, quals) == Some(n)) in
   let recs = hostTypeRecs(
     dtsTypeNames,
     local,
@@ -368,7 +386,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
       Map.keys(quals),
       quals,
       aliases,
-      localAliasNames(stmts, aliases),
+      localAliasNames(stmts, aliases, named),
       0
     )
   ) in
@@ -383,7 +401,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
     stmts,
     env,
     aliases,
-    localAliasKeys(stmts, 0, []),
+    localAliasKeys(stmts, 0, []) ++ named,
     recs,
     quals,
     docs,
@@ -404,6 +422,7 @@ export let emitDtsFromTypedWith = (stmts, env, aliases, qualify, runtimeImport, 
   let imports = Array.concat(
     curry,
     nsTypeImportsFrom(stmts, body, Set.fromArray([]), 0)
+      ++ namedTypeImports(stmts, body, quals)
   ) in
     Array.length(imports) == 0 ? body : "${Str.join("\n", imports)}\n${body}"
 
@@ -437,10 +456,21 @@ let qualsFromAliases = (aliases, quals, local, acc, i) => switch Array.get(i, al
     }
 }
 
-/// The graph's contribution to the qualify map: what each namespace alias
-/// exports. `emitDtsFromTypedWith` merges this file's own written quals over it.
-export let qualifierMapOf = (quals, local) =>
-  qualsFromAliases(Map.keys(quals), quals, local, #{}, 0)
+/// The graph's contribution to the qualify map: each type that is imported by name,
+/// spelled as itself, and what each namespace alias exports.
+/// `emitDtsFromTypedWith` merges this file's own written quals over it.
+export let qualifierMapOf = (stmts, quals, named: Map<string, TypeScope.QualScope>) =>
+  let local = declaredTypeNames(stmts) in
+  let imported = importedTypes(stmts, named)
+    |> filter(((name, _)) => !Set.has(name, local))
+    |> map(((name, _)) => (name, name)) in
+    qualsFromAliases(
+      Map.keys(quals),
+      quals,
+      local,
+      Map.fromEntries(imported),
+      0
+    )
 
 /// Source -> `.d.ts` text under caller options. Infers first; type errors
 /// surface as diagnostics.

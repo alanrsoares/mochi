@@ -22,6 +22,7 @@ import {
   _P_MIN,
   _Set_fromArray,
   _Set_has,
+  _Set_union,
   _Str_split,
   _compare,
   _compareFieldNames,
@@ -215,8 +216,12 @@ export const aliasNames: _Curry<
   [stmts: Stmt[], aliases: Map<string, AliasInfo>],
   Map<string, string>
 > = _curry(2, aliasNames$);
-const localAliasNames$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<string, string> => {
-  const local: Set<string> = localRecordNames(stmts);
+const localAliasNames$ = (
+  stmts: Stmt[],
+  aliases: Map<string, AliasInfo>,
+  named: string[],
+): Map<string, string> => {
+  const local: Set<string> = _Set_union(localRecordNames(stmts), _Set_fromArray(named));
   const names: Map<string, string> = aliasNames$(stmts, aliases);
   return _Map_fromEntries(
     map((shape: string) => {
@@ -227,12 +232,12 @@ const localAliasNames$ = (stmts: Stmt[], aliases: Map<string, AliasInfo>): Map<s
 };
 /**
  * The index for a file that cannot import a record name (`.d.ts`): only the
- * file's own aliases print by name.
+ * file's own aliases print by name, and those it imports by name (`named`).
  */
 export const localAliasNames: _Curry<
-  [stmts: Stmt[], aliases: Map<string, AliasInfo>],
+  [stmts: Stmt[], aliases: Map<string, AliasInfo>, named: string[]],
   Map<string, string>
-> = _curry(2, localAliasNames$);
+> = _curry(3, localAliasNames$);
 /**
  * The index for the declaration of an alias itself, or it would print as
  * `export type Span = Span;`.

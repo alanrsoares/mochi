@@ -7,12 +7,13 @@ import * as Ast from "../ast/ast.mochi"
 import { builtinTypeDecls } from "../ast/ctors.mochi"
 import { hostArity } from "../ast/externs.mochi"
 import { externModuleDts } from "../codegen/ts-externs.mochi"
-import { declaredTypeNames } from "../codegen/ts-names.mochi"
+import { declaredTypeNames } from "../ast/names.mochi"
 import { emitTsModule } from "../codegen/typescript.mochi"
 import * as Compile from "../compile/compile.mochi"
 import { bindingHooksFor } from "../extensions/extensions.mochi"
-import { noQuals, scopeAliases } from "../infer/type-scope.mochi"
-import { mergeMap } from "./type-module.mochi"
+import { importedTypes, noQuals, scopeAliases } from "../infer/type-scope.mochi"
+import { resolveImport } from "./load.mochi"
+import { mergeMap, withoutTypeImports } from "./type-module.mochi"
 
 extern relSpec : string -> string -> string = "./host.mjs" "relSpec"
 extern externDtsPath : string -> string -> string = "./host.mjs" "externDtsPath"
@@ -207,14 +208,14 @@ let externBindingsInto = (stmts, path, env, acc) =>
 let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
   let stmts = m.loaded.stmts in
   let body = emitTsModule(
-    m.program.stmts,
+    withoutTypeImports(m),
     // A bare name declared twice stays only for the module whose own alias is the
     // nullary record (ADR 0106).
     {
       ...m.program,
       aliases: aliasesForTs(
         aliases,
-        scopeAliases(stmts, noQuals),
+        scopeAliases(stmts, noQuals, m.imports.named),
         owners.dupNames
       )
     },
@@ -227,7 +228,13 @@ let emitTs = (m, aliases, owners, runtimeImport, opts: Compile.Opts) =>
     body,
     m.loaded.path,
     declaredTypeNames(stmts),
-    owners.owner
+    // A type imported by name comes from the module that the import says.
+    importedTypes(stmts, m.imports.named)
+      |> Array.reduce(
+        (acc, (name, from)) =>
+          Map.set(name, resolveImport(m.loaded.path, from), acc),
+        owners.owner
+      )
   ) in
     Compile.withDirectives(
       Array.length(lines) == 0 ? body : "${Str.join("\n", lines)}\n\n${body}",

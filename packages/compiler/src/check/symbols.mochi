@@ -791,34 +791,41 @@ let topThen = (first: TopScope, occs: [SymOccurrence], top: Origins, fields: Map
 
 /// An imported name resolves to its export site when `origins` has it: a ctor
 /// (also seeded as a value, for non-call uses), then a value, then a type.
-/// Unresolved, the import itself is the def.
-let bindImport = (env: SymEnv, origins: Origins, acc: TopScope, name: string, span: Ast.Span) => switch (Map.get(name, origins.ctors), Map.get(name, origins.values), Map.get(name, origins.types)) {
-  | (Some(def), _, _) => topThen(
-      acc,
-      [occ(name, "ctor", def, span, "use")],
-      withValue(withCtor(acc.top, name, def), name, def),
-      acc.fields
-    )
-  | (None, Some(def), _) => topThen(
-      acc,
-      [occ(name, "value", def, span, "use")],
-      withValue(acc.top, name, def),
-      acc.fields
-    )
-  | (None, None, Some(def)) => topThen(
-      acc,
-      [occ(name, "type", def, span, "use")],
-      withType(acc.top, name, def),
-      acc.fields
-    )
-  | _ => let def = locOf(env, span) in
-      topThen(
-        acc,
-        [occ(name, "value", def, span, "def")],
-        withValue(acc.top, name, def),
-        acc.fields
-      )
-}
+/// A type can have the name of the ctor or value (ADR 0274). Unresolved, the import
+/// itself is the def.
+let bindImport = (env: SymEnv, origins: Origins, prior: TopScope, name: string, span: Ast.Span) =>
+  let acc : TopScope = {
+    ...prior,
+    top: Map.get(name, origins.types)
+      |> Option.mapOr(prior.top, def => withType(prior.top, name, def))
+  } in
+    switch (Map.get(name, origins.ctors), Map.get(name, origins.values), Map.get(name, origins.types)) {
+      | (Some(def), _, _) => topThen(
+          acc,
+          [occ(name, "ctor", def, span, "use")],
+          withValue(withCtor(acc.top, name, def), name, def),
+          acc.fields
+        )
+      | (None, Some(def), _) => topThen(
+          acc,
+          [occ(name, "value", def, span, "use")],
+          withValue(acc.top, name, def),
+          acc.fields
+        )
+      | (None, None, Some(def)) => topThen(
+          acc,
+          [occ(name, "type", def, span, "use")],
+          withType(acc.top, name, def),
+          acc.fields
+        )
+      | _ => let def = locOf(env, span) in
+          topThen(
+            acc,
+            [occ(name, "value", def, span, "def")],
+            withValue(acc.top, name, def),
+            acc.fields
+          )
+    }
 
 let bindImports = (env: SymEnv, origins: Origins, acc: TopScope, names, i: number) => switch Array.get(i, names) {
   | None => acc

@@ -230,3 +230,29 @@ test("dts qualifies an inferred imported variant (C5 dts)", () => {
   expect(dts).toContain('import type * as D from "./shapes.mochi";');
   expect(dts).toContain("D.Shape");
 });
+
+test("dts imports a type by name as the source does (ADR 0274)", () => {
+  const files: Record<string, string> = {
+    "shapes.mochi": `export type Shape = | Circle(number)
+export type Point = { x: number, y: number }
+export type Tree = { v: number, kids: [Tree] }
+`,
+    "main.mochi": `import { Shape, Circle, Point, Tree } from "./shapes"
+export type Holder = { shape: Shape, at: Point, tree?: Tree }
+export let x = (p: Point) => p.x
+export let one = Circle(1)
+`,
+    "far.mochi": `import * as M from "./main"
+export let at = (h: M.Holder) => h.tree
+`,
+  };
+  const dtsOf = (entry: string) =>
+    unwrapOk(emitDtsForFileWith(writeGraph(files, entry), "@mochi/runtime", defaultOptions));
+  expect(dtsOf("main.mochi")).toBe(`import type { Shape, Point, Tree } from "./shapes.mochi";
+export type Holder = { shape: Shape; at: Point; tree?: { v: number; kids: Tree[] } };
+export declare const x: (p: Point) => number;
+export declare const one: Shape;
+`);
+  // The path of an import is not a name that a type can have.
+  expect(dtsOf("far.mochi")).not.toContain("'./shapes'");
+});

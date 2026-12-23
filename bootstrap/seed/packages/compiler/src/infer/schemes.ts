@@ -1051,7 +1051,8 @@ const aliasFieldsFrom = (
  * positionally; params past `args.length` become fresh generic vars.
  * `expanding` breaks reference cycles (`type T = { self: T }`) by falling
  * back to the bare nominal `con(name, args)` — finite, though that field
- * then unifies nominally.
+ * then unifies nominally. The key of an alias two imports away has a prefix
+ * (`S.T`), and a type has no prefix.
  */
 const aliasRow = (
   name: string,
@@ -1062,7 +1063,7 @@ const aliasRow = (
   expanding: Set<string>,
 ): [Ty, St] =>
   _Set_has(name, expanding)
-    ? _tuple(tCon(name, args), st)
+    ? _tuple(tCon(bareAliasName(name), args), st)
     : _Option_match(
         info.expr,
         () =>

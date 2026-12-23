@@ -3,6 +3,7 @@
 // alias never shadows a local one.
 
 import * as Ast from "../ast/ast.mochi"
+import { declaredTypeNames } from "../ast/names.mochi"
 import * as Schemes from "./schemes.mochi"
 
 /// The type names that a module publishes. An importer reads them as `Alias.T`:
@@ -121,11 +122,62 @@ let qualAliasSeed = (stmts, quals: Map<string, QualScope>, acc) => switch stmts 
 }
 
 /// Every record alias a module's own type expressions can name: its
-/// declarations plus each namespace import's, qualified (`Types.St`). An
+/// declarations, each one it imports by name (`named`, by import path, ADR 0274),
+/// plus each namespace import's, qualified (`Types.St`). An
 /// importer seeds from THIS map rather than the dep's declarations alone, so a
 /// qualified name inside a dep's alias still expands (`Infer.Types.St`).
-export let scopeAliases = (stmts, quals: Map<string, QualScope>) =>
-  aliasMapFrom(stmts, qualAliasSeed(stmts, quals, #{}))
+export let scopeAliases = (stmts, quals: Map<string, QualScope>, named: Map<string, QualScope>) =>
+  aliasMapFrom(
+    stmts,
+    namedAliasSeed(stmts, named, qualAliasSeed(stmts, quals, #{}))
+  )
+
+/// Each type that a module imports by name, with the path of its import.
+export let importedTypes = (stmts, named: Map<string, QualScope>) =>
+  stmts
+    |> Array.flatMap(s => switch s {
+      | Ast.SImport(names, from, _) => switch Map.get(from, named) {
+          | None => []
+          | Some(dep) => names
+              |> Array.flatMap((n: Ast.Name) =>
+                Set.has(n.name, dep.types) ? [(n.name, from)] : [])
+        }
+      | _ => []
+    })
+
+// A named import's type scope sits under a key that no source can spell, because a
+// type of the dep can mention one that this module does not import.
+let namedKey = from => "'${from}'"
+
+// `import { T } from "./dep"`: the alias `T` of the dep, as this module reads it.
+let namedAliasSeed = (stmts, named: Map<string, QualScope>, acc) =>
+  let local = declaredTypeNames(stmts) in
+    importedTypes(stmts, named)
+      |> Array.reduce(
+        (out, (name, from)) =>
+          let dep = Map.getOr(
+            { types: Set.empty, aliases: #{} },
+            from,
+            named
+          ) in
+          let key = namedKey(from) in
+            switch Map.get(name, dep.aliases) {
+              | Some(info) when !Set.has(name, local) => Map.set(
+                  name,
+                  qualifyInfo(info, key, dep.aliases),
+                  Map.has("${key}.${name}", out)
+                    ? out
+                    : qualAliasSeedFrom(
+                      Map.keys(dep.aliases),
+                      key,
+                      dep.aliases,
+                      out
+                    )
+                )
+              | _ => out
+            },
+        acc
+      )
 
 let exportedTypeNames = stmts =>
   stmts
@@ -137,5 +189,8 @@ let exportedTypeNames = stmts =>
 
 /// What a module publishes to an importer of its types. `aliases` includes the
 /// ones it imports itself, so resolution stays transitive.
-export let typeScope = (stmts, quals: Map<string, QualScope>) =>
-  { types: exportedTypeNames(stmts), aliases: scopeAliases(stmts, quals) }
+export let typeScope = (stmts, quals: Map<string, QualScope>, named: Map<string, QualScope>) =>
+  {
+    types: exportedTypeNames(stmts),
+    aliases: scopeAliases(stmts, quals, named)
+  }

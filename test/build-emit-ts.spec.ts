@@ -53,6 +53,26 @@ let curried = prefix("a")("b")
 export let board = make()
 let size = width(board)
 let other = make(())`,
+  // Types imported by name (ADR 0274). `User` is a type and its constructor, and
+  // `shapes` has another `Point`.
+  "models.mochi": `
+export type Point = { x: number, y: number }
+type Style = { fill: string }
+export type Mark = { at: Point, style?: Style }
+export type Pair<a> = { fst: a, snd: a }
+export type User = User(string, Point)`,
+  "types.mochi": `
+import { Point, Mark, Pair, User } from "./models"
+import { Shape } from "./shapes"
+import { unit } from "./ops"
+import "./main"
+export type Scene = { mark: Mark, shape: Shape, users: [User] }
+export let shown = (s: Shape) => s
+export let x : Point -> number = p => p.x
+export let swap : Pair<string> -> Pair<string> = p => { fst: p.snd, snd: p.fst }
+export let at = (u: User) => switch u { | User(_, p) => p }
+export let mark : Mark = { at: { x: 1, y: 2 } }
+export let scene : Scene = { mark: mark, shape: unit, users: [User("ada", { x: 0, y: 0 })] }`,
 };
 
 let outputs: CompilerModuleOutput[] = [];
@@ -60,7 +80,7 @@ let outputs: CompilerModuleOutput[] = [];
 beforeAll(() => {
   mkdirSync(DIR, { recursive: true });
   for (const [name, src] of Object.entries(MODULES)) writeFileSync(join(DIR, name), src);
-  const built = buildModulesTsWith(join(DIR, "main.mochi"), RUNTIME, defaultOptions);
+  const built = buildModulesTsWith(join(DIR, "types.mochi"), RUNTIME, defaultOptions);
   if (built._tag === "Err") throw new Error(`build --emit=ts failed: ${built.error[0]!.message}`);
   outputs = built.value;
   for (const { path, js } of outputs)
@@ -96,6 +116,14 @@ test("a type referenced with no import edge gets a cross-module `import type` (g
   // `shapes`). The emitter must resolve `Shape` to its declaring module.
   const mainTs = readFileSync(join(DIR, "main.ts"), "utf8");
   expect(mainTs).toContain('import type { Shape } from "./shapes";');
+});
+
+test("a type imported by name is a type import only (ADR 0274)", () => {
+  const ts = readFileSync(join(DIR, "types.ts"), "utf8");
+  expect(ts).toContain('import type { Mark, Point } from "./models";');
+  expect(ts).toContain('import { User } from "./models";');
+  expect(ts).toContain('import type { Shape } from "./shapes";');
+  expect(ts).not.toContain("import { Shape }");
 });
 
 test("an extern module emits a self-contained `.d.ts` (gap 3)", () => {

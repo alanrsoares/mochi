@@ -57,6 +57,24 @@ import {
 import * as Ast from "./ast";
 import { children, labelOf, paramDefaults, withChildren } from "./walk";
 /**
+ * The type names that a module declares.
+ */
+export const declaredTypeNames: (stmts: Stmt[]) => Set<string> = (stmts: Stmt[]) =>
+  _Set_fromArray(
+    _Array_flatMap((s: Stmt) => {
+      const $match = s;
+      switch ($match._tag) {
+        case "SType": {
+          const { name } = $match;
+          return [name];
+        }
+        default: {
+          return [] as string[];
+        }
+      }
+    }, stmts),
+  );
+/**
  * Every name a parameter binds.
  */
 export const paramBinds: (p: LamParam) => string[] = (p: LamParam) => {
