@@ -333,6 +333,26 @@ let miss = Map.get("b", #{"a": 1})`,
     ["hit", "miss"],
   ),
   inline(
+    "a local Option without labels, its constructors in another order",
+    `type Option<a> =
+  | None
+  | Some(a)
+let hit = Map.get("a", #{"a": 1})
+let miss = Map.get("b", #{"a": 1})
+let own = Option.unwrapOr(0, Some(3))
+let seen = switch Array.get(0, [7]) { | Some(x) => x | None => 0 }`,
+    ["hit", "miss", "own", "seen"],
+  ),
+  inline(
+    "a local Some of another type",
+    `type May<a> =
+  | Some(a)
+  | Nil
+let hit = Option.unwrapOr(0, Map.get("a", #{"a": 1}))
+let own = switch Some(3) { | Some(x) => x | Nil => 0 }`,
+    ["hit", "own"],
+  ),
+  inline(
     "Dict is a string-keyed dictionary",
     `let empty : Dict<number> = Dict.empty
 let d = empty |> Dict.set("a", 1) |> Dict.set("__proto__", 2)

@@ -79,12 +79,54 @@ let declaresType = (stmts, i, name) => switch Array.get(i, stmts) {
   | Some(_) => stmts->declaresType(i + 1, name)
 }
 
-/// The builtin decls a program does NOT shadow: a user `type` of the same name
-/// suppresses the whole builtin type (the type-name-shadow rule, matching
-/// src/ctors.ts's seedBuiltins). Consumers seed from this list so all three
+/// The builtin decls a program does NOT declare again: a user `type` of the same
+/// name replaces the builtin one, whose shape it must have (ADR 0257). Consumers seed from this list so all three
 /// passes share one shadowing semantics.
 export let builtinDeclsFor = stmts =>
   builtinTypeDecls |> filter(bt => !declaresType(stmts, 0, bt.name))
+
+/// The builtin decls a program does declare again.
+export let redeclaredBuiltins = stmts =>
+  builtinTypeDecls |> filter(bt => stmts->declaresType(0, bt.name))
+
+// A builtin constructor has one payload at most.
+let withLabelOf = (builtin: [Ast.CtorField], fields: [Ast.CtorField]) => switch (builtin, fields) {
+  | ([b], [f]) => [{ ...f, name: b.name }]
+  | _ => fields
+}
+
+// `ctors` with the payload labels of the builtin's constructors.
+let withLabelsOf = (builtin, ctors) =>
+  ctors
+    |> map((c: Ast.Ctor) => switch Array.find(b => b.name == c.name, builtin) {
+      | Some(b) => { ...c, fields: withLabelOf(b.fields, c.fields) }
+      | None => c
+    })
+
+/// A module's own `Option` or `Result` with the payload labels of the builtin,
+/// so its values are the prelude's (ADR 0257). The checker has verified that
+/// the shapes agree.
+export let labelBuiltins = stmts => switch redeclaredBuiltins(stmts) {
+  | [] => stmts
+  | decls => stmts
+      |> map(s => switch s {
+        | Ast.SType(name, nameSpan, params, ctors, alias, aliasType, exported, doc, sp) => switch Array.find(bt => bt.name == name, decls) {
+            | Some(bt) => Ast.SType(
+                name,
+                nameSpan,
+                params,
+                withLabelsOf(bt.ctors, ctors),
+                alias,
+                aliasType,
+                exported,
+                doc,
+                sp
+              )
+            | None => s
+          }
+        | _ => s
+      })
+}
 
 // --- registry (check's projection: owner + arity + exhaustiveness lists) ---
 

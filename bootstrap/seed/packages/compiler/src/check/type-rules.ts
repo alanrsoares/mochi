@@ -2,13 +2,14 @@ import type { AliasField, Ctor, CtorField, Expr, Stmt, TypeExpr } from "../ast/a
 import type { SpanAt } from "../infer/types";
 import type { PErr } from "../parser/cursor";
 
-import type { Option } from "@mochi/compiler/runtime";
+import type { Option, Result } from "@mochi/compiler/runtime";
 
 import {
   None,
   Some,
   _Array_append,
   _Array_contains,
+  _Array_find,
   _Array_flatMap,
   _Array_get,
   _Array_head,
@@ -45,12 +46,16 @@ import {
   _pPut,
   _pSame,
   _setAdd,
+  _tuple,
   add,
+  eq,
+  filter,
+  length,
   map,
 } from "@mochi/compiler/runtime";
 
 import * as Ast from "../ast/ast";
-import { checkErr, primTypeNames, keysOf } from "../ast/ctors";
+import { builtinTypeDecls, checkErr, primTypeNames, keysOf } from "../ast/ctors";
 import { children, typeChildren } from "../ast/walk";
 const isUpperStart: (s: string) => boolean = (s: string) =>
   _Option_match(
@@ -182,6 +187,69 @@ const ctorTagErrs: <C, D, E, F>(
         ),
         ...dupTags(ctors, _Set_fromArray([] as string[])),
       ],
+    ),
+);
+const paramAt = (params: string[], f: CtorField, i: number): number =>
+  ((_v) =>
+    _v.length === 0
+      ? -1
+      : _v.length >= 1
+        ? (([p, ...rest]) =>
+            ((_v) =>
+              _v._tag === "TyName" && (({ name: n }) => n === p)(_v)
+                ? (({ name: n }) => i)(_v)
+                : paramAt(rest, f, i + 1))(f.fieldType))(_v)
+        : (() => {
+            throw new Error("non-exhaustive match");
+          })())(params);
+const sameCtor = (params: string[], builtinParams: string[], b: Ctor, c: Ctor): boolean =>
+  c.name === b.name &&
+  c.tagKey === b.tagKey &&
+  c.tagLit === b.tagLit &&
+  ((_v) =>
+    _v[0].length === 0 && _v[1].length === 0
+      ? true
+      : _v[0].length === 1 && _v[1].length === 1
+        ? (([[bf], [f]]) =>
+            paramAt(params, f, 0) === paramAt(builtinParams, bf, 0) &&
+            (f.name._tag === "None" || eq(f.name, bf.name)))(_v)
+        : false)(_tuple(b.fields, c.fields));
+const builtinShapeErrs: <C>(
+  name: string,
+  nameSpan: { end: number; start: number } & C,
+  params: string[],
+  ctors: Ctor[],
+) => PErr[] = _curry(
+  4,
+  <C>(
+    name: string,
+    nameSpan: { end: number; start: number } & C,
+    params: string[],
+    ctors: Ctor[],
+  ) =>
+    _Option_match(
+      _Array_find(
+        (bt: { name: string; params: string[]; ctors: Ctor[] }) => bt.name === name,
+        builtinTypeDecls,
+      ),
+      () => [] as PErr[],
+      (bt) => {
+        const same: Ctor[] = filter(
+          (b: Ctor) =>
+            _Array_find((c: Ctor) => sameCtor(params, bt.params, b, c), ctors)._tag !== "None",
+          bt.ctors,
+        );
+        const sizes: [number, number, number] = _tuple(length(params), length(ctors), length(same));
+        const n: number = length(bt.ctors);
+        return eq(sizes, _tuple(length(bt.params), n, n))
+          ? ([] as PErr[])
+          : [
+              checkErr(
+                `type '${name}' does not match the builtin '${name}', which the prelude uses — declare it as '${name === "Option" ? "Option<a> = Some(a) | None" : "Result<a, e> = Ok(a) | Err(e)"}', or give the type another name`,
+                nameSpan,
+              ),
+            ];
+      },
     ),
 );
 const qualRefs: (
@@ -318,6 +386,18 @@ export const typeErrs: <A>(
       case "SType": {
         const { name, nameSpan, ctors } = $match;
         return ctorTagErrs(name, nameSpan, ctors);
+      }
+      default: {
+        return [] as PErr[];
+      }
+    }
+  }, stmts),
+  ..._Array_flatMap((s: Stmt) => {
+    const $match = s;
+    switch ($match._tag) {
+      case "SType": {
+        const { name, nameSpan, params, ctors } = $match;
+        return builtinShapeErrs(name, nameSpan, params, ctors);
       }
       default: {
         return [] as PErr[];

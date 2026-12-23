@@ -1,4 +1,4 @@
-import type { Stmt } from "../ast/ast";
+import type { Ctor, Stmt } from "../ast/ast";
 import type { GCtx } from "./gen-ctx";
 
 import type { Option, _Curry } from "@mochi/compiler/runtime";
@@ -9,6 +9,7 @@ import {
   _Array_append,
   _Array_concat,
   _Array_contains,
+  _Array_flatMap,
   _Array_get,
   _Array_sort,
   _List_concat,
@@ -65,6 +66,7 @@ import {
   show,
 } from "@mochi/compiler/runtime";
 
+import { redeclaredBuiltins } from "../ast/ctors";
 import * as Gen from "./gen-ctx";
 import { someOf } from "./pattern";
 import { aliasedHelpers } from "./forms";
@@ -221,15 +223,20 @@ const runtimeRefNames: <A>(
     return filter((n: string) => _Set_has(n, refs) && !_Set_has(n, bound), _Map_keys(jsDefs));
   },
 );
-const builtinCtors: string[] = ["Some", "None", "Ok", "Err"];
+const ownBuiltinCtors: (stmts: Stmt[]) => string[] = (stmts: Stmt[]) =>
+  _Array_flatMap(
+    (bt: { ctors: Ctor[]; name: string; params: string[] }) => map((c: Ctor) => c.name, bt.ctors),
+    redeclaredBuiltins(stmts),
+  );
 /**
  * The names of `refs` that the module binds, so an inlined helper that reads
  * one would read the module's.
  */
 const hiddenRefs = (ctx: GCtx, stmts: Stmt[], refs: Set<string>): string[] => {
   const bound: Set<string> = boundNames(ctx.valueRefs, stmts);
+  const own: string[] = ownBuiltinCtors(stmts);
   return filter(
-    (n: string) => _Set_has(n, bound) && !_Array_contains(n, builtinCtors),
+    (n: string) => _Set_has(n, bound) && !_Array_contains(n, own),
     _Array_sort(_Set_toArray(refs)),
   );
 };

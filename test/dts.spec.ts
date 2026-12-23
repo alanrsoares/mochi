@@ -106,7 +106,7 @@ test("a curried definition stays curried, with generics for polymorphism", () =>
 
 test("a variant decl emits a tagged-union type matching the runtime", () => {
   expect(dts("type Result a e = | Ok(a) | Err(e)")).toBe(
-    'export type Result<A, B> =\n  | { _tag: "Ok"; _0: A }\n  | { _tag: "Err"; _0: B };',
+    'export type Result<A, B> =\n  | { _tag: "Ok"; value: A }\n  | { _tag: "Err"; error: B };',
   );
 });
 
@@ -178,7 +178,7 @@ test("docstrings on let bindings emit in .d.ts", () => {
 
 test("docstrings on type declarations emit in .d.ts", () => {
   expect(dts("/// Result type.\ntype Result a e = | Ok(a) | Err(e)")).toBe(
-    '/**\n * Result type.\n */\nexport type Result<A, B> =\n  | { _tag: "Ok"; _0: A }\n  | { _tag: "Err"; _0: B };',
+    '/**\n * Result type.\n */\nexport type Result<A, B> =\n  | { _tag: "Ok"; value: A }\n  | { _tag: "Err"; error: B };',
   );
 });
 

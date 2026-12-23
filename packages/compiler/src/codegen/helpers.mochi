@@ -1,6 +1,7 @@
 // The prelude helpers a program needs: the inlined definitions, and an alias
 // for each helper that a source binding hides from an operator (ADR 0161).
 
+import { redeclaredBuiltins } from "../ast/ctors.mochi"
 import * as Gen from "./gen-ctx.mochi"
 import { someOf } from "./pattern.mochi"
 import { aliasedHelpers } from "./forms.mochi"
@@ -75,15 +76,18 @@ let runtimeRefNames = (ctx: Gen.GCtx, stmts, jsDefs, runtimeDeps) =>
   let bound = boundNames(ctx.valueRefs, stmts) in
     Map.keys(jsDefs) |> filter(n => Set.has(n, refs) && !Set.has(n, bound))
 
-// A module's own constructor of a builtin variant wins over the prelude's.
-let builtinCtors = ["Some", "None", "Ok", "Err"]
+// The constructors of the module's own `Option` or `Result`. They make the same
+// values as the prelude's (ADR 0257), so a helper may read them.
+let ownBuiltinCtors = stmts =>
+  redeclaredBuiltins(stmts) |> Array.flatMap(bt => bt.ctors |> map(c => c.name))
 
 /// The names of `refs` that the module binds, so an inlined helper that reads
 /// one would read the module's.
 let hiddenRefs = (ctx: Gen.GCtx, stmts, refs) =>
   let bound = boundNames(ctx.valueRefs, stmts) in
+  let own = ownBuiltinCtors(stmts) in
     Array.sort(Set.toArray(refs))
-      |> filter(n => Set.has(n, bound) && !Array.contains(n, builtinCtors))
+      |> filter(n => Set.has(n, bound) && !Array.contains(n, own))
 
 /// The definitions of `refs` in a scope of their own, which `result` leaves. A
 /// name in `hidden` means the prelude's there, or the host's.

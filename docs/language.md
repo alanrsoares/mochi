@@ -332,6 +332,9 @@ on it ([ADR 0202](adr/0202-js-self-tail-calls-are-loops.md)).
 - Builtin `Option` (`Some`/`None`) and `Result` (`Ok`/`Err`); `Map.get`/`Array.head`
   return `Option`. Field names match `@onrails/result`/`@onrails/maybe`, so values flow
   straight into those combinators at the JS boundary.
+  A module may declare either type again, but only with the builtin's shape. A payload
+  without a label takes the builtin's label, so `Some(a)` is `Some(value: a)`
+  ([ADR 0257](adr/0257-a-redeclared-option-or-result-has-the-builtin-shape.md)).
   `let? x = e in …` binds over **Option or Result**, dispatched from the inferred
   head constructor of `e` ([ADR 0079](adr/0079-generic-let-question-bind.md)).
   An unresolved type variable defaults to Result; a resolved `Option` head

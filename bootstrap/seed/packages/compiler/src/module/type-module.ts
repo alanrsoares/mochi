@@ -302,7 +302,7 @@ const resolveImports = (scope: Map<string, Published>, loaded: Loaded): Resolved
   );
 const typeModule$ = (
   scope: Map<string, Published>,
-  loaded: Loaded,
+  parsed: Loaded,
   open: boolean,
   opts: Opts,
 ): {
@@ -322,8 +322,8 @@ const typeModule$ = (
     published: Published;
   }>;
 } => {
-  const res: Resolved = resolveImports(scope, loaded);
-  const missing: MErr[] = map((e: MErr) => atPath("check", loaded.path, e), res.errors);
+  const res: Resolved = resolveImports(scope, parsed);
+  const missing: MErr[] = map((e: MErr) => atPath("check", parsed.path, e), res.errors);
   return res.clash
     ? {
         errors: missing,
@@ -343,11 +343,11 @@ const typeModule$ = (
         }>,
       }
     : _Result_match(
-        checkAllWith(loaded.stmts, res.reg, res.mod.quals),
+        checkAllWith(parsed.stmts, res.reg, res.mod.quals),
         (es) => ({
           errors: concat(
             missing,
-            map((e: StageErr) => atPath("check", loaded.path, e), es),
+            map((e: StageErr) => atPath("check", parsed.path, e), es),
           ),
           typed: None as Option<{
             loaded: Loaded;
@@ -364,8 +364,9 @@ const typeModule$ = (
             published: Published;
           }>,
         }),
-        () =>
-          _Result_match(
+        (stmts) => {
+          const loaded: Loaded = { ...parsed, stmts: stmts };
+          return _Result_match(
             inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins),
             (es) => ({
               errors: concat(
@@ -416,7 +417,8 @@ const typeModule$ = (
                 published: Published;
               }>,
             }),
-          ),
+          );
+        },
       );
 };
 /**
@@ -427,7 +429,7 @@ const typeModule$ = (
  * says if an unbound name is a host global.
  */
 export const typeModule: _Curry<
-  [scope: Map<string, Published>, loaded: Loaded, open: boolean, opts: Opts],
+  [scope: Map<string, Published>, parsed: Loaded, open: boolean, opts: Opts],
   {
     errors: MErr[];
     typed: Option<{

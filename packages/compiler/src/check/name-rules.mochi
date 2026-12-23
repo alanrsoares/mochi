@@ -8,8 +8,8 @@ import { typeSpan } from "../ast/spans.mochi"
 import { children } from "../ast/walk.mochi"
 
 // Collection namespaces are built-in; binding one would shadow `List.map` and
-// desync codegen. Option/Result type redeclarations stay legal (builtin
-// variant contract: user redeclarations win).
+// desync codegen. A module may declare `Option` or `Result` again, with the
+// builtin's shape (`type-rules.mochi`, ADR 0257).
 let reservedNames = [
   "Array",
   "List",

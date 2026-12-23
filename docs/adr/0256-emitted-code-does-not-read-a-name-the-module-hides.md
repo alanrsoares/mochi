@@ -39,8 +39,8 @@ output that is a type error.
   `gen-prelude-defs.ts` finds them.
 - Codegen writes `globalThis.Error` and `globalThis.Number` when the module binds
   the name (`hostName` in `gen-ctx.mochi`).
-- The constructors `Some`, `None`, `Ok` and `Err` are not in this rule. A module may
-  redeclare `Option` and `Result`, and its own constructors win.
+- The constructors of a module's own `Option` or `Result` are not in this rule. They
+  make the same values as the prelude's ([ADR 0257](0257-a-redeclared-option-or-result-has-the-builtin-shape.md)).
 
 ## Consequences
 

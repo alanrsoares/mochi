@@ -214,42 +214,43 @@ let resolveImports = (scope: Map<string, Published>, loaded: Load.Loaded) =>
 /// form. `typed` is `None` when the module did not type. A module with a missing
 /// export still types, with a placeholder, so both can hold something. `open`
 /// says if an unbound name is a host global.
-export let typeModule = (scope: Map<string, Published>, loaded: Load.Loaded, open, opts: Compile.Opts) =>
-  let res = resolveImports(scope, loaded) in
-  let missing = res.errors |> map(e => atPath("check", loaded.path, e)) in
+export let typeModule = (scope: Map<string, Published>, parsed: Load.Loaded, open, opts: Compile.Opts) =>
+  let res = resolveImports(scope, parsed) in
+  let missing = res.errors |> map(e => atPath("check", parsed.path, e)) in
     res.clash
       ? { errors: missing, typed: None }
-      : switch checkAllWith(loaded.stmts, res.reg, res.mod.quals) {
+      : switch checkAllWith(parsed.stmts, res.reg, res.mod.quals) {
         | Err(es) => {
             errors: missing
-              ++ (es |> map(e => atPath("check", loaded.path, e))),
+              ++ (es |> map(e => atPath("check", parsed.path, e))),
             typed: None
           }
-        | Ok(_) => switch inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins) {
-            | Err(es) => {
-                errors: missing
-                  ++ (es |> map(e => atPath("type", loaded.path, e))),
-                typed: None
-              }
-            | Ok(r) => {
-                errors: missing,
-                typed: Some(
-                  {
-                    loaded,
-                    imports: res.mod,
-                    keys: res.keys,
-                    program: r,
-                    published: {
-                      values: exportedSchemes(loaded.stmts, r.env),
-                      reg: exportedRegistry(loaded.stmts),
-                      variants: r.variants,
-                      keys: exportedCtorKeys(loaded.stmts),
-                      quals: typeScope(loaded.stmts, res.mod.quals)
+        | Ok(stmts) => let loaded = { ...parsed, stmts } in
+            switch inferProgram(loaded.stmts, builtins, namespaces, open, res.mod, opts.plugins) {
+              | Err(es) => {
+                  errors: missing
+                    ++ (es |> map(e => atPath("type", loaded.path, e))),
+                  typed: None
+                }
+              | Ok(r) => {
+                  errors: missing,
+                  typed: Some(
+                    {
+                      loaded,
+                      imports: res.mod,
+                      keys: res.keys,
+                      program: r,
+                      published: {
+                        values: exportedSchemes(loaded.stmts, r.env),
+                        reg: exportedRegistry(loaded.stmts),
+                        variants: r.variants,
+                        keys: exportedCtorKeys(loaded.stmts),
+                        quals: typeScope(loaded.stmts, res.mod.quals)
+                      }
                     }
-                  }
-                )
-              }
-          }
+                  )
+                }
+            }
       }
 
 /// `typeModule` under the module's own `"use open"`, as its typed form or its

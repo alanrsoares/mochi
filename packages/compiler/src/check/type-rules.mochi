@@ -2,7 +2,12 @@
 // declared parameters, `@tag` keys are usable, and `Alias.T` resolves.
 
 import * as Ast from "../ast/ast.mochi"
-import { checkErr, primTypeNames, keysOf } from "../ast/ctors.mochi"
+import {
+  builtinTypeDecls,
+  checkErr,
+  primTypeNames,
+  keysOf
+} from "../ast/ctors.mochi"
 import { children, typeChildren } from "../ast/walk.mochi"
 
 let isUpperStart = s => switch Str.codeAt(0, s) {
@@ -92,6 +97,55 @@ let ctorTagErrs = (name, nameSpan, ctors) => switch Array.get(0, ctors) {
       ),
       ...dupTags(ctors, Set.fromArray([]))
     ]
+}
+
+// --- a module's own `Option` or `Result` (ADR 0257) ---
+
+// The position of the type parameter that a payload is, or -1.
+let paramAt = (params, f: Ast.CtorField, i) => switch params {
+  | [] => -1
+  | [p, ...rest] => switch f.fieldType {
+      | Ast.TyName(n, _) when n == p => i
+      | _ => paramAt(rest, f, i + 1)
+    }
+}
+
+// The prelude makes and reads values of these types, so a declaration must agree
+// with it. The names of the parameters and the order of the constructors are free.
+let sameCtor = (params, builtinParams, b: Ast.Ctor, c: Ast.Ctor) =>
+  c.name == b.name && c.tagKey == b.tagKey && c.tagLit == b.tagLit && switch (b.fields, c.fields) {
+    | ([], []) => true
+    | ([bf], [f]) => paramAt(
+        params,
+        f,
+        0
+      ) == paramAt(
+        builtinParams,
+        bf,
+        0
+      ) && (f.name == None || f.name == bf.name)
+    | _ => false
+  }
+
+let builtinShapeErrs = (name, nameSpan, params, ctors) => switch Array.find(bt => bt.name == name, builtinTypeDecls) {
+  | None => []
+  | Some(bt) => let same = bt.ctors
+      |> filter(b =>
+        Array.find(c => sameCtor(params, bt.params, b, c), ctors) != None) in
+    let sizes = (
+      Array.length(params),
+      Array.length(ctors),
+      Array.length(same)
+    ) in
+    let n = Array.length(bt.ctors) in
+      sizes == (Array.length(bt.params), n, n)
+        ? []
+        : [
+          checkErr(
+            "type '${name}' does not match the builtin '${name}', which the prelude uses — declare it as '${name == "Option" ? "Option<a> = Some(a) | None" : "Result<a, e> = Ok(a) | Err(e)"}', or give the type another name",
+            nameSpan
+          )
+        ]
 }
 
 // --- qualified type names (ADR 0046) ---
@@ -192,6 +246,18 @@ export let typeErrs = (stmts, quals) =>
         | Ast.SType(name, nameSpan, _, ctors, _, _, _, _, _) => ctorTagErrs(
             name,
             nameSpan,
+            ctors
+          )
+        | _ => []
+      },
+      stmts
+    ),
+    ...Array.flatMap(
+      s => switch s {
+        | Ast.SType(name, nameSpan, params, ctors, _, _, _, _, _) => builtinShapeErrs(
+            name,
+            nameSpan,
+            params,
             ctors
           )
         | _ => []

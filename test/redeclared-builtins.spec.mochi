@@ -1,0 +1,59 @@
+// A module may declare `Option` or `Result` again. The prelude makes and reads
+// values of these types, so the shape must be the builtin's (ADR 0257).
+import { assertEq, test, testEach } from "@mochi/test"
+import { errorOf, has, lacks, ts, valueOf } from "./support.mochi"
+
+let get = "Map.get(\"a\", #{ \"a\": 1 })"
+
+testEach("a payload without a label is the prelude's payload", [
+  {
+    decl: "type Option<a> = Some(a) | None",
+    use: "Option.unwrapOr(0, Some(3))",
+    want: 3
+  },
+  {
+    decl: "type Option<a> = Some(a) | None",
+    use: "Option.unwrapOr(0, ${get})",
+    want: 1
+  },
+  {
+    decl: "type Option<a> = Some(a) | None",
+    use: "switch ${get} { | Some(x) => x | None => 0 }",
+    want: 1
+  },
+  {
+    decl: "type Option<T> = None | Some(T)",
+    use: "switch ${get} { | Some(x) => x | None => 0 }",
+    want: 1
+  },
+  {
+    decl: "type Result<a, e> = Ok(a) | Err(e)",
+    use: "Result.unwrapOr(0, Result.map(x => x + 1, Ok(3)))",
+    want: 4
+  },
+  {
+    decl: "type Result<a, e> = Ok(a) | Err(e)",
+    use: "switch Result.mapErr(e => e + 1, Err(1)) { | Ok(x) => x | Err(e) => e }",
+    want: 2
+  }
+], c => assertEq(c.want, valueOf("r", "${c.decl}\nlet r = ${c.use}")))
+
+test("the emitted type has the builtin's labels", () =>
+  let out = ts("export type Result<a, e> = Ok(a) | Err(e)") in
+    do {
+      has("value: A", out);
+      has("error: B", out);
+      lacks("_0", out)
+    })
+
+testEach("another shape is an error", [
+  "type Option<a> = Some(a) | None | Maybe",
+  "type Option<a> = Some(v: a) | None",
+  "type Option<a> = Some(a, a) | None",
+  "type Option<a> = Some([a]) | None",
+  "type Option = Some(number) | None",
+  "type Option<a> = { value: a }",
+  "type Result<e, a> = Ok(a) | Err(e)",
+  "type Result<a> = Ok(a) | Err(string)",
+  "@tag(\"kind\") type Option<a> = Some(a) | None"
+], src => has("does not match the builtin", errorOf(src)))
