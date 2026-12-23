@@ -89,3 +89,23 @@ export let bindingsAt : Symbols.SymIndex -> Symbols.Origins -> number -> [Bindin
       |> Array.flatMap(valuesIn)
       |> Map.fromEntries
       |> Map.values
+
+let isLetter = (c: number) => c >= 65 && c <= 90 || (c >= 97 && c <= 122)
+let isNamePart = (c: number) => isLetter(c) || (c >= 48 && c <= 57) || c == 95
+
+let codeIs = (test, i: number, s: string) =>
+  Str.codeAt(i, s) |> Option.exists(test)
+
+// The end of the run of name characters from the start.
+let nameEnd = (s: string) =>
+  loop (i = 0) { codeIs(isNamePart, i, s) ? recur(i + 1) : i }
+
+/// Whether a rename may take or give this name: `$` names belong to the
+/// compiler, and a leading `_` marks a name as unused on purpose.
+export let isRenameable : string -> bool = name =>
+  codeIs(isLetter, 0, name) && nameEnd(name) == Str.length(name)
+
+/// Whether a binding can be renamed. A field has no single declaration, so it
+/// can not. The host refuses the prelude's bindings by their path.
+export let canRename : Binding -> bool = b =>
+  isRenameable(b.name) && b.space != "field"

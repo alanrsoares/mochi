@@ -1,9 +1,9 @@
 {
-  "sourceRevision": "8de137b655083ab6522322798b6c14115dd3fc0f",
+  "sourceRevision": "190dbca83244bba6d6ff03360a3ce94b8aa2cd38",
   "emitted": {
     "compile-host-types.d.ts": "195a5f33deab67ecefd768363515934ac049a6a8a0d506c072836dd1b84c34ba",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
-    "host-types.d.ts": "8866b18ad8a79f7eaed2a4f4650d2b08b8b0bb2c6b006d06ef913a206ec56cfc",
+    "host-types.d.ts": "2a37d1ab151a391ba9aed1cbc4252d7753aaa2ff0f262de50ccdda739ed81f95",
     "module-host-types.d.ts": "89feb17b07f5a955378ad35d381be3efd49654c91f47c2cb77fac7de8f1f797b",
     "packages/cli/src/driver.ts": "fe3e0bf6c9ff1b6d47d0764952b28f9be88263d710f40cf3aa12248b1118fac3",
     "packages/compiler/src/ast/ast.ts": "e6c49d6f0f786c5376f6d3368fa6024d410c82ee16bc85eb82c6b09a4495933b",
@@ -81,7 +81,7 @@
     "packages/compiler/src/module/host.mjs": "230ff9ec78b3e76620d8ad2d03c71e309c2b65b19e7ed170a0bca4ca815e519f",
     "packages/compiler/src/module/infer-graph.ts": "f1de8665565f12a824b402df29dd938754413744eb00273dba5b2daca004b55d",
     "packages/compiler/src/module/load.ts": "89ff26c33eb8d3883e458a37e3cc427f4b3e7a23f519354f456d27b850fce910",
-    "packages/compiler/src/module/module.ts": "051604f34e5727f5e4e3ab7deb8b1fc3a4d87c6338b97c5899b960944f74ee6a",
+    "packages/compiler/src/module/module.ts": "51ed2d4b1c1f52a62ec1026f60cc4ada8f4535ba98d9ba17fe54845421b5bd9f",
     "packages/compiler/src/module/ts-graph.ts": "6e056a037e85f4a9714922aa4d333a02123c1403f04dfbbb2848d07d4b928956",
     "packages/compiler/src/module/type-module.ts": "cda5ed1cd50e0dffdb65642db75e0b792307a531e96455d23de81a8cb0e8505d",
     "packages/compiler/src/module/wasm-graph.ts": "1129b31bf8c4a509355c74df2d1d1043087901e8a8704a73545af4f4c55ec0b8",
@@ -96,7 +96,8 @@
     "packages/compiler/src/query/hover-type.ts": "d12b9038ed22703f61167a66fda673b1cac15487cd91566515b53a7fc5ac3967",
     "packages/compiler/src/query/hover.ts": "020c6887fe399bf90122c1db1d7f066153778f86652ec705dd38a7f93d40f0da",
     "packages/compiler/src/query/outline.ts": "658ef161f4eeea05085fda85dfab7bd747a444b094febb692114d7b87396a679",
-    "packages/compiler/src/query/scope.ts": "a2b12250df70cdd48aa17a7bfaf3db78cf6413fd5f7170ee37e0f9aa9f9bd780",
+    "packages/compiler/src/query/scope.ts": "b5e6572d9dc51d5a2bd6c061be03831768a85ee7dda46a7d5c62e50e5788f486",
+    "packages/compiler/src/query/specifier.ts": "ff0d8795541c39e39ffc7ad61c71f47fe1d38154f7d584670d505dbf1bad0da8",
     "packages/compiler/src/query/trigger.ts": "971c066b2a5832f3573ba454fecfd28c7329479e15f202c95a577a27923b949d",
     "packages/compiler/src/query/unused.ts": "b89a83e05e069b8170a3724d2b32b4a67e412efc37768c06cc0c70fcd2b4ca9d",
     "packages/compiler/src/wasm/arrays.ts": "1810a714e029c74ff4fcad8141d158162103c8742b098f9762239729e6ef8c93",
@@ -123,12 +124,12 @@
     "packages/compiler/src/wasm/show.ts": "6a6d1fe0606120267f51260d09c6fd84e39d1ce2794847e2402b01b9ee2404ac",
     "packages/compiler/src/wasm/strings.ts": "7855642205bc2b6bd0fcb70d050f84398a32d53fc7bd3f2f6579771233936052",
     "packages/compiler/src/wasm/unpattern.ts": "7f467444610058af5fb5b214b0e52c4958cb8e052922a880b7f66ab214ac22d8",
-    "syntax.bundle.d.mts": "a678f34cd15f3dedbbeb673cb665f43f024a8332e73bdca2768a1e61ceb50d97"
+    "syntax.bundle.d.mts": "9c667d7885483779a60488c05e27ee49df4401dd2eaa1e32762cdc93c2cc8dac"
   },
   "files": {
     "compile-host-types.d.ts": "2b2c3a689c6b407cf49882b43c1700dfc3c2112894fa3d20d1a3ae20925d5bfb",
     "compile.bundle.d.mts": "c9968bb7d6166155c39b592df3f1d2071e3919e4b69e3db36bca1aa0fc7b4a2f",
-    "host-types.d.ts": "1dbcf717dd29ec77a5aa2996312fc2e67ab221e846f184c1447f639cfd3b462a",
+    "host-types.d.ts": "05aa18578d1746e59d74019265397a2bbb98698bf46a229cb78547e4025533eb",
     "module-host-types.d.ts": "559951929642d82c05c7b1c8bb00790077e5df982d57f6549ac6cab0cd17b0ef",
     "packages/cli/src/driver.ts": "99bf5e8ef8add2e4410d655033ef8a628ae063e6808baebccaab5142f7298f5e",
     "packages/compiler/src/ast/ast.ts": "505a686174117884da03b786d320959722d77fdfa76b7340b577acc692324e17",
@@ -206,7 +207,7 @@
     "packages/compiler/src/module/host.mjs": "230ff9ec78b3e76620d8ad2d03c71e309c2b65b19e7ed170a0bca4ca815e519f",
     "packages/compiler/src/module/infer-graph.ts": "42d030e4263d8c94cbba1a87064da0b3883b8f299b699ce428252d8fd0e5d355",
     "packages/compiler/src/module/load.ts": "3fae1ebbb0ca380e5fefcb06fea300a5081d62fc7e87e14687646ee4c86ee70b",
-    "packages/compiler/src/module/module.ts": "d8b22e21de9957b1df9a5402a2400f8a8815e448264f20c2efbaf1c93d2b11f9",
+    "packages/compiler/src/module/module.ts": "7554d9e02a5aace018590aabe02840babc00ac98800d62b7cc56ce158bff5cd8",
     "packages/compiler/src/module/ts-graph.ts": "608947d3af02efa06e5130db8b9d3c68b0b5906074de1f843109d20024aa12ab",
     "packages/compiler/src/module/type-module.ts": "7cafd6b581cc6b9aaf8511cbe6e79635a8760c5305944dfbc45b3e95c2eca04b",
     "packages/compiler/src/module/wasm-graph.ts": "f0f97b097911dc3cd872ccd04ae1ae63993224284b0bffa251d117e1f20fbe2b",
@@ -221,7 +222,8 @@
     "packages/compiler/src/query/hover-type.ts": "0f5a3e531e88c0d5fdcea2a65915928c0860956539a0438047c471cbf520327a",
     "packages/compiler/src/query/hover.ts": "58c49f7ebf9871cb3c8400e63c2b5a5146aff856b5d3880889aaf4e887a86212",
     "packages/compiler/src/query/outline.ts": "b80c34926ee30c55e6ab695e89802dc97789071826472378b5948110f9dd7016",
-    "packages/compiler/src/query/scope.ts": "37003a78955a5a8f72f70436e3777bfecdf377613bf1ed7e274eef8668c8be47",
+    "packages/compiler/src/query/scope.ts": "f03baa13ca580e3133bb0c6e276d8a0f88351fc7bf5bc8c6ac400022b763272e",
+    "packages/compiler/src/query/specifier.ts": "d775f35c1297acb306f0b09a25cad349ea04189a35527e3a63e459163fe82c31",
     "packages/compiler/src/query/trigger.ts": "7eaf7ab8a651c34c11beb9e014f6d8ec84981dd8683c98c7f2556e87d55fa77f",
     "packages/compiler/src/query/unused.ts": "172967eead1946f8b6045711206019785bc3c85300e85303b8d91761ec35e9c1",
     "packages/compiler/src/wasm/arrays.ts": "115ca57509d15eb7f4f685dbbf4dd37eb28dc5ab257486b5e4ca8bdbbd0155d5",
@@ -248,6 +250,6 @@
     "packages/compiler/src/wasm/show.ts": "21f12bc993201cdb53f0fe8606df6d457cdd2afa93c54cdf74c1db53d98e8c5b",
     "packages/compiler/src/wasm/strings.ts": "4a3ada4e05d16891d2a0d4eb2a843d08f22a796db0732431c9e86914d9c1b2d5",
     "packages/compiler/src/wasm/unpattern.ts": "251b938c2eebdc0987a4857d0b0885f7a7574ac158e4062ad377c2171a6debc4",
-    "syntax.bundle.d.mts": "a678f34cd15f3dedbbeb673cb665f43f024a8332e73bdca2768a1e61ceb50d97"
+    "syntax.bundle.d.mts": "9c667d7885483779a60488c05e27ee49df4401dd2eaa1e32762cdc93c2cc8dac"
   }
 }

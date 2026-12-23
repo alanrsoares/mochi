@@ -1,0 +1,55 @@
+// packages/compiler/src/query/specifier.mochi — the relative module paths a file names, for
+// links and go-to-definition. The host resolves each path to a file.
+
+import * as Ast from "../ast/ast.mochi"
+import * as Lexer from "../lexer/lexer.mochi"
+
+/// A relative path as `text`, with the span of its string. `imported` is the
+/// export that an extern takes, and `importedSpan` where the source spells it;
+/// both are None for an import.
+export type ModuleSpecifier = {
+  text: string,
+  span: Ast.Span,
+  imported: Option<string>,
+  importedSpan: Option<Ast.Span>
+}
+
+// The span of the first string literal with value `text` inside `within`.
+let stringIn : [Lexer.LocTok] -> string -> Ast.Span -> Option<Ast.Span> = (toks, text, within) =>
+  toks
+    |> Array.find(t => switch t.tok {
+      | Lexer.TStr(value) => value == text && within.start <= t.start && t.end <= within.end
+      | _ => false
+    })
+    |> Option.map(t => { start: t.start, end: t.end })
+
+let specifierOf : [Lexer.LocTok] -> string -> Option<string> -> Ast.Span -> [ModuleSpecifier] = (toks, text, imported, within) =>
+  !Str.startsWith(".", text)
+    ? []
+    : switch stringIn(toks, text, within) {
+      | None => []
+      | Some(span) => [
+          {
+            text,
+            span,
+            imported,
+            importedSpan: imported
+              |> Option.flatMap(name => stringIn(toks, name, within))
+          }
+        ]
+    }
+
+/// The relative paths of a file's imports and externs, in source order.
+export let moduleSpecifiers : [Lexer.LocTok] -> [Ast.Stmt] -> [ModuleSpecifier] = (toks, stmts) =>
+  stmts
+    |> Array.flatMap(stmt => switch stmt {
+      | Ast.SImport(_, from, sp) => specifierOf(toks, from, None, sp)
+      | Ast.SImportNs(_, from, sp) => specifierOf(toks, from, None, sp)
+      | Ast.SExtern(_, _, _, _, from, imported, _, _, _, sp) => specifierOf(
+          toks,
+          from,
+          Some(imported),
+          sp
+        )
+      | _ => []
+    })

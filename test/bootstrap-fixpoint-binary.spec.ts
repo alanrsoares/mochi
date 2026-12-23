@@ -105,6 +105,7 @@ test("all bootstrap modules in the fixpoint graph are covered", () => {
       "plugins/styled-cva",
       "scc",
       "schemes",
+      "specifier",
       "str-scan",
       "suggest",
       "symbols",

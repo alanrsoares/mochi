@@ -55,7 +55,7 @@ string ─lex→ Located[] ─parse→ Program ─check→ Program ─typecheck�
 | `packages/compiler/src/extensions/extensions.mochi` | `CompilerPlugin` seam, typed in `plugin.mochi`; `packages/compiler/src/extensions/plugins/jsx.mochi` builtin; packages take vendor hooks (`plugins/preact.mochi`, `plugins/styled-cva.mochi`) from `@mochi/compiler/extensions/vendor` |
 | `packages/compiler/src/format/format.mochi` | the formatter (ADR 0114): `surface.mochi` says how a node prints, `print-expr` and `print-stmt` lay it out, `comments` attaches comments to the nodes that print (ADR 0245) |
 | `packages/compiler/src/doc/doc.mochi` | Wadler-style `Doc` IR + layout engine, for the formatter and hover type text |
-| `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, completion triggers and items; hosts import `@mochi/compiler/query` (ADR 0240) |
+| `packages/compiler/src/query/` | pure editor queries: unused bindings, document outline, hover text, scope and occurrence lookups, rename rules, module specifiers, completion triggers and items; hosts import `@mochi/compiler/query` (ADR 0240) |
 | `packages/compiler/src/module/module.mochi` | builds a graph from its entry, one function per output; `load` parses it in dependency order and finds cycles, `type-module` types each module once, `check-graph` collects every error, `infer-graph`, `ts-graph` and `wasm-graph` make the other outputs (ADR 0247); host façade returns `ResultAsync` |
 | `prelude/` | builtin HM signatures + namespace tables; `runtime.ts` is the runtime source of truth, `js-defs.gen.ts` its stripped JS view (ADR 0075) |
 | `packages/compiler/src/dts/dts.mochi` | `.d.ts` emit (TS backend shares printers) |

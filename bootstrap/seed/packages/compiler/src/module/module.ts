@@ -43,6 +43,7 @@ import * as CompletionQuery from "../query/completion";
 import * as HoverQuery from "../query/hover";
 import * as OutlineQuery from "../query/outline";
 import * as ScopeQuery from "../query/scope";
+import * as SpecifierQuery from "../query/specifier";
 import * as TriggerQuery from "../query/trigger";
 import * as UnusedQuery from "../query/unused";
 import * as InferGraphQuery from "./infer-graph";

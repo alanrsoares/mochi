@@ -17,6 +17,7 @@ import {
 } from "@mochi/compiler/graph";
 import type { AliasInfo, Stmt } from "@mochi/compiler/infer/types";
 import { isPreludePath } from "@mochi/compiler/prelude-virtual";
+import { canRename, isRenameable, moduleSpecifiers } from "@mochi/compiler/query";
 import type { Location, Span } from "@mochi/compiler/span";
 import { spanContainsClosed, tightestHit } from "@mochi/compiler/span";
 import { lex } from "@mochi/compiler/syntax";
@@ -46,6 +47,8 @@ export type DocSymbol = {
 export type WorkspaceSymbol = DocSymbol & { path: string };
 export type ModulePathLink = { span: Span; target: Location };
 
+type Lexed = { _tag: "Ok"; value: Parameters<typeof moduleSpecifiers>[0] } | { _tag: "Err" };
+
 type RelativeModuleSpecifier = {
   span: Span;
   targetPath: string;
@@ -68,46 +71,24 @@ type ReadFile = (path: string) => Promise<string>;
  */
 export type ListFiles = () => Promise<readonly string[]>;
 
-type CompilerToken = { tok: { _tag: string; value?: string }; start: number; end: number };
-
 /** A relative `import` resolves as the graph loader resolves it; an extern names its file. */
-const relativeTarget = (path: string, stmt: Stmt, spec: string): string =>
-  stmt._tag === "SExtern"
-    ? resolve(dirname(path), spec)
-    : resolve(dirname(path), `${spec.replace(/\.mochi$/, "")}.mochi`);
+const relativeTarget = (path: string, spec: string, isExtern: boolean): string =>
+  resolve(dirname(path), isExtern ? spec : `${spec.replace(/\.mochi$/, "")}.mochi`);
 
 /** Relative import/extern module specifiers, including a possible extern member. */
 const relativeModuleSpecifiers = (src: string, path: string): RelativeModuleSpecifier[] => {
-  const lexed = lex(src) as { _tag: "Ok"; value: CompilerToken[] } | { _tag: "Err" };
+  const lexed = lex(src) as Lexed;
   const stmts = parseStmts(src);
   if (lexed._tag === "Err" || !stmts) return [];
-  return stmts.flatMap((stmt): RelativeModuleSpecifier[] => {
-    if (stmt._tag !== "SImport" && stmt._tag !== "SImportNs" && stmt._tag !== "SExtern") return [];
-    const spec = stmt._tag === "SExtern" ? stmt.module : stmt.from;
-    if (!spec.startsWith(".") && !spec.startsWith("../")) return [];
-    const stringTokenAt = (value: string) =>
-      lexed.value.find(
-        (token) =>
-          token.tok._tag === "TStr" &&
-          token.tok.value === value &&
-          stmt.span.start <= token.start &&
-          token.end <= stmt.span.end,
-      );
-    const stringToken = stringTokenAt(spec);
-    if (!stringToken) return [];
-    const memberToken = stmt._tag === "SExtern" ? stringTokenAt(stmt.imported) : undefined;
-    const externMember =
-      stmt._tag === "SExtern" && memberToken
-        ? { name: stmt.imported, span: { start: memberToken.start, end: memberToken.end } }
-        : undefined;
-    return [
-      {
-        span: { start: stringToken.start, end: stringToken.end },
-        targetPath: relativeTarget(path, stmt, spec),
-        ...(externMember ? { externMember } : {}),
-      },
-    ];
-  });
+  return moduleSpecifiers(lexed.value, [...stmts]).map(
+    ({ text, span, imported, importedSpan }) => ({
+      span,
+      targetPath: relativeTarget(path, text, imported._tag === "Some"),
+      ...(imported._tag === "Some" && importedSpan._tag === "Some"
+        ? { externMember: { name: imported.value, span: importedSpan.value } }
+        : {}),
+    }),
+  );
 };
 
 /** Relative import/extern module specifiers and their target files. */
@@ -420,16 +401,12 @@ export const moduleReferencesAt = async (
       );
 };
 
-/** `$`-prefixed names are compiler-owned, `_`-prefixed ones deliberately unused. */
-const isRenameableName = (name: string): boolean =>
-  !name.startsWith("$") && !name.startsWith("_") && /^[A-Za-z][A-Za-z0-9_]*$/.test(name);
-
-const canRename = (b: Binding): boolean =>
-  isRenameableName(b.name) && !isPreludePath(b.def.path) && b.space !== "field";
+/** The virtual prelude has no source file to edit. */
+const isRenameTarget = (b: Binding): boolean => canRename(b) && !isPreludePath(b.def.path);
 
 const prepareIn = (idx: FileIndex | null, offset: number): { span: Span; name: string } | null => {
   const hit = idx?.at(offset);
-  return hit && canRename(hit.binding) ? { span: hit.span, name: hit.binding.name } : null;
+  return hit && isRenameTarget(hit.binding) ? { span: hit.span, name: hit.binding.name } : null;
 };
 
 export const prepareRenameAt = (
@@ -453,10 +430,10 @@ export const renameAt = (
   newName: string,
   path = "<buffer>",
 ): RenameEdit[] | null => {
-  if (!isRenameableName(newName)) return null;
+  if (!isRenameable(newName)) return null;
   const idx = indexSource(path, src);
   const hit = idx?.at(offset);
-  if (!idx || !hit || !canRename(hit.binding)) return null;
+  if (!idx || !hit || !isRenameTarget(hit.binding)) return null;
   if (hit.binding.name === newName) return [];
   return idx.occurrences(hit.binding).map((o) => ({
     location: { path: resolve(path), span: o.span },
@@ -473,10 +450,10 @@ export const moduleRenameAt = async (
   readFile: ReadFile,
   listFiles?: ListFiles,
 ): Promise<RenameEdit[] | null> => {
-  if (!isRenameableName(newName)) return null;
+  if (!isRenameable(newName)) return null;
   const entryPath = resolve(path);
   const hit = (await indexModule(path, src, readFile))?.at(offset);
-  if (!hit || !canRename(hit.binding)) return null;
+  if (!hit || !isRenameTarget(hit.binding)) return null;
   if (hit.binding.name === newName) return [];
   const refs = await collectGraphRefs(entryPath, src, hit.binding, readFile, listFiles);
   return refs.map((r) => ({ location: r.location, newText: newName }));
